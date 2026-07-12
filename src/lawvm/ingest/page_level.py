@@ -65,7 +65,6 @@ from lawvm.ingest.suspect_region import (
     SuspectRegion,
     cross_reader_disagrees,
     lexical_implausibility,
-    more_plausible,
 )
 from lawvm.ingest.struct_wire import (
     NodePatch,
@@ -645,16 +644,18 @@ def _apply_rereads(
     nodes: Tuple[StructBuildNode, ...],
     suspects: Sequence[SuspectRegion],
 ) -> Tuple[Tuple[StructBuildNode, ...], int]:
-    """Re-read each suspect region and replace its leaf iff the re-read is better.
+    """Re-read each suspect region and replace its leaf iff ≥2 independent reads AGREE.
 
     For each suspect with a renderable bbox: render a high-DPI crop + re-read JUST
     that region (``vision.reread_region``). Apply the re-read through the EXISTING
     text-leaf substitution (``_rewrite_text_at``) — the same mechanism a text
-    PATCH rides — ONLY when the re-read is more plausible than the incumbent OR
-    agrees with the disagreeing cross-reader (firewall: the re-read is never
-    authority, only a gated candidate). Truncation / render failure on one region
-    is skipped (typed-suspect residue), never sinks the page. Returns
-    ``(new_nodes, applied_count)``."""
+    PATCH rides — ONLY when the fresh re-read AGREES with the INDEPENDENT cross-reader
+    that flagged the disagreement (a ≥2-independent corroboration). A re-read that merely
+    looks *more plausible* than the incumbent is a SINGLE reader's opinion: it may propose
+    / escalate but NEVER certifies a substitution on its own (the ≥2-independent repair
+    rule lives in ``text_layer_repair``; the re-read is never authority, only a gated
+    candidate). Truncation / render failure on one region is skipped (typed-suspect
+    residue), never sinks the page. Returns ``(new_nodes, applied_count)``."""
     from lawvm.ingest.llm_backends.vision_producer import (
         VisionProducerFailure,
         VisionProducerTruncated,
@@ -678,13 +679,15 @@ def _apply_rereads(
             continue  # this region stays a typed suspect; the rest proceed
         if not reread or reread == suspect.vision_text:
             continue  # model kept the incumbent (empty) or produced no change
-        # Gate: accept the re-read iff it is more plausible OR it agrees with the
-        # independent cross-reader that flagged the disagreement.
+        # Gate: certify a substitution ONLY on ≥2-independent agreement — the fresh
+        # re-read AGREES with the independent cross-reader that flagged the disagreement.
+        # Single-reader "more plausible" is a proposal, not a certification, so it never
+        # applies here (the un-corroborated suspect stays typed residue / escalates).
         agrees_reader = (
             suspect.cross_reader is not None
             and _token_agreement(reread, suspect.cross_reader) >= 0.6
         )
-        if more_plausible(reread, suspect.vision_text) or agrees_reader:
+        if agrees_reader:
             replacements[suspect.node_path] = reread
             applied += 1
     if not replacements:

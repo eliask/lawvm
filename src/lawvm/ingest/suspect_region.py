@@ -31,10 +31,18 @@ the re-read still rides the convergence fixpoint + assurance gates.
 """
 from __future__ import annotations
 
+import hashlib
 import re
 from dataclasses import dataclass
+from enum import StrEnum
 from typing import List, Optional, Sequence, Tuple
 
+from lawvm.core.op_equivalence import (
+    DEFAULT_FOLD_PROFILE,
+    EncodingFold,
+    FoldProfile,
+    text_equivalence,
+)
 from lawvm.core.source_document.anchors import BBox
 
 # --------------------------------------------------------------------------- #
@@ -493,6 +501,126 @@ def more_plausible(candidate: str, incumbent: str) -> bool:
     cand_bad = len(lexical_implausibility(candidate))
     inc_bad = len(lexical_implausibility(incumbent))
     return cand_bad < inc_bad
+
+
+# --------------------------------------------------------------------------- #
+# Closed agree/verdict comparator — the SOUND result under the inert quotient. #
+# --------------------------------------------------------------------------- #
+#
+# The token-Jaccard signals above (:func:`cross_reader_disagrees` /
+# :func:`_token_agreement` / :func:`more_plausible`) are ROUTING heuristics: order and
+# multiplicity are discarded and they FAIL-OPEN on an empty side, so they can NEVER
+# certify agreement (``"shall not apply"`` and ``"shall apply"`` share a word set;
+# an empty read scores as "no disagreement"). Agreement is decided ONLY here, by the
+# audited non-masking fold quotient (:func:`~lawvm.core.op_equivalence.text_equivalence`
+# — the SAME equivalence ``fi_he_ir_compare`` payload typing and ``mineru_producer`` cell
+# verify already use), and the empty cases fail CLOSED (never agreement). The garble
+# signals are consulted here only to SEPARATE a caught false-exact (``CONTRADICTS``) from
+# an unresolved residual (``AMBIGUOUS``) — a routing distinction, never a certification.
+
+
+class AgreementVerdict(StrEnum):
+    """The CLOSED result of confronting an independent READER read with a CANDIDATE.
+
+    Totality-testable (mirrors the fold / escalation-kind inventory idiom): the
+    agree/verdict decision is exactly one of these — a bare ``agreed: bool`` conflated
+    ``SUPPORTS_EXACT`` with every non-disagreement (empty read, empty candidate, an
+    unresolved residual), which is precisely the unsoundness this type removes.
+    """
+
+    #: reader ≡ candidate under the inert-encoding quotient (:func:`text_equivalence`).
+    #: The ONLY verdict that means "corroborated"; ``equivalence_id`` names the fold set.
+    SUPPORTS_EXACT = "supports_exact"
+    #: reader materially disagrees AND is the strictly-less-implausible read → the
+    #: deterministic candidate was WRONG (a caught false-exact; the old ``verdict_changed``).
+    CONTRADICTS = "contradicts"
+    #: not exactly equal and not a clear contradiction — a residual to hand to
+    #: adjudication (local-LLM, then terminal image escalation). NOT agreement.
+    AMBIGUOUS = "ambiguous"
+    #: the reader produced no text (empty read): absence of a second read, NEVER agreement.
+    UNREADABLE = "unreadable"
+    #: there was no candidate to corroborate: fail CLOSED, NEVER agreement.
+    MISSING_CANDIDATE = "missing_candidate"
+
+
+def _fold_set_fingerprint() -> str:
+    """A stable id over the CLOSED :class:`~lawvm.core.op_equivalence.EncodingFold` vocab.
+
+    Any add/remove/rename of an inert fold class re-keys this fingerprint, so every
+    :class:`AgreementResult` mechanically records WHICH equivalence quotient certified it
+    (an equivalence-contract swap invalidates old ``SUPPORTS_EXACT`` receipts). Reuses the
+    closed fold vocabulary — it invents no comparator.
+    """
+    payload = "|".join(sorted(f.value for f in EncodingFold))
+    return f"foldset:{hashlib.sha256(payload.encode('utf-8')).hexdigest()[:16]}"
+
+
+#: The equivalence-contract fingerprint attached to every :class:`AgreementResult`.
+FOLD_SET_FINGERPRINT = _fold_set_fingerprint()
+
+
+@dataclass(frozen=True, slots=True)
+class AgreementResult:
+    """The closed agree/verdict decision plus the equivalence contract it was made under.
+
+    ``verdict`` is the closed :class:`AgreementVerdict`; ``equivalence_id`` is
+    :data:`FOLD_SET_FINGERPRINT` (the fold-set contract); ``folds`` is the inert-fold
+    audit trail from :func:`text_equivalence` (empty unless a fold had to fire to reach
+    equality). ``agreed`` is TRUE for ``SUPPORTS_EXACT`` and NOTHING ELSE — the whole
+    point of the type.
+    """
+
+    verdict: AgreementVerdict
+    equivalence_id: str
+    folds: Tuple[str, ...] = ()
+
+    @property
+    def agreed(self) -> bool:
+        return self.verdict is AgreementVerdict.SUPPORTS_EXACT
+
+    @property
+    def verdict_changed(self) -> bool:
+        return self.verdict is AgreementVerdict.CONTRADICTS
+
+    def to_json(self) -> dict[str, object]:
+        return {
+            "verdict": str(self.verdict),
+            "equivalence_id": self.equivalence_id,
+            "folds": list(self.folds),
+        }
+
+
+def classify_reads(
+    reader_text: str,
+    candidate_text: str,
+    *,
+    fold_profile: FoldProfile = DEFAULT_FOLD_PROFILE,
+) -> AgreementResult:
+    """The SOUND, closed agree/verdict decision for a READER read vs a CANDIDATE.
+
+    Fails CLOSED on the empty cases (neither is agreement): an empty candidate →
+    ``MISSING_CANDIDATE`` (there is nothing to corroborate), an empty reader →
+    ``UNREADABLE`` (absence of a second read is not a second read). Otherwise agreement
+    is decided ONLY by :func:`text_equivalence` (the audited non-masking fold quotient):
+    equal ⇒ ``SUPPORTS_EXACT`` with the fold audit trail. When the reads are not equal,
+    the token-Jaccard/lexical garble signals are used ONLY as a routing heuristic to
+    separate a caught false-exact (the reader is the strictly-less-implausible read ⇒
+    ``CONTRADICTS``) from an unresolved residual (``AMBIGUOUS``) — never to certify
+    agreement.
+    """
+    reader = reader_text or ""
+    candidate = candidate_text or ""
+    if not candidate.strip():
+        return AgreementResult(AgreementVerdict.MISSING_CANDIDATE, FOLD_SET_FINGERPRINT)
+    if not reader.strip():
+        return AgreementResult(AgreementVerdict.UNREADABLE, FOLD_SET_FINGERPRINT)
+    eq = text_equivalence(reader, candidate, fold_profile)
+    folds = tuple(str(f) for f in eq.folds)
+    if eq.equal:
+        return AgreementResult(AgreementVerdict.SUPPORTS_EXACT, FOLD_SET_FINGERPRINT, folds)
+    if more_plausible(reader, candidate):
+        return AgreementResult(AgreementVerdict.CONTRADICTS, FOLD_SET_FINGERPRINT, folds)
+    return AgreementResult(AgreementVerdict.AMBIGUOUS, FOLD_SET_FINGERPRINT, folds)
 
 
 # --------------------------------------------------------------------------- #

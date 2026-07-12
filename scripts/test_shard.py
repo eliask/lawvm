@@ -694,8 +694,9 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         # (render_region_crop content-addressed locator + typed raise), deterministic
         # suspect surfacing (cross-reader disagreement PRIMARY + lexical
         # implausibility SECONDARY, never on length alone), the gated re-read
-        # (more-plausible / cross-reader-agreement) replacing the leaf via the
-        # existing patch mechanism, zero-re-reads on a clean page, and determinism
+        # (≥2-independent cross-reader-agreement only — single-reader plausibility
+        # proposes, never certifies) replacing the leaf via the existing patch
+        # mechanism, zero-re-reads on a clean page, and determinism
         # (byte-identical simulacrum + JSON round-trip carrying the new rereads field).
         "test_ingest_reread.py",
         # Cold multi-line region reader + systemic pdfium lock (#250): the
@@ -764,6 +765,12 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         # an injected vision witness (agree/verdict-changed off the canonical
         # cross_reader_disagrees/more_plausible primitives). Ingest-carrier family.
         "test_corroboration.py",
+        # Corroboration SOUNDNESS (T0.5a/T0.5d): agreement decided by the audited
+        # non-masking fold quotient (classify_reads/text_equivalence), NOT a token-Jaccard
+        # floor — the negation-flip + empty-candidate false agreements are gone, replaced by
+        # a CLOSED AgreementVerdict; and the candidate-FREE BlindReadTask carrier proves the
+        # first read has no programmatic path to the candidate. Ingest-carrier family.
+        "test_corroboration_soundness.py",
         # Durable model-I/O side-channel log (env-gated append-only JSONL; images
         # stored as sha256/len metadata, never the blob). Ingest-carrier family.
         "test_ingest_model_io_log.py",
