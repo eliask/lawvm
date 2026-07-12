@@ -25,6 +25,7 @@ from lawvm.tools.fi_he_ir_compare import (
     _PDF_CONSEQUENTIAL_REPEAL,
     _PDF_OUT_OF_SCOPE_STATUTE,
     _PDF_PAYLOAD_CORROBORATED,
+    _PDF_PAYLOAD_WITNESS_DISAGREEMENT,
     HECompareResult,
     HEFlatOp,
     _asetusluonnos_region,
@@ -1555,13 +1556,18 @@ def test_multichar_disagreeing_reads_stays_mismatch() -> None:
 
 
 def test_multichar_genuine_pdf_xml_difference_survives_non_masking() -> None:
-    """(c) NON-MASKING: pixels genuinely differ from XML (P≠X) → after substitution STILL mismatch.
+    """(c) NON-MASKING: pixels genuinely differ from XML (P≠X) → after substitution STILL diverges.
 
     The PDF proposes a genuinely different word: its pixels show P="perimiseksi" (≠ the XML's
     X="perimisestä"), and the geom read garbled P as "periruiseksi". Both vision reads read P;
     reconciliation substitutes the garble toward P (the PIXELS) — NOT toward X. The op body then
-    holds P ≠ X, so the genuine difference SURVIVES as an honest payload_mismatch. It is corrected
-    toward the pixels, never the answer key — the substitute-toward-consensus non-masking proof.
+    holds P ≠ X, so the genuine difference SURVIVES. It is corrected toward the pixels, never the
+    answer key — the substitute-toward-consensus non-masking proof.
+
+    The frozen source reading was independently pixel-corroborated (Stage 1) yet still differs
+    from the reference (Stage 2): it is typed a ``payload_witness_disagreement`` — NOT graduated
+    to ``payload_corroborated`` (the reference does not select it), NOT the unadjudicated
+    ``payload_mismatch``, and NEVER dropped. The receipt records the confrontation.
     """
     xml_body = "Korvausoikeuden edellytykset perimisestä suoritetaan riittavan pitkasti vertailua varten"
     pdf_body = "Korvausoikeuden edellytykset periruiseksi suoritetaan riittavan pitkasti vertailua varten"
@@ -1575,10 +1581,117 @@ def test_multichar_genuine_pdf_xml_difference_survives_non_masking() -> None:
         vision_reader=lambda pending: page1,
         vision_reader_2=lambda pending: page2,
         vision_reader_2_lineage=TEXT_LAYER, vision_reader_2_prior=NO_PRIOR,
+        pdf_locator="akn/.../main.pdf",
+        witness_model="stub-vision", witness_prompt="transcribe",
     )
-    assert r.counts["payload_mismatch"] == 1  # the genuine PDF≠XML difference is NOT masked
+    # The genuine PDF≠XML difference is NOT masked, NOT graduated as corroborated, NOT dropped:
+    # it survives as a typed, independently-corroborated witness_disagreement.
+    assert r.counts.get("payload_mismatch", 0) == 0
     assert r.counts.get(_PDF_PAYLOAD_CORROBORATED, 0) == 0
+    assert r.counts[_PDF_PAYLOAD_WITNESS_DISAGREEMENT] == 1
+    assert r.corroborated == 0  # a disagreeing reading is not counted a graduated corroboration
+    assert not r.exact_equivalent  # it is a genuine typed divergence, never folded into exact
+    # The divergence is reported against the FROZEN pixel-corrected reading (P), which the
+    # pdf-side preview reflects (the raw garble survives only inside the substitution notation).
+    (dvg,) = [d for d in r.divergences if d.kind == _PDF_PAYLOAD_WITNESS_DISAGREEMENT]
+    assert "pdf='Korvausoikeuden edellytykset perimiseksi" in dvg.detail
+    # The confrontation is receipted (never silently dropped); the receipt's frozen source
+    # reading is the pixel-corrected body (P), NOT the raw geom garble.
+    assert len(r.payload_receipts) == 1
+    rcpt = r.payload_receipts[0]
+    assert rcpt.verdict_changed is True and rcpt.agreed is False
+    assert "perimiseksi" in rcpt.vision_read and "periruiseksi" not in rcpt.vision_read
+
+
+# --------------------------------------------------------------------------- #
+# TWO-STAGE source⊥reference split: the SOURCE reading graduates ONLY on           #
+# independent pixel-witness support (Stage 1); the XML reference is compared         #
+# SEPARATELY (Stage 2) and may NEVER select which source reading is accepted.        #
+# --------------------------------------------------------------------------- #
+
+
+def test_split_misread_coinciding_with_xml_not_graduated_without_independent_pair() -> None:
+    """(a) A read that HAPPENS to equal the XML but has NO independent-pair support → NOT graduated.
+
+    A LONE witness reads the (XML-correct) body; with only one independence class the Stage-1
+    reconcile makes no substitution, so no frozen source reading exists to compare. The op stays
+    an unadjudicated ``payload_mismatch`` — the coincidence of a single read with the reference
+    can never graduate it. Only independent pixel support (not agreement with the answer key)
+    graduates a source reading.
+    """
+    xml, pdf = _corrupt_font_he()
+    page = f"HE 99/2020 vp 5 {_SEC} {_XML_BODY5}"  # the single read equals the XML body
+    r = compare_he(
+        xml, pdf, he_year=2020, he_number=99,
+        vision_reader=lambda pending: page,  # one class → no independent-pair support
+        pdf_locator="akn/.../main.pdf",
+        witness_model="stub-vision", witness_prompt="transcribe",
+    )
+    assert r.counts["payload_mismatch"] == 1
+    assert r.counts.get(_PDF_PAYLOAD_CORROBORATED, 0) == 0
+    assert r.counts.get(_PDF_PAYLOAD_WITNESS_DISAGREEMENT, 0) == 0
     assert r.corroborated == 0
+
+
+def test_split_independent_pair_equal_to_xml_is_corroborated_and_agrees() -> None:
+    """(b) An independent-pair repair whose frozen reading EQUALS the XML → corroborated-and-agrees.
+
+    Stage 1 freezes a pixel-adjudicated source reading on genuine cross-class support; Stage 2
+    finds it equals the reference → a graduated ``payload_corroborated`` (with a receipt). Never
+    folded into the deterministic ``exact`` headline.
+    """
+    xml, pdf = _corrupt_font_he()
+    page = f"HE 99/2020 vp 5 {_SEC} {_XML_BODY5}"
+    r = compare_he(
+        xml, pdf, he_year=2020, he_number=99,
+        vision_reader=lambda pending: page,
+        vision_reader_2=lambda pending: page,
+        vision_reader_2_lineage=TEXT_LAYER, vision_reader_2_prior=NO_PRIOR,
+        pdf_locator="akn/.../main.pdf",
+        witness_model="stub-vision", witness_prompt="transcribe",
+    )
+    assert r.counts.get("payload_mismatch", 0) == 0
+    assert r.counts[_PDF_PAYLOAD_CORROBORATED] == 1
+    assert r.counts.get(_PDF_PAYLOAD_WITNESS_DISAGREEMENT, 0) == 0
+    assert r.corroborated == 1
+    assert not r.exact_equivalent
+    assert len(r.payload_receipts) == 1
+    assert r.payload_receipts[0].verdict_changed is True
+
+
+def test_split_independent_pair_unequal_to_xml_survives_as_witness_disagreement() -> None:
+    """(c) An independent-pair repair whose frozen reading still ≠ XML → typed, NOT dropped.
+
+    A single-char corrupt-font case where the PIXELS genuinely show P="Korvausaikeuden" (a body
+    the XML does not carry). Both independent reads read P; Stage 1 substitutes the garble toward
+    P (the pixels); Stage 2 finds P ≠ the XML → the divergence SURVIVES as a typed
+    ``payload_witness_disagreement`` (never dropped, never masked toward the XML, never counted a
+    graduated corroboration).
+    """
+    p = "Korvausaikeuden"  # what the PIXELS genuinely show — ≠ the XML's "Korvausoikeuden"
+    xml_body = _XML_BODY5
+    pdf_body = _PDF_BODY5  # geom garble "Karvausoikeuden" (o→a at index 1)
+    xml = _he_xml(_CLAUSE, bodies={"5": f"5 {_SEC} {xml_body}", "7": f"7 {_SEC} {_BODY7}"})
+    pdf = _pdf_page(_CLAUSE, body5=pdf_body, body7=_BODY7)
+    page1 = f"HE 99/2020 vp 5 {_SEC} " + pdf_body.replace("Karvausoikeuden", p)
+    page2 = f"5 {_SEC} " + pdf_body.replace("Karvausoikeuden", p) + " jäljempänä"
+    r = compare_he(
+        xml, pdf, he_year=2020, he_number=99,
+        vision_reader=lambda pending: page1,
+        vision_reader_2=lambda pending: page2,
+        vision_reader_2_lineage=TEXT_LAYER, vision_reader_2_prior=NO_PRIOR,
+        pdf_locator="akn/.../main.pdf",
+        witness_model="stub-vision", witness_prompt="transcribe",
+    )
+    assert r.counts.get("payload_mismatch", 0) == 0
+    assert r.counts.get(_PDF_PAYLOAD_CORROBORATED, 0) == 0
+    assert r.counts[_PDF_PAYLOAD_WITNESS_DISAGREEMENT] == 1
+    assert r.corroborated == 0
+    assert not r.exact_equivalent
+    (dvg,) = [d for d in r.divergences if d.kind == _PDF_PAYLOAD_WITNESS_DISAGREEMENT]
+    assert p in dvg.detail  # reflects the frozen pixel-corrected reading, not the answer key
+    assert len(r.payload_receipts) == 1
+    assert p in r.payload_receipts[0].vision_read
 
 
 # --------------------------------------------------------------------------- #

@@ -1318,6 +1318,18 @@ _PDF_CONSEQUENTIAL_REPEAL = "pdf_consequential_repeal"
 #: byte-reproducible free-lane count, ``corroborated`` is the vision-witness lift.
 _PDF_PAYLOAD_CORROBORATED = "payload_corroborated"
 
+#: A payload dimension whose SOURCE reading was independently pixel-corroborated (an
+#: :func:`~lawvm.ingest.text_layer_repair.reconcile_vision_tokens` substitution graduated on
+#: independent-pair support ALONE — never the XML) yet whose FROZEN reading STILL differs from
+#: the XML reference. This is the honest ``witness_disagreement`` outcome of the two-stage
+#: source⊥reference split: the pixels genuinely read a body the reference does not carry, so it
+#: is a real content difference (an ``oracle_suspect`` candidate), NOT a corrupt read to be
+#: masked and NOT a graduated corroboration. Typed DISTINCTLY from an unadjudicated
+#: ``payload_mismatch`` (whose source was never confronted) and from ``payload_corroborated``
+#: (source agrees with the reference); NEVER silently dropped. The reference selects neither the
+#: frozen source reading nor its typing — only whether it happens to agree.
+_PDF_PAYLOAD_WITNESS_DISAGREEMENT = "payload_witness_disagreement"
+
 #: The language/semantic-prior tag of THIS harness's readers. HE bodies are Finnish, so both
 #: the primary Qwen vision witness and a same-model second-scale read carry the Finnish LM
 #: prior — a semantic-prior misread (``Å``→``Ä``, expected-word hallucination) they SHARE, so
@@ -2289,13 +2301,15 @@ def diff_proposed_payloads(
     the page's vision transcription (via the content-addressed store — a warm HIT replays
     deterministically, a cold lookup returns empty and this is a no-op), that read is
     token-reconciled against the geom body by :func:`~lawvm.ingest.text_layer_repair.
-    reconcile_vision_tokens` (single-letter glyph substitutions ONLY, never reading the XML),
-    and the REPAIRED body is re-compared with :func:`text_equivalence`. ONLY if the repair
-    now reaches XML-equality is the op re-typed ``payload_corroborated`` (with a receipt);
-    otherwise the ORIGINAL ``payload_mismatch`` stands BYTE-IDENTICALLY. The reconcile can
-    never turn a matched body into a mismatch (the acceptance gate adopts a repair only when
-    it lands on equality), so the outcome is identical to applying the witness to every
-    comparable body — it is confined to residual-bearing bodies purely for efficiency.
+    reconcile_vision_tokens` (single-letter glyph substitutions ONLY, never reading the XML)
+    in TWO IRREVERSIBLE stages (source adjudication ⊥ reference comparison, see
+    :func:`_corroborate_payload`): Stage 1 FREEZES a pixel-adjudicated source reading decided
+    by independent-pair support ALONE; Stage 2 compares that frozen reading to the XML. Equal ⇒
+    ``payload_corroborated`` (source agrees with the reference); unequal ⇒ an independently
+    corroborated source reading that still differs from the reference survives as a typed
+    ``payload_witness_disagreement`` (never dropped). The reference NEVER selects which source
+    reading is frozen — only whether it happens to agree. When no witness reads the page (cold
+    store / offline) the byte-identical ``payload_mismatch`` stands.
     """
     out: list[OpDivergence] = []
     compared = deferred = skipped = corroborated = 0
@@ -2326,11 +2340,11 @@ def diff_proposed_payloads(
             continue
         # A residual payload_mismatch. Confront it with the independent vision witness (if
         # any): a CORRUPT-FONT text layer (garbled-but-legible glyphs) is reconciled against
-        # the rendered page's pixels. The reconcile + re-comparison NEVER consult the XML to
-        # DECIDE a substitution (only single-letter geom↔vision glyph confusions), so the
-        # recovery is label-independent; the XML is read only by the final equality check
-        # that already defines this stage's outcome.
-        rec = _corroborate_payload(
+        # the rendered page's pixels. The reconcile NEVER consults the XML to DECIDE a
+        # substitution (only single-letter geom↔vision glyph confusions on independent-pair
+        # support), so the frozen SOURCE reading is label-independent; the XML enters only in
+        # the SEPARATE downstream comparison that types the frozen reading agrees / disagrees.
+        outcome = _corroborate_payload(
             xml_text,
             pdf_text,
             vision_reader=vision_reader,
@@ -2343,10 +2357,15 @@ def diff_proposed_payloads(
             witness_prompt=witness_prompt,
             witness_model=witness_model,
         )
-        if rec is not None:
-            corroborated += 1
-            receipts.append(rec[1])
-            out.append(rec[0])
+        if outcome is not None:
+            # The source was pixel-adjudicated (Stage 1). Record the confrontation receipt and
+            # emit the Stage-2-typed divergence; only a reading that AGREES with the reference
+            # is counted a graduated corroboration (the survivor is a typed witness_disagreement,
+            # never dropped).
+            receipts.append(outcome.receipt)
+            out.append(outcome.divergence)
+            if outcome.agrees_with_reference:
+                corroborated += 1
             continue
         folds = ",".join(f.value for f in eq.folds) or "none"
         out.append(
@@ -2367,6 +2386,24 @@ def diff_proposed_payloads(
     )
 
 
+@dataclass(frozen=True, slots=True)
+class _PayloadWitnessOutcome:
+    """The outcome of confronting a residual ``payload_mismatch`` with the vision witness(es).
+
+    Emitted by :func:`_corroborate_payload` after its TWO IRREVERSIBLE stages (source
+    adjudication ⊥ reference comparison). ``divergence`` is the Stage-2-typed row and
+    ``receipt`` records the confrontation (never dropped). ``agrees_with_reference`` is the
+    Stage-2 verdict on the FROZEN source reading: ``True`` ⇒ the pixel-corroborated source
+    matches the XML (a graduated ``payload_corroborated``); ``False`` ⇒ it is independently
+    corroborated yet STILL differs from the XML (a typed ``payload_witness_disagreement``). The
+    reference never selected the frozen reading — only whether it happens to agree.
+    """
+
+    divergence: OpDivergence
+    receipt: CorroborationReceipt
+    agrees_with_reference: bool
+
+
 def _corroborate_payload(
     xml_text: str,
     pdf_text: str,
@@ -2380,26 +2417,40 @@ def _corroborate_payload(
     pdf_locator: str,
     witness_prompt: str,
     witness_model: str,
-) -> "Optional[tuple[OpDivergence, CorroborationReceipt]]":
-    """Try to reconcile a corrupt-font ``payload_mismatch`` via independent vision read(s).
+) -> "Optional[_PayloadWitnessOutcome]":
+    """Adjudicate a corrupt-font ``payload_mismatch`` via independent vision read(s).
 
-    Returns ``(payload_corroborated divergence, receipt)`` iff a vision witness is present,
-    reads the op body's page, and its token-reconciliation of the geom body reaches
-    XML-EQUALITY; otherwise ``None`` (the caller keeps the byte-identical ``payload_mismatch``).
-    The vision witness is confronted through the reused
+    TWO IRREVERSIBLE STAGES keep SOURCE adjudication ⊥ REFERENCE comparison, so the XML can
+    never *select* which source reading is accepted — graduation of the source reading rests on
+    independent pixel-witness support ALONE:
+
+    * **Stage 1 — source adjudication (NO reference in scope).**
+      :func:`~lawvm.ingest.text_layer_repair.reconcile_vision_tokens` reconciles the geom body
+      against the witnesses and FREEZES a pixel-adjudicated source reading. Each glyph
+      substitution graduates only when the agreeing witnesses are INDEPENDENT on BOTH axes
+      (different lineage AND not a shared language prior); the XML is NOT passed in and plays no
+      part in this decision. The primary witness is Qwen vision with the harness's Finnish prior
+      (:data:`_FI_LM_PRIOR`); the SECOND reader declares its own ``vision_reader_2_lineage`` and
+      ``vision_reader_2_prior`` (both default to the SAME Qwen/Finnish signature — a second
+      render scale, which is CORRELATED and therefore does NOT corroborate). Support needs a
+      genuinely decorrelated second reader: a distinct lineage (``text_layer`` / OCR / MinerU)
+      carrying a DIFFERENT or ABSENT language prior. With no independent-pair support the
+      reconcile leaves the body byte-identical and this returns ``None`` (the caller keeps the
+      byte-identical ``payload_mismatch``).
+
+    * **Stage 2 — reference comparison (separate, downstream).** The FROZEN source reading is
+      compared to the XML with :func:`text_equivalence`. EQUAL ⇒ a ``payload_corroborated`` row
+      (the corroborated source matches the reference). UNEQUAL ⇒ a ``payload_witness_disagreement``
+      row: an independently corroborated source reading that still differs from the reference (a
+      genuine content difference / ``witness_disagreement``), reported against the FROZEN
+      (pixel-corrected) reading — never dropped, never masked toward the XML.
+
+    Returns ``None`` iff no witness is present or reads the page, or the reconcile found no
+    independent-pair support (byte-identical free / cold lane); otherwise a
+    :class:`_PayloadWitnessOutcome`. The witness is confronted through the reused
     :class:`~lawvm.ingest.corroboration.EscalationPending` seam (``PAYLOAD_DISPUTE``); the
-    substitutions are decided WITHOUT the XML by :func:`~lawvm.ingest.text_layer_repair.
-    reconcile_vision_tokens`, which GRADUATES a glyph substitution only when the agreeing
-    witnesses are INDEPENDENT on BOTH axes (different lineage AND not a shared language prior).
-    The primary witness is Qwen vision with the harness's Finnish prior (:data:`_FI_LM_PRIOR`);
-    the SECOND reader declares its own ``vision_reader_2_lineage`` and ``vision_reader_2_prior``
-    (both default to the SAME Qwen/Finnish signature — a second render scale, which is
-    CORRELATED and therefore does NOT corroborate). Reaching graduation needs a genuinely
-    decorrelated second reader: a distinct lineage (``text_layer`` / OCR / MinerU) carrying a
-    DIFFERENT or ABSENT language prior (a Swedish-primary OCR / parallel-text leg, or a
-    deterministic no-prior extraction). The emitted receipt RECORDS the confrontation
-    (``verdict_changed`` — the geom candidate was a corrupt read the witnesses corrected); it
-    is a candidate, not a certification.
+    emitted receipt RECORDS the confrontation (``verdict_changed`` — the geom candidate was a
+    corrupt read the witnesses corrected) and is a candidate, not a certification.
     """
     if vision_reader is None:
         return None
@@ -2416,37 +2467,29 @@ def _corroborate_payload(
         return None  # cold store / witness could not read the page → no-op (byte-identical)
     # The primary read is Qwen vision with the harness's Finnish LM prior. A second reader adds
     # its declared (lineage, prior); a same-signature second scale is CORRELATED and never
-    # corroborates. Graduation needs a reader independent on BOTH axes (see the module doc).
+    # corroborates. Support needs a reader independent on BOTH axes (see the module doc).
     witnesses = [VisionWitness(vision_text, QWEN_VISION, _FI_LM_PRIOR)]
     vision_text_2 = vision_reader_2(pending) if vision_reader_2 is not None else None
     if vision_text_2 and vision_text_2.strip():
         witnesses.append(
             VisionWitness(vision_text_2, vision_reader_2_lineage, vision_reader_2_prior)
         )
+    # ---- Stage 1: SOURCE adjudication (the XML is NOT in scope of this decision) -------------
     rec = reconcile_vision_tokens(pdf_text, witnesses)
     if not rec.changed:
-        return None
-    if text_equivalence(xml_text, rec.repaired_text).residual:
-        return None  # the reconcile did not reach XML-equality → keep the payload_mismatch
+        return None  # no independent-pair support → no frozen source repair (byte-identical)
+    frozen_source = rec.repaired_text  # FROZEN pixel-adjudicated source reading
+    # ---- Stage 2: REFERENCE comparison (separate) — decides agrees / disagrees, not the read --
+    eq = text_equivalence(xml_text, frozen_source)
+    agrees_with_reference = not eq.residual
     subs = ", ".join(f"{s.geom_token}→{s.vision_token}" for s in rec.substitutions)
     classes = sorted({c for s in rec.substitutions for c in s.corroborating_lineages})
     reads = f"cross-class vision corroboration ({'+'.join(classes)})"
-    divergence = OpDivergence(
-        kind=_PDF_PAYLOAD_CORROBORATED,
-        target_ref=target_ref,
-        xml_op=None,
-        pdf_op=None,
-        detail=(
-            f"corrupt-font geom body reconciled to XML-equality by {reads} "
-            f"({len(rec.substitutions)} glyph substitution(s): {subs}) — "
-            "vision-corroborated, NOT deterministic-exact"
-        ),
-    )
     receipt = CorroborationReceipt(
         unit_id=he_id,
         kind=EscalationKind.PAYLOAD_DISPUTE,
         candidate=pdf_text,
-        vision_read=rec.repaired_text,
+        vision_read=frozen_source,
         agreed=False,
         verdict_changed=True,
         region=f"{pdf_locator}#{target_ref}",
@@ -2454,7 +2497,36 @@ def _corroborate_payload(
             witness_prompt=witness_prompt, witness_model=witness_model
         ),
     )
-    return divergence, receipt
+    if agrees_with_reference:
+        divergence = OpDivergence(
+            kind=_PDF_PAYLOAD_CORROBORATED,
+            target_ref=target_ref,
+            xml_op=None,
+            pdf_op=None,
+            detail=(
+                f"corrupt-font geom body reconciled to XML-equality by {reads} "
+                f"({len(rec.substitutions)} glyph substitution(s): {subs}) — "
+                "vision-corroborated, NOT deterministic-exact"
+            ),
+        )
+        return _PayloadWitnessOutcome(divergence, receipt, agrees_with_reference=True)
+    # Independently pixel-corroborated, yet the FROZEN source reading STILL differs from the XML:
+    # a genuine content difference (witness_disagreement), reported against the corrected reading
+    # (the reference did not select or discard it). Typed distinctly and NEVER dropped.
+    folds = ",".join(f.value for f in eq.folds) or "none"
+    divergence = OpDivergence(
+        kind=_PDF_PAYLOAD_WITNESS_DISAGREEMENT,
+        target_ref=target_ref,
+        xml_op=None,
+        pdf_op=None,
+        detail=(
+            f"independently pixel-corroborated source reading still differs from XML "
+            f"(witness_disagreement via {reads}, {len(rec.substitutions)} glyph "
+            f"substitution(s): {subs}; folds fired: {folds}); "
+            f"xml={_payload_preview(eq.left_canon)!r} pdf={_payload_preview(eq.right_canon)!r}"
+        ),
+    )
+    return _PayloadWitnessOutcome(divergence, receipt, agrees_with_reference=False)
 
 
 # --------------------------------------------------------------------------- #
@@ -3327,6 +3399,7 @@ _KIND_GLYPH = {
     _PDF_OUT_OF_SCOPE_STATUTE: "≈",
     _PDF_CONSEQUENTIAL_REPEAL: "≈",
     _PDF_PAYLOAD_CORROBORATED: "✓",
+    _PDF_PAYLOAD_WITNESS_DISAGREEMENT: "≠",
 }
 
 
@@ -3355,6 +3428,7 @@ def _print_result(result: HECompareResult) -> None:
         f"op_extra_in_pdf={c['op_extra_in_pdf']}  kind_mismatch={c['kind_mismatch']}  "
         f"payload_mismatch={c['payload_mismatch']}  "
         f"payload_corroborated={c.get(_PDF_PAYLOAD_CORROBORATED, 0)}  "
+        f"payload_witness_disagreement={c.get(_PDF_PAYLOAD_WITNESS_DISAGREEMENT, 0)}  "
         f"pdf_out_of_scope_statute={c.get(_PDF_OUT_OF_SCOPE_STATUTE, 0)}  "
         f"pdf_consequential_repeal={c.get(_PDF_CONSEQUENTIAL_REPEAL, 0)}"
     )
@@ -3379,6 +3453,8 @@ def _print_result(result: HECompareResult) -> None:
         elif d.kind == "payload_mismatch":
             print(f"  {g} {d.target_ref:<28} {d.detail}")
         elif d.kind == _PDF_PAYLOAD_CORROBORATED:
+            print(f"  {g} {d.target_ref:<28} {d.detail}")
+        elif d.kind == _PDF_PAYLOAD_WITNESS_DISAGREEMENT:
             print(f"  {g} {d.target_ref:<28} {d.detail}")
         else:
             print(f"  {g} {d.target_ref:<28} xml={d.xml_op}  pdf={d.pdf_op}")
