@@ -771,6 +771,12 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         # a CLOSED AgreementVerdict; and the candidate-FREE BlindReadTask carrier proves the
         # first read has no programmatic path to the candidate. Ingest-carrier family.
         "test_corroboration_soundness.py",
+        # Deterministic PDF semantic-split screen (ingest.source_semantic_split): types a
+        # scan+hidden-OCR SANDWICH (visible content = image XObject; text layer = render-
+        # invisible OCR objects) so the untrusted OCR text layer is never silently read as
+        # the document's own glyphs. Hermetic synthetic sandwich/clean/logo signatures +
+        
+        "test_source_semantic_split.py",
         # Durable model-I/O side-channel log (env-gated append-only JSONL; images
         # stored as sha256/len metadata, never the blob). Ingest-carrier family.
         "test_ingest_model_io_log.py",

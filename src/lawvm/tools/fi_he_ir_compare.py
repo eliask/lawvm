@@ -95,6 +95,10 @@ from lawvm.ingest.corroboration import (
 )
 from lawvm.ingest.llm_backends.prompt_fingerprint import prompt_fingerprint
 from lawvm.ingest.page_elements import dehyphenate
+from lawvm.ingest.source_semantic_split import (
+    SemanticSplitFinding,
+    detect_semantic_split,
+)
 from lawvm.ingest.suspect_region import (
     garble_reason,
     is_pervasively_garbled,
@@ -144,9 +148,12 @@ _BENIGN_NONCOMPARED_STATUSES = (
 )
 
 #: ESCALATION-PENDING strata: a first-class VISION re-read candidate. The deterministic
-#: free lane cannot read the layer; typed as an escalation candidate, NOT benign and NOT
+#: free lane cannot TRUST the layer; typed as an escalation candidate, NOT benign and NOT
 #: a silent raw return. UN-ACCOUNTED in the aggregate until a vision re-read resolves it.
-_ESCALATION_PENDING_STATUSES = ("garble_suspect",)
+#: ``garble_suspect`` = a corrupt-font / broken-CMap read; ``source_semantic_split`` = a
+#: scan+hidden-OCR sandwich whose text layer is itself an unverified OCR pass. Both need an
+#: independent vision witness before the read may be trusted.
+_ESCALATION_PENDING_STATUSES = ("garble_suspect", "source_semantic_split")
 
 #: PATHOLOGY / deferred strata: a potential reader/source defect or a resource deferral
 #: surfaced for adjudication — a no-clause read whose CAUSE is now typed (the split of
@@ -205,6 +212,32 @@ class HEReadGarbledError(HEIrCompareError):
         #: The pervasively-garbled read (the deterministic candidate a vision witness
         #: corroborates); empty when the raw layer was not retained.
         self.garbled_text = garbled_text
+
+
+class HESemanticSplitError(HEIrCompareError):
+    """The PDF is a scan+hidden-OCR SANDWICH: its visible content is a page raster and its
+    "text layer" is a bank of render-invisible OCR text objects.
+
+    Raised at the read boundary (:func:`he_pdf_reading_text`) when the deterministic
+    semantic-split screen (:func:`~lawvm.ingest.source_semantic_split.detect_semantic_split`)
+    types the doc a sandwich — BEFORE the dense (but untrustworthy) text layer is returned as
+    if it were the document's own glyphs. The extracted text layer is itself an OCR pass
+    (HE 91/1998: OCR ``Karvaus`` for the raster ``Korvaus``), so it must NOT be silently
+    trusted. :func:`compare_he_from_farchive` catches it and types the HE
+    ``source_semantic_split`` — a first-class VISION re-read escalation candidate, alongside
+    ``garble_suspect``. Carries the typed :class:`~lawvm.ingest.source_semantic_split.\
+SemanticSplitFinding` (with the OCR text layer's language prior — an ``lm_prior``, NEVER
+    ``no_prior``) and the raw OCR text layer as the candidate a vision witness is later
+    confronted against (the CORROBORATE edge — see :func:`_maybe_corroborate`).
+    """
+
+    def __init__(self, finding: "SemanticSplitFinding", *, text_layer: str = "") -> None:
+        super().__init__(finding.evidence)
+        #: The typed semantic-split finding (kind, page, evidence, the OCR prior tag).
+        self.finding = finding
+        #: The extracted (untrusted OCR) text layer — the deterministic candidate a vision
+        #: witness corroborates; empty when the raw layer was not retained.
+        self.text_layer = text_layer
 
 
 class HEReaderUnavailableError(HEIrCompareError):
@@ -2927,6 +2960,18 @@ def he_pdf_reading_text(
     if not data:
         raise HEIrCompareError(f"fi-he-ir-compare: HE main.pdf not found: {pdf_locator}")
     text_layer = _pdfium_text_layer(data, max_pages)
+    # SEMANTIC-SPLIT SCREEN (before trusting the text layer): a scan+hidden-OCR SANDWICH
+    # (visible content is a page raster; the "text layer" is render-invisible OCR text —
+    # HE 91/1998) yields a DENSE but UNTRUSTWORTHY layer that would sail through the length
+    # gate below and be returned as if it were the document's own glyphs. Type it instead:
+    # the extracted layer is itself an OCR pass, so tag its language prior (an ``lm_prior``,
+    # NOT ``no_prior``) and route it to the vision/escalation lane. We do NOT attempt the
+    # full vision re-read here — the point is to STOP silently trusting the sandwich layer.
+    split = detect_semantic_split(data)
+    if split is not None:
+        raise HESemanticSplitError(
+            replace(split, text_layer_prior=_FI_LM_PRIOR), text_layer=text_layer
+        )
     if len(re.sub(r"\s+", "", text_layer)) >= _TEXT_LAYER_MIN_CHARS:
         # A DENSE text layer is not automatically a CLEAN one: a corrupt-font / broken-
         # CMap layer emits >400 control-code / PUA glyphs and would pass the length gate,
@@ -2951,11 +2996,19 @@ def he_pdf_reading_text(
 
 
 #: FI-local map from an escalation-pending STATUS to its jurisdiction-neutral
-#: :class:`~lawvm.ingest.corroboration.EscalationKind`. Only ``garble_suspect`` is
-#: escalation-pending in the HE lane today (mirrors ``_ESCALATION_PENDING_STATUSES``);
-#: a new escalation status must register its kind here (kept 1:1 with that tuple).
+#: :class:`~lawvm.ingest.corroboration.EscalationKind` (mirrors ``_ESCALATION_PENDING_
+#: STATUSES``; a new escalation status must register its kind here, kept 1:1 with that
+#: tuple). Both HE escalation statuses share the ``GARBLE_READ`` resolution edge: the
+#: corroborate mechanism is identical — confront the deterministic (untrusted) text
+#: candidate with an INDEPENDENT blind vision witness before it may be trusted or
+#: superseded. ``source_semantic_split``'s candidate is a hidden-OCR text layer (plausible
+#: prose, but an unverified OCR pass), not a control-code garble, but it needs exactly that
+#: same blind vision re-read; the honest *status* string keeps the two strata distinct in
+#: the corpus census. (A dedicated ``EscalationKind`` is a corroboration.py change deferred
+#: to a later wave.)
 _ESCALATION_STATUS_TO_KIND: dict[str, EscalationKind] = {
     "garble_suspect": EscalationKind.GARBLE_READ,
+    "source_semantic_split": EscalationKind.GARBLE_READ,
 }
 
 
@@ -3066,6 +3119,32 @@ def compare_he_from_farchive(
         # ``error`` (a non-compared status an aggregate would read as clean). Absence of a
         # witness must never read as absence of divergence.
         raise
+    except HESemanticSplitError as exc:
+        # The PDF is a scan+hidden-OCR SANDWICH: the dense text layer is an unverified OCR
+        # pass, NOT the document's own glyphs. Type it a first-class VISION re-read
+        # escalation candidate (``source_semantic_split``) — honestly un-certified, NEVER
+        # silently trusted. The OCR text layer's language prior is an ``lm_prior`` (not
+        # ``no_prior``) — recorded in the detail so a downstream witness set never treats
+        # this OCR layer as prior-free. An injected vision witness confronts it (the OCR text
+        # layer is the candidate) via the CORROBORATE edge.
+        split_result = HECompareResult(
+            hid,
+            branch_id,
+            "source_semantic_split",
+            (),
+            0,
+            0,
+            f"{exc.finding.evidence}; text-layer prior={exc.finding.text_layer_prior} "
+            "(OCR pass — tagged with a language prior, NOT no_prior)",
+        )
+        return _maybe_corroborate(
+            split_result,
+            vision_reader=vision_reader,
+            candidate_text=exc.text_layer,
+            region=base + "main.pdf",
+            witness_prompt=witness_prompt,
+            witness_model=witness_model,
+        )
     except HEReadGarbledError as exc:
         # The PDF text layer is pervasively garbled (corrupt font / broken CMap). Type it
         # a first-class VISION re-read escalation candidate — un-accounted, NEVER a benign
