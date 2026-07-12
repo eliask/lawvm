@@ -1248,7 +1248,7 @@ def all_entries_from_farchive(
     :class:`StatuteNameEntry` at a time.  It reads a single statute's XML blob,
     extracts only the title + enactment date, and DISCARDS the blob before moving
     on, so peak memory stays at one statute's XML regardless of corpus size (the
-    WSL2 memory ceiling is real — the corpus is ~60k statutes / multi-GB).
+    local Linux environment memory ceiling is real — the corpus is ~60k statutes / multi-GB).
 
     Temporal bounds (HONEST, never fabricated):
 

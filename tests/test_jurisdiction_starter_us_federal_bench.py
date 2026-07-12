@@ -443,7 +443,7 @@ def _canonical_archive_available() -> bool:
 
 
 # Worker count for the parallelized real-corpus bench. Bounded so the test stays well
-# under the WSL2 memory ceiling (each worker holds an open farchive handle).
+# under the local Linux environment memory ceiling (each worker holds an open farchive handle).
 _BENCH_TEST_WORKERS = min(8, (os.cpu_count() or 2))
 
 # Opt-in: run the WHOLE corpus through the SERIAL runner in one process (historical

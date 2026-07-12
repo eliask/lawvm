@@ -101,6 +101,9 @@ from lawvm.ingest.suspect_region import (
     is_read_garbled,
 )
 from lawvm.ingest.text_layer_repair import (
+    QWEN_VISION,
+    VisionWitness,
+    lm_prior,
     reconcile_vision_tokens,
     repair_glyph_substitution,
 )
@@ -1315,6 +1318,14 @@ _PDF_CONSEQUENTIAL_REPEAL = "pdf_consequential_repeal"
 #: byte-reproducible free-lane count, ``corroborated`` is the vision-witness lift.
 _PDF_PAYLOAD_CORROBORATED = "payload_corroborated"
 
+#: The language/semantic-prior tag of THIS harness's readers. HE bodies are Finnish, so both
+#: the primary Qwen vision witness and a same-model second-scale read carry the Finnish LM
+#: prior — a semantic-prior misread (``Å``→``Ä``, expected-word hallucination) they SHARE, so
+#: they never corroborate each other. A decorrelating second witness must carry a DIFFERENT
+#: (or absent) prior (a Swedish-primary OCR / parallel-text leg, or a deterministic no-prior
+#: extraction). See :mod:`lawvm.ingest.text_layer_repair` (the two independence axes).
+_FI_LM_PRIOR = lm_prior("fin")
+
 #: A bill-TITLE head word ("Laki …" / "Laiksi …" / "Laeiksi …"): the case-sensitive
 #: NOMINATIVE heading word that opens every numbered bill. Kept as spaced string literals
 #: (not a regex) — the same flat-census discipline as :data:`_ENACTMENT_FORMULA` /
@@ -2225,6 +2236,8 @@ def diff_proposed_payloads(
     *,
     vision_reader: "Optional[VisionReader]" = None,
     vision_reader_2: "Optional[VisionReader]" = None,
+    vision_reader_2_lineage: str = QWEN_VISION,
+    vision_reader_2_prior: str = _FI_LM_PRIOR,
     he_id: str = "",
     pdf_locator: str = "",
     witness_prompt: str = "",
@@ -2294,6 +2307,8 @@ def diff_proposed_payloads(
             pdf_text,
             vision_reader=vision_reader,
             vision_reader_2=vision_reader_2,
+            vision_reader_2_lineage=vision_reader_2_lineage,
+            vision_reader_2_prior=vision_reader_2_prior,
             he_id=he_id,
             target_ref=op.target_ref,
             pdf_locator=pdf_locator,
@@ -2330,6 +2345,8 @@ def _corroborate_payload(
     *,
     vision_reader: "Optional[VisionReader]",
     vision_reader_2: "Optional[VisionReader]" = None,
+    vision_reader_2_lineage: str = QWEN_VISION,
+    vision_reader_2_prior: str = _FI_LM_PRIOR,
     he_id: str,
     target_ref: str,
     pdf_locator: str,
@@ -2343,11 +2360,18 @@ def _corroborate_payload(
     XML-EQUALITY; otherwise ``None`` (the caller keeps the byte-identical ``payload_mismatch``).
     The vision witness is confronted through the reused
     :class:`~lawvm.ingest.corroboration.EscalationPending` seam (``PAYLOAD_DISPUTE``); the
-    substitutions are decided WITHOUT the XML (single-letter glyph confusions off the first
-    read, plus — when a SECOND independent reader is supplied — multi-character corrupt-font
-    confusions where BOTH reads AGREE on the pixel-consensus token). The emitted receipt
-    RECORDS the confrontation (``verdict_changed`` — the deterministic geom candidate was a
-    corrupt read the vision witness corrected); it is a candidate, not a certification.
+    substitutions are decided WITHOUT the XML by :func:`~lawvm.ingest.text_layer_repair.
+    reconcile_vision_tokens`, which GRADUATES a glyph substitution only when the agreeing
+    witnesses are INDEPENDENT on BOTH axes (different lineage AND not a shared language prior).
+    The primary witness is Qwen vision with the harness's Finnish prior (:data:`_FI_LM_PRIOR`);
+    the SECOND reader declares its own ``vision_reader_2_lineage`` and ``vision_reader_2_prior``
+    (both default to the SAME Qwen/Finnish signature — a second render scale, which is
+    CORRELATED and therefore does NOT corroborate). Reaching graduation needs a genuinely
+    decorrelated second reader: a distinct lineage (``text_layer`` / OCR / MinerU) carrying a
+    DIFFERENT or ABSENT language prior (a Swedish-primary OCR / parallel-text leg, or a
+    deterministic no-prior extraction). The emitted receipt RECORDS the confrontation
+    (``verdict_changed`` — the geom candidate was a corrupt read the witnesses corrected); it
+    is a candidate, not a certification.
     """
     if vision_reader is None:
         return None
@@ -2362,16 +2386,23 @@ def _corroborate_payload(
     vision_text = vision_reader(pending) or ""
     if not vision_text.strip():
         return None  # cold store / witness could not read the page → no-op (byte-identical)
-    # A SECOND independent read (a different render scale / blind prompt) enables the
-    # multi-character pixel-consensus gate; ``None`` keeps the single-letter-only behaviour.
+    # The primary read is Qwen vision with the harness's Finnish LM prior. A second reader adds
+    # its declared (lineage, prior); a same-signature second scale is CORRELATED and never
+    # corroborates. Graduation needs a reader independent on BOTH axes (see the module doc).
+    witnesses = [VisionWitness(vision_text, QWEN_VISION, _FI_LM_PRIOR)]
     vision_text_2 = vision_reader_2(pending) if vision_reader_2 is not None else None
-    rec = reconcile_vision_tokens(pdf_text, vision_text, vision_text_2=vision_text_2)
+    if vision_text_2 and vision_text_2.strip():
+        witnesses.append(
+            VisionWitness(vision_text_2, vision_reader_2_lineage, vision_reader_2_prior)
+        )
+    rec = reconcile_vision_tokens(pdf_text, witnesses)
     if not rec.changed:
         return None
     if text_equivalence(xml_text, rec.repaired_text).residual:
         return None  # the reconcile did not reach XML-equality → keep the payload_mismatch
     subs = ", ".join(f"{s.geom_token}→{s.vision_token}" for s in rec.substitutions)
-    reads = "two independent vision reads (pixel consensus)" if vision_text_2 else "an independent vision read"
+    classes = sorted({c for s in rec.substitutions for c in s.corroborating_lineages})
+    reads = f"cross-class vision corroboration ({'+'.join(classes)})"
     divergence = OpDivergence(
         kind=_PDF_PAYLOAD_CORROBORATED,
         target_ref=target_ref,
@@ -2526,6 +2557,8 @@ def compare_he(
     classify_fn: "Optional[Callable[[str], object]]" = None,
     vision_reader: "Optional[VisionReader]" = None,
     vision_reader_2: "Optional[VisionReader]" = None,
+    vision_reader_2_lineage: str = QWEN_VISION,
+    vision_reader_2_prior: str = _FI_LM_PRIOR,
     pdf_locator: str = "",
     witness_prompt: str = "",
     witness_model: str = "",
@@ -2569,7 +2602,9 @@ def compare_he(
     # SAME ``_parse_one_clause`` and EXACT-diff them against the trusted XML.
     result = _compare_pdf_witness(
         xml_bytes, reading_text, xml_flat, hid, branch_id, classify_fn, aggressive=False,
-        vision_reader=vision_reader, vision_reader_2=vision_reader_2, pdf_locator=pdf_locator,
+        vision_reader=vision_reader, vision_reader_2=vision_reader_2,
+        vision_reader_2_lineage=vision_reader_2_lineage,
+        vision_reader_2_prior=vision_reader_2_prior, pdf_locator=pdf_locator,
         witness_prompt=witness_prompt, witness_model=witness_model,
     )
     # Retry the reading-fidelity recoveries only for a RECOVERABLE no-clause cause (a
@@ -2579,7 +2614,9 @@ def compare_he(
     if result.compare_status in _PDF_NO_CLAUSE_RETRYABLE:
         recovered = _compare_pdf_witness(
             xml_bytes, reading_text, xml_flat, hid, branch_id, classify_fn, aggressive=True,
-            vision_reader=vision_reader, vision_reader_2=vision_reader_2, pdf_locator=pdf_locator,
+            vision_reader=vision_reader, vision_reader_2=vision_reader_2,
+            vision_reader_2_lineage=vision_reader_2_lineage,
+            vision_reader_2_prior=vision_reader_2_prior, pdf_locator=pdf_locator,
             witness_prompt=witness_prompt, witness_model=witness_model,
         )
         if recovered.compare_status == "compared":
@@ -2645,6 +2682,8 @@ def _compare_pdf_witness(
     aggressive: bool,
     vision_reader: "Optional[VisionReader]" = None,
     vision_reader_2: "Optional[VisionReader]" = None,
+    vision_reader_2_lineage: str = QWEN_VISION,
+    vision_reader_2_prior: str = _FI_LM_PRIOR,
     pdf_locator: str = "",
     witness_prompt: str = "",
     witness_model: str = "",
@@ -2691,6 +2730,8 @@ def _compare_pdf_witness(
     payload = diff_proposed_payloads(
         xml_bodies, pdf_bodies, matched_ops,
         vision_reader=vision_reader, vision_reader_2=vision_reader_2,
+        vision_reader_2_lineage=vision_reader_2_lineage,
+        vision_reader_2_prior=vision_reader_2_prior,
         he_id=hid, pdf_locator=pdf_locator,
         witness_prompt=witness_prompt, witness_model=witness_model,
     )
@@ -2867,6 +2908,8 @@ def compare_he_from_farchive(
     classify_fn: "Optional[Callable[[str], object]]" = None,
     vision_reader: "Optional[VisionReader]" = None,
     vision_reader_2: "Optional[VisionReader]" = None,
+    vision_reader_2_lineage: str = QWEN_VISION,
+    vision_reader_2_prior: str = _FI_LM_PRIOR,
     witness_prompt: str = "",
     witness_model: str = "",
 ) -> HECompareResult:
@@ -2957,6 +3000,8 @@ def compare_he_from_farchive(
         classify_fn=classify_fn,
         vision_reader=vision_reader,
         vision_reader_2=vision_reader_2,
+        vision_reader_2_lineage=vision_reader_2_lineage,
+        vision_reader_2_prior=vision_reader_2_prior,
         pdf_locator=base + "main.pdf",
         witness_prompt=witness_prompt,
         witness_model=witness_model,
@@ -3024,13 +3069,16 @@ _VISION_TRANSCRIBE_SYSTEM = (
 )
 #: Raster scale for the page render (folded into the store fingerprint).
 _VISION_RENDER_SCALE = 2.5
-#: A SECOND, independent raster scale for the multi-character pixel-consensus payload gate
-#: (Gate B in :mod:`lawvm.ingest.text_layer_repair`). A build of
-#: :func:`make_he_page_vision_reader` at this scale yields a genuinely INDEPENDENT second
-#: read (a different rasterization the model transcribes blind), whose store fingerprint
-#: differs (the scale is folded in) so both reads are frozen separately. The multi-char gate
-#: substitutes a garbled geom token ONLY when the two independent reads AGREE — two coincident
-#: identical misreads across different scales being the vanishingly-unlikely masking hole.
+#: A SECOND raster scale for the same Qwen transcriber. NOTE: a second render scale is the
+#: SAME producer lineage (:data:`~lawvm.ingest.text_layer_repair.QWEN_VISION`) — the vision
+#: calibration proved a semantic-prior misread (``Å``→``Ä``, expected-word hallucination) is
+#: INPUT-INVARIANT, so two scales agree on the SAME wrong byte. It therefore does NOT satisfy
+#: the reconcile's independence bar on its own; a build at this scale is a warm/diagnostic
+#: second read, but genuine graduation needs a witness independent on BOTH axes — a DISTINCT
+#: lineage AND a different/absent language prior (a Swedish-primary OCR / parallel-text leg, or
+#: a deterministic no-prior extraction), passed via ``vision_reader_2_lineage`` +
+#: ``vision_reader_2_prior``. A same-Finnish-prior reader of a different lineage still shares
+#: the ``Å``→``Ä`` semantic error and does NOT corroborate.
 _VISION_RENDER_SCALE_2 = 3.3
 
 
@@ -3194,6 +3242,9 @@ def make_he_page_vision_reader(
             pdf_bytes, digest, page_texts = _load(pending.region)
         except Exception:
             return ""  # a missing/unreadable PDF is not a corroboration (never fabricate one)
+        # BLIND contract: candidate_text is used ONLY to LOCATE the body's page (deterministic,
+        # PDF-side) — it is NEVER passed to the model. The transcribe below sees only the
+        # rendered PIXELS + a fixed prompt (no echo-anchoring). See the VisionReader contract.
         page = _locate_body_page(page_texts, pending.candidate_text)
         if page < 0:
             return ""

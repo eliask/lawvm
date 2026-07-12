@@ -86,7 +86,7 @@ def test_workers_capped_to_max(monkeypatch: pytest.MonkeyPatch) -> None:
     """An over-large --workers must clamp to MAX_WORKERS at pool creation.
 
     Each worker holds a full corpus store, so the cap bounds resident memory
-    under the WSL2 ceiling. We assert the cap by observing the max_workers
+    under the local Linux environment ceiling. We assert the cap by observing the max_workers
     handed to the executor, and that output is still corpus-ordered.
     """
     seen: List[int] = []

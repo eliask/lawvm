@@ -23,7 +23,7 @@ Test shape:
     ~40,000 (the sum of per-root buckets, never the whole cache).
 
     The ceiling catches order-of-magnitude regressions; it is loose enough
-    to absorb CI/WSL2 jitter but tight enough that a revert to whole-cache
+    to absorb CI/local Linux environment jitter but tight enough that a revert to whole-cache
     scanning blows it ~5–10×.
 """
 from __future__ import annotations

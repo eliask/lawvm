@@ -17,6 +17,7 @@ Covers:
 """
 from __future__ import annotations
 
+from lawvm.ingest.text_layer_repair import NO_PRIOR, TEXT_LAYER
 from lawvm.tools.fi_he_ir_compare import (
     _PDF_BODY_VOIMAANTULO_RE,
     _PDF_COMMENCEMENT_HEAD_RE,
@@ -1326,18 +1327,23 @@ def test_payload_mismatch_without_reader_is_open_defect() -> None:
     assert r.counts.get(_PDF_PAYLOAD_CORROBORATED, 0) == 0
 
 
-def test_payload_corroborated_when_vision_recovers_glyph() -> None:
-    """(a) A stub vision witness reads the correct token → op moves payload_mismatch → corroborated.
+def test_payload_corroborated_by_cross_class_witnesses() -> None:
+    """(a) A qwen witness + an INDEPENDENT (distinct-lineage, no-prior) witness reading the correct
+    token → op moves payload_mismatch → corroborated.
 
-    Crucially, the recovery is NEVER folded into the deterministic ``exact`` headline: the HE
-    stays non-exact (``payload_corroborated`` is a typed, separately-bucketed candidate).
+    Two independence axes must both be broken: the second reader is a ``text_layer`` lineage
+    with ``NO_PRIOR`` (a deterministic extraction), so its agreement with the qwen read is
+    genuine corroboration. The recovery is NEVER folded into the deterministic ``exact``
+    headline — ``payload_corroborated`` is a typed, separately-bucketed candidate.
     """
     xml, pdf = _corrupt_font_he()
-    # The witness returns an INDEPENDENT page read (furniture + heading + the CORRECT body).
+    # Two INDEPENDENT page reads (furniture + heading + the CORRECT body), distinct classes.
     page = f"HE 99/2020 vp 5 {_SEC} {_XML_BODY5}"
     r = compare_he(
         xml, pdf, he_year=2020, he_number=99,
         vision_reader=lambda pending: page,
+        vision_reader_2=lambda pending: page,
+        vision_reader_2_lineage=TEXT_LAYER, vision_reader_2_prior=NO_PRIOR,
         pdf_locator="akn/.../main.pdf",
         witness_model="stub-vision", witness_prompt="transcribe",
     )
@@ -1349,6 +1355,40 @@ def test_payload_corroborated_when_vision_recovers_glyph() -> None:
     rcpt = r.payload_receipts[0]
     assert rcpt.verdict_changed is True and rcpt.agreed is False
     assert rcpt.witness_fingerprint  # fingerprinted (prompt+model)
+
+
+def test_payload_single_qwen_witness_does_not_graduate() -> None:
+    """A LONE qwen witness (one independence class) is a candidate, not corroboration → mismatch.
+
+    The shipped single-witness blind-trust is closed: one read never graduates, however
+    correct — the op stays an honest open ``payload_mismatch``.
+    """
+    xml, pdf = _corrupt_font_he()
+    page = f"HE 99/2020 vp 5 {_SEC} {_XML_BODY5}"
+    r = compare_he(
+        xml, pdf, he_year=2020, he_number=99,
+        vision_reader=lambda pending: page,  # a single class cannot corroborate
+    )
+    assert r.counts["payload_mismatch"] == 1
+    assert r.counts.get(_PDF_PAYLOAD_CORROBORATED, 0) == 0
+    assert r.corroborated == 0
+
+
+def test_payload_two_same_lineage_qwen_reads_do_not_graduate() -> None:
+    """THE shipped bug closed: two SAME-LINEAGE qwen reads (different scales) never corroborate.
+
+    Both readers default to the qwen/Finnish signature (a shared, input-invariant semantic
+    prior), so their agreement is a correlated coincidence — the op stays ``payload_mismatch``.
+    """
+    xml, pdf = _corrupt_font_he()
+    page = f"HE 99/2020 vp 5 {_SEC} {_XML_BODY5}"
+    r = compare_he(
+        xml, pdf, he_year=2020, he_number=99,
+        vision_reader=lambda pending: page,
+        vision_reader_2=lambda pending: page,  # default qwen/fin lineage+prior → correlated
+    )
+    assert r.counts["payload_mismatch"] == 1
+    assert r.corroborated == 0
 
 
 def test_payload_stays_mismatch_when_vision_agrees_with_geom() -> None:
@@ -1379,9 +1419,10 @@ def test_payload_stays_mismatch_when_vision_silent() -> None:
 
 
 # --------------------------------------------------------------------------- #
-# MULTI-CHARACTER corrupt-font payload corroboration (Gate B): a WHOLE-cluster   #
-# garble the single-letter gate cannot touch, recovered ONLY when TWO INDEPENDENT #
-# vision reads AGREE on the pixel-consensus token — never a lexicon, never the XML. #
+# MULTI-CHARACTER corrupt-font payload corroboration: a WHOLE-cluster garble the  #
+# single-letter shape cannot touch, recovered ONLY when a genuinely INDEPENDENT    #
+# pair (distinct lineage AND not a shared language prior) AGREE on the token —     #
+# never a lexicon, never the XML.                                                  #
 # --------------------------------------------------------------------------- #
 
 # op-5 body: the geom read garbles "perimisestä" as the MULTI-char "periruisestä"
@@ -1397,16 +1438,17 @@ def _multichar_corrupt_font_he():
     return xml, pdf
 
 
-def test_multichar_payload_corroborated_by_two_agreeing_reads() -> None:
-    """(a) TWO independent reads AGREE on the multi-char token → payload_corroborated (NOT exact)."""
+def test_multichar_payload_corroborated_by_cross_class_reads() -> None:
+    """(a) An INDEPENDENT pair AGREE on the multi-char token → payload_corroborated (NOT exact)."""
     xml, pdf = _multichar_corrupt_font_he()
-    # Two INDEPENDENT page reads (different render scale) — both read the intended word.
+    # A qwen read + an independent text_layer/NO_PRIOR read — both read the intended word.
     page1 = f"HE 99/2020 vp 5 {_SEC} {_XML_BODY5_MC}"
     page2 = f"5 {_SEC} {_XML_BODY5_MC} jäljempänä säädetään"
     r = compare_he(
         xml, pdf, he_year=2020, he_number=99,
         vision_reader=lambda pending: page1,
         vision_reader_2=lambda pending: page2,
+        vision_reader_2_lineage=TEXT_LAYER, vision_reader_2_prior=NO_PRIOR,
         pdf_locator="akn/.../main.pdf",
         witness_model="stub-vision", witness_prompt="transcribe",
     )
@@ -1418,8 +1460,22 @@ def test_multichar_payload_corroborated_by_two_agreeing_reads() -> None:
     assert rcpt.verdict_changed is True and rcpt.agreed is False
 
 
+def test_multichar_same_lineage_two_reads_stays_mismatch() -> None:
+    """Two SAME-LINEAGE qwen reads agreeing on the multi-char token do NOT corroborate."""
+    xml, pdf = _multichar_corrupt_font_he()
+    page1 = f"HE 99/2020 vp 5 {_SEC} {_XML_BODY5_MC}"
+    page2 = f"5 {_SEC} {_XML_BODY5_MC} jäljempänä säädetään"
+    r = compare_he(
+        xml, pdf, he_year=2020, he_number=99,
+        vision_reader=lambda pending: page1,
+        vision_reader_2=lambda pending: page2,  # default qwen/fin → correlated, no graduation
+    )
+    assert r.counts["payload_mismatch"] == 1
+    assert r.corroborated == 0
+
+
 def test_multichar_single_reader_stays_mismatch() -> None:
-    """(d) Only ONE witness (no ``vision_reader_2``) → Gate B never fires → open payload_mismatch."""
+    """(d) Only ONE witness → no independent pair → open payload_mismatch."""
     xml, pdf = _multichar_corrupt_font_he()
     page1 = f"HE 99/2020 vp 5 {_SEC} {_XML_BODY5_MC}"
     r = compare_he(
@@ -1431,7 +1487,7 @@ def test_multichar_single_reader_stays_mismatch() -> None:
 
 
 def test_multichar_disagreeing_reads_stays_mismatch() -> None:
-    """(b) The two reads DISAGREE with each other → uncertain → stays payload_mismatch."""
+    """(b) The independent reads DISAGREE with each other → uncertain → stays payload_mismatch."""
     xml, pdf = _multichar_corrupt_font_he()
     page1 = f"HE 99/2020 vp 5 {_SEC} {_XML_BODY5_MC}"  # reads "perimisestä"
     page2 = f"5 {_SEC} " + _XML_BODY5_MC.replace("perimisestä", "perinnöstä")  # reads differently
@@ -1439,6 +1495,7 @@ def test_multichar_disagreeing_reads_stays_mismatch() -> None:
         xml, pdf, he_year=2020, he_number=99,
         vision_reader=lambda pending: page1,
         vision_reader_2=lambda pending: page2,
+        vision_reader_2_lineage=TEXT_LAYER, vision_reader_2_prior=NO_PRIOR,
     )
     assert r.counts["payload_mismatch"] == 1
     assert r.corroborated == 0
@@ -1464,6 +1521,7 @@ def test_multichar_genuine_pdf_xml_difference_survives_non_masking() -> None:
         xml, pdf, he_year=2020, he_number=99,
         vision_reader=lambda pending: page1,
         vision_reader_2=lambda pending: page2,
+        vision_reader_2_lineage=TEXT_LAYER, vision_reader_2_prior=NO_PRIOR,
     )
     assert r.counts["payload_mismatch"] == 1  # the genuine PDF≠XML difference is NOT masked
     assert r.counts.get(_PDF_PAYLOAD_CORROBORATED, 0) == 0

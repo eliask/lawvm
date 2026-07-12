@@ -6,7 +6,7 @@ Without this, workers forked from a killed parent survive as orphans.
 
 Also provides :func:`open_farchive_immutable` — a shared helper for parallel
 bench workers that need a concurrent-safe read-only Farchive handle.  See its
-docstring for the WSL2 / ``immutable=1`` rationale.
+docstring for the local Linux environment / ``immutable=1`` rationale.
 """
 from __future__ import annotations
 
@@ -33,7 +33,7 @@ def open_farchive_immutable(db_path: Path) -> Any:
     the file (and any WAL) cannot change under it, so it maps the main database
     file directly and never touches ``-wal``/``-shm``.
 
-    This matters for concurrent parallel readers on WSL2: when many worker
+    This matters for concurrent parallel readers on local Linux environment: when many worker
     processes open the same multi-gigabyte archive simultaneously, ``mode=ro``
     opens race on the shared ``-shm`` mapping and surface
     ``sqlite3.OperationalError: disk I/O error`` (and read-WRITE opens surface

@@ -202,7 +202,6 @@ After the gate is green, report (never just "tests pass"): the **gate result** (
 
 **Conflict precedence.** Explicit user instructions control task scope and priorities — but they do NOT authorize silent legal-state mutation. Binding notes and specs control LawVM semantics unless the user explicitly asks to redesign or supersede them. A note marked binding, or an in-session user instruction, stays binding until the user supersedes it.
 
-**Repo map.** `src/lawvm/core/` is the shared core module (IR/`LegalAddress`, tree ops, timeline/PIT, canonical op-effect carriers, migration/lineage, finding/evidence contracts); reserve "kernel" for a small trusted checker, not the whole directory. `src/lawvm/finland/`, `estonia/`, `uk_legislation/`, `norway/`, `sweden/`, `eu/`, `us_federal/` are the jurisdiction frontends (acquisition → adjudication, per §2.3). `src/lawvm/tools/` is the CLI and debug surface. `notes/` is live tracked architecture/specs (this file's pointers); `notes_internal/` is gitignored work-layer. `jurisdiction_starter/` is the contract-first path for a new frontend — do not copy Finland blindly.
 
 **Read before non-trivial work or after a compaction:** `README.md`, `notes/SPEC_INDEX.md`, `notes/LAWVM_STACK_MAP.md` (the actual current pipeline), `notes/IMPLEMENTATION_DIVERGENCE_LEDGER.md` (target-vs-impl gaps + active work queue + known red shards), and the spec(s) for the subsystem you are touching. Current specs are the authority; historical handoffs and dated case studies are not part of the source tree.
 

@@ -511,7 +511,7 @@ def _canonical_archive_available() -> bool:
 _FULL_CORPUS_SERIAL = os.environ.get("LAWVM_US_FULL_CORPUS_TEST") == "1"
 
 # Worker count for the parallelized real-corpus ledger build. Bounded so the test
-# stays well under the WSL2 memory ceiling (each worker holds an open farchive handle).
+# stays well under the local Linux environment memory ceiling (each worker holds an open farchive handle).
 _SPEC_LEDGER_TEST_WORKERS = min(8, (os.cpu_count() or 2))
 
 

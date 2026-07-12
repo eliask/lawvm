@@ -544,7 +544,7 @@ def export_projections(
         import os
         workers = os.cpu_count() or 1
     # Clamp to 8 even for an explicit --workers: each worker holds a corpus
-    # store, so the cap bounds resident memory under the WSL2 ceiling.
+    # store, so the cap bounds resident memory under the local Linux environment ceiling.
     workers = max(1, min(workers, 8))
 
     if workers > 1:

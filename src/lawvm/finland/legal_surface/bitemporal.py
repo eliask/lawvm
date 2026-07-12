@@ -133,7 +133,7 @@ __all__ = [
 # -------------------------------------
 # A materialized IRNode tree can be large (a fully-amended code is a deep tree).
 # An unbounded cache would, on a full-corpus run, retain one tree per distinct
-# (statute, as_of) and could blow the WSL2 memory ceiling. So the cache is a
+# (statute, as_of) and could blow the local Linux environment memory ceiling. So the cache is a
 # bounded LRU (``OrderedDict``, default cap 512 entries): on overflow the
 # least-recently-used entry is evicted. The cap trades worst-case memory for a
 # small chance of re-replaying an evicted target later. With low cardinality of

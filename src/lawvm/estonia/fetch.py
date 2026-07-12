@@ -256,7 +256,7 @@ def open_rt_archive_immutable(db_path: Optional[Path] = None) -> Any:
 
     Thin wrapper around :func:`lawvm.tools._worker_pool.open_farchive_immutable`
     that fills in the EE default path when ``db_path`` is omitted.  See that
-    function's docstring for the full WSL2 / ``immutable=1`` rationale.
+    function's docstring for the full local Linux environment / ``immutable=1`` rationale.
 
     Use ONLY for read-only consumers such as parallel bench workers — never for
     acquisition paths that write to the archive.

@@ -222,7 +222,7 @@ pytest_add_cli_args = ["-o", "addopts=", "-p", "no:xdist", "--tb=line"]
 
 [tool.pytest.ini_options]
 # -n 4: use 4 parallel workers via pytest-xdist.
-# Benchmark on 16-core WSL2 (1550 real tests + 100k corpus-gated skips):
+# Benchmark on 16-core local Linux environment (1550 real tests + 100k corpus-gated skips):
 #   single-core: ~83s for real tests alone, ~129s full suite
 #   -n 4:        ~62s for real tests alone, ~175s full suite
 #   -n 8:        ~50s for real tests alone

@@ -474,7 +474,7 @@ def _score_one_pair_worker(item: tuple[str, str, str]) -> _BenchResult:
     # open performs (which surfaced ``unable to open database file`` under
     # concurrency) AND the ``-wal``/``-shm`` mapping that a plain ``mode=ro``
     # open still performs (which surfaced ``disk I/O error`` under concurrency on
-    # WSL2). Each worker gets an independent immutable snapshot of the shared
+    # local Linux environment). Each worker gets an independent immutable snapshot of the shared
     # ~12 GB archive with no shared write state (#210).
     archive = open_rt_archive_immutable(Path(_WORKER_DB_PATH))
     try:
@@ -505,7 +505,7 @@ def _run_bench(
         # the driver opened the archive read-WRITE (the historical default for an
         # existing path), leaving that connection live keeps the ``-wal``/``-shm``
         # sidecar mapped, which is exactly what makes the concurrent worker reads
-        # fail with ``disk I/O error`` on WSL2. Closing it first lets every worker
+        # fail with ``disk I/O error`` on local Linux environment. Closing it first lets every worker
         # map the main database file cleanly (#210). Safe because the sequential
         # fallback below is the only branch that still uses ``archive``.
         close = getattr(archive, "close", None)
@@ -913,7 +913,7 @@ def main(args) -> None:
     # a read-WRITE ``journal_mode=WAL`` connection — a live writer connection
     # leaves the ``-wal``/``-shm`` sidecars mapped, which is what makes the
     # concurrent immutable worker opens fail (``unable to open database file`` /
-    # ``disk I/O error``) on WSL2. Mirrors _run_single_statute's read-only open
+    # ``disk I/O error``) on local Linux environment. Mirrors _run_single_statute's read-only open
     # (#210).
     archive = open_rt_archive(db_path, readonly=True)
     if use_csv:

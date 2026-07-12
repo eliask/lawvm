@@ -6,7 +6,7 @@ This is the US sibling of :mod:`lawvm.tools.spec_ledger`'s FI/UK/EE adapters and
 ``build_ledger`` -> ``SpecLedger``) and turns the US dry-run bench surface into a
 per-rule discovered-spec ledger.
 
-Frame (see ``notes_internal/SPEC_DISCOVERY_DESIGN.md``): the US dry-run kernel
+Frame: the US dry-run kernel
 reverse-engineers the *unwritten rules of US amendment law* by composing a window's
 classified amendatory ops onto each before-edition section and comparing against the
 published USC after-edition (the oracle). Each per-section outcome is a **named,
@@ -362,7 +362,7 @@ def build_us_spec_ledger(
 
 # Pool-size ceiling, matching the bench parallel path: each worker holds an open
 # farchive handle and replays one window at a time, bounding resident memory under
-# the WSL2 ceiling regardless of host core count or an over-large explicit value.
+# the local Linux environment ceiling regardless of host core count or an over-large explicit value.
 US_SPEC_LEDGER_MAX_WORKERS = 16
 
 _WORKER_STORE: UsArchiveReader | None = None

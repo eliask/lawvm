@@ -62,7 +62,7 @@ from __future__ import annotations
 import difflib
 import re
 from dataclasses import dataclass
-from typing import Callable, Optional, Tuple
+from typing import Callable, Optional, Sequence, Tuple
 
 from lawvm.ingest.suspect_region import more_plausible
 
@@ -70,8 +70,85 @@ __all__ = [
     "repair_glyph_substitution",
     "TokenSubstitution",
     "ReconcileResult",
+    "VisionWitness",
     "reconcile_vision_tokens",
+    "QWEN_VISION",
+    "TEXT_LAYER",
+    "PARALLEL_TEXT",
+    "MINERU",
+    "ocr_lineage",
+    "NO_PRIOR",
+    "LM_PRIOR_UNKNOWN",
+    "lm_prior",
 ]
+
+# --------------------------------------------------------------------------- #
+# Independence AXES — two agreeing reads corroborate only if BOTH are decorrelated.
+# --------------------------------------------------------------------------- #
+#
+# Two reads corroborate a byte only if they are INDEPENDENT — their errors uncorrelated.
+# There are TWO correlated-error axes, and a corroborating pair must break BOTH:
+#
+#   (1) PRODUCER LINEAGE — the model family / CMap / extractor. Two reads from the SAME
+#       lineage share its glyph-level errors: the calibration proved the SAME Qwen model at
+#       two render scales makes the SAME ``Å``→``Ä`` semantic misread and "agrees" with
+#       itself. Decorrelated by a DIFFERENT lineage class.
+#   (2) LANGUAGE / SEMANTIC PRIOR — the language model an engine reads THROUGH. A
+#       semantic-prior error (``Å``→``Ä``, expected-word hallucination) is shared by ANY
+#       reader that carries the SAME language prior, EVEN across different lineages: a
+#       Tesseract ``fin`` LSTM and a Qwen ``fin`` VLM are different lineages but BOTH
+#       "correct" ``Å`` to the expected Finnish ``Ä``. Lineage-independence alone does NOT
+#       break this. Decorrelated only by a DIFFERENT (or ABSENT) language prior — a Swedish-
+#       primary OCR that reads ``Å`` natively, a Swedish parallel-text witness, or a
+#       deterministic embedded-font extraction that carries NO language model at all.
+#
+# So a substitution graduates only when the agreeing witnesses contain a PAIR that differs
+# in lineage AND does not share the same non-null language prior. Each witness carries both
+# a ``lineage`` and a ``prior``; the gate counts a genuinely-independent pair, never witnesses.
+#
+# CAVEAT for the caller (tag honestly): a "text layer" leg is NOT automatically prior-free.
+# A scanned/slop-OCR sandwich (e.g. HE 91/1998: a page image plus render-invisible OCR text
+# objects) has a text layer that is ITSELF an OCR pass carrying a language prior — it must be
+# tagged with that prior (an ``lm_prior``), NOT :data:`NO_PRIOR`. Only a genuine embedded-font
+# extraction (no OCR) is :data:`NO_PRIOR`.
+
+# --- producer-lineage classes (axis 1) ---
+QWEN_VISION = "qwen_vision"  # any Qwen-family vision transcribe (ANY render scale / blind prompt)
+TEXT_LAYER = "text_layer"  # an embedded PDF text layer (a DIFFERENT CMap / extractor than geom)
+PARALLEL_TEXT = "parallel_text"  # an independently-sourced parallel/plain-text rendering
+MINERU = "mineru"  # a MinerU (or other distinct-lineage) document producer
+
+# --- language/semantic-prior tags (axis 2) ---
+#: A deterministic reader that carries NO language model (a genuine embedded-font text
+#: extraction) — it cannot share a semantic prior, so it decorrelates axis 2 by construction.
+NO_PRIOR = "no_prior"
+#: An unspecified language-model prior. The CONSERVATIVE default for a VisionWitness: two
+#: ``unknown`` priors are treated as POSSIBLY the SAME prior (they do not corroborate across
+#: lineages), so a caller must DECLARE a distinct/absent prior to reach graduation — the
+#: mechanism never assumes prior-independence it was not told about.
+LM_PRIOR_UNKNOWN = "lm_prior:unknown"
+
+
+def ocr_lineage(engine: str) -> str:
+    """The producer-lineage class for an OCR engine (``ocr_<engine>`` — e.g. ``ocr_tesseract``).
+
+    A per-engine tag so two DIFFERENT OCR engines count as two lineage classes, while two runs
+    of the SAME engine (however configured) collapse to one class. NOTE: lineage alone is NOT
+    independence — tag the engine's language ``prior`` too (a ``fin`` LSTM shares the Finnish
+    semantic prior with a ``fin`` VLM despite the different lineage).
+    """
+    return f"ocr_{engine}"
+
+
+def lm_prior(lang: str) -> str:
+    """The language/semantic-prior tag for a reader that reads THROUGH a ``lang`` model.
+
+    Two readers sharing this exact tag share that language's semantic prior (``Å``→``Ä`` and
+    expected-word hallucinations) and therefore do NOT decorrelate axis 2, however different
+    their lineages. Use a DIFFERENT language (``lm_prior("swe")``) or :data:`NO_PRIOR` for the
+    decorrelating leg.
+    """
+    return f"lm_prior:{lang}"
 
 
 def repair_glyph_substitution(
@@ -130,63 +207,94 @@ def repair_glyph_substitution(
 # ``fi_he_ir_compare`` and the store in ``recovered_text_store``).
 #
 # PRECISION-FIRST / NON-MASKING is the binding constraint. A false substitution that
-# could hide a genuine PDF-vs-XML difference is FORBIDDEN. There are TWO gates, each
-# non-masking by its own structural argument; a caller enables the second by passing a
-# second independent read.
+# could hide a genuine PDF-vs-XML difference is FORBIDDEN. A substitution GRADUATES (is
+# applied and offered to the caller as a ``corroborated`` candidate) ONLY when it clears
+# BOTH a SHAPE guard AND a CROSS-CLASS INDEPENDENCE guard.
 #
-# GATE A — SINGLE-LETTER glyph confusion (one vision read; the shipped behaviour, kept
-# byte-identical). A geom↔vision disagreement is repaired only when:
-#   (A1) AGREEMENT PRESERVES. Substitution happens ONLY where the reads DISAGREE at a
-#        token (an isolated 1:1 REPLACE opcode). Where they agree, the geom token is
-#        byte-identical — a genuine difference the pixels corroborate is never touched.
-#   (A2) SINGLE-LETTER GLYPH SHAPE. The two tokens are the SAME length and differ in
-#        EXACTLY ONE position, a LETTER in both (a font mapping one glyph to another).
-#        A different word, a multi-character corruption, or a digit is left untouched.
-#   (A3) NON-WORSENING. The vision token is not strictly LESS plausible than the geom
-#        token (``not more_plausible(geom, vision)``) — a degenerate MISREAD is rejected.
+# SHAPE guard (which disagreements are even eligible). A geom↔witness disagreement at a
+# token is eligible only when:
+#   (S1) AGREEMENT PRESERVES. It is an isolated 1:1 REPLACE opcode — the reads disagree at
+#        exactly that token. Where they agree, the geom token is byte-identical (a genuine
+#        difference the witnesses corroborate is never touched).
+#   (S2) It is EITHER a SINGLE-LETTER glyph confusion (same length, one differing LETTER
+#        position — a font mapping one glyph to another) that is NON-WORSENING
+#        (``not more_plausible(geom, repl)`` — a degenerate misread is rejected), OR a
+#        MULTI-CHARACTER corrupt-font cluster (``periruisestä`` for ``perimisestä``,
+#        ``työttömyyskassaha`` for ``työttömyyskassalta``) of HIGH char-similarity
+#        (:func:`_high_char_similarity`), so the replacement is a corrupt READ of the SAME
+#        underlying word, not a wholesale different token.
+# The replacement is always WHAT THE WITNESSES SHOW — never a lexicon "valid word" and
+# NEVER anything derived from the XML answer key. It is non-masking BY CONSTRUCTION: if the
+# witnesses genuinely show word P (≠ the XML's X), we substitute P and the op body still
+# holds P ≠ X — the genuine difference SURVIVES.
 #
-# GATE B — MULTI-CHARACTER corrupt-font confusion (requires TWO independent reads). A
-# broken CMap can map a whole cluster of glyphs (``periruisestä`` for ``perimisestä``,
-# ``työttömyyskassaha`` for ``työttömyyskassalta``) — legible, so ``suspect_region`` never
-# fires, and NOT a single-letter shape, so Gate A cannot touch it. We correct the geom
-# token to WHAT THE PIXELS SHOW (the vision reads), NEVER to a lexicon "valid word" and
-# NEVER to anything derived from the XML answer key. It is non-masking BY CONSTRUCTION:
-# if the pixels genuinely show word P (≠ the XML's X), the vision reads P, we substitute
-# P, and the op body still holds P ≠ X — the genuine difference SURVIVES (we corrected
-# toward the pixels, not the answer key). The ONE residual hole is a vision MISREAD of P
-# landing exactly on X; it is closed by requiring TWO INDEPENDENT reads to AGREE on the
-# replacement (two independent misreads coinciding on X is vanishingly unlikely — the
-# goal's "≥2 independent readers agree" corroboration standard). A geom token is replaced
-# only when ALL hold:
-#   (B1) an isolated 1:1 REPLACE opcode vs BOTH reads (agreement preserves, as A1);
-#   (B2) the two independent reads AGREE on the replacement token (consensus), the reads
-#        being independent via a DIFFERENT render scale (and/or a second blind prompt);
-#   (B3) HIGH char-similarity between the geom token and the consensus token
-#        (:func:`_high_char_similarity` — a bounded difflib ratio), so the replacement is
-#        a corrupt READ of the SAME underlying word, not a wholesale different token.
-#   The replacement is the CONSENSUS vision token — never anything read from the XML.
-# This is language-, script- and jurisdiction-agnostic: it uses only pixel consensus and
-# a generic character-similarity bound, no dictionary / morphology / lexicon oracle.
+# INDEPENDENCE guard (the corroboration standard — the correctness fix). The ONE residual
+# masking hole is a witness MISREAD landing exactly on the wrong token. A correlated second
+# read does NOT close it, on EITHER axis: (1) a second read from the SAME lineage (the Qwen
+# model at two scales agrees with itself on the wrong byte); AND (2) a read of a DIFFERENT
+# lineage that carries the SAME language prior (a ``fin`` OCR and a ``fin`` VLM both "correct"
+# ``Å`` to the expected Finnish ``Ä``). So a substitution graduates only when the witnesses
+# proposing the SAME replacement contain a genuinely INDEPENDENT PAIR (see :func:`_independent_
+# pair`): two witnesses that differ in LINEAGE and do not share the same non-null language
+# PRIOR.
+#   (C1) among the witnesses proposing the SAME replacement, seek an independent pair;
+#   (C2) graduate (apply + offer as ``corroborated``) iff one exists;
+#   (C3) a proposal backed only by correlated witnesses (same lineage, or a shared language
+#        prior) — however many — does NOT graduate; it is recorded as a weaker
+#        ``same_lineage_flags`` entry and the geom token is left BYTE-IDENTICAL.
+# This is script- and jurisdiction-agnostic: it uses only the two independence axes and a
+# generic character-similarity bound, no dictionary / morphology / lexicon oracle.
 #
-# For BOTH gates the CALLER additionally never folds a reconciled body into the
-# deterministic ``exact`` headline — a vision recovery is a SEPARATELY-bucketed, receipted
-# ``corroborated`` candidate, not a certification.
+# The CALLER additionally never folds a reconciled body into the deterministic ``exact``
+# headline — a graduated recovery is a SEPARATELY-bucketed, receipted ``corroborated``
+# candidate, not a certification.
+
+
+@dataclass(frozen=True, slots=True)
+class VisionWitness:
+    """One independent read of a rendered region, TAGGED on BOTH independence axes.
+
+    ``text`` is the read; ``lineage`` is its producer class (axis 1 — :data:`QWEN_VISION`
+    (the default), :data:`TEXT_LAYER`, :data:`PARALLEL_TEXT`, :data:`MINERU`, or
+    :func:`ocr_lineage`); ``prior`` is its language/semantic prior (axis 2 —
+    :data:`LM_PRIOR_UNKNOWN` (the conservative default), :data:`NO_PRIOR`, or
+    :func:`lm_prior`). Two witnesses corroborate a byte only when they differ in LINEAGE AND
+    do not share the SAME non-null language prior — two same-lineage reads (any scale/prompt)
+    OR two same-language-prior reads (even of different lineages, e.g. a ``fin`` OCR and a
+    ``fin`` VLM) are correlated and can never graduate a substitution on their own.
+    """
+
+    text: str
+    lineage: str = QWEN_VISION
+    prior: str = LM_PRIOR_UNKNOWN
 
 
 @dataclass(frozen=True, slots=True)
 class TokenSubstitution:
-    """One adopted glyph-confusion substitution (geom token → vision token)."""
+    """One glyph-confusion substitution candidate (geom token → witness token).
+
+    ``corroborating_lineages`` are the DISTINCT independence classes that agreed on the
+    replacement: ``len(...) >= 2`` for every GRADUATED substitution (the cross-class
+    corroboration standard), a single class for a ``same_lineage_flags`` entry that did NOT
+    graduate.
+    """
 
     geom_token: str
     vision_token: str
+    corroborating_lineages: Tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
 class ReconcileResult:
-    """The outcome of reconciling a geom span against an independent vision read."""
+    """The outcome of reconciling a geom span against independent, lineage-typed witnesses."""
 
     repaired_text: str
     substitutions: Tuple[TokenSubstitution, ...]
+    #: Shape-admissible proposals that AGREED only WITHIN a single independence class (e.g.
+    #: two same-lineage Qwen reads at different scales) — recorded for telemetry but NOT
+    #: applied and NOT graduated to a ``corroborated`` substitution (they fail the
+    #: cross-class independence guard). ``repaired_text`` leaves these tokens byte-identical.
+    same_lineage_flags: Tuple[TokenSubstitution, ...] = ()
 
     @property
     def changed(self) -> bool:
@@ -195,8 +303,8 @@ class ReconcileResult:
 
 _TOKEN_RE = re.compile(r"\S+")
 
-#: The MULTI-CHARACTER consensus gate's (Gate B) character-similarity floor: the geom
-#: token and the two-read CONSENSUS token must share at least this difflib ratio (2·M/T
+#: The MULTI-CHARACTER shape guard's character-similarity floor: the geom token and a
+#: proposed replacement token must share at least this difflib ratio (2·M/T
 #: over matched characters M and total length T) to be adopted. A corrupt-font READ of a
 #: word preserves nearly all of it (``periruisestä``↔``perimisestä`` ≈ 0.87,
 #: ``työttömyyskassaha``↔``työttömyyskassalta`` ≈ 0.91), while a wholesale DIFFERENT word of
@@ -209,7 +317,7 @@ _MULTICHAR_SIMILARITY_MIN = 0.75
 
 
 def _high_char_similarity(geom_tok: str, vision_tok: str) -> bool:
-    """Is the two-read consensus token a corrupt READ of the geom token (Gate B3)?
+    """Is the proposed replacement token a corrupt READ of the geom token (multi-char shape)?
 
     A bounded character-level :class:`difflib.SequenceMatcher` ratio ≥
     :data:`_MULTICHAR_SIMILARITY_MIN` — high enough that only a corrupt reading of the SAME
@@ -230,7 +338,8 @@ def _candidate_replacements(
 
     Token-aligns ``geom_tokens`` to the anchored window of ``vision_text`` and returns
     ``{geom_index: vision_token}`` for every position where the two reads DISAGREE as an
-    ISOLATED 1:1 REPLACE opcode (guard 1 / B1) — the raw candidate disagreements, with NO
+    ISOLATED 1:1 REPLACE opcode (the S1 agreement-preserves guard) — the raw candidate
+    disagreements per witness, with NO
     plausibility / shape / similarity gate applied (the caller gates). An empty/whitespace
     read (the witness could not read the region) yields ``{}`` — absence is never a
     candidate. Pure and deterministic; reuses :func:`_anchored_vision_window`.
@@ -300,74 +409,121 @@ def _anchored_vision_window(
     return vision_tokens[start:end]
 
 
+def _shape_admits(
+    gate: Callable[[str, str], bool], geom_tok: str, repl_tok: str
+) -> bool:
+    """Is ``geom_tok`` → ``repl_tok`` an ELIGIBLE glyph-confusion shape (the shape guard)?
+
+    A SINGLE-LETTER confusion (``gate``, default :func:`_is_single_letter_glyph_confusion`)
+    is eligible only when NON-WORSENING (``not more_plausible(geom, repl)`` — a degenerate
+    misread is rejected); a MULTI-CHARACTER cluster is eligible only when it is a
+    HIGH-char-similarity corrupt read of the geom token (:func:`_high_char_similarity`) that
+    carries NO DIGIT — a cite year / enumerator is repaired by the value-band validator
+    (:func:`repair_glyph_substitution`), never rewritten by the consensus gate. This is the
+    necessary-but-not-sufficient filter — a shape-admissible proposal STILL needs cross-class
+    corroboration to graduate.
+    """
+    if gate(geom_tok, repl_tok):
+        return not more_plausible(geom_tok, repl_tok)
+    if any(c.isdigit() for c in geom_tok) or any(c.isdigit() for c in repl_tok):
+        return False
+    return _high_char_similarity(geom_tok, repl_tok)
+
+
+def _independent_pair(backers: "Sequence[Tuple[str, str]]") -> bool:
+    """Do the ``(lineage, prior)`` signatures contain a genuinely INDEPENDENT PAIR?
+
+    ``True`` iff some pair of backing witnesses differs in LINEAGE (axis 1) AND does not share
+    the same non-null language PRIOR (axis 2) — the only configuration whose agreement is
+    evidence rather than a shared-error coincidence. Two same-lineage reads are correlated
+    (axis 1); two different-lineage reads that share a real language prior (a ``fin`` OCR and a
+    ``fin`` VLM) are correlated (axis 2); a :data:`NO_PRIOR` leg carries no language prior so it
+    decorrelates axis 2 against anything of a different lineage.
+    """
+    for a in range(len(backers)):
+        la, pa = backers[a]
+        for b in range(a + 1, len(backers)):
+            lb, pb = backers[b]
+            if la == lb:
+                continue  # same producer lineage → correlated (axis 1)
+            if pa == pb and pa != NO_PRIOR:
+                continue  # shared non-null language prior → correlated (axis 2)
+            return True
+    return False
+
+
 def reconcile_vision_tokens(
     geom_text: str,
-    vision_text: str,
+    witnesses: Sequence[VisionWitness],
     *,
-    vision_text_2: Optional[str] = None,
     is_glyph_confusion: Optional[Callable[[str, str], bool]] = None,
 ) -> ReconcileResult:
-    """Reconcile a geom span against one (or two) independent vision read(s).
+    """Reconcile a geom span against INDEPENDENCE-TYPED vision witnesses.
 
     Token-aligns ``geom_text`` (the deterministic geom read, produced through a possibly
-    CORRUPT font CMap) to ``vision_text`` (an INDEPENDENT read of the same rendered region,
-    produced from PIXELS) and returns ``geom_text`` with each safely-identified glyph
-    confusion substituted by the vision token — every other token BYTE-IDENTICAL.
+    CORRUPT font CMap) to each :class:`VisionWitness` (an INDEPENDENT read of the same
+    rendered region) and returns ``geom_text`` with each independently-corroborated glyph
+    confusion substituted by the witness token — every other token BYTE-IDENTICAL.
 
-    Pure and deterministic: no I/O, no model. An empty/whitespace ``vision_text`` (the
-    witness could not read the region) yields the geom text UNCHANGED — absence of a
-    second read is never treated as a correction.
+    Pure and deterministic: no I/O, no model. No witnesses (the free offline lane), or every
+    witness empty/whitespace (the readers could not read the region), yields the geom text
+    UNCHANGED — absence of a corroborating read is never treated as a correction.
 
-    Two gates run per disagreeing token (module section header proves each non-masking):
+    A geom token is REPLACED (graduated to a ``corroborated`` substitution) at position *i*
+    only when a replacement token clears BOTH:
 
-    * **Gate A — single-letter** (``vision_text`` only; the shipped behaviour, byte-identical
-      to before when ``vision_text_2`` is ``None``): an isolated 1:1 REPLACE where
-      ``is_glyph_confusion(geom, vision)`` (default :func:`_is_single_letter_glyph_confusion`,
-      a same-length single-LETTER difference) AND ``not more_plausible(geom, vision)``.
-    * **Gate B — multi-character consensus** (needs ``vision_text_2``): an isolated 1:1
-      REPLACE vs BOTH reads where the two INDEPENDENT reads AGREE on the replacement token
-      and it is a HIGH-char-similarity (:func:`_high_char_similarity`) corrupt read of the
-      geom token. The replacement is the CONSENSUS vision token (what the pixels show), never
-      anything derived from the XML — so a genuine PDF≠XML difference survives (we correct
-      toward the pixels, not the answer key). ``vision_text_2`` blank / ``None`` disables
-      Gate B, so a single witness never triggers a multi-char substitution.
+    * the **shape guard** (:func:`_shape_admits`): an isolated 1:1 REPLACE opcode vs a witness
+      that is EITHER a non-worsening single-LETTER confusion OR a high-char-similarity,
+      digit-free multi-character corrupt cluster — the replacement is what the WITNESSES show,
+      never the XML; and
+    * the **independence guard** (:func:`_independent_pair`): the witnesses proposing that SAME
+      replacement contain a pair differing in LINEAGE and not sharing the same non-null
+      language PRIOR. Correlated agreement never graduates — two same-lineage reads (any scale/
+      prompt), OR two reads sharing a language prior across lineages (a ``fin`` OCR + a ``fin``
+      VLM both "correcting" ``Å``→``Ä``). A proposal that clears the shape guard but is backed
+      only by correlated witnesses is recorded in ``same_lineage_flags`` and left
+      byte-identical — never graduated.
 
-    Gate A is tried first; a token it adopts is not re-considered by Gate B (single-letter
-    confusions keep their exact shipped behaviour). Language-/script-agnostic throughout: no
-    dictionary, morphology, or lexicon — only pixel consensus and character similarity.
+    Script-/jurisdiction-agnostic throughout: no dictionary, morphology, or lexicon — only the
+    two independence axes and a generic character-similarity bound. Byte-identical to a no-op
+    whenever no independent pair is present, so the free/offline lane (no witnesses injected)
+    is unchanged.
     """
     gate = is_glyph_confusion or _is_single_letter_glyph_confusion
-    if not vision_text.strip():
-        return ReconcileResult(geom_text, ())
     geom_tokens = _TOKEN_RE.findall(geom_text)
-    if not geom_tokens:
-        return ReconcileResult(geom_text, ())
-    cand1 = _candidate_replacements(geom_tokens, vision_text)
-    cand2 = (
-        _candidate_replacements(geom_tokens, vision_text_2)
-        if vision_text_2 is not None
-        else {}
-    )
+    # Each live witness → ((lineage, prior), {geom_index: aligned replacement token}). Empty drop.
+    live = [
+        ((w.lineage, w.prior), _candidate_replacements(geom_tokens, w.text))
+        for w in witnesses
+        if w.text.strip()
+    ]
+    if not geom_tokens or not live:
+        return ReconcileResult(geom_text, (), ())
     out = list(geom_tokens)
     subs: list[TokenSubstitution] = []
+    same_lineage: list[TokenSubstitution] = []
     for i, geom_tok in enumerate(geom_tokens):
-        vision_tok = cand1.get(i)
-        if vision_tok is None:
-            continue  # reads AGREE here (or no isolated 1:1 opcode) → untouched (A1/B1)
-        # Gate A — single-letter glyph confusion, non-worsening (one read).
-        if gate(geom_tok, vision_tok) and not more_plausible(geom_tok, vision_tok):
-            out[i] = vision_tok
-            subs.append(TokenSubstitution(geom_tok, vision_tok))
-            continue
-        # Gate B — multi-character pixel consensus: the SECOND independent read must AGREE
-        # on the SAME replacement token, which must be a high-similarity corrupt read of the
-        # geom token. Substitute toward that consensus (the pixels), never toward the XML.
-        if (
-            cand2.get(i) == vision_tok
-            and _high_char_similarity(geom_tok, vision_tok)
-        ):
-            out[i] = vision_tok
-            subs.append(TokenSubstitution(geom_tok, vision_tok))
+        # Gather every proposed replacement at this position → the signatures backing it.
+        proposals: dict[str, list[Tuple[str, str]]] = {}
+        for sig, cand in live:
+            repl = cand.get(i)
+            if repl is not None:
+                proposals.setdefault(repl, []).append(sig)
+        chosen: Optional[Tuple[str, Tuple[str, ...]]] = None
+        for repl_tok in sorted(proposals):  # deterministic across equal-standing proposals
+            if not _shape_admits(gate, geom_tok, repl_tok):
+                continue
+            backers = proposals[repl_tok]
+            lineages = tuple(sorted({lin for lin, _ in backers}))
+            if _independent_pair(backers):  # decorrelated on BOTH axes → graduate
+                chosen = (repl_tok, lineages)
+                break
+            # Only CORRELATED witnesses agreed → weaker flag, NOT applied (byte-identical).
+            same_lineage.append(TokenSubstitution(geom_tok, repl_tok, lineages))
+        if chosen is not None:
+            repl_tok, lineages = chosen
+            out[i] = repl_tok
+            subs.append(TokenSubstitution(geom_tok, repl_tok, lineages))
     if not subs:
-        return ReconcileResult(geom_text, ())
-    return ReconcileResult(" ".join(out), tuple(subs))
+        return ReconcileResult(geom_text, (), tuple(same_lineage))
+    return ReconcileResult(" ".join(out), tuple(subs), tuple(same_lineage))

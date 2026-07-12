@@ -12,7 +12,7 @@
       "acknowledged",
       "corrected"
     ],
-    "source_note": "Design source: notes_internal/pro_on_fable_notes.txt section 5 and FABLE_PUBLICATION_THESIS.md. A keeper acknowledgment is third-party validation of oracle_suspect (the adoption wedge)."
+    "source_note": "Design source:  section 5 and FABLE_PUBLICATION_THESIS.md. A keeper acknowledgment is third-party validation of oracle_suspect (the adoption wedge)."
   },
   "confirmations": []
 }

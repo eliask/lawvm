@@ -133,6 +133,16 @@ class CorroborationReceipt:
 #: read the region — NOT agreement (never invent corroboration from silence). Same
 #: injection shape as ``page_level._apply_rereads`` / ``make_vision_region_reader``: the
 #: harness closes over the render substrate; the mechanism only calls it.
+#:
+#: BLIND-TRANSCRIBE CONTRACT (binding). The witness must produce a BLIND read — the pending's
+#: ``candidate_text`` (the deterministic candidate the read is confronted against) MUST NOT be
+#: placed in the model prompt. Echo-anchoring a transcriber on the candidate collapses its
+#: independence (it delegates exactness to the model's fuzzy quotient and destroys the "two
+#: independent reads" premise the whole corroborate edge rests on). ``candidate_text`` may be
+#: consulted ONLY for DETERMINISTIC, PDF-side region LOCATION (e.g. picking which rendered
+#: page carries the body) — never as model input. See ``fi_he_ir_compare.make_he_page_vision_
+#: reader`` (candidate used only to locate the page; the model sees the rendered PIXELS + a
+#: FIXED transcriber prompt, never the candidate).
 VisionReader = Callable[[EscalationPending], str]
 
 

@@ -48,7 +48,7 @@ def test_enumerator_is_lazy_stream() -> None:
 
     This holds with NO corpus: calling it returns a generator object without
     touching the farchive — only iteration reads it.  Bounded peak memory is the
-    whole point (WSL2 ceiling), so the streaming contract is asserted directly.
+    whole point (local Linux environment ceiling), so the streaming contract is asserted directly.
     """
     gen = all_entries_from_farchive(limit=1)
     assert isinstance(gen, Iterator)

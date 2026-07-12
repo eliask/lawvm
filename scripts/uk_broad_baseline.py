@@ -15,7 +15,7 @@ Two scoring lanes per statute:
                     removal while the unaligned score does not.
 
 Each statute is scored in its OWN subprocess (``--one ID``) so peak RSS stays
-bounded under WSL2 (per the source-root-lifecycle note); the driver runs one or
+bounded under local Linux environment (per the source-root-lifecycle note); the driver runs one or
 more child subprocesses and aggregates a JSON snapshot.
 
 Usage:

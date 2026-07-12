@@ -476,7 +476,7 @@ _register_nz_bench_comparator()
 
 # Hard pool-size ceiling. Each worker holds its own open farchive handle and the
 # per-work parse caches, so pool size multiplies resident memory; cap it to stay
-# under the WSL2 memory ceiling regardless of host core count.
+# under the local Linux environment memory ceiling regardless of host core count.
 _MAX_WORKERS = 8
 
 # Worker-process globals, set once by the initializer (never pickled per task).
@@ -518,7 +518,7 @@ def _worker_init(db_path_str: str) -> None:
 
     The archive is opened with SQLite ``immutable=1`` (via
     :func:`lawvm.tools._worker_pool.open_farchive_immutable`) so concurrent
-    readers on WSL2 do not race on the ``-wal``/``-shm`` sidecar files — a
+    readers on local Linux environment do not race on the ``-wal``/``-shm`` sidecar files — a
     plain ``mode=ro`` open still maps the sidecar and surfaces
     ``disk I/O error`` under concurrency (#210 / #223).
     """

@@ -2934,7 +2934,7 @@ def _score_statute_worker(entry: dict[str, Any]) -> _BenchResult:
 
     Opens its own Farchive per worker process using module-level globals set
     by the pool initializer (_configure_uk_bench_worker).  The archive is
-    opened with SQLite ``immutable=1`` so concurrent readers on WSL2 do not
+    opened with SQLite ``immutable=1`` so concurrent readers on local Linux environment do not
     race on the ``-wal``/``-shm`` sidecar: ``mode=ro`` still maps the sidecar
     and surfaces ``disk I/O error`` under concurrency; a plain read-WRITE open
     surfaces ``unable to open database file`` from the writer-lock.
@@ -3579,7 +3579,7 @@ def _run_bench_parallel_entries(
                 break
             # Pop before calling result(): completed futures retain their
             # returned _BenchResult, so keeping them in this dict defeats
-            # streaming and can exhaust memory on full-corpus WSL2 runs.
+            # streaming and can exhaust memory on full-corpus local Linux environment runs.
             entry = future_to_entry.pop(future)
             try:
                 r = future.result()

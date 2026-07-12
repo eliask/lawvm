@@ -607,7 +607,7 @@ def run_bench(
 # stay byte-identical). This also bounds per-worker resident memory.
 
 # Hard pool-size ceiling. Each worker holds an open farchive handle and replays a
-# window at a time, so this bounds resident memory under the WSL2 ceiling
+# window at a time, so this bounds resident memory under the local Linux environment ceiling
 # regardless of host core count or an over-large explicit ``--parallel``. Matches
 # the ``min(16, cpu-2)`` style cap used by the other parallel corpus paths.
 US_BENCH_MAX_WORKERS = 16
