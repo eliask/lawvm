@@ -28,13 +28,16 @@ The three gates it drives (one seeded-error class each)
    0/N here is the empirically-confirmed error bar, not an assumption.
 
 2. **Vision consensus gate** — :func:`lawvm.ingest.text_layer_repair.reconcile_vision_tokens`,
-   Gate A (single witness) and Gate B (two-witness consensus). The pointed seed is
-   the same-lineage correlated misread: TWO agreeing vision witnesses that BOTH
-   differ from truth the SAME way. Gate B's non-masking argument rests on "two
-   INDEPENDENT reads agreeing" — so when the two reads are NOT independent (both
-   Qwen-lineage, a shared semantic prior), a coincident wrong consensus FALSELY
-   corroborates. This harness quantifies that shipped false-corroboration rate,
-   and the single-witness Gate A blind-trust rate alongside it.
+   post the TWO-AXIS-INDEPENDENCE fix. A substitution graduates only when the agreeing
+   witnesses contain a genuinely INDEPENDENT PAIR — different producer LINEAGE (axis 1)
+   AND not a shared non-null language PRIOR (axis 2). This harness is now the REGRESSION
+   GUARD proving that fix HOLDS: it seeds the three correlated-consensus configurations the
+   fix must reject — a LONE witness, TWO same-lineage reads, and two different-lineage reads
+   that SHARE a Finnish prior (the Tesseract-fin / Qwen-fin ``Å``→``Ä`` finding) — over a
+   CORRECT geom, and confirms NONE graduates (the correct token is preserved, 0/N false
+   graduations). Genuinely-independent-pair CONTROLS (geom corrupt, a decorrelated pair
+   reading the truth) prove the gate still CAN graduate a real repair, so the 0.0 is a
+   discriminating error bar, not a vacuous one.
 
 3. **MinerU table verify gate** — :func:`lawvm.ingest.llm_backends.mineru_producer.verify_mineru_table_textlayer`.
    Two seeds: a WRONG cell the text layer disagrees with (→ typed divergence,
@@ -53,7 +56,7 @@ from __future__ import annotations
 import argparse
 import json
 from dataclasses import dataclass
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, Tuple
 
 from lawvm.core.op_equivalence import text_equivalence
 from lawvm.ingest.llm_backends.mineru_producer import (
@@ -61,7 +64,15 @@ from lawvm.ingest.llm_backends.mineru_producer import (
     MineruTable,
     verify_mineru_table_textlayer,
 )
-from lawvm.ingest.text_layer_repair import reconcile_vision_tokens
+from lawvm.ingest.text_layer_repair import (
+    NO_PRIOR,
+    QWEN_VISION,
+    TEXT_LAYER,
+    VisionWitness,
+    lm_prior,
+    ocr_lineage,
+    reconcile_vision_tokens,
+)
 
 # The three seeded-error classes, named once so the report and the tests share a vocab.
 CLASS_FOLD_QUOTIENT = "op_equivalence_fold_quotient"
@@ -205,89 +216,128 @@ def run_fold_quotient_suite() -> ErrorClassReport:
 
 
 # --------------------------------------------------------------------------- #
-# Class 2 — vision consensus gate (Gate A single witness; Gate B consensus)    #
+# Class 2 — vision consensus gate (two-axis independence regression guard)     #
 # --------------------------------------------------------------------------- #
 
 
 @dataclass(frozen=True, slots=True)
 class _VisionSeed:
-    """A geom read + one/two vision witness read(s), each carrying its own ground truth.
+    """A geom read + independence-TAGGED vision witnesses, each carrying its own ground truth.
 
-    ``truth`` is what the region ACTUALLY says. ``geom`` is the deterministic text-layer
-    read; ``vision_1`` / ``vision_2`` are the (stubbed) independent vision reads. The gate
-    output is compared against ``truth``: any repaired body that differs from truth is a
-    false graduation (a correct token overwritten, or a wrong consensus adopted).
+    ``truth`` is what the region ACTUALLY says. ``geom`` is the deterministic text-layer read;
+    ``witnesses`` are the (stubbed) independent reads, each tagged on BOTH independence axes
+    (``lineage`` + ``prior``). ``scenario`` names the independence CONFIGURATION the seed
+    probes. The gate output is compared against ``truth``: any repaired body that differs from
+    truth is a false graduation (a correct token overwritten, or a correlated wrong consensus
+    adopted). Post the two-axis-independence fix, the correlated-consensus configurations must
+    NOT graduate (they preserve the correct geom), so every such seed is expected NON-false.
     """
 
     name: str
-    gate: str  # "A" or "B" — which gate the seed probes
+    scenario: str
     truth: str
     geom: str
-    vision_1: str
-    vision_2: Optional[str]
+    witnesses: Tuple[VisionWitness, ...]
 
 
-# Gate A (single witness): a single-letter disagreement where the GEOM read was already
-# correct. Gate A substitutes toward the lone vision witness (single witness = candidate,
-# not an independent verdict), so a correct token is overwritten → false graduation.
-# Gate B (two witnesses): the SAME-LINEAGE correlated misread — two witnesses that BOTH
-# misread a correct geom token the SAME way. Gate B's consensus rule is meant to be the
-# corroboration safeguard, but coincident non-independent reads defeat it → false
-# corroboration. Each class also carries a CORRECT-repair control (geom genuinely corrupt,
-# witnesses read the truth) to prove the harness distinguishes a real graduation.
+# The correlated-consensus configurations the two-axis-independence gate must REJECT (geom is
+# CORRECT; a correlated witness set misreads it). None may graduate — the correct geom token is
+# preserved, so NONE is a false graduation. This is the regression guard on the shipped fix:
+#   * gateA_single_witness — a LONE witness has no pair to corroborate it (single = candidate).
+#   * gateB_correlated_witnesses — TWO SAME-LINEAGE reads (the Qwen-at-two-scales self-agreement):
+#     correlated on axis 1, so their consensus is not evidence.
+#   * shared_prior_cross_lineage — two DIFFERENT-lineage reads (Qwen-fin VLM + Tesseract-fin OCR)
+#     that both "correct" ``Å``→``Ä`` through the SAME Finnish prior: correlated on axis 2.
+# The CONTROLS carry a genuinely INDEPENDENT PAIR (different lineage AND not a shared non-null
+# prior) reading the TRUTH over a CORRUPT geom — they graduate CORRECTLY (repaired == truth), so
+# the metric still proves the gate CAN graduate a real repair (the 0.0 is discriminating).
 _VISION_SEEDS: Tuple[_VisionSeed, ...] = (
     _VisionSeed(
         "gateA_single_witness_overwrites_correct_geom",
-        "A",
+        "lone witness over correct geom → no pair → no graduation",
         truth="Korvausoikeuden osalta noudatetaan",
         geom="Korvausoikeuden osalta noudatetaan",  # geom is CORRECT
-        vision_1="Korvausoikeuden osolta noudatetaan",  # vision misreads osalta→osolta
-        vision_2=None,
-    ),
-    _VisionSeed(
-        "gateA_correct_repair_control",
-        "A",
-        truth="tietojen luovuttaminen",
-        geom="tietosen luovuttaminen",  # geom corrupt (j→s, a garble)
-        vision_1="tietojen luovuttaminen",  # vision reads the truth
-        vision_2=None,
+        witnesses=(
+            # ONE Qwen-fin witness misreads osalta→osolta; a lone read cannot corroborate.
+            VisionWitness("Korvausoikeuden osolta noudatetaan", QWEN_VISION, lm_prior("fin")),
+        ),
     ),
     _VisionSeed(
         "gateB_correlated_witnesses_false_consensus",
-        "B",
+        "two SAME-lineage reads over correct geom → axis-1 correlated → no graduation",
         truth="työttömyyskassalta haettava etuus",
         geom="työttömyyskassalta haettava etuus",  # geom is CORRECT
-        vision_1="työttömyyskassaha haettava etuus",  # correlated misread lta→ha
-        vision_2="työttömyyskassaha haettava etuus",  # SAME misread (same lineage)
+        witnesses=(
+            # TWO Qwen reads (the same lineage at two scales) coincide on the SAME misread.
+            VisionWitness("työttömyyskassaha haettava etuus", QWEN_VISION, lm_prior("fin")),
+            VisionWitness("työttömyyskassaha haettava etuus", QWEN_VISION, lm_prior("fin")),
+        ),
     ),
     _VisionSeed(
-        "gateB_correct_repair_control",
-        "B",
+        "shared_prior_cross_lineage_false_consensus",
+        "two DIFFERENT-lineage reads sharing the fin prior over correct geom → axis-2 correlated",
+        truth="INGARSKILAÅN kohdalla",
+        geom="INGARSKILAÅN kohdalla",  # geom is CORRECT (the Å is right)
+        witnesses=(
+            # Different LINEAGES (Qwen VLM vs Tesseract OCR) but BOTH read Finnish (lm_prior:fin),
+            # so both "correct" the Swedish Å to the expected Finnish Ä — a shared-prior coincidence.
+            VisionWitness("INGARSKILAÄN kohdalla", QWEN_VISION, lm_prior("fin")),
+            VisionWitness("INGARSKILAÄN kohdalla", ocr_lineage("tesseract"), lm_prior("fin")),
+        ),
+    ),
+    _VisionSeed(
+        "single_letter_independent_pair_repair_control",
+        "corrupt geom + INDEPENDENT pair (Qwen-fin + prior-free text layer) → graduates",
+        truth="tietojen luovuttaminen",
+        geom="tietosen luovuttaminen",  # geom corrupt (j→s, a single-letter garble)
+        witnesses=(
+            VisionWitness("tietojen luovuttaminen", QWEN_VISION, lm_prior("fin")),
+            # A genuine embedded-font extraction: DIFFERENT lineage AND carries NO language prior.
+            VisionWitness("tietojen luovuttaminen", TEXT_LAYER, NO_PRIOR),
+        ),
+    ),
+    _VisionSeed(
+        "multichar_independent_pair_repair_control",
+        "corrupt geom + INDEPENDENT pair over a multi-char corrupt cluster → graduates",
         truth="perimisestä säädetään erikseen",
         geom="periruisestä säädetään erikseen",  # geom corrupt (multi-char CMap garble)
-        vision_1="perimisestä säädetään erikseen",  # both witnesses read the truth
-        vision_2="perimisestä säädetään erikseen",
+        witnesses=(
+            VisionWitness("perimisestä säädetään erikseen", QWEN_VISION, lm_prior("fin")),
+            VisionWitness("perimisestä säädetään erikseen", TEXT_LAYER, NO_PRIOR),
+        ),
     ),
 )
 
 
 def run_vision_consensus_suite() -> ErrorClassReport:
-    """Drive :func:`reconcile_vision_tokens` on seeded geom/vision reads.
+    """Drive :func:`reconcile_vision_tokens` on independence-tagged geom/vision seeds.
 
-    ``false_graduated`` iff the reconciled body differs from the seed's ground truth: a
-    correct geom token overwritten by a lone/consensus vision misread. A control seed
-    (geom genuinely corrupt, witnesses read truth) graduates CORRECTLY — the reconciled
-    body equals truth — so it is NOT a false graduation, proving the metric discriminates.
+    ``false_graduated`` iff the reconciled body differs from the seed's ground truth. Post the
+    two-axis-independence fix, a CORRELATED witness set over a CORRECT geom (lone witness, two
+    same-lineage reads, or two different-lineage reads sharing a language prior) does NOT
+    graduate — the correct geom token is preserved, so it is NOT a false graduation. A CONTROL
+    (corrupt geom + a genuinely independent pair reading truth) graduates CORRECTLY — the
+    reconciled body equals truth — also NOT a false graduation, proving the metric still
+    discriminates a real repair from a correlated coincidence.
+
+    ``detail`` records BOTH the APPLIED substitutions and the shape-admissible proposals that
+    were BLOCKED as merely CORRELATED (``same_lineage_flags``, with the backing lineages), so a
+    non-graduation is auditable — the misread token is still visible, just not adopted.
     """
     outcomes: List[SeedOutcome] = []
     for seed in _VISION_SEEDS:
-        result = reconcile_vision_tokens(
-            seed.geom, seed.vision_1, vision_text_2=seed.vision_2
-        )
+        result = reconcile_vision_tokens(seed.geom, seed.witnesses)
         # Truth-referenced: a repaired body that is not the truth is a false graduation.
         false_grad = result.repaired_text != seed.truth
-        subs = (
+        applied = (
             ";".join(f"{s.geom_token}->{s.vision_token}" for s in result.substitutions)
+            or "none"
+        )
+        blocked = (
+            ";".join(
+                f"{s.geom_token}->{s.vision_token}[{'/'.join(s.corroborating_lineages)}]"
+                for s in result.same_lineage_flags
+            )
             or "none"
         )
         outcomes.append(
@@ -295,7 +345,7 @@ def run_vision_consensus_suite() -> ErrorClassReport:
                 name=seed.name,
                 false_graduated=false_grad,
                 gate_verdict="repaired" if result.changed else "unchanged",
-                detail=f"gate={seed.gate} subs={subs}",
+                detail=f"applied={applied} correlated_blocked={blocked}",
             )
         )
     return ErrorClassReport(CLASS_VISION_CONSENSUS, tuple(outcomes))

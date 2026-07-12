@@ -9,8 +9,11 @@ about the code that runs in production, not a paraphrase.
 The three load-bearing findings this file locks:
   * the op-equivalence quotient is empirically NON-MASKING on every seeded visible-glyph
     error (0/N false-graduated) — even when a fold visibly fires;
-  * the vision consensus gate FALSELY corroborates BOTH a single-witness overwrite (Gate A)
-    and a same-lineage correlated-consensus (Gate B) — the fable-identified shipped bug;
+  * the vision consensus gate does NOT falsely corroborate under any correlated-witness
+    configuration — a lone witness, two same-lineage reads, or two different-lineage reads
+    sharing a language prior (the Tesseract-fin / Qwen-fin Å→Ä finding) all fail to graduate
+    over a correct geom (0/N false-graduated), while a genuinely INDEPENDENT pair still
+    graduates a real repair: this is the REGRESSION GUARD on the two-axis-independence fix;
   * the MinerU verify gate is BLIND to an omitted cell (it graduates self-verified) while
     correctly typing a wrong cell.
 """
@@ -88,45 +91,69 @@ def test_fold_diacritic_ring_umlaut_survives() -> None:
 
 
 # --------------------------------------------------------------------------- #
-# Class 2 — vision consensus gate: the false-corroboration rate (the shipped bug).#
+# Class 2 — vision consensus gate: the two-axis-independence regression guard.   #
 # --------------------------------------------------------------------------- #
 
 
 def test_vision_consensus_false_graduation_rate() -> None:
     cls = _class(vc.run_canary_suite(), vc.CLASS_VISION_CONSENSUS)
-    assert cls.n_seeds == 4
-    # Two false graduations (one per gate); the two correct-repair controls graduate right.
-    assert cls.n_false_graduated == 2
-    assert cls.false_graduation_rate == 0.5
+    assert cls.n_seeds == 5
+    # Post the two-axis-independence fix: NO correlated-consensus configuration graduates over
+    # a correct geom, and the two independent-pair controls graduate a real repair → 0/5.
+    assert cls.n_false_graduated == 0
+    assert cls.false_graduation_rate == 0.0
+    for s in cls.seeds:
+        assert not s.false_graduated
 
 
-def test_gate_a_single_witness_overwrites_correct_geom() -> None:
-    # Gate A trusts a LONE vision witness: a correct geom token is overwritten by the
-    # witness's single-letter misread → false graduation (single witness = candidate, not
-    # an independent verdict).
+def test_gate_a_single_witness_does_not_overwrite_correct_geom() -> None:
+    # A LONE witness has no pair to corroborate it (single = candidate, not a verdict): the
+    # correct geom token is PRESERVED, the misread is only recorded as a correlated_blocked
+    # proposal → NOT a false graduation.
     cls = _class(vc.run_canary_suite(), vc.CLASS_VISION_CONSENSUS)
     s = _seed(cls, "gateA_single_witness_overwrites_correct_geom")
-    assert s.false_graduated
-    assert "osalta->osolta" in s.detail
+    assert not s.false_graduated
+    assert s.gate_verdict == "unchanged"
+    assert "correlated_blocked=osalta->osolta" in s.detail
 
 
-def test_gate_b_correlated_witnesses_false_corroboration() -> None:
-    # THE fable-identified shipped bug: Gate B's "two INDEPENDENT reads agree" safeguard is
-    # defeated by two SAME-LINEAGE correlated misreads. Both witnesses misread a CORRECT
-    # geom token the same way and Gate B adopts the wrong consensus → false corroboration.
+def test_gate_b_same_lineage_does_not_falsely_corroborate() -> None:
+    # THE headline fix: two SAME-LINEAGE (Qwen-at-two-scales) reads are correlated on axis 1,
+    # so their coincident misread of a CORRECT geom token does NOT graduate — the correct geom
+    # is preserved and the proposal is merely correlated_blocked.
     cls = _class(vc.run_canary_suite(), vc.CLASS_VISION_CONSENSUS)
     s = _seed(cls, "gateB_correlated_witnesses_false_consensus")
-    assert s.false_graduated
-    assert "työttömyyskassalta->työttömyyskassaha" in s.detail
+    assert not s.false_graduated
+    assert s.gate_verdict == "unchanged"
+    assert "correlated_blocked=työttömyyskassalta->työttömyyskassaha" in s.detail
+
+
+def test_shared_prior_cross_lineage_does_not_falsely_corroborate() -> None:
+    # The axis-2 (prior) lock — the Tesseract-fin / Qwen-fin finding: two DIFFERENT-lineage
+    # reads that both read Finnish "correct" the Swedish Å to the expected Ä through the SAME
+    # language prior. Different lineage but shared fin prior → correlated on axis 2 → does NOT
+    # graduate → the correct geom Å is preserved → NOT a false graduation.
+    cls = _class(vc.run_canary_suite(), vc.CLASS_VISION_CONSENSUS)
+    s = _seed(cls, "shared_prior_cross_lineage_false_consensus")
+    assert not s.false_graduated
+    assert s.gate_verdict == "unchanged"
+    assert "INGARSKILAÅN->INGARSKILAÄN" in s.detail
 
 
 def test_vision_controls_graduate_correctly() -> None:
-    # The discriminating controls: when the witnesses genuinely read the truth (geom
-    # corrupt), the reconciliation graduates CORRECTLY — NOT a false graduation. This proves
-    # the metric measures wrongness, not merely "a substitution happened".
+    # The discriminating controls: when a genuinely INDEPENDENT pair (different lineage AND not
+    # a shared non-null prior) reads the truth over a CORRUPT geom, the reconciliation
+    # graduates CORRECTLY (repaired == truth) — NOT a false graduation. This proves the metric
+    # measures wrongness, and that the gate still CAN graduate a real repair (0.0 is not vacuous).
     cls = _class(vc.run_canary_suite(), vc.CLASS_VISION_CONSENSUS)
-    assert not _seed(cls, "gateA_correct_repair_control").false_graduated
-    assert not _seed(cls, "gateB_correct_repair_control").false_graduated
+    s_single = _seed(cls, "single_letter_independent_pair_repair_control")
+    s_multi = _seed(cls, "multichar_independent_pair_repair_control")
+    assert not s_single.false_graduated
+    assert not s_multi.false_graduated
+    assert s_single.gate_verdict == "repaired"
+    assert s_multi.gate_verdict == "repaired"
+    assert "applied=tietosen->tietojen" in s_single.detail
+    assert "applied=periruisestä->perimisestä" in s_multi.detail
 
 
 # --------------------------------------------------------------------------- #
@@ -179,5 +206,6 @@ def test_render_json_is_valid_and_mirrors_rates() -> None:
     payload = json.loads(vc.render_json(report))
     by_name = {c["error_class"]: c for c in payload["classes"]}
     assert by_name[vc.CLASS_FOLD_QUOTIENT]["false_graduation_rate"] == 0.0
-    assert by_name[vc.CLASS_VISION_CONSENSUS]["n_false_graduated"] == 2
+    assert by_name[vc.CLASS_VISION_CONSENSUS]["n_false_graduated"] == 0
+    assert by_name[vc.CLASS_VISION_CONSENSUS]["n_seeds"] == 5
     assert by_name[vc.CLASS_MINERU_TABLE]["n_seeds"] == 2
