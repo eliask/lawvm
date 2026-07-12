@@ -82,7 +82,7 @@ class TestCorroboratedRequiresCalibration:
 
     def test_risk_none_is_a_type_error(self) -> None:
         with pytest.raises(TypeError):
-            Corroborated(evidence_pattern="p", equivalence_id="eq:x")  # type: ignore[call-arg]
+            Corroborated(evidence_pattern="p", equivalence_id="eq:x")  # ty: ignore[missing-argument]
 
     def test_risk_must_be_a_probability(self) -> None:
         for bad in (-0.1, 1.1, float("nan")):
