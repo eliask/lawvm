@@ -23,9 +23,15 @@ import pytest
 
 import lawvm.ingest.llm_backends.mineru_producer as mineru_producer
 from lawvm.ingest.llm_backends.mineru_producer import (
+    CELL_EMPTY,
+    CELL_NO_WITNESS,
+    CELL_OWNERSHIP_CONFLICT,
+    CELL_POSITION_MISMATCH,
+    CELL_POSITION_VERIFIED,
+    CELL_TEXT_ABSENT,
+    CELL_TEXT_PRESENT_IN_REGION,
     MINERU_DEVICE_CPU,
     MINERU_DEVICE_CUDA,
-    MINERU_TEXT_LAYER_ABSENT,
     BboxRecovery,
     DeferredMineruTable,
     MineruCell,
@@ -33,6 +39,7 @@ from lawvm.ingest.llm_backends.mineru_producer import (
     MineruProducer,
     MineruTable,
     MineruTableStore,
+    MineruTableVerification,
     UnrepresentableSpan,
     _parse_nvidia_smi_free_mb,
     lower_mineru_table,
@@ -48,7 +55,6 @@ from lawvm.tools.fi_appendix_structure import (
     ROUTE_SELF_VERIFIED,
     ROUTE_VISION_ESCALATE,
     StructuredTable,
-    TableVerification,
     TextRun,
     recover_cell_bboxes_from_runs,
     table_escalation_route,
@@ -181,56 +187,142 @@ def _table(*texts: str) -> MineruTable:
     )
 
 
-def test_verify_gate_agreement_graduates_cell_exact() -> None:
-    # (a) every cell's content present in the born-digital text layer → all cell_exact.
-    table = _table("PIELINEN 62 TÖRÖKARI", "04.411", "7025631")
-    region = "Havaintopaikan nimi PIELINEN 62 TÖRÖKARI 04.411 7025631 3649386"
-    verif = verify_mineru_table_textlayer(table, region)
-    assert isinstance(verif, TableVerification)
-    assert verif.n_exact == 3
+def _states(verif: MineruTableVerification) -> list[str]:
+    return [v.state for v in verif.verdicts]
+
+
+# --- POSITION LANE (a cell WITH a recovered bbox is verified against its OWN runs) ---------- #
+
+
+def test_verify_gate_position_verified_at_own_location() -> None:
+    # (correct positioned cell) a cell whose OWN bbox holds runs spelling its text → the ONLY
+    # headline-eligible state, cell_position_verified; the table self-verifies.
+    runs = _char_runs("Nimi PIELINEN Arvo 04.411")
+    bbox_by_origin = recover_cell_bboxes_from_runs(
+        [(0, 0, "PIELINEN"), (0, 1, "04.411")], runs
+    )
+    table = _table("PIELINEN", "04.411")
+    verif = verify_mineru_table_textlayer(
+        table, "Nimi PIELINEN Arvo 04.411", runs=runs, bbox_by_origin=bbox_by_origin
+    )
+    assert isinstance(verif, MineruTableVerification)
+    assert _states(verif) == [CELL_POSITION_VERIFIED, CELL_POSITION_VERIFIED]
+    assert verif.n_exact == 2 and verif.n_position_verified == 2
     assert verif.divergences == ()
-    assert verif.exact is True
-    assert table_escalation_route(verif) == ROUTE_SELF_VERIFIED
+    assert table_escalation_route(verif.to_table_verification()) == ROUTE_SELF_VERIFIED
 
 
-def test_verify_gate_glyph_error_is_typed_divergence_not_graduated() -> None:
-    # (b) MinerU's Å→Ä (INGARSKILAÄN) is ABSENT from a text layer that has INGARSKILAÅN
-    #     → a TYPED divergence carrying the MinerU candidate; the cell does NOT graduate.
-    table = _table("INGARSKILAÄN 0,4", "81.064")
-    region = "17 INGARSKILAÅN 0,4 81.064 6666449 3342966"  # correct Å in the layer
-    verif = verify_mineru_table_textlayer(table, region)
-    assert verif.exact is False
-    assert verif.n_exact == 1  # the "81.064" cell corroborated
-    assert len(verif.divergences) == 1
+def test_verify_gate_column_swap_is_not_position_verified() -> None:
+    # (column-swapped / wrong-row) the grid slot at (0,0) is LABELLED "Alpha" but the runs WITHIN
+    # that slot's bbox actually spell "Beta" (the neighbour value) → position constraint bites:
+    # NOT cell_position_verified — a typed cell_position_mismatch, escalated not graduated.
+    runs = _char_runs("Alpha Beta")
+    beta_bbox = recover_cell_bboxes_from_runs([(0, 0, "Beta")], runs)[(0, 0)]
+    table = _table("Alpha")  # MinerU put "Alpha" at a slot whose geometry holds "Beta"
+    verif = verify_mineru_table_textlayer(
+        table, "Alpha Beta", runs=runs, bbox_by_origin={(0, 0): beta_bbox}
+    )
+    assert _states(verif) == [CELL_POSITION_MISMATCH]
+    assert verif.n_position_verified == 0 and verif.n_exact == 0
     d = verif.divergences[0]
-    assert d.docling_text == "INGARSKILAÄN 0,4"  # the MinerU candidate content
-    assert d.descriptor == MINERU_TEXT_LAYER_ABSENT
-    assert table_escalation_route(verif) == ROUTE_VISION_ESCALATE
+    assert d.descriptor == CELL_POSITION_MISMATCH
+    assert d.witness_text == "Beta"  # the runs actually at that slot
+    # The bare anywhere-in-region check WOULD have (falsely) passed — "Alpha" is present.
+    assert table_escalation_route(verif.to_table_verification()) == ROUTE_VISION_ESCALATE
 
 
-def test_verify_gate_quotient_folds_case_and_whitespace() -> None:
-    # A benign whitespace / decimal difference the inert quotient folds still graduates,
-    # while a real glyph change would not (guarded by the case-sensitive quotient).
-    table = _table("2 500", "raikasta")
-    region = "raikasta 2 500 mg/kg"
-    verif = verify_mineru_table_textlayer(table, region)
-    assert verif.exact is True and verif.n_exact == 2
+def test_verify_gate_glyph_error_at_own_location_is_divergence() -> None:
+    # MinerU's Å→Ä (INGARSKILAÄN) does NOT match the correct-Å runs at its own bbox → a typed
+    # divergence, NEVER graduated (the case/diacritic-sensitive quotient).
+    runs = _char_runs("17 INGARSKILAÅN 0,4")
+    ring_bbox = recover_cell_bboxes_from_runs([(0, 0, "INGARSKILAÅN")], runs)[(0, 0)]
+    table = _table("INGARSKILAÄN")  # the umlaut error
+    verif = verify_mineru_table_textlayer(
+        table, "17 INGARSKILAÅN 0,4", runs=runs, bbox_by_origin={(0, 0): ring_bbox}
+    )
+    assert _states(verif) == [CELL_POSITION_MISMATCH]
+    assert verif.exact is False and verif.n_exact == 0
+
+
+def test_verify_gate_bbox_lane_reused_occurrence_is_ownership_conflict() -> None:
+    # ONE-TO-ONE ownership (bbox lane): two cells recover to the SAME single "%" occurrence →
+    # the first owns it (position-verified), the second is a cell_ownership_conflict (not a
+    # second graduation of one source occurrence).
+    runs = _char_runs("foo % bar")
+    pct_bbox = recover_cell_bboxes_from_runs([(0, 0, "%")], runs)[(0, 0)]
+    table = MineruTable(
+        locator="finlex://x", page_num=1, table_index=0, n_rows=1, n_cols=2, caption="",
+        cells=(
+            MineruCell(0, 0, 1, 1, "%"),
+            MineruCell(0, 1, 1, 1, "%"),
+        ),
+    )
+    verif = verify_mineru_table_textlayer(
+        table, "foo % bar", runs=runs,
+        bbox_by_origin={(0, 0): pct_bbox, (0, 1): pct_bbox},
+    )
+    assert _states(verif) == [CELL_POSITION_VERIFIED, CELL_OWNERSHIP_CONFLICT]
+    assert verif.n_position_verified == 1 and verif.n_ownership_conflict == 1
+
+
+# --- REGION LANE (a cell WITHOUT a recovered bbox → DEFERRED, never the headline) ----------- #
+
+
+def test_verify_gate_bbox_less_cell_is_text_present_in_region_not_headline() -> None:
+    # A cell with NO recovered bbox falls back to the position-FREE anywhere check, but only as
+    # the DEFERRED cell_text_present_in_region — it is EXCLUDED from the exact headline (route is
+    # no_witness_deferred, n_exact == 0), a substrate-adequacy note not a fidelity claim.
+    table = _table("PIELINEN 62 TÖRÖKARI", "04.411")
+    region = "nimi PIELINEN 62 TÖRÖKARI 04.411 7025631"
+    verif = verify_mineru_table_textlayer(table, region)  # no runs / no bbox
+    assert _states(verif) == [CELL_TEXT_PRESENT_IN_REGION, CELL_TEXT_PRESENT_IN_REGION]
+    assert verif.n_exact == 0 and verif.n_text_present_in_region == 2
+    assert verif.divergences == ()  # a substrate note, not a divergence
+    assert (
+        table_escalation_route(verif.to_table_verification())
+        == ROUTE_NO_WITNESS_DEFERRED
+    )
+
+
+def test_verify_gate_region_lane_reused_occurrence_is_ownership_conflict() -> None:
+    # ONE-TO-ONE ownership (region lane): two bbox-less cells both claim the SAME single "SHARED"
+    # occurrence → first cell_text_present_in_region, second cell_ownership_conflict.
+    table = _table("SHARED", "SHARED")
+    verif = verify_mineru_table_textlayer(table, "prefix SHARED suffix")
+    assert _states(verif) == [CELL_TEXT_PRESENT_IN_REGION, CELL_OWNERSHIP_CONFLICT]
+    assert verif.n_ownership_conflict == 1
+
+
+def test_verify_gate_bbox_less_absent_text_is_text_absent() -> None:
+    table = _table("MISSING")
+    verif = verify_mineru_table_textlayer(table, "only these words")
+    assert _states(verif) == [CELL_TEXT_ABSENT]
+    assert verif.exact is False
 
 
 def test_verify_gate_sparse_page_defers_never_forces() -> None:
-    # (scanned page: no born-digital tokens) → every cell no_witness, 0 forced divergences.
+    # (scanned page: no born-digital tokens AND no runs) → every cell no_witness, 0 divergences.
     table = _table("value", "42")
     verif = verify_mineru_table_textlayer(table, "   ")
+    assert _states(verif) == [CELL_NO_WITNESS, CELL_NO_WITNESS]
     assert verif.n_no_witness == 2
     assert verif.n_exact == 0
     assert verif.divergences == ()
-    assert table_escalation_route(verif) == ROUTE_NO_WITNESS_DEFERRED
+    assert (
+        table_escalation_route(verif.to_table_verification())
+        == ROUTE_NO_WITNESS_DEFERRED
+    )
 
 
-def test_verify_gate_empty_cells_are_vacuously_exact() -> None:
+def test_verify_gate_empty_cell_is_cell_empty_not_vacuously_exact() -> None:
+    # An empty cell witnesses nothing → cell_empty (NOT counted exact); the "13" cell has no
+    # bbox → deferred cell_text_present_in_region. Neither feeds the exact headline.
     table = _table("", "13")
     verif = verify_mineru_table_textlayer(table, "row 13 here")
-    assert verif.n_exact == 2 and verif.divergences == ()
+    assert _states(verif) == [CELL_EMPTY, CELL_TEXT_PRESENT_IN_REGION]
+    assert verif.n_empty == 1
+    assert verif.n_exact == 0  # NOT vacuously exact
+    assert verif.divergences == ()
 
 
 # --------------------------------------------------------------------------- #
@@ -272,7 +364,10 @@ def test_content_list_defers_unrepresentable_table() -> None:
     assert "unrepresentable_span" in deferred[0].reason
 
 
-def test_additive_lane_end_to_end_pure() -> None:
+def test_additive_lane_offline_no_runs_defers_never_headlines() -> None:
+    # With no runs supplied (the offline default) NO cell recovers a bbox → every present cell is
+    # the DEFERRED cell_text_present_in_region, so the table does NOT graduate (no_witness_deferred)
+    # and n_exact == 0. Bboxes stay None → byte-identical to the pre-recovery lowering.
     cl = _content_list(
         "<table><tr><td>Nimi</td><td>Arvo</td></tr>"
         "<tr><td>ESIMERKKI 5</td><td>04.411</td></tr></table>"
@@ -283,12 +378,29 @@ def test_additive_lane_end_to_end_pure() -> None:
     )
     assert deferred == ()
     assert len(structured) == 1 and isinstance(structured[0], StructuredTable)
-    assert routes == (ROUTE_SELF_VERIFIED,)
-    assert verifications[0].exact is True
-    # With no runs supplied (the offline default) every cell type-defers its bbox → byte-identical.
-    assert len(recoveries) == 1
+    assert routes == (ROUTE_NO_WITNESS_DEFERRED,)
+    assert verifications[0].n_exact == 0
+    assert verifications[0].n_text_present_in_region == 4
     assert recoveries[0].n_recovered == 0
     assert all(c.bbox is None for c in structured[0].cells)
+
+
+def test_additive_lane_with_runs_position_verifies_end_to_end() -> None:
+    # WITH the page runs, uniquely-located cells recover a bbox and POSITION-verify against the
+    # runs within it → the table graduates self_verified on position-verified cells only.
+    cl = _content_list(
+        "<table><tr><td>ESIMERKKI 5</td><td>04.411</td></tr></table>"
+    )
+    region = "otsikko ESIMERKKI 5 04.411 loppu"
+    runs = _char_runs("otsikko ESIMERKKI 5 04.411 loppu")
+    structured, verifications, routes, deferred, recoveries = mineru_tables_for_page(
+        cl, region, locator="finlex://x", runs=runs
+    )
+    assert recoveries[0].n_recovered == 2
+    assert verifications[0].n_position_verified == 2
+    assert verifications[0].n_exact == 2
+    assert routes == (ROUTE_SELF_VERIFIED,)
+    assert all(c.bbox is not None for c in structured[0].cells)
 
 
 # --------------------------------------------------------------------------- #

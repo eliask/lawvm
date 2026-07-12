@@ -74,18 +74,22 @@ across a device / version change — the pins are part of the content address.
 ──────────────────────────────────────────────────────────────────────────────
 THE VERIFY GATE (the discipline — this is the point)
 ──────────────────────────────────────────────────────────────────────────────
-A MinerU cell grid is a CANDIDATE. :func:`verify_mineru_table_textlayer`
-corroborates each cell against the BORN-DIGITAL text layer of the page region
-(free, deterministic, NON-Qwen → independent of MinerU's glyph priors): a cell
-graduates to ``cell_exact`` ONLY when the text layer carries a contiguous run
-equal to the cell text modulo the SAME legally-inert quotient the op-equivalence
-stages use (:func:`lawvm.finland.op_equivalence.text_equivalence`); otherwise it
-is a TYPED :class:`~lawvm.tools.fi_appendix_structure.TableCellDivergence`
-(``witness_disagreement``) — the ``Å→Ä`` error surfaces as a typed divergence,
-NEVER silently graduated. A page with no text layer (scanned) corroborates
-nothing → every cell is ``no_witness`` (deferred, never forced). The verdict
-reuses the appendix lane's own ``TableVerification`` / ``TableCellDivergence`` /
-``table_escalation_route`` — no reinvented divergence type.
+A MinerU cell grid is a CANDIDATE. :func:`verify_mineru_table_textlayer` corroborates each
+cell against the BORN-DIGITAL text layer (free, deterministic, NON-Qwen → independent of
+MinerU's glyph priors), POSITION-AWARE: a ``cell_exact`` claim must verify the cell's text at
+its OWN location, not "the text appears SOMEWHERE". A cell WITH a per-cell bbox re-derived from
+the layer (:func:`recover_mineru_table_bboxes`) is checked against ONLY the runs WITHIN that
+bbox — :func:`text_equivalence`-equal → ``cell_position_verified`` (the ONLY headline-eligible
+state), else ``cell_position_mismatch`` (a column-swap / wrong-row value convicted at its own
+location). A cell WITHOUT a recovered bbox keeps the position-FREE anywhere check but only as
+the DEFERRED ``cell_text_present_in_region`` (a substrate note, NOT a fidelity claim → never
+the headline); absent from the region → ``cell_text_absent``. ONE-TO-ONE ownership: each source
+occurrence is claimed by at most one cell — a reused occurrence → ``cell_ownership_conflict``.
+An empty cell is ``cell_empty`` (NOT vacuously exact); a scanned page defers every cell
+``cell_no_witness``. Topology stays a SEPARATE dimension (GriTS: topology / location / content),
+never claimed from position. The verdict projects to the appendix lane's own
+``TableVerification`` / ``TableCellDivergence`` / ``table_escalation_route`` for routing — the
+``Å→Ä`` error surfaces as a typed divergence, NEVER silently graduated.
 
 Discipline (AGENTS.md §1.9/§1.10): typed frozen carriers; tuple children never
 list; the HTML parse type-DEFERS a span shape it cannot represent
@@ -105,8 +109,8 @@ from typing import TYPE_CHECKING, Dict, List, Optional, Sequence, Tuple, cast
 from lawvm.finland.op_equivalence import text_equivalence
 from lawvm.ingest.llm_backends.prompt_fingerprint import prompt_fingerprint
 
-if TYPE_CHECKING:  # geometry-only type; imported lazily at runtime (offline-importable)
-    from lawvm.tools.fi_appendix_structure import TextRun
+if TYPE_CHECKING:  # types-only; imported lazily at runtime (offline-importable)
+    from lawvm.tools.fi_appendix_structure import TableCellDivergence, TextRun
 
 #: Default external mineru venv location (OUTSIDE the repo, gitignored). Overridable
 #: via ``LAWVM_MINERU_VENV``. The weights (~2.2 GB) + env (~1.3 GB) never enter the repo.
@@ -496,98 +500,313 @@ def recover_mineru_table_bboxes(
 
 
 # --------------------------------------------------------------------------- #
-# THE VERIFY GATE: corroborate each cell against the born-digital text layer   #
+# THE VERIFY GATE: POSITION-AWARE per-cell corroboration (two states + owner)   #
 # --------------------------------------------------------------------------- #
+#
+# A ``cell_exact`` claim must be POSITION-AWARE, not "the text appears SOMEWHERE in the
+# region". The old gate graduated a cell as exact when ANY contiguous token window of the
+# page region equalled the cell text anywhere — so a column-swapped cell, a wrong-row value,
+# and a REUSED source occurrence all passed, and a whole structurally-wrong table read as
+# all-exact. This gate uses the per-cell bbox RECOVERED from the text layer
+# (:func:`recover_mineru_table_bboxes`) as a POSITION CONSTRAINT and enforces ONE-TO-ONE
+# ownership of each source occurrence, so location is verified — not just presence.
+#
+# Two witnessable states (GriTS keeps topology / location / content SEPARATE — a
+# ``cell_position_verified`` grid can still be ``topology_unresolved``; this gate NEVER
+# claims topology from position):
+#
+#   * ``cell_position_verified`` — the cell HAS a recovered bbox and its text is
+#     :func:`text_equivalence`-equal to the text-layer runs whose geometry falls WITHIN that
+#     bbox (position-constrained). This is the ONLY state that may feed a table-exact /
+#     table-corroborated headline.
+#   * ``cell_text_present_in_region`` — the cell has NO recovered bbox (empty / absent /
+#     ambiguous under the recovery), so only the position-FREE anywhere-in-region check is
+#     available. It is a substrate-adequacy NOTE, not a fidelity claim: TYPE-DEFERRED, and it
+#     does NOT feed the table-exact headline.
+#
+# One-to-one ownership: a source occurrence (a text-layer run in the bbox lane, a region
+# token in the region lane) may be claimed by AT MOST ONE cell; a second cell claiming an
+# occurrence already owned yields ``cell_ownership_conflict`` — this is what convicts a reused
+# source occurrence (the old gate silently double-counted it). A logical spanning cell claims
+# its own footprint ONCE, so it is not a self-conflict. An empty cell is ``cell_empty`` (NOT
+# vacuously exact — it witnesses nothing). A scanned page with no text layer defers every cell
+# ``cell_no_witness`` (the text-layer leg — the only independent leg here — is absent).
 
-#: descriptor on a MinerU cell divergence the independent text layer did not corroborate.
-MINERU_TEXT_LAYER_ABSENT = "text_layer_absent"
+#: The cell HAS a recovered bbox and its text matches the runs WITHIN that bbox (position-
+#: constrained). The ONLY state that may feed the table-exact / table-corroborated headline.
+CELL_POSITION_VERIFIED = "cell_position_verified"
+#: The cell has NO recovered bbox → only the position-FREE anywhere-in-region check applies.
+#: A substrate-adequacy note (TYPE-DEFERRED); it does NOT feed the table-exact headline.
+CELL_TEXT_PRESENT_IN_REGION = "cell_text_present_in_region"
+#: A second cell claimed a source occurrence already owned by another cell (reuse convicted).
+CELL_OWNERSHIP_CONFLICT = "cell_ownership_conflict"
+#: An empty spacer cell — witnesses nothing (NOT vacuously exact).
+CELL_EMPTY = "cell_empty"
+#: The cell HAS a recovered bbox but the runs WITHIN it do not reproduce the cell text — the
+#: position constraint bit (a column-swap / wrong-row value read against its own location).
+CELL_POSITION_MISMATCH = "cell_position_mismatch"
+#: The cell has no bbox AND its text is absent from the whole region (not present anywhere).
+CELL_TEXT_ABSENT = "cell_text_absent"
+#: A scanned page with no born-digital text layer — nothing to corroborate against (deferred).
+CELL_NO_WITNESS = "cell_no_witness"
+
+#: The states that block a table-exact headline (typed as ``TableCellDivergence`` for routing).
+_HARD_DIVERGENCE_STATES = frozenset(
+    {CELL_OWNERSHIP_CONFLICT, CELL_POSITION_MISMATCH, CELL_TEXT_ABSENT}
+)
+#: The states that neither graduate nor convict — TYPE-DEFERRED (counted ``no_witness``).
+_DEFERRED_STATES = frozenset(
+    {CELL_TEXT_PRESENT_IN_REGION, CELL_EMPTY, CELL_NO_WITNESS}
+)
 
 
-def _corroborated(region_tokens: Sequence[str], cell_text: str) -> bool:
-    """True iff the text layer carries a contiguous run equal to ``cell_text`` (PURE).
+@dataclass(frozen=True, slots=True)
+class MineruCellVerdict:
+    """One MinerU cell's POSITION-AWARE verify verdict (its ``state`` + the read witness)."""
 
-    ``region_tokens`` is the born-digital page region text, whitespace-split. A cell
-    corroborates iff SOME contiguous window of that many tokens is
-    :func:`text_equivalence`-equal to the cell (the SAME legally-inert quotient the
-    op-equivalence stages use — diacritic- and case-SENSITIVE, so ``Å→Ä`` does NOT
-    corroborate). An empty cell is vacuously corroborated. Fast path: an exact contiguous
-    string match short-circuits before the quotient scan, so the O(n) ``text_equivalence``
-    window scan runs only for the (few) cells that do not byte-match — the interesting
-    divergences.
-    """
+    row: int
+    col: int
+    state: str
+    mineru_text: str
+    witness_text: str = ""
+
+
+@dataclass(frozen=True, slots=True)
+class MineruTableVerification:
+    """Per-table POSITION-AWARE cell verdict (position-verified vs present-in-region vs …).
+
+    Carries a per-cell :class:`MineruCellVerdict`; the count properties + ``divergences`` /
+    ``exact`` interface MIRROR the appendix lane's ``TableVerification`` (so the canary and the
+    additive lane read it unchanged), but ``n_exact`` counts ONLY ``cell_position_verified`` —
+    the one state that may feed a table-exact headline. Present-in-region / empty / no-witness
+    cells are deferred (counted ``n_no_witness``); ownership-conflict / position-mismatch /
+    text-absent cells are typed divergences (escalated, never graduated)."""
+
+    locator: str
+    page_num: int
+    table_index: int
+    verdicts: Tuple[MineruCellVerdict, ...]
+
+    def state_count(self, state: str) -> int:
+        return sum(1 for v in self.verdicts if v.state == state)
+
+    @property
+    def n_cells(self) -> int:
+        return len(self.verdicts)
+
+    @property
+    def n_position_verified(self) -> int:
+        return self.state_count(CELL_POSITION_VERIFIED)
+
+    @property
+    def n_text_present_in_region(self) -> int:
+        return self.state_count(CELL_TEXT_PRESENT_IN_REGION)
+
+    @property
+    def n_ownership_conflict(self) -> int:
+        return self.state_count(CELL_OWNERSHIP_CONFLICT)
+
+    @property
+    def n_empty(self) -> int:
+        return self.state_count(CELL_EMPTY)
+
+    @property
+    def n_exact(self) -> int:
+        """ONLY position-verified cells — the headline-eligible count (never present-in-region)."""
+        return self.n_position_verified
+
+    @property
+    def n_no_witness(self) -> int:
+        """Deferred cells: present-in-region + empty + scanned-no-witness (never graduated)."""
+        return sum(1 for v in self.verdicts if v.state in _DEFERRED_STATES)
+
+    @property
+    def divergences(self) -> Tuple["TableCellDivergence", ...]:
+        """Hard-divergence cells as typed ``TableCellDivergence`` (state carried as descriptor)."""
+        from lawvm.tools.fi_appendix_structure import TableCellDivergence
+
+        return tuple(
+            TableCellDivergence(
+                row=v.row,
+                col=v.col,
+                docling_text=v.mineru_text,  # the MinerU candidate content (producer-neutral field)
+                witness_text=v.witness_text,
+                descriptor=v.state,
+            )
+            for v in self.verdicts
+            if v.state in _HARD_DIVERGENCE_STATES
+        )
+
+    @property
+    def exact(self) -> bool:
+        """True iff NO cell is a hard divergence (mirrors ``TableVerification.exact``).
+
+        NOTE: this is the divergence-free predicate the canary reads; the HEADLINE gate is the
+        ROUTE (``self_verified`` requires ``n_exact`` > 0, i.e. a position-verified cell), so a
+        table whose cells are only ``cell_text_present_in_region`` is divergence-free yet does
+        NOT graduate (``n_exact`` == 0 → ``no_witness_deferred``)."""
+        return not self.divergences
+
+    def to_table_verification(self):  # noqa: ANN201 (returns the appendix lane's IR)
+        """Project to the appendix lane's ``TableVerification`` (for ``table_escalation_route``)."""
+        from lawvm.tools.fi_appendix_structure import TableVerification
+
+        return TableVerification(
+            locator=self.locator,
+            page_num=self.page_num,
+            table_index=self.table_index,
+            n_cells=self.n_cells,
+            n_exact=self.n_exact,
+            n_no_witness=self.n_no_witness,
+            divergences=self.divergences,
+        )
+
+
+def _matching_windows(
+    region_tokens: Sequence[str], cell_text: str
+) -> List[Tuple[int, int]]:
+    """The ``(start, width)`` token windows of ``region_tokens`` that equal ``cell_text`` (PURE).
+
+    A window matches iff it is byte-equal, or (only when NO window is byte-equal)
+    :func:`text_equivalence`-equal — the SAME legally-inert quotient the op-equivalence stages
+    use (diacritic- / case-SENSITIVE, so ``Å→Ä`` does not match). Returns every matching window
+    (so the caller can pick the first whose tokens are UNCLAIMED); ``[]`` when absent."""
     ctoks = cell_text.split()
-    if not ctoks:
-        return True  # empty spacer cell: nothing to corroborate
     k = len(ctoks)
     n = len(region_tokens)
-    if k > n:
-        return False
+    if k == 0 or k > n:
+        return []
     cell_join = " ".join(ctoks)
-    # Fast exact contiguous window match (no quotient) — the common case.
-    for i in range(n - k + 1):
-        if " ".join(region_tokens[i : i + k]) == cell_join:
-            return True
-    # Quotient-aware fallback (only reached when no window byte-matches): confirms a real
-    # divergence, or rescues a benign whitespace/hyphen/soft-hyphen difference.
-    for i in range(n - k + 1):
-        if text_equivalence(" ".join(region_tokens[i : i + k]), cell_text).equal:
-            return True
-    return False
+    hits = [
+        i for i in range(n - k + 1) if " ".join(region_tokens[i : i + k]) == cell_join
+    ]
+    if not hits:  # only the (rare) non-byte-matching cells pay the O(n) quotient scan
+        hits = [
+            i
+            for i in range(n - k + 1)
+            if text_equivalence(" ".join(region_tokens[i : i + k]), cell_text).equal
+        ]
+    return [(i, k) for i in hits]
 
 
-def verify_mineru_table_textlayer(table: MineruTable, region_text: str):  # noqa: ANN201
-    """VERIFY GATE: corroborate each MinerU cell against the born-digital text layer.
+def _witness_in_bbox(
+    runs: "Sequence[TextRun]",
+    bbox: Tuple[float, float, float, float],
+) -> Tuple[str, List[int]]:
+    """Read the text-layer runs whose CENTRE falls within ``bbox`` (``(text, run_indices)``; PURE).
 
-    Returns the appendix lane's own ``TableVerification`` (reused, not reinvented). Each
-    non-empty cell whose content the independent text layer reproduces (a contiguous
-    :func:`text_equivalence`-equal run) is ``cell_exact``; otherwise a typed
-    ``TableCellDivergence`` carrying the MinerU candidate text and the
-    :data:`MINERU_TEXT_LAYER_ABSENT` descriptor — the ``Å→Ä`` / ``É`` glyph errors land
-    here, NEVER silently graduated.
+    Reuses the recovered bbox geometry + each run's centre geometry (no new geometry primitive):
+    a run is inside iff its centre lies in the box. Runs are joined in reading order
+    (top→bottom, left→right) into the position-constrained witness text; the indices identify the
+    claimed source occurrences for one-to-one ownership."""
+    x0, y0, x1, y1 = bbox
+    idxs = [
+        j
+        for j, r in enumerate(runs)
+        if x0 <= r.center_x <= x1 and y0 <= r.center_y <= y1
+    ]
+    idxs.sort(key=lambda j: (runs[j].center_y, runs[j].x0))
+    return "".join(runs[j].text for j in idxs), idxs
 
-    SPARSE/SCANNED GUARD: when ``region_text`` has no tokens (a scanned page — no
-    born-digital layer) NOTHING corroborates; every cell is counted ``no_witness``
-    (deferred), never a forced divergence and never a graduation (the text-layer leg is
-    the ONLY independent leg here, and it is absent). This mirrors the appendix lane's
-    born-digital guard. Empty MinerU cells are vacuously exact.
-    """
-    from lawvm.tools.fi_appendix_structure import (
-        TableCellDivergence,
-        TableVerification,
-    )
 
+def verify_mineru_table_textlayer(
+    table: MineruTable,
+    region_text: str,
+    *,
+    runs: "Sequence[TextRun] | None" = None,
+    bbox_by_origin: Optional[
+        Dict[Tuple[int, int], Tuple[float, float, float, float]]
+    ] = None,
+) -> MineruTableVerification:
+    """VERIFY GATE (POSITION-AWARE): verdict each MinerU cell against the born-digital layer.
+
+    A cell WITH a recovered bbox (in ``bbox_by_origin``, re-derived by
+    :func:`recover_mineru_table_bboxes`) is verified against ONLY the ``runs`` whose geometry
+    falls WITHIN that bbox — position-constrained: :func:`text_equivalence`-equal →
+    ``cell_position_verified`` (the ONLY headline-eligible state), else ``cell_position_mismatch``
+    (a column-swap / wrong-row value convicted at its own location). A cell WITHOUT a recovered
+    bbox keeps the position-FREE anywhere-in-region check, but as the DEFERRED
+    ``cell_text_present_in_region`` (a substrate note, NOT a fidelity claim → never the headline);
+    absent from the whole region → ``cell_text_absent``. ONE-TO-ONE ownership: each source
+    occurrence (a run in the bbox lane, a region token in the region lane) is claimed by at most
+    one cell; a second claim → ``cell_ownership_conflict`` (a reused source occurrence convicted).
+    An empty cell is ``cell_empty`` (NOT vacuously exact). Topology is a SEPARATE dimension — this
+    gate never claims it from position.
+
+    SPARSE/SCANNED GUARD: with no born-digital layer (``region_text`` has no tokens AND no
+    ``runs``) every non-empty cell defers ``cell_no_witness`` — never a forced divergence and
+    never a graduation (the text-layer leg, the only independent leg here, is absent). With the
+    default ``runs=None`` / ``bbox_by_origin=None`` (region-only, e.g. the canary) NO cell can be
+    position-verified — every present cell is the deferred ``cell_text_present_in_region``."""
+    page_runs = runs or ()
+    origins = bbox_by_origin or {}
     region_tokens = region_text.split()
-    have_layer = bool(region_tokens)
-    n_exact = 0
-    n_no_witness = 0
-    divergences: List["TableCellDivergence"] = []
+    have_layer = bool(region_tokens) or bool(page_runs)
+    claimed_runs: set[int] = set()
+    claimed_tokens: set[int] = set()
+    verdicts: List[MineruCellVerdict] = []
     for c in table.cells:
         if not c.text.strip():
-            n_exact += 1  # empty spacer: vacuously exact (matches verify_table_exact)
+            verdicts.append(MineruCellVerdict(c.row, c.col, CELL_EMPTY, c.text))
             continue
         if not have_layer:
-            n_no_witness += 1  # no independent leg on a scanned page → deferred
+            verdicts.append(MineruCellVerdict(c.row, c.col, CELL_NO_WITNESS, c.text))
             continue
-        if _corroborated(region_tokens, c.text):
-            n_exact += 1
-        else:
-            divergences.append(
-                TableCellDivergence(
-                    row=c.row,
-                    col=c.col,
-                    docling_text=c.text,  # the MinerU candidate content (producer-neutral field)
-                    witness_text="",  # membership check: the candidate is ABSENT from the layer
-                    descriptor=MINERU_TEXT_LAYER_ABSENT,
+        bbox = origins.get((c.row, c.col))
+        if bbox is not None:
+            # BBOX LANE: position-constrained — verify against ONLY the runs inside this bbox.
+            witness, run_idxs = _witness_in_bbox(page_runs, bbox)
+            if run_idxs and all(j in claimed_runs for j in run_idxs):
+                # Every run at this footprint is already owned by another cell → reuse convicted.
+                verdicts.append(
+                    MineruCellVerdict(
+                        c.row, c.col, CELL_OWNERSHIP_CONFLICT, c.text, witness
+                    )
                 )
+            elif text_equivalence(c.text, witness).equal:
+                claimed_runs.update(run_idxs)  # claim this occurrence (one-to-one)
+                verdicts.append(
+                    MineruCellVerdict(
+                        c.row, c.col, CELL_POSITION_VERIFIED, c.text, witness
+                    )
+                )
+            else:
+                # The runs at this cell's OWN location do not spell its text — position bit.
+                verdicts.append(
+                    MineruCellVerdict(
+                        c.row, c.col, CELL_POSITION_MISMATCH, c.text, witness
+                    )
+                )
+            continue
+        # REGION LANE (no recovered bbox): position-FREE anywhere check → DEFERRED at best.
+        windows = _matching_windows(region_tokens, c.text)
+        if not windows:
+            verdicts.append(MineruCellVerdict(c.row, c.col, CELL_TEXT_ABSENT, c.text))
+            continue
+        chosen = next(
+            (
+                (i, k)
+                for (i, k) in windows
+                if all(t not in claimed_tokens for t in range(i, i + k))
+            ),
+            None,
+        )
+        if chosen is None:
+            # Its only occurrences are already owned by other cells → reuse convicted.
+            verdicts.append(
+                MineruCellVerdict(c.row, c.col, CELL_OWNERSHIP_CONFLICT, c.text)
             )
-    return TableVerification(
+        else:
+            i, k = chosen
+            claimed_tokens.update(range(i, i + k))  # claim this occurrence (one-to-one)
+            verdicts.append(
+                MineruCellVerdict(c.row, c.col, CELL_TEXT_PRESENT_IN_REGION, c.text)
+            )
+    return MineruTableVerification(
         locator=table.locator,
         page_num=table.page_num,
         table_index=table.table_index,
-        n_cells=len(table.cells),
-        n_exact=n_exact,
-        n_no_witness=n_no_witness,
-        divergences=tuple(divergences),
+        verdicts=tuple(verdicts),
     )
 
 
@@ -909,8 +1128,16 @@ def mineru_tables_for_page(
         lower_mineru_table(t, rec.as_map())
         for t, rec in zip(tables, recoveries, strict=True)
     )
+    # POSITION-AWARE verify: each table sees the page runs + its OWN recovered bbox map, so a
+    # cell with a bbox is verified against the runs WITHIN it (position-constrained), and a
+    # bbox-less cell falls back to the DEFERRED anywhere-in-region check (never the headline).
     verifications = tuple(
-        verify_mineru_table_textlayer(t, region_text) for t in tables
+        verify_mineru_table_textlayer(
+            t, region_text, runs=page_runs, bbox_by_origin=rec.as_map()
+        )
+        for t, rec in zip(tables, recoveries, strict=True)
     )
-    routes = tuple(table_escalation_route(v) for v in verifications)
+    routes = tuple(
+        table_escalation_route(v.to_table_verification()) for v in verifications
+    )
     return structured, verifications, routes, deferred, recoveries
