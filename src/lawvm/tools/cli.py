@@ -10102,6 +10102,12 @@ examples (-j selects jurisdiction, default fi; Finnish IDs unless shown as ukpga
                                 help="JSONL residual-queue output path (one row per HE)")
     he_ir_corpus_p.add_argument("--json", action="store_true",
                                 help="emit the aggregate report as JSON instead of text")
+    he_ir_corpus_p.add_argument("--disposition-census", action="store_true",
+                                dest="disposition_census",
+                                help="ALSO emit the additive per-Disposition census (payload claim "
+                                     "family): counts by ReferenceExact / Corroborated / "
+                                     "Unresolved{reason}, derived read-only over the existing "
+                                     "payload_* statuses. Off by default → output byte-identical.")
     he_ir_corpus_p.add_argument("--verbose", action="store_true",
                                 help="print per-HE progress as the sweep runs")
     he_ir_corpus_p.add_argument("--llm-johtolause", action="store_true", dest="llm_johtolause",

@@ -38,12 +38,19 @@ from lawvm.ingest.corroboration import (
     EscalationPending,
     VisionReader,
 )
+from lawvm.core.source_document.disposition import census_key
 from lawvm.tools.fi_he_ir_compare import (
     _BENIGN_NONCOMPARED_STATUSES,
     _ESCALATION_PENDING_STATUSES,
+    _PAYLOAD_STATUS_EXACT,
+    _PAYLOAD_STATUS_SOURCE_SEMANTIC_SPLIT,
+    _PDF_PAYLOAD_CORROBORATED,
+    _PDF_PAYLOAD_MISMATCH,
+    _PDF_PAYLOAD_WITNESS_DISAGREEMENT,
     HECompareResult,
     OpDivergence,
     compare_he_from_farchive,
+    payload_disposition,
 )
 
 _DEFAULT_FARCHIVE = "data/fi_government_proposal.farchive"
@@ -175,10 +182,76 @@ class HECorpusReport:
     #: ``payload_corroborated``). 0 on the free offline lane. NEVER folded into ``n_exact``
     #: (a vision recovery is a receipted candidate, not a deterministic-exact certification).
     n_corroborated: int = 0
+    #: ADDITIVE Disposition census for the PAYLOAD claim family: counts by disposition KIND
+    #: (``reference_exact`` / ``corroborated`` / ``unresolved:<reason>``), DERIVED read-only from
+    #: the existing payload_* statuses (see :func:`payload_disposition_census`). Always computed;
+    #: emitted only under the ``--disposition-census`` flag, so the default wire output is
+    #: byte-identical. A 1:1 re-projection of the status counts (``reference_exact`` == the exact-
+    #: payload count, ``unresolved:source_semantic_split`` == the sandwich-split HE count, ...).
+    payload_disposition_census: Dict[str, int] = field(default_factory=dict)
 
     @property
     def exact_match_rate(self) -> float:
         return (self.n_exact / self.n_compared) if self.n_compared else 0.0
+
+
+def payload_status_counts(rows: Sequence[HEDiffRow]) -> Dict[str, int]:
+    """Per-status counts of the PAYLOAD claim family over the corpus rows (read-only derivation).
+
+    A payload claim exists for every matched op that reached the payload comparison stage, plus
+    one HE-level claim for each ``source_semantic_split`` HE (whose payload could not be read).
+    The op-level statuses are recovered from the existing per-row wire fields WITHOUT any new
+    per-op record:
+
+      * ``payload_mismatch`` / ``payload_corroborated`` / ``payload_witness_disagreement`` are the
+        payload-stage ``OpDivergence.kind`` tallies already in ``row.counts``.
+      * ``exact`` is the COMPLEMENT: every op the stage COMPARED
+        (``row.payload_compared``) that left no residual, i.e. ``payload_compared`` minus the
+        three residual-bearing kinds (each residual op appends exactly one such divergence).
+
+    This is the honest op-level ``exact`` count the Disposition ``ReferenceExact`` reproduces.
+    """
+    counts: Dict[str, int] = {
+        _PAYLOAD_STATUS_EXACT: 0,
+        _PDF_PAYLOAD_MISMATCH: 0,
+        _PDF_PAYLOAD_CORROBORATED: 0,
+        _PDF_PAYLOAD_WITNESS_DISAGREEMENT: 0,
+        _PAYLOAD_STATUS_SOURCE_SEMANTIC_SPLIT: 0,
+    }
+    for r in rows:
+        if r.compare_status == "compared":
+            mismatch = r.counts.get(_PDF_PAYLOAD_MISMATCH, 0)
+            corrob = r.counts.get(_PDF_PAYLOAD_CORROBORATED, 0)
+            witdis = r.counts.get(_PDF_PAYLOAD_WITNESS_DISAGREEMENT, 0)
+            counts[_PDF_PAYLOAD_MISMATCH] += mismatch
+            counts[_PDF_PAYLOAD_CORROBORATED] += corrob
+            counts[_PDF_PAYLOAD_WITNESS_DISAGREEMENT] += witdis
+            counts[_PAYLOAD_STATUS_EXACT] += (
+                r.payload_compared - mismatch - corrob - witdis
+            )
+        elif r.compare_status == _PAYLOAD_STATUS_SOURCE_SEMANTIC_SPLIT:
+            counts[_PAYLOAD_STATUS_SOURCE_SEMANTIC_SPLIT] += 1
+    return counts
+
+
+def payload_disposition_census(rows: Sequence[HEDiffRow]) -> Dict[str, int]:
+    """Project the payload status counts through :func:`payload_disposition` → counts by KIND.
+
+    The ADDITIVE Disposition census for the payload claim family: each payload status is mapped
+    to its typed :class:`~lawvm.core.source_document.disposition.Disposition` and tallied by
+    ``census_key``. A 1:1 re-projection (the five payload statuses map onto five distinct kinds),
+    so the census REPRODUCES the status counts exactly — ``reference_exact`` == the exact-payload
+    count, ``corroborated`` == the payload_corroborated count, ``unresolved:content_difference``
+    == payload_mismatch, ``unresolved:witness_disagreement`` == payload_witness_disagreement,
+    ``unresolved:source_semantic_split`` == the sandwich-split HE count. Zero-count kinds are kept
+    so the census schema is stable.
+    """
+    status_counts = payload_status_counts(rows)
+    census: Dict[str, int] = {}
+    for status, n in status_counts.items():
+        key = census_key(payload_disposition(status))
+        census[key] = census.get(key, 0) + n
+    return census
 
 
 def _rank_worst(rows: Sequence[HEDiffRow], limit: int) -> Tuple[HEDiffRow, ...]:
@@ -279,6 +352,7 @@ def aggregate_rows(rows: Sequence[HEDiffRow], *, worst_limit: int = 15) -> HECor
         n_verdict_changed=n_verdict_changed,
         receipts=tuple(receipts),
         n_corroborated=n_corroborated,
+        payload_disposition_census=payload_disposition_census(rows),
     )
 
 
@@ -471,8 +545,14 @@ def make_comparer(
     return comparer
 
 
-def render_report(report: HECorpusReport) -> str:
-    """Deterministic text render of the corpus divergence distribution."""
+def render_report(
+    report: HECorpusReport, *, include_disposition_census: bool = False
+) -> str:
+    """Deterministic text render of the corpus divergence distribution.
+
+    ``include_disposition_census`` (the ``--disposition-census`` opt-in) appends the additive
+    per-Disposition census block; OFF by default so the render is byte-identical to before.
+    """
     lines: List[str] = []
     lines.append("# fi-he-ir-corpus — HE proposed-effect IR op-diff distribution (phase 2)")
     lines.append(f"# attempted={report.n_attempted}")
@@ -538,10 +618,19 @@ def render_report(report: HECorpusReport) -> str:
             f"{rank},{r.he_id},{r.typed_divergence_count},"
             f"{r.xml_op_count},{r.pdf_op_count},{kinds}"
         )
+    if include_disposition_census:
+        lines.append("")
+        lines.append(
+            "## PAYLOAD DISPOSITION CENSUS (additive; derived read-only over payload_* statuses)"
+        )
+        for kind in sorted(report.payload_disposition_census):
+            lines.append(f"  {kind:<38} {report.payload_disposition_census[kind]}")
     return "\n".join(lines)
 
 
-def report_to_json(report: HECorpusReport) -> Dict[str, object]:
+def report_to_json(
+    report: HECorpusReport, *, include_disposition_census: bool = False
+) -> Dict[str, object]:
     out: Dict[str, object] = {
         "n_attempted": report.n_attempted,
         "status_counts": report.status_counts,
@@ -584,6 +673,10 @@ def report_to_json(report: HECorpusReport) -> Dict[str, object]:
     # byte-identical to the pre-corroboration report.
     if report.n_corroborated:
         out["n_corroborated"] = report.n_corroborated
+    # Additive Disposition census emitted ONLY under the --disposition-census opt-in, so the
+    # default JSON stays byte-identical to the pre-Disposition report.
+    if include_disposition_census:
+        out["payload_disposition_census"] = report.payload_disposition_census
     return out
 
 
@@ -618,7 +711,11 @@ def main(args: argparse.Namespace) -> None:
         out_path=out_path,
         progress=progress if args.verbose else None,
     )
+    include_census = getattr(args, "disposition_census", False)
     if args.json:
-        print(json.dumps(report_to_json(report), ensure_ascii=False, indent=2))
+        print(json.dumps(
+            report_to_json(report, include_disposition_census=include_census),
+            ensure_ascii=False, indent=2,
+        ))
     else:
-        print(render_report(report))
+        print(render_report(report, include_disposition_census=include_census))

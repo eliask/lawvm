@@ -70,11 +70,22 @@ module's deliverable is the narrower proposed-EFFECT op equivalence.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import re
 from dataclasses import dataclass, replace
 from typing import Callable, Optional
 
+from lawvm.core.source_document.disposition import (
+    Corroborated,
+    Disposition,
+    ReferenceExact,
+    Unresolved,
+    UnresolvedReason,
+    compose_equivalence,
+    prose_inert_equivalence,
+    reference_equivalent_under_parser,
+)
 from lawvm.finland.he_branch_parser import (
     HEParseStatus,
     HEParsedBranch,
@@ -83,7 +94,7 @@ from lawvm.finland.he_branch_parser import (
     _parse_one_clause,
     parse_he_branch,
 )
-from lawvm.finland.op_equivalence import text_equivalence
+from lawvm.finland.op_equivalence import EncodingFold, text_equivalence
 from lawvm.finland.provenance_tail import HISTORY_MARKER_RE
 from lawvm.ingest.corroboration import (
     CorroborationReceipt,
@@ -1370,6 +1381,129 @@ _PDF_PAYLOAD_WITNESS_DISAGREEMENT = "payload_witness_disagreement"
 #: (or absent) prior (a Swedish-primary OCR / parallel-text leg, or a deterministic no-prior
 #: extraction). See :mod:`lawvm.ingest.text_layer_repair` (the two independence axes).
 _FI_LM_PRIOR = lm_prior("fin")
+
+
+# --------------------------------------------------------------------------- #
+# Disposition derivation for the HE-PAYLOAD claim family (ADDITIVE / read-only) #
+# --------------------------------------------------------------------------- #
+#
+# The typed :class:`~lawvm.core.source_document.disposition.Disposition` contract, seeded on
+# ONE claim family: the HE proposed-op PAYLOAD dimension. This is a DERIVATION layer over the
+# existing ``payload_*`` status strings — it renames/removes nothing and the per-op OpDivergence
+# stream + the corpus wire output are UNCHANGED. :func:`payload_disposition` maps an existing
+# payload status → its Disposition; the census (:func:`payload_disposition_census`) tallies it.
+
+#: The op-payload STATUS a matched op ends in, as an explicit value the derivation maps over.
+#: "exact" is IMPLICIT in the op-diff stream — a matched op whose proposed body is EQUAL to the
+#: XML under :func:`text_equivalence` leaves no residual and appends NO divergence; the three
+#: non-exact statuses are the ``OpDivergence.kind`` values the payload stage emits
+#: (:data:`payload_mismatch <fi_he_ir_compare>` literal, :data:`_PDF_PAYLOAD_CORROBORATED`,
+#: :data:`_PDF_PAYLOAD_WITNESS_DISAGREEMENT`). Named here so the mapping is closed + total.
+_PAYLOAD_STATUS_EXACT = "exact"
+_PDF_PAYLOAD_MISMATCH = "payload_mismatch"
+
+#: The HE-level compare_status under which a payload claim can never even be READ: a scan+hidden-
+#: OCR sandwich (an escalation-pending stratum, :data:`_ESCALATION_PENDING_STATUSES`). It maps to
+#: an HE-level :class:`Unresolved` payload disposition (the source semantic split blocks reading).
+_PAYLOAD_STATUS_SOURCE_SEMANTIC_SPLIT = "source_semantic_split"
+
+
+def _fold_set_fingerprint() -> str:
+    """A stable short fingerprint of the DECLARED inert-encoding fold set the payload quotients
+    over (:class:`~lawvm.core.op_equivalence.EncodingFold`).
+
+    Reuses the existing ``op_equivalence`` quotient — it does NOT reinvent equivalence — and
+    RE-KEYS automatically if the closed fold set changes (a changed inert quotient is a changed
+    equivalence, so its ``equivalence_id`` must change). Order-independent (sorted member values).
+    """
+    joined = "|".join(sorted(f.value for f in EncodingFold))
+    return hashlib.sha256(joined.encode("utf-8")).hexdigest()[:16]
+
+
+#: Fingerprint of the inert-encoding fold set the payload ``text_equivalence`` folds over.
+FOLD_SET_FINGERPRINT = _fold_set_fingerprint()
+
+#: Stable id of the SHARED clause parser BOTH witnesses (XML + PDF) flow through
+#: (:func:`lawvm.finland.he_branch_parser._parse_one_clause`, via :func:`parse_he_branch`). It
+#: qualifies a payload ``ReferenceExact`` as reference-EQUIVALENT-UNDER-THIS-PARSER, NOT proven
+#: operation-correct: reading both witnesses through one clause grammar cannot convict that
+#: grammar. A declared fully-qualified NAME (not a source hash) so the caveat is legible and
+#: stable across incidental edits; a genuine parser SWAP is a conscious rename that re-keys the
+#: claim. (FORK surfaced in the handoff: name vs content-hash — name chosen for stability.)
+PARSER_ID = "lawvm.finland.he_branch_parser._parse_one_clause"
+
+#: The composed ``equivalence_id`` a payload ReferenceExact / Corroborated is proven under:
+#: reference-equivalent THROUGH the shared parser AND modulo the inert prose fold set.
+FI_HE_PAYLOAD_EQUIVALENCE_ID = compose_equivalence(
+    reference_equivalent_under_parser(PARSER_ID),
+    prose_inert_equivalence(FOLD_SET_FINGERPRINT),
+)
+
+#: The calibration stratum HE payload readings belong to (born-digital Finnish government-
+#: proposal prose — the free geom lane). Carried on a payload :class:`Corroborated` so a later
+#: empirical risk bound is scoped to the stratum it was measured on.
+FI_HE_PAYLOAD_STRATUM = "fi_he_born_digital_prose"
+
+#: The independence pattern a payload :class:`Corroborated` rests on: the geom reading + an
+#: INDEPENDENT vision read of the rendered page agreeing on the reconciled glyphs (never the XML
+#: reference — see :func:`_corroborate_payload`).
+_PAYLOAD_EVIDENCE_PATTERN = "independent_pixel_pair"
+
+
+def payload_disposition(
+    payload_status: str,
+    *,
+    reference_id: str = "",
+    calibration_stratum: str = FI_HE_PAYLOAD_STRATUM,
+) -> Disposition:
+    """Map an existing HE-op payload STATUS → its typed :class:`Disposition` (pure, total).
+
+    The DERIVATION seed for the HE-payload claim family — read-only over the existing statuses,
+    it changes no wire output. Closed mapping:
+
+      * ``exact``                       → :class:`ReferenceExact` — the proposed body is EQUAL to
+                                          the XML op under :func:`text_equivalence` (through the
+                                          shared parser), reproducing ``reference_id``.
+      * ``payload_corroborated``        → :class:`Corroborated` — an independent pixel pair
+                                          reconciled a corrupt-font body to the reference; a
+                                          receipted CANDIDATE, never folded into ``exact``.
+      * ``payload_mismatch``            → :class:`Unresolved` (``content_difference``) — a residual
+                                          the inert quotient could not close, unadjudicated.
+      * ``payload_witness_disagreement``→ :class:`Unresolved` (``witness_disagreement``) — an
+                                          independently corroborated source reading that still
+                                          differs from the reference.
+      * ``source_semantic_split``       → :class:`Unresolved` (``source_semantic_split``) — the
+                                          HE is a scan+hidden-OCR sandwich; the payload could not
+                                          be trusted to read at all (a vision-reread escalation).
+
+    Raises ``ValueError`` on any other status (the mapping is total over the declared set).
+    """
+    if payload_status == _PAYLOAD_STATUS_EXACT:
+        return ReferenceExact(
+            reference_id=reference_id, equivalence_id=FI_HE_PAYLOAD_EQUIVALENCE_ID
+        )
+    if payload_status == _PDF_PAYLOAD_CORROBORATED:
+        return Corroborated(
+            evidence_pattern=_PAYLOAD_EVIDENCE_PATTERN,
+            equivalence_id=FI_HE_PAYLOAD_EQUIVALENCE_ID,
+            risk_upper_bound=None,
+            calibration_stratum=calibration_stratum,
+        )
+    if payload_status == _PDF_PAYLOAD_MISMATCH:
+        return Unresolved(reason=UnresolvedReason.CONTENT_DIFFERENCE)
+    if payload_status == _PDF_PAYLOAD_WITNESS_DISAGREEMENT:
+        return Unresolved(reason=UnresolvedReason.WITNESS_DISAGREEMENT)
+    if payload_status == _PAYLOAD_STATUS_SOURCE_SEMANTIC_SPLIT:
+        return Unresolved(
+            reason=UnresolvedReason.SOURCE_SEMANTIC_SPLIT,
+            required_action="vision_reread",
+        )
+    raise ValueError(
+        f"no payload Disposition mapping for status {payload_status!r} (declared: "
+        f"{_PAYLOAD_STATUS_EXACT!r}, {_PDF_PAYLOAD_CORROBORATED!r}, {_PDF_PAYLOAD_MISMATCH!r}, "
+        f"{_PDF_PAYLOAD_WITNESS_DISAGREEMENT!r}, {_PAYLOAD_STATUS_SOURCE_SEMANTIC_SPLIT!r})"
+    )
+
 
 #: A bill-TITLE head word ("Laki …" / "Laiksi …" / "Laeiksi …"): the case-sensitive
 #: NOMINATIVE heading word that opens every numbered bill. Kept as spaced string literals

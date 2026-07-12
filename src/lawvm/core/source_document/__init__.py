@@ -6,12 +6,12 @@ privileged. High assurance comes from an ``Adjudicator`` — an LLM workflow, a
 human — that reconciles several candidates and composes a higher-quality node,
 possibly iteratively. Assurance is a property of adjudication, not of producer
 species (the pdfplumber-vs-model dichotomy is false). See
-``notes_internal/pro_on_unstructured_input_ingest.md``.
+.
 
 This package owns the LawVM IR + proof boundary for unstructured legal sources.
 External document parsers are *replaceable candidate producers*: they emit
 ``ExtractionAssertion`` proposals, never LawVM truth
-(``notes_internal/pro_on_unstructured_input_ingest_deps.md``).
+.
 
 Public surface (D0): ``SourceManifestation`` input; ``SourceAnchor``;
 ``ExtractionRun`` / ``ExtractionAssertion`` / ``SourceExtractionBackend``
@@ -52,6 +52,18 @@ from lawvm.core.source_document.composition import (
     DefaultContinuationJudge,
     compose_pages,
 )
+from lawvm.core.source_document.disposition import (
+    Corroborated,
+    Disposition,
+    ReferenceExact,
+    Unresolved,
+    UnresolvedReason,
+    census_key,
+    compose_equivalence,
+    meet,
+    prose_inert_equivalence,
+    reference_equivalent_under_parser,
+)
 from lawvm.core.source_document.ir import (
     AssuranceTier,
     SourceDocumentNode,
@@ -80,8 +92,10 @@ __all__ = [
     "ComposedDocument",
     "ConditionalBranch",
     "ContinuationJudge",
+    "Corroborated",
     "CoverageReport",
     "DefaultContinuationJudge",
+    "Disposition",
     "ProposalAuthorityStatus",
     "ProposalPackage",
     "ExtractionAffordances",
@@ -89,6 +103,7 @@ __all__ = [
     "ExtractionRun",
     "QualityIssue",
     "QualityIssueFamily",
+    "ReferenceExact",
     "RegionOwnership",
     "Residual",
     "ResidualFamily",
@@ -97,12 +112,19 @@ __all__ = [
     "SourceDocumentNodeKind",
     "SourceExtractionBackend",
     "SourceManifestation",
+    "Unresolved",
+    "UnresolvedReason",
     "ValidationResult",
     "assurance_for",
+    "census_key",
+    "compose_equivalence",
     "compose_pages",
     "coverage_report",
     "detect_quality_issues",
     "is_structurally_valid",
+    "meet",
+    "prose_inert_equivalence",
+    "reference_equivalent_under_parser",
     "validate_anchored",
     "validate_governed_kind",
 ]

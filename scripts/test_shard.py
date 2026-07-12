@@ -841,6 +841,11 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_target_write_ratchet.py",
         "test_module_role_consistency.py",
         "test_naming_hygiene_ratchet.py",
+        # The jurisdiction-agnostic Disposition contract (core/source_document/
+        # disposition.py) — the three-state fidelity-claim substrate the future
+        
+        # + reading-substrate-boundary family in this core shard.
+        "test_disposition.py",
         "test_reading_substrate_boundary.py",
         "test_regex_perf_gate.py",
         "test_regex_prefilter.py",
@@ -1297,6 +1302,9 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         # the scripted-witness op-equivalence diff + the corpus driver.
         "test_fi_he_ir_compare.py",
         "test_fi_he_ir_corpus.py",
+        # HE-payload Disposition derivation (Doc-4 seed): the FI-specific
+        # payload status→Disposition mapping + the additive per-Disposition census.
+        "test_fi_he_payload_disposition.py",
         # HE-IR-compare supporting lanes (LLM transport INJECTED, hermetic): the
         # johtolause span-tagger + its determinism-firewall cache, the payload-
         # divergence adjudicator, and the payload-verdict content-addressed store.
