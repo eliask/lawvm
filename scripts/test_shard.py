@@ -835,6 +835,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_target_write_ratchet.py",
         "test_module_role_consistency.py",
         "test_naming_hygiene_ratchet.py",
+        "test_reading_substrate_boundary.py",
         "test_regex_perf_gate.py",
         "test_regex_prefilter.py",
         "test_regex_ratchet.py",
