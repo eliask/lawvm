@@ -19,6 +19,7 @@ from __future__ import annotations
 
 from lawvm.ingest.text_layer_repair import NO_PRIOR, TEXT_LAYER
 from lawvm.tools.fi_he_ir_compare import (
+    _PDF_BARE_SECTION_HEAD_RE,
     _PDF_BODY_VOIMAANTULO_RE,
     _PDF_COMMENCEMENT_HEAD_RE,
     _PDF_CONSEQUENTIAL_REPEAL,
@@ -456,6 +457,58 @@ def test_body_not_trimmed_when_trailing_sentence_resembles_a_heading() -> None:
     )
     sec4 = _pdf_proposed_bodies(prose_bill)[("123/2020", "4")]
     assert sec4 == "Tästä asiasta säädetään tarkemmin 5 luvussa."
+
+
+def test_body_sheds_bare_section_head_over_capture() -> None:
+    # OVER-CAPTURE via a NUMBER-LESS "§" head. In reading order the geom read dropped the
+    # following section's number ("5 § Vakuutuksenantaja" → a bare "§ Vakuutuksenantaja …"),
+    # so _PDF_SECTION_HEADER_RE (which needs a digit before "§") does not see it and section 3's
+    # body over-ran the whole next provision (HE 91/1998 585/1986/3: 388 → 1815 chars). The body
+    # must be bound at the bare "§ <Title>" head, keeping its own final sentence intact.
+    over_capture_bill = (
+        "Lakiehdotukset 1. Laki testilain muuttamisesta Eduskunnan päätöksen mukaisesti "
+        f"muutetaan testilain (123/2020) 3 {_SEC} ja 6 {_SEC} seuraavasti: "
+        f"3 {_SEC} Kolmannen pykälän substantiivinen teksti loppuu tähän. "
+        f"{_SEC} Vakuutuksenantaja Bare-pykälän teksti jonka numero katosi geom-luennassa. "
+        f"6 {_SEC} Kuudennen pykälän teksti riittävän pitkä vertailua varten. "
+        "——— Tämä laki tulee voimaan päivänä kuuta 20 ."
+    )
+    bodies = _pdf_proposed_bodies(over_capture_bill)
+    assert bodies[("123/2020", "3")] == "Kolmannen pykälän substantiivinen teksti loppuu tähän."
+    assert "Vakuutuksenantaja" not in bodies[("123/2020", "3")]
+    assert "Bare-pykälän" not in bodies[("123/2020", "3")]
+
+
+def test_bare_section_head_boundary_shape() -> None:
+    # PRECISION / ASYMMETRIC. Only a sentence-period + "§" + a Capitalized otsikko is a head.
+    assert _PDF_BARE_SECTION_HEAD_RE.search("loppuu tähän. § Vakuutuksenantaja Kaikkien") is not None
+    # An in-body "N §:ssä" cross-reference is NOT a head: a digit sits before "§" (so the
+    # look-behind sees no bare-"." boundary) and a ":" follows it (never a Capital).
+    assert _PDF_BARE_SECTION_HEAD_RE.search("säädetään. 5 §:ssä tarkemmin asiasta") is None
+    assert _PDF_BARE_SECTION_HEAD_RE.search("noudattaen 15 luvun 14 §:ssä ja lisäksi.") is None
+    # A "§" not opening a Capitalized title is not a head (lowercase continuation / glued / no space).
+    assert _PDF_BARE_SECTION_HEAD_RE.search("loppuu tähän. § pieni alkukirjain") is None
+    assert _PDF_BARE_SECTION_HEAD_RE.search("loppuu tähän.§Vakuutuksenantaja") is None
+
+
+def test_body_keeps_inline_section_crossreference_after_period() -> None:
+    # ADVERSARIAL non-masking: section 4's body's own sentences CROSS-REFERENCE other sections
+    # in the inflected "N §:ssä" form after a period. Neither the numbered-header finder
+    # (":"-guarded) nor the bare-"§" boundary may cut there — the whole body must survive to the
+    # next genuine numbered header.
+    crossref_bill = (
+        "Lakiehdotukset 1. Laki testilain muuttamisesta Eduskunnan päätöksen mukaisesti "
+        f"muutetaan testilain (123/2020) 4 {_SEC} ja 6 {_SEC} seuraavasti: "
+        f"4 {_SEC} Ensimmäinen virke päättyy tähän. Menettelystä säädetään 5 {_SEC}:ssä "
+        f"ja lisäksi 15 luvun 14 {_SEC}:ssä tarkemmin. "
+        f"6 {_SEC} Kuudennen pykälän teksti riittävän pitkä vertailua varten. "
+        "——— Tämä laki tulee voimaan päivänä kuuta 20 ."
+    )
+    sec4 = _pdf_proposed_bodies(crossref_bill)[("123/2020", "4")]
+    assert sec4 == (
+        "Ensimmäinen virke päättyy tähän. Menettelystä säädetään 5 §:ssä "
+        "ja lisäksi 15 luvun 14 §:ssä tarkemmin."
+    )
 
 
 def test_extract_keeps_bare_liite_reference_in_bill() -> None:

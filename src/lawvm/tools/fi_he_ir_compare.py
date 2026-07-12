@@ -1778,6 +1778,25 @@ _PDF_BODY_VOIMAANTULO_RE = re.compile(
 #: leaves genuine content untouched.  Fixed-width look-behind, flat quantifiers (FW-07).
 _PDF_BODY_TRAILING_PAGENUM_RE = re.compile(r"(?<=\.)\s{1,3}\d{1,3}\s{0,3}$")
 
+#: A NEXT-provision start whose section NUMBER the geom read DROPPED, leaving a bare "§" head.
+#: A section heading is "N §  <Title>" ("5 § Vakuutuksenantaja"); when the two-column reprint /
+#: page break strands the "5" the text layer emits a BARE "§ Vakuutuksenantaja …" — a provision
+#: start with no number. :data:`_PDF_SECTION_HEADER_RE` requires a digit before "§", so it does
+#: NOT see this head, and the CURRENT section's body over-runs it, absorbing the entire next
+#: provision (HE 91/1998 op 585/1986/3: the XML §3 body is 388 chars, but the PDF body ran on
+#: through "§ Vakuutuksenantaja …" to swallow the whole §5 block, 1815 chars — a spurious
+#: payload_mismatch). We bound the body at this bare-"§" head.
+#:
+#: PRECISION / ASYMMETRIC (a false trim that cuts real content is a REGRESSION, forbidden): the
+#: head is admitted ONLY as a SENTENCE-ending period + whitespace + "§" + whitespace + a CAPITAL
+#: letter (the start of a provision otsikko). A genuine in-body "§" cross-reference is never this
+#: shape — it carries its section NUMBER immediately BEFORE the "§" ("4 §:n 2 momentissa",
+#: "15 luvun 14 §:ssä") and a case-inflection ":" AFTER it, so the fixed-width look-behind (which
+#: demands a "." immediately before the leading space run, i.e. NOT a digit) and the required
+#: post-"§" Capital (never a ":") both reject it. When the shape does not hold the body is left
+#: whole (an under-trim → a still-typed divergence, never a content cut). Flat/bounded (FW-07).
+_PDF_BARE_SECTION_HEAD_RE = re.compile(r"(?<=\.)\s{1,3}§\s{1,3}[A-ZÅÄÖ]")
+
 #: A section's TITLE heading (otsikko) sits in reading order just BEFORE that section's "N §"
 #: number, so when a body runs up to the FOLLOWING "N §" header it over-captures the next
 #: section's title ("…1 luvun 1 §:ssä. Poliisimiehen virka-asemaan liittyvät säännökset" —
@@ -2116,6 +2135,15 @@ def _pdf_proposed_bodies(reading_text: str, *, aggressive: bool = False) -> dict
         voim = _PDF_BODY_VOIMAANTULO_RE.search(flat, start, end_cap)
         if voim is not None:
             end_cap = voim.start()
+        # Next-provision over-capture via a NUMBER-LESS "§" head: geom dropped the following
+        # section's "N" ("5 § Vakuutuksenantaja" → a bare "§ Vakuutuksenantaja …"), so the
+        # numbered-header boundary never fired and this body ran on into the whole next
+        # provision. Bound it at the bare-"§" head (a sentence period + "§" + a Capitalized
+        # otsikko — never an in-body "N §:ssä" cross-reference; see _PDF_BARE_SECTION_HEAD_RE).
+        # lawvm-regex: witness_only PDF-witness structural body boundary (bare-"§" head); never reads XML.
+        bare = _PDF_BARE_SECTION_HEAD_RE.search(flat, start, end_cap)
+        if bare is not None:
+            end_cap = bare.start()
         # Walk the dash-run dividers left-to-right within [start, end_cap].  ELIDE each MID-body
         # OMISSION divider (drop the run, keep the retained text on BOTH sides, keep scanning) and
         # STOP at the first END divider.  This replaces the old first-dash-wins truncation, which
