@@ -41,7 +41,10 @@ bespoke stream.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Iterable, List, Mapping, Optional, Sequence, Tuple
+from typing import TYPE_CHECKING, Iterable, List, Mapping, Optional, Sequence, Tuple
+
+if TYPE_CHECKING:
+    from collections import Counter
 
 from lawvm.core.source_document.anchors import BBox, SourceAnchor
 from lawvm.core.source_document.coverage import (
@@ -69,6 +72,14 @@ _MIN_COVERAGE = 0.5
 # thousands of "missing" ordinals across such a jump would be noise. A dropped unit
 # leaves a gap of exactly 2 (N, N+2), well inside this bound.
 _MAX_GAP_SPAN = 4
+
+# Bottom-up unitizer: a vertical gap between two stacked source lines wider than this
+# multiple of the local (median) line height starts a NEW connected component (a
+# paragraph/block break). This is the SECOND, INDEPENDENT unitization — a
+# connected-component grouping of the raw ink that owes NOTHING to the producer's
+# top-down segmentation, so where the two DISAGREE the shared-segmentation
+# common-cause is broken and the locus is escalated (typed), never silently trusted.
+_BOTTOM_UP_GAP_RATIO = 1.8
 
 
 # --------------------------------------------------------------------------- #
@@ -109,18 +120,36 @@ class PageCensus:
 
 @dataclass(frozen=True, slots=True)
 class CensusLedger:
-    """Whole-document census: per-page coverage + document-level sequence gaps."""
+    """Whole-document census: per-page coverage + document-level sequence gaps.
+
+    ``hierarchy_residuals`` roll a fully-dropped UNIT (a whole page, or a bottom-up
+    block of lines claimed by nothing) up to its COARSEST level and type it
+    ``pdf.omission_suspect`` with the level named in the detail (the line-level
+    findings are already on ``pages[].residuals``); ``reconciliation_residuals`` type
+    a parent↔child text-conservation mismatch (a unit whose emitted text does not
+    reconcile with the raw source lines its bbox CLAIMS — a dropped intra-unit span or
+    an over-claim); ``unitizer_residuals`` type a top-down/bottom-up unit-boundary
+    CROSSING (the two independent unitizations disagree → common-cause segmentation
+    escalation, ``pdf.reading_order_ambiguous``). All are ADDITIVE typed rows on the
+    same residual channel — never a mutation of any producer output.
+    """
 
     pages: Tuple[PageCensus, ...]
     sequence_residuals: Tuple[Residual, ...]
+    hierarchy_residuals: Tuple[Residual, ...] = ()
+    reconciliation_residuals: Tuple[Residual, ...] = ()
+    unitizer_residuals: Tuple[Residual, ...] = ()
 
     @property
     def residuals(self) -> Tuple[Residual, ...]:
-        """All typed omission findings (per-page unclaimed ink + sequence gaps)."""
+        """All typed omission findings (per-page unclaimed ink + sequence + hierarchy)."""
         out: List[Residual] = []
         for pc in self.pages:
             out.extend(pc.residuals)
         out.extend(self.sequence_residuals)
+        out.extend(self.hierarchy_residuals)
+        out.extend(self.reconciliation_residuals)
+        out.extend(self.unitizer_residuals)
         return tuple(out)
 
     @property
@@ -259,7 +288,7 @@ def page_census(
                 snippet=region.text,
                 detail=(
                     "source ink region is not claimed by any emitted unit "
-                    "(silent-drop suspect)"
+                    "(silent-drop suspect) [level=line]"
                 ),
             )
         )
@@ -384,6 +413,410 @@ def sequence_gap_residuals(
 
 
 # --------------------------------------------------------------------------- #
+# Hierarchical conservation (doc→page→block→line) + two-unitizer escalation.    #
+# --------------------------------------------------------------------------- #
+
+
+def _content_indexes(ink_regions: Sequence[InkRegion]) -> Tuple[int, ...]:
+    """Indexes of the CONTENT (non-furniture) ink regions — the census universe."""
+    return tuple(i for i, r in enumerate(ink_regions) if not r.is_furniture)
+
+
+def _line_owner(
+    ink: BBox,
+    claims: Sequence[BBox],
+    *,
+    min_coverage: float,
+) -> Optional[int]:
+    """ONE-TO-ONE ownership: the claim index that covers ``ink`` the MOST (≥ threshold).
+
+    A source line is owned by AT MOST ONE emitted unit — the one whose bbox contains it
+    most tightly (argmax coverage). This is the "ownership tightening": a large parent
+    bbox that merely GRAZES a line another unit tightly holds does NOT claim it, so a
+    loose union bbox cannot appropriate a neighbour's / another column's text. Ties
+    (equal coverage) resolve to the lowest index (deterministic). ``None`` when no claim
+    reaches ``min_coverage`` — the line is then unclaimed (an omission).
+    """
+    best_idx: Optional[int] = None
+    best_cov = 0.0
+    for ci, claim in enumerate(claims):
+        cov = _coverage_fraction(ink, claim)
+        if cov > best_cov:
+            best_cov = cov
+            best_idx = ci
+    return best_idx if best_cov >= min_coverage else None
+
+
+def bottom_up_units(
+    ink_regions: Sequence[InkRegion],
+    *,
+    page_width: float = 0.0,
+    gap_ratio: float = _BOTTOM_UP_GAP_RATIO,
+) -> Tuple[Tuple[int, ...], ...]:
+    """SECOND, independent unitization: connected components of the raw ink.
+
+    Groups CONTENT ink regions bottom-up by vertical adjacency (a gap wider than
+    ``gap_ratio`` × the local median line height starts a new block), split by a
+    coarse column band (x-midpoint vs ``page_width``/2 when known) so a two-column
+    page is not spuriously interleaved. Owes NOTHING to the producer's top-down
+    segmentation — that independence is the whole point (shared segmentation is a
+    common-cause failure; a genuine second witness is not). Returns blocks of ink
+    indexes in deterministic (column, top→down) order. Producer-neutral: a scan
+    ink-projection's connected components satisfy the same contract.
+    """
+    content = _content_indexes(ink_regions)
+    if not content:
+        return ()
+
+    def _col(i: int) -> int:
+        b = ink_regions[i].bbox
+        if page_width > 0.0 and (b.x0 + b.x1) / 2.0 > page_width / 2.0:
+            return 1
+        return 0
+
+    heights = [
+        ink_regions[i].bbox.y1 - ink_regions[i].bbox.y0
+        for i in content
+        if ink_regions[i].bbox.y1 > ink_regions[i].bbox.y0
+    ]
+    median_h = sorted(heights)[len(heights) // 2] if heights else 0.0
+    threshold = gap_ratio * median_h if median_h > 0.0 else 0.0
+
+    blocks: List[Tuple[int, ...]] = []
+    for col in sorted({_col(i) for i in content}):
+        # Top-first: larger y is higher on the page (PDF origin bottom-left).
+        col_idx = sorted(
+            (i for i in content if _col(i) == col),
+            key=lambda i: -ink_regions[i].bbox.y1,
+        )
+        cur: List[int] = []
+        prev_bottom: Optional[float] = None
+        for i in col_idx:
+            b = ink_regions[i].bbox
+            if prev_bottom is not None and threshold > 0.0:
+                gap = prev_bottom - b.y1
+                if gap > threshold:
+                    blocks.append(tuple(cur))
+                    cur = []
+            cur.append(i)
+            prev_bottom = b.y0
+        if cur:
+            blocks.append(tuple(cur))
+    return tuple(blocks)
+
+
+def _is_multicolumn_page(
+    ink_regions: Sequence[InkRegion], page_width: float, *, min_per_column: int = 3
+) -> bool:
+    """Both x-centre halves substantially populated → a multi-column page.
+
+    The deterministic bottom-up unitizer groups by vertical adjacency within a column;
+    it CANNOT adjudicate multi-column READING ORDER (which column-run continues which —
+    a genuinely hard, separate problem). On such a page the bottom-up blocks and the
+    producer's column-major reading order systematically differ for reasons that are NOT
+    a segmentation defect, so a unit-boundary "crossing" there is uninformative (it fires
+    on nearly every multi-column page). The escalation is therefore SCOPED to pages where
+    the deterministic unitizer is trustworthy (single-column); multi-column reading-order
+    disagreement is out of this deterministic pass's scope, not silently trusted.
+    """
+    if page_width <= 0.0:
+        return False
+    left = right = 0
+    for i in _content_indexes(ink_regions):
+        b = ink_regions[i].bbox
+        if (b.x0 + b.x1) / 2.0 > page_width / 2.0:
+            right += 1
+        else:
+            left += 1
+    return left >= min_per_column and right >= min_per_column
+
+
+def top_down_units(
+    ink_regions: Sequence[InkRegion],
+    claims: Sequence[BBox],
+    *,
+    min_coverage: float = _MIN_COVERAGE,
+) -> Tuple[Tuple[int, ...], ...]:
+    """FIRST unitization: partition content ink by the claim bbox that owns it.
+
+    Each content ink index is assigned to the claim that owns it ONE-TO-ONE (argmax
+    coverage, :func:`_line_owner`); an unclaimed index is its own singleton. The
+    partition universe is exactly ``bottom_up_units``' universe, so the two are directly
+    comparable. Using argmax (not first-cover) keeps overlapping union bboxes from
+    fragmenting the partition — a line lands with its tightest owner, not the first that
+    grazes it.
+    """
+    content = _content_indexes(ink_regions)
+    by_claim: dict[int, List[int]] = {}
+    singletons: List[Tuple[int, ...]] = []
+    for i in content:
+        owner = _line_owner(ink_regions[i].bbox, claims, min_coverage=min_coverage)
+        if owner is None:
+            singletons.append((i,))
+        else:
+            by_claim.setdefault(owner, []).append(i)
+    units = [tuple(v) for _, v in sorted(by_claim.items())]
+    return tuple(units + singletons)
+
+
+def _crossing_units(
+    top_down: Sequence[Tuple[int, ...]],
+    bottom_up: Sequence[Tuple[int, ...]],
+) -> Tuple[Tuple[int, ...], ...]:
+    """Top-down units that CROSS a bottom-up boundary (mutual, non-nested disagreement).
+
+    A unit is a crossing iff it draws content from ≥2 bottom-up blocks AND at least one
+    of those blocks STRADDLES the unit (has a member outside it). A pure refinement
+    (one unitizer strictly finer than the other) is NOT a crossing — every unit then
+    touches one block, or wholly contains the blocks it touches — so a clean document
+    escalates nothing; only a genuine mutual boundary conflict does.
+    """
+    b_of: dict[int, int] = {}
+    for bid, blk in enumerate(bottom_up):
+        for i in blk:
+            b_of[i] = bid
+    out: List[Tuple[int, ...]] = []
+    for unit in top_down:
+        members = set(unit)
+        bids = {b_of[i] for i in unit if i in b_of}
+        if len(bids) < 2:
+            continue
+        straddles = any(
+            any(m not in members for m in bottom_up[bid]) for bid in bids
+        )
+        if straddles:
+            out.append(unit)
+    return tuple(out)
+
+
+def _snippet_of(ink_regions: Sequence[InkRegion], idxs: Sequence[int]) -> str:
+    ordered = sorted(idxs, key=lambda i: -ink_regions[i].bbox.y1)
+    return "\n".join(ink_regions[i].text for i in ordered if ink_regions[i].text)
+
+
+def unitizer_disagreement_residuals(
+    top_down: Sequence[Tuple[int, ...]],
+    bottom_up: Sequence[Tuple[int, ...]],
+    ink_regions: Sequence[InkRegion],
+    *,
+    artifact_digest: str,
+    page_num: int,
+) -> Tuple[Residual, ...]:
+    """Typed escalation for each locus where the two unitizations mutually disagree."""
+    residuals: List[Residual] = []
+    for unit in _crossing_units(top_down, bottom_up):
+        bbox = _union_bbox([ink_regions[i].bbox for i in unit])
+        anchor = SourceAnchor(
+            artifact_digest=artifact_digest,
+            locator=f"page={page_num};unitizer_crossing={','.join(str(i) for i in unit)}",
+            page_num=page_num,
+            bbox=bbox,
+        )
+        residuals.append(
+            Residual(
+                family=ResidualFamily.PDF_READING_ORDER_AMBIGUOUS,
+                ownership=RegionOwnership.RESIDUAL,
+                anchor=anchor,
+                snippet=_snippet_of(ink_regions, unit),
+                detail=(
+                    "top-down and bottom-up unitizers disagree on this unit's "
+                    "boundary (independent segmentation crossing — escalate)"
+                ),
+            )
+        )
+    return tuple(residuals)
+
+
+def _union_bbox(boxes: Sequence[BBox]) -> Optional[BBox]:
+    if not boxes:
+        return None
+    return BBox(
+        x0=min(b.x0 for b in boxes),
+        y0=min(b.y0 for b in boxes),
+        x1=max(b.x1 for b in boxes),
+        y1=max(b.y1 for b in boxes),
+    )
+
+
+def hierarchy_omission_residuals(
+    ink_regions: Sequence[InkRegion],
+    claims: Sequence[BBox],
+    bottom_up: Sequence[Tuple[int, ...]],
+    *,
+    artifact_digest: str,
+    page_num: int,
+    min_coverage: float = _MIN_COVERAGE,
+) -> Tuple[Residual, ...]:
+    """Roll a fully-dropped UNIT up to its coarsest level and type it (page / block).
+
+    The line level is already covered by :func:`page_census`; this adds the COARSE
+    levels: a page whose every content region is unclaimed → one ``level=page``
+    omission; else each bottom-up block claimed by nothing → one ``level=block``
+    omission. A dropped unit at ANY level is a typed ``pdf.omission_suspect``, never a
+    silent hole; erring toward flagging (a false flag is a review row, a miss is a hole).
+    """
+    content = _content_indexes(ink_regions)
+    if not content:
+        return ()
+    claimed = {
+        i
+        for i in content
+        if any(
+            _coverage_fraction(ink_regions[i].bbox, c) >= min_coverage for c in claims
+        )
+    }
+
+    def _residual(idxs: Sequence[int], level: str) -> Residual:
+        bbox = _union_bbox([ink_regions[i].bbox for i in idxs])
+        loc = f"page={page_num};omission_{level}"
+        if bbox is not None:
+            loc += f";bbox={bbox.x0},{bbox.y0},{bbox.x1},{bbox.y1}"
+        return Residual(
+            family=ResidualFamily.PDF_OMISSION_SUSPECT,
+            ownership=RegionOwnership.RESIDUAL,
+            anchor=SourceAnchor(
+                artifact_digest=artifact_digest,
+                locator=loc,
+                page_num=page_num,
+                bbox=bbox,
+            ),
+            snippet=_snippet_of(ink_regions, idxs),
+            detail=(
+                f"an entire {level}'s worth of source ink is claimed by no emitted "
+                f"unit (silent-drop suspect) [level={level}]"
+            ),
+        )
+
+    if not (claimed & set(content)):
+        # Whole page dropped — the coarsest level; do not also emit per-block noise.
+        return (_residual(content, "page"),)
+    residuals: List[Residual] = []
+    for blk in bottom_up:
+        members = [i for i in blk if not ink_regions[i].is_furniture]
+        if members and all(i not in claimed for i in members):
+            residuals.append(_residual(members, "block"))
+    return tuple(residuals)
+
+
+def _content_bag(text: str) -> "Counter[str]":
+    """Order-independent conservation key: the token multiset of a text, folded.
+
+    Whitespace-tokenized and each token reduced to its inert-encoding canonical form
+    (the SAME quotient :func:`text_equivalence` uses — hyphenation / punctuation /
+    separator whitespace), so a genuine DROPPED word registers but a reflow / reading-
+    order shuffle / whitespace jitter does NOT. Conservation (was the CONTENT preserved)
+    is the parent↔child question; the ORDERING question is the unitizer's, kept separate
+    so a two-column reflow is not miscounted as an omission.
+    """
+    from collections import Counter
+
+    from lawvm.core.op_equivalence import text_equivalence
+
+    bag: "Counter[str]" = Counter()
+    for tok in text.split():
+        # Canonicalize the lone token via the shared kernel (compare against itself is a
+        # no-op that returns the folded left form); cheap + reuses the audited folds.
+        canon = text_equivalence(tok, tok).left_canon or tok
+        if canon:
+            bag[canon] += 1
+    return bag
+
+
+def _leaf_texts(nodes: Iterable[SourceDocumentNode]) -> List[str]:
+    """Emitted LEAF texts (a parent's content is carried by its children — count once)."""
+    out: List[str] = []
+    for n in nodes:
+        if n.children:
+            out.extend(_leaf_texts(n.children))
+        elif n.text.strip():
+            out.append(n.text)
+    return out
+
+
+def parent_child_reconciliation_residuals(
+    simulacrum: PageSimulacrum,
+    ink_regions: Sequence[InkRegion],
+    *,
+    artifact_digest: str,
+    page_num: int,
+    min_coverage: float = _MIN_COVERAGE,
+) -> Tuple[Residual, ...]:
+    """Type a parent↔child text-CONSERVATION mismatch (a real drop, not a reflow).
+
+    Two SOUND reconciliations that need no geometric guess of which line each unit
+    emitted (that re-derivation is unsound when adjacent unit bboxes overlap):
+
+      * **page ↔ its source lines** — the token multiset the page EMITS (all leaf node
+        texts) must contain every token the source CONTENT lines carry. A source token
+        present in NO emitted unit is dropped content (a hole). Order-independent (a
+        two-column reflow is not a false omission) and asymmetric (only SOURCE-only
+        tokens flag, so a legitimately-added furniture/running-head token on the emitted
+        side is not miscounted).
+      * **tree parent ↔ concatenated children** — where a producer nests units, a parent
+        whose token multiset is not conserved by its children's is typed (a drop /
+        over-claim in the producer's OWN hierarchy; born-digital is flat → this is inert).
+
+    Reuses the audited inert-fold kernel via :func:`_content_bag`; a false flag is a
+    review row, a miss is a silent hole (err toward flagging).
+    """
+    from collections import Counter
+
+    residuals: List[Residual] = []
+
+    # (1) page ↔ source-line conservation (the doc→page→line spine).
+    emitted_bag: "Counter[str]" = Counter()
+    for txt in _leaf_texts(simulacrum.nodes):
+        emitted_bag += _content_bag(txt)
+    source_bag: "Counter[str]" = Counter()
+    for i in _content_indexes(ink_regions):
+        source_bag += _content_bag(ink_regions[i].text)
+    source_only = source_bag - emitted_bag
+    if source_only:
+        missing = " ".join(sorted(source_only.elements()))
+        residuals.append(
+            Residual(
+                family=ResidualFamily.PDF_OMISSION_SUSPECT,
+                ownership=RegionOwnership.RESIDUAL,
+                anchor=SourceAnchor(
+                    artifact_digest=artifact_digest,
+                    locator=f"page={page_num};reconcile_page",
+                    page_num=page_num,
+                ),
+                snippet=missing[:2000],
+                detail=(
+                    "source content tokens are carried by NO emitted unit — the page "
+                    "read does not conserve its source lines (dropped span) "
+                    "[level=parent_child]"
+                ),
+            )
+        )
+
+    # (2) tree parent ↔ children conservation (producer's own nesting; inert if flat).
+    for node in _walk_nodes(simulacrum.nodes):
+        if not node.children or not node.text.strip():
+            continue
+        parent_bag = _content_bag(node.text)
+        child_bag: "Counter[str]" = Counter()
+        for txt in _leaf_texts(node.children):
+            child_bag += _content_bag(txt)
+        if parent_bag == child_bag:
+            continue
+        residuals.append(
+            Residual(
+                family=ResidualFamily.PDF_OMISSION_SUSPECT,
+                ownership=RegionOwnership.RESIDUAL,
+                anchor=node.anchor,
+                snippet=node.text[:2000],
+                detail=(
+                    "a parent unit's text is not conserved by its children "
+                    "(dropped intra-unit span or over-claim) [level=parent_child]"
+                ),
+            )
+        )
+    return tuple(residuals)
+
+
+# --------------------------------------------------------------------------- #
 # Whole-document convenience.                                                   #
 # --------------------------------------------------------------------------- #
 
@@ -408,6 +841,9 @@ def run_census(
     rec = recurrence if recurrence is not None else band_recurrence_map(page_elements)
     pages: List[PageCensus] = []
     produced: List[PageSimulacrum] = []
+    hierarchy: List[Residual] = []
+    reconciliation: List[Residual] = []
+    unitizer: List[Residual] = []
     for i, pe in enumerate(page_elements):
         sim = simulacra[i] if i < len(simulacra) else None
         claims = claimed_boxes(sim) if sim is not None else ()
@@ -425,6 +861,45 @@ def run_census(
                 min_coverage=min_coverage,
             )
         )
+        # Hierarchical conservation over the SAME page: coarse-level drops, a second
+        # independent (bottom-up) unitization vs the top-down claim partition, and a
+        # parent↔child text reconciliation. All ADDITIVE typed rows; no mutation.
+        bottom_up = bottom_up_units(ink, page_width=pe.page_width)
+        top_down = top_down_units(ink, claims, min_coverage=min_coverage)
+        hierarchy.extend(
+            hierarchy_omission_residuals(
+                ink,
+                claims,
+                bottom_up,
+                artifact_digest=artifact_digest,
+                page_num=pe.page_num,
+                min_coverage=min_coverage,
+            )
+        )
+        # The two-unitizer escalation is SCOPED to single-column pages, where the
+        # deterministic bottom-up unitizer is trustworthy; on a multi-column page the
+        # column-major reading order and the vertical connected components differ for
+        # reasons that are not a segmentation defect (see ``_is_multicolumn_page``).
+        if not _is_multicolumn_page(ink, pe.page_width):
+            unitizer.extend(
+                unitizer_disagreement_residuals(
+                    top_down,
+                    bottom_up,
+                    ink,
+                    artifact_digest=artifact_digest,
+                    page_num=pe.page_num,
+                )
+            )
+        if sim is not None:
+            reconciliation.extend(
+                parent_child_reconciliation_residuals(
+                    sim,
+                    ink,
+                    artifact_digest=artifact_digest,
+                    page_num=pe.page_num,
+                    min_coverage=min_coverage,
+                )
+            )
     seq: List[Residual] = []
     seq.extend(
         sequence_gap_residuals(
@@ -442,18 +917,29 @@ def run_census(
             max_gap_span=max_gap_span,
         )
     )
-    return CensusLedger(pages=tuple(pages), sequence_residuals=tuple(seq))
+    return CensusLedger(
+        pages=tuple(pages),
+        sequence_residuals=tuple(seq),
+        hierarchy_residuals=tuple(hierarchy),
+        reconciliation_residuals=tuple(reconciliation),
+        unitizer_residuals=tuple(unitizer),
+    )
 
 
 __all__ = [
     "CensusLedger",
     "InkRegion",
     "PageCensus",
+    "bottom_up_units",
     "claimed_boxes",
+    "hierarchy_omission_residuals",
     "ink_regions_from_page_elements",
     "page_census",
     "page_ordinals",
+    "parent_child_reconciliation_residuals",
     "run_census",
     "section_ordinals",
     "sequence_gap_residuals",
+    "top_down_units",
+    "unitizer_disagreement_residuals",
 ]

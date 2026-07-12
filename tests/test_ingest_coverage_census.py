@@ -266,3 +266,222 @@ def test_page_census_direct_over_synthetic_claims() -> None:
     # Title claimed; the "3 §" line below is unclaimed content → one omission.
     assert pc.unclaimed_content == 1
     assert pc.residuals[0].snippet.strip() == "3 §"
+
+
+# --------------------------------------------------------------------------- #
+# Hierarchical conservation (doc→page→block→line) + two-unitizer escalation.    #
+# --------------------------------------------------------------------------- #
+
+
+from lawvm.core.source_document.anchors import SourceAnchor
+from lawvm.core.source_document.ir import (
+    AssuranceTier,
+    SourceDocumentNode,
+    SourceDocumentNodeKind,
+)
+from lawvm.ingest.coverage_census import (
+    InkRegion,
+    bottom_up_units,
+    hierarchy_omission_residuals,
+    parent_child_reconciliation_residuals,
+    top_down_units,
+    unitizer_disagreement_residuals,
+)
+
+
+def _ink(text: str, *, top: float, x0: float = 60.0, w: float = 380.0, h: float = 12.0,
+         page: int = 1, furniture: bool = False) -> InkRegion:
+    return InkRegion(
+        page_num=page,
+        bbox=BBox(x0=x0, y0=top - h, x1=x0 + w, y1=top),
+        text=text,
+        is_furniture=furniture,
+    )
+
+
+def _two_paragraph_page(page_num: int = 1) -> PageElements:
+    """Two paragraphs separated by a LARGE vertical gap (a clean block boundary)."""
+    lines = [
+        _pl("Ensimmaisen kappaleen alkurivi kantaa runsaasti tekstia.", 0, top=740),
+        _pl("Ensimmaisen kappaleen toinen rivi jatkaa samaa asiaa nyt.", 1, top=726),
+        _pl("Ensimmaisen kappaleen kolmas rivi paattaa taman kohdan.", 2, top=712),
+        _pl("Toinen kappale alkaa selvasti erillaan isolla valilla.", 3, top=520),
+        _pl("Toinen kappale toinen rivi kantaa lisaa sisaltoa tahan.", 4, top=506),
+        _pl("Toinen kappale kolmas rivi paattaa koko sivun tekstin.", 5, top=492),
+    ]
+    return PageElements(
+        page_num=page_num,
+        lines=tuple(x.text for x in lines),
+        page_lines=tuple(lines),
+        page_width=PAGE_W,
+        page_height=PAGE_H,
+    )
+
+
+def test_clean_doc_flags_nothing_at_every_hierarchy_level() -> None:
+    # The clean sectioned page: NO omission, NO sequence gap, NO coarse-level drop,
+    # NO parent-child mismatch, NO unitizer crossing — zero flags of every kind.
+    pe = _sectioned_page()
+    sim = born_digital_page(_man(), 1, pe).simulacrum
+    led = run_census([pe], [sim], artifact_digest=DIGEST)
+    assert led.omission_count == 0
+    assert led.sequence_residuals == ()
+    assert led.hierarchy_residuals == ()
+    assert led.reconciliation_residuals == ()
+    assert led.unitizer_residuals == ()
+    assert led.residuals == ()
+
+
+def test_seeded_page_level_drop_is_flagged() -> None:
+    # A whole page the producer never emitted (sim None) → one COARSE level=page drop
+    # (the coarsest unit fully unclaimed), distinct from the per-line omissions.
+    pe = _sectioned_page()
+    led = run_census([pe], [None], artifact_digest=DIGEST)
+    page_drops = [r for r in led.hierarchy_residuals if "[level=page]" in r.detail]
+    assert len(page_drops) == 1
+    assert page_drops[0].family is ResidualFamily.PDF_OMISSION_SUSPECT
+    assert page_drops[0].ownership is RegionOwnership.RESIDUAL
+    # A page drop does NOT also emit block noise (coarsest level only).
+    assert all("[level=block]" not in r.detail for r in led.hierarchy_residuals)
+
+
+def test_seeded_block_level_drop_is_flagged() -> None:
+    # Drop the SECOND paragraph's emitted units: its whole bottom-up block is now
+    # claimed by nothing → a COARSE level=block omission (page 1 still has para 1).
+    pe = _two_paragraph_page()
+    sim = born_digital_page(_man(), 1, pe).simulacrum
+    dropped = _drop_units(sim, {"Toinen"})
+    led = run_census([pe], [dropped], artifact_digest=DIGEST)
+    block_drops = [r for r in led.hierarchy_residuals if "[level=block]" in r.detail]
+    assert len(block_drops) == 1
+    assert block_drops[0].family is ResidualFamily.PDF_OMISSION_SUSPECT
+    assert "Toinen kappale" in block_drops[0].snippet
+    # Para 1 stays claimed → NOT a whole-page drop.
+    assert all("[level=page]" not in r.detail for r in led.hierarchy_residuals)
+
+
+def test_seeded_line_level_drop_is_flagged() -> None:
+    # A single paragraph with the MIDDLE line uncovered → a line-level omission; the
+    # block is only PARTIALLY dropped, so no coarse block/page roll-up fires.
+    ink = [
+        _ink("rivi yksi kantaa tekstia", top=700),
+        _ink("rivi kaksi jaa kattamatta", top=686),
+        _ink("rivi kolme paattaa kohdan", top=672),
+    ]
+    claims = [ink[0].bbox, ink[2].bbox]  # middle line claimed by nothing
+    pc = page_census(ink, claims, artifact_digest=DIGEST, page_num=1)
+    assert pc.unclaimed_content == 1
+    assert "[level=line]" in pc.residuals[0].detail
+    # The one-to-one top-down partition owns lines 0 and 2 and leaves 1 a singleton.
+    parts = {frozenset(u) for u in top_down_units(ink, claims)}
+    assert frozenset({1}) in parts  # the dropped middle line is its own unowned unit
+    bottom_up = bottom_up_units(ink, page_width=PAGE_W)
+    coarse = hierarchy_omission_residuals(
+        ink, claims, bottom_up, artifact_digest=DIGEST, page_num=1
+    )
+    assert coarse == ()  # partial block → no coarse roll-up, only the line-level flag
+
+
+def test_two_unitizers_disagreeing_escalates_typed() -> None:
+    # A CROSSING: top-down splits {0,1}|{2,3} while bottom-up finds {0}|{1,2}|{3};
+    # the boundary between 1 and 2 mutually conflicts → typed escalation.
+    ink = [
+        _ink("nolla", top=700),
+        _ink("yksi", top=686),
+        _ink("kaksi", top=672),
+        _ink("kolme", top=658),
+    ]
+    top_down = [(0, 1), (2, 3)]
+    bottom_up = [(0,), (1, 2), (3,)]
+    esc = unitizer_disagreement_residuals(
+        top_down, bottom_up, ink, artifact_digest=DIGEST, page_num=1
+    )
+    assert len(esc) >= 1
+    assert all(r.family is ResidualFamily.PDF_READING_ORDER_AMBIGUOUS for r in esc)
+    assert all(r.ownership is RegionOwnership.RESIDUAL for r in esc)
+    # A pure refinement (one unitizer strictly finer) is NOT a crossing → no escalation.
+    refined = unitizer_disagreement_residuals(
+        [(0,), (1,), (2, 3)], [(0, 1), (2, 3)], ink, artifact_digest=DIGEST, page_num=1
+    )
+    assert refined == ()
+
+
+def test_parent_child_text_mismatch_is_typed() -> None:
+    # A unit whose emitted text DROPPED an interior word relative to the raw source
+    # line its bbox claims → a typed reconciliation residual (not a silent success).
+    ink = [_ink("alpha beta gamma delta", top=700)]
+    box = ink[0].bbox
+
+    def _node(text: str) -> SourceDocumentNode:
+        return SourceDocumentNode(
+            kind=SourceDocumentNodeKind.PARAGRAPH,
+            assurance_tier=AssuranceTier.SINGLE_WITNESS,
+            anchor=SourceAnchor(
+                artifact_digest=DIGEST, locator="page=1;n=0", page_num=1, bbox=box
+            ),
+            text=text,
+        )
+
+    def _sim(text: str) -> PageSimulacrum:
+        return PageSimulacrum(
+            page_num=1,
+            nodes=(_node(text),),
+            freeform=(),
+            convergence=born_digital_page(_man(), 1, _sectioned_page()).simulacrum.convergence,
+            assurance=AssuranceTier.SINGLE_WITNESS,
+            raw_wire_digests=(),
+        )
+
+    bad = parent_child_reconciliation_residuals(
+        _sim("alpha gamma delta"), ink, artifact_digest=DIGEST, page_num=1
+    )
+    assert len(bad) == 1
+    assert bad[0].family is ResidualFamily.PDF_OMISSION_SUSPECT
+    assert "[level=parent_child]" in bad[0].detail
+    # An exact (conserved) unit reconciles → no residual.
+    good = parent_child_reconciliation_residuals(
+        _sim("alpha beta gamma delta"), ink, artifact_digest=DIGEST, page_num=1
+    )
+    assert good == ()
+
+
+def test_multicolumn_gate_scopes_unitizer_escalation() -> None:
+    # The two-unitizer escalation is trustworthy only where the deterministic bottom-up
+    # unitizer is: a single-column page. A multi-column page (both x-halves populated)
+    # is detected and its unit-boundary crossings are NOT escalated (they would fire on
+    # nearly every multi-column page — column-major reading order is a separate problem).
+    from lawvm.ingest.coverage_census import _is_multicolumn_page
+
+    single = ink_regions_from_page_elements(_sectioned_page(), page_count=1)
+    assert _is_multicolumn_page(single, PAGE_W) is False
+
+    def _two_col_line(text: str, *, top: float, right: bool) -> InkRegion:
+        x0 = 300.0 if right else 40.0
+        return InkRegion(
+            page_num=1,
+            bbox=BBox(x0=x0, y0=top - 12.0, x1=x0 + 150.0, y1=top),
+            text=text,
+        )
+
+    two_col = [
+        _two_col_line("vasen yksi", top=700, right=False),
+        _two_col_line("vasen kaksi", top=686, right=False),
+        _two_col_line("vasen kolme", top=672, right=False),
+        _two_col_line("oikea yksi", top=700, right=True),
+        _two_col_line("oikea kaksi", top=686, right=True),
+        _two_col_line("oikea kolme", top=672, right=True),
+    ]
+    assert _is_multicolumn_page(two_col, PAGE_W) is True
+
+
+def test_hierarchical_residuals_are_deterministic() -> None:
+    pe = _two_paragraph_page()
+    sim = born_digital_page(_man(), 1, pe).simulacrum
+    dropped = _drop_units(sim, {"Toinen"})
+
+    def _key(led) -> List[tuple]:
+        return [(r.family.value, r.snippet, r.anchor.locator, r.detail) for r in led.residuals]
+
+    a = run_census([pe], [dropped], artifact_digest=DIGEST)
+    b = run_census([pe], [dropped], artifact_digest=DIGEST)
+    assert _key(a) == _key(b)
