@@ -29,7 +29,7 @@ def _corrob() -> Corroborated:
     return Corroborated(
         evidence_pattern="independent_pixel_pair",
         equivalence_id="eq:x",
-        risk_upper_bound=None,
+        risk_upper_bound=0.02,
         calibration_stratum="stratum:a",
     )
 
@@ -72,8 +72,45 @@ class TestValueTypes:
             "content_difference",
             "census_incomplete",
             "out_of_calibration_domain",
+            "calibration_insufficient",
             "human_required",
         }
+
+
+class TestCorroboratedRequiresCalibration:
+    """The mission forbids an uncalibrated ``Corroborated`` — the type enforces it."""
+
+    def test_risk_none_is_a_type_error(self) -> None:
+        with pytest.raises(TypeError):
+            Corroborated(evidence_pattern="p", equivalence_id="eq:x")  # type: ignore[call-arg]
+
+    def test_risk_must_be_a_probability(self) -> None:
+        for bad in (-0.1, 1.1, float("nan")):
+            with pytest.raises(ValueError):
+                Corroborated(
+                    evidence_pattern="p",
+                    equivalence_id="eq:x",
+                    risk_upper_bound=bad,
+                    calibration_stratum="s",
+                )
+
+    def test_stratum_must_be_non_empty(self) -> None:
+        with pytest.raises(ValueError):
+            Corroborated(
+                evidence_pattern="p",
+                equivalence_id="eq:x",
+                risk_upper_bound=0.01,
+                calibration_stratum="",
+            )
+
+    def test_calibrated_is_accepted(self) -> None:
+        c = Corroborated(
+            evidence_pattern="p",
+            equivalence_id="eq:x",
+            risk_upper_bound=0.0,
+            calibration_stratum="s",
+        )
+        assert c.risk_upper_bound == 0.0
 
 
 # --------------------------------------------------------------------------- #

@@ -15,7 +15,6 @@ from __future__ import annotations
 from typing import cast
 
 from lawvm.core.source_document.disposition import (
-    Corroborated,
     ReferenceExact,
     Unresolved,
     UnresolvedReason,
@@ -74,13 +73,14 @@ class TestPayloadDispositionMapping:
         joined = "|".join(sorted(f.value for f in EncodingFold))
         assert FOLD_SET_FINGERPRINT == hashlib.sha256(joined.encode()).hexdigest()[:16]
 
-    def test_corroborated(self) -> None:
+    def test_corroborated_status_is_unresolved_pending_calibration(self) -> None:
+        # A settled pixel-pair candidate, but with NO calibrated risk bound yet the mission
+        # forbids an uncalibrated ``Corroborated`` (cold-start rule): it is Unresolved, carrying
+        # the pattern+stratum a Tier-2 bound must be measured over.
         d = payload_disposition(_PDF_PAYLOAD_CORROBORATED)
-        assert isinstance(d, Corroborated)
-        assert d.evidence_pattern == "independent_pixel_pair"
-        assert d.equivalence_id == FI_HE_PAYLOAD_EQUIVALENCE_ID
-        assert d.risk_upper_bound is None
-        assert d.calibration_stratum == FI_HE_PAYLOAD_STRATUM
+        assert isinstance(d, Unresolved)
+        assert d.reason is UnresolvedReason.CALIBRATION_INSUFFICIENT
+        assert d.required_action == f"calibrate:independent_pixel_pair@{FI_HE_PAYLOAD_STRATUM}"
 
     def test_mismatch_is_unresolved_content_difference(self) -> None:
         d = payload_disposition(_PDF_PAYLOAD_MISMATCH)
@@ -167,7 +167,14 @@ class TestCensusReproducesStatusCounts:
         status = payload_status_counts(rows)
         # 1:1 re-projection: ReferenceExact == exact, Unresolved{split} == the split HEs, etc.
         assert census["reference_exact"] == status["exact"] == 2
-        assert census["corroborated"] == status["payload_corroborated"] == 1
+        # payload_corroborated is a settled candidate with no calibrated bound → cold-start
+        # Unresolved(calibration_insufficient), NEVER an uncalibrated ``corroborated`` headline.
+        assert (
+            census["unresolved:calibration_insufficient"]
+            == status["payload_corroborated"]
+            == 1
+        )
+        assert census.get("corroborated", 0) == 0
         assert census["unresolved:content_difference"] == status["payload_mismatch"] == 1
         assert (
             census["unresolved:witness_disagreement"]

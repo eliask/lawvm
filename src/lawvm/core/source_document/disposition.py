@@ -38,6 +38,10 @@ class UnresolvedReason(StrEnum):
                                         complete (an omission blind-spot).
       * ``out_of_calibration_domain`` — the unit lies outside the stratum the risk bound was
                                         calibrated on (the bound does not apply).
+      * ``calibration_insufficient``  — ≥2 independent classes AGREE (a settled candidate), but NO
+                                        empirical risk bound is calibrated for its stratum yet, so
+                                        the mission forbids graduating it to ``Corroborated`` (the
+                                        cold-start rule): it waits for calibration, never a guess.
       * ``human_required``            — terminal: only a human adjudication can settle it.
     """
 
@@ -47,6 +51,7 @@ class UnresolvedReason(StrEnum):
     CONTENT_DIFFERENCE = "content_difference"
     CENSUS_INCOMPLETE = "census_incomplete"
     OUT_OF_CALIBRATION_DOMAIN = "out_of_calibration_domain"
+    CALIBRATION_INSUFFICIENT = "calibration_insufficient"
     HUMAN_REQUIRED = "human_required"
 
 
@@ -68,16 +73,34 @@ class Corroborated:
     """No reference; ≥2 genuinely INDEPENDENT evidence classes agree on the reading.
 
     ``evidence_pattern`` names the independence pattern (e.g. ``independent_pixel_pair``);
-    ``equivalence_id`` the declared relation the classes agree under; ``risk_upper_bound`` an
-    optional residual-error bound (``None`` when not yet calibrated) valid over
-    ``calibration_stratum``. A SETTLED CANDIDATE, not a proof — it must never be folded into a
-    ``ReferenceExact`` headline.
+    ``equivalence_id`` the declared relation the classes agree under; ``risk_upper_bound`` the
+    residual false-accept probability — a REQUIRED, calibrated bound in ``[0, 1]`` (NaN rejected)
+    — valid over the non-empty named ``calibration_stratum``. There is NO uncalibrated
+    ``Corroborated``: a settled candidate with no measured risk is :class:`Unresolved`
+    (``CALIBRATION_INSUFFICIENT``), never a headline — the mission bounds every corroboration's
+    risk (the cold-start rule). A SETTLED CANDIDATE, never folded into a ``ReferenceExact``
+    headline.
     """
 
     evidence_pattern: str
     equivalence_id: str
-    risk_upper_bound: float | None = None
-    calibration_stratum: str | None = None
+    risk_upper_bound: float
+    calibration_stratum: str
+
+    def __post_init__(self) -> None:
+        # An uncalibrated corroboration is a mission violation, not a headline: reject any risk
+        # that is not a probability (this also rejects NaN, whose comparisons are all False).
+        if not 0.0 <= self.risk_upper_bound <= 1.0:
+            raise ValueError(
+                f"Corroborated.risk_upper_bound must be a probability in [0, 1]; got "
+                f"{self.risk_upper_bound!r} — an uncalibrated corroboration is "
+                "Unresolved(CALIBRATION_INSUFFICIENT), never a Corroborated"
+            )
+        if not self.calibration_stratum:
+            raise ValueError(
+                "Corroborated.calibration_stratum must be non-empty — a risk bound with no "
+                "stratum does not apply to any unit"
+            )
 
 
 @dataclass(frozen=True, slots=True)

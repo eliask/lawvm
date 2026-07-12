@@ -241,10 +241,11 @@ def payload_disposition_census(rows: Sequence[HEDiffRow]) -> Dict[str, int]:
     to its typed :class:`~lawvm.core.source_document.disposition.Disposition` and tallied by
     ``census_key``. A 1:1 re-projection (the five payload statuses map onto five distinct kinds),
     so the census REPRODUCES the status counts exactly — ``reference_exact`` == the exact-payload
-    count, ``corroborated`` == the payload_corroborated count, ``unresolved:content_difference``
-    == payload_mismatch, ``unresolved:witness_disagreement`` == payload_witness_disagreement,
-    ``unresolved:source_semantic_split`` == the sandwich-split HE count. Zero-count kinds are kept
-    so the census schema is stable.
+    count, ``unresolved:calibration_insufficient`` == the payload_corroborated count (a settled
+    candidate awaiting a Tier-2 risk bound — never an uncalibrated ``corroborated`` headline),
+    ``unresolved:content_difference`` == payload_mismatch, ``unresolved:witness_disagreement`` ==
+    payload_witness_disagreement, ``unresolved:source_semantic_split`` == the sandwich-split HE
+    count. Zero-count kinds are kept so the census schema is stable.
     """
     status_counts = payload_status_counts(rows)
     census: Dict[str, int] = {}

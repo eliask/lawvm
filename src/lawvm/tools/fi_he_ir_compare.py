@@ -77,7 +77,6 @@ from dataclasses import dataclass, replace
 from typing import Callable, Optional
 
 from lawvm.core.source_document.disposition import (
-    Corroborated,
     Disposition,
     ReferenceExact,
     Unresolved,
@@ -1423,14 +1422,22 @@ def _fold_set_fingerprint() -> str:
 #: Fingerprint of the inert-encoding fold set the payload ``text_equivalence`` folds over.
 FOLD_SET_FINGERPRINT = _fold_set_fingerprint()
 
+#: Behavior version of the shared clause parser — bumped BY HAND when a change to
+#: :func:`lawvm.finland.he_branch_parser._parse_one_clause` alters its OUTPUT for some input (not
+#: on inert refactors). It makes the ``equivalence_id`` re-key on a genuine BEHAVIOR change,
+#: closing the "same name, changed behavior ⇒ stale equivalence claim" gap (Sol review) that a
+#: bare qualified name has, while avoiding the churn a pure source-hash would suffer on inert
+
+#: artifact + params + ICU/shaping deps); this version is the interim bridge.
+_PARSER_BEHAVIOR_VERSION = 1
+
 #: Stable id of the SHARED clause parser BOTH witnesses (XML + PDF) flow through
 #: (:func:`lawvm.finland.he_branch_parser._parse_one_clause`, via :func:`parse_he_branch`). It
 #: qualifies a payload ``ReferenceExact`` as reference-EQUIVALENT-UNDER-THIS-PARSER, NOT proven
 #: operation-correct: reading both witnesses through one clause grammar cannot convict that
-#: grammar. A declared fully-qualified NAME (not a source hash) so the caveat is legible and
-#: stable across incidental edits; a genuine parser SWAP is a conscious rename that re-keys the
-#: claim. (FORK surfaced in the handoff: name vs content-hash — name chosen for stability.)
-PARSER_ID = "lawvm.finland.he_branch_parser._parse_one_clause"
+#: grammar. Fully-qualified NAME + a behavior version (``@bN``): a genuine parser SWAP (rename)
+#: OR a behavior bump both re-key the claim; inert refactors do not.
+PARSER_ID = f"lawvm.finland.he_branch_parser._parse_one_clause@b{_PARSER_BEHAVIOR_VERSION}"
 
 #: The composed ``equivalence_id`` a payload ReferenceExact / Corroborated is proven under:
 #: reference-equivalent THROUGH the shared parser AND modulo the inert prose fold set.
@@ -1454,7 +1461,6 @@ def payload_disposition(
     payload_status: str,
     *,
     reference_id: str = "",
-    calibration_stratum: str = FI_HE_PAYLOAD_STRATUM,
 ) -> Disposition:
     """Map an existing HE-op payload STATUS → its typed :class:`Disposition` (pure, total).
 
@@ -1464,9 +1470,13 @@ def payload_disposition(
       * ``exact``                       → :class:`ReferenceExact` — the proposed body is EQUAL to
                                           the XML op under :func:`text_equivalence` (through the
                                           shared parser), reproducing ``reference_id``.
-      * ``payload_corroborated``        → :class:`Corroborated` — an independent pixel pair
-                                          reconciled a corrupt-font body to the reference; a
-                                          receipted CANDIDATE, never folded into ``exact``.
+      * ``payload_corroborated``        → :class:`Unresolved` (``calibration_insufficient``) — an
+                                          independent pixel pair reconciled a corrupt-font body
+                                          toward pixel consensus (a SETTLED candidate), but no
+                                          empirical risk bound is calibrated for this stratum yet
+                                          (Tier-2 error-bar work), and the mission forbids an
+                                          uncalibrated ``Corroborated`` (cold-start rule): it waits
+                                          for calibration, carrying the pattern+stratum to bound.
       * ``payload_mismatch``            → :class:`Unresolved` (``content_difference``) — a residual
                                           the inert quotient could not close, unadjudicated.
       * ``payload_witness_disagreement``→ :class:`Unresolved` (``witness_disagreement``) — an
@@ -1483,11 +1493,14 @@ def payload_disposition(
             reference_id=reference_id, equivalence_id=FI_HE_PAYLOAD_EQUIVALENCE_ID
         )
     if payload_status == _PDF_PAYLOAD_CORROBORATED:
-        return Corroborated(
-            evidence_pattern=_PAYLOAD_EVIDENCE_PATTERN,
-            equivalence_id=FI_HE_PAYLOAD_EQUIVALENCE_ID,
-            risk_upper_bound=None,
-            calibration_stratum=calibration_stratum,
+        # An independent pixel pair RECONCILED a corrupt-font body toward pixel consensus — a
+        # settled CANDIDATE. But no empirical risk bound is calibrated for this stratum yet
+        # (Tier-2), and the mission forbids an uncalibrated ``Corroborated`` (cold-start rule):
+        # carry it as ``Unresolved`` pending calibration, tagging the pattern+stratum a bound must
+        # be measured over. It graduates to ``Corroborated`` only once T2 supplies that bound.
+        return Unresolved(
+            reason=UnresolvedReason.CALIBRATION_INSUFFICIENT,
+            required_action=f"calibrate:{_PAYLOAD_EVIDENCE_PATTERN}@{FI_HE_PAYLOAD_STRATUM}",
         )
     if payload_status == _PDF_PAYLOAD_MISMATCH:
         return Unresolved(reason=UnresolvedReason.CONTENT_DIFFERENCE)
