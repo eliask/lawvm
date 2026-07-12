@@ -117,6 +117,7 @@ from lawvm.tools.uk_replay_regime import UK_APPLICABILITY_MODE_CHOICES
 from lawvm.tools.uk_replay_regime import add_uk_replay_regime_arguments
 from lawvm.tools.replay_mode_arg import replay_mode_argument
 from lawvm.tools.hyperlinks import HYPERLINK_MODES
+from lawvm.ingest.parallel_text_witness import ALL_KINDS as ALL_PARALLEL_WITNESS_KINDS
 from lawvm.finland.he_payload_verdict_store import (
     FI_HE_PAYLOAD_VERDICT_STORE as _FI_HE_PAYLOAD_VERDICT_STORE,
 )
@@ -2058,7 +2059,7 @@ examples (-j selects jurisdiction, default fi; Finnish IDs unless shown as ukpga
         metavar="N",
         help=(
             "[-j uk] recycle each parallel worker after N statutes to cap long-run "
-            "worker RSS growth; slower, but useful for WSL2/full-corpus replay sweeps"
+            "worker RSS growth; slower, but useful for full-corpus replay sweeps"
         ),
     )
     bench_p.add_argument(
@@ -9789,6 +9790,59 @@ examples (-j selects jurisdiction, default fi; Finnish IDs unless shown as ukpga
     verification_canary_p.add_argument("--out", default=None, metavar="PATH",
                                        help="write the report to PATH instead of stdout")
 
+    # --- fi-parallel-witness ---
+    parallel_witness_p = sub.add_parser(
+        "fi-parallel-witness",
+        help="cross-language (fin<->swe) invariant-token verifier over Finlex (free, zero-shared-prior)",
+        description=(
+            "Finland is bilingual: every statute and government proposal carries "
+            "an official, INDEPENDENTLY typeset Swedish version. Their language-"
+            "invariant tokens (statute citations num/year, optionally amounts / "
+            "integers) must match; a token that DIFFERS between the two "
+            "independently-read versions is a candidate MISREAD (the "
+            "confusability kernel l/1, O/0, digit transposition), caught with "
+            "ZERO shared OCR/model prior. READ-ONLY, additive; reuses the reading "
+            "lane (statute XML element text; HE PDFs via the pdfium text layer). "
+            "--seed-misread PROVES it: inject one 0->O misread into a clean "
+            "pair's FI citation and watch the Swedish parallel flag exactly it."
+        ),
+    )
+    parallel_witness_p.add_argument(
+        "--source", default="statute", choices=["statute", "he"],
+        help="statute (sd/ fin<->swe XML, the clean stratum) or he (proposal fin@<->swe@ PDFs)",
+    )
+    parallel_witness_p.add_argument(
+        "--archive", default=None, metavar="PATH",
+        help="source farchive (default: finlex.farchive for statute, fi_government_proposal.farchive for he)",
+    )
+    parallel_witness_p.add_argument(
+        "--kinds", nargs="+", default=None, choices=list(ALL_PARALLEL_WITNESS_KINDS),
+        help="invariant kinds to compare (default: citation — the validated near-zero-false-positive invariant)",
+    )
+    parallel_witness_p.add_argument(
+        "--limit", type=int, default=None, metavar="N",
+        help="census only the first N (sorted) pairs",
+    )
+    parallel_witness_p.add_argument(
+        "--workers", type=int, default=None, metavar="N",
+        help="whole-document read concurrency (default: 6)",
+    )
+    parallel_witness_p.add_argument(
+        "--seed-misread", action="store_true", dest="seed_misread",
+        help="PROOF mode: inject one 0->O misread into a clean pair and show the SV parallel catch it",
+    )
+    parallel_witness_p.add_argument(
+        "--show-all", action="store_true", dest="show_all",
+        help="list every pair (clean + disagreement), not just disagreements",
+    )
+    parallel_witness_p.add_argument(
+        "--json", action="store_true", help="emit JSON instead of text",
+    )
+    parallel_witness_p.add_argument(
+        "--out", default=None, metavar="PATH",
+        help="write to PATH instead of stdout",
+    )
+
     # --- fi-appendix-structure ---
     appendix_p = sub.add_parser(
         "fi-appendix-structure",
@@ -14048,7 +14102,7 @@ def _main_impl() -> None:
         elif j == "no":
             # ``no_bench`` imports trigger the comparator registration; the
             # data-layer (curated corpus CSV + per-statute verify sweep) is
-            # multi-session work tracked in notes_internal/NO_AGENTS_MD_
+            # multi-session work tracked
             # AUDIT.md. Until that lands, fail loud — never silently fall
             # through to FI. The contract adapter test pins the mapping.
             from lawvm.tools.no_bench import no_bench_main
@@ -15009,6 +15063,11 @@ def _main_impl() -> None:
         from lawvm.tools.fi_verification_canary import main as fi_verification_canary_main
 
         fi_verification_canary_main(args)
+
+    elif args.command == "fi-parallel-witness":
+        from lawvm.tools.fi_parallel_witness import main as fi_parallel_witness_main
+
+        fi_parallel_witness_main(args)
 
     elif args.command == "fi-appendix-structure":
         from lawvm.tools.fi_appendix_structure import main as fi_appendix_structure_main
