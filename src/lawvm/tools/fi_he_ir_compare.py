@@ -122,6 +122,10 @@ from lawvm.ingest.text_layer_repair import (
     repair_glyph_substitution,
 )
 from lawvm.tools.fi_amendment_ir_compare import DIVERGENCE_KINDS, OpDivergence
+from lawvm.tools.fi_he_op_equivalence_spec import (
+    HEOpEquivalenceSpec,
+    build_he_op_equivalence_spec,
+)
 
 _DEFAULT_FARCHIVE = "data/fi_government_proposal.farchive"
 _AKN_PATH_PREFIX = "akn/fi/doc/government-proposal/"
@@ -778,6 +782,11 @@ def _flatten_reading_text(reading_text: str, *, aggressive: bool = False) -> str
     kept and the one residual mid-word space it leaves at a hyphen seam ("jär jestämisestä")
     is folded by WHITESPACE_MIDWORD at comparison time.
     """
+    # P3.2b: this is READ-TIME normalisation of the PDF witness (asymmetric — the XML side is not
+    # flattened here). The later refactor would keep this reading RAW and move the equalisation to
+    # comparison time (the symmetric HE_OP_EQUIVALENCE_SPEC folds), so the reading a disposition
+    # cites is the unaltered source. GATED on the P3.2 masking measurement — do not move it before
+    # re-measuring (tools.fi_he_equivalence_masking).
     text = _SIGNATURE_DATE_RE.sub("", reading_text or "")
     text = _PAGE_FURNITURE_RE.sub(" ", text)
     text = dehyphenate(text)
@@ -1444,6 +1453,22 @@ PARSER_ID = f"lawvm.finland.he_branch_parser._parse_one_clause@b{_PARSER_BEHAVIO
 FI_HE_PAYLOAD_EQUIVALENCE_ID = compose_equivalence(
     reference_equivalent_under_parser(PARSER_ID),
     prose_inert_equivalence(FOLD_SET_FINGERPRINT),
+)
+
+#: The DECLARED, content-addressed descriptor of THIS equivalence (P3.2 measurement slice).
+#: ADDITIVE: it DESCRIBES + fingerprints the equivalence ``compare_he`` already applies — it
+#: changes no verdict and no disposition. Its ``.equivalence_id`` reproduces
+#: :data:`FI_HE_PAYLOAD_EQUIVALENCE_ID` exactly (asserted in ``test_fi_he_op_equivalence_spec``),
+#: so the ReferenceExact / ``payload_disposition`` path now has a content-addressed ``spec_id``
+#: identity available alongside the equivalence id it is proven under. The matching-key
+#: ordinal-homograph fold (:func:`_canon_ordinal_homograph_key`) is passed IN so its behaviour is
+#: captured in the spec's behaviour fingerprint (the spec module stays import-clean of this one).
+#: P3.2b: a later "normalise at comparison time, not read time" refactor is GATED on the masking
+#: measurement this spec's identity anchors (see :mod:`lawvm.tools.fi_he_equivalence_masking`).
+HE_OP_EQUIVALENCE_SPEC: HEOpEquivalenceSpec = build_he_op_equivalence_spec(
+    parser_id=PARSER_ID,
+    fold_set_fingerprint=FOLD_SET_FINGERPRINT,
+    matching_key_normalizer=_canon_ordinal_homograph_key,
 )
 
 #: The calibration stratum HE payload readings belong to (born-digital Finnish government-
@@ -2515,6 +2540,12 @@ def diff_proposed_payloads(
             deferred += 1
             continue
         compared += 1
+        # P3.2b: this is the SYMMETRIC comparison-time normalisation both witnesses already pass
+        # through — the intended home of the "normalise at comparison time, not read time"
+        # refactor (keep the PDF reading RAW; apply the declared HE_OP_EQUIVALENCE_SPEC folds only
+        # HERE). GATED on the masking measurement: the P3.2 battery
+        # (tools.fi_he_equivalence_masking) shows the shared fold set masks 0/N material mutants,
+        # so the common mode is not (yet) the priority to break — do not refactor before re-measuring.
         eq = text_equivalence(xml_text, pdf_text)
         if not eq.residual:
             continue

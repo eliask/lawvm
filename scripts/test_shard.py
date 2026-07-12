@@ -1305,6 +1305,11 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         # HE-payload Disposition derivation (Doc-4 seed): the FI-specific
         # payload status→Disposition mapping + the additive per-Disposition census.
         "test_fi_he_payload_disposition.py",
+        # HE op-equivalence DECLARED spec (P3.2): the content-addressed
+        # HEOpEquivalenceSpec descriptor + the nearest-wrong material-mutant
+        # masking battery that MEASURES the shared-parser false-accept rate.
+        "test_fi_he_op_equivalence_spec.py",
+        "test_fi_he_equivalence_masking.py",
         # HE-IR-compare supporting lanes (LLM transport INJECTED, hermetic): the
         # johtolause span-tagger + its determinism-firewall cache, the payload-
         # divergence adjudicator, and the payload-verdict content-addressed store.
@@ -1629,6 +1634,11 @@ TOOL_SOURCE_SHARD_GROUPS: dict[tuple[str, ...], tuple[str, ...]] = {
         "src/lawvm/tools/fi_amendment_ir_corpus.py",
         "src/lawvm/tools/fi_he_ir_compare.py",
         "src/lawvm/tools/fi_he_ir_corpus.py",
+        # HE op-equivalence DECLARED spec + masking measurement (P3.2): the content-
+        # addressed HEOpEquivalenceSpec descriptor and the nearest-wrong material-mutant
+        # battery that MEASURES the shared-parser equivalence's false-accept rate.
+        "src/lawvm/tools/fi_he_op_equivalence_spec.py",
+        "src/lawvm/tools/fi_he_equivalence_masking.py",
         "src/lawvm/tools/fi_he_payload_adjudicate.py",
         "src/lawvm/tools/fi_appendix_structure.py",
         # False-graduation canary (test_fi_verification_canary.py): drives the real

@@ -151,6 +151,16 @@ DEAD_ALLOWLIST: dict[str, str] = {
         "default_label_sort_key. Routing the grafter through it is the load-bearing "
         "follow-up (the EE shape), deferred here."
     ),
+    "lawvm.tools.fi_he_equivalence_masking": (
+        "P3.2 measurement harness: the nearest-wrong material-mutant battery that "
+        "MEASURES the shared-parser HE op equivalence's false-accept (masking) rate "
+        "(currently 0/N on the pinned battery). Exercised hermetically by "
+        "test_fi_he_equivalence_masking (a ratchet asserting zero material masking) — "
+        "a measurement tool by design, not a production-pipeline importer. The module-"
+        "role scanner graphs only src/ imports, so a test-only harness classifies dead; "
+        "kept here (like the vision-eval / temporal-holdout validation harnesses) rather "
+        "than wired into production, which would run the mutant battery on every read."
+    ),
 }
 
 
