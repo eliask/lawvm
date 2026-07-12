@@ -55,7 +55,7 @@ import re
 import threading
 from collections import Counter, defaultdict
 from dataclasses import dataclass
-from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple, Union
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple, Union, cast
 
 from lawvm.core.source_document.ir import SourceDocumentNode, SourceDocumentNodeKind
 from lawvm.finland.op_equivalence import EncodingFold, text_equivalence
@@ -571,6 +571,113 @@ def reconcile_table_witness(
         else:
             witness[(c.row, c.col)] = pb  # genuinely empty (spacer): both sides blank
     return witness
+
+
+# --------------------------------------------------------------------------- #
+# PER-CELL BBOX RECOVERY: re-derive a bbox-less cell's geometry from the layer.  #
+# --------------------------------------------------------------------------- #
+#
+# A producer can emit a faithful cell GRID yet NO per-cell geometry — MinerU's HTML
+# cell grid is the motivating case (correct rowspan/colspan topology, no bboxes). Such
+# a grid cannot thread into the geometry-anchored shared path (``verify_table_exact`` /
+# the vision region tie-break / the derived-IR sink), every leg of which keys on a
+# cell's OWN bbox. This primitive RE-DERIVES each cell's bbox from the born-digital
+# text layer: it locates the cell's text as a UNIQUE contiguous run of page word-tokens
+# and returns the union of those tokens' char boxes as the cell's bbox. A cell whose
+# text is EMPTY, ABSENT, or AMBIGUOUS (matches more than one place — the common
+# numeric / ``%`` case, or a rotated / spanning cell the layer does not carry
+# contiguously) is TYPE-DEFERRED (absent from the map → the caller leaves its bbox
+# None, exactly like a no-witness cell). NEVER a faked / guessed box (the no-slop bar):
+# a bbox is emitted ONLY for a uniquely-located run, so a recovered bbox always
+# reproduces the cell text under the SAME inert quotient the shared witness uses.
+
+
+def _page_word_tokens(runs: Sequence[TextRun]) -> List[Tuple[str, List[TextRun]]]:
+    """Group per-char page runs into whitespace-delimited word tokens (reading order, pure).
+
+    ``runs`` are the per-character text-layer runs (:func:`_page_text_runs`) in pdfium reading
+    order. A token is a maximal run of non-space chars; the kept space glyph flushes the current
+    token. Each token carries its own char runs so a matched token window can union their boxes.
+    """
+    tokens: List[Tuple[str, List[TextRun]]] = []
+    cur_text: List[str] = []
+    cur_runs: List[TextRun] = []
+    for r in runs:
+        if r.text == " ":
+            if cur_runs:
+                tokens.append(("".join(cur_text), cur_runs))
+                cur_text, cur_runs = [], []
+            continue
+        cur_text.append(r.text)
+        cur_runs.append(r)
+    if cur_runs:
+        tokens.append(("".join(cur_text), cur_runs))
+    return tokens
+
+
+def _union_run_bbox(
+    runs: Sequence[TextRun],
+) -> Optional[Tuple[float, float, float, float]]:
+    """The top-left-origin union box of a set of text runs (``None`` if empty; pure)."""
+    if not runs:
+        return None
+    return (
+        min(r.x0 for r in runs),
+        min(r.y0 for r in runs),
+        max(r.x1 for r in runs),
+        max(r.y1 for r in runs),
+    )
+
+
+def recover_cell_bboxes_from_runs(
+    cells: Sequence[Tuple[int, int, str]],
+    runs: Sequence[TextRun],
+) -> Dict[Tuple[int, int], Tuple[float, float, float, float]]:
+    """Recover each grid cell's bbox by UNIQUELY locating its text in the page text layer (pure).
+
+    ``cells`` are ``(row, col, text)`` triples from a producer that emitted no per-cell geometry;
+    ``runs`` are the page's per-character text-layer runs (top-left points). Each cell's text is
+    tokenised and slid as a window over the page word-tokens: a window matches iff it is
+    byte-equal, or (only when NO window is byte-equal) :func:`text_equivalence`-equal — the SAME
+    legally-inert quotient the shared exact-verify uses (diacritic / case SENSITIVE, so a glyph
+    substitution does NOT match). The cell's bbox is the union of the matched tokens' char boxes
+    IFF EXACTLY ONE window matches. A cell with empty text, no match, or MORE THAN ONE match is
+    TYPE-DEFERRED (absent from the returned map → the caller leaves its bbox None). No faked
+    geometry: a returned bbox is always a real, unique text-layer footprint.
+    """
+    page_tokens = _page_word_tokens(runs)
+    token_texts = [t for t, _ in page_tokens]
+    n = len(page_tokens)
+    out: Dict[Tuple[int, int], Tuple[float, float, float, float]] = {}
+    for row, col, text in cells:
+        ctoks = text.split()
+        k = len(ctoks)
+        if k == 0 or k > n:
+            continue  # empty spacer (nothing to locate) or longer than the whole page
+        cell_join = " ".join(ctoks)
+        # Fast pass: byte-exact contiguous windows (the common case; no quotient cost).
+        hits = [
+            i
+            for i in range(n - k + 1)
+            if " ".join(token_texts[i : i + k]) == cell_join
+        ]
+        if len(hits) == 0:
+            # No byte-exact window: fall back to the inert-quotient window scan (rare).
+            hits = [
+                i
+                for i in range(n - k + 1)
+                if text_equivalence(" ".join(token_texts[i : i + k]), text).equal
+            ]
+        if len(hits) != 1:
+            continue  # absent or ambiguous → type-defer (never a faked / guessed bbox)
+        i = hits[0]
+        window_runs: List[TextRun] = []
+        for j in range(i, i + k):
+            window_runs.extend(page_tokens[j][1])
+        bbox = _union_run_bbox(window_runs)
+        if bbox is not None:
+            out[(row, col)] = bbox
+    return out
 
 
 # --------------------------------------------------------------------------- #
@@ -2157,6 +2264,34 @@ def _page_text_runs(textpage: Any, page_height: float) -> List[TextRun]:
     return runs
 
 
+def page_text_runs_by_index(pdf_bytes: bytes) -> Dict[int, List[TextRun]]:
+    """Per-page (0-indexed) per-character text-layer runs in top-left points (pdfium seam).
+
+    Harvests every page's :class:`TextRun`s (same frame as :class:`StructuredCell` ``bbox``)
+    so a bbox-less producer grid can be geometry-anchored by :func:`recover_cell_bboxes_from_runs`.
+    Opens the PDF ONCE under the systemic pdfium lock; a pdfium hiccup on a page yields an empty
+    run list for it (never a crash). The lazy import keeps the module offline-importable."""
+    import importlib
+
+    pdfium = importlib.import_module("pypdfium2")
+    with _PDFIUM_LOCK:
+        doc = pdfium.PdfDocument(pdf_bytes)
+        try:
+            heights = {i: doc[i].get_size()[1] for i in range(len(doc))}
+            textpages = {i: doc[i].get_textpage() for i in range(len(doc))}
+            try:
+                return {
+                    i: _page_text_runs(textpages[i], heights[i]) for i in range(len(doc))
+                }
+            finally:
+                for tp in textpages.values():
+                    close = getattr(tp, "close", None)
+                    if close is not None:
+                        close()
+        finally:
+            doc.close()
+
+
 def _make_per_bbox_reader(
     textpage: Any, page_height: Optional[float]
 ) -> Callable[[Tuple[float, float, float, float]], str]:
@@ -3522,19 +3657,26 @@ def run_mineru_lane(
     jsonl_out: Optional[str] = None,
     live: bool = False,
     max_pages: int = 200,
+    device_policy: str = "cpu",
 ) -> Dict[str, object]:
-    """OPT-IN ADDITIVE MinerU lane: firewalled producer → VERIFY GATE → verified tables.
+    """OPT-IN ADDITIVE MinerU lane: firewalled producer → BBOX RECOVERY → VERIFY GATE → tables.
 
     Strictly additive and separate from the Docling report path (so the default run stays
     byte-identical): for each media PDF it reads every page's born-digital text layer,
     asks the firewalled :class:`~lawvm.ingest.llm_backends.mineru_producer.MineruProducer`
     for that page's MinerU ``content_list`` (store-replayed; a subprocess ONLY when
-    ``live`` and the page is cold), lowers each table into ``StructuredTable`` IR, and runs
-    the text-layer VERIFY GATE
-    (:func:`~lawvm.ingest.llm_backends.mineru_producer.verify_mineru_table_textlayer`) —
-    every cell either ``cell_exact`` or a TYPED divergence (the ``Å→Ä`` / ``É`` glyph
-    errors surface here, never silently graduated). Returns a JSON-able per-table summary;
-    when ``jsonl_out`` is set the ``self_verified`` tables' cell grids are persisted.
+    ``live`` and the page is cold), RE-DERIVES each cell's bbox from the page text-layer runs
+    (:func:`~lawvm.ingest.llm_backends.mineru_producer.recover_mineru_table_bboxes` — uniquely
+    located cells recovered, empty / absent / ambiguous cells TYPE-DEFERRED), lowers each table
+    into ``StructuredTable`` IR carrying those bboxes, and runs the text-layer VERIFY GATE
+    (:func:`~lawvm.ingest.llm_backends.mineru_producer.verify_mineru_table_textlayer`).
+
+    Because the cells now carry recovered geometry, each table is ALSO threaded through the
+    SHARED deterministic cross-witness (:func:`_verify_tables_against_pdfium` — the very path the
+    Docling lane uses, the entry to the vision tie-break + derived-IR sink); its ``shared_route``
+    is reported alongside the text-layer verdict. Returns a JSON-able per-table summary (each row
+    carries the per-cell bbox-recovery census); when ``jsonl_out`` is set the ``self_verified``
+    tables' cell grids are persisted.
 
     The mineru_producer import is lazy (function body) so the heavy tree stays optional and
     the appendix module imports offline; a cold store + ``live=False`` makes NO subprocess
@@ -3549,10 +3691,12 @@ def run_mineru_lane(
     )
 
     store = MineruTableStore(store_path)
-    producer = MineruProducer(store=store)
+    producer = MineruProducer(store=store, device_policy=device_policy)
     per_table: List[Dict[str, object]] = []
     verified_rows: List[Dict[str, object]] = []
     n_pages_probed = 0
+    n_bbox_recovered = 0
+    n_bbox_deferred = 0
     try:
         for locator in locators:
             fa = Farchive(finlex_path)
@@ -3565,8 +3709,12 @@ def run_mineru_lane(
                     continue
                 digest = getattr(span, "digest", "") or "0" * 64
                 page_texts = _page_texts(pdf_bytes)
+                runs_by_index = page_text_runs_by_index(pdf_bytes)
             finally:
                 fa.close()
+            # PASS 1: propose + bbox-recover + text-layer verify, collecting per-PDF tables.
+            page_rows: List[Dict[str, object]] = []
+            all_structured: List[StructuredTable] = []
             for page_index, region_text in enumerate(page_texts[:max_pages]):
                 content_list = producer.propose_page(
                     pdf_bytes, page_index, digest, live=live
@@ -3574,13 +3722,28 @@ def run_mineru_lane(
                 if content_list is None:
                     continue  # cold/offline: no MinerU output for this page
                 n_pages_probed += 1
-                structured, verifications, routes, deferred = mineru_tables_for_page(
-                    content_list, region_text, locator=locator
+                (
+                    structured,
+                    verifications,
+                    routes,
+                    deferred,
+                    recoveries,
+                ) = mineru_tables_for_page(
+                    content_list,
+                    region_text,
+                    locator=locator,
+                    page_offset=page_index + 1,  # align page_num with THIS page's runs/text
+                    runs=runs_by_index.get(page_index, ()),
                 )
-                for table, verif, route in zip(
-                    structured, verifications, routes, strict=True
+                for table, verif, route, rec in zip(
+                    structured, verifications, routes, recoveries, strict=True
                 ):
-                    per_table.append(
+                    all_structured.append(table)
+                    n_bbox_recovered += rec.n_recovered
+                    n_bbox_deferred += (
+                        rec.n_deferred_empty + rec.n_deferred_unlocatable
+                    )
+                    page_rows.append(
                         {
                             "locator": locator,
                             "page_num": table.page_num,
@@ -3590,6 +3753,9 @@ def run_mineru_lane(
                             "n_divergent": len(verif.divergences),
                             "n_no_witness": verif.n_no_witness,
                             "route": route,
+                            "n_bbox_recovered": rec.n_recovered,
+                            "n_bbox_deferred_empty": rec.n_deferred_empty,
+                            "n_bbox_deferred_unlocatable": rec.n_deferred_unlocatable,
                             "divergences": [
                                 {
                                     "row": d.row,
@@ -3613,6 +3779,25 @@ def run_mineru_lane(
                             "reason": d.reason,
                         }
                     )
+            # PASS 2: thread the recovered-geometry tables through the SHARED cross-witness
+            # (the Docling lane's own path → vision tie-break / derived sink). A table whose
+            # cells are all bbox-deferred yields all-no_witness here (nothing forced).
+            shared_by_key: Dict[Tuple[int, int], TableVerification] = {}
+            if all_structured:
+                for sv in _verify_tables_against_pdfium(
+                    pdf_bytes, tuple(all_structured)
+                ):
+                    shared_by_key[(sv.page_num, sv.table_index)] = sv
+            for row in page_rows:
+                sv = shared_by_key.get(
+                    (cast(int, row["page_num"]), cast(int, row["table_index"]))
+                )
+                if sv is not None:
+                    row["shared_route"] = table_escalation_route(sv)
+                    row["shared_n_exact"] = sv.n_exact
+                    row["shared_n_divergent"] = len(sv.divergences)
+                    row["shared_n_no_witness"] = sv.n_no_witness
+                per_table.append(row)
     finally:
         store.close()
     if jsonl_out is not None:
@@ -3624,6 +3809,10 @@ def run_mineru_lane(
         "pages_with_mineru": n_pages_probed,
         "tables": per_table,
         "n_self_verified": len(verified_rows),
+        "bbox_recovery": {
+            "n_recovered": n_bbox_recovered,
+            "n_deferred": n_bbox_deferred,
+        },
     }
 
 
@@ -3652,6 +3841,7 @@ def main(args: argparse.Namespace) -> None:
             store_path=getattr(args, "mineru_store", None) or MINERU_TABLE_STORE_DEFAULT,
             jsonl_out=getattr(args, "mineru_jsonl_out", None),
             live=getattr(args, "mineru_live", False),
+            device_policy="auto_gpu" if getattr(args, "mineru_gpu", False) else "cpu",
         )
         print(json.dumps(summary, ensure_ascii=False, indent=2, sort_keys=True))
         if getattr(args, "mineru_jsonl_out", None):

@@ -36,11 +36,26 @@ setup (documented, NOT committed)::
     VIRTUAL_ENV=~/.cache/lawvm/mineru_env uv pip install "mineru[vlm]"
 
 Point the producer at that venv via ``LAWVM_MINERU_VENV`` (or the default
-``~/.cache/lawvm/mineru_env``). The GPU may be occupied by the :8080 server, so
-the producer runs CPU-only (``MINERU_DEVICE_MODE=cpu``, ~3 min/page — fine for an
-offline proof batch; a GPU-when-free path is a follow-up). The subprocess is run
-from a CLEAN cwd (a stray ``profile.py`` shadows stdlib ``profile`` and yields a
-misleading "install transformers" error).
+``~/.cache/lawvm/mineru_env``). The GPU is usually occupied by the :8080 server, so
+the producer defaults to CPU (``MINERU_DEVICE_MODE=cpu``, ~3 min/page — fine for an
+offline proof batch). A GPU-WHEN-FREE path (:func:`select_mineru_device`, opted in via
+``device_policy="auto_gpu"``) probes ``nvidia-smi`` on a LIVE run and uses ``cuda`` ONLY
+when the freest card clears the MinerU headroom threshold (:data:`MINERU_GPU_HEADROOM_MB_DEFAULT`)
+— so it never contends with the :8080 server; otherwise it falls back to CPU. The chosen
+device is a content-address pin, so a GPU vs CPU run RE-KEYS the store (re-verify, never
+re-trust); the default (CPU) policy and the whole offline / warm-replay path stay
+byte-identical. The subprocess is run from a CLEAN cwd (a stray ``profile.py`` shadows
+stdlib ``profile`` and yields a misleading "install transformers" error).
+
+PER-CELL BBOX RECOVERY. MinerU emits a cell grid with NO per-cell geometry, which alone
+kept it in a parallel lane (the shared ``verify_table_exact`` / vision region tie-break /
+derived-IR sink all key on a cell's OWN bbox). :func:`recover_mineru_table_bboxes` re-derives
+each cell's bbox from the born-digital text layer (via the general
+:func:`~lawvm.tools.fi_appendix_structure.recover_cell_bboxes_from_runs` primitive):
+a cell uniquely located in the page word-tokens gets the union box of its matched runs; an
+empty / absent / ambiguous cell is TYPE-DEFERRED (bbox stays None). This lets the recovered
+tables thread into the shared geometry-anchored path instead of a parallel one — no faked
+geometry (the no-slop bar).
 
 ──────────────────────────────────────────────────────────────────────────────
 DETERMINISM FIREWALL (AGENTS.md §1.3) + content-addressed store
@@ -83,12 +98,15 @@ from __future__ import annotations
 
 import json
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from html.parser import HTMLParser
-from typing import List, Optional, Sequence, Tuple, cast
+from typing import TYPE_CHECKING, Dict, List, Optional, Sequence, Tuple, cast
 
 from lawvm.finland.op_equivalence import text_equivalence
 from lawvm.ingest.llm_backends.prompt_fingerprint import prompt_fingerprint
+
+if TYPE_CHECKING:  # geometry-only type; imported lazily at runtime (offline-importable)
+    from lawvm.tools.fi_appendix_structure import TextRun
 
 #: Default external mineru venv location (OUTSIDE the repo, gitignored). Overridable
 #: via ``LAWVM_MINERU_VENV``. The weights (~2.2 GB) + env (~1.3 GB) never enter the repo.
@@ -101,6 +119,12 @@ MINERU_TABLE_STORE_DEFAULT = "data/fi_mineru_tables.farchive"
 #: The model the assessment exercised. A model bump re-keys the store (part of the pin
 #: fingerprint), so a stale read is never served under a superseded model contract.
 MINERU_MODEL_ID_DEFAULT = "MinerU2.5-Pro-2605-1.2B"
+
+#: Free-VRAM (MB) a GPU must have before the LIVE ``auto_gpu`` producer will use it — enough
+#: MinerU2.5 VLM headroom that a GPU run never contends with the :8080 vision server (which
+#: holds the card most of the time). Below this the producer falls back to CPU. Overridable via
+#: ``LAWVM_MINERU_GPU_HEADROOM_MB``.
+MINERU_GPU_HEADROOM_MB_DEFAULT = 8000
 
 
 # --------------------------------------------------------------------------- #
@@ -379,24 +403,32 @@ def mineru_tables_from_content_list(
 # --------------------------------------------------------------------------- #
 
 
-def lower_mineru_table(table: MineruTable):  # noqa: ANN201 (return type is the lane's IR)
+def lower_mineru_table(
+    table: MineruTable,
+    bbox_by_origin: Optional[
+        Dict[Tuple[int, int], Tuple[float, float, float, float]]
+    ] = None,
+):  # noqa: ANN201 (return type is the lane's IR)
     """Lower a :class:`MineruTable` into the appendix lane's ``StructuredTable`` IR (PURE).
 
     Each logical cell is placed ONCE at its top-left ``(row, col)`` (spans recorded on the
-    :class:`MineruTable`, never expanded into duplicate cells). ``bbox`` is ``None`` on
-    every cell — MinerU emits no per-cell geometry, and faking one would be slop; the
-    verify gate corroborates against the page text layer instead. Imported here (not at
-    module top) so this module does not hard-couple to the tools layer at import time.
-    """
+    :class:`MineruTable`, never expanded into duplicate cells). ``bbox_by_origin`` maps a
+    cell's ``(row, col)`` to a bbox RE-DERIVED from the born-digital text layer by
+    :func:`recover_mineru_table_bboxes`; a cell absent from it (empty / unlocatable /
+    ambiguous) keeps ``bbox=None`` — TYPE-DEFERRED, never a faked geometry. With the default
+    ``None`` map EVERY cell's bbox is ``None`` (byte-identical to the pre-recovery lowering).
+    Imported here (not at module top) so this module does not hard-couple to the tools layer
+    at import time."""
     from lawvm.tools.fi_appendix_structure import StructuredCell, StructuredTable
 
+    origins = bbox_by_origin or {}
     cells = tuple(
         StructuredCell(
             row=c.row,
             col=c.col,
             text=c.text,
             is_header=c.is_header,
-            bbox=None,
+            bbox=origins.get((c.row, c.col)),
         )
         for c in table.cells
     )
@@ -408,6 +440,58 @@ def lower_mineru_table(table: MineruTable):  # noqa: ANN201 (return type is the 
         n_cols=table.n_cols,
         caption=table.caption,
         cells=cells,
+    )
+
+
+# --------------------------------------------------------------------------- #
+# PER-CELL BBOX RECOVERY: geometry-anchor a MinerU grid from the text layer     #
+# --------------------------------------------------------------------------- #
+
+
+@dataclass(frozen=True, slots=True)
+class BboxRecovery:
+    """Per-table census of the per-cell bbox recovery: recovered vs type-deferred (no fakes).
+
+    ``recovered`` is the ``((row, col), bbox)`` pairs whose cell text was UNIQUELY located in
+    the page text layer (sorted, deterministic). ``n_deferred_empty`` counts empty spacer cells
+    (nothing to locate); ``n_deferred_unlocatable`` counts non-empty cells that were absent or
+    ambiguous — both keep ``bbox=None`` (TYPE-DEFERRED, never a faked geometry)."""
+
+    n_cells: int
+    n_recovered: int
+    n_deferred_empty: int
+    n_deferred_unlocatable: int
+    recovered: Tuple[Tuple[Tuple[int, int], Tuple[float, float, float, float]], ...]
+
+    def as_map(self) -> Dict[Tuple[int, int], Tuple[float, float, float, float]]:
+        """The ``(row, col) -> bbox`` map (for :func:`lower_mineru_table`)."""
+        return {origin: bbox for origin, bbox in self.recovered}
+
+
+def recover_mineru_table_bboxes(
+    table: MineruTable, runs: "Sequence[TextRun]"
+) -> BboxRecovery:
+    """Re-derive each MinerU cell's bbox from the page text-layer runs (PURE census).
+
+    Delegates the unique-window text location to the general
+    :func:`~lawvm.tools.fi_appendix_structure.recover_cell_bboxes_from_runs` primitive (imported
+    lazily so this module stays offline-importable) and tallies the recovered vs type-deferred
+    (empty / unlocatable) cells. Never fakes a bbox: a cell keeps ``bbox=None`` unless its text
+    was uniquely located in ``runs``. With empty ``runs`` (the offline default) NOTHING recovers
+    — every cell type-defers, byte-identical to the pre-recovery lowering."""
+    from lawvm.tools.fi_appendix_structure import recover_cell_bboxes_from_runs
+
+    triples = [(c.row, c.col, c.text) for c in table.cells]
+    bbox_by_origin = recover_cell_bboxes_from_runs(triples, runs)
+    n_recovered = len(bbox_by_origin)
+    n_empty = sum(1 for c in table.cells if not c.text.strip())
+    n_cells = len(table.cells)
+    return BboxRecovery(
+        n_cells=n_cells,
+        n_recovered=n_recovered,
+        n_deferred_empty=n_empty,
+        n_deferred_unlocatable=n_cells - n_recovered - n_empty,
+        recovered=tuple(sorted(bbox_by_origin.items())),
     )
 
 
@@ -593,6 +677,58 @@ class MineruUnavailable(RuntimeError):
     """
 
 
+# --------------------------------------------------------------------------- #
+# GPU-WHEN-FREE device selection (the LIVE path — never contends with :8080)    #
+# --------------------------------------------------------------------------- #
+
+#: The two device modes the producer keys / runs under (both valid ``MINERU_DEVICE_MODE`` values).
+MINERU_DEVICE_CPU = "cpu"
+MINERU_DEVICE_CUDA = "cuda"
+
+
+def _parse_nvidia_smi_free_mb(output: str) -> int:
+    """Max free-VRAM (MB) across the GPUs in an ``nvidia-smi`` free-memory CSV (PURE).
+
+    Parses ``--query-gpu=memory.free --format=csv,noheader,nounits`` output (one integer MB per
+    GPU line) and returns the LARGEST free block — the card a single-GPU MinerU run would land on.
+    Returns 0 if nothing parses (→ CPU fallback). Never raises on junk / blank lines."""
+    best = 0
+    for line in output.splitlines():
+        head = line.strip().split()
+        if not head:
+            continue
+        try:
+            best = max(best, int(head[0]))
+        except ValueError:
+            continue
+    return best
+
+
+def select_mineru_device(headroom_mb: int = MINERU_GPU_HEADROOM_MB_DEFAULT) -> str:
+    """Pick ``"cuda"`` iff a GPU currently has >= ``headroom_mb`` free VRAM, else ``"cpu"``.
+
+    Queries ``nvidia-smi`` for per-GPU free memory and returns ``"cuda"`` ONLY when the freest card
+    clears the MinerU headroom threshold — so a LIVE GPU run never fights the :8080 vision server
+    for the card. ANY failure (no ``nvidia-smi``, non-zero exit, timeout, unparseable output) →
+    ``"cpu"``: the safe, always-available fallback. IMPURE (subprocess) → only ever called on a
+    LIVE run, never in CI / offline. The chosen device is a content-address pin, so a GPU vs CPU
+    run RE-KEYS the store (re-verify, never re-trust)."""
+    import subprocess
+
+    try:
+        proc = subprocess.run(
+            ["nvidia-smi", "--query-gpu=memory.free", "--format=csv,noheader,nounits"],
+            capture_output=True,
+            text=True,
+            check=True,
+            timeout=15,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return MINERU_DEVICE_CPU
+    free_mb = _parse_nvidia_smi_free_mb(proc.stdout)
+    return MINERU_DEVICE_CUDA if free_mb >= headroom_mb else MINERU_DEVICE_CPU
+
+
 class MineruProducer:
     """Firewalled MinerU producer: warm-store replay + an opt-in LIVE subprocess.
 
@@ -604,6 +740,14 @@ class MineruProducer:
     external ``mineru`` CLI CPU-only from a clean cwd, reading ``*_content_list.json``) is
     the ONLY impure code and is NEVER exercised in CI — tests inject the parsed
     ``content_list`` directly through the pure functions above.
+
+    DEVICE POLICY (PART B). The default ``device_policy="cpu"`` keeps the CPU pins verbatim →
+    the offline / warm-replay path is byte-identical. ``device_policy="auto_gpu"`` engages the
+    GPU-WHEN-FREE path: on a LIVE run only, the device is resolved NOW from
+    :func:`select_mineru_device` (``cuda`` iff a card clears the headroom threshold, else ``cpu``),
+    so a GPU run never contends with the :8080 server. The resolved device is a content-address
+    pin, so a GPU vs CPU run RE-KEYS the store (re-verify, never re-trust). The offline path NEVER
+    probes the GPU — it uses the configured pins unchanged, staying deterministic.
     """
 
     def __init__(
@@ -612,11 +756,24 @@ class MineruProducer:
         store: Optional[MineruTableStore] = None,
         pins: Optional[MineruPins] = None,
         venv_path: Optional[str] = None,
+        device_policy: str = MINERU_DEVICE_CPU,
+        gpu_headroom_mb: Optional[int] = None,
     ) -> None:
         self._store = store
         self._pins = pins or MineruPins()
         self._venv_path = venv_path or os.environ.get(
             "LAWVM_MINERU_VENV", MINERU_VENV_DEFAULT
+        )
+        #: ``"cpu"`` (default; byte-identical) | ``"auto_gpu"`` (GPU-when-free on a LIVE run).
+        self._device_policy = device_policy
+        self._gpu_headroom_mb = (
+            gpu_headroom_mb
+            if gpu_headroom_mb is not None
+            else int(
+                os.environ.get(
+                    "LAWVM_MINERU_GPU_HEADROOM_MB", MINERU_GPU_HEADROOM_MB_DEFAULT
+                )
+            )
         )
 
     @property
@@ -630,6 +787,19 @@ class MineruProducer:
         """True iff the external mineru venv binary exists (the firewall gate)."""
         return os.path.isfile(self._binary())
 
+    def _effective_pins(self, *, live: bool) -> MineruPins:
+        """The pins to key + run under (the GPU-when-free resolution point).
+
+        In ``auto_gpu`` policy on a LIVE run the device is resolved NOW from GPU free-VRAM (a GPU
+        run re-keys the store); EVERY other path (offline replay, ``cpu`` policy) returns the
+        configured pins unchanged, so the offline / warm-replay path stays deterministic and never
+        probes ``nvidia-smi``."""
+        if live and self._device_policy == "auto_gpu":
+            device = select_mineru_device(self._gpu_headroom_mb)
+            if device != self._pins.device:
+                return replace(self._pins, device=device)
+        return self._pins
+
     def propose_page(
         self,
         pdf_bytes: bytes,
@@ -641,32 +811,37 @@ class MineruProducer:
         """This page's MinerU ``content_list`` blocks (store-replayed, else optionally live).
 
         Store hit → replay (no subprocess). Cold + ``live=False`` → ``None`` (no subprocess,
-        byte-identical offline). Cold + ``live=True`` → run the firewalled subprocess, persist,
+        byte-identical offline). Cold + ``live=True`` → resolve the device (GPU-when-free under
+        ``auto_gpu``), run the firewalled subprocess, persist under the resolved-device key,
         return. ``page_index`` is 0-indexed on the SOURCE artifact (the store key).
         """
-        fp = self._pins.fingerprint()
+        pins = self._effective_pins(live=live)
+        fp = pins.fingerprint()
         if self._store is not None:
             cached = self._store.get(artifact_digest, page_index, fp)
             if cached is not None:
                 return cached
         if not live:
-            return None  # COLD offline: never a subprocess call
-        content_list = self._run_subprocess(pdf_bytes)
+            return None  # COLD offline: never a subprocess call, never a GPU probe
+        content_list = self._run_subprocess(pdf_bytes, pins)
         if self._store is not None:
             self._store.put(artifact_digest, page_index, fp, content_list)
         return content_list
 
-    def _run_subprocess(self, pdf_bytes: bytes) -> List[object]:
-        """Run the external mineru CLI CPU-only on ``pdf_bytes`` and read its content_list.
+    def _run_subprocess(
+        self, pdf_bytes: bytes, pins: Optional[MineruPins] = None
+    ) -> List[object]:
+        """Run the external mineru CLI on ``pdf_bytes`` and read its content_list.
 
         THE FIREWALL BOUNDARY — the only impure code in this module, never run in CI. Writes
         the PDF to a temp file, invokes ``<venv>/bin/mineru -p <pdf> -o <out> -b vlm-engine``
-        from a CLEAN cwd (a stray ``profile.py`` shadows stdlib ``profile``), CPU-only so it
-        never contends with the :8080 GPU, and returns the parsed ``*_content_list.json``.
-        """
+        from a CLEAN cwd (a stray ``profile.py`` shadows stdlib ``profile``) on the device in
+        ``pins`` (CPU by default; ``cuda`` only when the GPU-when-free path resolved it), and
+        returns the parsed ``*_content_list.json``."""
         import subprocess
         import tempfile
 
+        pins = pins or self._pins
         if not self.is_available():
             raise MineruUnavailable(
                 f"mineru venv not found at {self._venv_path!r}; set up the external "
@@ -679,7 +854,7 @@ class MineruProducer:
                 fh.write(pdf_bytes)
             env = dict(os.environ)
             env["MINERU_MODEL_SOURCE"] = env.get("MINERU_MODEL_SOURCE", "huggingface")
-            env["MINERU_DEVICE_MODE"] = self._pins.device
+            env["MINERU_DEVICE_MODE"] = pins.device
             subprocess.run(
                 [self._binary(), "-p", pdf_path, "-o", out_dir, "-b", "vlm-engine"],
                 cwd=work,  # clean cwd: no profile.py shadow
@@ -706,27 +881,36 @@ def mineru_tables_for_page(
     *,
     locator: str,
     page_offset: int = 1,
+    runs: "Sequence[TextRun] | None" = None,
 ):  # noqa: ANN201 (returns lane IR tuples)
-    """Lower + VERIFY one page's MinerU tables (PURE; the additive-lane core).
+    """Lower + VERIFY + BBOX-RECOVER one page's MinerU tables (PURE; the additive-lane core).
 
-    Given an already-produced ``content_list`` (from the store or a stub) and the page's
-    born-digital ``region_text``, returns ``(structured_tables, verifications, routes,
-    deferred)`` where each table is a ``StructuredTable``, each verification a
-    ``TableVerification`` from the VERIFY GATE, and each route a
-    ``table_escalation_route`` verdict (``self_verified`` / ``vision_escalate`` /
-    ``no_witness_deferred``). Span shapes that could not be represented are returned as
-    typed :class:`DeferredMineruTable`. No subprocess, no PDF, no network — hermetically
-    testable; the production caller supplies the store-replayed ``content_list`` and the
-    pdfium page text.
+    Given an already-produced ``content_list`` (from the store or a stub), the page's
+    born-digital ``region_text``, and (optionally) the page's per-character text-layer ``runs``,
+    returns ``(structured_tables, verifications, routes, deferred, recoveries)`` where each table
+    is a ``StructuredTable`` (its cells carrying a bbox RE-DERIVED from ``runs`` where uniquely
+    located, else ``None`` — type-deferred), each verification a ``TableVerification`` from the
+    text-layer VERIFY GATE, each route a ``table_escalation_route`` verdict, and each recovery a
+    :class:`BboxRecovery` census (recovered vs type-deferred cells). With ``runs=None`` (the
+    offline default) NO bbox recovers — every cell keeps ``bbox=None``, byte-identical to the
+    pre-recovery lowering. Span shapes that could not be represented are returned as typed
+    :class:`DeferredMineruTable`. No subprocess, no PDF, no network — hermetically testable; the
+    production caller supplies the store-replayed ``content_list``, the pdfium page text, and the
+    page runs (:func:`~lawvm.tools.fi_appendix_structure.page_text_runs_by_index`).
     """
     from lawvm.tools.fi_appendix_structure import table_escalation_route
 
     tables, deferred = mineru_tables_from_content_list(
         content_list, locator=locator, page_offset=page_offset
     )
-    structured = tuple(lower_mineru_table(t) for t in tables)
+    page_runs = runs or ()
+    recoveries = tuple(recover_mineru_table_bboxes(t, page_runs) for t in tables)
+    structured = tuple(
+        lower_mineru_table(t, rec.as_map())
+        for t, rec in zip(tables, recoveries, strict=True)
+    )
     verifications = tuple(
         verify_mineru_table_textlayer(t, region_text) for t in tables
     )
     routes = tuple(table_escalation_route(v) for v in verifications)
-    return structured, verifications, routes, deferred
+    return structured, verifications, routes, deferred, recoveries

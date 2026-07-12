@@ -19,8 +19,12 @@ from __future__ import annotations
 
 import pytest
 
+import lawvm.ingest.llm_backends.mineru_producer as mineru_producer
 from lawvm.ingest.llm_backends.mineru_producer import (
+    MINERU_DEVICE_CPU,
+    MINERU_DEVICE_CUDA,
     MINERU_TEXT_LAYER_ABSENT,
+    BboxRecovery,
     DeferredMineruTable,
     MineruCell,
     MineruPins,
@@ -28,11 +32,13 @@ from lawvm.ingest.llm_backends.mineru_producer import (
     MineruTable,
     MineruTableStore,
     UnrepresentableSpan,
+    _parse_nvidia_smi_free_mb,
     lower_mineru_table,
     mineru_table_locator,
     mineru_tables_for_page,
     mineru_tables_from_content_list,
     parse_mineru_table_html,
+    recover_mineru_table_bboxes,
     verify_mineru_table_textlayer,
 )
 from lawvm.tools.fi_appendix_structure import (
@@ -41,7 +47,10 @@ from lawvm.tools.fi_appendix_structure import (
     ROUTE_VISION_ESCALATE,
     StructuredTable,
     TableVerification,
+    TextRun,
+    recover_cell_bboxes_from_runs,
     table_escalation_route,
+    verify_table_exact,
 )
 
 
@@ -267,13 +276,17 @@ def test_additive_lane_end_to_end_pure() -> None:
         "<tr><td>ESIMERKKI 5</td><td>04.411</td></tr></table>"
     )
     region = "Nimi Arvo ESIMERKKI 5 04.411"
-    structured, verifications, routes, deferred = mineru_tables_for_page(
+    structured, verifications, routes, deferred, recoveries = mineru_tables_for_page(
         cl, region, locator="finlex://x"
     )
     assert deferred == ()
     assert len(structured) == 1 and isinstance(structured[0], StructuredTable)
     assert routes == (ROUTE_SELF_VERIFIED,)
     assert verifications[0].exact is True
+    # With no runs supplied (the offline default) every cell type-defers its bbox → byte-identical.
+    assert len(recoveries) == 1
+    assert recoveries[0].n_recovered == 0
+    assert all(c.bbox is None for c in structured[0].cells)
 
 
 # --------------------------------------------------------------------------- #
@@ -339,3 +352,147 @@ def test_propose_page_warm_store_replays_without_subprocess(tmp_path) -> None:
 def test_is_available_gates_on_external_venv(tmp_path) -> None:
     producer = MineruProducer(venv_path=str(tmp_path / "nope_env"))
     assert producer.is_available() is False
+
+
+# --------------------------------------------------------------------------- #
+# PART A: per-cell bbox recovery (re-derive geometry from the text layer)      #
+# --------------------------------------------------------------------------- #
+
+
+def _char_runs(
+    text: str, *, y0: float = 10.0, y1: float = 20.0, x_start: float = 0.0, w: float = 5.0
+) -> list[TextRun]:
+    """Per-character :class:`TextRun`s laid left-to-right (space chars kept, as pdfium does)."""
+    runs: list[TextRun] = []
+    x = x_start
+    for ch in text:
+        runs.append(TextRun(text=ch, x0=x, y0=y0, x1=x + w, y1=y1))
+        x += w
+    return runs
+
+
+def test_recover_bbox_uniquely_locates_and_unions_char_boxes() -> None:
+    # "PIELINEN 62 TÖRÖKARI" occurs once → recovered as the union box of its chars.
+    runs = _char_runs("Havaintopaikan PIELINEN 62 TÖRÖKARI 04.411")
+    got = recover_cell_bboxes_from_runs([(0, 0, "PIELINEN 62 TÖRÖKARI")], runs)
+    assert (0, 0) in got
+    x0, y0, x1, y1 = got[(0, 0)]
+    # "Havaintopaikan " = 15 chars → the cell's first glyph starts at x=75; the phrase is 20 chars.
+    assert x0 == 75.0 and y0 == 10.0 and y1 == 20.0
+    assert x1 == 75.0 + 20 * 5.0
+
+
+def test_recover_bbox_ambiguous_text_type_defers() -> None:
+    # "42" appears twice → NOT uniquely located → type-deferred (no faked bbox).
+    runs = _char_runs("42 foo 42 bar")
+    assert recover_cell_bboxes_from_runs([(0, 0, "42")], runs) == {}
+
+
+def test_recover_bbox_absent_and_empty_type_defer() -> None:
+    runs = _char_runs("only these words here")
+    # Absent text → deferred; empty cell → nothing to locate → deferred.
+    assert recover_cell_bboxes_from_runs([(0, 0, "MISSING")], runs) == {}
+    assert recover_cell_bboxes_from_runs([(1, 1, "")], runs) == {}
+
+
+def test_recover_bbox_glyph_substitution_does_not_falsely_locate() -> None:
+    # The MinerU Å→Ä error must NOT match the correct-Å text layer (case/diacritic sensitive).
+    runs = _char_runs("17 INGARSKILAÅN 0,4")
+    assert recover_cell_bboxes_from_runs([(0, 0, "INGARSKILAÄN")], runs) == {}
+
+
+def test_recover_mineru_table_bboxes_census_counts() -> None:
+    # Two distinct locatable cells, one ambiguous ("%", appears twice), one empty spacer.
+    runs = _char_runs("Nimi PIELINEN Arvo 04.411 % foo %")
+    table = MineruTable(
+        locator="finlex://x",
+        page_num=1,
+        table_index=0,
+        n_rows=2,
+        n_cols=2,
+        caption="",
+        cells=(
+            MineruCell(row=0, col=0, rowspan=1, colspan=1, text="PIELINEN"),
+            MineruCell(row=0, col=1, rowspan=1, colspan=1, text="04.411"),
+            MineruCell(row=1, col=0, rowspan=1, colspan=1, text="%"),  # ambiguous
+            MineruCell(row=1, col=1, rowspan=1, colspan=1, text=""),  # empty spacer
+        ),
+    )
+    rec = recover_mineru_table_bboxes(table, runs)
+    assert isinstance(rec, BboxRecovery)
+    assert rec.n_cells == 4
+    assert rec.n_recovered == 2  # PIELINEN + 04.411
+    assert rec.n_deferred_empty == 1
+    assert rec.n_deferred_unlocatable == 1  # the ambiguous "%"
+    assert set(rec.as_map().keys()) == {(0, 0), (0, 1)}
+
+
+def test_recovered_table_threads_into_shared_verify_table_exact() -> None:
+    # PART A unblock: a MinerU grid with recovered bboxes now passes the SHARED exact-verify
+    # contract (the entry to the vision tie-break / derived sink), deferred cells → no_witness.
+    runs = _char_runs("Nimi PIELINEN Arvo 04.411 uniquevalue")
+    table = MineruTable(
+        locator="finlex://x",
+        page_num=1,
+        table_index=0,
+        n_rows=1,
+        n_cols=3,
+        caption="",
+        cells=(
+            MineruCell(row=0, col=0, rowspan=1, colspan=1, text="PIELINEN"),
+            MineruCell(row=0, col=1, rowspan=1, colspan=1, text="04.411"),
+            MineruCell(row=0, col=2, rowspan=1, colspan=1, text="ABSENT"),  # deferred
+        ),
+    )
+    rec = recover_mineru_table_bboxes(table, runs)
+    st = lower_mineru_table(table, rec.as_map())
+    assert [c.bbox is not None for c in st.cells] == [True, True, False]
+
+    def _bbox_reader(page_num, bbox):
+        x0, y0, x1, y1 = bbox
+        inside = [
+            r
+            for r in runs
+            if x0 <= (r.x0 + r.x1) / 2 <= x1 and y0 <= (r.y0 + r.y1) / 2 <= y1
+        ]
+        return "".join(r.text for r in sorted(inside, key=lambda r: (r.y0, r.x0)))
+
+    verif = verify_table_exact(st, _bbox_reader)
+    assert verif.n_exact == 2  # the two recovered cells cross-verify against the text layer
+    assert verif.n_no_witness == 1  # the deferred (bbox=None) cell
+    assert verif.exact is True
+
+
+# --------------------------------------------------------------------------- #
+# PART B: GPU-when-free device selection + determinism firewall                #
+# --------------------------------------------------------------------------- #
+
+
+def test_parse_nvidia_smi_free_mb_takes_largest_and_tolerates_junk() -> None:
+    assert _parse_nvidia_smi_free_mb("1024\n8123\n512\n") == 8123
+    assert _parse_nvidia_smi_free_mb("") == 0
+    assert _parse_nvidia_smi_free_mb("garbage\n\n77\n") == 77
+
+
+def test_cpu_policy_effective_pins_are_byte_identical() -> None:
+    # The DEFAULT (cpu) policy never re-keys: same fingerprint as the plain CPU pins, even live.
+    producer = MineruProducer()
+    pins = producer._effective_pins(live=True)
+    assert pins.device == MINERU_DEVICE_CPU
+    assert pins.fingerprint() == MineruPins().fingerprint()
+
+
+def test_auto_gpu_policy_rekeys_when_gpu_free(monkeypatch) -> None:
+    monkeypatch.setattr(mineru_producer, "select_mineru_device", lambda _mb: MINERU_DEVICE_CUDA)
+    producer = MineruProducer(device_policy="auto_gpu")
+    live_pins = producer._effective_pins(live=True)
+    assert live_pins.device == MINERU_DEVICE_CUDA
+    assert live_pins.fingerprint() != MineruPins().fingerprint()  # a GPU run RE-KEYS the store
+    # The OFFLINE path never probes the GPU → stays CPU-keyed (deterministic / byte-identical).
+    assert producer._effective_pins(live=False).device == MINERU_DEVICE_CPU
+
+
+def test_auto_gpu_policy_falls_back_to_cpu_when_busy(monkeypatch) -> None:
+    monkeypatch.setattr(mineru_producer, "select_mineru_device", lambda _mb: MINERU_DEVICE_CPU)
+    producer = MineruProducer(device_policy="auto_gpu")
+    assert producer._effective_pins(live=True).device == MINERU_DEVICE_CPU

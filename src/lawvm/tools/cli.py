@@ -9918,9 +9918,16 @@ examples (-j selects jurisdiction, default fi; Finnish IDs unless shown as ukpga
         help="persist the MinerU self_verified table cell grids as JSONL to PATH.")
     appendix_p.add_argument(
         "--mineru-live", action="store_true", dest="mineru_live",
-        help=("permit a LIVE MinerU subprocess (CPU-only, ~3 min/page) on a store MISS; without "
+        help=("permit a LIVE MinerU subprocess (~3 min/page CPU) on a store MISS; without "
               "it a cold page is skipped (offline/deterministic). Requires the external py3.12 "
               "mineru venv (LAWVM_MINERU_VENV)."))
+    appendix_p.add_argument(
+        "--mineru-gpu", action="store_true", dest="mineru_gpu",
+        help=("on a LIVE run, use the GPU-WHEN-FREE device path: probe nvidia-smi and run MinerU "
+              "on CUDA only when a card clears the free-VRAM headroom (LAWVM_MINERU_GPU_HEADROOM_MB, "
+              "default 8000) so it never contends with the :8080 server; else fall back to CPU. The "
+              "device is a content-address pin — a GPU vs CPU run RE-KEYS the store (re-verify, "
+              "never re-trust). No effect on the offline/warm-replay path (byte-identical)."))
 
     # --- fi-parse-compare ---
     parse_cmp_p = sub.add_parser(
