@@ -10110,6 +10110,13 @@ examples (-j selects jurisdiction, default fi; Finnish IDs unless shown as ukpga
                                      "family): counts by ReferenceExact / Corroborated / "
                                      "Unresolved{reason}, derived read-only over the existing "
                                      "payload_* statuses. Off by default → output byte-identical.")
+    he_ir_corpus_p.add_argument("--independent-census", action="store_true",
+                                dest="independent_census",
+                                help="ALSO run the two-independent-paths promotion (T3.2): re-lower "
+                                     "each trusted XML reference through an INDEPENDENT AKN lowerer "
+                                     "and dual-apply against the shared-parser source op, then emit "
+                                     "the additive independent ReferenceExact / residual census. Off "
+                                     "by default → output byte-identical.")
     he_ir_corpus_p.add_argument("--verbose", action="store_true",
                                 help="print per-HE progress as the sweep runs")
     he_ir_corpus_p.add_argument("--llm-johtolause", action="store_true", dest="llm_johtolause",

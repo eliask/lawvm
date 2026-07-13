@@ -161,6 +161,11 @@ CATEGORY_MAP: dict[str, str] = {
     "src/lawvm/finland/amendment_payload_lookup.py": "owning_parser",
     "src/lawvm/finland/attachment_ir.py": "owning_parser",
     "src/lawvm/finland/footnote_collation.py": "owning_parser",
+    # The INDEPENDENT (T3.2) AKN-reference lowerer: a self-contained SECOND owning parser
+    # for the HE amendment-op family, deliberately sharing NO grammar with he_branch_parser
+    # (its whole purpose is an independent path). Every regex is its OWN AKN/johtolause
+    # structural grammar feeding its lowering — no post-parse semantic consumption.
+    "src/lawvm/finland/he_independent_lowering.py": "owning_parser",
     # references/ core owning recognizers (C5 triage: each OWNS a reference family
     # per notes/FI_REFERENCE_CATALOGUE.md §4; regex feeds the family parser over the
     # module's OWN prose / AKN-id surface — mirrors the by_name / sections preclear).

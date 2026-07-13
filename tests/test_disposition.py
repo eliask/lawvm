@@ -73,6 +73,8 @@ class TestValueTypes:
             "census_incomplete",
             "out_of_calibration_domain",
             "calibration_insufficient",
+            "independent_path_unavailable",
+            "independent_apply_disagreement",
             "human_required",
         }
 
@@ -205,3 +207,14 @@ class TestEquivalenceIds:
 
     def test_compose_single(self) -> None:
         assert compose_equivalence("only") == "only"
+
+    def test_independent_dual_apply(self) -> None:
+        from lawvm.core.source_document.disposition import (
+            independent_dual_apply_equivalence,
+        )
+
+        assert independent_dual_apply_equivalence("fp16") == "independent_dual_apply:fp16"
+        # It is a DISTINCT relation from the shared-parser caveat (not the same prefix).
+        assert not independent_dual_apply_equivalence("fp16").startswith(
+            "reference_equivalent_under_parser"
+        )

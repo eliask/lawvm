@@ -1,0 +1,219 @@
+"""``op_dual_apply`` — a PURE sentinel-state dual-application interpreter (roadmap T3.2).
+
+THE "WRONG OP, SAME FINAL TEXT" DEFENSE
+---------------------------------------
+A ``REFERENCE_EXACT`` promotion must require two GENUINELY INDEPENDENT paths to agree — not
+just that they render the same final fragment. Two amendment ops can print the SAME final
+provision text by DIFFERENT operations:
+
+  * an INSERT of a new ``5 §`` (the slot was empty) vs a REPLACE of an existing ``5 §`` (the
+    slot was occupied) both leave "``5 § …``" as the final text, yet they are different acts;
+  * a REPEAL of ``5 §`` and a REPLACE of ``5 §`` differ only in the final state.
+
+This interpreter takes two ops that a SOURCE lowering and a REFERENCE lowering INDEPENDENTLY
+produced, applies EACH to a canonical single-slot sentinel document reflecting the op's OWN
+declared precondition, and reports whether the two reach an IDENTICAL final state AND an
+IDENTICAL mutation receipt. A different final state (wrong target / repeal-vs-replace) or a
+different receipt (insert-vs-replace on the same target and payload) fails the equivalence —
+so a genuine promotion needs structural agreement, not just a matching rendered fragment.
+
+FIREWALL (do NOT relax)
+-----------------------
+This is a SELF-CONTAINED, second, independent applier. It imports ONLY the stdlib — it NEVER
+calls lawvm's amendment / PIT apply engine (calling the same engine twice is not two
+independent paths). It has no floats in any hashed record (every carrier is strings/enums).
+It knows NOTHING of the inert-encoding fold quotient: byte-exact payload comparison is the
+contract here, and the FI promotion layer canonicalizes payloads through the declared
+``text_equivalence`` quotient BEFORE building the ops (keeping the fold reuse in one place).
+"""
+from __future__ import annotations
+
+import hashlib
+from dataclasses import dataclass
+from typing import Optional, Protocol
+
+__all__ = [
+    "SUPPORTED_ACTIONS",
+    "SupportedOp",
+    "MutationReceipt",
+    "SentinelState",
+    "AppliedOp",
+    "DualApplyReceipt",
+    "apply_supported_op",
+    "dual_apply_equivalent",
+]
+
+#: The op slice this pure applier supports. Anything else is a typed residual (never a
+#: fallback into a richer engine — the WHOLE point is a small, auditable second applier).
+SUPPORTED_ACTIONS: tuple[str, ...] = ("replace", "insert", "repeal")
+
+
+class SupportedOp(Protocol):
+    """Structural contract an op must satisfy to be dual-applied.
+
+    Deliberately a ``Protocol`` (not a concrete import) so ``op_dual_apply`` stays in
+    ``lawvm.core`` with ZERO dependency on any frontend's executable-op type — the FI
+    ``ExecutableHEOp`` satisfies it structurally, and so may any future frontend's.
+    ``target`` is any hashable legal-address value with a stable ``str()`` rendering.
+    Declared as read-only properties so a frozen carrier whose ``target`` is a NARROWER type
+    (e.g. the FI ``ExecutableHEOp``'s ``LegalAddress``) still satisfies the protocol.
+    """
+
+    @property
+    def action(self) -> str: ...
+    @property
+    def target(self) -> object: ...
+    @property
+    def payload(self) -> Optional[str]: ...
+    @property
+    def lowering_id(self) -> str: ...
+
+
+@dataclass(frozen=True, slots=True)
+class MutationReceipt:
+    """HOW a sentinel op reached its final state — the mutation's audit fingerprint.
+
+    ``precondition``/``postcondition`` capture the slot occupancy the op DECLARES it acts on:
+    a REPLACE overwrites an ``occupied`` slot, an INSERT fills an ``empty`` one, a REPEAL
+    empties an ``occupied`` one. Two ops with the same final state but different receipts
+    (insert-vs-replace) are NOT equivalent — the receipt is what catches "wrong verb, same
+    final text".
+    """
+
+    action: str
+    target: str
+    precondition: str  # "occupied" | "empty"
+    postcondition: str  # "present" | "absent"
+
+    def render(self) -> str:
+        return f"{self.action}|{self.target}|{self.precondition}->{self.postcondition}"
+
+
+@dataclass(frozen=True, slots=True)
+class SentinelState:
+    """The canonical final state of the sentinel document after an op — a sorted slot set.
+
+    Each slot is ``(target, payload)``; a repealed slot is simply absent. Byte-exact payload
+    identity is the contract (the fold quotient is applied upstream), so a payload difference
+    the inert quotient did NOT close makes the states differ.
+    """
+
+    slots: tuple[tuple[str, str], ...]
+
+    def render(self) -> str:
+        return ";".join(f"{t}\x1f{p}" for t, p in self.slots)
+
+
+@dataclass(frozen=True, slots=True)
+class AppliedOp:
+    """The outcome of applying one supported op to its canonical precondition sentinel."""
+
+    state: SentinelState
+    receipt: MutationReceipt
+
+    def digest(self) -> str:
+        """A stable hash folding BOTH the final state and the mutation receipt.
+
+        Two ops share a digest iff they reach the SAME final state via the SAME mutation
+        receipt — the exact conjunction the promotion rule requires (identical canonical
+        state AND identical mutation receipt).
+        """
+        blob = self.receipt.render() + "\x00" + self.state.render()
+        return hashlib.sha256(blob.encode("utf-8")).hexdigest()
+
+
+@dataclass(frozen=True, slots=True)
+class DualApplyReceipt:
+    """The verdict of dual-applying a source op and a reference op.
+
+    ``source_result_digest`` / ``reference_result_digest`` are the per-op state+receipt
+    digests (equal iff the two ops are structurally equivalent). ``independently_lowered`` is
+    True iff the two ops carry DISTINCT ``lowering_id``s (the mission's independence
+    precondition — two ops from the SAME lowering are one path, not two). ``equivalent`` is the
+    conjunction the promotion rule needs; ``residual_code`` names the disagreement (or a
+    malformed op) when ``equivalent`` is False, else ``None``.
+    """
+
+    source_result_digest: str
+    reference_result_digest: str
+    independently_lowered: bool
+    equivalent: bool
+    residual_code: Optional[str]
+
+
+#: Digest stand-in for an op that could not be applied at all (unsupported / malformed).
+_NULL_DIGEST = hashlib.sha256(b"\x00op_dual_apply::inapplicable").hexdigest()
+
+
+def apply_supported_op(op: SupportedOp) -> "AppliedOp | str":
+    """Apply ONE supported op to its canonical precondition sentinel.
+
+    Returns an :class:`AppliedOp` on success, or a residual CODE string when the op is not in
+    the supported ``replace`` / ``insert`` / ``repeal`` slice or is malformed (a replace/insert
+    with no payload; a repeal carrying a body; an empty target). Never raises on odd input and
+    never falls back to a richer engine.
+    """
+    action = op.action
+    if action not in SUPPORTED_ACTIONS:
+        return "unsupported_action"
+    target = str(op.target)
+    if not target:
+        return "empty_target"
+    payload = op.payload
+    if action in ("replace", "insert"):
+        if payload is None:
+            return "missing_payload"
+        precondition = "occupied" if action == "replace" else "empty"
+        return AppliedOp(
+            state=SentinelState(((target, payload),)),
+            receipt=MutationReceipt(action, target, precondition, "present"),
+        )
+    # repeal: no body; empties an occupied slot.
+    if payload is not None:
+        return "repeal_carries_payload"
+    return AppliedOp(
+        state=SentinelState(()),
+        receipt=MutationReceipt(action, target, "occupied", "absent"),
+    )
+
+
+def dual_apply_equivalent(
+    source_op: SupportedOp, reference_op: SupportedOp
+) -> DualApplyReceipt:
+    """Dual-apply a source op and a reference op; report structural equivalence.
+
+    Each op is applied INDEPENDENTLY to its own canonical precondition sentinel. The two are
+    equivalent iff they reach the SAME final state AND the SAME mutation receipt (so
+    insert-vs-replace, repeal-vs-replace, and wrong-target pairs all fail even when they would
+    render the same final fragment). When either op is unsupported/malformed the pair is a
+    typed residual carrying that op's code.
+    """
+    independently_lowered = source_op.lowering_id != reference_op.lowering_id
+    src = apply_supported_op(source_op)
+    ref = apply_supported_op(reference_op)
+    if isinstance(src, str) or isinstance(ref, str):
+        code = src if isinstance(src, str) else ref
+        return DualApplyReceipt(
+            source_result_digest=_NULL_DIGEST,
+            reference_result_digest=_NULL_DIGEST,
+            independently_lowered=independently_lowered,
+            equivalent=False,
+            residual_code=code if isinstance(code, str) else "inapplicable",
+        )
+    equal_state = src.state == ref.state
+    equal_receipt = src.receipt == ref.receipt
+    equivalent = equal_state and equal_receipt
+    residual_code: Optional[str]
+    if equivalent:
+        residual_code = None
+    elif not equal_state:
+        residual_code = "final_state_disagreement"
+    else:
+        residual_code = "mutation_receipt_disagreement"
+    return DualApplyReceipt(
+        source_result_digest=src.digest(),
+        reference_result_digest=ref.digest(),
+        independently_lowered=independently_lowered,
+        equivalent=equivalent,
+        residual_code=residual_code,
+    )

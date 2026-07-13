@@ -1,0 +1,497 @@
+"""``he_independent_lowering`` — a SECOND, INDEPENDENT lowering of the XML HE reference (T3.2).
+
+WHY THIS EXISTS (the verified-reading weakness it closes)
+---------------------------------------------------------
+A unit is ``REFERENCE_EXACT`` only when ``source→IR ≡ reference→IR`` under a declared
+non-lossy equivalence, with source and reference parsed through GENUINELY INDEPENDENT paths.
+Today the HE payload family reaches only ``reference_equivalent_under_parser``: BOTH the PDF
+source and the XML reference are lowered through the SAME shared clause parser
+(:func:`lawvm.finland.he_branch_parser._parse_one_clause`), so an agreement cannot convict a
+bug in that one parser. This module adds a genuinely INDEPENDENT lowering of the XML/AKN
+reference and — with the sentinel dual-applier :mod:`lawvm.core.op_dual_apply` — lets a
+``REFERENCE_EXACT`` promotion REQUIRE two independent paths to agree.
+
+INDEPENDENCE DISCIPLINE (hard rules)
+------------------------------------
+This lowerer parses the AKN/XML enactment STRUCTURE directly. It MUST NOT import or call
+``he_branch_parser``, ``_parse_one_clause``, their recognizers, or the shared action/target
+normalization helpers in ``fi_he_ir_compare`` — that would collapse the two paths back into
+one. It derives each op from the STRUCTURED bill (the ``statuteProvisionsWrapper`` sections
+carry the section label + the proposed body; the ``enactingClause`` carries the single
+governing verb + the governing statute citation), using its OWN small regexes. An
+unsupported / ambiguous construction returns a TYPED residual — it NEVER falls back to the
+shared parser.
+
+SCOPE (a deliberate clean vertical slice — there is NO requirement that all 578 promote)
+----------------------------------------------------------------------------------------
+Only the unambiguous ``replace`` / ``insert`` / ``repeal`` slice is lowered:
+
+  * a bill whose ``enactingClause`` carries EXACTLY ONE governing verb
+    (``muutetaan`` → replace, ``lisätään`` → insert, ``kumotaan`` → repeal); a mixed-verb or
+    verbless clause → typed residual for the whole bill;
+  * replace / insert ops are lowered ONE PER ``statuteProvisionsWrapper`` section (the section
+    header gives the label, the section body the payload); repeal ops from the clause's own
+    ``N §`` provision list (no body);
+  * a duplicate target within a bill → both dropped as a typed residual.
+
+The promotion itself (:func:`independent_promotion`) reuses the EXISTING inert-fold quotient
+(``text_equivalence`` / ``FOLD_SET_FINGERPRINT``) for payload equality — it does not invent a
+comparator — and the pure sentinel dual-applier for the "wrong op, same final text" defense.
+"""
+from __future__ import annotations
+
+import hashlib
+import re
+from dataclasses import dataclass
+from typing import Optional
+
+from lxml import etree
+
+from lawvm.core.ir import LegalAddress
+from lawvm.core.op_dual_apply import dual_apply_equivalent
+from lawvm.core.source_document.disposition import (
+    Disposition,
+    ReferenceExact,
+    Unresolved,
+    UnresolvedReason,
+    compose_equivalence,
+    independent_dual_apply_equivalence,
+    prose_inert_equivalence,
+)
+from lawvm.finland.op_equivalence import EncodingFold, text_equivalence
+
+__all__ = [
+    "LOWERING_ID",
+    "ExecutableHEOp",
+    "LoweringResidual",
+    "LoweringResult",
+    "legal_address_for",
+    "lower_xml_reference_independently",
+    "independent_equivalence_id",
+    "independent_promotion",
+]
+
+_AKN_NS = "http://docs.oasis-open.org/legaldocml/ns/akn/3.0"
+
+#: The DECLARED implementation id of THIS independent lowerer. Fully-qualified name + a
+#: hand-bumped behaviour version, so a genuine behaviour change re-keys the independence claim
+#: (the same discipline as the shared parser's ``PARSER_ID``). It is DISTINCT from the shared
+#: ``PARSER_ID`` by construction — that distinctness is what makes the two paths independent.
+_LOWERING_BEHAVIOR_VERSION = 1
+LOWERING_ID = (
+    f"lawvm.finland.he_independent_lowering.akn_structural@b{_LOWERING_BEHAVIOR_VERSION}"
+)
+
+
+# --------------------------------------------------------------------------- #
+# Typed carriers.                                                              #
+# --------------------------------------------------------------------------- #
+
+
+@dataclass(frozen=True, slots=True)
+class ExecutableHEOp:
+    """One amendment op INDEPENDENTLY lowered from the AKN reference (or from the source side).
+
+    ``target`` is the explicit :class:`~lawvm.core.ir.LegalAddress` (statute act + section) the
+    op acts on; ``payload`` the proposed body for replace/insert (``None`` for repeal);
+    ``source_span`` the AKN eId / bill span it was derived from; ``lowering_id`` the declared
+    implementation that produced it (this module's :data:`LOWERING_ID` on the reference side).
+    """
+
+    action: str  # "replace" | "insert" | "repeal"
+    target: LegalAddress
+    payload: Optional[str]
+    source_span: str
+    lowering_id: str = LOWERING_ID
+
+
+@dataclass(frozen=True, slots=True)
+class LoweringResidual:
+    """A construction the independent lowerer would NOT lower — typed, never a fallback.
+
+    ``code`` is the machine reason (``mixed_or_no_verb`` / ``no_governing_cite`` /
+    ``unparsable_section_header`` / ``no_repeal_targets`` / ``duplicate_target`` /
+    ``no_modern_enacting_clause`` / ``xml_parse_error``); ``source_span`` the AKN span;
+    ``detail`` a human note.
+    """
+
+    code: str
+    source_span: str
+    detail: str
+
+
+@dataclass(frozen=True, slots=True)
+class LoweringResult:
+    """The INDEPENDENT lowering of one HE's XML reference: the ops + the typed residuals."""
+
+    ops: tuple[ExecutableHEOp, ...]
+    residuals: tuple[LoweringResidual, ...]
+    lowering_id: str = LOWERING_ID
+
+    def op_for(self, address: LegalAddress) -> Optional[ExecutableHEOp]:
+        """The independently-lowered op at ``address``, or ``None`` (first-wins; dups dropped)."""
+        for op in self.ops:
+            if op.target == address:
+                return op
+        return None
+
+
+# --------------------------------------------------------------------------- #
+# The independent AKN grammar (this module's OWN regexes — no shared helper).   #
+# --------------------------------------------------------------------------- #
+
+#: Single governing verbs (present tense, enacting form). Each maps to one action; a clause
+#: with >1 distinct verb (a "muutetaan … sekä lisätään …" mixed bill) is a typed residual.
+_VERB_REPLACE_RE = re.compile(r"\bmuutetaan\b", re.IGNORECASE)
+_VERB_INSERT_RE = re.compile(r"\blis[aä]t[aä]{1,2}n\b", re.IGNORECASE)
+_VERB_REPEAL_RE = re.compile(r"\bkumotaan\b", re.IGNORECASE)
+
+#: The "… seuraavasti:" terminator that closes an amend/insert directive's provision list.
+_TERMINATOR_RE = re.compile(r"seuraavasti\s*:", re.IGNORECASE)
+
+#: A parenthesised governing statute citation "(NUM/YEAR)" (4-digit modern year).
+_CITE_RE = re.compile(r"\((\d{1,5})/(\d{4})\)")
+
+#: The amendment-HISTORY marker ("sellaisena/sellaisina kuin …"): the governing act is cited
+#: BEFORE it; ids after it are prior amending acts, never the target.
+_HISTORY_MARKER_RE = re.compile(r"sellais(?:ena|ina)\s+kuin", re.IGNORECASE)
+
+#: A section header opening a wrapper section body ("5 § …", "69 a § …"). Anchored at start.
+_SECTION_HEADER_RE = re.compile(r"^\s*(\d{1,4})\s*([a-zä]?)\s*§")
+
+#: A "N §" provision label anywhere (used to enumerate a repeal clause's targets).
+_PROVISION_LABEL_RE = re.compile(r"(\d{1,4})\s*([a-zä]?)\s*§")
+
+#: A clean source ``target_provision_ref`` in the promotable slice: STATUTE(num/year) + a
+#: whole-SECTION label, and nothing finer (no chapter ``luku_`` / momentti / ``kohta_``).
+_CLEAN_SOURCE_REF_RE = re.compile(r"^(\d{1,5})/(\d{4})/(\d{1,4}[a-zä]?)$")
+
+
+def _localname(node: etree._Element) -> str:
+    tag = node.tag
+    if isinstance(tag, str) and "}" in tag:
+        return tag.rsplit("}", 1)[-1]
+    return str(tag) if isinstance(tag, str) else ""
+
+
+def _norm_text(node: etree._Element) -> str:
+    """Whitespace-normalized full text of ``node`` (this module's OWN extractor)."""
+    raw = "".join(str(t) for t in node.itertext())
+    return re.sub(r"\s+", " ", raw).strip()
+
+
+def _canon_section_label(number: str, letter: str) -> str:
+    """Canonical section label: digits + optional lowercased letter ("69","a" → "69a")."""
+    return f"{number}{letter.lower()}"
+
+
+def legal_address_for(statute_id: str, section_label: str) -> LegalAddress:
+    """The explicit :class:`LegalAddress` for a whole-section target (act + section).
+
+    Shared by the reference lowering AND the source-side adapter so the two independent ops
+    address the SAME slot identically — the addressing FORMAT is trivial and neutral; the
+    INDEPENDENCE lives in how each side derived (action + which sections + payload), which the
+    dual-applier checks. Not a ``he_branch_parser`` helper.
+    """
+    return LegalAddress(path=(("act", statute_id), ("section", section_label)))
+
+
+def _governing_statute_id(clause_text: str) -> str:
+    """First "(NUM/YEAR)" citation BEFORE any amendment-history marker, or "" (independent)."""
+    hist = _HISTORY_MARKER_RE.search(clause_text)
+    limit = hist.start() if hist is not None else len(clause_text)
+    m = _CITE_RE.search(clause_text, 0, limit)
+    return f"{m.group(1)}/{m.group(2)}" if m is not None else ""
+
+
+def _single_governing_verb(clause_text: str) -> Optional[str]:
+    """The one governing action of ``clause_text``, or ``None`` if zero or mixed verbs.
+
+    Only the operative part (up to "… seuraavasti:") is scanned so a body phrase after the
+    terminator cannot add a phantom verb.
+    """
+    term = _TERMINATOR_RE.search(clause_text)
+    operative = clause_text[: term.start()] if term is not None else clause_text
+    present: list[str] = []
+    if _VERB_REPLACE_RE.search(operative):
+        present.append("replace")
+    if _VERB_INSERT_RE.search(operative):
+        present.append("insert")
+    if _VERB_REPEAL_RE.search(operative):
+        present.append("repeal")
+    return present[0] if len(present) == 1 else None
+
+
+def _wrapper_of(bill: etree._Element) -> Optional[etree._Element]:
+    for node in bill.iter():
+        if node.attrib.get("name") == "statuteProvisionsWrapper":
+            return node
+    return None
+
+
+def _lower_replace_insert(
+    action: str, statute_id: str, wrapper: Optional[etree._Element], span: str
+) -> tuple[list[ExecutableHEOp], list[LoweringResidual]]:
+    ops: list[ExecutableHEOp] = []
+    residuals: list[LoweringResidual] = []
+    if wrapper is None:
+        residuals.append(LoweringResidual("no_wrapper_sections", span, f"{action}: no bodies"))
+        return ops, residuals
+    for sec in wrapper:
+        if _localname(sec) != "section":
+            continue
+        text = _norm_text(sec)
+        hm = _SECTION_HEADER_RE.match(text)
+        if hm is None:
+            residuals.append(
+                LoweringResidual("unparsable_section_header", span, text[:80])
+            )
+            continue
+        label = _canon_section_label(hm.group(1), hm.group(2))
+        payload = text[hm.end():].strip()
+        ops.append(
+            ExecutableHEOp(
+                action=action,
+                target=legal_address_for(statute_id, label),
+                payload=payload,
+                source_span=sec.attrib.get("eId", "") or span,
+            )
+        )
+    return ops, residuals
+
+
+def _lower_repeal(
+    statute_id: str, clause_text: str, span: str
+) -> tuple[list[ExecutableHEOp], list[LoweringResidual]]:
+    ops: list[ExecutableHEOp] = []
+    hist = _HISTORY_MARKER_RE.search(clause_text)
+    term = _TERMINATOR_RE.search(clause_text)
+    ends = [e.start() for e in (hist, term) if e is not None]
+    limit = min(ends) if ends else len(clause_text)
+    seen: set[str] = set()
+    for m in _PROVISION_LABEL_RE.finditer(clause_text, 0, limit):
+        label = _canon_section_label(m.group(1), m.group(2))
+        if label in seen:
+            continue
+        seen.add(label)
+        ops.append(
+            ExecutableHEOp(
+                action="repeal",
+                target=legal_address_for(statute_id, label),
+                payload=None,
+                source_span=span,
+            )
+        )
+    if not ops:
+        return ops, [LoweringResidual("no_repeal_targets", span, clause_text[:80])]
+    return ops, []
+
+
+def lower_xml_reference_independently(xml_bytes: bytes) -> LoweringResult:
+    """Lower an HE's XML/AKN reference into executable ops INDEPENDENTLY (see the module docstring).
+
+    Parses the modern bills / bill / enactingClause + statuteProvisionsWrapper structure with
+    this module's own grammar — never ``he_branch_parser``. Unsupported constructions are typed
+    residuals, never a shared-parser fallback.
+    """
+    try:
+        root = etree.fromstring(xml_bytes)
+    except etree.XMLSyntaxError as exc:
+        return LoweringResult((), (LoweringResidual("xml_parse_error", "", str(exc)[:120]),))
+    main_body = root.find(f".//{{{_AKN_NS}}}mainBody")
+    if main_body is None:
+        return LoweringResult((), (LoweringResidual("no_main_body", "", "no mainBody"),))
+
+    all_ops: list[ExecutableHEOp] = []
+    residuals: list[LoweringResidual] = []
+    enacting_clauses = [
+        el for el in main_body.iter() if el.attrib.get("name") == "enactingClause"
+    ]
+    if not enacting_clauses:
+        return LoweringResult(
+            (),
+            (LoweringResidual("no_modern_enacting_clause", "", "legacy / non-bill structure"),),
+        )
+
+    for ec in enacting_clauses:
+        bill = ec.getparent()
+        span = (bill.attrib.get("eId", "") if bill is not None else "") or "enactingClause"
+        clause_text = _norm_text(ec)
+        action = _single_governing_verb(clause_text)
+        if action is None:
+            residuals.append(
+                LoweringResidual("mixed_or_no_verb", span, clause_text[:120])
+            )
+            continue
+        statute_id = _governing_statute_id(clause_text)
+        if not statute_id:
+            residuals.append(
+                LoweringResidual("no_governing_cite", span, clause_text[:120])
+            )
+            continue
+        wrapper = _wrapper_of(bill) if bill is not None else None
+        if action in ("replace", "insert"):
+            ops, res = _lower_replace_insert(action, statute_id, wrapper, span)
+        else:
+            ops, res = _lower_repeal(statute_id, clause_text, span)
+        all_ops.extend(ops)
+        residuals.extend(res)
+
+    # Duplicate targets within the document are ambiguous — drop ALL colliding ops (a typed
+    # residual each), never silently first-wins a duplicate into a promotion.
+    counts: dict[LegalAddress, int] = {}
+    for op in all_ops:
+        counts[op.target] = counts.get(op.target, 0) + 1
+    kept: list[ExecutableHEOp] = []
+    for op in all_ops:
+        if counts[op.target] > 1:
+            residuals.append(
+                LoweringResidual("duplicate_target", op.source_span, str(op.target))
+            )
+        else:
+            kept.append(op)
+    return LoweringResult(tuple(kept), tuple(residuals))
+
+
+# --------------------------------------------------------------------------- #
+# The two-independent-paths promotion.                                         #
+# --------------------------------------------------------------------------- #
+
+
+def _fold_set_fingerprint() -> str:
+    """Fingerprint of the inert-encoding fold set the payload equality quotients over.
+
+    Computed the SAME way as ``fi_he_ir_compare.FOLD_SET_FINGERPRINT`` (a hash of the
+    ``EncodingFold`` member values); recomputed here (not imported) to avoid a circular import
+    with ``fi_he_ir_compare`` — a drift is caught by a dedicated equality test.
+    """
+    joined = "|".join(sorted(f.value for f in EncodingFold))
+    return hashlib.sha256(joined.encode("utf-8")).hexdigest()[:16]
+
+
+FOLD_SET_FINGERPRINT = _fold_set_fingerprint()
+
+
+def independent_equivalence_id(source_lowering_id: str, reference_lowering_id: str) -> str:
+    """The composed ``equivalence_id`` a two-independent-paths ReferenceExact is proven under.
+
+    ``independent_dual_apply:<pair-fingerprint>`` (naming the specific pair of lowering
+    implementations) composed with the inert prose-fold quotient — DISTINCT from the shared
+    ``reference_equivalent_under_parser`` id, because it does not read both witnesses through one
+    parser.
+    """
+    relation = hashlib.sha256(
+        (source_lowering_id + "\x00" + reference_lowering_id).encode("utf-8")
+    ).hexdigest()[:16]
+    return compose_equivalence(
+        independent_dual_apply_equivalence(relation),
+        prose_inert_equivalence(FOLD_SET_FINGERPRINT),
+    )
+
+
+def _parse_clean_source_ref(target_ref: str) -> Optional[tuple[str, str]]:
+    """(statute_id, section_label) for a clean whole-section source ref, else ``None``.
+
+    The independent lowering addresses whole sections; a source op finer than a section
+    (chapter / momentti / kohta) has no independently-lowered counterpart, so it is out of the
+    promotable slice — an honest ``INDEPENDENT_PATH_UNAVAILABLE``, not a forced match.
+    """
+    m = _CLEAN_SOURCE_REF_RE.match(target_ref)
+    if m is None:
+        return None
+    return f"{m.group(1)}/{m.group(2)}", m.group(3).lower()
+
+
+def independent_promotion(
+    xml_bytes: bytes,
+    source_action: str,
+    source_target_ref: str,
+    source_payload: Optional[str],
+    *,
+    source_lowering_id: str,
+    lowering_result: Optional[LoweringResult] = None,
+) -> Disposition:
+    """Promote ONE matched op to independent ``ReferenceExact`` — or a typed Unresolved.
+
+    Promotes iff ALL hold: (1) the source and independent-reference lowerings carry DISTINCT
+    implementation ids; (2) both produce executable ops; (3) a dual sentinel-application yields
+    an identical canonical state AND an identical mutation receipt; (4) payload equality passes
+    the EXISTING inert-fold quotient (``text_equivalence`` — reused, not reinvented). Otherwise:
+    ``INDEPENDENT_PATH_UNAVAILABLE`` (could not independently lower / out of the clean slice) or
+    ``INDEPENDENT_APPLY_DISAGREEMENT`` (lowered, but the dual-apply / payload check disagreed).
+
+    ``source_*`` describe the op as read from the SOURCE (PDF) through the shared parser
+    (``source_lowering_id`` = its ``PARSER_ID``); ``xml_bytes`` is the trusted reference the
+    independent lowering re-derives from.
+    """
+    unavailable = Unresolved(
+        reason=UnresolvedReason.INDEPENDENT_PATH_UNAVAILABLE,
+        required_action="independent_lower",
+    )
+    parsed = _parse_clean_source_ref(source_target_ref)
+    if parsed is None:
+        return unavailable
+    statute_id, section_label = parsed
+    address = legal_address_for(statute_id, section_label)
+
+    lr = (
+        lowering_result
+        if lowering_result is not None
+        else lower_xml_reference_independently(xml_bytes)
+    )
+    ref_op = lr.op_for(address)
+    if ref_op is None:
+        return unavailable
+
+    # (4) payload equality through the EXISTING inert-fold quotient (reuse text_equivalence).
+    # A PRESENT replace/insert op MUST carry a body. MISSINGNESS is NOT part of the inert
+    # text-equivalence quotient, so a ``None`` payload must NEVER be ``or ""``-coerced into a
+    # fold-equality — that would let a source reading with NO body fold-equal an empty (or any)
+    # reference body, minting a FALSE promotion. Only two GENUINELY-PRESENT payloads are ever
+    # compared; a missing body on either witness is never a promotion.
+    if source_action in ("replace", "insert"):
+        if source_payload is None or ref_op.payload is None:
+            return unavailable
+        # Canonicalize BOTH payloads to their fold-canonical forms so the pure byte-exact
+        # dual-applier treats an inert-only difference as equal (condition 3 stays consistent
+        # with condition 4). A residual the quotient could NOT close is an apply disagreement.
+        eq = text_equivalence(source_payload, ref_op.payload)
+        if not eq.equal:
+            return Unresolved(
+                reason=UnresolvedReason.INDEPENDENT_APPLY_DISAGREEMENT,
+                required_action="adjudicate_payload",
+            )
+        src_payload: Optional[str] = eq.left_canon
+        ref_payload: Optional[str] = eq.right_canon
+    else:
+        src_payload = ref_payload = None
+
+    source_op = ExecutableHEOp(
+        action=source_action,
+        target=address,
+        payload=src_payload,
+        source_span=f"shared:{source_target_ref}",
+        lowering_id=source_lowering_id,
+    )
+    reference_op = ExecutableHEOp(
+        action=ref_op.action,
+        target=address,
+        payload=ref_payload,
+        source_span=ref_op.source_span,
+        lowering_id=ref_op.lowering_id,
+    )
+    dual = dual_apply_equivalent(source_op, reference_op)
+    if not dual.independently_lowered:
+        # Same declared lowering on both sides ⇒ ONE path, not two — never a promotion.
+        return unavailable
+    if not dual.equivalent:
+        return Unresolved(
+            reason=UnresolvedReason.INDEPENDENT_APPLY_DISAGREEMENT,
+            required_action="adjudicate_op",
+        )
+    return ReferenceExact(
+        reference_id=f"{statute_id}/{section_label}",
+        equivalence_id=independent_equivalence_id(
+            source_lowering_id, ref_op.lowering_id
+        ),
+    )

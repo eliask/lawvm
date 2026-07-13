@@ -92,6 +92,12 @@ class HEDiffRow:
     #: a witness-less row stays byte-identical to the pre-corroboration JSONL.
     corroborated: int = 0
     payload_receipts: Tuple[CorroborationReceipt, ...] = ()
+    #: Two-independent-paths census (T3.2), nonzero ONLY when the sweep ran with
+    #: ``--independent-census``. Emitted in ``to_json`` ONLY when any is nonzero, so the default
+    #: (no-independent) JSONL row stays byte-identical.
+    independent_exact: int = 0
+    independent_path_unavailable: int = 0
+    independent_apply_disagreement: int = 0
 
     def to_json(self) -> Dict[str, object]:
         payload: Dict[str, object] = {
@@ -121,6 +127,16 @@ class HEDiffRow:
         if self.corroborated:
             payload["corroborated"] = self.corroborated
             payload["payload_receipts"] = [r.to_json() for r in self.payload_receipts]
+        # Two-independent-paths counts: present only once the independent pass ran (any
+        # nonzero), so a default (no-independent) row is byte-identical to the pre-T3.2 JSONL.
+        if (
+            self.independent_exact
+            or self.independent_path_unavailable
+            or self.independent_apply_disagreement
+        ):
+            payload["independent_exact"] = self.independent_exact
+            payload["independent_path_unavailable"] = self.independent_path_unavailable
+            payload["independent_apply_disagreement"] = self.independent_apply_disagreement
         return payload
 
 
@@ -143,6 +159,9 @@ def _row_from_result(result: HECompareResult) -> HEDiffRow:
         corroboration_receipt=result.corroboration_receipt,
         corroborated=result.corroborated,
         payload_receipts=result.payload_receipts,
+        independent_exact=result.independent_exact,
+        independent_path_unavailable=result.independent_path_unavailable,
+        independent_apply_disagreement=result.independent_apply_disagreement,
     )
 
 
@@ -189,6 +208,16 @@ class HECorpusReport:
     #: byte-identical. A 1:1 re-projection of the status counts (``reference_exact`` == the exact-
     #: payload count, ``unresolved:source_semantic_split`` == the sandwich-split HE count, ...).
     payload_disposition_census: Dict[str, int] = field(default_factory=dict)
+    #: ADDITIVE two-independent-paths census (T3.2), nonzero ONLY when the sweep ran with
+    #: ``--independent-census``. ``n_independent_exact`` = matched ops that ALSO promote to an
+    #: INDEPENDENT ``ReferenceExact`` (shared-parser source read AND the trusted XML re-lowered
+    #: through the independent AKN lowerer, agreeing under dual sentinel-application); the other
+    #: two are the residuals (couldn't independently lower / out of the clean whole-section slice;
+    #: lowered but the dual-apply disagreed). NEVER folded into ``n_exact`` — a STRONGER, separate
+    #: disposition. Emitted only under the opt-in, so the default wire output is byte-identical.
+    n_independent_exact: int = 0
+    n_independent_path_unavailable: int = 0
+    n_independent_apply_disagreement: int = 0
 
     @property
     def exact_match_rate(self) -> float:
@@ -287,6 +316,7 @@ def aggregate_rows(rows: Sequence[HEDiffRow], *, worst_limit: int = 15) -> HECor
     escalation_counts: Dict[str, int] = {}
     pathology_counts: Dict[str, int] = {}
     n_resolved = n_agreed = n_verdict_changed = n_corroborated = 0
+    n_ind_exact = n_ind_unavailable = n_ind_disagreement = 0
     receipts: List[CorroborationReceipt] = []
     for r in rows:
         status_counts[r.compare_status] = status_counts.get(r.compare_status, 0) + 1
@@ -321,6 +351,9 @@ def aggregate_rows(rows: Sequence[HEDiffRow], *, worst_limit: int = 15) -> HECor
             payload_compared += r.payload_compared
             payload_deferred += r.payload_deferred
             payload_skipped += r.payload_skipped
+            n_ind_exact += r.independent_exact
+            n_ind_unavailable += r.independent_path_unavailable
+            n_ind_disagreement += r.independent_apply_disagreement
         elif r.compare_status in _BENIGN_NONCOMPARED_STATUSES:
             n_benign += 1
         elif r.compare_status in _ESCALATION_PENDING_STATUSES:
@@ -354,6 +387,9 @@ def aggregate_rows(rows: Sequence[HEDiffRow], *, worst_limit: int = 15) -> HECor
         receipts=tuple(receipts),
         n_corroborated=n_corroborated,
         payload_disposition_census=payload_disposition_census(rows),
+        n_independent_exact=n_ind_exact,
+        n_independent_path_unavailable=n_ind_unavailable,
+        n_independent_apply_disagreement=n_ind_disagreement,
     )
 
 
@@ -505,6 +541,7 @@ def make_comparer(
     vision_reader_2: Optional[VisionReader] = None,
     witness_prompt: str = "",
     witness_model: str = "",
+    independent: bool = False,
 ) -> Callable[[HEUnit], HECompareResult]:
     """Build the farchive-backed ``comparer`` (HEUnit → :class:`HECompareResult`).
 
@@ -541,18 +578,24 @@ def make_comparer(
             vision_reader_2=vision_reader_2,
             witness_prompt=witness_prompt,
             witness_model=witness_model,
+            independent=independent,
         )
 
     return comparer
 
 
 def render_report(
-    report: HECorpusReport, *, include_disposition_census: bool = False
+    report: HECorpusReport,
+    *,
+    include_disposition_census: bool = False,
+    include_independent_census: bool = False,
 ) -> str:
     """Deterministic text render of the corpus divergence distribution.
 
     ``include_disposition_census`` (the ``--disposition-census`` opt-in) appends the additive
     per-Disposition census block; OFF by default so the render is byte-identical to before.
+    ``include_independent_census`` (the ``--independent-census`` opt-in) appends the additive
+    two-independent-paths (T3.2) block; OFF by default so the render is byte-identical.
     """
     lines: List[str] = []
     lines.append("# fi-he-ir-corpus — HE proposed-effect IR op-diff distribution (phase 2)")
@@ -626,11 +669,29 @@ def render_report(
         )
         for kind in sorted(report.payload_disposition_census):
             lines.append(f"  {kind:<38} {report.payload_disposition_census[kind]}")
+    if include_independent_census:
+        lines.append("")
+        lines.append(
+            "## INDEPENDENT DUAL-APPLY CENSUS (T3.2; two independent paths must agree — "
+            "STRONGER than reference_equivalent_under_parser)"
+        )
+        lines.append(
+            f"  independent_reference_exact              {report.n_independent_exact}"
+        )
+        lines.append(
+            f"  independent_path_unavailable            {report.n_independent_path_unavailable}"
+        )
+        lines.append(
+            f"  independent_apply_disagreement          {report.n_independent_apply_disagreement}"
+        )
     return "\n".join(lines)
 
 
 def report_to_json(
-    report: HECorpusReport, *, include_disposition_census: bool = False
+    report: HECorpusReport,
+    *,
+    include_disposition_census: bool = False,
+    include_independent_census: bool = False,
 ) -> Dict[str, object]:
     out: Dict[str, object] = {
         "n_attempted": report.n_attempted,
@@ -678,6 +739,13 @@ def report_to_json(
     # default JSON stays byte-identical to the pre-Disposition report.
     if include_disposition_census:
         out["payload_disposition_census"] = report.payload_disposition_census
+    # Additive two-independent-paths census emitted ONLY under the --independent-census opt-in.
+    if include_independent_census:
+        out["independent_dual_apply_census"] = {
+            "independent_reference_exact": report.n_independent_exact,
+            "independent_path_unavailable": report.n_independent_path_unavailable,
+            "independent_apply_disagreement": report.n_independent_apply_disagreement,
+        }
     return out
 
 
@@ -691,12 +759,14 @@ def main(args: argparse.Namespace) -> None:
     if out_path:
         open(out_path, "w", encoding="utf-8").close()
 
+    include_independent = getattr(args, "independent_census", False)
     comparer = make_comparer(
         farchive,
         max_pages=args.max_pages,
         llm_johtolause=getattr(args, "llm_johtolause", False),
         johtolause_cache=getattr(args, "johtolause_cache", None) or FI_HE_JOHTOLAUSE_TAG_STORE,
         base_url=getattr(args, "base_url", None) or None,
+        independent=include_independent,
     )
 
     def progress(done: int, total: int, row: HEDiffRow) -> None:
@@ -715,8 +785,16 @@ def main(args: argparse.Namespace) -> None:
     include_census = getattr(args, "disposition_census", False)
     if args.json:
         print(json.dumps(
-            report_to_json(report, include_disposition_census=include_census),
+            report_to_json(
+                report,
+                include_disposition_census=include_census,
+                include_independent_census=include_independent,
+            ),
             ensure_ascii=False, indent=2,
         ))
     else:
-        print(render_report(report, include_disposition_census=include_census))
+        print(render_report(
+            report,
+            include_disposition_census=include_census,
+            include_independent_census=include_independent,
+        ))

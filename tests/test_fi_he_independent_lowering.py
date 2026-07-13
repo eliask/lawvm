@@ -1,0 +1,277 @@
+"""Contract tests for the INDEPENDENT XML/AKN reference lowering + promotion (roadmap T3.2).
+
+:mod:`lawvm.finland.he_independent_lowering` lowers the trusted XML reference through a SECOND,
+independent path (never ``he_branch_parser``) and — with the pure sentinel dual-applier —
+promotes a matched op to a two-independent-paths ``ReferenceExact`` ONLY when both lower and a
+dual application agrees. Hermetic: scripted modern-HE AKN, no farchive.
+"""
+from __future__ import annotations
+
+from lawvm.core.ir import LegalAddress
+from lawvm.core.source_document.disposition import (
+    ReferenceExact,
+    Unresolved,
+    UnresolvedReason,
+)
+from lawvm.finland.he_independent_lowering import (
+    LOWERING_ID,
+    ExecutableHEOp,
+    legal_address_for,
+    lower_xml_reference_independently,
+    independent_promotion,
+)
+
+_SEC = "§"
+_SRC_PARSER = "lawvm.finland.he_branch_parser._parse_one_clause@b1"  # a distinct (shared) id
+
+
+def _modern_xml(clause: str, bodies: dict[str, str] | None = None) -> bytes:
+    """Build a modern HE main.xml (bills/bill/enactingClause[+statuteProvisionsWrapper])."""
+    sections = ""
+    for label, text in (bodies or {}).items():
+        sections += f'<section eId="bill_1__sec_{label}"><p>{text}</p></section>'
+    wrapper = (
+        f'<hcontainer name="statuteProvisionsWrapper">{sections}</hcontainer>'
+        if sections
+        else ""
+    )
+    return (
+        '<akomaNtoso xmlns="http://docs.oasis-open.org/legaldocml/ns/akn/3.0">'
+        "<act><mainBody>"
+        '<hcontainer name="bills"><hcontainer name="bill" eId="bill_1">'
+        f'<hcontainer name="enactingClause"><p>{clause}</p></hcontainer>{wrapper}'
+        "</hcontainer></hcontainer></mainBody></act></akomaNtoso>"
+    ).encode("utf-8")
+
+
+_REPLACE_CLAUSE = f"Eduskunnan päätöksen mukaisesti muutetaan testilain (123/2020) 5 {_SEC} seuraavasti:"
+_BODY5 = "Viidennen pykälän uusi teksti riittävän pitkänä vertailua varten."
+
+
+# --------------------------------------------------------------------------- #
+# Lowering: the clean replace / insert / repeal slice.                        #
+# --------------------------------------------------------------------------- #
+
+
+class TestLowering:
+    def test_replace_lowers_one_op_per_wrapper_section(self) -> None:
+        xml = _modern_xml(_REPLACE_CLAUSE, bodies={"5": f"5 {_SEC} {_BODY5}"})
+        lr = lower_xml_reference_independently(xml)
+        assert lr.lowering_id == LOWERING_ID
+        assert len(lr.ops) == 1
+        op = lr.ops[0]
+        assert op.action == "replace"
+        assert op.target == legal_address_for("123/2020", "5")
+        assert _BODY5 in (op.payload or "")
+
+    def test_insert_lowers_from_wrapper(self) -> None:
+        clause = f"Eduskunnan päätöksen mukaisesti lisätään testilakiin (123/2020) uusi 7 {_SEC} seuraavasti:"
+        xml = _modern_xml(clause, bodies={"7": f"7 {_SEC} Seitsemännen pykälän sisältö tähän."})
+        lr = lower_xml_reference_independently(xml)
+        assert len(lr.ops) == 1
+        assert lr.ops[0].action == "insert"
+        assert lr.ops[0].target == legal_address_for("123/2020", "7")
+
+    def test_repeal_lowers_from_clause_provision_list(self) -> None:
+        clause = f"Eduskunnan päätöksen mukaisesti kumotaan testilain (123/2020) 5 {_SEC} ja 7 {_SEC}."
+        xml = _modern_xml(clause)  # a repeal carries no wrapper body
+        lr = lower_xml_reference_independently(xml)
+        actions = {op.action for op in lr.ops}
+        targets = {op.target for op in lr.ops}
+        assert actions == {"repeal"}
+        assert legal_address_for("123/2020", "5") in targets
+        assert legal_address_for("123/2020", "7") in targets
+        assert all(op.payload is None for op in lr.ops)
+
+    def test_mixed_verb_clause_is_a_typed_residual_not_a_fallback(self) -> None:
+        clause = (
+            f"Eduskunnan päätöksen mukaisesti muutetaan testilain (123/2020) 5 {_SEC} "
+            f"sekä lisätään uusi 7 {_SEC} seuraavasti:"
+        )
+        xml = _modern_xml(clause, bodies={"5": f"5 {_SEC} {_BODY5}"})
+        lr = lower_xml_reference_independently(xml)
+        assert lr.ops == ()
+        assert any(r.code == "mixed_or_no_verb" for r in lr.residuals)
+
+    def test_legacy_structure_is_a_typed_residual(self) -> None:
+        legacy = (
+            '<akomaNtoso xmlns="http://docs.oasis-open.org/legaldocml/ns/akn/3.0">'
+            '<act><mainBody><hcontainer name="enactment-text">'
+            "<section><p>Ehdotetaan, että testilain (123/2020) 5 § muutetaan.</p></section>"
+            "</hcontainer></mainBody></act></akomaNtoso>"
+        ).encode("utf-8")
+        lr = lower_xml_reference_independently(legacy)
+        assert lr.ops == ()
+        assert any(r.code == "no_modern_enacting_clause" for r in lr.residuals)
+
+    def test_duplicate_target_drops_both(self) -> None:
+        # Two wrapper sections whose bodies BOTH header as "5 §" (distinct eIds) → same target.
+        xml = _modern_xml(
+            _REPLACE_CLAUSE,
+            bodies={
+                "5": f"5 {_SEC} first body long enough for compare",
+                "5b": f"5 {_SEC} second colliding body long enough",
+            },
+        )
+        lr = lower_xml_reference_independently(xml)
+        assert lr.op_for(legal_address_for("123/2020", "5")) is None
+        assert any(r.code == "duplicate_target" for r in lr.residuals)
+
+    def test_xml_parse_error_is_typed(self) -> None:
+        lr = lower_xml_reference_independently(b"<not-xml")
+        assert lr.ops == ()
+        assert any(r.code == "xml_parse_error" for r in lr.residuals)
+
+
+# --------------------------------------------------------------------------- #
+# Promotion: two independent paths must agree.                                #
+# --------------------------------------------------------------------------- #
+
+
+def _replace_xml() -> bytes:
+    return _modern_xml(_REPLACE_CLAUSE, bodies={"5": f"5 {_SEC} {_BODY5}"})
+
+
+class TestPromotionPositive:
+    def test_matching_replace_promotes_to_independent_reference_exact(self) -> None:
+        xml = _replace_xml()
+        d = independent_promotion(
+            xml, "replace", "123/2020/5", _BODY5, source_lowering_id=_SRC_PARSER
+        )
+        assert isinstance(d, ReferenceExact)
+        assert d.reference_id == "123/2020/5"
+        # The equivalence names the INDEPENDENT relation, NOT the shared-parser caveat.
+        assert "independent_dual_apply:" in d.equivalence_id
+        assert "reference_equivalent_under_parser" not in d.equivalence_id
+        assert "prose_inert:" in d.equivalence_id
+
+    def test_inert_only_payload_difference_still_promotes(self) -> None:
+        # A whitespace-only difference is closed by the reused inert-fold quotient.
+        xml = _replace_xml()
+        d = independent_promotion(
+            xml, "replace", "123/2020/5", f"  {_BODY5}   ", source_lowering_id=_SRC_PARSER
+        )
+        assert isinstance(d, ReferenceExact)
+
+    def test_repeal_promotes_without_payload(self) -> None:
+        clause = f"Eduskunnan päätöksen mukaisesti kumotaan testilain (123/2020) 5 {_SEC}."
+        xml = _modern_xml(clause)
+        d = independent_promotion(
+            xml, "repeal", "123/2020/5", None, source_lowering_id=_SRC_PARSER
+        )
+        assert isinstance(d, ReferenceExact)
+
+
+class TestPromotionNearestWrong:
+    def test_wrong_verb_same_payload_disagrees(self) -> None:
+        # Reference independently lowers this as an INSERT; the source claims REPLACE.
+        clause = f"Eduskunnan päätöksen mukaisesti lisätään testilakiin (123/2020) uusi 5 {_SEC} seuraavasti:"
+        xml = _modern_xml(clause, bodies={"5": f"5 {_SEC} {_BODY5}"})
+        d = independent_promotion(
+            xml, "replace", "123/2020/5", _BODY5, source_lowering_id=_SRC_PARSER
+        )
+        assert isinstance(d, Unresolved)
+        assert d.reason is UnresolvedReason.INDEPENDENT_APPLY_DISAGREEMENT
+
+    def test_wrong_body_disagrees(self) -> None:
+        xml = _replace_xml()
+        d = independent_promotion(
+            xml, "replace", "123/2020/5", "aivan eri sisältö tähän", source_lowering_id=_SRC_PARSER
+        )
+        assert isinstance(d, Unresolved)
+        assert d.reason is UnresolvedReason.INDEPENDENT_APPLY_DISAGREEMENT
+
+    def test_missing_source_payload_never_promotes(self) -> None:
+        # DEFECT-1 REGRESSION: a None (missing) source body must NEVER be `or ""`-coerced into a
+        # fold-equality. A replace with no source body cannot form an independent comparison.
+        xml = _replace_xml()
+        d = independent_promotion(
+            xml, "replace", "123/2020/5", None, source_lowering_id=_SRC_PARSER
+        )
+        assert isinstance(d, Unresolved)
+        assert d.reason is UnresolvedReason.INDEPENDENT_PATH_UNAVAILABLE
+
+    def test_none_source_against_EMPTY_reference_body_never_promotes(self) -> None:
+        # DEFECT-1 WITNESS (fails before the fix, passes after): an EMPTY XML section body plus a
+        # None source payload previously fold-equalled ("" == "") into a FALSE ReferenceExact.
+        # Missingness is not part of the text-equivalence quotient → never a promotion.
+        xml = _modern_xml(_REPLACE_CLAUSE, bodies={"5": f"5 {_SEC}"})  # section header, empty body
+        d = independent_promotion(
+            xml, "replace", "123/2020/5", None, source_lowering_id=_SRC_PARSER
+        )
+        assert not isinstance(d, ReferenceExact)
+        assert isinstance(d, Unresolved)
+        assert d.reason is UnresolvedReason.INDEPENDENT_PATH_UNAVAILABLE
+
+    def test_no_matching_independent_op_is_path_unavailable(self) -> None:
+        xml = _replace_xml()  # only section 5 exists independently
+        d = independent_promotion(
+            xml, "replace", "123/2020/99", _BODY5, source_lowering_id=_SRC_PARSER
+        )
+        assert isinstance(d, Unresolved)
+        assert d.reason is UnresolvedReason.INDEPENDENT_PATH_UNAVAILABLE
+
+    def test_finer_than_section_source_ref_is_path_unavailable(self) -> None:
+        # A momentti-level source ref (123/2020/5/1) is outside the clean whole-section slice.
+        xml = _replace_xml()
+        d = independent_promotion(
+            xml, "replace", "123/2020/5/1", _BODY5, source_lowering_id=_SRC_PARSER
+        )
+        assert isinstance(d, Unresolved)
+        assert d.reason is UnresolvedReason.INDEPENDENT_PATH_UNAVAILABLE
+
+    def test_mixed_verb_reference_is_path_unavailable(self) -> None:
+        # The shared parser would still lower this bill, but the independent path residuals it,
+        # so the promotion is withheld (shared agreement alone never promotes).
+        clause = (
+            f"Eduskunnan päätöksen mukaisesti muutetaan testilain (123/2020) 5 {_SEC} "
+            f"sekä lisätään uusi 7 {_SEC} seuraavasti:"
+        )
+        xml = _modern_xml(clause, bodies={"5": f"5 {_SEC} {_BODY5}"})
+        d = independent_promotion(
+            xml, "replace", "123/2020/5", _BODY5, source_lowering_id=_SRC_PARSER
+        )
+        assert isinstance(d, Unresolved)
+        assert d.reason is UnresolvedReason.INDEPENDENT_PATH_UNAVAILABLE
+
+    def test_same_lowering_id_cannot_self_promote(self) -> None:
+        # If the "source" declares the SAME lowering id as the independent reference, the pair is
+        # ONE path, not two — never a promotion.
+        xml = _replace_xml()
+        d = independent_promotion(
+            xml, "replace", "123/2020/5", _BODY5, source_lowering_id=LOWERING_ID
+        )
+        assert isinstance(d, Unresolved)
+        assert d.reason is UnresolvedReason.INDEPENDENT_PATH_UNAVAILABLE
+
+
+# --------------------------------------------------------------------------- #
+# Carrier hygiene.                                                             #
+# --------------------------------------------------------------------------- #
+
+
+class TestCarriers:
+    def test_executable_op_is_frozen(self) -> None:
+        from dataclasses import FrozenInstanceError
+
+        import pytest
+
+        op = ExecutableHEOp("replace", legal_address_for("1/2020", "1"), "x", "span")
+        field_name = "action"  # dynamic → not a constant setattr (ruff B010)
+        with pytest.raises(FrozenInstanceError):
+            setattr(op, field_name, "insert")
+
+    def test_target_is_the_explicit_legal_address_type(self) -> None:
+        op = ExecutableHEOp("replace", legal_address_for("1/2020", "1"), "x", "span")
+        assert isinstance(op.target, LegalAddress)
+
+    def test_fold_fingerprint_parity_with_compare_module(self) -> None:
+        from lawvm.finland.he_independent_lowering import FOLD_SET_FINGERPRINT as HIL_FP
+        from lawvm.tools.fi_he_ir_compare import FOLD_SET_FINGERPRINT as CMP_FP
+
+        assert HIL_FP == CMP_FP
+
+    def test_independent_lowering_id_is_distinct_from_shared_parser(self) -> None:
+        from lawvm.tools.fi_he_ir_compare import PARSER_ID
+
+        assert LOWERING_ID != PARSER_ID

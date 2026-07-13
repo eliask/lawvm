@@ -230,3 +230,146 @@ class TestAdditiveEmission:
         assert "DISPOSITION CENSUS" in render_report(
             report, include_disposition_census=True
         )
+
+
+# --------------------------------------------------------------------------- #
+# 4. Two-independent-paths promotion (T3.2): additive + guard-liveness.        #
+# --------------------------------------------------------------------------- #
+
+_SEC = "§"
+
+
+def _modern_he_xml(clause: str, bodies: dict[str, str]) -> bytes:
+    sections = "".join(
+        f'<section eId="bill_1__sec_{k}"><p>{v}</p></section>' for k, v in bodies.items()
+    )
+    return (
+        '<akomaNtoso xmlns="http://docs.oasis-open.org/legaldocml/ns/akn/3.0">'
+        "<act><mainBody>"
+        '<hcontainer name="bills"><hcontainer name="bill" eId="bill_1">'
+        f'<hcontainer name="enactingClause"><p>{clause}</p></hcontainer>'
+        f'<hcontainer name="statuteProvisionsWrapper">{sections}</hcontainer>'
+        "</hcontainer></hcontainer></mainBody></act></akomaNtoso>"
+    ).encode("utf-8")
+
+
+def _pdf_page(clause: str, body5: str) -> str:
+    return (
+        "Hallituksen esitys eduskunnalle laiksi testilain muuttamisesta "
+        "YLEISPERUSTELUT jossa säädetään monista asioista. "
+        "Lakiehdotukset 1. Laki testilain muuttamisesta " + clause
+        + f" 5 {_SEC} {body5} "
+        + "——— Tämä laki tulee voimaan päivänä kuuta 20 ."
+    )
+
+
+_BODY5 = "Viidennen pykälän uusi teksti riittävän pitkänä vertailua varten tässä kohdassa."
+_PURE_REPLACE = f"Eduskunnan päätöksen mukaisesti muutetaan testilain (123/2020) 5 {_SEC} seuraavasti:"
+# A MIXED-verb bill: the shared parser lowers it (and can call it exact), but the independent
+# lowerer refuses it — the guard-liveness fixture.
+_MIXED = (
+    f"Eduskunnan päätöksen mukaisesti muutetaan testilain (123/2020) 5 {_SEC} "
+    f"sekä lisätään uusi 7 {_SEC} seuraavasti:"
+)
+
+
+class TestIndependentPromotionViaCompareHe:
+    def test_default_compare_he_computes_no_independent_census(self) -> None:
+        """The DEFAULT compare_he (independent=False) leaves the T3.2 fields 0 → byte-identical."""
+        from lawvm.tools.fi_he_ir_compare import compare_he
+
+        xml = _modern_he_xml(_PURE_REPLACE, {"5": f"5 {_SEC} {_BODY5}"})
+        r = compare_he(xml, _pdf_page(_PURE_REPLACE, _BODY5), he_year=2020, he_number=99)
+        assert r.exact_equivalent is True
+        assert r.independent_exact == 0
+        assert r.independent_path_unavailable == 0
+        assert r.independent_apply_disagreement == 0
+
+    def test_clean_whole_section_replace_promotes_independently(self) -> None:
+        from lawvm.tools.fi_he_ir_compare import compare_he
+
+        xml = _modern_he_xml(_PURE_REPLACE, {"5": f"5 {_SEC} {_BODY5}"})
+        r = compare_he(
+            xml, _pdf_page(_PURE_REPLACE, _BODY5), he_year=2020, he_number=99, independent=True
+        )
+        assert r.exact_equivalent is True  # shared-parser exact...
+        assert r.independent_exact == 1  # ...AND independently corroborated
+
+    def test_guard_liveness_shared_exact_alone_does_not_promote(self) -> None:
+        """The KEY guard: a shared-parser EXACT unit whose reference the independent path cannot
+        lower (a mixed-verb bill) does NOT promote — shared agreement ALONE is not enough."""
+        from lawvm.tools.fi_he_ir_compare import compare_he
+
+        xml = _modern_he_xml(_MIXED, {"5": f"5 {_SEC} {_BODY5}"})
+        r = compare_he(
+            xml, _pdf_page(_MIXED, _BODY5), he_year=2020, he_number=99, independent=True
+        )
+        # The shared op-5 payload is exact (a shared reference_exact-under-parser)...
+        assert r.counts.get("payload_mismatch", 0) == 0
+        # ...yet NOTHING promotes to independent ReferenceExact (the independent path is withheld).
+        assert r.independent_exact == 0
+        assert r.independent_path_unavailable >= 1
+
+
+class TestIndependentCensusUsesTheGenuinePdfSourceOp:
+    """DEFECT-2 REGRESSION: the census must compare the PDF SOURCE op against the independently
+    lowered XML op — NOT the XML op relabelled as source (which would be XML-vs-XML, fake
+    independence). A homograph-``matched`` pair (PDF Roman ``II`` / XML arabic ``11``) must NOT
+    promote, because the PDF's genuine target differs from the independent XML op's target."""
+
+    @staticmethod
+    def _xml() -> bytes:
+        clause = (
+            f"Eduskunnan päätöksen mukaisesti muutetaan testilain (180/1958) 11 {_SEC} "
+            "seuraavasti:"
+        )
+        return _modern_he_xml(clause, {"11": f"11 {_SEC} {_BODY5}"})
+
+    def test_homograph_pdf_target_does_not_falsely_promote(self) -> None:
+        from lawvm.tools.fi_he_ir_compare import (
+            HEFlatOp,
+            _independent_dual_apply_census,
+        )
+
+        # The genuine PDF source op read the SECTION as Roman "II" (the op-diff still MATCHED it
+        # to XML "11" via the homograph key — a LOOSER equivalence than dual-apply exactness).
+        pdf_op = HEFlatOp(action="replace", target_ref="180/1958/II")
+        pdf_bodies = {("180/1958", "II"): _BODY5, ("180/1958", "11"): _BODY5}
+        exact, unavailable, disagreement = _independent_dual_apply_census(
+            self._xml(), (pdf_op,), pdf_bodies
+        )
+        # BEFORE the fix the census substituted the XML target "11" and reported (1, 0, 0).
+        assert exact == 0
+        assert unavailable == 1
+
+    def test_genuine_arabic_agreement_still_promotes(self) -> None:
+        # Control: when the PDF genuinely read arabic "11" (same as the independent XML op), the
+        # two independent paths agree and the op DOES promote.
+        from lawvm.tools.fi_he_ir_compare import (
+            HEFlatOp,
+            _independent_dual_apply_census,
+        )
+
+        pdf_op = HEFlatOp(action="replace", target_ref="180/1958/11")
+        exact, unavailable, disagreement = _independent_dual_apply_census(
+            self._xml(), (pdf_op,), {("180/1958", "11"): _BODY5}
+        )
+        assert (exact, unavailable, disagreement) == (1, 0, 0)
+
+    def test_matched_pdf_source_ops_recovers_the_pdf_side(self) -> None:
+        # The pairing helper must return the PDF op (Roman "II"), NOT the XML op (arabic "11").
+        from lawvm.tools.fi_he_ir_compare import (
+            HEFlatOp,
+            OpDivergence,
+            _matched_pdf_source_ops,
+        )
+
+        pdf_flat = (HEFlatOp(action="replace", target_ref="180/1958/II"),)
+        divergences = (
+            OpDivergence(
+                "matched", "180/1958/11", "replace 180/1958/11", "replace 180/1958/II", ""
+            ),
+        )
+        recovered = _matched_pdf_source_ops(divergences, pdf_flat)
+        assert [op.target_ref for op in recovered] == ["180/1958/II"]
+

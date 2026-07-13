@@ -15,6 +15,7 @@ __all__ = [
     "census_key",
     "prose_inert_equivalence",
     "reference_equivalent_under_parser",
+    "independent_dual_apply_equivalence",
     "compose_equivalence",
 ]
 
@@ -42,6 +43,16 @@ class UnresolvedReason(StrEnum):
                                         empirical risk bound is calibrated for its stratum yet, so
                                         the mission forbids graduating it to ``Corroborated`` (the
                                         cold-start rule): it waits for calibration, never a guess.
+      * ``independent_path_unavailable`` — a REFERENCE_EXACT-under-parser candidate could NOT be
+                                        re-derived through a SECOND, genuinely independent lowering
+                                        (an unsupported construction, or no matching independently
+                                        lowered op): the shared-parser agreement stands, but the
+                                        two-independent-paths promotion is withheld — never faked.
+      * ``independent_apply_disagreement`` — BOTH an independent and the shared lowering produced
+                                        executable ops, but a DUAL sentinel-application disagreed
+                                        (different final state or a different mutation receipt — the
+                                        "wrong op, same final text" catch): a first-class conflict,
+                                        never masked toward the shared reading.
       * ``human_required``            — terminal: only a human adjudication can settle it.
     """
 
@@ -52,6 +63,8 @@ class UnresolvedReason(StrEnum):
     CENSUS_INCOMPLETE = "census_incomplete"
     OUT_OF_CALIBRATION_DOMAIN = "out_of_calibration_domain"
     CALIBRATION_INSUFFICIENT = "calibration_insufficient"
+    INDEPENDENT_PATH_UNAVAILABLE = "independent_path_unavailable"
+    INDEPENDENT_APPLY_DISAGREEMENT = "independent_apply_disagreement"
     HUMAN_REQUIRED = "human_required"
 
 
@@ -202,6 +215,22 @@ def reference_equivalent_under_parser(parser_id: str) -> str:
     parser so the caveat is auditable and a parser swap re-keys the claim.
     """
     return f"reference_equivalent_under_parser:{parser_id}"
+
+
+def independent_dual_apply_equivalence(relation_fingerprint: str) -> str:
+    """``independent_dual_apply:<FINGERPRINT>`` — the TWO-INDEPENDENT-PATHS equivalence.
+
+    Names the relation under which the source reading and the trusted reference were shown
+    equal by lowering EACH through a DISTINCT declared implementation and then DUAL-APPLYING
+    both ops to a sentinel document state, reaching an IDENTICAL canonical state AND an
+    identical mutation receipt (see :mod:`lawvm.core.op_dual_apply`). Strictly STRONGER than
+    :func:`reference_equivalent_under_parser`: it is NOT a reading of both witnesses through one
+    shared parser (which cannot convict that parser), so a single-lowering bug shared by source
+    and reference cannot fabricate it. ``relation_fingerprint`` identifies the SPECIFIC pair of
+    lowering implementations the independence rests on, so a swap of EITHER lowering re-keys the
+    claim (the parser-swap re-key discipline, extended to the independent pair).
+    """
+    return f"independent_dual_apply:{relation_fingerprint}"
 
 
 def compose_equivalence(*equivalence_ids: str) -> str:

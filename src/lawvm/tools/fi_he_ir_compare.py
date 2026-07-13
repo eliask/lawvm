@@ -81,6 +81,7 @@ from lawvm.core.source_document.disposition import (
     ReferenceExact,
     Unresolved,
     UnresolvedReason,
+    census_key,
     compose_equivalence,
     prose_inert_equivalence,
     reference_equivalent_under_parser,
@@ -2837,6 +2838,18 @@ class HECompareResult:
     #: folded into ``exact`` — a vision recovery is a receipted candidate, not a certification.
     corroborated: int = 0
     payload_receipts: tuple[CorroborationReceipt, ...] = ()
+    #: ADDITIVE two-independent-paths census (T3.2), computed ONLY when ``compare_he`` is
+    #: called with ``independent=True`` (the default free sweep leaves all three 0, so a
+    #: default row is byte-identical). Of the matched ops, how many ALSO promote to an
+    #: INDEPENDENT ``ReferenceExact`` (source read through the shared parser AND the trusted XML
+    #: re-lowered through the independent AKN lowerer, agreeing under dual sentinel-application),
+    #: vs stay ``INDEPENDENT_PATH_UNAVAILABLE`` (could not independently lower / out of the clean
+    #: whole-section slice) or ``INDEPENDENT_APPLY_DISAGREEMENT`` (lowered but the dual-apply /
+    #: payload check disagreed). NEVER folds into ``exact`` — it is a STRONGER, separately
+    #: reported disposition, and shared-parser agreement ALONE never promotes here.
+    independent_exact: int = 0
+    independent_path_unavailable: int = 0
+    independent_apply_disagreement: int = 0
 
     @property
     def counts(self) -> dict[str, int]:
@@ -2858,6 +2871,91 @@ class HECompareResult:
         return self.compare_status == "compared" and self.typed_divergence_count == 0
 
 
+def _matched_pdf_source_ops(
+    divergences: tuple[OpDivergence, ...], pdf_flat: tuple[HEFlatOp, ...]
+) -> tuple[HEFlatOp, ...]:
+    """Recover the genuine PDF-derived SOURCE op of each ``matched`` row (real PDF target/action).
+
+    The two-independent-paths promotion (T3.2) must compare the PDF SOURCE op against the
+    independently-lowered XML op — NOT the XML op against itself. ``diff_proposed_ops`` pairs an
+    XML op to its PDF op by the homograph-folded key (:func:`_canon_ordinal_homograph_key`); we
+    recover the PDF SIDE of each matched pair here so its OWN target + action is what the
+    promotion sees (e.g. a PDF Roman-``II`` read of a section the XML wrote arabic ``11`` — a
+    LOOSER op-match that the strict independent dual-apply must NOT certify as exact). First-wins
+    per key (mirrors ``diff_proposed_ops``). Never feeds the XML op back in as the "source".
+    """
+    pdf_by_key: dict[str, HEFlatOp] = {}
+    for op in pdf_flat:
+        pdf_by_key.setdefault(_canon_ordinal_homograph_key(op.target_ref), op)
+    out: list[HEFlatOp] = []
+    for d in divergences:
+        if d.kind != _BENIGN_MATCH:
+            continue
+        # d.target_ref is the XML op's ref for a matched row; its homograph key finds the PDF op.
+        pdf_op = pdf_by_key.get(_canon_ordinal_homograph_key(d.target_ref))
+        if pdf_op is not None:
+            out.append(pdf_op)
+    return tuple(out)
+
+
+def _independent_dual_apply_census(
+    xml_bytes: bytes,
+    matched_source_ops: tuple[HEFlatOp, ...],
+    pdf_bodies: dict[tuple[str, str], str],
+) -> tuple[int, int, int]:
+    """(independent_exact, path_unavailable, apply_disagreement) over the matched ops (T3.2).
+
+    ``matched_source_ops`` are the genuine PDF-DERIVED source ops (real PDF target + action, via
+    :func:`_matched_pdf_source_ops`), NOT the XML ops — the promotion compares the SOURCE reading
+    (this PDF op + its PDF body) through the shared parser vs the trusted XML re-lowered through
+    the INDEPENDENT AKN lowerer, agreeing under dual sentinel-application. Feeding the XML op on
+    both legs would be XML-vs-XML (fake independence); the source op is always the PDF side.
+    Read-only + additive: it derives nothing the default sweep emits and is wrapped so a rare
+    lowering error never sinks the compare (it degrades to no promotion, never a false one).
+    """
+    try:
+        from lawvm.finland.he_independent_lowering import (
+            independent_promotion,
+            lower_xml_reference_independently,
+        )
+
+        lowering = lower_xml_reference_independently(xml_bytes)
+    except Exception:  # a malformed reference never fabricates OR sinks a promotion
+        return (0, 0, 0)
+    exact = unavailable = disagreement = 0
+    for op in matched_source_ops:
+        try:
+            source_payload: Optional[str] = None
+            if op.action in ("replace", "insert"):
+                # The PDF body keyed by the PDF op's OWN (statute, section) — the genuine source
+                # reading, never the XML op's key.
+                source_payload = pdf_bodies.get(
+                    (_statute_id_of(op.target_ref), _section_label_of(op.target_ref))
+                )
+                if source_payload is None:
+                    unavailable += 1
+                    continue
+            disposition = independent_promotion(
+                xml_bytes,
+                op.action,
+                op.target_ref,
+                source_payload,
+                source_lowering_id=PARSER_ID,
+                lowering_result=lowering,
+            )
+        except Exception:
+            unavailable += 1
+            continue
+        key = census_key(disposition)
+        if key == "reference_exact":
+            exact += 1
+        elif key == f"unresolved:{UnresolvedReason.INDEPENDENT_APPLY_DISAGREEMENT.value}":
+            disagreement += 1
+        else:
+            unavailable += 1
+    return exact, unavailable, disagreement
+
+
 def compare_he(
     xml_bytes: bytes,
     reading_text: str,
@@ -2873,6 +2971,7 @@ def compare_he(
     pdf_locator: str = "",
     witness_prompt: str = "",
     witness_model: str = "",
+    independent: bool = False,
 ) -> HECompareResult:
     """Diff an HE's proposed-op IR from its two witnesses (XML bytes + PDF reading text).
 
@@ -2916,7 +3015,7 @@ def compare_he(
         vision_reader=vision_reader, vision_reader_2=vision_reader_2,
         vision_reader_2_lineage=vision_reader_2_lineage,
         vision_reader_2_prior=vision_reader_2_prior, pdf_locator=pdf_locator,
-        witness_prompt=witness_prompt, witness_model=witness_model,
+        witness_prompt=witness_prompt, witness_model=witness_model, independent=independent,
     )
     # Retry the reading-fidelity recoveries only for a RECOVERABLE no-clause cause (a
     # missing amendment verb / an unparsed enacting signature). A ``garble_suspect`` is
@@ -2928,7 +3027,7 @@ def compare_he(
             vision_reader=vision_reader, vision_reader_2=vision_reader_2,
             vision_reader_2_lineage=vision_reader_2_lineage,
             vision_reader_2_prior=vision_reader_2_prior, pdf_locator=pdf_locator,
-            witness_prompt=witness_prompt, witness_model=witness_model,
+            witness_prompt=witness_prompt, witness_model=witness_model, independent=independent,
         )
         if recovered.compare_status == "compared":
             return recovered
@@ -2998,6 +3097,7 @@ def _compare_pdf_witness(
     pdf_locator: str = "",
     witness_prompt: str = "",
     witness_model: str = "",
+    independent: bool = False,
 ) -> HECompareResult:
     """Segment the PDF witness, diff against ``xml_flat``, and run the payload stage.
 
@@ -3047,6 +3147,18 @@ def _compare_pdf_witness(
         witness_prompt=witness_prompt, witness_model=witness_model,
     )
 
+    # ADDITIVE two-independent-paths census (T3.2), gated so the default sweep is byte-identical
+    # (independent=False → all three stay 0 and are never emitted). Computed here where the
+    # matched ops + PDF bodies + XML bytes are all in scope.
+    ind_exact = ind_unavailable = ind_disagreement = 0
+    if independent:
+        # DEFECT-2 FIX: promote against the genuine PDF-DERIVED source ops (real PDF target +
+        # action + PDF body), NOT the XML ``matched_ops`` — the latter would be XML-vs-XML.
+        matched_source_ops = _matched_pdf_source_ops(divergences, pdf_flat)
+        ind_exact, ind_unavailable, ind_disagreement = _independent_dual_apply_census(
+            xml_bytes, matched_source_ops, pdf_bodies
+        )
+
     return HECompareResult(
         hid,
         branch_id,
@@ -3059,6 +3171,9 @@ def _compare_pdf_witness(
         payload_skipped=payload.skipped,
         corroborated=payload.corroborated,
         payload_receipts=payload.receipts,
+        independent_exact=ind_exact,
+        independent_path_unavailable=ind_unavailable,
+        independent_apply_disagreement=ind_disagreement,
     )
 
 
@@ -3243,6 +3358,7 @@ def compare_he_from_farchive(
     vision_reader_2_prior: str = _FI_LM_PRIOR,
     witness_prompt: str = "",
     witness_model: str = "",
+    independent: bool = False,
 ) -> HECompareResult:
     """Read both HE witnesses from the farchive and run :func:`compare_he`.
 
@@ -3362,6 +3478,7 @@ def compare_he_from_farchive(
         pdf_locator=base + "main.pdf",
         witness_prompt=witness_prompt,
         witness_model=witness_model,
+        independent=independent,
     )
     # PAGE-WINDOW is provable ONLY here (needs the page count vs ``max_pages``): if the
     # read found no enacting directive AND the PDF had more pages than we read, the
