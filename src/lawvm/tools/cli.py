@@ -9694,6 +9694,8 @@ examples (-j selects jurisdiction, default fi; Finnish IDs unless shown as ukpga
                              help="compile each targeted enacted statute and show the conditional provision + diff")
     he_branch_p.add_argument("--json", action="store_true", help="emit JSON instead of the text report")
 
+    
+
     # --- fi-parse-attachments ---
     parse_att_p = sub.add_parser(
         "fi-parse-attachments",
@@ -15061,6 +15063,7 @@ def _main_impl() -> None:
         from lawvm.tools.fi_he_branch import main as fi_he_branch_main
 
         fi_he_branch_main(args)
+
 
     elif args.command == "fi-parse-attachments":
         from lawvm.tools.fi_parse_attachments import main as fi_parse_attachments_main
