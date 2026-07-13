@@ -10130,6 +10130,30 @@ examples (-j selects jurisdiction, default fi; Finnish IDs unless shown as ukpga
     he_ir_corpus_p.add_argument("--base-url", default="", dest="base_url",
                                 help="local LLM base url for --llm-johtolause (default: the "
                                      "adjudicator's :8080)")
+    he_ir_corpus_p.add_argument("--accepted-audit-dir", default=None, dest="accepted_audit_dir",
+                                metavar="DIR",
+                                help="ALSO run the T2.1 hidden accepted-unit audit: stratify the "
+                                     "accepted ReferenceExact population (independent / shared_only), "
+                                     "write manifest.json + a LEAK-FREE blind queue.jsonl to DIR "
+                                     "(and bounds.json only once adjudications are imported). Forces "
+                                     "the independent lowering; the default wire output is untouched.")
+    he_ir_corpus_p.add_argument("--audit-seed", type=int, default=0, dest="audit_seed",
+                                help="deterministic seed for the accepted-unit audit sample "
+                                     "(row-order-independent; default: 0)")
+    he_ir_corpus_p.add_argument("--sample-independent", type=int, default=None,
+                                dest="sample_independent", metavar="N",
+                                help="accepted-unit audit: sample N from the INDEPENDENT stratum "
+                                     "(default: audit the whole stratum — a smaller allocation is a "
+                                     "publication policy the owner sets)")
+    he_ir_corpus_p.add_argument("--sample-shared-only", type=int, default=None,
+                                dest="sample_shared_only", metavar="N",
+                                help="accepted-unit audit: sample N from the SHARED_ONLY stratum "
+                                     "(default: audit the whole stratum)")
+    he_ir_corpus_p.add_argument("--audit-adjudications", default=None,
+                                dest="audit_adjudications", metavar="PATH",
+                                help="accepted-unit audit: import a blind adjudication JSONL "
+                                     "({audit_id, verdict}) to emit the REPORT-ONLY bounds.json. "
+                                     "Without it, bounds stay bound_unavailable (never fabricated).")
 
     # --- fi-he-payload-adjudicate ---
     he_payload_adj_p = sub.add_parser(

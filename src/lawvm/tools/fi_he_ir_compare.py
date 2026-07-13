@@ -2436,6 +2436,22 @@ def _word_overlap(xml_text: str, pdf_text: str) -> float:
 
 
 @dataclass(frozen=True, slots=True)
+class _PayloadExact:
+    """One matched op whose proposed BODY reproduced the XML reference EXACTLY (accepted unit).
+
+    The per-op residue of the payload census's ``reference_exact`` count (see
+    :func:`payload_disposition_census`): a matched op that reached the payload comparison and
+    left NO residual under the inert-fold quotient. ``candidate_body`` is the SOURCE (PDF)
+    reading of the body — the candidate a blind auditor confronts against the source page,
+    NEVER the XML reference — so surfacing it leaks nothing about the answer key.
+    """
+
+    target_ref: str
+    action: str
+    candidate_body: str
+
+
+@dataclass(frozen=True, slots=True)
 class PayloadDiffResult:
     """Outcome of the payload stage over one HE's matched proposed ops."""
 
@@ -2448,6 +2464,11 @@ class PayloadDiffResult:
     #: statistics substrate (never a certification — see :data:`_PDF_PAYLOAD_CORROBORATED`).
     corroborated: int = 0
     receipts: tuple[CorroborationReceipt, ...] = ()
+    #: The ACCEPTED payload units — the per-op residue of the ``reference_exact`` census count
+    #: (each is one matched op whose body left no residual). Carried only to seed the ACCEPTED-
+    #: UNIT AUDIT (T2.1); it is a derived read-only projection, never serialized on the default
+    #: wire, so the free sweep stays byte-identical.
+    exact_units: tuple["_PayloadExact", ...] = ()
 
 
 #: DIAGNOSTIC-ONLY display toggle (does NOT touch the equality decision, the fold set,
@@ -2520,6 +2541,7 @@ def diff_proposed_payloads(
     out: list[OpDivergence] = []
     compared = deferred = skipped = corroborated = 0
     receipts: list[CorroborationReceipt] = []
+    exact_units: list[_PayloadExact] = []
     seen_labels: set[tuple[str, str]] = set()
     for op in matched_ops:
         if op.action in ("repeal", "commencement", "expiry"):
@@ -2549,6 +2571,12 @@ def diff_proposed_payloads(
         # so the common mode is not (yet) the priority to break — do not refactor before re-measuring.
         eq = text_equivalence(xml_text, pdf_text)
         if not eq.residual:
+            # An ACCEPTED payload unit: the source body reproduced the reference under the
+            # inert-fold quotient. Record it (source reading only) to seed the accepted-unit
+            # audit; this never touches the count or the wire, only the audit projection.
+            exact_units.append(
+                _PayloadExact(target_ref=op.target_ref, action=op.action, candidate_body=pdf_text)
+            )
             continue
         # A residual payload_mismatch. Confront it with the independent vision witness (if
         # any): a CORRUPT-FONT text layer (garbled-but-legible glyphs) is reconciled against
@@ -2594,7 +2622,7 @@ def diff_proposed_payloads(
         )
     return PayloadDiffResult(
         tuple(out), compared, deferred, skipped, corroborated=corroborated,
-        receipts=tuple(receipts),
+        receipts=tuple(receipts), exact_units=tuple(exact_units),
     )
 
 
@@ -2812,6 +2840,28 @@ def _classify_xml_empty(xml_bytes: bytes, branch: HEParsedBranch) -> tuple[str, 
 # --------------------------------------------------------------------------- #
 
 @dataclass(frozen=True, slots=True)
+class AcceptedPayloadUnit:
+    """One ACCEPTED payload op surfaced for the accepted-unit audit (T2.1).
+
+    A matched op whose proposed body reproduced the trusted XML reference exactly (a payload
+    ``reference_exact``). ``independent`` records whether the SAME op ALSO promoted to an
+    INDEPENDENT ``ReferenceExact`` under the two-independent-paths dual-apply (the stronger
+    stratum). ``candidate_body`` is the SOURCE (PDF) reading and ``source_locator`` the source
+    page reference — the two fields a blind auditor needs; NEITHER the XML reference body nor
+    the equivalence verdict is carried, so the audit projection is leak-free by construction.
+    Populated ONLY when ``compare_he`` is called with ``collect_accepted=True`` (the default
+    sweep leaves it empty and never serializes it, so the wire stays byte-identical).
+    """
+
+    he_id: str
+    target_ref: str
+    action: str
+    candidate_body: str
+    independent: bool
+    source_locator: str
+
+
+@dataclass(frozen=True, slots=True)
 class HECompareResult:
     """The full outcome of one HE's XML↔PDF proposed-effect IR comparison."""
 
@@ -2850,6 +2900,14 @@ class HECompareResult:
     independent_exact: int = 0
     independent_path_unavailable: int = 0
     independent_apply_disagreement: int = 0
+    #: The ACCEPTED payload units of THIS HE (T2.1 accepted-unit audit), populated ONLY when
+    #: ``compare_he`` is called with ``collect_accepted=True``. Additive + never serialized on
+    #: the default wire, so a default (no-audit) row is byte-identical.
+    accepted_units: tuple[AcceptedPayloadUnit, ...] = ()
+    #: COUNT of payload accepted units EXCLUDED from the audit because no genuine PDF source op
+    #: was found for their key (fail-closed — never leak the XML target; see
+    #: :func:`_assemble_accepted_units`). 0 today; surfaced in the audit manifest diagnostics.
+    accepted_pdf_source_unresolved: int = 0
 
     @property
     def counts(self) -> dict[str, int]:
@@ -2956,6 +3014,133 @@ def _independent_dual_apply_census(
     return exact, unavailable, disagreement
 
 
+def _independent_op_disposition_by_key(
+    xml_bytes: bytes,
+    matched_source_ops: tuple[HEFlatOp, ...],
+    pdf_bodies: dict[tuple[str, str], str],
+) -> dict[str, str]:
+    """Per-op independent ``census_key`` keyed by the op's homograph-folded match key (T2.1).
+
+    The IDENTITY-preserving sibling of :func:`_independent_dual_apply_census`: it runs the SAME
+    per-op :func:`independent_promotion` (same lowering, same conditions) but returns, per matched
+    op, the :func:`census_key` of its independent disposition keyed by
+    :func:`_canon_ordinal_homograph_key` (the key the op-diff paired the witnesses on), so the
+    accepted-unit audit can label each accepted payload op ``independent`` iff its key maps to
+    ``"reference_exact"``. Used ONLY on the opt-in audit path; the byte-identical default census
+    still flows through the untouched :func:`_independent_dual_apply_census`.
+    """
+    try:
+        from lawvm.finland.he_independent_lowering import (
+            independent_promotion,
+            lower_xml_reference_independently,
+        )
+
+        lowering = lower_xml_reference_independently(xml_bytes)
+    except Exception:  # a malformed reference never fabricates OR sinks a promotion
+        return {}
+    out: dict[str, str] = {}
+    for op in matched_source_ops:
+        key = _canon_ordinal_homograph_key(op.target_ref)
+        try:
+            source_payload: Optional[str] = None
+            if op.action in ("replace", "insert"):
+                source_payload = pdf_bodies.get(
+                    (_statute_id_of(op.target_ref), _section_label_of(op.target_ref))
+                )
+                if source_payload is None:
+                    out[key] = f"unresolved:{UnresolvedReason.INDEPENDENT_PATH_UNAVAILABLE.value}"
+                    continue
+            disposition = independent_promotion(
+                xml_bytes,
+                op.action,
+                op.target_ref,
+                source_payload,
+                source_lowering_id=PARSER_ID,
+                lowering_result=lowering,
+            )
+        except Exception:
+            out[key] = f"unresolved:{UnresolvedReason.INDEPENDENT_PATH_UNAVAILABLE.value}"
+            continue
+        out[key] = census_key(disposition)
+    return out
+
+
+def _assemble_accepted_units(
+    he_id: str,
+    pdf_locator: str,
+    exact_units: tuple[_PayloadExact, ...],
+    matched_source_ops: tuple[HEFlatOp, ...],
+    disp_by_key: dict[str, str],
+) -> tuple[tuple[AcceptedPayloadUnit, ...], int]:
+    """Assemble the accepted-unit audit records from the GENUINE PDF SOURCE ops (T2.1).
+
+    Returns ``(units, pdf_source_unresolved)`` — the accepted units and a COUNT of payload accepted
+    units that FAILED CLOSED (see below).
+
+    LEAK-FREEDOM (the T3.2 pattern): the blind auditor must confront the accepted SOURCE reading,
+    never the reference. ``exact_units`` carry the XML reference ``target_ref`` (the op-diff pairs
+    on it), but the op-diff matches a PDF ``II`` to an XML ``11`` under the homograph fold — so the
+    candidate op / source locator MUST carry the PDF source op's OWN target + action (recovered via
+    :func:`_matched_pdf_source_ops`), never the XML-normalized ``11``.
+
+    FAIL CLOSED: if no genuine PDF source op is found for a payload accepted unit's key
+    (:func:`_matched_pdf_source_ops` can silently omit a failed pairing), the unit is NOT emitted
+    with the XML target — that would leak the reference-normalized target into the "blind" queue
+    (the exact "toward the reference" masking channel this eliminates) AND mint a fake audit unit.
+    It is EXCLUDED from the audit population and counted in the returned
+    ``pdf_source_unresolved`` residual (surfaced in the manifest diagnostics). Today every matched
+    op has a PDF source op, so the residual is 0 and no real unit is dropped; the guard makes a
+    future/latent pairing failure a typed, counted exclusion rather than a silent reference leak.
+
+    ``candidate_body`` is already the PDF source reading. ``independent`` is the op's independent
+    census disposition (keyed by the homograph-folded match key). STRUCTURAL independent accepted
+    units (body-less repeal / commencement / expiry ops the payload stage skips, so NOT among the
+    578 payload ``reference_exact``, yet promoted to an independent ``ReferenceExact``) are appended
+    from the PDF source ops so the independent stratum is the FULL 156, never a payload subset.
+    """
+    pdf_by_key: dict[str, HEFlatOp] = {}
+    for op in matched_source_ops:
+        pdf_by_key.setdefault(_canon_ordinal_homograph_key(op.target_ref), op)
+
+    out: list[AcceptedPayloadUnit] = []
+    payload_keys: set[str] = set()
+    pdf_source_unresolved = 0
+    for u in exact_units:
+        key = _canon_ordinal_homograph_key(u.target_ref)
+        payload_keys.add(key)
+        pdf_op = pdf_by_key.get(key)
+        if pdf_op is None:
+            # FAIL CLOSED: no genuine PDF source reading → never emit the XML target; exclude the
+            # unit and count it as a typed residual (a reference leak is worse than a dropped unit).
+            pdf_source_unresolved += 1
+            continue
+        out.append(
+            AcceptedPayloadUnit(
+                he_id=he_id,
+                target_ref=pdf_op.target_ref,
+                action=pdf_op.action,
+                candidate_body=u.candidate_body,
+                independent=disp_by_key.get(key) == "reference_exact",
+                source_locator=f"{pdf_locator}#{pdf_op.target_ref}",
+            )
+        )
+    for op in matched_source_ops:
+        key = _canon_ordinal_homograph_key(op.target_ref)
+        if key in payload_keys or disp_by_key.get(key) != "reference_exact":
+            continue
+        out.append(
+            AcceptedPayloadUnit(
+                he_id=he_id,
+                target_ref=op.target_ref,
+                action=op.action,
+                candidate_body="",
+                independent=True,
+                source_locator=f"{pdf_locator}#{op.target_ref}",
+            )
+        )
+    return tuple(out), pdf_source_unresolved
+
+
 def compare_he(
     xml_bytes: bytes,
     reading_text: str,
@@ -2972,6 +3157,7 @@ def compare_he(
     witness_prompt: str = "",
     witness_model: str = "",
     independent: bool = False,
+    collect_accepted: bool = False,
 ) -> HECompareResult:
     """Diff an HE's proposed-op IR from its two witnesses (XML bytes + PDF reading text).
 
@@ -3016,6 +3202,7 @@ def compare_he(
         vision_reader_2_lineage=vision_reader_2_lineage,
         vision_reader_2_prior=vision_reader_2_prior, pdf_locator=pdf_locator,
         witness_prompt=witness_prompt, witness_model=witness_model, independent=independent,
+        collect_accepted=collect_accepted,
     )
     # Retry the reading-fidelity recoveries only for a RECOVERABLE no-clause cause (a
     # missing amendment verb / an unparsed enacting signature). A ``garble_suspect`` is
@@ -3028,6 +3215,7 @@ def compare_he(
             vision_reader_2_lineage=vision_reader_2_lineage,
             vision_reader_2_prior=vision_reader_2_prior, pdf_locator=pdf_locator,
             witness_prompt=witness_prompt, witness_model=witness_model, independent=independent,
+            collect_accepted=collect_accepted,
         )
         if recovered.compare_status == "compared":
             return recovered
@@ -3098,6 +3286,7 @@ def _compare_pdf_witness(
     witness_prompt: str = "",
     witness_model: str = "",
     independent: bool = False,
+    collect_accepted: bool = False,
 ) -> HECompareResult:
     """Segment the PDF witness, diff against ``xml_flat``, and run the payload stage.
 
@@ -3159,6 +3348,23 @@ def _compare_pdf_witness(
             xml_bytes, matched_source_ops, pdf_bodies
         )
 
+    # ACCEPTED-UNIT AUDIT (T2.1), opt-in only: project each accepted payload op into an
+    # AcceptedPayloadUnit tagged with the STRONGER independent stratum (whether the SAME op's
+    # key also promotes to an independent ReferenceExact). Opt-in so nothing on the default
+    # sweep changes; the independent per-key disposition is recomputed here so the byte-
+    # identical default census (via the untouched _independent_dual_apply_census) is never
+    # disturbed.
+    accepted: tuple[AcceptedPayloadUnit, ...] = ()
+    accepted_pdf_source_unresolved = 0
+    if collect_accepted:
+        matched_source_ops = _matched_pdf_source_ops(divergences, pdf_flat)
+        disp_by_key = _independent_op_disposition_by_key(
+            xml_bytes, matched_source_ops, pdf_bodies
+        )
+        accepted, accepted_pdf_source_unresolved = _assemble_accepted_units(
+            hid, pdf_locator, payload.exact_units, matched_source_ops, disp_by_key
+        )
+
     return HECompareResult(
         hid,
         branch_id,
@@ -3174,6 +3380,8 @@ def _compare_pdf_witness(
         independent_exact=ind_exact,
         independent_path_unavailable=ind_unavailable,
         independent_apply_disagreement=ind_disagreement,
+        accepted_units=accepted,
+        accepted_pdf_source_unresolved=accepted_pdf_source_unresolved,
     )
 
 
@@ -3359,6 +3567,7 @@ def compare_he_from_farchive(
     witness_prompt: str = "",
     witness_model: str = "",
     independent: bool = False,
+    collect_accepted: bool = False,
 ) -> HECompareResult:
     """Read both HE witnesses from the farchive and run :func:`compare_he`.
 
@@ -3479,6 +3688,7 @@ def compare_he_from_farchive(
         witness_prompt=witness_prompt,
         witness_model=witness_model,
         independent=independent,
+        collect_accepted=collect_accepted,
     )
     # PAGE-WINDOW is provable ONLY here (needs the page count vs ``max_pages``): if the
     # read found no enacting directive AND the PDF had more pages than we read, the

@@ -197,7 +197,7 @@ def test_make_comparer_default_threads_no_classify_fn(monkeypatch) -> None:
     def fake_compare(
         farchive, yr, num, *, he_id, max_pages, classify_fn,
         vision_reader=None, vision_reader_2=None, witness_prompt="", witness_model="",
-        independent=False,
+        independent=False, collect_accepted=False,
     ):
         seen["classify_fn"] = classify_fn
         seen["vision_reader"] = vision_reader
@@ -224,7 +224,7 @@ def test_make_comparer_llm_threads_the_built_classify_fn(monkeypatch) -> None:
     def fake_compare(
         farchive, yr, num, *, he_id, max_pages, classify_fn,
         vision_reader=None, vision_reader_2=None, witness_prompt="", witness_model="",
-        independent=False,
+        independent=False, collect_accepted=False,
     ):
         seen["classify_fn"] = classify_fn
         seen["vision_reader"] = vision_reader

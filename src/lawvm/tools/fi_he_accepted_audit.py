@@ -1,0 +1,305 @@
+"""``fi_he_accepted_audit`` — the FI HE projection of the accepted-unit audit (roadmap T2.1).
+
+Projects the FI HE proposed-op ACCEPTED units (the payload / independent ``ReferenceExact``
+population the ``fi-he-ir-corpus`` sweep certifies) into the jurisdiction-agnostic harness in
+:mod:`lawvm.tools.accepted_unit_audit`, and writes the audit artifacts:
+
+* ``manifest.json`` — the accepted population by stratum cell, the sampling params, the sample
+  coverage, and the content-addressed manifest hash (provenance). ALWAYS written.
+* ``queue.jsonl`` — the LEAK-FREE blind adjudication queue (one :class:`BlindAuditRow` per line).
+  ALWAYS written.
+* ``bounds.json`` — the per-stratum + aggregate REPORT-ONLY Clopper–Pearson upper bounds. Written
+  ONLY once a human's adjudications are imported; with none, the manifest records the bounds as
+  ``bound_unavailable`` (NEVER 0 / benign / "nearly 100 %").
+
+STRATA
+------
+An HE is born-digital Finnish prose, so every accepted unit shares the SAME content stratum
+(``born_digital / latin / latin / clean``); the audit strata that MATTER here are the ACCEPTANCE
+strengths ``independent`` and ``shared_only``. Dedup is by the STRONGER stratum: a unit that
+reached an independent two-paths ``ReferenceExact`` is counted ONCE as ``independent`` — never
+also as ``shared_only``. (Measured on ``--sample 60``: independent=156, shared_only=431 — see the
+note in :func:`project_units`; the naive 578−156=422 does NOT hold because 9 of the 156
+independent units are body-less repeal ops that never enter the 578 payload census.)
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+from typing import Dict, List, Mapping, Optional, Sequence, Tuple
+
+from lawvm.tools.accepted_unit_audit import (
+    AcceptanceClass,
+    AcceptedAuditUnit,
+    Adjudication,
+    AuditStratum,
+    FontClass,
+    Modality,
+    QualityBand,
+    ScriptClass,
+    StratumCell,
+    Verdict,
+    aggregate_bound,
+    build_blind_queue,
+    compute_stratum_bounds,
+    stratified_sample,
+)
+from lawvm.tools.fi_he_ir_compare import AcceptedPayloadUnit
+
+#: The single CONTENT stratum every FI HE accepted unit shares (born-digital Finnish prose).
+FI_HE_CONTENT_STRATUM = AuditStratum(
+    modality=Modality.BORN_DIGITAL,
+    font_class=FontClass.LATIN,
+    script_class=ScriptClass.LATIN,
+    quality_band=QualityBand.CLEAN,
+)
+
+#: The conventional confidence LEVEL (matches the existing ``clopper_pearson_upper`` default
+#: alpha=0.05). It is a report knob, not a gate; the publication confidence is the owner's call.
+_DEFAULT_CONFIDENCE = 0.95
+
+
+def _claim_id(unit: AcceptedPayloadUnit) -> str:
+    """A stable CONTENT-ADDRESSED id for an accepted FI HE op.
+
+    A pure function of the op's identity + candidate reading — row-order independent, stable
+    across runs, and re-keyed if the source reading changes. No floats enter the hash.
+    """
+    h = hashlib.sha256()
+    for part in (unit.he_id, unit.target_ref, unit.action, unit.candidate_body):
+        h.update(part.encode("utf-8"))
+        h.update(b"\x00")
+    return h.hexdigest()
+
+
+def _candidate_op(unit: AcceptedPayloadUnit) -> str:
+    """The SOURCE-reading candidate op a blind auditor confirms (never the XML reference).
+
+    ``<action> <target_ref>`` for a body-less structural op (repeal / commencement / expiry);
+    the proposed body is appended for a replace / insert op so the auditor can check the text.
+    """
+    head = f"{unit.action} {unit.target_ref}"
+    return f"{head}\n{unit.candidate_body}" if unit.candidate_body else head
+
+
+def project_units(
+    accepted: Sequence[AcceptedPayloadUnit],
+) -> Tuple[AcceptedAuditUnit, ...]:
+    """Project corpus accepted ops into audit units (deduped, stronger-stratum wins).
+
+    Each :class:`AcceptedPayloadUnit` already carries the STRONGER disposition it reached
+    (``independent`` iff it promoted to a two-paths ``ReferenceExact``), so the projection is a
+    1:1 typing — an independent unit is emitted ONCE as ``INDEPENDENT`` (never also
+    ``SHARED_ONLY``). The corpus surfaces each accepted op exactly once, so no cross-op dedup is
+    needed here; a defensive claim_id de-dup guards against an accidental repeat.
+    """
+    seen: set[str] = set()
+    out: List[AcceptedAuditUnit] = []
+    for u in accepted:
+        cid = _claim_id(u)
+        if cid in seen:
+            continue
+        seen.add(cid)
+        acceptance = (
+            AcceptanceClass.INDEPENDENT if u.independent else AcceptanceClass.SHARED_ONLY
+        )
+        out.append(
+            AcceptedAuditUnit(
+                claim_id=cid,
+                he_id=u.he_id,
+                source_locator=u.source_locator,
+                candidate_op=_candidate_op(u),
+                stratum=FI_HE_CONTENT_STRATUM,
+                acceptance=acceptance,
+            )
+        )
+    return tuple(out)
+
+
+def population_by_cell(units: Sequence[AcceptedAuditUnit]) -> Dict[StratumCell, int]:
+    """Accepted-population size per (content-stratum, acceptance) cell."""
+    counts: Dict[StratumCell, int] = {}
+    for u in units:
+        counts[u.cell()] = counts.get(u.cell(), 0) + 1
+    return counts
+
+
+def _manifest_hash(units: Sequence[AcceptedAuditUnit]) -> str:
+    """A content id of the accepted population (sorted claim_ids) for deterministic provenance."""
+    h = hashlib.sha256()
+    for cid in sorted(u.claim_id for u in units):
+        h.update(cid.encode("utf-8"))
+        h.update(b"\x00")
+    return h.hexdigest()
+
+
+def _cell_json(cell: StratumCell) -> Dict[str, str]:
+    stratum, acceptance = cell
+    return {"content_stratum": stratum, "acceptance": acceptance}
+
+
+def resolve_sample_sizes(
+    population: Mapping[StratumCell, int],
+    requested: Mapping[str, Optional[int]],
+) -> Dict[StratumCell, int]:
+    """Resolve per-acceptance requested sizes into per-cell sizes.
+
+    ``requested`` maps an acceptance value (``"independent"`` / ``"shared_only"``) to a size or
+    ``None``. A ``None`` (no explicit allocation) audits the WHOLE cell (the mechanism-neutral
+    default — subsampling to a smaller n is a PUBLICATION allocation the owner sets, not a
+    mechanism default). A size larger than the cell population is clamped to the population.
+    """
+    sizes: Dict[StratumCell, int] = {}
+    for cell, pop in population.items():
+        _stratum, acceptance = cell
+        want = requested.get(acceptance)
+        sizes[cell] = pop if want is None else max(0, min(want, pop))
+    return sizes
+
+
+def load_adjudications(path: str) -> Tuple[Adjudication, ...]:
+    """Load blind adjudications from a JSONL file (``{"audit_id", "verdict"}`` per line).
+
+    An unknown verdict string raises — a mislabelled adjudication must never silently vanish.
+    """
+    out: List[Adjudication] = []
+    with open(path, "r", encoding="utf-8") as fh:
+        for line in fh:
+            line = line.strip()
+            if not line:
+                continue
+            rec = json.loads(line)
+            out.append(
+                Adjudication(
+                    audit_id=str(rec["audit_id"]),
+                    verdict=Verdict(str(rec["verdict"])),
+                )
+            )
+    return tuple(out)
+
+
+def build_manifest(
+    units: Sequence[AcceptedAuditUnit],
+    sample: Sequence[AcceptedAuditUnit],
+    sizes: Mapping[StratumCell, int],
+    *,
+    seed: int,
+    confidence: float,
+    bounds_available: bool,
+    pdf_source_unresolved: int = 0,
+) -> Dict[str, object]:
+    """The manifest: population, strata, sampling params, coverage, and bounds availability.
+
+    ``pdf_source_unresolved`` is the count of payload accepted units the audit EXCLUDED (fail-
+    closed) because no genuine PDF source op backed them — surfaced as a typed diagnostic so a
+    non-zero value is visible, never a silent reference leak. 0 today.
+    """
+    pop = population_by_cell(units)
+    sample_pop = population_by_cell(sample)
+    strata = []
+    for cell in sorted(pop):
+        strata.append(
+            {
+                "cell": _cell_json(cell),
+                "population_n": pop[cell],
+                "sample_size": sizes.get(cell, 0),
+                "sampled_n": sample_pop.get(cell, 0),
+            }
+        )
+    return {
+        "audit": "fi_he_accepted_unit_audit",
+        "manifest_hash": _manifest_hash(units),
+        "population_total": len(units),
+        "sample_total": len(sample),
+        "sampling": {"seed": seed, "confidence": confidence},
+        "strata": strata,
+        # Fail-closed residual: payload accepted units EXCLUDED for lack of a genuine PDF source
+        # op (never emitted with the XML target). A typed, counted diagnostic — 0 today.
+        "diagnostics": {"accepted_unit_pdf_source_unresolved": pdf_source_unresolved},
+        # No adjudications yet ⇒ the bound is UNAVAILABLE, never fabricated. The rule-of-three
+        # bound (1 - alpha**(1/n), ≈ 3/n at 95 %) applies per stratum once k=0 over n adjudicated.
+        "bounds": (
+            "see bounds.json"
+            if bounds_available
+            else "bound_unavailable — no adjudications imported (never 0 / benign / nearly-100%)"
+        ),
+    }
+
+
+def build_bounds_report(
+    units: Sequence[AcceptedAuditUnit],
+    sample: Sequence[AcceptedAuditUnit],
+    adjudications: Sequence[Adjudication],
+    *,
+    confidence: float,
+) -> Dict[str, object]:
+    """The report-only per-stratum + aggregate Clopper–Pearson bounds report.
+
+    ``sample`` gates which adjudications may enter ``n`` (see :func:`compute_stratum_bounds`);
+    ``units`` supplies the population coverage.
+    """
+    per_cell = compute_stratum_bounds(units, sample, adjudications, confidence=confidence)
+    agg = aggregate_bound(per_cell)
+    return {
+        "confidence": confidence,
+        "note": (
+            "REPORT-ONLY false-accept upper bound; never a gate, threshold, or per-unit "
+            "probability. UNADJUDICABLE / missing / duplicate / foreign labels never enter n."
+        ),
+        "strata": [
+            {"cell": _cell_json(cell), **per_cell[cell].to_json()}
+            for cell in sorted(per_cell)
+        ],
+        "aggregate": (
+            agg.to_json() if agg is not None else {"bound_status": "bound_unavailable"}
+        ),
+    }
+
+
+def write_audit(
+    out_dir: str,
+    accepted: Sequence[AcceptedPayloadUnit],
+    *,
+    seed: int,
+    requested_sizes: Mapping[str, Optional[int]],
+    confidence: float = _DEFAULT_CONFIDENCE,
+    adjudications: Sequence[Adjudication] = (),
+    pdf_source_unresolved: int = 0,
+) -> Dict[str, object]:
+    """Write ``manifest.json`` + ``queue.jsonl`` (+ ``bounds.json`` iff adjudicated).
+
+    Returns the manifest dict (also written to disk). Deterministic: the queue bytes depend only
+    on the accepted population, the seed, and the sample sizes — never on input order.
+    ``pdf_source_unresolved`` is surfaced as a manifest diagnostic (fail-closed exclusions).
+    """
+    os.makedirs(out_dir, exist_ok=True)
+    units = project_units(accepted)
+    pop = population_by_cell(units)
+    sizes = resolve_sample_sizes(pop, requested_sizes)
+    sample = stratified_sample(units, sizes, seed=seed)
+    queue = build_blind_queue(sample)
+
+    with open(os.path.join(out_dir, "queue.jsonl"), "w", encoding="utf-8") as fh:
+        for row in queue:
+            fh.write(json.dumps(row.to_json(), ensure_ascii=False, sort_keys=True) + "\n")
+
+    bounds_available = bool(adjudications)
+    manifest = build_manifest(
+        units, sample, sizes, seed=seed, confidence=confidence,
+        bounds_available=bounds_available, pdf_source_unresolved=pdf_source_unresolved,
+    )
+    with open(os.path.join(out_dir, "manifest.json"), "w", encoding="utf-8") as fh:
+        json.dump(manifest, fh, ensure_ascii=False, indent=2, sort_keys=True)
+
+    bounds_path = os.path.join(out_dir, "bounds.json")
+    if bounds_available:
+        report = build_bounds_report(units, sample, adjudications, confidence=confidence)
+        with open(bounds_path, "w", encoding="utf-8") as fh:
+            json.dump(report, fh, ensure_ascii=False, indent=2, sort_keys=True)
+    elif os.path.exists(bounds_path):
+        # DEFECT-3: a no-adjudication run must never leave a PRIOR run's numeric bounds.json
+        # behind — that would expose stale bounds while the manifest says bound_unavailable.
+        os.remove(bounds_path)
+
+    return manifest

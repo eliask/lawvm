@@ -47,6 +47,7 @@ from lawvm.tools.fi_he_ir_compare import (
     _PDF_PAYLOAD_CORROBORATED,
     _PDF_PAYLOAD_MISMATCH,
     _PDF_PAYLOAD_WITNESS_DISAGREEMENT,
+    AcceptedPayloadUnit,
     HECompareResult,
     OpDivergence,
     compare_he_from_farchive,
@@ -415,12 +416,19 @@ def run_he_corpus(
     out_path: Optional[str] = None,
     worst_limit: int = 15,
     progress: Optional[Callable[[int, int, HEDiffRow], None]] = None,
+    accepted_out: Optional[List[AcceptedPayloadUnit]] = None,
+    accepted_residual_out: Optional[List[int]] = None,
 ) -> HECorpusReport:
     """Drive the HE proposed-op diff over ``units`` and fold the distribution.
 
     Each unit's result is persisted as a JSONL row and folded into the returned report.
     A comparer that raises is turned into a typed ``error`` row so one bad HE never sinks
-    the run.
+    the run. When ``accepted_out`` is supplied, each result's ACCEPTED units (populated only
+    if the comparer was built with ``collect_accepted``) are appended to it — the seed for the
+    accepted-unit audit, kept OFF the JSONL wire so the default output is byte-identical.
+    ``accepted_residual_out`` (when supplied) collects each HE's ``accepted_pdf_source_unresolved``
+    count — payload accepted units the audit EXCLUDED because no genuine PDF source op was found
+    (fail-closed), surfaced in the manifest diagnostics.
     """
     sink = _JsonlSink(out_path)
     rows: List[HEDiffRow] = []
@@ -438,6 +446,10 @@ def run_he_corpus(
                 0,
                 f"{type(exc).__name__}: {exc}",
             )
+        if accepted_out is not None:
+            accepted_out.extend(result.accepted_units)
+        if accepted_residual_out is not None:
+            accepted_residual_out.append(result.accepted_pdf_source_unresolved)
         row = _row_from_result(result)
         rows.append(row)
         sink.write(row)
@@ -542,6 +554,7 @@ def make_comparer(
     witness_prompt: str = "",
     witness_model: str = "",
     independent: bool = False,
+    collect_accepted: bool = False,
 ) -> Callable[[HEUnit], HECompareResult]:
     """Build the farchive-backed ``comparer`` (HEUnit → :class:`HECompareResult`).
 
@@ -579,6 +592,7 @@ def make_comparer(
             witness_prompt=witness_prompt,
             witness_model=witness_model,
             independent=independent,
+            collect_accepted=collect_accepted,
         )
 
     return comparer
@@ -760,13 +774,18 @@ def main(args: argparse.Namespace) -> None:
         open(out_path, "w", encoding="utf-8").close()
 
     include_independent = getattr(args, "independent_census", False)
+    # The accepted-unit audit (T2.1) needs the accepted population WITH its independent stratum,
+    # so requesting the audit forces the (opt-in) independent lowering + accepted-unit collection.
+    audit_dir = getattr(args, "accepted_audit_dir", None)
+    collect_accepted = audit_dir is not None
     comparer = make_comparer(
         farchive,
         max_pages=args.max_pages,
         llm_johtolause=getattr(args, "llm_johtolause", False),
         johtolause_cache=getattr(args, "johtolause_cache", None) or FI_HE_JOHTOLAUSE_TAG_STORE,
         base_url=getattr(args, "base_url", None) or None,
-        independent=include_independent,
+        independent=include_independent or collect_accepted,
+        collect_accepted=collect_accepted,
     )
 
     def progress(done: int, total: int, row: HEDiffRow) -> None:
@@ -776,12 +795,43 @@ def main(args: argparse.Namespace) -> None:
             flush=True,
         )
 
+    accepted_out: Optional[List[AcceptedPayloadUnit]] = [] if collect_accepted else None
+    accepted_residual_out: Optional[List[int]] = [] if collect_accepted else None
     report = run_he_corpus(
         units,
         comparer,
         out_path=out_path,
         progress=progress if args.verbose else None,
+        accepted_out=accepted_out,
+        accepted_residual_out=accepted_residual_out,
     )
+    if audit_dir is not None and accepted_out is not None:
+        from lawvm.tools.fi_he_accepted_audit import load_adjudications, write_audit
+
+        requested_sizes = {
+            "independent": getattr(args, "sample_independent", None),
+            "shared_only": getattr(args, "sample_shared_only", None),
+        }
+        adj_path = getattr(args, "audit_adjudications", None)
+        adjudications = load_adjudications(adj_path) if adj_path else ()
+        pdf_source_unresolved = sum(accepted_residual_out or ())
+        manifest = write_audit(
+            audit_dir,
+            accepted_out,
+            seed=getattr(args, "audit_seed", 0),
+            requested_sizes=requested_sizes,
+            adjudications=adjudications,
+            pdf_source_unresolved=pdf_source_unresolved,
+        )
+        import sys
+
+        print(
+            f"[accepted-unit-audit] wrote {audit_dir}/manifest.json + queue.jsonl "
+            f"(population={manifest['population_total']}, sample={manifest['sample_total']}, "
+            f"pdf_source_unresolved={pdf_source_unresolved}); bounds: {manifest['bounds']}",
+            file=sys.stderr,
+            flush=True,
+        )
     include_census = getattr(args, "disposition_census", False)
     if args.json:
         print(json.dumps(
