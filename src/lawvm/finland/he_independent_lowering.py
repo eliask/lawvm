@@ -158,10 +158,11 @@ _CITE_RE = re.compile(r"\((\d{1,5})/(\d{4})\)")
 _HISTORY_MARKER_RE = re.compile(r"sellais(?:ena|ina)\s+kuin", re.IGNORECASE)
 
 #: A section header opening a wrapper section body ("5 § …", "69 a § …"). Anchored at start.
-_SECTION_HEADER_RE = re.compile(r"^\s*(\d{1,4})\s*([a-zä]?)\s*§")
+#: Every quantifier is bounded (AGENTS.md §1.11 — no unbounded whitespace runs).
+_SECTION_HEADER_RE = re.compile(r"^\s{0,8}(\d{1,4})\s{0,4}([a-zä]?)\s{0,4}§")
 
 #: A "N §" provision label anywhere (used to enumerate a repeal clause's targets).
-_PROVISION_LABEL_RE = re.compile(r"(\d{1,4})\s*([a-zä]?)\s*§")
+_PROVISION_LABEL_RE = re.compile(r"(\d{1,4})\s{0,4}([a-zä]?)\s{0,4}§")
 
 #: A clean source ``target_provision_ref`` in the promotable slice: STATUTE(num/year) + a
 #: whole-SECTION label, and nothing finer (no chapter ``luku_`` / momentti / ``kohta_``).

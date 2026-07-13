@@ -1306,6 +1306,15 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         # HE-payload Disposition derivation (Doc-4 seed): the FI-specific
         # payload status→Disposition mapping + the additive per-Disposition census.
         "test_fi_he_payload_disposition.py",
+        # T3.2 independent HE lowering + dual-apply: the pure sentinel dual-applier
+        # and the independent AKN-reference lowerer that promote to a two-independent
+        # -paths ReferenceExact. Hermetic siblings of the HE op-equivalence family.
+        "test_fi_he_dual_apply.py",
+        "test_fi_he_independent_lowering.py",
+        # T2.1 hidden accepted-unit audit harness: the report-only Clopper-Pearson
+        # error bar + blind adjudication queue over the accepted HE payload/independent
+        # population. Driven by the same fi-he-ir-corpus sweep.
+        "test_accepted_unit_audit.py",
         # HE op-equivalence DECLARED spec (P3.2): the content-addressed
         # HEOpEquivalenceSpec descriptor + the nearest-wrong material-mutant
         # masking battery that MEASURES the shared-parser false-accept rate.
@@ -1636,6 +1645,11 @@ TOOL_SOURCE_SHARD_GROUPS: dict[tuple[str, ...], tuple[str, ...]] = {
         "src/lawvm/tools/fi_amendment_ir_corpus.py",
         "src/lawvm/tools/fi_he_ir_compare.py",
         "src/lawvm/tools/fi_he_ir_corpus.py",
+        # T2.1 hidden accepted-unit audit harness (report-only Clopper-Pearson error bar
+        # + blind adjudication queue over the accepted HE payload/independent population).
+        "src/lawvm/tools/accepted_unit_audit.py",
+        "src/lawvm/tools/fi_he_accepted_audit.py",
+        
         # HE op-equivalence DECLARED spec + masking measurement (P3.2): the content-
         # addressed HEOpEquivalenceSpec descriptor and the nearest-wrong material-mutant
         # battery that MEASURES the shared-parser equivalence's false-accept rate.
