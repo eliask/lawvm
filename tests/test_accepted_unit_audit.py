@@ -169,10 +169,10 @@ def test_rule_of_three_zero_failures():
     units = _population(0, 1000)
     shared_cell = (_STRAT.key(), "shared_only")
     adjuds = [Adjudication(u.claim_id, Verdict.CORRECT) for u in units]
-    bounds = compute_stratum_bounds(units, units, adjudications=adjuds, confidence=0.95)
+    bounds = compute_stratum_bounds(units, units, adjudications=adjuds, confidence_level=0.95)
     b = bounds[shared_cell]
     assert b.adjudicated_n == 1000 and b.false_accepts == 0
-    # Exact rule-of-three reduction: 1 - alpha**(1/n) at alpha = 1 - confidence.
+    # Exact rule-of-three reduction: 1 - alpha**(1/n) at alpha = 1 - confidence_level.
     assert b.cp_upper == pytest.approx(1 - 0.05 ** (1 / 1000))
     assert b.cp_upper == pytest.approx(clopper_pearson_upper(0, 1000, 0.05))
     # ~3/n order of magnitude.
@@ -187,7 +187,7 @@ def test_known_clopper_pearson_vector():
     # Inject two genuine false accepts.
     adjuds[0] = Adjudication(units[0].claim_id, Verdict.FALSE_ACCEPT)
     adjuds[1] = Adjudication(units[1].claim_id, Verdict.FALSE_ACCEPT)
-    bounds = compute_stratum_bounds(units, units, adjuds, confidence=0.95)
+    bounds = compute_stratum_bounds(units, units, adjuds, confidence_level=0.95)
     b = bounds[shared_cell]
     assert b.adjudicated_n == 100 and b.false_accepts == 2
     assert b.cp_upper == pytest.approx(clopper_pearson_upper(2, 100, 0.05))
@@ -204,7 +204,7 @@ def test_unadjudicated_stratum_is_bound_unavailable_never_zero():
         for u in units
         if u.acceptance is AcceptanceClass.SHARED_ONLY
     ]
-    bounds = compute_stratum_bounds(units, units, adjuds, confidence=0.95)
+    bounds = compute_stratum_bounds(units, units, adjuds, confidence_level=0.95)
     assert bounds[ind_cell].adjudicated_n == 0
     assert bounds[ind_cell].cp_upper is None  # NEVER 0 / benign / nearly-100%
     assert bounds[ind_cell].available is False
@@ -215,7 +215,7 @@ def test_unadjudicated_stratum_is_bound_unavailable_never_zero():
 
 def test_empty_adjudications_all_unavailable():
     units = _population(5, 5)
-    bounds = compute_stratum_bounds(units, units, adjudications=(), confidence=0.95)
+    bounds = compute_stratum_bounds(units, units, adjudications=(), confidence_level=0.95)
     assert all(b.cp_upper is None for b in bounds.values())
     assert aggregate_bound(bounds) is None
     # to_json states the sentinel explicitly, never a number.
@@ -236,7 +236,7 @@ def test_unadjudicable_missing_duplicate_foreign_never_enter_n():
         Adjudication("FOREIGN-not-in-population", Verdict.FALSE_ACCEPT),  # foreign → excluded
         # ids[3] is MISSING (never adjudicated) → not in n
     ]
-    bounds = compute_stratum_bounds(units, units, adjuds, confidence=0.95)
+    bounds = compute_stratum_bounds(units, units, adjuds, confidence_level=0.95)
     b = bounds[shared_cell]
     # Only ids[0] survives: unadjudicable, duplicate, foreign, and missing all excluded.
     assert b.adjudicated_n == 1
@@ -250,7 +250,7 @@ def test_false_accept_lifts_the_bound():
     shared_cell = (_STRAT.key(), "shared_only")
     adjuds = [Adjudication(u.claim_id, Verdict.CORRECT) for u in units]
     adjuds[0] = Adjudication(units[0].claim_id, Verdict.FALSE_ACCEPT)
-    b = compute_stratum_bounds(units, units, adjuds, confidence=0.95)[shared_cell]
+    b = compute_stratum_bounds(units, units, adjuds, confidence_level=0.95)[shared_cell]
     assert b.false_accepts == 1
     assert b.cp_upper == pytest.approx(clopper_pearson_upper(1, 50, 0.05))
     assert b.cp_upper is not None
@@ -274,7 +274,7 @@ def test_aggregate_is_population_weighted_not_pooled():
 def test_confidence_must_be_a_level():
     units = _population(1, 1)
     with pytest.raises(ValueError):
-        compute_stratum_bounds(units, units, adjudications=(), confidence=1.5)
+        compute_stratum_bounds(units, units, adjudications=(), confidence_level=1.5)
 
 
 # --------------------------------------------------------------------------- #
@@ -389,7 +389,7 @@ def test_fi_bounds_report_with_adjudications(tmp_path):
     ]
     units = project_units(accepted)
     adjuds = [Adjudication(u.claim_id, Verdict.CORRECT) for u in units]
-    report = build_bounds_report(units, units, adjuds, confidence=0.95)
+    report = build_bounds_report(units, units, adjuds, confidence_level=0.95)
     # Two strata, each with a real (report-only) bound now that all are adjudicated.
     strata = cast(list, report["strata"])
     statuses = {
@@ -430,7 +430,7 @@ def test_defect1_unsampled_adjudication_never_enters_n():
         # An UNSAMPLED unit adjudicated a false-accept: MUST be excluded (foreign to the queue).
         Adjudication(unsampled[0].claim_id, Verdict.FALSE_ACCEPT),
     ]
-    b = compute_stratum_bounds(units, sample, adjuds, confidence=0.95)[shared_cell]
+    b = compute_stratum_bounds(units, sample, adjuds, confidence_level=0.95)[shared_cell]
     # Only the SAMPLED adjudication enters n; the unsampled false-accept is discarded.
     assert b.adjudicated_n == 1
     assert b.false_accepts == 0

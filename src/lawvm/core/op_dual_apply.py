@@ -29,6 +29,7 @@ contract here, and the FI promotion layer canonicalizes payloads through the dec
 from __future__ import annotations
 
 import hashlib
+from collections.abc import Hashable
 from dataclasses import dataclass
 from typing import Optional, Protocol
 
@@ -38,6 +39,7 @@ __all__ = [
     "MutationReceipt",
     "SentinelState",
     "AppliedOp",
+    "ResidualOutcome",
     "DualApplyReceipt",
     "apply_supported_op",
     "dual_apply_equivalent",
@@ -62,7 +64,7 @@ class SupportedOp(Protocol):
     @property
     def action(self) -> str: ...
     @property
-    def target(self) -> object: ...
+    def target(self) -> Hashable: ...
     @property
     def payload(self) -> Optional[str]: ...
     @property
@@ -123,6 +125,17 @@ class AppliedOp:
 
 
 @dataclass(frozen=True, slots=True)
+class ResidualOutcome:
+    """A TYPED residual: an op could not be applied (unsupported / malformed).
+
+    Carries a closed ``code`` instead of returning a bare ``str`` across the
+    apply boundary — the residual is a typed carrier, not an untyped one.
+    """
+
+    code: str
+
+
+@dataclass(frozen=True, slots=True)
 class DualApplyReceipt:
     """The verdict of dual-applying a source op and a reference op.
 
@@ -145,24 +158,24 @@ class DualApplyReceipt:
 _NULL_DIGEST = hashlib.sha256(b"\x00op_dual_apply::inapplicable").hexdigest()
 
 
-def apply_supported_op(op: SupportedOp) -> "AppliedOp | str":
+def apply_supported_op(op: SupportedOp) -> "AppliedOp | ResidualOutcome":
     """Apply ONE supported op to its canonical precondition sentinel.
 
-    Returns an :class:`AppliedOp` on success, or a residual CODE string when the op is not in
-    the supported ``replace`` / ``insert`` / ``repeal`` slice or is malformed (a replace/insert
-    with no payload; a repeal carrying a body; an empty target). Never raises on odd input and
-    never falls back to a richer engine.
+    Returns an :class:`AppliedOp` on success, or a typed :class:`ResidualOutcome` when the op is
+    not in the supported ``replace`` / ``insert`` / ``repeal`` slice or is malformed (a
+    replace/insert with no payload; a repeal carrying a body; an empty target). Never raises on
+    odd input and never falls back to a richer engine.
     """
     action = op.action
     if action not in SUPPORTED_ACTIONS:
-        return "unsupported_action"
+        return ResidualOutcome("unsupported_action")
     target = str(op.target)
     if not target:
-        return "empty_target"
+        return ResidualOutcome("empty_target")
     payload = op.payload
     if action in ("replace", "insert"):
         if payload is None:
-            return "missing_payload"
+            return ResidualOutcome("missing_payload")
         precondition = "occupied" if action == "replace" else "empty"
         return AppliedOp(
             state=SentinelState(((target, payload),)),
@@ -170,7 +183,7 @@ def apply_supported_op(op: SupportedOp) -> "AppliedOp | str":
         )
     # repeal: no body; empties an occupied slot.
     if payload is not None:
-        return "repeal_carries_payload"
+        return ResidualOutcome("repeal_carries_payload")
     return AppliedOp(
         state=SentinelState(()),
         receipt=MutationReceipt(action, target, "occupied", "absent"),
@@ -191,14 +204,14 @@ def dual_apply_equivalent(
     independently_lowered = source_op.lowering_id != reference_op.lowering_id
     src = apply_supported_op(source_op)
     ref = apply_supported_op(reference_op)
-    if isinstance(src, str) or isinstance(ref, str):
-        code = src if isinstance(src, str) else ref
+    if isinstance(src, ResidualOutcome) or isinstance(ref, ResidualOutcome):
+        residual = src if isinstance(src, ResidualOutcome) else ref
         return DualApplyReceipt(
             source_result_digest=_NULL_DIGEST,
             reference_result_digest=_NULL_DIGEST,
             independently_lowered=independently_lowered,
             equivalent=False,
-            residual_code=code if isinstance(code, str) else "inapplicable",
+            residual_code=residual.code if isinstance(residual, ResidualOutcome) else "inapplicable",
         )
     equal_state = src.state == ref.state
     equal_receipt = src.receipt == ref.receipt

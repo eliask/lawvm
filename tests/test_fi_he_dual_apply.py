@@ -12,6 +12,8 @@ from typing import Optional
 
 from lawvm.core.op_dual_apply import (
     SUPPORTED_ACTIONS,
+    AppliedOp,
+    ResidualOutcome,
     apply_supported_op,
     dual_apply_equivalent,
 )
@@ -121,7 +123,9 @@ class TestGuards:
         assert r.residual_code == "repeal_carries_payload"
 
     def test_apply_supported_op_returns_code_for_unsupported(self) -> None:
-        assert apply_supported_op(_src("relabel", "s/5", "X")) == "unsupported_action"
+        outcome = apply_supported_op(_src("relabel", "s/5", "X"))
+        assert isinstance(outcome, ResidualOutcome)
+        assert outcome.code == "unsupported_action"
 
     def test_supported_actions_are_the_declared_slice(self) -> None:
         assert set(SUPPORTED_ACTIONS) == {"replace", "insert", "repeal"}
@@ -130,7 +134,7 @@ class TestGuards:
 class TestNoFloatsInHashedRecords:
     def test_receipt_and_state_carry_no_floats(self) -> None:
         applied = apply_supported_op(_src("replace", "s/5", "X"))
-        assert not isinstance(applied, str)
+        assert isinstance(applied, AppliedOp)
         for value in (
             applied.receipt.action,
             applied.receipt.target,

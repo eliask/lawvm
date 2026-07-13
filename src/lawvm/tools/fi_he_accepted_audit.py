@@ -55,8 +55,8 @@ FI_HE_CONTENT_STRATUM = AuditStratum(
     quality_band=QualityBand.CLEAN,
 )
 
-#: The conventional confidence LEVEL (matches the existing ``clopper_pearson_upper`` default
-#: alpha=0.05). It is a report knob, not a gate; the publication confidence is the owner's call.
+#: The conventional confidence_level LEVEL (matches the existing ``clopper_pearson_upper`` default
+#: alpha=0.05). It is a report knob, not a gate; the publication confidence_level is the owner's call.
 _DEFAULT_CONFIDENCE = 0.95
 
 
@@ -185,7 +185,7 @@ def build_manifest(
     sizes: Mapping[StratumCell, int],
     *,
     seed: int,
-    confidence: float,
+    confidence_level: float,
     bounds_available: bool,
     pdf_source_unresolved: int = 0,
 ) -> Dict[str, object]:
@@ -212,7 +212,7 @@ def build_manifest(
         "manifest_hash": _manifest_hash(units),
         "population_total": len(units),
         "sample_total": len(sample),
-        "sampling": {"seed": seed, "confidence": confidence},
+        "sampling": {"seed": seed, "confidence_level": confidence_level},
         "strata": strata,
         # Fail-closed residual: payload accepted units EXCLUDED for lack of a genuine PDF source
         # op (never emitted with the XML target). A typed, counted diagnostic — 0 today.
@@ -232,17 +232,17 @@ def build_bounds_report(
     sample: Sequence[AcceptedAuditUnit],
     adjudications: Sequence[Adjudication],
     *,
-    confidence: float,
+    confidence_level: float,
 ) -> Dict[str, object]:
     """The report-only per-stratum + aggregate Clopper–Pearson bounds report.
 
     ``sample`` gates which adjudications may enter ``n`` (see :func:`compute_stratum_bounds`);
     ``units`` supplies the population coverage.
     """
-    per_cell = compute_stratum_bounds(units, sample, adjudications, confidence=confidence)
+    per_cell = compute_stratum_bounds(units, sample, adjudications, confidence_level=confidence_level)
     agg = aggregate_bound(per_cell)
     return {
-        "confidence": confidence,
+        "confidence_level": confidence_level,
         "note": (
             "REPORT-ONLY false-accept upper bound; never a gate, threshold, or per-unit "
             "probability. UNADJUDICABLE / missing / duplicate / foreign labels never enter n."
@@ -263,7 +263,7 @@ def write_audit(
     *,
     seed: int,
     requested_sizes: Mapping[str, Optional[int]],
-    confidence: float = _DEFAULT_CONFIDENCE,
+    confidence_level: float = _DEFAULT_CONFIDENCE,
     adjudications: Sequence[Adjudication] = (),
     pdf_source_unresolved: int = 0,
 ) -> Dict[str, object]:
@@ -286,7 +286,7 @@ def write_audit(
 
     bounds_available = bool(adjudications)
     manifest = build_manifest(
-        units, sample, sizes, seed=seed, confidence=confidence,
+        units, sample, sizes, seed=seed, confidence_level=confidence_level,
         bounds_available=bounds_available, pdf_source_unresolved=pdf_source_unresolved,
     )
     with open(os.path.join(out_dir, "manifest.json"), "w", encoding="utf-8") as fh:
@@ -294,7 +294,7 @@ def write_audit(
 
     bounds_path = os.path.join(out_dir, "bounds.json")
     if bounds_available:
-        report = build_bounds_report(units, sample, adjudications, confidence=confidence)
+        report = build_bounds_report(units, sample, adjudications, confidence_level=confidence_level)
         with open(bounds_path, "w", encoding="utf-8") as fh:
             json.dump(report, fh, ensure_ascii=False, indent=2, sort_keys=True)
     elif os.path.exists(bounds_path):

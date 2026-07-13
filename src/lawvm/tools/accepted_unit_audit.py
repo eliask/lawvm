@@ -202,7 +202,7 @@ class StratumBound:
 
     ``population_n`` = accepted units in the cell; ``adjudicated_n`` = valid adjudications
     (``CORRECT`` + ``FALSE_ACCEPT``, i.e. the denominator ``n``); ``false_accepts`` = ``k``;
-    ``cp_upper`` = the exact one-sided Clopper–Pearson upper bound at the requested confidence, or
+    ``cp_upper`` = the exact one-sided Clopper–Pearson upper bound at the requested confidence_level, or
     ``None`` when ``adjudicated_n == 0`` (``bound_unavailable`` — NEVER 0 / benign / "nearly 100 %").
     """
 
@@ -299,7 +299,7 @@ def compute_stratum_bounds(
     sample: Sequence[AcceptedAuditUnit],
     adjudications: Sequence[Adjudication],
     *,
-    confidence: float,
+    confidence_level: float,
 ) -> Dict[StratumCell, StratumBound]:
     """Per-cell report-only false-accept upper bounds from a blind adjudication set.
 
@@ -312,12 +312,12 @@ def compute_stratum_bounds(
     and a ``UNADJUDICABLE`` verdict; ``CORRECT`` and ``FALSE_ACCEPT`` form the denominator ``n``
     (sampled + adjudicated only) and ``FALSE_ACCEPT`` the events ``k``. With ``n == 0`` the cell's
     ``cp_upper`` is ``None`` (``bound_unavailable``); with ``k == 0`` the exact bound reduces to
-    ``1 - alpha**(1/n)`` (≈ ``3/n`` at 95 %). ``confidence`` is the confidence LEVEL (e.g. 0.95);
-    the bound is solved at ``alpha = 1 - confidence`` by the reused Clopper–Pearson solver.
+    ``1 - alpha**(1/n)`` (≈ ``3/n`` at 95 %). ``confidence_level`` is the confidence_level LEVEL (e.g. 0.95);
+    the bound is solved at ``alpha = 1 - confidence_level`` by the reused Clopper–Pearson solver.
     """
-    if not 0.0 < confidence < 1.0:
-        raise ValueError("confidence must be a level in (0, 1), e.g. 0.95")
-    alpha = 1.0 - confidence
+    if not 0.0 < confidence_level < 1.0:
+        raise ValueError("confidence_level must be a level in (0, 1), e.g. 0.95")
+    alpha = 1.0 - confidence_level
 
     population_n: Dict[StratumCell, int] = {}
     for u in population:

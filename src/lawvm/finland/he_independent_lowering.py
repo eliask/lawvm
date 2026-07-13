@@ -49,6 +49,7 @@ from lxml import etree
 
 from lawvm.core.ir import LegalAddress
 from lawvm.core.op_dual_apply import dual_apply_equivalent
+from lawvm.core.xml_parse import parse_corpus_xml
 from lawvm.core.source_document.disposition import (
     Disposition,
     ReferenceExact,
@@ -295,7 +296,7 @@ def lower_xml_reference_independently(xml_bytes: bytes) -> LoweringResult:
     residuals, never a shared-parser fallback.
     """
     try:
-        root = etree.fromstring(xml_bytes)
+        root = parse_corpus_xml(xml_bytes)
     except etree.XMLSyntaxError as exc:
         return LoweringResult((), (LoweringResidual("xml_parse_error", "", str(exc)[:120]),))
     main_body = root.find(f".//{{{_AKN_NS}}}mainBody")
