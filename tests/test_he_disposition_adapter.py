@@ -13,11 +13,16 @@ Two layers:
 """
 from __future__ import annotations
 
+import json
+
 import pytest
 
 from lawvm.core.assessment_bundle import (
+    ENGINE_LINEAGE_KIND,
+    REFERENCE_ENGINE_LINEAGE_CLASSES,
     REQUIRED_FIELDS,
     SCHEMA_ID,
+    SOURCE_ENGINE_LINEAGE_CLASSES,
     STRICT_EQUIVALENCE_SPEC_REF,
     AssessmentBundleShapeError,
     MatchedOutcome,
@@ -42,8 +47,6 @@ from lawvm.finland.he_disposition_adapter import (
     assess_he_operations,
 )
 from lawvm.finland.he_independent_lowering import (
-    INDEPENDENT_AKN_LINEAGE,
-    SOURCE_SHARED_PARSER_LINEAGE,
     lower_xml_reference_independently,
 )
 
@@ -99,10 +102,14 @@ def _emit(account):
         policy_id=POLICY_ID,
         source_package_refs=["xml:x", "pdf:p"],
         source_signature_ref="sig:src",
-        source_signature_components=[("engine_lineage", c.token) for c in SOURCE_SHARED_PARSER_LINEAGE.components],
+        
+        # (task #21 hole #1) — non-empty + disjoint from the reference lane's classes.
+        source_signature_components=[(ENGINE_LINEAGE_KIND, cls) for cls in SOURCE_ENGINE_LINEAGE_CLASSES],
         reference_signature_ref="sig:ref",
-        reference_signature_components=[("engine_lineage", c.token) for c in INDEPENDENT_AKN_LINEAGE.components],
+        reference_signature_components=[(ENGINE_LINEAGE_KIND, cls) for cls in REFERENCE_ENGINE_LINEAGE_CLASSES],
         equivalence_implementation_digest="dig",
+        candidate_grounding_component_hex="a" * 64,
+        reference_grounding_component_hex="b" * 64,
     )
 
 
@@ -148,21 +155,33 @@ class TestUniverseAccount:
         assert isinstance(unit.disposition, Unresolved)
         assert unit.disposition.reason is UnresolvedReason.CENSUS_INCOMPLETE
 
-    def test_same_action_duplicate_is_typed_not_silently_merged(self) -> None:
+    def test_same_action_duplicate_poisons_the_whole_ambiguous_locus(self) -> None:
+        # CHANGED (task #21 hole #6): a same-action duplicate no longer keeps a FIRST-wins
+        # representative that could silently mint a ReferenceExact. The whole ambiguous source
+        # locus is poisoned: NO source representative, BOTH occurrences are OWNERSHIP_CONFLICT
+        # duplicate units, and the reference side (with its own lone rep) becomes reference_only.
         source = [
             _occ("source", "s0", "5", "replace", _BODY5),
-            _occ("source", "s1", "5", "replace", _BODY5),  # duplicate occurrence
+            _occ("source", "s1", "5", "replace", _BODY5),  # ambiguous same-key occurrence
         ]
         reference = [_occ("reference", "r0", "5", "replace", _BODY5)]
         acc = assess_universe(
             source, reference, resolve_matched=_rx_resolver, source_lowering_id="s", reference_lowering_id="r"
         )
-        # The representative matched (RX); the duplicate is its OWN typed unit, never merged away.
-        assert len(acc.units) == 2
-        dup = next(u for u in acc.units if u.classification == "duplicate")
-        assert dup.unit_id == "dup:source:s1"
-        assert isinstance(dup.disposition, Unresolved)
-        assert dup.disposition.reason is UnresolvedReason.OWNERSHIP_CONFLICT
+        # No matched RX for key 5 — the ambiguous source locus is entirely typed-unresolved.
+        assert not any(isinstance(u.disposition, ReferenceExact) for u in acc.units)
+        dups = [u for u in acc.units if u.classification == "duplicate"]
+        assert len(dups) == 2
+        assert all(
+            isinstance(u.disposition, Unresolved)
+            and u.disposition.reason is UnresolvedReason.OWNERSHIP_CONFLICT
+            for u in dups
+        )
+        assert {u.unit_id for u in dups} == {"dup:source:s0", "dup:source:s1"}
+        # The reference rep at key 5 surfaces as reference_only (its source counterpart is poisoned).
+        ref_only = next(u for u in acc.units if u.classification == "reference_only")
+        assert ref_only.unit_id == "unit:5"
+        assert len(acc.units) == 3
         assert sum(acc.lawvm_census.values()) == len(acc.units)
 
     def test_within_side_contradiction_gives_no_representative(self) -> None:
@@ -266,8 +285,45 @@ class TestBundleEmission:
         assert len(bundle["comparison_evidence"]) == 1
         # unresolved cells carry NO corroborated variant and no fabricated audit facts.
         assert bundle["audit_facts"] == []
-        assert bundle["view_requirements"] == []
         assert bundle["alignment_evidence"] == []
+        # CHANGED (task #21 hole #3): view_requirements is the NON-EMPTY exact-only view — one
+        
+        # accepted-basis evaluator). Here the sole RX cell (unit:5) is the sole requirement.
+        assert bundle["view_requirements"] == [
+            {"unit": "unit:5", "dimension": "unicode_codepoints", "accepted_bases": ["reference_exact"]}
+        ]
+
+    def test_reference_exact_carries_both_equal_claim_values(self) -> None:
+        # (task #21 hole #2) BOTH independent claim values are present AND byte-equal, so the
+        # validator can PERFORM the equality itself (a reference_exact whose values differ is
+        # refused REFERENCE_VALUE_MISMATCH).
+        bundle = _emit(self._mixed_account())
+        (cand,) = bundle["candidate_claims"]
+        (ref,) = bundle["reference_claims"]
+        assert cand["value"] == ref["value"]
+        assert cand["value"]["codepoints"] == [ord(c) for c in _BODY5]
+
+    def test_reference_exact_downgrades_fail_closed_when_values_absent(self) -> None:
+        # (task #21 hole #2 fail-closed) a ReferenceExact the wire cannot carry as reliance-grade
+        # (a missing candidate/reference value) is DOWNGRADED to a typed Unresolved, NEVER emitted
+        # as a reference_exact the validator would refuse.
+        def _rx_without_values(s: Occurrence, r: Occurrence) -> MatchedOutcome:
+            return MatchedOutcome(
+                disposition=ReferenceExact(reference_id=s.match_key, equivalence_id="test:strict"),
+                fired_difference_classes=(),
+                candidate_payload=None,
+                reference_payload=None,
+            )
+
+        acc = assess_universe(
+            [_occ("source", "s0", "5", "replace", _BODY5)],
+            [_occ("reference", "r0", "5", "replace", _BODY5)],
+            resolve_matched=_rx_without_values, source_lowering_id="s", reference_lowering_id="r",
+        )
+        bundle = _emit(acc)
+        assert bundle["disposition_census"]["by_class"] == {"unresolved": 1}
+        assert bundle["candidate_claims"] == []
+        structural_check(bundle)
 
     def test_declared_census_matches_assessment_vocabulary(self) -> None:
         bundle = _emit(self._mixed_account())
@@ -368,9 +424,11 @@ class TestAdapterEndToEnd:
         # canonical + deterministic serialization.
         assert report.canonical_json() == canonical_json(report.bundle)
 
-    def test_broken_xml_degrades_reference_side_but_stays_total(self) -> None:
-        # An unparsable XML reference => empty reference enumeration; any source ops surface as
-        # source_only. The universe stays total and structurally conformant (never a crash).
+    def test_broken_xml_is_blocking_incomplete_reference_enumeration(self) -> None:
+        # CHANGED (task #21 hole #5): an unparsable XML reference is a FAILED lowering lane, not an
+        # empty-success one. It must surface as a BLOCKING incomplete-enumeration condition: a typed
+        # ``enumeration:reference`` sentinel unit + a coverage receipt marking the universe non-clean
+        # — never an empty "total" that looks complete. The universe still stays total & conformant.
         reading = (
             f"Eduskunnan paatoksen mukaisesti muutetaan testilain (123/2020) 5 {_SEC} seuraavasti:\n"
             f"5 {_SEC} {_BODY5}\n"
@@ -382,4 +440,16 @@ class TestAdapterEndToEnd:
         )
         assert sum(report.lawvm_census.values()) == report.unit_count
         assert report.reference_exact_count == 0
+        # the blocking sentinel unit is present and typed CENSUS_INCOMPLETE.
+        sentinel = next(u for u in report.account.units if u.unit_id == "enumeration:reference")
+        assert isinstance(sentinel.disposition, Unresolved)
+        assert sentinel.disposition.reason is UnresolvedReason.CENSUS_INCOMPLETE
+        # the account marks the reference enumeration incomplete (a blocking, not empty-success, lane).
+        assert report.account.reference_enumeration_complete is False
+        assert report.account.source_enumeration_complete is True
+        # the coverage receipt reflects the blocking verdict (canonical-JSON re-parse -> typed dict).
+        receipts = json.loads(canonical_json(report.bundle))["coverage_receipts"]
+        assert receipts[0]["reference_enumeration_complete"] is False
+        assert receipts[0]["enumeration_complete"] is False
+        assert receipts[0]["blocking_incomplete_enumeration"] is True
         structural_check(report.bundle)

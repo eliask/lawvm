@@ -288,6 +288,9 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         # Integration-M1 producer: HE PDF↔XML proposed-op disposition adapter emits a
         
         "test_he_disposition_adapter.py",
+        
+        # tests/fixtures/he_assessment_bundle_golden.json (the cross-repo validation consumes it).
+        "test_he_assessment_bundle_golden.py",
         # Derived-IR store: content-addressed cache of LawVM IR parsed from PDFs.
         "test_fi_parsed_store.py",
         # Bulk parse driver: bounded per-PDF concurrency + struct/flat lane routing.
@@ -1958,6 +1961,9 @@ TOOLING_BLOCKED_PREFIXES = (
     "src/lawvm/tools/",
 )
 SOURCE_SHARD_PATHS: dict[str, tuple[str, ...]] = {
+    # #21 golden AssessmentBundle fixture (consumed by test_he_assessment_bundle_golden.py +
+    
+    "tests/fixtures/he_assessment_bundle_golden.json": ("finland_sources",),
     "tests/data/classifier_wrap_ratchet_baseline.json": ("core_ir_contracts",),
     "tests/data/ctsf_gate_residual_baseline.json": ("tools_ctsf_gate",),
     "tests/data/ctsf_gate_ee_residual_baseline.json": ("tools_ctsf_gate",),

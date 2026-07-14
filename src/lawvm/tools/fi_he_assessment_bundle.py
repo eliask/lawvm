@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 from pathlib import Path
 
 from lawvm.finland.he_disposition_adapter import (
@@ -20,21 +21,32 @@ def _read(path: Path) -> bytes:
     return raw
 
 
+def _content_ref(prefix: str, raw: bytes) -> str:
+    """A CONTENT-ADDRESSED source-package ref: a stable digest of the bytes, NOT a basename.
+
+    A basename identifies nothing verifiable (two different files can share a name; a rename hides
+    a content change). The SHA-256 of the actual bytes binds the ref to WHAT was read, so the
+    assessment's source packages are tamper-evident (soundness hole #7).
+    """
+    return f"{prefix}:sha256:{hashlib.sha256(raw).hexdigest()}"
+
+
 def run(
     *, xml_path: Path, reading_text_path: Path, he_year: int, he_number: int, he_id: str | None
 ) -> HEOpDispositionReport:
     """Assemble the inputs and run the assessment (pure over the two files)."""
-    xml_bytes = _read(xml_path)
-    reading_text = _read(reading_text_path).decode("utf-8")
+    xml_raw = _read(xml_path)
+    reading_raw = _read(reading_text_path)
+    reading_text = reading_raw.decode("utf-8")
     inputs = HEAssessmentInputs(
-        xml_bytes=xml_bytes,
+        xml_bytes=xml_raw,
         reading_text=reading_text,
         he_year=he_year,
         he_number=he_number,
         he_id=he_id,
         source_package_refs=(
-            f"xml:{xml_path.name}",
-            f"pdf_reading:{reading_text_path.name}",
+            _content_ref("xml", xml_raw),
+            _content_ref("pdf_reading", reading_raw),
         ),
         pdf_locator=str(reading_text_path),
     )
