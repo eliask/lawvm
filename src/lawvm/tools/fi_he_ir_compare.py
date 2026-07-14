@@ -78,7 +78,6 @@ from typing import Callable, Optional
 
 from lawvm.core.source_document.disposition import (
     Disposition,
-    ReferenceExact,
     Unresolved,
     UnresolvedReason,
     census_key,
@@ -1487,15 +1486,30 @@ def payload_disposition(
     payload_status: str,
     *,
     reference_id: str = "",
+    independent_disposition: Disposition | None = None,
 ) -> Disposition:
     """Map an existing HE-op payload STATUS → its typed :class:`Disposition` (pure, total).
 
     The DERIVATION seed for the HE-payload claim family — read-only over the existing statuses,
     it changes no wire output. Closed mapping:
 
-      * ``exact``                       → :class:`ReferenceExact` — the proposed body is EQUAL to
-                                          the XML op under :func:`text_equivalence` (through the
-                                          shared parser), reproducing ``reference_id``.
+      * ``exact``                       → :class:`Unresolved` (``independent_path_unavailable``) BY
+                                          DEFAULT (Sol ruling §4.1). A shared-parser "exact" means
+                                          both witnesses (XML + PDF) agreed THROUGH ONE clause
+                                          parser — an agreement that cannot convict that parser, so
+                                          it is only reference-equivalent-under-that-parser, NEVER
+                                          proven operation-correct. It earns :class:`ReferenceExact`
+                                          ONLY when this specific unit ALSO carries a successful
+                                          INDEPENDENT lowering + non-masking payload comparison +
+                                          dual-apply agreement — supplied as ``independent_disposition``
+                                          (the terminal disposition from
+                                          :func:`lawvm.finland.he_independent_lowering.independent_promotion`);
+                                          when it is a ``ReferenceExact`` this returns it, otherwise
+                                          it returns that independent verdict (a masking-risk /
+                                          apply-disagreement / path-unavailable Unresolved). The
+                                          shared-parser exact COUNT survives only as a DIAGNOSTIC
+                                          (``exact_match_rate`` / ``n_exact``), never in the
+                                          ReferenceExact bucket.
       * ``payload_corroborated``        → :class:`Unresolved` (``calibration_insufficient``) — an
                                           independent pixel pair reconciled a corrupt-font body
                                           toward pixel consensus (a SETTLED candidate), but no
@@ -1515,8 +1529,14 @@ def payload_disposition(
     Raises ``ValueError`` on any other status (the mapping is total over the declared set).
     """
     if payload_status == _PAYLOAD_STATUS_EXACT:
-        return ReferenceExact(
-            reference_id=reference_id, equivalence_id=FI_HE_PAYLOAD_EQUIVALENCE_ID
+        # SHARED-PARSER EXACT IS NOT ReferenceExact (Sol ruling §4.1). Promote ONLY on a supplied
+        # independent verdict (typed independent lowering + non-masking + dual-apply agreement);
+        # absent that, the honest terminal state is Unresolved(INDEPENDENT_PATH_UNAVAILABLE).
+        if independent_disposition is not None:
+            return independent_disposition
+        return Unresolved(
+            reason=UnresolvedReason.INDEPENDENT_PATH_UNAVAILABLE,
+            required_action="independent_lower",
         )
     if payload_status == _PDF_PAYLOAD_CORROBORATED:
         # An independent pixel pair RECONCILED a corrupt-font body toward pixel consensus — a

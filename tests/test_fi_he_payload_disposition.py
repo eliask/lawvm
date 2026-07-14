@@ -2,11 +2,13 @@
 
 Two contracts:
   1. :func:`lawvm.tools.fi_he_ir_compare.payload_disposition` maps each existing payload STATUS
-     to the correct typed :class:`Disposition` (closed + total), with the declared
-     ``equivalence_id`` (reference-equivalent-under-the-shared-parser + inert prose folds).
-  2. :func:`lawvm.tools.fi_he_ir_corpus.payload_disposition_census` REPRODUCES the payload
-     status counts exactly (a read-only 1:1 re-projection), and is ADDITIVE — the default corpus
-     wire output (JSON + text) is byte-identical; the census appears only under the opt-in flag.
+     to the correct typed :class:`Disposition` (closed + total). Sol ruling §4.1: a shared-parser
+     ``exact`` is NOT ``ReferenceExact`` — it is ``Unresolved(independent_path_unavailable)`` unless
+     the unit carries an independent-lowering verdict.
+  2. :func:`lawvm.tools.fi_he_ir_corpus.payload_disposition_census` re-projects the payload status
+     counts by disposition KIND (total-conserving; shared-parser exact → independent_path_unavailable,
+     never reference_exact), and is ADDITIVE — the default corpus wire output (JSON + text) is
+     byte-identical; the census appears only under the opt-in flag.
 
 Hermetic — no farchive, no geom, no vision.
 """
@@ -47,11 +49,33 @@ from lawvm.tools.fi_he_ir_corpus import (
 
 
 class TestPayloadDispositionMapping:
-    def test_exact_is_reference_exact(self) -> None:
+    def test_shared_parser_exact_is_not_reference_exact(self) -> None:
+        # CARDINAL-SIN FIX (Sol ruling §4.1): a shared-parser "exact" — both witnesses agreeing
+        # THROUGH ONE clause parser — cannot convict that parser, so it is NOT ReferenceExact. The
+        # honest default terminal state is Unresolved(INDEPENDENT_PATH_UNAVAILABLE). (Was: minted a
+        # ReferenceExact from shared-parser agreement alone — a live false-certification.)
         d = payload_disposition("exact", reference_id="fi/2020/1/§3")
-        assert isinstance(d, ReferenceExact)
-        assert d.reference_id == "fi/2020/1/§3"
-        assert d.equivalence_id == FI_HE_PAYLOAD_EQUIVALENCE_ID
+        assert not isinstance(d, ReferenceExact)
+        assert isinstance(d, Unresolved)
+        assert d.reason is UnresolvedReason.INDEPENDENT_PATH_UNAVAILABLE
+        assert d.required_action == "independent_lower"
+
+    def test_exact_with_independent_reference_exact_promotes(self) -> None:
+        # The ONLY way a payload "exact" earns ReferenceExact: this specific unit ALSO carries a
+        # successful independent-lowering + non-masking + dual-apply verdict (a ReferenceExact from
+        # ``independent_promotion``), passed in as ``independent_disposition``.
+        ind = ReferenceExact(
+            reference_id="123/2020/5", equivalence_id="independent_operation_equality:xyz"
+        )
+        d = payload_disposition("exact", independent_disposition=ind)
+        assert d is ind
+
+    def test_exact_with_masking_risk_independent_verdict_does_not_certify(self) -> None:
+        # If the independent verdict is itself an Unresolved (masking risk / apply disagreement /
+        # path unavailable), the payload disposition is that honest Unresolved — never upgraded.
+        masked = Unresolved(reason=UnresolvedReason.EQUIVALENCE_MASKING_RISK)
+        d = payload_disposition("exact", independent_disposition=masked)
+        assert d is masked
 
     def test_equivalence_id_carries_both_qualifiers(self) -> None:
         # The declared vocabulary: reference-equivalent-UNDER-the-shared-parser (a caveat, not
@@ -165,8 +189,12 @@ class TestCensusReproducesStatusCounts:
         rows = _corpus_rows()
         census = payload_disposition_census(rows)
         status = payload_status_counts(rows)
-        # 1:1 re-projection: ReferenceExact == exact, Unresolved{split} == the split HEs, etc.
-        assert census["reference_exact"] == status["exact"] == 2
+        # Sol ruling §4.1: shared-parser exact is NOT reference_exact — it maps to
+        # independent_path_unavailable. The census mints NO reference_exact from shared agreement.
+        assert census.get("reference_exact", 0) == 0
+        assert (
+            census["unresolved:independent_path_unavailable"] == status["exact"] == 2
+        )
         # payload_corroborated is a settled candidate with no calibrated bound → cold-start
         # Unresolved(calibration_insufficient), NEVER an uncalibrated ``corroborated`` headline.
         assert (
@@ -195,7 +223,10 @@ class TestCensusReproducesStatusCounts:
 
     def test_aggregate_report_carries_census(self) -> None:
         report = aggregate_rows(_corpus_rows())
-        assert report.payload_disposition_census["reference_exact"] == 2
+        assert report.payload_disposition_census.get("reference_exact", 0) == 0
+        assert (
+            report.payload_disposition_census["unresolved:independent_path_unavailable"] == 2
+        )
         assert report.payload_disposition_census["unresolved:source_semantic_split"] == 1
 
 
@@ -213,7 +244,8 @@ class TestAdditiveEmission:
         report = aggregate_rows(_corpus_rows())
         out = report_to_json(report, include_disposition_census=True)
         census = cast("dict[str, int]", out["payload_disposition_census"])
-        assert census["reference_exact"] == 2
+        assert census["unresolved:independent_path_unavailable"] == 2
+        assert census.get("reference_exact", 0) == 0
 
     def test_json_default_is_a_subset_of_flagged(self) -> None:
         report = aggregate_rows(_corpus_rows())

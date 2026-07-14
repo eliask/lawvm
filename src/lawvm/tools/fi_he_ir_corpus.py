@@ -215,8 +215,10 @@ class HECorpusReport:
     #: (``reference_exact`` / ``corroborated`` / ``unresolved:<reason>``), DERIVED read-only from
     #: the existing payload_* statuses (see :func:`payload_disposition_census`). Always computed;
     #: emitted only under the ``--disposition-census`` flag, so the default wire output is
-    #: byte-identical. A 1:1 re-projection of the status counts (``reference_exact`` == the exact-
-    #: payload count, ``unresolved:source_semantic_split`` == the sandwich-split HE count, ...).
+    #: byte-identical. Total-conserving over the status counts, but the shared-parser ``exact``
+    #: count maps to ``unresolved:independent_path_unavailable`` (Sol ruling §4.1 — shared-parser
+    #: agreement is NOT ``reference_exact``); ``unresolved:source_semantic_split`` == the
+    #: sandwich-split HE count, etc.
     payload_disposition_census: Dict[str, int] = field(default_factory=dict)
     #: ADDITIVE two-independent-paths census (T3.2), nonzero ONLY when the sweep ran with
     #: ``--independent-census``. ``n_independent_exact`` = matched ops that ALSO promote to an
@@ -252,7 +254,9 @@ def payload_status_counts(rows: Sequence[HEDiffRow]) -> Dict[str, int]:
         (``row.payload_compared``) that left no residual, i.e. ``payload_compared`` minus the
         three residual-bearing kinds (each residual op appends exactly one such divergence).
 
-    This is the honest op-level ``exact`` count the Disposition ``ReferenceExact`` reproduces.
+    This is the honest op-level shared-parser ``exact`` count — a DIAGNOSTIC only (Sol ruling
+    §4.1). It is NO LONGER equated with ``ReferenceExact``: a shared-parser exact maps to
+    ``unresolved:independent_path_unavailable`` in :func:`payload_disposition_census`.
     """
     counts: Dict[str, int] = {
         _PAYLOAD_STATUS_EXACT: 0,
@@ -283,12 +287,17 @@ def payload_disposition_census(rows: Sequence[HEDiffRow]) -> Dict[str, int]:
     The ADDITIVE Disposition census for the payload claim family: each payload status is mapped
     to its typed :class:`~lawvm.core.source_document.disposition.Disposition` and tallied by
     ``census_key``. A 1:1 re-projection (the five payload statuses map onto five distinct kinds),
-    so the census REPRODUCES the status counts exactly — ``reference_exact`` == the exact-payload
-    count, ``unresolved:calibration_insufficient`` == the payload_corroborated count (a settled
-    candidate awaiting a Tier-2 risk bound — never an uncalibrated ``corroborated`` headline),
+    so the census CONSERVES the total but NO LONGER equates shared-parser exact with certification
+    (Sol ruling §4.1): the shared-parser ``exact`` count maps to
+    ``unresolved:independent_path_unavailable`` — a shared-parser agreement earns NO
+    ``reference_exact`` here (a genuine two-independent-paths ``ReferenceExact`` is reported
+    SEPARATELY via the independent-operation-equality census; the shared exact count survives only
+    as the diagnostic ``exact_match_rate`` / ``n_exact``). The other kinds are unchanged:
+    ``unresolved:calibration_insufficient`` == the payload_corroborated count (a settled candidate
+    awaiting a Tier-2 risk bound — never an uncalibrated ``corroborated`` headline),
     ``unresolved:content_difference`` == payload_mismatch, ``unresolved:witness_disagreement`` ==
     payload_witness_disagreement, ``unresolved:source_semantic_split`` == the sandwich-split HE
-    count. Zero-count kinds are kept so the census schema is stable.
+    count.
     """
     status_counts = payload_status_counts(rows)
     census: Dict[str, int] = {}

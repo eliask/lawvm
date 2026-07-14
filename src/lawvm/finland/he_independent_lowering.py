@@ -67,7 +67,12 @@ from lawvm.core.source_document.disposition import (
     independent_operation_equality_equivalence,
     prose_inert_equivalence,
 )
-from lawvm.finland.op_equivalence import EncodingFold, text_equivalence
+from lawvm.finland.op_equivalence import (
+    EncodingFold,
+    non_masking_fold_set_fingerprint,
+    masking_risk_folds_fired,
+    text_equivalence,
+)
 
 __all__ = [
     "LOWERING_ID",
@@ -389,23 +394,33 @@ def _fold_set_fingerprint() -> str:
 
 FOLD_SET_FINGERPRINT = _fold_set_fingerprint()
 
+#: Fingerprint of the CERTIFYING (non-masking) fold set — the STRICT subset a two-independent-
+#: paths ReferenceExact is actually proven under (Sol ruling §4.4). Distinct from the full-set
+#: ``FOLD_SET_FINGERPRINT`` above, so the certifying equivalence id has its OWN content-address:
+#: an equality that leaned on a masking-risk fold (``WHITESPACE_MIDWORD`` / dash-run / dot-leader)
+#: is escalated to ``EQUIVALENCE_MASKING_RISK`` in :func:`independent_promotion`, never certified.
+NON_MASKING_FOLD_SET_FINGERPRINT = non_masking_fold_set_fingerprint()
+
 
 def independent_equivalence_id(source_lowering_id: str, reference_lowering_id: str) -> str:
     """The composed ``equivalence_id`` a two-independent-paths ReferenceExact is proven under.
 
     ``independent_operation_equality:<pair-fingerprint>`` (naming the specific pair of lowering
-    implementations that produced the two OPERATION TUPLES found equal) composed with the inert
-    prose-fold quotient — DISTINCT from the shared ``reference_equivalent_under_parser`` id,
-    because it does not read both witnesses through one parser. The derived sentinel
-    projection-consistency check (:data:`DERIVED_OPERATION_PROJECTION_CONSISTENT`) is reported
-    alongside but is NOT the equivalence basis (review B1a).
+    implementations that produced the two OPERATION TUPLES found equal) composed with the
+    CERTIFYING (non-masking) prose-fold quotient — DISTINCT from the shared
+    ``reference_equivalent_under_parser`` id (it does not read both witnesses through one parser)
+    AND re-keyed off the STRICT ``NON_MASKING_FOLD_SET_FINGERPRINT`` (not the full diagnostic fold
+    set), so the equivalence a ReferenceExact is minted under is exactly the non-masking one that
+    :func:`independent_promotion` gates on. The derived sentinel projection-consistency check
+    (:data:`DERIVED_OPERATION_PROJECTION_CONSISTENT`) is reported alongside but is NOT the
+    equivalence basis (review B1a).
     """
     relation = hashlib.sha256(
         (source_lowering_id + "\x00" + reference_lowering_id).encode("utf-8")
     ).hexdigest()[:16]
     return compose_equivalence(
         independent_operation_equality_equivalence(relation),
-        prose_inert_equivalence(FOLD_SET_FINGERPRINT),
+        prose_inert_equivalence(NON_MASKING_FOLD_SET_FINGERPRINT),
     )
 
 
@@ -490,6 +505,18 @@ def independent_promotion(
             return Unresolved(
                 reason=UnresolvedReason.INDEPENDENT_APPLY_DISAGREEMENT,
                 required_action="adjudicate_payload",
+            )
+        # NON-MASKING GATE (Sol ruling §4.4): the two bodies may compare EQUAL only because a fold
+        # NOT proven non-masking had to FIRE (WHITESPACE_MIDWORD collapsing the genuine lexical
+        # distinction ``työn antaja`` vs ``työnantaja``, or a visible dash-run / dot-leader
+        # deletion). Such an equality rests on a masking-risk quotient and MUST NOT certify — it
+        # escalates to a first-class EQUIVALENCE_MASKING_RISK, never a ReferenceExact. The full
+        # fold set remains for diagnostics; only the CERTIFYING subset earns a promotion.
+        masking = masking_risk_folds_fired(eq)
+        if masking:
+            return Unresolved(
+                reason=UnresolvedReason.EQUIVALENCE_MASKING_RISK,
+                required_action="adjudicate_word_boundary",
             )
         src_payload: Optional[str] = eq.left_canon
         ref_payload: Optional[str] = eq.right_canon

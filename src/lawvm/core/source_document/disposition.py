@@ -53,6 +53,12 @@ class UnresolvedReason(StrEnum):
                                         (different final state or a different mutation receipt — the
                                         "wrong op, same final text" catch): a first-class conflict,
                                         never masked toward the shared reading.
+      * ``equivalence_masking_risk``  — two witnesses were found EQUAL only because a fold NOT
+                                        proven non-masking had to FIRE to reach it (e.g.
+                                        ``WHITESPACE_MIDWORD`` collapsing the genuine lexical
+                                        distinction ``työn antaja`` vs ``työnantaja``): the equality
+                                        rests on a masking-risk quotient, so it cannot certify —
+                                        the residual is handed back, never minted ``ReferenceExact``.
       * ``position_unverified``       — a candidate's CONTENT is present in the region but its
                                         LOCATION is not constrained (no recovered bbox), so a
                                         position-free anywhere-match cannot verify the cell.
@@ -79,6 +85,7 @@ class UnresolvedReason(StrEnum):
     CALIBRATION_INSUFFICIENT = "calibration_insufficient"
     INDEPENDENT_PATH_UNAVAILABLE = "independent_path_unavailable"
     INDEPENDENT_APPLY_DISAGREEMENT = "independent_apply_disagreement"
+    EQUIVALENCE_MASKING_RISK = "equivalence_masking_risk"
     POSITION_UNVERIFIED = "position_unverified"
     EMPTY_NO_CLAIM = "empty_no_claim"
     OWNERSHIP_CONFLICT = "ownership_conflict"

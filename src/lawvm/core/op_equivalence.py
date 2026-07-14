@@ -247,6 +247,7 @@ written back into produced IR.
 """
 from __future__ import annotations
 
+import hashlib
 import re
 from dataclasses import dataclass
 from enum import StrEnum
@@ -437,6 +438,83 @@ class EncodingFold(StrEnum):
     LINEBREAK_HYPHEN = "linebreak_hyphen"  # whitespace-collapsed ASCII line-break hyphen ("mukai- sen" → "mukaisen") rejoined; TIGHT compound hyphen untouched
 
 
+# --------------------------------------------------------------------------- #
+# CERTIFYING (non-masking) profile — the subset of folds admissible when the   #
+# equality decision must EARN a ReferenceExact (reliance-grade certification).  #
+# --------------------------------------------------------------------------- #
+#
+# The full fold set above is used for DIAGNOSTICS and repair-candidate generation. But a
+# ``ReferenceExact`` is a certification, and a fold may participate in a certification ONLY if it
+# is PROVEN non-masking — i.e. it can never equate two texts that carry a genuine legal/lexical
+# distinction. "No counterexample observed in one corpus" is NOT such a proof (Sol ruling §4.4).
+#
+# Per-fold review (why each is in / out of the certifying set):
+#   * WHITESPACE_MIDWORD  — OUT. The module docstring ADMITS it can collapse the genuine lexical
+#     distinction ``työn antaja`` (agent, two words) vs ``työnantaja`` (employer, one word): it
+#     deletes a letter-letter space, and a real word-boundary difference among the same letters is
+#     exactly what it masks. It survives only as a diagnostic / repair-candidate fold, never a
+#     certification. (This is the load-bearing exclusion Sol ruling §4.4 mandates first.)
+#   * SEPARATOR_DASH_RUN, DOT_LEADER — OUT. Both DELETE runs of VISIBLE glyphs and were graduated
+#     by EMPIRICAL residual adjudication ("adjudicated inert"), not a structural non-masking proof;
+#     a deleted "— — —" elision or dotted leader could in principle be substantive. Excluded from
+#     certification (kept for diagnostics); they cannot silently earn a ReferenceExact.
+#   * SOFT_HYPHEN_JOIN, CF_FORMAT, CONTROL_STRIP, WHITESPACE, WHITESPACE_PUNCT, WHITESPACE_SEP,
+#     LINEBREAK_HYPHEN — IN. Each is structurally non-masking: it deletes INVISIBLE codepoints
+#     (Cf/Cc), normalises whitespace, or deletes ONLY a space guarded so the non-space skeleton
+#     (every digit/letter/citation glyph) is preserved (WHITESPACE_PUNCT/SEP), or reuses the
+#     canonical ``dehyphenate`` compound-corroboration whose mandatory space-adjacency proves a
+#     tight compound hyphen can never be folded (LINEBREAK_HYPHEN, SOFT_HYPHEN_JOIN). None can
+#     equate two texts differing in a visible, substantive glyph.
+#
+#: Folds NOT proven non-masking — EXCLUDED from any certifying (ReferenceExact) equality decision.
+#: If any of these had to FIRE to reach equality, the result is a masking risk, never a
+#: certification (see :func:`non_masking_equivalence` / :data:`NON_MASKING_FOLDS`).
+MASKING_RISK_FOLDS: frozenset[EncodingFold] = frozenset(
+    {
+        EncodingFold.WHITESPACE_MIDWORD,
+        EncodingFold.SEPARATOR_DASH_RUN,
+        EncodingFold.DOT_LEADER,
+    }
+)
+
+#: The certifying profile: the folds admissible in a reliance-grade equality (the complement of
+#: :data:`MASKING_RISK_FOLDS`). Structural non-masking guarantees only (see the review above).
+NON_MASKING_FOLDS: frozenset[EncodingFold] = frozenset(EncodingFold) - MASKING_RISK_FOLDS
+
+
+def masking_risk_folds_fired(equivalence: "TextEquivalence") -> tuple[EncodingFold, ...]:
+    """The masking-risk folds (:data:`MASKING_RISK_FOLDS`) that FIRED on this verdict, sorted.
+
+    Empty iff the equality (if any) was reached using only certifying, structurally non-masking
+    folds. A caller minting a ``ReferenceExact`` must treat a NON-empty result as disqualifying —
+    the equality rests on a quotient not proven non-masking (Sol ruling §4.4).
+    """
+    return tuple(sorted(f for f in equivalence.folds if f in MASKING_RISK_FOLDS))
+
+
+def non_masking_equivalence(equivalence: "TextEquivalence") -> bool:
+    """True iff this verdict is EQUAL and reached WITHOUT any masking-risk fold (certification-safe).
+
+    The reliance-grade gate over a :func:`text_equivalence` verdict: an equality that required a
+    fold not proven non-masking (``WHITESPACE_MIDWORD`` / ``SEPARATOR_DASH_RUN`` / ``DOT_LEADER``)
+    is NOT admissible for a ``ReferenceExact`` — it must escalate to
+    ``Unresolved(EQUIVALENCE_MASKING_RISK)`` instead. Diagnostics still use the full ``.equal``.
+    """
+    return equivalence.equal and not masking_risk_folds_fired(equivalence)
+
+
+def non_masking_fold_set_fingerprint() -> str:
+    """Stable fingerprint of the CERTIFYING fold set (:data:`NON_MASKING_FOLDS`).
+
+    Distinct by construction from the full-fold-set fingerprint (it hashes a STRICT subset of the
+    member values), so the strict/certifying equivalence carries its OWN content-address — a
+    ReferenceExact proven under the certifying profile is not confusable with the diagnostic
+    full-fold equivalence, and adding/removing a masking-risk classification re-keys it.
+    """
+    joined = "|".join(sorted(f.value for f in NON_MASKING_FOLDS))
+    return hashlib.sha256(joined.encode("utf-8")).hexdigest()[:16]
+
+
 def _canonicalize_text(
     text: str, profile: FoldProfile = DEFAULT_FOLD_PROFILE
 ) -> Tuple[str, frozenset[EncodingFold]]:
@@ -576,10 +654,15 @@ def text_equivalence(
 
 
 __all__ = [
+    "NON_MASKING_FOLDS",
     "DEFAULT_FOLD_PROFILE",
     "EncodingFold",
     "FoldProfile",
+    "MASKING_RISK_FOLDS",
     "TextEquivalence",
+    "non_masking_equivalence",
+    "non_masking_fold_set_fingerprint",
     "make_fold_profile",
+    "masking_risk_folds_fired",
     "text_equivalence",
 ]

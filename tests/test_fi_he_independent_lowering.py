@@ -248,6 +248,71 @@ class TestPromotionNearestWrong:
 
 
 # --------------------------------------------------------------------------- #
+# Non-masking equivalence gate (Sol ruling §4.4).                             #
+# --------------------------------------------------------------------------- #
+
+
+class TestNonMaskingCertificationGate:
+    """A payload equality that leaned on a fold NOT proven non-masking (WHITESPACE_MIDWORD, a
+    visible dash-run/dot-leader deletion) MUST NOT mint a ReferenceExact — it escalates to
+    ``Unresolved(EQUIVALENCE_MASKING_RISK)``. Only the CERTIFYING (non-masking) fold subset
+    earns a certification. "No counterexample in one corpus" is not non-masking.
+    """
+
+    @staticmethod
+    def _xml(body: str) -> bytes:
+        return _modern_xml(_REPLACE_CLAUSE, bodies={"5": f"5 {_SEC} {body}"})
+
+    def test_tyon_antaja_wordboundary_split_is_masking_risk_not_exact(self) -> None:
+        # THE negative pin (Sol ruling §4.4): the reference reads the SINGLE word "työnantaja"
+        # (employer); the source reads TWO words "työn antaja" (an agent of work). These are a
+        # GENUINE lexical distinction that only WHITESPACE_MIDWORD collapses. It must NOT certify.
+        body_ref = "työnantaja maksaa palkan ja tämä teksti on riittävän pitkä vertailua varten"
+        body_src = body_ref.replace("työnantaja", "työn antaja")
+        d = independent_promotion(
+            self._xml(body_ref), "replace", "123/2020/5", body_src,
+            source_lowering_id=_SRC_PARSER,
+        )
+        assert not isinstance(d, ReferenceExact)
+        assert isinstance(d, Unresolved)
+        assert d.reason is UnresolvedReason.EQUIVALENCE_MASKING_RISK
+
+    def test_dash_run_deletion_is_masking_risk_not_exact(self) -> None:
+        # A visible dash-run "— — —" deletion was graduated by empirical adjudication, not a
+        # structural non-masking proof → excluded from certification.
+        body_ref = "Viidennen pykälän uusi teksti riittävän pitkänä vertailua varten tässä"
+        body_src = body_ref + " — — —"
+        d = independent_promotion(
+            self._xml(body_ref), "replace", "123/2020/5", body_src,
+            source_lowering_id=_SRC_PARSER,
+        )
+        assert not isinstance(d, ReferenceExact)
+        assert isinstance(d, Unresolved)
+        assert d.reason is UnresolvedReason.EQUIVALENCE_MASKING_RISK
+
+    def test_whitespace_only_difference_still_certifies(self) -> None:
+        # CONTROL: a purely non-masking fold (WHITESPACE) does NOT block certification.
+        body = "Viidennen pykälän uusi teksti riittävän pitkänä vertailua varten tässä"
+        d = independent_promotion(
+            self._xml(body), "replace", "123/2020/5", f"   {body}    ",
+            source_lowering_id=_SRC_PARSER,
+        )
+        assert isinstance(d, ReferenceExact)
+
+    def test_certifying_fingerprint_is_distinct_from_full_fold_set(self) -> None:
+        # Re-key discipline (§4.4.v): the strict certifying profile has its OWN content-address.
+        from lawvm.finland.he_independent_lowering import (
+            NON_MASKING_FOLD_SET_FINGERPRINT,
+            FOLD_SET_FINGERPRINT,
+            independent_equivalence_id,
+        )
+
+        assert NON_MASKING_FOLD_SET_FINGERPRINT != FOLD_SET_FINGERPRINT
+        eid = independent_equivalence_id("src@b1", "ref@b1")
+        assert f"prose_inert:{NON_MASKING_FOLD_SET_FINGERPRINT}" in eid
+
+
+# --------------------------------------------------------------------------- #
 # Carrier hygiene.                                                             #
 # --------------------------------------------------------------------------- #
 
