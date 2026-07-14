@@ -9930,6 +9930,15 @@ examples (-j selects jurisdiction, default fi; Finnish IDs unless shown as ukpga
               "default 8000) so it never contends with the :8080 server; else fall back to CPU. The "
               "device is a content-address pin — a GPU vs CPU run RE-KEYS the store (re-verify, "
               "never re-trust). No effect on the offline/warm-replay path (byte-identical)."))
+    appendix_p.add_argument(
+        "--mineru-disposition-census", action="store_true",
+        dest="mineru_disposition_census",
+        help=("with --mineru, ALSO emit the additive per-cell Disposition census "
+              "(cell_disposition_census, tallied by census_key, + cell_status_counts for "
+              "reconciliation) over the MinerU cell verify states. An HONEST projection over the "
+              "EXISTING states: it mints ZERO positives — every cell is a typed Unresolved{reason} "
+              "(no cell is Corroborated/ReferenceExact without an owner-ratified calibrated risk "
+              "bound). Without this flag the --mineru summary is byte-identical."))
 
     # --- fi-parse-compare ---
     parse_cmp_p = sub.add_parser(

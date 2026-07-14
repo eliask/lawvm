@@ -55,7 +55,18 @@ import re
 import threading
 from collections import Counter, defaultdict
 from dataclasses import dataclass
-from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple, Union, cast
+from typing import (
+    Any,
+    Callable,
+    Dict,
+    Iterable,
+    List,
+    Optional,
+    Sequence,
+    Tuple,
+    Union,
+    cast,
+)
 
 from lawvm.core.source_document.ir import SourceDocumentNode, SourceDocumentNodeKind
 from lawvm.finland.op_equivalence import EncodingFold, text_equivalence
@@ -65,7 +76,11 @@ from lawvm.ingest.corroboration import (
     EscalationPending,
     corroborate,
 )
-from lawvm.ingest.llm_backends.mineru_producer import MINERU_TABLE_STORE_DEFAULT
+from lawvm.core.source_document.disposition import census_key
+from lawvm.ingest.llm_backends.mineru_producer import (
+    MINERU_TABLE_STORE_DEFAULT,
+    cell_disposition,
+)
 from lawvm.ingest.llm_backends.prompt_fingerprint import prompt_fingerprint
 from lawvm.tools.fi_appendix_vision_screen import (
     GestaltRegionReader,
@@ -3649,6 +3664,38 @@ def write_tables_jsonl(reports: Sequence[StatuteTableReport], path: str) -> int:
     return n
 
 
+def cell_status_counts(states: Iterable[str]) -> Dict[str, int]:
+    """Tally the RAW MinerU cell verify states (the reconciliation denominator; pure).
+
+    A plain per-state histogram over the observed cell states — the ground truth the additive
+    disposition census reconciles against (``sum(cell_status_counts) == sum(cell_disposition_census)``,
+    each state's count preserved into its census bucket). No state is dropped or defaulted here;
+    an unmapped state is surfaced downstream by :func:`cell_disposition` (fail-loud), never masked.
+    """
+    counts: Dict[str, int] = {}
+    for state in states:
+        counts[state] = counts.get(state, 0) + 1
+    return counts
+
+
+def cell_disposition_census(states: Iterable[str]) -> Dict[str, int]:
+    """Tally MinerU cell states BY their typed :class:`Disposition` ``census_key`` (pure).
+
+    The ADDITIVE, honest projection: each raw cell state is mapped through
+    :func:`~lawvm.ingest.llm_backends.mineru_producer.cell_disposition` (TOTAL over
+    :data:`~lawvm.ingest.llm_backends.mineru_producer.MINERU_CELL_STATES`; an unmapped state
+    RAISES) and counted by :func:`~lawvm.core.source_document.disposition.census_key`. It mints
+    ZERO positives — every key is ``unresolved:<reason>``; NO ``corroborated`` / ``reference_exact``
+    key can appear without an owner-ratified calibrated risk bound (asserted by the caller).
+    ``sum(values)`` equals ``sum(cell_status_counts(states).values())`` over the same ``states``.
+    """
+    counts: Dict[str, int] = {}
+    for state in states:
+        key = census_key(cell_disposition(state))
+        counts[key] = counts.get(key, 0) + 1
+    return counts
+
+
 def run_mineru_lane(
     locators: Sequence[str],
     *,
@@ -3658,6 +3705,7 @@ def run_mineru_lane(
     live: bool = False,
     max_pages: int = 200,
     device_policy: str = "cpu",
+    disposition_census: bool = False,
 ) -> Dict[str, object]:
     """OPT-IN ADDITIVE MinerU lane: firewalled producer → BBOX RECOVERY → VERIFY GATE → tables.
 
@@ -3694,6 +3742,7 @@ def run_mineru_lane(
     producer = MineruProducer(store=store, device_policy=device_policy)
     per_table: List[Dict[str, object]] = []
     verified_rows: List[Dict[str, object]] = []
+    all_cell_states: List[str] = []
     n_pages_probed = 0
     n_bbox_recovered = 0
     n_bbox_deferred = 0
@@ -3739,6 +3788,9 @@ def run_mineru_lane(
                     structured, verifications, routes, recoveries, strict=True
                 ):
                     all_structured.append(table)
+                    # Accumulate the raw per-cell verify states (invisible to the default wire
+                    # output; consumed ONLY when disposition_census is requested).
+                    all_cell_states.extend(v.state for v in verif.verdicts)
                     n_bbox_recovered += rec.n_recovered
                     n_bbox_deferred += (
                         rec.n_deferred_empty + rec.n_deferred_unlocatable
@@ -3805,7 +3857,7 @@ def run_mineru_lane(
             for row in verified_rows:
                 fh.write(json.dumps(row, ensure_ascii=False, sort_keys=True))
                 fh.write("\n")
-    return {
+    summary: Dict[str, object] = {
         "pages_with_mineru": n_pages_probed,
         "tables": per_table,
         "n_self_verified": len(verified_rows),
@@ -3814,6 +3866,27 @@ def run_mineru_lane(
             "n_deferred": n_bbox_deferred,
         },
     }
+    # OPT-IN, STRICTLY ADDITIVE per-cell Disposition census (``--mineru-disposition-census``).
+    # WITHOUT the flag the ``summary`` above is byte-identical to before. WITH it, the census is
+    # an honest projection over the SAME cell states: it mints ZERO positives (the T1.2 cell
+    # family), so the invariant below MUST hold — no cell is a positive without a calibrated bound.
+    if disposition_census:
+        census = cell_disposition_census(all_cell_states)
+        status_counts = cell_status_counts(all_cell_states)
+        assert census.get("corroborated", 0) == 0, (
+            "cell_disposition_census minted a Corroborated cell without a calibrated risk bound "
+            f"(census={census!r}) — an OWNER-STOP invariant violation"
+        )
+        assert census.get("reference_exact", 0) == 0, (
+            "cell_disposition_census minted a ReferenceExact cell without a trusted reference "
+            f"(census={census!r}) — an OWNER-STOP invariant violation"
+        )
+        assert sum(census.values()) == sum(status_counts.values()), (
+            "cell_disposition_census total must reconcile with the raw cell_status_counts total"
+        )
+        summary["cell_disposition_census"] = census
+        summary["cell_status_counts"] = status_counts
+    return summary
 
 
 def main(args: argparse.Namespace) -> None:
@@ -3842,6 +3915,7 @@ def main(args: argparse.Namespace) -> None:
             jsonl_out=getattr(args, "mineru_jsonl_out", None),
             live=getattr(args, "mineru_live", False),
             device_policy="auto_gpu" if getattr(args, "mineru_gpu", False) else "cpu",
+            disposition_census=getattr(args, "mineru_disposition_census", False),
         )
         print(json.dumps(summary, ensure_ascii=False, indent=2, sort_keys=True))
         if getattr(args, "mineru_jsonl_out", None):

@@ -75,6 +75,9 @@ class TestValueTypes:
             "calibration_insufficient",
             "independent_path_unavailable",
             "independent_apply_disagreement",
+            "position_unverified",
+            "empty_no_claim",
+            "ownership_conflict",
             "human_required",
         }
 

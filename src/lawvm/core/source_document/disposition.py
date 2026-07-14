@@ -53,6 +53,14 @@ class UnresolvedReason(StrEnum):
                                         (different final state or a different mutation receipt — the
                                         "wrong op, same final text" catch): a first-class conflict,
                                         never masked toward the shared reading.
+      * ``position_unverified``       — a candidate's CONTENT is present in the region but its
+                                        LOCATION is not constrained (no recovered bbox), so a
+                                        position-free anywhere-match cannot verify the cell.
+      * ``empty_no_claim``            — the unit is EMPTY (a spacer cell): it witnesses nothing and
+                                        makes no fidelity claim (NOT vacuously exact).
+      * ``ownership_conflict``        — two units claimed the SAME source occurrence (a reused
+                                        occurrence): one-to-one ownership is violated, so neither
+                                        reading is location-trustworthy.
       * ``human_required``            — terminal: only a human adjudication can settle it.
     """
 
@@ -65,6 +73,9 @@ class UnresolvedReason(StrEnum):
     CALIBRATION_INSUFFICIENT = "calibration_insufficient"
     INDEPENDENT_PATH_UNAVAILABLE = "independent_path_unavailable"
     INDEPENDENT_APPLY_DISAGREEMENT = "independent_apply_disagreement"
+    POSITION_UNVERIFIED = "position_unverified"
+    EMPTY_NO_CLAIM = "empty_no_claim"
+    OWNERSHIP_CONFLICT = "ownership_conflict"
     HUMAN_REQUIRED = "human_required"
 
 

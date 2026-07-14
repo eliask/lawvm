@@ -110,6 +110,7 @@ from lawvm.finland.op_equivalence import text_equivalence
 from lawvm.ingest.llm_backends.prompt_fingerprint import prompt_fingerprint
 
 if TYPE_CHECKING:  # types-only; imported lazily at runtime (offline-importable)
+    from lawvm.core.source_document.disposition import Disposition
     from lawvm.tools.fi_appendix_structure import TableCellDivergence, TextRun
 
 #: Default external mineru venv location (OUTSIDE the repo, gitignored). Overridable
@@ -558,6 +559,90 @@ _HARD_DIVERGENCE_STATES = frozenset(
 _DEFERRED_STATES = frozenset(
     {CELL_TEXT_PRESENT_IN_REGION, CELL_EMPTY, CELL_NO_WITNESS}
 )
+
+#: The CLOSED set of per-cell verify states — :func:`cell_disposition` is TOTAL over exactly
+#: these; anything else FAILS LOUD (never a silent default). Keep in lock-step with the
+#: ``CELL_*`` constants above.
+MINERU_CELL_STATES: Tuple[str, ...] = (
+    CELL_POSITION_VERIFIED,
+    CELL_TEXT_PRESENT_IN_REGION,
+    CELL_OWNERSHIP_CONFLICT,
+    CELL_EMPTY,
+    CELL_POSITION_MISMATCH,
+    CELL_TEXT_ABSENT,
+    CELL_NO_WITNESS,
+)
+
+#: The named calibration stratum a MinerU×pdfium position-content cell corroboration must be
+#: measured over before ANY cell may graduate from ``Unresolved(CALIBRATION_INSUFFICIENT)`` to
+#: ``Corroborated`` (the cold-start rule — no uncalibrated positive).
+FI_MINERU_CELL_STRATUM = "fi_born_digital_appendix_cells_v1"
+#: The independence pattern a future calibration must bound: the MinerU cell text vs the pdfium
+#: text-layer runs WITHIN the cell's own recovered bbox (two same-document producers agreeing,
+#: position-constrained). It is NOT yet ``Corroborated`` — no empirical risk bound exists for it.
+_MINERU_CELL_EVIDENCE_PATTERN = "mineru×pdfium_position_content"
+
+
+def cell_disposition(state: str) -> "Disposition":
+    """Project one POSITION-AWARE cell verify ``state`` → its typed :class:`Disposition` (pure, total).
+
+    An ADDITIVE, honest, read-only projection over the EXISTING cell states (the T1.2 payload
+    pattern applied to the MinerU appendix-table CELL family). It mints ZERO positives: EVERY
+    state maps to a typed :class:`Unresolved` — no cell becomes ``Corroborated`` / ``ReferenceExact``
+    without an owner-ratified independence + calibration + risk bound (out of scope). Closed
+    mapping over :data:`MINERU_CELL_STATES`:
+
+      * ``cell_position_verified``      → ``Unresolved(calibration_insufficient)`` — the MinerU cell
+                                          text equals the pdfium text-layer runs WITHIN its own
+                                          recovered bbox (position-constrained; two same-document
+                                          producers agree). A SETTLED candidate, but NO risk bound is
+                                          calibrated for this stratum, so the cold-start rule forbids
+                                          ``Corroborated``; it carries the pattern+stratum to bound.
+      * ``cell_text_present_in_region`` → ``Unresolved(position_unverified)`` — the text appears
+                                          SOMEWHERE in the region but the cell has no recovered bbox,
+                                          so its LOCATION is unverified (position-free match only).
+      * ``cell_empty``                  → ``Unresolved(empty_no_claim)`` — a spacer cell witnesses
+                                          nothing (NOT vacuously exact).
+      * ``cell_ownership_conflict``     → ``Unresolved(ownership_conflict)`` — a second cell claimed a
+                                          source occurrence already owned (a reused occurrence).
+      * ``cell_position_mismatch``      → ``Unresolved(witness_disagreement)`` — the runs at the
+                                          cell's OWN location do not spell its text (column-swap /
+                                          wrong-row value read against its own position).
+      * ``cell_text_absent``            → ``Unresolved(content_difference)`` — the cell text is absent
+                                          from the whole region (present nowhere).
+      * ``cell_no_witness``             → ``Unresolved(independent_path_unavailable)`` — a scanned page
+                                          with no born-digital text layer: the only independent leg is
+                                          absent, so no second path could corroborate.
+
+    Raises ``ValueError`` on any other ``state`` (the mapping is TOTAL; an unmapped state FAILS
+    LOUD, never defaults to a silent "fine"). Topology is a SEPARATE dimension (GriTS keeps
+    location / content / topology apart) and is NEVER merged into this cell disposition.
+    """
+    from lawvm.core.source_document.disposition import Unresolved, UnresolvedReason
+
+    if state == CELL_POSITION_VERIFIED:
+        return Unresolved(
+            reason=UnresolvedReason.CALIBRATION_INSUFFICIENT,
+            required_action=(
+                f"calibrate:{_MINERU_CELL_EVIDENCE_PATTERN}@{FI_MINERU_CELL_STRATUM}"
+            ),
+        )
+    if state == CELL_TEXT_PRESENT_IN_REGION:
+        return Unresolved(reason=UnresolvedReason.POSITION_UNVERIFIED)
+    if state == CELL_EMPTY:
+        return Unresolved(reason=UnresolvedReason.EMPTY_NO_CLAIM)
+    if state == CELL_OWNERSHIP_CONFLICT:
+        return Unresolved(reason=UnresolvedReason.OWNERSHIP_CONFLICT)
+    if state == CELL_POSITION_MISMATCH:
+        return Unresolved(reason=UnresolvedReason.WITNESS_DISAGREEMENT)
+    if state == CELL_TEXT_ABSENT:
+        return Unresolved(reason=UnresolvedReason.CONTENT_DIFFERENCE)
+    if state == CELL_NO_WITNESS:
+        return Unresolved(reason=UnresolvedReason.INDEPENDENT_PATH_UNAVAILABLE)
+    raise ValueError(
+        f"no cell Disposition mapping for state {state!r} "
+        f"(declared: {MINERU_CELL_STATES!r})"
+    )
 
 
 @dataclass(frozen=True, slots=True)

@@ -1350,6 +1350,12 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         # errors typed, never graduated) + store-replay / cold-offline control flow. The
         # subprocess seam (external py3.12 venv) is never driven in CI.
         "test_mineru_producer.py",
+        # MinerU appendix-table CELL Disposition census (T1.2 cell family): the additive,
+        # honest projection over the existing per-cell verify states — closed/total mapping
+        # (unknown state fails loud), reconciliation with the raw status counts, the additive
+        # --mineru-disposition-census wire contract, and the HARD zero-positive invariant
+        # (no cell is Corroborated/ReferenceExact without a calibrated bound).
+        "test_fi_appendix_cell_disposition.py",
         # False-graduation canary (fi-verification-canary): the error bar on "verified".
         # Seeds known errors and drives the REAL gates — op-equivalence quotient, vision
         # consensus reconcile (Gate A/B), MinerU table verify — measuring the per-class
