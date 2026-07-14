@@ -35,6 +35,7 @@ from lawvm.tools.fi_he_accepted_audit import (
     build_bounds_report,
     project_units,
     resolve_sample_sizes,
+    shared_only_excluded_count,
     write_audit,
 )
 from lawvm.tools.fi_he_ir_compare import (
@@ -268,6 +269,41 @@ def test_source_indeterminate_is_a_failure_not_a_silent_exclusion():
     assert b.cp_upper == pytest.approx(clopper_pearson_upper(1, 100, 0.05))
 
 
+def test_audit_unresolved_outcome_counts_as_failure_in_n_and_k():
+    # Bug #22 settled rule: an unresolved / unadjudicable audit outcome is a FAILURE — it must enter
+    # BOTH n and k, never be silently dropped (dropping it would UNDERSTATE the bound). Here 1 of
+    # 100 sampled units is a reviewer_conflict (unresolved). The reported conservative worst-case
+    # bound counts it as a failure over the FULL n=100 (k=1), NOT k=0 over n=99.
+    units = _population(0, 100)
+    shared_cell = (_STRAT.key(), "shared_only")
+    adjuds = [Adjudication(units[i].claim_id, Verdict.VERIFIED_CORRECT) for i in range(99)]
+    adjuds.append(Adjudication(units[99].claim_id, Verdict.REVIEWER_CONFLICT))
+    b = compute_stratum_bounds(units, units, adjuds, confidence_level=0.95)[shared_cell]
+    # The unresolved unit did NOT vanish from the denominator or the numerator.
+    assert b.selected_sample_n == 100 and b.reviewer_conflict_n == 1 and b.missing_n == 0
+    # Conservative worst-case bound: k=1 over n=100 — NOT the smaller k=0 over n=99 (the drop bug).
+    assert b.conservative_upper == pytest.approx(clopper_pearson_upper(1, 100, 0.05))
+    assert b.conservative_upper is not None
+    assert b.conservative_upper > clopper_pearson_upper(0, 99, 0.05)  # strictly wider: k≥1
+    # The ordinary bound is (correctly) WITHHELD — never a fabricated smaller number.
+    assert b.cp_upper is None
+
+
+def test_unadjudicated_missing_outcome_counts_as_failure_not_dropped():
+    # A sampled unit with NO adjudication at all (missing) likewise stays in n and counts as a
+    # failure (k) in the conservative bound — never silently dropped to a smaller n.
+    units = _population(0, 20)
+    shared_cell = (_STRAT.key(), "shared_only")
+    adjuds = [Adjudication(units[i].claim_id, Verdict.VERIFIED_CORRECT) for i in range(19)]
+    # units[19] is never adjudicated → missing (unresolved).
+    b = compute_stratum_bounds(units, units, adjuds, confidence_level=0.95)[shared_cell]
+    assert b.selected_sample_n == 20 and b.missing_n == 1
+    assert b.conservative_upper == pytest.approx(clopper_pearson_upper(1, 20, 0.05))
+    assert b.conservative_upper is not None
+    assert b.conservative_upper > clopper_pearson_upper(0, 19, 0.05)  # k≥1, not dropped
+    assert b.cp_upper is None
+
+
 def test_reviewer_conflict_and_protocol_invalid_block_the_bound():
     # A reviewer conflict is non-terminal (failure-until-resolved); protocol-invalid blocks too.
     units = _population(0, 10)
@@ -391,32 +427,44 @@ def _payload_unit(he, ref, action, body, independent) -> AcceptedPayloadUnit:
     )
 
 
-def test_fi_projection_types_and_dedup_strata():
+def test_fi_projection_excludes_shared_only_from_audited_population():
+    # Bug #22 fix (this REPLACES the prior test that expected shared_only in the population — that
+    # test encoded the bug): the audited accepted population is EXACTLY the reliance-grade
+    # independent wire ReferenceExact cells. A shared_only (shared-parser-only) unit is NOT
+    # reliance-grade and is EXCLUDED — never sampled — and its exclusion is COUNTED, never silent.
     accepted = [
         _payload_unit("HE 1", "1/2000/1", "replace", "aaa", True),
-        _payload_unit("HE 1", "1/2000/2", "replace", "bbb", False),
+        _payload_unit("HE 1", "1/2000/2", "replace", "bbb", False),  # shared_only → EXCLUDED
         _payload_unit("HE 2", "9/1999/3", "repeal", "", True),  # body-less independent
     ]
     units = project_units(accepted)
-    ind = [u for u in units if u.acceptance is AcceptanceClass.INDEPENDENT]
-    shared = [u for u in units if u.acceptance is AcceptanceClass.SHARED_ONLY]
-    assert len(ind) == 2 and len(shared) == 1  # stronger stratum wins; disjoint
+    # ONLY the two independent (reliance-grade) units enter the audited population.
+    assert all(u.acceptance is AcceptanceClass.INDEPENDENT for u in units)
+    assert {u.acceptance for u in units} == {AcceptanceClass.INDEPENDENT}
+    assert len(units) == 2
+    assert {u.he_id for u in units} == {"HE 1", "HE 2"}
     # content-addressed claim_id is stable and unique per op.
-    assert len({u.claim_id for u in units}) == 3
+    assert len({u.claim_id for u in units}) == 2
+    # The excluded shared_only unit is COUNTED (surfaced as a diagnostic), never silently dropped.
+    assert shared_only_excluded_count(accepted) == 1
 
 
 def test_fi_projection_claim_id_is_content_addressed_and_stable():
-    u = _payload_unit("HE 5", "3/2011/7", "replace", "text", False)
+    # independent=True so the unit enters the reliance-grade audited population (a shared_only unit
+    # would be excluded and never projected).
+    u = _payload_unit("HE 5", "3/2011/7", "replace", "text", True)
     a = project_units([u])[0].claim_id
     b = project_units([u])[0].claim_id
     assert a == b  # stable
     # A change in the candidate body re-keys the claim.
-    u2 = _payload_unit("HE 5", "3/2011/7", "replace", "text CHANGED", False)
+    u2 = _payload_unit("HE 5", "3/2011/7", "replace", "text CHANGED", True)
     assert project_units([u2])[0].claim_id != a
 
 
 def test_fi_candidate_op_carries_source_body_not_reference():
-    u = _payload_unit("HE 5", "3/2011/7", "replace", "the source body", False)
+    # independent=True so the unit is projected (reliance-grade); the leak-free candidate carries
+    # the SOURCE body regardless of acceptance strength.
+    u = _payload_unit("HE 5", "3/2011/7", "replace", "the source body", True)
     au = project_units([u])[0]
     assert "the source body" in au.candidate_op  # source reading present
     assert au.candidate_op.startswith("replace 3/2011/7")
@@ -454,6 +502,9 @@ def test_write_audit_no_adjudications_emits_manifest_and_queue_only(tmp_path):
     # The fail-closed residual diagnostic is surfaced (0 for these genuine PDF-source units).
     diagnostics = cast(dict, manifest["diagnostics"])
     assert diagnostics["accepted_unit_pdf_source_unresolved"] == 0
+    # The one shared_only unit (HE 1, 1/2000/2) is EXCLUDED from the audited population and its
+    # exclusion is surfaced as a counted diagnostic (never a silent dilution).
+    assert diagnostics["accepted_unit_shared_only_excluded"] == 1
     # Every queue row is leak-free.
     for line in (out / "queue.jsonl").read_text().splitlines():
         assert set(json.loads(line)) == {"audit_id", "source_locator", "candidate_op"}
@@ -479,33 +530,39 @@ def test_write_audit_queue_bytes_stable_across_input_permutation(tmp_path):
 
 
 def test_fi_bounds_report_with_adjudications(tmp_path):
+    # Rebased for Bug #22: the prior version expected BOTH an independent AND a shared_only stratum
+    # in the report — that encoded the bug (shared_only is not reliance-grade and is excluded).
     accepted = [
         _payload_unit("HE 1", "1/2000/1", "replace", "aaa", True),
         _payload_unit("HE 1", "1/2000/2", "replace", "bbb", True),
-        _payload_unit("HE 2", "2/2000/1", "replace", "ccc", False),
-        _payload_unit("HE 2", "2/2000/2", "replace", "ddd", False),
+        _payload_unit("HE 2", "2/2000/1", "replace", "ccc", False),  # shared_only → EXCLUDED
+        _payload_unit("HE 2", "2/2000/2", "replace", "ddd", False),  # shared_only → EXCLUDED
     ]
     units = project_units(accepted)
+    assert {u.acceptance for u in units} == {AcceptanceClass.INDEPENDENT}  # audited = RX only
     adjuds = [Adjudication(u.claim_id, Verdict.VERIFIED_CORRECT) for u in units]
     report = build_bounds_report(units, units, adjuds, confidence_level=0.95)
-    # Two strata, each with a real (report-only) bound now that all are adjudicated.
+    # ONLY the reliance-grade independent stratum is audited, with a real (report-only) bound.
     strata = cast(list, report["strata"])
     statuses = {
         cast(dict, cast(dict, s)["cell"])["acceptance"]: cast(dict, s)["bound_status"]
         for s in strata
     }
-    assert statuses == {"independent": "available", "shared_only": "available"}
+    assert statuses == {"independent": "available"}
     aggregate = cast(dict, report["aggregate"])
     assert aggregate["bound_status"] == "available"
 
     # Once adjudications are provided, write_audit emits bounds.json.
     out = tmp_path / "audit"
-    write_audit(
+    manifest = write_audit(
         str(out), accepted, seed=0,
         requested_sizes={"independent": None, "shared_only": None},
         adjudications=adjuds,
     )
     assert (out / "bounds.json").exists()
+    # The two excluded shared_only units are surfaced as a counted diagnostic.
+    diagnostics = cast(dict, manifest["diagnostics"])
+    assert diagnostics["accepted_unit_shared_only_excluded"] == 2
 
 
 # --------------------------------------------------------------------------- #

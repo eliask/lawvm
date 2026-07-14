@@ -18,8 +18,11 @@ CRITICAL DISCIPLINE (do not violate)
   "α ≤ x". Nothing in this module returns a decision.
 * **Fabricate no number.** A stratum with zero valid adjudications reports ``cp_upper = None``
   (``bound_unavailable``) — NEVER 0, "benign", or "nearly 100 %". Zero *adjudicated* failures over
-  ``n`` gives the exact rule-of-three bound (``1 - alpha**(1/n)`` ≈ ``3/n`` at 95 %); a
-  ``UNADJUDICABLE`` / missing / duplicate / foreign label NEVER enters ``n``.
+  ``n`` gives the exact rule-of-three bound (``1 - alpha**(1/n)`` ≈ ``3/n`` at 95 %). A foreign /
+  duplicate label never counts; a missing / unadjudicated / non-terminal (``AUDIT_UNRESOLVED``)
+  outcome BLOCKS the ordinary bound (never silently dropped into a smaller ``n``) AND is a FAILURE:
+  it enters BOTH ``n`` and ``k`` of the conservative worst-case bound, so an unresolved outcome can
+  only ever WIDEN the reported risk, never understate it by vanishing from the denominator.
 * The **blind queue is leak-free**: a :class:`BlindAuditRow` carries ONLY ``audit_id``,
   ``source_locator`` and ``candidate_op`` — never the reference op, the equivalence verdict, or
   the acceptance path / strength. The acceptance stratum lives on the (kept-private)
