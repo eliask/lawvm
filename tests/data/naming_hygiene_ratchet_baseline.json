@@ -18,7 +18,7 @@
     "src/lawvm/us_federal/import_table3.py": 1,
     "src/lawvm/us_federal/table3.py": 1
   },
-  "certified_symbol_count": 69,
+  "certified_symbol_count": 72,
   "certified_symbols": [
     "CERTIFICATE_ROOT_PROFILE",
     "CERTIFICATE_SCHEMA",
@@ -64,6 +64,9 @@
     "certification_status",
     "certification_status_for_row",
     "certification_statuses",
+    "certified",
+    "certified_loci",
+    "certified_occurrence_scopes",
     "certified_tree_transition_root",
     "certified_tree_transitions_from_receipt",
     "certifies_untriggered",

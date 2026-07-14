@@ -9760,6 +9760,7 @@ examples (-j selects jurisdiction, default fi; Finnish IDs unless shown as ukpga
         "--json", action="store_true", help="emit the aggregate census as JSON instead of the headline"
     )
 
+
     # --- fi-parse-attachments ---
     parse_att_p = sub.add_parser(
         "fi-parse-attachments",
@@ -15178,6 +15179,7 @@ def _main_impl() -> None:
         from lawvm.tools.fi_he_op_census import main as fi_he_op_census_main
 
         fi_he_op_census_main(args)
+
 
     elif args.command == "fi-parse-attachments":
         from lawvm.tools.fi_parse_attachments import main as fi_parse_attachments_main

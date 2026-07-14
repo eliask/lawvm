@@ -300,6 +300,11 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         # every HE, freeze the aggregate disposition census counts, and re-prove every reliance-grade
         # REFERENCE_EXACT cell (skips cleanly if the farchive is absent; marked slow).
         "test_seqA_he_op_census.py",
+        # #41 Sequence-A UNIVERSAL cross-repo validation harness: rerun the frozen cohort, emit every
+        
+        # no lawvm import), and assert all-validate / DF-re-derived-census-equality / exactly-44-RX-
+        
+        "test_seqA_cross_repo_universal.py",
         # Derived-IR store: content-addressed cache of LawVM IR parsed from PDFs.
         "test_fi_parsed_store.py",
         # Bulk parse driver: bounded per-PDF concurrency + struct/flat lane routing.
@@ -1683,6 +1688,9 @@ TOOL_SOURCE_SHARD_GROUPS: dict[tuple[str, ...], tuple[str, ...]] = {
         # pre-declared slice manifest (lawvm.finland.he_seqA_slice), assess EVERY HE, aggregate
         # the full census, re-prove every reliance-grade REFERENCE_EXACT cell.
         "src/lawvm/tools/fi_he_op_census.py",
+        # Sequence-A (#41) UNIVERSAL cross-repo census publish gate: rerun the frozen cohort,
+        
+        # subprocess, no lawvm import), and publish the universal disposition census artifact.
         # HE op-equivalence DECLARED spec + masking measurement (P3.2): the content-
         # addressed HEOpEquivalenceSpec descriptor and the nearest-wrong material-mutant
         # battery that MEASURES the shared-parser equivalence's false-accept rate.
