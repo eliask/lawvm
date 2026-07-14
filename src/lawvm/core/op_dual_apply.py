@@ -26,14 +26,25 @@ precondition; the two are ``equivalent`` iff they reach an IDENTICAL final state
 mutation receipt. A different final state (wrong target / repeal-vs-replace) or a different
 receipt (insert-vs-replace on the same target and payload) fails the projection consistency.
 
+INDEPENDENCE IS BY LINEAGE (Sol §4.2), NOT BY id STRING
+-------------------------------------------------------
+``independently_lowered`` is decided by the TYPED lineage-disjointness predicate
+:func:`lawvm.core.lowering_lineage.lineage_independent` over the two paths' DECLARED
+engine-lineage component classes — NOT by comparing two ``lowering_id`` strings. Two arbitrary
+unequal id strings no longer suffice: a pair that shares an acquisition/lowering component is a
+typed :class:`~lawvm.core.lowering_lineage.LineageDependent` verdict, so ``independently_lowered``
+is False even when the id strings differ. The full verdict is carried on the receipt so a caller
+can fold it into evidence.
+
 FIREWALL (do NOT relax)
 -----------------------
-This is a SELF-CONTAINED, second, independent applier. It imports ONLY the stdlib — it NEVER
-calls lawvm's amendment / PIT apply engine (calling the same engine twice is not two
-independent paths). It has no floats in any hashed record (every carrier is strings/enums).
-It knows NOTHING of the inert-encoding fold quotient: byte-exact payload comparison is the
-contract here, and the FI promotion layer canonicalizes payloads through the declared
-``text_equivalence`` quotient BEFORE building the ops (keeping the fold reuse in one place).
+This is a SELF-CONTAINED, second, independent applier. It imports ONLY the stdlib and the pure,
+engine-free typed-lineage predicate (:mod:`lawvm.core.lowering_lineage`) — it NEVER calls lawvm's
+amendment / PIT apply engine (calling the same engine twice is not two independent paths). It has
+no floats in any hashed record (every carrier is strings/enums). It knows NOTHING of the
+inert-encoding fold quotient: byte-exact payload comparison is the contract here, and the FI
+promotion layer canonicalizes payloads through the declared ``text_equivalence`` quotient BEFORE
+building the ops (keeping the fold reuse in one place).
 """
 from __future__ import annotations
 
@@ -41,6 +52,13 @@ import hashlib
 from collections.abc import Hashable
 from dataclasses import dataclass
 from typing import Optional, Protocol
+
+from lawvm.core.lowering_lineage import (
+    LineageIndependenceVerdict,
+    LineageIndependent,
+    LoweringLineage,
+    lineage_independent,
+)
 
 __all__ = [
     "DERIVED_OPERATION_PROJECTION_CONSISTENT",
@@ -157,16 +175,20 @@ class DualApplyReceipt:
     """The verdict of dual-applying a source op and a reference op.
 
     ``source_result_digest`` / ``reference_result_digest`` are the per-op state+receipt
-    digests (equal iff the two ops project consistently). ``independently_lowered`` is
-    True iff the two ops carry DISTINCT ``lowering_id``s (the mission's independence
-    precondition — two ops from the SAME lowering are one path, not two). ``equivalent`` is the
-    DERIVED projection-consistency verdict (see the module docstring: a determinism corollary of
-    operation-tuple equality, not an independent proof); ``residual_code`` names the
-    inconsistency (or a malformed op) when ``equivalent`` is False, else ``None``.
+    digests (equal iff the two ops project consistently). ``independence_verdict`` is the TYPED
+    lineage-disjointness verdict (Sol §4.2): the two paths are independent IFF their declared
+    engine-lineage component-class sets are disjoint. ``independently_lowered`` is the boolean
+    projection of that verdict (True iff :class:`LineageIndependent`) — a shared component makes
+    it False even when the ``lowering_id`` strings differ, which is the whole point (two arbitrary
+    unequal id strings no longer suffice). ``equivalent`` is the DERIVED projection-consistency
+    verdict (see the module docstring: a determinism corollary of operation-tuple equality, not an
+    independent proof); ``residual_code`` names the inconsistency (or a malformed op) when
+    ``equivalent`` is False, else ``None``.
     """
 
     source_result_digest: str
     reference_result_digest: str
+    independence_verdict: LineageIndependenceVerdict
     independently_lowered: bool
     equivalent: bool
     residual_code: Optional[str]
@@ -209,17 +231,27 @@ def apply_supported_op(op: SupportedOp) -> "AppliedOp | ResidualOutcome":
 
 
 def dual_apply_equivalent(
-    source_op: SupportedOp, reference_op: SupportedOp
+    source_op: SupportedOp,
+    reference_op: SupportedOp,
+    *,
+    source_lineage: LoweringLineage,
+    reference_lineage: LoweringLineage,
 ) -> DualApplyReceipt:
-    """Dual-apply a source op and a reference op; report structural equivalence.
+    """Dual-apply a source op and a reference op; report structural equivalence + independence.
 
     Each op is applied INDEPENDENTLY to its own canonical precondition sentinel. The two are
     equivalent iff they reach the SAME final state AND the SAME mutation receipt (so
     insert-vs-replace, repeal-vs-replace, and wrong-target pairs all fail even when they would
     render the same final fragment). When either op is unsupported/malformed the pair is a
     typed residual carrying that op's code.
+
+    Independence is decided by the TYPED lineage-disjointness predicate (Sol §4.2) over the two
+    paths' DECLARED engine-lineage component classes (``source_lineage`` / ``reference_lineage``),
+    NOT by comparing the ops' ``lowering_id`` strings: a pair sharing an acquisition/lowering
+    component is ``independently_lowered = False`` even when the id strings differ.
     """
-    independently_lowered = source_op.lowering_id != reference_op.lowering_id
+    independence_verdict = lineage_independent(source_lineage, reference_lineage)
+    independently_lowered = isinstance(independence_verdict, LineageIndependent)
     src = apply_supported_op(source_op)
     ref = apply_supported_op(reference_op)
     if isinstance(src, ResidualOutcome) or isinstance(ref, ResidualOutcome):
@@ -227,6 +259,7 @@ def dual_apply_equivalent(
         return DualApplyReceipt(
             source_result_digest=_NULL_DIGEST,
             reference_result_digest=_NULL_DIGEST,
+            independence_verdict=independence_verdict,
             independently_lowered=independently_lowered,
             equivalent=False,
             residual_code=residual.code if isinstance(residual, ResidualOutcome) else "inapplicable",
@@ -244,6 +277,7 @@ def dual_apply_equivalent(
     return DualApplyReceipt(
         source_result_digest=src.digest(),
         reference_result_digest=ref.digest(),
+        independence_verdict=independence_verdict,
         independently_lowered=independently_lowered,
         equivalent=equivalent,
         residual_code=residual_code,

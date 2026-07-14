@@ -1311,6 +1311,11 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         # -paths ReferenceExact. Hermetic siblings of the HE op-equivalence family.
         "test_fi_he_dual_apply.py",
         "test_fi_he_independent_lowering.py",
+        # Sol §4.2 typed lineage-disjointness predicate (lawvm.core.lowering_lineage):
+        # the jurisdiction-general PROOF of two-path independence the HE dual-apply /
+        # independent-promotion gate now rests on (replacing the lowering_id string
+        # inequality). Hermetic; a sibling of the HE dual-apply family it serves.
+        "test_lowering_lineage.py",
         # T2.1 hidden accepted-unit audit harness: the report-only Clopper-Pearson
         # error bar + blind adjudication queue over the accepted HE payload/independent
         # population. Driven by the same fi-he-ir-corpus sweep.

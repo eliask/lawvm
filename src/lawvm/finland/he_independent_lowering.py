@@ -53,6 +53,13 @@ from typing import Optional
 from lxml import etree
 
 from lawvm.core.ir import LegalAddress
+from lawvm.core.lowering_lineage import (
+    LineageComponent,
+    LineageComponentKind,
+    LineageDependent,
+    LoweringLineage,
+    lineage_independent,
+)
 from lawvm.core.op_dual_apply import (
     DERIVED_OPERATION_PROJECTION_CONSISTENT,
     dual_apply_equivalent,
@@ -77,6 +84,8 @@ from lawvm.finland.op_equivalence import (
 __all__ = [
     "LOWERING_ID",
     "DUAL_APPLY_ROLE",
+    "INDEPENDENT_AKN_LINEAGE",
+    "SOURCE_SHARED_PARSER_LINEAGE",
     "ExecutableHEOp",
     "LoweringResidual",
     "LoweringResult",
@@ -102,6 +111,69 @@ _AKN_NS = "http://docs.oasis-open.org/legaldocml/ns/akn/3.0"
 _LOWERING_BEHAVIOR_VERSION = 1
 LOWERING_ID = (
     f"lawvm.finland.he_independent_lowering.akn_structural@b{_LOWERING_BEHAVIOR_VERSION}"
+)
+
+
+# --------------------------------------------------------------------------- #
+# The TYPED, PROVEN engine lineages of the two HE paths (Sol §4.2).             #
+#                                                                              #
+# These DECLARE — truthfully, with code cites — the real acquisition + lowering #
+# components each path depends on. The typed disjointness of these two lineages #
+# (:func:`lawvm.core.lowering_lineage.lineage_independent`) is the PROOF that    #
+# replaces the old ``lowering_id`` string inequality. They are provably disjoint #
+# (no shared component), so the two-independent-paths ReferenceExact is honestly  #
+# earned; a shared component would collapse them to ONE path and refuse.          #
+# --------------------------------------------------------------------------- #
+
+#: The REFERENCE (XML/AKN) path's real engine lineage.
+#:
+#: * ACQUISITION — the libxml2/lxml XML parse: :func:`lower_xml_reference_independently`
+#:   decodes ``xml_bytes`` via :func:`lawvm.core.xml_parse.parse_corpus_xml` (imported above,
+#:   called at the top of the lowering).
+#: * LOWERING — THIS module's OWN AKN structural grammar (the ``_VERB_*_RE`` / ``_SECTION_*``
+#:   regexes and :func:`lower_xml_reference_independently`), which the module docstring's
+#:   INDEPENDENCE DISCIPLINE forbids from importing or calling ``he_branch_parser`` /
+#:   ``_parse_one_clause``.
+INDEPENDENT_AKN_LINEAGE = LoweringLineage(
+    path_label="fi_he_reference_akn_structural",
+    components=frozenset(
+        {
+            LineageComponent(
+                LineageComponentKind.ACQUISITION_ENGINE, "engine:lxml_libxml2_xml_parse"
+            ),
+            LineageComponent(
+                LineageComponentKind.LOWERING_ENGINE,
+                "lowerer:lawvm.finland.he_independent_lowering.akn_structural",
+            ),
+        }
+    ),
+)
+
+#: The SOURCE (PDF) path's real engine lineage — the path
+#: :func:`lawvm.tools.fi_he_ir_compare` reads the source op from (it passes
+#: ``source_lowering_id=PARSER_ID`` to :func:`independent_promotion`).
+#:
+#: * ACQUISITION — the pdfium PDF text layer: ``fi_he_ir_compare`` extracts ``reading_text`` via
+#:   ``pypdfium2`` (``pdfium.PdfDocument(...)``), and the PDF bodies (``pdf_bodies``) are derived
+#:   from that text.
+#: * LOWERING — the SHARED ``he_branch_parser._parse_one_clause`` clause grammar (its content
+#:   address is ``fi_he_ir_compare.PARSER_ID``), which lowers the PDF reading into the source ops.
+#:
+#: It shares NO component with :data:`INDEPENDENT_AKN_LINEAGE` (a different acquisition engine AND
+#: a different lowering grammar), so the two paths are PROVABLY disjoint by lineage.
+SOURCE_SHARED_PARSER_LINEAGE = LoweringLineage(
+    path_label="fi_he_source_pdf_shared_parser",
+    components=frozenset(
+        {
+            LineageComponent(
+                LineageComponentKind.ACQUISITION_ENGINE, "engine:pdfium_text_layer"
+            ),
+            LineageComponent(
+                LineageComponentKind.LOWERING_ENGINE,
+                "lowerer:lawvm.finland.he_branch_parser._parse_one_clause",
+            ),
+        }
+    ),
 )
 
 
@@ -444,17 +516,27 @@ def independent_promotion(
     source_payload: Optional[str],
     *,
     source_lowering_id: str,
+    source_lineage: LoweringLineage = SOURCE_SHARED_PARSER_LINEAGE,
     lowering_result: Optional[LoweringResult] = None,
 ) -> Disposition:
     """Promote ONE matched op to independent ``ReferenceExact`` — or a typed Unresolved.
 
-    THE PROMOTION BASIS (review B1a): two DISTINCT-lowering-id paths (the source op read through
-    the shared clause parser, the reference op re-derived through the independent AKN grammar)
-    agreeing on the OPERATION TUPLE ``(action, target, payload)`` under the declared inert
-    quotient. Promotes iff ALL hold: (1) the source and independent-reference lowerings carry
-    DISTINCT implementation ids; (2) both produce executable ops; (3) the two operation tuples
-    are EQUAL — same target (the whole-section ``address``), same action, and payload equality
-    under the EXISTING inert-fold quotient (``text_equivalence`` — reused, not reinvented).
+    THE PROMOTION BASIS (review B1a): two independent paths (the source op read through the shared
+    clause parser off the PDF, the reference op re-derived through the independent AKN grammar off
+    the XML) agreeing on the OPERATION TUPLE ``(action, target, payload)`` under the declared inert
+    quotient. Promotes iff ALL hold: (1) the source and independent-reference paths are PROVABLY
+    INDEPENDENT BY LINEAGE — their DECLARED engine-lineage component-class sets are DISJOINT (Sol
+    §4.2; ``source_lineage`` vs :data:`INDEPENDENT_AKN_LINEAGE`), which REPLACES the old
+    ``lowering_id`` string inequality (two different id strings over a shared component no longer
+    suffice); (2) both produce executable ops; (3) the two operation tuples are EQUAL — same target
+    (the whole-section ``address``), same action, and payload equality under the EXISTING inert-fold
+    quotient (``text_equivalence`` — reused, not reinvented).
+
+    ``source_lineage`` DECLARES the real acquisition + lowering components the source op was
+    produced by; it defaults to :data:`SOURCE_SHARED_PARSER_LINEAGE` (the pdfium-text + shared
+    ``he_branch_parser`` path the production caller uses). A caller whose source op came from a
+    DIFFERENT path passes its own lineage; a source lineage that SHARES a component with the AKN
+    reference lineage fails closed to ``INDEPENDENT_PATH_UNAVAILABLE``.
 
     The pure sentinel dual-apply is then run as a DERIVED consistency check
     (``DERIVED_OPERATION_PROJECTION_CONSISTENT``): it RE-EXPRESSES the operation-tuple equality
@@ -523,9 +605,14 @@ def independent_promotion(
     else:
         src_payload = ref_payload = None
 
-    # (1) DISTINCT-lowering-id: the source and reference ops must come from two DIFFERENT declared
-    # lowerings — two ops from the SAME lowering are ONE path, not two (never a promotion).
-    if source_lowering_id == ref_op.lowering_id:
+    # (1) TYPED, PROVEN lineage disjointness (Sol §4.2) — REPLACES the old
+    # ``source_lowering_id == ref_op.lowering_id`` string inequality. The source path and the
+    # independent AKN reference path are independent IFF their DECLARED engine-lineage
+    # component-class sets are DISJOINT; a shared acquisition/lowering component (or the SAME
+    # lineage under two different id strings) is a typed LineageDependent verdict → the pair is
+    # ONE path, not two → fail closed to INDEPENDENT_PATH_UNAVAILABLE. Two different lowering_id
+    # STRINGS no longer suffice to claim independence.
+    if isinstance(lineage_independent(source_lineage, INDEPENDENT_AKN_LINEAGE), LineageDependent):
         return unavailable
 
     # (3) OPERATION-TUPLE equality is the promotion BASIS (review B1a). The target is the SAME
@@ -558,8 +645,13 @@ def independent_promotion(
         source_span=ref_op.source_span,
         lowering_id=ref_op.lowering_id,
     )
-    dual = dual_apply_equivalent(source_op, reference_op)
-    if not dual.independently_lowered:
+    dual = dual_apply_equivalent(
+        source_op,
+        reference_op,
+        source_lineage=source_lineage,
+        reference_lineage=INDEPENDENT_AKN_LINEAGE,
+    )
+    if not dual.independently_lowered:  # typed lineage disjointness (re-checked; same verdict)
         return unavailable
     if not dual.equivalent:  # determinism ⇒ unreachable once the operation tuple is equal
         return Unresolved(

@@ -236,12 +236,61 @@ class TestPromotionNearestWrong:
         assert isinstance(d, Unresolved)
         assert d.reason is UnresolvedReason.INDEPENDENT_PATH_UNAVAILABLE
 
-    def test_same_lowering_id_cannot_self_promote(self) -> None:
-        # If the "source" declares the SAME lowering id as the independent reference, the pair is
-        # ONE path, not two — never a promotion.
+    def test_same_lineage_cannot_self_promote(self) -> None:
+        # HONEST STRENGTHENING (Sol §4.2; was: keyed on the same lowering_id STRING). If the
+        # "source" declares the SAME engine LINEAGE as the independent AKN reference, the pair is
+        # ONE path, not two — never a promotion. Independence is now proven by typed lineage
+        # disjointness, so the test simulates the collapse by handing the source the reference's
+        # own lineage (INDEPENDENT_AKN_LINEAGE); the lowering_id string is no longer the gate.
+        from lawvm.finland.he_independent_lowering import INDEPENDENT_AKN_LINEAGE
+
         xml = _replace_xml()
         d = independent_promotion(
-            xml, "replace", "123/2020/5", _BODY5, source_lowering_id=LOWERING_ID
+            xml,
+            "replace",
+            "123/2020/5",
+            _BODY5,
+            source_lowering_id=LOWERING_ID,
+            source_lineage=INDEPENDENT_AKN_LINEAGE,
+        )
+        assert isinstance(d, Unresolved)
+        assert d.reason is UnresolvedReason.INDEPENDENT_PATH_UNAVAILABLE
+
+    def test_shared_component_source_lineage_is_refused_despite_distinct_id_string(self) -> None:
+        # THE REGRESSION (the bug being fixed): the source lowering_id STRING differs from the
+        # reference's, and the source acquisition engine differs too, but the source path SHARES
+        # the reference's AKN LOWERING grammar component. The old string inequality would promote
+        # a false ReferenceExact; the typed lineage predicate REFUSES it (shared lowering engine).
+        from lawvm.core.lowering_lineage import (
+            LineageComponent,
+            LineageComponentKind,
+            LoweringLineage,
+        )
+
+        shared_with_reference_grammar = (
+            "lowerer:lawvm.finland.he_independent_lowering.akn_structural"
+        )
+        colliding_source_lineage = LoweringLineage(
+            path_label="masquerade_source",
+            components=frozenset(
+                {
+                    LineageComponent(
+                        LineageComponentKind.ACQUISITION_ENGINE, "engine:pdfium_text_layer"
+                    ),
+                    LineageComponent(
+                        LineageComponentKind.LOWERING_ENGINE, shared_with_reference_grammar
+                    ),
+                }
+            ),
+        )
+        xml = _replace_xml()
+        d = independent_promotion(
+            xml,
+            "replace",
+            "123/2020/5",
+            _BODY5,
+            source_lowering_id="some.other.parser@b9",  # a DIFFERENT id string...
+            source_lineage=colliding_source_lineage,  # ...but a SHARED lowering component
         )
         assert isinstance(d, Unresolved)
         assert d.reason is UnresolvedReason.INDEPENDENT_PATH_UNAVAILABLE
@@ -315,6 +364,44 @@ class TestNonMaskingCertificationGate:
 # --------------------------------------------------------------------------- #
 # Carrier hygiene.                                                             #
 # --------------------------------------------------------------------------- #
+
+
+class TestDeclaredLineagesAreProvablyDisjoint:
+    """Sol §4.2: the two HE paths DECLARE their real engine lineages and are PROVEN disjoint.
+
+    This is the positive proof that the two-independent-paths ReferenceExact is honestly earned:
+    the source (PDF + shared ``he_branch_parser``) and reference (XML + independent AKN grammar)
+    lineages share NO engine-lineage component, so the typed predicate returns independent.
+    """
+
+    def test_source_and_reference_lineages_share_no_component(self) -> None:
+        from lawvm.core.lowering_lineage import LineageIndependent, lineage_independent
+        from lawvm.finland.he_independent_lowering import (
+            INDEPENDENT_AKN_LINEAGE,
+            SOURCE_SHARED_PARSER_LINEAGE,
+        )
+
+        # No shared token in either direction — genuinely disjoint (acquisition AND lowering).
+        assert not (
+            SOURCE_SHARED_PARSER_LINEAGE.component_tokens()
+            & INDEPENDENT_AKN_LINEAGE.component_tokens()
+        )
+        verdict = lineage_independent(
+            SOURCE_SHARED_PARSER_LINEAGE, INDEPENDENT_AKN_LINEAGE
+        )
+        assert isinstance(verdict, LineageIndependent)
+
+    def test_reference_lowering_component_names_this_modules_akn_grammar(self) -> None:
+        # The reference LOWERING engine must name THIS module's AKN grammar (never he_branch_parser)
+        # — the code-level independence discipline, made an inspectable typed fact.
+        from lawvm.finland.he_independent_lowering import INDEPENDENT_AKN_LINEAGE
+
+        tokens = INDEPENDENT_AKN_LINEAGE.component_tokens()
+        assert (
+            "lowering_engine=lowerer:lawvm.finland.he_independent_lowering.akn_structural"
+            in tokens
+        )
+        assert not any("he_branch_parser" in t for t in tokens)
 
 
 class TestCarriers:
