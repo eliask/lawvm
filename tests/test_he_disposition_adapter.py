@@ -49,6 +49,7 @@ from lawvm.finland.he_disposition_adapter import (
 from lawvm.finland.he_independent_lowering import (
     lower_xml_reference_independently,
 )
+from lawvm.tools.fi_he_ir_compare import operation_locus_key
 
 _SEC = "§"
 
@@ -229,6 +230,100 @@ class TestUniverseAccount:
             and u.disposition.reason is UnresolvedReason.CENSUS_INCOMPLETE
             for u in acc.units
         )
+
+
+# --------------------------------------------------------------------------- #
+# Task #39: keying on the FULLY-SPECIFIED OPERATION LOCUS de-poisons §137.       #
+# --------------------------------------------------------------------------- #
+
+
+def _locus_occ(side: str, local: str, action: str, target_ref: str, payload: str | None) -> Occurrence:
+    """An occurrence keyed on the REAL fully-specified operation-locus key (task #39)."""
+    return Occurrence(
+        side=side,
+        local_id=local,
+        match_key=operation_locus_key(action, target_ref),
+        action=action,
+        payload=payload,
+        raw_ref=target_ref,
+    )
+
+
+class TestOperationLocusKeyDePoisons137:
+    def test_replace_and_insert_at_one_section_no_longer_collide_both_match(self) -> None:
+        # THE REAL HE 1/2023 §137 CASE: BOTH witnesses read a `replace` of 137/1 AND an `insert`
+        # at 137/1. A target-only key collapsed them onto ONE poisoned locus (no representative on
+        # either side → no matched cell → 4 WITHIN_SOURCE_CONTRADICTION dup units). The fully-
+        # specified operation-locus key makes them two DISTINCT loci, so each matches independently.
+        ref = "9/2023/137/1"
+        source = [
+            _locus_occ("source", "s0", "replace", ref, _BODY5),
+            _locus_occ("source", "s1", "insert", ref, "uusi momentti"),
+        ]
+        reference = [
+            _locus_occ("reference", "r0", "replace", ref, _BODY5),
+            _locus_occ("reference", "r1", "insert", ref, "uusi momentti"),
+        ]
+        acc = assess_universe(
+            source, reference, resolve_matched=_rx_resolver, source_lowering_id="s", reference_lowering_id="r"
+        )
+        # Two MATCHED cells (replace-pair + insert-pair), ZERO duplicate/contradiction units.
+        classifications = sorted(u.classification for u in acc.units)
+        assert classifications == ["matched", "matched"]
+        assert not any(u.classification == "duplicate" for u in acc.units)
+        assert not any(
+            isinstance(u.disposition, Unresolved)
+            and u.disposition.reason
+            in (UnresolvedReason.WITHIN_SOURCE_CONTRADICTION, UnresolvedReason.OWNERSHIP_CONFLICT)
+            for u in acc.units
+        )
+        # The insert unit is keyed at its insertion-DESTINATION locus, distinct from the modify unit.
+        unit_ids = {u.unit_id for u in acc.units}
+        assert f"unit:{operation_locus_key('replace', ref)}" in unit_ids
+        assert f"unit:{operation_locus_key('insert', ref)}" in unit_ids
+        assert operation_locus_key("insert", ref) != operation_locus_key("replace", ref)
+        # Completeness invariant preserved: every occurrence still yields a unit (2 pairs -> 2 units).
+        assert sum(acc.lawvm_census.values()) == len(acc.units) == 2
+
+    def test_same_locus_different_action_still_within_source_contradiction(self) -> None:
+        # A GENUINE contradiction — a replace AND a repeal of the EXACT same subsection (both are
+        # modifications of the existing provision → ONE `mod` locus) — must STILL collide and type
+        # WITHIN_SOURCE_CONTRADICTION. The locus key is NOT the raw action, so this does not slip
+        # through as two distinct keys.
+        ref = "123/2020/5/2"
+        source = [
+            _locus_occ("source", "s0", "replace", ref, _BODY5),
+            _locus_occ("source", "s1", "repeal", ref, None),
+        ]
+        acc = assess_universe(
+            source, [], resolve_matched=_rx_resolver, source_lowering_id="s", reference_lowering_id="r"
+        )
+        assert {u.classification for u in acc.units} == {"duplicate"}
+        assert all(
+            isinstance(u.disposition, Unresolved)
+            and u.disposition.reason is UnresolvedReason.WITHIN_SOURCE_CONTRADICTION
+            for u in acc.units
+        )
+        assert len(acc.units) == 2
+
+    def test_same_locus_same_action_still_ownership_conflict(self) -> None:
+        # Two INSERTS at the SAME fully-specified insertion-destination (same action, same locus)
+        # stay an OWNERSHIP_CONFLICT — the finer key does not de-poison a same-action collision.
+        ref = "123/2020/5"
+        source = [
+            _locus_occ("source", "s0", "insert", ref, "uusi 5 a §"),
+            _locus_occ("source", "s1", "insert", ref, "uusi 5 a §"),
+        ]
+        acc = assess_universe(
+            source, [], resolve_matched=_rx_resolver, source_lowering_id="s", reference_lowering_id="r"
+        )
+        assert {u.classification for u in acc.units} == {"duplicate"}
+        assert all(
+            isinstance(u.disposition, Unresolved)
+            and u.disposition.reason is UnresolvedReason.OWNERSHIP_CONFLICT
+            for u in acc.units
+        )
+        assert len(acc.units) == 2
 
 
 # --------------------------------------------------------------------------- #

@@ -39,12 +39,12 @@ from lawvm.finland.he_independent_lowering import (
 )
 from lawvm.tools.fi_he_ir_compare import (
     PARSER_ID,
-    _canon_ordinal_homograph_key,
     _pdf_proposed_bodies,
     _section_label_of,
     _statute_id_of,
     _xml_proposed_bodies,
     extract_enacting_clause_spans,
+    operation_locus_key,
     partition_branch_ops,
 )
 
@@ -268,7 +268,7 @@ def lower_source_universe(
             Occurrence(
                 side="source",
                 local_id=_stable_local_id("source", op_flat.action, op_flat.target_ref, body),
-                match_key=_canon_ordinal_homograph_key(op_flat.target_ref),
+                match_key=operation_locus_key(op_flat.action, op_flat.target_ref),
                 action=op_flat.action,
                 payload=body,
                 raw_ref=op_flat.target_ref,
@@ -338,7 +338,7 @@ def lower_reference_universe(
                 local_id=_stable_local_id(
                     "reference", op_flat.action, op_flat.target_ref, body
                 ),
-                match_key=_canon_ordinal_homograph_key(op_flat.target_ref),
+                match_key=operation_locus_key(op_flat.action, op_flat.target_ref),
                 action=op_flat.action,
                 payload=body,
                 raw_ref=op_flat.target_ref,

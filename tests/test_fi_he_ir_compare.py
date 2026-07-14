@@ -43,6 +43,8 @@ from lawvm.tools.fi_he_ir_compare import (
     diff_proposed_ops,
     extract_enacting_clause_spans,
     flatten_branch_ops,
+    operation_locus_key,
+    operation_locus_kind,
     result_to_json,
 )
 
@@ -1017,6 +1019,40 @@ def test_ordinal_homograph_key_folds_I_run_to_digit_run() -> None:
     assert _canon_ordinal_homograph_key("1062/1979/luku_11/3/2") == "1062/1979/luku_11/3/2"
     assert _canon_ordinal_homograph_key("123/2020/luku_XI/5") == "123/2020/luku_XI/5"
     assert _canon_ordinal_homograph_key("123/2020/luku_5/10") == "123/2020/luku_5/10"
+
+
+def test_operation_locus_kind_is_two_valued_insert_vs_modify() -> None:
+    # An insert addresses an INSERTION-DESTINATION locus; every other verb modifies the existing
+    # provision at its address, so ALL modifications share one `mod` kind (task #39).
+    assert operation_locus_kind("insert") == "ins"
+    for mod in ("replace", "repeal", "text_replace", "relabel", "move", "commencement", "expiry"):
+        assert operation_locus_kind(mod) == "mod"
+
+
+def test_operation_locus_key_splits_insert_from_modification_at_one_address() -> None:
+    # THE §137 DEFECT: a target-only key collapsed a replace of 137/1 and an insert at 137/1 onto
+    # ONE key. The fully-specified operation-locus key keeps them DISTINCT — an insertion at a
+    # destination is a different locus than a modification of the existing provision at that address.
+    ref = "9/2023/137/1"
+    replace_key = operation_locus_key("replace", ref)
+    insert_key = operation_locus_key("insert", ref)
+    assert replace_key != insert_key
+    # A MODIFICATION key is the BARE canonical target_ref — byte-identical to the pre-#39 key, so
+    # every already-unique modification locus (and thus every frozen RX cell) is unchanged.
+    assert replace_key == _canon_ordinal_homograph_key(ref) == ref
+    # The ordinal-homograph fold still applies INSIDE the locus key (matching-layer normalization).
+    assert operation_locus_key("replace", "180/1958/II") == "180/1958/11"
+
+
+def test_operation_locus_key_still_collides_genuine_same_locus_modifications() -> None:
+    # Do NOT merely append the action: a genuine replace-vs-repeal conflict at ONE existing
+    # provision must STILL collide (both are modifications → one `mod` locus), so the census still
+    # types it a WITHIN_SOURCE_CONTRADICTION rather than letting it slip through as two keys.
+    ref = "123/2020/5/2"
+    assert operation_locus_key("replace", ref) == operation_locus_key("repeal", ref)
+    assert operation_locus_key("replace", ref) == operation_locus_key("relabel", ref)
+    # Two inserts at the SAME destination also still collide (same key → OWNERSHIP_CONFLICT).
+    assert operation_locus_key("insert", ref) == operation_locus_key("insert", ref)
 
 
 def test_diff_homograph_chapter_pairs_are_one_matched_op() -> None:

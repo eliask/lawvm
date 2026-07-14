@@ -1254,6 +1254,59 @@ def _canon_ordinal_homograph_key(target_ref: str) -> str:
     return "/".join(out)
 
 
+#: The verbs that address an INSERTION-DESTINATION locus (an op that CREATES new structure AT a
+#: position) rather than MODIFYING the existing provision at an address. Kept a closed set (only
+#: ``insert`` today) so the locus KIND is a principled two-valued distinction, never the raw verb.
+_INSERTION_DESTINATION_ACTIONS: frozenset[str] = frozenset({"insert"})
+
+
+def operation_locus_kind(action: str) -> str:
+    """The LOCUS KIND an op verb addresses: ``ins`` (insertion-destination) vs ``mod`` (modify existing).
+
+    An ``insert`` CREATES new structure AT a destination — its ``target_provision_ref`` is the
+    insertion DESTINATION, a structural position DISTINCT from the existing provision at the same
+    textual address. Every other verb (replace / repeal / text_replace / relabel / move / ...)
+    MODIFIES the existing provision at its address, so all modifications of ONE existing provision
+    share ONE ``mod`` kind — a genuine replace-vs-repeal conflict at that provision still collides
+    into a single locus (a real ``WITHIN_SOURCE_CONTRADICTION``). This is a two-valued KIND derived
+    from the verb's structural semantics, NOT the raw verb string appended to the key.
+    """
+    return "ins" if action in _INSERTION_DESTINATION_ACTIONS else "mod"
+
+
+#: The marker appended to a fully-specified locus key for an INSERTION-DESTINATION op. A
+#: MODIFICATION op keeps the BARE canonical ``target_ref`` as its key (so a modification locus key —
+#: and the RX-cell loci derived from it — is byte-identical to the pre-#39 target-only key), while an
+#: insertion-destination op is annotated to split it off the existing provision at the same address.
+#: ``~`` never appears in a ``target_provision_ref`` (statute-id / chapter / section / momentti /
+#: kohta tokens are alphanumerics + ``/`` + ``_``), so the marker cannot collide with a real segment.
+_INSERTION_DESTINATION_LOCUS_MARKER: str = "~insert-destination"
+
+
+def operation_locus_key(action: str, target_ref: str) -> str:
+    """The FULLY-SPECIFIED operation-locus key an op-occurrence is matched/grouped on (task #39).
+
+    The finest fully-specified structural position the lowering produces on each side's OWN reading:
+    the ``target_provision_ref`` (statute id + chapter + section + subsection/momentti + point/kohta,
+    canonicalized through :func:`_canon_ordinal_homograph_key` for the capital-``I``/digit-``1``
+    ordinal glyph homograph) PLUS, for an INSERTION-DESTINATION op ONLY, an appended marker so an
+    INSERTION at a destination is a DIFFERENT locus than a MODIFICATION of the existing provision at
+    the same textual address (the real HE 1/2023 §137 case: ``replace`` of 137/1 vs ``insert`` at
+    137/1 are two distinct operations at two distinct loci, wrongly collapsed by a target-only key).
+
+    A MODIFICATION op's key is the BARE canonical ``target_ref`` — byte-identical to the pre-#39
+    target-only key — so every already-unique modification locus (and thus every frozen RX cell) is
+    unchanged. Applied IDENTICALLY to both witnesses, each computed from that side's own reading — it
+    never consults the other side's value. Only GENUINELY-incompatible operations at the SAME fully-
+    specified locus (e.g. a replace and a repeal of the exact same subsection — both modifications)
+    still collide; distinct operations at distinct loci no longer poison one another.
+    """
+    base = _canon_ordinal_homograph_key(target_ref)
+    if operation_locus_kind(action) == "ins":
+        return f"{base}{_INSERTION_DESTINATION_LOCUS_MARKER}"
+    return base
+
+
 def diff_proposed_ops(
     xml_ops: tuple[HEFlatOp, ...], pdf_ops: tuple[HEFlatOp, ...]
 ) -> tuple[OpDivergence, ...]:
