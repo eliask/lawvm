@@ -297,11 +297,15 @@ def _pdf_page(clause: str, body5: str) -> str:
 
 _BODY5 = "Viidennen pykälän uusi teksti riittävän pitkänä vertailua varten tässä kohdassa."
 _PURE_REPLACE = f"Eduskunnan päätöksen mukaisesti muutetaan testilain (123/2020) 5 {_SEC} seuraavasti:"
-# A MIXED-verb bill: the shared parser lowers it (and can call it exact), but the independent
-# lowerer refuses it — the guard-liveness fixture.
-_MIXED = (
+# A coordinated clause whose §5 is claimed by BOTH the replace AND the insert span: the shared
+# parser lowers it (and can call it exact), but the independent lowerer REFUSES it as a typed
+# ``ambiguous_span_segmentation`` residual — a DURABLE guard-liveness fixture (ambiguity is a
+# permanent residual, not something a grammar expansion "fixes"). NOTE: a plain mixed-verb bill is
+# no longer such a fixture — task #40 taught the independent lowerer to SEGMENT it into verb-governed
+# spans and lower each, so a mixed-verb §5 whose body is present now DOES promote independently.
+_AMBIGUOUS_SPAN = (
     f"Eduskunnan päätöksen mukaisesti muutetaan testilain (123/2020) 5 {_SEC} "
-    f"sekä lisätään uusi 7 {_SEC} seuraavasti:"
+    f"ja lisätään 5 {_SEC}:ään uusi 4 momentti seuraavasti:"
 )
 
 
@@ -329,16 +333,18 @@ class TestIndependentPromotionViaCompareHe:
 
     def test_guard_liveness_shared_exact_alone_does_not_promote(self) -> None:
         """The KEY guard: a shared-parser EXACT unit whose reference the independent path cannot
-        lower (a mixed-verb bill) does NOT promote — shared agreement ALONE is not enough."""
+        lower (here §5 is genuinely AMBIGUOUS — claimed by both the replace and the insert span)
+        does NOT promote — shared agreement ALONE is not enough."""
         from lawvm.tools.fi_he_ir_compare import compare_he
 
-        xml = _modern_he_xml(_MIXED, {"5": f"5 {_SEC} {_BODY5}"})
+        xml = _modern_he_xml(_AMBIGUOUS_SPAN, {"5": f"5 {_SEC} {_BODY5}"})
         r = compare_he(
-            xml, _pdf_page(_MIXED, _BODY5), he_year=2020, he_number=99, independent=True
+            xml, _pdf_page(_AMBIGUOUS_SPAN, _BODY5), he_year=2020, he_number=99, independent=True
         )
         # The shared op-5 payload is exact (a shared reference_exact-under-parser)...
         assert r.counts.get("payload_mismatch", 0) == 0
-        # ...yet NOTHING promotes to independent ReferenceExact (the independent path is withheld).
+        # ...yet NOTHING promotes to independent ReferenceExact (the independent path is withheld
+        # because §5's governing verb is ambiguous — a typed ambiguous_span_segmentation residual).
         assert r.independent_exact == 0
         assert r.independent_path_unavailable >= 1
 

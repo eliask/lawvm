@@ -24,14 +24,26 @@ shared parser.
 
 SCOPE (a deliberate clean vertical slice — there is NO requirement that all 578 promote)
 ----------------------------------------------------------------------------------------
-Only the unambiguous ``replace`` / ``insert`` / ``repeal`` slice is lowered:
+The unambiguous ``replace`` / ``insert`` / ``repeal`` slice is lowered, INCLUDING coordinated
+multi-verb enacting clauses (task #40):
 
-  * a bill whose ``enactingClause`` carries EXACTLY ONE governing verb
-    (``muutetaan`` → replace, ``lisätään`` → insert, ``kumotaan`` → repeal); a mixed-verb or
-    verbless clause → typed residual for the whole bill;
-  * replace / insert ops are lowered ONE PER ``statuteProvisionsWrapper`` section (the section
-    header gives the label, the section body the payload); repeal ops from the clause's own
-    ``N §`` provision list (no body);
+  * an ``enactingClause`` is segmented into VERB-GOVERNED SPANS — each span is one governing verb
+    (``muutetaan`` → replace, ``lisätään`` → insert, ``kumotaan`` → repeal) plus the target-list
+    text between that verb and the next verb (or the "… seuraavasti:" terminator). Finnish
+    coordination ("ja" / ",") between the verbs and inside a target list is respected purely by
+    verb POSITION; a clause "muutetaan A:n 5 § … ja lisätään A:han uusi 6 § …" yields BOTH an
+    independent ``replace §5`` and an independent ``insert §6``. A verbless clause → typed residual.
+  * replace / insert ops are lowered ONE PER ``statuteProvisionsWrapper`` section. Each section's
+    header gives its label and its body the payload; the section is associated to the ACTION that
+    governs it. When every replace/insert span shares ONE action (a lone ``muutetaan``, or several
+    same-action clauses) that action governs every wrapper section unconditionally (the target list
+    may abbreviate — this is exactly the pre-#40 single-verb behaviour); when the spans carry BOTH
+    replace AND insert the section is governed by the action whose span's own ``N §`` target list
+    names that label. A section named by ZERO spans (``unclaimed_section``), by spans of BOTH
+    actions (``ambiguous_span_segmentation``), or a span target that no wrapper section satisfies
+    (``span_target_unresolved``) → a typed residual, NEVER a silent drop and NEVER a shared-parser
+    fallback.
+  * repeal ops come from each ``kumotaan`` span's own ``N §`` provision list (no body).
   * a duplicate target within a bill → both dropped as a typed residual.
 
 The promotion itself (:func:`independent_promotion`) reuses the EXISTING inert-fold quotient
@@ -108,7 +120,11 @@ _AKN_NS = "http://docs.oasis-open.org/legaldocml/ns/akn/3.0"
 #: hand-bumped behaviour version, so a genuine behaviour change re-keys the independence claim
 #: (the same discipline as the shared parser's ``PARSER_ID``). It is DISTINCT from the shared
 #: ``PARSER_ID`` by construction — that distinctness is what makes the two paths independent.
-_LOWERING_BEHAVIOR_VERSION = 1
+# b2 (task #40): the enacting clause is segmented into VERB-GOVERNED SPANS and each span lowered
+# independently, so a coordinated multi-verb clause yields one op per verb-governed target instead
+# of a whole-bill residual. A genuine grammar-behaviour change, hence the bump — the independence
+# identity honestly re-keys and any promotion under the new grammar carries the new id.
+_LOWERING_BEHAVIOR_VERSION = 2
 LOWERING_ID = (
     f"lawvm.finland.he_independent_lowering.akn_structural@b{_LOWERING_BEHAVIOR_VERSION}"
 )
@@ -203,10 +219,11 @@ class ExecutableHEOp:
 class LoweringResidual:
     """A construction the independent lowerer would NOT lower — typed, never a fallback.
 
-    ``code`` is the machine reason (``mixed_or_no_verb`` / ``no_governing_cite`` /
+    ``code`` is the machine reason (``no_governing_verb`` / ``no_governing_cite`` /
     ``unparsable_section_header`` / ``no_repeal_targets`` / ``duplicate_target`` /
-    ``no_modern_enacting_clause`` / ``xml_parse_error``); ``source_span`` the AKN span;
-    ``detail`` a human note.
+    ``unclaimed_section`` / ``ambiguous_span_segmentation`` / ``span_target_unresolved`` /
+    ``no_wrapper_sections`` / ``no_modern_enacting_clause`` / ``xml_parse_error``);
+    ``source_span`` the AKN span; ``detail`` a human note.
     """
 
     code: str
@@ -234,8 +251,9 @@ class LoweringResult:
 # The independent AKN grammar (this module's OWN regexes — no shared helper).   #
 # --------------------------------------------------------------------------- #
 
-#: Single governing verbs (present tense, enacting form). Each maps to one action; a clause
-#: with >1 distinct verb (a "muutetaan … sekä lisätään …" mixed bill) is a typed residual.
+#: Governing verbs (present tense, enacting form). Each maps to one action. A coordinated clause
+#: ("muutetaan … ja lisätään …") is segmented into ONE VERB-GOVERNED SPAN per verb occurrence and
+#: each span lowered independently (task #40) — no longer a whole-bill residual.
 _VERB_REPLACE_RE = re.compile(r"\bmuutetaan\b", re.IGNORECASE)
 _VERB_INSERT_RE = re.compile(r"\blis[aä]t[aä]{1,2}n\b", re.IGNORECASE)
 _VERB_REPEAL_RE = re.compile(r"\bkumotaan\b", re.IGNORECASE)
@@ -299,22 +317,76 @@ def _governing_statute_id(clause_text: str) -> str:
     return f"{m.group(1)}/{m.group(2)}" if m is not None else ""
 
 
-def _single_governing_verb(clause_text: str) -> Optional[str]:
-    """The one governing action of ``clause_text``, or ``None`` if zero or mixed verbs.
+@dataclass(frozen=True, slots=True)
+class _VerbSpan:
+    """One VERB-GOVERNED SPAN of a coordinated enacting clause (task #40, module-internal).
 
-    Only the operative part (up to "… seuraavasti:") is scanned so a body phrase after the
-    terminator cannot add a phantom verb.
+    ``action`` is the span's verb (replace / insert / repeal); ``target_labels`` the ordered,
+    de-duplicated whole-section labels its own ``N §`` target list names (this module's OWN
+    :data:`_PROVISION_LABEL_RE`, never a shared recognizer); ``text`` the span's raw target-list
+    text (for residual detail).
+    """
+
+    action: str
+    target_labels: tuple[str, ...]
+    text: str
+
+
+#: The governing verbs paired with their action, scanned to SEGMENT an operative part into spans.
+_VERB_ACTIONS: tuple[tuple[re.Pattern[str], str], ...] = (
+    (_VERB_REPLACE_RE, "replace"),
+    (_VERB_INSERT_RE, "insert"),
+    (_VERB_REPEAL_RE, "repeal"),
+)
+
+
+def _section_labels(text: str) -> tuple[str, ...]:
+    """Ordered, de-duplicated whole-section labels named by the ``N §`` refs in ``text``.
+
+    This module's OWN :data:`_PROVISION_LABEL_RE` — a "N §" (optionally "N a §") reader; a finer
+    reference ("67 §:n 1 momentti") contributes only its SECTION label ("67"), which is exactly the
+    granularity the whole-section slice associates on.
+    """
+    seen: set[str] = set()
+    out: list[str] = []
+    for m in _PROVISION_LABEL_RE.finditer(text):
+        label = _canon_section_label(m.group(1), m.group(2))
+        if label not in seen:
+            seen.add(label)
+            out.append(label)
+    return tuple(out)
+
+
+def _segment_verb_spans(clause_text: str) -> list[_VerbSpan]:
+    """Segment the OPERATIVE part of ``clause_text`` into one span per governing-verb occurrence.
+
+    The operative part is the text before the "… seuraavasti:" terminator. Each governing verb
+    (present-tense enacting form; scanned over the WHOLE operative part in textual ORDER, so Finnish
+    coordination "ja" / "," between verbs is honoured purely by verb POSITION) opens a span whose
+    target-list text runs to the next verb (or the end of the operative part). A verbless operative
+    part → an EMPTY list (a typed ``no_governing_verb`` residual upstream).
+
+    The verb scan is NOT truncated at an amendment-history marker: a second coordinated verb can and
+    does follow the first span's provenance clause (e.g. "muutetaan A:n 5 §, sellaisina kuin … , ja
+    lisätään uusi 6 §"), and truncating would swallow the ``lisätään`` span. A prior-amending-act
+    reference inside a "sellaisena/sellaisina kuin …" clause is written "laissa N/Y" (a statute id,
+    no ``§``) so it contributes NO section label to :func:`_section_labels`; the section numbers a
+    history clause does repeat are the span's OWN targets, so including them never mis-claims.
     """
     term = _TERMINATOR_RE.search(clause_text)
     operative = clause_text[: term.start()] if term is not None else clause_text
-    present: list[str] = []
-    if _VERB_REPLACE_RE.search(operative):
-        present.append("replace")
-    if _VERB_INSERT_RE.search(operative):
-        present.append("insert")
-    if _VERB_REPEAL_RE.search(operative):
-        present.append("repeal")
-    return present[0] if len(present) == 1 else None
+
+    hits: list[tuple[int, int, str]] = []
+    for pattern, action in _VERB_ACTIONS:
+        for m in pattern.finditer(operative):
+            hits.append((m.start(), m.end(), action))
+    hits.sort()
+    spans: list[_VerbSpan] = []
+    for i, (_start, end, action) in enumerate(hits):
+        nxt = hits[i + 1][0] if i + 1 < len(hits) else len(operative)
+        text = operative[end:nxt]
+        spans.append(_VerbSpan(action, _section_labels(text), text.strip()))
+    return spans
 
 
 def _wrapper_of(bill: etree._Element) -> Optional[etree._Element]:
@@ -324,61 +396,136 @@ def _wrapper_of(bill: etree._Element) -> Optional[etree._Element]:
     return None
 
 
-def _lower_replace_insert(
-    action: str, statute_id: str, wrapper: Optional[etree._Element], span: str
-) -> tuple[list[ExecutableHEOp], list[LoweringResidual]]:
-    ops: list[ExecutableHEOp] = []
-    residuals: list[LoweringResidual] = []
+def _wrapper_sections(
+    wrapper: Optional[etree._Element],
+) -> list[tuple[str, str, str]]:
+    """Parsed ``(label, payload, span)`` for each ``<section>`` body, plus header-parse residuals.
+
+    Returns the parsed rows; an unparsable header row carries an empty ``label`` and its text as
+    ``payload`` so the caller can type an ``unparsable_section_header`` residual.
+    """
+    rows: list[tuple[str, str, str]] = []
     if wrapper is None:
-        residuals.append(LoweringResidual("no_wrapper_sections", span, f"{action}: no bodies"))
-        return ops, residuals
+        return rows
     for sec in wrapper:
         if _localname(sec) != "section":
             continue
         text = _norm_text(sec)
+        span = sec.attrib.get("eId", "") or ""
         hm = _SECTION_HEADER_RE.match(text)
         if hm is None:
-            residuals.append(
-                LoweringResidual("unparsable_section_header", span, text[:80])
-            )
+            rows.append(("", text[:80], span))
             continue
         label = _canon_section_label(hm.group(1), hm.group(2))
-        payload = text[hm.end():].strip()
+        rows.append((label, text[hm.end():].strip(), span))
+    return rows
+
+
+def _lower_wrapper_spans(
+    ris_spans: list[_VerbSpan],
+    statute_id: str,
+    wrapper: Optional[etree._Element],
+    span: str,
+) -> tuple[list[ExecutableHEOp], list[LoweringResidual]]:
+    """Associate each ``statuteProvisionsWrapper`` section body to the replace/insert ACTION that
+    governs it, and lower it under that action (task #40).
+
+    The op tuple needs only ``(action, target, payload)``, so a section's association turns purely on
+    WHICH ACTION (replace vs insert) governs it — the span object beyond its action is irrelevant.
+
+      * When every replace/insert span shares ONE action (a lone ``muutetaan``, or several
+        coordinated ``muutetaan`` clauses, etc.), that action governs EVERY wrapper section
+        unconditionally — the operative target list may abbreviate. This preserves the pre-#40
+        single-verb behaviour EXACTLY (the section labels are not consulted; there is no ambiguity).
+      * When the replace/insert spans carry BOTH actions (a "muutetaan … ja lisätään …" clause), a
+        section is governed by the action whose span's own ``N §`` target list names its label. A
+        section named by ZERO spans → ``unclaimed_section``; named by spans of BOTH actions →
+        ``ambiguous_span_segmentation``; and a span target label no wrapper section satisfies →
+        ``span_target_unresolved``. Every ambiguity is a typed residual, never a silent drop.
+    """
+    ops: list[ExecutableHEOp] = []
+    residuals: list[LoweringResidual] = []
+    if not ris_spans:
+        return ops, residuals
+    if wrapper is None:
+        residuals.append(
+            LoweringResidual("no_wrapper_sections", span, "replace/insert: no bodies")
+        )
+        return ops, residuals
+
+    distinct_actions = {sp.action for sp in ris_spans}
+    sole_action = next(iter(distinct_actions)) if len(distinct_actions) == 1 else None
+    wrapper_labels: set[str] = set()
+    for label, payload, sec_span in _wrapper_sections(wrapper):
+        if not label:
+            residuals.append(LoweringResidual("unparsable_section_header", span, payload))
+            continue
+        wrapper_labels.add(label)
+        if sole_action is not None:
+            action = sole_action
+        else:
+            claiming = {sp.action for sp in ris_spans if label in sp.target_labels}
+            if not claiming:
+                residuals.append(
+                    LoweringResidual("unclaimed_section", sec_span or span, label)
+                )
+                continue
+            if len(claiming) > 1:
+                residuals.append(
+                    LoweringResidual(
+                        "ambiguous_span_segmentation",
+                        sec_span or span,
+                        f"{label} claimed by {{{', '.join(sorted(claiming))}}}",
+                    )
+                )
+                continue
+            action = next(iter(claiming))
         ops.append(
             ExecutableHEOp(
                 action=action,
                 target=legal_address_for(statute_id, label),
                 payload=payload,
-                source_span=sec.attrib.get("eId", "") or span,
+                source_span=sec_span or span,
             )
         )
+
+    # A span target no wrapper section satisfies is a structural incompleteness — typed, not
+    # dropped. Only checked when the actions are genuinely mixed; a single-action verb list governs
+    # the whole wrapper regardless of what its target list happened to enumerate (pre-#40 behaviour).
+    if sole_action is None:
+        for sp in ris_spans:
+            for label in sp.target_labels:
+                if label not in wrapper_labels:
+                    residuals.append(
+                        LoweringResidual(
+                            "span_target_unresolved", span, f"{sp.action} {label}: no body"
+                        )
+                    )
     return ops, residuals
 
 
-def _lower_repeal(
-    statute_id: str, clause_text: str, span: str
+def _lower_repeal_span(
+    sp: _VerbSpan, statute_id: str, span: str
 ) -> tuple[list[ExecutableHEOp], list[LoweringResidual]]:
-    ops: list[ExecutableHEOp] = []
-    hist = _HISTORY_MARKER_RE.search(clause_text)
-    term = _TERMINATOR_RE.search(clause_text)
-    ends = [e.start() for e in (hist, term) if e is not None]
-    limit = min(ends) if ends else len(clause_text)
-    seen: set[str] = set()
-    for m in _PROVISION_LABEL_RE.finditer(clause_text, 0, limit):
-        label = _canon_section_label(m.group(1), m.group(2))
-        if label in seen:
-            continue
-        seen.add(label)
-        ops.append(
-            ExecutableHEOp(
-                action="repeal",
-                target=legal_address_for(statute_id, label),
-                payload=None,
-                source_span=span,
-            )
+    """Lower one ``kumotaan`` span into a repeal op per whole-section target (no body).
+
+    Repeal targets are read DIRECTLY from the span text (no body wrapper), so — mirroring the pre-#40
+    repeal discipline — the span text is trimmed at any amendment-history marker first, lest a prior
+    amending act's ``N §`` be mistaken for a repeal target.
+    """
+    hist = _HISTORY_MARKER_RE.search(sp.text)
+    target_text = sp.text[: hist.start()] if hist is not None else sp.text
+    ops: list[ExecutableHEOp] = [
+        ExecutableHEOp(
+            action="repeal",
+            target=legal_address_for(statute_id, label),
+            payload=None,
+            source_span=span,
         )
+        for label in _section_labels(target_text)
+    ]
     if not ops:
-        return ops, [LoweringResidual("no_repeal_targets", span, clause_text[:80])]
+        return ops, [LoweringResidual("no_repeal_targets", span, sp.text[:80])]
     return ops, []
 
 
@@ -386,8 +533,9 @@ def lower_xml_reference_independently(xml_bytes: bytes) -> LoweringResult:
     """Lower an HE's XML/AKN reference into executable ops INDEPENDENTLY (see the module docstring).
 
     Parses the modern bills / bill / enactingClause + statuteProvisionsWrapper structure with
-    this module's own grammar — never ``he_branch_parser``. Unsupported constructions are typed
-    residuals, never a shared-parser fallback.
+    this module's own grammar — never ``he_branch_parser``. A coordinated multi-verb clause is
+    segmented into verb-governed spans and each span lowered independently (task #40). Unsupported
+    or ambiguous constructions are typed residuals, never a shared-parser fallback.
     """
     try:
         root = parse_corpus_xml(xml_bytes)
@@ -412,10 +560,10 @@ def lower_xml_reference_independently(xml_bytes: bytes) -> LoweringResult:
         bill = ec.getparent()
         span = (bill.attrib.get("eId", "") if bill is not None else "") or "enactingClause"
         clause_text = _norm_text(ec)
-        action = _single_governing_verb(clause_text)
-        if action is None:
+        spans = _segment_verb_spans(clause_text)
+        if not spans:
             residuals.append(
-                LoweringResidual("mixed_or_no_verb", span, clause_text[:120])
+                LoweringResidual("no_governing_verb", span, clause_text[:120])
             )
             continue
         statute_id = _governing_statute_id(clause_text)
@@ -425,12 +573,15 @@ def lower_xml_reference_independently(xml_bytes: bytes) -> LoweringResult:
             )
             continue
         wrapper = _wrapper_of(bill) if bill is not None else None
-        if action in ("replace", "insert"):
-            ops, res = _lower_replace_insert(action, statute_id, wrapper, span)
-        else:
-            ops, res = _lower_repeal(statute_id, clause_text, span)
+        ris_spans = [sp for sp in spans if sp.action in ("replace", "insert")]
+        ops, res = _lower_wrapper_spans(ris_spans, statute_id, wrapper, span)
         all_ops.extend(ops)
         residuals.extend(res)
+        for sp in spans:
+            if sp.action == "repeal":
+                r_ops, r_res = _lower_repeal_span(sp, statute_id, span)
+                all_ops.extend(r_ops)
+                residuals.extend(r_res)
 
     # Duplicate targets within the document are ambiguous — drop ALL colliding ops (a typed
     # residual each), never silently first-wins a duplicate into a promotion.
