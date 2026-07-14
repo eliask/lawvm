@@ -2,13 +2,13 @@
   "_doc": "Monotone module-role baseline. The `dead` and `test_only_live` sets may only SHRINK: a module born dead must be wired or deleted, never added to the population. The `replay_exercised` map is a SNAPSHOT: a module flipping replay-exercised status (either direction) fails the ratchet until re-baselined. Regenerate with `uv run python scripts/inventory_module_roles.py --update-baseline` after legitimately retiring (deleting) a dead/test-only module, wiring it to a production consumer, or refreshing the replay-coverage snapshot (tests/data/replay_coverage_snapshot.json — see its provenance.refresh_command).",
   "counts": {
     "dead": 86,
-    "live": 1230,
+    "live": 1236,
     "test_only_live": 29
   },
   "replay_counts": {
     "exercised": 170,
-    "cold": 283,
-    "in_scope": 453
+    "cold": 286,
+    "in_scope": 456
   },
   "dead": [
     "lawvm.core.claim_assumption_binding",
@@ -344,6 +344,9 @@
     "lawvm.finland.sparse_slot_certificate_projector",
     "lawvm.finland.sparse_tail_claims",
     "lawvm.finland.spec_ledger_adapter",
+    "lawvm.finland.statute_disposition_adapter",
+    "lawvm.finland.statute_pdf_source_lowering",
+    "lawvm.finland.statute_seqA_slice",
     "lawvm.finland.strict_profile",
     "lawvm.finland.strict_report_evidence_projector",
     "lawvm.finland.strict_report_proof_projector",
@@ -822,7 +825,10 @@
     "lawvm.finland.spec_ledger_adapter": false,
     "lawvm.finland.standalone_targets": true,
     "lawvm.finland.statute": true,
+    "lawvm.finland.statute_disposition_adapter": false,
     "lawvm.finland.statute_id": true,
+    "lawvm.finland.statute_pdf_source_lowering": false,
+    "lawvm.finland.statute_seqA_slice": false,
     "lawvm.finland.strict_profile": false,
     "lawvm.finland.strict_report_evidence_projector": false,
     "lawvm.finland.strict_report_proof_projector": false,

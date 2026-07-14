@@ -9761,6 +9761,35 @@ examples (-j selects jurisdiction, default fi; Finnish IDs unless shown as ukpga
     )
 
 
+    # --- fi-statute-ir-census ---
+    statute_census_p = sub.add_parser(
+        "fi-statute-ir-census",
+        help="Sequence-A universal STATUTE IR-equivalence census (independent PDF↔XML section lane)",
+        description=(
+            "Iterate the FROZEN, pre-declared statute slice manifest "
+            "(lawvm.finland.statute_seqA_slice: statutes with BOTH an opendata full-text PDF and an "
+            "sd original XML), run the INDEPENDENT PDF↔XML section assessment on EVERY statute "
+            "(pdfium text-layer spine source vs lxml XML reference — disjoint engine lineages), "
+            "verify EVERY section-unit (universal), and aggregate the FULL disposition census. The "
+            "headline is the census (R / C=0 / U by reason), never an RX percentage; the "
+            "reliance-grade REFERENCE_EXACT count is a discovered residual reported inside it. This "
+            "is a PILOT slice of the statute corpus (the farchive holds statute XML at scale but "
+            "almost no full-text statute PDFs)."
+        ),
+    )
+    statute_census_p.add_argument(
+        "--farchive", default=None,
+        help="finlex farchive path (default: data/finlex.farchive)",
+    )
+    statute_census_p.add_argument(
+        "--emit-dir", default=None,
+        help='',
+    )
+    statute_census_p.add_argument(
+        "--json", action="store_true", help="emit the aggregate census as JSON instead of the headline"
+    )
+
+
     # --- fi-parse-attachments ---
     parse_att_p = sub.add_parser(
         "fi-parse-attachments",
@@ -15179,6 +15208,12 @@ def _main_impl() -> None:
         from lawvm.tools.fi_he_op_census import main as fi_he_op_census_main
 
         fi_he_op_census_main(args)
+
+
+    elif args.command == "fi-statute-ir-census":
+        from lawvm.tools.fi_statute_ir_census import main as fi_statute_ir_census_main
+
+        fi_statute_ir_census_main(args)
 
 
     elif args.command == "fi-parse-attachments":

@@ -305,6 +305,16 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         # no lawvm import), and assert all-validate / DF-re-derived-census-equality / exactly-44-RX-
         
         "test_seqA_cross_repo_universal.py",
+        # #48 Sequence-A UNIVERSAL STATUTE IR-equivalence census over a FROZEN statute slice: the
+        # INDEPENDENT PDF↔XML section lane (pdfium spine source vs lxml XML reference — disjoint
+        # lineages), frozen census + occurrence conservation + the source-lowerer independence
+        # firewall (skips cleanly if the farchive is absent; marked slow).
+        "test_seqA_statute_ir_census.py",
+        # #48 Sequence-A UNIVERSAL cross-repo STATUTE validation harness: emit every statute bundle,
+        
+        # assert all-validate / DF-census-equality / exactly-the-discovered-RX certified (RX=0 for the
+        
+        "test_seqA_statute_cross_repo_universal.py",
         # Derived-IR store: content-addressed cache of LawVM IR parsed from PDFs.
         "test_fi_parsed_store.py",
         # Bulk parse driver: bounded per-PDF concurrency + struct/flat lane routing.
@@ -1691,6 +1701,13 @@ TOOL_SOURCE_SHARD_GROUPS: dict[tuple[str, ...], tuple[str, ...]] = {
         # Sequence-A (#41) UNIVERSAL cross-repo census publish gate: rerun the frozen cohort,
         
         # subprocess, no lawvm import), and publish the universal disposition census artifact.
+        # Sequence-A (#48) universal STATUTE IR-equivalence disposition census: iterate the frozen
+        # statute slice manifest (lawvm.finland.statute_seqA_slice), assess EVERY statute's sections
+        # over the INDEPENDENT PDF↔XML lane, aggregate the full census, re-prove every RX cell.
+        "src/lawvm/tools/fi_statute_ir_census.py",
+        # Sequence-A (#48) UNIVERSAL cross-repo STATUTE census publish gate: rerun the frozen statute
+        
+        # (read-only subprocess, no lawvm import), and publish the disposition census artifact.
         # HE op-equivalence DECLARED spec + masking measurement (P3.2): the content-
         # addressed HEOpEquivalenceSpec descriptor and the nearest-wrong material-mutant
         # battery that MEASURES the shared-parser equivalence's false-accept rate.
