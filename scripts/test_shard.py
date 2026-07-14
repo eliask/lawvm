@@ -291,6 +291,10 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         
         # tests/fixtures/he_assessment_bundle_golden.json (the cross-repo validation consumes it).
         "test_he_assessment_bundle_golden.py",
+        # #25 Integration-M1 PRODUCER run on ONE real born-digital HE (HE 1/2023) from the
+        # farchive: production reader → assess → honest disposition census + poisoned-reference
+        # invariance + independent re-enumeration cross-check (skips cleanly if farchive absent).
+        "test_integration_m1_real_he.py",
         # Derived-IR store: content-addressed cache of LawVM IR parsed from PDFs.
         "test_fi_parsed_store.py",
         # Bulk parse driver: bounded per-PDF concurrency + struct/flat lane routing.

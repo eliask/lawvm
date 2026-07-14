@@ -9704,9 +9704,28 @@ examples (-j selects jurisdiction, default fi; Finnish IDs unless shown as ukpga
             ''
         ),
     )
-    he_assess_p.add_argument("--xml", required=True, help="trusted HE XML reference path")
+    # File mode: pre-extracted XML reference + PDF reading-text files.
+    he_assess_p.add_argument("--xml", default=None, help="trusted HE XML reference path (file mode)")
     he_assess_p.add_argument(
-        "--reading-text", required=True, help="PDF source reading-text (pdfium text layer) path"
+        "--reading-text", default=None,
+        help="PDF source reading-text (pdfium text layer) path (file mode)",
+    )
+    # Farchive mode: read PDF + XML by locator from the farchive and run the PRODUCTION reader.
+    # This is the real-data re-emit path an integrator uses to reproduce the SAME bundle bytes
+    
+    he_assess_p.add_argument(
+        "--farchive", default=None,
+        help="HE farchive path (farchive mode; reads PDF+XML by locator, runs the production reader)",
+    )
+    he_assess_p.add_argument(
+        "--pdf-locator", default=None, help="HE main.pdf locator inside --farchive (farchive mode)"
+    )
+    he_assess_p.add_argument(
+        "--xml-locator", default=None, help="HE main.xml locator inside --farchive (farchive mode)"
+    )
+    he_assess_p.add_argument(
+        "--out", default=None,
+        help='',
     )
     he_assess_p.add_argument("--he-year", required=True, type=int, help="HE year (vp)")
     he_assess_p.add_argument("--he-number", required=True, type=int, help="HE number")
