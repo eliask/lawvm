@@ -91,13 +91,23 @@ def assess_slice(
     *,
     emit_dir: Optional[Path] = None,
     verify_rx: bool = True,
+    members: Optional[tuple[tuple[int, int], ...]] = None,
 ) -> SliceCensus:
-    """Run the universal Sequence-A statute census over the frozen slice and aggregate every unit."""
+    """Run the universal Sequence-A statute census over a slice and aggregate every unit.
+
+    ``members`` defaults to the FROZEN pilot manifest (:func:`slice_mod.slice_members`); pass an
+    explicit ``(year, number)`` tuple (e.g. the acquired sample re-derived from a dedicated
+    acquisition farchive by the same objective locator criterion) to census a different slice with
+    the identical pairing / lowering / resolution machinery. The pairing criterion is unchanged —
+    every member must carry BOTH witnesses under the census locators in ``farchive_path``.
+    """
     from lawvm.tools.fi_he_ir_compare import _pdfium_text_layer
 
     from farchive import Farchive
 
-    census = SliceCensus(statutes=slice_mod.slice_members())
+    census = SliceCensus(
+        statutes=slice_mod.slice_members() if members is None else tuple(members)
+    )
     if emit_dir is not None:
         emit_dir.mkdir(parents=True, exist_ok=True)
 

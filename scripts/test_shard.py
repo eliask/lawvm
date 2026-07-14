@@ -315,6 +315,11 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         # assert all-validate / DF-census-equality / exactly-the-discovered-RX certified (RX=0 for the
         
         "test_seqA_statute_cross_repo_universal.py",
+        # #51 statute-PDF ACQUISITION tool: pure-logic (seed-frozen reproducible sampling over the
+        # full universe, %PDF guard, retry-only-on-transient, total manifest counting) + the
+        # replay-firewall hygiene (no module top-level-imports the network acquisition tool).
+        "test_fi_statute_pdf_acquire.py",
+        "test_fi_statute_pdf_acquire_firewall.py",
         # Derived-IR store: content-addressed cache of LawVM IR parsed from PDFs.
         "test_fi_parsed_store.py",
         # Bulk parse driver: bounded per-PDF concurrency + struct/flat lane routing.
@@ -1708,6 +1713,11 @@ TOOL_SOURCE_SHARD_GROUPS: dict[tuple[str, ...], tuple[str, ...]] = {
         # Sequence-A (#48) UNIVERSAL cross-repo STATUTE census publish gate: rerun the frozen statute
         
         # (read-only subprocess, no lawvm import), and publish the disposition census artifact.
+        # #51 SPECIAL opendata full-text statute PDF ACQUISITION tool (network I/O, firewalled from
+        # replay): enumerate the sd XML universe, draw a seed-frozen sample, fetch each statute's
+        # opendata PDF into a DEDICATED farchive under the exact census locators (+ copied reference
+        # XML), types outcomes (acquired / pdf_unavailable / fetch_error). Grows the statute census.
+        "src/lawvm/tools/fi_statute_pdf_acquire.py",
         # HE op-equivalence DECLARED spec + masking measurement (P3.2): the content-
         # addressed HEOpEquivalenceSpec descriptor and the nearest-wrong material-mutant
         # battery that MEASURES the shared-parser equivalence's false-accept rate.

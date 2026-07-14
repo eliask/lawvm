@@ -9790,6 +9790,54 @@ examples (-j selects jurisdiction, default fi; Finnish IDs unless shown as ukpga
     )
 
 
+    # --- fi-statute-pdf-acquire ---
+    statute_acquire_p = sub.add_parser(
+        "fi-statute-pdf-acquire",
+        help="SPECIAL: acquire a seed-frozen random sample of opendata full-text statute PDFs (network)",
+        description=(
+            "ACQUISITION tool (firewalled from replay; does NETWORK I/O). Enumerate the sd "
+            "original-statute XML universe from data/finlex.farchive, draw a SEED-FROZEN pre-declared "
+            "random sample over the FULL universe (all years — no yield bias), and fetch each "
+            "statute's opendata full-text PDF "
+            "(.../akn/fi/act/statute/{year}/{number}/fin@/main.pdf). Outcomes are TYPED "
+            "(acquired / pdf_unavailable(404) / fetch_error) and counted, never dropped. Acquired "
+            "PDFs + a byte-identical copy of the sd reference XML are stored under the EXACT census "
+            "locators into a DEDICATED gitignored data/finlex_statute_pdf.farchive (the shared "
+            "finlex.farchive is left pristine), so the #48 statute census runs over the acquired "
+            "sample unchanged. Emits a JSON manifest (loci + counts + hashes; no statute text)."
+        ),
+    )
+    statute_acquire_p.add_argument(
+        "--seed", type=int, default=None,
+        help="frozen sample seed (default: fi_statute_pdf_acquire.DEFAULT_SEED)",
+    )
+    statute_acquire_p.add_argument(
+        "--n-candidates", dest="n_candidates", type=int, default=None,
+        help="pre-declared candidate sample size, owner-bounded 100-1000 (default: 500)",
+    )
+    statute_acquire_p.add_argument(
+        "--finlex", default=None, help="source finlex farchive (default: data/finlex.farchive)",
+    )
+    statute_acquire_p.add_argument(
+        "--acquired", default=None,
+        help="dedicated destination farchive (default: data/finlex_statute_pdf.farchive)",
+    )
+    statute_acquire_p.add_argument(
+        "--manifest", default=None, help="write the acquisition manifest JSON to this path",
+    )
+    statute_acquire_p.add_argument(
+        "--delay", type=float, default=0.5, help="courteous inter-request delay in seconds (default 0.5)",
+    )
+    statute_acquire_p.add_argument(
+        "--timeout", type=float, default=60.0, help="per-request timeout in seconds (default 60)",
+    )
+    statute_acquire_p.add_argument(
+        "--verbose", action="store_true", help="print per-item + periodic progress",
+    )
+    statute_acquire_p.add_argument(
+        "--json", action="store_true", help="emit the full manifest as JSON to stdout",
+    )
+
     # --- fi-parse-attachments ---
     parse_att_p = sub.add_parser(
         "fi-parse-attachments",
@@ -15215,6 +15263,11 @@ def _main_impl() -> None:
 
         fi_statute_ir_census_main(args)
 
+
+    elif args.command == "fi-statute-pdf-acquire":
+        from lawvm.tools.fi_statute_pdf_acquire import main as fi_statute_pdf_acquire_main
+
+        fi_statute_pdf_acquire_main(args)
 
     elif args.command == "fi-parse-attachments":
         from lawvm.tools.fi_parse_attachments import main as fi_parse_attachments_main
