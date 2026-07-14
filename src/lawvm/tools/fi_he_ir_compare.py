@@ -1185,20 +1185,38 @@ class HEFlatOp:
         return f"{self.action} {self.target_ref}"
 
 
+def partition_branch_ops(ops) -> tuple[tuple[HEFlatOp, ...], tuple[object, ...]]:
+    """Partition a ``BranchProposedOp`` iterable into (comparable flat ops, TARGETLESS drops).
+
+    An op with an empty target reference (no statute citation resolved) cannot be matched
+    op-to-op, so it is NOT a comparable ``HEFlatOp``. Instead of DISCARDING it (which would
+    silently shrink a census denominator — the universal-census hole this feeds), the original
+    ``BranchProposedOp`` is returned in the second tuple so a caller can inventory it as a typed
+    terminal ``Unresolved`` (targetless) unit rather than dropping it. The first tuple is exactly
+    what :func:`flatten_branch_ops` returns (kept, comparable ops); order is preserved on each side.
+    """
+    kept: list[HEFlatOp] = []
+    targetless: list[object] = []
+    for op in ops:
+        ref = getattr(op, "target_provision_ref", "") or ""
+        if not ref or ref.strip("/") == "":
+            targetless.append(op)
+            continue
+        kept.append(HEFlatOp(action=str(op.operation_kind), target_ref=ref))
+    return tuple(kept), tuple(targetless)
+
+
 def flatten_branch_ops(ops) -> tuple[HEFlatOp, ...]:
     """Flatten a ``BranchProposedOp`` iterable to comparable ``HEFlatOp``s.
 
     Ops with an empty target reference (no statute citation resolved) are dropped: a
     proposed op that names no structural target cannot be matched op-to-op (it surfaces
-    on the trusted XML side as a target-resolution finding, not as a comparable op).
+    on the trusted XML side as a target-resolution finding, not as a comparable op). A caller
+    that must INVENTORY the drops (a universal census) uses :func:`partition_branch_ops` instead,
+    which returns the dropped ops alongside the kept ones.
     """
-    out: list[HEFlatOp] = []
-    for op in ops:
-        ref = getattr(op, "target_provision_ref", "") or ""
-        if not ref or ref.strip("/") == "":
-            continue
-        out.append(HEFlatOp(action=str(op.operation_kind), target_ref=ref))
-    return tuple(out)
+    kept, _targetless = partition_branch_ops(ops)
+    return kept
 
 
 def _canon_ordinal_homograph_key(target_ref: str) -> str:

@@ -309,6 +309,7 @@ def assess_universe(
     reference_lowering_id: str,
     source_enumeration_complete: bool = True,
     reference_enumeration_complete: bool = True,
+    extra_units: Sequence[UnitRecord] = (),
 ) -> UniverseAccount:
     """Enumerate the COMPLETE comparison universe and assign every unit ONE terminal disposition.
 
@@ -334,11 +335,21 @@ def assess_universe(
     typed ``Unresolved(CENSUS_INCOMPLETE)`` sentinel unit (``enumeration:<side>``), so a dual
     failure yields a non-empty, visibly-incomplete universe rather than an empty-success "total"
     (soundness hole #5).
+
+    ``extra_units`` are caller-supplied PRE-TYPED terminal units for op/clause candidates the
+    lowering DETECTED but could NOT turn into a comparable op-occurrence — an enacting-clause span
+    that lowered to no op (an unsupported construction), an op whose structural target could not be
+    resolved (a targetless op), or a per-clause lowering exception. Rather than DROPPING such a
+    candidate (which would silently shrink the denominator — the universal-census hole this closes),
+    the caller mints it as a typed ``Unresolved`` unit and passes it here; it joins the account
+    verbatim, so every detected candidate is inventoried and the census stays a TOTAL denominator.
+    Each ``extra_units`` id must be unique and disjoint from the ``unit:``/``dup:``/``enumeration:``
+    ids (the caller namespaces them, e.g. ``drop:source:targetless_op:<hash>``).
     """
     source_reps, source_dups = _group_by_key(source)
     reference_reps, reference_dups = _group_by_key(reference)
 
-    units: list[UnitRecord] = []
+    units: list[UnitRecord] = list(extra_units)
     for side, complete in (
         ("source", source_enumeration_complete),
         ("reference", reference_enumeration_complete),

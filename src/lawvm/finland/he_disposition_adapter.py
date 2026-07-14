@@ -1,10 +1,10 @@
-'The FI HE assessment adapter — enumerate the complete PDF↔XML op universe, emit the bundle.\n\nThis is the Integration-M1 PRODUCER (task #20). It re-implements no equivalence and no promotion:\n\n  * SOURCE (candidate) enumeration — the PDF reading lowered through the SHARED clause parser\n    (:func:`lawvm.finland.he_branch_parser._parse_one_clause` off ``extract_enacting_clause_spans``),\n    the same pdfium-text + ``_parse_one_clause`` path the production comparator uses.\n  * REFERENCE enumeration — the trusted XML lowered through :func:`parse_he_branch` (the COMPLETE\n    answer-key op set, so the universe is total). Certification independence is NOT taken from\n    this shared-parser reference: it comes from a SECOND, genuinely independent AKN lowering\n    (:func:`lawvm.finland.he_independent_lowering.lower_xml_reference_independently`).\n  * MATCHED-cell resolution — :func:`lawvm.finland.he_independent_lowering.independent_promotion`,\n    which mints ``ReferenceExact`` ONLY under typed lineage-disjointness (PDF source vs\n    independent AKN reference) + op-tuple equality + an EMPTY masking-fold set (only a\n    byte-identical payload certifies). Shared-parser-only agreement is NEVER certified — it is a\n    typed ``Unresolved(INDEPENDENT_PATH_UNAVAILABLE)``.\n\nThis shared enumeration lineage does NOT taint certification: a ``ReferenceExact``\nis gated on the SECOND, provably-disjoint AKN reference lineage, and shared-parser-only\nagreement yields ``INDEPENDENT_PATH_UNAVAILABLE``. Enumeration-for-completeness and\ncertification-under-independence are deliberately separate lanes (Sol §4.1).\n\nThe generic accounting + wire emission live in the jurisdiction-neutral\n:mod:`lawvm.core.assessment_bundle`; this module supplies only the FI HE lowering + the\nmatched-cell resolver.\n'
+'The FI HE assessment adapter — enumerate the complete PDF↔XML op universe, emit the bundle.\n\nThis is the Integration-M1 PRODUCER (task #20). It re-implements no equivalence and no promotion:\n\n  * SOURCE (candidate) enumeration — the PDF reading lowered through the SHARED clause parser\n    (:func:`lawvm.finland.he_branch_parser._parse_one_clause` off ``extract_enacting_clause_spans``),\n    the same pdfium-text + ``_parse_one_clause`` path the production comparator uses.\n  * REFERENCE enumeration — the trusted XML lowered through :func:`parse_he_branch` (the COMPLETE\n    answer-key op set, so the universe is total). Certification independence is NOT taken from\n    this shared-parser reference: it comes from a SECOND, genuinely independent AKN lowering\n    (:func:`lawvm.finland.he_independent_lowering.lower_xml_reference_independently`).\n  * MATCHED-cell resolution — :func:`lawvm.finland.he_independent_lowering.independent_promotion`,\n    which mints ``ReferenceExact`` ONLY under typed lineage-disjointness (PDF source vs\n    independent AKN reference) + op-tuple equality + an EMPTY masking-fold set (only a\n    byte-identical payload certifies). Shared-parser-only agreement is NEVER certified — it is a\n    typed ``Unresolved(INDEPENDENT_PATH_UNAVAILABLE)``.\n\nThis shared enumeration lineage does NOT taint certification: a ``ReferenceExact``\nis gated on the SECOND, provably-disjoint AKN reference lineage, and shared-parser-only\nagreement yields ``INDEPENDENT_PATH_UNAVAILABLE``. Enumeration-for-completeness and\ncertification-under-independence are deliberately separate lanes (Sol §4.1).\n\nUNIVERSAL ENUMERATION — no candidate silently dropped (task #38)\n----------------------------------------------------------------\nThe op universe must be a TOTAL denominator: every op/clause candidate the lowering DETECTS but\ncannot turn into a comparable op enters the account as a typed terminal ``Unresolved`` SENTINEL,\nnever a silent drop. :func:`lower_source_universe` / :func:`lower_reference_universe` route each\nsuch candidate — an enacting-clause span that lowered to NO op (an unsupported construction), an\nop whose structural target could not be resolved (a targetless op, via\n:func:`lawvm.tools.fi_he_ir_compare.partition_branch_ops` instead of the drop-silently\n``flatten_branch_ops``), and a per-clause lowering EXCEPTION (mirroring the corpus driver\'s\nexception-as-row discipline) — into an ``Unresolved(CENSUS_INCOMPLETE)`` unit passed to\n:func:`assess_universe` as ``extra_units``. An UNSUPPORTED AKN construction on the certification\npath is NOT a new unit (that would double-count the shared-parser reference op that already exists\nin the universe); it manifests on its matched/reference unit as\n``Unresolved(INDEPENDENT_PATH_UNAVAILABLE)`` — a typed terminal state, not a silent absence. A\nlegitimately non-amending HE (no enacting clause on either witness, no sentinel) has an empty\nuniverse; a "text existed but produced no op" coverage gap now surfaces as a sentinel, so it can\nnever masquerade as that empty-success.\n\nThe generic accounting + wire emission live in the jurisdiction-neutral\n:mod:`lawvm.core.assessment_bundle`; this module supplies only the FI HE lowering + the\nmatched-cell resolver.\n'
 from __future__ import annotations
 
 import hashlib
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Optional
+from typing import Optional, cast
 
 from lawvm.core.assessment_bundle import (
     ENGINE_LINEAGE_KIND,
@@ -12,14 +12,24 @@ from lawvm.core.assessment_bundle import (
     SOURCE_ENGINE_LINEAGE_CLASSES,
     MatchedOutcome,
     Occurrence,
+    UnitRecord,
     UniverseAccount,
     assess_universe,
     build_assessment_bundle,
     canonical_json,
     structural_check,
 )
-from lawvm.core.source_document.disposition import ReferenceExact
-from lawvm.finland.he_branch_parser import _parse_one_clause, parse_he_branch
+from lawvm.core.source_document.disposition import (
+    ReferenceExact,
+    Unresolved,
+    UnresolvedReason,
+)
+from lawvm.finland.he_branch_parser import (
+    BranchParseRecovery,
+    BranchProposedOp,
+    _parse_one_clause,
+    parse_he_branch,
+)
 from lawvm.finland.he_independent_lowering import (
     LOWERING_ID,
     NON_MASKING_FOLD_SET_FINGERPRINT,
@@ -35,18 +45,22 @@ from lawvm.tools.fi_he_ir_compare import (
     _statute_id_of,
     _xml_proposed_bodies,
     extract_enacting_clause_spans,
-    flatten_branch_ops,
+    partition_branch_ops,
 )
 
 __all__ = [
     "HEAssessmentInputs",
     "HEOpDispositionReport",
+    "SourceUniverse",
+    "ReferenceUniverse",
     "PRODUCER_ID",
     "CONSUMER_PROFILE_ID",
     "POLICY_ID",
     "assess_he_operations",
     "lower_source_occurrences",
     "lower_reference_occurrences",
+    "lower_source_universe",
+    "lower_reference_universe",
 ]
 
 #: The opaque producer identity stamped on every bundle (NOT a jurisdiction id — a producer id).
@@ -128,65 +142,222 @@ def _stable_local_id(side: str, action: str, target_ref: str, payload: Optional[
     return f"{side}:{digest}"
 
 
-def lower_source_occurrences(
+@dataclass(frozen=True, slots=True)
+class SourceUniverse:
+    """The TOTAL source lowering: comparable op-occurrences + the enumeration-DROP sentinels.
+
+    ``occurrences`` are the comparable source ops; ``sentinels`` are typed terminal
+    ``Unresolved(CENSUS_INCOMPLETE)`` units for op/clause candidates the reading DETECTED but could
+    not lower to a comparable op — a named carrier (never a wide positional tuple) so the two lanes
+    stay legible across the enumeration seam.
+    """
+
+    occurrences: tuple[Occurrence, ...]
+    sentinels: tuple[UnitRecord, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class ReferenceUniverse:
+    """The TOTAL reference lowering: comparable occurrences + drop sentinels + the branch id."""
+
+    occurrences: tuple[Occurrence, ...]
+    sentinels: tuple[UnitRecord, ...]
+    branch_id: str
+
+
+def _mint_drop_sentinel(
+    namespace: str, content_parts: tuple[str, ...], required_action: str, used: dict[str, int]
+) -> UnitRecord:
+    """Mint ONE typed terminal ``Unresolved(CENSUS_INCOMPLETE)`` unit for a DROPPED op/clause.
+
+    ``namespace`` names the drop SHAPE (``drop:source:targetless_op`` /
+    ``drop:source:unsupported_construction`` / ``drop:source:clause_exception`` and the
+    ``reference`` twins); ``content_parts`` are HASHED (never emitted as text) into a stable,
+    NON-POSITIONAL id so a reordering of the reading does not renumber sentinels and NO real HE
+    payload leaks into the id. ``used`` disambiguates a genuine hash collision with a stable
+    ordinal suffix (two indistinguishable dropped candidates stay two distinct units). The reason
+    is always ``CENSUS_INCOMPLETE`` — a dropped candidate is precisely an OMISSION from the
+    enumerated universe (the closed-enum member for "the unit set is not proven complete"); the
+    precise shape lives in the namespace + ``required_action``, so the reason tally stays a single
+    honest "enumeration incomplete" bucket without expanding the closed reason enum.
+    """
+    digest = hashlib.sha256("\x00".join(content_parts).encode("utf-8")).hexdigest()[:16]
+    base = f"{namespace}:{digest}"
+    n = used.get(base, 0)
+    used[base] = n + 1
+    unit_id = base if n == 0 else f"{base}#{n}"
+    return UnitRecord(
+        unit_id=unit_id,
+        classification="enumeration_incomplete",
+        disposition=Unresolved(
+            reason=UnresolvedReason.CENSUS_INCOMPLETE, required_action=required_action
+        ),
+    )
+
+
+def lower_source_universe(
     reading_text: str, he_id: str, branch_id: str
-) -> tuple[Occurrence, ...]:
-    """Lower the PDF source reading into ordered op-occurrences (the candidate side).
+) -> SourceUniverse:
+    """Lower the PDF source reading into (ordered op-occurrences, DROP sentinels) — TOTAL, no drop.
 
     Uses the SAME pdfium-text + ``_parse_one_clause`` path as the production comparator: segment
-    enacting-clause spans, lower each clause, flatten to ``(action, target_ref)``, and attach the
-    PDF-derived body. Each occurrence gets a stable side-local id. A reading that yields no clause
-    returns an empty source enumeration (every reference op then becomes ``reference_only``).
+    enacting-clause spans, lower each clause, partition to comparable ``(action, target_ref)`` ops
+    (kept) vs targetless ops (dropped), and attach the PDF-derived body to each kept op. Every
+    enacting-clause candidate the reading DETECTED but the lowering could not turn into a comparable
+    op is inventoried as a typed terminal ``Unresolved`` sentinel instead of being silently dropped
+    (the universal-census discipline):
+
+      * a span that lowered to NO op → ``drop:source:unsupported_construction``;
+      * a per-clause lowering EXCEPTION → ``drop:source:clause_exception`` (mirrors the corpus
+        driver's exception-as-row discipline: one bad clause never sinks the side, and never
+        vanishes);
+      * an op whose structural target could not be resolved (empty ``target_provision_ref``) →
+        ``drop:source:targetless_op``.
+
+    A reading that yields no clause AND no sentinel returns an empty source universe (a genuinely
+    non-amending source; every reference op then becomes ``reference_only``).
     """
     spans = extract_enacting_clause_spans(reading_text)
     pdf_ops: list[object] = []
+    sentinels: list[UnitRecord] = []
+    used: dict[str, int] = {}
     for span in spans:
-        new_ops, _findings = _parse_one_clause(span, len(pdf_ops), he_id, branch_id)
+        try:
+            new_ops, _findings = _parse_one_clause(span, len(pdf_ops), he_id, branch_id)
+        except Exception as exc:  # lawvm-failloud: one un-lowerable clause becomes a typed drop sentinel (never sinks the side, never silently gone)
+            sentinels.append(
+                _mint_drop_sentinel(
+                    "drop:source:clause_exception",
+                    (span, type(exc).__name__),
+                    f"reprocess_clause:{type(exc).__name__}",
+                    used,
+                )
+            )
+            continue
+        if not new_ops:
+            # An enacting-clause span the shared parser could not lower to ANY op (an unsupported
+            # construction): inventoried, never dropped.
+            sentinels.append(
+                _mint_drop_sentinel(
+                    "drop:source:unsupported_construction",
+                    (span,),
+                    "lower_unsupported_construction",
+                    used,
+                )
+            )
+            continue
         pdf_ops.extend(new_ops)
-    pdf_flat = flatten_branch_ops(tuple(pdf_ops))
+    pdf_flat, targetless = partition_branch_ops(tuple(pdf_ops))
+    for raw in targetless:
+        op = cast(BranchProposedOp, raw)
+        sentinels.append(
+            _mint_drop_sentinel(
+                "drop:source:targetless_op",
+                (op.operation_kind, op.target_statute_id, op.source_span_text),
+                "resolve_op_target",
+                used,
+            )
+        )
     pdf_bodies = _pdf_proposed_bodies(reading_text)
     out: list[Occurrence] = []
-    for op in pdf_flat:
-        body = pdf_bodies.get((_statute_id_of(op.target_ref), _section_label_of(op.target_ref)))
+    for op_flat in pdf_flat:
+        body = pdf_bodies.get(
+            (_statute_id_of(op_flat.target_ref), _section_label_of(op_flat.target_ref))
+        )
         out.append(
             Occurrence(
                 side="source",
-                local_id=_stable_local_id("source", op.action, op.target_ref, body),
-                match_key=_canon_ordinal_homograph_key(op.target_ref),
-                action=op.action,
+                local_id=_stable_local_id("source", op_flat.action, op_flat.target_ref, body),
+                match_key=_canon_ordinal_homograph_key(op_flat.target_ref),
+                action=op_flat.action,
                 payload=body,
-                raw_ref=op.target_ref,
+                raw_ref=op_flat.target_ref,
             )
         )
-    return tuple(out)
+    return SourceUniverse(occurrences=tuple(out), sentinels=tuple(sentinels))
+
+
+def lower_source_occurrences(
+    reading_text: str, he_id: str, branch_id: str
+) -> tuple[Occurrence, ...]:
+    """The comparable source op-occurrences only (drops routed to sentinels via
+    :func:`lower_source_universe`). Kept for callers that need just the occurrence enumeration."""
+    return lower_source_universe(reading_text, he_id, branch_id).occurrences
+
+
+def lower_reference_universe(
+    xml_bytes: bytes, *, he_year: int, he_number: int, he_id: str
+) -> ReferenceUniverse:
+    """Lower the trusted XML into (COMPLETE reference op-occurrences, DROP sentinels, branch id).
+
+    The reference enumeration is the FULL answer-key op set (:func:`parse_he_branch`) so the
+    declared universe is total. Symmetric to :func:`lower_source_universe`, every answer-key
+    candidate the parser DETECTED but could not turn into a comparable op is inventoried as a typed
+    terminal ``Unresolved`` sentinel rather than dropped:
+
+      * a clause the shared parser recorded as un-parseable (a ``BranchParseRecovery`` finding on
+        ``parse_he_branch``, i.e. NO op parsed) → ``drop:reference:unsupported_construction``;
+      * an op whose structural target could not be resolved → ``drop:reference:targetless_op``.
+
+    (Certification independence comes from a separate AKN lowering, not from this shared-parser
+    enumeration — see the module docstring.)
+    """
+    branch = parse_he_branch(xml_bytes, he_year=he_year, he_number=he_number, he_id=he_id)
+    xml_flat, targetless = partition_branch_ops(branch.proposed_ops)
+    sentinels: list[UnitRecord] = []
+    used: dict[str, int] = {}
+    for finding in branch.parse_findings:  # answer-key clauses that lowered to NO op
+        if isinstance(finding, BranchParseRecovery):
+            sentinels.append(
+                _mint_drop_sentinel(
+                    "drop:reference:unsupported_construction",
+                    (finding.rule_id, finding.clause_text),
+                    "lower_unsupported_construction",
+                    used,
+                )
+            )
+    for raw in targetless:
+        op = cast(BranchProposedOp, raw)
+        sentinels.append(
+            _mint_drop_sentinel(
+                "drop:reference:targetless_op",
+                (op.operation_kind, op.target_statute_id, op.source_span_text),
+                "resolve_op_target",
+                used,
+            )
+        )
+    xml_bodies = _xml_proposed_bodies(xml_bytes)
+    out: list[Occurrence] = []
+    for op_flat in xml_flat:
+        body = xml_bodies.get(
+            (_statute_id_of(op_flat.target_ref), _section_label_of(op_flat.target_ref))
+        )
+        out.append(
+            Occurrence(
+                side="reference",
+                local_id=_stable_local_id(
+                    "reference", op_flat.action, op_flat.target_ref, body
+                ),
+                match_key=_canon_ordinal_homograph_key(op_flat.target_ref),
+                action=op_flat.action,
+                payload=body,
+                raw_ref=op_flat.target_ref,
+            )
+        )
+    return ReferenceUniverse(
+        occurrences=tuple(out), sentinels=tuple(sentinels), branch_id=branch.branch_id
+    )
 
 
 def lower_reference_occurrences(
     xml_bytes: bytes, *, he_year: int, he_number: int, he_id: str
 ) -> tuple[tuple[Occurrence, ...], str]:
-    """Lower the trusted XML into the COMPLETE ordered reference op-occurrences (+ the branch id).
-
-    The reference enumeration is the FULL answer-key op set (:func:`parse_he_branch`) so the
-    declared universe is total. (Certification independence comes from a separate AKN lowering,
-    not from this shared-parser enumeration — see the module docstring.)
-    """
-    branch = parse_he_branch(xml_bytes, he_year=he_year, he_number=he_number, he_id=he_id)
-    xml_flat = flatten_branch_ops(branch.proposed_ops)
-    xml_bodies = _xml_proposed_bodies(xml_bytes)
-    out: list[Occurrence] = []
-    for op in xml_flat:
-        body = xml_bodies.get((_statute_id_of(op.target_ref), _section_label_of(op.target_ref)))
-        out.append(
-            Occurrence(
-                side="reference",
-                local_id=_stable_local_id("reference", op.action, op.target_ref, body),
-                match_key=_canon_ordinal_homograph_key(op.target_ref),
-                action=op.action,
-                payload=body,
-                raw_ref=op.target_ref,
-            )
-        )
-    return tuple(out), branch.branch_id
+    """The comparable reference op-occurrences + branch id (drops routed to sentinels via
+    :func:`lower_reference_universe`). Kept for callers that need just the enumeration."""
+    ref = lower_reference_universe(
+        xml_bytes, he_year=he_year, he_number=he_number, he_id=he_id
+    )
+    return ref.occurrences, ref.branch_id
 
 
 def _make_resolver(xml_bytes: bytes, akn_lowering: LoweringResult):
@@ -242,19 +413,27 @@ def assess_he_operations(inputs: HEAssessmentInputs) -> HEOpDispositionReport:
     # the former marks the side's enumeration INCOMPLETE, so the generic account emits a BLOCKING
     # typed sentinel (never an empty-success "total" — soundness hole #5).
     reference_enumeration_complete = True
+    reference_occ: tuple[Occurrence, ...] = ()
+    reference_sentinels: tuple[UnitRecord, ...] = ()
+    branch_id = ""
     try:
-        reference_occ, branch_id = lower_reference_occurrences(
+        ref_universe = lower_reference_universe(
             inputs.xml_bytes, he_year=inputs.he_year, he_number=inputs.he_number, he_id=he_id
         )
+        reference_occ = ref_universe.occurrences
+        reference_sentinels = ref_universe.sentinels
+        branch_id = ref_universe.branch_id
     except Exception:  # lawvm-failloud: an unreadable XML reference is a BLOCKING incomplete reference enumeration (typed enumeration:reference sentinel), never an empty-success total
-        reference_occ, branch_id = (), ""
         reference_enumeration_complete = False
 
     source_enumeration_complete = True
+    source_occ: tuple[Occurrence, ...] = ()
+    source_sentinels: tuple[UnitRecord, ...] = ()
     try:
-        source_occ = lower_source_occurrences(inputs.reading_text, he_id, branch_id)
+        src_universe = lower_source_universe(inputs.reading_text, he_id, branch_id)
+        source_occ = src_universe.occurrences
+        source_sentinels = src_universe.sentinels
     except Exception:  # lawvm-failloud: an unreadable PDF source is a BLOCKING incomplete source enumeration (typed enumeration:source sentinel), never an empty-success total
-        source_occ = ()
         source_enumeration_complete = False
 
     try:
@@ -278,6 +457,10 @@ def assess_he_operations(inputs: HEAssessmentInputs) -> HEOpDispositionReport:
         reference_lowering_id=f"shared:{PARSER_ID}",
         source_enumeration_complete=source_enumeration_complete,
         reference_enumeration_complete=reference_enumeration_complete,
+        # Every op/clause candidate DETECTED but not lowerable to a comparable occurrence enters the
+        # universe as a typed terminal Unresolved(CENSUS_INCOMPLETE) sentinel — never silently
+        # dropped from the denominator (the universal-census discipline; holes #1/#2/#4).
+        extra_units=(*source_sentinels, *reference_sentinels),
     )
 
     bundle = build_assessment_bundle(

@@ -22,14 +22,18 @@ committed). :func:`enumerate_slice_from_farchive` re-derives the very same set f
 applying the criterion, and the census test asserts the two agree — a machine proof that the frozen
 manifest is exactly the criterion's output and was not hand-curated.
 
-BORN-DIGITAL is a VERIFIED PROPERTY of the slice, NOT a filter.
-    The intent named "born-digital" HEs (so the PDF witness is a real text layer, not scanned
-    garble). Rather than *drop* members by a content threshold (which would re-introduce a
-    selection surface), the criterion stays purely locator-based and the census runner instead
-    VERIFIES that every member is born-digital — its native pdfium text layer carries more than
-    :data:`BORN_DIGITAL_MIN_NONSPACE` non-space characters. If a future member were scanned, that
-    assertion fails LOUDLY (surfacing it) instead of silently excluding it. For the frozen 2023
-    slice all members are confirmed born-digital, so the two framings coincide.
+BORN-DIGITAL is an ASSESSED STRATUM of the slice, NOT a filter (task #38).
+    The criterion stays purely locator-based (every paired PDF+XML 2023 HE), and the census runner
+    CLASSIFIES each member into a source stratum by its native pdfium text-layer density
+    (:func:`classify_source_stratum`) — ``born_digital`` (a real text layer, > :data:`BORN_DIGITAL_MIN_NONSPACE`
+    non-space chars), ``sparse_text_layer_ocr_required`` (a thin/scanned layer needing OCR), or
+    ``no_text_layer`` (empty/unreadable). A non-born-digital member is NOT excluded and does NOT
+    fail the run: it stays in the denominator, tagged with its stratum, and its ops surface as the
+    usual typed dispositions (a thin source layer yields mostly ``reference_only`` census-incomplete
+    units). The census freezes the aggregate stratum distribution, so a member changing stratum is
+    caught as drift while remaining counted. For the frozen 2023 slice all members classify
+    ``born_digital`` — but that is now a REPORTED census fact, never a pre-filter that could shrink
+    the honest denominator.
 
 Compute is bounded: the whole slice assesses in well under a minute, so no objective prefix cap is
 needed (the ``K``-prefix escape hatch below is documented but unused: ``SLICE_PREFIX_CAP is None``).
@@ -51,10 +55,33 @@ SLICE_LANG: str = "fin"
 #: The farchive the two witnesses are read from (repo-relative; a symlink into the data corpus).
 FARCHIVE_REL: str = "data/fi_government_proposal.farchive"
 
-#: Born-digital is VERIFIED not filtered: every slice member's native pdfium text layer must carry
-#: strictly more than this many non-space characters (the same objective test #25 used). A scanned
-#: member would fail this loudly rather than be silently dropped.
+#: Born-digital is an ASSESSED STRATUM, not a filter: a slice member whose native pdfium text layer
+#: carries strictly more than this many non-space characters classifies ``born_digital`` (the same
+#: objective threshold #25 used). A member at or below it classifies into a thin/empty stratum and
+#: stays in the denominator — it is never silently dropped (task #38).
 BORN_DIGITAL_MIN_NONSPACE: int = 400
+
+#: The source-stratum labels a paired PDF+XML HE is classified into by its PDF text-layer density.
+#: Every member carries exactly one; NONE is excluded from the census denominator.
+STRATUM_BORN_DIGITAL: str = "born_digital"
+STRATUM_SPARSE_OCR_REQUIRED: str = "sparse_text_layer_ocr_required"
+STRATUM_NO_TEXT_LAYER: str = "no_text_layer"
+
+
+def classify_source_stratum(nonspace: int) -> str:
+    """Classify a member's PDF source stratum from its text-layer non-space char count.
+
+    A POST-HOC classification (task #38), never a pre-filter: ``no_text_layer`` (empty/unreadable
+    layer — an OCR/scan candidate), ``sparse_text_layer_ocr_required`` (a thin layer at/below
+    :data:`BORN_DIGITAL_MIN_NONSPACE` — scanned or OCR-required), else ``born_digital``. Each
+    stratum stays in the denominator; the label only records WHICH residual stratum a member fell
+    into, so a scanned/thin member is surfaced explicitly instead of silently excluded.
+    """
+    if nonspace <= 0:
+        return STRATUM_NO_TEXT_LAYER
+    if nonspace <= BORN_DIGITAL_MIN_NONSPACE:
+        return STRATUM_SPARSE_OCR_REQUIRED
+    return STRATUM_BORN_DIGITAL
 
 #: Objective compute cap (documented escape hatch). ``None`` = assess the WHOLE period (the honest
 #: default). If ever set to an int ``K``, the slice is the first ``K`` numbers by locator sort — an

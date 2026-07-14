@@ -1,4 +1,4 @@
-"``fi-he-op-census`` — the Sequence-A universal HE op-equivalence disposition census (task #37).\n\nIterate the FROZEN, pre-declared slice manifest (:mod:`lawvm.finland.he_seqA_slice`), run the SAME\nproduction assessment as #25 (:func:`lawvm.tools.fi_he_assessment_bundle.run_from_farchive`) on EVERY\nHE, verify EVERY unit of EVERY HE (universal — non-amending HEs contribute their empty universe as\nsuch), and AGGREGATE the full disposition census across all units.\n\nThis is ORCHESTRATION + AGGREGATION over the #20/#25 adapter+emitter — no new equivalence or\npromotion machinery. The headline is the full CENSUS, never an RX percentage: the reliance-grade\nREFERENCE_EXACT count is a DISCOVERED residual reported *inside* the census.\n\nTwo censuses are aggregated and both are honest:\n\n* the **lawvm-native account census** (:attr:`HEOpDispositionReport.lawvm_census`), whose\n  ``reference_exact`` includes RX reached by ANY of the adapter's equivalences (byte-identity AND\n  independent-operation-equality); and\n  ``v1 assessment bundle``), whose ``reference_exact`` counts only cells that carry a\n  RELIANCE-GRADE wire witness — registered disjoint lineage, byte-identity payload, the strict spec,\n  and an empty fired receipt. A native operation-equality RX that cannot emit such a wire witness\n  fails CLOSED to ``unresolved:census_incomplete`` on the wire. The reliance-grade headline is the\n  WIRE ``reference_exact`` count; :func:`verify_rx_cell_reliance_grade` re-proves each such cell.\n\nNo real HE payload text is produced by this tool's summary — only locators, integer counts, unit\nloci strings (e.g. ``1501/1993/26j``), and source sha256 hashes.\n"
+'``fi-he-op-census`` — the Sequence-A universal HE op-equivalence disposition census (task #37).\n\nIterate the FROZEN, pre-declared slice manifest (:mod:`lawvm.finland.he_seqA_slice`), run the SAME\nproduction assessment as #25 (:func:`lawvm.tools.fi_he_assessment_bundle.run_from_farchive`) on EVERY\nHE, verify EVERY unit of EVERY HE (universal — non-amending HEs contribute their empty universe as\nsuch), and AGGREGATE the full disposition census across all units.\n\nThis is ORCHESTRATION + AGGREGATION over the #20/#25 adapter+emitter — no new equivalence or\npromotion machinery. The headline is the full CENSUS, never an RX percentage: the reliance-grade\nREFERENCE_EXACT count is a DISCOVERED residual reported *inside* the census.\n\nTwo censuses are aggregated and both are honest:\n\n* the **lawvm-native account census** (:attr:`HEOpDispositionReport.lawvm_census`), whose\n  ``reference_exact`` includes RX reached by ANY of the adapter\'s equivalences (byte-identity AND\n  independent-operation-equality); and\n  ``v1 assessment bundle``), whose ``reference_exact`` counts only cells that carry a\n  RELIANCE-GRADE wire witness — registered disjoint lineage, byte-identity payload, the strict spec,\n  and an empty fired receipt. A native operation-equality RX that cannot emit such a wire witness\n  fails CLOSED to ``unresolved:census_incomplete`` on the wire. The reliance-grade headline is the\n  WIRE ``reference_exact`` count; :func:`verify_rx_cell_reliance_grade` re-proves each such cell.\n\nUNIVERSAL DENOMINATOR (task #38) — nothing is silently dropped from N.\n    Every op/clause candidate the lowering DETECTS but cannot turn into a comparable op enters the\n    universe as a typed terminal ``Unresolved(CENSUS_INCOMPLETE)`` SENTINEL, never a silent drop:\n    an enacting-clause span that lowered to no op (``drop:<side>:unsupported_construction``), an op\n    whose target could not be resolved (``drop:<side>:targetless_op``), or a per-clause lowering\n    exception (``drop:source:clause_exception``). Born-digital is an ASSESSED STRATUM\n    (:func:`lawvm.finland.he_seqA_slice.classify_source_stratum`), not a pre-filter — a scanned/thin\n    member stays in the denominator tagged with its stratum. A legitimately NON-AMENDING HE (no\n    enacting clause on either witness) has an empty universe; a "text existed but produced no op"\n    coverage gap can no longer masquerade as that empty-success — it surfaces as a drop sentinel.\n\n    The frozen aggregate over the 2023 slice is **N = 1254** (was 1210 before the boundary closure;\n    the +44 are the previously-silent drops, now typed ``census_incomplete`` sentinels — 42\n    ``drop:reference:unsupported_construction`` + 2 ``drop:source:unsupported_construction``).\n    REFERENCE_EXACT is UNCHANGED (reliance-grade wire = 20, native account = 21): closing the\n    boundary only ADDS Unresolved units, it never removes or alters a genuine RX.\n\nNo real HE payload text is produced by this tool\'s summary — only locators, integer counts, unit\nloci strings (e.g. ``1501/1993/26j``), and source sha256 hashes.\n'
 from __future__ import annotations
 
 import argparse
@@ -40,6 +40,13 @@ class HEResult:
     xml_sha256: str
     native_reference_exact: int
     wire_reference_exact: int
+    #: The ASSESSED source stratum (task #38) — born_digital / sparse_text_layer_ocr_required /
+    #: no_text_layer. A classification, never a filter: every stratum stays in the denominator.
+    stratum: str = "born_digital"
+    #: Count of enumeration-drop SENTINEL units (op/clause candidates detected but not lowerable to
+    #: a comparable op) this HE contributed — each a typed Unresolved(CENSUS_INCOMPLETE), never a
+    #: silent drop.
+    sentinel_count: int = 0
 
 
 @dataclass
@@ -59,6 +66,17 @@ class SliceCensus:
     wire_reference_exact: int = 0
     rx_cells: list[RxCell] = field(default_factory=list)
     per_he: list[HEResult] = field(default_factory=list)
+    #: The ASSESSED source-stratum distribution over the slice (task #38): a REPORTED census fact,
+    #: never a pre-filter. Every member is counted in exactly one stratum.
+    by_stratum: Counter = field(default_factory=Counter)
+    #: Enumeration-drop SENTINEL shapes: ``{drop:<side>:<shape>: count}`` — every op/clause candidate
+    #: DETECTED but not lowerable to a comparable op, inventoried as a typed terminal unit (task #38
+    #: holes #1/#2). These sum into the ``census_incomplete`` reason of the aggregate censuses.
+    sentinel_shapes: Counter = field(default_factory=Counter)
+    #: HE numbers whose universe is EMPTY (0 units): legitimately NON-AMENDING HEs — no enacting
+    #: clause on either witness and no drop sentinel (task #38 hole #4). A "text existed but produced
+    #: no op" coverage gap can no longer land here — it surfaces as a drop sentinel instead.
+    empty_universe_he_numbers: list[int] = field(default_factory=list)
 
     @property
     def he_count(self) -> int:
@@ -133,6 +151,8 @@ def assess_slice(
         # to the assessment (passed through so the pdfium parse is not repeated).
         reading_text = he_pdf_reading_text(farchive_path, pdf_loc)
         nonspace = len("".join(reading_text.split()))
+        stratum = slice_mod.classify_source_stratum(nonspace)
+        census.by_stratum[stratum] += 1
 
         out_path = (emit_dir / f"he_{n}_{census.slice_year}_bundle.json") if emit_dir else None
         report, identity = run_from_farchive(
@@ -152,6 +172,17 @@ def assess_slice(
         census.wire_by_class.update(bundle["disposition_census"]["by_class"])
         census.wire_by_reason.update(bundle["disposition_census"]["by_reason"])
         census.native_reference_exact += report.reference_exact_count
+
+        # Inventory the enumeration-drop SENTINELS this HE contributed (op/clause candidates the
+        # lowering DETECTED but could not turn into a comparable op) by shape, so the honest
+        # denominator correction is auditable (task #38). Each is a typed CENSUS_INCOMPLETE unit.
+        he_sentinels = 0
+        for u in report.account.units:
+            if u.unit_id.startswith("drop:"):
+                census.sentinel_shapes[":".join(u.unit_id.split(":")[:3])] += 1
+                he_sentinels += 1
+        if report.unit_count == 0:
+            census.empty_universe_he_numbers.append(n)
 
         wire_rx_rows = [
             r
@@ -182,6 +213,8 @@ def assess_slice(
                 xml_sha256=identity.xml_sha256,
                 native_reference_exact=report.reference_exact_count,
                 wire_reference_exact=len(wire_rx_rows),
+                stratum=stratum,
+                sentinel_count=he_sentinels,
             )
         )
 
@@ -194,7 +227,22 @@ def census_headline(census: SliceCensus) -> str:
     lines = [
         f"Sequence-A HE op-equivalence census — slice year {census.slice_year}",
         f"  slice: {census.he_count} HEs (pre-declared by objective locator criterion)",
-        f"  N (total units, universal): {census.total_units}",
+        f"  N (total units, universal — no candidate dropped): {census.total_units}",
+        "  ASSESSED source strata (classification, NOT a filter — every stratum in the denominator):",
+    ]
+    for k in sorted(census.by_stratum):
+        lines.append(f"      {k}: {census.by_stratum[k]}")
+    lines.append(
+        "  enumeration-drop SENTINELS (detected op/clause candidates inventoried as typed "
+        f"census_incomplete units, never dropped) — {sum(census.sentinel_shapes.values())}:"
+    )
+    for k in sorted(census.sentinel_shapes):
+        lines.append(f"      {k}: {census.sentinel_shapes[k]}")
+    lines.append(
+        f"  legitimately-empty (non-amending) HEs — {len(census.empty_universe_he_numbers)}: "
+        f"{census.empty_universe_he_numbers}"
+    )
+    lines.extend([
         "  Wire census (reliance-grade) — R / C / U:",
         f"    REFERENCE_EXACT (reliance-grade): {census.wire_reference_exact}",
         "    CORROBORATED: 0  (mandatory in v1 — no cell may carry Corroborated)",
@@ -202,7 +250,7 @@ def census_headline(census: SliceCensus) -> str:
         f"    R + C + U = {census.wire_reference_exact} + 0 + {u_wire} "
         f"= {census.wire_reference_exact + u_wire} = N={census.total_units}",
         "    unresolved by reason:",
-    ]
+    ])
     for k in sorted(census.wire_by_reason):
         lines.append(f"      {k}: {census.wire_by_reason[k]}")
     lines.append(
@@ -231,6 +279,9 @@ def main(args: argparse.Namespace) -> None:
                     "slice_year": census.slice_year,
                     "he_count": census.he_count,
                     "total_units": census.total_units,
+                    "by_stratum": dict(census.by_stratum),
+                    "sentinel_shapes": dict(census.sentinel_shapes),
+                    "empty_universe_he_numbers": list(census.empty_universe_he_numbers),
                     "wire_by_class": dict(census.wire_by_class),
                     "wire_by_reason": dict(census.wire_by_reason),
                     "native_census": dict(census.native_census),
