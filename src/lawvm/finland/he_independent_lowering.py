@@ -36,7 +36,12 @@ Only the unambiguous ``replace`` / ``insert`` / ``repeal`` slice is lowered:
 
 The promotion itself (:func:`independent_promotion`) reuses the EXISTING inert-fold quotient
 (``text_equivalence`` / ``FOLD_SET_FINGERPRINT``) for payload equality — it does not invent a
-comparator — and the pure sentinel dual-applier for the "wrong op, same final text" defense.
+comparator — and rests the claim on the two independent lowerings agreeing on the OPERATION
+TUPLE ``(action, target, payload)``. The pure sentinel dual-applier
+(:mod:`lawvm.core.op_dual_apply`) is retained as a DERIVED projection-consistency check over
+that operation equality (``DERIVED_OPERATION_PROJECTION_CONSISTENT``), NOT as independent
+state evidence — review B1a proved the sentinel state/receipt match vacuous once the operation
+tuple is equal (determinism makes the projection agree by construction).
 """
 from __future__ import annotations
 
@@ -48,7 +53,10 @@ from typing import Optional
 from lxml import etree
 
 from lawvm.core.ir import LegalAddress
-from lawvm.core.op_dual_apply import dual_apply_equivalent
+from lawvm.core.op_dual_apply import (
+    DERIVED_OPERATION_PROJECTION_CONSISTENT,
+    dual_apply_equivalent,
+)
 from lawvm.core.xml_parse import parse_corpus_xml
 from lawvm.core.source_document.disposition import (
     Disposition,
@@ -56,13 +64,14 @@ from lawvm.core.source_document.disposition import (
     Unresolved,
     UnresolvedReason,
     compose_equivalence,
-    independent_dual_apply_equivalence,
+    independent_operation_equality_equivalence,
     prose_inert_equivalence,
 )
 from lawvm.finland.op_equivalence import EncodingFold, text_equivalence
 
 __all__ = [
     "LOWERING_ID",
+    "DUAL_APPLY_ROLE",
     "ExecutableHEOp",
     "LoweringResidual",
     "LoweringResult",
@@ -71,6 +80,13 @@ __all__ = [
     "independent_equivalence_id",
     "independent_promotion",
 ]
+
+#: The epistemic ROLE the pure sentinel dual-apply plays in :func:`independent_promotion`
+#: (review B1a): a DERIVED projection-consistency check over already-established operation-tuple
+#: equality — NOT an independent sentinel-state proof. Re-exported (its value is the shared
+#: :data:`lawvm.core.op_dual_apply.DERIVED_OPERATION_PROJECTION_CONSISTENT` label) so the role is
+#: an auditable, pinnable fact rather than only prose.
+DUAL_APPLY_ROLE = DERIVED_OPERATION_PROJECTION_CONSISTENT
 
 _AKN_NS = "http://docs.oasis-open.org/legaldocml/ns/akn/3.0"
 
@@ -377,16 +393,18 @@ FOLD_SET_FINGERPRINT = _fold_set_fingerprint()
 def independent_equivalence_id(source_lowering_id: str, reference_lowering_id: str) -> str:
     """The composed ``equivalence_id`` a two-independent-paths ReferenceExact is proven under.
 
-    ``independent_dual_apply:<pair-fingerprint>`` (naming the specific pair of lowering
-    implementations) composed with the inert prose-fold quotient — DISTINCT from the shared
-    ``reference_equivalent_under_parser`` id, because it does not read both witnesses through one
-    parser.
+    ``independent_operation_equality:<pair-fingerprint>`` (naming the specific pair of lowering
+    implementations that produced the two OPERATION TUPLES found equal) composed with the inert
+    prose-fold quotient — DISTINCT from the shared ``reference_equivalent_under_parser`` id,
+    because it does not read both witnesses through one parser. The derived sentinel
+    projection-consistency check (:data:`DERIVED_OPERATION_PROJECTION_CONSISTENT`) is reported
+    alongside but is NOT the equivalence basis (review B1a).
     """
     relation = hashlib.sha256(
         (source_lowering_id + "\x00" + reference_lowering_id).encode("utf-8")
     ).hexdigest()[:16]
     return compose_equivalence(
-        independent_dual_apply_equivalence(relation),
+        independent_operation_equality_equivalence(relation),
         prose_inert_equivalence(FOLD_SET_FINGERPRINT),
     )
 
@@ -415,12 +433,22 @@ def independent_promotion(
 ) -> Disposition:
     """Promote ONE matched op to independent ``ReferenceExact`` — or a typed Unresolved.
 
-    Promotes iff ALL hold: (1) the source and independent-reference lowerings carry DISTINCT
-    implementation ids; (2) both produce executable ops; (3) a dual sentinel-application yields
-    an identical canonical state AND an identical mutation receipt; (4) payload equality passes
-    the EXISTING inert-fold quotient (``text_equivalence`` — reused, not reinvented). Otherwise:
-    ``INDEPENDENT_PATH_UNAVAILABLE`` (could not independently lower / out of the clean slice) or
-    ``INDEPENDENT_APPLY_DISAGREEMENT`` (lowered, but the dual-apply / payload check disagreed).
+    THE PROMOTION BASIS (review B1a): two DISTINCT-lowering-id paths (the source op read through
+    the shared clause parser, the reference op re-derived through the independent AKN grammar)
+    agreeing on the OPERATION TUPLE ``(action, target, payload)`` under the declared inert
+    quotient. Promotes iff ALL hold: (1) the source and independent-reference lowerings carry
+    DISTINCT implementation ids; (2) both produce executable ops; (3) the two operation tuples
+    are EQUAL — same target (the whole-section ``address``), same action, and payload equality
+    under the EXISTING inert-fold quotient (``text_equivalence`` — reused, not reinvented).
+
+    The pure sentinel dual-apply is then run as a DERIVED consistency check
+    (``DERIVED_OPERATION_PROJECTION_CONSISTENT``): it RE-EXPRESSES the operation-tuple equality
+    as a state+receipt projection and, by determinism, agrees BY CONSTRUCTION — it is NOT a
+    second, independent proof (a matching sentinel state adds no information once the tuples are
+    equal). It is retained as a cheap guard; a (should-be-unreachable) inconsistency is surfaced,
+    never masked. Otherwise: ``INDEPENDENT_PATH_UNAVAILABLE`` (could not independently lower / out
+    of the clean slice) or ``INDEPENDENT_APPLY_DISAGREEMENT`` (lowered, but the operation tuples
+    differ on action or payload).
 
     ``source_*`` describe the op as read from the SOURCE (PDF) through the shared parser
     (``source_lowering_id`` = its ``PARSER_ID``); ``xml_bytes`` is the trusted reference the
@@ -468,6 +496,27 @@ def independent_promotion(
     else:
         src_payload = ref_payload = None
 
+    # (1) DISTINCT-lowering-id: the source and reference ops must come from two DIFFERENT declared
+    # lowerings — two ops from the SAME lowering are ONE path, not two (never a promotion).
+    if source_lowering_id == ref_op.lowering_id:
+        return unavailable
+
+    # (3) OPERATION-TUPLE equality is the promotion BASIS (review B1a). The target is the SAME
+    # `address` on both sides and payload equality was established above through the inert
+    # quotient; only the ACTION remains. Unequal actions ⇒ the two independent lowerings read a
+    # DIFFERENT operation for this target (insert-vs-replace, repeal-vs-replace): a first-class
+    # disagreement, never masked toward the shared reading.
+    if source_action != ref_op.action:
+        return Unresolved(
+            reason=UnresolvedReason.INDEPENDENT_APPLY_DISAGREEMENT,
+            required_action="adjudicate_op",
+        )
+
+    # DERIVED consistency check (NOT independent evidence): re-express the now-established
+    # operation-tuple equality as a sentinel state+receipt projection. Given the tuple equality
+    # above, determinism makes this pass BY CONSTRUCTION; it is retained as a cheap deterministic
+    # guard (DERIVED_OPERATION_PROJECTION_CONSISTENT), and a should-be-unreachable inconsistency
+    # is surfaced rather than promoted.
     source_op = ExecutableHEOp(
         action=source_action,
         target=address,
@@ -484,9 +533,8 @@ def independent_promotion(
     )
     dual = dual_apply_equivalent(source_op, reference_op)
     if not dual.independently_lowered:
-        # Same declared lowering on both sides ⇒ ONE path, not two — never a promotion.
         return unavailable
-    if not dual.equivalent:
+    if not dual.equivalent:  # determinism ⇒ unreachable once the operation tuple is equal
         return Unresolved(
             reason=UnresolvedReason.INDEPENDENT_APPLY_DISAGREEMENT,
             required_action="adjudicate_op",

@@ -78,6 +78,7 @@ class TestValueTypes:
             "position_unverified",
             "empty_no_claim",
             "ownership_conflict",
+            "within_source_contradiction",
             "human_required",
         }
 
@@ -211,13 +212,20 @@ class TestEquivalenceIds:
     def test_compose_single(self) -> None:
         assert compose_equivalence("only") == "only"
 
-    def test_independent_dual_apply(self) -> None:
+    def test_independent_operation_equality(self) -> None:
+        # Review B1a: the two-independent-paths equivalence is named by the OPERATION-TUPLE
+        # equality basis, NOT by a sentinel dual-apply "state proof".
         from lawvm.core.source_document.disposition import (
-            independent_dual_apply_equivalence,
+            independent_operation_equality_equivalence,
         )
 
-        assert independent_dual_apply_equivalence("fp16") == "independent_dual_apply:fp16"
+        assert (
+            independent_operation_equality_equivalence("fp16")
+            == "independent_operation_equality:fp16"
+        )
         # It is a DISTINCT relation from the shared-parser caveat (not the same prefix).
-        assert not independent_dual_apply_equivalence("fp16").startswith(
+        assert not independent_operation_equality_equivalence("fp16").startswith(
             "reference_equivalent_under_parser"
         )
+        # It does NOT claim to be a sentinel-state proof (the demoted, vacuous framing).
+        assert "dual_apply" not in independent_operation_equality_equivalence("fp16")

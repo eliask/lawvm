@@ -45,6 +45,8 @@ __all__ = [
     "QualityBand",
     "AcceptanceClass",
     "Verdict",
+    "BOUND_UNAVAILABLE_SAMPLE_INCOMPLETE",
+    "BOUND_UNAVAILABLE_EMPTY_SAMPLE",
     "AuditStratum",
     "AcceptedAuditUnit",
     "BlindAuditRow",
@@ -106,15 +108,57 @@ class AcceptanceClass(StrEnum):
 
 
 class Verdict(StrEnum):
-    """A blind adjudicator's verdict on one queued unit (closed).
+    """A blind adjudicator's TERMINAL disposition of one queued unit (closed) — review B2.
 
-    ``UNADJUDICABLE`` (the source is illegible / the row is malformed) is NOT a pass and NOT a
-    fail — it NEVER enters the denominator ``n`` of the bound.
+    Every SELECTED sample unit must reach a terminal disposition; a reviewer may NOT silently
+    skip a hard unit (the selective-omission hole B2 closes). The dispositions and their
+    predeclared meaning for an ACCEPTED-unit audit:
+
+      * ``VERIFIED_CORRECT``     — TERMINAL, PASS: the blind reviewer confirmed the accepted
+                                   reading against the source.
+      * ``FALSE_ACCEPT``         — TERMINAL, FAILURE (``k``): the accepted reading is wrong.
+      * ``SOURCE_INDETERMINATE`` — TERMINAL, FAILURE (predeclared): the source cannot settle the
+                                   reading (illegible / ambiguous). For an ACCEPTED-unit audit
+                                   this is an audit FAILURE, NOT a silent exclusion — an accepted
+                                   unit we cannot re-verify counts against us.
+      * ``REVIEWER_CONFLICT``    — NON-TERMINAL: two reviewers disagree and the conflict is
+                                   UNRESOLVED (failure-until-resolved). Blocks the ordinary bound
+                                   until re-adjudicated to a terminal verdict.
+      * ``PROTOCOL_INVALID``     — NON-TERMINAL: the adjudication violated the protocol (e.g. the
+                                   reviewer saw the reference). Invalidates that unit's datum.
+      * ``MISSING_SOURCE``       — NON-TERMINAL: the source artifact is missing — the campaign
+                                   cannot be completed for this unit (campaign-invalid).
+
+    A SELECTED unit with NO adjudication at all is also ``missing`` (counted, never dropped).
+    Only ``VERIFIED_CORRECT`` / ``FALSE_ACCEPT`` / ``SOURCE_INDETERMINATE`` are TERMINAL.
     """
 
-    CORRECT = "correct"
+    VERIFIED_CORRECT = "verified_correct"
     FALSE_ACCEPT = "false_accept"
-    UNADJUDICABLE = "unadjudicable"
+    SOURCE_INDETERMINATE = "source_indeterminate"
+    REVIEWER_CONFLICT = "reviewer_conflict"
+    PROTOCOL_INVALID = "protocol_invalid"
+    MISSING_SOURCE = "missing_source"
+
+
+#: The TERMINAL dispositions (a selected unit is terminally adjudicated iff its verdict is one of
+#: these). ``SOURCE_INDETERMINATE`` is terminal-but-a-FAILURE for an accepted-unit audit.
+_TERMINAL_VERDICTS: frozenset[Verdict] = frozenset(
+    {Verdict.VERIFIED_CORRECT, Verdict.FALSE_ACCEPT, Verdict.SOURCE_INDETERMINATE}
+)
+
+#: The ordinary-bound FAILURE dispositions among the terminal ones (enter ``k`` when the sample is
+#: fully terminal): a false accept AND a predeclared source-indeterminate audit failure.
+_TERMINAL_FAILURE_VERDICTS: frozenset[Verdict] = frozenset(
+    {Verdict.FALSE_ACCEPT, Verdict.SOURCE_INDETERMINATE}
+)
+
+#: The reason string a report-only bound carries when it is unavailable because the SELECTED
+#: sample is not yet fully terminally adjudicated (review B2 — the selective-omission guard).
+BOUND_UNAVAILABLE_SAMPLE_INCOMPLETE = "sample_adjudication_incomplete"
+
+#: The reason a bound is unavailable because NOTHING was sampled in the cell (no datum at all).
+BOUND_UNAVAILABLE_EMPTY_SAMPLE = "empty_sample"
 
 
 @dataclass(frozen=True, slots=True)
@@ -198,31 +242,69 @@ class Adjudication:
 
 @dataclass(frozen=True, slots=True)
 class StratumBound:
-    """The REPORT-ONLY false-accept upper bound for one stratum cell.
+    """The REPORT-ONLY false-accept bounds for one stratum cell (review B2).
 
-    ``population_n`` = accepted units in the cell; ``adjudicated_n`` = valid adjudications
-    (``CORRECT`` + ``FALSE_ACCEPT``, i.e. the denominator ``n``); ``false_accepts`` = ``k``;
-    ``cp_upper`` = the exact one-sided Clopper–Pearson upper bound at the requested confidence_level, or
-    ``None`` when ``adjudicated_n == 0`` (``bound_unavailable`` — NEVER 0 / benign / "nearly 100 %").
+    The ORDINARY bound (``cp_upper``) is available ONLY when the WHOLE SELECTED sample is
+    terminally adjudicated with no missing / protocol-invalid unit — the selective-omission
+    guard: a reviewer who quietly skipped the hard units may not report a bound over only the
+    easy ones. When unavailable, ``cp_upper is None`` and ``bound_unavailable_reason`` names why
+    (``sample_adjudication_incomplete`` / ``empty_sample``) — NEVER 0 / benign / "nearly 100 %".
+
+    A CONSERVATIVE worst-case bound (``conservative_upper``) is ALSO exposed whenever anything was
+    sampled: it treats every non-``VERIFIED_CORRECT`` selected unit as a failure
+    (``n_eff = selected_sample_n``, ``k_eff = selected_sample_n - verified_correct_n``), so a
+    partially-adjudicated campaign still has a defensible upper bound that can only IMPROVE as
+    units terminate. It is NEVER the favourable ``k/terminal`` ratio dressed up as a population
+    bound.
+
+    Per-cell counts are tracked separately (never collapsed): ``population_n`` (accepted units in
+    the cell), ``selected_sample_n`` (units written to the blind queue), ``terminal_n``, and the
+    per-disposition tallies.
     """
 
     population_n: int
-    adjudicated_n: int
-    false_accepts: int
+    selected_sample_n: int
+    terminal_n: int
+    verified_correct_n: int
+    false_accept_n: int
+    source_indeterminate_n: int
+    reviewer_conflict_n: int
+    missing_n: int
+    protocol_invalid_n: int
+    #: The ordinary report-only Clopper–Pearson upper bound over the FULLY-TERMINAL sample, or
+    #: ``None`` (with a reason) when the sample is not fully terminal. Report-only, never hashed.
     cp_upper: float | None
+    bound_unavailable_reason: str | None
+    #: The conservative worst-case upper bound (nonterminal ≡ failure); ``None`` iff nothing sampled.
+    conservative_upper: float | None
 
     @property
     def available(self) -> bool:
         return self.cp_upper is not None
 
+    #: ``k`` under the ordinary bound (false accepts + predeclared source-indeterminate failures).
+    @property
+    def false_accepts(self) -> int:
+        return self.false_accept_n + self.source_indeterminate_n
+
     def to_json(self) -> Dict[str, object]:
         return {
             "population_n": self.population_n,
-            "adjudicated_n": self.adjudicated_n,
-            "false_accepts": self.false_accepts,
-            # Report-only float, never hashed; explicit "bound_unavailable" sentinel when absent.
+            "selected_sample_n": self.selected_sample_n,
+            "terminal_n": self.terminal_n,
+            "verified_correct_n": self.verified_correct_n,
+            "false_accept_n": self.false_accept_n,
+            "source_indeterminate_n": self.source_indeterminate_n,
+            "reviewer_conflict_n": self.reviewer_conflict_n,
+            "missing_n": self.missing_n,
+            "protocol_invalid_n": self.protocol_invalid_n,
+            # Report-only floats, never hashed; explicit sentinel + reason when the ordinary bound
+            # is unavailable. The favourable bound is NEVER reported as a population bound while
+            # the sample is non-terminal.
             "cp_upper": self.cp_upper,
             "bound_status": "available" if self.available else "bound_unavailable",
+            "bound_unavailable_reason": self.bound_unavailable_reason,
+            "conservative_missing_as_failure_upper_bound": self.conservative_upper,
         }
 
 
@@ -301,19 +383,32 @@ def compute_stratum_bounds(
     *,
     confidence_level: float,
 ) -> Dict[StratumCell, StratumBound]:
-    """Per-cell report-only false-accept upper bounds from a blind adjudication set.
+    """Per-cell report-only false-accept bounds from a blind adjudication set (review B2).
 
     ``population`` supplies the per-cell ``population_n`` (coverage reporting ONLY). ``sample`` is
-    the set of units actually written to the blind queue — the ONLY units whose adjudication may
-    enter the count. An adjudication whose ``audit_id`` is NOT in the sampled set is FOREIGN and
-    discarded (never enters ``n``), even when it is a known population unit that simply was not
-    sampled: validating against the full population instead of the sample would let an UNSAMPLED
-    unit inflate the denominator and fabricate a smaller bound. A DUPLICATE id is discarded too,
-    and a ``UNADJUDICABLE`` verdict; ``CORRECT`` and ``FALSE_ACCEPT`` form the denominator ``n``
-    (sampled + adjudicated only) and ``FALSE_ACCEPT`` the events ``k``. With ``n == 0`` the cell's
-    ``cp_upper`` is ``None`` (``bound_unavailable``); with ``k == 0`` the exact bound reduces to
-    ``1 - alpha**(1/n)`` (≈ ``3/n`` at 95 %). ``confidence_level`` is the confidence_level LEVEL (e.g. 0.95);
-    the bound is solved at ``alpha = 1 - confidence_level`` by the reused Clopper–Pearson solver.
+    the set of units actually written to the blind queue — the ``selected_sample_n`` and the ONLY
+    units whose adjudication may count. An adjudication whose ``audit_id`` is NOT in the sampled
+    set is FOREIGN and discarded (validating against the full population would let an UNSAMPLED
+    unit inflate the denominator and fabricate a smaller bound). A DUPLICATE audit_id is ambiguous
+    and does NOT terminally adjudicate its unit — the unit falls to ``missing`` (never silently
+    dropped into a smaller bound).
+
+    THE ORDINARY BOUND IS AVAILABLE ONLY WHEN THE WHOLE SELECTED SAMPLE IS TERMINAL — B2's
+    selective-omission guard: ``terminal_n == selected_sample_n AND missing_n == 0 AND
+    protocol_invalid_n == 0``. Terminal = ``VERIFIED_CORRECT`` | ``FALSE_ACCEPT`` |
+    ``SOURCE_INDETERMINATE``; a ``REVIEWER_CONFLICT`` / ``PROTOCOL_INVALID`` / ``MISSING_SOURCE``
+    verdict, or a sampled unit with no adjudication at all, is NON-terminal and blocks the bound
+    (``bound_unavailable_reason = sample_adjudication_incomplete``). When available, ``n`` is the
+    full ``selected_sample_n`` and ``k`` the predeclared failures (``false_accept_n +
+    source_indeterminate_n``); with ``k == 0`` the exact bound reduces to ``1 - alpha**(1/n)``
+    (≈ ``3/n`` at 95 %).
+
+    A CONSERVATIVE worst-case bound (``conservative_upper``) is also computed whenever the cell was
+    sampled: ``k_eff = selected_sample_n - verified_correct_n`` over ``n_eff = selected_sample_n``
+    (every non-verified-correct unit — false accept, indeterminate, conflict, missing, protocol —
+    treated as a failure). It only ever OVER-states the risk, so it is safe to publish before the
+    campaign terminates. ``confidence_level`` is the level (e.g. 0.95); bounds are solved at
+    ``alpha = 1 - confidence_level`` by the reused Clopper–Pearson solver. α stays report-only.
     """
     if not 0.0 < confidence_level < 1.0:
         raise ValueError("confidence_level must be a level in (0, 1), e.g. 0.95")
@@ -323,41 +418,82 @@ def compute_stratum_bounds(
     for u in population:
         population_n[u.cell()] = population_n.get(u.cell(), 0) + 1
 
-    # Only SAMPLED units may enter n — the audit_id→cell map is built from the SAMPLE, so a
+    # Only SAMPLED units may count — the audit_id→cell map is built from the SAMPLE, so a
     # population-but-not-sampled id is FOREIGN (excluded), never a denominator inflation.
     cell_of: Dict[str, StratumCell] = {}
     for u in sample:
-        # First-wins; a content-addressed claim_id should be unique across the sample.
-        cell_of.setdefault(u.claim_id, u.cell())
+        cell_of.setdefault(u.claim_id, u.cell())  # first-wins; claim_id is content-addressed
+    selected_by_cell: Dict[StratumCell, int] = {cell: 0 for cell in population_n}
+    for cell in cell_of.values():
+        selected_by_cell[cell] = selected_by_cell.get(cell, 0) + 1
 
-    # Drop DUPLICATE audit_ids entirely (ambiguous → never enter n).
+    # A DUPLICATE audit_id is ambiguous → it does NOT terminally adjudicate its unit (the unit
+    # stays "missing"); a single valid adjudication per sampled id is the terminal datum.
     seen: Dict[str, int] = {}
     for a in adjudications:
         seen[a.audit_id] = seen.get(a.audit_id, 0) + 1
     duplicates = {aid for aid, c in seen.items() if c > 1}
 
-    n_by_cell: Dict[StratumCell, int] = {cell: 0 for cell in population_n}
-    k_by_cell: Dict[StratumCell, int] = {cell: 0 for cell in population_n}
+    # Per-cell per-disposition tallies over the SAMPLED, non-duplicate adjudications.
+    tally: Dict[StratumCell, Dict[Verdict, int]] = {
+        cell: {v: 0 for v in Verdict} for cell in population_n
+    }
+    adjudicated_ids: Dict[StratumCell, set] = {cell: set() for cell in population_n}
     for a in adjudications:
         if a.audit_id in duplicates:
-            continue  # duplicate label never enters n
+            continue  # ambiguous → not a terminal datum; the unit falls to "missing"
         cell = cell_of.get(a.audit_id)
         if cell is None:
-            continue  # foreign / unsampled id never enters n
-        if a.verdict is Verdict.UNADJUDICABLE:
-            continue  # unadjudicable never enters n
-        n_by_cell[cell] = n_by_cell.get(cell, 0) + 1
-        if a.verdict is Verdict.FALSE_ACCEPT:
-            k_by_cell[cell] = k_by_cell.get(cell, 0) + 1
+            continue  # foreign / unsampled id never counts
+        tally[cell][a.verdict] = tally[cell].get(a.verdict, 0) + 1
+        adjudicated_ids[cell].add(a.audit_id)
 
     bounds: Dict[StratumCell, StratumBound] = {}
     for cell, pop_n in population_n.items():
-        n = n_by_cell[cell]
-        k = k_by_cell[cell]
-        # NEVER fabricate a bound for an unadjudicated cell — report it unavailable.
-        cp = clopper_pearson_upper(k, n, alpha) if n > 0 else None
+        sel = selected_by_cell.get(cell, 0)
+        t = tally[cell]
+        verified = t[Verdict.VERIFIED_CORRECT]
+        false_accept = t[Verdict.FALSE_ACCEPT]
+        indeterminate = t[Verdict.SOURCE_INDETERMINATE]
+        reviewer_conflict = t[Verdict.REVIEWER_CONFLICT]
+        protocol_invalid = t[Verdict.PROTOCOL_INVALID]
+        # "missing" = sampled units with NO valid (non-duplicate) adjudication + explicit
+        # missing-source verdicts. Every selected unit is accounted; none is silently skipped.
+        missing_source_verdict = t[Verdict.MISSING_SOURCE]
+        unadjudicated = sel - len(adjudicated_ids[cell])
+        missing = unadjudicated + missing_source_verdict
+        terminal = verified + false_accept + indeterminate
+
+        # Ordinary bound: available ONLY when the WHOLE sample is terminal (B2 predicate).
+        if sel == 0:
+            cp: float | None = None
+            reason: str | None = BOUND_UNAVAILABLE_EMPTY_SAMPLE
+        elif terminal == sel and missing == 0 and protocol_invalid == 0:
+            k = false_accept + indeterminate
+            cp = clopper_pearson_upper(k, sel, alpha)
+            reason = None
+        else:
+            cp = None
+            reason = BOUND_UNAVAILABLE_SAMPLE_INCOMPLETE
+
+        # Conservative worst-case bound: every non-verified-correct selected unit is a failure.
+        conservative = (
+            clopper_pearson_upper(sel - verified, sel, alpha) if sel > 0 else None
+        )
+
         bounds[cell] = StratumBound(
-            population_n=pop_n, adjudicated_n=n, false_accepts=k, cp_upper=cp
+            population_n=pop_n,
+            selected_sample_n=sel,
+            terminal_n=terminal,
+            verified_correct_n=verified,
+            false_accept_n=false_accept,
+            source_indeterminate_n=indeterminate,
+            reviewer_conflict_n=reviewer_conflict,
+            missing_n=missing,
+            protocol_invalid_n=protocol_invalid,
+            cp_upper=cp,
+            bound_unavailable_reason=reason,
+            conservative_upper=conservative,
         )
     return bounds
 
@@ -368,25 +504,44 @@ def aggregate_bound(bounds: Mapping[StratumCell, StratumBound]) -> StratumBound 
     Population-WEIGHTED (never naive-pooled: pooling all ``k``/``n`` across strata would hide a
     correlated-failure stratum behind the clean bulk). Returns ``None`` when ANY cell with a
     non-empty population is itself unbounded (``cp_upper is None``) — the whole cannot be bounded
-    while a stratum is un-adjudicated. The returned ``StratumBound`` aggregates the totals; its
-    ``cp_upper`` is the population-share-weighted mean of the per-cell upper bounds.
+    while a stratum's SAMPLE is not fully terminally adjudicated (B2). The returned ``StratumBound``
+    aggregates the per-disposition totals; its ``cp_upper`` is the population-share-weighted mean of
+    the per-cell ordinary bounds, and ``conservative_upper`` the weighted mean of the per-cell
+    conservative bounds (``None`` if any populated cell had no sample to bound conservatively).
     """
     total_pop = sum(b.population_n for b in bounds.values())
     if total_pop <= 0:
         return None
     weighted = 0.0
-    total_n = total_k = 0
+    weighted_cons = 0.0
+    cons_available = True
+    agg = {
+        "selected_sample_n": 0, "terminal_n": 0, "verified_correct_n": 0,
+        "false_accept_n": 0, "source_indeterminate_n": 0, "reviewer_conflict_n": 0,
+        "missing_n": 0, "protocol_invalid_n": 0,
+    }
     for b in bounds.values():
         if b.population_n <= 0:
             continue
         if b.cp_upper is None:
-            return None  # an unbounded stratum → the aggregate is unavailable
+            return None  # an unbounded stratum → the aggregate ordinary bound is unavailable
         weighted += (b.population_n / total_pop) * b.cp_upper
-        total_n += b.adjudicated_n
-        total_k += b.false_accepts
+        if b.conservative_upper is None:
+            cons_available = False
+        else:
+            weighted_cons += (b.population_n / total_pop) * b.conservative_upper
+        agg["selected_sample_n"] += b.selected_sample_n
+        agg["terminal_n"] += b.terminal_n
+        agg["verified_correct_n"] += b.verified_correct_n
+        agg["false_accept_n"] += b.false_accept_n
+        agg["source_indeterminate_n"] += b.source_indeterminate_n
+        agg["reviewer_conflict_n"] += b.reviewer_conflict_n
+        agg["missing_n"] += b.missing_n
+        agg["protocol_invalid_n"] += b.protocol_invalid_n
     return StratumBound(
         population_n=total_pop,
-        adjudicated_n=total_n,
-        false_accepts=total_k,
         cp_upper=weighted,
+        bound_unavailable_reason=None,
+        conservative_upper=weighted_cons if cons_available else None,
+        **agg,
     )

@@ -370,6 +370,117 @@ class TestIndependentCensusUsesTheGenuinePdfSourceOp:
                 "matched", "180/1958/11", "replace 180/1958/11", "replace 180/1958/II", ""
             ),
         )
-        recovered = _matched_pdf_source_ops(divergences, pdf_flat)
+        recovered, contradictions = _matched_pdf_source_ops(divergences, pdf_flat)
         assert [op.target_ref for op in recovered] == ["180/1958/II"]
+        assert contradictions == frozenset()  # no within-source contradiction here
+
+
+class TestB1bWithinSourceContradiction:
+    """Review B1b: a CONTRADICTORY within-PDF duplicate (the single PDF witness extracted
+    materially-different ops — e.g. REPLACE and REPEAL — for the SAME target) must NOT first-wins
+    one op into a false independent ReferenceExact. It is EXCLUDED from the promotable set, typed
+    ``within_source_contradiction``, and never promotes. BYTE/SEMANTIC-identical duplicate
+    extractions, by contrast, preserve multiplicity and still promote if the XML agrees."""
+
+    @staticmethod
+    def _xml() -> bytes:
+        clause = (
+            f"Eduskunnan päätöksen mukaisesti muutetaan testilain (123/2020) 5 {_SEC} "
+            "seuraavasti:"
+        )
+        return _modern_he_xml(clause, {"5": f"5 {_SEC} {_BODY5}"})
+
+    def test_pdf_source_groups_flags_materially_different_ops(self) -> None:
+        from lawvm.tools.fi_he_ir_compare import (
+            HEFlatOp,
+            _canon_ordinal_homograph_key,
+            _pdf_source_groups,
+        )
+
+        key = _canon_ordinal_homograph_key("123/2020/5")
+        # REPLACE + REPEAL of the SAME target → a within-source contradiction (order-invariant).
+        contradictory = (
+            HEFlatOp(action="replace", target_ref="123/2020/5"),
+            HEFlatOp(action="repeal", target_ref="123/2020/5"),
+        )
+        reps, contradictions = _pdf_source_groups(contradictory)
+        assert contradictions == frozenset({key})
+        assert key not in reps  # a contradictory group has NO representative
+        # Order-invariance: the reverse order flags the same contradiction.
+        reps_r, contradictions_r = _pdf_source_groups(tuple(reversed(contradictory)))
+        assert contradictions_r == frozenset({key})
+
+    def test_identical_duplicates_preserve_multiplicity_and_a_representative(self) -> None:
+        from lawvm.tools.fi_he_ir_compare import (
+            HEFlatOp,
+            _canon_ordinal_homograph_key,
+            _pdf_source_groups,
+        )
+
+        key = _canon_ordinal_homograph_key("123/2020/5")
+        # Two byte-identical extractions (a rinnakkaisteksti reprint) + a glyph-homograph re-read
+        # (luku_II ≡ luku_11): all the SAME action → NOT a contradiction, a representative stands.
+        dups = (
+            HEFlatOp(action="replace", target_ref="123/2020/5"),
+            HEFlatOp(action="replace", target_ref="123/2020/5"),
+        )
+        reps, contradictions = _pdf_source_groups(dups)
+        assert contradictions == frozenset()
+        assert reps[key].action == "replace"
+
+    def test_contradiction_key_is_excluded_and_never_promotes(self) -> None:
+        from lawvm.tools.fi_he_ir_compare import (
+            HEFlatOp,
+            OpDivergence,
+            _independent_dual_apply_census,
+            _matched_pdf_source_ops,
+        )
+
+        pdf_flat = (
+            HEFlatOp(action="replace", target_ref="123/2020/5"),
+            HEFlatOp(action="repeal", target_ref="123/2020/5"),
+        )
+        # The op-diff matched XML REPLACE 5 to the (first-wins) PDF REPLACE 5.
+        divergences = (
+            OpDivergence("matched", "123/2020/5", "replace 123/2020/5", "replace 123/2020/5", ""),
+        )
+        matched_source_ops, contradictions = _matched_pdf_source_ops(divergences, pdf_flat)
+        assert matched_source_ops == ()  # the contradictory key is EXCLUDED, not first-won
+        assert len(contradictions) == 1
+        # With the contradictory op excluded, the census promotes NOTHING for that group.
+        exact, unavailable, disagreement = _independent_dual_apply_census(
+            self._xml(), matched_source_ops, {("123/2020", "5"): _BODY5}
+        )
+        assert exact == 0
+
+    def test_disposition_by_key_types_the_contradiction(self) -> None:
+        from lawvm.core.source_document.disposition import UnresolvedReason
+        from lawvm.tools.fi_he_ir_compare import (
+            _canon_ordinal_homograph_key,
+            _independent_op_disposition_by_key,
+        )
+
+        key = _canon_ordinal_homograph_key("123/2020/5")
+        disp = _independent_op_disposition_by_key(
+            self._xml(), (), {}, frozenset({key})
+        )
+        assert disp[key] == f"unresolved:{UnresolvedReason.WITHIN_SOURCE_CONTRADICTION.value}"
+
+    def test_end_to_end_replace_plus_repeal_yields_no_independent_exact(self) -> None:
+        # A PDF johtolause that both AMENDS and REPEALS the same section 5 is self-contradictory;
+        # the independent census emits NO ReferenceExact for it and counts a contradiction.
+        from lawvm.tools.fi_he_ir_compare import HEFlatOp, _matched_pdf_source_ops
+
+        pdf_flat = (
+            HEFlatOp(action="replace", target_ref="123/2020/5"),
+            HEFlatOp(action="repeal", target_ref="123/2020/5"),
+        )
+        from lawvm.tools.fi_he_ir_compare import OpDivergence
+
+        divergences = (
+            OpDivergence("matched", "123/2020/5", "replace 123/2020/5", "replace 123/2020/5", ""),
+        )
+        ops, contradictions = _matched_pdf_source_ops(divergences, pdf_flat)
+        # NO ReferenceExact route survives, and the contradiction is surfaced (typed + counted).
+        assert ops == () and len(contradictions) == 1
 

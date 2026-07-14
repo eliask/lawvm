@@ -2900,6 +2900,11 @@ class HECompareResult:
     independent_exact: int = 0
     independent_path_unavailable: int = 0
     independent_apply_disagreement: int = 0
+    #: B1b: matched keys whose PDF SOURCE group is a WITHIN_SOURCE_CONTRADICTION (the single PDF
+    #: witness extracted materially-different ops — e.g. REPLACE + REPEAL — for one target).
+    #: EXCLUDED from the promotable set (emit NO independent ReferenceExact) and counted here.
+    #: Nonzero only under ``independent=True``; NEVER folded into ``independent_exact``.
+    independent_within_source_contradiction: int = 0
     #: The ACCEPTED payload units of THIS HE (T2.1 accepted-unit audit), populated ONLY when
     #: ``compare_he`` is called with ``collect_accepted=True``. Additive + never serialized on
     #: the default wire, so a default (no-audit) row is byte-identical.
@@ -2929,31 +2934,77 @@ class HECompareResult:
         return self.compare_status == "compared" and self.typed_divergence_count == 0
 
 
+def _pdf_source_groups(
+    pdf_flat: tuple[HEFlatOp, ...]
+) -> tuple[dict[str, HEFlatOp], frozenset[str]]:
+    """Group the PDF SOURCE ops by canonical key; return ``(representative_by_key, contradiction_keys)``.
+
+    Closes the B1b false-ReferenceExact hole: the old first-wins ``setdefault`` per canonical key
+    silently discarded a CONTRADICTORY within-PDF duplicate, so PDF ops ``[REPLACE T, REPEAL T]``
+    against XML ``[REPLACE T]`` promoted ``REPLACE`` to exact and dropped the ``REPEAL``
+    contradiction. The grouping is ORDER-INVARIANT and retains ALL source anchors before any
+    dedup:
+
+      * ONE op, or several BYTE/SEMANTIC-IDENTICAL ops (a duplicate-extraction — the same action
+        on the same folded target; e.g. a rinnakkaisteksti reprint or a glyph-homograph re-read
+        ``luku_11``≡``luku_II``): multiplicity is preserved, NOT fabricated into a contradiction —
+        the first op is the group REPRESENTATIVE and the key may still promote if the XML agrees.
+      * several MATERIALLY DIFFERENT ops — ``>1`` DISTINCT action for one canonical target
+        (``REPLACE`` vs ``REPEAL``): the single PDF witness is SELF-CONTRADICTORY on that target,
+        so the group is a :attr:`UnresolvedReason.WITHIN_SOURCE_CONTRADICTION` — it has NO
+        representative and can NEVER first-wins one of its colliding ops into a promotion.
+
+    The classification depends only on the SET of actions in the group, so it is invariant to the
+    PDF reading order (a REPLACE-then-REPEAL and a REPEAL-then-REPLACE both contradict).
+    """
+    groups: dict[str, list[HEFlatOp]] = {}
+    for op in pdf_flat:
+        groups.setdefault(_canon_ordinal_homograph_key(op.target_ref), []).append(op)
+    representatives: dict[str, HEFlatOp] = {}
+    contradiction_keys: set[str] = set()
+    for key, ops in groups.items():
+        if len({op.action for op in ops}) > 1:
+            contradiction_keys.add(key)  # materially-different ops → within-source contradiction
+        else:
+            representatives[key] = ops[0]  # single or identical dups → first is the representative
+    return representatives, frozenset(contradiction_keys)
+
+
 def _matched_pdf_source_ops(
     divergences: tuple[OpDivergence, ...], pdf_flat: tuple[HEFlatOp, ...]
-) -> tuple[HEFlatOp, ...]:
+) -> tuple[tuple[HEFlatOp, ...], frozenset[str]]:
     """Recover the genuine PDF-derived SOURCE op of each ``matched`` row (real PDF target/action).
+
+    Returns ``(matched_source_ops, within_source_contradiction_keys)``.
 
     The two-independent-paths promotion (T3.2) must compare the PDF SOURCE op against the
     independently-lowered XML op — NOT the XML op against itself. ``diff_proposed_ops`` pairs an
     XML op to its PDF op by the homograph-folded key (:func:`_canon_ordinal_homograph_key`); we
     recover the PDF SIDE of each matched pair here so its OWN target + action is what the
     promotion sees (e.g. a PDF Roman-``II`` read of a section the XML wrote arabic ``11`` — a
-    LOOSER op-match that the strict independent dual-apply must NOT certify as exact). First-wins
-    per key (mirrors ``diff_proposed_ops``). Never feeds the XML op back in as the "source".
+    LOOSER op-match that the derived operation-projection check must NOT certify as exact).
+
+    B1b: the PDF side is resolved through :func:`_pdf_source_groups`, so a matched key whose PDF
+    group is a WITHIN_SOURCE_CONTRADICTION (materially-different ops for one target) yields NO
+    source op — it is EXCLUDED from the promotable set and returned in the contradiction keys
+    (typed, counted), never silently first-wins REPLACE over a discarded REPEAL. Never feeds the
+    XML op back in as the "source".
     """
-    pdf_by_key: dict[str, HEFlatOp] = {}
-    for op in pdf_flat:
-        pdf_by_key.setdefault(_canon_ordinal_homograph_key(op.target_ref), op)
+    representatives, contradiction_keys = _pdf_source_groups(pdf_flat)
     out: list[HEFlatOp] = []
+    matched_contradictions: set[str] = set()
     for d in divergences:
         if d.kind != _BENIGN_MATCH:
             continue
         # d.target_ref is the XML op's ref for a matched row; its homograph key finds the PDF op.
-        pdf_op = pdf_by_key.get(_canon_ordinal_homograph_key(d.target_ref))
+        key = _canon_ordinal_homograph_key(d.target_ref)
+        if key in contradiction_keys:
+            matched_contradictions.add(key)  # never promote a self-contradictory source group
+            continue
+        pdf_op = representatives.get(key)
         if pdf_op is not None:
             out.append(pdf_op)
-    return tuple(out)
+    return tuple(out), frozenset(matched_contradictions)
 
 
 def _independent_dual_apply_census(
@@ -3018,6 +3069,7 @@ def _independent_op_disposition_by_key(
     xml_bytes: bytes,
     matched_source_ops: tuple[HEFlatOp, ...],
     pdf_bodies: dict[tuple[str, str], str],
+    contradiction_keys: frozenset[str] = frozenset(),
 ) -> dict[str, str]:
     """Per-op independent ``census_key`` keyed by the op's homograph-folded match key (T2.1).
 
@@ -3028,7 +3080,16 @@ def _independent_op_disposition_by_key(
     accepted-unit audit can label each accepted payload op ``independent`` iff its key maps to
     ``"reference_exact"``. Used ONLY on the opt-in audit path; the byte-identical default census
     still flows through the untouched :func:`_independent_dual_apply_census`.
+
+    B1b: ``contradiction_keys`` (matched keys whose PDF group is a within-source contradiction)
+    are recorded EXPLICITLY as ``unresolved:within_source_contradiction`` — they are excluded from
+    ``matched_source_ops`` (so they never promote), and this makes the exclusion an auditable
+    typed fact rather than a silent absence (so the accepted-unit audit labels them non-independent).
     """
+    out: dict[str, str] = {
+        key: f"unresolved:{UnresolvedReason.WITHIN_SOURCE_CONTRADICTION.value}"
+        for key in contradiction_keys
+    }
     try:
         from lawvm.finland.he_independent_lowering import (
             independent_promotion,
@@ -3037,8 +3098,7 @@ def _independent_op_disposition_by_key(
 
         lowering = lower_xml_reference_independently(xml_bytes)
     except Exception:  # a malformed reference never fabricates OR sinks a promotion
-        return {}
-    out: dict[str, str] = {}
+        return out
     for op in matched_source_ops:
         key = _canon_ordinal_homograph_key(op.target_ref)
         try:
@@ -3339,14 +3399,17 @@ def _compare_pdf_witness(
     # ADDITIVE two-independent-paths census (T3.2), gated so the default sweep is byte-identical
     # (independent=False → all three stay 0 and are never emitted). Computed here where the
     # matched ops + PDF bodies + XML bytes are all in scope.
-    ind_exact = ind_unavailable = ind_disagreement = 0
+    ind_exact = ind_unavailable = ind_disagreement = ind_contradiction = 0
     if independent:
         # DEFECT-2 FIX: promote against the genuine PDF-DERIVED source ops (real PDF target +
         # action + PDF body), NOT the XML ``matched_ops`` — the latter would be XML-vs-XML.
-        matched_source_ops = _matched_pdf_source_ops(divergences, pdf_flat)
+        # B1b: a matched key whose PDF group is a WITHIN_SOURCE_CONTRADICTION is EXCLUDED from the
+        # promotable set (never first-wins one colliding op into a false exact) and counted.
+        matched_source_ops, contradiction_keys = _matched_pdf_source_ops(divergences, pdf_flat)
         ind_exact, ind_unavailable, ind_disagreement = _independent_dual_apply_census(
             xml_bytes, matched_source_ops, pdf_bodies
         )
+        ind_contradiction = len(contradiction_keys)
 
     # ACCEPTED-UNIT AUDIT (T2.1), opt-in only: project each accepted payload op into an
     # AcceptedPayloadUnit tagged with the STRONGER independent stratum (whether the SAME op's
@@ -3357,9 +3420,9 @@ def _compare_pdf_witness(
     accepted: tuple[AcceptedPayloadUnit, ...] = ()
     accepted_pdf_source_unresolved = 0
     if collect_accepted:
-        matched_source_ops = _matched_pdf_source_ops(divergences, pdf_flat)
+        matched_source_ops, contradiction_keys = _matched_pdf_source_ops(divergences, pdf_flat)
         disp_by_key = _independent_op_disposition_by_key(
-            xml_bytes, matched_source_ops, pdf_bodies
+            xml_bytes, matched_source_ops, pdf_bodies, contradiction_keys
         )
         accepted, accepted_pdf_source_unresolved = _assemble_accepted_units(
             hid, pdf_locator, payload.exact_units, matched_source_ops, disp_by_key
@@ -3380,6 +3443,7 @@ def _compare_pdf_witness(
         independent_exact=ind_exact,
         independent_path_unavailable=ind_unavailable,
         independent_apply_disagreement=ind_disagreement,
+        independent_within_source_contradiction=ind_contradiction,
         accepted_units=accepted,
         accepted_pdf_source_unresolved=accepted_pdf_source_unresolved,
     )

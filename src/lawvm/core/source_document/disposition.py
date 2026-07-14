@@ -15,7 +15,7 @@ __all__ = [
     "census_key",
     "prose_inert_equivalence",
     "reference_equivalent_under_parser",
-    "independent_dual_apply_equivalence",
+    "independent_operation_equality_equivalence",
     "compose_equivalence",
 ]
 
@@ -61,6 +61,12 @@ class UnresolvedReason(StrEnum):
       * ``ownership_conflict``        — two units claimed the SAME source occurrence (a reused
                                         occurrence): one-to-one ownership is violated, so neither
                                         reading is location-trustworthy.
+      * ``within_source_contradiction`` — the SINGLE source (one witness) itself extracted ≥2
+                                        MATERIALLY-DIFFERENT ops for the SAME canonical target
+                                        (e.g. a REPLACE and a REPEAL of the same section): the
+                                        source is self-contradictory on that unit, so NO reading
+                                        may be promoted for it — a first-class conflict, never a
+                                        silent first-wins pick of one of the colliding ops.
       * ``human_required``            — terminal: only a human adjudication can settle it.
     """
 
@@ -76,6 +82,7 @@ class UnresolvedReason(StrEnum):
     POSITION_UNVERIFIED = "position_unverified"
     EMPTY_NO_CLAIM = "empty_no_claim"
     OWNERSHIP_CONFLICT = "ownership_conflict"
+    WITHIN_SOURCE_CONTRADICTION = "within_source_contradiction"
     HUMAN_REQUIRED = "human_required"
 
 
@@ -228,20 +235,27 @@ def reference_equivalent_under_parser(parser_id: str) -> str:
     return f"reference_equivalent_under_parser:{parser_id}"
 
 
-def independent_dual_apply_equivalence(relation_fingerprint: str) -> str:
-    """``independent_dual_apply:<FINGERPRINT>`` — the TWO-INDEPENDENT-PATHS equivalence.
+def independent_operation_equality_equivalence(relation_fingerprint: str) -> str:
+    """``independent_operation_equality:<FINGERPRINT>`` — the TWO-INDEPENDENT-PATHS equivalence.
 
     Names the relation under which the source reading and the trusted reference were shown
-    equal by lowering EACH through a DISTINCT declared implementation and then DUAL-APPLYING
-    both ops to a sentinel document state, reaching an IDENTICAL canonical state AND an
-    identical mutation receipt (see :mod:`lawvm.core.op_dual_apply`). Strictly STRONGER than
-    :func:`reference_equivalent_under_parser`: it is NOT a reading of both witnesses through one
-    shared parser (which cannot convict that parser), so a single-lowering bug shared by source
-    and reference cannot fabricate it. ``relation_fingerprint`` identifies the SPECIFIC pair of
-    lowering implementations the independence rests on, so a swap of EITHER lowering re-keys the
-    claim (the parser-swap re-key discipline, extended to the independent pair).
+    equal by lowering EACH through a DISTINCT declared implementation and then finding their
+    OPERATION TUPLES (action, target, payload) EQUAL under the declared inert quotient. Strictly
+    STRONGER than :func:`reference_equivalent_under_parser`: it is NOT a reading of both witnesses
+    through one shared parser (which cannot convict that parser), so a single-lowering bug shared
+    by source and reference cannot fabricate it. ``relation_fingerprint`` identifies the SPECIFIC
+    pair of lowering implementations the independence rests on, so a swap of EITHER lowering
+    re-keys the claim (the parser-swap re-key discipline, extended to the independent pair).
+
+    THE OPERATION EQUALITY — NOT A SENTINEL-STATE PROOF — is the epistemic basis (review B1a).
+    A prior framing rested the claim on a pure sentinel DUAL-APPLY reaching an identical final
+    state + receipt. That is VACUOUS as independent evidence: once the two ops are equal on the
+    fields the pure apply consumes (action, target, payload), determinism gives an identical
+    result BY CONSTRUCTION — the matching state/receipt adds no information. The dual-apply is
+    retained only as a DERIVED consistency check
+    (:data:`lawvm.core.op_dual_apply.DERIVED_OPERATION_PROJECTION_CONSISTENT`), not the proof.
     """
-    return f"independent_dual_apply:{relation_fingerprint}"
+    return f"independent_operation_equality:{relation_fingerprint}"
 
 
 def compose_equivalence(*equivalence_ids: str) -> str:

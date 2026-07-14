@@ -1,21 +1,30 @@
-"""``op_dual_apply`` — a PURE sentinel-state dual-application interpreter (roadmap T3.2).
+"""``op_dual_apply`` — a DERIVED operation-projection-consistency check (roadmap T3.2).
 
-THE "WRONG OP, SAME FINAL TEXT" DEFENSE
----------------------------------------
-A ``REFERENCE_EXACT`` promotion must require two GENUINELY INDEPENDENT paths to agree — not
-just that they render the same final fragment. Two amendment ops can print the SAME final
-provision text by DIFFERENT operations:
+EPISTEMIC ROLE (review B1a — DEMOTED from "proof basis" to a derived consistency check)
+---------------------------------------------------------------------------------------
+The two-independent-paths ``REFERENCE_EXACT`` promotion rests on two DISTINCT-lowering-id paths
+agreeing on the OPERATION TUPLE ``(action, target, payload)`` under the declared inert quotient.
+This dual-apply is a DERIVED consistency check over that already-established operation equality,
+NOT independent state evidence:
+
+  once two ops are equal on the fields the pure apply consumes (action, target, payload), the
+  applier is DETERMINISTIC, so ``F(o_src) == F(o_ref)`` holds BY CONSTRUCTION — a matching
+  sentinel state + receipt then adds NO independent information.
+
+It is retained (never deleted) as a cheap, deterministic guard that RE-EXPRESSES the same
+operation-tuple equality as a state+receipt projection — labelled
+:data:`DERIVED_OPERATION_PROJECTION_CONSISTENT`. It catches the same class of "wrong op, same
+final text" pairing the operation-tuple check catches, but it is a CONSISTENCY re-derivation of
+that check, not a second, independent proof:
 
   * an INSERT of a new ``5 §`` (the slot was empty) vs a REPLACE of an existing ``5 §`` (the
     slot was occupied) both leave "``5 § …``" as the final text, yet they are different acts;
   * a REPEAL of ``5 §`` and a REPLACE of ``5 §`` differ only in the final state.
 
-This interpreter takes two ops that a SOURCE lowering and a REFERENCE lowering INDEPENDENTLY
-produced, applies EACH to a canonical single-slot sentinel document reflecting the op's OWN
-declared precondition, and reports whether the two reach an IDENTICAL final state AND an
-IDENTICAL mutation receipt. A different final state (wrong target / repeal-vs-replace) or a
-different receipt (insert-vs-replace on the same target and payload) fails the equivalence —
-so a genuine promotion needs structural agreement, not just a matching rendered fragment.
+Each op is applied to a canonical single-slot sentinel document reflecting the op's OWN declared
+precondition; the two are ``equivalent`` iff they reach an IDENTICAL final state AND an IDENTICAL
+mutation receipt. A different final state (wrong target / repeal-vs-replace) or a different
+receipt (insert-vs-replace on the same target and payload) fails the projection consistency.
 
 FIREWALL (do NOT relax)
 -----------------------
@@ -34,6 +43,7 @@ from dataclasses import dataclass
 from typing import Optional, Protocol
 
 __all__ = [
+    "DERIVED_OPERATION_PROJECTION_CONSISTENT",
     "SUPPORTED_ACTIONS",
     "SupportedOp",
     "MutationReceipt",
@@ -44,6 +54,13 @@ __all__ = [
     "apply_supported_op",
     "dual_apply_equivalent",
 ]
+
+#: The EPISTEMIC ROLE LABEL of this check (review B1a): a deterministic projection-consistency
+#: re-derivation over an ALREADY-established operation-tuple equality — NOT an independent
+#: sentinel-state proof. A ``DualApplyReceipt.equivalent`` verdict means the source and reference
+#: ops project to a consistent state+receipt, which (given they were already found equal on
+#: action/target/payload) is a determinism corollary, not new evidence.
+DERIVED_OPERATION_PROJECTION_CONSISTENT = "derived_operation_projection_consistent"
 
 #: The op slice this pure applier supports. Anything else is a typed residual (never a
 #: fallback into a richer engine — the WHOLE point is a small, auditable second applier).
@@ -140,11 +157,12 @@ class DualApplyReceipt:
     """The verdict of dual-applying a source op and a reference op.
 
     ``source_result_digest`` / ``reference_result_digest`` are the per-op state+receipt
-    digests (equal iff the two ops are structurally equivalent). ``independently_lowered`` is
+    digests (equal iff the two ops project consistently). ``independently_lowered`` is
     True iff the two ops carry DISTINCT ``lowering_id``s (the mission's independence
     precondition — two ops from the SAME lowering are one path, not two). ``equivalent`` is the
-    conjunction the promotion rule needs; ``residual_code`` names the disagreement (or a
-    malformed op) when ``equivalent`` is False, else ``None``.
+    DERIVED projection-consistency verdict (see the module docstring: a determinism corollary of
+    operation-tuple equality, not an independent proof); ``residual_code`` names the
+    inconsistency (or a malformed op) when ``equivalent`` is False, else ``None``.
     """
 
     source_result_digest: str

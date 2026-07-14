@@ -140,8 +140,10 @@ class TestPromotionPositive:
         )
         assert isinstance(d, ReferenceExact)
         assert d.reference_id == "123/2020/5"
-        # The equivalence names the INDEPENDENT relation, NOT the shared-parser caveat.
-        assert "independent_dual_apply:" in d.equivalence_id
+        # Review B1a: the equivalence names the INDEPENDENT OPERATION-TUPLE equality, NOT the
+        # shared-parser caveat and NOT a sentinel dual-apply "state proof".
+        assert "independent_operation_equality:" in d.equivalence_id
+        assert "dual_apply" not in d.equivalence_id
         assert "reference_equivalent_under_parser" not in d.equivalence_id
         assert "prose_inert:" in d.equivalence_id
 
@@ -275,3 +277,42 @@ class TestCarriers:
         from lawvm.tools.fi_he_ir_compare import PARSER_ID
 
         assert LOWERING_ID != PARSER_ID
+
+
+# --------------------------------------------------------------------------- #
+# B1a: the sentinel dual-apply's epistemic ROLE is a DERIVED consistency check. #
+# --------------------------------------------------------------------------- #
+
+
+class TestDualApplyRoleIsDerivedConsistencyCheck:
+    """Review B1a: the pure sentinel dual-apply is DEMOTED from an independent-state proof to a
+    deterministic projection-consistency check over already-established operation-tuple equality.
+    Pin the ROLE LABEL so the epistemic claim cannot silently drift back to "independent state
+    proof".
+    """
+
+    def test_role_label_is_the_derived_projection_consistency_semantics(self) -> None:
+        from lawvm.core.op_dual_apply import DERIVED_OPERATION_PROJECTION_CONSISTENT
+        from lawvm.finland.he_independent_lowering import DUAL_APPLY_ROLE
+
+        # The promotion layer re-exports the derived role; it is NOT an "independent state proof".
+        assert DUAL_APPLY_ROLE == DERIVED_OPERATION_PROJECTION_CONSISTENT
+        assert DUAL_APPLY_ROLE == "derived_operation_projection_consistent"
+        assert "proof" not in DUAL_APPLY_ROLE
+        assert "independent_state" not in DUAL_APPLY_ROLE
+
+    def test_module_docstrings_demote_the_dual_apply_from_proof_to_derived_check(self) -> None:
+        import lawvm.core.op_dual_apply as oda
+
+        doc = oda.__doc__ or ""
+        # The module doc must state the DERIVED role and the vacuity of the state/receipt match.
+        assert "DERIVED" in doc
+        assert "BY CONSTRUCTION" in doc
+        assert "NO independent information" in doc
+
+    def test_promotion_equivalence_id_names_operation_equality_not_state_proof(self) -> None:
+        from lawvm.finland.he_independent_lowering import independent_equivalence_id
+
+        eid = independent_equivalence_id("src@b1", "ref@b1")
+        assert eid.startswith("independent_operation_equality:")
+        assert "dual_apply" not in eid

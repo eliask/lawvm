@@ -214,6 +214,22 @@ def build_manifest(
         "sample_total": len(sample),
         "sampling": {"seed": seed, "confidence_level": confidence_level},
         "strata": strata,
+        # PREDECLARED adjudication protocol (review B2), frozen BEFORE the blind queue is drawn so
+        # a reviewer cannot re-negotiate a hard unit's disposition after seeing it: every selected
+        # unit MUST terminate; the ordinary bound is withheld until the whole sample is terminal.
+        "adjudication_protocol": {
+            "selected_sample_frozen_before_adjudication": True,
+            "terminal_dispositions": [
+                "verified_correct", "false_accept", "source_indeterminate",
+                "reviewer_conflict_resolved",
+            ],
+            "source_indeterminate": "audit_failure",
+            "unresolved_reviewer_conflict": "failure_until_resolved",
+            "missing_source_artifact": "campaign_invalid",
+            "ordinary_bound_available_iff": (
+                "terminal_n == selected_sample_n AND missing_n == 0 AND protocol_invalid_n == 0"
+            ),
+        },
         # Fail-closed residual: payload accepted units EXCLUDED for lack of a genuine PDF source
         # op (never emitted with the XML target). A typed, counted diagnostic — 0 today.
         "diagnostics": {"accepted_unit_pdf_source_unresolved": pdf_source_unresolved},
@@ -245,7 +261,11 @@ def build_bounds_report(
         "confidence_level": confidence_level,
         "note": (
             "REPORT-ONLY false-accept upper bound; never a gate, threshold, or per-unit "
-            "probability. UNADJUDICABLE / missing / duplicate / foreign labels never enter n."
+            "probability. The ordinary bound is AVAILABLE only when the WHOLE selected sample is "
+            "terminally adjudicated (no missing / reviewer-conflict / protocol-invalid unit); "
+            "source_indeterminate is a predeclared audit FAILURE. A conservative worst-case "
+            "bound (nonterminal treated as failure) is exposed meanwhile. Foreign / duplicate "
+            "labels never count."
         ),
         "strata": [
             {"cell": _cell_json(cell), **per_cell[cell].to_json()}

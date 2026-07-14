@@ -168,10 +168,12 @@ def test_blind_row_dataclass_has_no_reference_fields():
 def test_rule_of_three_zero_failures():
     units = _population(0, 1000)
     shared_cell = (_STRAT.key(), "shared_only")
-    adjuds = [Adjudication(u.claim_id, Verdict.CORRECT) for u in units]
+    adjuds = [Adjudication(u.claim_id, Verdict.VERIFIED_CORRECT) for u in units]
     bounds = compute_stratum_bounds(units, units, adjudications=adjuds, confidence_level=0.95)
     b = bounds[shared_cell]
-    assert b.adjudicated_n == 1000 and b.false_accepts == 0
+    # The WHOLE sample is terminal (all verified_correct) → the ordinary bound is available.
+    assert b.selected_sample_n == 1000 and b.terminal_n == 1000 and b.false_accepts == 0
+    assert b.missing_n == 0 and b.protocol_invalid_n == 0
     # Exact rule-of-three reduction: 1 - alpha**(1/n) at alpha = 1 - confidence_level.
     assert b.cp_upper == pytest.approx(1 - 0.05 ** (1 / 1000))
     assert b.cp_upper == pytest.approx(clopper_pearson_upper(0, 1000, 0.05))
@@ -183,13 +185,13 @@ def test_rule_of_three_zero_failures():
 def test_known_clopper_pearson_vector():
     units = _population(0, 100)
     shared_cell = (_STRAT.key(), "shared_only")
-    adjuds = [Adjudication(units[i].claim_id, Verdict.CORRECT) for i in range(100)]
+    adjuds = [Adjudication(units[i].claim_id, Verdict.VERIFIED_CORRECT) for i in range(100)]
     # Inject two genuine false accepts.
     adjuds[0] = Adjudication(units[0].claim_id, Verdict.FALSE_ACCEPT)
     adjuds[1] = Adjudication(units[1].claim_id, Verdict.FALSE_ACCEPT)
     bounds = compute_stratum_bounds(units, units, adjuds, confidence_level=0.95)
     b = bounds[shared_cell]
-    assert b.adjudicated_n == 100 and b.false_accepts == 2
+    assert b.terminal_n == 100 and b.selected_sample_n == 100 and b.false_accepts == 2
     assert b.cp_upper == pytest.approx(clopper_pearson_upper(2, 100, 0.05))
     assert b.cp_upper == pytest.approx(0.06156, abs=1e-4)
 
@@ -200,14 +202,17 @@ def test_unadjudicated_stratum_is_bound_unavailable_never_zero():
     shared_cell = (_STRAT.key(), "shared_only")
     # Adjudicate ONLY the shared stratum; the independent stratum has zero adjudications.
     adjuds = [
-        Adjudication(u.claim_id, Verdict.CORRECT)
+        Adjudication(u.claim_id, Verdict.VERIFIED_CORRECT)
         for u in units
         if u.acceptance is AcceptanceClass.SHARED_ONLY
     ]
     bounds = compute_stratum_bounds(units, units, adjuds, confidence_level=0.95)
-    assert bounds[ind_cell].adjudicated_n == 0
+    # The independent cell was SAMPLED (10) but none adjudicated → missing, bound withheld.
+    assert bounds[ind_cell].selected_sample_n == 10
+    assert bounds[ind_cell].terminal_n == 0 and bounds[ind_cell].missing_n == 10
     assert bounds[ind_cell].cp_upper is None  # NEVER 0 / benign / nearly-100%
     assert bounds[ind_cell].available is False
+    assert bounds[ind_cell].bound_unavailable_reason == "sample_adjudication_incomplete"
     assert bounds[shared_cell].cp_upper is not None
     # The aggregate is unavailable while any populated stratum is unbounded (conservative).
     assert aggregate_bound(bounds) is None
@@ -222,33 +227,120 @@ def test_empty_adjudications_all_unavailable():
     for b in bounds.values():
         assert b.to_json()["bound_status"] == "bound_unavailable"
         assert b.to_json()["cp_upper"] is None
+        assert b.to_json()["bound_unavailable_reason"] == "sample_adjudication_incomplete"
 
 
-def test_unadjudicable_missing_duplicate_foreign_never_enter_n():
+def test_ordinary_bound_unavailable_until_whole_sample_terminal():
+    # B2 CORE: a 100-unit sample with 99 verified_correct + 1 MISSING (never adjudicated) must be
+    # UNAVAILABLE (a reviewer cannot report a bound over only the easy 99); once ALL 100 terminate,
+    # the ordinary bound becomes available. Selective omission of the hard unit is blocked.
+    units = _population(0, 100)
+    shared_cell = (_STRAT.key(), "shared_only")
+
+    partial = [Adjudication(units[i].claim_id, Verdict.VERIFIED_CORRECT) for i in range(99)]
+    b_partial = compute_stratum_bounds(units, units, partial, confidence_level=0.95)[shared_cell]
+    assert b_partial.selected_sample_n == 100
+    assert b_partial.terminal_n == 99 and b_partial.missing_n == 1
+    assert b_partial.cp_upper is None
+    assert b_partial.available is False
+    assert b_partial.bound_unavailable_reason == "sample_adjudication_incomplete"
+    # A conservative worst-case bound IS available meanwhile (nonterminal ≡ failure): k=1, n=100.
+    assert b_partial.conservative_upper == pytest.approx(clopper_pearson_upper(1, 100, 0.05))
+
+    full = partial + [Adjudication(units[99].claim_id, Verdict.VERIFIED_CORRECT)]
+    b_full = compute_stratum_bounds(units, units, full, confidence_level=0.95)[shared_cell]
+    assert b_full.terminal_n == 100 and b_full.missing_n == 0
+    assert b_full.available is True
+    assert b_full.cp_upper == pytest.approx(clopper_pearson_upper(0, 100, 0.05))
+
+
+def test_source_indeterminate_is_a_failure_not_a_silent_exclusion():
+    # B2: a source_indeterminate verdict is TERMINAL but a predeclared FAILURE (enters k) — it may
+    # NOT be silently dropped from n the way the old UNADJUDICABLE was (which understated the bound).
+    units = _population(0, 100)
+    shared_cell = (_STRAT.key(), "shared_only")
+    adjuds = [Adjudication(units[i].claim_id, Verdict.VERIFIED_CORRECT) for i in range(100)]
+    adjuds[0] = Adjudication(units[0].claim_id, Verdict.SOURCE_INDETERMINATE)
+    b = compute_stratum_bounds(units, units, adjuds, confidence_level=0.95)[shared_cell]
+    assert b.terminal_n == 100 and b.source_indeterminate_n == 1
+    assert b.available is True
+    assert b.false_accepts == 1  # indeterminate folds into k (the failure count)
+    assert b.cp_upper == pytest.approx(clopper_pearson_upper(1, 100, 0.05))
+
+
+def test_reviewer_conflict_and_protocol_invalid_block_the_bound():
+    # A reviewer conflict is non-terminal (failure-until-resolved); protocol-invalid blocks too.
+    units = _population(0, 10)
+    shared_cell = (_STRAT.key(), "shared_only")
+    adjuds = [Adjudication(units[i].claim_id, Verdict.VERIFIED_CORRECT) for i in range(8)]
+    adjuds.append(Adjudication(units[8].claim_id, Verdict.REVIEWER_CONFLICT))
+    adjuds.append(Adjudication(units[9].claim_id, Verdict.PROTOCOL_INVALID))
+    b = compute_stratum_bounds(units, units, adjuds, confidence_level=0.95)[shared_cell]
+    assert b.reviewer_conflict_n == 1 and b.protocol_invalid_n == 1
+    assert b.terminal_n == 8 and b.selected_sample_n == 10
+    assert b.cp_upper is None
+    assert b.bound_unavailable_reason == "sample_adjudication_incomplete"
+
+
+def _terminal_bound(
+    *,
+    population_n: int,
+    selected_sample_n: int = 0,
+    terminal_n: int = 0,
+    verified_correct_n: int = 0,
+    false_accept_n: int = 0,
+    source_indeterminate_n: int = 0,
+    reviewer_conflict_n: int = 0,
+    missing_n: int = 0,
+    protocol_invalid_n: int = 0,
+    cp_upper: float | None = None,
+    conservative_upper: float | None = None,
+) -> StratumBound:
+    """A fully-terminal StratumBound for aggregate tests (all selected units accounted)."""
+    return StratumBound(
+        population_n=population_n,
+        selected_sample_n=selected_sample_n,
+        terminal_n=terminal_n,
+        verified_correct_n=verified_correct_n,
+        false_accept_n=false_accept_n,
+        source_indeterminate_n=source_indeterminate_n,
+        reviewer_conflict_n=reviewer_conflict_n,
+        missing_n=missing_n,
+        protocol_invalid_n=protocol_invalid_n,
+        cp_upper=cp_upper,
+        bound_unavailable_reason=None,
+        conservative_upper=conservative_upper,
+    )
+
+
+def test_duplicate_foreign_and_missing_block_the_bound():
+    # Under B2 a duplicate / foreign / missing datum does NOT quietly shrink to a bound over the
+    # one clean unit — an unaccounted sampled unit blocks the ordinary bound entirely.
     units = _population(0, 4)
     shared_cell = (_STRAT.key(), "shared_only")
     ids = [u.claim_id for u in units]
     adjuds = [
-        Adjudication(ids[0], Verdict.CORRECT),
-        Adjudication(ids[1], Verdict.UNADJUDICABLE),  # excluded from n
-        Adjudication(ids[2], Verdict.CORRECT),
-        Adjudication(ids[2], Verdict.FALSE_ACCEPT),  # DUPLICATE id → id excluded entirely
+        Adjudication(ids[0], Verdict.VERIFIED_CORRECT),
+        Adjudication(ids[1], Verdict.SOURCE_INDETERMINATE),  # terminal FAILURE (not dropped)
+        Adjudication(ids[2], Verdict.VERIFIED_CORRECT),
+        Adjudication(ids[2], Verdict.FALSE_ACCEPT),  # DUPLICATE id → ambiguous → unit is missing
         Adjudication("FOREIGN-not-in-population", Verdict.FALSE_ACCEPT),  # foreign → excluded
-        # ids[3] is MISSING (never adjudicated) → not in n
+        # ids[3] is MISSING (never adjudicated)
     ]
     bounds = compute_stratum_bounds(units, units, adjuds, confidence_level=0.95)
     b = bounds[shared_cell]
-    # Only ids[0] survives: unadjudicable, duplicate, foreign, and missing all excluded.
-    assert b.adjudicated_n == 1
-    assert b.false_accepts == 0
-    assert b.population_n == 4
-    assert b.cp_upper == pytest.approx(clopper_pearson_upper(0, 1, 0.05))
+    assert b.population_n == 4 and b.selected_sample_n == 4
+    assert b.verified_correct_n == 1 and b.source_indeterminate_n == 1
+    assert b.terminal_n == 2  # ids[0] verified + ids[1] indeterminate
+    assert b.missing_n == 2  # ids[2] duplicate-ambiguous + ids[3] never adjudicated
+    assert b.cp_upper is None  # NOT a fabricated small bound over the one clean unit
+    assert b.bound_unavailable_reason == "sample_adjudication_incomplete"
 
 
 def test_false_accept_lifts_the_bound():
     units = _population(0, 50)
     shared_cell = (_STRAT.key(), "shared_only")
-    adjuds = [Adjudication(u.claim_id, Verdict.CORRECT) for u in units]
+    adjuds = [Adjudication(u.claim_id, Verdict.VERIFIED_CORRECT) for u in units]
     adjuds[0] = Adjudication(units[0].claim_id, Verdict.FALSE_ACCEPT)
     b = compute_stratum_bounds(units, units, adjuds, confidence_level=0.95)[shared_cell]
     assert b.false_accepts == 1
@@ -262,8 +354,14 @@ def test_aggregate_is_population_weighted_not_pooled():
     shared_cell = (_STRAT.key(), "shared_only")
     # Two cells with DIFFERENT bounds; the aggregate must be the population-weighted mean, not
     # the naive pooled CP over the combined k/n.
-    b_ind = StratumBound(population_n=100, adjudicated_n=100, false_accepts=0, cp_upper=0.02)
-    b_shared = StratumBound(population_n=300, adjudicated_n=100, false_accepts=1, cp_upper=0.05)
+    b_ind = _terminal_bound(
+        population_n=100, selected_sample_n=100, terminal_n=100, verified_correct_n=100,
+        cp_upper=0.02, conservative_upper=0.02,
+    )
+    b_shared = _terminal_bound(
+        population_n=300, selected_sample_n=100, terminal_n=100, verified_correct_n=99,
+        false_accept_n=1, cp_upper=0.05, conservative_upper=0.05,
+    )
     agg = aggregate_bound({ind_cell: b_ind, shared_cell: b_shared})
     assert agg is not None
     expected = (100 / 400) * 0.02 + (300 / 400) * 0.05
@@ -388,7 +486,7 @@ def test_fi_bounds_report_with_adjudications(tmp_path):
         _payload_unit("HE 2", "2/2000/2", "replace", "ddd", False),
     ]
     units = project_units(accepted)
-    adjuds = [Adjudication(u.claim_id, Verdict.CORRECT) for u in units]
+    adjuds = [Adjudication(u.claim_id, Verdict.VERIFIED_CORRECT) for u in units]
     report = build_bounds_report(units, units, adjuds, confidence_level=0.95)
     # Two strata, each with a real (report-only) bound now that all are adjudicated.
     strata = cast(list, report["strata"])
@@ -426,17 +524,18 @@ def test_defect1_unsampled_adjudication_never_enters_n():
     assert len(sample) == 3 and unsampled  # a genuine population/sample split
 
     adjuds = [
-        Adjudication(sample[0].claim_id, Verdict.CORRECT),  # sampled → enters n
-        # An UNSAMPLED unit adjudicated a false-accept: MUST be excluded (foreign to the queue).
+        # ALL sampled units terminate (required for an ordinary bound under B2)...
+        *[Adjudication(u.claim_id, Verdict.VERIFIED_CORRECT) for u in sample],
+        # ...and an UNSAMPLED unit adjudicated a false-accept: MUST be excluded (foreign to queue).
         Adjudication(unsampled[0].claim_id, Verdict.FALSE_ACCEPT),
     ]
     b = compute_stratum_bounds(units, sample, adjuds, confidence_level=0.95)[shared_cell]
-    # Only the SAMPLED adjudication enters n; the unsampled false-accept is discarded.
-    assert b.adjudicated_n == 1
+    # Only the SAMPLED adjudications enter n; the unsampled false-accept is discarded.
+    assert b.selected_sample_n == 3 and b.terminal_n == 3
     assert b.false_accepts == 0
     assert b.population_n == 10  # coverage still reports the full population
-    assert b.cp_upper == pytest.approx(clopper_pearson_upper(0, 1, 0.05))
-    # The bug would have produced n=2, k=1 (a fabricated, larger-denominator bound).
+    assert b.cp_upper == pytest.approx(clopper_pearson_upper(0, 3, 0.05))
+    # The bug would have produced n=4, k=1 (a fabricated bound folding in the unsampled failure).
 
 
 def _homograph_key(ref: str) -> str:
@@ -505,7 +604,7 @@ def test_defect3_no_adjudication_run_removes_stale_bounds(tmp_path):
     ]
     out = tmp_path / "audit"
     units = project_units(accepted)
-    adjuds = [Adjudication(u.claim_id, Verdict.CORRECT) for u in units]
+    adjuds = [Adjudication(u.claim_id, Verdict.VERIFIED_CORRECT) for u in units]
     # First: an ADJUDICATED run writes bounds.json.
     write_audit(
         str(out), accepted, seed=0,
