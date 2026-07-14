@@ -626,7 +626,10 @@ def build_assessment_bundle(
                     },
                 }
             )
-        else:  # pragma: no cover - v1 emits no Corroborated cell (mission cold-start rule)
+        else:  # pragma: no cover - defensive: the local union is only ReferenceExact | Unresolved
+            
+            # mint), so this arm is unreachable; it stays as a fail-closed guard against any future
+            # non-emittable disposition type.
             raise AssessmentBundleShapeError(
                 f"unit {u.unit_id!r} carries a non-emittable disposition {type(disp).__name__} "
                 "(schema v1 emits only reference_exact / unresolved)"

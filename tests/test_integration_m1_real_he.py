@@ -121,7 +121,7 @@ def test_fixture_is_present_born_digital_and_hash_frozen(_raw_inputs) -> None:
 
 
 def test_production_census_headline_is_frozen_and_honest(_run, capsys) -> None:
-    from lawvm.core.source_document.disposition import Corroborated
+    from lawvm.core.source_document.disposition import ReferenceExact, Unresolved
 
     report, _identity = _run
     n = report.unit_count
@@ -145,9 +145,13 @@ def test_production_census_headline_is_frozen_and_honest(_run, capsys) -> None:
     assert report.lawvm_census == _EXPECTED_LAWVM_CENSUS
     assert by_class == _EXPECTED_DF_BY_CLASS
     assert by_reason == _EXPECTED_DF_BY_REASON
-    # C=0 is MANDATORY: v1 refuses Corroborated — no cell may carry it.
+    # C=0 is MANDATORY: v1 refuses Corroborated — no cell may carry it. lawvm has NO local
+    # Corroborated type (task #23): every local unit is a ReferenceExact or Unresolved, which
+    
     assert "corroborated" not in by_class
-    assert not any(isinstance(u.disposition, Corroborated) for u in report.account.units)
+    assert all(
+        isinstance(u.disposition, (ReferenceExact, Unresolved)) for u in report.account.units
+    )
     # R + C(0) + U == N (the headline arithmetic is exact and total).
     assert r + 0 + unresolved == n
 

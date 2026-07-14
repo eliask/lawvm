@@ -22,7 +22,6 @@ import json
 import pytest
 
 from lawvm.core.source_document.disposition import (
-    Corroborated,
     ReferenceExact,
     Unresolved,
     UnresolvedReason,
@@ -102,9 +101,10 @@ def test_every_real_cell_state_maps_to_typed_unresolved() -> None:
     assert len(MINERU_CELL_STATES) == 7
     for state in MINERU_CELL_STATES:
         disp = cell_disposition(state)
-        # NO positive is ever minted: every cell is a typed Unresolved.
+        # NO positive is ever minted: every cell is a typed Unresolved. (There is no local
+        # Corroborated type at all — task #23 — so a non-ReferenceExact is necessarily Unresolved.)
         assert isinstance(disp, Unresolved)
-        assert not isinstance(disp, (ReferenceExact, Corroborated))
+        assert not isinstance(disp, ReferenceExact)
         assert isinstance(disp.reason, UnresolvedReason)
         assert census_key(disp) == _EXPECTED_KEY[state]
 

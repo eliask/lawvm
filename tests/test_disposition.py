@@ -1,15 +1,9 @@
-"""Contract tests for the jurisdiction-agnostic ``Disposition`` substrate.
-
-The three-state fidelity-claim contract (:mod:`lawvm.core.source_document.disposition`): the
-closed union, the ``meet`` settledness lattice (totality + ordering), the census key, and the
-declared ``equivalence_id`` constructor vocabulary. Substrate-pure — imports stdlib only.
-"""
+'Contract tests for the jurisdiction-agnostic ``Disposition`` substrate.\n\nSubstrate-pure — imports stdlib only.\n'
 from __future__ import annotations
 
 import pytest
 
 from lawvm.core.source_document.disposition import (
-    Corroborated,
     ReferenceExact,
     Unresolved,
     UnresolvedReason,
@@ -23,15 +17,6 @@ from lawvm.core.source_document.disposition import (
 
 def _exact() -> ReferenceExact:
     return ReferenceExact(reference_id="fi/2020/1/§3", equivalence_id="eq:x")
-
-
-def _corrob() -> Corroborated:
-    return Corroborated(
-        evidence_pattern="independent_pixel_pair",
-        equivalence_id="eq:x",
-        risk_upper_bound=0.02,
-        calibration_stratum="stratum:a",
-    )
 
 
 def _unres(reason: UnresolvedReason = UnresolvedReason.CONTENT_DIFFERENCE) -> Unresolved:
@@ -53,7 +38,6 @@ class TestValueTypes:
 
     def test_equality_is_by_value(self) -> None:
         assert _exact() == _exact()
-        assert _corrob() == _corrob()
         assert _unres() == _unres()
         assert _unres(UnresolvedReason.WITNESS_DISAGREEMENT) != _unres(
             UnresolvedReason.CONTENT_DIFFERENCE
@@ -84,62 +68,43 @@ class TestValueTypes:
         }
 
 
-class TestCorroboratedRequiresCalibration:
-    """The mission forbids an uncalibrated ``Corroborated`` — the type enforces it."""
+class TestNoLocalCorroboratedType:
+    """Task #23: the substrate ships NO local ``Corroborated`` disposition — corroboration is
+    certified only by the downstream calibration validator. (A whole-graph AST guard lives in
+    ``tests/test_no_local_corroboration_authority.py``; these are the unit-level contract pins.)"""
 
-    def test_risk_none_is_a_type_error(self) -> None:
-        with pytest.raises(TypeError):
-            Corroborated(evidence_pattern="p", equivalence_id="eq:x")  # ty: ignore[missing-argument]
+    def test_corroborated_is_not_exported(self) -> None:
+        import lawvm.core.source_document.disposition as d
 
-    def test_risk_must_be_a_probability(self) -> None:
-        for bad in (-0.1, 1.1, float("nan")):
-            with pytest.raises(ValueError):
-                Corroborated(
-                    evidence_pattern="p",
-                    equivalence_id="eq:x",
-                    risk_upper_bound=bad,
-                    calibration_stratum="s",
-                )
+        assert not hasattr(d, "Corroborated")
+        assert "Corroborated" not in d.__all__
 
-    def test_stratum_must_be_non_empty(self) -> None:
-        with pytest.raises(ValueError):
-            Corroborated(
-                evidence_pattern="p",
-                equivalence_id="eq:x",
-                risk_upper_bound=0.01,
-                calibration_stratum="",
-            )
+    def test_corroborated_absent_from_package_surface(self) -> None:
+        import lawvm.core.source_document as pkg
 
-    def test_calibrated_is_accepted(self) -> None:
-        c = Corroborated(
-            evidence_pattern="p",
-            equivalence_id="eq:x",
-            risk_upper_bound=0.0,
-            calibration_stratum="s",
-        )
-        assert c.risk_upper_bound == 0.0
+        assert not hasattr(pkg, "Corroborated")
+        assert "Corroborated" not in pkg.__all__
 
 
 # --------------------------------------------------------------------------- #
-# meet — the settledness lattice (Unresolved < Corroborated < ReferenceExact). #
+# meet — the settledness lattice (Unresolved < ReferenceExact).               #
 # --------------------------------------------------------------------------- #
 
 
 class TestMeet:
     def test_singleton_is_identity(self) -> None:
         assert meet([_exact()]) == _exact()
-        assert meet([_corrob()]) == _corrob()
         assert meet([_unres()]) == _unres()
 
     def test_returns_the_weakest(self) -> None:
         # ReferenceExact is strongest; Unresolved is weakest.
         assert meet([_exact(), _exact()]) == _exact()
-        assert meet([_corrob(), _exact()]) == _corrob()
-        assert meet([_exact(), _corrob()]) == _corrob()
-        assert meet([_unres(), _corrob(), _exact()]) == _unres()
+        assert meet([_unres(), _exact()]) == _unres()
+        assert meet([_exact(), _unres()]) == _unres()
+        assert meet([_unres(), _exact(), _exact()]) == _unres()
 
     def test_ordering_is_total_across_all_pairs(self) -> None:
-        strongest_to_weakest = [_exact(), _corrob(), _unres()]
+        strongest_to_weakest = [_exact(), _unres()]
         for i, strong in enumerate(strongest_to_weakest):
             for weak in strongest_to_weakest[i:]:
                 # meet(strong, weak) is the weaker (later-in-list) of the two.
@@ -149,7 +114,7 @@ class TestMeet:
     def test_order_independent_across_ranks(self) -> None:
         import itertools
 
-        items = [_exact(), _corrob(), _unres()]
+        items = [_exact(), _unres()]
         results = {meet(list(p)) for p in itertools.permutations(items)}
         assert results == {_unres()}  # the weakest, regardless of order
 
@@ -175,7 +140,6 @@ class TestMeet:
 class TestCensusKey:
     def test_keys(self) -> None:
         assert census_key(_exact()) == "reference_exact"
-        assert census_key(_corrob()) == "corroborated"
         assert census_key(_unres(UnresolvedReason.CONTENT_DIFFERENCE)) == (
             "unresolved:content_difference"
         )
