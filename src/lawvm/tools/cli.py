@@ -9734,6 +9734,32 @@ examples (-j selects jurisdiction, default fi; Finnish IDs unless shown as ukpga
         "--json", action="store_true", help="emit the canonical-JSON bundle instead of the census"
     )
 
+    # --- fi-he-op-census ---
+    he_census_p = sub.add_parser(
+        "fi-he-op-census",
+        help="Sequence-A universal HE op-equivalence disposition census over a frozen slice",
+        description=(
+            "Iterate the FROZEN, pre-declared Sequence-A slice manifest "
+            "(lawvm.finland.he_seqA_slice: every 2023 government-proposal with BOTH main.pdf and "
+            "main.xml), run the #25 production assessment on EVERY HE, verify EVERY unit "
+            "(universal), and aggregate the FULL disposition census. The headline is the census "
+            "(R / C=0 / U by reason), never an RX percentage; the reliance-grade REFERENCE_EXACT "
+            "count is a discovered residual reported inside it. Each RX cell is re-proven "
+            "reliance-grade (disjoint lineage, byte-identity payload, strict spec, empty receipt)."
+        ),
+    )
+    he_census_p.add_argument(
+        "--farchive", default=None,
+        help="HE farchive path (default: data/fi_government_proposal.farchive)",
+    )
+    he_census_p.add_argument(
+        "--emit-dir", default=None,
+        help='',
+    )
+    he_census_p.add_argument(
+        "--json", action="store_true", help="emit the aggregate census as JSON instead of the headline"
+    )
+
     # --- fi-parse-attachments ---
     parse_att_p = sub.add_parser(
         "fi-parse-attachments",
@@ -15147,6 +15173,11 @@ def _main_impl() -> None:
         from lawvm.tools.fi_he_assessment_bundle import main as fi_he_assessment_bundle_main
 
         fi_he_assessment_bundle_main(args)
+
+    elif args.command == "fi-he-op-census":
+        from lawvm.tools.fi_he_op_census import main as fi_he_op_census_main
+
+        fi_he_op_census_main(args)
 
     elif args.command == "fi-parse-attachments":
         from lawvm.tools.fi_parse_attachments import main as fi_parse_attachments_main

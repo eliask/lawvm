@@ -295,6 +295,11 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         # farchive: production reader → assess → honest disposition census + poisoned-reference
         # invariance + independent re-enumeration cross-check (skips cleanly if farchive absent).
         "test_integration_m1_real_he.py",
+        # #37 Sequence-A UNIVERSAL HE op-equivalence census over a FROZEN pre-declared slice (every
+        # 2023 government-proposal with both witnesses): iterate the manifest, assess every unit of
+        # every HE, freeze the aggregate disposition census counts, and re-prove every reliance-grade
+        # REFERENCE_EXACT cell (skips cleanly if the farchive is absent; marked slow).
+        "test_seqA_he_op_census.py",
         # Derived-IR store: content-addressed cache of LawVM IR parsed from PDFs.
         "test_fi_parsed_store.py",
         # Bulk parse driver: bounded per-PDF concurrency + struct/flat lane routing.
@@ -1674,6 +1679,10 @@ TOOL_SOURCE_SHARD_GROUPS: dict[tuple[str, ...], tuple[str, ...]] = {
         # Integration-M1 producer CLI: emit an HE PDF↔XML op-disposition AssessmentBundle
         # (thin over lawvm.finland.he_disposition_adapter.assess_he_operations).
         "src/lawvm/tools/fi_he_assessment_bundle.py",
+        # Sequence-A (#37) universal HE op-equivalence disposition census: iterate the frozen
+        # pre-declared slice manifest (lawvm.finland.he_seqA_slice), assess EVERY HE, aggregate
+        # the full census, re-prove every reliance-grade REFERENCE_EXACT cell.
+        "src/lawvm/tools/fi_he_op_census.py",
         # HE op-equivalence DECLARED spec + masking measurement (P3.2): the content-
         # addressed HEOpEquivalenceSpec descriptor and the nearest-wrong material-mutant
         # battery that MEASURES the shared-parser equivalence's false-accept rate.

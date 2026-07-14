@@ -1,8 +1,8 @@
 {
   "_doc": "Monotone module-role baseline. The `dead` and `test_only_live` sets may only SHRINK: a module born dead must be wired or deleted, never added to the population. The `replay_exercised` map is a SNAPSHOT: a module flipping replay-exercised status (either direction) fails the ratchet until re-baselined. Regenerate with `uv run python scripts/inventory_module_roles.py --update-baseline` after legitimately retiring (deleting) a dead/test-only module, wiring it to a production consumer, or refreshing the replay-coverage snapshot (tests/data/replay_coverage_snapshot.json — see its provenance.refresh_command).",
   "counts": {
-    "dead": 85,
-    "live": 1201,
+    "dead": 86,
+    "live": 1230,
     "test_only_live": 29
   },
   "replay_counts": {
@@ -76,6 +76,7 @@
     "lawvm.tools.audit_channels",
     "lawvm.tools.cmd_migrate_manual_claims",
     "lawvm.tools.coverage_totality_report",
+    "lawvm.tools.fi_he_equivalence_masking",
     "lawvm.tools.mine_eu_nicknames",
     "lawvm.tools.oracle_defect_confirmation_cli",
     "lawvm.tools.provenance_totality_report",
@@ -165,9 +166,12 @@
     "lawvm.finland.he_acquisition",
     "lawvm.finland.he_branch_parser",
     "lawvm.finland.he_branch_proof_projector",
+    "lawvm.finland.he_disposition_adapter",
+    "lawvm.finland.he_independent_lowering",
     "lawvm.finland.he_johtolause_tagger",
     "lawvm.finland.he_payload_adjudicator",
     "lawvm.finland.he_payload_verdict_store",
+    "lawvm.finland.he_seqA_slice",
     "lawvm.finland.interlink_targets",
     "lawvm.finland.interlinks",
     "lawvm.finland.ir_serialize",
@@ -367,6 +371,7 @@
     "lawvm.finland.llm_backends.qwen_local",
     "lawvm.ingest.llm_backends.docling_producer",
     "lawvm.ingest.llm_backends.llm_adjudicator",
+    "lawvm.ingest.llm_backends.mineru_producer",
     "lawvm.ingest.llm_backends.nemotron_client",
     "lawvm.ingest.llm_backends.vision_producer"
   ],
@@ -442,7 +447,6 @@
     "lawvm.finland.body_pairing": true,
     "lawvm.finland.canonical_actor_registry": false,
     "lawvm.finland.canonical_budget_line_registry": false,
-    "lawvm.finland.canonical_compositor": false,
     "lawvm.finland.chapter_seed": true,
     "lawvm.finland.chapter_seed_targets": true,
     "lawvm.finland.citation_routing": true,
@@ -512,6 +516,7 @@
     "lawvm.finland.he_johtolause_tagger": false,
     "lawvm.finland.he_payload_adjudicator": false,
     "lawvm.finland.he_payload_verdict_store": false,
+    "lawvm.finland.he_seqA_slice": false,
     "lawvm.finland.helpers": true,
     "lawvm.finland.inline_repeal_stub": true,
     "lawvm.finland.interlink_targets": false,

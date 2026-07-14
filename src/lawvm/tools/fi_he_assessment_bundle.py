@@ -107,6 +107,7 @@ def run_from_farchive(
     he_number: int,
     he_id: Optional[str] = None,
     out_path: Optional[Path] = None,
+    reading_text: Optional[str] = None,
 ) -> tuple[HEOpDispositionReport, FrozenIntegrationIdentity]:
     """Assess one REAL HE straight from the farchive via the PRODUCTION reader, freeze its identity.
 
@@ -139,7 +140,10 @@ def run_from_farchive(
     if not xml_bytes:
         raise ValueError(f"HE main.xml not found in farchive: {xml_locator}")
     # The PRODUCTION reading path (native pdfium text layer, geom fallback only for scanned HEs).
-    reading_text = he_pdf_reading_text(farchive_path, pdf_locator)
+    # A caller (the Sequence-A census runner) may pass a precomputed reading of the SAME locator to
+    # avoid a second pdfium parse; it is byte-identical to extracting it here.
+    if reading_text is None:
+        reading_text = he_pdf_reading_text(farchive_path, pdf_locator)
 
     inputs = HEAssessmentInputs(
         xml_bytes=xml_bytes,
