@@ -9696,6 +9696,25 @@ examples (-j selects jurisdiction, default fi; Finnish IDs unless shown as ukpga
 
     
 
+    # --- fi-he-assessment-bundle ---
+    he_assess_p = sub.add_parser(
+        "fi-he-assessment-bundle",
+        help='',
+        description=(
+            ''
+        ),
+    )
+    he_assess_p.add_argument("--xml", required=True, help="trusted HE XML reference path")
+    he_assess_p.add_argument(
+        "--reading-text", required=True, help="PDF source reading-text (pdfium text layer) path"
+    )
+    he_assess_p.add_argument("--he-year", required=True, type=int, help="HE year (vp)")
+    he_assess_p.add_argument("--he-number", required=True, type=int, help="HE number")
+    he_assess_p.add_argument("--he-id", default="", help="explicit HE id (optional)")
+    he_assess_p.add_argument(
+        "--json", action="store_true", help="emit the canonical-JSON bundle instead of the census"
+    )
+
     # --- fi-parse-attachments ---
     parse_att_p = sub.add_parser(
         "fi-parse-attachments",
@@ -15104,6 +15123,11 @@ def _main_impl() -> None:
 
         fi_he_branch_main(args)
 
+
+    elif args.command == "fi-he-assessment-bundle":
+        from lawvm.tools.fi_he_assessment_bundle import main as fi_he_assessment_bundle_main
+
+        fi_he_assessment_bundle_main(args)
 
     elif args.command == "fi-parse-attachments":
         from lawvm.tools.fi_parse_attachments import main as fi_parse_attachments_main

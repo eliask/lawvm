@@ -7,8 +7,8 @@
   },
   "replay_counts": {
     "exercised": 170,
-    "cold": 282,
-    "in_scope": 452
+    "cold": 283,
+    "in_scope": 453
   },
   "dead": [
     "lawvm.core.claim_assumption_binding",
@@ -507,6 +507,7 @@
     "lawvm.finland.he_acquisition": false,
     "lawvm.finland.he_branch_parser": false,
     "lawvm.finland.he_branch_proof_projector": false,
+    "lawvm.finland.he_disposition_adapter": false,
     "lawvm.finland.he_independent_lowering": false,
     "lawvm.finland.he_johtolause_tagger": false,
     "lawvm.finland.he_payload_adjudicator": false,

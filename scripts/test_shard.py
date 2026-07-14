@@ -285,6 +285,9 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         # `lawvm fi-he-branch`: farchive HE PDF → conditional branches (+ materialize).
         "test_fi_he_branch_cli.py",
         
+        # Integration-M1 producer: HE PDF↔XML proposed-op disposition adapter emits a
+        
+        "test_he_disposition_adapter.py",
         # Derived-IR store: content-addressed cache of LawVM IR parsed from PDFs.
         "test_fi_parsed_store.py",
         # Bulk parse driver: bounded per-PDF concurrency + struct/flat lane routing.
@@ -1661,6 +1664,9 @@ TOOL_SOURCE_SHARD_GROUPS: dict[tuple[str, ...], tuple[str, ...]] = {
         "src/lawvm/tools/accepted_unit_audit.py",
         "src/lawvm/tools/fi_he_accepted_audit.py",
         
+        # Integration-M1 producer CLI: emit an HE PDF↔XML op-disposition AssessmentBundle
+        # (thin over lawvm.finland.he_disposition_adapter.assess_he_operations).
+        "src/lawvm/tools/fi_he_assessment_bundle.py",
         # HE op-equivalence DECLARED spec + masking measurement (P3.2): the content-
         # addressed HEOpEquivalenceSpec descriptor and the nearest-wrong material-mutant
         # battery that MEASURES the shared-parser equivalence's false-accept rate.
