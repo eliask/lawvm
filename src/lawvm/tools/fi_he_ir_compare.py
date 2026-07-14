@@ -1175,10 +1175,12 @@ class HEFlatOp:
     ``target_ref`` is the ``BranchProposedOp.target_provision_ref`` (statute id +
     provision, e.g. ``577/2005/9/2``), the key the op-diff pairs the two witnesses on.
     ``action`` is the lowered ``operation_kind`` (replace / insert / repeal / ...).
+    ``relocation_dest`` is the DESTINATION ref of a relabel/move op (''; part of its locus, task #39).
     """
 
     action: str
     target_ref: str
+    relocation_dest: str = ""
 
     @property
     def render(self) -> str:
@@ -1202,7 +1204,13 @@ def partition_branch_ops(ops) -> tuple[tuple[HEFlatOp, ...], tuple[object, ...]]
         if not ref or ref.strip("/") == "":
             targetless.append(op)
             continue
-        kept.append(HEFlatOp(action=str(op.operation_kind), target_ref=ref))
+        kept.append(
+            HEFlatOp(
+                action=str(op.operation_kind),
+                target_ref=ref,
+                relocation_dest=str(getattr(op, "relocation_dest_ref", "") or ""),
+            )
+        )
     return tuple(kept), tuple(targetless)
 
 
@@ -1254,57 +1262,132 @@ def _canon_ordinal_homograph_key(target_ref: str) -> str:
     return "/".join(out)
 
 
-#: The verbs that address an INSERTION-DESTINATION locus (an op that CREATES new structure AT a
-#: position) rather than MODIFYING the existing provision at an address. Kept a closed set (only
-#: ``insert`` today) so the locus KIND is a principled two-valued distinction, never the raw verb.
-_INSERTION_DESTINATION_ACTIONS: frozenset[str] = frozenset({"insert"})
+class UnknownOperationActionError(ValueError):
+    """An HE proposed-op ``action`` outside the CLOSED locus-family table (fail-closed, task #39).
 
-
-def operation_locus_kind(action: str) -> str:
-    """The LOCUS KIND an op verb addresses: ``ins`` (insertion-destination) vs ``mod`` (modify existing).
-
-    An ``insert`` CREATES new structure AT a destination — its ``target_provision_ref`` is the
-    insertion DESTINATION, a structural position DISTINCT from the existing provision at the same
-    textual address. Every other verb (replace / repeal / text_replace / relabel / move / ...)
-    MODIFIES the existing provision at its address, so all modifications of ONE existing provision
-    share ONE ``mod`` kind — a genuine replace-vs-repeal conflict at that provision still collides
-    into a single locus (a real ``WITHIN_SOURCE_CONTRADICTION``). This is a two-valued KIND derived
-    from the verb's structural semantics, NOT the raw verb string appended to the key.
+    The locus-family table (:data:`_OPERATION_LOCUS_FAMILY`) is EXHAUSTIVE over the action vocabulary
+    the HE lowering can emit. An action NOT in it is NEVER silently folded into the modification
+    family (that was the review defect — a coarse ``{insert}/{else→mod}`` binary hid ``relabel`` in
+    ``mod``); it raises so a new op verb is a VISIBLE, deliberate classification decision.
     """
-    return "ins" if action in _INSERTION_DESTINATION_ACTIONS else "mod"
 
 
-#: The marker appended to a fully-specified locus key for an INSERTION-DESTINATION op. A
-#: MODIFICATION op keeps the BARE canonical ``target_ref`` as its key (so a modification locus key —
-#: and the RX-cell loci derived from it — is byte-identical to the pre-#39 target-only key), while an
-#: insertion-destination op is annotated to split it off the existing provision at the same address.
-#: ``~`` never appears in a ``target_provision_ref`` (statute-id / chapter / section / momentti /
-#: kohta tokens are alphanumerics + ``/`` + ``_``), so the marker cannot collide with a real segment.
-_INSERTION_DESTINATION_LOCUS_MARKER: str = "~insert-destination"
+#: The EXHAUSTIVE, CLOSED map from an HE proposed-op ``action`` to its LOCUS FAMILY. The live action
+#: vocabulary is the image of ``he_branch_parser._VERB_TO_OPERATION_KIND`` — ``replace`` (M), ``repeal``
+#: (K), ``insert`` (L), ``relabel`` (S), ``commencement`` (META) — extended with the wider set
+#: ``he_branch_parser.BranchProposedOp.operation_kind`` documents it MAY carry (``text_replace`` /
+#: ``move`` / ``expiry``) and the heading amend, so a future op verb is mapped by INTENT, not folded.
+#: An action not present here FAILS CLOSED (:class:`UnknownOperationActionError`). Families:
+#:
+#:   * ``ins`` insertion-destination — CREATES new structure AT a destination distinct from any
+#:     existing provision (``insert``);
+#:   * ``mod`` existing-content / existence — modifies or removes the EXISTING provision's content in
+#:     place; ``replace`` / ``repeal`` / ``text_replace`` at ONE provision MUST share this family so a
+#:     genuine replace-vs-repeal-vs-text_replace conflict there still collides into a real
+#:     ``WITHIN_SOURCE_CONTRADICTION``;
+#:   * ``rel`` label / relocation — renames or relocates an existing provision; carries a DESTINATION
+#:     (folded into the key), so it is a DIFFERENT locus than a content modification of the same
+#:     source address (``relabel`` / ``move``);
+#:   * ``tmp`` temporal — acts on the whole enactment's force in time, not a provision (``commencement``
+#:     / ``expiry``);
+#:   * ``hdg`` heading — amends a structural heading, not the provision body (``heading`` /
+#:     ``heading_replace``).
+_OPERATION_LOCUS_FAMILY: dict[str, str] = {
+    "insert": "ins",
+    "replace": "mod",
+    "repeal": "mod",
+    "text_replace": "mod",
+    "relabel": "rel",
+    "move": "rel",
+    "commencement": "tmp",
+    "expiry": "tmp",
+    "heading": "hdg",
+    "heading_replace": "hdg",
+}
+
+#: The marker appended to a fully-specified locus key per NON-modification family. A ``mod`` op keeps
+#: the BARE canonical ``target_ref`` as its key (so a modification locus key — and every RX cell over a
+#: modification — is byte-identical to the pre-#39 target-only key). ``~`` never appears in a
+#: ``target_provision_ref`` (statute-id / chapter / section / momentti / kohta tokens are alphanumerics
+#: + ``/`` + ``_``), so a marker cannot collide with a real segment, and the markers are pairwise
+#: non-prefixing so :func:`split_locus_key` recovers the family unambiguously.
+_LOCUS_FAMILY_MARKER: dict[str, str] = {
+    "ins": "~insert-destination",
+    "rel": "~relocation",
+    "tmp": "~temporal",
+    "hdg": "~heading",
+}
+
+#: Back-compat alias: the insertion-destination marker (kept for the census RX-report projection).
+_INSERTION_DESTINATION_LOCUS_MARKER: str = _LOCUS_FAMILY_MARKER["ins"]
 
 
-def operation_locus_key(action: str, target_ref: str) -> str:
+def operation_locus_family(action: str) -> str:
+    """The LOCUS FAMILY an op ``action`` belongs to (:data:`_OPERATION_LOCUS_FAMILY`); fail-closed.
+
+    Raises :class:`UnknownOperationActionError` for an action outside the closed table — an unmapped
+    verb is a VISIBLE classification decision, never a silent modification.
+    """
+    try:
+        return _OPERATION_LOCUS_FAMILY[action]
+    except KeyError as exc:
+        raise UnknownOperationActionError(
+            f"HE op action {action!r} is not in the closed locus-family table "
+            f"{sorted(_OPERATION_LOCUS_FAMILY)} — classify it explicitly (do not fold into 'mod')"
+        ) from exc
+
+
+def operation_locus_key(action: str, target_ref: str, *, relocation_dest: str = "") -> str:
     """The FULLY-SPECIFIED operation-locus key an op-occurrence is matched/grouped on (task #39).
 
     The finest fully-specified structural position the lowering produces on each side's OWN reading:
     the ``target_provision_ref`` (statute id + chapter + section + subsection/momentti + point/kohta,
     canonicalized through :func:`_canon_ordinal_homograph_key` for the capital-``I``/digit-``1``
-    ordinal glyph homograph) PLUS, for an INSERTION-DESTINATION op ONLY, an appended marker so an
-    INSERTION at a destination is a DIFFERENT locus than a MODIFICATION of the existing provision at
-    the same textual address (the real HE 1/2023 §137 case: ``replace`` of 137/1 vs ``insert`` at
-    137/1 are two distinct operations at two distinct loci, wrongly collapsed by a target-only key).
+    ordinal glyph homograph) PLUS the op's LOCUS FAMILY (:func:`operation_locus_family`) — and, for a
+    ``rel`` (label/relocation) op that carries one, the relocation DESTINATION. So:
 
-    A MODIFICATION op's key is the BARE canonical ``target_ref`` — byte-identical to the pre-#39
-    target-only key — so every already-unique modification locus (and thus every frozen RX cell) is
-    unchanged. Applied IDENTICALLY to both witnesses, each computed from that side's own reading — it
-    never consults the other side's value. Only GENUINELY-incompatible operations at the SAME fully-
-    specified locus (e.g. a replace and a repeal of the exact same subsection — both modifications)
-    still collide; distinct operations at distinct loci no longer poison one another.
+      * an INSERTION at a destination is a different locus than a MODIFICATION of the existing
+        provision at the same textual address (the real HE 1/2023 §137 case: ``replace`` of 137/1 vs
+        ``insert`` at 137/1);
+      * a RELABEL/MOVE of an existing provision is a different locus than a content MODIFICATION of
+        the same source address (the review defect: a ``relabel`` folded into ``mod`` FALSELY collided
+        with a ``replace``), and two DISTINCT relocations of one source (different destinations) do
+        not share a key, while two relocations to the SAME destination still collide.
+
+    A ``mod`` (existing-content/existence) op's key is the BARE canonical ``target_ref`` —
+    byte-identical to the pre-#39 target-only key — so every already-unique modification locus (and
+    thus every RX cell over a modification) is unchanged, and a genuine replace-vs-repeal-vs-
+    text_replace conflict at ONE provision still collides into a ``WITHIN_SOURCE_CONTRADICTION``.
+    Applied IDENTICALLY to both witnesses, each computed from that side's own reading — it never
+    consults the other side's value.
     """
     base = _canon_ordinal_homograph_key(target_ref)
-    if operation_locus_kind(action) == "ins":
-        return f"{base}{_INSERTION_DESTINATION_LOCUS_MARKER}"
-    return base
+    family = operation_locus_family(action)
+    if family == "mod":
+        return base
+    marker = _LOCUS_FAMILY_MARKER[family]
+    if family == "rel" and relocation_dest:
+        return f"{base}{marker}:{_canon_ordinal_homograph_key(relocation_dest)}"
+    return f"{base}{marker}"
+
+
+def split_locus_key(locus_key: str) -> tuple[str, str, str]:
+    """Recover ``(structural_address, family, relocation_dest)`` from a full locus key.
+
+    The inverse of :func:`operation_locus_key`'s serialization: the bare ``target_ref`` (structural
+    address), the locus family (``ins`` / ``mod`` / ``rel`` / ``tmp`` / ``hdg``), and the relocation
+    destination (``""`` unless a ``rel`` op carried one). A key with NO family marker is a ``mod``
+    locus. Used by the census to report FULL, honest unit identity (structural address + family +
+    marker) rather than cosmetically projecting a marked unit id back to the bare address.
+    """
+    for family, marker in _LOCUS_FAMILY_MARKER.items():
+        idx = locus_key.find(marker)
+        if idx != -1:
+            address = locus_key[:idx]
+            rest = locus_key[idx + len(marker):]
+            dest = rest[1:] if rest.startswith(":") else ""
+            return address, family, dest
+    return locus_key, "mod", ""
 
 
 def diff_proposed_ops(

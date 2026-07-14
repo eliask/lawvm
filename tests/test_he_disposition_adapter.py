@@ -237,12 +237,20 @@ class TestUniverseAccount:
 # --------------------------------------------------------------------------- #
 
 
-def _locus_occ(side: str, local: str, action: str, target_ref: str, payload: str | None) -> Occurrence:
+def _locus_occ(
+    side: str,
+    local: str,
+    action: str,
+    target_ref: str,
+    payload: str | None,
+    *,
+    relocation_dest: str = "",
+) -> Occurrence:
     """An occurrence keyed on the REAL fully-specified operation-locus key (task #39)."""
     return Occurrence(
         side=side,
         local_id=local,
-        match_key=operation_locus_key(action, target_ref),
+        match_key=operation_locus_key(action, target_ref, relocation_dest=relocation_dest),
         action=action,
         payload=payload,
         raw_ref=target_ref,
@@ -324,6 +332,33 @@ class TestOperationLocusKeyDePoisons137:
             for u in acc.units
         )
         assert len(acc.units) == 2
+
+    def test_relabel_and_replace_at_one_provision_no_longer_collide_both_match(self) -> None:
+        # THE REVIEW DEFECT: a `relabel` (label/relocation, `rel` family + destination) and a
+        # `replace` (content modification, `mod`) of the SAME source provision were FALSELY collided
+        # by the coarse {insert}/{else->mod} binary. They are DISTINCT loci: each now matches
+        # independently instead of poisoning the locus as a false WITHIN_SOURCE_CONTRADICTION.
+        ref = "654/1992/11/4"
+        dest = "654/1992/6"
+        source = [
+            _locus_occ("source", "s0", "replace", ref, _BODY5),
+            _locus_occ("source", "s1", "relabel", ref, None, relocation_dest=dest),
+        ]
+        reference = [
+            _locus_occ("reference", "r0", "replace", ref, _BODY5),
+            _locus_occ("reference", "r1", "relabel", ref, None, relocation_dest=dest),
+        ]
+        acc = assess_universe(
+            source, reference, resolve_matched=_rx_resolver, source_lowering_id="s", reference_lowering_id="r"
+        )
+        assert sorted(u.classification for u in acc.units) == ["matched", "matched"]
+        assert not any(
+            isinstance(u.disposition, Unresolved)
+            and u.disposition.reason
+            in (UnresolvedReason.WITHIN_SOURCE_CONTRADICTION, UnresolvedReason.OWNERSHIP_CONFLICT)
+            for u in acc.units
+        )
+        assert sum(acc.lawvm_census.values()) == len(acc.units) == 2
 
 
 # --------------------------------------------------------------------------- #

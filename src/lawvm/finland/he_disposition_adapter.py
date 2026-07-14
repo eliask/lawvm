@@ -268,7 +268,9 @@ def lower_source_universe(
             Occurrence(
                 side="source",
                 local_id=_stable_local_id("source", op_flat.action, op_flat.target_ref, body),
-                match_key=operation_locus_key(op_flat.action, op_flat.target_ref),
+                match_key=operation_locus_key(
+                    op_flat.action, op_flat.target_ref, relocation_dest=op_flat.relocation_dest
+                ),
                 action=op_flat.action,
                 payload=body,
                 raw_ref=op_flat.target_ref,
@@ -338,7 +340,9 @@ def lower_reference_universe(
                 local_id=_stable_local_id(
                     "reference", op_flat.action, op_flat.target_ref, body
                 ),
-                match_key=operation_locus_key(op_flat.action, op_flat.target_ref),
+                match_key=operation_locus_key(
+                    op_flat.action, op_flat.target_ref, relocation_dest=op_flat.relocation_dest
+                ),
                 action=op_flat.action,
                 payload=body,
                 raw_ref=op_flat.target_ref,

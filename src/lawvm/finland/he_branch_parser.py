@@ -160,6 +160,11 @@ class BranchProposedOp:
     """0.0–1.0 confidence estimate for this op's parse quality."""
     is_proposal_relative: bool = False
     """True when the target is a proposal-relative address (new provision)."""
+    relocation_dest_ref: str = ""
+    """For a relabel/move (renumber) op, the DESTINATION provision ref the op relocates the target TO
+    (statute-scoped, e.g. '654/1992/16'); '' for a non-relocation op or an unknown destination. The
+    destination is part of a relocation op's fully-specified LOCUS (task #39), so two DISTINCT
+    relocations of one source do not share a matching key."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -686,6 +691,30 @@ def _build_provision_ref(
     return "/".join(parts)
 
 
+def _build_relocation_dest_ref(statute_id: str, op: object) -> str:
+    """The DESTINATION provision ref a relabel/move (renumber) op relocates its target TO.
+
+    Built from the ParsedOp's typed renumber-destination fields (``renumber_dest`` +
+    ``renumber_dest_chapter`` + ``renumber_dest_part``), statute-scoped in the SAME shape as
+    :func:`_build_provision_ref` so the destination is comparable across witnesses. Returns '' when
+    no destination is present (a non-relocation op, or a relocation whose destination is unknown) —
+    the destination is optional in the locus key.
+    """
+    dest = getattr(op, "renumber_dest", "") or ""
+    dest_chapter = getattr(op, "renumber_dest_chapter", "") or ""
+    dest_part = getattr(op, "renumber_dest_part", "") or ""
+    if not (dest or dest_chapter or dest_part):
+        return ""
+    parts = [statute_id]
+    if dest_part:
+        parts.append(f"osa_{dest_part}")
+    if dest_chapter:
+        parts.append(f"luku_{dest_chapter}")
+    if dest:
+        parts.append(dest)
+    return "/".join(p for p in parts if p)
+
+
 def _build_payload_summary(clause_text: str, op: object) -> str:
     """Build a short payload summary string for the Parquet projection.
 
@@ -819,6 +848,7 @@ def _parse_one_clause(
         operation_kind = _verb_to_operation_kind(getattr(parsed_op, "verb", "M"))
 
         payload_summary = _build_payload_summary(clause_text, parsed_op)
+        relocation_dest_ref = _build_relocation_dest_ref(statute_id, parsed_op)
 
         ops.append(
             BranchProposedOp(
@@ -834,6 +864,7 @@ def _parse_one_clause(
                 target_resolution=target_resolution,
                 parse_confidence=confidence,
                 is_proposal_relative=is_pr,
+                relocation_dest_ref=relocation_dest_ref,
             )
         )
 

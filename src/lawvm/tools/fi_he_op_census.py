@@ -1,4 +1,4 @@
-'``fi-he-op-census`` — the Sequence-A universal HE op-equivalence disposition census (task #37).\n\nIterate the FROZEN, pre-declared slice manifest (:mod:`lawvm.finland.he_seqA_slice`), run the SAME\nproduction assessment as #25 (:func:`lawvm.tools.fi_he_assessment_bundle.run_from_farchive`) on EVERY\nHE, verify EVERY unit of EVERY HE (universal — non-amending HEs contribute their empty universe as\nsuch), and AGGREGATE the full disposition census across all units.\n\nThis is ORCHESTRATION + AGGREGATION over the #20/#25 adapter+emitter — no new equivalence or\npromotion machinery. The headline is the full CENSUS, never an RX percentage: the reliance-grade\nREFERENCE_EXACT count is a DISCOVERED residual reported *inside* the census.\n\nTwo censuses are aggregated and both are honest:\n\n* the **lawvm-native account census** (:attr:`HEOpDispositionReport.lawvm_census`), whose\n  ``reference_exact`` includes RX reached by ANY of the adapter\'s equivalences (byte-identity AND\n  independent-operation-equality); and\n  ``v1 assessment bundle``), whose ``reference_exact`` counts only cells that carry a\n  RELIANCE-GRADE wire witness — registered disjoint lineage, byte-identity payload, the strict spec,\n  and an empty fired receipt. A native operation-equality RX that cannot emit such a wire witness\n  fails CLOSED to ``unresolved:census_incomplete`` on the wire. The reliance-grade headline is the\n  WIRE ``reference_exact`` count; :func:`verify_rx_cell_reliance_grade` re-proves each such cell.\n\nUNIVERSAL DENOMINATOR (task #38) — nothing is silently dropped from N.\n    Every op/clause candidate the lowering DETECTS but cannot turn into a comparable op enters the\n    universe as a typed terminal ``Unresolved(CENSUS_INCOMPLETE)`` SENTINEL, never a silent drop:\n    an enacting-clause span that lowered to no op (``drop:<side>:unsupported_construction``), an op\n    whose target could not be resolved (``drop:<side>:targetless_op``), or a per-clause lowering\n    exception (``drop:source:clause_exception``). Born-digital is an ASSESSED STRATUM\n    (:func:`lawvm.finland.he_seqA_slice.classify_source_stratum`), not a pre-filter — a scanned/thin\n    member stays in the denominator tagged with its stratum. A legitimately NON-AMENDING HE (no\n    enacting clause on either witness) has an empty universe; a "text existed but produced no op"\n    coverage gap can no longer masquerade as that empty-success — it surfaces as a drop sentinel.\n\n    The frozen aggregate over the 2023 slice is **N = 1234**. The #38 boundary closure grew N to\n    1254 (the +44 previously-silent drops, now typed ``census_incomplete`` sentinels — 42\n    ``drop:reference:unsupported_construction`` + 2 ``drop:source:unsupported_construction``); task\n    #39 then keyed op-occurrences on the FULLY-SPECIFIED OPERATION LOCUS\n    (:func:`lawvm.tools.fi_he_ir_compare.operation_locus_key`), de-poisoning the §137 matching defect\n    (a target-only key collapsed a REPLACE and an INSERT on one section) and merging 20 symmetric\n    false ``within_source_contradiction`` occurrence-pairs into cross-side matched cells (N 1254→1234;\n    no occurrence dropped — a merge, not a loss). REFERENCE_EXACT is UNCHANGED (reliance-grade wire =\n    20, native account = 21): a finer key only SPLITS previously-colliding loci, never breaks an\n    already-unique one, so every RX cell is byte-for-byte unchanged (same loci + hashes).\n\nNo real HE payload text is produced by this tool\'s summary — only locators, integer counts, unit\nloci strings (e.g. ``1501/1993/26j``), and source sha256 hashes.\n'
+'``fi-he-op-census`` — the Sequence-A universal HE op-equivalence disposition census (task #37).\n\nIterate the FROZEN, pre-declared slice manifest (:mod:`lawvm.finland.he_seqA_slice`), run the SAME\nproduction assessment as #25 (:func:`lawvm.tools.fi_he_assessment_bundle.run_from_farchive`) on EVERY\nHE, verify EVERY unit of EVERY HE (universal — non-amending HEs contribute their empty universe as\nsuch), and AGGREGATE the full disposition census across all units.\n\nThis is ORCHESTRATION + AGGREGATION over the #20/#25 adapter+emitter — no new equivalence or\npromotion machinery. The headline is the full CENSUS, never an RX percentage: the reliance-grade\nREFERENCE_EXACT count is a DISCOVERED residual reported *inside* the census.\n\nTwo censuses are aggregated and both are honest:\n\n* the **lawvm-native account census** (:attr:`HEOpDispositionReport.lawvm_census`), whose\n  ``reference_exact`` includes RX reached by ANY of the adapter\'s equivalences (byte-identity AND\n  independent-operation-equality); and\n  ``v1 assessment bundle``), whose ``reference_exact`` counts only cells that carry a\n  RELIANCE-GRADE wire witness — registered disjoint lineage, byte-identity payload, the strict spec,\n  and an empty fired receipt. A native operation-equality RX that cannot emit such a wire witness\n  fails CLOSED to ``unresolved:census_incomplete`` on the wire. The reliance-grade headline is the\n  WIRE ``reference_exact`` count; :func:`verify_rx_cell_reliance_grade` re-proves each such cell.\n\nUNIVERSAL DENOMINATOR (task #38) — nothing is silently dropped from N.\n    Every op/clause candidate the lowering DETECTS but cannot turn into a comparable op enters the\n    universe as a typed terminal ``Unresolved(CENSUS_INCOMPLETE)`` SENTINEL, never a silent drop:\n    an enacting-clause span that lowered to no op (``drop:<side>:unsupported_construction``), an op\n    whose target could not be resolved (``drop:<side>:targetless_op``), or a per-clause lowering\n    exception (``drop:source:clause_exception``). Born-digital is an ASSESSED STRATUM\n    (:func:`lawvm.finland.he_seqA_slice.classify_source_stratum`), not a pre-filter — a scanned/thin\n    member stays in the denominator tagged with its stratum. A legitimately NON-AMENDING HE (no\n    enacting clause on either witness) has an empty universe; a "text existed but produced no op"\n    coverage gap can no longer masquerade as that empty-success — it surfaces as a drop sentinel.\n\n    The frozen aggregate over the 2023 slice is **N = 1228**. The #38 boundary closure grew N to 1254\n    (the +44 previously-silent drops, now typed ``census_incomplete`` sentinels); task #39 then keyed\n    op-occurrences on the FULLY-SPECIFIED OPERATION LOCUS — the canonical ``target_ref`` PLUS the op\'s\n    LOCUS FAMILY (an EXHAUSTIVE, fail-closed table; :func:`lawvm.tools.fi_he_ir_compare.\n    operation_locus_family`) and a relocation op\'s DESTINATION. This de-poisons the §137\n    ``replace``-vs-``insert`` collision AND the ``relabel``-vs-``replace`` collisions (a relabel is a\n    distinct ``rel`` locus, not a modification), merging the symmetric false-contradiction\n    occurrence-pairs into cross-side matched cells (N 1254→1228; no occurrence dropped — the\n    denominator reconciles as N == S + R + E − P). REFERENCE_EXACT is UNCHANGED (reliance-grade wire =\n    20, native account = 21): a finer key only SPLITS previously-colliding loci, never breaks an\n    already-unique one — every RX cell\'s structural address + source hashes are unchanged, and the 2\n    insert RX honestly carry their family marker in the reported unit_locus.\n\nNo real HE payload text is produced by this tool\'s summary — only locators, integer counts, unit\nloci strings (e.g. ``1501/1993/26j``), and source sha256 hashes.\n'
 from __future__ import annotations
 
 import argparse
@@ -11,7 +11,7 @@ from typing import Optional
 from lawvm.core.assessment_bundle import STRICT_EQUIVALENCE_SPEC_REF
 from lawvm.finland import he_seqA_slice as slice_mod
 from lawvm.tools.fi_he_assessment_bundle import run_from_farchive
-from lawvm.tools.fi_he_ir_compare import _INSERTION_DESTINATION_LOCUS_MARKER
+from lawvm.tools.fi_he_ir_compare import split_locus_key
 
 
 @dataclass(frozen=True, slots=True)
@@ -19,11 +19,22 @@ class RxCell:
     """One DISCOVERED reliance-grade REFERENCE_EXACT cell (a residual surviving verification).
 
     Records only loci + hashes — WHERE the reliance-positive was found and over WHICH source bytes —
-    never the payload text. ``locus`` is the statute/section unit id (e.g. ``1501/1993/26j``).
+    never the payload text. The FULL ledger unit identity is reported HONESTLY (task #39 review):
+
+      * ``unit_locus`` — the ACTUAL ledger unit id (sans the ``unit:`` prefix), WITH any locus-family
+        marker (e.g. ``360/1968/52j~insert-destination`` for an insert RX). This is the real key the
+        cell was matched at; it is NOT projected back to the bare address.
+      * ``structural_address`` — the BARE ``target_ref`` (statute/section), marker stripped. Stable
+        across the #39 key change (a finer key never moved a modification address).
+      * ``locus_family`` — the op's locus family (``ins`` / ``mod`` / ``rel`` / ``tmp`` / ``hdg``).
+
+    ``pdf_sha256`` / ``xml_sha256`` are the SOURCE-document hashes (unchanged by the key change).
     """
 
     he_id: str
-    locus: str
+    unit_locus: str
+    structural_address: str
+    locus_family: str
     dimension: str
     pdf_sha256: str
     xml_sha256: str
@@ -57,6 +68,17 @@ class SliceCensus:
     slice_year: int
     he_numbers: tuple[int, ...]
     total_units: int = 0
+    #: OCCURRENCE-CONSERVATION inventory (task #39 review CHANGE 3), aggregated over the slice, so the
+    #: denominator is auditable per side, not just as a final N + sentinel total. The invariant
+    #: ``N == S + R + E − P`` holds: every source/reference occurrence is incident to exactly one unit
+    #: (a two-sided matched pair merges one of each into ONE unit, hence −P); standalone sentinels add
+    #: E. S = source occurrences; R = reference occurrences; P = two-sided matched-pair units (both a
+    #: source AND a reference occurrence present); E = standalone units with NO occurrence (drop /
+    #: enumeration-incomplete sentinels).
+    source_occurrences: int = 0
+    reference_occurrences: int = 0
+    matched_pair_units: int = 0
+    standalone_sentinel_units: int = 0
     #: lawvm-native account census (reference_exact includes operation-equality RX).
     native_census: Counter = field(default_factory=Counter)
     
@@ -174,6 +196,20 @@ def assess_slice(
         census.wire_by_reason.update(bundle["disposition_census"]["by_reason"])
         census.native_reference_exact += report.reference_exact_count
 
+        # OCCURRENCE-CONSERVATION inventory (task #39 review CHANGE 3): S / R / P / E per HE, so the
+        # denominator reconciles as N == S + R + E − P. A two-sided matched-pair unit (both a source
+        # AND a reference occurrence) merges one of each into ONE unit (−P); a standalone sentinel
+        # unit carries no occurrence (+E). Every occurrence is incident to exactly one unit.
+        acc = report.account
+        census.source_occurrences += len(acc.source_occurrences)
+        census.reference_occurrences += len(acc.reference_occurrences)
+        census.matched_pair_units += sum(
+            1 for u in acc.units if u.source_occ is not None and u.reference_occ is not None
+        )
+        census.standalone_sentinel_units += sum(
+            1 for u in acc.units if u.source_occ is None and u.reference_occ is None
+        )
+
         # Inventory the enumeration-drop SENTINELS this HE contributed (op/clause candidates the
         # lowering DETECTED but could not turn into a comparable op) by shape, so the honest
         # denominator correction is auditable (task #38). Each is a typed CENSUS_INCOMPLETE unit.
@@ -194,18 +230,17 @@ def assess_slice(
         for row in wire_rx_rows:
             if verify_rx:
                 verify_rx_cell_reliance_grade(bundle, row)
+            # Report the FULL, HONEST ledger unit identity (task #39 review CHANGE 2): the actual
+            # unit locus WITH any family marker, plus the bare structural address and the family
+            # recovered from it — never a cosmetic projection back to the bare address.
+            unit_locus = row["unit"].replace("unit:", "", 1)
+            structural_address, locus_family, _dest = split_locus_key(unit_locus)
             census.rx_cells.append(
                 RxCell(
                     he_id=he_id,
-                    # The RX cell locus is the STRUCTURAL address (statute/section) of the
-                    # reliance-positive. The unit id may carry the #39 insertion-destination locus
-                    # marker (an insert AT a destination is keyed distinctly from a modification of the
-                    # existing provision at the same address); that marker is an internal key
-                    # disambiguator, NOT part of the structural address, so it is stripped from the
-                    # reported locus — an insert RX at section 52j reports locus ``360/1968/52j``.
-                    locus=row["unit"]
-                    .replace("unit:", "")
-                    .replace(_INSERTION_DESTINATION_LOCUS_MARKER, ""),
+                    unit_locus=unit_locus,
+                    structural_address=structural_address,
+                    locus_family=locus_family,
                     dimension=row["dimension"],
                     pdf_sha256=identity.pdf_sha256,
                     xml_sha256=identity.xml_sha256,
@@ -271,7 +306,7 @@ def census_headline(census: SliceCensus) -> str:
     lines.append(f"  DISCOVERED reliance-grade RX cells ({len(census.rx_cells)}):")
     for cell in census.rx_cells:
         lines.append(
-            f"      {cell.he_id}  {cell.locus}  [{cell.dimension}]  "
+            f"      {cell.he_id}  {cell.unit_locus}  ({cell.locus_family})  [{cell.dimension}]  "
             f"pdf={cell.pdf_sha256[:12]} xml={cell.xml_sha256[:12]}"
         )
     return "\n".join(lines)
@@ -299,7 +334,9 @@ def main(args: argparse.Namespace) -> None:
                     "rx_cells": [
                         {
                             "he_id": c.he_id,
-                            "locus": c.locus,
+                            "unit_locus": c.unit_locus,
+                            "structural_address": c.structural_address,
+                            "locus_family": c.locus_family,
                             "dimension": c.dimension,
                             "pdf_sha256": c.pdf_sha256,
                             "xml_sha256": c.xml_sha256,
