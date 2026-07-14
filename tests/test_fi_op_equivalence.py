@@ -642,20 +642,22 @@ def test_every_fold_fires_on_inert_and_cannot_mask_a_content_difference(fold: En
 
 
 class TestCertifyingProfile:
-    """The reliance-grade subset of folds: only structurally non-masking folds may participate
-    in an equality that EARNS a certification. WHITESPACE_MIDWORD (and the empirically-graduated
-    visible-glyph deletions) are excluded — they can equate a genuine distinction.
+    """The reliance-grade subset of folds. Per the Sol §4.5 audit (verified with FI
+    counterexamples) NO transformation-based fold is currently proven non-masking, so the
+    certifying set is EMPTY — only a byte-identical payload (empty fired set) certifies.
     """
 
-    def test_masking_risk_set_excludes_whitespace_midword(self) -> None:
+    def test_certifying_set_is_empty_all_folds_masking_risk(self) -> None:
         from lawvm.finland.op_equivalence import (
             NON_MASKING_FOLDS,
             MASKING_RISK_FOLDS,
         )
 
+        # The audit conclusion: the ENTIRE fold set is masking-risk; nothing certifies via a fold.
+        assert NON_MASKING_FOLDS == frozenset()
+        assert MASKING_RISK_FOLDS == frozenset(EncodingFold)
         assert EncodingFold.WHITESPACE_MIDWORD in MASKING_RISK_FOLDS
-        assert EncodingFold.WHITESPACE_MIDWORD not in NON_MASKING_FOLDS
-        # The two sets partition the full fold set.
+        # The two sets still partition the full fold set (now: all vs none).
         assert MASKING_RISK_FOLDS | NON_MASKING_FOLDS == frozenset(EncodingFold)
         assert MASKING_RISK_FOLDS & NON_MASKING_FOLDS == frozenset()
 
@@ -673,12 +675,24 @@ class TestCertifyingProfile:
         assert masking_risk_folds_fired(te) == (EncodingFold.WHITESPACE_MIDWORD,)
         assert non_masking_equivalence(te) is False
 
-    def test_clean_and_whitespace_only_equalities_certify(self) -> None:
-        from lawvm.finland.op_equivalence import non_masking_equivalence
+    def test_only_byte_identical_certifies_whitespace_now_escalates(self) -> None:
+        from lawvm.finland.op_equivalence import (
+            non_masking_equivalence,
+            masking_risk_folds_fired,
+        )
 
-        assert non_masking_equivalence(text_equivalence("sama teksti", "sama teksti")) is True
-        # WHITESPACE is a non-masking fold → still certifies.
-        assert non_masking_equivalence(text_equivalence("  sama   teksti ", "sama teksti")) is True
+        # Byte-identical payload fires NO fold → still certifies (the surviving certifying path).
+        te_id = text_equivalence("sama teksti", "sama teksti")
+        assert te_id.equal
+        assert masking_risk_folds_fired(te_id) == ()
+        assert non_masking_equivalence(te_id) is True
+
+        # Formerly-certifying WHITESPACE-only equality now escalates: WHITESPACE is masking-risk.
+        te_ws = text_equivalence("  sama   teksti ", "sama teksti")
+        assert te_ws.equal  # full diagnostic quotient still collapses it
+        assert EncodingFold.WHITESPACE in te_ws.folds
+        assert masking_risk_folds_fired(te_ws) == (EncodingFold.WHITESPACE,)
+        assert non_masking_equivalence(te_ws) is False
 
     def test_certifying_fingerprint_is_a_distinct_content_address(self) -> None:
         import hashlib

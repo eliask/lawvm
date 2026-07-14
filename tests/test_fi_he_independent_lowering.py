@@ -147,13 +147,18 @@ class TestPromotionPositive:
         assert "reference_equivalent_under_parser" not in d.equivalence_id
         assert "prose_inert:" in d.equivalence_id
 
-    def test_inert_only_payload_difference_still_promotes(self) -> None:
-        # A whitespace-only difference is closed by the reused inert-fold quotient.
+    def test_whitespace_only_payload_difference_now_escalates(self) -> None:
+        # Sol §4.5 audit (honest correctness fix): WHITESPACE is no longer a certifying fold. A
+        # whitespace-only difference is closed by the diagnostic quotient but is a masking risk
+        # (collapses materially-significant line/table structure), so it escalates rather than
+        # certifies. Only a byte-identical payload promotes (see the matching-replace test above).
         xml = _replace_xml()
         d = independent_promotion(
             xml, "replace", "123/2020/5", f"  {_BODY5}   ", source_lowering_id=_SRC_PARSER
         )
-        assert isinstance(d, ReferenceExact)
+        assert not isinstance(d, ReferenceExact)
+        assert isinstance(d, Unresolved)
+        assert d.reason is UnresolvedReason.EQUIVALENCE_MASKING_RISK
 
     def test_repeal_promotes_without_payload(self) -> None:
         clause = f"Eduskunnan päätöksen mukaisesti kumotaan testilain (123/2020) 5 {_SEC}."
@@ -339,11 +344,28 @@ class TestNonMaskingCertificationGate:
         assert isinstance(d, Unresolved)
         assert d.reason is UnresolvedReason.EQUIVALENCE_MASKING_RISK
 
-    def test_whitespace_only_difference_still_certifies(self) -> None:
-        # CONTROL: a purely non-masking fold (WHITESPACE) does NOT block certification.
+    def test_whitespace_only_difference_now_escalates_not_certifies(self) -> None:
+        # Sol §4.5 audit (honest correctness fix, NOT a weakening): WHITESPACE is no longer a
+        # certifying fold — it collapses materially-significant line/table structure. A payload
+        # pair equal ONLY via a whitespace difference must now escalate to EQUIVALENCE_MASKING_RISK,
+        # never a ReferenceExact. Only a byte-identical payload certifies (see the control below).
         body = "Viidennen pykälän uusi teksti riittävän pitkänä vertailua varten tässä"
         d = independent_promotion(
             self._xml(body), "replace", "123/2020/5", f"   {body}    ",
+            source_lowering_id=_SRC_PARSER,
+        )
+        assert not isinstance(d, ReferenceExact)
+        assert isinstance(d, Unresolved)
+        assert d.reason is UnresolvedReason.EQUIVALENCE_MASKING_RISK
+
+    def test_byte_identical_payload_still_certifies(self) -> None:
+        # THE surviving certifying path: a raw BYTE-IDENTICAL payload fires NO fold, so the
+        # (now-empty) certifying gate passes and the full independence/op-tuple/dual-apply gate
+        # mints a ReferenceExact. This is the control proving the empty-fold change did not break
+        # the legitimate byte-exact promotion.
+        body = "Viidennen pykälän uusi teksti riittävän pitkänä vertailua varten tässä"
+        d = independent_promotion(
+            self._xml(body), "replace", "123/2020/5", body,
             source_lowering_id=_SRC_PARSER,
         )
         assert isinstance(d, ReferenceExact)

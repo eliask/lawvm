@@ -448,46 +448,49 @@ class EncodingFold(StrEnum):
 # is PROVEN non-masking — i.e. it can never equate two texts that carry a genuine legal/lexical
 # distinction. "No counterexample observed in one corpus" is NOT such a proof (Sol ruling §4.4).
 #
-# Per-fold review (why each is in / out of the certifying set):
-#   * WHITESPACE_MIDWORD  — OUT. The module docstring ADMITS it can collapse the genuine lexical
-#     distinction ``työn antaja`` (agent, two words) vs ``työnantaja`` (employer, one word): it
-#     deletes a letter-letter space, and a real word-boundary difference among the same letters is
-#     exactly what it masks. It survives only as a diagnostic / repair-candidate fold, never a
-#     certification. (This is the load-bearing exclusion Sol ruling §4.4 mandates first.)
-#   * SEPARATOR_DASH_RUN, DOT_LEADER — OUT. Both DELETE runs of VISIBLE glyphs and were graduated
-#     by EMPIRICAL residual adjudication ("adjudicated inert"), not a structural non-masking proof;
-#     a deleted "— — —" elision or dotted leader could in principle be substantive. Excluded from
-#     certification (kept for diagnostics); they cannot silently earn a ReferenceExact.
-#   * SOFT_HYPHEN_JOIN, CF_FORMAT, CONTROL_STRIP, WHITESPACE, WHITESPACE_PUNCT, WHITESPACE_SEP,
-#     LINEBREAK_HYPHEN — IN. Each is structurally non-masking: it deletes INVISIBLE codepoints
-#     (Cf/Cc), normalises whitespace, or deletes ONLY a space guarded so the non-space skeleton
-#     (every digit/letter/citation glyph) is preserved (WHITESPACE_PUNCT/SEP), or reuses the
-#     canonical ``dehyphenate`` compound-corroboration whose mandatory space-adjacency proves a
-#     tight compound hyphen can never be folded (LINEBREAK_HYPHEN, SOFT_HYPHEN_JOIN). None can
-#     equate two texts differing in a visible, substantive glyph.
+# AUDIT CONCLUSION (Sol §4.5, verified with FI counterexamples): NO transformation-based fold is
+# currently proven non-masking. The certifying set is therefore EMPTY — only a raw BYTE-IDENTICAL
+# payload pair (which fires NO fold at all) may certify a ``ReferenceExact``. Every fold below was
+# re-examined and found to carry a live masking risk:
+#   * WHITESPACE_MIDWORD  — collapses the genuine lexical distinction ``työn antaja`` (agent, two
+#     words) vs ``työnantaja`` (employer, one word): it deletes a letter-letter space, exactly the
+#     word-boundary difference among the same letters it would mask.
+#   * SEPARATOR_DASH_RUN, DOT_LEADER — DELETE runs of VISIBLE glyphs, graduated by EMPIRICAL
+#     residual adjudication, not a structural non-masking proof; a deleted "— — —" elision or
+#     dotted leader could be substantive.
+#   * CONTROL_STRIP — blanket C0/C1 delete includes U+0085 NEL, so ``työn<NEL>antaja`` →
+#     ``työnantaja`` masks the same työn antaja / työnantaja distinction.
+#   * CF_FORMAT — blanket Cf delete includes U+200B ZWSP (a word boundary), bidi controls, and
+#     invisible math operators; none is provably inert to a lexical/semantic distinction.
+#   * SOFT_HYPHEN_JOIN, LINEBREAK_HYPHEN — the suspended-hyphen guard has a ``len(preword) >= 3``
+#     hole: a two-letter stem ``yö- ja`` fuses to ``yöja``, and lowercase ``ei-\nsuomalainen``
+#     fuses; the compound-hyphen exclusion is not total.
+#   * WHITESPACE_PUNCT, WHITESPACE_SEP — ``5, 7`` → ``5,7`` (enumeration vs decimal) and
+#     ``A ;B`` → ``A;B`` change meaning; the guarded skeleton is not sufficient.
+#   * WHITESPACE — collapses materially-significant line/table structure.
+# Yield recovery via narrowly-audited folds is FUTURE work: any fold re-admitted to the certifying
+# set must carry its OWN structural non-masking proof (not corpus absence-of-counterexample), and
+# re-keys the certifying fingerprint below when it lands.
 #
 #: Folds NOT proven non-masking — EXCLUDED from any certifying (ReferenceExact) equality decision.
-#: If any of these had to FIRE to reach equality, the result is a masking risk, never a
-#: certification (see :func:`non_masking_equivalence` / :data:`NON_MASKING_FOLDS`).
-MASKING_RISK_FOLDS: frozenset[EncodingFold] = frozenset(
-    {
-        EncodingFold.WHITESPACE_MIDWORD,
-        EncodingFold.SEPARATOR_DASH_RUN,
-        EncodingFold.DOT_LEADER,
-    }
-)
+#: Per the audit above this is the ENTIRE fold set: if ANY fold had to FIRE to reach equality, the
+#: result is a masking risk, never a certification (see :func:`non_masking_equivalence` /
+#: :data:`NON_MASKING_FOLDS`). Only a byte-identical payload (empty fired set) certifies.
+MASKING_RISK_FOLDS: frozenset[EncodingFold] = frozenset(EncodingFold)
 
 #: The certifying profile: the folds admissible in a reliance-grade equality (the complement of
-#: :data:`MASKING_RISK_FOLDS`). Structural non-masking guarantees only (see the review above).
+#: :data:`MASKING_RISK_FOLDS`). Per the audit above this is EMPTY — no transformation-based fold is
+#: currently proven non-masking, so only a raw byte-identical payload pair earns a ``ReferenceExact``.
 NON_MASKING_FOLDS: frozenset[EncodingFold] = frozenset(EncodingFold) - MASKING_RISK_FOLDS
 
 
 def masking_risk_folds_fired(equivalence: "TextEquivalence") -> tuple[EncodingFold, ...]:
     """The masking-risk folds (:data:`MASKING_RISK_FOLDS`) that FIRED on this verdict, sorted.
 
-    Empty iff the equality (if any) was reached using only certifying, structurally non-masking
-    folds. A caller minting a ``ReferenceExact`` must treat a NON-empty result as disqualifying —
-    the equality rests on a quotient not proven non-masking (Sol ruling §4.4).
+    Empty iff the equality (if any) fired NO fold at all — i.e. the payloads were byte-identical.
+    Since the certifying set is now empty (audit above), ANY fold that fired is masking-risk. A
+    caller minting a ``ReferenceExact`` must treat a NON-empty result as disqualifying — the
+    equality rests on a quotient not proven non-masking (Sol ruling §4.4).
     """
     return tuple(sorted(f for f in equivalence.folds if f in MASKING_RISK_FOLDS))
 
@@ -495,10 +498,10 @@ def masking_risk_folds_fired(equivalence: "TextEquivalence") -> tuple[EncodingFo
 def non_masking_equivalence(equivalence: "TextEquivalence") -> bool:
     """True iff this verdict is EQUAL and reached WITHOUT any masking-risk fold (certification-safe).
 
-    The reliance-grade gate over a :func:`text_equivalence` verdict: an equality that required a
-    fold not proven non-masking (``WHITESPACE_MIDWORD`` / ``SEPARATOR_DASH_RUN`` / ``DOT_LEADER``)
-    is NOT admissible for a ``ReferenceExact`` — it must escalate to
-    ``Unresolved(EQUIVALENCE_MASKING_RISK)`` instead. Diagnostics still use the full ``.equal``.
+    The reliance-grade gate over a :func:`text_equivalence` verdict: an equality that required ANY
+    fold to fire (the certifying set is empty per the audit above) is NOT admissible for a
+    ``ReferenceExact`` — it must escalate to ``Unresolved(EQUIVALENCE_MASKING_RISK)`` instead. Only
+    a byte-identical payload pair (empty fired set) passes. Diagnostics still use the full ``.equal``.
     """
     return equivalence.equal and not masking_risk_folds_fired(equivalence)
 
@@ -507,9 +510,10 @@ def non_masking_fold_set_fingerprint() -> str:
     """Stable fingerprint of the CERTIFYING fold set (:data:`NON_MASKING_FOLDS`).
 
     Distinct by construction from the full-fold-set fingerprint (it hashes a STRICT subset of the
-    member values), so the strict/certifying equivalence carries its OWN content-address — a
-    ReferenceExact proven under the certifying profile is not confusable with the diagnostic
-    full-fold equivalence, and adding/removing a masking-risk classification re-keys it.
+    member values — currently the EMPTY set per the audit above), so the strict/certifying
+    equivalence carries its OWN content-address — a ReferenceExact proven under the certifying
+    profile is not confusable with the diagnostic full-fold equivalence, and adding/removing a
+    masking-risk classification (e.g. re-admitting a narrowly-proven fold) re-keys it.
     """
     joined = "|".join(sorted(f.value for f in NON_MASKING_FOLDS))
     return hashlib.sha256(joined.encode("utf-8")).hexdigest()[:16]

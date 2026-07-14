@@ -467,10 +467,11 @@ def _fold_set_fingerprint() -> str:
 FOLD_SET_FINGERPRINT = _fold_set_fingerprint()
 
 #: Fingerprint of the CERTIFYING (non-masking) fold set — the STRICT subset a two-independent-
-#: paths ReferenceExact is actually proven under (Sol ruling §4.4). Distinct from the full-set
-#: ``FOLD_SET_FINGERPRINT`` above, so the certifying equivalence id has its OWN content-address:
-#: an equality that leaned on a masking-risk fold (``WHITESPACE_MIDWORD`` / dash-run / dot-leader)
-#: is escalated to ``EQUIVALENCE_MASKING_RISK`` in :func:`independent_promotion`, never certified.
+#: paths ReferenceExact is actually proven under (Sol ruling §4.4 / §4.5 audit). Now the EMPTY set:
+#: the audit found the entire fold set masking-risk, so only a byte-identical payload certifies.
+#: Distinct from the full-set ``FOLD_SET_FINGERPRINT`` above, so the certifying equivalence id has
+#: its OWN content-address: an equality that leaned on ANY fold is escalated to
+#: ``EQUIVALENCE_MASKING_RISK`` in :func:`independent_promotion`, never certified.
 NON_MASKING_FOLD_SET_FINGERPRINT = non_masking_fold_set_fingerprint()
 
 
@@ -588,12 +589,14 @@ def independent_promotion(
                 reason=UnresolvedReason.INDEPENDENT_APPLY_DISAGREEMENT,
                 required_action="adjudicate_payload",
             )
-        # NON-MASKING GATE (Sol ruling §4.4): the two bodies may compare EQUAL only because a fold
-        # NOT proven non-masking had to FIRE (WHITESPACE_MIDWORD collapsing the genuine lexical
-        # distinction ``työn antaja`` vs ``työnantaja``, or a visible dash-run / dot-leader
-        # deletion). Such an equality rests on a masking-risk quotient and MUST NOT certify — it
-        # escalates to a first-class EQUIVALENCE_MASKING_RISK, never a ReferenceExact. The full
-        # fold set remains for diagnostics; only the CERTIFYING subset earns a promotion.
+        # NON-MASKING GATE (Sol ruling §4.4 / §4.5 audit): the two bodies may compare EQUAL only
+        # because a fold NOT proven non-masking had to FIRE. The audit found the ENTIRE fold set
+        # masking-risk (WHITESPACE_MIDWORD collapsing ``työn antaja`` vs ``työnantaja``; CONTROL_STRIP
+        # deleting U+0085 NEL; CF_FORMAT deleting U+200B ZWSP; the hyphen-join guard hole; ``5, 7`` →
+        # ``5,7``; whitespace-structure collapse). Any equality that required a fold to fire rests on
+        # a masking-risk quotient and MUST NOT certify — it escalates to a first-class
+        # EQUIVALENCE_MASKING_RISK, never a ReferenceExact. The full fold set remains for diagnostics;
+        # only a BYTE-IDENTICAL payload (empty fired set, the now-empty certifying subset) promotes.
         masking = masking_risk_folds_fired(eq)
         if masking:
             return Unresolved(
