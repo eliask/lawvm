@@ -316,6 +316,10 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         # unit map; assert exactly-44 / structural blindness / unit-map round-trip / content-addressed
         # provenance / neutral MATERIAL_FIELDS (skips cleanly if the farchive is absent; marked slow).
         "test_fi_he_rx_audit_packet.py",
+        # #57 adversarial source/reference-INDEPENDENCE of the RX blind-audit Stage-A crop: the crop
+        # locus binds to the FROZEN SOURCE occurrence, never to the candidate/reference comparison —
+        # poisoned-candidate / wrong-locus / duplicate-text invariance (hermetic: no farchive/poppler).
+        "test_fi_he_rx_audit_crop_independence.py",
         # #48 Sequence-A UNIVERSAL STATUTE IR-equivalence census over a FROZEN statute slice: the
         # INDEPENDENT PDF↔XML section lane (pdfium spine source vs lxml XML reference — disjoint
         # lineages), frozen census + occurrence conservation + the source-lowerer independence

@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Optional
 
-from lawvm.core.assessment_bundle import ReferenceExact
+from lawvm.core.assessment_bundle import Occurrence, ReferenceExact
 from lawvm.finland import he_seqA_slice as slice_mod
 from lawvm.tools.fi_he_assessment_bundle import run_from_farchive
 from lawvm.tools.fi_he_ir_compare import split_locus_key
@@ -196,6 +196,46 @@ def _locate_provision(pdf_bytes: bytes, payload: str, dpi: int) -> ProvisionLoca
         bottom_fraction=bot_frac,
         also_page_index=also_index,
     )
+
+
+def _frozen_source_region(
+    pdf_bytes: bytes, source_occ: Optional[Occurrence], dpi: int
+) -> ProvisionLocation:
+    """Locate the Stage-A crop band from the FROZEN SOURCE occurrence ALONE (task #57).
+
+    The source :class:`~lawvm.core.assessment_bundle.Occurrence` is the op lowered from the PDF
+    SOURCE reading BEFORE any candidate/reference comparison: its ``payload`` (the source-side op
+    body) is derived from the source reading alone, never from the op-equality comparison or the XML
+    reference. Anchoring the crop to THAT source body — instead of ``candidate_payload`` (a
+    comparison OUTPUT) — makes the blind source crop source/reference-INDEPENDENT: mutating the
+    candidate op tuple or the reference leaves the located page/band byte-identical.
+
+    The source occurrence carries its OWN independent locator (``payload`` + ``raw_ref`` are the
+    source reading's material), so the region is genuinely recoverable from the source alone. When
+    the frozen occurrence carries no independent body at all (no ``payload``), there is NO
+    source-derived locus to bind and the ONLY remaining locator would be comparison-derived — we
+    REFUSE rather than fabricate independence (task #57 STOP condition).
+    """
+    if source_occ is None or not source_occ.payload:
+        raise RxAuditPacketError(
+            "frozen source occurrence carries no independent body — refusing to bind the blind "
+            "Stage-A crop to comparison-derived material (task #57: no fabricated independence)"
+        )
+    # The located band is derived purely from the SOURCE occurrence's own body text.
+    return _locate_provision(pdf_bytes, source_occ.payload, dpi)
+
+
+def _select_source_crop_location(
+    unit, pdf_bytes: bytes, dpi: int
+) -> ProvisionLocation:
+    """The Stage-A crop locus for a matched unit — bound to its FROZEN SOURCE occurrence (task #57).
+
+    This is the ONLY place the packet generator chooses the blind source crop. It consumes
+    ``unit.source_occ`` (the source-side reading, frozen before comparison) and NEVER
+    ``unit.candidate_payload`` (a resolver OUTPUT of the candidate/reference comparison), so the
+    crop cannot leak the candidate/reference into the blind source packet.
+    """
+    return _frozen_source_region(pdf_bytes, unit.source_occ, dpi)
 
 
 def _band_fractions(
@@ -532,7 +572,6 @@ def generate_packets(
                     raise RxAuditPacketError(
                         f"{he_id}: RX cell {cell.unit_locus!r} has no candidate payload (unexpected)"
                     )
-                payload = unit.candidate_payload
                 structural_address, locus_family, dest = split_locus_key(cell.unit_locus)
                 candidate = _build_candidate_operation(
                     unit, structural_address, locus_family, dest
@@ -541,7 +580,10 @@ def generate_packets(
                 claim_id = f"{he_id}|{unit_id}"
                 audit_id = _audit_id(salt, claim_id)
 
-                loc = _locate_provision(pdf_bytes, payload, dpi)
+                # The blind Stage-A crop is bound to the FROZEN SOURCE occurrence's own region
+                # (task #57), NEVER to the candidate/reference comparison output — so mutating the
+                # candidate op or the reference cannot move the source crop.
+                loc = _select_source_crop_location(unit, pdf_bytes, dpi)
                 images = _render_cell_images(pdf_bytes, pdf_path, loc, dpi)
 
                 w_pts, h_pts = _page_size_pts(pdf_bytes, loc.page_index)
