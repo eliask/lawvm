@@ -61,6 +61,16 @@ class UnresolvedReason(StrEnum):
       * ``ownership_conflict``        — two units claimed the SAME source occurrence (a reused
                                         occurrence): one-to-one ownership is violated, so neither
                                         reading is location-trustworthy.
+      * ``no_independent_reference``  — born-digital source content (e.g. a native XML source) has
+                                        NO independent same-representation witness by construction:
+                                        the source codepoints ARE the content, so a same-artifact
+                                        cross-decoder agreement proves ENGINE independence, never
+                                        ARTIFACT/reference independence. It can therefore never be a
+                                        ``ReferenceExact`` (that would be false-authority-by-naming);
+                                        it stays a typed ``Unresolved``, and RELIANCE on it is a
+                                        downstream CONSUMER decision (a frontend source-use policy),
+                                        not a documentary certification. Mirrors the downstream consumer's
+                                        source-validation projection documentary disposition.
       * ``human_required``            — terminal: only a human adjudication can settle it.
     """
 
@@ -76,6 +86,7 @@ class UnresolvedReason(StrEnum):
     POSITION_UNVERIFIED = "position_unverified"
     EMPTY_NO_CLAIM = "empty_no_claim"
     OWNERSHIP_CONFLICT = "ownership_conflict"
+    NO_INDEPENDENT_REFERENCE = "no_independent_reference"
     HUMAN_REQUIRED = "human_required"
 
 

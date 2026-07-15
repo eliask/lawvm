@@ -285,6 +285,10 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         # `lawvm fi-he-branch`: farchive HE PDF → conditional branches (+ materialize).
         "test_fi_he_branch_cli.py",
         
+        
+        # projection: the consumer-authorized-source-use reliance label (NOT
+        # ReferenceExact) + the fail-closed frozen-acquisition trust bar.
+        "test_official_he_xml_input_policy.py",
         # Derived-IR store: content-addressed cache of LawVM IR parsed from PDFs.
         "test_fi_parsed_store.py",
         # Bulk parse driver: bounded per-PDF concurrency + struct/flat lane routing.

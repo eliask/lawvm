@@ -78,6 +78,7 @@ class TestValueTypes:
             "position_unverified",
             "empty_no_claim",
             "ownership_conflict",
+            "no_independent_reference",
             "human_required",
         }
 
