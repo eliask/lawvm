@@ -21,9 +21,15 @@ discriminator. No poppler / no rendering.
 """
 from __future__ import annotations
 
+import dataclasses
+from pathlib import Path
+
+import pytest
+
 import lawvm.tools.fi_he_ir_compare as ir_compare
 from lawvm.core.assessment_bundle import Occurrence, UnitRecord
 from lawvm.core.source_document.disposition import ReferenceExact
+from lawvm.finland import he_seqA_slice as slice_mod
 from lawvm.tools import fi_he_rx_audit_packet as pkt
 
 # Distinctive (>=10-char alphabetic) anchor tokens so the page locator resolves deterministically.
@@ -155,3 +161,109 @@ def test_missing_source_occurrence_refuses_rather_than_fabricating(monkeypatch) 
         pass
     else:  # pragma: no cover - failure path
         raise AssertionError("expected RxAuditPacketError when the source body is empty")
+
+
+# --------------------------------------------------------------------------------------------------
+# FULL-CENSUS invariance: the three attack dimensions above are hermetic/synthetic. This asserts the
+# SAME candidate-independence property over ALL 44 real frozen RX cells with the real PDFs + real
+# pdfium band geometry — perturbing the candidate op (poison / wrong-locus / duplicate-page text)
+# does NOT move the Stage-A crop off the frozen source occurrence's region for ANY of the 44.
+# --------------------------------------------------------------------------------------------------
+
+_FARCHIVE = Path(slice_mod.FARCHIVE_REL)
+_CENSUS_SKIP = not _FARCHIVE.exists()
+_EXPECTED_RX_CELL_COUNT = 44
+_CENSUS_DPI = 150
+
+
+def _real_rx_cells() -> list[tuple[str, UnitRecord, bytes]]:
+    """Every frozen RX cell as ``(claim_id, real UnitRecord, source pdf_bytes)`` — mirrors the
+    generator's own per-HE assembly (assess -> group -> run_from_farchive -> match units)."""
+    from farchive import Farchive
+
+    from lawvm.tools.fi_he_assessment_bundle import run_from_farchive
+    from lawvm.tools.fi_he_op_census import assess_slice
+
+    census = assess_slice(str(_FARCHIVE), verify_rx=True)
+    frozen = list(census.rx_cells)
+    by_he: dict[int, list] = {}
+    for cell in frozen:
+        n = int(cell.he_id.split()[1].split("/")[0])
+        by_he.setdefault(n, []).append(cell)
+
+    out: list[tuple[str, UnitRecord, bytes]] = []
+    for n in sorted(by_he):
+        pdf_loc = slice_mod.pdf_locator(n)
+        xml_loc = slice_mod.xml_locator(n)
+        he_id = slice_mod.he_id(n)
+        fa = Farchive(str(_FARCHIVE))
+        try:
+            pdf_bytes = fa.get(pdf_loc)
+        finally:
+            fa.close()
+        assert pdf_bytes, f"{he_id}: source PDF {pdf_loc!r} absent/empty"
+        report, _identity = run_from_farchive(
+            farchive_path=str(_FARCHIVE),
+            pdf_locator=pdf_loc,
+            xml_locator=xml_loc,
+            he_year=slice_mod.SLICE_YEAR,
+            he_number=n,
+            he_id=he_id,
+        )
+        units_by_id = {u.unit_id: u for u in report.account.units}
+        for cell in by_he[n]:
+            unit = units_by_id[f"unit:{cell.unit_locus}"]
+            out.append((f"{he_id}|unit:{cell.unit_locus}", unit, pdf_bytes))
+    return out
+
+
+@pytest.mark.slow
+@pytest.mark.skipif(_CENSUS_SKIP, reason=f"{slice_mod.FARCHIVE_REL} not available")
+def test_candidate_independence_holds_across_all_44_real_cells() -> None:
+    """For ALL 44 frozen RX cells: the Stage-A crop is a function of the frozen SOURCE occurrence
+    ONLY — mutating ``candidate_payload`` / ``reference_payload`` (poison, wrong-locus decoy built
+    from a DIFFERENT real page, or duplicate cross-page text) leaves the located crop byte-identical.
+    Also self-consistency: re-locating the unchanged unit is deterministic, and the census is exactly
+    44 with no drops.
+    """
+    cells = _real_rx_cells()
+    assert len(cells) == _EXPECTED_RX_CELL_COUNT, (
+        f"census drift: {len(cells)} real RX cells != {_EXPECTED_RX_CELL_COUNT}"
+    )
+    assert len({cid for cid, _u, _p in cells}) == _EXPECTED_RX_CELL_COUNT  # no duplicate claim ids
+
+    moved: list[str] = []
+    nondeterministic: list[str] = []
+    for claim_id, unit, pdf_bytes in cells:
+        base = pkt._select_source_crop_location(unit, pdf_bytes, dpi=_CENSUS_DPI)
+
+        # Self-consistency: relocating the SAME frozen unit is deterministic (byte-stable loc).
+        again = pkt._select_source_crop_location(unit, pdf_bytes, dpi=_CENSUS_DPI)
+        if again != base:
+            nondeterministic.append(claim_id)
+
+        # A wrong-locus decoy drawn from a DIFFERENT real page of this same PDF: a candidate that
+        # genuinely string-matches elsewhere. If the crop consulted the candidate it would move.
+        page_texts = ir_compare._page_texts(pdf_bytes)
+        decoy = ""
+        for i, txt in enumerate(page_texts):
+            if i != base.page_index and len(txt.strip()) >= 40:
+                decoy = txt.strip()[:200]
+                break
+
+        poisons = [
+            "POISONzz candidate op body pointing at a fabricated elsewhere locus",  # arbitrary poison
+            decoy or "POISONzz duplicate fallback body",                            # wrong-locus decoy
+            (decoy or "POISONzz") * 2,                                              # duplicate-ish text
+            None,                                                                   # null candidate
+        ]
+        for poison in poisons:
+            mutated = dataclasses.replace(
+                unit, candidate_payload=poison, reference_payload=poison
+            )
+            loc = pkt._select_source_crop_location(mutated, pdf_bytes, dpi=_CENSUS_DPI)
+            if loc != base:
+                moved.append(f"{claim_id}: candidate poison moved crop {base} -> {loc}")
+
+    assert nondeterministic == [], f"non-deterministic crop for: {nondeterministic}"
+    assert moved == [], moved
