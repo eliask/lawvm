@@ -76,7 +76,7 @@ from lawvm.ingest.corroboration import (
     EscalationPending,
     corroborate,
 )
-from lawvm.core.source_document.disposition import census_key
+from lawvm.core.source_document.disposition import Disposition, census_key
 from lawvm.ingest.llm_backends.mineru_producer import (
     MINERU_TABLE_STORE_DEFAULT,
     cell_disposition,
@@ -818,6 +818,172 @@ def table_route_with_structure(
     if sanity.structural_disagreement:
         return ROUTE_STRUCTURAL_DISAGREEMENT
     return table_escalation_route(verification)
+
+
+# --------------------------------------------------------------------------- #
+# DOCLING TABLE-CELL DISPOSITION CENSUS — the honest tail over the GEOMETRY-      #
+# RECONCILED cells (the x-band unlock's disposition projection).                 #
+# --------------------------------------------------------------------------- #
+#
+# The MinerU lane (:func:`~lawvm.ingest.llm_backends.mineru_producer.cell_disposition`) ships an
+# honest per-cell Disposition census. The GEOMETRY (Docling+pdfium) lane — the one the x-band
+# column reconciliation (:func:`reconcile_table_witness`) actually operates on — gets the SAME
+# discipline here: every cell of a :class:`TableVerification` (built by :func:`verify_table_exact`
+# over the GEOMETRY-RECONCILED witness in :func:`_verify_tables_against_pdfium`) is projected to a
+# TYPED :class:`~lawvm.core.source_document.disposition.Disposition`. It mints ZERO positives:
+#
+#   * A ``two_decoder_exact`` cell is a TWO-INDEPENDENT-TEXT-DECODER agreement (Docling TableFormer
+#     ≡ pdfium-in-bbox, modulo the inert op-equivalence quotient) — a SETTLED candidate. But an
+#     appendix table has NO independent XML op-gold (that is WHY the stratum is deferred), so there
+#     is NO trusted reference for the cell → it can NEVER be ``ReferenceExact``, and lawvm has no
+#     calibration machinery → it can NEVER be ``Corroborated`` (retired by #23). It ends honestly
+#     ``Unresolved(CALIBRATION_INSUFFICIENT)`` — the "settled, not yet calibrated" state.
+#   * The x-band reconciliation's whole POINT is to move a WRAP-CONTINUATION cell out of a FALSE
+#     ``witness_disagreement`` (its owner bbox read empty because the tail was drawn under a
+#     neighbour's bbox) INTO ``two_decoder_exact`` (the reconciled witness reproduces it) — i.e.
+#     ``unresolved:witness_disagreement`` → ``unresolved:calibration_insufficient`` in this census.
+#     That is the honest before/after of the geometry unlock; it mints no positive.
+#
+# The evidence DIMENSIONS stay SEPARATE (GriTS: topology / location / content): a table the Wire-2
+# geometric re-grid convicts of a TOPOLOGY error (``structural_disagreement``) has EVERY cell typed
+# ``witness_disagreement`` REGARDLESS of its per-cell content verdict — a topology-wrong cell must
+# not graduate on content, so its all-exact cells do NOT count settled.
+
+#: Two INDEPENDENT text decoders agree at the cell's own location (Docling ≡ pdfium-in-bbox, modulo
+#: the inert quotient) — INCLUDING a wrap-continuation cell the x-band reconciliation repaired. A
+#: settled candidate; NO independent reference exists for an appendix cell, so never a positive.
+TABLE_CELL_TWO_DECODER_EXACT = "table_cell_two_decoder_exact"
+#: The independent bbox witness did NOT reproduce the Docling cell text (a deterministic-lane
+#: divergence) — the cells the vision tie-break is routed to. Includes topology-wrong cells.
+TABLE_CELL_WITNESS_DISAGREEMENT = "table_cell_witness_disagreement"
+#: An A≡B agreed cell whose AGREED text still carries a shared-CMap corruption signature (the
+#: belt-and-suspenders garble demotion) — a content residual, not a location one.
+TABLE_CELL_GARBLE = "table_cell_garble"
+#: The cell had NO bbox to cross-verify (its geometry could not be established) — the independent
+#: cross-witness leg is absent, so no second path could corroborate it.
+TABLE_CELL_NO_WITNESS = "table_cell_no_witness"
+
+#: The CLOSED set of Docling table-cell states :func:`docling_cell_disposition` is TOTAL over;
+#: anything else FAILS LOUD (never a silent default).
+DOCLING_CELL_STATES: Tuple[str, ...] = (
+    TABLE_CELL_TWO_DECODER_EXACT,
+    TABLE_CELL_WITNESS_DISAGREEMENT,
+    TABLE_CELL_GARBLE,
+    TABLE_CELL_NO_WITNESS,
+)
+
+#: The named calibration stratum a Docling×pdfium bbox-content cell agreement must be measured over
+#: before ANY cell could graduate from ``Unresolved(CALIBRATION_INSUFFICIENT)`` — the cold-start
+
+FI_DOCLING_CELL_STRATUM = "fi_born_digital_appendix_tables_v1"
+_DOCLING_CELL_EVIDENCE_PATTERN = "docling×pdfium_bbox_content"
+
+
+def table_cell_disposition_states(
+    table: StructuredTable,
+    verification: TableVerification,
+    *,
+    structural_disagreement: bool = False,
+) -> List[str]:
+    """Per-cell Docling state for one GEOMETRY-RECONCILED table verdict (pure, total).
+
+    Derives one :data:`DOCLING_CELL_STATES` member per cell of ``table`` from the
+    :class:`TableVerification` (whose witness was the x-band-reconciled read):
+
+      * a cell with no bbox → :data:`TABLE_CELL_NO_WITNESS`;
+      * a cell in ``verification.divergences`` → :data:`TABLE_CELL_GARBLE` when the divergence
+        carries a ``garble[...]`` descriptor (a shared-CMap corruption demotion), else
+        :data:`TABLE_CELL_WITNESS_DISAGREEMENT`;
+      * otherwise the cell reproduced exactly against its independent bbox witness →
+        :data:`TABLE_CELL_TWO_DECODER_EXACT`.
+
+    WIRE-2 TOPOLOGY GATE: when ``structural_disagreement`` is True the geometric re-grid convicts
+    the table's TOPOLOGY, so EVERY cell is :data:`TABLE_CELL_WITNESS_DISAGREEMENT` regardless of
+    its per-cell content verdict — a topology-wrong cell must never graduate settled on content.
+    """
+    if structural_disagreement:
+        return [TABLE_CELL_WITNESS_DISAGREEMENT for _ in table.cells]
+    div_by_pos = {(d.row, d.col): d for d in verification.divergences}
+    states: List[str] = []
+    for c in table.cells:
+        if c.bbox is None:
+            states.append(TABLE_CELL_NO_WITNESS)
+            continue
+        d = div_by_pos.get((c.row, c.col))
+        if d is not None:
+            states.append(
+                TABLE_CELL_GARBLE
+                if d.descriptor.startswith("garble")
+                else TABLE_CELL_WITNESS_DISAGREEMENT
+            )
+        else:
+            states.append(TABLE_CELL_TWO_DECODER_EXACT)
+    return states
+
+
+def docling_cell_disposition(state: str) -> "Disposition":
+    """Project one Docling table-cell ``state`` → its typed :class:`Disposition` (pure, total).
+
+    ZERO positives are minted. An appendix table carries NO independent reference (no XML op-gold —
+    the reason the stratum is deferred), so a two-decoder-agreeing cell can NEVER be
+    ``ReferenceExact``; lawvm has no calibration machinery, so it can never be ``Corroborated``
+    (#23). Closed mapping over :data:`DOCLING_CELL_STATES`:
+
+      * ``table_cell_two_decoder_exact`` → ``Unresolved(calibration_insufficient)`` — Docling ≡
+        pdfium-in-bbox (a settled two-decoder candidate, incl. an x-band-reconciled wrap tail),
+        carrying the pattern+stratum a future calibration must bound.
+      * ``table_cell_witness_disagreement`` → ``Unresolved(witness_disagreement)`` — the
+        independent bbox witness read different content (or a topology-wrong Wire-2 cell).
+      * ``table_cell_garble`` → ``Unresolved(content_difference)`` — an agreed cell demoted for a
+        shared-CMap corruption signature in its agreed text.
+      * ``table_cell_no_witness`` → ``Unresolved(independent_path_unavailable)`` — no bbox, so the
+        independent cross-witness leg was absent.
+
+    Raises ``ValueError`` on any other ``state`` (TOTAL; an unmapped state FAILS LOUD).
+    """
+    from lawvm.core.source_document.disposition import Unresolved, UnresolvedReason
+
+    if state == TABLE_CELL_TWO_DECODER_EXACT:
+        return Unresolved(
+            reason=UnresolvedReason.CALIBRATION_INSUFFICIENT,
+            required_action=(
+                f"calibrate:{_DOCLING_CELL_EVIDENCE_PATTERN}@{FI_DOCLING_CELL_STRATUM}"
+            ),
+        )
+    if state == TABLE_CELL_WITNESS_DISAGREEMENT:
+        return Unresolved(reason=UnresolvedReason.WITNESS_DISAGREEMENT)
+    if state == TABLE_CELL_GARBLE:
+        return Unresolved(reason=UnresolvedReason.CONTENT_DIFFERENCE)
+    if state == TABLE_CELL_NO_WITNESS:
+        return Unresolved(reason=UnresolvedReason.INDEPENDENT_PATH_UNAVAILABLE)
+    raise ValueError(
+        f"no Docling cell Disposition mapping for state {state!r} "
+        f"(declared: {DOCLING_CELL_STATES!r})"
+    )
+
+
+def docling_cell_status_counts(states: Iterable[str]) -> Dict[str, int]:
+    """Tally the RAW Docling table-cell states (the census reconciliation denominator; pure)."""
+    counts: Dict[str, int] = {}
+    for state in states:
+        counts[state] = counts.get(state, 0) + 1
+    return counts
+
+
+def docling_cell_disposition_census(states: Iterable[str]) -> Dict[str, int]:
+    """Tally Docling table-cell states BY their typed :class:`Disposition` ``census_key`` (pure).
+
+    The honest projection over the GEOMETRY-RECONCILED cells: each raw state is mapped through
+    :func:`docling_cell_disposition` (TOTAL over :data:`DOCLING_CELL_STATES`; an unmapped state
+    RAISES) and counted by :func:`~lawvm.core.source_document.disposition.census_key`. Mints ZERO
+    positives — every key is ``unresolved:<reason>``; no ``reference_exact`` / ``corroborated`` key
+    can appear. ``sum(values)`` equals ``sum(docling_cell_status_counts(states).values())``.
+    """
+    counts: Dict[str, int] = {}
+    for state in states:
+        key = census_key(docling_cell_disposition(state))
+        counts[key] = counts.get(key, 0) + 1
+    return counts
 
 
 # --------------------------------------------------------------------------- #
@@ -2080,6 +2246,35 @@ class StatuteTableReport:
         """Tables the Wire-2 geometric re-grid convicted of a topology error (typed, not exact)."""
         return sum(1 for r in self.routes if r == ROUTE_STRUCTURAL_DISAGREEMENT)
 
+    def cell_disposition_states(self) -> List[str]:
+        """Every table cell's Docling verify state over the GEOMETRY-RECONCILED verdicts (pure).
+
+        Flattens :func:`table_cell_disposition_states` across the report's tables (each verdict's
+        witness was the x-band-reconciled read), applying the Wire-2 topology gate per table. The
+        raw denominator the :meth:`cell_disposition_census` reconciles against.
+        """
+        states: List[str] = []
+        for table, verif, sanity in zip(
+            self.tables, self.verifications, self.sanities, strict=True
+        ):
+            states.extend(
+                table_cell_disposition_states(
+                    table, verif, structural_disagreement=sanity.structural_disagreement
+                )
+            )
+        return states
+
+    def cell_disposition_census(self) -> Dict[str, int]:
+        """The honest per-cell Disposition census over the RECONCILED table cells (ZERO positives).
+
+        Projects every cell through :func:`docling_cell_disposition`; the headline is this typed
+        census (never an exactness %). A wrap-continuation cell the x-band reconciliation repaired
+        appears here as ``unresolved:calibration_insufficient`` (a settled two-decoder candidate)
+        rather than the ``unresolved:witness_disagreement`` it would be WITHOUT reconciliation —
+        the honest before/after of the geometry unlock. No ``reference_exact`` / ``corroborated``.
+        """
+        return docling_cell_disposition_census(self.cell_disposition_states())
+
     def to_jsonable(self) -> Dict[str, object]:
         payload: Dict[str, object] = {
             "locator": self.locator,
@@ -2131,6 +2326,9 @@ class StatuteTableReport:
                     for v, route in zip(self.verifications, self.routes, strict=True)
                 ],
             },
+            # The honest per-cell Disposition census over the GEOMETRY-RECONCILED cells (the x-band
+            # unlock's projection): every cell a typed ``unresolved:<reason>``, ZERO positives.
+            "cell_disposition_census": self.cell_disposition_census(),
             "vision_third_witness_tiebreak": {
                 "ran": bool(self.vision_verifications),
                 "n_cells_routed": self.n_cells_routed_to_vision,
