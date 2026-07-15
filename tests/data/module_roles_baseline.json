@@ -7,8 +7,8 @@
   },
   "replay_counts": {
     "exercised": 170,
-    "cold": 283,
-    "in_scope": 453
+    "cold": 284,
+    "in_scope": 454
   },
   "dead": [
     "lawvm.core.claim_assumption_binding",
@@ -658,6 +658,7 @@
     "lawvm.finland.mutation_boundary_proof_projector": false,
     "lawvm.finland.normalize": true,
     "lawvm.finland.normalize_fallback_heuristic_census": false,
+    "lawvm.finland.official_he_proposal_source_policy": false,
     "lawvm.finland.official_he_xml_input_policy": false,
     "lawvm.finland.ontology": true,
     "lawvm.finland.op_equivalence": false,

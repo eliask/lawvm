@@ -289,6 +289,10 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         # projection: the consumer-authorized-source-use reliance label (NOT
         # ReferenceExact) + the fail-closed frozen-acquisition trust bar.
         "test_official_he_xml_input_policy.py",
+        
+        # SourceValidationProjectionV2 (content + four structural dimensions) — the
+        # XML→DF projection→policy→issued authorization envelope→content+structure
+        # lowering→replay closer, run against the frozen cross-repo golden + mutations.
         # Derived-IR store: content-addressed cache of LawVM IR parsed from PDFs.
         "test_fi_parsed_store.py",
         # Bulk parse driver: bounded per-PDF concurrency + struct/flat lane routing.
