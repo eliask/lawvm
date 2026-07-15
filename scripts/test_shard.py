@@ -291,6 +291,12 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         
         # tests/fixtures/he_assessment_bundle_golden.json (the cross-repo validation consumes it).
         "test_he_assessment_bundle_golden.py",
+        # #53b wire-projection LOCK: the HE RX wire cells are declared_pdf_unicode_mapping /
+        # unicode_codepoints / payload-only (no action/target smuggled), guard-liveness included.
+        "test_wire_projection_declared_mapping_lock.py",
+        # #53b docs-language ratchet: tracked prose must not describe the 44 / wire RX as
+        # operation-tuple / visible-PDF / full-document exactness (negation-aware, guard-liveness).
+        "test_notes_wire_rx_language_ratchet.py",
         # #25 Integration-M1 PRODUCER run on ONE real born-digital HE (HE 1/2023) from the
         # farchive: production reader → assess → honest disposition census + poisoned-reference
         # invariance + independent re-enumeration cross-check (skips cleanly if farchive absent).

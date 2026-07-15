@@ -44,6 +44,12 @@ Wire census UNRESOLVED by reason (the honest tail):
 
 The huge Unresolved tail is the honest EXPECTED shape, not a defect: the independent AKN reference path is whole-section-coarse, so sub-section (momentti / kohta) targets and genuinely ambiguous coordinated clauses legitimately cannot be corroborated. This demonstrates CENSUS CLOSURE (every detected candidate is a typed terminal disposition), not a coverage claim.
 
+### Wire projection scope (what each of the 44 REFERENCE_EXACT cells certifies)
+
+Each of the 44 wire REFERENCE_EXACT cells certifies declared-PDF-mapping (/ToUnicode) payload byte-equality against the independently-lowered XML at the matched locus — NOT visible-PDF codepoints (K-22A: the wire reads the declared /ToUnicode mapping, not the visibly-painted glyph), and NOT the full operation tuple (the op action + structural target are established only by LawVM's INTERNAL promotion and are ABSENT from the wire claim). The wire claim family is `declared_pdf_unicode_mapping` over dimension `unicode_codepoints`, and the certified claim value is the op-body codepoint sequence ONLY (no action / target is carried in the certified value).
+
+What LawVM establishes INTERNALLY but does NOT publish on the declared-mapping wire: the promotion in `finland/he_independent_lowering.py` checks the whole operation tuple (action + target + payload) under disjoint lineage.
+
 lawvm-native ACCOUNT census (reference_exact includes operation-equality RX that fails CLOSED on the wire):
 
 - `reference_exact`: 61
@@ -132,6 +138,8 @@ Loci + source hashes ONLY (no HE payload text). `unit_locus` is the ACTUAL ledge
 - NOT any per-cell probability or reliance threshold.
 - C=0 reflects that NO corroboration producer exists yet, not a model failure.
 - RX and CORROBORATED are DISTINCT proof bases, not ordered strengths.
+- NOT visible-PDF-codepoint exactness: a wire REFERENCE_EXACT reads the declared /ToUnicode mapping, not the visibly-painted glyph (K-22A).
+- NOT full operation-tuple certification on the wire: the wire cell certifies declared-mapping op-body payload byte-equality only; the op action + structural target are established by LawVM's internal promotion and carried by a separate LawVM-owned overlay, never by the wire claim.
 - A blind independent audit + report-only Clopper–Pearson bound over the sealed RX population is a SEPARATE forthcoming artifact (task #22) — this census does not yet carry an error bound.
 - This does NOT claim any result about the other paired HEs or the other years of the corpus; extending the census to the full multi-year corpus (or all jurisdictions) is explicit future work, not covered here.
 
