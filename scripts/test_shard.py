@@ -311,6 +311,11 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         # no lawvm import), and assert all-validate / DF-re-derived-census-equality / exactly-44-RX-
         
         "test_seqA_cross_repo_universal.py",
+        # #22b RX blind-audit PACKET GENERATOR: render each of the 44 frozen reliance-grade RX HE
+        # op-cells to poppler pixels + emit the blind StageA packet / private StageB envelope / sealed
+        # unit map; assert exactly-44 / structural blindness / unit-map round-trip / content-addressed
+        # provenance / neutral MATERIAL_FIELDS (skips cleanly if the farchive is absent; marked slow).
+        "test_fi_he_rx_audit_packet.py",
         # #48 Sequence-A UNIVERSAL STATUTE IR-equivalence census over a FROZEN statute slice: the
         # INDEPENDENT PDF↔XML section lane (pdfium spine source vs lxml XML reference — disjoint
         # lineages), frozen census + occurrence conservation + the source-lowerer independence
@@ -1712,6 +1717,11 @@ TOOL_SOURCE_SHARD_GROUPS: dict[tuple[str, ...], tuple[str, ...]] = {
         # Sequence-A (#41) UNIVERSAL cross-repo census publish gate: rerun the frozen cohort,
         
         # subprocess, no lawvm import), and publish the universal disposition census artifact.
+        # #22b RX blind-audit PACKET GENERATOR: render the 44 frozen reliance-grade RX HE op-cells to
+        # poppler pixels (renderer independent of the pdfium reading path) and emit the blind StageA
+        # packets / private StageB candidate-op envelopes / sealed opaque<->claim unit map for
+        
+        "src/lawvm/tools/fi_he_rx_audit_packet.py",
         # Sequence-A (#48) universal STATUTE IR-equivalence disposition census: iterate the frozen
         # statute slice manifest (lawvm.finland.statute_seqA_slice), assess EVERY statute's sections
         # over the INDEPENDENT PDF↔XML lane, aggregate the full census, re-prove every RX cell.

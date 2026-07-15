@@ -9760,6 +9760,38 @@ examples (-j selects jurisdiction, default fi; Finnish IDs unless shown as ukpga
         "--json", action="store_true", help="emit the aggregate census as JSON instead of the headline"
     )
 
+    # --- fi-he-rx-audit-packet ---
+    he_rxpkt_p = sub.add_parser(
+        "fi-he-rx-audit-packet",
+        help="Generate the blind-audit packet material for the 44 reliance-grade RX HE op-cells",
+        description=(
+            'Output is a GITIGNORED dir (no real HE text is committed; the PDFs are read in-place).'
+        ),
+    )
+    he_rxpkt_p.add_argument(
+        "--farchive", default=None,
+        help="HE farchive path (default: data/fi_government_proposal.farchive)",
+    )
+    he_rxpkt_p.add_argument(
+        "--out-dir", default=None,
+        help="gitignored output dir for the generated packets (default: rx_audit_packets)",
+    )
+    he_rxpkt_p.add_argument(
+        "--salt", default=None,
+        help="audit_id salt (default: a fresh random token; stored only in the sealed unit map)",
+    )
+    he_rxpkt_p.add_argument(
+        "--presentation-salt", default=None,
+        help="presentation-order salt (default: a fresh random token; post-seal)",
+    )
+    he_rxpkt_p.add_argument(
+        "--dpi", type=int, default=None, help="render resolution in DPI (default: 200)",
+    )
+    he_rxpkt_p.add_argument(
+        "--no-verify-rx", action="store_true",
+        help="skip the per-cell reliance-grade re-proof during census (faster; not recommended)",
+    )
+
 
     # --- fi-statute-ir-census ---
     statute_census_p = sub.add_parser(
@@ -15257,6 +15289,10 @@ def _main_impl() -> None:
 
         fi_he_op_census_main(args)
 
+    elif args.command == "fi-he-rx-audit-packet":
+        from lawvm.tools.fi_he_rx_audit_packet import main as fi_he_rx_audit_packet_main
+
+        fi_he_rx_audit_packet_main(args)
 
     elif args.command == "fi-statute-ir-census":
         from lawvm.tools.fi_statute_ir_census import main as fi_statute_ir_census_main

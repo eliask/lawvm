@@ -271,3 +271,7 @@ pyrightconfig.json
 reports/
 viewer/data
 data/finland/.attachment_ir_cache/
+
+# Generated RX blind-audit packets (rendered source pages + candidate op tuples carrying real HE
+# text) — the PDFs are read in-place; these are per-adjudicator artifacts, never committed.
+rx_audit_packets/
