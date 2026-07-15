@@ -126,10 +126,13 @@ def _payload_anchors(payload: str, min_len: int = 10) -> list[str]:
     SHORT provision body (e.g. a one-line definition) may yield no >=10-char token; the caller falls
     back to a shorter anchor length so every provision still locates.
     """
-    # lawvm-regex: witness_only PDF-witness anchor tokens for page location; never reads XML.
+    # A FIXED pattern (maximal letter runs) + explicit length filter — never an f-string pattern,
+    # so `min_len` is plain data, not compiled into the regex (FW-08 per_op_fstring_regex residue-free).
     seen: dict[str, None] = {}
-    for t in re.findall(rf"[^\W\d]{{{min_len},}}", payload):
-        seen.setdefault(t, None)
+    # lawvm-regex: witness_only PDF-witness anchor tokens for page location; never reads XML.
+    for t in re.findall(r"[^\W\d]+", payload):
+        if len(t) >= min_len:
+            seen.setdefault(t, None)
     return list(seen)
 
 
