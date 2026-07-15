@@ -335,6 +335,11 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         # replay-firewall hygiene (no module top-level-imports the network acquisition tool).
         "test_fi_statute_pdf_acquire.py",
         "test_fi_statute_pdf_acquire_firewall.py",
+        # #55 historical SCANNED statute ACQUISITION tool (digi.kansalliskirjasto.fi → dedicated
+        # fi_statute_historical.farchive): typed outcomes summing to the universe, empty-.txt =
+        # empty_ok, idempotent resume, page-count/availability STOP gates + the replay firewall.
+        "test_fi_statute_historical_acquire.py",
+        "test_fi_statute_historical_acquire_firewall.py",
         # Derived-IR store: content-addressed cache of LawVM IR parsed from PDFs.
         "test_fi_parsed_store.py",
         # Bulk parse driver: bounded per-PDF concurrency + struct/flat lane routing.
@@ -1738,6 +1743,9 @@ TOOL_SOURCE_SHARD_GROUPS: dict[tuple[str, ...], tuple[str, ...]] = {
         # opendata PDF into a DEDICATED farchive under the exact census locators (+ copied reference
         # XML), types outcomes (acquired / pdf_unavailable / fetch_error). Grows the statute census.
         "src/lawvm/tools/fi_statute_pdf_acquire.py",
+        # #55 historical SCANNED statute acquisition (digi.kansalliskirjasto.fi → dedicated
+        # fi_statute_historical.farchive; network-firewalled, resumable, typed-outcome census).
+        "src/lawvm/tools/fi_statute_historical_acquire.py",
         # HE op-equivalence DECLARED spec + masking measurement (P3.2): the content-
         # addressed HEOpEquivalenceSpec descriptor and the nearest-wrong material-mutant
         # battery that MEASURES the shared-parser equivalence's false-accept rate.

@@ -9870,6 +9870,52 @@ examples (-j selects jurisdiction, default fi; Finnish IDs unless shown as ukpga
         "--json", action="store_true", help="emit the full manifest as JSON to stdout",
     )
 
+    # --- fi-statute-historical-acquire ---
+    hist_acquire_p = sub.add_parser(
+        "fi-statute-historical-acquire",
+        help="SPECIAL: acquire scanned historical statute volumes from the NL digi service (network)",
+        description=(
+            "ACQUISITION tool (firewalled from replay; does NETWORK I/O). Fetch the SCANNED historical "
+            "Suomen asetuskokoelma volumes (bindings 1357344=1917/1138pp, 1357346=1919/2142pp) from "
+            "digi.kansalliskirjasto.fi: per binding the info JSON + METS, and per page the JPEG image, "
+            "the publisher ALTO OCR XML, and the OCR plaintext (which may be empty on blank pages). "
+            "Outcomes are TYPED (acquired / already_present / empty_ok / not_found(404) / fetch_error) "
+            "and counted, never dropped. Stored under a self-describing digi:// locator scheme into a "
+            "DEDICATED gitignored data/fi_statute_historical.farchive (no XML pairing — a scanned/OCR "
+            "corroboration stratum for later). Emits a JSON manifest (loci + counts + hashes; no text)."
+        ),
+    )
+    hist_acquire_p.add_argument(
+        "--bindings", default=None,
+        help="comma-separated binding ids (default: 1357344,1357346)",
+    )
+    hist_acquire_p.add_argument(
+        "--dest", default=None,
+        help="dedicated destination farchive (default: data/fi_statute_historical.farchive)",
+    )
+    hist_acquire_p.add_argument(
+        "--host", default=None, help="digi host (default: https://digi.kansalliskirjasto.fi)",
+    )
+    hist_acquire_p.add_argument(
+        "--manifest", default=None, help="write the acquisition manifest JSON to this path",
+    )
+    hist_acquire_p.add_argument(
+        "--delay", type=float, default=0.35, help="courteous inter-request delay in seconds (default 0.35)",
+    )
+    hist_acquire_p.add_argument(
+        "--timeout", type=float, default=60.0, help="per-request timeout in seconds (default 60)",
+    )
+    hist_acquire_p.add_argument(
+        "--limit-pages", dest="limit_pages", type=int, default=None,
+        help="cap pages per binding (smoke run); default: all pages",
+    )
+    hist_acquire_p.add_argument(
+        "--verbose", action="store_true", help="print per-artifact + periodic progress",
+    )
+    hist_acquire_p.add_argument(
+        "--json", action="store_true", help="emit the full manifest as JSON to stdout",
+    )
+
     # --- fi-parse-attachments ---
     parse_att_p = sub.add_parser(
         "fi-parse-attachments",
@@ -15304,6 +15350,13 @@ def _main_impl() -> None:
         from lawvm.tools.fi_statute_pdf_acquire import main as fi_statute_pdf_acquire_main
 
         fi_statute_pdf_acquire_main(args)
+
+    elif args.command == "fi-statute-historical-acquire":
+        from lawvm.tools.fi_statute_historical_acquire import (
+            main as fi_statute_historical_acquire_main,
+        )
+
+        fi_statute_historical_acquire_main(args)
 
     elif args.command == "fi-parse-attachments":
         from lawvm.tools.fi_parse_attachments import main as fi_parse_attachments_main
