@@ -17,10 +17,10 @@ waist. It FAILS CLOSED (typed `EXECUTION_SUBJECT_UNPROJECTED_RUNNER_INPUT`) when
 required runner read is absent/unprojectable, so an incomplete op can never yield a
 silently-degraded subject.
 
-SCOPE HONESTY (sol pass-3): this projection is TREE/TIMELINE-faithful over its
-accepted domain — every ResolvedOp field that selects the executed tree, the write
-identity, or the timeline group/source identity is either projected or blocked (the
-`_RESOLVED_OP_DISPOSITIONS` manifest + `_enforce_v0_read_set`). It is NOT yet a
+SCOPE HONESTY (sol pass-3/4): over its accepted domain this projection AIMS to be
+TREE/TIMELINE-faithful — every ResolvedOp field that selects the executed tree, the
+write identity, or the timeline group/source identity is either projected or blocked
+(the `_RESOLVED_OP_DISPOSITIONS` manifest + `_enforce_v0_read_set`). It is NOT yet a
 complete FINDINGS/execution ACCOUNT: the occupancy `ExecutionContract`, the strict
 mutation-boundary read set (`lo.payload`/boundary key), and the raw provenance-bag
 witnesses (`extraction_/target_guessing_/scope_provenance_tags`, `witness_rule_id`,
@@ -315,13 +315,25 @@ def _enforce_v0_read_set(rop: ResolvedOp) -> None:
 
     # target_norm re-routes replay grouping/snapshot targeting independently of the
     # projected address (`resolved_group_key_view` keeps it as the STRUCTURAL-UNIT group
-    # label), so it must equal `resolved_target_label` (the part/chapter/section label
-    # selected by target_unit_kind), NOT the final descendant leaf — a section-5/
-    # subsection-1 op legitimately has target_norm="5" while its leaf is "1" (sol pass-3).
-    if rop.target_norm != rop.resolved_target_label:
+    # label), so it must equal the part/chapter/section label selected by target_unit_kind.
+    # `resolved_target_label` FALLS BACK to target_norm when the address lacks that unit,
+    # making the check vacuous (sol pass-4), so obtain the unit label DIRECTLY from the
+    # address with NO fallback and block a missing selected structural unit.
+    address = rop.resolved_target_address
+    unit_labels = (
+        [label for kind, label in address.path if kind == rop.target_unit_kind]
+        if address is not None
+        else []
+    )
+    if not unit_labels:
         raise _block(
-            f"ResolvedOp.target_norm {rop.target_norm!r} != resolved_target_label "
-            f"{rop.resolved_target_label!r}; a re-routed replay group label"
+            f"resolved target address has no {rop.target_unit_kind!r} structural unit; "
+            "target_norm replay-group parity is unrepresentable"
+        )
+    if rop.target_norm != unit_labels[-1]:
+        raise _block(
+            f"ResolvedOp.target_norm {rop.target_norm!r} != {rop.target_unit_kind} label "
+            f"{unit_labels[-1]!r}; a re-routed replay group label"
         )
 
     # NESTED AmendmentOp/LegalOperation reads that drive the executed tree/write identity.
@@ -363,7 +375,10 @@ def _enforce_v0_read_set(rop: ResolvedOp) -> None:
                 "OperationSource.raw_text is non-empty; v0 cannot project the raw-text-driven "
                 "apply lanes (live-heading carry / item relabel) as typed results"
             )
-        if source.statute_id and source.statute_id != rop.resolved_source_statute:
+        # Exact equality (NOT truthy-guarded): a concrete OperationSource with an EMPTY
+        # statute_id is emitted as the empty timeline source identity, so an empty value
+        # that diverges from the projected resolved_source_statute must also block (sol pass-4).
+        if source.statute_id != rop.resolved_source_statute:
             raise _block(
                 f"OperationSource.statute_id {source.statute_id!r} != resolved_source_statute "
                 f"{rop.resolved_source_statute!r}; divergent timeline source identity"

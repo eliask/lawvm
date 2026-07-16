@@ -339,3 +339,43 @@ def test_nested_lo_op_id_divergence_fails_closed():
     with pytest.raises(UnrepresentableSubjectError) as exc:
         extract_closed_executable_operation(rop)
     assert exc.value.code is _UNPROJECTED
+
+
+def test_empty_statute_id_divergence_fails_closed():
+    # sol pass-4: an EMPTY OperationSource.statute_id is emitted as the empty timeline
+    # source identity, so it must still equal the projected resolved_source_statute.
+    rop, _, _ = _replace_rop()
+    rop._op_source_override = OperationSource(statute_id="")  # resolved override is "1234/2020"
+    with pytest.raises(UnrepresentableSubjectError) as exc:
+        extract_closed_executable_operation(rop)
+    assert exc.value.code is _UNPROJECTED
+
+
+def test_missing_structural_unit_target_norm_fails_closed():
+    # sol pass-4: when the address lacks the target_unit_kind structural step, the old
+    # resolved_target_label fallback made the target_norm check vacuous. A subsection-only
+    # address with target_unit_kind="section" must block (no fallback).
+    address = LegalAddress(path=(("subsection", "1"),))
+    payload = IRNode(kind=IRNodeKind.SECTION, label="1", text="x")
+    lo = LegalOperation(
+        op_id="op:fi:1", sequence=0, action=StructuralAction.REPLACE, target=address, payload=payload
+    )
+    op = AmendmentOp(
+        op_id="op:fi:1", op_type=OpType.REPLACE, target_unit_kind="section", source_statute="1234/2020"
+    )
+    op.lo = lo
+    rop = ResolvedOp(
+        op=op, muutos_ir=payload, cross_ir=None, amend_sub_ir=None,
+        target_norm="5", target_unit_kind="section", op_id="op:fi:1",
+    )
+    rop.intent = Replace(
+        kind=IntentKind.REPLACE, target=NodeTarget(address), payload=cast("Any", payload),
+        contract=ExecutionContract(occupancy=OccupancyPolicy.same_slot_replace()),
+    )
+    rop._target_address_override = address
+    rop._op_source_override = OperationSource(statute_id="1234/2020")
+    rop._source_statute_override = "1234/2020"
+    rop._provenance = Parsed(grammar_rule_id="R1")
+    with pytest.raises(UnrepresentableSubjectError) as exc:
+        extract_closed_executable_operation(rop)
+    assert exc.value.code is _UNPROJECTED
