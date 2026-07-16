@@ -38,6 +38,7 @@ Subcommands:
     coverage  [statute_id]  Corpus coverage audit ("Is The Law Complete?").
     bench-curate           Partition Finland bench corpus into core/suspect/notruth/pending.
     bench-regression-guard Compare saved bench runs and fail on excessive regressions.
+    bench-residual-gate    Fable residual-set diff gate: fail on new replay_bug/unknown or over-repeal.
     bench-hydrate          Serially hydrate source/oracle cache for a benchmark corpus.
     sync-finlex-latest     Sync latest Finnish PIT XMLs for known statutes into farchive.
     nz-corpus closure       NZ acquisition: fetch works + transitive amending acts.
@@ -9387,6 +9388,30 @@ examples (-j selects jurisdiction, default fi; Finnish IDs unless shown as ukpga
         help="phase name to guard when phase regression guard is enabled; repeatable, default guards all phases",
     )
 
+    # --- bench-residual-gate ---
+    brgate_p = sub.add_parser(
+        "bench-residual-gate",
+        help="Fable residual-set diff gate: fail on new replay_bug/unknown or over-repeal",
+        description=(
+            "Compare two anchored residual sets (BASE vs HEAD, frozen to the SAME "
+            "BenchAnchorSet). Exit non-zero on a new replay_bug/unknown residual, an "
+            "unwitnessed benign movement, or a disappearance of legal state (over-repeal). "
+            "Legacy structural/Levenshtein scalar scores are telemetry only and never gate."
+        ),
+    )
+    brgate_p.add_argument("--base", required=True, help="baseline residual-set JSON path")
+    brgate_p.add_argument("--head", required=True, help="candidate residual-set JSON path")
+    brgate_p.add_argument(
+        "--adjudications",
+        default=None,
+        help="optional source-witnessed adjudications JSON (movement + state-loss rulings)",
+    )
+    brgate_p.add_argument(
+        "--json",
+        action="store_true",
+        help="emit the machine-readable gate verdict as JSON instead of the text report",
+    )
+
     # --- sync-finlex ---
     sync_p = sub.add_parser(
         "sync-finlex",
@@ -14706,6 +14731,11 @@ def _main_impl() -> None:
         from lawvm.tools.bench_regression_guard import main as bench_regression_guard_main
 
         bench_regression_guard_main(args)
+
+    elif args.command == "bench-residual-gate":
+        from lawvm.tools.bench_residual_gate import main as bench_residual_gate_main
+
+        bench_residual_gate_main(args)
 
     elif args.command == "no-inventory":
         from lawvm.tools.no_inventory import main as no_inventory_main

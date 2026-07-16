@@ -1,0 +1,565 @@
+"""BenchAnchorSet + residual-set diff gate (Fable correctness-metric slice).
+
+This is the first executable slice of
+§3 (drift-invariant anchors) and §5 (unified residual verdict). It converts the
+Fable metric from a note into CI semantics:
+
+    A benchmark regression is a NEW ``replay_bug`` or ``unknown`` residual, or a
+    disappearance of legal state (over-repeal) — NOT scalar movement against a
+    drifting oracle.
+
+Two objects live here.
+
+``BenchAnchorSet``
+    The *frozen measurement set* a bench gate compares against. A code gate
+    (BASE vs HEAD) is only meaningful when BOTH sides are scored against the
+    identical anchor set — otherwise the "score" is a function of two moving
+    inputs (code AND oracle), the exact confusion FABLE §0/§3.2 names. The
+    anchor set therefore content-addresses everything that could move the
+    measurement out from under the code: source bundle, oracle manifestation,
+    the statute + PIT query populations, the scorer profile, and (Sol §C
+    rescope) the code revision, source snapshot, selection horizon, authority
+    regime, policy/profile fingerprints, denominators, exclusions, and the
+    diagnostic-registry root. ``anchor_set_id()`` is the sha256 over all of it;
+    a gate refuses to compare two residual sets whose anchor ids differ.
+
+``diff_residual_sets``
+    The residual-set diff gate. Given a BASE and a HEAD ``ResidualSet`` (each a
+    per-unit typed residual verdict anchored to the SAME ``BenchAnchorSet``), it
+    partitions every movement into:
+
+    * ``replay_bug`` / ``unknown`` increase  -> FAILURE (a genuine regression);
+    * over-repeal (legal state disappeared with no witnessed authorizing
+      repeal) -> FAILURE, *even when no new replay_bug and even when the scalar
+      did not move* (AGENTS §0: over-repeal is the forbidden failure, over-
+      retention the safe wrong);
+    * a benign-family increase (``oracle_editorial_pathology`` /
+      ``temporal_mismatch`` / ``state_index`` / ``cnf_unsupported``) that carries
+      a source-witnessed ``MovementAdjudication`` -> typed MOVEMENT, non-billable
+      to replay;
+    * a benign-family increase WITHOUT a source witness -> reclassified to
+      ``unknown`` -> FAILURE. (Sol §C: a movement label inferred from scalar
+      movement ALONE is still ``unknown`` — the label is earned by a source
+      witness, never by the number moving.)
+
+    Legacy structural / Levenshtein scalar scores are carried as
+    ``ScalarTelemetry`` and NEVER gate. A HEAD whose scalar *worsens* while only
+    witnessed oracle/editorial residuals move (and no state disappears) PASSES.
+
+The module is jurisdiction-agnostic and reuses the residual-verdict family
+vocabulary from ``ctsf_residual_report`` (single unified taxonomy, FABLE §5.2).
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from dataclasses import dataclass
+from typing import Mapping, Optional, Sequence
+
+from lawvm.core.ctsf_residual_report import RESIDUAL_VERDICT_FAMILIES
+
+# The residual-verdict families that convict replay when they GROW.
+FAILURE_FAMILIES: frozenset[str] = frozenset({"replay_bug", "unknown"})
+
+# Everything else is a benign, non-billable-to-replay movement family — but an
+# INCREASE in one still needs a source witness to pass (Sol §C), else it is
+# reclassified to ``unknown``.
+MOVEMENT_FAMILIES: frozenset[str] = frozenset(RESIDUAL_VERDICT_FAMILIES) - FAILURE_FAMILIES
+
+# The finer labels a source-witnessed adjudication may assign to a benign
+# movement (task §7 / Sol §C). These are DESCRIPTIVE of the witnessed cause;
+# they never gate on their own.
+MOVEMENT_LABELS: tuple[str, ...] = (
+    "oracle_newer",
+    "editorial",
+    "source_pathology",
+    "state_index",
+)
+_MOVEMENT_LABELS: frozenset[str] = frozenset(MOVEMENT_LABELS)
+
+# The reason codes the gate can emit for a FAILURE.
+FailureReason = str
+FAILURE_REASONS: tuple[str, ...] = (
+    "anchor_set_mismatch",
+    "anchor_coverage_mismatch",
+    "replay_bug",
+    "over_repeal",
+    "unwitnessed_movement",
+)
+
+
+# ---------------------------------------------------------------------------
+# The frozen measurement set.
+# ---------------------------------------------------------------------------
+
+
+@dataclass(frozen=True, slots=True)
+class BenchAnchorSet:
+    """A frozen, content-addressed benchmark measurement set.
+
+    Every field is part of the identity: two anchor sets are the *same* frozen
+    measurement iff every field matches (``anchor_set_id()`` equality). A gate
+    that compares BASE vs HEAD refuses unless both carry the identical id, so a
+    silently-refreshed oracle or a widened statute set can never masquerade as a
+    code delta.
+    """
+
+    # -- what was measured --
+    source_bundle_hash: str
+    oracle_manifestation_hash: str
+    oracle_zip_id: str  # the oracle zip / dateConsolidated identity
+    statute_ids: tuple[str, ...]  # the frozen statute population
+    pit_queries: tuple[str, ...]  # the frozen point-in-time query set
+    scorer_profile: str
+
+    # -- Sol §C rescope: everything else that can move the measurement --
+    code_revision: str
+    source_snapshot: str
+    selection_horizon: str
+    authority_regime: str
+    policy_fingerprint: str
+    profile_fingerprint: str
+    denominators: Mapping[str, int]
+    exclusions: tuple[str, ...]
+    diagnostic_registry_root: str
+
+    def __post_init__(self) -> None:
+        required = {
+            "source_bundle_hash": self.source_bundle_hash,
+            "oracle_manifestation_hash": self.oracle_manifestation_hash,
+            "oracle_zip_id": self.oracle_zip_id,
+            "scorer_profile": self.scorer_profile,
+            "code_revision": self.code_revision,
+            "source_snapshot": self.source_snapshot,
+            "selection_horizon": self.selection_horizon,
+            "authority_regime": self.authority_regime,
+            "policy_fingerprint": self.policy_fingerprint,
+            "profile_fingerprint": self.profile_fingerprint,
+            "diagnostic_registry_root": self.diagnostic_registry_root,
+        }
+        missing = sorted(name for name, value in required.items() if not str(value).strip())
+        if missing:
+            raise ValueError(
+                f"BenchAnchorSet is missing required identity field(s): {', '.join(missing)}. "
+                "A frozen anchor set must fully pin what was measured — an unnamed "
+                "coordinate lets the oracle/source move out from under the code."
+            )
+        if not self.statute_ids:
+            raise ValueError("BenchAnchorSet.statute_ids must be non-empty (the frozen population)")
+        if len(set(self.statute_ids)) != len(self.statute_ids):
+            raise ValueError("BenchAnchorSet.statute_ids must not contain duplicates")
+
+    @property
+    def statute_id_set(self) -> frozenset[str]:
+        return frozenset(self.statute_ids)
+
+    def canonical_payload(self) -> dict[str, object]:
+        """The deterministic, order-independent payload the id hashes over."""
+        return {
+            "source_bundle_hash": self.source_bundle_hash,
+            "oracle_manifestation_hash": self.oracle_manifestation_hash,
+            "oracle_zip_id": self.oracle_zip_id,
+            "statute_ids": sorted(self.statute_ids),
+            "pit_queries": sorted(self.pit_queries),
+            "scorer_profile": self.scorer_profile,
+            "code_revision": self.code_revision,
+            "source_snapshot": self.source_snapshot,
+            "selection_horizon": self.selection_horizon,
+            "authority_regime": self.authority_regime,
+            "policy_fingerprint": self.policy_fingerprint,
+            "profile_fingerprint": self.profile_fingerprint,
+            "denominators": {k: int(v) for k, v in sorted(self.denominators.items())},
+            "exclusions": sorted(self.exclusions),
+            "diagnostic_registry_root": self.diagnostic_registry_root,
+        }
+
+    def anchor_set_id(self) -> str:
+        """sha256 over the canonical payload — the frozen-set identity."""
+        blob = json.dumps(self.canonical_payload(), sort_keys=True, ensure_ascii=False)
+        return "anchor:" + hashlib.sha256(blob.encode("utf-8")).hexdigest()
+
+    def to_dict(self) -> dict[str, object]:
+        payload = self.canonical_payload()
+        payload["anchor_set_id"] = self.anchor_set_id()
+        return payload
+
+
+# ---------------------------------------------------------------------------
+# The per-unit residual record and the anchored residual set.
+# ---------------------------------------------------------------------------
+
+
+@dataclass(frozen=True, slots=True)
+class UnitResidualRecord:
+    """One unit's typed residual verdict within a residual set.
+
+    ``verdict`` is a family -> count multiset (the ``CTSFResidualReport.verdict``
+    shape). ``live_state_count`` is the number of live/addressable units the
+    replay side rendered for this unit — the over-repeal detector compares it
+    across BASE and HEAD. The scalar axes are legacy telemetry ONLY (never gate).
+    """
+
+    sid: str
+    verdict: Mapping[str, int]
+    live_state_count: int
+    structural_err: Optional[float] = None
+    text_err: Optional[float] = None
+
+    def __post_init__(self) -> None:
+        unknown_families = sorted(set(self.verdict) - set(RESIDUAL_VERDICT_FAMILIES))
+        if unknown_families:
+            raise ValueError(
+                f"UnitResidualRecord {self.sid!r} has residual families outside the unified "
+                f"taxonomy: {unknown_families}. Allowed: {sorted(RESIDUAL_VERDICT_FAMILIES)}"
+            )
+        if any(int(v) < 0 for v in self.verdict.values()):
+            raise ValueError(f"UnitResidualRecord {self.sid!r} has a negative residual count")
+        if self.live_state_count < 0:
+            raise ValueError(f"UnitResidualRecord {self.sid!r} has negative live_state_count")
+
+    def count(self, family: str) -> int:
+        return int(self.verdict.get(family, 0))
+
+
+@dataclass(frozen=True, slots=True)
+class ResidualSet:
+    """A residual verdict for every unit in a frozen ``BenchAnchorSet``."""
+
+    anchor_set: BenchAnchorSet
+    records: tuple[UnitResidualRecord, ...]
+
+    def __post_init__(self) -> None:
+        sids = [r.sid for r in self.records]
+        if len(set(sids)) != len(sids):
+            raise ValueError("ResidualSet has duplicate unit sids")
+
+    def by_sid(self) -> dict[str, UnitResidualRecord]:
+        return {r.sid: r for r in self.records}
+
+
+# ---------------------------------------------------------------------------
+# Source-witnessed adjudications (the ONLY thing that promotes a movement).
+# ---------------------------------------------------------------------------
+
+
+@dataclass(frozen=True, slots=True)
+class MovementAdjudication:
+    """A source-witnessed ruling promoting a benign-family movement to a label.
+
+    Without one of these, an increase in a benign family is still ``unknown``
+    (Sol §C). ``source_witness`` must be a real, auditable pointer (a source
+    span, an amendment id, an oracle-erratum tag) — NOT a restatement of the
+    scalar movement.
+    """
+
+    sid: str
+    family: str
+    label: str
+    source_witness: str
+
+    def __post_init__(self) -> None:
+        if self.family not in MOVEMENT_FAMILIES:
+            raise ValueError(
+                f"MovementAdjudication family must be a benign movement family "
+                f"{sorted(MOVEMENT_FAMILIES)}, got {self.family!r} "
+                "(replay_bug/unknown movements are never adjudicated benign)"
+            )
+        if self.label not in _MOVEMENT_LABELS:
+            raise ValueError(
+                f"MovementAdjudication label must be one of {MOVEMENT_LABELS}, got {self.label!r}"
+            )
+        if not self.source_witness.strip():
+            raise ValueError(
+                f"MovementAdjudication for {self.sid!r}/{self.family!r} has an empty "
+                "source_witness — a label with no source witness is still `unknown`"
+            )
+
+
+@dataclass(frozen=True, slots=True)
+class StateLossAdjudication:
+    """A source-witnessed ruling that a drop in live state is an authorized repeal.
+
+    Over-repeal is forbidden by default (AGENTS §0). A genuine repeal that
+    removes live state is only benign with a witnessed authorizing instruction.
+    """
+
+    sid: str
+    source_witness: str
+
+    def __post_init__(self) -> None:
+        if not self.source_witness.strip():
+            raise ValueError(
+                f"StateLossAdjudication for {self.sid!r} has an empty source_witness — "
+                "a disappearance of legal state needs a witnessed authorizing repeal"
+            )
+
+
+# ---------------------------------------------------------------------------
+# The diff gate.
+# ---------------------------------------------------------------------------
+
+
+@dataclass(frozen=True, slots=True)
+class ResidualDiffFailure:
+    """A gate-tripping event, typed by reason and pinned to a unit (or ``""``)."""
+
+    sid: str
+    reason: FailureReason
+    detail: str
+
+
+@dataclass(frozen=True, slots=True)
+class TypedMovement:
+    """A benign, source-witnessed residual movement (does NOT gate)."""
+
+    sid: str
+    family: str
+    label: str
+    delta: int
+    source_witness: str
+
+
+@dataclass(frozen=True, slots=True)
+class ScalarTelemetry:
+    """Legacy structural/Levenshtein movement — REPORT ONLY, never gates.
+
+    ``delta_err`` positive == the scalar WORSENED. ``worsened_units`` is the list
+    of units whose structural error rose. A gate PASS with a positive
+    ``delta_err`` is exactly the drift-robustness property: the number moved,
+    the typed residuals did not convict replay.
+    """
+
+    base_mean_err: Optional[float]
+    head_mean_err: Optional[float]
+    delta_err: Optional[float]
+    worsened_units: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class ResidualSetDiff:
+    """The verdict of a residual-set diff gate over a frozen anchor set."""
+
+    anchor_set_id: str
+    failures: tuple[ResidualDiffFailure, ...]
+    movements: tuple[TypedMovement, ...]
+    scalar_telemetry: ScalarTelemetry
+
+    @property
+    def passed(self) -> bool:
+        return not self.failures
+
+    def to_dict(self) -> dict[str, object]:
+        return {
+            "anchor_set_id": self.anchor_set_id,
+            "passed": self.passed,
+            "failures": [
+                {"sid": f.sid, "reason": f.reason, "detail": f.detail} for f in self.failures
+            ],
+            "movements": [
+                {
+                    "sid": m.sid,
+                    "family": m.family,
+                    "label": m.label,
+                    "delta": m.delta,
+                    "source_witness": m.source_witness,
+                }
+                for m in self.movements
+            ],
+            "scalar_telemetry": {
+                "base_mean_err": self.scalar_telemetry.base_mean_err,
+                "head_mean_err": self.scalar_telemetry.head_mean_err,
+                "delta_err": self.scalar_telemetry.delta_err,
+                "worsened_units": list(self.scalar_telemetry.worsened_units),
+            },
+        }
+
+
+def _scalar_telemetry(
+    base_by_sid: Mapping[str, UnitResidualRecord],
+    head_by_sid: Mapping[str, UnitResidualRecord],
+    common: Sequence[str],
+) -> ScalarTelemetry:
+    base_errs: list[float] = []
+    head_errs: list[float] = []
+    worsened: list[str] = []
+    for sid in common:
+        b = base_by_sid[sid].structural_err
+        h = head_by_sid[sid].structural_err
+        if b is None or h is None:
+            continue
+        base_errs.append(b)
+        head_errs.append(h)
+        if h > b:
+            worsened.append(sid)
+    if not base_errs:
+        return ScalarTelemetry(None, None, None, ())
+    base_mean = sum(base_errs) / len(base_errs)
+    head_mean = sum(head_errs) / len(head_errs)
+    return ScalarTelemetry(
+        base_mean_err=base_mean,
+        head_mean_err=head_mean,
+        delta_err=head_mean - base_mean,
+        worsened_units=tuple(sorted(worsened)),
+    )
+
+
+def diff_residual_sets(
+    base: ResidualSet,
+    head: ResidualSet,
+    *,
+    movement_adjudications: Sequence[MovementAdjudication] = (),
+    state_loss_adjudications: Sequence[StateLossAdjudication] = (),
+) -> ResidualSetDiff:
+    """Compare two anchored residual sets and produce a typed gate verdict.
+
+    See the module docstring for the full rule set. The gate FAILS on: an anchor
+    id mismatch, a statute-population mismatch against the frozen anchor, a NEW
+    ``replay_bug``/``unknown`` residual, an unwitnessed benign movement, or an
+    unwitnessed disappearance of legal state (over-repeal). Everything else — in
+    particular a worsened *scalar* whose residual movement is fully witnessed —
+    PASSES, with the scalar carried as telemetry.
+    """
+    base_id = base.anchor_set.anchor_set_id()
+    head_id = head.anchor_set.anchor_set_id()
+
+    # Gate 0: both sides MUST be scored against the identical frozen anchor set.
+    if base_id != head_id:
+        return ResidualSetDiff(
+            anchor_set_id=head_id,
+            failures=(
+                ResidualDiffFailure(
+                    sid="",
+                    reason="anchor_set_mismatch",
+                    detail=(
+                        f"base anchor id {base_id} != head anchor id {head_id}; a bench gate "
+                        "may only compare residual sets frozen to the SAME anchor set"
+                    ),
+                ),
+            ),
+            movements=(),
+            scalar_telemetry=ScalarTelemetry(None, None, None, ()),
+        )
+
+    failures: list[ResidualDiffFailure] = []
+
+    # Gate 1: both residual sets must cover exactly the frozen statute population.
+    anchor_sids = head.anchor_set.statute_id_set
+    base_by_sid = base.by_sid()
+    head_by_sid = head.by_sid()
+    for label, by_sid in (("base", base_by_sid), ("head", head_by_sid)):
+        covered = frozenset(by_sid)
+        if covered != anchor_sids:
+            missing = sorted(anchor_sids - covered)
+            extra = sorted(covered - anchor_sids)
+            failures.append(
+                ResidualDiffFailure(
+                    sid="",
+                    reason="anchor_coverage_mismatch",
+                    detail=(
+                        f"{label} residual set does not cover the frozen anchor population "
+                        f"(missing={missing[:10]}, extra={extra[:10]})"
+                    ),
+                )
+            )
+
+    # Index the source-witnessed adjudications.
+    movement_index: dict[tuple[str, str], MovementAdjudication] = {}
+    for adj in movement_adjudications:
+        movement_index[(adj.sid, adj.family)] = adj
+    state_loss_index: dict[str, StateLossAdjudication] = {
+        adj.sid: adj for adj in state_loss_adjudications
+    }
+
+    movements: list[TypedMovement] = []
+    common = sorted(frozenset(base_by_sid) & frozenset(head_by_sid))
+
+    for sid in common:
+        b = base_by_sid[sid]
+        h = head_by_sid[sid]
+
+        # -- failure-family growth: a new replay_bug / unknown is a regression --
+        for family in sorted(FAILURE_FAMILIES):
+            delta = h.count(family) - b.count(family)
+            if delta > 0:
+                failures.append(
+                    ResidualDiffFailure(
+                        sid=sid,
+                        reason="replay_bug" if family == "replay_bug" else "unknown",
+                        detail=(
+                            f"{family} residual grew {b.count(family)} -> {h.count(family)} "
+                            f"(+{delta}) — a new {family} is a benchmark regression"
+                        ),
+                    )
+                )
+
+        # -- benign-family growth: witnessed => movement, else => unknown --
+        for family in sorted(MOVEMENT_FAMILIES):
+            delta = h.count(family) - b.count(family)
+            if delta <= 0:
+                continue
+            adj = movement_index.get((sid, family))
+            if adj is None:
+                failures.append(
+                    ResidualDiffFailure(
+                        sid=sid,
+                        reason="unwitnessed_movement",
+                        detail=(
+                            f"{family} residual grew {b.count(family)} -> {h.count(family)} "
+                            f"(+{delta}) with no source-witnessed adjudication; a movement "
+                            "label inferred from the number alone is still `unknown`"
+                        ),
+                    )
+                )
+            else:
+                movements.append(
+                    TypedMovement(
+                        sid=sid,
+                        family=family,
+                        label=adj.label,
+                        delta=delta,
+                        source_witness=adj.source_witness,
+                    )
+                )
+
+        # -- over-repeal: disappearance of live state is forbidden by default --
+        if h.live_state_count < b.live_state_count and sid not in state_loss_index:
+            failures.append(
+                ResidualDiffFailure(
+                    sid=sid,
+                    reason="over_repeal",
+                    detail=(
+                        f"live state dropped {b.live_state_count} -> {h.live_state_count} "
+                        "with no witnessed authorizing repeal; a worse-or-equal scalar does "
+                        "NOT make a disappearance of legal state safe (over-repeal is the "
+                        "forbidden failure)"
+                    ),
+                )
+            )
+
+    scalar_telemetry = _scalar_telemetry(base_by_sid, head_by_sid, common)
+
+    return ResidualSetDiff(
+        anchor_set_id=head_id,
+        failures=tuple(failures),
+        movements=tuple(movements),
+        scalar_telemetry=scalar_telemetry,
+    )
+
+
+__all__ = [
+    "BenchAnchorSet",
+    "FAILURE_FAMILIES",
+    "FAILURE_REASONS",
+    "MOVEMENT_FAMILIES",
+    "MOVEMENT_LABELS",
+    "MovementAdjudication",
+    "ResidualDiffFailure",
+    "ResidualSet",
+    "ResidualSetDiff",
+    "ScalarTelemetry",
+    "StateLossAdjudication",
+    "TypedMovement",
+    "UnitResidualRecord",
+    "diff_residual_sets",
+]
