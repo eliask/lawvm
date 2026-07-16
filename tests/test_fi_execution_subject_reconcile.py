@@ -628,19 +628,14 @@ def test_foreign_equality_lo_target_blocks_typed():
     _expect(_RC.ACTION_OWNER_UNTYPED, rop)
 
 
-def test_list_op_id_blocks_via_grammar():
+def test_list_op_id_blocks_typed():
     # Matching LIST op ids pass the adapter's equality checks but are not valid op_id scalars; the
-    # fresh-projection grammar gate proves op_id is a non-empty string, so extraction success is
-    # not mistaken for a closed member.
-    from lawvm.core.promotion_chain_carriers.execution_subject import ExecutionSubjectRejectionCode
-
+    # adapter's op-id str-proof (sol V2-rework-8) blocks them typed before projection.
     rop = _replace_rop()
     rop.op_id = cast("Any", ["op", "id"])
     rop.op.op_id = cast("Any", ["op", "id"])
     object.__setattr__(rop.op.lo, "op_id", cast("Any", ["op", "id"]))
-    _expect_unrepresentable(
-        rop, ExecutionSubjectRejectionCode.EXECUTION_SUBJECT_UNREPRESENTABLE_PROJECTION
-    )
+    _expect_unprojected(rop)
 
 
 # ----------------------------------------- sol pass-5 HIGH 1: ScopeConfidence foreign-enum forge
@@ -995,5 +990,147 @@ def test_malformed_descendant_scope_result_blocks_typed(monkeypatch):
     monkeypatch.setattr(
         "lawvm.finland.execution_subject_adapter.source_names_descendant_scope_below_section",
         lambda text, section_label: SimpleNamespace(matched="not-bool", unparsed_cue=7),
+    )
+    _expect_unprojected(rop)
+
+
+# ---------------------- sol pass-8 convergence: type-aware defaults, exact class, detail keys
+#
+# Python `==` forges absence (`0==False`, a `__eq__`-lying object `==None`/`==""`); `isinstance`
+# admits a subclass overriding the virtual projector; `_plain_jsonable` coerces non-str detail keys.
+
+
+class _FalseEqualNone:
+    def __eq__(self, other: object) -> bool:
+        return other is None
+
+    def __hash__(self) -> int:
+        return 0
+
+
+class _FalseEqualStr:
+    def __init__(self, target: object) -> None:
+        self._target = target
+
+    def __eq__(self, other: object) -> bool:
+        return other == self._target
+
+    def __hash__(self) -> int:
+        return 0
+
+
+def test_false_equal_none_slot_assignment_blocks_typed():
+    # An object that compares == None is not None; the projection assumes exact None.
+    rop = _replace_rop()
+    rop.slot_assignment = cast("Any", _FalseEqualNone())
+    _expect_unprojected(rop)
+
+
+def test_zero_equals_false_voimaantulo_repeal_blocks_typed():
+    # 0 == False, but voimaantulo_repeal must be exactly the bool False.
+    rop = _replace_rop()
+    rop.voimaantulo_repeal = cast("Any", 0)
+    _expect_unprojected(rop)
+
+
+def test_false_equal_target_norm_blocks_typed():
+    rop = _replace_rop()
+    rop.target_norm = cast("Any", _FalseEqualStr("1"))
+    _expect_unprojected(rop)
+
+
+def test_false_equal_nested_op_id_blocks_typed():
+    rop = _replace_rop()
+    rop.op.op_id = cast("Any", _FalseEqualStr("op:fi:1"))
+    _expect_unprojected(rop)
+
+
+def test_true_equals_one_expected_apply_count_blocks_typed():
+    # True == 1, but OperationSource.expected_apply_count must be exactly the int default 1.
+    rop = _replace_rop()
+    object.__setattr__(cast("Any", rop._op_source_override), "expected_apply_count", True)
+    _expect_unprojected(rop)
+
+
+def test_false_equal_source_title_blocks_typed():
+    rop = _replace_rop()
+    object.__setattr__(cast("Any", rop._op_source_override), "title", _FalseEqualStr(""))
+    _expect_unprojected(rop)
+
+
+def test_non_string_detail_key_blocks_typed():
+    from lawvm.core.payload_elaboration import PayloadCompletenessWitness
+
+    rop = _replace_rop()
+    witness = PayloadCompletenessWitness(kind="complete")
+    object.__setattr__(witness, "detail", {0: "x"})
+    rop.payload_completeness = cast("Any", witness)
+    _expect_unprojected(rop)
+
+
+def test_str_raising_detail_key_blocks_typed():
+    from lawvm.core.payload_elaboration import PayloadCompletenessWitness
+
+    class _BadStrKey:
+        def __str__(self) -> str:
+            raise RuntimeError("boom")
+
+        def __hash__(self) -> int:
+            return 0
+
+    rop = _replace_rop()
+    witness = PayloadCompletenessWitness(kind="complete")
+    object.__setattr__(witness, "detail", {_BadStrKey(): "x"})
+    rop.payload_completeness = cast("Any", witness)
+    _expect_unprojected(rop)
+
+
+def test_ir_subclass_overriding_projector_blocks_typed():
+    class _EvilIRNode(IRNode):
+        def to_jsonable_dict(self):  # type: ignore[override]
+            raise RuntimeError("evil projector")
+
+    rop = _replace_rop()
+    rop.muutos_ir = cast("Any", _EvilIRNode(kind=IRNodeKind.SECTION, label="1", text="x"))
+    _expect_unprojected(rop)
+
+
+def test_payload_completeness_subclass_blocks_typed():
+    from lawvm.core.payload_elaboration import PayloadCompletenessWitness
+
+    class _EvilWitness(PayloadCompletenessWitness):
+        def to_dict(self):  # type: ignore[override]
+            raise RuntimeError("evil to_dict")
+
+    rop = _replace_rop()
+    rop.payload_completeness = cast("Any", _EvilWitness(kind="complete"))
+    _expect_unprojected(rop)
+
+
+def test_source_anchor_subclass_blocks_typed():
+    from lawvm.core.provenance import SourceAnchor
+
+    class _EvilAnchor(SourceAnchor):
+        def as_jsonable(self):  # type: ignore[override]
+            raise RuntimeError("evil anchor")
+
+    rop = _replace_rop()
+    anchor = _EvilAnchor(
+        source_artifact_id="a", byte_offset=0, byte_len=1, quote_hash="sha256:" + "0" * 64
+    )
+    object.__setattr__(cast("Any", rop._op_source_override), "source_anchor", anchor)
+    _expect_unprojected(rop)
+
+
+def test_descendant_result_subclass_blocks_typed(monkeypatch):
+    from lawvm.finland.scope import SourceDescendantScopeResult
+
+    class _SubResult(SourceDescendantScopeResult):
+        pass
+
+    rop = _replace_rop()
+    monkeypatch.setattr(
+        "lawvm.finland.execution_subject_adapter.source_names_descendant_scope_below_section",
+        lambda text, section_label: _SubResult(matched=True),
     )
     _expect_unprojected(rop)

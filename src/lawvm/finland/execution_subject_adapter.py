@@ -79,6 +79,7 @@ from lawvm.finland.op_provenance import (
 from lawvm.finland.ops import (
     AmendmentOp,
     OpType,
+    ResolvedOp,
     ScopeConfidence,
     ScopeResolutionConfidence,
     ScopeResolutionSource,
@@ -91,7 +92,6 @@ from lawvm.finland.scope import (
 
 if TYPE_CHECKING:
     from lawvm.core.canonical_intent import CanonicalIntent
-    from lawvm.finland.ops import ResolvedOp
 
 # The registered `LegalOperation.action` (StructuralAction) -> effective `OpType`
 # relation, incl. the FI collapse rules (HEADING_REPLACE/META/TEXT_PATCH -> REPLACE).
@@ -247,7 +247,7 @@ def _project_source_slice(rop: ResolvedOp) -> dict[str, JsonValue]:
     # V2-rework-7 MED 4): the neutral gate only checks it is a mapping, so a malformed but
     # canonical-JSON-safe result (`matched` non-bool, `unparsed_cue` non-str) would otherwise be
     # accepted, and a missing attribute would raw-crash `.matched`/`.unparsed_cue` below.
-    if not isinstance(descendant, SourceDescendantScopeResult):
+    if type(descendant) is not SourceDescendantScopeResult:
         raise _block(
             f"descendant scope result is not a SourceDescendantScopeResult: {type(descendant).__name__}"
         )
@@ -347,6 +347,23 @@ def _field_default(field: _dc.Field[object]) -> object:
     if field.default_factory is not _dc.MISSING:  # type: ignore[misc]
         return field.default_factory()
     return _dc.MISSING
+
+
+def _is_canonical_default(value: object, default: object) -> bool:
+    """Whether ``value`` is EXACTLY the canonical ``default`` — type-aware, not `==` (sol V2-rework-8).
+
+    Python cross-type equality forges absence (`0 == False`, `True == 1`, a `__eq__`-lying object
+    `== None`/`== ""`), so a plain `value == default` admits mistyped look-alikes into a lane the
+    projection assumes is at its exact default. Use identity for `None`/`bool` singletons and an
+    exact-type-plus-equality check otherwise. (`value == default` for a lying `__eq__` can also raise;
+    the exact-type guard runs first so such a value fails on type, not by raising.)
+    """
+
+    if default is None:
+        return value is None
+    if default is True or default is False:
+        return value is default
+    return type(value) is type(default) and value == default
 
 
 def _require_scope_confidence(scope: object, label: str) -> None:
@@ -452,8 +469,13 @@ def _require_bounded_acyclic(value: object, label: str, depth: int, seen: frozen
         if marker in seen:
             raise _block(f"{label} is a cyclic mapping")
         nested = seen | {marker}
-        for inner in value.values():
-            _require_bounded_acyclic(inner, f"{label}.<value>", depth + 1, nested)
+        for key, inner in value.items():
+            # `_plain_jsonable` calls `str(key)` (sol V2-rework-8 HIGH 2): a non-string key is
+            # SILENTLY coerced into an accepted JSON key, and a key whose `__str__` raises escapes
+            # raw. Require genuine string keys (checked before any `str()` is invoked).
+            if not isinstance(key, str):
+                raise _block(f"{label} has a non-string key {key!r}")
+            _require_bounded_acyclic(inner, f"{label}.{key}", depth + 1, nested)
         return
     if isinstance(value, (list, tuple)):
         if marker in seen:
@@ -483,7 +505,7 @@ def _require_ir_node(node: object, label: str, depth: int = 0, seen: frozenset[i
         raise _block(f"{label} exceeds the max IR nesting depth {_MAX_IR_DEPTH}")
     if node is None:
         return
-    if not isinstance(node, IRNode):
+    if type(node) is not IRNode:
         raise _block(f"{label} is neither None nor an IRNode: {type(node).__name__}")
     marker = id(node)
     if marker in seen:
@@ -519,7 +541,7 @@ def _require_legal_address(address: object, label: str) -> None:
 
     if address is None:
         return
-    if not isinstance(address, LegalAddress):
+    if type(address) is not LegalAddress:
         raise _block(f"{label} is neither None nor a LegalAddress: {type(address).__name__}")
     if not isinstance(address.path, tuple):
         raise _block(f"{label}.path is not a tuple: {type(address.path).__name__}")
@@ -554,7 +576,7 @@ def _require_legal_address(address: object, label: str) -> None:
 def _require_source_anchor(anchor: object) -> None:
     if anchor is None:
         return
-    if not isinstance(anchor, SourceAnchor):
+    if type(anchor) is not SourceAnchor:
         raise _block(
             f"OperationSource.source_anchor is neither None nor a SourceAnchor: "
             f"{type(anchor).__name__}"
@@ -594,11 +616,11 @@ def _require_provenance(provenance: object) -> None:
 
     if provenance is None:
         return
-    if isinstance(provenance, Parsed):
+    if type(provenance) is Parsed:
         if not isinstance(provenance.grammar_rule_id, str):
             raise _block("Parsed.grammar_rule_id is not a str")
         return
-    if not isinstance(provenance, Recovered):
+    if type(provenance) is not Recovered:
         raise _block(
             f"ResolvedOp.provenance is not a Parsed|Recovered|None: {type(provenance).__name__}"
         )
@@ -615,7 +637,7 @@ def _require_provenance(provenance: object) -> None:
             raise _block(f"Recovered.recognizer_ids member is not a RecognizerId: {recognizer!r}")
     if not isinstance(provenance.from_fallback_provenance, bool):
         raise _block("Recovered.from_fallback_provenance is not a bool")
-    if not isinstance(provenance.coverage, RecognitionCoverage):
+    if type(provenance.coverage) is not RecognitionCoverage:
         raise _block(
             f"Recovered.coverage is not a RecognitionCoverage: {type(provenance.coverage).__name__}"
         )
@@ -628,7 +650,7 @@ def _require_payload_completeness(completeness: object) -> None:
 
     if completeness is None:
         return
-    if not isinstance(completeness, PayloadCompletenessWitness):
+    if type(completeness) is not PayloadCompletenessWitness:
         raise _block(
             "ResolvedOp.payload_completeness is neither None nor a PayloadCompletenessWitness: "
             f"{type(completeness).__name__}"
@@ -649,7 +671,7 @@ def _require_payload_completeness(completeness: object) -> None:
 
 
 def _require_scope_predicate(predicate: object, label: str) -> None:
-    if not isinstance(predicate, ScopePredicate):
+    if type(predicate) is not ScopePredicate:
         raise _block(f"{label} is not a ScopePredicate: {type(predicate).__name__}")
     if not isinstance(predicate.dimension, str):
         raise _block(f"{label}.dimension is not a str: {type(predicate.dimension).__name__}")
@@ -689,7 +711,7 @@ def _enforce_typed_carriers(rop: ResolvedOp, lo: LegalOperation) -> None:
     # Source slice owners (`_project_source_slice` + `_enforce_v0_read_set` deref these).
     source = rop.resolved_op_source
     if source is not None:
-        if not isinstance(source, OperationSource):
+        if type(source) is not OperationSource:
             raise _block(
                 f"ResolvedOp.resolved_op_source is not an OperationSource: {type(source).__name__}"
             )
@@ -735,20 +757,26 @@ def _enforce_v0_read_set(rop: ResolvedOp) -> None:
     subject where the leaf equals another op the runner executes differently.
     """
 
-    # BLOCKED riders — must be at their EXACT dataclass default, not merely falsey (sol
-    # V2-rework-7 HIGH 1): the later projection assumes exact absence (e.g. `slot_assignment is
-    # None`), and apply branches on `is not None`, so a falsey wrong-type (`slot_assignment=0`)
-    # would produce the baseline projection yet a different executed path. Prove exact-default.
+    # The manifest default check reads defaults from the CANONICAL ResolvedOp dataclass, so prove
+    # the outer carrier is exactly `ResolvedOp` — a subclass could redefine a blocked lane's default
+    # and have the manifest validate against that foreign default (sol V2-rework-8 HIGH 1).
+    if type(rop) is not ResolvedOp:
+        raise _block(f"ResolvedOp is not exactly the canonical ResolvedOp: {type(rop).__name__}")
+    # BLOCKED riders — must be at their EXACT canonical dataclass default via a TYPE-AWARE predicate,
+    # not Python `==` (sol V2-rework-8 HIGH 1): `0 == False`, `True == 1`, and a `__eq__`-lying object
+    # `== None` all forge absence, but the projection assumes exact absence (`slot_assignment is
+    # None`) and apply branches on `is not None`. `_is_canonical_default` uses identity for
+    # None/bool and exact-type-plus-equality otherwise.
     rop_fields = {field.name: field for field in _dc.fields(rop)}
     for name, disposition in _RESOLVED_OP_DISPOSITIONS.items():
         if disposition != _BLOCKED:
             continue
         field = rop_fields.get(name)
         default = _field_default(field) if field is not None else _dc.MISSING
-        if default is _dc.MISSING or getattr(rop, name) != default:
+        if default is _dc.MISSING or not _is_canonical_default(getattr(rop, name), default):
             raise _block(
-                f"ResolvedOp.{name} is not at its v0 default (exact-absence required, not merely "
-                "falsey); a v0-unsupported runner read"
+                f"ResolvedOp.{name} is not at its exact v0 canonical default (a mistyped/forged "
+                "look-alike); a v0-unsupported runner read"
             )
 
     # target_norm re-routes replay grouping/snapshot targeting independently of the
@@ -768,6 +796,11 @@ def _enforce_v0_read_set(rop: ResolvedOp) -> None:
             f"resolved target address has no {rop.target_unit_kind!r} structural unit; "
             "target_norm replay-group parity is unrepresentable"
         )
+    # Prove `target_norm` is a str BEFORE the equality parity check (sol V2-rework-8 HIGH 1): a
+    # `__eq__`-lying non-string that compares equal to the label would else pass while replay
+    # normalizes and uses it for target selection.
+    if not isinstance(rop.target_norm, str):
+        raise _block(f"ResolvedOp.target_norm is not a str: {type(rop.target_norm).__name__}")
     if rop.target_norm != unit_labels[-1]:
         raise _block(
             f"ResolvedOp.target_norm {rop.target_norm!r} != {rop.target_unit_kind} label "
@@ -786,12 +819,23 @@ def _enforce_v0_read_set(rop: ResolvedOp) -> None:
         )
     if rop.op.body_chapter_move_from is not None:
         raise _block("inner AmendmentOp.body_chapter_move_from is not None (a v0-unsupported read)")
+    # Prove every op-id owner is a str BEFORE the equality parity checks (sol V2-rework-8 HIGH 1):
+    # a `__eq__`-lying non-string id would else pass parity while closure accounting reads it as
+    # write/closure identity.
+    for owner, owner_id in (
+        ("ResolvedOp.op_id", rop.op_id),
+        ("AmendmentOp.op_id", rop.op.op_id),
+    ):
+        if not isinstance(owner_id, str):
+            raise _block(f"{owner} is not a str: {type(owner_id).__name__}")
     if rop.op.op_id != rop.op_id:
         raise _block(f"inner AmendmentOp.op_id {rop.op.op_id!r} != ResolvedOp.op_id {rop.op_id!r}")
     lo = rop.op.lo
     if lo is not None:
         if lo.move_destination is not None:
             raise _block("LegalOperation.move_destination is populated; unvalidated move decoy")
+        if not isinstance(lo.op_id, str):
+            raise _block(f"LegalOperation.op_id is not a str: {type(lo.op_id).__name__}")
         if lo.op_id != rop.op_id:
             raise _block(f"LegalOperation.op_id {lo.op_id!r} != ResolvedOp.op_id {rop.op_id!r}")
         if lo.target != rop.resolved_target_address:
@@ -835,7 +879,9 @@ def _enforce_v0_read_set(rop: ResolvedOp) -> None:
     for field in _dc.fields(source):
         if field.name in _SOURCE_PROJECTED or field.name == "raw_text":
             continue
-        if getattr(source, field.name) != _field_default(field):
+        # TYPE-AWARE canonical-default (sol V2-rework-8 HIGH 1): a plain `!= default` admits
+        # `expected_apply_count=True` (`True == 1`) and a `__eq__`-lying non-string `title` (`== ""`).
+        if not _is_canonical_default(getattr(source, field.name), _field_default(field)):
             raise _block(
                 f"OperationSource.{field.name} is non-default; unprojected timeline metadata"
             )
@@ -868,7 +914,7 @@ def extract_closed_executable_operation(rop: ResolvedOp) -> dict[str, JsonValue]
     `_validate_closed_operation`; representability/denotation are enforced there.
     """
 
-    if not isinstance(rop.op, AmendmentOp):
+    if type(rop.op) is not AmendmentOp:
         raise _block(f"ResolvedOp.op is not an AmendmentOp: {type(rop.op).__name__}")
     intent = rop.intent
     if intent is None:
@@ -876,7 +922,7 @@ def extract_closed_executable_operation(rop: ResolvedOp) -> dict[str, JsonValue]
     lo = rop.op.lo
     if lo is None:
         raise _block("ResolvedOp.op has no LegalOperation; cannot project action/applicability")
-    if not isinstance(lo, LegalOperation):
+    if type(lo) is not LegalOperation:
         raise _block(f"ResolvedOp.op.lo is not a LegalOperation: {type(lo).__name__}")
     address = rop.resolved_target_address
     if address is None:
