@@ -57,6 +57,13 @@ _DOMAIN_PINNED_CHECKPOINT = "promotion_pinned_checkpoint"
 _DOMAIN_TRANSITION_CONTEXT = "promotion_transition_context"
 _DOMAIN_EXECUTION_SUBJECT_MEMBER = "promotion_execution_subject_member"
 _DOMAIN_EXECUTION_SUBJECT = "promotion_execution_subject"
+# The subject builder recomputes these two commitments FROM the closed executable
+# projection and requires equality with the bound CandidateClaim's stored values,
+# so claim materiality and the executable operation cannot be parallel unchecked
+# authorities (sol execution-subject review 2026-07-16 HIGH 3). An adapter/claim
+# producer MUST mint the claim's payload/extent commitments with these same domains.
+_DOMAIN_ELABORATED_PAYLOAD = "promotion_execution_subject_elaborated_payload"
+_DOMAIN_APPLICABILITY_EXTENT = "promotion_execution_subject_applicability_extent"
 
 
 class CanonicalJsonError(ValueError):

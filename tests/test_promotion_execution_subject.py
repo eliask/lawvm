@@ -2,15 +2,18 @@
 
 `ExecutionSubjectDescriptor` binds the exact operation(s) a later ExecutionPermit
 may execute, as ONE closed jurisdiction-neutral projection of the late execution
-waist (sol reconcile 2026-07-16). It is EVIDENCE ONLY. These tests pin, per sol §7:
-every load-bearing payload/target/relocation/temporal/scope-confidence/provenance
-value changes the subject; the closed shape is total (missing/surplus key rejected);
-non-canonical values reject (never repr); a CandidateClaim v1 path-tuple paired with
-a facet/ordinal/compartment address is unrepresentable; ordering is by member_ordinal
-via seq_root; and a nested in-place tamper is caught by live recompute.
+waist (sol reconcile 2026-07-16 + adversarial review closing HIGH 1-4). EVIDENCE
+ONLY. These tests pin: immutable identity (no member→descriptor tamper window);
+deep grammar closure (degenerate address / malformed IR / partial subrecords
+rejected); claim⟂projection denotation (a claim cannot bind an unrelated operation);
+representability across EVERY executable address lane; non-canonical rejection
+(never repr); ordering by member_ordinal via seq_root; and live-recompute tamper
+detection.
 """
 
 from __future__ import annotations
+
+import copy
 
 import pytest
 
@@ -26,37 +29,21 @@ from lawvm.core.promotion_chain_carriers import (
     SCHEMA_EXECUTION_SUBJECT,
     SubjectKind,
     UnrepresentableSubjectError,
+    applicability_extent_commitment,
     canonical_json_hash,
     closed_address_projection,
     closed_ir_projection,
     closed_scope_predicate_projection,
+    elaborated_payload_commitment,
 )
+
+_UNREPRESENTABLE = ExecutionSubjectRejectionCode.EXECUTION_SUBJECT_UNREPRESENTABLE_PROJECTION
+_UNREPR_ADDR = ExecutionSubjectRejectionCode.CANDIDATE_TARGET_ADDRESS_UNREPRESENTABLE
+_CLAIM_MISMATCH = ExecutionSubjectRejectionCode.EXECUTION_SUBJECT_CLAIM_PROJECTION_MISMATCH
 
 
 def _hash(label: str) -> str:
     return canonical_json_hash({"fixture": label})
-
-
-def _claim(*, candidate_id: str = "candidate:fi:1", target=(("section", "1"),)) -> CandidateClaim:
-    return CandidateClaim(
-        source_witness_set_id=_hash("source-witness-set"),
-        candidate_set_hash=_hash("candidate-set"),
-        candidate_id=candidate_id,
-        action_family="replace",
-        target_address=target,
-        target_region=("section:1",),
-        payload_materiality_kind=PayloadMaterialityKind.PAYLOAD,
-        payload_materiality_commitment=_hash("payload"),
-        effective_time_scope=EffectiveTimeScope(valid_from="2026-01-01"),
-        extent_commitment=_hash("extent"),
-        branch_id="actual",
-        authority_regime="enacted",
-        jurisdiction="fi",
-        parser_lineage_id="parser:fi:v1",
-        elaborator_lineage_id="elaborator:fi:v1",
-        lowerer_lineage_id="lowerer:fi:v1",
-        expected_migration_paths=("section:1",),
-    )
 
 
 def _addr(*, path=(("section", "1"),), special=None, ordinals=(), root=None):
@@ -83,35 +70,50 @@ def _closed_op(
     execution_provenance=None,
     applicability=None,
     move_destination=None,
+    destination_address=None,
+    routing_overrides=None,
+    payload_kind="payload",
     target_special=None,
     target_ordinals=(),
     target_root=None,
+    target_path=(("section", "1"),),
+    effective_special_mode=None,
 ):
     default_ir = {"kind": "section", "label": "1", "text": "x", "attrs": {}, "children": []}
+    routing = {
+        "kind": "Replace",
+        "target_family": "node",
+        "target_leaf_kind": target_path[-1][0],
+        "target_facet": None,
+        "relabel_source": None,
+        "relabel_destination": None,
+        "move_source": None,
+        "move_destination_parent": None,
+    }
+    if routing_overrides:
+        routing.update(routing_overrides)
     return {
+        "projection_schema": {
+            "adapter_id": "fi.execution_subject_adapter",
+            "adapter_version": "v0",
+            "read_set_manifest_id": "fi.read_set.v0",
+        },
         "operation_identity": {"op_id": "op:fi:1"},
         "execution_action": {"action": "set_subtree"},
         "resolved_target": {
-            "address": _addr(special=target_special, ordinals=target_ordinals, root=target_root),
+            "address": _addr(
+                path=target_path, special=target_special, ordinals=target_ordinals, root=target_root
+            ),
             "target_unit_kind": "section",
-            "effective_special_mode": None,
+            "effective_special_mode": effective_special_mode,
         },
         "resolved_relocation": {
-            "destination_address": None,
+            "destination_address": destination_address,
             "move_destination": move_destination,
         },
-        "routing_intent": {
-            "kind": "Replace",
-            "target_family": "node",
-            "target_leaf_kind": "section",
-            "target_facet": None,
-            "relabel_source": None,
-            "relabel_destination": None,
-            "move_source": None,
-            "move_destination_parent": None,
-        },
+        "routing_intent": routing,
         "elaboration_bundle": {
-            "payload_materiality_kind": "payload",
+            "payload_materiality_kind": payload_kind,
             "primary_ir": default_ir if primary_ir is None else primary_ir,
             "cross_ir": cross_ir,
             "assigned_subsection_ir": assigned_subsection_ir,
@@ -137,20 +139,66 @@ def _closed_op(
     }
 
 
-def _member(*, ordinal=0, claim=None, closed=None, resolver="rb:" + "a" * 24):
+def _claim_for(
+    closed,
+    *,
+    target=(("section", "1"),),
+    action_family="replace",
+    payload_kind=PayloadMaterialityKind.PAYLOAD,
+    candidate_id="candidate:fi:1",
+    payload_commitment=None,
+    extent_commitment=None,
+) -> CandidateClaim:
+    return CandidateClaim(
+        source_witness_set_id=_hash("source-witness-set"),
+        candidate_set_hash=_hash("candidate-set"),
+        candidate_id=candidate_id,
+        action_family=action_family,
+        target_address=target,
+        target_region=("section:1",),
+        payload_materiality_kind=payload_kind,
+        payload_materiality_commitment=(
+            payload_commitment
+            if payload_commitment is not None
+            else elaborated_payload_commitment(closed["elaboration_bundle"])
+        ),
+        effective_time_scope=EffectiveTimeScope(valid_from="2026-01-01"),
+        extent_commitment=(
+            extent_commitment
+            if extent_commitment is not None
+            else applicability_extent_commitment(closed["applicability"])
+        ),
+        branch_id="actual",
+        authority_regime="enacted",
+        jurisdiction="fi",
+        parser_lineage_id="parser:fi:v1",
+        elaborator_lineage_id="elaborator:fi:v1",
+        lowerer_lineage_id="lowerer:fi:v1",
+        expected_migration_paths=("section:1",),
+    )
+
+
+def _member(*, ordinal=0, closed=None, claim=None, resolver="rb:" + "a" * 24, **claim_kwargs):
+    closed = _closed_op() if closed is None else closed
+    if claim is None:
+        claim = _claim_for(closed, **claim_kwargs)
     return ExecutionSubjectMember(
         member_ordinal=ordinal,
-        candidate_claim=claim if claim is not None else _claim(),
+        candidate_claim=claim,
         resolver_binding_id=resolver,
-        closed_executable_operation=closed if closed is not None else _closed_op(),
+        closed_executable_operation=closed,
     )
 
 
-def _single(closed=None, claim=None):
+def _single(closed=None, claim=None, **claim_kwargs):
     return ExecutionSubjectDescriptor(
         kind=SubjectKind.SINGLE,
-        members=(_member(closed=closed, claim=claim),),
+        members=(_member(closed=closed, claim=claim, **claim_kwargs),),
     )
+
+
+def _root(**closed_kwargs):
+    return _single(closed=_closed_op(**closed_kwargs)).execution_subject_root
 
 
 # --------------------------------------------------------------------------- basics
@@ -172,8 +220,7 @@ def test_evidence_plane_authorizes_nothing():
     assert body["authority_plane"] == "evidence"
     assert body["authorizes_mutation"] is False
     assert "replay_authorized" not in body
-    member_body = body["members"][0]
-    assert member_body["authorizes_mutation"] is False
+    assert body["members"][0]["authorizes_mutation"] is False
 
 
 # --------------------------------------------------------------- closed-shape totality
@@ -184,10 +231,7 @@ def test_missing_nested_key_rejected():
     del closed["resolved_target"]["effective_special_mode"]
     with pytest.raises(UnrepresentableSubjectError) as exc:
         _member(closed=closed)
-    assert (
-        exc.value.code
-        is ExecutionSubjectRejectionCode.EXECUTION_SUBJECT_UNREPRESENTABLE_PROJECTION
-    )
+    assert exc.value.code is _UNREPRESENTABLE
 
 
 def test_surplus_top_level_key_rejected():
@@ -195,10 +239,7 @@ def test_surplus_top_level_key_rejected():
     closed["smuggled_runner_input"] = "x"
     with pytest.raises(UnrepresentableSubjectError) as exc:
         _member(closed=closed)
-    assert (
-        exc.value.code
-        is ExecutionSubjectRejectionCode.EXECUTION_SUBJECT_UNREPRESENTABLE_PROJECTION
-    )
+    assert exc.value.code is _UNREPRESENTABLE
 
 
 def test_surplus_nested_key_rejected():
@@ -208,68 +249,195 @@ def test_surplus_nested_key_rejected():
         _member(closed=closed)
 
 
-def test_noncanonical_float_rejected_never_repr():
-    # A float would either be silently accepted by json or repr'd; the carrier must
-    # reject it so an adapter is forced to stringify (e.g. a ScopeConfidence score).
-    closed = _closed_op(scope_confidence={"tag": "explicit", "confidence": 0.5})
+def test_missing_projection_schema_rejected():
+    closed = _closed_op()
+    del closed["projection_schema"]
     with pytest.raises(UnrepresentableSubjectError) as exc:
         _member(closed=closed)
-    assert (
-        exc.value.code
-        is ExecutionSubjectRejectionCode.EXECUTION_SUBJECT_UNREPRESENTABLE_PROJECTION
-    )
+    assert exc.value.code is _UNREPRESENTABLE
 
 
-def test_noncanonical_set_rejected():
-    closed = _closed_op(applicability=[{"dimension": "d", "includes": {"a", "b"}}])
+def test_empty_projection_schema_value_rejected():
+    closed = _closed_op()
+    closed["projection_schema"]["adapter_id"] = "  "
     with pytest.raises(UnrepresentableSubjectError):
         _member(closed=closed)
 
 
-# ----------------------------------------- CandidateClaim target representability (§4)
+# ---------------------------------------------------- deep grammar closure (HIGH 2)
+
+
+def test_degenerate_empty_address_rejected():
+    closed = _closed_op()
+    closed["resolved_target"]["address"] = {}
+    with pytest.raises(UnrepresentableSubjectError):
+        _member(closed=closed)
+
+
+def test_address_missing_key_rejected():
+    closed = _closed_op()
+    del closed["resolved_target"]["address"]["ordinals"]
+    with pytest.raises(UnrepresentableSubjectError):
+        _member(closed=closed)
+
+
+def test_malformed_ir_node_rejected():
+    closed = _closed_op()
+    closed["elaboration_bundle"]["primary_ir"] = {"kind": "section"}  # missing keys
+    with pytest.raises(UnrepresentableSubjectError):
+        _member(closed=closed)
+
+
+def test_ir_child_recursively_validated():
+    closed = _closed_op()
+    closed["elaboration_bundle"]["primary_ir"] = {
+        "kind": "section",
+        "label": "1",
+        "text": "x",
+        "attrs": {},
+        "children": [{"kind": "subsection"}],  # malformed child
+    }
+    with pytest.raises(UnrepresentableSubjectError):
+        _member(closed=closed)
+
+
+def test_provenance_missing_variant_rejected():
+    closed = _closed_op(execution_provenance={"grammar_rule_id": "R1"})
+    with pytest.raises(UnrepresentableSubjectError):
+        _member(closed=closed)
+
+
+def test_unsorted_applicability_includes_rejected():
+    closed = _closed_op(applicability=[{"dimension": "d", "includes": ["z", "a"]}])
+    with pytest.raises(UnrepresentableSubjectError):
+        _member(closed=closed)
+
+
+def test_noncanonical_float_rejected_never_repr():
+    closed = _closed_op(scope_confidence={"tag": "explicit", "confidence": 0.5})
+    with pytest.raises(UnrepresentableSubjectError) as exc:
+        _member(closed=closed)
+    assert exc.value.code is _UNREPRESENTABLE
+
+
+def test_noncanonical_set_rejected():
+    closed = _closed_op()
+    closed["scope_confidence"] = {"tags": {"a", "b"}}
+    with pytest.raises(UnrepresentableSubjectError):
+        _member(closed=closed)
+
+
+# ---------------------------- CandidateClaim target representability, all lanes (§4/HIGH 4)
 
 
 def test_facet_target_unrepresentable():
-    closed = _closed_op(target_special="heading")
     with pytest.raises(UnrepresentableSubjectError) as exc:
-        _member(closed=closed)
-    assert (
-        exc.value.code
-        is ExecutionSubjectRejectionCode.CANDIDATE_TARGET_ADDRESS_UNREPRESENTABLE
-    )
+        _member(closed=_closed_op(target_special="heading"))
+    assert exc.value.code is _UNREPR_ADDR
 
 
 def test_ordinal_target_unrepresentable():
-    closed = _closed_op(target_ordinals=((0, 2),))
     with pytest.raises(UnrepresentableSubjectError) as exc:
-        _member(closed=closed)
-    assert (
-        exc.value.code
-        is ExecutionSubjectRejectionCode.CANDIDATE_TARGET_ADDRESS_UNREPRESENTABLE
-    )
+        _member(closed=_closed_op(target_ordinals=((0, 2),)))
+    assert exc.value.code is _UNREPR_ADDR
 
 
 def test_compartment_root_target_unrepresentable():
-    closed = _closed_op(target_root="supplements")
+    with pytest.raises(UnrepresentableSubjectError) as exc:
+        _member(closed=_closed_op(target_root="supplements"))
+    assert exc.value.code is _UNREPR_ADDR
+
+
+def test_effective_special_mode_unrepresentable():
+    with pytest.raises(UnrepresentableSubjectError) as exc:
+        _member(closed=_closed_op(effective_special_mode="heading_before"))
+    assert exc.value.code is _UNREPR_ADDR
+
+
+def test_rich_destination_address_unrepresentable():
+    # HIGH 4: a rich address hiding in the relocation lane must also be caught.
+    closed = _closed_op(destination_address=_addr(path=(("chapter", "3"),), special="heading"))
     with pytest.raises(UnrepresentableSubjectError) as exc:
         _member(closed=closed)
-    assert (
-        exc.value.code
-        is ExecutionSubjectRejectionCode.CANDIDATE_TARGET_ADDRESS_UNREPRESENTABLE
+    assert exc.value.code is _UNREPR_ADDR
+
+
+def test_rich_move_destination_parent_unrepresentable():
+    closed = _closed_op(
+        routing_overrides={"move_destination_parent": _addr(path=(("chapter", "3"),), ordinals=((0, 2),))}
     )
+    with pytest.raises(UnrepresentableSubjectError) as exc:
+        _member(closed=closed)
+    assert exc.value.code is _UNREPR_ADDR
+
+
+def test_target_facet_mirror_unrepresentable():
+    closed = _closed_op(routing_overrides={"target_facet": "heading"})
+    with pytest.raises(UnrepresentableSubjectError) as exc:
+        _member(closed=closed)
+    assert exc.value.code is _UNREPR_ADDR
+
+
+def test_plain_destination_allowed():
+    closed = _closed_op(destination_address=_addr(path=(("chapter", "3"),)))
+    assert _member(closed=closed).member_leaf_hash.startswith("sha256:")
 
 
 def test_body_address_with_empty_facet_allowed():
-    # FacetKind.NONE projects to "" (no facet); a plain body address must pass.
-    member = _member(closed=_closed_op(target_special=""))
-    assert member.member_leaf_hash.startswith("sha256:")
+    assert _member(closed=_closed_op(target_special="")).member_leaf_hash.startswith("sha256:")
+
+
+# ------------------------------------- claim ⟂ projection denotation (HIGH 3)
+
+
+def test_claim_target_path_mismatch_rejected():
+    closed = _closed_op(target_path=(("section", "999"),))
+    with pytest.raises(UnrepresentableSubjectError) as exc:
+        _member(closed=closed, target=(("section", "1"),))
+    assert exc.value.code is _CLAIM_MISMATCH
+
+
+def test_claim_action_family_mismatch_rejected():
+    with pytest.raises(UnrepresentableSubjectError) as exc:
+        _member(closed=_closed_op(), action_family="repeal")
+    assert exc.value.code is _CLAIM_MISMATCH
+
+
+def test_claim_payload_kind_mismatch_rejected():
+    with pytest.raises(UnrepresentableSubjectError) as exc:
+        _member(closed=_closed_op(payload_kind="payload"), payload_kind=PayloadMaterialityKind.TOMBSTONE)
+    assert exc.value.code is _CLAIM_MISMATCH
+
+
+def test_claim_payload_commitment_mismatch_rejected():
+    with pytest.raises(UnrepresentableSubjectError) as exc:
+        _member(closed=_closed_op(), payload_commitment=_hash("unrelated-payload"))
+    assert exc.value.code is _CLAIM_MISMATCH
+
+
+def test_claim_extent_commitment_mismatch_rejected():
+    with pytest.raises(UnrepresentableSubjectError) as exc:
+        _member(closed=_closed_op(), extent_commitment=_hash("unrelated-extent"))
+    assert exc.value.code is _CLAIM_MISMATCH
+
+
+def test_routing_leaf_kind_mismatch_rejected():
+    closed = _closed_op(routing_overrides={"target_leaf_kind": "chapter"})
+    with pytest.raises(UnrepresentableSubjectError) as exc:
+        _member(closed=closed)
+    assert exc.value.code is _CLAIM_MISMATCH
+
+
+def test_well_formed_claim_and_projection_accepted():
+    # Applicability that actually binds, with matching claim commitments.
+    applic = closed_scope_predicate_projection(
+        (ScopePredicate(dimension="territory", includes=frozenset({"AX"})),)
+    )
+    closed = _closed_op(applicability=applic)
+    assert _member(closed=closed).member_leaf_hash.startswith("sha256:")
 
 
 # ----------------------------------- every load-bearing field changes the subject (§7)
-
-
-def _root(**closed_kwargs):
-    return _single(closed=_closed_op(**closed_kwargs)).execution_subject_root
 
 
 def test_mutate_primary_ir_attrs_only_changes_subject():
@@ -312,9 +480,7 @@ def test_change_source_effective_changes_subject():
 
 
 def test_flip_scope_confidence_changes_subject():
-    assert _root(scope_confidence={"tag": "explicit"}) != _root(
-        scope_confidence={"tag": "carried"}
-    )
+    assert _root(scope_confidence={"tag": "explicit"}) != _root(scope_confidence={"tag": "carried"})
 
 
 def test_add_rebase_recognizer_changes_subject():
@@ -334,8 +500,13 @@ def test_change_move_destination_changes_subject():
 
 
 def test_change_applicability_changes_subject():
-    a = closed_scope_predicate_projection((ScopePredicate(dimension="territory", includes=frozenset({"AX"})),))
-    assert _root(applicability=[]) != _root(applicability=a)
+    a = closed_scope_predicate_projection(
+        (ScopePredicate(dimension="territory", includes=frozenset({"AX"})),)
+    )
+    # Each side gets a claim whose extent commitment matches its own applicability.
+    left = _single(closed=_closed_op(applicability=[])).execution_subject_root
+    right = _single(closed=_closed_op(applicability=a)).execution_subject_root
+    assert left != right
 
 
 # ---------------------------------------------- projection helper correctness (§4/§5)
@@ -348,16 +519,14 @@ def test_address_projection_is_lossless_over_ordinals_and_root():
         ordinals=((1, 2),),
         root="supplements",
     )
-    proj = closed_address_projection(rich)
-    assert proj == {
+    assert closed_address_projection(rich) == {
         "path": [["chapter", "3"], ["section", "1"]],
         "special": "heading",
         "ordinals": [[1, 2]],
         "root": "supplements",
     }
-    # An ordinal-free body address differs from the rich one.
     plain = closed_address_projection(LegalAddress(path=(("chapter", "3"), ("section", "1"))))
-    assert plain != proj
+    assert plain != closed_address_projection(rich)
     assert closed_address_projection(None) is None
 
 
@@ -373,50 +542,82 @@ def test_applicability_sorts_inner_preserves_outer_order():
     assert forward != reverse  # outer order significant
 
 
-# ------------------------------------------------------ live recompute / tamper (§7)
+# ------------------------------------------------------ live recompute / tamper (HIGH 1)
+
+
+def test_frozen_projection_decouples_from_caller_dict():
+    # HIGH 1: mutating the caller's original dict after member construction must NOT
+    # change the member's committed identity (the projection is deep-frozen).
+    closed = _closed_op()
+    member = _member(closed=closed)
+    stored = member.member_leaf_hash
+    closed["source_execution_slice"]["effective"] = "2099-12-31"
+    assert member.recompute_leaf_hash() == stored
+
+
+def test_member_projection_is_immutable():
+    member = _member()
+    with pytest.raises(TypeError):
+        member.closed_executable_operation["operation_identity"]["op_id"] = "op:forged"
+
+
+def test_descriptor_rejects_stale_member_leaf():
+    # HIGH 1: even if a member leaf were made stale, the descriptor recomputes and
+    # rejects. Simulate by building a member, then constructing a descriptor whose
+    # member's cached leaf disagrees with a live recompute (via a monkeypatched leaf).
+    member = _member()
+    object.__setattr__(member, "member_leaf_hash", "sha256:" + "00" * 32)
+    with pytest.raises(UnrepresentableSubjectError) as exc:
+        ExecutionSubjectDescriptor(kind=SubjectKind.SINGLE, members=(member,))
+    assert exc.value.code is _UNREPRESENTABLE
 
 
 def test_nested_inplace_tamper_detected_by_recompute():
+    # A descriptor built from a valid member; forcibly swap in a tampered frozen
+    # projection and confirm recompute_root diverges from the stored root.
     closed = _closed_op()
     subject = _single(closed=closed)
     stored = subject.execution_subject_root
-    # Mutate the closed projection in place AFTER construction (dict is mutable).
-    closed["source_execution_slice"]["effective"] = "2099-12-31"
+    tampered = copy.deepcopy(closed)
+    tampered["source_execution_slice"]["effective"] = "2099-12-31"
+    object.__setattr__(subject.members[0], "closed_executable_operation", tampered)
     assert subject.recompute_root() != stored
 
 
 def test_member_scalars_bound_to_claim():
-    other = _single(claim=_claim(candidate_id="candidate:fi:DIFFERENT"))
+    other = _single(candidate_id="candidate:fi:DIFFERENT")
     assert other.execution_subject_root != _single().execution_subject_root
 
 
 # ---------------------------------------------------------- SINGLE / ATOMIC_GROUP
 
 
+def _distinct_member(ordinal, candidate_id):
+    return _member(ordinal=ordinal, candidate_id=candidate_id)
+
+
 def test_single_rejects_two_members():
     with pytest.raises(ValueError):
         ExecutionSubjectDescriptor(
             kind=SubjectKind.SINGLE,
-            members=(_member(ordinal=0), _member(ordinal=1)),
+            members=(_distinct_member(0, "c1"), _distinct_member(1, "c2")),
         )
 
 
 def test_single_rejects_atomic_group_id():
     with pytest.raises(ValueError):
         ExecutionSubjectDescriptor(
-            kind=SubjectKind.SINGLE,
-            members=(_member(ordinal=0),),
-            atomic_group_id="grp:1",
+            kind=SubjectKind.SINGLE, members=(_member(),), atomic_group_id="grp:1"
         )
 
 
 def test_atomic_group_requires_group_id_and_two_members():
     with pytest.raises(ValueError):
-        ExecutionSubjectDescriptor(kind=SubjectKind.ATOMIC_GROUP, members=(_member(ordinal=0),))
+        ExecutionSubjectDescriptor(kind=SubjectKind.ATOMIC_GROUP, members=(_member(),))
     with pytest.raises(ValueError):
         ExecutionSubjectDescriptor(
             kind=SubjectKind.ATOMIC_GROUP,
-            members=(_member(ordinal=0), _member(ordinal=1, claim=_claim(candidate_id="c2"))),
+            members=(_distinct_member(0, "c1"), _distinct_member(1, "c2")),
         )
 
 
@@ -424,35 +625,32 @@ def test_atomic_group_ordinals_must_be_contiguous():
     with pytest.raises(ValueError):
         ExecutionSubjectDescriptor(
             kind=SubjectKind.ATOMIC_GROUP,
-            members=(_member(ordinal=0), _member(ordinal=2, claim=_claim(candidate_id="c2"))),
+            members=(_distinct_member(0, "c1"), _distinct_member(2, "c2")),
             atomic_group_id="grp:1",
         )
 
 
 def test_atomic_group_ordering_by_ordinal_is_canonical():
-    m0 = _member(ordinal=0)
-    m1 = _member(ordinal=1, claim=_claim(candidate_id="c2"))
+    m0 = _distinct_member(0, "c1")
+    m1 = _distinct_member(1, "c2")
     forward = ExecutionSubjectDescriptor(
         kind=SubjectKind.ATOMIC_GROUP, members=(m0, m1), atomic_group_id="grp:1"
     )
     reverse = ExecutionSubjectDescriptor(
         kind=SubjectKind.ATOMIC_GROUP, members=(m1, m0), atomic_group_id="grp:1"
     )
-    # Input order is irrelevant (members sorted by ordinal) → same root.
     assert forward.execution_subject_root == reverse.execution_subject_root
 
 
 def test_swapping_member_ordinals_changes_root():
-    claim_b = _claim(candidate_id="c2")
     base = ExecutionSubjectDescriptor(
         kind=SubjectKind.ATOMIC_GROUP,
-        members=(_member(ordinal=0), _member(ordinal=1, claim=claim_b)),
+        members=(_distinct_member(0, "c1"), _distinct_member(1, "c2")),
         atomic_group_id="grp:1",
     )
     swapped = ExecutionSubjectDescriptor(
         kind=SubjectKind.ATOMIC_GROUP,
-        members=(_member(ordinal=1), _member(ordinal=0, claim=claim_b)),
+        members=(_distinct_member(1, "c1"), _distinct_member(0, "c2")),
         atomic_group_id="grp:1",
     )
-    # Order is significant (seq_root): swapping which op is first changes the subject.
     assert base.execution_subject_root != swapped.execution_subject_root

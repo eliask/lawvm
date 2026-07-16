@@ -10,33 +10,50 @@ adapter (built separately, e.g. `finland/execution_subject_adapter.py`) produces
 the closed `closed_executable_operation` mapping from its runner; NEITHER
 `ResolvedOp` nor any frontend-private dataclass crosses into this neutral carrier.
 
-This module owns:
-  * the closed **shape** of `closed_executable_operation` (§1.1) — every key of
-    the ten groups is mandatory; a missing/surplus key or a non-canonical-JSON
-    value is an unrepresentable-projection rejection, never a `repr()` fallback;
-  * the neutral projection helpers (`closed_address_projection`,
-    `closed_scope_predicate_projection`, `closed_ir_projection`) adapters use to
-    canonicalise the core-IR-typed pieces losslessly (payload via
-    `IRNode.to_jsonable_dict`, applicability via sorted-`includes` predicates,
-    every `LegalAddress` field incl. ordinals/root);
-  * the member envelope, whose scalar identity fields are sourced FROM the bound
-    `CandidateClaim` (recomputing its id) so a member cannot commit a value that
-    contradicts its claim;
-  * sol's REQUIRED conservative consequence (§4): a `CandidateClaim` (whose v1
-    target is only a `(kind, label)` path tuple) paired with an executable
-    address carrying a non-null facet / non-empty ordinals / non-null compartment
-    root is `CANDIDATE_TARGET_ADDRESS_UNREPRESENTABLE` and cannot mint a subject;
-  * SINGLE vs ATOMIC_GROUP ordering by `member_ordinal` (NOT `lo.sequence`) via
-    `seq_root`, with live recompute so a nested in-place tamper of the closed
-    projection is caught rather than trusting a cached root.
+Reliance discipline (sol adversarial review 2026-07-16, HIGH 1-4 closed here):
 
-EVIDENCE ONLY — the descriptor authorizes nothing. The three-way re-elaboration
-equality (subject leaf == dry-run projection leaf == pre-apply projection leaf),
-the `EXECUTION_SUBJECT_UNPROJECTED_RUNNER_INPUT` read-set manifest, and the
-`EXECUTION_SUBJECT_REELABORATION_MISMATCH` consumption gate live in the adapter
-and the permit-consumption seam; the enum below owns their codes so there is one
-vocabulary. Authority is minted only at the permit boundary after an independent
-verifier.
+  * **Immutable identity.** The closed projection is DEEP-FROZEN at member
+    construction (`freeze_mapping`), so a caller cannot mutate the operation a
+    stored member leaf already committed. The descriptor additionally recomputes
+    every member leaf live and rejects a cached/live mismatch (no member→descriptor
+    TOCTOU window).
+  * **Deep grammar closure.** `_validate_closed_operation` validates the FULL
+    recursive v1 grammar of the generic-typed lanes it owns — every address record
+    (exact `path/special/ordinals/root`, typed), every `IRNode` payload recursively,
+    the applicability predicate list, and the fixed scalar/nullable shapes — so a
+    degenerate `address={}` or a malformed IR node is rejected, not silently
+    defaulted. The frontend-local subrecords whose complete grammar neutral core
+    cannot own (`scope_confidence`, `execution_provenance`, `sparse_slot_bindings`,
+    `payload_completeness`, `descendant_scope_result`) are pinned to the adapter
+    grammar via a mandatory `projection_schema` tag; the named adapter is the sole
+    legitimate producer and validates their exact fields before construction. The
+    carrier is thus "closed w.r.t. the pinned projection_schema", stated honestly —
+    it never labels an arbitrary `JsonValue` as fully closed.
+  * **Claim ⟂ projection are not parallel authorities.** The member proves the
+    executable projection DENOTES its bound `CandidateClaim`: recomputed claim id
+    self-consistency; plain target-path equality; action-family equality; payload
+    materiality kind + commitment (recomputed from the elaborated bundle);
+    applicability extent commitment (recomputed); so a claim for `replace section:1`
+    cannot accept an operation that repeals `section:999`.
+  * **Every executable address lane obeys the v1 claim representability rule**
+    (sol §4): a `CandidateClaim` (v1 target = a `(kind, label)` path tuple) paired
+    with a facet / ordinal / compartment root on ANY populated address lane
+    (target, relocation destination, move destination, relabel source/destination,
+    move source/destination-parent) — or a non-null facet/special-mode mirror — is
+    `CANDIDATE_TARGET_ADDRESS_UNREPRESENTABLE`.
+  * SINGLE vs ATOMIC_GROUP ordered by `member_ordinal` (NOT `lo.sequence`) via
+    `seq_root`.
+
+EVIDENCE ONLY — the descriptor authorizes nothing. This carrier is untrusted
+evidence until an adapter (step 3.2b) and an independent consumer RECONSTRUCT it
+from typed inputs and compare roots. Possession of a hash-consistent descriptor is
+NOT proof of late-waist extraction; the read-set manifest, the fail-closed decoy
+validators, the resolver-binding recompute, and the three-way re-elaboration
+equality (subject leaf == dry-run leaf == pre-apply leaf,
+`EXECUTION_SUBJECT_REELABORATION_MISMATCH` before any tree write) live in the
+adapter and the permit-consumption seam. The enum below owns those codes so there
+is one vocabulary. Authority is minted only at the permit boundary after an
+independent verifier (OLD minter stays `VERIFIER_ABSENT`).
 """
 
 from __future__ import annotations
@@ -45,6 +62,7 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import cast
 
+from lawvm.core.frozen_values import freeze_mapping
 from lawvm.core.ir import IRNode, LegalAddress, ScopePredicate
 from lawvm.substrate.canonical_json import CanonicalJsonError, canonical_json_bytes
 from lawvm.substrate.roots import leaf_hash, seq_root
@@ -53,6 +71,8 @@ from .candidate import CandidateClaim
 from .hashing import (
     JsonValue,
     SCHEMA_EXECUTION_SUBJECT,
+    _DOMAIN_APPLICABILITY_EXTENT,
+    _DOMAIN_ELABORATED_PAYLOAD,
     _DOMAIN_EXECUTION_SUBJECT,
     _DOMAIN_EXECUTION_SUBJECT_MEMBER,
     _normalize_required,
@@ -66,6 +86,7 @@ class ExecutionSubjectRejectionCode(StrEnum):
     # Neutral-carrier rejections (raised here):
     CANDIDATE_TARGET_ADDRESS_UNREPRESENTABLE = "CANDIDATE_TARGET_ADDRESS_UNREPRESENTABLE"
     EXECUTION_SUBJECT_UNREPRESENTABLE_PROJECTION = "EXECUTION_SUBJECT_UNREPRESENTABLE_PROJECTION"
+    EXECUTION_SUBJECT_CLAIM_PROJECTION_MISMATCH = "EXECUTION_SUBJECT_CLAIM_PROJECTION_MISMATCH"
     # Adapter / consumption-seam rejections (raised by the jurisdiction adapter and
     # the permit-consumption gate; owned here so the vocabulary has a single owner):
     EXECUTION_SUBJECT_UNPROJECTED_RUNNER_INPUT = "EXECUTION_SUBJECT_UNPROJECTED_RUNNER_INPUT"
@@ -80,6 +101,17 @@ class UnrepresentableSubjectError(ValueError):
         super().__init__(f"{code.value}: {message}")
 
 
+def _reject(code: ExecutionSubjectRejectionCode, message: str) -> UnrepresentableSubjectError:
+    return UnrepresentableSubjectError(code, message)
+
+
+_UNREPRESENTABLE = ExecutionSubjectRejectionCode.EXECUTION_SUBJECT_UNREPRESENTABLE_PROJECTION
+_CLAIM_MISMATCH = ExecutionSubjectRejectionCode.EXECUTION_SUBJECT_CLAIM_PROJECTION_MISMATCH
+_UNREPRESENTABLE_ADDRESS = (
+    ExecutionSubjectRejectionCode.CANDIDATE_TARGET_ADDRESS_UNREPRESENTABLE
+)
+
+
 class SubjectKind(StrEnum):
     """Whether the subject authorizes one operation or one atomic group."""
 
@@ -91,6 +123,9 @@ class SubjectKind(StrEnum):
 # key is MANDATORY and present with ``null`` / ``[]`` / the closed value; omission
 # is forbidden so a subject cannot silently drop a load-bearing runner input.
 _REQUIRED_CLOSED_OP_GROUPS: dict[str, tuple[str, ...]] = {
+    # Pins the adapter grammar that produced the frontend-local subrecords, tying
+    # the subject to a versioned read-set (the adapter validates their full fields).
+    "projection_schema": ("adapter_id", "adapter_version", "read_set_manifest_id"),
     "operation_identity": ("op_id",),
     "execution_action": ("action",),
     "resolved_target": ("address", "target_unit_kind", "effective_special_mode"),
@@ -127,6 +162,16 @@ _REQUIRED_CLOSED_OP_SCALARS: tuple[str, ...] = (
     "scope_confidence",
     "execution_provenance",
     "applicability",
+)
+_ADDRESS_KEYS = frozenset({"path", "special", "ordinals", "root"})
+_IR_KEYS = frozenset({"kind", "label", "text", "attrs", "children"})
+# The routing_intent address-bearing lanes + the relocation lanes: every populated
+# address here must satisfy the v1 claim representability rule (sol HIGH 4).
+_ROUTING_ADDRESS_LANES = (
+    "relabel_source",
+    "relabel_destination",
+    "move_source",
+    "move_destination_parent",
 )
 
 
@@ -192,88 +237,239 @@ def closed_ir_projection(node: IRNode | None) -> JsonValue:
     return node.to_jsonable_dict()
 
 
-def _validate_closed_operation(projection: JsonValue) -> None:
-    """Reject a malformed / non-canonical `closed_executable_operation` (§1.1/§1.2)."""
+def elaborated_payload_commitment(elaboration_bundle: JsonValue) -> str:
+    """Commitment over the exact elaborated payload bundle (sol HIGH 3 / reconcile §1.2).
 
-    if not isinstance(projection, dict):
-        raise UnrepresentableSubjectError(
-            ExecutionSubjectRejectionCode.EXECUTION_SUBJECT_UNREPRESENTABLE_PROJECTION,
-            "closed_executable_operation must be a mapping",
-        )
-    projection_map = cast("dict[str, JsonValue]", projection)
+    A `CandidateClaim`'s ``payload_materiality_commitment`` MUST equal this over the
+    subject's ``elaboration_bundle`` — the claim denotes the same closed elaborated
+    body the runner executes, not a pre-elaboration ``lo.payload``.
+    """
+
+    return leaf_hash(_DOMAIN_ELABORATED_PAYLOAD, elaboration_bundle)
+
+
+def applicability_extent_commitment(applicability: JsonValue) -> str:
+    """Commitment over the ordered applicability projection (sol HIGH 3 / reconcile §5).
+
+    A `CandidateClaim`'s ``extent_commitment`` MUST equal this over the subject's
+    applicability tuple.
+    """
+
+    return leaf_hash(_DOMAIN_APPLICABILITY_EXTENT, applicability)
+
+
+# ---------------------------------------------------------------------------
+# Deep grammar validation of the closed executable projection (sol HIGH 2)
+# ---------------------------------------------------------------------------
+
+
+def _as_mapping(value: JsonValue, where: str) -> dict[str, JsonValue]:
+    if not isinstance(value, dict):
+        raise _reject(_UNREPRESENTABLE, f"{where} must be a mapping")
+    return cast("dict[str, JsonValue]", value)
+
+
+def _require_exact_keys(mapping: dict[str, JsonValue], keys: frozenset[str], where: str) -> None:
+    actual = set(mapping)
+    missing = keys - actual
+    surplus = actual - keys
+    if missing:
+        raise _reject(_UNREPRESENTABLE, f"{where} missing keys {sorted(missing)}")
+    if surplus:
+        raise _reject(_UNREPRESENTABLE, f"{where} carries unprojected keys {sorted(surplus)}")
+
+
+def _require_str(value: JsonValue, where: str) -> str:
+    if not isinstance(value, str):
+        raise _reject(_UNREPRESENTABLE, f"{where} must be a string")
+    return value
+
+
+def _require_opt_str(value: JsonValue, where: str) -> None:
+    if value is not None and not isinstance(value, str):
+        raise _reject(_UNREPRESENTABLE, f"{where} must be a string or null")
+
+
+def _validate_address(value: JsonValue, where: str, *, nullable: bool) -> None:
+    if value is None:
+        if nullable:
+            return
+        raise _reject(_UNREPRESENTABLE_ADDRESS, f"{where} address is required")
+    mapping = _as_mapping(value, where)
+    _require_exact_keys(mapping, _ADDRESS_KEYS, where)
+    path = mapping["path"]
+    if not isinstance(path, list) or not path:
+        raise _reject(_UNREPRESENTABLE, f"{where}.path must be a non-empty list")
+    for index, element in enumerate(path):
+        if (
+            not isinstance(element, list)
+            or len(element) != 2
+            or not isinstance(element[0], str)
+            or not isinstance(element[1], str)
+            or not element[0]
+        ):
+            raise _reject(_UNREPRESENTABLE, f"{where}.path[{index}] must be a [kind, label] pair")
+    _require_opt_str(mapping["special"], f"{where}.special")
+    ordinals = mapping["ordinals"]
+    if not isinstance(ordinals, list):
+        raise _reject(_UNREPRESENTABLE, f"{where}.ordinals must be a list")
+    for index, pair in enumerate(ordinals):
+        if (
+            not isinstance(pair, list)
+            or len(pair) != 2
+            or not isinstance(pair[0], int)
+            or isinstance(pair[0], bool)
+            or not isinstance(pair[1], int)
+            or isinstance(pair[1], bool)
+        ):
+            raise _reject(_UNREPRESENTABLE, f"{where}.ordinals[{index}] must be an [int, int] pair")
+    _require_opt_str(mapping["root"], f"{where}.root")
+
+
+def _validate_ir(value: JsonValue, where: str) -> None:
+    if value is None:
+        return
+    mapping = _as_mapping(value, where)
+    _require_exact_keys(mapping, _IR_KEYS, where)
+    _require_str(mapping["kind"], f"{where}.kind")
+    _require_opt_str(mapping["label"], f"{where}.label")
+    _require_str(mapping["text"], f"{where}.text")
+    _as_mapping(mapping["attrs"], f"{where}.attrs")
+    children = mapping["children"]
+    if not isinstance(children, list):
+        raise _reject(_UNREPRESENTABLE, f"{where}.children must be a list")
+    for index, child in enumerate(cast("list[JsonValue]", children)):
+        _validate_ir(child, f"{where}.children[{index}]")
+
+
+def _validate_applicability(value: JsonValue) -> None:
+    if not isinstance(value, list):
+        raise _reject(_UNREPRESENTABLE, "applicability must be a list")
+    for index, predicate in enumerate(cast("list[JsonValue]", value)):
+        where = f"applicability[{index}]"
+        mapping = _as_mapping(predicate, where)
+        _require_exact_keys(mapping, frozenset({"dimension", "includes"}), where)
+        _require_str(mapping["dimension"], f"{where}.dimension")
+        includes = mapping["includes"]
+        if not isinstance(includes, list) or any(not isinstance(item, str) for item in includes):
+            raise _reject(_UNREPRESENTABLE, f"{where}.includes must be a list of strings")
+        if list(includes) != sorted(includes):
+            raise _reject(_UNREPRESENTABLE, f"{where}.includes must be sorted")
+
+
+def _validate_closed_operation(projection: JsonValue) -> dict[str, JsonValue]:
+    """Validate the full v1 grammar of the closed executable projection (§1.1)."""
+
+    mapping = _as_mapping(projection, "closed_executable_operation")
     expected_top = set(_REQUIRED_CLOSED_OP_GROUPS) | set(_REQUIRED_CLOSED_OP_SCALARS)
-    actual_top = set(projection_map)
+    actual_top = set(mapping)
     missing = expected_top - actual_top
     surplus = actual_top - expected_top
     if missing:
-        raise UnrepresentableSubjectError(
-            ExecutionSubjectRejectionCode.EXECUTION_SUBJECT_UNREPRESENTABLE_PROJECTION,
-            f"closed_executable_operation missing required keys {sorted(missing)}",
-        )
+        raise _reject(_UNREPRESENTABLE, f"closed_executable_operation missing keys {sorted(missing)}")
     if surplus:
-        raise UnrepresentableSubjectError(
-            ExecutionSubjectRejectionCode.EXECUTION_SUBJECT_UNREPRESENTABLE_PROJECTION,
+        raise _reject(
+            _UNREPRESENTABLE,
             f"closed_executable_operation carries unprojected keys {sorted(surplus)}",
         )
     for group, keys in _REQUIRED_CLOSED_OP_GROUPS.items():
-        sub = projection_map[group]
-        if not isinstance(sub, dict):
-            raise UnrepresentableSubjectError(
-                ExecutionSubjectRejectionCode.EXECUTION_SUBJECT_UNREPRESENTABLE_PROJECTION,
-                f"closed_executable_operation.{group} must be a mapping",
-            )
-        sub_missing = set(keys) - set(sub)
-        sub_surplus = set(sub) - set(keys)
-        if sub_missing:
-            raise UnrepresentableSubjectError(
-                ExecutionSubjectRejectionCode.EXECUTION_SUBJECT_UNREPRESENTABLE_PROJECTION,
-                f"closed_executable_operation.{group} missing keys {sorted(sub_missing)}",
-            )
-        if sub_surplus:
-            raise UnrepresentableSubjectError(
-                ExecutionSubjectRejectionCode.EXECUTION_SUBJECT_UNREPRESENTABLE_PROJECTION,
-                f"closed_executable_operation.{group} carries unprojected keys "
-                f"{sorted(sub_surplus)}",
-            )
+        sub = _as_mapping(mapping[group], f"closed_executable_operation.{group}")
+        _require_exact_keys(sub, frozenset(keys), f"closed_executable_operation.{group}")
+
+    # projection_schema pin (all string) — ties the frontend-local subrecords to a
+    # versioned adapter grammar that validated their exact fields before construction.
+    schema = _as_mapping(mapping["projection_schema"], "projection_schema")
+    for key in ("adapter_id", "adapter_version", "read_set_manifest_id"):
+        if not _require_str(schema[key], f"projection_schema.{key}").strip():
+            raise _reject(_UNREPRESENTABLE, f"projection_schema.{key} must be non-empty")
+
+    # Generic-typed lanes owned fully here.
+    _require_str(_as_mapping(mapping["operation_identity"], "operation_identity")["op_id"], "op_id")
+    _require_str(_as_mapping(mapping["execution_action"], "execution_action")["action"], "action")
+
+    target = _as_mapping(mapping["resolved_target"], "resolved_target")
+    _validate_address(target["address"], "resolved_target.address", nullable=False)
+    _require_str(target["target_unit_kind"], "resolved_target.target_unit_kind")
+    _require_opt_str(target["effective_special_mode"], "resolved_target.effective_special_mode")
+
+    relocation = _as_mapping(mapping["resolved_relocation"], "resolved_relocation")
+    _validate_address(
+        relocation["destination_address"], "resolved_relocation.destination_address", nullable=True
+    )
+    _validate_address(
+        relocation["move_destination"], "resolved_relocation.move_destination", nullable=True
+    )
+
+    routing = _as_mapping(mapping["routing_intent"], "routing_intent")
+    _require_str(routing["kind"], "routing_intent.kind")
+    _require_str(routing["target_family"], "routing_intent.target_family")
+    _require_opt_str(routing["target_leaf_kind"], "routing_intent.target_leaf_kind")
+    _require_opt_str(routing["target_facet"], "routing_intent.target_facet")
+    for lane in _ROUTING_ADDRESS_LANES:
+        _validate_address(routing[lane], f"routing_intent.{lane}", nullable=True)
+
+    bundle = _as_mapping(mapping["elaboration_bundle"], "elaboration_bundle")
+    _require_str(bundle["payload_materiality_kind"], "elaboration_bundle.payload_materiality_kind")
+    for ir_key in ("primary_ir", "cross_ir", "assigned_subsection_ir", "selected_slot_ir"):
+        _validate_ir(bundle[ir_key], f"elaboration_bundle.{ir_key}")
+    sparse = bundle["sparse_slot_bindings"]
+    if not isinstance(sparse, list):
+        raise _reject(_UNREPRESENTABLE, "elaboration_bundle.sparse_slot_bindings must be a list")
+    for index, binding in enumerate(cast("list[JsonValue]", sparse)):
+        _as_mapping(binding, f"elaboration_bundle.sparse_slot_bindings[{index}]")
+    if bundle["payload_completeness"] is not None:
+        _as_mapping(bundle["payload_completeness"], "elaboration_bundle.payload_completeness")
+
+    slice_ = _as_mapping(mapping["source_execution_slice"], "source_execution_slice")
+    _require_str(slice_["source_statute"], "source_execution_slice.source_statute")
+    _require_str(slice_["enacted"], "source_execution_slice.enacted")
+    _require_str(slice_["effective"], "source_execution_slice.effective")
+    _require_opt_str(slice_["expires"], "source_execution_slice.expires")
+    if slice_["descendant_scope_result"] is not None:
+        _as_mapping(slice_["descendant_scope_result"], "source_execution_slice.descendant_scope_result")
+
+    # Frontend-local subrecords: shape delegated to the pinned adapter grammar; the
+    # neutral carrier only requires the right container kind (never an arbitrary type).
+    if mapping["scope_confidence"] is not None:
+        _as_mapping(mapping["scope_confidence"], "scope_confidence")
+    provenance = _as_mapping(mapping["execution_provenance"], "execution_provenance")
+    if not isinstance(provenance.get("variant"), str):
+        raise _reject(_UNREPRESENTABLE, "execution_provenance.variant must be a string")
+    _validate_applicability(mapping["applicability"])
+
     # Every value must be canonical JSON (no float / set / bytes / arbitrary object).
-    # A non-canonical value is an unrepresentable-subject rejection, never repr().
     try:
-        canonical_json_bytes(projection)
+        canonical_json_bytes(mapping)
     except CanonicalJsonError as exc:
-        raise UnrepresentableSubjectError(
-            ExecutionSubjectRejectionCode.EXECUTION_SUBJECT_UNREPRESENTABLE_PROJECTION,
-            f"closed_executable_operation is not canonical JSON: {exc}",
+        raise _reject(
+            _UNREPRESENTABLE, f"closed_executable_operation is not canonical JSON: {exc}"
         ) from exc
+    return mapping
 
 
-def _resolved_target_address(projection: JsonValue) -> dict[str, JsonValue]:
-    # Runs only after ``_validate_closed_operation`` proved the closed shape, so the
-    # nested mappings are present; narrow explicitly for the type checker.
-    projection_map = cast("dict[str, JsonValue]", projection)
-    resolved_target = projection_map["resolved_target"]
-    if not isinstance(resolved_target, dict):
-        raise UnrepresentableSubjectError(
-            ExecutionSubjectRejectionCode.CANDIDATE_TARGET_ADDRESS_UNREPRESENTABLE,
-            "resolved_target must be a mapping",
-        )
-    address = cast("dict[str, JsonValue]", resolved_target)["address"]
-    if not isinstance(address, dict):
-        raise UnrepresentableSubjectError(
-            ExecutionSubjectRejectionCode.CANDIDATE_TARGET_ADDRESS_UNREPRESENTABLE,
-            "resolved_target.address is required and must be a closed address projection",
-        )
-    return cast("dict[str, JsonValue]", address)
+def _address_is_plain_representable(address: JsonValue) -> bool:
+    """Whether a projected address is a bare ``(kind, label)`` path (v1-claim-representable)."""
+
+    mapping = cast("dict[str, JsonValue]", address)
+    special = mapping.get("special")
+    if special not in (None, ""):  # FacetKind.NONE projects to "" (no facet)
+        return False
+    if mapping.get("ordinals"):
+        return False
+    if mapping.get("root") is not None:
+        return False
+    return True
 
 
 @dataclass(frozen=True, slots=True)
 class ExecutionSubjectMember:
     """One executable operation bound into the subject.
 
-    The scalar identity fields (candidate/claim ids, materiality commitment,
-    time scope, jurisdiction, branch, regime, target region, expected paths) are
-    sourced FROM ``candidate_claim`` — recomputing its id — so a member cannot
-    commit a scalar that diverges from its claim. ``resolver_binding_id`` is the
-    id an adapter recomputes from the existing `ResolverBinding` carrier.
+    The scalar identity fields are sourced FROM ``candidate_claim`` (recomputing its
+    id) AND the executable projection is proved to denote that claim, so a member can
+    neither commit a scalar that diverges from its claim nor bind an operation the
+    claim does not represent. The closed projection is deep-frozen so it cannot be
+    mutated after the leaf is computed.
     """
 
     member_ordinal: int
@@ -294,46 +490,128 @@ class ExecutionSubjectMember:
             "resolver_binding_id",
             _normalize_required(self.resolver_binding_id, "resolver_binding_id"),
         )
-        _validate_closed_operation(self.closed_executable_operation)
-        self._check_candidate_target_representable()
+        validated = _validate_closed_operation(self.closed_executable_operation)
+        # Deep-freeze a private copy so neither the caller's original reference nor
+        # ``self.closed_executable_operation`` can be mutated after the leaf commits.
+        frozen = freeze_mapping(validated)
+        object.__setattr__(self, "closed_executable_operation", frozen)
+        self._check_addresses_representable(frozen)
+        self._check_claim_denoted(frozen)
         object.__setattr__(
             self,
             "member_leaf_hash",
             leaf_hash(_DOMAIN_EXECUTION_SUBJECT_MEMBER, self._identity_body()),
         )
 
-    def _check_candidate_target_representable(self) -> None:
-        """Enforce sol §4's conservative consequence.
+    def _check_addresses_representable(self, projection: dict[str, JsonValue]) -> None:
+        """sol §4 / HIGH 4: EVERY populated executable address lane must be a plain path.
 
-        `CandidateClaim` v1 target is only a ``(kind, label)`` path tuple. If the
-        actual executable address carries a facet (``special``), an ordinal
-        disambiguator, or a non-body compartment ``root``, the path-tuple claim
-        under-specifies what executes → reject rather than mint an execution
-        subject on an address the claim cannot faithfully represent.
+        `CandidateClaim` v1 target is only a ``(kind, label)`` path tuple; a facet,
+        ordinal, or compartment root on any lane the claim/migration must cover is
+        unrepresentable. Facet/leaf routing mirrors must equal the canonical address.
         """
 
-        address = _resolved_target_address(self.closed_executable_operation)
-        special = address.get("special")
-        ordinals = address.get("ordinals")
-        root = address.get("root")
-        # FacetKind.NONE projects to "" (no facet); a real facet is a non-empty value.
-        if special not in (None, ""):
-            raise UnrepresentableSubjectError(
-                ExecutionSubjectRejectionCode.CANDIDATE_TARGET_ADDRESS_UNREPRESENTABLE,
-                f"executable target carries facet {special!r}; CandidateClaim v1 target "
-                "is a path tuple and cannot represent a facet target",
+        target = cast("dict[str, JsonValue]", projection["resolved_target"])
+        target_address = target["address"]
+        if not _address_is_plain_representable(target_address):
+            raise _reject(
+                _UNREPRESENTABLE_ADDRESS,
+                "resolved_target.address carries a facet/ordinal/compartment root; "
+                "CandidateClaim v1 target is a path tuple and cannot represent it",
             )
-        if ordinals:
-            raise UnrepresentableSubjectError(
-                ExecutionSubjectRejectionCode.CANDIDATE_TARGET_ADDRESS_UNREPRESENTABLE,
-                f"executable target carries ordinals {ordinals!r}; CandidateClaim v1 "
-                "target cannot represent ordinal disambiguation",
+        if target["effective_special_mode"] is not None:
+            raise _reject(
+                _UNREPRESENTABLE_ADDRESS,
+                "resolved_target.effective_special_mode is a facet execution mode the "
+                "path-tuple CandidateClaim v1 cannot own",
             )
-        if root is not None:
-            raise UnrepresentableSubjectError(
-                ExecutionSubjectRejectionCode.CANDIDATE_TARGET_ADDRESS_UNREPRESENTABLE,
-                f"executable target lives in compartment root {root!r}; CandidateClaim v1 "
-                "target cannot represent a non-body compartment",
+        # Facet/leaf routing mirrors must agree with the canonical target address.
+        routing = cast("dict[str, JsonValue]", projection["routing_intent"])
+        address_map = cast("dict[str, JsonValue]", target_address)
+        path = cast("list[JsonValue]", address_map["path"])
+        leaf_kind = cast("list[JsonValue]", path[-1])[0]
+        if routing["target_facet"] not in (None, ""):
+            raise _reject(
+                _UNREPRESENTABLE_ADDRESS,
+                "routing_intent.target_facet names a facet target the v1 claim cannot represent",
+            )
+        if routing["target_leaf_kind"] not in (None, leaf_kind):
+            raise _reject(
+                _CLAIM_MISMATCH,
+                f"routing_intent.target_leaf_kind {routing['target_leaf_kind']!r} != "
+                f"canonical target leaf kind {leaf_kind!r}",
+            )
+        # Relocation + relabel/move lanes: any populated address must be plain too.
+        relocation = cast("dict[str, JsonValue]", projection["resolved_relocation"])
+        lanes: list[tuple[str, JsonValue]] = [
+            ("resolved_relocation.destination_address", relocation["destination_address"]),
+            ("resolved_relocation.move_destination", relocation["move_destination"]),
+        ]
+        for lane in _ROUTING_ADDRESS_LANES:
+            lanes.append((f"routing_intent.{lane}", routing[lane]))
+        for lane_name, lane_address in lanes:
+            if lane_address is None:
+                continue
+            if not _address_is_plain_representable(lane_address):
+                raise _reject(
+                    _UNREPRESENTABLE_ADDRESS,
+                    f"{lane_name} carries a facet/ordinal/compartment root the v1 claim "
+                    "cannot represent",
+                )
+
+    def _check_claim_denoted(self, projection: dict[str, JsonValue]) -> None:
+        """sol HIGH 3: prove the executable projection DENOTES the bound claim."""
+
+        claim = self.candidate_claim
+        # Claim self-consistency: the stored id equals a live recompute of its body.
+        if claim.recompute_id() != claim.candidate_claim_id:
+            raise _reject(_CLAIM_MISMATCH, "candidate_claim id is not internally consistent")
+
+        # Plain target path equality. The frozen projection stores the path as a
+        # tuple-of-tuples; normalize both sides so the comparison is form-agnostic.
+        target_address = cast(
+            "dict[str, JsonValue]", cast("dict[str, JsonValue]", projection["resolved_target"])["address"]
+        )
+        projected_path = tuple(
+            tuple(cast("list[JsonValue]", pair))
+            for pair in cast("list[JsonValue]", target_address["path"])
+        )
+        claim_path = tuple((kind, label) for kind, label in claim.target_address)
+        if projected_path != claim_path:
+            raise _reject(
+                _CLAIM_MISMATCH,
+                f"resolved_target.address.path {projected_path} != "
+                f"claim.target_address {claim_path}",
+            )
+
+        # Action family == normalized routing kind.
+        routing = cast("dict[str, JsonValue]", projection["routing_intent"])
+        routing_family = _require_str(routing["kind"], "routing_intent.kind").strip().lower()
+        if claim.action_family.strip().lower() != routing_family:
+            raise _reject(
+                _CLAIM_MISMATCH,
+                f"claim.action_family {claim.action_family!r} != routing kind {routing['kind']!r}",
+            )
+
+        # Payload materiality kind + commitment recomputed from the elaborated bundle.
+        bundle = cast("dict[str, JsonValue]", projection["elaboration_bundle"])
+        if claim.payload_materiality_kind.value != bundle["payload_materiality_kind"]:
+            raise _reject(
+                _CLAIM_MISMATCH,
+                f"claim.payload_materiality_kind {claim.payload_materiality_kind.value!r} != "
+                f"elaboration_bundle kind {bundle['payload_materiality_kind']!r}",
+            )
+        if claim.payload_materiality_commitment != elaborated_payload_commitment(bundle):
+            raise _reject(
+                _CLAIM_MISMATCH,
+                "claim.payload_materiality_commitment does not match the elaborated payload bundle",
+            )
+
+        # Extent commitment recomputed from the applicability projection.
+        if claim.extent_commitment != applicability_extent_commitment(projection["applicability"]):
+            raise _reject(
+                _CLAIM_MISMATCH,
+                "claim.extent_commitment does not match the applicability projection",
             )
 
     def _identity_body(self) -> dict[str, JsonValue]:
@@ -362,7 +640,7 @@ class ExecutionSubjectMember:
         }
 
     def recompute_leaf_hash(self) -> str:
-        """Recompute the member leaf live (catches nested in-place tamper)."""
+        """Recompute the member leaf live (defence in depth against nested tamper)."""
 
         return leaf_hash(_DOMAIN_EXECUTION_SUBJECT_MEMBER, self._identity_body())
 
@@ -374,9 +652,10 @@ class ExecutionSubjectMember:
 class ExecutionSubjectDescriptor:
     """Closed commitment to the exact operation(s) a permit may execute.
 
-    EVIDENCE ONLY — authorizes nothing. Identity recomputes live on
-    ``recompute_root()`` so a nested tamper of a member's closed projection is
-    caught rather than trusting a stale cached root.
+    EVIDENCE ONLY — authorizes nothing. The member root is built from a LIVE
+    recompute of every member leaf (rejecting any cached/live mismatch), and
+    ``recompute_root()`` rebuilds it again, so no member→descriptor tamper window
+    exists and a consumer can detect a stale cached root.
     """
 
     kind: SubjectKind
@@ -393,6 +672,13 @@ class ExecutionSubjectDescriptor:
         for index, member in enumerate(members):
             if not isinstance(member, ExecutionSubjectMember):
                 raise TypeError(f"members[{index}] must be an ExecutionSubjectMember")
+            # Reject a member whose cached leaf disagrees with a live recompute (a
+            # projection mutated between member and descriptor construction).
+            if member.recompute_leaf_hash() != member.member_leaf_hash:
+                raise UnrepresentableSubjectError(
+                    _UNREPRESENTABLE,
+                    f"members[{index}] cached member_leaf_hash disagrees with live recompute",
+                )
         ordinals = [member.member_ordinal for member in members]
         if sorted(ordinals) != list(range(len(members))):
             raise ValueError(
@@ -413,22 +699,17 @@ class ExecutionSubjectDescriptor:
             if not group_id:
                 raise ValueError("an ATOMIC_GROUP subject must carry an atomic_group_id")
             object.__setattr__(
-                self,
-                "atomic_group_id",
-                _normalize_required(group_id, "atomic_group_id"),
+                self, "atomic_group_id", _normalize_required(group_id, "atomic_group_id")
             )
-        object.__setattr__(
-            self,
-            "member_root",
-            seq_root(
-                _DOMAIN_EXECUTION_SUBJECT_MEMBER,
-                [member.member_leaf_hash for member in ordered],
-            ),
+        member_root = seq_root(
+            _DOMAIN_EXECUTION_SUBJECT_MEMBER,
+            [member.recompute_leaf_hash() for member in ordered],
         )
+        object.__setattr__(self, "member_root", member_root)
         object.__setattr__(
             self,
             "execution_subject_root",
-            leaf_hash(_DOMAIN_EXECUTION_SUBJECT, self._identity_body(self.member_root)),
+            leaf_hash(_DOMAIN_EXECUTION_SUBJECT, self._identity_body(member_root)),
         )
 
     def _identity_body(self, member_root: str) -> dict[str, JsonValue]:
@@ -444,13 +725,7 @@ class ExecutionSubjectDescriptor:
         }
 
     def recompute_root(self) -> str:
-        """Recompute the subject root live, rebuilding every member leaf.
-
-        A nested in-place tamper of a member's ``closed_executable_operation``
-        changes the recomputed member leaf → the recomputed ``member_root`` → the
-        recomputed subject root, so a caller comparing this against the stored
-        ``execution_subject_root`` detects the tamper.
-        """
+        """Recompute the subject root live, rebuilding every member leaf."""
 
         member_root = seq_root(
             _DOMAIN_EXECUTION_SUBJECT_MEMBER,

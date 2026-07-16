@@ -11,9 +11,11 @@ from .execution_subject import (
     ExecutionSubjectRejectionCode,
     SubjectKind,
     UnrepresentableSubjectError,
+    applicability_extent_commitment,
     closed_address_projection,
     closed_ir_projection,
     closed_scope_predicate_projection,
+    elaborated_payload_commitment,
 )
 from .hashing import (
     SCHEMA_ADJUDICATION_DECISION,
@@ -99,9 +101,11 @@ __all__ = [
     "ExecutionSubjectRejectionCode",
     "SubjectKind",
     "UnrepresentableSubjectError",
+    "applicability_extent_commitment",
     "closed_address_projection",
     "closed_ir_projection",
     "closed_scope_predicate_projection",
+    "elaborated_payload_commitment",
     "CandidateClaim",
     "AuthorizationAssessment",
     "DryRunTransitionProof",
