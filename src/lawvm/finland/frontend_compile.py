@@ -74,6 +74,11 @@ from lawvm.finland.johtolause import (
     extract_legal_ops_from_parse_result as extract_johtolause_legal_ops_from_parse_result,
     parse_clause as parse_johtolause_clause,
 )
+from lawvm.finland.johtolause.totality import (
+    PARSE_TOTALITY_OFF,
+    PARSE_TOTALITY_SAMPLED,
+    ParseTotalityPolicy,
+)
 from lawvm.finland.johtolause_supplements import (
     _tag_explicit_item_shift_after_repeal_hints,
     _tag_numbered_table_target_clause_ops,
@@ -702,7 +707,14 @@ def _restore_heading_facet_for_mixed_scope_section_replaces(
 
 _CITED_SCOPE_CACHE_MAX = 4096
 _CITED_EFFECTIVE_DATE_CACHE_MAX = 4096
-_CitedScopeCacheKey = tuple[str, str, int]
+@dataclass(frozen=True, slots=True)
+class _CitedScopeCacheKey:
+    parent_id: str
+    cited_id: str
+    master_identity: int
+    parse_totality_policy_key: str
+
+
 _CitedScopeMap = dict[str, tuple[str | None, str | None]]
 _cited_scope_cache: OrderedDict[_CitedScopeCacheKey, _CitedScopeMap] = OrderedDict()
 _cited_effective_date_cache: OrderedDict[str, str | None] = OrderedDict()
@@ -769,6 +781,7 @@ def _cached_cited_parse_result(
     cited_id: str,
     parse_statute_id: str,
     normalized_johto: str,
+    parse_totality_policy: ParseTotalityPolicy = PARSE_TOTALITY_OFF,
 ) -> "ClauseParseResult":
     """Return a bounded parse result for cited-statute scope compilation.
 
@@ -776,7 +789,11 @@ def _cached_cited_parse_result(
     master tree; this cache only avoids re-tokenizing/re-parsing the same cited
     johtolause text with the same diagnostic statute id.
     """
-    return parse_johtolause_clause(normalized_johto, statute_id=parse_statute_id)
+    return _parse_clause_for_frontend_compile(
+        normalized_johto,
+        statute_id=parse_statute_id,
+        parse_totality_policy=parse_totality_policy,
+    )
 
 
 def _compiled_cited_section_scopes(
@@ -785,10 +802,16 @@ def _compiled_cited_section_scopes(
     amendment_id: str,
     parent_id: str,
     master: "ReplayState",
+    parse_totality_policy: ParseTotalityPolicy = PARSE_TOTALITY_OFF,
 ) -> dict[str, tuple[str | None, str | None]]:
     if not cited_id or cited_id == amendment_id:
         return {}
-    cache_key = (parent_id, cited_id, id(master.ir))
+    cache_key = _CitedScopeCacheKey(
+        parent_id=parent_id,
+        cited_id=cited_id,
+        master_identity=id(master.ir),
+        parse_totality_policy_key=parse_totality_policy.cache_key_fragment(),
+    )
     cached = _cited_scope_cache.get(cache_key)
     if cached is not None:
         _cited_scope_cache.move_to_end(cache_key)
@@ -807,6 +830,7 @@ def _compiled_cited_section_scopes(
         cited_id,
         parent_id or cited_id,
         cited_johto,
+        parse_totality_policy,
     )
     cited_phase = normalize_and_compile_ops(
         johto=cited_johto,
@@ -819,6 +843,7 @@ def _compiled_cited_section_scopes(
         parent_id=parent_id,
         strict_profile=None,
         parse_result=cited_parse_result,
+        parse_totality_policy=parse_totality_policy,
     )
     section_scopes: dict[str, tuple[str | None, str | None]] = {}
     for cited_op in cited_phase.output:
@@ -853,6 +878,7 @@ def _cited_repealed_section_scope_for_replacement(
     amendment_id: str,
     parent_id: str,
     master: "ReplayState",
+    parse_totality_policy: ParseTotalityPolicy = PARSE_TOTALITY_OFF,
 ) -> tuple[str | None, str | None] | None:
     normalized = _normalize_fi_parse_text(johto)
     if not normalized or "kumot" not in normalized or "tilalle" not in normalized:
@@ -873,6 +899,7 @@ def _cited_repealed_section_scope_for_replacement(
             amendment_id=amendment_id,
             parent_id=parent_id,
             master=master,
+            parse_totality_policy=parse_totality_policy,
         ).get(section_norm)
         if scoped_target is not None and scoped_target[1] is not None:
             return scoped_target
@@ -885,6 +912,7 @@ def _lift_explicit_scopes_from_cited_version_ops(
     master: "ReplayState",
     amendment_id: str,
     parent_id: str,
+    parse_totality_policy: ParseTotalityPolicy = PARSE_TOTALITY_OFF,
 ) -> List[AmendmentOp]:
     """Lift explicit chapter/part scope from cited amendment-owned section ops.
 
@@ -910,6 +938,7 @@ def _lift_explicit_scopes_from_cited_version_ops(
             amendment_id=amendment_id,
             parent_id=parent_id,
             master=master,
+            parse_totality_policy=parse_totality_policy,
         )
         if cited_scopes:
             cited_scope_map[cited_id] = cited_scopes
@@ -1732,6 +1761,7 @@ def _infer_flat_reinstated_section_scope_from_base(
     amendment_id: str,
     parent_id: str,
     source_model: "AmendmentSourceModel | None" = None,
+    parse_totality_policy: ParseTotalityPolicy = PARSE_TOTALITY_OFF,
 ) -> tuple[str | None, str] | None:
     """Infer scope for source-body insertion of a new section replacing a repealed one.
 
@@ -1796,6 +1826,7 @@ def _infer_flat_reinstated_section_scope_from_base(
         amendment_id=amendment_id,
         parent_id=parent_id,
         master=master,
+        parse_totality_policy=parse_totality_policy,
     )
     if cited_scope is not None:
         cited_part, cited_chapter = cited_scope
@@ -2829,6 +2860,7 @@ def _enrich_ops_from_amendment_tree(
     parent_id: str = "",
     metadata: _AmendmentTreeMetadata | None = None,
     source_model: "AmendmentSourceModel | None" = None,
+    parse_totality_policy: ParseTotalityPolicy = PARSE_TOTALITY_OFF,
 ) -> List[AmendmentOp]:
     """Stamp source-statute metadata (date, title, expiry) onto every op.
 
@@ -2959,6 +2991,7 @@ def _enrich_ops_from_amendment_tree(
                     amendment_id=amendment_id,
                     parent_id=parent_id,
                     source_model=source_model,
+                    parse_totality_policy=parse_totality_policy,
                 )
                 if reinstated_scope is not None:
                     inferred_part, inferred_chapter = reinstated_scope
@@ -4353,6 +4386,46 @@ def _act_wide_body_section_replace_findings(
 # ---------------------------------------------------------------------------
 
 
+
+def _resolve_frontend_parse_totality_policy(
+    *,
+    parse_result: "ClauseParseResult | None",
+    requested_policy: ParseTotalityPolicy | None,
+) -> ParseTotalityPolicy:
+    if requested_policy is None:
+        if parse_result is not None:
+            return parse_result.parse_totality_policy
+        return PARSE_TOTALITY_SAMPLED
+    if not isinstance(requested_policy, ParseTotalityPolicy):
+        raise TypeError("parse_totality_policy must be ParseTotalityPolicy")
+    if (
+        parse_result is not None
+        and parse_result.parse_totality_policy != requested_policy
+    ):
+        raise ValueError(
+            "precomputed parse_result totality policy does not match "
+            "parse_totality_policy"
+        )
+    return requested_policy
+
+
+def _parse_clause_for_frontend_compile(
+    text: str,
+    *,
+    statute_id: str,
+    parse_totality_policy: ParseTotalityPolicy,
+) -> "ClauseParseResult":
+    """Production parse ingress with an explicit cache-visible policy."""
+
+    if not isinstance(parse_totality_policy, ParseTotalityPolicy):
+        raise TypeError("parse_totality_policy must be ParseTotalityPolicy")
+    return parse_johtolause_clause(
+        text,
+        statute_id=statute_id,
+        totality_policy=parse_totality_policy,
+    )
+
+
 def normalize_and_compile_ops(
     johto: str,
     muutos_tree: "etree._Element",
@@ -4367,6 +4440,7 @@ def normalize_and_compile_ops(
     base_ir: IRNode | None = None,
     amendment_metadata: _AmendmentTreeMetadata | None = None,
     source_model: "AmendmentSourceModel | None" = None,
+    parse_totality_policy: ParseTotalityPolicy | None = None,
 ) -> "PhaseResult[List[AmendmentOp]]":
     """Normalize PEG output and compile to AmendmentOps.
 
@@ -4398,6 +4472,10 @@ def normalize_and_compile_ops(
     """
     from lawvm.core.phase_result import Finding, PhaseResult
 
+    resolved_parse_totality_policy = _resolve_frontend_parse_totality_policy(
+        parse_result=parse_result,
+        requested_policy=parse_totality_policy,
+    )
     frontend_findings_out: List[Finding] = []
 
     def _strict_rejected_op_findings(candidate_ops: List[AmendmentOp], *, source: str) -> List[Finding]:
@@ -4483,7 +4561,11 @@ def normalize_and_compile_ops(
     _ingress_lowering_diagnostics: List[ClauseAstLoweringDiagnostic] = []
     if used_preamble_body_fallback:
         if parse_result_local is None:
-            parse_result_local = parse_johtolause_clause(johto, statute_id=parent_id or amendment_id)
+            parse_result_local = _parse_clause_for_frontend_compile(
+                johto,
+                statute_id=parent_id or amendment_id,
+                parse_totality_policy=resolved_parse_totality_policy,
+            )
         prechecked_legal_ops = extract_johtolause_legal_ops_from_parse_result(
             parse_result_local, diagnostics_out=_ingress_lowering_diagnostics
         )
@@ -4497,7 +4579,11 @@ def normalize_and_compile_ops(
     legal_ops: List[LegalOperation] = []
     if not peg_skip_for_sec1_repeal_list:
         if parse_result_local is None:
-            parse_result_local = parse_johtolause_clause(johto, statute_id=parent_id or amendment_id)
+            parse_result_local = _parse_clause_for_frontend_compile(
+                johto,
+                statute_id=parent_id or amendment_id,
+                parse_totality_policy=resolved_parse_totality_policy,
+            )
         if prechecked_legal_ops is not None:
             legal_ops = prechecked_legal_ops
         else:
@@ -4606,6 +4692,7 @@ def normalize_and_compile_ops(
             master=master,
             amendment_id=amendment_id,
             parent_id=parent_id,
+            parse_totality_policy=resolved_parse_totality_policy,
         )
         ops = _supplement_missing_repeals_after_item_shift_clause(ops, johto)
         ops = _supplement_named_table_row_mixed_clause_ops(ops, johto)
@@ -4679,6 +4766,7 @@ def normalize_and_compile_ops(
         parent_id=parent_id or "",
         metadata=tree_metadata,
         source_model=source_model,
+        parse_totality_policy=resolved_parse_totality_policy,
     )
     ops = _retarget_letter_suffix_inserts_from_same_amendment_stem_scope(
         ops,
@@ -4815,6 +4903,7 @@ def normalize_and_compile_ops(
             parent_id=parent_id or "",
             metadata=tree_metadata,
             source_model=source_model,
+            parse_totality_policy=resolved_parse_totality_policy,
         )
         fallback_plain_insert_count = sum(
             1
@@ -4932,6 +5021,7 @@ def normalize_and_compile_ops(
                     parent_id=parent_id or "",
                     metadata=tree_metadata,
                     source_model=source_model,
+                    parse_totality_policy=resolved_parse_totality_policy,
                 )
                 for op in ops:
                     # M2: stamp the recognizer directly (replaces the deleted
@@ -4982,6 +5072,7 @@ def normalize_and_compile_ops(
                     parent_id=parent_id or "",
                     metadata=tree_metadata,
                     source_model=source_model,
+                    parse_totality_policy=resolved_parse_totality_policy,
                 )
                 for op in ops:
                     op._from_fallback = True
@@ -5027,6 +5118,7 @@ def normalize_and_compile_ops(
                     parent_id=parent_id or "",
                     metadata=tree_metadata,
                     source_model=source_model,
+                    parse_totality_policy=resolved_parse_totality_policy,
                 )
                 for op in ops:
                     op._from_fallback = True
@@ -5076,6 +5168,7 @@ def normalize_and_compile_ops(
                     parent_id=parent_id or "",
                     metadata=tree_metadata,
                     source_model=source_model,
+                    parse_totality_policy=resolved_parse_totality_policy,
                 )
                 for op in ops:
                     op._from_fallback = True
@@ -5121,6 +5214,7 @@ def normalize_and_compile_ops(
                     parent_id=parent_id or "",
                     metadata=tree_metadata,
                     source_model=source_model,
+                    parse_totality_policy=resolved_parse_totality_policy,
                 )
                 for op in ops:
                     op._from_fallback = True
@@ -5175,6 +5269,7 @@ def normalize_and_compile_ops(
                     parent_id=parent_id or "",
                     metadata=tree_metadata,
                     source_model=source_model,
+                    parse_totality_policy=resolved_parse_totality_policy,
                 )
                 for op in ops:
                     op._from_fallback = True
@@ -5222,6 +5317,7 @@ def normalize_and_compile_ops(
                 amendment_id=amendment_id,
                 parent_id=parent_id,
                 source_model=source_model,
+                parse_totality_policy=resolved_parse_totality_policy,
             )
             if reinstated_scope is None:
                 reinstated_scope_ops.append(op)
@@ -5380,6 +5476,7 @@ def normalize_and_compile_ops_staged(
     base_ir: IRNode | None = None,
     amendment_metadata: "_AmendmentTreeMetadata | None" = None,
     source_model: "AmendmentSourceModel | None" = None,
+    parse_totality_policy: ParseTotalityPolicy | None = None,
 ) -> "StageResult[List[AmendmentOp]]":
     """StageResult-carried form of :func:`normalize_and_compile_ops` (WAIST #6).
 
@@ -5402,6 +5499,7 @@ def normalize_and_compile_ops_staged(
         base_ir=base_ir,
         amendment_metadata=amendment_metadata,
         source_model=source_model,
+        parse_totality_policy=parse_totality_policy,
     )
     return phase_result_to_canonical_op_stage(phase_result)
 

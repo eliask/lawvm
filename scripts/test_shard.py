@@ -733,6 +733,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         # SourceWitnessSet..ExecutionPermit content-addressing, four-root permit, and
         # the §9 negative matrix (claim A can't gate B, no valid permit without a verifier).
         "test_promotion_carriers.py",
+        "test_parse_totality_policy.py",
         "test_frozen_slots_discipline.py",
         "test_strict_profile_registry.py",
     ),

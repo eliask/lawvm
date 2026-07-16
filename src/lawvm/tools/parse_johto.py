@@ -10,7 +10,50 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
+from collections.abc import Mapping
 from typing import Any
+
+from lawvm.finland.johtolause.totality import (
+    PARSE_TOTALITY_FULL,
+    PARSE_TOTALITY_OFF,
+    ParseTotalityMode,
+    ParseTotalityPolicy,
+)
+
+
+def _parse_totality_policy_from_cli_environment(
+    environ: Mapping[str, str],
+) -> ParseTotalityPolicy:
+    """Map legacy CLI environment controls to one typed policy.
+
+    Parser/core modules never read these variables. Unset means the production
+    sampled mode; ``always`` remains a CLI-only compatibility spelling for FULL.
+    """
+
+    raw_mode = str(environ.get("LAWVM_PARSE_TOTALITY", "") or "").strip().lower()
+    if raw_mode in {"0", "off", "false", "no"}:
+        return PARSE_TOTALITY_OFF
+    if raw_mode in {"1", "on", "true", "yes", "always", "full"}:
+        return PARSE_TOTALITY_FULL
+    if raw_mode not in {"", "sampled"}:
+        raise ValueError(
+            "LAWVM_PARSE_TOTALITY must be off, sampled, or full "
+            "(legacy true/always maps to full)"
+        )
+    raw_rate = str(
+        environ.get("LAWVM_PARSE_TOTALITY_SAMPLE_RATE", "64") or "64"
+    ).strip()
+    try:
+        sample_rate = int(raw_rate)
+    except ValueError as exc:
+        raise ValueError(
+            "LAWVM_PARSE_TOTALITY_SAMPLE_RATE must be a positive integer"
+        ) from exc
+    return ParseTotalityPolicy(
+        mode=ParseTotalityMode.SAMPLED,
+        sample_rate=sample_rate,
+    )
 
 
 def main(args: argparse.Namespace) -> None:
@@ -19,7 +62,12 @@ def main(args: argparse.Namespace) -> None:
     text: str = args.text
     statute_id: str = args.statute
 
-    result = parse_clause(text, statute_id=statute_id)
+    totality_policy = _parse_totality_policy_from_cli_environment(os.environ)
+    result = parse_clause(
+        text,
+        statute_id=statute_id,
+        totality_policy=totality_policy,
+    )
 
     if args.json:
         ops_data: list[dict[str, Any]] = []
@@ -45,6 +93,11 @@ def main(args: argparse.Namespace) -> None:
             "parsed_ops": ops_data,
             "diagnostics": result.diagnostics,
             "parse_error": result.parse_error,
+            "parse_totality": (
+                result.parse_totality_coverage.to_detail()
+                if result.parse_totality_coverage is not None
+                else None
+            ),
         }
         print(json.dumps(output, indent=2, default=str))
         return

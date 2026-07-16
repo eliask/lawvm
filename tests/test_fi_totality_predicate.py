@@ -1,7 +1,7 @@
 """Regression pins for the raw-tape no-silent-drop totality predicate (#37).
 
 The predicate is warn-only telemetry: it flags uncovered, non-benign operative
-labels as candidate silent drops, and (under LAWVM_PARSE_TOTALITY) surfaces them
+labels as candidate silent drops, and (under a typed ParseTotalityPolicy) surfaces them
 as `silent_drop` residuals on the parse result. It never raises and never changes
 a parse.
 
@@ -316,60 +316,31 @@ def test_parse_clause_totality_off_no_silent_drop() -> None:
     assert silent == []
 
 
-def test_totality_policy_resolution_and_sampling(monkeypatch) -> None:
-    """Production default = sampled (guard live); env flag overrides to always/off."""
+def test_totality_policy_modes_and_sampling() -> None:
+    """Typed core policy has only off/sampled/full and deterministic sampling."""
     from lawvm.finland.johtolause.totality import (
-        TotalityPolicy,
-        resolve_totality_policy,
+        ParseTotalityMode,
+        ParseTotalityPolicy,
     )
 
-    monkeypatch.delenv("LAWVM_PARSE_TOTALITY", raising=False)
-    assert resolve_totality_policy().mode == "sampled"
-
-    monkeypatch.setenv("LAWVM_PARSE_TOTALITY", "1")
-    assert resolve_totality_policy().mode == "always"
-
-    monkeypatch.setenv("LAWVM_PARSE_TOTALITY", "off")
-    assert resolve_totality_policy().mode == "off"
-    monkeypatch.setenv("LAWVM_PARSE_TOTALITY", "0")
-    assert resolve_totality_policy().mode == "off"
-
-    # Sampling is deterministic in the text and selects roughly 1/rate of inputs.
-    p = TotalityPolicy(mode="sampled", sample_rate=8)
+    p = ParseTotalityPolicy(mode=ParseTotalityMode.SAMPLED, sample_rate=8)
     texts = [f"Muutetaan {i} § ja korvataan taulukko sekä {i + 1} §" for i in range(400)]
     decisions = [p.should_check(t) for t in texts]
-    # Same text → same decision (reproducible / cache-safe).
     assert all(p.should_check(t) == d for t, d in zip(texts, decisions, strict=True))
-    n_checked = sum(decisions)
-    # Roughly 1/8 of 400 ≈ 50; allow wide bounds (hash bucketing variance).
-    assert 10 < n_checked < 120, n_checked
+    assert 10 < sum(decisions) < 120
+    assert ParseTotalityPolicy(mode=ParseTotalityMode.OFF).mode.value == "off"
+    assert ParseTotalityPolicy(mode=ParseTotalityMode.FULL).mode.value == "full"
 
 
-def test_parse_clause_sampled_default_can_reach_guard() -> None:
-    """The PRODUCTION default (no policy passed, env unset) reaches the guard.
-
-    Proves the no-silent-drop guard is LIVE on the default path: find a known
-    drop-clause that the sampled policy selects, parse it with NO policy arg, and
-    assert the silent_drop residual fires — i.e. the guard fired from the live
-    parse_clause entrypoint without any opt-in env flag.
-    """
-    import os
-
+def test_parse_clause_explicit_sampled_policy_can_reach_guard() -> None:
     from lawvm.finland.johtolause.api import parse_clause
-    from lawvm.finland.johtolause.totality import resolve_totality_policy
+    from lawvm.finland.johtolause.totality import (
+        ParseTotalityMode,
+        ParseTotalityPolicy,
+    )
 
-    # Sanity: ambient policy is sampled when the env flag is unset.
-    if os.environ.get("LAWVM_PARSE_TOTALITY"):
-        import pytest
-
-        pytest.skip("ambient LAWVM_PARSE_TOTALITY set; sampled-default not active")
-    policy = resolve_totality_policy()
-    assert policy.mode == "sampled"
-
-    base = _johtolause("1967/484")  # a known drop-bearing clause
-    # The exact base text may not land in the sampled bucket; append benign
-    # whitespace until it does (whitespace does not change the parse result, only
-    # the hash bucket). This deterministically constructs an in-sample drop clause.
+    policy = ParseTotalityPolicy(mode=ParseTotalityMode.SAMPLED, sample_rate=64)
+    base = _johtolause("1967/484")
     text = base
     for pad in range(2048):
         if policy.should_check(text):
@@ -377,24 +348,26 @@ def test_parse_clause_sampled_default_can_reach_guard() -> None:
         text = base + (" " * (pad + 1))
     assert policy.should_check(text), "could not find an in-sample variant"
 
-    result = parse_clause(text)  # NO totality_policy arg → ambient sampled policy
+    result = parse_clause(text, totality_policy=policy)
     silent = [r for r in result.residuals if r.get("kind") == "silent_drop"]
-    assert silent, "sampled default path failed to fire the no-silent-drop guard"
+    assert silent, "explicit sampled policy failed to fire the no-silent-drop guard"
+    assert result.parse_totality_coverage is not None
+    assert result.parse_totality_coverage.checked
 
 
 # --- production fire-drill: guard reaches the live compile lane -------------------
 
 
-def test_silent_drop_guard_fires_through_production_compile_lane(monkeypatch) -> None:
+def test_silent_drop_guard_fires_through_production_compile_lane() -> None:
     """Drive a KNOWN token-drop through the production compile lane (not just
     parse_clause) and assert the silent_drop finding reaches the frontend
     PhaseResult ledger.
 
     This is the guard-liveness proof for rank 8: ``normalize_and_compile_ops`` is
-    the production frontend builder; it calls ``parse_clause`` internally under the
-    ambient totality policy and conserves its findings into ``frontend_findings_out``
-    (the consumer-visible PhaseResult ledger). With ``LAWVM_PARSE_TOTALITY`` forced
-    to the always-policy, a real annotation-hidden drop (1967/484) must surface a
+    the production frontend builder; it carries an explicit sampled policy into
+    ``parse_clause`` and conserves its findings into ``frontend_findings_out`` (the
+    consumer-visible PhaseResult ledger). With a sample rate of one, a real
+    annotation-hidden drop (1967/484) must surface a
     ``fi-johtolause-residuals-present`` finding whose ``residual_kinds`` include
     ``silent_drop`` — proving the no-silent-drop detector is reachable from the live
     compile/replay lane, not only from an opt-in unit call.
@@ -407,9 +380,15 @@ def test_silent_drop_guard_fires_through_production_compile_lane(monkeypatch) ->
     from lawvm.finland.helpers import _fi_label_postprocessor
     from lawvm.finland.statute import ReplayState, StatuteContext
 
-    # Force the always-policy so the deterministic drill always exercises the guard
-    # (the production DEFAULT is sampled; this drill must fire every run).
-    monkeypatch.setenv("LAWVM_PARSE_TOTALITY", "1")
+    from lawvm.finland.johtolause.totality import (
+        ParseTotalityMode,
+        ParseTotalityPolicy,
+    )
+
+    sampled_every_clause = ParseTotalityPolicy(
+        mode=ParseTotalityMode.SAMPLED,
+        sample_rate=1,
+    )
 
     johto = _johtolause("1967/484")  # a known annotation-hidden silent-drop clause
 
@@ -432,6 +411,7 @@ def test_silent_drop_guard_fires_through_production_compile_lane(monkeypatch) ->
         source_title="Laki muuttamisesta",
         used_preamble_body_fallback=False,
         parent_id="1967/484",
+        parse_totality_policy=sampled_every_clause,
     )
 
     silent_drop_findings = [

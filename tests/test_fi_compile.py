@@ -5933,15 +5933,16 @@ def test_cited_scope_cache_is_lru_bounded(monkeypatch: pytest.MonkeyPatch) -> No
     monkeypatch.setattr(frontend_compile, "_CITED_SCOPE_CACHE_MAX", 2)
     frontend_compile._cited_scope_cache.clear()
     try:
-        frontend_compile._store_cited_scope_cache(("parent", "2018/575", 1), {"1": (None, "1")})
-        frontend_compile._store_cited_scope_cache(("parent", "2018/576", 1), {"2": (None, "2")})
-        frontend_compile._cited_scope_cache.move_to_end(("parent", "2018/575", 1))
-        frontend_compile._store_cited_scope_cache(("parent", "2018/577", 1), {"3": (None, "3")})
+        key = frontend_compile._CitedScopeCacheKey
+        k1 = key("parent", "2018/575", 1, "off")
+        k2 = key("parent", "2018/576", 1, "off")
+        k3 = key("parent", "2018/577", 1, "off")
+        frontend_compile._store_cited_scope_cache(k1, {"1": (None, "1")})
+        frontend_compile._store_cited_scope_cache(k2, {"2": (None, "2")})
+        frontend_compile._cited_scope_cache.move_to_end(k1)
+        frontend_compile._store_cited_scope_cache(k3, {"3": (None, "3")})
 
-        assert list(frontend_compile._cited_scope_cache) == [
-            ("parent", "2018/575", 1),
-            ("parent", "2018/577", 1),
-        ]
+        assert list(frontend_compile._cited_scope_cache) == [k1, k3]
     finally:
         frontend_compile._cited_scope_cache.clear()
         frontend_compile._cited_scope_cache.update(old_cache)

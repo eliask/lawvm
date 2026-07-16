@@ -22,13 +22,13 @@ Design (mirrors the established whitelist-audit requirements):
 
 This is a pure measure-only function. It has no effect on a parse. Because it
 roughly DOUBLES per-parse cost (it re-runs the full parse on the raw tape),
-``parse_clause`` does not run it on every parse: a typed :class:`TotalityPolicy`
-decides. The PRODUCTION default is ``sampled`` (a deterministic 1-in-N subset of
-clauses), so the no-silent-drop guard is LIVE on the compile/replay lane without
-paying 2x on every parse; parse-bench / characterization / CI pass ``always``
-(or set ``LAWVM_PARSE_TOTALITY``). On a flagged drop the caller emits a
-self-evidencing ``silent_drop`` residual; the predicate itself never raises a
-parse-affecting error.
+``parse_clause`` receives an explicit :class:`ParseTotalityPolicy`. The low-level
+parser defaults to ``off``; the production frontend compiler explicitly carries a
+deterministic ``sampled`` policy, while corpus characterization and CI use
+``full``. Environment variables are interpreted only by CLI adapters, never by
+this parser module. On a flagged drop the caller emits typed coverage and residual
+rows plus the compatibility ``silent_drop`` residual; the predicate itself never
+raises a parse-affecting error.
 
 ``predicate(text) -> (list[FlaggedDrop], n_ops)``. ``n_ops`` lets a corpus harness
 separate true silent-DROPs (``n_ops > 0``: an op was produced but a sibling target
@@ -53,10 +53,9 @@ Hard-raise becomes GO only once that drop tail is driven to ~0.
 from __future__ import annotations
 
 import hashlib
-import os
 import re
 from dataclasses import dataclass
-from typing import Literal
+from enum import StrEnum
 
 from lawvm.finland.johtolause.coverage_audit import covered_token_indices
 from lawvm.finland.johtolause.lexer import tokenize
@@ -87,112 +86,179 @@ _MOVE_VERB_PREFIXES: tuple[str, ...] = ("siirre", "siirty", "siirret")
 _WS_RE = re.compile(r"\s+")
 
 
-# ── Typed totality policy (replaces the ambient LAWVM_PARSE_TOTALITY flag) ──────
+# ── Typed parse-totality policy and accounting rows ───────────────────────────
 #
-# The totality predicate roughly DOUBLES per-parse cost (it re-runs the full
-# parse on the raw tape; profiled ~1.96x). Running it on every production parse
-# is an unacceptable wall-time regression on the replay hot path. But running it
-# only behind an opt-in env flag means the no-silent-drop guard is NOT live in
-# production (rank 8, ARCHITECTURE_LEAK_LEDGER). The resolution is a TYPED policy
-# threaded through ``parse_clause``:
-#
-#   * ``off``     — never check (cheapest; for callers that have already audited).
-#   * ``always``  — check on every parse (parse-bench / characterization / CI).
-#   * ``sampled`` — check on a DETERMINISTIC subset of parses, so the guard is
-#                   reachable from the live compile/replay lane WITHOUT paying 2x
-#                   on every parse. The decision is a pure function of the clause
-#                   text (a hash modulo ``sample_rate``), so it is reproducible,
-#                   cache-key-safe, and a fire-drill can pick a clause that always
-#                   trips the gate.
-#
-# Production default is ``sampled`` (guard live) — overridable to ``always`` via
-# ``LAWVM_PARSE_TOTALITY`` (preserved for the census tools that mean "full
-# totality"), or to ``off`` via ``LAWVM_PARSE_TOTALITY=off``/``0``.
+# The predicate is intentionally not an ambient parser mode. ``parse_clause``
+# defaults to OFF, and the production frontend explicitly supplies SAMPLED. FULL
+# reproduces the historical all-clauses predicate behavior for corpus/CI runs.
+# The policy identity is carried in every relevant parse cache key.
 
-TotalityMode = Literal["off", "always", "sampled"]
+
+class ParseTotalityMode(StrEnum):
+    OFF = "off"
+    SAMPLED = "sampled"
+    FULL = "full"
+
+
+class ParseTotalityCoverageStatus(StrEnum):
+    OFF = "off"
+    SAMPLED_OUT = "sampled_out"
+    CHECKED_CLEAN = "checked_clean"
+    CHECKED_RESIDUALS = "checked_residuals"
+    CHECK_ERROR = "check_error"
+
+
+class ParseTotalityResidualKind(StrEnum):
+    SILENT_DROP = "silent_drop"
+    CHECK_ERROR = "totality_check_error"
+
 
 #: Production sampling cadence: 1-in-N parses runs the predicate. N=64 keeps the
-#: amortised hot-path overhead at ~1/64 of the ~2x predicate cost (≈ +1.5%) while
-#: guaranteeing the guard fires from production over any non-trivial corpus run.
+#: amortised hot-path overhead at ~1/64 of the ~2x predicate cost (about +1.5%).
 _DEFAULT_SAMPLE_RATE = 64
 
 
-@dataclass(frozen=True)
-class TotalityPolicy:
-    """Typed policy for the raw-tape no-silent-drop totality check.
+@dataclass(frozen=True, slots=True)
+class ParseTotalitySelection:
+    source_hash: str
+    selected: bool
+    sample_bucket: int
 
-    Carries its own identity contribution (:meth:`cache_key_fragment`) so a
-    caller that memoises parse results can fold the policy into its cache key —
-    a cached result computed under ``off`` must not be returned to a caller that
-    asked for ``always``/``sampled`` (the residual set differs).
+
+@dataclass(frozen=True, slots=True)
+class ParseTotalityPolicy:
+    """Typed policy for the raw-tape no-silent-drop check.
+
+    ``cache_key_fragment`` is part of parse-result and cited-scope cache identity:
+    a result produced under OFF must never satisfy a SAMPLED or FULL request.
     """
 
-    mode: TotalityMode = "sampled"
+    mode: ParseTotalityMode = ParseTotalityMode.OFF
     sample_rate: int = _DEFAULT_SAMPLE_RATE
 
-    def should_check(self, text: str) -> bool:
-        """Whether the totality predicate runs for ``text`` under this policy.
+    def __post_init__(self) -> None:
+        mode = self.mode
+        if isinstance(mode, str):
+            try:
+                mode = ParseTotalityMode(mode)
+            except ValueError as exc:
+                raise ValueError(
+                    "parse totality mode must be one of: off, sampled, full"
+                ) from exc
+        if not isinstance(mode, ParseTotalityMode):
+            raise TypeError("mode must be ParseTotalityMode")
+        if not isinstance(self.sample_rate, int) or isinstance(self.sample_rate, bool):
+            raise TypeError("sample_rate must be an integer")
+        if self.sample_rate <= 0:
+            raise ValueError("sample_rate must be positive")
+        object.__setattr__(self, "mode", mode)
+        if mode is not ParseTotalityMode.SAMPLED:
+            object.__setattr__(self, "sample_rate", 1)
 
-        Deterministic in ``text`` for ``sampled`` (pure hash bucket) so the same
-        clause always gets the same decision — reproducible across processes and
-        safe to fold into a content-addressed cache key.
-        """
-        if self.mode == "off":
-            return False
-        if self.mode == "always":
-            return True
-        # sampled
-        rate = self.sample_rate if self.sample_rate > 0 else _DEFAULT_SAMPLE_RATE
+    def selection(self, text: str) -> ParseTotalitySelection:
+        if not isinstance(text, str):
+            raise TypeError("text must be str")
+        source_hash = "sha256:" + hashlib.sha256(text.encode("utf-8")).hexdigest()
+        if self.mode is ParseTotalityMode.OFF:
+            return ParseTotalitySelection(
+                source_hash=source_hash,
+                selected=False,
+                sample_bucket=0,
+            )
+        if self.mode is ParseTotalityMode.FULL:
+            return ParseTotalitySelection(
+                source_hash=source_hash,
+                selected=True,
+                sample_bucket=0,
+            )
         bucket = int.from_bytes(
             hashlib.sha256(text.encode("utf-8")).digest()[:8], "big"
+        ) % self.sample_rate
+        return ParseTotalitySelection(
+            source_hash=source_hash,
+            selected=bucket == 0,
+            sample_bucket=bucket,
         )
-        return bucket % rate == 0
+
+    def should_check(self, text: str) -> bool:
+        """Compatibility view over :meth:`selection`."""
+
+        return self.selection(text).selected
 
     def cache_key_fragment(self) -> str:
-        """A stable string folding the policy into a parse cache key."""
-        if self.mode == "sampled":
-            return f"totality=sampled:{self.sample_rate if self.sample_rate > 0 else _DEFAULT_SAMPLE_RATE}"
-        return f"totality={self.mode}"
+        if self.mode is ParseTotalityMode.SAMPLED:
+            return f"parse_totality=sampled:{self.sample_rate}"
+        return f"parse_totality={self.mode.value}"
 
 
-#: The OFF policy — skip the totality check entirely (legacy default-off behaviour).
-TOTALITY_OFF = TotalityPolicy(mode="off")
-#: The ALWAYS policy — check every parse (parse-bench / characterization / CI gate).
-TOTALITY_ALWAYS = TotalityPolicy(mode="always")
-#: The sampled production gate — guard live without paying 2x on every parse.
-TOTALITY_SAMPLED = TotalityPolicy(mode="sampled")
+@dataclass(frozen=True, slots=True)
+class ParseTotalityCoverageRow:
+    policy_key: str
+    mode: ParseTotalityMode
+    source_hash: str
+    selected: bool
+    checked: bool
+    coverage_status: ParseTotalityCoverageStatus
+    sample_rate: int
+    sample_bucket: int
+    predicate_op_count: int = 0
+    residual_count: int = 0
+
+    def to_detail(self) -> dict[str, str | int | bool]:
+        return {
+            "policy_key": self.policy_key,
+            "mode": self.mode.value,
+            "source_hash": self.source_hash,
+            "selected": self.selected,
+            "checked": self.checked,
+            "coverage_status": self.coverage_status.value,
+            "sample_rate": self.sample_rate,
+            "sample_bucket": self.sample_bucket,
+            "predicate_op_count": self.predicate_op_count,
+            "residual_count": self.residual_count,
+        }
 
 
-def resolve_totality_policy() -> TotalityPolicy:
-    """Resolve the ambient totality policy for a caller that passes none.
+@dataclass(frozen=True, slots=True)
+class ParseTotalityResidualRow:
+    residual_kind: ParseTotalityResidualKind
+    reason_code: str
+    source_hash: str
+    source_text: str = ""
+    position_start: int = -1
+    position_end: int = -1
+    unmatched_labels: tuple[str, ...] = ()
+    error: str = ""
 
-    Production default is ``sampled`` so the guard is LIVE on the compile/replay
-    lane. ``LAWVM_PARSE_TOTALITY`` is honoured for back-compat:
-
-      * unset / ``""``            → ``sampled`` (guard live, amortised cost)
-      * ``"0"`` / ``"off"`` / ``"false"`` → ``off`` (explicit opt-out)
-      * any other truthy value    → ``always`` (full totality; what the census
-                                    tools and parse-bench mean by the flag)
-
-    A ``LAWVM_PARSE_TOTALITY_SAMPLE_RATE`` override tunes the sampled cadence.
-    """
-    raw = os.environ.get("LAWVM_PARSE_TOTALITY")
-    if raw is None or raw == "":
-        return TotalityPolicy(mode="sampled", sample_rate=_resolved_sample_rate())
-    if raw.strip().lower() in ("0", "off", "false", "no"):
-        return TOTALITY_OFF
-    return TOTALITY_ALWAYS
+    def to_detail(self) -> dict[str, str | int | tuple[str, ...]]:
+        return {
+            "residual_kind": self.residual_kind.value,
+            "reason_code": self.reason_code,
+            "source_hash": self.source_hash,
+            "source_text": self.source_text,
+            "position_start": self.position_start,
+            "position_end": self.position_end,
+            "unmatched_labels": self.unmatched_labels,
+            "error": self.error,
+        }
 
 
-def _resolved_sample_rate() -> int:
-    raw = os.environ.get("LAWVM_PARSE_TOTALITY_SAMPLE_RATE")
-    if not raw:
-        return _DEFAULT_SAMPLE_RATE
-    try:
-        rate = int(raw)
-    except ValueError:
-        return _DEFAULT_SAMPLE_RATE
-    return rate if rate > 0 else _DEFAULT_SAMPLE_RATE
+@dataclass(frozen=True, slots=True)
+class ParseTotalityEvaluation:
+    coverage: ParseTotalityCoverageRow
+    residuals: tuple[ParseTotalityResidualRow, ...] = ()
+
+
+PARSE_TOTALITY_OFF = ParseTotalityPolicy(mode=ParseTotalityMode.OFF)
+PARSE_TOTALITY_SAMPLED = ParseTotalityPolicy(mode=ParseTotalityMode.SAMPLED)
+PARSE_TOTALITY_FULL = ParseTotalityPolicy(mode=ParseTotalityMode.FULL)
+
+# Compatibility aliases for existing typed callers. The canonical vocabulary is
+# OFF / SAMPLED / FULL; ``TOTALITY_ALWAYS`` is an alias, not a fourth mode.
+TotalityPolicy = ParseTotalityPolicy
+TOTALITY_OFF = PARSE_TOTALITY_OFF
+TOTALITY_SAMPLED = PARSE_TOTALITY_SAMPLED
+TOTALITY_ALWAYS = PARSE_TOTALITY_FULL
 
 
 @dataclass(frozen=True)
@@ -314,10 +380,9 @@ def _filtered_to_raw_coverage(
     # witness-fidelity guard: a label that IS already a produced op-target but
     # whose RAW tokens are uncovered is a re-mention (provenance `niistä N §
     # sellaisina kuin ne ovat`, range-expansion witness gap), NOT a drop.
-    # Pass TOTALITY_OFF so this inner parse never re-enters the predicate (the
-    # ambient production policy is `sampled`, which WOULD recurse on a matching
-    # clause without this explicit opt-out).
-    _ops = _parse_clause(text, totality_policy=TOTALITY_OFF).parsed_ops or []
+    # Pass PARSE_TOTALITY_OFF so this inner parse never re-enters the
+    # predicate. Parse totality is an explicit typed policy, never ambient state.
+    _ops = _parse_clause(text, totality_policy=PARSE_TOTALITY_OFF).parsed_ops or []
     n_ops = len(_ops)
     op_labels = {_normalize(op.number or "") for op in _ops if op.number}
     # An appendix/annex (``kind == "A"``) op is a fee-table / luettelo edit. Its
@@ -718,3 +783,94 @@ def predicate(text: str) -> tuple[list[FlaggedDrop], int]:
             )
         )
     return flagged, n_ops
+
+def evaluate_parse_totality(
+    text: str,
+    policy: ParseTotalityPolicy,
+) -> ParseTotalityEvaluation:
+    """Evaluate one typed policy and conserve coverage plus residual rows.
+
+    OFF and sampled-out clauses never invoke :func:`predicate`. FULL invokes the
+    exact historical predicate on every clause. RuntimeError is converted to a
+    typed check-error residual; programming errors still propagate.
+    """
+
+    if not isinstance(policy, ParseTotalityPolicy):
+        raise TypeError("policy must be ParseTotalityPolicy")
+    selection = policy.selection(text)
+    if not selection.selected:
+        coverage_status = (
+            ParseTotalityCoverageStatus.OFF
+            if policy.mode is ParseTotalityMode.OFF
+            else ParseTotalityCoverageStatus.SAMPLED_OUT
+        )
+        return ParseTotalityEvaluation(
+            coverage=ParseTotalityCoverageRow(
+                policy_key=policy.cache_key_fragment(),
+                mode=policy.mode,
+                source_hash=selection.source_hash,
+                selected=False,
+                checked=False,
+                coverage_status=coverage_status,
+                sample_rate=policy.sample_rate,
+                sample_bucket=selection.sample_bucket,
+            )
+        )
+
+    try:
+        flagged, n_ops = predicate(text)
+    except RuntimeError as exc:
+        residual = ParseTotalityResidualRow(
+            residual_kind=ParseTotalityResidualKind.CHECK_ERROR,
+            reason_code="totality_predicate",
+            source_hash=selection.source_hash,
+            error=f"{type(exc).__name__}: {exc}",
+        )
+        return ParseTotalityEvaluation(
+            coverage=ParseTotalityCoverageRow(
+                policy_key=policy.cache_key_fragment(),
+                mode=policy.mode,
+                source_hash=selection.source_hash,
+                selected=True,
+                checked=True,
+                coverage_status=ParseTotalityCoverageStatus.CHECK_ERROR,
+                sample_rate=policy.sample_rate,
+                sample_bucket=selection.sample_bucket,
+                residual_count=1,
+            ),
+            residuals=(residual,),
+        )
+
+    residuals = tuple(
+        ParseTotalityResidualRow(
+            residual_kind=ParseTotalityResidualKind.SILENT_DROP,
+            reason_code=drop.reason,
+            source_hash=selection.source_hash,
+            source_text=drop.source_text,
+            position_start=drop.label.num_idx,
+            position_end=drop.label.end,
+            unmatched_labels=(f"{drop.label.label}|{drop.label.struct_cat}",),
+        )
+        for drop in flagged
+    )
+    coverage_status = (
+        ParseTotalityCoverageStatus.CHECKED_RESIDUALS
+        if residuals
+        else ParseTotalityCoverageStatus.CHECKED_CLEAN
+    )
+    return ParseTotalityEvaluation(
+        coverage=ParseTotalityCoverageRow(
+            policy_key=policy.cache_key_fragment(),
+            mode=policy.mode,
+            source_hash=selection.source_hash,
+            selected=True,
+            checked=True,
+            coverage_status=coverage_status,
+            sample_rate=policy.sample_rate,
+            sample_bucket=selection.sample_bucket,
+            predicate_op_count=n_ops,
+            residual_count=len(residuals),
+        ),
+        residuals=residuals,
+    )
+

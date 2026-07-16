@@ -39,6 +39,14 @@ from lawvm.finland.johtolause.surface_model import TargetKind
 from lawvm.core.clause_ast import ClauseAST
 from lawvm.core.semantic_types import FacetKind, LabelAction
 from lawvm.core.quirks_disposition import QuirksDisposition
+from lawvm.finland.johtolause.totality import (
+    PARSE_TOTALITY_OFF,
+    ParseTotalityCoverageRow,
+    ParseTotalityPolicy,
+    ParseTotalityResidualKind,
+    ParseTotalityResidualRow,
+    evaluate_parse_totality,
+)
 
 if TYPE_CHECKING:
     from lawvm.finland.johtolause.surface_model import (
@@ -46,7 +54,6 @@ if TYPE_CHECKING:
         SurfaceNode as _SurfaceNodeType,
     )
     from lawvm.finland.johtolause.surface_resolve import ResolvedSurfaceClause as _ResolvedSurfaceClauseType
-    from lawvm.finland.johtolause.totality import TotalityPolicy
 
 
 FINLAND_JOHTOLAUSE_FRONTEND_ID = "finland.johtolause.parse_clause"
@@ -76,6 +83,7 @@ FINLAND_JOHTOLAUSE_FRONTEND_CAPABILITY = FrontendCapability(
         "surface_resolve",
         "clause_ast_lowering",
         "parsed_ops_compat",
+        "parse_totality",
         "residual_collection",
     ),
     caveats=(
@@ -346,6 +354,9 @@ class ClauseParseResult:
     compatibility_artifacts: tuple[DerivedCompatibilityArtifact, ...] = ()
     findings: tuple[Finding, ...] = ()
     typed_diagnostics: tuple[FrontendDiagnostic, ...] = ()
+    parse_totality_policy: ParseTotalityPolicy = PARSE_TOTALITY_OFF
+    parse_totality_coverage: ParseTotalityCoverageRow | None = None
+    parse_totality_residuals: tuple[ParseTotalityResidualRow, ...] = ()
     parser_lane: str = "grammar_owned"
     grammar_decline_reason: str | None = None
 
@@ -371,7 +382,7 @@ def parse_clause(
     text: str,
     *,
     statute_id: str = "",
-    totality_policy: "TotalityPolicy | None" = None,
+    totality_policy: ParseTotalityPolicy = PARSE_TOTALITY_OFF,
 ) -> ClauseParseResult:
     """Parse a Finnish amendment johtolause to ClauseAST.
 
@@ -385,16 +396,13 @@ def parse_clause(
 
     No legacy bridge modules.  No hidden middle authority.
 
-    ``totality_policy`` controls the raw-tape no-silent-drop guard (rank 8). When
-    None, the ambient policy is resolved from the environment (production default
-    = sampled, so the guard is LIVE on the compile/replay lane without paying the
-    ~2x predicate cost on every parse). See :mod:`lawvm.finland.johtolause.totality`.
+    ``totality_policy`` is an explicit typed control. The low-level parser
+    defaults to OFF; the production frontend compiler carries SAMPLED, and FULL
+    reproduces the historical all-clauses predicate behavior. No environment
+    variable is read inside the parser.
     """
-    from lawvm.finland.johtolause.totality import resolve_totality_policy
-
-    _totality_policy = (
-        totality_policy if totality_policy is not None else resolve_totality_policy()
-    )
+    if not isinstance(totality_policy, ParseTotalityPolicy):
+        raise TypeError("totality_policy must be ParseTotalityPolicy")
     from lawvm.finland.parser_facade import parse_tokens_production
     from lawvm.finland.johtolause.surface_resolve import resolve_surface_clause
     from lawvm.finland.johtolause.lower_clause_ast import lower_to_clause_ast_with_diagnostics
@@ -579,59 +587,31 @@ def parse_clause(
         leftover_tokens = list(parser_tokens[original_surface_clause.consumed_count :])
         residuals.append({"kind": "unconsumed_tokens", "tokens": leftover_tokens})
 
-    # -- Totality invariant: surface a SILENT mid-stream drop as a residual. --
-    # The recursive-descent parser can advance its stream position over tokens
-    # without producing a node (the skip-to-next-verb loop, or a partially
-    # matched verb group that fails and continues), so consumed_count reaches the
-    # end and the check above never fires even though a real target was dropped.
-    # The raw-tape totality predicate detects those by NODE coverage instead, and
-    # emits one self-evidencing residual per uncovered, non-benign operative
-    # label (a label naming a structural unit no produced op targets).
-    #
-    # WARN-ONLY: a flag appends a `silent_drop` residual; it never raises and never
-    # breaks a parse.  The predicate runs on the RAW token tape (so an annotation
-    # that hides a real operative span cannot mask the drop) and projects produced
-    # op-coverage back to raw coordinates -- it does not consult the filtered-stream
-    # classifier.
-    #
-    # This is an observability overlay, not a parse step, and it roughly doubles
-    # per-parse cost (a full second annotate+parse pass).  It is therefore NOT run
-    # on every parse: the typed ``totality_policy`` decides.  The PRODUCTION
-    # default (resolved when no policy is passed) is ``sampled`` — the guard fires
-    # on a deterministic 1-in-N subset of clauses, so it is reachable from the
-    # live compile/replay lane without paying 2x on every parse.  parse-bench /
-    # characterization / the CI gate pass ``TOTALITY_ALWAYS`` (or set
-    # LAWVM_PARSE_TOTALITY) for full coverage.  Never let the predicate break a
-    # parse.
-    if _totality_policy.should_check(text):
-        try:
-            from lawvm.finland.johtolause.totality import predicate as _totality_predicate
-
-            _flagged, _ = _totality_predicate(text)
-            for _drop in _flagged:
-                residuals.append(
-                    {
-                        "kind": "silent_drop",
-                        "tier": _drop.reason,
-                        "position": (_drop.label.num_idx, _drop.label.end),
-                        "unmatched_labels": [
-                            f"{_drop.label.label}|{_drop.label.struct_cat}"
-                        ],
-                        "source_text": _drop.source_text,
-                    }
-                )
-        except RuntimeError as _exc:
-            # The totality predicate is an observability overlay whose whole
-            # purpose is to surface SILENT mid-stream drops as residuals.  A
-            # known-pipeline failure (RuntimeError) inside it must therefore be
-            # made VISIBLE, not swallowed: swallowing it would undercount the
-            # very incompleteness signal this block exists to emit.  Programming
-            # bugs (TypeError, AttributeError, …) propagate to the caller.
+    # -- Parse totality: explicit typed policy, coverage, and residual rows. --
+    # OFF and sampled-out clauses do not invoke the expensive second parse. FULL
+    # runs the exact historical predicate. Every selected production sample emits
+    # a typed coverage row; any flagged drop/error also emits a typed residual row.
+    totality_evaluation = evaluate_parse_totality(text, totality_policy)
+    for totality_residual in totality_evaluation.residuals:
+        if totality_residual.residual_kind is ParseTotalityResidualKind.SILENT_DROP:
             residuals.append(
                 {
-                    "kind": "totality_check_error",
-                    "tier": "totality_predicate",
-                    "error": f"{type(_exc).__name__}: {_exc}",
+                    "kind": totality_residual.residual_kind.value,
+                    "tier": totality_residual.reason_code,
+                    "position": (
+                        totality_residual.position_start,
+                        totality_residual.position_end,
+                    ),
+                    "unmatched_labels": list(totality_residual.unmatched_labels),
+                    "source_text": totality_residual.source_text,
+                }
+            )
+        else:
+            residuals.append(
+                {
+                    "kind": totality_residual.residual_kind.value,
+                    "tier": totality_residual.reason_code,
+                    "error": totality_residual.error,
                 }
             )
 
@@ -687,6 +667,8 @@ def parse_clause(
         parser_lane=parser_lane,
         grammar_decline_reason=grammar_decline_reason,
         parser_normalization_rule_ids=parser_normalization_rule_ids,
+        parse_totality_coverage=totality_evaluation.coverage,
+        parse_totality_residuals=totality_evaluation.residuals,
     )
     surface_result = _build_finland_surface_parse_result(
         source_hash=core_token_tape.source_hash,
@@ -718,6 +700,9 @@ def parse_clause(
         compatibility_artifacts=compatibility_artifacts,
         findings=findings,
         typed_diagnostics=phase_surface.diagnostics,
+        parse_totality_policy=totality_policy,
+        parse_totality_coverage=totality_evaluation.coverage,
+        parse_totality_residuals=totality_evaluation.residuals,
         parser_lane=parser_lane,
         grammar_decline_reason=grammar_decline_reason,
     )
@@ -748,6 +733,8 @@ def _build_finland_clause_phase_surface(
     parser_lane: str,
     grammar_decline_reason: str | None,
     parser_normalization_rule_ids: tuple[str, ...],
+    parse_totality_coverage: ParseTotalityCoverageRow,
+    parse_totality_residuals: tuple[ParseTotalityResidualRow, ...],
 ) -> FrontendPhaseSurface:
     typed_diagnostics = _build_finland_frontend_diagnostics(
         diagnostics=diagnostics,
@@ -758,6 +745,8 @@ def _build_finland_clause_phase_surface(
         parser_lane=parser_lane,
         grammar_decline_reason=grammar_decline_reason,
         parser_normalization_rule_ids=parser_normalization_rule_ids,
+        parse_totality_coverage=parse_totality_coverage,
+        parse_totality_residuals=parse_totality_residuals,
     )
     diagnostic_ids_by_phase: dict[str, list[str]] = {}
     for diagnostic in typed_diagnostics:
@@ -884,6 +873,19 @@ def _build_finland_clause_phase_surface(
                     artifact.to_dict() for artifact in compatibility_artifacts
                 ),
             },
+        ),
+        row(
+            "parse_totality",
+            parse_totality_coverage.coverage_status.value,
+            "ParseTotalityCoverageRow",
+            "diagnostic_coverage_not_replay_authority",
+            True,
+            input_artifacts=("raw_token_tape",),
+            output_artifacts=(
+                "parse_totality_coverage",
+                *(("parse_totality_residuals",) if parse_totality_residuals else ()),
+            ),
+            detail=parse_totality_coverage.to_detail(),
         ),
         row(
             "residual_collection",
@@ -1051,6 +1053,8 @@ def _build_finland_frontend_diagnostics(
     parser_lane: str,
     grammar_decline_reason: str | None,
     parser_normalization_rule_ids: tuple[str, ...],
+    parse_totality_coverage: ParseTotalityCoverageRow,
+    parse_totality_residuals: tuple[ParseTotalityResidualRow, ...],
 ) -> tuple[FrontendDiagnostic, ...]:
     out: list[FrontendDiagnostic] = []
     for rule_id in parser_normalization_rule_ids:
@@ -1075,6 +1079,35 @@ def _build_finland_frontend_diagnostics(
                 safe_default=safe_default,
                 forbidden_shortcuts=forbidden_shortcuts,
                 detail={"human_diagnostics": tuple(diagnostics)},
+            )
+        )
+    if parse_totality_coverage.checked:
+        out.append(
+            FrontendDiagnostic(
+                diagnostic_id="fi-johtolause-parse-totality-coverage",
+                jurisdiction="fi",
+                frontend=FINLAND_JOHTOLAUSE_FRONTEND_ID,
+                phase="parse_totality",
+                severity="warning" if parse_totality_residuals else "info",
+                rule_id="fi.johtolause.parse_totality_coverage.v1",
+                message=(
+                    "The typed parse-totality policy selected this production clause; "
+                    "coverage and any residual rows were conserved."
+                ),
+                blocking=False,
+                strict_disposition="record",
+                quirks_disposition=QuirksDisposition.RECORD,
+                safe_default="record_parse_totality_evidence_without_authorizing_replay",
+                forbidden_shortcuts=(
+                    "treat_sampled_coverage_as_full_corpus_totality",
+                    "drop_parse_totality_residual_rows",
+                ),
+                detail={
+                    **parse_totality_coverage.to_detail(),
+                    "residual_rows": tuple(
+                        residual.to_detail() for residual in parse_totality_residuals
+                    ),
+                },
             )
         )
     # Parser-lane provenance: when the new grammar parser DECLINED and the old
