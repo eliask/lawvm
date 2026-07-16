@@ -110,9 +110,12 @@ FIXTURE = """(() => {
       target_locator: 'section:69d', role: 'cites',
       detail_json: JSON.stringify({
         surface_occurrence_id: 'occ_test',
-        resolution_kind: 'finite_all_members',
+        resolution_kind: 'resolved_members',
+        reference_construction: 'range',
         resolution_set_json: JSON.stringify({
-          kind: 'finite_all_members',
+          kind: 'resolved_members',
+          construction: 'range',
+          completeness: 'not_proved',
           members: [
             { target_locator: 'section:69d', target_work_id: 'fi:normative_act:301/2004', member_status: 'resolved' },
             { target_locator: 'section:69e', target_work_id: 'fi:normative_act:301/2004', member_status: 'resolved' },

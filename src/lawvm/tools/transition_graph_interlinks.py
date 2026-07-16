@@ -7,12 +7,17 @@ already carry rendered address/segment/character coordinates.
 Placement v0 (grammar9/grammar10 rulings, source-span occurrence grouping):
 A single written reference expression — e.g. a range ``69 d-69 g §:ssä`` or a
 coordination ``28 tai 69 c §:ssä`` — is extracted as several flattened per-target
-rows that all share one source span. The placement layer groups those rows by
-*source occurrence* (``surface_occurrence_id``), places the occurrence ONCE onto
-the rendered text via a fail-closed normalized ladder, and attaches the whole
-``resolution_set`` (all members meant — NOT an ambiguous candidate set) plus
-``placement_status`` / ``placement_rule_id`` diagnostics to every member row.
-The viewer then paints ONE anchor per occurrence and lists every member.
+rows that all share one source span. The placement layer merges those rows into
+ONE ``ReferenceExpression`` by *source occurrence* (``surface_occurrence_id``,
+keyed by canonical source manifestation + locator + EXACT source span +
+construction-expression identity — NEVER by surface text alone), places the
+occurrence ONCE onto the rendered text via a fail-closed normalized ladder, and
+attaches the ``resolution_set`` (the RESOLVED members — a range/coordination
+denotation, completeness not proved) plus ``placement_status`` /
+``placement_rule_id`` diagnostics. A one-of-K ambiguity (an EU nickname / a
+multi-version by-name cite) is carried in a SEPARATE ``candidate_set``, never
+mixed into the resolution_set. The viewer then paints ONE anchor per occurrence
+and lists every member with its per-member status.
 
 All v0 grouping/placement/resolution metadata rides inside ``detail_json`` under
 the frozen grammar10 §9 names, so the SQLite/parquet column contract and the row
@@ -1246,26 +1251,46 @@ def surface_occurrence_id(
     source_span_byte_offset: int | None,
     source_span_byte_len: int | None,
     surface_text: str,
+    source_artifact_id: str | None = None,
+    construction_expression_id: str | None = None,
     fallback_ordinal: int | None = None,
 ) -> str:
-    """Stable id for one written reference occurrence (grammar9 §Step1).
+    """Stable id for one written reference occurrence (Sol §C merge key).
 
-    Primary key: ``hash(work_id, source_locator, span_offset, span_len,
-    normalized_surface_text)``. Fallback (no source span): substitute the
-    extraction ordinal for the span so distinct occurrences of the same string in
-    the same locator do not collide.
+    Two extraction rows are merged into ONE export-side ``ReferenceExpression``
+    ONLY when they share the SAME occurrence: canonical source manifestation
+    (``source_artifact_id``) + ``source_locator`` + the EXACT source span
+    (``span_offset:span_len``) + construction-expression identity
+    (``construction_expression_id``). The merge is NEVER by normalized
+    ``surface_text`` alone — a source span uniquely identifies a physical
+    occurrence on a manifestation, so ``surface_text`` is deliberately excluded
+    from the key (kept in the signature only for caller back-compat). This is a
+    correction to the earlier grammar9 key, which folded normalized surface text
+    into the hash.
+
+    Anchor precedence (fail-closed): an EXACT byte span anchors the occurrence;
+    absent a span, an extraction-supplied ``construction_expression_id`` anchors
+    it (honest same-construction merge without a byte span); absent both, the
+    per-row extraction ``fallback_ordinal`` keeps distinct span-less rows apart
+    (no merge — never by surface text).
     """
-    normalized = _normalize_surface(surface_text)
     if source_span_byte_offset is not None and source_span_byte_len is not None:
-        span_key = f"{source_span_byte_offset}:{source_span_byte_len}"
+        anchor = f"span:{source_span_byte_offset}:{source_span_byte_len}"
+    elif construction_expression_id:
+        anchor = f"constr:{construction_expression_id}"
     else:
-        span_key = f"ord:{fallback_ordinal if fallback_ordinal is not None else ''}"
+        anchor = f"ord:{fallback_ordinal if fallback_ordinal is not None else ''}"
+    # A construction-expression id, when present, is ALWAYS folded in — even
+    # alongside an exact span — so two distinct constructions can never collapse
+    # onto one occurrence merely for sharing a byte window.
+    if construction_expression_id and not anchor.startswith("constr:"):
+        anchor = f"{anchor}|constr:{construction_expression_id}"
     payload = "␟".join(
         (
             work_id or "",
+            source_artifact_id or "",
             _normalize_interlink_locator(source_locator),
-            span_key,
-            normalized,
+            anchor,
         )
     )
     digest = hashlib.sha1(payload.encode("utf-8")).hexdigest()[:16]
@@ -1273,11 +1298,15 @@ def surface_occurrence_id(
 
 
 def _resolution_kind_for_group(rows: list[LawvmInterlinkRow]) -> str:
-    """Classify a same-occurrence group's denotation (grammar10 §9).
+    """Classify a same-occurrence group's denotation (Sol §C).
 
-    ``singleton`` for one member; ``finite_all_members`` for an explicitly
-    enumerated set (range / coordination); ``open`` when no member carries a
-    target (vague / non-enumerable surface — no fake target is invented).
+    ``singleton`` for one resolved member; ``resolved_members`` for an explicitly
+    enumerated set (a range or coordination) of more than one distinct resolved
+    target; ``open`` when no member carries a resolved target (a vague /
+    non-enumerable surface, or a one-of-K ambiguity whose alternatives live in the
+    SEPARATE candidate_set — no fake target is invented). The value is deliberately
+    ``resolved_members`` and NOT "all-valid targets": completeness of the set is
+    not proved by extraction, only that these members were resolved.
     """
     members_with_target = [r for r in rows if (r.target_locator or r.target_work_id)]
     if not members_with_target:
@@ -1286,23 +1315,58 @@ def _resolution_kind_for_group(rows: list[LawvmInterlinkRow]) -> str:
     distinct = {(r.target_work_id, r.target_locator) for r in members_with_target}
     if len(distinct) <= 1:
         return "singleton"
-    return "finite_all_members"
+    return "resolved_members"
+
+
+def _construction_for_group(rows: list[LawvmInterlinkRow], kind: str) -> str:
+    """The typed construction of the merged reference expression (Sol §C).
+
+    Range expansion, coordination, and a bare enumeration are DISTINCT typed
+    facts and must be preserved as such — never guessed. When extraction tags a
+    row with ``reference_construction`` in ``detail_json`` (``range`` /
+    ``coordination`` / ``enumeration``), that typed fact is carried through
+    verbatim. Absent an extraction tag, a multi-member set is reported as the
+    honest generic ``enumerated`` (sub-kind unknown, NOT inferred to be a range or
+    a coordination); a one-member set is ``singleton``; an empty set ``open``.
+    """
+    tagged = {
+        str(json.loads(r.detail_json or "{}").get("reference_construction") or "")
+        for r in rows
+    }
+    tagged.discard("")
+    if len(tagged) == 1:
+        return next(iter(tagged))
+    if kind == "singleton":
+        return "singleton"
+    if kind == "open":
+        return "open"
+    return "enumerated"
 
 
 def _resolution_member(row: LawvmInterlinkRow) -> dict[str, object]:
+    # Time and branch ride on the member as DISTINCT typed facts (Sol §C): a
+    # member resolved only within a time window, or on a specific amendment
+    # branch, keeps that qualifier rather than being flattened into a bare target.
     member: dict[str, object] = {
         "target_locator": row.target_locator,
         "target_work_id": row.target_work_id,
         "member_status": row.resolution_status,
     }
+    if row.valid_at_start:
+        member["valid_at_start"] = row.valid_at_start
+    if row.valid_at_end:
+        member["valid_at_end"] = row.valid_at_end
     detail = json.loads(row.detail_json or "{}")
+    branch = detail.get("branch")
+    if branch:
+        member["branch"] = branch
     target_key = detail.get("target_key")
     if target_key:
         member["target_key"] = target_key
     return member
 
 
-def _resolution_set_json(rows: list[LawvmInterlinkRow], kind: str) -> str:
+def _resolution_set_json(rows: list[LawvmInterlinkRow], kind: str, construction: str) -> str:
     members = [_resolution_member(row) for row in rows if (row.target_locator or row.target_work_id)]
     # Deduplicate members preserving order (a target may repeat across rows).
     seen: set[tuple[object, object]] = set()
@@ -1314,10 +1378,53 @@ def _resolution_set_json(rows: list[LawvmInterlinkRow], kind: str) -> str:
         seen.add(key)
         unique_members.append(member)
     return json.dumps(
-        {"kind": kind, "members": unique_members},
+        {
+            "kind": kind,
+            "construction": construction,
+            # These are the members extraction RESOLVED for this occurrence — not a
+            # certified-complete "all valid targets" set (completeness unproved).
+            "completeness": "not_proved",
+            "members": unique_members,
+        },
         ensure_ascii=False,
         sort_keys=True,
     )
+
+
+def _candidate_set_json(rows: list[LawvmInterlinkRow]) -> str | None:
+    """The one-of-K ambiguity candidate set, kept SEPARATE from resolution_set.
+
+    An AMBIGUOUS member carries the small discrete alternative set the resolver
+    refused to pick among (``candidate_work_ids``). That is a fundamentally
+    different fact from a range/coordination member (exactly one alternative is
+    meant, we do not know which) and MUST NOT be mixed into the resolution_set.
+    Returns ``None`` when the occurrence has no ambiguity (no candidate entries).
+    """
+    entries: list[dict[str, object]] = []
+    seen: set[tuple[object, ...]] = set()
+    for row in rows:
+        if str(row.resolution_status) != "ambiguous":
+            continue
+        raw = (row.candidate_work_ids or "").strip()
+        candidates = tuple(c for c in raw.split("|") if c) if raw else ()
+        if not candidates:
+            continue
+        key = (row.target_locator, candidates)
+        if key in seen:
+            continue
+        seen.add(key)
+        entries.append(
+            {
+                # Which member of the surface this ambiguity disambiguates (a
+                # coordination member may itself be ambiguous), never invented.
+                "disambiguates": {"target_locator": row.target_locator},
+                "candidate_work_ids": list(candidates),
+                "status": "ambiguous",
+            }
+        )
+    if not entries:
+        return None
+    return json.dumps({"members": entries}, ensure_ascii=False, sort_keys=True)
 
 
 def _merge_detail(
@@ -1351,9 +1458,10 @@ def place_lawvm_interlinks(
 ) -> list[LawvmInterlinkRow]:
     """Group flattened rows by source occurrence, then place each occurrence once.
 
-    Per grammar9/10 (export-LOCAL v0): rows that share a source occurrence are
-    grouped; the occurrence is placed ONCE via the fail-closed ladder; the whole
-    ``resolution_set`` (all members meant) plus placement diagnostics are attached
+    Per Sol §C (export-LOCAL): rows that share a source occurrence are merged into
+    one ReferenceExpression; the occurrence is placed ONCE via the fail-closed
+    ladder; the ``resolution_set`` (the resolved members) plus a SEPARATE
+    ``candidate_set`` (one-of-K ambiguity) plus placement diagnostics are attached
     (inside ``detail_json``), and ONE placed row per (occurrence, date) is emitted
     — collapsing the old N_targets x N_dates fan-out to 1 x N_dates. The viewer
     renders ONE anchor per ``surface_occurrence_id`` and lists every member from
@@ -1366,12 +1474,18 @@ def place_lawvm_interlinks(
     group_order: list[str] = []
     occ_fields: dict[str, dict[str, object]] = {}
     for ordinal, row in enumerate(rows):
+        detail = json.loads(row.detail_json or "{}")
+        construction_expression_id = detail.get("construction_expression_id")
         occ_id = surface_occurrence_id(
             work_id=row.source_work_id,
+            source_artifact_id=row.source_artifact_id,
             source_locator=row.source_locator,
             source_span_byte_offset=row.source_span_byte_offset,
             source_span_byte_len=row.source_span_byte_len,
             surface_text=row.surface_text,
+            construction_expression_id=(
+                str(construction_expression_id) if construction_expression_id else None
+            ),
             fallback_ordinal=ordinal,
         )
         if occ_id not in groups:
@@ -1382,16 +1496,27 @@ def place_lawvm_interlinks(
     for occ_id in group_order:
         members = groups[occ_id]
         kind = _resolution_kind_for_group(members)
-        occ_fields[occ_id] = {
+        construction = _construction_for_group(members, kind)
+        fields: dict[str, object] = {
             "surface_occurrence_id": occ_id,
             "resolution_kind": kind,
-            "resolution_set_json": _resolution_set_json(members, kind),
+            "reference_construction": construction,
+            "resolution_set_json": _resolution_set_json(members, kind, construction),
             "resolution_set_size": len({
                 (m.target_work_id, m.target_locator)
                 for m in members
                 if (m.target_locator or m.target_work_id)
             }),
         }
+        # The one-of-K ambiguity candidate set (if any) rides in a SEPARATE field,
+        # never merged into the resolution_set.
+        candidate_set = _candidate_set_json(members)
+        if candidate_set is not None:
+            fields["candidate_set_json"] = candidate_set
+            fields["candidate_set_size"] = len(
+                json.loads(candidate_set).get("members", [])
+            )
+        occ_fields[occ_id] = fields
 
     placed: list[LawvmInterlinkRow] = []
     # One reusable per-export placer over only the queried locators (sibling perf

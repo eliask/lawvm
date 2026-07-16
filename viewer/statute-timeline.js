@@ -1178,12 +1178,28 @@ function semanticCandidateWorks(row) {
   return raw.split('|').map(s => s.trim()).filter(Boolean);
 }
 
-// Read the placement-v0 resolution_set carried in detail_json. Returns
-// {kind, members:[{target_locator,target_work_id,member_status,...}]} or null
-// when the row carries no set (legacy single-target row).
+// Read the resolution_set carried in detail_json (Sol §C). Returns
+// {kind, construction, completeness, members:[{target_locator,target_work_id,
+// member_status,...}]} or null when the row carries no set (legacy single-target
+// row). These are the RESOLVED members of a range/coordination — NOT the one-of-K
+// ambiguity candidate_set (read separately by semanticCandidateSet).
 function semanticResolutionSet(row) {
   const detail = jsonObj(row && row.detail_json);
   const raw = detail.resolution_set_json;
+  if (!raw) return null;
+  let parsed;
+  try { parsed = typeof raw === 'object' ? raw : JSON.parse(raw); }
+  catch (e) { return null; }
+  if (!parsed || !Array.isArray(parsed.members)) return null;
+  return parsed;
+}
+
+// Read the SEPARATE one-of-K ambiguity candidate_set carried in detail_json
+// (Sol §C). Returns {members:[{disambiguates,candidate_work_ids,status}]} or null.
+// Distinct from the resolution_set: exactly one candidate is meant, unknown which.
+function semanticCandidateSet(row) {
+  const detail = jsonObj(row && row.detail_json);
+  const raw = detail.candidate_set_json;
   if (!raw) return null;
   let parsed;
   try { parsed = typeof raw === 'object' ? raw : JSON.parse(raw); }
@@ -1207,16 +1223,19 @@ function memberInternalAddr(member) {
   return raw ? `section:${raw}` : null;
 }
 
-// Transclusion list for a set-valued reference: one entry per member. Each entry
-// shows the member locator + (when known) its status at the selected date; same-
-// act members are live jumps. Singletons render nothing (the rest of the card
-// already describes the one target). Never paints a fake target.
+// Transclusion list for a set-valued reference: one entry per RESOLVED member
+// (Sol §C). Each entry shows the member locator + (when known) its per-member
+// status at the selected date; same-act members are live jumps. Singletons render
+// nothing (the rest of the card already describes the one target). Never paints a
+// fake target. The members are the resolved denotation of a range/coordination —
+// completeness is not proved, so the header is neutral about totality.
 function semanticResolutionSetHtml(row) {
   const rs = semanticResolutionSet(row);
   if (!rs) return '';
   const members = rs.members || [];
   if (rs.kind === 'singleton' || members.length <= 1) return '';
-  let h = `<div class="hc-resolution-set hc-resolution-${escAttr(rs.kind || 'set')}">`;
+  let h = `<div class="hc-resolution-set hc-resolution-${escAttr(rs.kind || 'set')}"`
+    + (rs.construction ? ` data-construction="${escAttr(rs.construction)}"` : '') + `>`;
   h += `<div class="hc-resolution-lbl">${escHtml(tr('semanticResolutionSet') || 'Viittaa säännöksiin')}</div>`;
   h += `<ul class="hc-resolution-members">`;
   for (const member of members) {
@@ -1237,6 +1256,25 @@ function semanticResolutionSetHtml(row) {
   return h;
 }
 
+// A merged reference expression may carry a SEPARATE one-of-K ambiguity
+// candidate_set (Sol §C) — kept distinct from the resolution_set. Renders the
+// candidate alternatives under their own header so the viewer never presents an
+// unresolved candidate as a resolved member.
+function semanticCandidateSetHtml(row) {
+  const cs = semanticCandidateSet(row);
+  if (!cs) return '';
+  const members = cs.members || [];
+  if (!members.length) return '';
+  let h = `<div class="hc-candidates hc-candidate-set">`;
+  h += `<div class="hc-candidates-lbl">${escHtml(tr('semanticCandidates') || 'Ehdokkaat')}</div><ul>`;
+  for (const member of members) {
+    const cands = Array.isArray(member.candidate_work_ids) ? member.candidate_work_ids : [];
+    for (const c of cands) h += `<li>${escHtml(String(c))}</li>`;
+  }
+  h += `</ul></div>`;
+  return h;
+}
+
 function semanticInterlinkHovercardHtml(row) {
   if (!row) return null;
   const status = semanticRefStatus(row);
@@ -1252,12 +1290,16 @@ function semanticInterlinkHovercardHtml(row) {
     + `<span class="hc-status hc-status-${status}">${escHtml(tr('semanticStatus_' + status) || status)}</span>`
     + `<span class="hc-citekind">${escHtml(semanticCiteKindLabel(row))}</span>`
     + `</div>`;
-  // RESOLUTION SET (placement v0): a set-valued reference — a range
+  // RESOLUTION SET (Sol §C): a set-valued reference — a range
   // ("69 d–69 g §:ssä") or a coordination ("28 tai 69 c §:ssä") — is ONE anchor
-  // whose denotation is several members (ALL meant; not ambiguous candidates).
-  // List every member; same-act members get a live in-page jump.
+  // whose denotation is several RESOLVED members (not one-of-K candidates).
+  // List every member with per-member status; same-act members get a live jump.
   h += semanticResolutionSetHtml(row);
-  // AMBIGUOUS: list the candidate works the resolver could not disambiguate.
+  // SEPARATE candidate_set: a one-of-K ambiguity carried on the merged
+  // expression, shown distinctly from the resolution_set.
+  h += semanticCandidateSetHtml(row);
+  // AMBIGUOUS single row: list the candidate works the resolver could not
+  // disambiguate (the per-row candidate_work_ids column path, unchanged).
   if (status === 'ambiguous') {
     const cands = semanticCandidateWorks(row);
     if (cands.length) {
