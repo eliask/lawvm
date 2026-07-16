@@ -9698,6 +9698,28 @@ examples (-j selects jurisdiction, default fi; Finnish IDs unless shown as ukpga
 
     
 
+    # --- promotion-shadow ---
+    promotion_shadow_p = sub.add_parser(
+        "promotion-shadow",
+        help="project which promotion-chain links an operation is missing (observation only)",
+        description=(
+            "Operator projection of promotion-chain completeness for an operation "
+            "(lawvm.core.promotion.shadow). Mints no authority and gates nothing: it names "
+            "exactly which of the eight promotion-chain links the op lacks. At D0 a live FI op "
+            "carries at most transitional op_id-level ExecutionAuthorization, so every link is "
+            "missing and no ExecutionPermit is mintable — this makes that visible per-op instead "
+            "of letting op_id authorization masquerade as promotion."
+        ),
+    )
+    promotion_shadow_p.add_argument("--op-id", required=True, help="operation id to project")
+    promotion_shadow_p.add_argument(
+        "--authorization-rule-id", default="",
+        help="the transitional op_id-level authorization rule id, if any",
+    )
+    promotion_shadow_p.add_argument(
+        "--json", action="store_true", help="emit the account as JSON instead of the headline"
+    )
+
 
     # --- fi-he-assessment-bundle ---
     he_assess_p = sub.add_parser(
@@ -15336,6 +15358,13 @@ def _main_impl() -> None:
         from lawvm.tools.fi_he_branch import main as fi_he_branch_main
 
         fi_he_branch_main(args)
+
+
+    elif args.command == "promotion-shadow":
+        from lawvm.tools.promotion_shadow import main as promotion_shadow_main
+
+        promotion_shadow_main(args)
+
 
     elif args.command == "fi-he-assessment-bundle":
         from lawvm.tools.fi_he_assessment_bundle import main as fi_he_assessment_bundle_main

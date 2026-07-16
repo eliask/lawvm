@@ -729,6 +729,10 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         # rows PROMOTE-02 (authorization scope-match), CHAIN-01/02 (completeness +
         # monotonicity), PROMOTE-01 (retraction down-chain propagation).
         "test_promotion_chain_integrity.py",
+        # Promotion-chain authorization carriers + rejection-only permit minter (T1):
+        # SourceWitnessSet..ExecutionPermit content-addressing, four-root permit, and
+        # the §9 negative matrix (claim A can't gate B, no valid permit without a verifier).
+        "test_promotion_carriers.py",
         "test_frozen_slots_discipline.py",
         "test_strict_profile_registry.py",
     ),
@@ -1732,6 +1736,9 @@ TOOL_SOURCE_SHARD_GROUPS: dict[tuple[str, ...], tuple[str, ...]] = {
         "src/lawvm/tools/fi_he_assessment_bundle.py",
         # Official-HE source-use authorization adapter: validates authored trust pins and
         # recomputed manifestation identity while remaining explicitly non-replay-authoritative.
+        # promotion-shadow: operator projection of promotion-chain completeness (observation
+        # only, mints no authority) — the production consumer that keeps lawvm.core.promotion live.
+        "src/lawvm/tools/promotion_shadow.py",
         # Sequence-A (#37) universal HE op-equivalence disposition census: iterate the frozen
         # pre-declared slice manifest (lawvm.finland.he_seqA_slice), assess EVERY HE, aggregate
         # the full census, re-prove every reliance-grade REFERENCE_EXACT cell.
