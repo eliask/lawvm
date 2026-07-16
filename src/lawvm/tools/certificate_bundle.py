@@ -240,8 +240,32 @@ _RESIDUAL_KINDS = (
 )
 
 
+# CERT-13 (emit-side registry-disposition gate). A local, engine-side WRITER
+# guard identity — NOT a substrate-checker verdict code and NOT a runtime
+# diagnostic in FINDING_REGISTRY. It names the single fail-closed refusal the
+# writer performs before committing any residual/finding row: every emitted code
+# must be registered in the pinned §3.5 diagnostic registry, must have a profile
+# disposition in the engine-derived matrix, and no row may soften a matrix
+# `blocks` disposition down to `permits`. This proves WRITER REFUSAL only; it
+# does NOT establish independent checker correctness or certificate reliance. The
+# INDEPENDENT substrate-side fail-closed program (src/lawvm/substrate/checker.py
+# FIX-1/FIX-3 rows) is deferred and separate — CERT-13 does not duplicate it.
+EMIT_REGISTRY_DISPOSITION_GATE = "CERT-13"
+
+
 class BundleSpecError(ValueError):
     """A spec rule was violated while constructing bundle artifacts."""
+
+
+class CertEmitDispositionRefusal(BundleSpecError):
+    """CERT-13: the emit-side registry-disposition gate refused to write a row.
+
+    Raised when an about-to-be-committed residual/finding row carries a code that
+    is not in the pinned diagnostic registry, has no engine-derived profile
+    disposition, or softens a matrix ``blocks`` disposition to ``permits``. This
+    is a WRITER REFUSAL, not a checker verdict: it proves the writer will not
+    emit such a row, nothing about downstream certificate reliance.
+    """
 
 
 class BundleSelfCheckError(AssertionError):
@@ -1463,6 +1487,72 @@ def compute_certificate_status(
 
 
 # ---------------------------------------------------------------------------
+# CERT-13 emit-side registry-disposition gate (writer fail-closed)
+# ---------------------------------------------------------------------------
+
+
+def enforce_emit_registry_disposition(
+    *,
+    finding_rows: Sequence[Mapping[str, Any]],
+    residual_rows: Sequence[Mapping[str, Any]],
+    registered_codes: frozenset[str],
+    disposition_by_code: Mapping[str, str],
+    profile_id: str = PROFILE_ID,
+) -> None:
+    """CERT-13: fail closed before committing any residual/finding row.
+
+    The single, centralized emit-side refusal the writer performs over the FINAL
+    finding + residual ledgers, just before their roots are computed. It refuses
+    (raises :class:`CertEmitDispositionRefusal`) when a row would carry:
+
+    * a diagnostic code that is empty or NOT in the pinned §3.5 diagnostic
+      registry (``registered_codes``);
+    * a code whose engine-derived profile disposition is missing (no entry in the
+      disposition matrix, or a value outside the ``blocks``/``qualifies``/
+      ``permits`` vocabulary);
+    * a ``profile_effect`` for this profile that SOFTENS the engine matrix's
+      ``blocks`` disposition down to ``permits`` (a profile may never demote a
+      blocking code to permitting).
+
+    ``blocks``→``qualifies`` is a legitimate profile-gated downgrade
+    (``_PROFILE_GATED_CODES``) and is NOT refused here; only the ``blocks``→
+    ``permits`` demotion is.
+
+    HONESTY: this proves the writer REFUSES to emit such a row. It does NOT prove
+    the independent substrate checker is correct, nor that a passing bundle is a
+    reliable certificate. The independent substrate fail-closed program
+    (``src/lawvm/substrate/checker.py``) is a separate deferred lane; this gate
+    does not stand in for it.
+    """
+
+    def _check(row: Mapping[str, Any], ledger: str) -> None:
+        code = str(row.get("diagnostic_code") or "")
+        if not code or code not in registered_codes:
+            raise CertEmitDispositionRefusal(
+                f"{EMIT_REGISTRY_DISPOSITION_GATE}: refusing to emit {ledger} row with "
+                f"unregistered diagnostic code {code!r} (not in the pinned §3.5 registry)"
+            )
+        disposition = disposition_by_code.get(code)
+        if disposition not in ("blocks", "qualifies", "permits"):
+            raise CertEmitDispositionRefusal(
+                f"{EMIT_REGISTRY_DISPOSITION_GATE}: refusing to emit {ledger} row for code "
+                f"{code!r} — engine profile disposition is missing/invalid ({disposition!r})"
+            )
+        effect = (row.get("profile_effect") or {}).get(profile_id)
+        if effect is not None and disposition == "blocks" and effect == "permits":
+            raise CertEmitDispositionRefusal(
+                f"{EMIT_REGISTRY_DISPOSITION_GATE}: refusing to emit {ledger} row for code "
+                f"{code!r} — profile {profile_id!r} softens a matrix `blocks` disposition to "
+                "`permits` (a profile may never demote a blocking code to permitting)"
+            )
+
+    for row in finding_rows:
+        _check(row, "finding")
+    for row in residual_rows:
+        _check(row, "residual")
+
+
+# ---------------------------------------------------------------------------
 # Bundle construction
 # ---------------------------------------------------------------------------
 
@@ -2512,6 +2602,16 @@ def build_certificate_bundle(
                     extra={"transition_id": row["transition_id"]},
                 )
             )
+
+    # CERT-13: fail closed before ANY ledger root is committed — an unregistered
+    # code, a missing disposition, or a `blocks`->`permits` softening refuses the
+    # whole emission (writer refusal only; see enforce_emit_registry_disposition).
+    enforce_emit_registry_disposition(
+        finding_rows=finding_rows,
+        residual_rows=residual_rows,
+        registered_codes=registered_codes,
+        disposition_by_code=disposition_by_code,
+    )
 
     residual_root = set_root(
         D_RESIDUAL_LEDGER, [leaf_hash(D_RESIDUAL_LEDGER, row) for row in residual_rows]
