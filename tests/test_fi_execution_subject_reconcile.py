@@ -35,7 +35,7 @@ from lawvm.core.canonical_intent import (
     Replace,
     Repeal,
 )
-from lawvm.core.ir import IRNode, LegalAddress, LegalOperation, OperationSource
+from lawvm.core.ir import IRNode, LegalAddress, LegalOperation, OperationSource, ScopePredicate
 from lawvm.core.semantic_types import FacetKind, IRNodeKind, StructuralAction
 from lawvm.finland.execution_subject_adapter import extract_closed_executable_operation
 from lawvm.finland.execution_subject_reconcile import (
@@ -757,4 +757,133 @@ def test_corrupt_applicability_member_blocks_typed():
 def test_corrupt_applicability_not_tuple_blocks_typed():
     rop = _replace_rop()
     object.__setattr__(rop.op.lo, "applicability", cast("Any", object()))
+    _expect_unprojected(rop)
+
+
+# ---------------------- sol pass-6 convergence: DEEP typed-totality + identity (not outer-type)
+#
+# Outer `isinstance`/`.value` is not enough: a virtual-property-overriding subclass, a foreign
+# same-text enum, or an `object.__setattr__`-corrupted nested owner of a GENUINE carrier still
+# forges projection parity or raw-crashes a projector before the neutral gate can classify it.
+
+
+def test_scope_confidence_subclass_overriding_is_explicit_blocks_typed(monkeypatch):
+    # A ScopeConfidence SUBCLASS with genuine enum fields but an overridden virtual `is_explicit`
+    # projects byte-identically while FI apply selects a different branch. Exact carrier type only.
+    from lawvm.finland.ops import (
+        ScopeConfidence,
+        ScopeResolutionConfidence,
+        ScopeResolutionSource,
+    )
+
+    class _ForgedScope(ScopeConfidence):
+        @property
+        def is_explicit(self) -> bool:
+            return False
+
+    forged = _ForgedScope(
+        tag="explicit",
+        source=ScopeResolutionSource.EXPLICIT_CHUNK,
+        confidence=ScopeResolutionConfidence.EXPLICIT,
+    )
+    rop = _replace_rop()
+    monkeypatch.setattr(
+        "lawvm.finland.ops.runtime_scope_confidence_for_op", lambda op: forged
+    )
+    _expect_unprojected(rop)
+
+
+def test_stored_scope_confidence_object_blocks_before_normalization():
+    # The stored `rop.scope_confidence` is proved BEFORE the runtime normalizer reads its
+    # `.resolved_chapter` (which would raw-crash on a bare object).
+    rop = _replace_rop()
+    rop.scope_confidence = cast("Any", object())
+    _expect_unprojected(rop)
+
+
+def _foreign_ir_kind():
+    class _ForeignKind(StrEnum):
+        SECTION = "section"  # str value equals IRNodeKind.SECTION.value
+
+    return _ForeignKind.SECTION
+
+
+def test_foreign_ir_kind_at_root_blocks_typed():
+    rop = _replace_rop()
+    node = IRNode(kind=IRNodeKind.SECTION, label="1", text="new")
+    object.__setattr__(node, "kind", cast("Any", _foreign_ir_kind()))
+    rop.muutos_ir = cast("Any", node)
+    _expect_unprojected(rop)
+
+
+def test_foreign_ir_kind_in_child_blocks_typed():
+    rop = _replace_rop()
+    child = IRNode(kind=IRNodeKind.SECTION, label="1", text="c")
+    object.__setattr__(child, "kind", cast("Any", _foreign_ir_kind()))
+    parent = IRNode(kind=IRNodeKind.SECTION, label="1", text="p", children=(child,))
+    rop.muutos_ir = cast("Any", parent)
+    _expect_unprojected(rop)
+
+
+def test_corrupt_ir_children_container_blocks_typed():
+    rop = _replace_rop()
+    node = IRNode(kind=IRNodeKind.SECTION, label="1", text="new")
+    object.__setattr__(node, "children", cast("Any", object()))
+    rop.muutos_ir = cast("Any", node)
+    _expect_unprojected(rop)
+
+
+def test_corrupt_scope_predicate_includes_container_blocks_typed():
+    rop = _replace_rop()
+    predicate = ScopePredicate(dimension="jurisdiction", includes=frozenset({"fi"}))
+    object.__setattr__(predicate, "includes", cast("Any", object()))
+    object.__setattr__(rop.op.lo, "applicability", (predicate,))
+    _expect_unprojected(rop)
+
+
+def test_corrupt_recovered_surface_blocks_typed():
+    from lawvm.finland.op_provenance import ConfidenceTier, Recovered, RecoverySurface
+
+    rop = _replace_rop()
+    recovered = Recovered(
+        surface=RecoverySurface.BODY,
+        recognizer_ids=frozenset(),
+        tier=ConfidenceTier.HEURISTIC,
+    )
+    object.__setattr__(recovered, "surface", cast("Any", object()))
+    rop._provenance = cast("Any", recovered)
+    _expect_unprojected(rop)
+
+
+def test_corrupt_recovered_coverage_spans_blocks_typed():
+    from lawvm.finland.op_provenance import ConfidenceTier, Recovered, RecognitionCoverage, RecoverySurface
+
+    rop = _replace_rop()
+    coverage = RecognitionCoverage()
+    object.__setattr__(coverage, "recognized_spans", cast("Any", object()))
+    recovered = Recovered(
+        surface=RecoverySurface.BODY,
+        recognizer_ids=frozenset(),
+        tier=ConfidenceTier.HEURISTIC,
+        coverage=coverage,
+    )
+    rop._provenance = cast("Any", recovered)
+    _expect_unprojected(rop)
+
+
+def test_corrupt_payload_completeness_reasons_blocks_typed():
+    from lawvm.core.payload_elaboration import PayloadCompletenessWitness
+
+    rop = _replace_rop()
+    witness = PayloadCompletenessWitness(kind="complete")
+    object.__setattr__(witness, "reasons", cast("Any", object()))
+    rop.payload_completeness = cast("Any", witness)
+    _expect_unprojected(rop)
+
+
+def test_corrupt_destination_address_internals_blocks_typed():
+    rop = _replace_rop()
+    dest = LegalAddress(path=(("section", "2"),))
+    object.__setattr__(dest, "path", cast("Any", object()))
+    rop._destination_address_override = cast("Any", dest)
     _expect_unprojected(rop)

@@ -53,6 +53,8 @@ from lawvm.core.canonical_intent import (
     TextPatch,
     TextTarget,
 )
+from collections.abc import Mapping
+
 from lawvm.core.ir import IRNode, LegalAddress, LegalOperation, ScopePredicate
 from lawvm.core.payload_elaboration import PayloadCompletenessWitness
 from lawvm.core.promotion_chain_carriers.execution_subject import (
@@ -64,8 +66,16 @@ from lawvm.core.promotion_chain_carriers.execution_subject import (
 )
 from lawvm.core.promotion_chain_carriers.hashing import JsonValue
 from lawvm.core.provenance import OperationSource, SourceAnchor
-from lawvm.core.semantic_types import StructuralAction
-from lawvm.finland.op_provenance import Parsed, Recovered, serialize_provenance
+from lawvm.core.semantic_types import FacetKind, IRNodeKind, StructuralAction
+from lawvm.finland.op_provenance import (
+    ConfidenceTier,
+    Parsed,
+    RecognitionCoverage,
+    RecognizerId,
+    Recovered,
+    RecoverySurface,
+    serialize_provenance,
+)
 from lawvm.finland.ops import (
     AmendmentOp,
     OpType,
@@ -324,19 +334,22 @@ def _field_default(field: _dc.Field[object]) -> object:
     return _dc.MISSING
 
 
-def _require_scope_confidence(scope: object) -> None:
-    """Prove a genuine, fully-typed FI `ScopeConfidence` (sol V2-rework-5 HIGH 1).
+def _require_scope_confidence(scope: object, label: str) -> None:
+    """Prove a genuine, fully-typed FI `ScopeConfidence` (sol V2-rework-5/6 HIGH 1).
 
-    `ScopeConfidence.is_explicit`/`is_rewritten` and FI apply's source branches compare
-    the enum owners by IDENTITY, so a FOREIGN same-`value` StrEnum in `source`/`confidence`
-    would project byte-identically while selecting a DIFFERENT executed resolution branch —
-    a same-projection/different-execution false acceptance. The neutral carrier deliberately
-    does not interpret this frontend-local subrecord, so the adapter must prove every owner
-    genuine (not merely same-valued) before projecting `.value`.
+    `ScopeConfidence.is_explicit`/`is_rewritten`/`rung_id` are VIRTUAL properties FI apply +
+    the adapter branch on by IDENTITY, so neither a foreign same-`value` enum in
+    `source`/`confidence` NOR a `ScopeConfidence` SUBCLASS overriding those properties may be
+    accepted: both would project byte-identically while selecting a DIFFERENT executed branch.
+    Require the EXACT carrier class (the FI `ScopeConfidence` is the sole concrete producer) and
+    genuine enum owners, so the projected `.value`s and the derived `rung_id` are trustworthy.
     """
 
-    if not isinstance(scope, ScopeConfidence):
-        raise _block(f"resolved_scope_confidence is not a ScopeConfidence: {type(scope).__name__}")
+    if type(scope) is not ScopeConfidence:
+        raise _block(
+            f"{label} is not exactly a ScopeConfidence (a subclass could override the virtual "
+            f"is_explicit/rung_id the adapter+apply branch on by identity): {type(scope).__name__}"
+        )
     if not isinstance(scope.source, ScopeResolutionSource):
         raise _block(
             f"ScopeConfidence.source is not a ScopeResolutionSource: {type(scope.source).__name__} "
@@ -363,36 +376,211 @@ def _require_scope_confidence(scope: object) -> None:
         )
 
 
-def _require_ir(node: object, label: str) -> None:
-    if node is not None and not isinstance(node, IRNode):
+def _require_ir_node(node: object, label: str) -> None:
+    """Recursively prove a genuine, fully-typed `IRNode` (sol V2-rework-6 HIGH 1B).
+
+    `IRNode.to_jsonable_dict` projects `kind` via ``str(self.kind)`` and recursively trusts
+    every child, so a FOREIGN enum whose ``__str__`` returns a real kind value projects
+    byte-identically while `kind is IRNodeKind.SECTION` (which FI apply branches on) flips,
+    and a corrupted `children`/`attrs` raw-crashes the projector. Prove the genuine
+    `IRNodeKind`, the owned scalar grammar, and every child before any string projection.
+    """
+
+    if node is None:
+        return
+    if not isinstance(node, IRNode):
         raise _block(f"{label} is neither None nor an IRNode: {type(node).__name__}")
+    if not isinstance(node.kind, IRNodeKind):
+        raise _block(
+            f"{label}.kind is not a genuine IRNodeKind (a foreign same-text enum loses the "
+            f"identity FI apply branches on): {type(node.kind).__name__}"
+        )
+    if node.label is not None and not isinstance(node.label, str):
+        raise _block(f"{label}.label is neither None nor a str: {type(node.label).__name__}")
+    if not isinstance(node.text, str):
+        raise _block(f"{label}.text is not a str: {type(node.text).__name__}")
+    if not isinstance(node.attrs, Mapping):
+        raise _block(f"{label}.attrs is not a mapping: {type(node.attrs).__name__}")
+    if not isinstance(node.children, tuple):
+        raise _block(f"{label}.children is not a tuple: {type(node.children).__name__}")
+    for index, child in enumerate(node.children):
+        _require_ir_node(child, f"{label}.children[{index}]")
 
 
-def _require_address(address: object, label: str) -> None:
-    if address is not None and not isinstance(address, LegalAddress):
+def _require_legal_address(address: object, label: str) -> None:
+    """Deeply prove a genuine `LegalAddress` owned grammar (sol V2-rework-6 HIGH 2).
+
+    `closed_address_projection` iterates `path`/`ordinals` and dereferences `special.value`,
+    so a corrupted-but-`LegalAddress` carrier (path/ordinals not iterable, a foreign `special`
+    enum) raw-crashes or forges identity. Prove the full owned shape before projection.
+    """
+
+    if address is None:
+        return
+    if not isinstance(address, LegalAddress):
         raise _block(f"{label} is neither None nor a LegalAddress: {type(address).__name__}")
+    if not isinstance(address.path, tuple):
+        raise _block(f"{label}.path is not a tuple: {type(address.path).__name__}")
+    for element in address.path:
+        if (
+            not isinstance(element, tuple)
+            or len(element) != 2
+            or not isinstance(element[0], str)
+            or not isinstance(element[1], str)
+        ):
+            raise _block(f"{label}.path element is not a (str, str) pair: {element!r}")
+    if not isinstance(address.ordinals, tuple):
+        raise _block(f"{label}.ordinals is not a tuple: {type(address.ordinals).__name__}")
+    for pair in address.ordinals:
+        if (
+            not isinstance(pair, tuple)
+            or len(pair) != 2
+            or not isinstance(pair[0], int)
+            or isinstance(pair[0], bool)
+            or not isinstance(pair[1], int)
+            or isinstance(pair[1], bool)
+        ):
+            raise _block(f"{label}.ordinals element is not an (int, int) pair: {pair!r}")
+    if address.special is not None and not isinstance(address.special, FacetKind):
+        raise _block(
+            f"{label}.special is neither None nor a genuine FacetKind: {type(address.special).__name__}"
+        )
+    if address.root is not None and not isinstance(address.root, str):
+        raise _block(f"{label}.root is neither None nor a str: {type(address.root).__name__}")
+
+
+def _require_source_anchor(anchor: object) -> None:
+    if anchor is None:
+        return
+    if not isinstance(anchor, SourceAnchor):
+        raise _block(
+            f"OperationSource.source_anchor is neither None nor a SourceAnchor: "
+            f"{type(anchor).__name__}"
+        )
+    if not isinstance(anchor.source_artifact_id, str):
+        raise _block("SourceAnchor.source_artifact_id is not a str")
+    if not isinstance(anchor.byte_offset, int) or isinstance(anchor.byte_offset, bool):
+        raise _block("SourceAnchor.byte_offset is not an int")
+    if not isinstance(anchor.byte_len, int) or isinstance(anchor.byte_len, bool):
+        raise _block("SourceAnchor.byte_len is not an int")
+    if not isinstance(anchor.quote_hash, str):
+        raise _block("SourceAnchor.quote_hash is not a str")
+
+
+def _require_spans(spans: object, label: str) -> None:
+    if not isinstance(spans, tuple):
+        raise _block(f"{label} is not a tuple: {type(spans).__name__}")
+    for span in spans:
+        if (
+            not isinstance(span, tuple)
+            or len(span) != 2
+            or not isinstance(span[0], int)
+            or isinstance(span[0], bool)
+            or not isinstance(span[1], int)
+            or isinstance(span[1], bool)
+        ):
+            raise _block(f"{label} element is not an (int, int) span: {span!r}")
+
+
+def _require_provenance(provenance: object) -> None:
+    """Deeply prove the `Parsed | Recovered | None` provenance sum (sol V2-rework-6 HIGH 2).
+
+    `serialize_provenance` treats any non-`Parsed` non-`None` as `Recovered` and dereferences
+    `.surface.value`/`.tier.value`, the `recognizer_ids` set, and the coverage spans, so a
+    corrupted-but-`Recovered` carrier raw-crashes. Prove every nested owner before serializing.
+    """
+
+    if provenance is None:
+        return
+    if isinstance(provenance, Parsed):
+        if not isinstance(provenance.grammar_rule_id, str):
+            raise _block("Parsed.grammar_rule_id is not a str")
+        return
+    if not isinstance(provenance, Recovered):
+        raise _block(
+            f"ResolvedOp.provenance is not a Parsed|Recovered|None: {type(provenance).__name__}"
+        )
+    if not isinstance(provenance.surface, RecoverySurface):
+        raise _block(f"Recovered.surface is not a RecoverySurface: {type(provenance.surface).__name__}")
+    if not isinstance(provenance.tier, ConfidenceTier):
+        raise _block(f"Recovered.tier is not a ConfidenceTier: {type(provenance.tier).__name__}")
+    if not isinstance(provenance.recognizer_ids, frozenset):
+        raise _block(
+            f"Recovered.recognizer_ids is not a frozenset: {type(provenance.recognizer_ids).__name__}"
+        )
+    for recognizer in provenance.recognizer_ids:
+        if not isinstance(recognizer, RecognizerId):
+            raise _block(f"Recovered.recognizer_ids member is not a RecognizerId: {recognizer!r}")
+    if not isinstance(provenance.from_fallback_provenance, bool):
+        raise _block("Recovered.from_fallback_provenance is not a bool")
+    if not isinstance(provenance.coverage, RecognitionCoverage):
+        raise _block(
+            f"Recovered.coverage is not a RecognitionCoverage: {type(provenance.coverage).__name__}"
+        )
+    _require_spans(provenance.coverage.recognized_spans, "Recovered.coverage.recognized_spans")
+    _require_spans(provenance.coverage.skipped_spans, "Recovered.coverage.skipped_spans")
+
+
+def _require_payload_completeness(completeness: object) -> None:
+    """Prove the fields `PayloadCompletenessWitness.to_dict` dereferences (sol V2-rework-6)."""
+
+    if completeness is None:
+        return
+    if not isinstance(completeness, PayloadCompletenessWitness):
+        raise _block(
+            "ResolvedOp.payload_completeness is neither None nor a PayloadCompletenessWitness: "
+            f"{type(completeness).__name__}"
+        )
+    if not isinstance(completeness.kind, str):
+        raise _block("PayloadCompletenessWitness.kind is not a str")
+    if not isinstance(completeness.reasons, tuple) or any(
+        not isinstance(reason, str) for reason in completeness.reasons
+    ):
+        raise _block("PayloadCompletenessWitness.reasons is not a tuple of str")
+    if not isinstance(completeness.tail_policy, str):
+        raise _block("PayloadCompletenessWitness.tail_policy is not a str")
+    if not isinstance(completeness.detail, Mapping):
+        raise _block("PayloadCompletenessWitness.detail is not a mapping")
+
+
+def _require_scope_predicate(predicate: object, label: str) -> None:
+    if not isinstance(predicate, ScopePredicate):
+        raise _block(f"{label} is not a ScopePredicate: {type(predicate).__name__}")
+    if not isinstance(predicate.dimension, str):
+        raise _block(f"{label}.dimension is not a str: {type(predicate.dimension).__name__}")
+    if not isinstance(predicate.includes, (frozenset, set)):
+        raise _block(
+            f"{label}.includes is not a set/frozenset: {type(predicate.includes).__name__}"
+        )
+    for member in predicate.includes:
+        if not isinstance(member, str):
+            raise _block(f"{label}.includes contains a non-string member: {member!r}")
 
 
 def _enforce_typed_carriers(rop: ResolvedOp, lo: LegalOperation) -> None:
-    """Prove every nested carrier the projectors dereference is its declared type.
+    """Prove every nested carrier the projectors dereference is DEEPLY, genuinely typed.
 
-    The neutral grammar/representability gate runs only AFTER `extract_...` returns a
-    mapping, so a corrupted-but-declared carrier that makes a helper projector raise a
-    raw `TypeError`/`AttributeError` (or serialize a foreign enum) would escape the typed
-    boundary (sol V2-rework-5 HIGH 1/2). Type-guard each dereferenced owner here, BEFORE
-    any projector runs, so extraction is typed-total: every rejection is a typed
-    `EXECUTION_SUBJECT_UNPROJECTED_RUNNER_INPUT`, never a raw exception or a foreign-enum
-    projection.
+    The neutral grammar/representability gate runs only AFTER `extract_...` returns a mapping,
+    so a corrupted-but-declared carrier that makes a helper projector raise a raw
+    `TypeError`/`AttributeError` (or serialize a foreign same-value enum whose identity FI apply
+    branches on) would escape the typed boundary (sol V2-rework-5/6 HIGH 1/2). Prove the COMPLETE
+    owned object graph of each dereferenced owner here, BEFORE any projector or derived accessor
+    runs, so extraction is typed-total: every rejection is a typed
+    `EXECUTION_SUBJECT_UNPROJECTED_RUNNER_INPUT`, never a raw exception or an identity-forging
+    projection. Outer-`isinstance` is not enough — an `object.__setattr__`-corrupted frozen carrier
+    or a virtual-property-overriding subclass must also fail closed.
     """
 
-    # IR payload lanes (`closed_ir_projection` raw-raises for a non-IRNode).
-    _require_ir(rop.muutos_ir, "ResolvedOp.muutos_ir")
-    _require_ir(rop.cross_ir, "ResolvedOp.cross_ir")
-    _require_ir(rop.amend_sub_ir, "ResolvedOp.amend_sub_ir")
-    # Target/relocation addresses (`closed_address_projection` raw-raises for a non-LegalAddress).
-    _require_address(rop.resolved_target_address, "ResolvedOp.resolved_target_address")
-    _require_address(rop.resolved_destination_address, "ResolvedOp.resolved_destination_address")
-    _require_address(lo.move_destination, "LegalOperation.move_destination")
+    # IR payload lanes — recursive genuine IRNodeKind + children.
+    _require_ir_node(rop.muutos_ir, "ResolvedOp.muutos_ir")
+    _require_ir_node(rop.cross_ir, "ResolvedOp.cross_ir")
+    _require_ir_node(rop.amend_sub_ir, "ResolvedOp.amend_sub_ir")
+    # Target/relocation addresses — deep owned grammar + genuine FacetKind special.
+    _require_legal_address(rop.resolved_target_address, "ResolvedOp.resolved_target_address")
+    _require_legal_address(
+        rop.resolved_destination_address, "ResolvedOp.resolved_destination_address"
+    )
+    _require_legal_address(lo.move_destination, "LegalOperation.move_destination")
     # Source slice owners (`_project_source_slice` + `_enforce_v0_read_set` deref these).
     source = rop.resolved_op_source
     if source is not None:
@@ -400,45 +588,28 @@ def _enforce_typed_carriers(rop: ResolvedOp, lo: LegalOperation) -> None:
             raise _block(
                 f"ResolvedOp.resolved_op_source is not an OperationSource: {type(source).__name__}"
             )
-        if source.source_anchor is not None and not isinstance(source.source_anchor, SourceAnchor):
-            raise _block(
-                "OperationSource.source_anchor is neither None nor a SourceAnchor: "
-                f"{type(source.source_anchor).__name__}"
-            )
-    # FI scope-confidence subrecord (genuine carrier + genuine enum owners).
-    if rop.resolved_scope_confidence is not None:
-        _require_scope_confidence(rop.resolved_scope_confidence)
-    # Payload-completeness carrier (`.to_dict()` deref).
-    completeness = rop.payload_completeness
-    if completeness is not None and not isinstance(completeness, PayloadCompletenessWitness):
-        raise _block(
-            "ResolvedOp.payload_completeness is neither None nor a PayloadCompletenessWitness: "
-            f"{type(completeness).__name__}"
-        )
-    # Typed provenance sum (`serialize_provenance` treats any non-None non-Parsed as Recovered
-    # and raw-derefs `.surface`).
-    provenance = rop.provenance
-    if provenance is not None and not isinstance(provenance, (Parsed, Recovered)):
-        raise _block(
-            f"ResolvedOp.provenance is not a Parsed|Recovered|None: {type(provenance).__name__}"
-        )
-    # Applicability tuple (`closed_scope_predicate_projection` raw-raises for a non-ScopePredicate;
-    # a predicate whose `includes` mixes types raw-raises in `sorted()`).
+        _require_source_anchor(source.source_anchor)
+    # FI scope-confidence subrecord: prove the STORED carrier BEFORE the runtime normalizer
+    # reads `.resolved_chapter` (else a corrupted stored field raw-crashes in normalization),
+    # then prove the derived carrier the projector actually emits.
+    stored_scope = rop.scope_confidence
+    if stored_scope is not None:
+        _require_scope_confidence(stored_scope, "ResolvedOp.scope_confidence (stored)")
+    resolved_scope = rop.resolved_scope_confidence
+    if resolved_scope is not None:
+        _require_scope_confidence(resolved_scope, "resolved_scope_confidence")
+    # Payload-completeness carrier (`.to_dict()` deref of its owned fields).
+    _require_payload_completeness(rop.payload_completeness)
+    # Typed provenance sum — deep Parsed|Recovered owners the serializer dereferences.
+    _require_provenance(rop.provenance)
+    # Applicability tuple — genuine ScopePredicate + string `includes` container/members.
     applicability = lo.applicability
     if not isinstance(applicability, tuple):
         raise _block(
             f"LegalOperation.applicability is not a tuple: {type(applicability).__name__}"
         )
     for index, predicate in enumerate(applicability):
-        if not isinstance(predicate, ScopePredicate):
-            raise _block(
-                f"LegalOperation.applicability[{index}] is not a ScopePredicate: "
-                f"{type(predicate).__name__}"
-            )
-        if any(not isinstance(member, str) for member in predicate.includes):
-            raise _block(
-                f"LegalOperation.applicability[{index}].includes contains a non-string member"
-            )
+        _require_scope_predicate(predicate, f"LegalOperation.applicability[{index}]")
 
 
 def _enforce_v0_read_set(rop: ResolvedOp) -> None:
