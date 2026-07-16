@@ -12,23 +12,31 @@ the closed `closed_executable_operation` mapping from its runner; NEITHER
 
 Reliance discipline (sol adversarial review 2026-07-16, HIGH 1-4 closed here):
 
-  * **Immutable identity.** The closed projection is DEEP-FROZEN at member
-    construction (`freeze_mapping`), so a caller cannot mutate the operation a
-    stored member leaf already committed. The descriptor additionally recomputes
-    every member leaf live and rejects a cached/live mismatch (no member→descriptor
-    TOCTOU window).
-  * **Deep grammar closure.** `_validate_closed_operation` validates the FULL
-    recursive v1 grammar of the generic-typed lanes it owns — every address record
-    (exact `path/special/ordinals/root`, typed), every `IRNode` payload recursively,
-    the applicability predicate list, and the fixed scalar/nullable shapes — so a
-    degenerate `address={}` or a malformed IR node is rejected, not silently
-    defaulted. The frontend-local subrecords whose complete grammar neutral core
-    cannot own (`scope_confidence`, `execution_provenance`, `sparse_slot_bindings`,
-    `payload_completeness`, `descendant_scope_result`) are pinned to the adapter
-    grammar via a mandatory `projection_schema` tag; the named adapter is the sole
-    legitimate producer and validates their exact fields before construction. The
-    carrier is thus "closed w.r.t. the pinned projection_schema", stated honestly —
-    it never labels an arbitrary `JsonValue` as fully closed.
+  * **Immutable identity.** Identity is anchored to the canonical BYTES of the
+    validated projection (`_closed_operation_canonical`); the member leaf and every
+    recompute derive from a fresh parse of those bytes, so NO mutation of any exposed
+    Python structure — including a `FrozenDict` base-class `dict.__setitem__` bypass —
+    can change committed identity. A `freeze_mapping` view is exposed for read
+    convenience only and identity never trusts it. The descriptor additionally
+    recomputes every member leaf live and rejects a cached/live mismatch (no
+    member→descriptor TOCTOU window).
+  * **Deep grammar closure (generic lanes) + honest adapter delegation.**
+    `_validate_closed_operation` validates the FULL recursive v1 grammar of the
+    generic-typed lanes neutral core OWNS — every address record (exact
+    `path/special/ordinals/root`, typed), every `IRNode` payload recursively, the
+    applicability list with exact `ScopePredicate` semantics (non-empty dimension,
+    sorted unique includes), the core `SourceAnchor` grammar, and non-empty scalar
+    discriminants — so a degenerate `address={}`, a malformed IR node, an integer
+    `source_anchor`, or an empty `op_id` is rejected, not silently defaulted. The
+    frontend-local subrecords whose complete grammar neutral core cannot own
+    (`scope_confidence`, `execution_provenance`, `sparse_slot_bindings`,
+    `payload_completeness`, `descendant_scope_result`) are shape-checked here and
+    tagged with a mandatory `projection_schema`; their COMPLETE field validation +
+    the proof that the named adapter actually ran (schema/read-set registry tied to
+    the transition context) are the FI adapter's responsibility (step 3.2b). This
+    carrier is therefore honestly "generic-closed + adapter-tagged", NOT a proof the
+    adapter validated the FI subrecords — a self-declared `projection_schema` tag is
+    a pin, not evidence the adapter ran.
   * **Claim ⟂ projection are not parallel authorities.** The member proves the
     executable projection DENOTES its bound `CandidateClaim`: recomputed claim id
     self-consistency; plain target-path equality; action-family equality; payload
@@ -58,6 +66,7 @@ independent verifier (OLD minter stays `VERIFIER_ABSENT`).
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import cast
@@ -84,8 +93,17 @@ class ExecutionSubjectRejectionCode(StrEnum):
     """Closed vocabulary of typed execution-subject rejections (sol reconcile §§1-7)."""
 
     # Neutral-carrier rejections (raised here):
+    #  * UNREPRESENTABLE_PROJECTION — malformed/incomplete v1 grammar (wrong shape/type);
+    #  * CANDIDATE_TARGET_ADDRESS_UNREPRESENTABLE — a WELL-FORMED address whose facet/
+    #    ordinal/compartment richness the v1 path-tuple claim cannot express;
+    #  * INTERNAL_PROJECTION_INCONSISTENT — two projection fields contradict each other
+    #    (a routing mirror disagreeing with the canonical address);
+    #  * CLAIM_PROJECTION_MISMATCH — the projection does not denote the bound claim.
     CANDIDATE_TARGET_ADDRESS_UNREPRESENTABLE = "CANDIDATE_TARGET_ADDRESS_UNREPRESENTABLE"
     EXECUTION_SUBJECT_UNREPRESENTABLE_PROJECTION = "EXECUTION_SUBJECT_UNREPRESENTABLE_PROJECTION"
+    EXECUTION_SUBJECT_INTERNAL_PROJECTION_INCONSISTENT = (
+        "EXECUTION_SUBJECT_INTERNAL_PROJECTION_INCONSISTENT"
+    )
     EXECUTION_SUBJECT_CLAIM_PROJECTION_MISMATCH = "EXECUTION_SUBJECT_CLAIM_PROJECTION_MISMATCH"
     # Adapter / consumption-seam rejections (raised by the jurisdiction adapter and
     # the permit-consumption gate; owned here so the vocabulary has a single owner):
@@ -109,6 +127,9 @@ _UNREPRESENTABLE = ExecutionSubjectRejectionCode.EXECUTION_SUBJECT_UNREPRESENTAB
 _CLAIM_MISMATCH = ExecutionSubjectRejectionCode.EXECUTION_SUBJECT_CLAIM_PROJECTION_MISMATCH
 _UNREPRESENTABLE_ADDRESS = (
     ExecutionSubjectRejectionCode.CANDIDATE_TARGET_ADDRESS_UNREPRESENTABLE
+)
+_INTERNAL_INCONSISTENT = (
+    ExecutionSubjectRejectionCode.EXECUTION_SUBJECT_INTERNAL_PROJECTION_INCONSISTENT
 )
 
 
@@ -165,6 +186,11 @@ _REQUIRED_CLOSED_OP_SCALARS: tuple[str, ...] = (
 )
 _ADDRESS_KEYS = frozenset({"path", "special", "ordinals", "root"})
 _IR_KEYS = frozenset({"kind", "label", "text", "attrs", "children"})
+# The core `SourceAnchor.as_jsonable()` grammar (provenance.py) — a core-owned lane
+# neutral core validates exactly (sol re-review HIGH 1).
+_SOURCE_ANCHOR_KEYS = frozenset(
+    {"source_artifact_id", "span_unit", "byte_offset", "byte_len", "quote_hash"}
+)
 # The routing_intent address-bearing lanes + the relocation lanes: every populated
 # address here must satisfy the v1 claim representability rule (sol HIGH 4).
 _ROUTING_ADDRESS_LANES = (
@@ -285,16 +311,50 @@ def _require_str(value: JsonValue, where: str) -> str:
     return value
 
 
+def _require_nonempty_str(value: JsonValue, where: str) -> str:
+    text = _require_str(value, where)
+    if not text.strip():
+        raise _reject(_UNREPRESENTABLE, f"{where} must be a non-empty string")
+    return text
+
+
 def _require_opt_str(value: JsonValue, where: str) -> None:
     if value is not None and not isinstance(value, str):
         raise _reject(_UNREPRESENTABLE, f"{where} must be a string or null")
+
+
+def _require_int(value: JsonValue, where: str) -> int:
+    if not isinstance(value, int) or isinstance(value, bool):
+        raise _reject(_UNREPRESENTABLE, f"{where} must be an integer")
+    return value
+
+
+def _validate_source_anchor(value: JsonValue) -> None:
+    """Validate the core `SourceAnchor` projection grammar (null when absent)."""
+
+    if value is None:
+        return
+    where = "source_execution_slice.source_anchor"
+    mapping = _as_mapping(value, where)
+    _require_exact_keys(mapping, _SOURCE_ANCHOR_KEYS, where)
+    _require_nonempty_str(mapping["source_artifact_id"], f"{where}.source_artifact_id")
+    _require_nonempty_str(mapping["span_unit"], f"{where}.span_unit")
+    if _require_int(mapping["byte_offset"], f"{where}.byte_offset") < 0:
+        raise _reject(_UNREPRESENTABLE, f"{where}.byte_offset must be >= 0")
+    if _require_int(mapping["byte_len"], f"{where}.byte_len") <= 0:
+        raise _reject(_UNREPRESENTABLE, f"{where}.byte_len must be > 0")
+    quote_hash = _require_str(mapping["quote_hash"], f"{where}.quote_hash")
+    if not quote_hash.startswith("sha256:"):
+        raise _reject(_UNREPRESENTABLE, f"{where}.quote_hash must be a 'sha256:' digest")
 
 
 def _validate_address(value: JsonValue, where: str, *, nullable: bool) -> None:
     if value is None:
         if nullable:
             return
-        raise _reject(_UNREPRESENTABLE_ADDRESS, f"{where} address is required")
+        # A MISSING required address is malformed grammar, not a well-formed rich
+        # address the claim cannot express (sol re-review LOW 6).
+        raise _reject(_UNREPRESENTABLE, f"{where} address is required")
     mapping = _as_mapping(value, where)
     _require_exact_keys(mapping, _ADDRESS_KEYS, where)
     path = mapping["path"]
@@ -349,12 +409,16 @@ def _validate_applicability(value: JsonValue) -> None:
         where = f"applicability[{index}]"
         mapping = _as_mapping(predicate, where)
         _require_exact_keys(mapping, frozenset({"dimension", "includes"}), where)
-        _require_str(mapping["dimension"], f"{where}.dimension")
+        # Exact typed `ScopePredicate` semantics (ir.py:179-193): a non-empty dimension
+        # and a set — i.e. sorted, no duplicates (sol re-review HIGH 1).
+        _require_nonempty_str(mapping["dimension"], f"{where}.dimension")
         includes = mapping["includes"]
         if not isinstance(includes, list) or any(not isinstance(item, str) for item in includes):
             raise _reject(_UNREPRESENTABLE, f"{where}.includes must be a list of strings")
-        if list(includes) != sorted(includes):
-            raise _reject(_UNREPRESENTABLE, f"{where}.includes must be sorted")
+        if list(includes) != sorted(set(includes)):
+            raise _reject(
+                _UNREPRESENTABLE, f"{where}.includes must be a sorted set (no duplicates)"
+            )
 
 
 def _validate_closed_operation(projection: JsonValue) -> dict[str, JsonValue]:
@@ -383,13 +447,17 @@ def _validate_closed_operation(projection: JsonValue) -> dict[str, JsonValue]:
         if not _require_str(schema[key], f"projection_schema.{key}").strip():
             raise _reject(_UNREPRESENTABLE, f"projection_schema.{key} must be non-empty")
 
-    # Generic-typed lanes owned fully here.
-    _require_str(_as_mapping(mapping["operation_identity"], "operation_identity")["op_id"], "op_id")
-    _require_str(_as_mapping(mapping["execution_action"], "execution_action")["action"], "action")
+    # Generic-typed lanes owned fully here (non-empty where the runner reads a value).
+    _require_nonempty_str(
+        _as_mapping(mapping["operation_identity"], "operation_identity")["op_id"], "op_id"
+    )
+    _require_nonempty_str(
+        _as_mapping(mapping["execution_action"], "execution_action")["action"], "action"
+    )
 
     target = _as_mapping(mapping["resolved_target"], "resolved_target")
     _validate_address(target["address"], "resolved_target.address", nullable=False)
-    _require_str(target["target_unit_kind"], "resolved_target.target_unit_kind")
+    _require_nonempty_str(target["target_unit_kind"], "resolved_target.target_unit_kind")
     _require_opt_str(target["effective_special_mode"], "resolved_target.effective_special_mode")
 
     relocation = _as_mapping(mapping["resolved_relocation"], "resolved_relocation")
@@ -401,8 +469,8 @@ def _validate_closed_operation(projection: JsonValue) -> dict[str, JsonValue]:
     )
 
     routing = _as_mapping(mapping["routing_intent"], "routing_intent")
-    _require_str(routing["kind"], "routing_intent.kind")
-    _require_str(routing["target_family"], "routing_intent.target_family")
+    _require_nonempty_str(routing["kind"], "routing_intent.kind")
+    _require_nonempty_str(routing["target_family"], "routing_intent.target_family")
     _require_opt_str(routing["target_leaf_kind"], "routing_intent.target_leaf_kind")
     _require_opt_str(routing["target_facet"], "routing_intent.target_facet")
     for lane in _ROUTING_ADDRESS_LANES:
@@ -421,10 +489,11 @@ def _validate_closed_operation(projection: JsonValue) -> dict[str, JsonValue]:
         _as_mapping(bundle["payload_completeness"], "elaboration_bundle.payload_completeness")
 
     slice_ = _as_mapping(mapping["source_execution_slice"], "source_execution_slice")
-    _require_str(slice_["source_statute"], "source_execution_slice.source_statute")
-    _require_str(slice_["enacted"], "source_execution_slice.enacted")
-    _require_str(slice_["effective"], "source_execution_slice.effective")
+    _require_nonempty_str(slice_["source_statute"], "source_execution_slice.source_statute")
+    _require_nonempty_str(slice_["enacted"], "source_execution_slice.enacted")
+    _require_nonempty_str(slice_["effective"], "source_execution_slice.effective")
     _require_opt_str(slice_["expires"], "source_execution_slice.expires")
+    _validate_source_anchor(slice_["source_anchor"])
     if slice_["descendant_scope_result"] is not None:
         _as_mapping(slice_["descendant_scope_result"], "source_execution_slice.descendant_scope_result")
 
@@ -466,16 +535,26 @@ class ExecutionSubjectMember:
     """One executable operation bound into the subject.
 
     The scalar identity fields are sourced FROM ``candidate_claim`` (recomputing its
-    id) AND the executable projection is proved to denote that claim, so a member can
-    neither commit a scalar that diverges from its claim nor bind an operation the
-    claim does not represent. The closed projection is deep-frozen so it cannot be
-    mutated after the leaf is computed.
+    id) AND the executable projection is proved to denote that claim (target-path,
+    payload materiality kind + recomputed commitment, recomputed extent), so a member
+    can neither commit a scalar that diverges from its claim nor bind an operation the
+    claim's materiality does not denote. Identity is anchored to the IMMUTABLE canonical
+    bytes of the projection, so no mutation of the exposed structure can change it.
+
+    Proofs that require inputs this neutral carrier does not hold are DEFERRED to the FI
+    adapter + the permit-consumption seam (step 3.2b): effective-action reconciliation
+    through a typed FI mapping; claim-to-unique-accepted-`CandidateRecord` membership in
+    a closed candidate set; the full `ResolverBinding` recompute + resolved-path/region
+    containment; and independent re-extraction from the actual late waist. A caller-built
+    claim whose commitments match a caller-built bundle is CONSISTENT here but is only
+    AUTHORITATIVE once reconstructed from typed inputs at consumption.
     """
 
     member_ordinal: int
     candidate_claim: CandidateClaim
     resolver_binding_id: str
     closed_executable_operation: JsonValue
+    _closed_operation_canonical: str = field(init=False, repr=False, compare=False)
     member_leaf_hash: str = field(init=False)
 
     def __post_init__(self) -> None:
@@ -491,17 +570,30 @@ class ExecutionSubjectMember:
             _normalize_required(self.resolver_binding_id, "resolver_binding_id"),
         )
         validated = _validate_closed_operation(self.closed_executable_operation)
-        # Deep-freeze a private copy so neither the caller's original reference nor
-        # ``self.closed_executable_operation`` can be mutated after the leaf commits.
-        frozen = freeze_mapping(validated)
-        object.__setattr__(self, "closed_executable_operation", frozen)
-        self._check_addresses_representable(frozen)
-        self._check_claim_denoted(frozen)
+        self._check_addresses_representable(validated)
+        self._check_claim_denoted(validated)
+        # The IMMUTABLE identity boundary is the canonical bytes, not a Python object:
+        # ``member_leaf_hash`` and every recompute are derived from a fresh parse of
+        # this text, so no mutation of any exposed structure (including a ``FrozenDict``
+        # base-class ``dict.__setitem__`` bypass) can change committed identity.
+        object.__setattr__(
+            self,
+            "_closed_operation_canonical",
+            canonical_json_bytes(validated).decode("utf-8"),
+        )
+        # A deep-frozen view is exposed for reads/serialization convenience; identity
+        # never trusts it.
+        object.__setattr__(self, "closed_executable_operation", freeze_mapping(validated))
         object.__setattr__(
             self,
             "member_leaf_hash",
             leaf_hash(_DOMAIN_EXECUTION_SUBJECT_MEMBER, self._identity_body()),
         )
+
+    def _parsed_operation(self) -> JsonValue:
+        """The closed operation re-parsed from the immutable canonical bytes."""
+
+        return json.loads(self._closed_operation_canonical)
 
     def _check_addresses_representable(self, projection: dict[str, JsonValue]) -> None:
         """sol §4 / HIGH 4: EVERY populated executable address lane must be a plain path.
@@ -525,7 +617,10 @@ class ExecutionSubjectMember:
                 "resolved_target.effective_special_mode is a facet execution mode the "
                 "path-tuple CandidateClaim v1 cannot own",
             )
-        # Facet/leaf routing mirrors must agree with the canonical target address.
+        # Facet/leaf/family routing mirrors must agree with the canonical target address
+        # — they are the duplicated routing authorities the design requires collapsed
+        # (sol re-review HIGH 3). A representable target is a plain NODE target: no facet,
+        # a populated leaf-kind mirror equal to the address leaf, family == "node".
         routing = cast("dict[str, JsonValue]", projection["routing_intent"])
         address_map = cast("dict[str, JsonValue]", target_address)
         path = cast("list[JsonValue]", address_map["path"])
@@ -535,11 +630,17 @@ class ExecutionSubjectMember:
                 _UNREPRESENTABLE_ADDRESS,
                 "routing_intent.target_facet names a facet target the v1 claim cannot represent",
             )
-        if routing["target_leaf_kind"] not in (None, leaf_kind):
+        if routing["target_leaf_kind"] != leaf_kind:
             raise _reject(
-                _CLAIM_MISMATCH,
+                _INTERNAL_INCONSISTENT,
                 f"routing_intent.target_leaf_kind {routing['target_leaf_kind']!r} != "
-                f"canonical target leaf kind {leaf_kind!r}",
+                f"canonical target leaf kind {leaf_kind!r} (null mirror is not accepted)",
+            )
+        if routing["target_family"] != "node":
+            raise _reject(
+                _INTERNAL_INCONSISTENT,
+                f"routing_intent.target_family {routing['target_family']!r} != 'node' for a "
+                "representable (facet-free) target",
             )
         # Relocation + relabel/move lanes: any populated address must be plain too.
         relocation = cast("dict[str, JsonValue]", projection["resolved_relocation"])
@@ -584,14 +685,14 @@ class ExecutionSubjectMember:
                 f"claim.target_address {claim_path}",
             )
 
-        # Action family == normalized routing kind.
-        routing = cast("dict[str, JsonValue]", projection["routing_intent"])
-        routing_family = _require_str(routing["kind"], "routing_intent.kind").strip().lower()
-        if claim.action_family.strip().lower() != routing_family:
-            raise _reject(
-                _CLAIM_MISMATCH,
-                f"claim.action_family {claim.action_family!r} != routing kind {routing['kind']!r}",
-            )
+        # NOTE (sol re-review MEDIUM 5): action-family reconciliation is DEFERRED to the
+        # FI adapter (step 3.2b). A `.lower()` string equality between `claim.action_family`
+        # and `routing_intent.kind` is neither necessary (FI lowers RENUMBER->relabel and
+        # facet INSERT->Replace, which a spelling match would wrongly reject) nor sufficient
+        # (a routing string proves nothing about the effective ResolvedOp action). The
+        # adapter must prove effective action == canonical intent == claim action through a
+        # typed FI mapping, and validate `execution_action.action`. Baking `.lower()` here
+        # would both over- and under-bind, so it is intentionally not enforced.
 
         # Payload materiality kind + commitment recomputed from the elaborated bundle.
         bundle = cast("dict[str, JsonValue]", projection["elaboration_bundle"])
@@ -636,11 +737,11 @@ class ExecutionSubjectMember:
             "expected_editorial_projection_paths": list(
                 claim.expected_editorial_projection_paths
             ),
-            "closed_executable_operation": self.closed_executable_operation,
+            "closed_executable_operation": self._parsed_operation(),
         }
 
     def recompute_leaf_hash(self) -> str:
-        """Recompute the member leaf live (defence in depth against nested tamper)."""
+        """Recompute the member leaf live from the immutable canonical bytes."""
 
         return leaf_hash(_DOMAIN_EXECUTION_SUBJECT_MEMBER, self._identity_body())
 

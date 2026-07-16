@@ -14,6 +14,7 @@ detection.
 from __future__ import annotations
 
 import copy
+import json
 
 import pytest
 
@@ -40,6 +41,7 @@ from lawvm.core.promotion_chain_carriers import (
 _UNREPRESENTABLE = ExecutionSubjectRejectionCode.EXECUTION_SUBJECT_UNREPRESENTABLE_PROJECTION
 _UNREPR_ADDR = ExecutionSubjectRejectionCode.CANDIDATE_TARGET_ADDRESS_UNREPRESENTABLE
 _CLAIM_MISMATCH = ExecutionSubjectRejectionCode.EXECUTION_SUBJECT_CLAIM_PROJECTION_MISMATCH
+_INTERNAL = ExecutionSubjectRejectionCode.EXECUTION_SUBJECT_INTERNAL_PROJECTION_INCONSISTENT
 
 
 def _hash(label: str) -> str:
@@ -313,6 +315,58 @@ def test_unsorted_applicability_includes_rejected():
         _member(closed=closed)
 
 
+def test_empty_applicability_dimension_rejected():
+    closed = _closed_op(applicability=[{"dimension": "", "includes": ["a"]}])
+    with pytest.raises(UnrepresentableSubjectError):
+        _member(closed=closed)
+
+
+def test_duplicate_applicability_includes_rejected():
+    closed = _closed_op(applicability=[{"dimension": "d", "includes": ["a", "a"]}])
+    with pytest.raises(UnrepresentableSubjectError):
+        _member(closed=closed)
+
+
+def test_empty_op_id_rejected():
+    closed = _closed_op()
+    closed["operation_identity"]["op_id"] = ""
+    with pytest.raises(UnrepresentableSubjectError):
+        _member(closed=closed)
+
+
+def test_empty_target_family_rejected():
+    closed = _closed_op(routing_overrides={"target_family": ""})
+    with pytest.raises(UnrepresentableSubjectError):
+        _member(closed=closed)
+
+
+def test_integer_source_anchor_rejected():
+    # HIGH 1: the core SourceAnchor lane has an exact grammar; an integer is not it.
+    closed = _closed_op()
+    closed["source_execution_slice"]["source_anchor"] = 42
+    with pytest.raises(UnrepresentableSubjectError):
+        _member(closed=closed)
+
+
+def test_partial_source_anchor_rejected():
+    closed = _closed_op()
+    closed["source_execution_slice"]["source_anchor"] = {"source_artifact_id": "a"}
+    with pytest.raises(UnrepresentableSubjectError):
+        _member(closed=closed)
+
+
+def test_well_formed_source_anchor_accepted():
+    closed = _closed_op()
+    closed["source_execution_slice"]["source_anchor"] = {
+        "source_artifact_id": "he:1/2023",
+        "span_unit": "byte",
+        "byte_offset": 10,
+        "byte_len": 5,
+        "quote_hash": "sha256:" + "ab" * 32,
+    }
+    assert _member(closed=closed).member_leaf_hash.startswith("sha256:")
+
+
 def test_noncanonical_float_rejected_never_repr():
     closed = _closed_op(scope_confidence={"tag": "explicit", "confidence": 0.5})
     with pytest.raises(UnrepresentableSubjectError) as exc:
@@ -378,7 +432,27 @@ def test_target_facet_mirror_unrepresentable():
     assert exc.value.code is _UNREPR_ADDR
 
 
-def test_plain_destination_allowed():
+def test_null_leaf_kind_mirror_rejected():
+    # HIGH 3: a null routing leaf mirror leaves a duplicated authority uncollapsed.
+    closed = _closed_op(routing_overrides={"target_leaf_kind": None})
+    with pytest.raises(UnrepresentableSubjectError) as exc:
+        _member(closed=closed)
+    assert exc.value.code is _INTERNAL
+
+
+def test_nonnode_target_family_rejected():
+    closed = _closed_op(routing_overrides={"target_family": "facet"})
+    with pytest.raises(UnrepresentableSubjectError) as exc:
+        _member(closed=closed)
+    assert exc.value.code is _INTERNAL
+
+
+def test_plain_destination_passes_representability():
+    # A plain (facet-free) relocation destination is REPRESENTABLE by a v1 path-tuple
+    # claim, so it passes this carrier. Whether that destination is AUTHORIZED by the
+    # claim's target/migration/recovery regions is a containment proof DEFERRED to the
+    # FI adapter + consumption seam (step 3.2b); the neutral carrier only rules on
+    # representability here.
     closed = _closed_op(destination_address=_addr(path=(("chapter", "3"),)))
     assert _member(closed=closed).member_leaf_hash.startswith("sha256:")
 
@@ -397,10 +471,21 @@ def test_claim_target_path_mismatch_rejected():
     assert exc.value.code is _CLAIM_MISMATCH
 
 
-def test_claim_action_family_mismatch_rejected():
+def test_action_family_reconciliation_deferred_to_adapter():
+    # sol MEDIUM 5: `.lower()` string equality is neither necessary nor sufficient as
+    # action lowering, so it is NOT enforced in neutral core — a claim family that
+    # differs from the routing kind spelling is accepted here (the FI adapter proves the
+    # typed action mapping at step 3.2b). This pins the intentional non-enforcement.
+    assert _member(closed=_closed_op(), action_family="renumber").member_leaf_hash.startswith(
+        "sha256:"
+    )
+
+
+def test_routing_leaf_kind_mismatch_rejected():
+    closed = _closed_op(routing_overrides={"target_leaf_kind": "chapter"})
     with pytest.raises(UnrepresentableSubjectError) as exc:
-        _member(closed=_closed_op(), action_family="repeal")
-    assert exc.value.code is _CLAIM_MISMATCH
+        _member(closed=closed)
+    assert exc.value.code is _INTERNAL
 
 
 def test_claim_payload_kind_mismatch_rejected():
@@ -418,13 +503,6 @@ def test_claim_payload_commitment_mismatch_rejected():
 def test_claim_extent_commitment_mismatch_rejected():
     with pytest.raises(UnrepresentableSubjectError) as exc:
         _member(closed=_closed_op(), extent_commitment=_hash("unrelated-extent"))
-    assert exc.value.code is _CLAIM_MISMATCH
-
-
-def test_routing_leaf_kind_mismatch_rejected():
-    closed = _closed_op(routing_overrides={"target_leaf_kind": "chapter"})
-    with pytest.raises(UnrepresentableSubjectError) as exc:
-        _member(closed=closed)
     assert exc.value.code is _CLAIM_MISMATCH
 
 
@@ -547,7 +625,7 @@ def test_applicability_sorts_inner_preserves_outer_order():
 
 def test_frozen_projection_decouples_from_caller_dict():
     # HIGH 1: mutating the caller's original dict after member construction must NOT
-    # change the member's committed identity (the projection is deep-frozen).
+    # change the member's committed identity (identity is anchored to canonical bytes).
     closed = _closed_op()
     member = _member(closed=closed)
     stored = member.member_leaf_hash
@@ -561,10 +639,21 @@ def test_member_projection_is_immutable():
         member.closed_executable_operation["operation_identity"]["op_id"] = "op:forged"
 
 
+def test_adversarial_dict_bypass_does_not_change_identity():
+    # MEDIUM 4: FrozenDict subclasses dict, so dict.__setitem__ bypasses its overrides.
+    # Identity is anchored to immutable canonical bytes, so even that bypass cannot move
+    # the committed member leaf.
+    member = _member()
+    stored = member.member_leaf_hash
+    inner = member.closed_executable_operation["operation_identity"]
+    dict.__setitem__(inner, "op_id", "op:forged")
+    assert member.closed_executable_operation["operation_identity"]["op_id"] == "op:forged"
+    assert member.recompute_leaf_hash() == stored
+
+
 def test_descriptor_rejects_stale_member_leaf():
-    # HIGH 1: even if a member leaf were made stale, the descriptor recomputes and
-    # rejects. Simulate by building a member, then constructing a descriptor whose
-    # member's cached leaf disagrees with a live recompute (via a monkeypatched leaf).
+    # HIGH 1: if a member's cached leaf is made stale, the descriptor recomputes and
+    # rejects it (defence in depth on top of the bytes-anchored identity).
     member = _member()
     object.__setattr__(member, "member_leaf_hash", "sha256:" + "00" * 32)
     with pytest.raises(UnrepresentableSubjectError) as exc:
@@ -572,16 +661,16 @@ def test_descriptor_rejects_stale_member_leaf():
     assert exc.value.code is _UNREPRESENTABLE
 
 
-def test_nested_inplace_tamper_detected_by_recompute():
-    # A descriptor built from a valid member; forcibly swap in a tampered frozen
-    # projection and confirm recompute_root diverges from the stored root.
-    closed = _closed_op()
-    subject = _single(closed=closed)
-    stored = subject.execution_subject_root
-    tampered = copy.deepcopy(closed)
+def test_swapped_canonical_bytes_detected_by_recompute():
+    # Corrupting the immutable identity source makes the live recompute diverge from the
+    # cached leaf (which the descriptor then rejects, and consumption reconstruction
+    # would too).
+    member = _member()
+    stored = member.member_leaf_hash
+    tampered = copy.deepcopy(_closed_op())
     tampered["source_execution_slice"]["effective"] = "2099-12-31"
-    object.__setattr__(subject.members[0], "closed_executable_operation", tampered)
-    assert subject.recompute_root() != stored
+    object.__setattr__(member, "_closed_operation_canonical", json.dumps(tampered))
+    assert member.recompute_leaf_hash() != stored
 
 
 def test_member_scalars_bound_to_claim():
