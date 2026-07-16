@@ -425,12 +425,36 @@ def test_rich_move_destination_parent_unrepresentable():
     assert exc.value.code is _UNREPR_ADDR
 
 
-def test_facet_family_unrepresentable():
-    # A coherent facet-family target is v1-UNREPRESENTABLE (not an internal contradiction).
-    closed = _closed_op(routing_overrides={"target_family": "facet"})
+def test_coherent_facet_target_unrepresentable():
+    # A COHERENT facet target (concrete facet mirror) is v1-UNREPRESENTABLE (the claim
+    # carries no facet discriminator), NOT an internal contradiction.
+    closed = _closed_op(routing_overrides={"target_family": "facet", "target_facet": "heading"})
     with pytest.raises(UnrepresentableSubjectError) as exc:
         _member(closed=closed)
     assert exc.value.code is _UNREPR_ADDR
+
+
+def test_facet_family_without_concrete_mirror_is_internal_contradiction():
+    # facet family + null facet mirror is INCOHERENT (a projection contradiction).
+    closed = _closed_op(routing_overrides={"target_family": "facet", "target_facet": None})
+    with pytest.raises(UnrepresentableSubjectError) as exc:
+        _member(closed=closed)
+    assert exc.value.code is _INTERNAL
+
+
+def test_facet_family_with_sentinel_facet_is_internal_contradiction():
+    # NONE ("") / WHOLE_ACT are not concrete facets for a facet-family target.
+    closed = _closed_op(routing_overrides={"target_family": "facet", "target_facet": ""})
+    with pytest.raises(UnrepresentableSubjectError) as exc:
+        _member(closed=closed)
+    assert exc.value.code is _INTERNAL
+
+
+def test_text_family_with_facet_mirror_is_internal_contradiction():
+    closed = _closed_op(routing_overrides={"target_family": "text", "target_facet": "heading"})
+    with pytest.raises(UnrepresentableSubjectError) as exc:
+        _member(closed=closed)
+    assert exc.value.code is _INTERNAL
 
 
 def test_text_family_unrepresentable():
@@ -504,6 +528,21 @@ def test_caller_matched_claim_bundle_consistent_not_authoritative():
     # consumer proves the claim is the unique accepted CandidateRecord of a closed set and
     # both were reconstructed from the independent late waist.
     assert _member().member_leaf_hash.startswith("sha256:")
+
+
+def test_three_way_reelaboration_and_independent_reconstruction_deferred_to_consumption():
+    # Residual 6: a self-consistent descriptor constructs from a SINGLE self-presented
+    # projection, with NO dry-run ResolvedOp, NO pre-apply ResolvedOp, and no pinned
+    # parser/elaborator/lowerer/context. Its recompute_root() equalling its stored root is
+    # only local self-consistency; it is NOT the deferred three-way proof (subject leaf ==
+    # dry-run extracted leaf == immediately-pre-apply extracted leaf) that the permit
+    # consumption seam MUST enforce (blocking EXECUTION_SUBJECT_REELABORATION_MISMATCH
+    # before any tree write / nonce consumption). This carrier cannot and does not perform
+    # it; it remains evidence-only.
+    subject = _single()
+    assert subject.recompute_root() == subject.execution_subject_root  # local self-consistency ONLY
+    body = subject.to_canonical_dict()
+    assert body["authorizes_mutation"] is False  # never authority on possession alone
 
 
 def test_empty_facet_none_unrepresentable():

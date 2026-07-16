@@ -94,8 +94,16 @@ from .hashing import (
 
 # Closed neutral-core vocabularies the generic projection lanes must draw from
 # (sol pass-3 HIGH 1: an advertised typed projection must not admit values it
-# could never emit). Sourced from the owning core types so they cannot drift.
+# could never emit). ``_FACET_VALUES`` / ``_IR_KIND_VALUES`` are DERIVED from the
+# owning core enums. ``_TARGET_UNIT_KINDS`` / ``_ROUTING_KINDS`` / ``_TARGET_FAMILIES``
+# are FROZEN v1 wire mirrors of the owning core types (``TargetUnitKind``, the
+# ``CanonicalIntent`` variant tags, ``NodeTarget``/``FacetTarget``/``TextTarget``):
+# kept as schema-local literals on purpose so a later core union/Literal growth does
+# NOT silently widen this frozen v1 acceptance set.
 _FACET_VALUES = frozenset(member.value for member in FacetKind)
+# A CONCRETE facet mirror for a facet-family target: not the null/NONE sentinel and
+# not the WHOLE_ACT boundary sentinel (sol pass-4 fix 4).
+_CONCRETE_FACET_VALUES = _FACET_VALUES - {FacetKind.NONE.value, FacetKind.WHOLE_ACT.value}
 _IR_KIND_VALUES = frozenset(member.value for member in IRNodeKind)
 _TARGET_UNIT_KINDS = frozenset({"section", "chapter", "part"})  # core TargetUnitKind
 _ROUTING_KINDS = frozenset({"Replace", "Insert", "Repeal", "TextPatch", "Relabel", "Move"})
@@ -683,26 +691,46 @@ class ExecutionSubjectMember:
         address_map = cast("dict[str, JsonValue]", target_address)
         path = cast("list[JsonValue]", address_map["path"])
         leaf_kind = cast("list[JsonValue]", path[-1])[0]
-        # A coherent facet/text-family target is v1-UNREPRESENTABLE (the claim carries only
-        # a path tuple, no facet discriminator or text selector) — distinct from an internal
-        # contradiction (sol pass-3 HIGH 3). Only a NODE target is v1-representable.
         family = routing["target_family"]
+        facet = routing["target_facet"]
+        # Family ⟷ facet-mirror COHERENCE is checked FIRST, so a contradictory or
+        # incomplete routing record is an INTERNAL_PROJECTION_INCONSISTENT contradiction
+        # — distinct from a COHERENT non-node target, which is v1-UNREPRESENTABLE below
+        # (sol pass-4 fix 4). node: no facet; facet: a concrete FacetKind mirror
+        # (not null / NONE / WHOLE_ACT); text: no facet mirror (its selector rides
+        # elsewhere).
+        if family == "node":
+            if facet is not None:
+                raise _reject(
+                    _INTERNAL_INCONSISTENT,
+                    "routing_intent.target_facet is set on a node-family target",
+                )
+        elif family == "facet":
+            if facet not in _CONCRETE_FACET_VALUES:
+                raise _reject(
+                    _INTERNAL_INCONSISTENT,
+                    f"routing_intent.target_family='facet' requires a concrete FacetKind "
+                    f"mirror, got target_facet={facet!r}",
+                )
+        elif family == "text":
+            if facet is not None:
+                raise _reject(
+                    _INTERNAL_INCONSISTENT,
+                    "routing_intent.target_family='text' must not carry a facet mirror",
+                )
+        # Only a coherent NODE target is v1-representable; a coherent facet/text target
+        # carries identity (a facet discriminator / text selector) the path-tuple
+        # CandidateClaim v1 cannot express.
         if family != "node":
             raise _reject(
                 _UNREPRESENTABLE_ADDRESS,
                 f"routing_intent.target_family {family!r} is a facet/text target; CandidateClaim "
                 "v1 carries only a path tuple and cannot represent it",
             )
-        # Internal projection contradictions: a node target must not carry a facet mirror,
-        # its leaf mirror must be present and equal the canonical address leaf, and the
-        # declared target_unit_kind must appear in the canonical path (FI keeps a coarse
-        # unit while appending descendant levels, so containment — not leaf equality — is
-        # the neutral invariant; the leaf mirror stays exact separately).
-        if routing["target_facet"] is not None:
-            raise _reject(
-                _INTERNAL_INCONSISTENT,
-                "routing_intent.target_facet is set on a node-family target",
-            )
+        # Node target: the leaf mirror must be present and equal the canonical address
+        # leaf, and the declared target_unit_kind must appear in the canonical path (FI
+        # keeps a coarse unit while appending descendant levels, so containment — not leaf
+        # equality — is the neutral invariant; the leaf mirror stays exact separately).
         if routing["target_leaf_kind"] != leaf_kind:
             raise _reject(
                 _INTERNAL_INCONSISTENT,
