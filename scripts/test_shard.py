@@ -1245,6 +1245,9 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         # executable projection accepted by the frozen neutral carrier, + fail-closed
         # guards on absent runner reads. Hermetic (synthetic ResolvedOp).
         "test_fi_execution_subject_adapter.py",
+        # Step 3.2b-ii (V2): FI action/intent/claim reconciliation kernel — pure,
+        # fail-closed, off the one-writer waist (sol 3.2b-ii Option C). Hermetic.
+        "test_fi_execution_subject_reconcile.py",
         "test_lawvm_profile_cli.py",
         "test_proof_gate_summary.py",
         "test_fi_self_consistency.py",
