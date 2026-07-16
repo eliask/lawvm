@@ -1,0 +1,840 @@
+{
+  "by_compiled_statute_before_fix": [
+    [
+      "1990/1295",
+      110
+    ],
+    [
+      "2009/953",
+      3
+    ]
+  ],
+  "by_evidence_reason": [
+    [
+      "canonical_legal_operation_target_passthrough",
+      70
+    ]
+  ],
+  "by_frontend_path_before_fix": [
+    [
+      "grammar",
+      75
+    ],
+    [
+      "uncovered_body_recovery",
+      9
+    ],
+    [
+      "chapter_scope_from_unique_live_section",
+      4
+    ],
+    [
+      "extra:00",
+      1
+    ],
+    [
+      "extra:01",
+      1
+    ],
+    [
+      "extra:02",
+      1
+    ],
+    [
+      "extra:03",
+      1
+    ],
+    [
+      "extra:04",
+      1
+    ],
+    [
+      "extra:05",
+      1
+    ],
+    [
+      "extra:06",
+      1
+    ],
+    [
+      "extra:07",
+      1
+    ],
+    [
+      "extra:08",
+      1
+    ],
+    [
+      "extra:09",
+      1
+    ],
+    [
+      "extra:10",
+      1
+    ],
+    [
+      "extra:11",
+      1
+    ],
+    [
+      "extra:12",
+      1
+    ],
+    [
+      "extra:13",
+      1
+    ],
+    [
+      "extra:14",
+      1
+    ],
+    [
+      "extra:15",
+      1
+    ],
+    [
+      "extra:16",
+      1
+    ],
+    [
+      "extra:17",
+      1
+    ],
+    [
+      "extra:18",
+      1
+    ],
+    [
+      "extra:19",
+      1
+    ],
+    [
+      "extra:20",
+      1
+    ],
+    [
+      "extra:21",
+      1
+    ],
+    [
+      "extra:22",
+      1
+    ],
+    [
+      "extra:23",
+      1
+    ],
+    [
+      "extra:24",
+      1
+    ]
+  ],
+  "by_op_type_before_fix": [
+    [
+      "REPLACE",
+      90
+    ],
+    [
+      "INSERT",
+      20
+    ],
+    [
+      "REPEAL",
+      3
+    ]
+  ],
+  "by_producer_family_before_fix": [
+    [
+      "grammar_no_recovery",
+      100
+    ],
+    [
+      "recovered:body",
+      9
+    ],
+    [
+      "recovered:scope",
+      4
+    ]
+  ],
+  "by_producer_family_evidence": [
+    [
+      "grammar_no_recovery",
+      70
+    ]
+  ],
+  "by_producer_family_remaining": [
+    [
+      "grammar_no_recovery",
+      30
+    ],
+    [
+      "recovered:body",
+      9
+    ],
+    [
+      "recovered:scope",
+      4
+    ]
+  ],
+  "by_residual_owner": [
+    [
+      "lawvm.finland.apply_op_closure_sweeps.scope_confidence_totality",
+      43
+    ]
+  ],
+  "by_residual_reason": [
+    [
+      "resolved_target_changed",
+      30
+    ],
+    [
+      "producer_family_not_selected",
+      13
+    ]
+  ],
+  "by_source_statute_before_fix": [
+    [
+      "1990/1295",
+      110
+    ],
+    [
+      "2009/953",
+      3
+    ]
+  ],
+  "by_target_unit_kind_before_fix": [
+    [
+      "section",
+      111
+    ],
+    [
+      "chapter",
+      2
+    ]
+  ],
+  "family_deltas": [
+    {
+      "before_fix_count": 100,
+      "drop_count": 70,
+      "evidence_count": 70,
+      "producer_family": "grammar_no_recovery",
+      "remaining_gap_count": 30
+    },
+    {
+      "before_fix_count": 9,
+      "drop_count": 0,
+      "evidence_count": 0,
+      "producer_family": "recovered:body",
+      "remaining_gap_count": 9
+    },
+    {
+      "before_fix_count": 4,
+      "drop_count": 0,
+      "evidence_count": 0,
+      "producer_family": "recovered:scope",
+      "remaining_gap_count": 4
+    }
+  ],
+  "finding_codes": {
+    "evidence": "APPLY.SCOPE_CONFIDENCE_EVIDENCE_AT_OP",
+    "remaining_gap": "APPLY.SCOPE_CONFIDENCE_TOTALITY_GAP_AT_OP"
+  },
+  "population": {
+    "before_fix_count": 113,
+    "drop_count": 70,
+    "evidence_count": 70,
+    "remaining_gap_count": 43
+  },
+  "remaining_gaps": {
+    "by_frontend_path": [
+      [
+        "uncovered_body_recovery",
+        9
+      ],
+      [
+        "grammar",
+        5
+      ],
+      [
+        "chapter_scope_from_unique_live_section",
+        4
+      ],
+      [
+        "extra:00",
+        1
+      ],
+      [
+        "extra:01",
+        1
+      ],
+      [
+        "extra:02",
+        1
+      ],
+      [
+        "extra:03",
+        1
+      ],
+      [
+        "extra:04",
+        1
+      ],
+      [
+        "extra:05",
+        1
+      ],
+      [
+        "extra:06",
+        1
+      ],
+      [
+        "extra:07",
+        1
+      ],
+      [
+        "extra:08",
+        1
+      ],
+      [
+        "extra:09",
+        1
+      ],
+      [
+        "extra:10",
+        1
+      ],
+      [
+        "extra:11",
+        1
+      ],
+      [
+        "extra:12",
+        1
+      ],
+      [
+        "extra:13",
+        1
+      ],
+      [
+        "extra:14",
+        1
+      ],
+      [
+        "extra:15",
+        1
+      ],
+      [
+        "extra:16",
+        1
+      ],
+      [
+        "extra:17",
+        1
+      ],
+      [
+        "extra:18",
+        1
+      ],
+      [
+        "extra:19",
+        1
+      ],
+      [
+        "extra:20",
+        1
+      ],
+      [
+        "extra:21",
+        1
+      ],
+      [
+        "extra:22",
+        1
+      ],
+      [
+        "extra:23",
+        1
+      ],
+      [
+        "extra:24",
+        1
+      ]
+    ],
+    "by_op_type": [
+      [
+        "REPLACE",
+        40
+      ],
+      [
+        "REPEAL",
+        3
+      ]
+    ],
+    "by_producer_family": [
+      [
+        "grammar_no_recovery",
+        30
+      ],
+      [
+        "recovered:body",
+        9
+      ],
+      [
+        "recovered:scope",
+        4
+      ]
+    ],
+    "by_source_statute": [
+      [
+        "1990/1295",
+        40
+      ],
+      [
+        "2009/953",
+        3
+      ]
+    ],
+    "by_target_unit_kind": [
+      [
+        "section",
+        41
+      ],
+      [
+        "chapter",
+        2
+      ]
+    ],
+    "coverage": {
+      "attempted": [
+        "1990/1295",
+        "2009/953"
+      ],
+      "attempted_count": 2,
+      "failed": [],
+      "failed_count": 0,
+      "is_complete": true,
+      "succeeded": [
+        "1990/1295",
+        "2009/953"
+      ],
+      "succeeded_count": 2
+    },
+    "finding_code": "APPLY.SCOPE_CONFIDENCE_TOTALITY_GAP_AT_OP",
+    "gap_population_scope": "succeeded_only",
+    "top_recurrence_shapes": [
+      {
+        "count": 9,
+        "shape": {
+          "frontend_path": "uncovered_body_recovery",
+          "op_type": "REPLACE",
+          "producer_family": "recovered:body",
+          "scope_source": "absent",
+          "target_unit_kind": "section"
+        }
+      },
+      {
+        "count": 4,
+        "shape": {
+          "frontend_path": "chapter_scope_from_unique_live_section",
+          "op_type": "REPLACE",
+          "producer_family": "recovered:scope",
+          "scope_source": "unresolved_tags:chapter_scope_from_unique_live_section",
+          "target_unit_kind": "section"
+        }
+      },
+      {
+        "count": 3,
+        "shape": {
+          "frontend_path": "grammar",
+          "op_type": "REPEAL",
+          "producer_family": "grammar_no_recovery",
+          "scope_source": "absent",
+          "target_unit_kind": "section"
+        }
+      },
+      {
+        "count": 2,
+        "shape": {
+          "frontend_path": "grammar",
+          "op_type": "REPLACE",
+          "producer_family": "grammar_no_recovery",
+          "scope_source": "absent",
+          "target_unit_kind": "chapter"
+        }
+      },
+      {
+        "count": 1,
+        "shape": {
+          "frontend_path": "extra:00",
+          "op_type": "REPLACE",
+          "producer_family": "grammar_no_recovery",
+          "scope_source": "absent",
+          "target_unit_kind": "section"
+        }
+      },
+      {
+        "count": 1,
+        "shape": {
+          "frontend_path": "extra:01",
+          "op_type": "REPLACE",
+          "producer_family": "grammar_no_recovery",
+          "scope_source": "absent",
+          "target_unit_kind": "section"
+        }
+      },
+      {
+        "count": 1,
+        "shape": {
+          "frontend_path": "extra:02",
+          "op_type": "REPLACE",
+          "producer_family": "grammar_no_recovery",
+          "scope_source": "absent",
+          "target_unit_kind": "section"
+        }
+      },
+      {
+        "count": 1,
+        "shape": {
+          "frontend_path": "extra:03",
+          "op_type": "REPLACE",
+          "producer_family": "grammar_no_recovery",
+          "scope_source": "absent",
+          "target_unit_kind": "section"
+        }
+      },
+      {
+        "count": 1,
+        "shape": {
+          "frontend_path": "extra:04",
+          "op_type": "REPLACE",
+          "producer_family": "grammar_no_recovery",
+          "scope_source": "absent",
+          "target_unit_kind": "section"
+        }
+      },
+      {
+        "count": 1,
+        "shape": {
+          "frontend_path": "extra:05",
+          "op_type": "REPLACE",
+          "producer_family": "grammar_no_recovery",
+          "scope_source": "absent",
+          "target_unit_kind": "section"
+        }
+      },
+      {
+        "count": 1,
+        "shape": {
+          "frontend_path": "extra:06",
+          "op_type": "REPLACE",
+          "producer_family": "grammar_no_recovery",
+          "scope_source": "absent",
+          "target_unit_kind": "section"
+        }
+      },
+      {
+        "count": 1,
+        "shape": {
+          "frontend_path": "extra:07",
+          "op_type": "REPLACE",
+          "producer_family": "grammar_no_recovery",
+          "scope_source": "absent",
+          "target_unit_kind": "section"
+        }
+      },
+      {
+        "count": 1,
+        "shape": {
+          "frontend_path": "extra:08",
+          "op_type": "REPLACE",
+          "producer_family": "grammar_no_recovery",
+          "scope_source": "absent",
+          "target_unit_kind": "section"
+        }
+      },
+      {
+        "count": 1,
+        "shape": {
+          "frontend_path": "extra:09",
+          "op_type": "REPLACE",
+          "producer_family": "grammar_no_recovery",
+          "scope_source": "absent",
+          "target_unit_kind": "section"
+        }
+      },
+      {
+        "count": 1,
+        "shape": {
+          "frontend_path": "extra:10",
+          "op_type": "REPLACE",
+          "producer_family": "grammar_no_recovery",
+          "scope_source": "absent",
+          "target_unit_kind": "section"
+        }
+      },
+      {
+        "count": 1,
+        "shape": {
+          "frontend_path": "extra:11",
+          "op_type": "REPLACE",
+          "producer_family": "grammar_no_recovery",
+          "scope_source": "absent",
+          "target_unit_kind": "section"
+        }
+      },
+      {
+        "count": 1,
+        "shape": {
+          "frontend_path": "extra:12",
+          "op_type": "REPLACE",
+          "producer_family": "grammar_no_recovery",
+          "scope_source": "absent",
+          "target_unit_kind": "section"
+        }
+      },
+      {
+        "count": 1,
+        "shape": {
+          "frontend_path": "extra:13",
+          "op_type": "REPLACE",
+          "producer_family": "grammar_no_recovery",
+          "scope_source": "absent",
+          "target_unit_kind": "section"
+        }
+      },
+      {
+        "count": 1,
+        "shape": {
+          "frontend_path": "extra:14",
+          "op_type": "REPLACE",
+          "producer_family": "grammar_no_recovery",
+          "scope_source": "absent",
+          "target_unit_kind": "section"
+        }
+      },
+      {
+        "count": 1,
+        "shape": {
+          "frontend_path": "extra:15",
+          "op_type": "REPLACE",
+          "producer_family": "grammar_no_recovery",
+          "scope_source": "absent",
+          "target_unit_kind": "section"
+        }
+      }
+    ],
+    "total_gaps": 43
+  },
+  "schema": "fi.scope_confidence_producer_map.v1",
+  "selected_family_delta": {
+    "before_fix_count": 100,
+    "drop_count": 70,
+    "evidence_count": 70,
+    "producer_family": "grammar_no_recovery",
+    "remaining_gap_count": 30
+  },
+  "selected_fix_family": "grammar_no_recovery",
+  "top_recurrence_shapes_before_fix": [
+    {
+      "count": 50,
+      "shape": {
+        "frontend_path": "grammar",
+        "op_type": "REPLACE",
+        "producer_family": "grammar_no_recovery",
+        "scope_source": "absent",
+        "target_unit_kind": "section"
+      }
+    },
+    {
+      "count": 20,
+      "shape": {
+        "frontend_path": "grammar",
+        "op_type": "INSERT",
+        "producer_family": "grammar_no_recovery",
+        "scope_source": "absent",
+        "target_unit_kind": "section"
+      }
+    },
+    {
+      "count": 9,
+      "shape": {
+        "frontend_path": "uncovered_body_recovery",
+        "op_type": "REPLACE",
+        "producer_family": "recovered:body",
+        "scope_source": "absent",
+        "target_unit_kind": "section"
+      }
+    },
+    {
+      "count": 4,
+      "shape": {
+        "frontend_path": "chapter_scope_from_unique_live_section",
+        "op_type": "REPLACE",
+        "producer_family": "recovered:scope",
+        "scope_source": "unresolved_tags:chapter_scope_from_unique_live_section",
+        "target_unit_kind": "section"
+      }
+    },
+    {
+      "count": 3,
+      "shape": {
+        "frontend_path": "grammar",
+        "op_type": "REPEAL",
+        "producer_family": "grammar_no_recovery",
+        "scope_source": "absent",
+        "target_unit_kind": "section"
+      }
+    },
+    {
+      "count": 2,
+      "shape": {
+        "frontend_path": "grammar",
+        "op_type": "REPLACE",
+        "producer_family": "grammar_no_recovery",
+        "scope_source": "absent",
+        "target_unit_kind": "chapter"
+      }
+    },
+    {
+      "count": 1,
+      "shape": {
+        "frontend_path": "extra:00",
+        "op_type": "REPLACE",
+        "producer_family": "grammar_no_recovery",
+        "scope_source": "absent",
+        "target_unit_kind": "section"
+      }
+    },
+    {
+      "count": 1,
+      "shape": {
+        "frontend_path": "extra:01",
+        "op_type": "REPLACE",
+        "producer_family": "grammar_no_recovery",
+        "scope_source": "absent",
+        "target_unit_kind": "section"
+      }
+    },
+    {
+      "count": 1,
+      "shape": {
+        "frontend_path": "extra:02",
+        "op_type": "REPLACE",
+        "producer_family": "grammar_no_recovery",
+        "scope_source": "absent",
+        "target_unit_kind": "section"
+      }
+    },
+    {
+      "count": 1,
+      "shape": {
+        "frontend_path": "extra:03",
+        "op_type": "REPLACE",
+        "producer_family": "grammar_no_recovery",
+        "scope_source": "absent",
+        "target_unit_kind": "section"
+      }
+    },
+    {
+      "count": 1,
+      "shape": {
+        "frontend_path": "extra:04",
+        "op_type": "REPLACE",
+        "producer_family": "grammar_no_recovery",
+        "scope_source": "absent",
+        "target_unit_kind": "section"
+      }
+    },
+    {
+      "count": 1,
+      "shape": {
+        "frontend_path": "extra:05",
+        "op_type": "REPLACE",
+        "producer_family": "grammar_no_recovery",
+        "scope_source": "absent",
+        "target_unit_kind": "section"
+      }
+    },
+    {
+      "count": 1,
+      "shape": {
+        "frontend_path": "extra:06",
+        "op_type": "REPLACE",
+        "producer_family": "grammar_no_recovery",
+        "scope_source": "absent",
+        "target_unit_kind": "section"
+      }
+    },
+    {
+      "count": 1,
+      "shape": {
+        "frontend_path": "extra:07",
+        "op_type": "REPLACE",
+        "producer_family": "grammar_no_recovery",
+        "scope_source": "absent",
+        "target_unit_kind": "section"
+      }
+    },
+    {
+      "count": 1,
+      "shape": {
+        "frontend_path": "extra:08",
+        "op_type": "REPLACE",
+        "producer_family": "grammar_no_recovery",
+        "scope_source": "absent",
+        "target_unit_kind": "section"
+      }
+    },
+    {
+      "count": 1,
+      "shape": {
+        "frontend_path": "extra:09",
+        "op_type": "REPLACE",
+        "producer_family": "grammar_no_recovery",
+        "scope_source": "absent",
+        "target_unit_kind": "section"
+      }
+    },
+    {
+      "count": 1,
+      "shape": {
+        "frontend_path": "extra:10",
+        "op_type": "REPLACE",
+        "producer_family": "grammar_no_recovery",
+        "scope_source": "absent",
+        "target_unit_kind": "section"
+      }
+    },
+    {
+      "count": 1,
+      "shape": {
+        "frontend_path": "extra:11",
+        "op_type": "REPLACE",
+        "producer_family": "grammar_no_recovery",
+        "scope_source": "absent",
+        "target_unit_kind": "section"
+      }
+    },
+    {
+      "count": 1,
+      "shape": {
+        "frontend_path": "extra:12",
+        "op_type": "REPLACE",
+        "producer_family": "grammar_no_recovery",
+        "scope_source": "absent",
+        "target_unit_kind": "section"
+      }
+    },
+    {
+      "count": 1,
+      "shape": {
+        "frontend_path": "extra:13",
+        "op_type": "REPLACE",
+        "producer_family": "grammar_no_recovery",
+        "scope_source": "absent",
+        "target_unit_kind": "section"
+      }
+    }
+  ]
+}

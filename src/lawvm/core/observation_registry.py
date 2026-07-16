@@ -1297,11 +1297,18 @@ FINDING_REGISTRY: Dict[str, FindingSpec] = {f.code: f for f in (
                 "whole-tree closure: an overlay-origin promotion does not cite "
                 "provider_id+model_version OR registry_version+entry_id",
                 ("safety_invariant", "provenance"), role="violation"),
-    # LS-05 (non-blocking observation): a landed op with no scope-resolution witness.
+    # LS-05/T4b (non-blocking evidence): canonical typed target reached apply unchanged.
+    FindingSpec("APPLY.SCOPE_CONFIDENCE_EVIDENCE_AT_OP", "apply",
+                "audit", "info", "apply_op_closure_sweeps",
+                "scope-confidence evidence: a no-recovery state-mutating op carried "
+                "its canonical LegalOperation target unchanged to the landed-write seam; "
+                "evidence-only and never replay authority",
+                ("provenance", "safety_invariant"), role="observation"),
+    # LS-05 (non-blocking residual): a landed op whose producer could not prove scope.
     FindingSpec("APPLY.SCOPE_CONFIDENCE_TOTALITY_GAP_AT_OP", "apply",
                 "audit", "warn", "apply_op_closure_sweeps",
                 "scope-confidence totality: a state-mutating op landed with no typed "
-                "ScopeConfidence witness recording how its scope was obtained",
+                "ScopeConfidence witness and remains an owner/reason-typed residual",
                 ("provenance", "safety_invariant"), role="observation"),
     # LS-06 (non-blocking observation): an unwitnessed verb conversion.
     FindingSpec("LOWER.VERB_CONVERSION_UNWITNESSED_AT_OP", "apply",

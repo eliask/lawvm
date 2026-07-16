@@ -16,19 +16,34 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+from lawvm.core.ir import LegalAddress, LegalOperation, OperationSource
+from lawvm.core.semantic_types import StructuralAction
 from lawvm.core.target_scope import TargetUnitKind
-from lawvm.finland.apply_op_closure_sweeps import ScopeGapProvenance
+from lawvm.finland.apply_op_closure_sweeps import (
+    SCOPE_CONFIDENCE_EVIDENCE_AT_OP_CODE,
+    SCOPE_CONFIDENCE_TOTALITY_GAP_AT_OP_CODE,
+    SCOPE_CONFIDENCE_TOTALITY_OWNER,
+    ScopeConfidenceEvidenceReason,
+    ScopeConfidenceResidualReason,
+    ScopeGapProvenance,
+    scope_confidence_totality_finding,
+)
 from lawvm.finland.ops import AmendmentOp, OpType, ResolvedOp
 from lawvm.tools.fi_scope_confidence_gap_census import (
     TOP_SHAPE_LIMIT,
     RecurrenceShape,
+    ScopeConfidenceProducerRow,
     ScopeGapCensus,
     ScopeGapRow,
     StatuteCompileFailure,
     build_census,
+    build_producer_map,
 )
 
 _GOLDEN = Path(__file__).parent / "data" / "fi_scope_gap_census_golden.json"
+_PRODUCER_MAP_GOLDEN = (
+    Path(__file__).parent / "data" / "fi_scope_confidence_producer_map_golden.json"
+)
 
 
 def _rop(
@@ -271,3 +286,151 @@ def test_statute_compile_failure_from_exception() -> None:
     assert failure.statute_id == "1990/1295"
     assert failure.error_type == "ValueError"
     assert failure.message == "boom"
+
+
+# ---------------------------------------------------------------------------
+# T4b — highest-volume grammar family: real evidence or typed residual
+# ---------------------------------------------------------------------------
+
+
+def _canonical_grammar_rop(
+    *,
+    canonical_target: LegalAddress,
+    resolved_target: LegalAddress | None = None,
+    source_statute: str = "2099/1",
+) -> ResolvedOp:
+    lo = LegalOperation(
+        op_id="grammar/direct/5",
+        sequence=1,
+        action=StructuralAction.REPLACE,
+        target=canonical_target,
+        source=OperationSource(statute_id=source_statute),
+    )
+    op = AmendmentOp(
+        op_id=lo.op_id,
+        op_type=OpType.REPLACE,
+        target_unit_kind="section",
+        target_section="5",
+        source_statute=source_statute,
+        lo=lo,
+    )
+    return ResolvedOp.from_amendment_op(
+        op,
+        muutos_ir=None,
+        cross_ir=None,
+        target_unit_kind="section",
+        target_norm="5",
+        target_chapter=None,
+        target_address=resolved_target or canonical_target,
+    )
+
+
+def test_grammar_canonical_target_passthrough_emits_real_evidence_not_gap() -> None:
+    target = LegalAddress(path=(("section", "5"),))
+    rop = _canonical_grammar_rop(canonical_target=target)
+    finding = scope_confidence_totality_finding(rop=rop, source_statute="2099/1")
+    assert finding is not None
+    assert finding.kind == SCOPE_CONFIDENCE_EVIDENCE_AT_OP_CODE
+    assert finding.blocking is False
+    evidence = finding.detail["scope_evidence"]
+    assert evidence["owner"] == SCOPE_CONFIDENCE_TOTALITY_OWNER
+    assert evidence["reason_code"] == ScopeConfidenceEvidenceReason.CANONICAL_TARGET_PASSTHROUGH.value
+    assert evidence["rung_id"] == "explicit_source"
+    assert evidence["canonical_target"] == evidence["resolved_target"]
+    assert evidence["evidence_only"] is True
+    assert evidence["authorizes_replay"] is False
+
+
+def test_changed_target_remains_owned_typed_residual() -> None:
+    canonical = LegalAddress(path=(("section", "5"),))
+    resolved = LegalAddress(path=(("chapter", "2"), ("section", "5")))
+    rop = _canonical_grammar_rop(canonical_target=canonical, resolved_target=resolved)
+    finding = scope_confidence_totality_finding(rop=rop, source_statute="2099/1")
+    assert finding is not None
+    assert finding.kind == SCOPE_CONFIDENCE_TOTALITY_GAP_AT_OP_CODE
+    residual = finding.detail["scope_residual"]
+    assert residual["owner"] == SCOPE_CONFIDENCE_TOTALITY_OWNER
+    assert residual["reason_code"] == ScopeConfidenceResidualReason.RESOLVED_TARGET_CHANGED.value
+    assert residual["canonical_target"] != residual["resolved_target"]
+    assert residual["authorizes_replay"] is False
+
+
+def _synthetic_producer_rows() -> tuple[ScopeConfidenceProducerRow, ...]:
+    """Partition the existing 113-row fixture into 70 proved + 43 residual rows."""
+
+    out: list[ScopeConfidenceProducerRow] = []
+    proved = 0
+    for row in _synthetic_rows():
+        can_prove = (
+            row.producer_family == "grammar_no_recovery"
+            and row.frontend_path == "grammar"
+            and row.op_type in {"REPLACE", "INSERT"}
+            and proved < 70
+        )
+        if can_prove:
+            proved += 1
+            out.append(
+                ScopeConfidenceProducerRow(
+                    disposition="evidence",
+                    source_statute=row.source_statute,
+                    compiled_statute=row.source_statute,
+                    op_id=row.op_id,
+                    op_type=row.op_type,
+                    target_unit_kind=row.target_unit_kind,
+                    target_norm=row.target_norm,
+                    producer_family=row.producer_family,
+                    frontend_path=row.frontend_path,
+                    scope_source=row.scope_source,
+                    owner=SCOPE_CONFIDENCE_TOTALITY_OWNER,
+                    reason_code=ScopeConfidenceEvidenceReason.CANONICAL_TARGET_PASSTHROUGH.value,
+                    evidence_kind="canonical_target_passthrough",
+                    rung_id="explicit_source",
+                )
+            )
+            continue
+        reason = (
+            ScopeConfidenceResidualReason.RESOLVED_TARGET_CHANGED.value
+            if row.producer_family == "grammar_no_recovery"
+            else ScopeConfidenceResidualReason.PRODUCER_FAMILY_NOT_SELECTED.value
+        )
+        out.append(
+            ScopeConfidenceProducerRow(
+                disposition="residual",
+                source_statute=row.source_statute,
+                compiled_statute=row.source_statute,
+                op_id=row.op_id,
+                op_type=row.op_type,
+                target_unit_kind=row.target_unit_kind,
+                target_norm=row.target_norm,
+                producer_family=row.producer_family,
+                frontend_path=row.frontend_path,
+                scope_source=row.scope_source,
+                owner=SCOPE_CONFIDENCE_TOTALITY_OWNER,
+                reason_code=reason,
+            )
+        )
+    assert proved == 70
+    return tuple(out)
+
+
+def test_producer_map_is_deterministic_and_top_family_drops() -> None:
+    rows = _synthetic_producer_rows()
+    first = build_producer_map(rows).to_json()
+    second = build_producer_map(tuple(reversed(rows))).to_json()
+    assert first == second
+    report = build_producer_map(rows)
+    delta = report.selected_family_delta
+    assert delta.producer_family == "grammar_no_recovery"
+    assert delta.before_fix_count == 100
+    assert delta.evidence_count == 70
+    assert delta.remaining_gap_count == 30
+    assert delta.drop_count == 70
+    assert report.total_before_fix == 113
+    assert report.evidence_count == 70
+    assert report.remaining_gap_count == 43
+
+
+def test_producer_map_matches_committed_golden() -> None:
+    report = build_producer_map(_synthetic_producer_rows())
+    golden = json.loads(_PRODUCER_MAP_GOLDEN.read_text(encoding="utf-8"))
+    assert report.as_jsonable() == golden

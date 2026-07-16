@@ -1,4 +1,4 @@
-"""``lawvm.tools.fi_scope_confidence_gap_census`` — LS-05 scope-gap census (T4a).
+"""``lawvm.tools.fi_scope_confidence_gap_census`` — LS-05 producer map (T4a/T4b).
 
 READ-ONLY offline census over the ``APPLY.SCOPE_CONFIDENCE_TOTALITY_GAP_AT_OP``
 finding (LS-05, emitted by :mod:`lawvm.finland.apply_op_closure_sweeps`). Each
@@ -7,12 +7,11 @@ gap is a state-mutating op that landed with no typed ``ScopeConfidence`` witness
 typed provenance (producer family / frontend path / scope source, plus op_type)
 this census groups on.
 
-This is CENSUS ONLY (sol §C). It does NOT fix any producer family — a lower gap
-count is NOT the goal, and this tool changes nothing about which ops are found or
-how scope is resolved. It only PARTITIONS the frozen gap population so the later
-fix PR (T4b) can decide ownership per producer family. It never fabricates a
-default confidence and never mints authority: it reads the emitted finding
-ledger and counts.
+The T4a census remains available as a pure deterministic partition. T4b adds
+an actionable producer map over the same finding ledger: evidence rows reconstruct
+the pre-fix population alongside the remaining owner/reason-typed residuals. The
+report never changes which ops are found or how replay resolves a target; it never
+fabricates default confidence and never mints authority.
 
 **Census ≠ coverage (fail-loud honesty, T4a).** The gap population is a census
 over the statutes that *actually compiled*, NOT over the statutes *requested*. A
@@ -61,6 +60,8 @@ from typing import Any, Literal, get_args
 
 from lawvm.core.phase_result import Finding
 from lawvm.finland.apply_op_closure_sweeps import (
+    SCOPE_CONFIDENCE_EVIDENCE_AT_OP_CODE,
+    SCOPE_CONFIDENCE_SELECTED_FIX_FAMILY,
     SCOPE_CONFIDENCE_TOTALITY_GAP_AT_OP_CODE,
 )
 
@@ -400,13 +401,363 @@ def census_for_statutes(
     return build_census(rows, attempted=statute_ids, failed=failures)
 
 
+ScopeConfidenceDisposition = Literal["evidence", "residual"]
+SCOPE_CONFIDENCE_PRODUCER_MAP_SCHEMA = "fi.scope_confidence_producer_map.v1"
+
+
+@dataclass(frozen=True, slots=True)
+class ScopeConfidenceProducerRow:
+    """One would-have-been LS-05 gap, after the T4b evidence/residual split."""
+
+    disposition: ScopeConfidenceDisposition
+    source_statute: str
+    compiled_statute: str
+    op_id: str
+    op_type: str
+    target_unit_kind: str
+    target_norm: str
+    producer_family: str
+    frontend_path: str
+    scope_source: str
+    owner: str
+    reason_code: str
+    evidence_kind: str = ""
+    rung_id: str = ""
+
+    @classmethod
+    def from_finding(cls, finding: Finding) -> "ScopeConfidenceProducerRow":
+        if finding.kind == SCOPE_CONFIDENCE_EVIDENCE_AT_OP_CODE:
+            disposition: ScopeConfidenceDisposition = "evidence"
+            nested = finding.detail.get("scope_evidence")
+        elif finding.kind == SCOPE_CONFIDENCE_TOTALITY_GAP_AT_OP_CODE:
+            disposition = "residual"
+            nested = finding.detail.get("scope_residual")
+        else:
+            raise ValueError(
+                "ScopeConfidenceProducerRow requires a scope-confidence "
+                f"evidence/gap finding, got {finding.kind!r}"
+            )
+        typed_nested = nested if isinstance(nested, Mapping) else {}
+        return cls(
+            disposition=disposition,
+            source_statute=str(finding.source_statute or ""),
+            compiled_statute="",
+            op_id=_detail_str(finding.detail, "op_id"),
+            op_type=_detail_str(finding.detail, "op_type"),
+            target_unit_kind=_detail_str(finding.detail, "target_unit_kind"),
+            target_norm=_detail_str(finding.detail, "target_norm"),
+            producer_family=_detail_str(finding.detail, "producer_family"),
+            frontend_path=_detail_str(finding.detail, "frontend_path"),
+            scope_source=_detail_str(finding.detail, "scope_source"),
+            owner=_detail_str(typed_nested, "owner"),
+            reason_code=_detail_str(typed_nested, "reason_code"),
+            evidence_kind=_detail_str(typed_nested, "evidence_kind"),
+            rung_id=_detail_str(typed_nested, "rung_id"),
+        )
+
+    @property
+    def recurrence_shape(self) -> RecurrenceShape:
+        return RecurrenceShape(
+            producer_family=self.producer_family,
+            op_type=self.op_type,
+            target_unit_kind=self.target_unit_kind,
+            frontend_path=self.frontend_path,
+            scope_source=self.scope_source,
+        )
+
+    def as_gap_row(self) -> ScopeGapRow:
+        if self.disposition != "residual":
+            raise ValueError("only residual producer rows are remaining scope gaps")
+        return ScopeGapRow(
+            source_statute=self.source_statute,
+            op_id=self.op_id,
+            op_type=self.op_type,
+            target_unit_kind=self.target_unit_kind,
+            target_norm=self.target_norm,
+            producer_family=self.producer_family,
+            frontend_path=self.frontend_path,
+            scope_source=self.scope_source,
+        )
+
+
+@dataclass(frozen=True, slots=True, order=True)
+class ProducerFamilyDelta:
+    """Before/evidence/remaining account for one producer family."""
+
+    producer_family: str
+    before_fix_count: int
+    evidence_count: int
+    remaining_gap_count: int
+
+    @property
+    def drop_count(self) -> int:
+        return self.before_fix_count - self.remaining_gap_count
+
+    def as_jsonable(self) -> dict[str, object]:
+        return {
+            "producer_family": self.producer_family,
+            "before_fix_count": self.before_fix_count,
+            "evidence_count": self.evidence_count,
+            "remaining_gap_count": self.remaining_gap_count,
+            "drop_count": self.drop_count,
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class ScopeConfidenceProducerMap:
+    """Deterministic T4b map of the pre-fix population and remaining residuals."""
+
+    selected_fix_family: str
+    total_before_fix: int
+    evidence_count: int
+    remaining_gap_count: int
+    by_producer_family_before_fix: tuple[tuple[str, int], ...]
+    by_producer_family_evidence: tuple[tuple[str, int], ...]
+    by_producer_family_remaining: tuple[tuple[str, int], ...]
+    by_op_type_before_fix: tuple[tuple[str, int], ...]
+    by_target_unit_kind_before_fix: tuple[tuple[str, int], ...]
+    by_source_statute_before_fix: tuple[tuple[str, int], ...]
+    by_compiled_statute_before_fix: tuple[tuple[str, int], ...]
+    by_frontend_path_before_fix: tuple[tuple[str, int], ...]
+    by_residual_owner: tuple[tuple[str, int], ...]
+    by_residual_reason: tuple[tuple[str, int], ...]
+    by_evidence_reason: tuple[tuple[str, int], ...]
+    top_recurrence_shapes_before_fix: tuple[tuple[RecurrenceShape, int], ...]
+    family_deltas: tuple[ProducerFamilyDelta, ...]
+    remaining_gaps: ScopeGapCensus
+    schema: str = SCOPE_CONFIDENCE_PRODUCER_MAP_SCHEMA
+
+    @property
+    def is_complete(self) -> bool:
+        return self.remaining_gaps.is_complete
+
+    @property
+    def attempted_statutes(self) -> tuple[str, ...]:
+        return self.remaining_gaps.attempted_statutes
+
+    @property
+    def succeeded_statutes(self) -> tuple[str, ...]:
+        return self.remaining_gaps.succeeded_statutes
+
+    @property
+    def failed_statutes(self) -> tuple[StatuteCompileFailure, ...]:
+        return self.remaining_gaps.failed_statutes
+
+    @property
+    def selected_family_delta(self) -> ProducerFamilyDelta:
+        for row in self.family_deltas:
+            if row.producer_family == self.selected_fix_family:
+                return row
+        return ProducerFamilyDelta(self.selected_fix_family, 0, 0, 0)
+
+    def as_jsonable(self) -> dict[str, Any]:
+        selected = self.selected_family_delta
+        return {
+            "schema": self.schema,
+            "finding_codes": {
+                "evidence": SCOPE_CONFIDENCE_EVIDENCE_AT_OP_CODE,
+                "remaining_gap": SCOPE_CONFIDENCE_TOTALITY_GAP_AT_OP_CODE,
+            },
+            "selected_fix_family": self.selected_fix_family,
+            "population": {
+                "before_fix_count": self.total_before_fix,
+                "evidence_count": self.evidence_count,
+                "remaining_gap_count": self.remaining_gap_count,
+                "drop_count": self.total_before_fix - self.remaining_gap_count,
+            },
+            "selected_family_delta": selected.as_jsonable(),
+            "by_producer_family_before_fix": [list(row) for row in self.by_producer_family_before_fix],
+            "by_producer_family_evidence": [list(row) for row in self.by_producer_family_evidence],
+            "by_producer_family_remaining": [list(row) for row in self.by_producer_family_remaining],
+            "by_op_type_before_fix": [list(row) for row in self.by_op_type_before_fix],
+            "by_target_unit_kind_before_fix": [list(row) for row in self.by_target_unit_kind_before_fix],
+            "by_source_statute_before_fix": [list(row) for row in self.by_source_statute_before_fix],
+            "by_compiled_statute_before_fix": [list(row) for row in self.by_compiled_statute_before_fix],
+            "by_frontend_path_before_fix": [list(row) for row in self.by_frontend_path_before_fix],
+            "by_residual_owner": [list(row) for row in self.by_residual_owner],
+            "by_residual_reason": [list(row) for row in self.by_residual_reason],
+            "by_evidence_reason": [list(row) for row in self.by_evidence_reason],
+            "top_recurrence_shapes_before_fix": [
+                {"shape": shape.as_jsonable(), "count": count}
+                for shape, count in self.top_recurrence_shapes_before_fix
+            ],
+            "family_deltas": [row.as_jsonable() for row in self.family_deltas],
+            "remaining_gaps": self.remaining_gaps.as_jsonable(),
+        }
+
+    def to_json(self) -> str:
+        return json.dumps(self.as_jsonable(), indent=2, sort_keys=True)
+
+
+def build_producer_map(
+    rows: Sequence[ScopeConfidenceProducerRow],
+    *,
+    attempted: Sequence[str] | None = None,
+    failed: Sequence[StatuteCompileFailure] = (),
+) -> ScopeConfidenceProducerMap:
+    """Build a byte-stable before/evidence/residual producer map.
+
+    Evidence rows are precisely the operations that would have emitted the LS-05
+    gap before T4b. Therefore before_fix is reconstructed without historical replay
+    by counting evidence + remaining residual rows from the same run.
+    """
+
+    before_family = Counter[str]()
+    evidence_family = Counter[str]()
+    remaining_family = Counter[str]()
+    op_type = Counter[str]()
+    target_kind = Counter[str]()
+    statute = Counter[str]()
+    compiled_statute = Counter[str]()
+    frontend = Counter[str]()
+    residual_owner = Counter[str]()
+    residual_reason = Counter[str]()
+    evidence_reason = Counter[str]()
+    shapes = Counter[RecurrenceShape]()
+    gap_rows: list[ScopeGapRow] = []
+
+    for row in rows:
+        before_family[row.producer_family] += 1
+        op_type[row.op_type] += 1
+        target_kind[row.target_unit_kind] += 1
+        statute[row.source_statute] += 1
+        if row.compiled_statute:
+            compiled_statute[row.compiled_statute] += 1
+        frontend[row.frontend_path] += 1
+        shapes[row.recurrence_shape] += 1
+        if row.disposition == "evidence":
+            evidence_family[row.producer_family] += 1
+            evidence_reason[row.reason_code] += 1
+        else:
+            remaining_family[row.producer_family] += 1
+            residual_owner[row.owner] += 1
+            residual_reason[row.reason_code] += 1
+            gap_rows.append(row.as_gap_row())
+
+    remaining = build_census(gap_rows, attempted=attempted, failed=failed)
+    all_families = set(before_family) | set(evidence_family) | set(remaining_family)
+    deltas = tuple(
+        sorted(
+            (
+                ProducerFamilyDelta(
+                    producer_family=family,
+                    before_fix_count=before_family[family],
+                    evidence_count=evidence_family[family],
+                    remaining_gap_count=remaining_family[family],
+                )
+                for family in all_families
+            ),
+            key=lambda row: (-row.before_fix_count, row.producer_family),
+        )
+    )
+    top_shapes = tuple(
+        sorted(shapes.items(), key=lambda kv: (-kv[1], kv[0]))[:TOP_SHAPE_LIMIT]
+    )
+    return ScopeConfidenceProducerMap(
+        selected_fix_family=SCOPE_CONFIDENCE_SELECTED_FIX_FAMILY,
+        total_before_fix=len(rows),
+        evidence_count=sum(evidence_family.values()),
+        remaining_gap_count=len(gap_rows),
+        by_producer_family_before_fix=_ranked(before_family),
+        by_producer_family_evidence=_ranked(evidence_family),
+        by_producer_family_remaining=_ranked(remaining_family),
+        by_op_type_before_fix=_ranked(op_type),
+        by_target_unit_kind_before_fix=_ranked(target_kind),
+        by_source_statute_before_fix=_ranked(statute),
+        by_compiled_statute_before_fix=_ranked(compiled_statute),
+        by_frontend_path_before_fix=_ranked(frontend),
+        by_residual_owner=_ranked(residual_owner),
+        by_residual_reason=_ranked(residual_reason),
+        by_evidence_reason=_ranked(evidence_reason),
+        top_recurrence_shapes_before_fix=top_shapes,
+        family_deltas=deltas,
+        remaining_gaps=remaining,
+    )
+
+
+def scope_confidence_producer_rows_from_findings(
+    findings: Iterable[Finding],
+    *,
+    source_statute: str | None = None,
+) -> tuple[ScopeConfidenceProducerRow, ...]:
+    """Project evidence + remaining LS-05 residuals from one finding ledger."""
+
+    rows: list[ScopeConfidenceProducerRow] = []
+    for finding in findings:
+        if finding.kind not in {
+            SCOPE_CONFIDENCE_EVIDENCE_AT_OP_CODE,
+            SCOPE_CONFIDENCE_TOTALITY_GAP_AT_OP_CODE,
+        }:
+            continue
+        row = ScopeConfidenceProducerRow.from_finding(finding)
+        if source_statute is not None:
+            row = ScopeConfidenceProducerRow(
+                disposition=row.disposition,
+                source_statute=row.source_statute,
+                compiled_statute=source_statute,
+                op_id=row.op_id,
+                op_type=row.op_type,
+                target_unit_kind=row.target_unit_kind,
+                target_norm=row.target_norm,
+                producer_family=row.producer_family,
+                frontend_path=row.frontend_path,
+                scope_source=row.scope_source,
+                owner=row.owner,
+                reason_code=row.reason_code,
+                evidence_kind=row.evidence_kind,
+                rung_id=row.rung_id,
+            )
+        rows.append(row)
+    return tuple(rows)
+
+
+def collect_scope_confidence_producer_rows(
+    statute_ids: Sequence[str],
+    *,
+    replay_mode: FiReplayMode = "legal_pit",
+) -> tuple[tuple[ScopeConfidenceProducerRow, ...], tuple[StatuteCompileFailure, ...]]:
+    """Compile FI statutes and collect the T4b evidence/residual producer rows."""
+
+    from lawvm.finland._compile import compile_fi_facade
+
+    rows: list[ScopeConfidenceProducerRow] = []
+    failures: list[StatuteCompileFailure] = []
+    for statute_id in statute_ids:
+        try:
+            facade = compile_fi_facade(statute_id, replay_mode=replay_mode)
+        except Exception as exc:  # noqa: BLE001 - typed failure partition below
+            failures.append(StatuteCompileFailure.from_exception(statute_id, exc))
+            continue
+        rows.extend(
+            scope_confidence_producer_rows_from_findings(
+                facade.finding_ledger,
+                source_statute=statute_id,
+            )
+        )
+    return tuple(rows), tuple(failures)
+
+
+def producer_map_for_statutes(
+    statute_ids: Sequence[str],
+    *,
+    replay_mode: FiReplayMode = "legal_pit",
+) -> ScopeConfidenceProducerMap:
+    """Collect and build the actionable T4b producer map."""
+
+    rows, failures = collect_scope_confidence_producer_rows(
+        statute_ids,
+        replay_mode=replay_mode,
+    )
+    return build_producer_map(rows, attempted=statute_ids, failed=failures)
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description=(
-            "LS-05 scope-confidence totality-gap census (read-only, T4a). "
-            "Groups the APPLY.SCOPE_CONFIDENCE_TOTALITY_GAP_AT_OP population by "
+            "LS-05 scope-confidence producer map (T4a census + T4b evidence fix). "
+            "Groups the before-fix population and remaining typed residuals by "
             "producer family / op_type / target kind / source statute / frontend "
-            "path. Census only — it fixes nothing."
+            "path, with top recurrence shapes and family deltas."
         ),
     )
     parser.add_argument(
@@ -429,31 +780,28 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = parser.parse_args(list(argv) if argv is not None else None)
 
     statutes = tuple(args.statutes) if args.statutes else DEFAULT_SAMPLE_STATUTES
-    census = census_for_statutes(statutes, replay_mode=args.replay_mode)
-    payload = census.to_json()
+    report = producer_map_for_statutes(statutes, replay_mode=args.replay_mode)
+    payload = report.to_json()
     if args.out is not None:
         args.out.write_text(payload + "\n", encoding="utf-8")
         print(
-            f"wrote census of {census.total_gaps} gap(s) over "
-            f"{len(census.succeeded_statutes)}/{len(census.attempted_statutes)} "
+            f"wrote producer map: {report.total_before_fix} before, "
+            f"{report.evidence_count} proved, {report.remaining_gap_count} residual "
+            f"over {len(report.succeeded_statutes)}/{len(report.attempted_statutes)} "
             f"compiled statute(s) -> {args.out}"
         )
     else:
         print(payload)
-    for failure in census.failed_statutes:
+    for failure in report.failed_statutes:
         print(
             f"  ! FAILED {failure.statute_id}: "
             f"{failure.error_type}: {failure.message}"
         )
-    if not census.is_complete:
-        # Fail-loud: a partial survey must NOT exit 0 as if it were complete
-        # coverage of the requested slice. The successfully-built census payload is
-        # still emitted above (the succeeded subset is honest); the non-zero exit is
-        # the non-silent signal that some requested statutes did not compile.
+    if not report.is_complete:
         print(
-            f"PARTIAL COVERAGE: {len(census.failed_statutes)} of "
-            f"{len(census.attempted_statutes)} requested statute(s) failed to "
-            f"compile; gap census covers the succeeded subset only."
+            f"PARTIAL COVERAGE: {len(report.failed_statutes)} of "
+            f"{len(report.attempted_statutes)} requested statute(s) failed to "
+            "compile; producer map covers the succeeded subset only."
         )
         return 1
     return 0
