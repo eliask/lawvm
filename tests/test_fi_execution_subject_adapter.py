@@ -230,3 +230,78 @@ def test_move_clause_rider_fails_closed():
     with pytest.raises(UnrepresentableSubjectError) as exc:
         extract_closed_executable_operation(rop)
     assert exc.value.code is _UNPROJECTED
+
+
+def test_manifest_covers_every_resolved_op_field():
+    # sol HIGH 3: an EXHAUSTIVE disposition manifest — a new ResolvedOp runner read cannot
+    # be added without a disposition (else this ratchet fails and the field is invisible).
+    import dataclasses as dc
+
+    from lawvm.finland.execution_subject_adapter import _RESOLVED_OP_DISPOSITIONS
+    from lawvm.finland.ops import ResolvedOp
+
+    assert {f.name for f in dc.fields(ResolvedOp)} == set(_RESOLVED_OP_DISPOSITIONS)
+
+
+def test_target_norm_mismatch_fails_closed():
+    # sol HIGH 3: target_norm re-routes replay grouping independently of the address.
+    rop, _, _ = _replace_rop()
+    rop.target_norm = "999"  # address stays section:1
+    with pytest.raises(UnrepresentableSubjectError) as exc:
+        extract_closed_executable_operation(rop)
+    assert exc.value.code is _UNPROJECTED
+
+
+def test_source_title_override_fails_closed():
+    # sol HIGH 3: _source_title_override changes repeal placeholder tree text, unprojected.
+    rop, _, _ = _replace_rop()
+    rop._source_title_override = "Laki jostakin"
+    with pytest.raises(UnrepresentableSubjectError) as exc:
+        extract_closed_executable_operation(rop)
+    assert exc.value.code is _UNPROJECTED
+
+
+def test_nondefault_source_metadata_fails_closed():
+    # sol HIGH 3: non-default OperationSource metadata survives into emitted timeline ops.
+    rop, _, _ = _replace_rop()
+    rop._op_source_override = OperationSource(statute_id="1234/2020", corrected_by="corr/1")
+    with pytest.raises(UnrepresentableSubjectError) as exc:
+        extract_closed_executable_operation(rop)
+    assert exc.value.code is _UNPROJECTED
+
+
+def test_inner_op_type_mismatch_fails_closed():
+    # sol HIGH 2 residual: the subsection heading side-effect branches on op.op_type, not
+    # the resolved action. A disagreeing inner op_type must block.
+    rop, _, _ = _replace_rop()
+    rop.op.op_type = OpType.INSERT  # resolved_action_type stays REPLACE
+    with pytest.raises(UnrepresentableSubjectError) as exc:
+        extract_closed_executable_operation(rop)
+    assert exc.value.code is _UNPROJECTED
+
+
+def test_inner_body_chapter_move_from_fails_closed():
+    # sol HIGH 3: apply reads rop.op.body_chapter_move_from (the nested owner).
+    rop, _, _ = _replace_rop()
+    rop.op.body_chapter_move_from = "3"
+    with pytest.raises(UnrepresentableSubjectError) as exc:
+        extract_closed_executable_operation(rop)
+    assert exc.value.code is _UNPROJECTED
+
+
+def test_lo_move_destination_decoy_fails_closed():
+    # sol HIGH 5 residual: a non-null lo.move_destination is an unvalidated relocation decoy.
+    rop, _, _ = _replace_rop()
+    object.__setattr__(rop.op.lo, "move_destination", LegalAddress(path=(("chapter", "3"),)))
+    with pytest.raises(UnrepresentableSubjectError) as exc:
+        extract_closed_executable_operation(rop)
+    assert exc.value.code is _UNPROJECTED
+
+
+def test_payloadless_replace_fails_closed():
+    # sol MED 7: Replace/Insert MUST carry payload; a payloadless Replace is FI-impossible.
+    rop, _, _ = _replace_rop()
+    rop.muutos_ir = None  # Replace intent but no payload
+    with pytest.raises(UnrepresentableSubjectError) as exc:
+        extract_closed_executable_operation(rop)
+    assert exc.value.code is _UNPROJECTED

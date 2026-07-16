@@ -27,6 +27,7 @@ possession of it is evidence, never authority.
 
 from __future__ import annotations
 
+import dataclasses as _dc
 from typing import TYPE_CHECKING, cast
 
 from lawvm.core.canonical_intent import (
@@ -199,54 +200,144 @@ def _payload_materiality_kind(rop: ResolvedOp, selected_slot_ir: object) -> str:
     return "no_payload"
 
 
-# The v0 read set: ResolvedOp riders that ALTER the executed tree/timeline but that
-# this narrow-but-sound v0 does not (yet) faithfully project. A POPULATED (non-default)
-# rider blocks with EXECUTION_SUBJECT_UNPROJECTED_RUNNER_INPUT so a subject is never
-# built for an op the projection cannot fully represent (sol 3.2b-i HIGH 3). The faithful
-# fix (promote each to a projected typed subrecord) is a later, wider lane.
-_V0_UNSUPPORTED_RIDERS: tuple[str, ...] = (
-    "is_temporary",
-    "temporal_activation",
-    "post_repeal_item_shift_label",
-    "body_chapter_move_from",
-    "target_version_statute_id",
-    "move_clause_target_unit_kind",
-    "move_clause_target_chapter",
-    "move_clause_target_part",
-    "named_row_targets",
-    "numbered_table_targets",
-    "voimaantulo_repeal",
+# ---------------------------------------------------------------------------
+# The v0 read-set manifest (sol 3.2b-i HIGH 3): an EXHAUSTIVE disposition of every
+# ResolvedOp field, ratchet-tested against `dataclasses.fields(ResolvedOp)` so a NEW
+# runner read cannot be added invisibly. Dispositions:
+#   PROJECTED — faithfully committed to the closed projection;
+#   DERIVED   — folded into a projected typed value (provenance/scope); its raw form is
+#               not read by the per-op apply tree path (findings only);
+#   NESTED    — the inner AmendmentOp: its still-live per-op reads are validated below;
+#   BLOCKED   — v0 cannot faithfully represent it; POPULATED (truthy) => fail closed.
+# ---------------------------------------------------------------------------
+_PROJECTED = "projected"
+_DERIVED = "derived"
+_NESTED = "nested_validated"
+_BLOCKED = "blocked"
+
+_RESOLVED_OP_DISPOSITIONS: dict[str, str] = {
+    "op": _NESTED,
+    "muutos_ir": _PROJECTED,
+    "cross_ir": _PROJECTED,
+    "amend_sub_ir": _PROJECTED,
+    "target_norm": _PROJECTED,  # validated == resolved target leaf label below
+    "target_unit_kind": _PROJECTED,
+    "op_id": _PROJECTED,
+    "_op_type_seed": _PROJECTED,  # -> resolved_action_type
+    "_target_special_override": _PROJECTED,  # -> effective_special_mode
+    "move_clause_target_unit_kind": _BLOCKED,
+    "move_clause_target_chapter": _BLOCKED,
+    "move_clause_target_part": _BLOCKED,
+    "post_repeal_item_shift_label": _BLOCKED,
+    "body_chapter_move_from": _BLOCKED,
+    "named_row_targets": _BLOCKED,
+    "numbered_table_targets": _BLOCKED,
+    "voimaantulo_repeal": _BLOCKED,
+    "extraction_provenance_tags": _DERIVED,
+    "target_guessing_provenance_tags": _DERIVED,
+    "scope_provenance_tags": _DERIVED,
+    "scope_confidence": _PROJECTED,
+    "is_temporary": _BLOCKED,
+    "temporal_activation": _BLOCKED,
+    "witness_rule_id": _DERIVED,
+    "_op_source_override": _PROJECTED,  # -> source slice (subfields validated below)
+    "_target_address_override": _PROJECTED,  # -> resolved_target_address
+    "_destination_address_override": _PROJECTED,  # -> resolved_destination_address
+    "_source_statute_override": _PROJECTED,  # -> source_statute
+    "_source_issue_date_override": _BLOCKED,  # changes repeal placeholder tree text
+    "_source_title_override": _BLOCKED,  # changes repeal placeholder tree text
+    "target_version_statute_id": _BLOCKED,
+    "slot_assignment": _BLOCKED,  # frozen carrier bundle has no admissibility slot
+    "payload_completeness": _PROJECTED,
+    "intent": _PROJECTED,
+    "_provenance": _PROJECTED,  # -> execution_provenance
+    "_stamped_recognizers": _DERIVED,
+    "_from_fallback": _DERIVED,
+}
+
+# OperationSource lanes: these five are projected in the source slice; ``raw_text`` is the
+# H1 raw-text lane (blocked when non-empty). Every OTHER field alters emitted tree/timeline
+# provenance and must be at its dataclass default, else fail closed.
+_SOURCE_PROJECTED = frozenset(
+    {"statute_id", "enacted", "effective", "expires", "source_anchor"}
 )
+
+
+def _field_default(field: _dc.Field[object]) -> object:
+    if field.default is not _dc.MISSING:
+        return field.default
+    if field.default_factory is not _dc.MISSING:  # type: ignore[misc]
+        return field.default_factory()
+    return _dc.MISSING
 
 
 def _enforce_v0_read_set(rop: ResolvedOp) -> None:
     """Fail closed on any populated runner read this v0 cannot faithfully project.
 
-    Makes the adapter a TOTAL, sound projector: an op either gets a faithful closed
-    projection or a typed block — never a silently-degraded subject (sol 3.2b-i H1/H3/H4).
+    Makes the adapter a TOTAL, sound projector over its accepted domain: an op either
+    gets a faithful closed projection or a typed block — never a silently-degraded
+    subject where the leaf equals another op the runner executes differently.
     """
 
-    # H1: raw source text still drives apply lanes (live-heading carry suppression,
-    # `muuttuvat kohdiksi` item relabel) that v0 does not project as typed results. An
-    # EMPTY raw_text cannot reach any such lane; a non-empty one might, so block it.
-    source = rop.resolved_op_source
-    if source is not None and source.raw_text:
-        raise _block(
-            "OperationSource.raw_text is non-empty; v0 cannot project the raw-text-driven "
-            "apply lanes (live-heading carry / item relabel) as typed results"
-        )
-    # H3: v0-unsupported tree/timeline riders.
-    for name in _V0_UNSUPPORTED_RIDERS:
-        if getattr(rop, name):
+    # BLOCKED riders (H3) — POPULATED => fail closed. Driven by the exhaustive manifest.
+    for name, disposition in _RESOLVED_OP_DISPOSITIONS.items():
+        if disposition == _BLOCKED and getattr(rop, name):
             raise _block(f"ResolvedOp.{name} is populated; a v0-unsupported runner read")
-    # H4: slot-binding admissibility (has_owned_bound_payload_for_stable_op_id) is a runner
-    # input, but the FROZEN neutral carrier's elaboration_bundle grammar has no slot for it,
-    # so v0 cannot represent a slot-assigned op faithfully.
-    if rop.slot_assignment is not None:
+
+    # target_norm re-routes replay grouping/snapshot targeting independently of the
+    # projected address (`resolved_group_key_view` keeps it as the primary group label),
+    # so it must equal the resolved target leaf label or the op is unprojectable (sol H3).
+    address = rop.resolved_target_address
+    leaf_label = address.path[-1][1] if address is not None and address.path else ""
+    if rop.target_norm != leaf_label:
         raise _block(
-            "ResolvedOp.slot_assignment is present; v0 cannot project slot-binding "
-            "admissibility into the frozen carrier grammar"
+            f"ResolvedOp.target_norm {rop.target_norm!r} != resolved target leaf {leaf_label!r}; "
+            "v0 cannot represent a re-routed replay group label"
         )
+
+    # NESTED AmendmentOp still-live per-op reads (sol H2/H3/H5 residuals): the subsection
+    # heading side-effect branches on op.op_type, body-chapter move reads op.body_chapter_move_from,
+    # and lo.move_destination is a decoy the runner does not read post-waist but that would make
+    # the leaf claim a relocation the runner will not perform.
+    if rop.op.op_type != rop.resolved_action_type:
+        raise _block(
+            f"inner AmendmentOp.op_type {rop.op.op_type!r} != resolved_action_type "
+            f"{rop.resolved_action_type!r}"
+        )
+    if rop.op.body_chapter_move_from:
+        raise _block("inner AmendmentOp.body_chapter_move_from is populated")
+    lo = rop.op.lo
+    if lo is not None and lo.move_destination is not None:
+        raise _block(
+            "LegalOperation.move_destination is populated; v0 does not validate the move decoy"
+        )
+
+    # Source slice: raw_text (H1) + any non-default unprojected OperationSource lane that
+    # survives into emitted timeline provenance (title/expiry/corrected_by/commencement/
+    # authority/branch/scenario/…).
+    source = rop.resolved_op_source
+    if source is not None:
+        if source.raw_text:
+            raise _block(
+                "OperationSource.raw_text is non-empty; v0 cannot project the raw-text-driven "
+                "apply lanes (live-heading carry / item relabel) as typed results"
+            )
+        for field in _dc.fields(source):
+            if field.name in _SOURCE_PROJECTED or field.name == "raw_text":
+                continue
+            if getattr(source, field.name) != _field_default(field):
+                raise _block(
+                    f"OperationSource.{field.name} is non-default; unprojected timeline metadata"
+                )
+
+    # FI action <-> materiality parity: Replace/Insert MUST carry payload; Relabel/Move MUST
+    # be payloadless (sol M7). Reject FI-impossible combinations a direct ResolvedOp can hold.
+    intent_kind = type(rop.intent).__name__
+    materiality = _payload_materiality_kind(rop, None)
+    if intent_kind in ("Replace", "Insert") and materiality == "no_payload":
+        raise _block(f"{intent_kind} intent with no payload is FI-impossible")
+    if intent_kind in ("Relabel", "Move") and materiality != "no_payload":
+        raise _block(f"{intent_kind} intent carrying payload is FI-impossible")
 
 
 def _projection_schema() -> dict[str, JsonValue]:
