@@ -675,28 +675,14 @@ class ExecutionSubjectMember:
 
         target = cast("dict[str, JsonValue]", projection["resolved_target"])
         target_address = target["address"]
-        if not _address_is_plain_representable(target_address):
-            raise _reject(
-                _UNREPRESENTABLE_ADDRESS,
-                "resolved_target.address carries a facet/ordinal/compartment root; "
-                "CandidateClaim v1 target is a path tuple and cannot represent it",
-            )
-        if target["effective_special_mode"] is not None:
-            raise _reject(
-                _UNREPRESENTABLE_ADDRESS,
-                "resolved_target.effective_special_mode is a facet execution mode the "
-                "path-tuple CandidateClaim v1 cannot own",
-            )
         routing = cast("dict[str, JsonValue]", projection["routing_intent"])
-        address_map = cast("dict[str, JsonValue]", target_address)
-        path = cast("list[JsonValue]", address_map["path"])
-        leaf_kind = cast("list[JsonValue]", path[-1])[0]
         family = routing["target_family"]
         facet = routing["target_facet"]
-        # Family ⟷ facet-mirror COHERENCE is checked FIRST, so a contradictory or
-        # incomplete routing record is an INTERNAL_PROJECTION_INCONSISTENT contradiction
-        # — distinct from a COHERENT non-node target, which is v1-UNREPRESENTABLE below
-        # (sol pass-4 fix 4). node: no facet; facet: a concrete FacetKind mirror
+        # Family ⟷ facet-mirror COHERENCE is checked FIRST — BEFORE any v1-richness
+        # classification — so a contradictory/incomplete routing record is always an
+        # INTERNAL_PROJECTION_INCONSISTENT contradiction, never mislabelled as a
+        # well-formed-but-rich CANDIDATE_TARGET_ADDRESS_UNREPRESENTABLE when it is ALSO
+        # rich (sol pass-5). node: no facet; facet: a concrete FacetKind mirror
         # (not null / NONE / WHOLE_ACT); text: no facet mirror (its selector rides
         # elsewhere).
         if family == "node":
@@ -718,15 +704,30 @@ class ExecutionSubjectMember:
                     _INTERNAL_INCONSISTENT,
                     "routing_intent.target_family='text' must not carry a facet mirror",
                 )
-        # Only a coherent NODE target is v1-representable; a coherent facet/text target
-        # carries identity (a facet discriminator / text selector) the path-tuple
-        # CandidateClaim v1 cannot express.
+        # Now the coherent record's v1-representability. A rich address, an execution
+        # special mode, or a coherent facet/text family each carries identity the
+        # path-tuple CandidateClaim v1 cannot express.
+        if not _address_is_plain_representable(target_address):
+            raise _reject(
+                _UNREPRESENTABLE_ADDRESS,
+                "resolved_target.address carries a facet/ordinal/compartment root; "
+                "CandidateClaim v1 target is a path tuple and cannot represent it",
+            )
+        if target["effective_special_mode"] is not None:
+            raise _reject(
+                _UNREPRESENTABLE_ADDRESS,
+                "resolved_target.effective_special_mode is a facet execution mode the "
+                "path-tuple CandidateClaim v1 cannot own",
+            )
         if family != "node":
             raise _reject(
                 _UNREPRESENTABLE_ADDRESS,
                 f"routing_intent.target_family {family!r} is a facet/text target; CandidateClaim "
                 "v1 carries only a path tuple and cannot represent it",
             )
+        address_map = cast("dict[str, JsonValue]", target_address)
+        path = cast("list[JsonValue]", address_map["path"])
+        leaf_kind = cast("list[JsonValue]", path[-1])[0]
         # Node target: the leaf mirror must be present and equal the canonical address
         # leaf, and the declared target_unit_kind must appear in the canonical path (FI
         # keeps a coarse unit while appending descendant levels, so containment — not leaf

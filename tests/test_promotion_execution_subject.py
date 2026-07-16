@@ -457,6 +457,28 @@ def test_text_family_with_facet_mirror_is_internal_contradiction():
     assert exc.value.code is _INTERNAL
 
 
+def test_mixed_defect_contradiction_wins_over_rich_address():
+    # sol pass-5: a record that is BOTH family/facet-contradictory AND v1-rich must report
+    # the internal contradiction first (coherence is checked before richness).
+    closed = _closed_op(
+        target_special="heading",  # rich target address
+        routing_overrides={"target_family": "facet", "target_facet": None},  # incoherent facet
+    )
+    with pytest.raises(UnrepresentableSubjectError) as exc:
+        _member(closed=closed)
+    assert exc.value.code is _INTERNAL
+
+
+def test_mixed_defect_contradiction_wins_over_effective_special_mode():
+    closed = _closed_op(
+        effective_special_mode="heading_before",  # rich execution mode
+        routing_overrides={"target_family": "text", "target_facet": "heading"},  # incoherent text
+    )
+    with pytest.raises(UnrepresentableSubjectError) as exc:
+        _member(closed=closed)
+    assert exc.value.code is _INTERNAL
+
+
 def test_text_family_unrepresentable():
     closed = _closed_op(routing_overrides={"target_family": "text"})
     with pytest.raises(UnrepresentableSubjectError) as exc:
