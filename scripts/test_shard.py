@@ -741,6 +741,11 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         # (one of the three non-dossier permit roots) — deterministic identity,
         # live recompute, schema-set + head-family binding. Evidence-only.
         "test_promotion_transition_context.py",
+        # Consolidation step 3.2: the closed jurisdiction-neutral ExecutionSubjectDescriptor
+        # (the exact operation(s) a permit may execute) — closed-shape totality, non-canonical
+        # rejection, CandidateClaim-target representability, load-bearing-field sensitivity,
+        # and live-recompute tamper detection. Evidence-only.
+        "test_promotion_execution_subject.py",
         "test_parse_totality_policy.py",
         "test_frozen_slots_discipline.py",
         "test_strict_profile_registry.py",

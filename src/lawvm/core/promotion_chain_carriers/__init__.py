@@ -5,6 +5,16 @@ from .candidate_set import CandidateRecord, CandidateSet
 from .commitments import PinnedCheckpoint, TransitionContextDescriptor
 from .dossier import PromotionDossier
 from .evidence import AdjudicationDecision, AuthorizationAssessment, DryRunTransitionProof
+from .execution_subject import (
+    ExecutionSubjectDescriptor,
+    ExecutionSubjectMember,
+    ExecutionSubjectRejectionCode,
+    SubjectKind,
+    UnrepresentableSubjectError,
+    closed_address_projection,
+    closed_ir_projection,
+    closed_scope_predicate_projection,
+)
 from .hashing import (
     SCHEMA_ADJUDICATION_DECISION,
     SCHEMA_AUTHORIZATION_ASSESSMENT,
@@ -12,6 +22,7 @@ from .hashing import (
     SCHEMA_CANDIDATE_SET,
     SCHEMA_DRY_RUN_TRANSITION_PROOF,
     SCHEMA_EXECUTION_PERMIT,
+    SCHEMA_EXECUTION_SUBJECT,
     SCHEMA_PERMIT_MINT_RESULT,
     SCHEMA_PROMOTION_DOSSIER,
     SCHEMA_SOURCE_WITNESS_SET,
@@ -51,6 +62,7 @@ __all__ = [
     "SCHEMA_CANDIDATE_SET",
     "SCHEMA_DRY_RUN_TRANSITION_PROOF",
     "SCHEMA_EXECUTION_PERMIT",
+    "SCHEMA_EXECUTION_SUBJECT",
     "SCHEMA_PERMIT_MINT_RESULT",
     "SCHEMA_PROMOTION_DOSSIER",
     "SCHEMA_SOURCE_WITNESS_SET",
@@ -82,6 +94,14 @@ __all__ = [
     "CandidateSet",
     "PinnedCheckpoint",
     "TransitionContextDescriptor",
+    "ExecutionSubjectDescriptor",
+    "ExecutionSubjectMember",
+    "ExecutionSubjectRejectionCode",
+    "SubjectKind",
+    "UnrepresentableSubjectError",
+    "closed_address_projection",
+    "closed_ir_projection",
+    "closed_scope_predicate_projection",
     "CandidateClaim",
     "AuthorizationAssessment",
     "DryRunTransitionProof",
