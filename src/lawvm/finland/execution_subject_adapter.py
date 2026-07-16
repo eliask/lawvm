@@ -53,6 +53,8 @@ from lawvm.core.canonical_intent import (
     TextPatch,
     TextTarget,
 )
+from lawvm.core.ir import IRNode, LegalAddress, LegalOperation, ScopePredicate
+from lawvm.core.payload_elaboration import PayloadCompletenessWitness
 from lawvm.core.promotion_chain_carriers.execution_subject import (
     ExecutionSubjectRejectionCode,
     UnrepresentableSubjectError,
@@ -61,9 +63,17 @@ from lawvm.core.promotion_chain_carriers.execution_subject import (
     closed_scope_predicate_projection,
 )
 from lawvm.core.promotion_chain_carriers.hashing import JsonValue
+from lawvm.core.provenance import OperationSource, SourceAnchor
 from lawvm.core.semantic_types import StructuralAction
-from lawvm.finland.op_provenance import serialize_provenance
-from lawvm.finland.ops import OpType
+from lawvm.finland.op_provenance import Parsed, Recovered, serialize_provenance
+from lawvm.finland.ops import (
+    AmendmentOp,
+    OpType,
+    ScopeConfidence,
+    ScopeResolutionConfidence,
+    ScopeResolutionSource,
+    SectionPathResolutionReason,
+)
 from lawvm.finland.scope import source_names_descendant_scope_below_section
 
 if TYPE_CHECKING:
@@ -87,8 +97,13 @@ _STRUCTURAL_ACTION_TO_OPTYPE: dict[StructuralAction, OpType] = {
 
 # The pinned projection-schema identity the neutral carrier records so a consumer
 # can tie the FI-local subrecords to THIS adapter grammar + read-set (sol req #1).
+# v1 (was v0): the `scope_confidence.confidence` projection KEY was renamed to
+# `scope_resolution_confidence` (sol V2-rework-5 MED 3 — the bare `confidence` key is
+# control-relevant, driving FI `is_explicit` resolution, not §11.8 diagnostic metadata),
+# and the FI subrecord carriers are now typed-total before projection (sol HIGH 1/2). The
+# READ SET (which ResolvedOp fields are read) is unchanged, so the read-set manifest id holds.
 FI_EXECUTION_SUBJECT_ADAPTER_ID = "fi.execution_subject_adapter"
-FI_EXECUTION_SUBJECT_ADAPTER_VERSION = "v0"
+FI_EXECUTION_SUBJECT_ADAPTER_VERSION = "v1"
 FI_EXECUTION_SUBJECT_READ_SET_MANIFEST_ID = "fi.execution_subject_read_set.v0"
 
 _UNPROJECTED = ExecutionSubjectRejectionCode.EXECUTION_SUBJECT_UNPROJECTED_RUNNER_INPUT
@@ -148,7 +163,16 @@ def _project_routing_intent(intent: CanonicalIntent) -> dict[str, JsonValue]:
 
 
 def _project_scope_confidence(rop: ResolvedOp) -> JsonValue:
-    """Project the FI `ScopeConfidence` (all-enum-value fields; no floats)."""
+    """Project the FI `ScopeConfidence` (all-enum-value fields; no floats).
+
+    The carrier + its enum owners are proved genuine by ``_require_scope_confidence``
+    (called from ``_enforce_typed_carriers`` before any projector runs), so a foreign
+    same-value enum can never reach here. The ``confidence`` value is emitted under the
+    explicitly-scoped key ``scope_resolution_confidence`` (sol V2-rework-5 MED 3): it is
+    the same ``ScopeResolutionConfidence`` whose identity drives FI ``is_explicit``
+    resolution, so it is a control-relevant cross-phase value, NOT §11.8 bare-`confidence`
+    diagnostic metadata, and must not ride a bare `confidence` key.
+    """
 
     scope = rop.resolved_scope_confidence
     if scope is None:
@@ -156,7 +180,7 @@ def _project_scope_confidence(rop: ResolvedOp) -> JsonValue:
     return {
         "tag": scope.tag,
         "source": scope.source.value,
-        "confidence": scope.confidence.value,
+        "scope_resolution_confidence": scope.confidence.value,
         "resolved_chapter": scope.resolved_chapter,
         "fallback_reason": None if scope.fallback_reason is None else scope.fallback_reason.value,
         "rung_id": scope.rung_id,
@@ -300,6 +324,123 @@ def _field_default(field: _dc.Field[object]) -> object:
     return _dc.MISSING
 
 
+def _require_scope_confidence(scope: object) -> None:
+    """Prove a genuine, fully-typed FI `ScopeConfidence` (sol V2-rework-5 HIGH 1).
+
+    `ScopeConfidence.is_explicit`/`is_rewritten` and FI apply's source branches compare
+    the enum owners by IDENTITY, so a FOREIGN same-`value` StrEnum in `source`/`confidence`
+    would project byte-identically while selecting a DIFFERENT executed resolution branch —
+    a same-projection/different-execution false acceptance. The neutral carrier deliberately
+    does not interpret this frontend-local subrecord, so the adapter must prove every owner
+    genuine (not merely same-valued) before projecting `.value`.
+    """
+
+    if not isinstance(scope, ScopeConfidence):
+        raise _block(f"resolved_scope_confidence is not a ScopeConfidence: {type(scope).__name__}")
+    if not isinstance(scope.source, ScopeResolutionSource):
+        raise _block(
+            f"ScopeConfidence.source is not a ScopeResolutionSource: {type(scope.source).__name__} "
+            "(a foreign same-value enum would select a different FI resolution branch)"
+        )
+    if not isinstance(scope.confidence, ScopeResolutionConfidence):
+        raise _block(
+            "ScopeConfidence.confidence is not a ScopeResolutionConfidence: "
+            f"{type(scope.confidence).__name__} (drives is_explicit by identity)"
+        )
+    if scope.fallback_reason is not None and not isinstance(
+        scope.fallback_reason, SectionPathResolutionReason
+    ):
+        raise _block(
+            "ScopeConfidence.fallback_reason is neither None nor a SectionPathResolutionReason: "
+            f"{type(scope.fallback_reason).__name__}"
+        )
+    if not isinstance(scope.tag, str):
+        raise _block(f"ScopeConfidence.tag is not a str: {type(scope.tag).__name__}")
+    if scope.resolved_chapter is not None and not isinstance(scope.resolved_chapter, str):
+        raise _block(
+            f"ScopeConfidence.resolved_chapter is neither None nor a str: "
+            f"{type(scope.resolved_chapter).__name__}"
+        )
+
+
+def _require_ir(node: object, label: str) -> None:
+    if node is not None and not isinstance(node, IRNode):
+        raise _block(f"{label} is neither None nor an IRNode: {type(node).__name__}")
+
+
+def _require_address(address: object, label: str) -> None:
+    if address is not None and not isinstance(address, LegalAddress):
+        raise _block(f"{label} is neither None nor a LegalAddress: {type(address).__name__}")
+
+
+def _enforce_typed_carriers(rop: ResolvedOp, lo: LegalOperation) -> None:
+    """Prove every nested carrier the projectors dereference is its declared type.
+
+    The neutral grammar/representability gate runs only AFTER `extract_...` returns a
+    mapping, so a corrupted-but-declared carrier that makes a helper projector raise a
+    raw `TypeError`/`AttributeError` (or serialize a foreign enum) would escape the typed
+    boundary (sol V2-rework-5 HIGH 1/2). Type-guard each dereferenced owner here, BEFORE
+    any projector runs, so extraction is typed-total: every rejection is a typed
+    `EXECUTION_SUBJECT_UNPROJECTED_RUNNER_INPUT`, never a raw exception or a foreign-enum
+    projection.
+    """
+
+    # IR payload lanes (`closed_ir_projection` raw-raises for a non-IRNode).
+    _require_ir(rop.muutos_ir, "ResolvedOp.muutos_ir")
+    _require_ir(rop.cross_ir, "ResolvedOp.cross_ir")
+    _require_ir(rop.amend_sub_ir, "ResolvedOp.amend_sub_ir")
+    # Target/relocation addresses (`closed_address_projection` raw-raises for a non-LegalAddress).
+    _require_address(rop.resolved_target_address, "ResolvedOp.resolved_target_address")
+    _require_address(rop.resolved_destination_address, "ResolvedOp.resolved_destination_address")
+    _require_address(lo.move_destination, "LegalOperation.move_destination")
+    # Source slice owners (`_project_source_slice` + `_enforce_v0_read_set` deref these).
+    source = rop.resolved_op_source
+    if source is not None:
+        if not isinstance(source, OperationSource):
+            raise _block(
+                f"ResolvedOp.resolved_op_source is not an OperationSource: {type(source).__name__}"
+            )
+        if source.source_anchor is not None and not isinstance(source.source_anchor, SourceAnchor):
+            raise _block(
+                "OperationSource.source_anchor is neither None nor a SourceAnchor: "
+                f"{type(source.source_anchor).__name__}"
+            )
+    # FI scope-confidence subrecord (genuine carrier + genuine enum owners).
+    if rop.resolved_scope_confidence is not None:
+        _require_scope_confidence(rop.resolved_scope_confidence)
+    # Payload-completeness carrier (`.to_dict()` deref).
+    completeness = rop.payload_completeness
+    if completeness is not None and not isinstance(completeness, PayloadCompletenessWitness):
+        raise _block(
+            "ResolvedOp.payload_completeness is neither None nor a PayloadCompletenessWitness: "
+            f"{type(completeness).__name__}"
+        )
+    # Typed provenance sum (`serialize_provenance` treats any non-None non-Parsed as Recovered
+    # and raw-derefs `.surface`).
+    provenance = rop.provenance
+    if provenance is not None and not isinstance(provenance, (Parsed, Recovered)):
+        raise _block(
+            f"ResolvedOp.provenance is not a Parsed|Recovered|None: {type(provenance).__name__}"
+        )
+    # Applicability tuple (`closed_scope_predicate_projection` raw-raises for a non-ScopePredicate;
+    # a predicate whose `includes` mixes types raw-raises in `sorted()`).
+    applicability = lo.applicability
+    if not isinstance(applicability, tuple):
+        raise _block(
+            f"LegalOperation.applicability is not a tuple: {type(applicability).__name__}"
+        )
+    for index, predicate in enumerate(applicability):
+        if not isinstance(predicate, ScopePredicate):
+            raise _block(
+                f"LegalOperation.applicability[{index}] is not a ScopePredicate: "
+                f"{type(predicate).__name__}"
+            )
+        if any(not isinstance(member, str) for member in predicate.includes):
+            raise _block(
+                f"LegalOperation.applicability[{index}].includes contains a non-string member"
+            )
+
+
 def _enforce_v0_read_set(rop: ResolvedOp) -> None:
     """Fail closed on any populated runner read this v0 cannot faithfully project.
 
@@ -430,15 +571,23 @@ def extract_closed_executable_operation(rop: ResolvedOp) -> dict[str, JsonValue]
     `_validate_closed_operation`; representability/denotation are enforced there.
     """
 
+    if not isinstance(rop.op, AmendmentOp):
+        raise _block(f"ResolvedOp.op is not an AmendmentOp: {type(rop.op).__name__}")
     intent = rop.intent
     if intent is None:
         raise _block("ResolvedOp has no typed CanonicalIntent; cannot project routing")
     lo = rop.op.lo
     if lo is None:
         raise _block("ResolvedOp.op has no LegalOperation; cannot project action/applicability")
+    if not isinstance(lo, LegalOperation):
+        raise _block(f"ResolvedOp.op.lo is not a LegalOperation: {type(lo).__name__}")
     address = rop.resolved_target_address
     if address is None:
         raise _block("ResolvedOp has no resolved target address")
+    # Prove every nested carrier the projectors dereference is its declared type BEFORE any
+    # projector runs, so a corrupted-but-declared carrier fails closed typed rather than
+    # raising raw or projecting a foreign same-value enum (sol V2-rework-5 HIGH 1/2).
+    _enforce_typed_carriers(rop, lo)
     # Fail closed on any populated runner read v0 cannot faithfully project (raw-text
     # lanes, unsupported tree/timeline riders, slot-binding admissibility). After this,
     # slot_assignment is None, so selected_slot_ir is None for every accepted op.

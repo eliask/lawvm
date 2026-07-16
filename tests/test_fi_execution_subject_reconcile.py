@@ -641,3 +641,120 @@ def test_list_op_id_blocks_via_grammar():
     _expect_unrepresentable(
         rop, ExecutionSubjectRejectionCode.EXECUTION_SUBJECT_UNREPRESENTABLE_PROJECTION
     )
+
+
+# ----------------------------------------- sol pass-5 HIGH 1: ScopeConfidence foreign-enum forge
+#
+# `ScopeConfidence.is_explicit`/source branches compare enum owners by IDENTITY; a foreign
+# same-`value` StrEnum projects byte-identically but selects a different executed FI resolution
+# branch. The adapter must prove the enum owners genuine before projecting `.value`.
+
+class _ForeignConfidence(StrEnum):
+    EXPLICIT = "explicit"  # identical wire value to ScopeResolutionConfidence.EXPLICIT
+
+
+def _genuine_scope():
+    from lawvm.finland.ops import (
+        ScopeConfidence,
+        ScopeResolutionConfidence,
+        ScopeResolutionSource,
+    )
+
+    return ScopeConfidence(
+        tag="explicit",
+        source=ScopeResolutionSource.EXPLICIT_CHUNK,
+        confidence=ScopeResolutionConfidence.EXPLICIT,
+    )
+
+
+def _foreign_scope():
+    from lawvm.finland.ops import ScopeConfidence, ScopeResolutionSource
+
+    return ScopeConfidence(
+        tag="explicit",
+        source=ScopeResolutionSource.EXPLICIT_CHUNK,
+        confidence=cast("Any", _ForeignConfidence.EXPLICIT),
+    )
+
+
+def test_genuine_scope_confidence_accepted(monkeypatch):
+    rop = _replace_rop()
+    monkeypatch.setattr(
+        "lawvm.finland.ops.runtime_scope_confidence_for_op", lambda op: _genuine_scope()
+    )
+    assert reconcile_action_family(rop) is FiClaimActionFamily.REPLACE
+
+
+def test_foreign_same_value_scope_confidence_enum_blocks_typed(monkeypatch):
+    from lawvm.core.promotion_chain_carriers.execution_subject import ExecutionSubjectRejectionCode
+
+    rop = _replace_rop()
+    monkeypatch.setattr(
+        "lawvm.finland.ops.runtime_scope_confidence_for_op", lambda op: _foreign_scope()
+    )
+    _expect_unrepresentable(
+        rop, ExecutionSubjectRejectionCode.EXECUTION_SUBJECT_UNPROJECTED_RUNNER_INPUT
+    )
+
+
+# --------------------------- sol pass-5 HIGH 2: adapter typed-total over EVERY dereferenced carrier
+#
+# The neutral gate runs only AFTER extraction returns a mapping, so a corrupted-but-declared nested
+# carrier that makes a helper projector raise raw (or serialize a foreign value) escaped the typed
+# boundary. Each dereferenced owner is now type-guarded before any projector runs.
+
+
+def _expect_unprojected(rop: ResolvedOp, **kw):
+    from lawvm.core.promotion_chain_carriers.execution_subject import ExecutionSubjectRejectionCode
+
+    return _expect_unrepresentable(
+        rop, ExecutionSubjectRejectionCode.EXECUTION_SUBJECT_UNPROJECTED_RUNNER_INPUT, **kw
+    )
+
+
+def test_corrupt_muutos_ir_blocks_typed():
+    rop = _replace_rop()
+    rop.muutos_ir = cast("Any", object())
+    _expect_unprojected(rop)
+
+
+def test_corrupt_destination_address_blocks_typed():
+    rop = _replace_rop()
+    rop._destination_address_override = cast("Any", object())
+    _expect_unprojected(rop)
+
+
+def test_corrupt_source_anchor_blocks_typed():
+    rop = _replace_rop()
+    object.__setattr__(cast("Any", rop._op_source_override), "source_anchor", object())
+    _expect_unprojected(rop)
+
+
+def test_corrupt_op_source_blocks_typed():
+    rop = _replace_rop()
+    rop._op_source_override = cast("Any", object())
+    _expect_unprojected(rop)
+
+
+def test_corrupt_payload_completeness_blocks_typed():
+    rop = _replace_rop()
+    rop.payload_completeness = cast("Any", object())
+    _expect_unprojected(rop)
+
+
+def test_corrupt_provenance_blocks_typed():
+    rop = _replace_rop()
+    rop._provenance = cast("Any", object())
+    _expect_unprojected(rop)
+
+
+def test_corrupt_applicability_member_blocks_typed():
+    rop = _replace_rop()
+    object.__setattr__(rop.op.lo, "applicability", (object(),))
+    _expect_unprojected(rop)
+
+
+def test_corrupt_applicability_not_tuple_blocks_typed():
+    rop = _replace_rop()
+    object.__setattr__(rop.op.lo, "applicability", cast("Any", object()))
+    _expect_unprojected(rop)
