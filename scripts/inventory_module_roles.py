@@ -350,7 +350,7 @@ def registry_edges(
             sys.path.pop(0)
 
     production_owner_strings = sorted({spec.owner for spec in FINDING_REGISTRY.values()})
-    drill_owner_strings = sorted({owner for owner, _reason in RECORDED_DEAD.values()})
+    drill_owner_strings = sorted({entry.owner for entry in RECORDED_DEAD.values()})
 
     unresolved: set[str] = set()
 
