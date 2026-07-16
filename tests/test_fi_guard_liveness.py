@@ -47,6 +47,7 @@ from lawvm.core.compile_result import (
 )
 from lawvm.core.elaboration_context import PayloadElaborationContext, ReplayLookups
 from lawvm.core.fire_drill_registry import (
+    GuardLivenessDebtEntry,
     RECORDED_DEAD,
     classify_guard_liveness,
     hard_or_strict_codes,
@@ -4271,180 +4272,947 @@ def _is_blocking_code(spec: FindingSpec) -> bool:
 # Pruning entries from this allowlist (by writing a fire-drill) is the intended
 # direction of travel.
 #
-# This is a debt registry, not a bare set: each entry carries a
-# (reason_or_ticket, last_reviewed_date) so the debt is consciously maintained
-# and cannot be silently parked. ``NO_FIRE_DRILL_CEILING`` is a committed
+# This is a debt registry, not a bare set: each entry is a typed
+# ``GuardLivenessDebtEntry`` carrying owner + reason + deletion_condition +
+# last_reviewed, so the debt is owned, consciously maintained, and carries an
+# explicit exit plan (deletion_condition) rather than being a permanent silent
+# whitelist. ``NO_FIRE_DRILL_CEILING`` is a committed
 # monotone-decreasing ceiling: the allowlist may shrink (pay down debt) but may
 # never grow past the ceiling, and the ceiling itself only ratchets down. To add
 # a new entry you must first lower the ceiling somewhere else (drill an existing
 # entry); the allowlist can never silently grow.
-NO_FIRE_DRILL_YET: Dict[str, tuple[str, str]] = {
-    # Fixed-term expiry blocking diagnostics surface at the provision-state
-    # seam (flag-gated; exercised in test_fi_temporal_fixed_term_expiry.py), not
-    # through the replay PhaseResult lanes this harness drills. Drill when the
-    # semantics flag goes default-on.
-    "TEMPORAL.FIXED_TERM_EXPIRY_AMBIGUOUS": ("fixed-term seam; flag-gated, drill when default-on", "2026-06-20"),
-    "TEMPORAL.FIXED_TERM_EXPIRY_ANAPHORA_AMBIGUOUS": ("fixed-term seam; flag-gated, drill when default-on", "2026-06-20"),
-    "TEMPORAL.FIXED_TERM_EXPIRY_UNPARSEABLE": ("fixed-term seam; flag-gated, drill when default-on", "2026-06-20"),
-    # Typed residue subclasses of the same seam-surfaced blocking family
-    # (governing_unparseable); exercised in test_fi_temporal_fixed_term_expiry.py.
-    "TEMPORAL.DURATION_ARITHMETIC_AUTHORITY_MISSING": ("fixed-term residue; seam-surfaced", "2026-06-20"),
-    "TEMPORAL.DURATION_COMMENCEMENT_UNRESOLVED": ("fixed-term residue; seam-surfaced", "2026-06-20"),
-    "TEMPORAL.EVENT_BOUND_RESOLVER_MISSING": ("fixed-term residue; seam-surfaced", "2026-06-20"),
-    "TEMPORAL.EVENT_BOUND_OUT_OF_DOCTRINE": ("fixed-term residue; seam-surfaced", "2026-06-20"),
-    "TEMPORAL.SOURCE_IMPOSSIBLE_DATE": ("fixed-term residue; seam-surfaced", "2026-06-20"),
-    "APPLY.FALLBACK_WHOLE_SECTION_REPLACE": ("strict barrier; needs a stable fallback fixture", "2026-06-20"),
-    "APPLY.LEGACY_DISPATCH_FALLBACK": ("fallback-tag finding; needs a legacy-dispatch fixture", "2026-06-20"),
-    "APPLY.METADATA_ATTRIBUTION_CORRECTED_BY_ATTESTATION": ("attestation-resolved; needs attestation fixture", "2026-06-20"),
-    "APPLY.REF_TARGET_CORRECTED_BY_ATTESTATION": ("attestation-resolved; needs attestation fixture", "2026-06-20"),
-    "APPLY.REPLAY_PRODUCT_INVARIANT_VIOLATION": ("also in XFAIL (cross-act case)", "2026-06-20"),
-    "APPLY.RELABEL_SKIPPED": ("governed relabel-skip; needs fixture", "2026-06-20"),
-    "APPLY.RECEIPT_TOTALITY_REQUIRED": (
-        "receipt-totality audit registered but staged off profiles; route profile "
-        "to receipt_totality before building FI replay-lane fire-drill",
-        "2026-07-01",
+NO_FIRE_DRILL_YET: Dict[str, GuardLivenessDebtEntry] = {
+    "TEMPORAL.FIXED_TERM_EXPIRY_AMBIGUOUS": GuardLivenessDebtEntry(
+        owner="lawvm.finland.fixed_term_expiry",
+        reason="fixed-term seam; flag-gated, drill when default-on",
+        deletion_condition="a production fire-drill drives TEMPORAL.FIXED_TERM_EXPIRY_AMBIGUOUS from its live emit "
+        "site (lawvm.finland.fixed_term_expiry) into its guarded state and asserts it reaches its "
+        "consumer surface (PhaseResult finding ledger / verdict barrier code), then move it from "
+        "NO_FIRE_DRILL_YET to FIRE_DRILLS",
+        last_reviewed="2026-06-20",
     ),
-    "APPLY.SOURCE_CORRECTED_BY_PATCH": ("corrigendum-patch barrier; needs fixture", "2026-06-20"),
-    "APPLY.SOURCE_INCOMPLETE": ("source-incomplete barrier; needs fixture", "2026-06-20"),
-    "APPLY.STRICT_REJECTED_CORRIGENDUM_PATCH": ("strict-mode barrier; needs fixture", "2026-06-20"),
-    "APPLY.STRICT_REJECTED_UNCOVERED_BODY": ("strict-mode barrier; needs fixture", "2026-06-20"),
-    "APPLY.UNCOVERED_BODY_RECOVERY": ("recovery barrier; needs fixture", "2026-06-20"),
-    # Payload-normalization strict barrier; add a dedicated production-lane
-    # drill when flattened insert-subsection tail splitting gets a small
-    # stable fixture in this harness.
-    "ELAB.SPARSE_DESCENDANT_LABEL_OMISSION_MERGE": ("sparse descendant merge barrier; needs stable fixture", "2026-06-22"),
-    "ELAB.SPLIT_FLATTENED_INSERT_SUBSECTION_TAIL": ("payload-normalize barrier; needs stable fixture", "2026-06-20"),
-    "APPLY.WORD_SUBSTITUTION": ("word-substitution barrier; needs fixture", "2026-06-20"),
-    "COMPARE.UNADJUDICATED_ORACLE_DIVERGENCE.RESOLVED_BY_ATTESTATION": ("attestation-resolved; needs fixture", "2026-06-20"),
-    "COVERAGE.HIGH_UNCOVERED_BODY_DEGRADED": ("coverage barrier; needs fixture", "2026-06-20"),
-    "COVERAGE.UNRESOLVED_BODY_GAP": ("coverage barrier; needs fixture", "2026-06-20"),
-    "ELAB.ALIGN_SPARSE_OMISSION_TO_LIVE": ("sparse-elaboration recovery; needs fixture", "2026-06-20"),
-    "ELAB.AMBIGUOUS_BINDING": ("sparse-elaboration ambiguity; needs fixture", "2026-06-20"),
-    "ELAB.CHAPTER_SEED_REPAIR": ("chapter-seed recovery; needs fixture", "2026-06-20"),
-    "ELAB.CHAPTER_SEED_SOURCE_PATHOLOGY": ("chapter-seed pathology; needs fixture", "2026-06-20"),
-    "ELAB.COLLAPSE_FLATTENED_FIRST_SUBSECTION_LIST": ("payload-normalize recovery; needs fixture", "2026-06-20"),
-    "ELAB.CONTAINER_PRUNED_SHADOWED": ("payload-normalize recovery; needs fixture", "2026-06-20"),
-    "ELAB.DROP_ITEM_REPLACES_MISSING": ("sparse-elaboration recovery; needs fixture", "2026-06-20"),
-    "ELAB.DROP_REDUNDANT_ITEM_OPS_IN_SPARSE_SLOT": ("sparse-elaboration recovery; needs fixture", "2026-06-20"),
-    "ELAB.DUPLICATE_TABLE_NOTE_BLOCK_PRUNED": ("payload-normalize recovery; needs fixture", "2026-06-20"),
-    "ELAB.HEADING_TAGGED_SUBSECTION_PAYLOAD": ("payload-normalize recovery; needs fixture", "2026-06-20"),
-    "ELAB.INSERT_BEFORE_MOVED_SAME_TARGET_SLOT": ("sparse-elaboration recovery; needs fixture", "2026-06-20"),
-    "ELAB.LEADING_OMISSION_ANCHOR_PREFIX_MERGE": ("merge recovery; needs fixture", "2026-06-20"),
-    "ELAB.LOCAL_DENSE_SUBSECTION_NUMBERING": ("sparse-elaboration recovery; needs fixture", "2026-06-20"),
-    "ELAB.MIXED_SPARSE_SLOT_CROSS_PARAGRAPH": ("payload-normalize ambiguity; needs fixture", "2026-06-20"),
-    "ELAB.NORMALIZE_ITEM_LIKE_TARGET": ("payload-normalize recovery; needs fixture", "2026-06-20"),
-    "ELAB.NUMBERED_TABLE_TARGET_MERGE": ("payload-normalize recovery; needs fixture", "2026-06-20"),
-    "ELAB.OMISSION_EXPANSION": ("omission-expansion barrier; needs fixture", "2026-06-20"),
-    "ELAB.POSITIONAL_FALLBACK_ORDER_MISMATCH": (
-        "positional fallback barrier; emitted by payload_normalize sparse "
-        "subsection fallback, needs stable production-lane ordering fixture",
-        "2026-07-01",
+    "TEMPORAL.FIXED_TERM_EXPIRY_ANAPHORA_AMBIGUOUS": GuardLivenessDebtEntry(
+        owner="lawvm.finland.fixed_term_expiry",
+        reason="fixed-term seam; flag-gated, drill when default-on",
+        deletion_condition="a production fire-drill drives TEMPORAL.FIXED_TERM_EXPIRY_ANAPHORA_AMBIGUOUS from its "
+        "live emit site (lawvm.finland.fixed_term_expiry) into its guarded state and asserts it "
+        "reaches its consumer surface (PhaseResult finding ledger / verdict barrier code), then "
+        "move it from NO_FIRE_DRILL_YET to FIRE_DRILLS",
+        last_reviewed="2026-06-20",
     ),
-    "ELAB.PRUNE_CARRIED_SUBSECTIONS_OUTSIDE_TARGET_MOMENT": ("sparse-elaboration recovery; needs fixture", "2026-06-20"),
-    "ELAB.REBASE_DUPLICATE_TARGET_SHIFTED_REPLACE": ("sparse-elaboration recovery; needs fixture", "2026-06-20"),
-    "ELAB.REBASE_ITEM_TARGET_TO_SPARSE_SLOT_LABEL": ("payload-normalize recovery; needs fixture", "2026-06-20"),
-    "ELAB.REBASE_SPARSE_STALE_PREDECESSOR": ("sparse-elaboration recovery; needs fixture", "2026-06-20"),
-    "ELAB.RENUMBER_DESTINATION_PAYLOAD_SLOT": ("sparse-elaboration recovery; needs fixture", "2026-06-20"),
-    "FI.PREAMBLE_BODY_PRE_ROUTING_FALLBACK": ("grafter recovery; needs fixture", "2026-06-20"),
-    "ELAB.SPARSE_PAYLOAD_LEFTOVER": ("grafter recovery; needs fixture", "2026-06-20"),
-    "ELAB.SPLIT_FUSED_RESTARTED_CONSECUTIVE": ("payload-normalize recovery; needs fixture", "2026-06-20"),
-    "ELAB.SPLIT_FINAL_LIST_ITEM_TRAILING_SUBSECTION": ("payload-normalize source-shape recovery; covered by payload unit fixture", "2026-06-23"),
-    "ELAB.SPLIT_MIXED_SPARSE_SLOT_CROSS_PARAGRAPH_PAYLOAD": ("payload-normalize recovery; needs fixture", "2026-06-23"),
-    "ELAB.SPLIT_SINGLE_TARGET_SUBSECTION_CARRIED_LIVE_TAIL": ("payload-normalize recovery; covered by sparse payload fixture", "2026-06-22"),
-    "ELAB.SPLIT_SPARSE_OMISSION_CONSECUTIVE": ("payload-normalize recovery; needs fixture", "2026-06-20"),
-    "ELAB.SPLIT_TARGET_SUBSECTION_INTRO_LIST_TAIL": ("payload-normalize recovery; needs fixture", "2026-06-20"),
-    "ELAB.STRICT_REJECTED_OPERATION": ("strict-mode barrier; needs fixture", "2026-06-20"),
-    "ELAB.STRICT_REJECTED_SOURCE_PATHOLOGY": ("consumer APPLY.SOURCE_PATHOLOGY_DETECTED has a drill", "2026-06-20"),
-    "ELAB.TARGET_AMBIGUITY_UNCLASSIFIED.RESOLVED_BY_ATTESTATION": ("attestation-resolved; needs fixture", "2026-06-20"),
-    "ELAB.TARGET_SELECTION_REQUIRED.RESOLVED_BY_ATTESTATION": ("attestation-resolved; needs fixture", "2026-06-20"),
-    "ELAB.TEXT_TABLE_ROW_CONTINUATION": ("payload-normalize recovery; needs fixture", "2026-06-20"),
-    "ELAB.TRAILING_SPARSE_INSERT_BINDING": ("sparse-elaboration recovery; needs fixture", "2026-06-20"),
-    "ELAB.UNCLASSIFIED_MODAL_SURFACE.RESOLVED_BY_ATTESTATION": ("attestation-resolved; needs fixture", "2026-06-20"),
-    "ELAB.UNLABELED_ADJACENT_SECTION_CONTINUATION": ("payload-lookup recovery; needs fixture", "2026-06-20"),
-    "ELAB.UNLOCATED_SOURCE_LABELED_PURPOSE.RESOLVED_BY_ATTESTATION": ("attestation-resolved; needs fixture", "2026-06-20"),
-    "ELAB.UNRESOLVED_COMMITTEE_REPORT_REFERENCE.RESOLVED_BY_ATTESTATION": ("attestation-resolved; needs fixture", "2026-06-20"),
-    "ELAB.UNRESOLVED_EU_ACT_REFERENCE.RESOLVED_BY_ATTESTATION": ("attestation-resolved; needs fixture", "2026-06-20"),
-    "ELAB.UNRESOLVED_INLINE_STATUTE_CITATION.RESOLVED_BY_ATTESTATION": ("attestation-resolved; needs fixture", "2026-06-20"),
-    "ELAB.UNRESOLVED_POOL_ADDRESS.RESOLVED_BY_ATTESTATION": ("attestation-resolved; needs fixture", "2026-06-20"),
-    "ELAB.WRAPPER_ORPHAN_SUBSECTION_CONTINUATION": ("payload-lookup recovery; needs fixture", "2026-06-20"),
-    "LINEAGE.UNCLASSIFIED_PROVISION_MIGRATION.RESOLVED_BY_ATTESTATION": ("attestation-resolved; needs fixture", "2026-06-20"),
-    "LOWER.BODY_CHAPTER_REPLACE_TO_INSERT_MOVE": ("scope recovery; needs fixture", "2026-06-20"),
-    "LOWER.CARRY_FORWARD_LIVE_SECTION_RETARGET": ("scope recovery; needs fixture", "2026-06-20"),
-    "LOWER.CONTEXT_DEPENDENT_ANCHOR": ("scope recovery; needs fixture", "2026-06-20"),
-    "LOWER.CONTEXT_DEPENDENT_ANCHOR_RESOLUTION": ("scope barrier; needs fixture", "2026-06-20"),
-    "LOWER.EXPLICIT_CHUNK_SCOPE": ("scope recovery; needs fixture", "2026-06-20"),
-    "LOWER.EXPLICIT_CHUNK_SCOPE_REQUIRED": ("scope barrier; needs fixture", "2026-06-20"),
-    "LOWER.EXPLICIT_SCOPE_REWRITE": ("scope recovery; needs fixture", "2026-06-20"),
-    "LOWER.EXPLICIT_SCOPE_REWRITE_REQUIRED": ("scope barrier; needs fixture", "2026-06-20"),
-    "LOWER.SCOPE_CARRY_FORWARD": ("scope recovery; needs fixture", "2026-06-20"),
-    "PARSE.EXTRACTION_FALLBACK": ("parse barrier; needs fixture", "2026-06-20"),
-    "PARSE.FRONTEND_BLOCKING_DIAGNOSTIC": ("frontend phase barrier; needs fixture", "2026-06-20"),
-    "PARSE.PREAMBLE_CLAUSE_FAILED.RESOLVED_BY_ATTESTATION": ("attestation-resolved; needs fixture", "2026-06-20"),
-    "PARSE.SEMANTIC_COLLAPSE_MOVE_RENUMBER": ("frontend recovery; needs fixture", "2026-06-20"),
-    "PARSE.STRICT_REJECTED_TARGET_GUESSING": ("strict-mode barrier; needs fixture", "2026-06-20"),
-    "PARSE.TARGET_GUESSING": ("parse barrier; needs fixture", "2026-06-20"),
-    "PARSE.UNOWNED_BODY_SECTION": ("frontend recovery; needs fixture", "2026-06-20"),
-    "RUNTIME.VIOLATION": ("generic runtime violation; needs fixture", "2026-06-20"),
-    "TIME.CONTINGENT_EFFECTIVE_DATE": ("timeline barrier; needs fixture", "2026-06-20"),
-    "TIME.ESTIMATED_EFFECTIVE_DATE": ("timeline barrier; needs fixture", "2026-06-20"),
-    "TIME.MISSING_EFFECTIVE_DATE": ("timeline barrier; needs fixture", "2026-06-20"),
-    "TIME.TIMELINE_EXECUTION_ISSUE": ("timeline barrier; needs fixture", "2026-06-20"),
-    "TIME.TRIGGER_COVERAGE_INCOMPLETE": ("timeline barrier; needs fixture", "2026-06-20"),
-    "TIME.UNRESOLVED_COMMENCEMENT_TRIGGER": ("timeline barrier; needs fixture", "2026-06-20"),
-    "uk_replay_text_patch_preimage_drift": ("UK replay text-patch drift; needs UK fixture", "2026-06-20"),
-    "EVID.OBSERVATION_PROMOTED_TO_AUTHORITY": (
-        "audit module landed; wire into aggregate_replay_authority/uk amendment "
-        "replay authority_mode staged as follow-up; drill through production once wired",
-        "2026-06-27",
+    "TEMPORAL.FIXED_TERM_EXPIRY_UNPARSEABLE": GuardLivenessDebtEntry(
+        owner="lawvm.finland.fixed_term_expiry",
+        reason="fixed-term seam; flag-gated, drill when default-on",
+        deletion_condition="a production fire-drill drives TEMPORAL.FIXED_TERM_EXPIRY_UNPARSEABLE from its live emit "
+        "site (lawvm.finland.fixed_term_expiry) into its guarded state and asserts it reaches its "
+        "consumer surface (PhaseResult finding ledger / verdict barrier code), then move it from "
+        "NO_FIRE_DRILL_YET to FIRE_DRILLS",
+        last_reviewed="2026-06-20",
     ),
-    # Theme C (§1.10 no-silent-default + §2.6 rule-of-three): the named_swallow
-    # primitive's typed Finding kind. Drill when a fixture exercises an
-    # actual swallow through the production lane (corpus / consolidated_artifacts
-    # / spec_ledger / dry_run / worker_pool / graph sites). The migration tests
-    # in tests/test_named_swallow_totality.py already drive the primitive
-    # directly; the drill needs to drive through the apply-pipeline PhaseResult
-    # surface so the blocking obligation reaches a strict-mode consumer.
-    "UNEXPECTED_PHASE_FAILURE": ("named_swallow primitive; needs pipeline-lane fixture", "2026-06-27"),
-    # --- A–G core audits (this session) -----------------------------------
-    # The §0 core audit modules landed with typed blocking finding kinds but
-    # their fire-drills (driving the deciding guard through the production
-    # replay/apply PhaseResult lane this harness drills) are follow-up work.
-    # Each entry below records the live emit site + why a drill is not yet
-    # wired so the debt is conscious, not silent.
-    #
-    # D ``COVERAGE.UNIT_UNCLASSIFIED`` — emitted by
-    # ``core/coverage_totality.assert_coverage_totality`` per source unit that
-    # falls out of the coverage partition with no owner. Consumed in the US
-    # apply profile / EE coverage_audit / coverage report lane, not yet driven
-    # through this harness's FI replay PhaseResult lane. Drill when a stable
-    # unclassified-unit fixture reaches the strict-mode consumer here.
-    "COVERAGE.UNIT_UNCLASSIFIED": ("coverage-totality audit; emit live in core/coverage_totality, needs FI replay-lane fixture", "2026-06-30"),
-    # G ``PROVENANCE.SOURCE_ANCHOR_MISSING`` — emitted by
-    # ``core/provenance_totality_audit`` for a provenance-orphaned op (no source
-    # anchor / textual footing). Wired into ``tools/provenance_totality_report``
-    # (report lane, owned elsewhere); no pipeline drill through this harness yet.
-    "PROVENANCE.SOURCE_ANCHOR_MISSING": ("provenance-totality audit; emit live in core/provenance_totality_audit, report-lane only, needs pipeline drill", "2026-06-30"),
-    # E ``PROJECTION.REDERIVATION_DRIFT`` and F ``REPLAY.NONDETERMINISM`` were
-    # drilled (task #104): both audits are now wired to a production-representative
-    # consumer and have FIRE_DRILLS entries —
-    #   * PROJECTION.REDERIVATION_DRIFT: drilled through the seam-projection
-    #     producer (``build_provision_state_response`` + ``projection_payload_hash``,
-    #     the per-row producers ``build_certificate_bundle`` commits) via the D9
-    #     audit ``assert_projection_rows_rederivable``
-    #     (``drill_projection_rederivation_drift_seam_projection_producer``);
-    #     the corpus-bundle arm lives in tests/test_projection_rederivation_firedrill.py.
-    #   * REPLAY.NONDETERMINISM: drilled through the LS-30 replay-twice gate
-    #     (pinned_replay-backed ``compute_fingerprint``) via the F audit
-    #     ``assert_replay_deterministic``
-    #     (``drill_replay_nondeterminism_replay_twice_gate``); the clean-corpus
-    #     arm lives in tests/test_replay_determinism.py and the perturbation
-    #     fire-drill in tests/test_replay_determinism_firedrill.py.
-    # ``APPLY.US_CHAR_SPAN_BOUNDARY_VIOLATION`` — per-op US char-span
-    # mutation-boundary REJECT (US §3.4), emitted from
-    # ``us_federal/apply_profile.py``. US apply lane (owned elsewhere); not
-    # drilled through this FI harness. Also in ``_KNOWN_NO_PRODUCTION_EMIT``
-    # because its emit site is outside the {core,finland} scan roots.
-    "APPLY.US_CHAR_SPAN_BOUNDARY_VIOLATION": ("US apply char-span REJECT; emit live in us_federal/apply_profile, US-lane, needs US fixture", "2026-06-30"),
+    "TEMPORAL.DURATION_ARITHMETIC_AUTHORITY_MISSING": GuardLivenessDebtEntry(
+        owner="lawvm.finland.fixed_term_expiry",
+        reason="fixed-term residue; seam-surfaced",
+        deletion_condition="a production fire-drill drives TEMPORAL.DURATION_ARITHMETIC_AUTHORITY_MISSING from its "
+        "live emit site (lawvm.finland.fixed_term_expiry) into its guarded state and asserts it "
+        "reaches its consumer surface (PhaseResult finding ledger / verdict barrier code), then "
+        "move it from NO_FIRE_DRILL_YET to FIRE_DRILLS",
+        last_reviewed="2026-06-20",
+    ),
+    "TEMPORAL.DURATION_COMMENCEMENT_UNRESOLVED": GuardLivenessDebtEntry(
+        owner="lawvm.finland.fixed_term_expiry",
+        reason="fixed-term residue; seam-surfaced",
+        deletion_condition="a production fire-drill drives TEMPORAL.DURATION_COMMENCEMENT_UNRESOLVED from its live "
+        "emit site (lawvm.finland.fixed_term_expiry) into its guarded state and asserts it reaches "
+        "its consumer surface (PhaseResult finding ledger / verdict barrier code), then move it "
+        "from NO_FIRE_DRILL_YET to FIRE_DRILLS",
+        last_reviewed="2026-06-20",
+    ),
+    "TEMPORAL.EVENT_BOUND_RESOLVER_MISSING": GuardLivenessDebtEntry(
+        owner="lawvm.finland.fixed_term_expiry",
+        reason="fixed-term residue; seam-surfaced",
+        deletion_condition="a production fire-drill drives TEMPORAL.EVENT_BOUND_RESOLVER_MISSING from its live emit "
+        "site (lawvm.finland.fixed_term_expiry) into its guarded state and asserts it reaches its "
+        "consumer surface (PhaseResult finding ledger / verdict barrier code), then move it from "
+        "NO_FIRE_DRILL_YET to FIRE_DRILLS",
+        last_reviewed="2026-06-20",
+    ),
+    "TEMPORAL.EVENT_BOUND_OUT_OF_DOCTRINE": GuardLivenessDebtEntry(
+        owner="lawvm.finland.fixed_term_expiry",
+        reason="fixed-term residue; seam-surfaced",
+        deletion_condition="a production fire-drill drives TEMPORAL.EVENT_BOUND_OUT_OF_DOCTRINE from its live emit "
+        "site (lawvm.finland.fixed_term_expiry) into its guarded state and asserts it reaches its "
+        "consumer surface (PhaseResult finding ledger / verdict barrier code), then move it from "
+        "NO_FIRE_DRILL_YET to FIRE_DRILLS",
+        last_reviewed="2026-06-20",
+    ),
+    "TEMPORAL.SOURCE_IMPOSSIBLE_DATE": GuardLivenessDebtEntry(
+        owner="lawvm.finland.fixed_term_expiry",
+        reason="fixed-term residue; seam-surfaced",
+        deletion_condition="a production fire-drill drives TEMPORAL.SOURCE_IMPOSSIBLE_DATE from its live emit site "
+        "(lawvm.finland.fixed_term_expiry) into its guarded state and asserts it reaches its "
+        "consumer surface (PhaseResult finding ledger / verdict barrier code), then move it from "
+        "NO_FIRE_DRILL_YET to FIRE_DRILLS",
+        last_reviewed="2026-06-20",
+    ),
+    "APPLY.FALLBACK_WHOLE_SECTION_REPLACE": GuardLivenessDebtEntry(
+        owner="lawvm.finland.uncovered_body_findings",
+        reason="strict barrier; needs a stable fallback fixture",
+        deletion_condition="a production fire-drill drives APPLY.FALLBACK_WHOLE_SECTION_REPLACE from its live emit "
+        "site (lawvm.finland.uncovered_body_findings) into its guarded state and asserts it "
+        "reaches its consumer surface (PhaseResult finding ledger / verdict barrier code), then "
+        "move it from NO_FIRE_DRILL_YET to FIRE_DRILLS",
+        last_reviewed="2026-06-20",
+    ),
+    "APPLY.LEGACY_DISPATCH_FALLBACK": GuardLivenessDebtEntry(
+        owner="lawvm.finland.apply_intent_facade",
+        reason="fallback-tag finding; needs a legacy-dispatch fixture",
+        deletion_condition="a production fire-drill drives APPLY.LEGACY_DISPATCH_FALLBACK from its live emit site "
+        "(lawvm.finland.apply_intent_facade) into its guarded state and asserts it reaches its "
+        "consumer surface (PhaseResult finding ledger / verdict barrier code), then move it from "
+        "NO_FIRE_DRILL_YET to FIRE_DRILLS",
+        last_reviewed="2026-06-20",
+    ),
+    "APPLY.METADATA_ATTRIBUTION_CORRECTED_BY_ATTESTATION": GuardLivenessDebtEntry(
+        owner="lawvm.core.compile_result",
+        reason="attestation-resolved; needs attestation fixture",
+        deletion_condition="a production fire-drill drives APPLY.METADATA_ATTRIBUTION_CORRECTED_BY_ATTESTATION from "
+        "its live emit site (lawvm.core.compile_result) into its guarded state and asserts it "
+        "reaches its consumer surface (PhaseResult finding ledger / verdict barrier code), then "
+        "move it from NO_FIRE_DRILL_YET to FIRE_DRILLS",
+        last_reviewed="2026-06-20",
+    ),
+    "APPLY.REF_TARGET_CORRECTED_BY_ATTESTATION": GuardLivenessDebtEntry(
+        owner="lawvm.core.compile_result",
+        reason="attestation-resolved; needs attestation fixture",
+        deletion_condition="a production fire-drill drives APPLY.REF_TARGET_CORRECTED_BY_ATTESTATION from its live "
+        "emit site (lawvm.core.compile_result) into its guarded state and asserts it reaches its "
+        "consumer surface (PhaseResult finding ledger / verdict barrier code), then move it from "
+        "NO_FIRE_DRILL_YET to FIRE_DRILLS",
+        last_reviewed="2026-06-20",
+    ),
+    "APPLY.REPLAY_PRODUCT_INVARIANT_VIOLATION": GuardLivenessDebtEntry(
+        owner="lawvm.finland.replay_findings",
+        reason="also in XFAIL (cross-act case)",
+        deletion_condition="a production fire-drill drives APPLY.REPLAY_PRODUCT_INVARIANT_VIOLATION from its live "
+        "emit site (lawvm.finland.replay_findings) into its guarded state and asserts it reaches "
+        "its consumer surface (PhaseResult finding ledger / verdict barrier code), then move it "
+        "from NO_FIRE_DRILL_YET to FIRE_DRILLS",
+        last_reviewed="2026-06-20",
+    ),
+    "APPLY.RELABEL_SKIPPED": GuardLivenessDebtEntry(
+        owner="lawvm.finland.apply_typed_dispatch",
+        reason="governed relabel-skip; needs fixture",
+        deletion_condition="a production fire-drill drives APPLY.RELABEL_SKIPPED from its live emit site "
+        "(lawvm.finland.apply_typed_dispatch) into its guarded state and asserts it reaches its "
+        "consumer surface (PhaseResult finding ledger / verdict barrier code), then move it from "
+        "NO_FIRE_DRILL_YET to FIRE_DRILLS",
+        last_reviewed="2026-06-20",
+    ),
+    "APPLY.RECEIPT_TOTALITY_REQUIRED": GuardLivenessDebtEntry(
+        owner="lawvm.core.receipt_totality",
+        reason="receipt-totality audit registered but staged off profiles; route profile to "
+        "receipt_totality before building FI replay-lane fire-drill",
+        deletion_condition="a production fire-drill drives APPLY.RECEIPT_TOTALITY_REQUIRED from its live emit site "
+        "(lawvm.core.receipt_totality) into its guarded state and asserts it reaches its consumer "
+        "surface (PhaseResult finding ledger / verdict barrier code), then move it from "
+        "NO_FIRE_DRILL_YET to FIRE_DRILLS",
+        last_reviewed="2026-07-01",
+    ),
+    "APPLY.SOURCE_CORRECTED_BY_PATCH": GuardLivenessDebtEntry(
+        owner="lawvm.finland.process_acquisition",
+        reason="corrigendum-patch barrier; needs fixture",
+        deletion_condition="a production fire-drill drives APPLY.SOURCE_CORRECTED_BY_PATCH from its live emit site "
+        "(lawvm.finland.process_acquisition) into its guarded state and asserts it reaches its "
+        "consumer surface (PhaseResult finding ledger / verdict barrier code), then move it from "
+        "NO_FIRE_DRILL_YET to FIRE_DRILLS",
+        last_reviewed="2026-06-20",
+    ),
+    "APPLY.SOURCE_INCOMPLETE": GuardLivenessDebtEntry(
+        owner="lawvm.finland.process_route_rejection",
+        reason="source-incomplete barrier; needs fixture",
+        deletion_condition="a production fire-drill drives APPLY.SOURCE_INCOMPLETE from its live emit site "
+        "(lawvm.finland.process_route_rejection) into its guarded state and asserts it reaches its "
+        "consumer surface (PhaseResult finding ledger / verdict barrier code), then move it from "
+        "NO_FIRE_DRILL_YET to FIRE_DRILLS",
+        last_reviewed="2026-06-20",
+    ),
+    "APPLY.STRICT_REJECTED_CORRIGENDUM_PATCH": GuardLivenessDebtEntry(
+        owner="lawvm.finland.process_acquisition",
+        reason="strict-mode barrier; needs fixture",
+        deletion_condition="a production fire-drill drives APPLY.STRICT_REJECTED_CORRIGENDUM_PATCH from its live emit "
+        "site (lawvm.finland.process_acquisition) into its guarded state and asserts it reaches "
+        "its consumer surface (PhaseResult finding ledger / verdict barrier code), then move it "
+        "from NO_FIRE_DRILL_YET to FIRE_DRILLS",
+        last_reviewed="2026-06-20",
+    ),
+    "APPLY.STRICT_REJECTED_UNCOVERED_BODY": GuardLivenessDebtEntry(
+        owner="lawvm.finland.uncovered_body_findings",
+        reason="strict-mode barrier; needs fixture",
+        deletion_condition="a production fire-drill drives APPLY.STRICT_REJECTED_UNCOVERED_BODY from its live emit "
+        "site (lawvm.finland.uncovered_body_findings) into its guarded state and asserts it "
+        "reaches its consumer surface (PhaseResult finding ledger / verdict barrier code), then "
+        "move it from NO_FIRE_DRILL_YET to FIRE_DRILLS",
+        last_reviewed="2026-06-20",
+    ),
+    "APPLY.UNCOVERED_BODY_RECOVERY": GuardLivenessDebtEntry(
+        owner="lawvm.finland.uncovered_body_findings",
+        reason="recovery barrier; needs fixture",
+        deletion_condition="a production fire-drill drives APPLY.UNCOVERED_BODY_RECOVERY from its live emit site "
+        "(lawvm.finland.uncovered_body_findings) into its guarded state and asserts it reaches its "
+        "consumer surface (PhaseResult finding ledger / verdict barrier code), then move it from "
+        "NO_FIRE_DRILL_YET to FIRE_DRILLS",
+        last_reviewed="2026-06-20",
+    ),
+    "ELAB.SPARSE_DESCENDANT_LABEL_OMISSION_MERGE": GuardLivenessDebtEntry(
+        owner="lawvm.finland.merge",
+        reason="sparse descendant merge barrier; needs stable fixture",
+        deletion_condition="a production fire-drill drives ELAB.SPARSE_DESCENDANT_LABEL_OMISSION_MERGE from its live "
+        "emit site (lawvm.finland.merge) into its guarded state and asserts it reaches its "
+        "consumer surface (PhaseResult finding ledger / verdict barrier code), then move it from "
+        "NO_FIRE_DRILL_YET to FIRE_DRILLS",
+        last_reviewed="2026-06-22",
+    ),
+    "ELAB.SPLIT_FLATTENED_INSERT_SUBSECTION_TAIL": GuardLivenessDebtEntry(
+        owner="lawvm.finland.payload_normalize",
+        reason="payload-normalize barrier; needs stable fixture",
+        deletion_condition="a production fire-drill drives ELAB.SPLIT_FLATTENED_INSERT_SUBSECTION_TAIL from its live "
+        "emit site (lawvm.finland.payload_normalize) into its guarded state and asserts it reaches "
+        "its consumer surface (PhaseResult finding ledger / verdict barrier code), then move it "
+        "from NO_FIRE_DRILL_YET to FIRE_DRILLS",
+        last_reviewed="2026-06-20",
+    ),
+    "APPLY.WORD_SUBSTITUTION": GuardLivenessDebtEntry(
+        owner="lawvm.core.compile_result",
+        reason="word-substitution barrier; needs fixture",
+        deletion_condition="a production fire-drill drives APPLY.WORD_SUBSTITUTION from its live emit site "
+        "(lawvm.core.compile_result) into its guarded state and asserts it reaches its consumer "
+        "surface (PhaseResult finding ledger / verdict barrier code), then move it from "
+        "NO_FIRE_DRILL_YET to FIRE_DRILLS",
+        last_reviewed="2026-06-20",
+    ),
+    "COMPARE.UNADJUDICATED_ORACLE_DIVERGENCE.RESOLVED_BY_ATTESTATION": GuardLivenessDebtEntry(
+        owner="lawvm.core.compile_result",
+        reason="attestation-resolved; needs fixture",
+        deletion_condition="a production fire-drill exercises the attestation-resolution path for "
+        "COMPARE.UNADJUDICATED_ORACLE_DIVERGENCE.RESOLVED_BY_ATTESTATION (emit site "
+        "lawvm.core.compile_result) through the strict-mode consumer and asserts the finding "
+        "surfaces on the PhaseResult finding ledger, then move it from NO_FIRE_DRILL_YET to "
+        "FIRE_DRILLS",
+        last_reviewed="2026-06-20",
+    ),
+    "COVERAGE.HIGH_UNCOVERED_BODY_DEGRADED": GuardLivenessDebtEntry(
+        owner="lawvm.finland.body_coverage_findings",
+        reason="coverage barrier; needs fixture",
+        deletion_condition="a production fire-drill drives COVERAGE.HIGH_UNCOVERED_BODY_DEGRADED from its live emit "
+        "site (lawvm.finland.body_coverage_findings) into its guarded state and asserts it reaches "
+        "its consumer surface (PhaseResult finding ledger / verdict barrier code), then move it "
+        "from NO_FIRE_DRILL_YET to FIRE_DRILLS",
+        last_reviewed="2026-06-20",
+    ),
+    "COVERAGE.UNRESOLVED_BODY_GAP": GuardLivenessDebtEntry(
+        owner="lawvm.finland.body_coverage_findings",
+        reason="coverage barrier; needs fixture",
+        deletion_condition="a production fire-drill drives COVERAGE.UNRESOLVED_BODY_GAP from its live emit site "
+        "(lawvm.finland.body_coverage_findings) into its guarded state and asserts it reaches its "
+        "consumer surface (PhaseResult finding ledger / verdict barrier code), then move it from "
+        "NO_FIRE_DRILL_YET to FIRE_DRILLS",
+        last_reviewed="2026-06-20",
+    ),
+    "ELAB.ALIGN_SPARSE_OMISSION_TO_LIVE": GuardLivenessDebtEntry(
+        owner="lawvm.finland.payload_normalize",
+        reason="sparse-elaboration recovery; needs fixture",
+        deletion_condition="a production fire-drill drives ELAB.ALIGN_SPARSE_OMISSION_TO_LIVE from its live emit site "
+        "(lawvm.finland.payload_normalize) into its guarded state and asserts it reaches its "
+        "consumer surface (PhaseResult finding ledger / verdict barrier code), then move it from "
+        "NO_FIRE_DRILL_YET to FIRE_DRILLS",
+        last_reviewed="2026-06-20",
+    ),
+    "ELAB.AMBIGUOUS_BINDING": GuardLivenessDebtEntry(
+        owner="lawvm.finland.sparse_slot_certificate_projector",
+        reason="sparse-elaboration ambiguity; needs fixture",
+        deletion_condition="a production fire-drill drives ELAB.AMBIGUOUS_BINDING from its live emit site "
+        "(lawvm.finland.sparse_slot_certificate_projector) into its guarded state and asserts it "
+        "reaches its consumer surface (PhaseResult finding ledger / verdict barrier code), then "
+        "move it from NO_FIRE_DRILL_YET to FIRE_DRILLS",
+        last_reviewed="2026-06-20",
+    ),
+    "ELAB.CHAPTER_SEED_REPAIR": GuardLivenessDebtEntry(
+        owner="lawvm.finland.replay_pipeline",
+        reason="chapter-seed recovery; needs fixture",
+        deletion_condition="a production fire-drill drives ELAB.CHAPTER_SEED_REPAIR from its live emit site "
+        "(lawvm.finland.replay_pipeline) into its guarded state and asserts it reaches its "
+        "consumer surface (PhaseResult finding ledger / verdict barrier code), then move it from "
+        "NO_FIRE_DRILL_YET to FIRE_DRILLS",
+        last_reviewed="2026-06-20",
+    ),
+    "ELAB.CHAPTER_SEED_SOURCE_PATHOLOGY": GuardLivenessDebtEntry(
+        owner="lawvm.finland.replay_pipeline",
+        reason="chapter-seed pathology; needs fixture",
+        deletion_condition="a production fire-drill drives ELAB.CHAPTER_SEED_SOURCE_PATHOLOGY from its live emit site "
+        "(lawvm.finland.replay_pipeline) into its guarded state and asserts it reaches its "
+        "consumer surface (PhaseResult finding ledger / verdict barrier code), then move it from "
+        "NO_FIRE_DRILL_YET to FIRE_DRILLS",
+        last_reviewed="2026-06-20",
+    ),
+    "ELAB.COLLAPSE_FLATTENED_FIRST_SUBSECTION_LIST": GuardLivenessDebtEntry(
+        owner="lawvm.finland.payload_normalize",
+        reason="payload-normalize recovery; needs fixture",
+        deletion_condition="a production fire-drill drives ELAB.COLLAPSE_FLATTENED_FIRST_SUBSECTION_LIST from its "
+        "live emit site (lawvm.finland.payload_normalize) into its guarded state and asserts it "
+        "reaches its consumer surface (PhaseResult finding ledger / verdict barrier code), then "
+        "move it from NO_FIRE_DRILL_YET to FIRE_DRILLS",
+        last_reviewed="2026-06-20",
+    ),
+    "ELAB.CONTAINER_PRUNED_SHADOWED": GuardLivenessDebtEntry(
+        owner="lawvm.finland.payload_normalize",
+        reason="payload-normalize recovery; needs fixture",
+        deletion_condition="a production fire-drill drives ELAB.CONTAINER_PRUNED_SHADOWED from its live emit site "
+        "(lawvm.finland.payload_normalize) into its guarded state and asserts it reaches its "
+        "consumer surface (PhaseResult finding ledger / verdict barrier code), then move it from "
+        "NO_FIRE_DRILL_YET to FIRE_DRILLS",
+        last_reviewed="2026-06-20",
+    ),
+    "ELAB.DROP_ITEM_REPLACES_MISSING": GuardLivenessDebtEntry(
+        owner="lawvm.finland.payload_normalize",
+        reason="sparse-elaboration recovery; needs fixture",
+        deletion_condition="a production fire-drill drives ELAB.DROP_ITEM_REPLACES_MISSING from its live emit site "
+        "(lawvm.finland.payload_normalize) into its guarded state and asserts it reaches its "
+        "consumer surface (PhaseResult finding ledger / verdict barrier code), then move it from "
+        "NO_FIRE_DRILL_YET to FIRE_DRILLS",
+        last_reviewed="2026-06-20",
+    ),
+    "ELAB.DROP_REDUNDANT_ITEM_OPS_IN_SPARSE_SLOT": GuardLivenessDebtEntry(
+        owner="lawvm.finland.payload_normalize",
+        reason="sparse-elaboration recovery; needs fixture",
+        deletion_condition="a production fire-drill drives ELAB.DROP_REDUNDANT_ITEM_OPS_IN_SPARSE_SLOT from its live "
+        "emit site (lawvm.finland.payload_normalize) into its guarded state and asserts it reaches "
+        "its consumer surface (PhaseResult finding ledger / verdict barrier code), then move it "
+        "from NO_FIRE_DRILL_YET to FIRE_DRILLS",
+        last_reviewed="2026-06-20",
+    ),
+    "ELAB.DUPLICATE_TABLE_NOTE_BLOCK_PRUNED": GuardLivenessDebtEntry(
+        owner="lawvm.finland.table_target_merge",
+        reason="payload-normalize recovery; needs fixture",
+        deletion_condition="a production fire-drill drives ELAB.DUPLICATE_TABLE_NOTE_BLOCK_PRUNED from its live emit "
+        "site (lawvm.finland.table_target_merge) into its guarded state and asserts it reaches its "
+        "consumer surface (PhaseResult finding ledger / verdict barrier code), then move it from "
+        "NO_FIRE_DRILL_YET to FIRE_DRILLS",
+        last_reviewed="2026-06-20",
+    ),
+    "ELAB.HEADING_TAGGED_SUBSECTION_PAYLOAD": GuardLivenessDebtEntry(
+        owner="lawvm.finland.payload_normalize",
+        reason="payload-normalize recovery; needs fixture",
+        deletion_condition="a production fire-drill drives ELAB.HEADING_TAGGED_SUBSECTION_PAYLOAD from its live emit "
+        "site (lawvm.finland.payload_normalize) into its guarded state and asserts it reaches its "
+        "consumer surface (PhaseResult finding ledger / verdict barrier code), then move it from "
+        "NO_FIRE_DRILL_YET to FIRE_DRILLS",
+        last_reviewed="2026-06-20",
+    ),
+    "ELAB.INSERT_BEFORE_MOVED_SAME_TARGET_SLOT": GuardLivenessDebtEntry(
+        owner="lawvm.finland.payload_normalize",
+        reason="sparse-elaboration recovery; needs fixture",
+        deletion_condition="a production fire-drill drives ELAB.INSERT_BEFORE_MOVED_SAME_TARGET_SLOT from its live "
+        "emit site (lawvm.finland.payload_normalize) into its guarded state and asserts it reaches "
+        "its consumer surface (PhaseResult finding ledger / verdict barrier code), then move it "
+        "from NO_FIRE_DRILL_YET to FIRE_DRILLS",
+        last_reviewed="2026-06-20",
+    ),
+    "ELAB.LEADING_OMISSION_ANCHOR_PREFIX_MERGE": GuardLivenessDebtEntry(
+        owner="lawvm.finland.merge",
+        reason="merge recovery; needs fixture",
+        deletion_condition="a production fire-drill drives ELAB.LEADING_OMISSION_ANCHOR_PREFIX_MERGE from its live "
+        "emit site (lawvm.finland.merge) into its guarded state and asserts it reaches its "
+        "consumer surface (PhaseResult finding ledger / verdict barrier code), then move it from "
+        "NO_FIRE_DRILL_YET to FIRE_DRILLS",
+        last_reviewed="2026-06-20",
+    ),
+    "ELAB.LOCAL_DENSE_SUBSECTION_NUMBERING": GuardLivenessDebtEntry(
+        owner="lawvm.finland.payload_normalize",
+        reason="sparse-elaboration recovery; needs fixture",
+        deletion_condition="a production fire-drill drives ELAB.LOCAL_DENSE_SUBSECTION_NUMBERING from its live emit "
+        "site (lawvm.finland.payload_normalize) into its guarded state and asserts it reaches its "
+        "consumer surface (PhaseResult finding ledger / verdict barrier code), then move it from "
+        "NO_FIRE_DRILL_YET to FIRE_DRILLS",
+        last_reviewed="2026-06-20",
+    ),
+    "ELAB.MIXED_SPARSE_SLOT_CROSS_PARAGRAPH": GuardLivenessDebtEntry(
+        owner="lawvm.finland.payload_normalize",
+        reason="payload-normalize ambiguity; needs fixture",
+        deletion_condition="a production fire-drill drives ELAB.MIXED_SPARSE_SLOT_CROSS_PARAGRAPH from its live emit "
+        "site (lawvm.finland.payload_normalize) into its guarded state and asserts it reaches its "
+        "consumer surface (PhaseResult finding ledger / verdict barrier code), then move it from "
+        "NO_FIRE_DRILL_YET to FIRE_DRILLS",
+        last_reviewed="2026-06-20",
+    ),
+    "ELAB.NORMALIZE_ITEM_LIKE_TARGET": GuardLivenessDebtEntry(
+        owner="lawvm.finland.payload_normalize",
+        reason="payload-normalize recovery; needs fixture",
+        deletion_condition="a production fire-drill drives ELAB.NORMALIZE_ITEM_LIKE_TARGET from its live emit site "
+        "(lawvm.finland.payload_normalize) into its guarded state and asserts it reaches its "
+        "consumer surface (PhaseResult finding ledger / verdict barrier code), then move it from "
+        "NO_FIRE_DRILL_YET to FIRE_DRILLS",
+        last_reviewed="2026-06-20",
+    ),
+    "ELAB.NUMBERED_TABLE_TARGET_MERGE": GuardLivenessDebtEntry(
+        owner="lawvm.finland.table_target_merge",
+        reason="payload-normalize recovery; needs fixture",
+        deletion_condition="a production fire-drill drives ELAB.NUMBERED_TABLE_TARGET_MERGE from its live emit site "
+        "(lawvm.finland.table_target_merge) into its guarded state and asserts it reaches its "
+        "consumer surface (PhaseResult finding ledger / verdict barrier code), then move it from "
+        "NO_FIRE_DRILL_YET to FIRE_DRILLS",
+        last_reviewed="2026-06-20",
+    ),
+    "ELAB.OMISSION_EXPANSION": GuardLivenessDebtEntry(
+        owner="lawvm.finland.uncovered_body_findings",
+        reason="omission-expansion barrier; needs fixture",
+        deletion_condition="a production fire-drill drives ELAB.OMISSION_EXPANSION from its live emit site "
+        "(lawvm.finland.uncovered_body_findings) into its guarded state and asserts it reaches its "
+        "consumer surface (PhaseResult finding ledger / verdict barrier code), then move it from "
+        "NO_FIRE_DRILL_YET to FIRE_DRILLS",
+        last_reviewed="2026-06-20",
+    ),
+    "ELAB.POSITIONAL_FALLBACK_ORDER_MISMATCH": GuardLivenessDebtEntry(
+        owner="lawvm.finland.payload_normalize",
+        reason="positional fallback barrier; emitted by payload_normalize sparse subsection fallback, "
+        "needs stable production-lane ordering fixture",
+        deletion_condition="a production fire-drill drives ELAB.POSITIONAL_FALLBACK_ORDER_MISMATCH from its live emit "
+        "site (lawvm.finland.payload_normalize) into its guarded state and asserts it reaches its "
+        "consumer surface (PhaseResult finding ledger / verdict barrier code), then move it from "
+        "NO_FIRE_DRILL_YET to FIRE_DRILLS",
+        last_reviewed="2026-07-01",
+    ),
+    "ELAB.PRUNE_CARRIED_SUBSECTIONS_OUTSIDE_TARGET_MOMENT": GuardLivenessDebtEntry(
+        owner="lawvm.finland.payload_normalize",
+        reason="sparse-elaboration recovery; needs fixture",
+        deletion_condition="a production fire-drill drives ELAB.PRUNE_CARRIED_SUBSECTIONS_OUTSIDE_TARGET_MOMENT from "
+        "its live emit site (lawvm.finland.payload_normalize) into its guarded state and asserts "
+        "it reaches its consumer surface (PhaseResult finding ledger / verdict barrier code), then "
+        "move it from NO_FIRE_DRILL_YET to FIRE_DRILLS",
+        last_reviewed="2026-06-20",
+    ),
+    "ELAB.REBASE_DUPLICATE_TARGET_SHIFTED_REPLACE": GuardLivenessDebtEntry(
+        owner="lawvm.finland.payload_normalize",
+        reason="sparse-elaboration recovery; needs fixture",
+        deletion_condition="a production fire-drill drives ELAB.REBASE_DUPLICATE_TARGET_SHIFTED_REPLACE from its live "
+        "emit site (lawvm.finland.payload_normalize) into its guarded state and asserts it reaches "
+        "its consumer surface (PhaseResult finding ledger / verdict barrier code), then move it "
+        "from NO_FIRE_DRILL_YET to FIRE_DRILLS",
+        last_reviewed="2026-06-20",
+    ),
+    "ELAB.REBASE_ITEM_TARGET_TO_SPARSE_SLOT_LABEL": GuardLivenessDebtEntry(
+        owner="lawvm.finland.payload_normalize",
+        reason="payload-normalize recovery; needs fixture",
+        deletion_condition="a production fire-drill drives ELAB.REBASE_ITEM_TARGET_TO_SPARSE_SLOT_LABEL from its live "
+        "emit site (lawvm.finland.payload_normalize) into its guarded state and asserts it reaches "
+        "its consumer surface (PhaseResult finding ledger / verdict barrier code), then move it "
+        "from NO_FIRE_DRILL_YET to FIRE_DRILLS",
+        last_reviewed="2026-06-20",
+    ),
+    "ELAB.REBASE_SPARSE_STALE_PREDECESSOR": GuardLivenessDebtEntry(
+        owner="lawvm.finland.payload_normalize",
+        reason="sparse-elaboration recovery; needs fixture",
+        deletion_condition="a production fire-drill drives ELAB.REBASE_SPARSE_STALE_PREDECESSOR from its live emit "
+        "site (lawvm.finland.payload_normalize) into its guarded state and asserts it reaches its "
+        "consumer surface (PhaseResult finding ledger / verdict barrier code), then move it from "
+        "NO_FIRE_DRILL_YET to FIRE_DRILLS",
+        last_reviewed="2026-06-20",
+    ),
+    "ELAB.RENUMBER_DESTINATION_PAYLOAD_SLOT": GuardLivenessDebtEntry(
+        owner="lawvm.finland.payload_normalize",
+        reason="sparse-elaboration recovery; needs fixture",
+        deletion_condition="a production fire-drill drives ELAB.RENUMBER_DESTINATION_PAYLOAD_SLOT from its live emit "
+        "site (lawvm.finland.payload_normalize) into its guarded state and asserts it reaches its "
+        "consumer surface (PhaseResult finding ledger / verdict barrier code), then move it from "
+        "NO_FIRE_DRILL_YET to FIRE_DRILLS",
+        last_reviewed="2026-06-20",
+    ),
+    "FI.PREAMBLE_BODY_PRE_ROUTING_FALLBACK": GuardLivenessDebtEntry(
+        owner="lawvm.finland.process_findings",
+        reason="grafter recovery; needs fixture",
+        deletion_condition="a production fire-drill drives FI.PREAMBLE_BODY_PRE_ROUTING_FALLBACK from its live emit "
+        "site (lawvm.finland.process_findings) into its guarded state and asserts it reaches its "
+        "consumer surface (PhaseResult finding ledger / verdict barrier code), then move it from "
+        "NO_FIRE_DRILL_YET to FIRE_DRILLS",
+        last_reviewed="2026-06-20",
+    ),
+    "ELAB.SPARSE_PAYLOAD_LEFTOVER": GuardLivenessDebtEntry(
+        owner="lawvm.finland.compile_group_elaboration",
+        reason="grafter recovery; needs fixture",
+        deletion_condition="a production fire-drill drives ELAB.SPARSE_PAYLOAD_LEFTOVER from its live emit site "
+        "(lawvm.finland.compile_group_elaboration) into its guarded state and asserts it reaches "
+        "its consumer surface (PhaseResult finding ledger / verdict barrier code), then move it "
+        "from NO_FIRE_DRILL_YET to FIRE_DRILLS",
+        last_reviewed="2026-06-20",
+    ),
+    "ELAB.SPLIT_FUSED_RESTARTED_CONSECUTIVE": GuardLivenessDebtEntry(
+        owner="lawvm.finland.payload_normalize",
+        reason="payload-normalize recovery; needs fixture",
+        deletion_condition="a production fire-drill drives ELAB.SPLIT_FUSED_RESTARTED_CONSECUTIVE from its live emit "
+        "site (lawvm.finland.payload_normalize) into its guarded state and asserts it reaches its "
+        "consumer surface (PhaseResult finding ledger / verdict barrier code), then move it from "
+        "NO_FIRE_DRILL_YET to FIRE_DRILLS",
+        last_reviewed="2026-06-20",
+    ),
+    "ELAB.SPLIT_FINAL_LIST_ITEM_TRAILING_SUBSECTION": GuardLivenessDebtEntry(
+        owner="lawvm.finland.payload_normalize",
+        reason="payload-normalize source-shape recovery; covered by payload unit fixture",
+        deletion_condition="a production fire-drill drives ELAB.SPLIT_FINAL_LIST_ITEM_TRAILING_SUBSECTION from its "
+        "live emit site (lawvm.finland.payload_normalize) into its guarded state and asserts it "
+        "reaches its consumer surface (PhaseResult finding ledger / verdict barrier code), then "
+        "move it from NO_FIRE_DRILL_YET to FIRE_DRILLS",
+        last_reviewed="2026-06-23",
+    ),
+    "ELAB.SPLIT_MIXED_SPARSE_SLOT_CROSS_PARAGRAPH_PAYLOAD": GuardLivenessDebtEntry(
+        owner="lawvm.finland.payload_normalize",
+        reason="payload-normalize recovery; needs fixture",
+        deletion_condition="a production fire-drill drives ELAB.SPLIT_MIXED_SPARSE_SLOT_CROSS_PARAGRAPH_PAYLOAD from "
+        "its live emit site (lawvm.finland.payload_normalize) into its guarded state and asserts "
+        "it reaches its consumer surface (PhaseResult finding ledger / verdict barrier code), then "
+        "move it from NO_FIRE_DRILL_YET to FIRE_DRILLS",
+        last_reviewed="2026-06-23",
+    ),
+    "ELAB.SPLIT_SINGLE_TARGET_SUBSECTION_CARRIED_LIVE_TAIL": GuardLivenessDebtEntry(
+        owner="lawvm.finland.payload_normalize",
+        reason="payload-normalize recovery; covered by sparse payload fixture",
+        deletion_condition="a production fire-drill drives ELAB.SPLIT_SINGLE_TARGET_SUBSECTION_CARRIED_LIVE_TAIL from "
+        "its live emit site (lawvm.finland.payload_normalize) into its guarded state and asserts "
+        "it reaches its consumer surface (PhaseResult finding ledger / verdict barrier code), then "
+        "move it from NO_FIRE_DRILL_YET to FIRE_DRILLS",
+        last_reviewed="2026-06-22",
+    ),
+    "ELAB.SPLIT_SPARSE_OMISSION_CONSECUTIVE": GuardLivenessDebtEntry(
+        owner="lawvm.finland.payload_normalize",
+        reason="payload-normalize recovery; needs fixture",
+        deletion_condition="a production fire-drill drives ELAB.SPLIT_SPARSE_OMISSION_CONSECUTIVE from its live emit "
+        "site (lawvm.finland.payload_normalize) into its guarded state and asserts it reaches its "
+        "consumer surface (PhaseResult finding ledger / verdict barrier code), then move it from "
+        "NO_FIRE_DRILL_YET to FIRE_DRILLS",
+        last_reviewed="2026-06-20",
+    ),
+    "ELAB.SPLIT_TARGET_SUBSECTION_INTRO_LIST_TAIL": GuardLivenessDebtEntry(
+        owner="lawvm.finland.payload_normalize",
+        reason="payload-normalize recovery; needs fixture",
+        deletion_condition="a production fire-drill drives ELAB.SPLIT_TARGET_SUBSECTION_INTRO_LIST_TAIL from its live "
+        "emit site (lawvm.finland.payload_normalize) into its guarded state and asserts it reaches "
+        "its consumer surface (PhaseResult finding ledger / verdict barrier code), then move it "
+        "from NO_FIRE_DRILL_YET to FIRE_DRILLS",
+        last_reviewed="2026-06-20",
+    ),
+    "ELAB.STRICT_REJECTED_OPERATION": GuardLivenessDebtEntry(
+        owner="lawvm.finland.compile_group_elaboration",
+        reason="strict-mode barrier; needs fixture",
+        deletion_condition="a production fire-drill drives ELAB.STRICT_REJECTED_OPERATION from its live emit site "
+        "(lawvm.finland.compile_group_elaboration) into its guarded state and asserts it reaches "
+        "its consumer surface (PhaseResult finding ledger / verdict barrier code), then move it "
+        "from NO_FIRE_DRILL_YET to FIRE_DRILLS",
+        last_reviewed="2026-06-20",
+    ),
+    "ELAB.STRICT_REJECTED_SOURCE_PATHOLOGY": GuardLivenessDebtEntry(
+        owner="lawvm.core.compile_views",
+        reason="consumer APPLY.SOURCE_PATHOLOGY_DETECTED has a drill",
+        deletion_condition="a production fire-drill drives ELAB.STRICT_REJECTED_SOURCE_PATHOLOGY from its live emit "
+        "site (lawvm.core.compile_views) into its guarded state and asserts it reaches its "
+        "consumer surface (PhaseResult finding ledger / verdict barrier code), then move it from "
+        "NO_FIRE_DRILL_YET to FIRE_DRILLS",
+        last_reviewed="2026-06-20",
+    ),
+    "ELAB.TARGET_AMBIGUITY_UNCLASSIFIED.RESOLVED_BY_ATTESTATION": GuardLivenessDebtEntry(
+        owner="lawvm.core.compile_result",
+        reason="attestation-resolved; needs fixture",
+        deletion_condition="a production fire-drill exercises the attestation-resolution path for "
+        "ELAB.TARGET_AMBIGUITY_UNCLASSIFIED.RESOLVED_BY_ATTESTATION (emit site "
+        "lawvm.core.compile_result) through the strict-mode consumer and asserts the finding "
+        "surfaces on the PhaseResult finding ledger, then move it from NO_FIRE_DRILL_YET to "
+        "FIRE_DRILLS",
+        last_reviewed="2026-06-20",
+    ),
+    "ELAB.TARGET_SELECTION_REQUIRED.RESOLVED_BY_ATTESTATION": GuardLivenessDebtEntry(
+        owner="lawvm.core.compile_result",
+        reason="attestation-resolved; needs fixture",
+        deletion_condition="a production fire-drill exercises the attestation-resolution path for "
+        "ELAB.TARGET_SELECTION_REQUIRED.RESOLVED_BY_ATTESTATION (emit site "
+        "lawvm.core.compile_result) through the strict-mode consumer and asserts the finding "
+        "surfaces on the PhaseResult finding ledger, then move it from NO_FIRE_DRILL_YET to "
+        "FIRE_DRILLS",
+        last_reviewed="2026-06-20",
+    ),
+    "ELAB.TEXT_TABLE_ROW_CONTINUATION": GuardLivenessDebtEntry(
+        owner="lawvm.finland.payload_normalize",
+        reason="payload-normalize recovery; needs fixture",
+        deletion_condition="a production fire-drill drives ELAB.TEXT_TABLE_ROW_CONTINUATION from its live emit site "
+        "(lawvm.finland.payload_normalize) into its guarded state and asserts it reaches its "
+        "consumer surface (PhaseResult finding ledger / verdict barrier code), then move it from "
+        "NO_FIRE_DRILL_YET to FIRE_DRILLS",
+        last_reviewed="2026-06-20",
+    ),
+    "ELAB.TRAILING_SPARSE_INSERT_BINDING": GuardLivenessDebtEntry(
+        owner="lawvm.finland.payload_normalize",
+        reason="sparse-elaboration recovery; needs fixture",
+        deletion_condition="a production fire-drill drives ELAB.TRAILING_SPARSE_INSERT_BINDING from its live emit "
+        "site (lawvm.finland.payload_normalize) into its guarded state and asserts it reaches its "
+        "consumer surface (PhaseResult finding ledger / verdict barrier code), then move it from "
+        "NO_FIRE_DRILL_YET to FIRE_DRILLS",
+        last_reviewed="2026-06-20",
+    ),
+    "ELAB.UNCLASSIFIED_MODAL_SURFACE.RESOLVED_BY_ATTESTATION": GuardLivenessDebtEntry(
+        owner="lawvm.core.compile_result",
+        reason="attestation-resolved; needs fixture",
+        deletion_condition="a production fire-drill exercises the attestation-resolution path for "
+        "ELAB.UNCLASSIFIED_MODAL_SURFACE.RESOLVED_BY_ATTESTATION (emit site "
+        "lawvm.core.compile_result) through the strict-mode consumer and asserts the finding "
+        "surfaces on the PhaseResult finding ledger, then move it from NO_FIRE_DRILL_YET to "
+        "FIRE_DRILLS",
+        last_reviewed="2026-06-20",
+    ),
+    "ELAB.UNLABELED_ADJACENT_SECTION_CONTINUATION": GuardLivenessDebtEntry(
+        owner="lawvm.finland.amendment_payload_lookup",
+        reason="payload-lookup recovery; needs fixture",
+        deletion_condition="a production fire-drill drives ELAB.UNLABELED_ADJACENT_SECTION_CONTINUATION from its live "
+        "emit site (lawvm.finland.amendment_payload_lookup) into its guarded state and asserts it "
+        "reaches its consumer surface (PhaseResult finding ledger / verdict barrier code), then "
+        "move it from NO_FIRE_DRILL_YET to FIRE_DRILLS",
+        last_reviewed="2026-06-20",
+    ),
+    "ELAB.UNLOCATED_SOURCE_LABELED_PURPOSE.RESOLVED_BY_ATTESTATION": GuardLivenessDebtEntry(
+        owner="lawvm.core.compile_result",
+        reason="attestation-resolved; needs fixture",
+        deletion_condition="a production fire-drill exercises the attestation-resolution path for "
+        "ELAB.UNLOCATED_SOURCE_LABELED_PURPOSE.RESOLVED_BY_ATTESTATION (emit site "
+        "lawvm.core.compile_result) through the strict-mode consumer and asserts the finding "
+        "surfaces on the PhaseResult finding ledger, then move it from NO_FIRE_DRILL_YET to "
+        "FIRE_DRILLS",
+        last_reviewed="2026-06-20",
+    ),
+    "ELAB.UNRESOLVED_COMMITTEE_REPORT_REFERENCE.RESOLVED_BY_ATTESTATION": GuardLivenessDebtEntry(
+        owner="lawvm.core.compile_result",
+        reason="attestation-resolved; needs fixture",
+        deletion_condition="a production fire-drill exercises the attestation-resolution path for "
+        "ELAB.UNRESOLVED_COMMITTEE_REPORT_REFERENCE.RESOLVED_BY_ATTESTATION (emit site "
+        "lawvm.core.compile_result) through the strict-mode consumer and asserts the finding "
+        "surfaces on the PhaseResult finding ledger, then move it from NO_FIRE_DRILL_YET to "
+        "FIRE_DRILLS",
+        last_reviewed="2026-06-20",
+    ),
+    "ELAB.UNRESOLVED_EU_ACT_REFERENCE.RESOLVED_BY_ATTESTATION": GuardLivenessDebtEntry(
+        owner="lawvm.core.compile_result",
+        reason="attestation-resolved; needs fixture",
+        deletion_condition="a production fire-drill exercises the attestation-resolution path for "
+        "ELAB.UNRESOLVED_EU_ACT_REFERENCE.RESOLVED_BY_ATTESTATION (emit site "
+        "lawvm.core.compile_result) through the strict-mode consumer and asserts the finding "
+        "surfaces on the PhaseResult finding ledger, then move it from NO_FIRE_DRILL_YET to "
+        "FIRE_DRILLS",
+        last_reviewed="2026-06-20",
+    ),
+    "ELAB.UNRESOLVED_INLINE_STATUTE_CITATION.RESOLVED_BY_ATTESTATION": GuardLivenessDebtEntry(
+        owner="lawvm.core.compile_result",
+        reason="attestation-resolved; needs fixture",
+        deletion_condition="a production fire-drill exercises the attestation-resolution path for "
+        "ELAB.UNRESOLVED_INLINE_STATUTE_CITATION.RESOLVED_BY_ATTESTATION (emit site "
+        "lawvm.core.compile_result) through the strict-mode consumer and asserts the finding "
+        "surfaces on the PhaseResult finding ledger, then move it from NO_FIRE_DRILL_YET to "
+        "FIRE_DRILLS",
+        last_reviewed="2026-06-20",
+    ),
+    "ELAB.UNRESOLVED_POOL_ADDRESS.RESOLVED_BY_ATTESTATION": GuardLivenessDebtEntry(
+        owner="lawvm.core.compile_result",
+        reason="attestation-resolved; needs fixture",
+        deletion_condition="a production fire-drill exercises the attestation-resolution path for "
+        "ELAB.UNRESOLVED_POOL_ADDRESS.RESOLVED_BY_ATTESTATION (emit site "
+        "lawvm.core.compile_result) through the strict-mode consumer and asserts the finding "
+        "surfaces on the PhaseResult finding ledger, then move it from NO_FIRE_DRILL_YET to "
+        "FIRE_DRILLS",
+        last_reviewed="2026-06-20",
+    ),
+    "ELAB.WRAPPER_ORPHAN_SUBSECTION_CONTINUATION": GuardLivenessDebtEntry(
+        owner="lawvm.finland.amendment_payload_lookup",
+        reason="payload-lookup recovery; needs fixture",
+        deletion_condition="a production fire-drill drives ELAB.WRAPPER_ORPHAN_SUBSECTION_CONTINUATION from its live "
+        "emit site (lawvm.finland.amendment_payload_lookup) into its guarded state and asserts it "
+        "reaches its consumer surface (PhaseResult finding ledger / verdict barrier code), then "
+        "move it from NO_FIRE_DRILL_YET to FIRE_DRILLS",
+        last_reviewed="2026-06-20",
+    ),
+    "LINEAGE.UNCLASSIFIED_PROVISION_MIGRATION.RESOLVED_BY_ATTESTATION": GuardLivenessDebtEntry(
+        owner="lawvm.core.compile_result",
+        reason="attestation-resolved; needs fixture",
+        deletion_condition="a production fire-drill exercises the attestation-resolution path for "
+        "LINEAGE.UNCLASSIFIED_PROVISION_MIGRATION.RESOLVED_BY_ATTESTATION (emit site "
+        "lawvm.core.compile_result) through the strict-mode consumer and asserts the finding "
+        "surfaces on the PhaseResult finding ledger, then move it from NO_FIRE_DRILL_YET to "
+        "FIRE_DRILLS",
+        last_reviewed="2026-06-20",
+    ),
+    "LOWER.BODY_CHAPTER_REPLACE_TO_INSERT_MOVE": GuardLivenessDebtEntry(
+        owner="lawvm.finland.compile_group_scope_recovery",
+        reason="scope recovery; needs fixture",
+        deletion_condition="a production fire-drill drives LOWER.BODY_CHAPTER_REPLACE_TO_INSERT_MOVE from its live "
+        "emit site (lawvm.finland.compile_group_scope_recovery) into its guarded state and asserts "
+        "it reaches its consumer surface (PhaseResult finding ledger / verdict barrier code), then "
+        "move it from NO_FIRE_DRILL_YET to FIRE_DRILLS",
+        last_reviewed="2026-06-20",
+    ),
+    "LOWER.CARRY_FORWARD_LIVE_SECTION_RETARGET": GuardLivenessDebtEntry(
+        owner="lawvm.finland.compile_group_scope_recovery",
+        reason="scope recovery; needs fixture",
+        deletion_condition="a production fire-drill drives LOWER.CARRY_FORWARD_LIVE_SECTION_RETARGET from its live "
+        "emit site (lawvm.finland.compile_group_scope_recovery) into its guarded state and asserts "
+        "it reaches its consumer surface (PhaseResult finding ledger / verdict barrier code), then "
+        "move it from NO_FIRE_DRILL_YET to FIRE_DRILLS",
+        last_reviewed="2026-06-20",
+    ),
+    "LOWER.CONTEXT_DEPENDENT_ANCHOR": GuardLivenessDebtEntry(
+        owner="lawvm.finland.frontend_observations",
+        reason="scope recovery; needs fixture",
+        deletion_condition="a production fire-drill drives LOWER.CONTEXT_DEPENDENT_ANCHOR from its live emit site "
+        "(lawvm.finland.frontend_observations) into its guarded state and asserts it reaches its "
+        "consumer surface (PhaseResult finding ledger / verdict barrier code), then move it from "
+        "NO_FIRE_DRILL_YET to FIRE_DRILLS",
+        last_reviewed="2026-06-20",
+    ),
+    "LOWER.CONTEXT_DEPENDENT_ANCHOR_RESOLUTION": GuardLivenessDebtEntry(
+        owner="lawvm.core.compile_result",
+        reason="scope barrier; needs fixture",
+        deletion_condition="a production fire-drill drives LOWER.CONTEXT_DEPENDENT_ANCHOR_RESOLUTION from its live "
+        "emit site (lawvm.core.compile_result) into its guarded state and asserts it reaches its "
+        "consumer surface (PhaseResult finding ledger / verdict barrier code), then move it from "
+        "NO_FIRE_DRILL_YET to FIRE_DRILLS",
+        last_reviewed="2026-06-20",
+    ),
+    "LOWER.EXPLICIT_CHUNK_SCOPE": GuardLivenessDebtEntry(
+        owner="lawvm.finland.frontend_observations",
+        reason="scope recovery; needs fixture",
+        deletion_condition="a production fire-drill drives LOWER.EXPLICIT_CHUNK_SCOPE from its live emit site "
+        "(lawvm.finland.frontend_observations) into its guarded state and asserts it reaches its "
+        "consumer surface (PhaseResult finding ledger / verdict barrier code), then move it from "
+        "NO_FIRE_DRILL_YET to FIRE_DRILLS",
+        last_reviewed="2026-06-20",
+    ),
+    "LOWER.EXPLICIT_CHUNK_SCOPE_REQUIRED": GuardLivenessDebtEntry(
+        owner="lawvm.core.compile_result",
+        reason="scope barrier; needs fixture",
+        deletion_condition="a production fire-drill drives LOWER.EXPLICIT_CHUNK_SCOPE_REQUIRED from its live emit "
+        "site (lawvm.core.compile_result) into its guarded state and asserts it reaches its "
+        "consumer surface (PhaseResult finding ledger / verdict barrier code), then move it from "
+        "NO_FIRE_DRILL_YET to FIRE_DRILLS",
+        last_reviewed="2026-06-20",
+    ),
+    "LOWER.EXPLICIT_SCOPE_REWRITE": GuardLivenessDebtEntry(
+        owner="lawvm.finland.frontend_observations",
+        reason="scope recovery; needs fixture",
+        deletion_condition="a production fire-drill drives LOWER.EXPLICIT_SCOPE_REWRITE from its live emit site "
+        "(lawvm.finland.frontend_observations) into its guarded state and asserts it reaches its "
+        "consumer surface (PhaseResult finding ledger / verdict barrier code), then move it from "
+        "NO_FIRE_DRILL_YET to FIRE_DRILLS",
+        last_reviewed="2026-06-20",
+    ),
+    "LOWER.EXPLICIT_SCOPE_REWRITE_REQUIRED": GuardLivenessDebtEntry(
+        owner="lawvm.core.compile_result",
+        reason="scope barrier; needs fixture",
+        deletion_condition="a production fire-drill drives LOWER.EXPLICIT_SCOPE_REWRITE_REQUIRED from its live emit "
+        "site (lawvm.core.compile_result) into its guarded state and asserts it reaches its "
+        "consumer surface (PhaseResult finding ledger / verdict barrier code), then move it from "
+        "NO_FIRE_DRILL_YET to FIRE_DRILLS",
+        last_reviewed="2026-06-20",
+    ),
+    "LOWER.SCOPE_CARRY_FORWARD": GuardLivenessDebtEntry(
+        owner="lawvm.finland.frontend_observations",
+        reason="scope recovery; needs fixture",
+        deletion_condition="a production fire-drill drives LOWER.SCOPE_CARRY_FORWARD from its live emit site "
+        "(lawvm.finland.frontend_observations) into its guarded state and asserts it reaches its "
+        "consumer surface (PhaseResult finding ledger / verdict barrier code), then move it from "
+        "NO_FIRE_DRILL_YET to FIRE_DRILLS",
+        last_reviewed="2026-06-20",
+    ),
+    "PARSE.EXTRACTION_FALLBACK": GuardLivenessDebtEntry(
+        owner="lawvm.core.section_evidence_context",
+        reason="parse barrier; needs fixture",
+        deletion_condition="a production fire-drill drives PARSE.EXTRACTION_FALLBACK from its live emit site "
+        "(lawvm.core.section_evidence_context) into its guarded state and asserts it reaches its "
+        "consumer surface (PhaseResult finding ledger / verdict barrier code), then move it from "
+        "NO_FIRE_DRILL_YET to FIRE_DRILLS",
+        last_reviewed="2026-06-20",
+    ),
+    "PARSE.FRONTEND_BLOCKING_DIAGNOSTIC": GuardLivenessDebtEntry(
+        owner="lawvm.core.frontend_phase_surface",
+        reason="frontend phase barrier; needs fixture",
+        deletion_condition="a production fire-drill drives PARSE.FRONTEND_BLOCKING_DIAGNOSTIC from its live emit site "
+        "(lawvm.core.frontend_phase_surface) into its guarded state and asserts it reaches its "
+        "consumer surface (PhaseResult finding ledger / verdict barrier code), then move it from "
+        "NO_FIRE_DRILL_YET to FIRE_DRILLS",
+        last_reviewed="2026-06-20",
+    ),
+    "PARSE.PREAMBLE_CLAUSE_FAILED.RESOLVED_BY_ATTESTATION": GuardLivenessDebtEntry(
+        owner="lawvm.core.compile_result",
+        reason="attestation-resolved; needs fixture",
+        deletion_condition="a production fire-drill exercises the attestation-resolution path for "
+        "PARSE.PREAMBLE_CLAUSE_FAILED.RESOLVED_BY_ATTESTATION (emit site "
+        "lawvm.core.compile_result) through the strict-mode consumer and asserts the finding "
+        "surfaces on the PhaseResult finding ledger, then move it from NO_FIRE_DRILL_YET to "
+        "FIRE_DRILLS",
+        last_reviewed="2026-06-20",
+    ),
+    "PARSE.SEMANTIC_COLLAPSE_MOVE_RENUMBER": GuardLivenessDebtEntry(
+        owner="lawvm.finland.frontend_observations",
+        reason="frontend recovery; needs fixture",
+        deletion_condition="a production fire-drill drives PARSE.SEMANTIC_COLLAPSE_MOVE_RENUMBER from its live emit "
+        "site (lawvm.finland.frontend_observations) into its guarded state and asserts it reaches "
+        "its consumer surface (PhaseResult finding ledger / verdict barrier code), then move it "
+        "from NO_FIRE_DRILL_YET to FIRE_DRILLS",
+        last_reviewed="2026-06-20",
+    ),
+    "PARSE.STRICT_REJECTED_TARGET_GUESSING": GuardLivenessDebtEntry(
+        owner="lawvm.finland (PARSE strict barrier; registry-declared, no production emit site — see "
+        "_KNOWN_NO_PRODUCTION_EMIT)",
+        reason="strict-mode barrier; needs fixture",
+        deletion_condition="wire a production emit + call site for PARSE.STRICT_REJECTED_TARGET_GUESSING (owner "
+        "lawvm.finland (PARSE strict barrier; registry-declared, no production emit site — see "
+        "_KNOWN_NO_PRODUCTION_EMIT)) so it fires from the live pipeline, then a fire-drill asserts "
+        "it reaches its consumer surface and it moves from NO_FIRE_DRILL_YET to FIRE_DRILLS; until "
+        "an emit site exists it is also parked in _KNOWN_NO_PRODUCTION_EMIT",
+        last_reviewed="2026-06-20",
+    ),
+    "PARSE.TARGET_GUESSING": GuardLivenessDebtEntry(
+        owner="lawvm.core.compile_result",
+        reason="parse barrier; needs fixture",
+        deletion_condition="a production fire-drill drives PARSE.TARGET_GUESSING from its live emit site "
+        "(lawvm.core.compile_result) into its guarded state and asserts it reaches its consumer "
+        "surface (PhaseResult finding ledger / verdict barrier code), then move it from "
+        "NO_FIRE_DRILL_YET to FIRE_DRILLS",
+        last_reviewed="2026-06-20",
+    ),
+    "PARSE.UNOWNED_BODY_SECTION": GuardLivenessDebtEntry(
+        owner="lawvm.finland.frontend_compile",
+        reason="frontend recovery; needs fixture",
+        deletion_condition="a production fire-drill drives PARSE.UNOWNED_BODY_SECTION from its live emit site "
+        "(lawvm.finland.frontend_compile) into its guarded state and asserts it reaches its "
+        "consumer surface (PhaseResult finding ledger / verdict barrier code), then move it from "
+        "NO_FIRE_DRILL_YET to FIRE_DRILLS",
+        last_reviewed="2026-06-20",
+    ),
+    "RUNTIME.VIOLATION": GuardLivenessDebtEntry(
+        owner="lawvm.finland.uncovered_body_findings",
+        reason="generic runtime violation; needs fixture",
+        deletion_condition="a production fire-drill drives RUNTIME.VIOLATION from its live emit site "
+        "(lawvm.finland.uncovered_body_findings) into its guarded state and asserts it reaches its "
+        "consumer surface (PhaseResult finding ledger / verdict barrier code), then move it from "
+        "NO_FIRE_DRILL_YET to FIRE_DRILLS",
+        last_reviewed="2026-06-20",
+    ),
+    "TIME.CONTINGENT_EFFECTIVE_DATE": GuardLivenessDebtEntry(
+        owner="lawvm.finland.process_temporal_authority",
+        reason="timeline barrier; needs fixture",
+        deletion_condition="a production fire-drill drives TIME.CONTINGENT_EFFECTIVE_DATE from its live emit site "
+        "(lawvm.finland.process_temporal_authority) into its guarded state and asserts it reaches "
+        "its consumer surface (PhaseResult finding ledger / verdict barrier code), then move it "
+        "from NO_FIRE_DRILL_YET to FIRE_DRILLS",
+        last_reviewed="2026-06-20",
+    ),
+    "TIME.ESTIMATED_EFFECTIVE_DATE": GuardLivenessDebtEntry(
+        owner="lawvm.finland.process_temporal_authority",
+        reason="timeline barrier; needs fixture",
+        deletion_condition="a production fire-drill drives TIME.ESTIMATED_EFFECTIVE_DATE from its live emit site "
+        "(lawvm.finland.process_temporal_authority) into its guarded state and asserts it reaches "
+        "its consumer surface (PhaseResult finding ledger / verdict barrier code), then move it "
+        "from NO_FIRE_DRILL_YET to FIRE_DRILLS",
+        last_reviewed="2026-06-20",
+    ),
+    "TIME.MISSING_EFFECTIVE_DATE": GuardLivenessDebtEntry(
+        owner="lawvm.core.compile_result",
+        reason="timeline barrier; needs fixture",
+        deletion_condition="a production fire-drill drives TIME.MISSING_EFFECTIVE_DATE from its live emit site "
+        "(lawvm.core.compile_result) into its guarded state and asserts it reaches its consumer "
+        "surface (PhaseResult finding ledger / verdict barrier code), then move it from "
+        "NO_FIRE_DRILL_YET to FIRE_DRILLS",
+        last_reviewed="2026-06-20",
+    ),
+    "TIME.TIMELINE_EXECUTION_ISSUE": GuardLivenessDebtEntry(
+        owner="lawvm.core.timeline_results",
+        reason="timeline barrier; needs fixture",
+        deletion_condition="a production fire-drill drives TIME.TIMELINE_EXECUTION_ISSUE from its live emit site "
+        "(lawvm.core.timeline_results) into its guarded state and asserts it reaches its consumer "
+        "surface (PhaseResult finding ledger / verdict barrier code), then move it from "
+        "NO_FIRE_DRILL_YET to FIRE_DRILLS",
+        last_reviewed="2026-06-20",
+    ),
+    "TIME.TRIGGER_COVERAGE_INCOMPLETE": GuardLivenessDebtEntry(
+        owner="lawvm.finland.process_compile_signals",
+        reason="timeline barrier; needs fixture",
+        deletion_condition="a production fire-drill drives TIME.TRIGGER_COVERAGE_INCOMPLETE from its live emit site "
+        "(lawvm.finland.process_compile_signals) into its guarded state and asserts it reaches its "
+        "consumer surface (PhaseResult finding ledger / verdict barrier code), then move it from "
+        "NO_FIRE_DRILL_YET to FIRE_DRILLS",
+        last_reviewed="2026-06-20",
+    ),
+    "TIME.UNRESOLVED_COMMENCEMENT_TRIGGER": GuardLivenessDebtEntry(
+        owner="lawvm.core (TIME commencement family; registry-declared, no production emit site — see "
+        "_KNOWN_NO_PRODUCTION_EMIT)",
+        reason="timeline barrier; needs fixture",
+        deletion_condition="wire a production emit + call site for TIME.UNRESOLVED_COMMENCEMENT_TRIGGER (owner "
+        "lawvm.core (TIME commencement family; registry-declared, no production emit site — see "
+        "_KNOWN_NO_PRODUCTION_EMIT)) so it fires from the live pipeline, then a fire-drill asserts "
+        "it reaches its consumer surface and it moves from NO_FIRE_DRILL_YET to FIRE_DRILLS; until "
+        "an emit site exists it is also parked in _KNOWN_NO_PRODUCTION_EMIT",
+        last_reviewed="2026-06-20",
+    ),
+    "uk_replay_text_patch_preimage_drift": GuardLivenessDebtEntry(
+        owner="lawvm.uk_legislation.replay_text_miss",
+        reason="UK replay text-patch drift; needs UK fixture",
+        deletion_condition="a production fire-drill drives uk_replay_text_patch_preimage_drift from its live emit "
+        "site (lawvm.uk_legislation.replay_text_miss) into its guarded state and asserts it "
+        "reaches its consumer surface (PhaseResult finding ledger / verdict barrier code), then "
+        "move it from NO_FIRE_DRILL_YET to FIRE_DRILLS",
+        last_reviewed="2026-06-20",
+    ),
+    "EVID.OBSERVATION_PROMOTED_TO_AUTHORITY": GuardLivenessDebtEntry(
+        owner="lawvm.core.execution_authorization",
+        reason="audit module landed; wire into aggregate_replay_authority/uk amendment replay "
+        "authority_mode staged as follow-up; drill through production once wired",
+        deletion_condition="a production fire-drill drives EVID.OBSERVATION_PROMOTED_TO_AUTHORITY from its live emit "
+        "site (lawvm.core.execution_authorization) into its guarded state and asserts it reaches "
+        "its consumer surface (PhaseResult finding ledger / verdict barrier code), then move it "
+        "from NO_FIRE_DRILL_YET to FIRE_DRILLS",
+        last_reviewed="2026-06-27",
+    ),
+    "UNEXPECTED_PHASE_FAILURE": GuardLivenessDebtEntry(
+        owner="lawvm.core.named_swallow",
+        reason="named_swallow primitive; needs pipeline-lane fixture",
+        deletion_condition="a production fire-drill drives UNEXPECTED_PHASE_FAILURE from its live emit site "
+        "(lawvm.core.named_swallow) into its guarded state and asserts it reaches its consumer "
+        "surface (PhaseResult finding ledger / verdict barrier code), then move it from "
+        "NO_FIRE_DRILL_YET to FIRE_DRILLS",
+        last_reviewed="2026-06-27",
+    ),
+    "COVERAGE.UNIT_UNCLASSIFIED": GuardLivenessDebtEntry(
+        owner="lawvm.core.coverage_totality",
+        reason="coverage-totality audit; emit live in core/coverage_totality, needs FI replay-lane "
+        "fixture",
+        deletion_condition="a production fire-drill drives COVERAGE.UNIT_UNCLASSIFIED from its live emit site "
+        "(lawvm.core.coverage_totality) into its guarded state and asserts it reaches its consumer "
+        "surface (PhaseResult finding ledger / verdict barrier code), then move it from "
+        "NO_FIRE_DRILL_YET to FIRE_DRILLS",
+        last_reviewed="2026-06-30",
+    ),
+    "PROVENANCE.SOURCE_ANCHOR_MISSING": GuardLivenessDebtEntry(
+        owner="lawvm.core.provenance_totality_audit",
+        reason="provenance-totality audit; emit live in core/provenance_totality_audit, report-lane only, "
+        "needs pipeline drill",
+        deletion_condition="a production fire-drill drives PROVENANCE.SOURCE_ANCHOR_MISSING from its live emit site "
+        "(lawvm.core.provenance_totality_audit) into its guarded state and asserts it reaches its "
+        "consumer surface (PhaseResult finding ledger / verdict barrier code), then move it from "
+        "NO_FIRE_DRILL_YET to FIRE_DRILLS",
+        last_reviewed="2026-06-30",
+    ),
+    "APPLY.US_CHAR_SPAN_BOUNDARY_VIOLATION": GuardLivenessDebtEntry(
+        owner="lawvm.us_federal.apply_profile",
+        reason="US apply char-span REJECT; emit live in us_federal/apply_profile, US-lane, needs US "
+        "fixture",
+        deletion_condition="a US apply fire-drill drives APPLY.US_CHAR_SPAN_BOUNDARY_VIOLATION from its live emit "
+        "site (lawvm.us_federal.apply_profile) into the char-span REJECT state and asserts it "
+        "surfaces at the US strict-mode consumer, then move it from NO_FIRE_DRILL_YET to "
+        "FIRE_DRILLS (US apply lane is owned elsewhere; also parked in _KNOWN_NO_PRODUCTION_EMIT "
+        "while outside the FI scan roots)",
+        last_reviewed="2026-06-30",
+    ),
 }
 
 # Committed monotone-decreasing debt ceiling for NO_FIRE_DRILL_YET. The allowlist
@@ -4598,28 +5366,37 @@ def test_no_fire_drill_allowlist_has_no_stale_entries() -> None:
 
 
 def test_no_fire_drill_allowlist_entries_are_well_formed_debt() -> None:
-    """Gate 1c (shape): each allowlist entry carries a (reason, ISO date) pair.
+    """Gate 1c (shape): each allowlist entry is a well-formed owned-debt record.
 
-    The allowlist is a debt registry, not a bare set: every entry must record a
-    non-empty reason/ticket and an ISO-8601 ``YYYY-MM-DD`` last-reviewed date, so
-    the debt is consciously maintained rather than silently parked.
+    The allowlist is a debt registry, not a bare set: every entry is a typed
+    ``GuardLivenessDebtEntry`` that must record a non-empty owner, a non-empty
+    reason/ticket, a non-empty deletion_condition (the concrete exit plan), and
+    an ISO-8601 ``YYYY-MM-DD`` last-reviewed date, so the debt is owned,
+    consciously maintained, and carries an explicit retirement condition rather
+    than being a permanent silent whitelist.
     """
     from datetime import date
 
     for code in sorted(NO_FIRE_DRILL_YET):
         entry = NO_FIRE_DRILL_YET[code]
-        assert isinstance(entry, tuple) and len(entry) == 2, (
-            f"NO_FIRE_DRILL_YET[{code!r}] must be a (reason, last_reviewed) tuple"
+        assert isinstance(entry, GuardLivenessDebtEntry), (
+            f"NO_FIRE_DRILL_YET[{code!r}] must be a GuardLivenessDebtEntry"
         )
-        reason, last_reviewed = entry
-        assert isinstance(reason, str) and reason.strip(), (
+        assert isinstance(entry.owner, str) and entry.owner.strip(), (
+            f"NO_FIRE_DRILL_YET[{code!r}] has an empty owner"
+        )
+        assert isinstance(entry.reason, str) and entry.reason.strip(), (
             f"NO_FIRE_DRILL_YET[{code!r}] has an empty reason/ticket"
         )
-        assert isinstance(last_reviewed, str), (
+        assert isinstance(entry.deletion_condition, str) and entry.deletion_condition.strip(), (
+            f"NO_FIRE_DRILL_YET[{code!r}] has an empty deletion_condition (owned debt "
+            "must carry an exit plan, not be a permanent silent whitelist)"
+        )
+        assert isinstance(entry.last_reviewed, str), (
             f"NO_FIRE_DRILL_YET[{code!r}] last_reviewed must be an ISO date string"
         )
         # Raises ValueError (test failure) on a malformed date.
-        date.fromisoformat(last_reviewed)
+        date.fromisoformat(entry.last_reviewed)
 
 
 def test_no_fire_drill_allowlist_within_monotone_ceiling() -> None:
@@ -4815,12 +5592,20 @@ _NON_FI_CORE_EMIT_PREFIXES = ("uk_", "TIME.")
 # they are listed here so the producer-consistency gate lands green while still
 # failing on any NEW mismatch. Each should eventually be reconciled (downgrade or
 # wire a producer) and removed from this allowlist.
-_KNOWN_NO_PRODUCTION_EMIT: Dict[str, str] = {
-    "PARSE.STRICT_REJECTED_TARGET_GUESSING": (
-        "strict barrier with no emit site; reconcile separately"
+_KNOWN_NO_PRODUCTION_EMIT: Dict[str, GuardLivenessDebtEntry] = {
+    "PARSE.STRICT_REJECTED_TARGET_GUESSING": GuardLivenessDebtEntry(
+        owner="lawvm.finland (PARSE strict barrier; registry-declared, no production emit site)",
+        reason="strict barrier with no emit site; reconcile separately",
+        deletion_condition="wire a production emit site for PARSE.STRICT_REJECTED_TARGET_GUESSING "
+        "under src/lawvm/{core,finland} (or downgrade the code in the registry), then remove this "
+        "entry from _KNOWN_NO_PRODUCTION_EMIT",
     ),
-    "TIME.UNRESOLVED_COMMENCEMENT_TRIGGER": (
-        "timeline barrier with no emit site; reconcile separately"
+    "TIME.UNRESOLVED_COMMENCEMENT_TRIGGER": GuardLivenessDebtEntry(
+        owner="lawvm.core (TIME commencement family; registry-declared, no production emit site)",
+        reason="timeline barrier with no emit site; reconcile separately",
+        deletion_condition="wire a production emit site for TIME.UNRESOLVED_COMMENCEMENT_TRIGGER "
+        "under src/lawvm (or downgrade the code in the registry), then remove this entry from "
+        "_KNOWN_NO_PRODUCTION_EMIT",
     ),
     # COMPARE.EID_DOUBLE_CLASSIFIED removed: the audit now has an in-tree
     # production emit site at ``src/lawvm/core/compare_eid_parity_audit.py``
@@ -4837,9 +5622,13 @@ _KNOWN_NO_PRODUCTION_EMIT: Dict[str, str] = {
     # artificially green. us_federal/ is owned elsewhere and intentionally not
     # added to the scan roots here. Drop this entry if the US emitter moves
     # under core/finland or the scan roots are widened.
-    "APPLY.US_CHAR_SPAN_BOUNDARY_VIOLATION": (
-        "emit site is src/lawvm/us_federal/apply_profile.py, outside the "
-        "src/lawvm/{core,finland} scan roots"
+    "APPLY.US_CHAR_SPAN_BOUNDARY_VIOLATION": GuardLivenessDebtEntry(
+        owner="lawvm.us_federal.apply_profile",
+        reason="emit site is src/lawvm/us_federal/apply_profile.py, outside the "
+        "src/lawvm/{core,finland} scan roots",
+        deletion_condition="when the US char-span emitter moves under src/lawvm/{core,finland} "
+        "or the producer-consistency scan roots widen to include src/lawvm/us_federal, remove "
+        "this entry from _KNOWN_NO_PRODUCTION_EMIT",
     ),
 }
 
@@ -4915,8 +5704,8 @@ def test_known_no_production_emit_allowlist_is_honest() -> None:
     stale and must be removed — this test fails until it is.
     """
     blocking = _blocking_codes()
-    for code, reason in sorted(_KNOWN_NO_PRODUCTION_EMIT.items()):
-        assert reason.strip(), f"_KNOWN_NO_PRODUCTION_EMIT[{code!r}] has an empty reason"
+    for code, entry in sorted(_KNOWN_NO_PRODUCTION_EMIT.items()):
+        assert entry.reason.strip(), f"_KNOWN_NO_PRODUCTION_EMIT[{code!r}] has an empty reason"
         spec = FINDING_REGISTRY.get(code)
         assert spec is not None, f"_KNOWN_NO_PRODUCTION_EMIT lists unregistered code: {code}"
         assert code in blocking, (
@@ -5021,7 +5810,7 @@ def test_guard_liveness_three_state_partition_is_consistent() -> None:
 
 
 def test_recorded_dead_entries_are_real_hard_or_strict_codes() -> None:
-    """RECORDED_DEAD must name registered hard/strict codes with a named owner+reason."""
+    """RECORDED_DEAD must name registered hard/strict codes with owner+reason+exit plan."""
     in_range = hard_or_strict_codes()
     for code in sorted(RECORDED_DEAD):
         spec = FINDING_REGISTRY.get(code)
@@ -5030,9 +5819,16 @@ def test_recorded_dead_entries_are_real_hard_or_strict_codes() -> None:
             f"RECORDED_DEAD names non-hard/strict code {code!r}; the classifier "
             "ranges over hard_fail/strict_fail only"
         )
-        owner, reason = RECORDED_DEAD[code]
-        assert owner.strip(), f"RECORDED_DEAD[{code!r}] has an empty owner"
-        assert reason.strip(), f"RECORDED_DEAD[{code!r}] has an empty reason"
+        entry = RECORDED_DEAD[code]
+        assert isinstance(entry, GuardLivenessDebtEntry), (
+            f"RECORDED_DEAD[{code!r}] must be a GuardLivenessDebtEntry"
+        )
+        assert entry.owner.strip(), f"RECORDED_DEAD[{code!r}] has an empty owner"
+        assert entry.reason.strip(), f"RECORDED_DEAD[{code!r}] has an empty reason"
+        assert entry.deletion_condition.strip(), (
+            f"RECORDED_DEAD[{code!r}] has an empty deletion_condition (owned deadness "
+            "must carry an exit plan, not be a permanent silent whitelist)"
+        )
 
 
 def test_recorded_dead_guards_have_no_production_call_site() -> None:
@@ -5060,4 +5856,47 @@ def test_recorded_dead_guards_have_no_production_call_site() -> None:
     assert not offenders, (
         "recorded-dead promotion-chain gate now has a production call site; move "
         f"the corresponding RECORDED_DEAD code to a live_drill: {offenders}"
+    )
+
+
+# ---------------------------------------------------------------------------
+# T15 ratchet: every guard-liveness debt exemption carries an exit plan
+# ---------------------------------------------------------------------------
+
+
+def test_every_guard_liveness_exemption_has_owner_reason_and_deletion_condition() -> None:
+    """T15: every exempt/deferred guard-liveness debt row is owned debt WITH an exit plan.
+
+    The three guard-liveness exemption stores — ``NO_FIRE_DRILL_YET`` (drillable
+    codes without a drill yet), ``RECORDED_DEAD`` (owned-dead gates with no
+    production call site), and ``_KNOWN_NO_PRODUCTION_EMIT`` (blocking codes with
+    no in-scope production emit site) — must never degrade into a permanent silent
+    whitelist. Every entry has to name three things:
+
+    * ``owner`` — the production module/family that owns the code's emit site;
+    * ``reason`` — why the debt exists;
+    * ``deletion_condition`` — the concrete condition that retires the entry.
+
+    A new exemption added without a deletion_condition (or with an empty owner /
+    reason) fails here: owned debt must come with a stated way out.
+    """
+    stores: dict[str, dict[str, GuardLivenessDebtEntry]] = {
+        "NO_FIRE_DRILL_YET": NO_FIRE_DRILL_YET,
+        "RECORDED_DEAD": RECORDED_DEAD,
+        "_KNOWN_NO_PRODUCTION_EMIT": _KNOWN_NO_PRODUCTION_EMIT,
+    }
+    offenders: list[str] = []
+    for store_name, store in stores.items():
+        for code, entry in sorted(store.items()):
+            if not isinstance(entry, GuardLivenessDebtEntry):
+                offenders.append(f"{store_name}[{code!r}]: not a GuardLivenessDebtEntry")
+                continue
+            for field in ("owner", "reason", "deletion_condition"):
+                value = getattr(entry, field)
+                if not isinstance(value, str) or not value.strip():
+                    offenders.append(f"{store_name}[{code!r}].{field} is empty")
+    assert not offenders, (
+        "guard-liveness debt exemptions missing an owner/reason/deletion_condition "
+        "(owned debt must carry an exit plan, not be a permanent silent whitelist): "
+        f"{offenders}"
     )
