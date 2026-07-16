@@ -368,28 +368,39 @@ def _enforce_v0_read_set(rop: ResolvedOp) -> None:
     # OperationSource.statute_id (they can diverge — the slice emits resolved_source_statute,
     # not source.statute_id — and both are read post-waist, sol pass-3 §3); and any non-default
     # unprojected OperationSource lane that survives into emitted timeline provenance.
+    # Source PRESENCE is itself timeline-selecting (sol pass-5 HIGH): when
+    # resolved_op_source is None, snapshot emission falls back to amendment-level
+    # source metadata (source_title + group dates), whereas a default-valued concrete
+    # source preserves its own empty title. The two project identically here but emit
+    # DIFFERENT ProvisionVersion.source, so v0 must fail closed on the absent case
+    # rather than silently accept an unprojected fallback branch.
     source = rop.resolved_op_source
-    if source is not None:
-        if source.raw_text:
+    if source is None:
+        raise _block(
+            "ResolvedOp.resolved_op_source is absent; snapshot emission would fall back to "
+            "amendment-level source metadata (source_title / group dates) that v0 does not "
+            "project into the execution subject — divergent emitted timeline provenance"
+        )
+    if source.raw_text:
+        raise _block(
+            "OperationSource.raw_text is non-empty; v0 cannot project the raw-text-driven "
+            "apply lanes (live-heading carry / item relabel) as typed results"
+        )
+    # Exact equality (NOT truthy-guarded): a concrete OperationSource with an EMPTY
+    # statute_id is emitted as the empty timeline source identity, so an empty value
+    # that diverges from the projected resolved_source_statute must also block (sol pass-4).
+    if source.statute_id != rop.resolved_source_statute:
+        raise _block(
+            f"OperationSource.statute_id {source.statute_id!r} != resolved_source_statute "
+            f"{rop.resolved_source_statute!r}; divergent timeline source identity"
+        )
+    for field in _dc.fields(source):
+        if field.name in _SOURCE_PROJECTED or field.name == "raw_text":
+            continue
+        if getattr(source, field.name) != _field_default(field):
             raise _block(
-                "OperationSource.raw_text is non-empty; v0 cannot project the raw-text-driven "
-                "apply lanes (live-heading carry / item relabel) as typed results"
+                f"OperationSource.{field.name} is non-default; unprojected timeline metadata"
             )
-        # Exact equality (NOT truthy-guarded): a concrete OperationSource with an EMPTY
-        # statute_id is emitted as the empty timeline source identity, so an empty value
-        # that diverges from the projected resolved_source_statute must also block (sol pass-4).
-        if source.statute_id != rop.resolved_source_statute:
-            raise _block(
-                f"OperationSource.statute_id {source.statute_id!r} != resolved_source_statute "
-                f"{rop.resolved_source_statute!r}; divergent timeline source identity"
-            )
-        for field in _dc.fields(source):
-            if field.name in _SOURCE_PROJECTED or field.name == "raw_text":
-                continue
-            if getattr(source, field.name) != _field_default(field):
-                raise _block(
-                    f"OperationSource.{field.name} is non-default; unprojected timeline metadata"
-                )
 
     # FI action <-> materiality parity: Replace/Insert MUST carry payload; Relabel/Move MUST
     # be payloadless (sol M7). Reject FI-impossible combinations a direct ResolvedOp can hold.

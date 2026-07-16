@@ -351,6 +351,22 @@ def test_empty_statute_id_divergence_fails_closed():
     assert exc.value.code is _UNPROJECTED
 
 
+def test_absent_op_source_with_nonempty_resolved_statute_fails_closed():
+    # sol pass-5 HIGH: source PRESENCE is timeline-selecting. With resolved_op_source
+    # None, snapshot emission falls back to amendment-level source metadata (source_title
+    # + group dates), whereas a default-valued concrete source with the same resolved
+    # statute preserves its own empty title — the two project identically but emit a
+    # DIFFERENT ProvisionVersion.source. v0 must fail closed on the absent-source case
+    # even when the resolved source statute is nonempty (distinct from the empty-statute
+    # block, which trips on the source-slice statute owner).
+    rop, _, _ = _replace_rop()
+    rop._op_source_override = None  # resolved_source_statute override stays "1234/2020"
+    assert rop.resolved_source_statute == "1234/2020"
+    with pytest.raises(UnrepresentableSubjectError) as exc:
+        extract_closed_executable_operation(rop)
+    assert exc.value.code is _UNPROJECTED
+
+
 def test_missing_structural_unit_target_norm_fails_closed():
     # sol pass-4: when the address lacks the target_unit_kind structural step, the old
     # resolved_target_label fallback made the target_norm check vacuous. A subsection-only
