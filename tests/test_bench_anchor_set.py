@@ -42,7 +42,7 @@ def _anchor(**overrides: object) -> BenchAnchorSet:
         diagnostic_registry_root="reg-root-1",
     )
     base.update(overrides)
-    return BenchAnchorSet(**base)  # type: ignore[arg-type]
+    return BenchAnchorSet(**base)  # ty: ignore[invalid-argument-type]
 
 
 def _rec(sid: str, *, verdict: dict[str, int] | None = None, live: int = 3, structural: float | None = 0.0) -> UnitResidualRecord:
