@@ -501,9 +501,11 @@ def _require_bounded_acyclic(value: object, label: str, depth: int, seen: frozen
     cycle / unbounded depth (`RecursionError`) AND a leaf whose `repr` raw-raises before the neutral
     canonical-JSON gate (an oversized int, or an ordinary object like `Fraction(10**5000, 1)` whose
     `repr` embeds one — sol V2-rework-12 R5.2). So bound depth, detect cycles, and require each leaf
-    to be an exact canonical-JSON scalar (a genuine str/float/bool/None or a representable int). The
-    scalar grammar here is exactly what the encoder accepts, so it never over-blocks a value that
-    would have serialized.
+    to be a simple scalar (str/float/bool/None or a representable int). This is a SUPERSET of the
+    LawVM canonical-JSON scalar set (`str|int|bool|None`): `float` is admitted here and then rejected
+    typed by the downstream canonical gate — safe over-admission, never an over-block or a raw escape.
+    So it never blocks a value that would have serialized, and no non-scalar leaf whose `repr` could
+    raw-raise reaches the projector's `sorted(..., key=repr)` (sol V2-rework-13).
     """
 
     if depth > _MAX_JSON_DEPTH:
