@@ -4317,7 +4317,13 @@ def test_normalize_and_compile_ops_forwards_fallback_regex_coverage(
         used_preamble_body_fallback=False,
         parent_id="2019/1",
         strict_profile=None,
-        parse_result=cast(Any, SimpleNamespace(findings=())),
+        parse_result=cast(
+            Any,
+            SimpleNamespace(
+                findings=(),
+                parse_totality_policy=frontend_compile.PARSE_TOTALITY_SAMPLED,
+            ),
+        ),
         regex_recognition_coverage_out=coverage_rows,
     )
 
@@ -5891,7 +5897,7 @@ def test_cached_cited_parse_result_keys_by_diagnostic_statute(monkeypatch: pytes
 
     calls: list[tuple[str, str]] = []
 
-    def fake_parse(text: str, *, statute_id: str = "") -> object:
+    def fake_parse(text: str, *, statute_id: str = "", totality_policy: object = None) -> object:
         calls.append((text, statute_id))
         return SimpleNamespace(text=text, statute_id=statute_id)
 
