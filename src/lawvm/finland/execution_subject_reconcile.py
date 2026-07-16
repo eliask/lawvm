@@ -51,7 +51,7 @@ from lawvm.core.canonical_intent import (
 )
 from lawvm.core.ir import LegalAddress
 from lawvm.core.promotion_chain_carriers.hashing import canonical_json_hash
-from lawvm.core.semantic_types import FacetKind
+from lawvm.core.semantic_types import FacetKind, StructuralAction
 from lawvm.finland.execution_subject_adapter import extract_closed_executable_operation
 from lawvm.finland.ops import OpType
 
@@ -238,17 +238,88 @@ def _check_contract_placement(intent: CanonicalIntent) -> None:
         )
 
 
-def _require_address(value: object, label: str) -> None:
-    """Fail closed (typed) if a node/relocation carrier is not a runtime `LegalAddress`.
+def _require_structural_node_address(value: object, label: str) -> None:
+    """Fail closed (typed) unless ``value`` is a well-formed STRUCTURAL-node `LegalAddress`.
 
-    Annotations are not runtime validation, so a corrupted intent or resolved override could hold
-    a bare string that compares equal on both sides and then crashes the adapter on ``.path``.
+    Annotations are not runtime validation and `object.__setattr__` bypasses the frozen
+    dataclass constructor, so the outer class check is insufficient (sol pass-3 HIGH 2): a
+    real `LegalAddress` can carry a malformed `path`/`ordinals` (raw crash in the adapter) or a
+    `special` facet on a node target (a FALSE node-family acceptance — FI derives
+    `effective_target_special` from it and the canonical builder treats it as a FacetTarget).
+    This validates the full owned carrier grammar before equality/adapter entry AND requires the
+    structural-node condition (`special is None`) for the accepted node-family member domain.
     """
 
     if not isinstance(value, LegalAddress):
         raise _reject(
             ActionReconciliationRejectionCode.MALFORMED_INTENT_TARGET,
             f"{label} is not a LegalAddress: {type(value).__name__}",
+        )
+    if not isinstance(value.path, tuple) or not value.path:
+        raise _reject(
+            ActionReconciliationRejectionCode.MALFORMED_INTENT_TARGET,
+            f"{label}.path is not a non-empty tuple: {type(value.path).__name__}",
+        )
+    for element in value.path:
+        if (
+            not isinstance(element, tuple)
+            or len(element) != 2
+            or not isinstance(element[0], str)
+            or not isinstance(element[1], str)
+        ):
+            raise _reject(
+                ActionReconciliationRejectionCode.MALFORMED_INTENT_TARGET,
+                f"{label}.path element is not a (str, str) pair: {element!r}",
+            )
+    if not isinstance(value.ordinals, tuple):
+        raise _reject(
+            ActionReconciliationRejectionCode.MALFORMED_INTENT_TARGET,
+            f"{label}.ordinals is not a tuple: {type(value.ordinals).__name__}",
+        )
+    for ordinal_pair in value.ordinals:
+        if (
+            not isinstance(ordinal_pair, tuple)
+            or len(ordinal_pair) != 2
+            or not isinstance(ordinal_pair[0], int)
+            or not isinstance(ordinal_pair[1], int)
+        ):
+            raise _reject(
+                ActionReconciliationRejectionCode.MALFORMED_INTENT_TARGET,
+                f"{label}.ordinals element is not an (int, int) pair: {ordinal_pair!r}",
+            )
+    if value.special is not None:
+        raise _reject(
+            ActionReconciliationRejectionCode.MALFORMED_INTENT_TARGET,
+            f"{label} carries a facet special {value.special!r}; a node-family target must be "
+            "structural (special is None) — a facet member is unrepresentable under frozen v1",
+        )
+    if value.root is not None and not isinstance(value.root, str):
+        raise _reject(
+            ActionReconciliationRejectionCode.MALFORMED_INTENT_TARGET,
+            f"{label}.root is neither None nor a str: {type(value.root).__name__}",
+        )
+
+
+def _require_typed_action_owners(rop: ResolvedOp) -> None:
+    """Type-guard every live FI action owner the adapter re-reads (sol pass-3 HIGH 1).
+
+    `rop.resolved_action_type` is guarded separately; the adapter ALSO re-reads the nested
+    `AmendmentOp.op_type` (drives the subsection-heading side effect) and `LegalOperation.action`,
+    comparing them string-coercively. A foreign same-value `StrEnum` or raw string in those owners
+    would pass the adapter's `!=`/`.get()` and return a family (or raise a raw error), so require
+    the declared runtime types here before delegating to the adapter.
+    """
+
+    if not isinstance(rop.op.op_type, OpType):
+        raise _reject(
+            ActionReconciliationRejectionCode.ACTION_OWNER_UNTYPED,
+            f"nested AmendmentOp.op_type is not an OpType: {type(rop.op.op_type).__name__}",
+        )
+    lo = rop.op.lo
+    if lo is not None and not isinstance(lo.action, StructuralAction):
+        raise _reject(
+            ActionReconciliationRejectionCode.ACTION_OWNER_UNTYPED,
+            f"LegalOperation.action is not a StructuralAction: {type(lo.action).__name__}",
         )
 
 
@@ -267,8 +338,8 @@ def _reconcile_addresses(rop: ResolvedOp, intent: CanonicalIntent) -> None:
     if isinstance(intent, (Replace, Insert, Repeal)):
         target = intent.target
         if isinstance(target, NodeTarget):
-            _require_address(target.address, "intent target address")
-            _require_address(resolved_target, "resolved target address")
+            _require_structural_node_address(target.address, "intent target address")
+            _require_structural_node_address(resolved_target, "resolved target address")
             if target.address != resolved_target:
                 raise _reject(
                     ActionReconciliationRejectionCode.TARGET_ADDRESS_DIVERGENT,
@@ -283,16 +354,16 @@ def _reconcile_addresses(rop: ResolvedOp, intent: CanonicalIntent) -> None:
                 ActionReconciliationRejectionCode.TARGET_ADDRESS_DIVERGENT,
                 "Relabel source/destination must be NodeTargets",
             )
-        _require_address(intent.source.address, "Relabel source address")
-        _require_address(resolved_target, "resolved target address")
+        _require_structural_node_address(intent.source.address, "Relabel source address")
+        _require_structural_node_address(resolved_target, "resolved target address")
         if intent.source.address != resolved_target:
             raise _reject(
                 ActionReconciliationRejectionCode.TARGET_ADDRESS_DIVERGENT,
                 f"Relabel source {intent.source.address} != resolved target {resolved_target}",
             )
         resolved_destination = rop.resolved_destination_address
-        _require_address(intent.destination.address, "Relabel destination address")
-        _require_address(resolved_destination, "resolved destination address")
+        _require_structural_node_address(intent.destination.address, "Relabel destination address")
+        _require_structural_node_address(resolved_destination, "resolved destination address")
         if intent.destination.address != resolved_destination:
             raise _reject(
                 ActionReconciliationRejectionCode.RELOCATION_ENDPOINT_DIVERGENT,
@@ -358,6 +429,10 @@ def reconcile_action_family(
             ActionReconciliationRejectionCode.ACTION_OWNER_UNTYPED,
             f"rop.resolved_action_type is not an OpType: {type(op_type).__name__}",
         )
+    # The adapter also re-reads the nested AmendmentOp.op_type + LegalOperation.action owners;
+    # type-guard them here so a foreign same-value enum / unhashable action cannot pass its
+    # string-coercive parity or crash it (sol pass-3 HIGH 1).
+    _require_typed_action_owners(rop)
     op_type_value = op_type.value
     key = (op_type_value, variant_name, family)
 

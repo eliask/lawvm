@@ -327,6 +327,44 @@ def test_raw_string_action_owner_blocks_typed():
     _expect(_RC.ACTION_OWNER_UNTYPED, rop)
 
 
+def test_foreign_nested_op_type_owner_blocks_typed():
+    # The nested AmendmentOp.op_type owner (which the adapter re-reads and compares string-
+    # coercively) must also be a real OpType; a foreign same-value enum there must not slip
+    # through while _op_type_seed stays a genuine OpType.
+    rop = _replace_rop()
+    rop.op.op_type = cast("Any", _ForeignOpType.REPLACE)
+    _expect(_RC.ACTION_OWNER_UNTYPED, rop)
+
+
+def test_unhashable_lo_action_blocks_typed():
+    # A corrupted LegalOperation.action (unhashable) must fail closed with a typed code, not a
+    # raw TypeError at the adapter's _STRUCTURAL_ACTION_TO_OPTYPE.get(lo.action).
+    rop = _replace_rop()
+    object.__setattr__(rop.op.lo, "action", ["not", "hashable"])
+    _expect(_RC.ACTION_OWNER_UNTYPED, rop)
+
+
+def test_node_target_with_facet_special_blocks_typed():
+    # A NodeTarget whose address was corrupted to carry a facet special is a FALSE node-family
+    # shape (FI would treat it as a FacetTarget); it must block, not return fi.replace.
+    rop = _replace_rop()
+    facet_addr = LegalAddress(path=(("section", "1"),), special=FacetKind.HEADING)
+    object.__setattr__(cast("Any", rop.intent).target, "address", facet_addr)
+    rop._target_address_override = facet_addr
+    _expect(_RC.MALFORMED_INTENT_TARGET, rop)
+
+
+def test_malformed_path_shape_blocks_typed():
+    # A LegalAddress whose path is not a tuple-of-(str,str) must fail closed typed, not crash
+    # the adapter on iteration/unpack.
+    rop = _replace_rop()
+    bad = LegalAddress(path=(("section", "1"),))
+    object.__setattr__(bad, "path", 7)
+    object.__setattr__(cast("Any", rop.intent).target, "address", bad)
+    rop._target_address_override = bad
+    _expect(_RC.MALFORMED_INTENT_TARGET, rop)
+
+
 def test_matched_string_target_address_blocks_typed():
     # Both the intent target address and the resolved override corrupted to the same bare string:
     # equality would pass and the adapter would crash on `.path`; must fail closed typed instead.
