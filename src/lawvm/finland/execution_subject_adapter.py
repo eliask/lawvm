@@ -420,17 +420,34 @@ _MAX_IR_DEPTH = 200
 
 # The interpreter's int→decimal rendering limit (`sys.get_int_max_str_digits()`, 0 = unlimited). An
 # int at/above `10**limit` cannot be rendered by `repr`/`str`, so the set-sorter (`sorted(...,
-# key=repr)`) and the JSON encoder raw-raise `ValueError` (sol V2-rework-11 R4). `bit_length()` /
-# a big-int comparison are safe (no decimal conversion), so reject before any render.
-_MAX_INT_DIGITS = sys.get_int_max_str_digits()
-_INT_LIMIT = 10**_MAX_INT_DIGITS if _MAX_INT_DIGITS else None
+# key=repr)`) and the JSON encoder raw-raise `ValueError` (sol V2-rework-11 R4). A big-int
+# comparison is safe (no decimal conversion), so reject before any render.
+#
+# The limit is MUTABLE at runtime via `sys.set_int_max_str_digits()`; an import-time cached bound
+# could both over-block (limit later raised) and under-block (limit later lowered, letting a now-
+# unrenderable int reach the set-sorter) — sol V2-rework-12. So read the limit LIVE on every call so
+# validation tracks the exact bound the encoder/set-sorter will apply. Memoize only the expensive
+# `10**limit` power, keyed on the live limit, so a stable limit costs one exponentiation.
+_INT_LIMIT_CACHE: dict[int, int] = {}
+
+
+def _int_render_limit() -> int | None:
+    max_digits = sys.get_int_max_str_digits()
+    if not max_digits:  # 0 = unlimited
+        return None
+    limit = _INT_LIMIT_CACHE.get(max_digits)
+    if limit is None:
+        limit = 10**max_digits
+        _INT_LIMIT_CACHE[max_digits] = limit
+    return limit
 
 
 def _require_int_representable(value: int, label: str) -> None:
-    if _INT_LIMIT is not None and (value >= _INT_LIMIT or value <= -_INT_LIMIT):
+    limit = _int_render_limit()
+    if limit is not None and (value >= limit or value <= -limit):
         raise _block(
-            f"{label} is an oversized integer (> {_MAX_INT_DIGITS} decimal digits) that the "
-            "canonical encoder / set-sorter cannot render"
+            f"{label} is an oversized integer (> {sys.get_int_max_str_digits()} decimal digits) "
+            "that the canonical encoder / set-sorter cannot render"
         )
 
 
@@ -477,12 +494,16 @@ def _require_ir_attrs_jsonable(value: object, label: str, depth: int, seen: froz
 
 
 def _require_bounded_acyclic(value: object, label: str, depth: int, seen: frozenset[int]) -> None:
-    """Prove a value's container graph is acyclic + depth-bounded (leaves pass).
+    """Prove a value's container graph is acyclic, depth-bounded, and canonical-JSON-scalar at the leaves.
 
     For lenient projectors like `PayloadCompletenessWitness.detail`'s `_plain_jsonable` (which
-    accepts any `Mapping` and coerces keys) the only RAW failure is a cycle / unbounded depth
-    (`RecursionError`); a non-JSON leaf is caught later, typed, by the neutral canonical-JSON gate.
-    So bound depth + detect cycles here without re-deriving the leaf grammar (no over-block).
+    accepts any `Mapping`, coerces keys, and sorts sets with `key=repr`) the RAW failures are a
+    cycle / unbounded depth (`RecursionError`) AND a leaf whose `repr` raw-raises before the neutral
+    canonical-JSON gate (an oversized int, or an ordinary object like `Fraction(10**5000, 1)` whose
+    `repr` embeds one — sol V2-rework-12 R5.2). So bound depth, detect cycles, and require each leaf
+    to be an exact canonical-JSON scalar (a genuine str/float/bool/None or a representable int). The
+    scalar grammar here is exactly what the encoder accepts, so it never over-blocks a value that
+    would have serialized.
     """
 
     if depth > _MAX_JSON_DEPTH:
@@ -518,9 +539,19 @@ def _require_bounded_acyclic(value: object, label: str, depth: int, seen: frozen
         for inner in value:
             _require_bounded_acyclic(inner, f"{label}[]", depth + 1, seen)
         return
-    # Leaf: bound an oversized int the projector's set-sorter / encoder would raw-render.
-    if isinstance(value, int) and not isinstance(value, bool):
+    # Leaf: require an exact canonical-JSON scalar. `_plain_jsonable` sorts every set member with
+    # `key=repr` and the neutral encoder renders each scalar, so a non-scalar leaf whose `repr`
+    # embeds an oversized int (e.g. an ordinary stdlib `Fraction(10**5000, 1)` — hashable, so a
+    # legal set member) would raw-raise `ValueError` in the projector's set-sorter BEFORE the typed
+    # canonical-JSON gate can reject it (sol V2-rework-12 R5.2). Admitting non-scalar leaves for
+    # "later neutral rejection" is therefore unsafe; bound the int and block any other leaf typed.
+    # (A hostile str/float subclass with a lying `__repr__` remains the scoped class-2 R2 tail.)
+    if value is None or isinstance(value, (str, float, bool)):
+        return
+    if isinstance(value, int):  # non-bool int (bool caught above)
         _require_int_representable(value, label)
+        return
+    raise _block(f"{label} is not a canonical-JSON scalar leaf: {type(value).__name__}")
 
 
 def _require_ir_node(node: object, label: str, depth: int = 0, seen: frozenset[int] = frozenset()) -> None:

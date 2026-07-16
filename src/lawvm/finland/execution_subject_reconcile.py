@@ -295,8 +295,9 @@ def _require_structural_node_address(value: object, label: str) -> None:
     if value.special is not None:
         raise _reject(
             ActionReconciliationRejectionCode.MALFORMED_INTENT_TARGET,
-            f"{label} carries a facet special {value.special!r}; a node-family target must be "
-            "structural (special is None) — a facet member is unrepresentable under frozen v1",
+            f"{label} carries a facet special of type {type(value.special).__name__}; a node-family "
+            "target must be structural (special is None) — a facet member is unrepresentable under "
+            "frozen v1",
         )
     if value.root is not None and not isinstance(value.root, str):
         raise _reject(
@@ -447,9 +448,13 @@ def reconcile_action_family(
     # kind — a corrupted kind tag never rides through on the class name alone.
     expected_kind = _VARIANT_EXPECTED_KIND[variant_name]
     if not isinstance(intent.kind, IntentKind) or intent.kind != expected_kind:
+        # Render only the type name for the untrusted `intent.kind`: a non-IntentKind value (e.g.
+        # an oversized int) reaches this diagnostic, and `{intent.kind!r}` would raw-raise before a
+        # typed rejection can be built (sol V2-rework-12 R5.1). `expected_kind` is a genuine enum.
         raise _reject(
             ActionReconciliationRejectionCode.INTENT_KIND_INCOHERENT,
-            f"{variant_name} intent.kind {intent.kind!r} != canonical {expected_kind!r}",
+            f"{variant_name} intent.kind of type {type(intent.kind).__name__} != canonical "
+            f"{expected_kind!r}",
         )
 
     _check_contract_placement(intent)

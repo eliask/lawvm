@@ -414,7 +414,10 @@ def _validate_address(value: JsonValue, where: str, *, nullable: bool) -> None:
             raise _reject(_UNREPRESENTABLE, f"{where}.ordinals[{index}] must be an [int, int] pair")
         path_index, ordinal_value = pair[0], pair[1]
         if not 0 <= path_index < depth:
-            raise _reject(_UNREPRESENTABLE, f"{where}.ordinals[{index}] index {path_index} out of range")
+            # Do NOT interpolate the untrusted `path_index`: a well-typed but out-of-range oversized
+            # int (>~4300 decimal digits) would raw-raise in `str()` here before the typed rejection
+            # is built (sol V2-rework-12 R5.1). `index`/`depth` are small, trusted counts.
+            raise _reject(_UNREPRESENTABLE, f"{where}.ordinals[{index}] index out of range [0, {depth})")
         if ordinal_value < 1:
             raise _reject(_UNREPRESENTABLE, f"{where}.ordinals[{index}] value must be 1-based (>= 1)")
         if path_index in seen_indices:

@@ -1348,3 +1348,80 @@ def test_oversized_int_malformed_coverage_span_diagnostic_blocks_typed():
     )
     rop._provenance = cast("Any", recovered)
     _expect_unprojected(rop)
+
+
+# sol pass-12 R5: pre-encoder renders that survived rework-11 — all normally constructible, no
+# subclass/dunder. (1) unchanged malformed-field diagnostics that still `!r`-render an oversized int;
+# (2) a completeness-detail set member whose ordinary `repr` embeds an oversized int (stdlib
+# Fraction) and raw-raises in `sorted(..., key=repr)` before the typed gate; (3) the cached int-
+# render bound over/under-blocking after a runtime `sys.set_int_max_str_digits()` change.
+
+
+def test_oversized_int_intent_kind_diagnostic_blocks_typed():
+    # A corrupted intent.kind (non-IntentKind oversized int) hits the coherence rejection, whose
+    # diagnostic must render only the type name — never `{intent.kind!r}` (R5.1).
+    rop = _replace_rop()
+    object.__setattr__(cast("Any", rop.intent), "kind", _HUGE_INT)
+    _expect(_RC.INTENT_KIND_INCOHERENT, rop)
+
+
+def test_oversized_int_target_special_diagnostic_blocks_typed():
+    # A node-family target address whose `special` is a non-None oversized int hits the facet-special
+    # rejection, whose diagnostic must render only the type name — never `{value.special!r}` (R5.1).
+    rop = _replace_rop()
+    bad = LegalAddress(path=(("section", "1"),))
+    object.__setattr__(bad, "special", _HUGE_INT)
+    object.__setattr__(cast("Any", rop.intent).target, "address", bad)
+    rop._target_address_override = bad
+    _expect(_RC.MALFORMED_INTENT_TARGET, rop)
+
+
+def test_oversized_int_out_of_range_ordinal_diagnostic_blocks_typed():
+    # A well-typed but out-of-range oversized ordinal index passes the adapter's int-shape proof and
+    # is copied into the closed projection; the neutral address validator's out-of-range diagnostic
+    # must not interpolate the untrusted index (which would raw-raise in str()) (R5.1).
+    rop = _replace_rop()
+    bad = LegalAddress(path=(("section", "1"),))
+    object.__setattr__(bad, "ordinals", ((_HUGE_INT, 1),))
+    object.__setattr__(cast("Any", rop.intent).target, "address", bad)
+    rop._target_address_override = bad
+    _expect_unrepresentable(rop)
+
+
+def test_oversized_int_fraction_detail_set_member_blocks_typed():
+    # An ordinary stdlib Fraction whose repr embeds an oversized int is a legal (hashable) set member;
+    # `_plain_jsonable` sorts the set with key=repr and would raw-raise before the typed canonical
+    # gate. The bounded-acyclic validator must reject the non-scalar leaf typed (R5.2).
+    from fractions import Fraction
+
+    from lawvm.core.payload_elaboration import PayloadCompletenessWitness
+
+    rop = _replace_rop()
+    witness = PayloadCompletenessWitness(kind="complete")
+    object.__setattr__(witness, "detail", {"nested": {Fraction(_HUGE_INT, 1)}})
+    rop.payload_completeness = cast("Any", witness)
+    _expect_unprojected(rop)
+
+
+def test_int_render_bound_tracks_runtime_digit_limit_change():
+    # The int-render limit is mutable at runtime; a cached import-time bound would over-block (limit
+    # raised) or under-block (limit lowered). `_require_int_representable` must read the limit live so
+    # validation tracks exactly what the encoder/set-sorter will render (R5, live-limit residual).
+    import sys as _sys
+
+    from lawvm.finland import execution_subject_adapter as _esa
+    from lawvm.core.promotion_chain_carriers import UnrepresentableSubjectError
+
+    original = _sys.get_int_max_str_digits()
+    try:
+        _sys.set_int_max_str_digits(1000)
+        # 2001 digits now exceeds the live limit -> must reject (no stale under-block).
+        with pytest.raises(UnrepresentableSubjectError):
+            _esa._require_int_representable(10**2000, "probe")
+        # comfortably representable under the live limit -> must NOT reject.
+        _esa._require_int_representable(10**100, "probe")
+        _sys.set_int_max_str_digits(5000)
+        # the same 2001-digit int is now renderable -> must NOT reject (no stale over-block).
+        _esa._require_int_representable(10**2000, "probe")
+    finally:
+        _sys.set_int_max_str_digits(original)
