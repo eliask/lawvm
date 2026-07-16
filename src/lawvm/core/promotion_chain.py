@@ -59,11 +59,9 @@ class DerivedOpAuthorityIdentity:
     action_family: str = ""
 
     def __post_init__(self) -> None:
-        object.__setattr__(self, "rule_id", str(self.rule_id or "").strip())
+        object.__setattr__(self, "rule_id", str(self.rule_id or ""))
         object.__setattr__(
-            self,
-            "input_node_ids",
-            tuple(str(node_id) for node_id in self.input_node_ids),
+            self, "input_node_ids", tuple(str(n) for n in self.input_node_ids)
         )
         object.__setattr__(self, "action_family", str(self.action_family or ""))
 

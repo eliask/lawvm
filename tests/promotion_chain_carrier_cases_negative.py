@@ -104,6 +104,36 @@ def test_rejected_adjudication_returns_typed_rejection() -> None:
     assert rejected_decision.policy_id == assessment.policy_id
 
 
+@pytest.mark.parametrize(
+    "resolution_status",
+    (
+        AdjudicationStatus.MANUAL_FRONTIER,
+        AdjudicationStatus.NON_COMMENSURABLE,
+        AdjudicationStatus.UNRESOLVED,
+    ),
+)
+def test_nonterminal_adjudication_cannot_be_made_permit_eligible(
+    resolution_status: AdjudicationStatus,
+) -> None:
+    dependency, _, _, _, decision, dossier = _promotion_fixture()
+    nonterminal_decision = replace(decision, resolution_status=resolution_status)
+    permissive_dossier = replace(
+        dossier,
+        adjudication_decision=nonterminal_decision,
+        adjudication_decision_id="",
+        dependencies=(dependency,),
+        allowed_adjudication_statuses=(resolution_status,),
+    )
+    result = mint_execution_permit(
+        permissive_dossier,
+        issued_at="2026-07-16T09:00:00Z",
+    )
+    assert result.rejection is not None
+    assert result.rejection.code is PermitMintRejectionCode.ADJUDICATION_NOT_ALLOWED
+    assert result.rejection.actual == resolution_status.value
+    assert result.permit is None
+
+
 def test_retracted_dependency_returns_typed_rejection() -> None:
     dependency, _, _, _, decision, dossier = _promotion_fixture()
     retracted = replace(dependency, dependency_status=DependencyStatus.RETRACTED)

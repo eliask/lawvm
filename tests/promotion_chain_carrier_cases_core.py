@@ -24,6 +24,7 @@ from lawvm.core.promotion_chain import (
     PermitMintResult,
     PermitMintStatus,
     PromotionDossier,
+    PromotionResidual,
     ProofCheckStatus,
     canonical_json_bytes,
     canonical_json_hash,
@@ -198,6 +199,17 @@ def test_all_promotion_carriers_recompute_their_content_ids() -> None:
     for declared, recomputed in identities:
         assert declared == recomputed
         assert is_content_hash(declared)
+
+
+def test_boolean_carrier_fields_reject_truthy_non_booleans() -> None:
+    *_, proof, _, _ = _promotion_fixture()
+    with pytest.raises(TypeError, match="checker_equivalent_proof must be bool"):
+        replace(proof, checker_equivalent_proof=cast(Any, "yes"))
+    with pytest.raises(TypeError, match="blocking must be bool"):
+        PromotionResidual(
+            code="PROMOTION.INVALID_BOOL",
+            blocking=cast(Any, 1),
+        )
 
 
 def test_requested_carriers_are_frozen_and_slotted() -> None:

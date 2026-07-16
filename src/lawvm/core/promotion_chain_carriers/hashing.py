@@ -175,5 +175,11 @@ def _require_enum(value: object, enum_type: type[StrEnum], field_name: str) -> N
         raise TypeError(f"{field_name} must be {enum_type.__name__}")
 
 
+def _require_bool(value: object, field_name: str) -> bool:
+    if not isinstance(value, bool):
+        raise TypeError(f"{field_name} must be bool")
+    return value
+
+
 def _enum_values(values: Sequence[StrEnum]) -> list[str]:
     return [value.value for value in values]

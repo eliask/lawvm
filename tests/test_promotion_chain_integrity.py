@@ -16,6 +16,7 @@ from lawvm.core.promotion_chain import (
     PROMOTE01_MULTI_HOP_RESIDUAL,
     PROMOTE02_UNBOUND_IDENTITY_COMPONENTS,
     PROMOTION_CHAIN_LINKS,
+    DerivedOpAuthorityIdentity,
     PromotionChainLinks,
     check_authorization_scope_match,
     check_downchain_retraction_reopened,
@@ -304,6 +305,11 @@ def test_new_finding_kinds_are_registered_blocking() -> None:
         assert spec is not None, f"{code} is not registered"
         assert spec.role == "violation"
         assert spec.owner == "apply_promotion_chain"
+
+
+def test_direct_derived_identity_preserves_rule_id_bytes() -> None:
+    identity = DerivedOpAuthorityIdentity(rule_id="  direct-rule-id  ")
+    assert identity.rule_id == "  direct-rule-id  "
 
 
 def test_derive_op_authority_identity_strips_blank_kinds() -> None:

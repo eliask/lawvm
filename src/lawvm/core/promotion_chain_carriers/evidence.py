@@ -16,6 +16,7 @@ from .hashing import (
     _normalize_optional,
     _normalize_required,
     _normalize_set,
+    _require_bool,
     _require_enum,
     _require_hash,
     content_address,
@@ -226,6 +227,11 @@ class DryRunTransitionProof:
             raise TypeError("determinism_execution_count must be an integer")
         if self.determinism_execution_count < 0:
             raise ValueError("determinism_execution_count cannot be negative")
+        object.__setattr__(
+            self,
+            "checker_equivalent_proof",
+            _require_bool(self.checker_equivalent_proof, "checker_equivalent_proof"),
+        )
         receipt_root = content_address(
             _DOMAIN_PREDICTED_RECEIPT_SET,
             list(self.predicted_write_receipt_ids),
@@ -278,7 +284,7 @@ class DryRunTransitionProof:
             "determinism_status": self.determinism_status.value,
             "determinism_proof_root": self.determinism_proof_root,
             "determinism_execution_count": self.determinism_execution_count,
-            "checker_equivalent_proof": bool(self.checker_equivalent_proof),
+            "checker_equivalent_proof": self.checker_equivalent_proof,
             "phase_status": self.phase_status.value,
         }
 

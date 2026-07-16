@@ -12,6 +12,7 @@ from .hashing import (
     _DOMAIN_PROMOTION_RESIDUAL,
     _normalize_optional,
     _normalize_required,
+    _require_bool,
     _require_enum,
     _require_hash,
     content_address,
@@ -96,6 +97,15 @@ class PermitMintRejectionCode(StrEnum):
     RETRACTED_DEPENDENCY = "retracted_dependency"
     SUPERSEDED_DEPENDENCY = "superseded_dependency"
 
+
+_PERMIT_ELIGIBLE_ADJUDICATION_STATUSES: frozenset[AdjudicationStatus] = frozenset(
+    {
+        AdjudicationStatus.AGREEMENT_CONFIRMED,
+        AdjudicationStatus.MANUAL_CLAIM_VALIDATED,
+        AdjudicationStatus.ORACLE_SUSPECT,
+        AdjudicationStatus.SOURCE_PROOF_SUFFICIENT,
+    }
+)
 
 _DEFAULT_ALLOWED_ADJUDICATION_STATUSES: tuple[AdjudicationStatus, ...] = (
     AdjudicationStatus.AGREEMENT_CONFIRMED,
@@ -198,6 +208,8 @@ class PromotionResidual:
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "code", _normalize_required(self.code, "code"))
+        object.__setattr__(self, "blocking", _require_bool(self.blocking, "blocking"))
+        object.__setattr__(self, "open", _require_bool(self.open, "open"))
         object.__setattr__(self, "subject_id", _normalize_optional(self.subject_id))
         detail_hash = _normalize_optional(self.detail_hash)
         if detail_hash:
@@ -217,8 +229,8 @@ class PromotionResidual:
         return {
             "schema": SCHEMA_PROMOTION_RESIDUAL,
             "code": self.code,
-            "blocking": bool(self.blocking),
-            "open": bool(self.open),
+            "blocking": self.blocking,
+            "open": self.open,
             "subject_id": self.subject_id,
             "detail_hash": self.detail_hash,
         }

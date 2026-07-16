@@ -14,6 +14,7 @@ from .permit import (
     _rejected,
 )
 from .types import (
+    _PERMIT_ELIGIBLE_ADJUDICATION_STATUSES,
     AdjudicationStatus,
     AssessmentStatus,
     DependencyStatus,
@@ -333,15 +334,28 @@ def mint_execution_permit(
             expected="policy-allowed adjudication status",
             actual=decision.resolution_status.value,
         )
+    if decision.resolution_status not in _PERMIT_ELIGIBLE_ADJUDICATION_STATUSES:
+        return _rejected(
+            PermitMintRejectionCode.ADJUDICATION_NOT_ALLOWED,
+            "adjudication status is not permit-eligible",
+            carrier="adjudication_decision.resolution_status",
+            expected=",".join(
+                sorted(
+                    status.value
+                    for status in _PERMIT_ELIGIBLE_ADJUDICATION_STATUSES
+                )
+            ),
+            actual=decision.resolution_status.value,
+        )
     if decision.resolution_status not in dossier.allowed_adjudication_statuses:
         return _rejected(
             PermitMintRejectionCode.ADJUDICATION_NOT_ALLOWED,
             "adjudication status is not allowed by the dossier policy",
-            carrier="adjudication_decision.status",
+            carrier="adjudication_decision.resolution_status",
             expected=",".join(
                 status.value for status in dossier.allowed_adjudication_statuses
             ),
-            actual=decision.status.value,
+            actual=decision.resolution_status.value,
         )
 
     permit = ExecutionPermit(
