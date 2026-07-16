@@ -425,11 +425,27 @@ def test_rich_move_destination_parent_unrepresentable():
     assert exc.value.code is _UNREPR_ADDR
 
 
-def test_target_facet_mirror_unrepresentable():
-    closed = _closed_op(routing_overrides={"target_facet": "heading"})
+def test_facet_family_unrepresentable():
+    # A coherent facet-family target is v1-UNREPRESENTABLE (not an internal contradiction).
+    closed = _closed_op(routing_overrides={"target_family": "facet"})
     with pytest.raises(UnrepresentableSubjectError) as exc:
         _member(closed=closed)
     assert exc.value.code is _UNREPR_ADDR
+
+
+def test_text_family_unrepresentable():
+    closed = _closed_op(routing_overrides={"target_family": "text"})
+    with pytest.raises(UnrepresentableSubjectError) as exc:
+        _member(closed=closed)
+    assert exc.value.code is _UNREPR_ADDR
+
+
+def test_facet_on_node_family_is_internal_contradiction():
+    # A facet mirror set on a node-family target is a projection contradiction.
+    closed = _closed_op(routing_overrides={"target_facet": "heading"})
+    with pytest.raises(UnrepresentableSubjectError) as exc:
+        _member(closed=closed)
+    assert exc.value.code is _INTERNAL
 
 
 def test_null_leaf_kind_mirror_rejected():
@@ -440,25 +456,146 @@ def test_null_leaf_kind_mirror_rejected():
     assert exc.value.code is _INTERNAL
 
 
-def test_nonnode_target_family_rejected():
-    closed = _closed_op(routing_overrides={"target_family": "facet"})
+def test_target_unit_kind_absent_from_path_rejected():
+    closed = _closed_op(routing_overrides={"target_leaf_kind": "section"})
+    closed["resolved_target"]["target_unit_kind"] = "chapter"  # not in a section-only path
     with pytest.raises(UnrepresentableSubjectError) as exc:
         _member(closed=closed)
     assert exc.value.code is _INTERNAL
 
 
-def test_plain_destination_passes_representability():
+def test_plain_relocation_containment_deferred_to_adapter():
     # A plain (facet-free) relocation destination is REPRESENTABLE by a v1 path-tuple
-    # claim, so it passes this carrier. Whether that destination is AUTHORIZED by the
-    # claim's target/migration/recovery regions is a containment proof DEFERRED to the
-    # FI adapter + consumption seam (step 3.2b); the neutral carrier only rules on
-    # representability here.
+    # claim, so it passes this carrier even though it is unrelated to the claim's target
+    # region. Whether that destination is AUTHORIZED by the claim's target/migration/
+    # recovery/editorial regions is a containment proof DEFERRED to the FI adapter +
+    # consumption seam (step 3.2b, residual 5); the neutral carrier rules only on
+    # representability.
     closed = _closed_op(destination_address=_addr(path=(("chapter", "3"),)))
     assert _member(closed=closed).member_leaf_hash.startswith("sha256:")
 
 
-def test_body_address_with_empty_facet_allowed():
-    assert _member(closed=_closed_op(target_special="")).member_leaf_hash.startswith("sha256:")
+# ---------- deferred-to-3.2b boundary pins (accepted here = EVIDENCE ONLY, not authority)
+
+
+def test_invented_projection_schema_tag_accepted_evidence_only():
+    # Residual 1: proving the named adapter actually ran (registry/read-set tie to the
+    # transition context) needs inputs this carrier does not hold. An invented tag is
+    # accepted as evidence and MUST be rejected at 3.2b, not here.
+    closed = _closed_op()
+    closed["projection_schema"] = {
+        "adapter_id": "invented",
+        "adapter_version": "bogus",
+        "read_set_manifest_id": "not-a-manifest",
+    }
+    assert _member(closed=closed).member_leaf_hash.startswith("sha256:")
+
+
+def test_arbitrary_resolver_binding_id_accepted_evidence_only():
+    # Residual 4: recomputing binding_id_for + resolved-path/region containment needs the
+    # full ResolverBinding, which this carrier does not hold. An arbitrary id is accepted
+    # as evidence; the 3.2b builder/verifier must recompute and reject a forged id.
+    assert _member(resolver="rb:invented").member_leaf_hash.startswith("sha256:")
+
+
+def test_caller_matched_claim_bundle_consistent_not_authoritative():
+    # Residual 3: a claim whose commitments match a caller-built bundle is CONSISTENT here
+    # (hashing two mutually-fabricated objects), but only AUTHORITATIVE once the 3.2b
+    # consumer proves the claim is the unique accepted CandidateRecord of a closed set and
+    # both were reconstructed from the independent late waist.
+    assert _member().member_leaf_hash.startswith("sha256:")
+
+
+def test_empty_facet_none_unrepresentable():
+    # FacetKind.NONE ("") is a non-null special LegalAddress distinguishes; v1 claim cannot.
+    with pytest.raises(UnrepresentableSubjectError) as exc:
+        _member(closed=_closed_op(target_special=""))
+    assert exc.value.code is _UNREPR_ADDR
+
+
+def test_invalid_special_value_rejected():
+    # A special that is not a FacetKind value is malformed grammar, not a rich address.
+    with pytest.raises(UnrepresentableSubjectError) as exc:
+        _member(closed=_closed_op(target_special="bogus"))
+    assert exc.value.code is _UNREPRESENTABLE
+
+
+def test_out_of_range_ordinal_index_rejected():
+    with pytest.raises(UnrepresentableSubjectError) as exc:
+        _member(closed=_closed_op(target_ordinals=((5, 1),)))  # path depth 1
+    assert exc.value.code is _UNREPRESENTABLE
+
+
+def test_zero_ordinal_value_rejected():
+    with pytest.raises(UnrepresentableSubjectError) as exc:
+        _member(closed=_closed_op(target_ordinals=((0, 0),)))
+    assert exc.value.code is _UNREPRESENTABLE
+
+
+def test_empty_compartment_root_rejected():
+    with pytest.raises(UnrepresentableSubjectError) as exc:
+        _member(closed=_closed_op(target_root=""))
+    assert exc.value.code is _UNREPRESENTABLE
+
+
+def test_invalid_target_unit_kind_rejected():
+    closed = _closed_op()
+    closed["resolved_target"]["target_unit_kind"] = "banana"
+    with pytest.raises(UnrepresentableSubjectError) as exc:
+        _member(closed=closed)
+    assert exc.value.code is _UNREPRESENTABLE
+
+
+def test_invalid_routing_kind_rejected():
+    with pytest.raises(UnrepresentableSubjectError) as exc:
+        _member(closed=_closed_op(routing_overrides={"kind": "Invented"}))
+    assert exc.value.code is _UNREPRESENTABLE
+
+
+def test_invalid_ir_kind_rejected():
+    closed = _closed_op()
+    closed["elaboration_bundle"]["primary_ir"]["kind"] = "invented"
+    with pytest.raises(UnrepresentableSubjectError):
+        _member(closed=closed)
+
+
+def test_empty_applicability_include_rejected():
+    closed = _closed_op(applicability=[{"dimension": "d", "includes": [""]}])
+    with pytest.raises(UnrepresentableSubjectError):
+        _member(closed=closed)
+
+
+def test_invalid_span_unit_rejected():
+    closed = _closed_op()
+    closed["source_execution_slice"]["source_anchor"] = {
+        "source_artifact_id": "a",
+        "span_unit": "characters",
+        "byte_offset": 0,
+        "byte_len": 1,
+        "quote_hash": "sha256:" + "ab" * 32,
+    }
+    with pytest.raises(UnrepresentableSubjectError):
+        _member(closed=closed)
+
+
+def test_bad_quote_hash_rejected():
+    closed = _closed_op()
+    closed["source_execution_slice"]["source_anchor"] = {
+        "source_artifact_id": "a",
+        "span_unit": "byte",
+        "byte_offset": 0,
+        "byte_len": 1,
+        "quote_hash": "sha256:x",
+    }
+    with pytest.raises(UnrepresentableSubjectError):
+        _member(closed=closed)
+
+
+def test_empty_enacted_and_effective_allowed():
+    # Typed default-empty source timing is a load-bearing absence, not malformed grammar.
+    assert _member(
+        closed=_closed_op(enacted="", effective="")
+    ).member_leaf_hash.startswith("sha256:")
 
 
 # ------------------------------------- claim ⟂ projection denotation (HIGH 3)

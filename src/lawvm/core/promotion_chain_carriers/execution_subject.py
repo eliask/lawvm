@@ -38,11 +38,13 @@ Reliance discipline (sol adversarial review 2026-07-16, HIGH 1-4 closed here):
     adapter validated the FI subrecords — a self-declared `projection_schema` tag is
     a pin, not evidence the adapter ran.
   * **Claim ⟂ projection are not parallel authorities.** The member proves the
-    executable projection DENOTES its bound `CandidateClaim`: recomputed claim id
-    self-consistency; plain target-path equality; action-family equality; payload
-    materiality kind + commitment (recomputed from the elaborated bundle);
-    applicability extent commitment (recomputed); so a claim for `replace section:1`
-    cannot accept an operation that repeals `section:999`.
+    executable projection DENOTES its bound `CandidateClaim` on the equalities this
+    NEUTRAL carrier can own: recomputed claim id self-consistency; plain target-path
+    equality; payload materiality kind + commitment (recomputed from the elaborated
+    bundle); applicability extent commitment (recomputed). Effective-action / canonical-
+    intent / claim-action reconciliation is DEFERRED to the FI adapter's typed mapping
+    (a `.lower()` string equality would both over- and under-bind), so this carrier does
+    NOT prove action-family equality — the adapter does (step 3.2b).
   * **Every executable address lane obeys the v1 claim representability rule**
     (sol §4): a `CandidateClaim` (v1 target = a `(kind, label)` path tuple) paired
     with a facet / ordinal / compartment root on ANY populated address lane
@@ -73,6 +75,7 @@ from typing import cast
 
 from lawvm.core.frozen_values import freeze_mapping
 from lawvm.core.ir import IRNode, LegalAddress, ScopePredicate
+from lawvm.core.semantic_types import FacetKind, IRNodeKind
 from lawvm.substrate.canonical_json import CanonicalJsonError, canonical_json_bytes
 from lawvm.substrate.roots import leaf_hash, seq_root
 
@@ -86,7 +89,17 @@ from .hashing import (
     _DOMAIN_EXECUTION_SUBJECT_MEMBER,
     _normalize_required,
     _require_enum,
+    is_content_hash,
 )
+
+# Closed neutral-core vocabularies the generic projection lanes must draw from
+# (sol pass-3 HIGH 1: an advertised typed projection must not admit values it
+# could never emit). Sourced from the owning core types so they cannot drift.
+_FACET_VALUES = frozenset(member.value for member in FacetKind)
+_IR_KIND_VALUES = frozenset(member.value for member in IRNodeKind)
+_TARGET_UNIT_KINDS = frozenset({"section", "chapter", "part"})  # core TargetUnitKind
+_ROUTING_KINDS = frozenset({"Replace", "Insert", "Repeal", "TextPatch", "Relabel", "Move"})
+_TARGET_FAMILIES = frozenset({"node", "facet", "text"})
 
 
 class ExecutionSubjectRejectionCode(StrEnum):
@@ -338,14 +351,15 @@ def _validate_source_anchor(value: JsonValue) -> None:
     mapping = _as_mapping(value, where)
     _require_exact_keys(mapping, _SOURCE_ANCHOR_KEYS, where)
     _require_nonempty_str(mapping["source_artifact_id"], f"{where}.source_artifact_id")
-    _require_nonempty_str(mapping["span_unit"], f"{where}.span_unit")
+    # `SourceAnchor.as_jsonable()` can only ever emit ``span_unit="byte"`` (provenance.py).
+    if _require_str(mapping["span_unit"], f"{where}.span_unit") != "byte":
+        raise _reject(_UNREPRESENTABLE, f"{where}.span_unit must be 'byte'")
     if _require_int(mapping["byte_offset"], f"{where}.byte_offset") < 0:
         raise _reject(_UNREPRESENTABLE, f"{where}.byte_offset must be >= 0")
     if _require_int(mapping["byte_len"], f"{where}.byte_len") <= 0:
         raise _reject(_UNREPRESENTABLE, f"{where}.byte_len must be > 0")
-    quote_hash = _require_str(mapping["quote_hash"], f"{where}.quote_hash")
-    if not quote_hash.startswith("sha256:"):
-        raise _reject(_UNREPRESENTABLE, f"{where}.quote_hash must be a 'sha256:' digest")
+    if not is_content_hash(_require_str(mapping["quote_hash"], f"{where}.quote_hash")):
+        raise _reject(_UNREPRESENTABLE, f"{where}.quote_hash must be a sha256:<64-lower-hex> digest")
 
 
 def _validate_address(value: JsonValue, where: str, *, nullable: bool) -> None:
@@ -369,10 +383,17 @@ def _validate_address(value: JsonValue, where: str, *, nullable: bool) -> None:
             or not element[0]
         ):
             raise _reject(_UNREPRESENTABLE, f"{where}.path[{index}] must be a [kind, label] pair")
-    _require_opt_str(mapping["special"], f"{where}.special")
+    # ``special`` is a ``FacetKind.value`` or null (never an arbitrary string).
+    special = mapping["special"]
+    if special is not None and (not isinstance(special, str) or special not in _FACET_VALUES):
+        raise _reject(_UNREPRESENTABLE, f"{where}.special must be null or a FacetKind value")
+    # Exact ``LegalAddress`` ordinal semantics (ir.py): sparse (index, ordinal) pairs
+    # with index in range, 1-based ordinal value, unique indices.
     ordinals = mapping["ordinals"]
     if not isinstance(ordinals, list):
         raise _reject(_UNREPRESENTABLE, f"{where}.ordinals must be a list")
+    depth = len(path)
+    seen_indices: set[int] = set()
     for index, pair in enumerate(ordinals):
         if (
             not isinstance(pair, list)
@@ -383,7 +404,18 @@ def _validate_address(value: JsonValue, where: str, *, nullable: bool) -> None:
             or isinstance(pair[1], bool)
         ):
             raise _reject(_UNREPRESENTABLE, f"{where}.ordinals[{index}] must be an [int, int] pair")
-    _require_opt_str(mapping["root"], f"{where}.root")
+        path_index, ordinal_value = pair[0], pair[1]
+        if not 0 <= path_index < depth:
+            raise _reject(_UNREPRESENTABLE, f"{where}.ordinals[{index}] index {path_index} out of range")
+        if ordinal_value < 1:
+            raise _reject(_UNREPRESENTABLE, f"{where}.ordinals[{index}] value must be 1-based (>= 1)")
+        if path_index in seen_indices:
+            raise _reject(_UNREPRESENTABLE, f"{where}.ordinals index {path_index} appears more than once")
+        seen_indices.add(path_index)
+    # ``root`` is null (body) or a non-empty compartment name (never "").
+    root = mapping["root"]
+    if root is not None and (not isinstance(root, str) or not root):
+        raise _reject(_UNREPRESENTABLE, f"{where}.root must be null or a non-empty compartment name")
 
 
 def _validate_ir(value: JsonValue, where: str) -> None:
@@ -391,7 +423,8 @@ def _validate_ir(value: JsonValue, where: str) -> None:
         return
     mapping = _as_mapping(value, where)
     _require_exact_keys(mapping, _IR_KEYS, where)
-    _require_str(mapping["kind"], f"{where}.kind")
+    if _require_str(mapping["kind"], f"{where}.kind") not in _IR_KIND_VALUES:
+        raise _reject(_UNREPRESENTABLE, f"{where}.kind must be an IRNodeKind value")
     _require_opt_str(mapping["label"], f"{where}.label")
     _require_str(mapping["text"], f"{where}.text")
     _as_mapping(mapping["attrs"], f"{where}.attrs")
@@ -413,8 +446,12 @@ def _validate_applicability(value: JsonValue) -> None:
         # and a set — i.e. sorted, no duplicates (sol re-review HIGH 1).
         _require_nonempty_str(mapping["dimension"], f"{where}.dimension")
         includes = mapping["includes"]
-        if not isinstance(includes, list) or any(not isinstance(item, str) for item in includes):
-            raise _reject(_UNREPRESENTABLE, f"{where}.includes must be a list of strings")
+        # `ScopePredicate.__post_init__` drops empty members and stores a set, so the
+        # typed projection is a sorted list of non-empty unique strings.
+        if not isinstance(includes, list) or any(
+            not isinstance(item, str) or not item for item in includes
+        ):
+            raise _reject(_UNREPRESENTABLE, f"{where}.includes must be a list of non-empty strings")
         if list(includes) != sorted(set(includes)):
             raise _reject(
                 _UNREPRESENTABLE, f"{where}.includes must be a sorted set (no duplicates)"
@@ -457,7 +494,14 @@ def _validate_closed_operation(projection: JsonValue) -> dict[str, JsonValue]:
 
     target = _as_mapping(mapping["resolved_target"], "resolved_target")
     _validate_address(target["address"], "resolved_target.address", nullable=False)
-    _require_nonempty_str(target["target_unit_kind"], "resolved_target.target_unit_kind")
+    if (
+        _require_nonempty_str(target["target_unit_kind"], "resolved_target.target_unit_kind")
+        not in _TARGET_UNIT_KINDS
+    ):
+        raise _reject(
+            _UNREPRESENTABLE,
+            f"resolved_target.target_unit_kind must be one of {sorted(_TARGET_UNIT_KINDS)}",
+        )
     _require_opt_str(target["effective_special_mode"], "resolved_target.effective_special_mode")
 
     relocation = _as_mapping(mapping["resolved_relocation"], "resolved_relocation")
@@ -469,8 +513,19 @@ def _validate_closed_operation(projection: JsonValue) -> dict[str, JsonValue]:
     )
 
     routing = _as_mapping(mapping["routing_intent"], "routing_intent")
-    _require_nonempty_str(routing["kind"], "routing_intent.kind")
-    _require_nonempty_str(routing["target_family"], "routing_intent.target_family")
+    if _require_nonempty_str(routing["kind"], "routing_intent.kind") not in _ROUTING_KINDS:
+        raise _reject(
+            _UNREPRESENTABLE,
+            f"routing_intent.kind must be a CanonicalIntent variant {sorted(_ROUTING_KINDS)}",
+        )
+    if (
+        _require_nonempty_str(routing["target_family"], "routing_intent.target_family")
+        not in _TARGET_FAMILIES
+    ):
+        raise _reject(
+            _UNREPRESENTABLE,
+            f"routing_intent.target_family must be one of {sorted(_TARGET_FAMILIES)}",
+        )
     _require_opt_str(routing["target_leaf_kind"], "routing_intent.target_leaf_kind")
     _require_opt_str(routing["target_facet"], "routing_intent.target_facet")
     for lane in _ROUTING_ADDRESS_LANES:
@@ -490,8 +545,11 @@ def _validate_closed_operation(projection: JsonValue) -> dict[str, JsonValue]:
 
     slice_ = _as_mapping(mapping["source_execution_slice"], "source_execution_slice")
     _require_nonempty_str(slice_["source_statute"], "source_execution_slice.source_statute")
-    _require_nonempty_str(slice_["enacted"], "source_execution_slice.enacted")
-    _require_nonempty_str(slice_["effective"], "source_execution_slice.effective")
+    # `OperationSource.enacted`/`effective` are typed default-EMPTY facts (provenance.py);
+    # empty timing is a load-bearing absence the projection commits exactly. Grounded-date
+    # sufficiency is an adapter/authorization completeness residual, not neutral grammar.
+    _require_str(slice_["enacted"], "source_execution_slice.enacted")
+    _require_str(slice_["effective"], "source_execution_slice.effective")
     _require_opt_str(slice_["expires"], "source_execution_slice.expires")
     _validate_source_anchor(slice_["source_anchor"])
     if slice_["descendant_scope_result"] is not None:
@@ -517,11 +575,15 @@ def _validate_closed_operation(projection: JsonValue) -> dict[str, JsonValue]:
 
 
 def _address_is_plain_representable(address: JsonValue) -> bool:
-    """Whether a projected address is a bare ``(kind, label)`` path (v1-claim-representable)."""
+    """Whether a projected address is a bare ``(kind, label)`` path (v1-claim-representable).
+
+    Every NON-null ``special`` — including ``FacetKind.NONE`` (``""``) — blocks: a
+    `CandidateClaim` v1 target is only a path tuple and cannot carry facet identity that
+    `LegalAddress` distinguishes (sol reconcile §4 / pass-3).
+    """
 
     mapping = cast("dict[str, JsonValue]", address)
-    special = mapping.get("special")
-    if special not in (None, ""):  # FacetKind.NONE projects to "" (no facet)
+    if mapping.get("special") is not None:
         return False
     if mapping.get("ordinals"):
         return False
@@ -617,18 +679,29 @@ class ExecutionSubjectMember:
                 "resolved_target.effective_special_mode is a facet execution mode the "
                 "path-tuple CandidateClaim v1 cannot own",
             )
-        # Facet/leaf/family routing mirrors must agree with the canonical target address
-        # — they are the duplicated routing authorities the design requires collapsed
-        # (sol re-review HIGH 3). A representable target is a plain NODE target: no facet,
-        # a populated leaf-kind mirror equal to the address leaf, family == "node".
         routing = cast("dict[str, JsonValue]", projection["routing_intent"])
         address_map = cast("dict[str, JsonValue]", target_address)
         path = cast("list[JsonValue]", address_map["path"])
         leaf_kind = cast("list[JsonValue]", path[-1])[0]
-        if routing["target_facet"] not in (None, ""):
+        # A coherent facet/text-family target is v1-UNREPRESENTABLE (the claim carries only
+        # a path tuple, no facet discriminator or text selector) — distinct from an internal
+        # contradiction (sol pass-3 HIGH 3). Only a NODE target is v1-representable.
+        family = routing["target_family"]
+        if family != "node":
             raise _reject(
                 _UNREPRESENTABLE_ADDRESS,
-                "routing_intent.target_facet names a facet target the v1 claim cannot represent",
+                f"routing_intent.target_family {family!r} is a facet/text target; CandidateClaim "
+                "v1 carries only a path tuple and cannot represent it",
+            )
+        # Internal projection contradictions: a node target must not carry a facet mirror,
+        # its leaf mirror must be present and equal the canonical address leaf, and the
+        # declared target_unit_kind must appear in the canonical path (FI keeps a coarse
+        # unit while appending descendant levels, so containment — not leaf equality — is
+        # the neutral invariant; the leaf mirror stays exact separately).
+        if routing["target_facet"] is not None:
+            raise _reject(
+                _INTERNAL_INCONSISTENT,
+                "routing_intent.target_facet is set on a node-family target",
             )
         if routing["target_leaf_kind"] != leaf_kind:
             raise _reject(
@@ -636,11 +709,12 @@ class ExecutionSubjectMember:
                 f"routing_intent.target_leaf_kind {routing['target_leaf_kind']!r} != "
                 f"canonical target leaf kind {leaf_kind!r} (null mirror is not accepted)",
             )
-        if routing["target_family"] != "node":
+        path_kinds = {cast("list[JsonValue]", element)[0] for element in path}
+        if target["target_unit_kind"] not in path_kinds:
             raise _reject(
                 _INTERNAL_INCONSISTENT,
-                f"routing_intent.target_family {routing['target_family']!r} != 'node' for a "
-                "representable (facet-free) target",
+                f"resolved_target.target_unit_kind {target['target_unit_kind']!r} does not "
+                f"appear in the canonical path kinds {sorted(str(kind) for kind in path_kinds)}",
             )
         # Relocation + relabel/move lanes: any populated address must be plain too.
         relocation = cast("dict[str, JsonValue]", projection["resolved_relocation"])
