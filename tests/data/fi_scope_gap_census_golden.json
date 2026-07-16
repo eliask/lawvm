@@ -161,11 +161,23 @@
       2
     ]
   ],
+  "coverage": {
+    "attempted": [
+      "1990/1295",
+      "2009/953"
+    ],
+    "attempted_count": 2,
+    "failed": [],
+    "failed_count": 0,
+    "is_complete": true,
+    "succeeded": [
+      "1990/1295",
+      "2009/953"
+    ],
+    "succeeded_count": 2
+  },
   "finding_code": "APPLY.SCOPE_CONFIDENCE_TOTALITY_GAP_AT_OP",
-  "statutes": [
-    "1990/1295",
-    "2009/953"
-  ],
+  "gap_population_scope": "succeeded_only",
   "top_recurrence_shapes": [
     {
       "count": 50,

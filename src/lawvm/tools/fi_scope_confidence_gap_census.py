@@ -14,6 +14,16 @@ fix PR (T4b) can decide ownership per producer family. It never fabricates a
 default confidence and never mints authority: it reads the emitted finding
 ledger and counts.
 
+**Census ≠ coverage (fail-loud honesty, T4a).** The gap population is a census
+over the statutes that *actually compiled*, NOT over the statutes *requested*. A
+statute whose compilation raises is NOT silently dropped and does NOT let the run
+report success: it becomes a typed :class:`StatuteCompileFailure` in the census's
+``failed`` partition, the surveyed universe is split into explicit typed
+``attempted`` / ``succeeded`` / ``failed`` partitions inside the JSON payload, and
+the gap counts are declared to cover the ``succeeded`` subset only. The CLI exits
+non-zero (partial coverage) when any requested statute failed, so a partial survey
+can never be consumed as a complete one.
+
 Groupings (all deterministic, sorted):
 
 * by **producer_family** — which producer minted the gap op (recovered:<surface>
@@ -135,13 +145,61 @@ class RecurrenceShape:
         }
 
 
+@dataclass(frozen=True, slots=True, order=True)
+class StatuteCompileFailure:
+    """A typed record that one requested statute FAILED to compile/process.
+
+    The census records the failure as a first-class, JSON-visible fact instead of
+    swallowing the exception to a stringly side-channel: a failed statute is
+    surfaced in the ``failed`` partition, never counted toward the surveyed
+    (``succeeded``) universe, and never allowed to make a partial run look complete.
+
+    ``order=True`` (statute id first) gives a deterministic sort for byte-stable
+    output.
+    """
+
+    statute_id: str
+    error_type: str
+    message: str
+
+    @classmethod
+    def from_exception(cls, statute_id: str, exc: BaseException) -> "StatuteCompileFailure":
+        return cls(
+            statute_id=statute_id,
+            error_type=type(exc).__name__,
+            message=str(exc),
+        )
+
+    def as_jsonable(self) -> dict[str, str]:
+        return {
+            "statute_id": self.statute_id,
+            "error_type": self.error_type,
+            "message": self.message,
+        }
+
+
 @dataclass(frozen=True, slots=True)
 class ScopeGapCensus:
-    """Deterministic census of the LS-05 scope-confidence gap population."""
+    """Deterministic census of the LS-05 scope-confidence gap population.
+
+    The surveyed universe is split into three typed partitions so the census can
+    never be read as coverage of the requested slice:
+
+    * ``attempted_statutes`` — every statute the run was ASKED to survey;
+    * ``succeeded_statutes`` — the subset that compiled; the gap counts below cover
+      THIS subset only (``gap_population_scope == "succeeded_only"``);
+    * ``failed_statutes`` — typed :class:`StatuteCompileFailure` records for
+      statutes that did not compile (surfaced, not hidden).
+
+    ``is_complete`` is true iff ``failed_statutes`` is empty. When it is false the
+    gap census is a partial survey and the CLI signals that with a non-zero exit.
+    """
 
     finding_code: str
     total_gaps: int
-    statutes: tuple[str, ...]
+    attempted_statutes: tuple[str, ...]
+    succeeded_statutes: tuple[str, ...]
+    failed_statutes: tuple[StatuteCompileFailure, ...]
     by_producer_family: tuple[tuple[str, int], ...]
     by_op_type: tuple[tuple[str, int], ...]
     by_target_unit_kind: tuple[tuple[str, int], ...]
@@ -149,11 +207,30 @@ class ScopeGapCensus:
     by_frontend_path: tuple[tuple[str, int], ...]
     top_recurrence_shapes: tuple[tuple[RecurrenceShape, int], ...]
 
+    # The gap counts in this census cover the SUCCEEDED subset only; a failed
+    # statute contributes zero gaps and is surfaced separately. This literal is
+    # emitted into the payload so a downstream consumer reads the scope explicitly.
+    gap_population_scope: str = "succeeded_only"
+
+    @property
+    def is_complete(self) -> bool:
+        """True iff every attempted statute compiled (no failed partition)."""
+        return not self.failed_statutes
+
     def as_jsonable(self) -> dict[str, Any]:
         return {
             "finding_code": self.finding_code,
             "total_gaps": self.total_gaps,
-            "statutes": list(self.statutes),
+            "gap_population_scope": self.gap_population_scope,
+            "coverage": {
+                "is_complete": self.is_complete,
+                "attempted_count": len(self.attempted_statutes),
+                "succeeded_count": len(self.succeeded_statutes),
+                "failed_count": len(self.failed_statutes),
+                "attempted": list(self.attempted_statutes),
+                "succeeded": list(self.succeeded_statutes),
+                "failed": [f.as_jsonable() for f in self.failed_statutes],
+            },
             "by_producer_family": [list(row) for row in self.by_producer_family],
             "by_op_type": [list(row) for row in self.by_op_type],
             "by_target_unit_kind": [list(row) for row in self.by_target_unit_kind],
@@ -186,13 +263,21 @@ def _ranked(counter: Counter[str]) -> tuple[tuple[str, int], ...]:
 def build_census(
     rows: Sequence[ScopeGapRow],
     *,
-    statutes: Sequence[str] | None = None,
+    attempted: Sequence[str] | None = None,
+    failed: Sequence[StatuteCompileFailure] = (),
 ) -> ScopeGapCensus:
     """Group the gap rows into a deterministic census (PURE, no replay).
 
-    ``statutes`` records the input universe surveyed (so a statute that produced
-    zero gaps is still visible in the report); it defaults to the distinct
-    source statutes present in ``rows``.
+    ``rows`` MUST be the gaps of the SUCCEEDED statutes only — the gap counts this
+    census reports are declared to cover the ``succeeded`` subset (a failed statute
+    contributes zero rows here and is instead recorded in ``failed``).
+
+    ``attempted`` records the full requested universe (so a statute that produced
+    zero gaps is still visible); it defaults to the distinct source statutes in
+    ``rows`` unioned with the failed statute ids. ``failed`` carries the typed
+    per-statute compile failures. The ``succeeded`` partition is derived as
+    ``attempted`` minus the failed statute ids so the three partitions are always a
+    consistent split of the requested universe.
     """
     producer = Counter[str]()
     op_type = Counter[str]()
@@ -207,17 +292,26 @@ def build_census(
         statute[row.source_statute] += 1
         frontend_path[row.frontend_path] += 1
         shapes[row.recurrence_shape] += 1
-    if statutes is not None:
-        surveyed = tuple(sorted(set(statutes)))
+
+    failed_sorted = tuple(sorted(failed))
+    failed_ids = {f.statute_id for f in failed_sorted}
+    row_statutes = {row.source_statute for row in rows}
+    if attempted is not None:
+        attempted_set = set(attempted)
     else:
-        surveyed = tuple(sorted({row.source_statute for row in rows}))
+        attempted_set = row_statutes | failed_ids
+    attempted_sorted = tuple(sorted(attempted_set))
+    succeeded_sorted = tuple(sorted(attempted_set - failed_ids))
+
     top_shapes = tuple(
         sorted(shapes.items(), key=lambda kv: (-kv[1], kv[0]))[:TOP_SHAPE_LIMIT]
     )
     return ScopeGapCensus(
         finding_code=SCOPE_CONFIDENCE_TOTALITY_GAP_AT_OP_CODE,
         total_gaps=len(rows),
-        statutes=surveyed,
+        attempted_statutes=attempted_sorted,
+        succeeded_statutes=succeeded_sorted,
+        failed_statutes=failed_sorted,
         by_producer_family=_ranked(producer),
         by_op_type=_ranked(op_type),
         by_target_unit_kind=_ranked(unit_kind),
@@ -262,40 +356,48 @@ def collect_scope_gap_rows(
     statute_ids: Sequence[str],
     *,
     replay_mode: FiReplayMode = "legal_pit",
-) -> tuple[tuple[ScopeGapRow, ...], tuple[str, ...]]:
+) -> tuple[tuple[ScopeGapRow, ...], tuple[StatuteCompileFailure, ...]]:
     """Compile each FI statute and collect its LS-05 scope-gap rows (drives replay).
 
-    Returns ``(rows, errors)``: a per-statute compile failure is caught and
-    recorded in ``errors`` (the survey continues), so the census never crashes on
-    one bad input. The FI facade import is deferred so importing this module is
-    cheap (no corpus, no heavy frontend import at module load).
+    Returns ``(rows, failures)``. A per-statute compile failure is NOT swallowed to
+    success: it is turned into a typed :class:`StatuteCompileFailure` (a
+    production-visible fact the census carries in its ``failed`` partition) and that
+    statute contributes NO rows, so the gap counts stay honestly scoped to the
+    statutes that actually compiled. The survey continues across the remaining
+    statutes rather than aborting the whole run, but the failure is surfaced — the
+    caller (CLI) signals partial coverage. The FI facade import is deferred so
+    importing this module is cheap (no corpus, no heavy frontend import at load).
     """
     from lawvm.finland._compile import compile_fi_facade
 
     rows: list[ScopeGapRow] = []
-    errors: list[str] = []
+    failures: list[StatuteCompileFailure] = []
     for statute_id in statute_ids:
         try:
             facade = compile_fi_facade(statute_id, replay_mode=replay_mode)
-        except Exception as exc:  # noqa: BLE001 — read-only survey, surface not crash
-            errors.append(f"{statute_id}:{type(exc).__name__}:{exc}")
+        except Exception as exc:  # noqa: BLE001 — recorded as a typed StatuteCompileFailure below (fail-loud: surfaced, not swallowed)
+            failures.append(StatuteCompileFailure.from_exception(statute_id, exc))
             continue
         rows.extend(
             scope_gap_rows_from_findings(
                 facade.finding_ledger, source_statute=statute_id
             )
         )
-    return tuple(rows), tuple(errors)
+    return tuple(rows), tuple(failures)
 
 
 def census_for_statutes(
     statute_ids: Sequence[str],
     *,
     replay_mode: FiReplayMode = "legal_pit",
-) -> tuple[ScopeGapCensus, tuple[str, ...]]:
-    """Collect + build the census for a set of FI statutes (drives replay)."""
-    rows, errors = collect_scope_gap_rows(statute_ids, replay_mode=replay_mode)
-    return build_census(rows, statutes=statute_ids), errors
+) -> ScopeGapCensus:
+    """Collect + build the census for a set of FI statutes (drives replay).
+
+    The requested ``statute_ids`` are the ``attempted`` universe; any that fail to
+    compile land in the census's typed ``failed`` partition (not silently dropped).
+    """
+    rows, failures = collect_scope_gap_rows(statute_ids, replay_mode=replay_mode)
+    return build_census(rows, attempted=statute_ids, failed=failures)
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -327,15 +429,33 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = parser.parse_args(list(argv) if argv is not None else None)
 
     statutes = tuple(args.statutes) if args.statutes else DEFAULT_SAMPLE_STATUTES
-    census, errors = census_for_statutes(statutes, replay_mode=args.replay_mode)
+    census = census_for_statutes(statutes, replay_mode=args.replay_mode)
     payload = census.to_json()
     if args.out is not None:
         args.out.write_text(payload + "\n", encoding="utf-8")
-        print(f"wrote {census.total_gaps} gap(s) census -> {args.out}")
+        print(
+            f"wrote census of {census.total_gaps} gap(s) over "
+            f"{len(census.succeeded_statutes)}/{len(census.attempted_statutes)} "
+            f"compiled statute(s) -> {args.out}"
+        )
     else:
         print(payload)
-    for err in errors:
-        print(f"  ! {err}")
+    for failure in census.failed_statutes:
+        print(
+            f"  ! FAILED {failure.statute_id}: "
+            f"{failure.error_type}: {failure.message}"
+        )
+    if not census.is_complete:
+        # Fail-loud: a partial survey must NOT exit 0 as if it were complete
+        # coverage of the requested slice. The successfully-built census payload is
+        # still emitted above (the succeeded subset is honest); the non-zero exit is
+        # the non-silent signal that some requested statutes did not compile.
+        print(
+            f"PARTIAL COVERAGE: {len(census.failed_statutes)} of "
+            f"{len(census.attempted_statutes)} requested statute(s) failed to "
+            f"compile; gap census covers the succeeded subset only."
+        )
+        return 1
     return 0
 
 

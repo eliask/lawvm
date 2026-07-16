@@ -22,7 +22,9 @@ from lawvm.finland.ops import AmendmentOp, OpType, ResolvedOp
 from lawvm.tools.fi_scope_confidence_gap_census import (
     TOP_SHAPE_LIMIT,
     RecurrenceShape,
+    ScopeGapCensus,
     ScopeGapRow,
+    StatuteCompileFailure,
     build_census,
 )
 
@@ -167,3 +169,105 @@ def test_census_matches_committed_golden() -> None:
     census = build_census(_synthetic_rows())
     golden = json.loads(_GOLDEN.read_text(encoding="utf-8"))
     assert census.as_jsonable() == golden
+
+
+# ---------------------------------------------------------------------------
+# Census ≠ coverage — the fail-loud honesty partitions (T4a)
+# ---------------------------------------------------------------------------
+
+
+def test_all_succeeded_census_is_complete() -> None:
+    """With no failures the census is complete and succeeded == attempted."""
+    census = build_census(_synthetic_rows())
+    assert census.is_complete is True
+    assert census.failed_statutes == ()
+    # attempted defaults to the distinct source statutes of the rows.
+    assert set(census.attempted_statutes) == {"1990/1295", "2009/953"}
+    assert census.succeeded_statutes == census.attempted_statutes
+    assert census.gap_population_scope == "succeeded_only"
+
+
+def test_failed_statute_lands_in_failed_partition_and_does_not_inflate_coverage() -> None:
+    """A failed statute is surfaced in ``failed`` and NOT counted as surveyed.
+
+    This is the reliance-critical guarantee: a compilation failure must not be
+    swallowed into a success that makes a partial survey look like coverage. The
+    failed statute:
+      * appears in ``attempted`` (it was requested),
+      * does NOT appear in ``succeeded`` (the gap-count universe),
+      * appears as a typed :class:`StatuteCompileFailure` in ``failed``,
+      * flips ``is_complete`` to false, and
+      * contributes ZERO gaps (total_gaps reflects the succeeded subset only).
+    """
+    rows = _synthetic_rows()  # gaps only from statutes that compiled
+    failure = StatuteCompileFailure(
+        statute_id="2015/1480",
+        error_type="CorpusLookupError",
+        message="artifact not found",
+    )
+    census = build_census(
+        rows,
+        attempted=("1990/1295", "2009/953", "2015/1480"),
+        failed=(failure,),
+    )
+    assert census.is_complete is False
+    assert census.attempted_statutes == ("1990/1295", "2009/953", "2015/1480")
+    # The failed statute is excluded from the surveyed (succeeded) universe.
+    assert census.succeeded_statutes == ("1990/1295", "2009/953")
+    assert "2015/1480" not in census.succeeded_statutes
+    assert census.failed_statutes == (failure,)
+    # The failed statute contributed no gaps: total is the succeeded population.
+    assert census.total_gaps == len(rows)
+    # And the JSON payload makes the split explicit and consumable.
+    payload = census.as_jsonable()
+    assert payload["gap_population_scope"] == "succeeded_only"
+    coverage = payload["coverage"]
+    assert coverage["is_complete"] is False
+    assert coverage["attempted_count"] == 3
+    assert coverage["succeeded_count"] == 2
+    assert coverage["failed_count"] == 1
+    assert coverage["failed"] == [
+        {
+            "statute_id": "2015/1480",
+            "error_type": "CorpusLookupError",
+            "message": "artifact not found",
+        }
+    ]
+    assert "2015/1480" not in coverage["succeeded"]
+
+
+def test_zero_gap_succeeded_statute_is_visible_and_complete() -> None:
+    """A statute that compiled with zero gaps stays in ``succeeded`` (complete)."""
+    census = build_census(
+        (),
+        attempted=("1990/1295",),
+        failed=(),
+    )
+    assert census.total_gaps == 0
+    assert census.is_complete is True
+    assert census.attempted_statutes == ("1990/1295",)
+    assert census.succeeded_statutes == ("1990/1295",)
+    assert census.failed_statutes == ()
+
+
+def test_failures_are_sorted_deterministically() -> None:
+    """The failed partition is a deterministic sorted tuple (byte-stable output)."""
+    f_b = StatuteCompileFailure("2009/953", "ValueError", "b")
+    f_a = StatuteCompileFailure("1990/1295", "KeyError", "a")
+    census = build_census(
+        (),
+        attempted=("1990/1295", "2009/953"),
+        failed=(f_b, f_a),
+    )
+    assert census.failed_statutes == (f_a, f_b)
+    assert isinstance(census, ScopeGapCensus)
+
+
+def test_statute_compile_failure_from_exception() -> None:
+    """``from_exception`` captures the typed error name + message, not a blob."""
+    failure = StatuteCompileFailure.from_exception(
+        "1990/1295", ValueError("boom")
+    )
+    assert failure.statute_id == "1990/1295"
+    assert failure.error_type == "ValueError"
+    assert failure.message == "boom"
