@@ -1,22 +1,8 @@
 """Promotion-chain integrity gates (audit-registry CHAIN-/PROMOTE- families, §0).
 
-§0 promotion-chain principle: a node earns the right to mutate replay only by
-climbing source witness -> candidate claim -> execution-authorization ->
-dry-run/replay proof -> agreement row; never by accumulation.
-
-These tests pin the genuinely-checkable parts of the four rows:
-
-* PROMOTE-02 (authorization scope-match) — the concrete strict-blocking gate:
-  an authorization gates EXACTLY the op whose derived identity (rule_id = op_id)
-  it was minted for. The deeper identity-binding (input_node_ids / policy_id /
-  candidate_set_hash) is the NAMED, bounded residual (asserted reported, not
-  silently matched).
-* CHAIN-02 (monotonicity) — no materialized link present with an absent
-  materialized predecessor (authority by accumulation).
-* CHAIN-01 (completeness) — every materialized link present; unmaterialized
-  links named, not assumed.
-* PROMOTE-01 (retraction down-chain) — immediate downstream link reopened
-  (one-hop arm); multi-hop sub-chain named as residual.
+The registered test module also imports the content-addressed carrier cases.
+The legacy apply-chain checks remain unchanged; the new carriers are not wired
+into replay/apply.
 """
 
 from __future__ import annotations
@@ -46,15 +32,13 @@ from lawvm.finland.apply_promotion_chain import (
     gate_downchain_retraction,
     gate_promotion_chain_links,
 )
-
-
-# ---------------------------------------------------------------------------
-# Fixtures
-# ---------------------------------------------------------------------------
+from promotion_chain_carrier_cases_core import *  # noqa: F401,F403
+from promotion_chain_carrier_cases_negative import *  # noqa: F401,F403
 
 
 def _op_authorization(*, rule_id: str) -> ExecutionAuthorization:
     """An apply-path-shaped authorization bound to ``rule_id`` (= op_id)."""
+
     return ExecutionAuthorization(
         executable=True,
         replay_authorized=True,
@@ -91,11 +75,6 @@ def _rop(*, op_id: str, target_address: LegalAddress | None = None) -> Any:
     )
 
 
-# ---------------------------------------------------------------------------
-# PROMOTE-02 — authorization scope-match (the concrete deliverable)
-# ---------------------------------------------------------------------------
-
-
 def test_promote02_matched_authorization_passes() -> None:
     rop = _rop(op_id="op_match", target_address=LegalAddress(path=(("section", "1"),)))
     auth = _op_authorization(rule_id="op_match")
@@ -108,8 +87,9 @@ def test_promote02_matched_authorization_passes() -> None:
 
 def test_promote02_mismatched_authorization_blocks_under_strict() -> None:
     """An authorization minted for op A reused to gate op B is smuggled authority."""
+
     rop = _rop(op_id="op_B", target_address=LegalAddress(path=(("section", "1"),)))
-    smuggled = _op_authorization(rule_id="op_A")  # minted for a DIFFERENT op
+    smuggled = _op_authorization(rule_id="op_A")
     findings: list[Finding] = []
     gate_authorization_scope_match(
         authorization=smuggled,
@@ -119,16 +99,14 @@ def test_promote02_mismatched_authorization_blocks_under_strict() -> None:
         findings_out=findings,
     )
     hits = [
-        f
-        for f in findings
-        if f.kind == AUTHORIZATION_IDENTITY_MISMATCH_CODE and f.blocking
+        finding
+        for finding in findings
+        if finding.kind == AUTHORIZATION_IDENTITY_MISMATCH_CODE and finding.blocking
     ]
     assert hits, "a mismatched authorization did not block under strict (PROMOTE-02)"
     detail = hits[0].detail
     assert detail["bound_rule_id"] == "op_A"
     assert detail["derived_rule_id"] == "op_B"
-    # The deeper identity binding is the NAMED, bounded residual — reported, not
-    # silently treated as matching.
     assert (
         tuple(detail["unbound_identity_components"])
         == PROMOTE02_UNBOUND_IDENTITY_COMPONENTS
@@ -164,22 +142,14 @@ def test_promote02_permissive_profile_does_not_block() -> None:
 
 
 def test_promote02_derived_identity_surfaces_op_side_residual_carriers() -> None:
-    """The op-side identity components that EXIST are surfaced (named residual)."""
     rop = _rop(
         op_id="op_id_carriers",
         target_address=LegalAddress(path=(("section", "5"), ("subsection", "2"))),
     )
     derived = derive_op_identity_for_authorization(rop)
     assert derived.rule_id == "op_id_carriers"
-    # input_node_ids are derived from the resolved target address path — these
-    # EXIST op-side but are NOT bound on the authorization (the residual).
     assert derived.input_node_ids == ("section:5", "subsection:2")
     assert derived.action_family
-
-
-# ---------------------------------------------------------------------------
-# CHAIN-02 — monotonicity (never by accumulation)
-# ---------------------------------------------------------------------------
 
 
 def _links(
@@ -202,8 +172,7 @@ def _links(
 
 
 def test_chain02_authority_by_accumulation_blocks() -> None:
-    """execution-authorization present with an absent candidate-claim predecessor."""
-    links = _links(candidate_claim=False)  # auth present, predecessor absent
+    links = _links(candidate_claim=False)
     findings: list[Finding] = []
     gate_promotion_chain_links(
         links=links,
@@ -212,9 +181,11 @@ def test_chain02_authority_by_accumulation_blocks() -> None:
         source_statute="12/2015",
         findings_out=findings,
     )
-    accum = [f for f in findings if f.kind == AUTHORITY_BY_ACCUMULATION_CODE]
-    assert accum, "a link reached without its predecessor did not block (CHAIN-02)"
-    assert "execution_authorization" in accum[0].detail["accumulation_links"]
+    accumulation = [
+        finding for finding in findings if finding.kind == AUTHORITY_BY_ACCUMULATION_CODE
+    ]
+    assert accumulation, "a link reached without its predecessor did not block (CHAIN-02)"
+    assert "execution_authorization" in accumulation[0].detail["accumulation_links"]
 
 
 def test_chain02_full_chain_is_monotone() -> None:
@@ -224,17 +195,9 @@ def test_chain02_full_chain_is_monotone() -> None:
 
 
 def test_chain02_unmaterialized_predecessor_is_transparent() -> None:
-    """An UNMATERIALIZED predecessor does not gate its successor (named residual)."""
-    # candidate_claim is unmaterialized; execution_authorization present with
-    # source_witness present — no accumulation break across the unmaterialized gap.
     links = _links(candidate_claim=False, unmaterialized=("candidate_claim",))
     verdict = check_promotion_chain(links)
     assert verdict.monotone, "an unmaterialized predecessor wrongly broke monotonicity"
-
-
-# ---------------------------------------------------------------------------
-# CHAIN-01 — completeness (over materialized links)
-# ---------------------------------------------------------------------------
 
 
 def test_chain01_missing_materialized_link_blocks() -> None:
@@ -247,14 +210,14 @@ def test_chain01_missing_materialized_link_blocks() -> None:
         source_statute="12/2015",
         findings_out=findings,
     )
-    incomplete = [f for f in findings if f.kind == PROMOTION_CHAIN_INCOMPLETE_CODE]
+    incomplete = [
+        finding for finding in findings if finding.kind == PROMOTION_CHAIN_INCOMPLETE_CODE
+    ]
     assert incomplete, "a missing materialized link did not block (CHAIN-01)"
     assert "execution_authorization" in incomplete[0].detail["missing_links"]
 
 
 def test_chain01_unmaterialized_links_excluded_and_named() -> None:
-    """Completeness ignores unmaterialized links but NAMES them (bounded PART)."""
-    # Only source_witness + execution_authorization are materialized today.
     links = _links(
         candidate_claim=False,
         dry_run_proof=False,
@@ -268,7 +231,6 @@ def test_chain01_unmaterialized_links_excluded_and_named() -> None:
         "dry_run_proof",
         "agreement_row",
     }
-    # The materialized links are exactly the two carried today.
     assert links.materialized_links() == ("source_witness", "execution_authorization")
 
 
@@ -282,26 +244,24 @@ def test_chain01_link_order_is_the_section0_chain() -> None:
     )
 
 
-# ---------------------------------------------------------------------------
-# PROMOTE-01 — retraction propagates down-chain (one-hop arm + named residual)
-# ---------------------------------------------------------------------------
-
-
 def test_promote01_unreopened_downstream_blocks() -> None:
     findings: list[Finding] = []
     verdict = gate_downchain_retraction(
         retracted_link="execution_authorization",
         downstream_links=("dry_run_proof", "agreement_row"),
-        reopened_links=frozenset({"dry_run_proof"}),  # agreement_row left standing
+        reopened_links=frozenset({"dry_run_proof"}),
         is_strict=True,
         source_statute="12/2015",
         op_id="op_retract",
         findings_out=findings,
     )
-    hits = [f for f in findings if f.kind == STALE_DOWNSTREAM_AFTER_RETRACTION_CODE]
+    hits = [
+        finding
+        for finding in findings
+        if finding.kind == STALE_DOWNSTREAM_AFTER_RETRACTION_CODE
+    ]
     assert hits, "a downstream link standing on a retracted predecessor did not block"
     assert "agreement_row" in hits[0].detail["stale_downstream"]
-    # The multi-hop sub-chain depth is the NAMED, bounded residual.
     assert hits[0].detail["multi_hop_residual"] == PROMOTE01_MULTI_HOP_RESIDUAL
     assert not verdict.immediate_consumers_reopened
 
@@ -329,11 +289,6 @@ def test_promote01_check_reports_multi_hop_residual_directly() -> None:
     )
     assert not verdict.immediate_consumers_reopened
     assert verdict.multi_hop_residual == PROMOTE01_MULTI_HOP_RESIDUAL
-
-
-# ---------------------------------------------------------------------------
-# Registry consistency for the new finding kinds
-# ---------------------------------------------------------------------------
 
 
 def test_new_finding_kinds_are_registered_blocking() -> None:

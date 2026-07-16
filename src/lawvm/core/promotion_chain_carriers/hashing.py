@@ -1,0 +1,179 @@
+"""Canonical JSON and content-address helpers for promotion-chain carriers."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+from enum import StrEnum
+from collections.abc import Mapping, Sequence
+from typing import TypeAlias
+
+JsonScalar: TypeAlias = str | int | bool | None
+JsonValue: TypeAlias = JsonScalar | Sequence["JsonValue"] | Mapping[str, "JsonValue"]
+
+_HASH_RE = re.compile(r"^sha256:[0-9a-f]{64}$")
+
+SCHEMA_CANDIDATE_CLAIM = "lawvm.candidate_claim.v1"
+SCHEMA_AUTHORIZATION_ASSESSMENT = "lawvm.authorization_assessment.v1"
+SCHEMA_DRY_RUN_TRANSITION_PROOF = "lawvm.dry_run_transition_proof.v1"
+SCHEMA_ADJUDICATION_DECISION = "lawvm.adjudication_decision.v1"
+SCHEMA_PROMOTION_DOSSIER = "lawvm.promotion_dossier.v1"
+SCHEMA_EXECUTION_PERMIT = "lawvm.execution_permit.v1"
+SCHEMA_PERMIT_MINT_RESULT = "lawvm.permit_mint_result.v1"
+SCHEMA_PERMIT_MINT_REJECTION = "lawvm.permit_mint_rejection.v1"
+SCHEMA_PROMOTION_RESIDUAL = "lawvm.promotion_residual.v1"
+
+_DOMAIN_CANDIDATE_CLAIM = "promotion_candidate_claim"
+_DOMAIN_AUTHORIZATION_ASSESSMENT = "promotion_authorization_assessment"
+_DOMAIN_DRY_RUN_TRANSITION_PROOF = "promotion_dry_run_transition_proof"
+_DOMAIN_ADJUDICATION_DECISION = "promotion_adjudication_decision"
+_DOMAIN_PROMOTION_DOSSIER = "promotion_dossier"
+_DOMAIN_EXECUTION_PERMIT = "promotion_execution_permit"
+_DOMAIN_PERMIT_MINT_RESULT = "promotion_permit_mint_result"
+_DOMAIN_PERMIT_MINT_REJECTION = "promotion_permit_mint_rejection"
+_DOMAIN_PROMOTION_RESIDUAL = "promotion_residual"
+_DOMAIN_MUTATION_REGION = "promotion_mutation_region"
+_DOMAIN_OPERATION_MATERIALITY = "promotion_operation_materiality"
+_DOMAIN_PREDICTED_RECEIPT_SET = "promotion_predicted_receipt_set"
+
+
+class CanonicalJsonError(ValueError):
+    """A value cannot be encoded by the promotion-chain canonical JSON profile."""
+
+
+def _reject_non_canonical(value: object, path: str = "<root>") -> None:
+    """Reject values whose JSON encoding is ambiguous or non-portable."""
+
+    if value is None or isinstance(value, (str, bool)):
+        return
+    if isinstance(value, float):
+        raise CanonicalJsonError(
+            f"float is forbidden in canonical JSON at {path}; use an integer or string"
+        )
+    if isinstance(value, int):
+        return
+    if isinstance(value, Mapping):
+        for key, inner in value.items():
+            if not isinstance(key, str):
+                raise CanonicalJsonError(
+                    f"canonical JSON mapping key at {path} must be a string, "
+                    f"got {type(key).__name__}"
+                )
+            _reject_non_canonical(inner, f"{path}.{key}")
+        return
+    if isinstance(value, list | tuple):
+        for index, inner in enumerate(value):
+            _reject_non_canonical(inner, f"{path}[{index}]")
+        return
+    raise CanonicalJsonError(
+        f"value of type {type(value).__name__} is not canonical JSON at {path}"
+    )
+
+
+def canonical_json_bytes(value: JsonValue) -> bytes:
+    """Return deterministic ``lawvm.canonical_json.v1`` UTF-8 bytes.
+
+    The profile is deliberately identical to the substrate and certificate
+    canonicalization spine: ASCII escapes, sorted object keys, compact
+    separators, and no floating-point/set/bytes values.
+    """
+
+    _reject_non_canonical(value)
+    return json.dumps(
+        value,
+        ensure_ascii=True,
+        sort_keys=True,
+        separators=(",", ":"),
+    ).encode("utf-8")
+
+
+def canonical_json_hash(value: JsonValue) -> str:
+    """Return ``sha256:...`` over :func:`canonical_json_bytes`."""
+
+    return "sha256:" + hashlib.sha256(canonical_json_bytes(value)).hexdigest()
+
+
+def content_address(domain: str, value: JsonValue) -> str:
+    """Return a domain-separated content address for one canonical JSON value."""
+
+    normalized_domain = str(domain or "").strip()
+    if not normalized_domain:
+        raise ValueError("content-address domain is required")
+    if "\x00" in normalized_domain:
+        raise ValueError("content-address domain cannot contain NUL")
+    digest = hashlib.sha256()
+    digest.update(b"lawvm:" + normalized_domain.encode("utf-8") + b"\x00")
+    digest.update(canonical_json_bytes(value))
+    return "sha256:" + digest.hexdigest()
+
+
+def is_content_hash(value: str) -> bool:
+    """Return whether ``value`` is a canonical lower-case SHA-256 identifier."""
+
+    return bool(_HASH_RE.fullmatch(str(value or "")))
+
+
+def _normalize_required(value: str, field_name: str) -> str:
+    normalized = str(value or "").strip()
+    if not normalized:
+        raise ValueError(f"{field_name} is required")
+    return normalized
+
+
+def _normalize_optional(value: str) -> str:
+    return str(value or "").strip()
+
+
+def _require_hash(value: str, field_name: str) -> str:
+    normalized = _normalize_required(value, field_name)
+    if not is_content_hash(normalized):
+        raise ValueError(f"{field_name} must be a sha256:<64-lower-hex> content hash")
+    return normalized
+
+
+def _normalize_ordered(values: Sequence[str], field_name: str) -> tuple[str, ...]:
+    normalized: list[str] = []
+    for index, value in enumerate(values):
+        item = _normalize_required(str(value), f"{field_name}[{index}]")
+        normalized.append(item)
+    return tuple(normalized)
+
+
+def _normalize_set(values: Sequence[str], field_name: str) -> tuple[str, ...]:
+    normalized = _normalize_ordered(values, field_name)
+    return tuple(sorted(set(normalized)))
+
+
+def _normalize_hash_set(values: Sequence[str], field_name: str) -> tuple[str, ...]:
+    normalized = tuple(
+        _require_hash(str(value), f"{field_name}[{index}]")
+        for index, value in enumerate(values)
+    )
+    return tuple(sorted(set(normalized)))
+
+
+def _normalize_address(
+    value: Sequence[tuple[str, str]],
+) -> tuple[tuple[str, str], ...]:
+    if not value:
+        raise ValueError("target_address must contain at least one typed level")
+    normalized: list[tuple[str, str]] = []
+    for index, pair in enumerate(value):
+        if not isinstance(pair, tuple) or len(pair) != 2:
+            raise TypeError(
+                f"target_address[{index}] must be a (kind, label) tuple"
+            )
+        kind = _normalize_required(pair[0], f"target_address[{index}].kind")
+        label = _normalize_required(pair[1], f"target_address[{index}].label")
+        normalized.append((kind, label))
+    return tuple(normalized)
+
+
+def _require_enum(value: object, enum_type: type[StrEnum], field_name: str) -> None:
+    if not isinstance(value, enum_type):
+        raise TypeError(f"{field_name} must be {enum_type.__name__}")
+
+
+def _enum_values(values: Sequence[StrEnum]) -> list[str]:
+    return [value.value for value in values]

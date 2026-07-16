@@ -1,0 +1,230 @@
+"""Closed vocabularies and support records for promotion-chain carriers."""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from dataclasses import dataclass, field
+from enum import StrEnum
+
+from .hashing import (
+    JsonValue,
+    SCHEMA_PROMOTION_RESIDUAL,
+    _DOMAIN_PROMOTION_RESIDUAL,
+    _normalize_optional,
+    _normalize_required,
+    _require_enum,
+    _require_hash,
+    content_address,
+)
+
+class PayloadMaterialityKind(StrEnum):
+    PAYLOAD = "payload"
+    NO_PAYLOAD = "no_payload"
+    TOMBSTONE = "tombstone"
+
+
+class AssessmentStatus(StrEnum):
+    ELIGIBLE_FOR_DRY_RUN = "eligible_for_dry_run"
+    BLOCKED = "blocked"
+    UNRESOLVED = "unresolved"
+
+
+class DryRunStatus(StrEnum):
+    PROVED = "proved"
+    FAILED = "failed"
+    UNRESOLVED = "unresolved"
+
+
+class ProofCheckStatus(StrEnum):
+    CLEAN = "clean"
+    BLOCKED = "blocked"
+    UNRESOLVED = "unresolved"
+
+
+class DeterminismStatus(StrEnum):
+    PROVED = "proved"
+    FAILED = "failed"
+    UNRESOLVED = "unresolved"
+
+
+class AdjudicationStatus(StrEnum):
+    SOURCE_PROOF_SUFFICIENT = "source_proof_sufficient"
+    AGREEMENT_CONFIRMED = "agreement_confirmed"
+    ORACLE_SUSPECT = "oracle_suspect"
+    MANUAL_CLAIM_VALIDATED = "manual_claim_validated"
+    MANUAL_FRONTIER = "manual_frontier"
+    NON_COMMENSURABLE = "non_commensurable"
+    REJECTED = "rejected"
+    UNRESOLVED = "unresolved"
+
+
+class DependencyStatus(StrEnum):
+    ACTIVE = "active"
+    RETRACTED = "retracted"
+    SUPERSEDED = "superseded"
+
+
+class PermitStatus(StrEnum):
+    VALID = "valid"
+    CONSUMED = "consumed"
+    REVOKED = "revoked"
+    EXPIRED = "expired"
+    INVALID = "invalid"
+
+
+class PermitConsumptionSemantics(StrEnum):
+    SINGLE_USE = "single_use"
+    MULTI_USE = "multi_use"
+
+
+class PermitMintStatus(StrEnum):
+    MINTED = "minted"
+    REJECTED = "rejected"
+
+
+class PermitMintRejectionCode(StrEnum):
+    MISSING_CARRIER = "missing_carrier"
+    CARRIER_HASH_MISMATCH = "carrier_hash_mismatch"
+    CARRIER_BINDING_MISMATCH = "carrier_binding_mismatch"
+    BLOCKING_RESIDUAL = "blocking_residual"
+    ASSESSMENT_NOT_ELIGIBLE = "assessment_not_eligible"
+    DRY_RUN_NOT_PROVED = "dry_run_not_proved"
+    DRY_RUN_CHECK_NOT_CLEAN = "dry_run_check_not_clean"
+    DETERMINISM_NOT_PROVED = "determinism_not_proved"
+    ADJUDICATION_REJECTED = "adjudication_rejected"
+    ADJUDICATION_NOT_ALLOWED = "adjudication_not_allowed"
+    RETRACTED_DEPENDENCY = "retracted_dependency"
+    SUPERSEDED_DEPENDENCY = "superseded_dependency"
+
+
+_DEFAULT_ALLOWED_ADJUDICATION_STATUSES: tuple[AdjudicationStatus, ...] = (
+    AdjudicationStatus.AGREEMENT_CONFIRMED,
+    AdjudicationStatus.MANUAL_CLAIM_VALIDATED,
+    AdjudicationStatus.ORACLE_SUSPECT,
+    AdjudicationStatus.SOURCE_PROOF_SUFFICIENT,
+)
+
+
+@dataclass(frozen=True, slots=True)
+class EffectiveTimeScope:
+    """The exact effective/recorded-time scope bound into claim and permit identity."""
+
+    valid_from: str
+    valid_to: str = ""
+    recorded_at: str = ""
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "valid_from", _normalize_required(self.valid_from, "valid_from"))
+        object.__setattr__(self, "valid_to", _normalize_optional(self.valid_to))
+        object.__setattr__(self, "recorded_at", _normalize_optional(self.recorded_at))
+
+    def to_canonical_dict(self) -> dict[str, JsonValue]:
+        return {
+            "valid_from": self.valid_from,
+            "valid_to": self.valid_to,
+            "recorded_at": self.recorded_at,
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class DependencyHead:
+    """One dependency/retraction-ledger head committed by a dossier and permit."""
+
+    dependency_id: str
+    head_hash: str
+    dependency_status: DependencyStatus = DependencyStatus.ACTIVE
+    superseded_by_head: str = ""
+
+    def __post_init__(self) -> None:
+        _require_enum(
+            self.dependency_status,
+            DependencyStatus,
+            "dependency_status",
+        )
+        object.__setattr__(
+            self,
+            "dependency_id",
+            _normalize_required(self.dependency_id, "dependency_id"),
+        )
+        object.__setattr__(self, "head_hash", _require_hash(self.head_hash, "head_hash"))
+        superseded = _normalize_optional(self.superseded_by_head)
+        if superseded:
+            superseded = _require_hash(superseded, "superseded_by_head")
+        if self.dependency_status is DependencyStatus.SUPERSEDED and not superseded:
+            raise ValueError("superseded dependency must name superseded_by_head")
+        if self.dependency_status is not DependencyStatus.SUPERSEDED and superseded:
+            raise ValueError("superseded_by_head is only valid for a superseded dependency")
+        object.__setattr__(self, "superseded_by_head", superseded)
+
+    @property
+    def status(self) -> DependencyStatus:
+        """Compatibility view; the wire field is namespaced dependency_status."""
+
+        return self.dependency_status
+
+    def to_canonical_dict(self) -> dict[str, JsonValue]:
+        return {
+            "dependency_id": self.dependency_id,
+            "head_hash": self.head_hash,
+            "dependency_status": self.dependency_status.value,
+            "superseded_by_head": self.superseded_by_head,
+        }
+
+
+def _normalize_dependencies(
+    dependencies: Sequence[DependencyHead],
+    field_name: str,
+) -> tuple[DependencyHead, ...]:
+    for index, dependency in enumerate(dependencies):
+        if not isinstance(dependency, DependencyHead):
+            raise TypeError(f"{field_name}[{index}] must be DependencyHead")
+    ordered = tuple(sorted(dependencies, key=lambda item: item.dependency_id))
+    ids = [item.dependency_id for item in ordered]
+    if len(ids) != len(set(ids)):
+        raise ValueError(f"{field_name} contains duplicate dependency_id values")
+    return ordered
+
+
+@dataclass(frozen=True, slots=True)
+class PromotionResidual:
+    """One immutable residual committed by the promotion dossier."""
+
+    code: str
+    blocking: bool
+    open: bool = True
+    subject_id: str = ""
+    detail_hash: str = ""
+    residual_id: str = field(init=False)
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "code", _normalize_required(self.code, "code"))
+        object.__setattr__(self, "subject_id", _normalize_optional(self.subject_id))
+        detail_hash = _normalize_optional(self.detail_hash)
+        if detail_hash:
+            detail_hash = _require_hash(detail_hash, "detail_hash")
+        object.__setattr__(self, "detail_hash", detail_hash)
+        object.__setattr__(
+            self,
+            "residual_id",
+            content_address(_DOMAIN_PROMOTION_RESIDUAL, self._identity_body()),
+        )
+
+    @property
+    def is_open_blocking(self) -> bool:
+        return bool(self.blocking and self.open)
+
+    def _identity_body(self) -> dict[str, JsonValue]:
+        return {
+            "schema": SCHEMA_PROMOTION_RESIDUAL,
+            "code": self.code,
+            "blocking": bool(self.blocking),
+            "open": bool(self.open),
+            "subject_id": self.subject_id,
+            "detail_hash": self.detail_hash,
+        }
+
+    def recompute_id(self) -> str:
+        return content_address(_DOMAIN_PROMOTION_RESIDUAL, self._identity_body())
+
+    def to_canonical_dict(self) -> dict[str, JsonValue]:
+        return {**self._identity_body(), "residual_id": self.residual_id}
