@@ -379,6 +379,39 @@ def test_construction_expression_id_anchors_without_span() -> None:
     assert same_a != other    # different construction id → distinct
 
 
+def test_merge_key_absent_manifestation_does_not_collapse_span_rows() -> None:
+    """Missing source manifestation → a byte span must NOT merge distinct rows.
+
+    A byte span is only meaningful RELATIVE to a known manifestation. With an
+    absent/empty ``source_artifact_id`` the key must not treat empty==empty as a
+    match; it falls back to the per-row ordinal so manifestation-less rows stay
+    distinct (T12 defect 1).
+    """
+    a = surface_occurrence_id(
+        work_id="w", source_artifact_id=None, source_locator="section:1",
+        source_span_byte_offset=100, source_span_byte_len=10,
+        surface_text="x", fallback_ordinal=0,
+    )
+    b = surface_occurrence_id(
+        work_id="w", source_artifact_id="", source_locator="section:1",
+        source_span_byte_offset=100, source_span_byte_len=10,
+        surface_text="x", fallback_ordinal=1,
+    )
+    assert a != b  # no manifestation → span cannot merge; ordinal keeps distinct
+    # Sanity: WITH a known manifestation the identical span DOES merge.
+    m0 = surface_occurrence_id(
+        work_id="w", source_artifact_id="art1", source_locator="section:1",
+        source_span_byte_offset=100, source_span_byte_len=10,
+        surface_text="x", fallback_ordinal=0,
+    )
+    m1 = surface_occurrence_id(
+        work_id="w", source_artifact_id="art1", source_locator="section:1",
+        source_span_byte_offset=100, source_span_byte_len=10,
+        surface_text="x", fallback_ordinal=1,
+    )
+    assert m0 == m1  # known manifestation + same span → one occurrence
+
+
 # ── Sol §C: range / coordination as DISTINCT typed facts ───────────────────
 
 
@@ -475,6 +508,46 @@ def test_member_time_window_preserved_in_resolution_set() -> None:
     windowed = next(m for m in rs["members"] if m["target_locator"] == "section:69c")
     assert windowed["valid_at_start"] == "2015-01-01"
     assert windowed["valid_at_end"] == "2018-12-31"
+
+
+def test_same_target_members_under_distinct_time_branch_status_preserved() -> None:
+    """Same-target members differing only in time/branch/status are NOT collapsed.
+
+    Member dedup must key on the SEMANTIC discriminators, not just
+    (target_work_id, target_locator). Four members share the same target but
+    differ by time window, amendment branch, and resolution status — all four
+    must survive (T12 defect 2), while a true full duplicate is deduped.
+    """
+    rows = [
+        # Baseline member.
+        _mkrow(interlink_id="m1", target_locator="section:28",
+               source_span_byte_offset=700, source_span_byte_len=14),
+        # Same target, distinct TIME window.
+        _mkrow(interlink_id="m2", target_locator="section:28",
+               source_span_byte_offset=700, source_span_byte_len=14,
+               valid_at_start="2015-01-01", valid_at_end="2018-12-31"),
+        # Same target, distinct amendment BRANCH.
+        _mkrow(interlink_id="m3", target_locator="section:28",
+               source_span_byte_offset=700, source_span_byte_len=14,
+               detail_json=json.dumps({"branch": "he-99-2016"})),
+        # Same target, distinct resolution STATUS.
+        _mkrow(interlink_id="m4", target_locator="section:28",
+               source_span_byte_offset=700, source_span_byte_len=14,
+               resolution_status="uncertain"),
+        # A TRUE duplicate of the baseline (all discriminators coincide) → deduped.
+        _mkrow(interlink_id="m5", target_locator="section:28",
+               source_span_byte_offset=700, source_span_byte_len=14),
+    ]
+    placed = place_lawvm_interlinks(rows, statute_id="2004/301", segments_by_date={})
+    rs = json.loads(json.loads(placed[0].detail_json)["resolution_set_json"])
+    members = rs["members"]
+    # Baseline + time + branch + status = 4 distinct; the true duplicate collapses.
+    assert len(members) == 4
+    assert all(m["target_locator"] == "section:28" for m in members)
+    # Each discriminator is represented exactly once.
+    assert any(m.get("valid_at_start") == "2015-01-01" for m in members)
+    assert any(m.get("branch") == "he-99-2016" for m in members)
+    assert any(m.get("member_status") == "uncertain" for m in members)
 
 
 def test_historical_absence_places_only_on_dates_where_surface_present() -> None:

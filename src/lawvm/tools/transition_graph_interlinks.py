@@ -1257,28 +1257,42 @@ def surface_occurrence_id(
 ) -> str:
     """Stable id for one written reference occurrence (Sol §C merge key).
 
-    Two extraction rows are merged into ONE export-side ``ReferenceExpression``
-    ONLY when they share the SAME occurrence: canonical source manifestation
-    (``source_artifact_id``) + ``source_locator`` + the EXACT source span
-    (``span_offset:span_len``) + construction-expression identity
-    (``construction_expression_id``). The merge is NEVER by normalized
-    ``surface_text`` alone — a source span uniquely identifies a physical
-    occurrence on a manifestation, so ``surface_text`` is deliberately excluded
-    from the key (kept in the signature only for caller back-compat). This is a
-    correction to the earlier grammar9 key, which folded normalized surface text
-    into the hash.
+    Two extraction rows merge into ONE export-side ``ReferenceExpression`` only
+    when they denote the SAME occurrence, established by ONE of two honest
+    anchors: (a) a KNOWN canonical source manifestation (``source_artifact_id``)
+    plus ``source_locator`` plus the EXACT source span (``span_offset:span_len``)
+    — a byte span is a physical position that is only meaningful RELATIVE to a
+    manifestation, so it may anchor a merge only when the manifestation is known;
+    or (b) an extraction-supplied ``construction_expression_id``, a
+    manifestation-independent identity the extractor minted to assert
+    same-construction (an honest merge without a byte span). The merge is NEVER
+    by normalized ``surface_text`` alone (``surface_text`` is kept in the
+    signature only for caller back-compat) — a correction to the earlier
+    grammar9 key, which folded normalized surface text into the hash.
 
-    Anchor precedence (fail-closed): an EXACT byte span anchors the occurrence;
-    absent a span, an extraction-supplied ``construction_expression_id`` anchors
-    it (honest same-construction merge without a byte span); absent both, the
-    per-row extraction ``fallback_ordinal`` keeps distinct span-less rows apart
-    (no merge — never by surface text).
+    Anchor precedence (fail-closed): a manifestation-anchored EXACT byte span
+    anchors the occurrence; else an ``construction_expression_id`` anchors it;
+    else the per-row extraction ``fallback_ordinal`` keeps distinct rows apart
+    (no merge). Crucially, an ABSENT/empty ``source_artifact_id`` must NOT let a
+    manifestation-less byte span collapse distinct rows: with no known
+    manifestation, ``empty == empty`` is not a shared physical occurrence, so we
+    fall back to the per-row ordinal exactly as the no-span path does.
     """
-    if source_span_byte_offset is not None and source_span_byte_len is not None:
+    manifestation = (source_artifact_id or "").strip()
+    if (
+        manifestation
+        and source_span_byte_offset is not None
+        and source_span_byte_len is not None
+    ):
+        # A byte span is a physical position on a manifestation; it may anchor a
+        # merge ONLY when that manifestation (source_artifact_id) is known.
         anchor = f"span:{source_span_byte_offset}:{source_span_byte_len}"
     elif construction_expression_id:
+        # Manifestation-independent explicit same-construction identity.
         anchor = f"constr:{construction_expression_id}"
     else:
+        # No manifestation-anchored span and no construction identity: keep rows
+        # DISTINCT by their per-row ordinal (never merge empty==empty).
         anchor = f"ord:{fallback_ordinal if fallback_ordinal is not None else ''}"
     # A construction-expression id, when present, is ALWAYS folded in — even
     # alongside an exact span — so two distinct constructions can never collapse
@@ -1368,11 +1382,25 @@ def _resolution_member(row: LawvmInterlinkRow) -> dict[str, object]:
 
 def _resolution_set_json(rows: list[LawvmInterlinkRow], kind: str, construction: str) -> str:
     members = [_resolution_member(row) for row in rows if (row.target_locator or row.target_work_id)]
-    # Deduplicate members preserving order (a target may repeat across rows).
-    seen: set[tuple[object, object]] = set()
+    # Deduplicate members preserving order. The dedup key includes the SEMANTIC
+    # discriminators (time window, amendment branch, resolution status) alongside
+    # the target: two members at the SAME target but under a different
+    # ``valid_at_start``/``valid_at_end`` time window, a different amendment
+    # ``branch``, or a different ``member_status`` are DISTINCT typed facts and
+    # must be preserved — collapsing on (target_work_id, target_locator) alone
+    # would drop them first-wins (a Python-order semantic loss). A member is a
+    # true duplicate only when ALL of these coincide.
+    seen: set[tuple[object, ...]] = set()
     unique_members: list[dict[str, object]] = []
     for member in members:
-        key = (member.get("target_work_id"), member.get("target_locator"))
+        key = (
+            member.get("target_work_id"),
+            member.get("target_locator"),
+            member.get("valid_at_start"),
+            member.get("valid_at_end"),
+            member.get("branch"),
+            member.get("member_status"),
+        )
         if key in seen:
             continue
         seen.add(key)
