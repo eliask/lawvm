@@ -7,6 +7,7 @@
     "src/lawvm/core/locator.py": 2,
     "src/lawvm/core/op_equivalence.py": 7,
     "src/lawvm/core/payload_realization.py": 2,
+    "src/lawvm/core/promotion_chain_carriers/hashing.py": 1,
     "src/lawvm/core/regex_safety.py": 7,
     "src/lawvm/core/selector.py": 4,
     "src/lawvm/core/source_version_window.py": 1,
@@ -208,5 +209,5 @@
     "src/lawvm/us_federal/table3.py": 4,
     "src/lawvm/us_federal/usc_witness.py": 4
   },
-  "total_raw_re_compile": 1325
+  "total_raw_re_compile": 1326
 }
