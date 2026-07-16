@@ -1265,28 +1265,21 @@ _HUGE_INT = 10**5000
 
 
 def test_oversized_int_attrs_value_blocks_typed():
-    from lawvm.core.promotion_chain_carriers.execution_subject import ExecutionSubjectRejectionCode
-
     rop = _replace_rop()
     node = IRNode(kind=IRNodeKind.SECTION, label="1", text="new")
     object.__setattr__(node, "attrs", {"huge": _HUGE_INT})
     rop.muutos_ir = cast("Any", node)
-    _expect_unrepresentable(
-        rop, ExecutionSubjectRejectionCode.EXECUTION_SUBJECT_UNREPRESENTABLE_PROJECTION
-    )
+    _expect_unprojected(rop)
 
 
 def test_oversized_int_detail_value_blocks_typed():
     from lawvm.core.payload_elaboration import PayloadCompletenessWitness
-    from lawvm.core.promotion_chain_carriers.execution_subject import ExecutionSubjectRejectionCode
 
     rop = _replace_rop()
     witness = PayloadCompletenessWitness(kind="complete")
     object.__setattr__(witness, "detail", {"huge": _HUGE_INT})
     rop.payload_completeness = cast("Any", witness)
-    _expect_unrepresentable(
-        rop, ExecutionSubjectRejectionCode.EXECUTION_SUBJECT_UNREPRESENTABLE_PROJECTION
-    )
+    _expect_unprojected(rop)
 
 
 def test_oversized_int_attrs_key_blocks_typed():
@@ -1305,4 +1298,53 @@ def test_oversized_int_detail_key_blocks_typed():
     witness = PayloadCompletenessWitness(kind="complete")
     object.__setattr__(witness, "detail", {_HUGE_INT: "x"})
     rop.payload_completeness = cast("Any", witness)
+    _expect_unprojected(rop)
+
+
+# sol pass-11 R4: oversized ints reaching a set-sorter (`sorted(..., key=repr)`) or a malformed-shape
+# diagnostic (`!r`) BEFORE the encoder — normally constructible, no subclass/dunder.
+
+
+def test_oversized_int_attrs_set_member_blocks_typed():
+    rop = _replace_rop()
+    node = IRNode(kind=IRNodeKind.SECTION, label="1", text="new")
+    object.__setattr__(node, "attrs", {"nested": {_HUGE_INT}})
+    rop.muutos_ir = cast("Any", node)
+    _expect_unprojected(rop)
+
+
+def test_oversized_int_detail_set_member_blocks_typed():
+    from lawvm.core.payload_elaboration import PayloadCompletenessWitness
+
+    rop = _replace_rop()
+    witness = PayloadCompletenessWitness(kind="complete")
+    object.__setattr__(witness, "detail", {"nested": {_HUGE_INT}})
+    rop.payload_completeness = cast("Any", witness)
+    _expect_unprojected(rop)
+
+
+def test_oversized_int_address_label_diagnostic_blocks_typed():
+    # A non-string path label that is an oversized int: the MALFORMED_INTENT_TARGET diagnostic must
+    # not render the label value (which would raw-raise before the typed block).
+    rop = _replace_rop()
+    bad = LegalAddress(path=(("section", "1"),))
+    object.__setattr__(bad, "path", (("section", _HUGE_INT),))
+    object.__setattr__(cast("Any", rop.intent).target, "address", bad)
+    rop._target_address_override = bad
+    _expect(_RC.MALFORMED_INTENT_TARGET, rop)
+
+
+def test_oversized_int_malformed_coverage_span_diagnostic_blocks_typed():
+    from lawvm.finland.op_provenance import ConfidenceTier, Recovered, RecognitionCoverage, RecoverySurface
+
+    rop = _replace_rop()
+    coverage = RecognitionCoverage()
+    object.__setattr__(coverage, "recognized_spans", ((_HUGE_INT, "bad"),))
+    recovered = Recovered(
+        surface=RecoverySurface.BODY,
+        recognizer_ids=frozenset(),
+        tier=ConfidenceTier.HEURISTIC,
+        coverage=coverage,
+    )
+    rop._provenance = cast("Any", recovered)
     _expect_unprojected(rop)

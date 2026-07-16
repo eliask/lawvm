@@ -40,6 +40,7 @@ possession of it is evidence, never authority.
 from __future__ import annotations
 
 import dataclasses as _dc
+import sys
 from typing import TYPE_CHECKING, cast
 
 from lawvm.core.canonical_intent import (
@@ -417,6 +418,21 @@ def _require_scope_confidence(scope: object, label: str) -> None:
 _MAX_JSON_DEPTH = 200
 _MAX_IR_DEPTH = 200
 
+# The interpreter's int→decimal rendering limit (`sys.get_int_max_str_digits()`, 0 = unlimited). An
+# int at/above `10**limit` cannot be rendered by `repr`/`str`, so the set-sorter (`sorted(...,
+# key=repr)`) and the JSON encoder raw-raise `ValueError` (sol V2-rework-11 R4). `bit_length()` /
+# a big-int comparison are safe (no decimal conversion), so reject before any render.
+_MAX_INT_DIGITS = sys.get_int_max_str_digits()
+_INT_LIMIT = 10**_MAX_INT_DIGITS if _MAX_INT_DIGITS else None
+
+
+def _require_int_representable(value: int, label: str) -> None:
+    if _INT_LIMIT is not None and (value >= _INT_LIMIT or value <= -_INT_LIMIT):
+        raise _block(
+            f"{label} is an oversized integer (> {_MAX_INT_DIGITS} decimal digits) that the "
+            "canonical encoder / set-sorter cannot render"
+        )
+
 
 def _require_ir_attrs_jsonable(value: object, label: str, depth: int, seen: frozenset[int]) -> None:
     """Mirror `core.ir._jsonable_value` (which RAW-raises during `to_jsonable_dict`), typed + bounded.
@@ -428,7 +444,10 @@ def _require_ir_attrs_jsonable(value: object, label: str, depth: int, seen: froz
 
     if depth > _MAX_JSON_DEPTH:
         raise _block(f"{label} exceeds the max JSON nesting depth {_MAX_JSON_DEPTH}")
-    if value is None or isinstance(value, (str, int, float, bool)):
+    if value is None or isinstance(value, (str, float, bool)):
+        return
+    if isinstance(value, int):  # non-bool int (bool caught above)
+        _require_int_representable(value, label)
         return
     marker = id(value)
     # EXACT dict/FrozenDict (sol pass-9): the projector re-reads via a SECOND `items()` traversal,
@@ -498,6 +517,10 @@ def _require_bounded_acyclic(value: object, label: str, depth: int, seen: frozen
     if isinstance(value, (set, frozenset)):
         for inner in value:
             _require_bounded_acyclic(inner, f"{label}[]", depth + 1, seen)
+        return
+    # Leaf: bound an oversized int the projector's set-sorter / encoder would raw-render.
+    if isinstance(value, int) and not isinstance(value, bool):
+        _require_int_representable(value, label)
 
 
 def _require_ir_node(node: object, label: str, depth: int = 0, seen: frozenset[int] = frozenset()) -> None:
@@ -565,7 +588,7 @@ def _require_legal_address(address: object, label: str) -> None:
             or not isinstance(element[0], str)
             or not isinstance(element[1], str)
         ):
-            raise _block(f"{label}.path element is not a (str, str) pair: {element!r}")
+            raise _block(f"{label}.path element is not a (str, str) pair (type {type(element).__name__})")
     if not isinstance(address.ordinals, tuple):
         raise _block(f"{label}.ordinals is not a tuple: {type(address.ordinals).__name__}")
     for pair in address.ordinals:
@@ -577,7 +600,7 @@ def _require_legal_address(address: object, label: str) -> None:
             or not isinstance(pair[1], int)
             or isinstance(pair[1], bool)
         ):
-            raise _block(f"{label}.ordinals element is not an (int, int) pair: {pair!r}")
+            raise _block(f"{label}.ordinals element is not an (int, int) pair (type {type(pair).__name__})")
     if address.special is not None and not isinstance(address.special, FacetKind):
         raise _block(
             f"{label}.special is neither None nor a genuine FacetKind: {type(address.special).__name__}"
@@ -616,7 +639,7 @@ def _require_spans(spans: object, label: str) -> None:
             or not isinstance(span[1], int)
             or isinstance(span[1], bool)
         ):
-            raise _block(f"{label} element is not an (int, int) span: {span!r}")
+            raise _block(f"{label} element is not an (int, int) span (type {type(span).__name__})")
 
 
 def _require_provenance(provenance: object) -> None:
@@ -647,7 +670,7 @@ def _require_provenance(provenance: object) -> None:
         )
     for recognizer in provenance.recognizer_ids:
         if not isinstance(recognizer, RecognizerId):
-            raise _block(f"Recovered.recognizer_ids member is not a RecognizerId: {recognizer!r}")
+            raise _block(f"Recovered.recognizer_ids member is not a RecognizerId: type {type(recognizer).__name__}")
     if not isinstance(provenance.from_fallback_provenance, bool):
         raise _block("Recovered.from_fallback_provenance is not a bool")
     if type(provenance.coverage) is not RecognitionCoverage:
@@ -698,7 +721,7 @@ def _require_scope_predicate(predicate: object, label: str) -> None:
         )
     for member in predicate.includes:
         if not isinstance(member, str):
-            raise _block(f"{label}.includes contains a non-string member: {member!r}")
+            raise _block(f"{label}.includes contains a non-string member of type {type(member).__name__}")
 
 
 def _enforce_typed_carriers(rop: ResolvedOp, lo: LegalOperation) -> None:

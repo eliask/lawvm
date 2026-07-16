@@ -274,7 +274,7 @@ def _require_structural_node_address(value: object, label: str) -> None:
         ):
             raise _reject(
                 ActionReconciliationRejectionCode.MALFORMED_INTENT_TARGET,
-                f"{label}.path element is not a (str, str) pair: {element!r}",
+                f"{label}.path element is not a (str, str) pair (type {type(element).__name__})",
             )
     if not isinstance(value.ordinals, tuple):
         raise _reject(
@@ -290,7 +290,7 @@ def _require_structural_node_address(value: object, label: str) -> None:
         ):
             raise _reject(
                 ActionReconciliationRejectionCode.MALFORMED_INTENT_TARGET,
-                f"{label}.ordinals element is not an (int, int) pair: {ordinal_pair!r}",
+                f"{label}.ordinals element is not an (int, int) pair (type {type(ordinal_pair).__name__})",
             )
     if value.special is not None:
         raise _reject(
