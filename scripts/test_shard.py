@@ -1224,6 +1224,9 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
     ),
     "tools_cli_debug": (
         "test_check_consistency.py",
+        # T4a LS-05 scope-confidence totality-gap census: additive provenance
+        # derivation + deterministic pure grouping (hermetic, no corpus).
+        "test_fi_scope_gap_census.py",
         "test_lawvm_profile_cli.py",
         "test_proof_gate_summary.py",
         "test_fi_self_consistency.py",
@@ -1696,6 +1699,10 @@ TOOL_SOURCE_SHARD_GROUPS: dict[tuple[str, ...], tuple[str, ...]] = {
         "src/lawvm/tools/fi_proposals_competing.py",
         "src/lawvm/tools/fi_proposals_query.py",
         "src/lawvm/tools/fi_refs_view.py",
+        # T4a LS-05 scope-confidence totality-gap census (read-only; drives FI
+        # replay via compile_fi_facade to collect the emitted finding, then a
+        # pure deterministic grouping). Test is hermetic in tools_cli_debug.
+        "src/lawvm/tools/fi_scope_confidence_gap_census.py",
         "src/lawvm/tools/fi_source_label_audit.py",
         "src/lawvm/tools/fi_timeline_robust_sweep.py",
         "src/lawvm/tools/finland_rulebook.py",
@@ -2072,6 +2079,8 @@ SOURCE_SHARD_PATHS: dict[str, tuple[str, ...]] = {
     "tests/data/ctsf_gate_se_residual_baseline.json": ("tools_ctsf_gate",),
     "tests/data/ctsf_gate_uk_residual_baseline.json": ("tools_ctsf_gate",),
     "tests/data/ctsf_gate_us_residual_baseline.json": ("tools_ctsf_gate",),
+    # T4a LS-05 scope-gap census golden (consumed by test_fi_scope_gap_census.py).
+    "tests/data/fi_scope_gap_census_golden.json": ("tools_cli_debug",),
     "tests/data/module_roles_baseline.json": ("core_ir_contracts",),
     "tests/data/regex_ratchet_baseline.json": ("core_ir_contracts",),
     "src/lawvm/core/ctsf_gate.py": ("tools_ctsf_gate",),

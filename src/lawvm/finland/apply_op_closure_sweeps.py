@@ -41,6 +41,7 @@ unwitnessed conversion / smuggle / rekey) but never gate replay, so they are als
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import Mapping, Optional
 
 from lawvm.core.execution_authorization import ExecutionAuthorization
@@ -48,7 +49,7 @@ from lawvm.core.ir import LegalAddress
 from lawvm.core.phase_result import Finding
 from lawvm.finland.apply_policy import _OP_TYPE_TO_ACTION
 from lawvm.finland.migration_ledger import MigrationLedger
-from lawvm.finland.op_provenance import Recovered
+from lawvm.finland.op_provenance import Parsed, Recovered
 from lawvm.finland.ops import ResolvedOp
 
 # ---------------------------------------------------------------------------
@@ -179,6 +180,84 @@ def run_per_op_closure_sweeps(
 # LS-05 — scope-confidence totality
 # ---------------------------------------------------------------------------
 
+# Producer-family value for a gap op that carries NO typed recovery stamp — a
+# grammar-parsed / explicit-target op that reached apply with no scope witness
+# (the legitimate "global unscoped target" majority, tag-don't-guess). Kept as a
+# named constant so the census/T4b consumer groups on a stable literal, never a
+# re-typed string.
+SCOPE_GAP_PRODUCER_GRAMMAR_NO_RECOVERY = "grammar_no_recovery"
+# scope_source value when the gap op carried no scope signal at all (no stored
+# ScopeConfidence and no raw scope_provenance_tags).
+SCOPE_GAP_SOURCE_ABSENT = "absent"
+# scope_source prefix when the gap op carried raw scope_provenance_tags that did
+# NOT resolve to a witness (they are, by construction, outside the recognized
+# scope-tag namespace — else resolved_scope_confidence would not be None).
+SCOPE_GAP_SOURCE_UNRESOLVED_TAGS_PREFIX = "unresolved_tags:"
+
+
+@dataclass(frozen=True, slots=True)
+class ScopeGapProvenance:
+    """Typed provenance of ONE scope-confidence totality gap (LS-05).
+
+    Additive census provenance (sol §C): a gap op carries no scope witness by
+    construction, so its provenance is the typed op-provenance that produced it.
+    These fields are purely derived from ``rop`` (no behaviour change, no scope
+    resolution, no fabricated default) and are recorded on the finding detail so
+    a downstream census can group the frozen gap population by PRODUCER FAMILY /
+    FRONTEND PATH / SCOPE SOURCE without re-deriving them from op-id + target.
+
+    * ``producer_family`` — which producer minted the op: ``recovered:<surface>``
+      when a recovery recognizer guessed it, ``parsed:<grammar_rule_id>`` when a
+      grammar rule owns it, or :data:`SCOPE_GAP_PRODUCER_GRAMMAR_NO_RECOVERY`
+      when the op bears no recovery stamp (the majority). This is the coarse
+      grouping axis T4b (the later FIX PR) partitions ownership on.
+    * ``frontend_path`` — the fine lowering path within the producer family: the
+      sorted recovery-recognizer chain (Recovered), the grammar rule id
+      (Parsed), or ``grammar`` (no stamp).
+    * ``scope_source`` — the (unresolved) scope signal the op carried:
+      :data:`SCOPE_GAP_SOURCE_ABSENT` when it carried none, or
+      ``unresolved_tags:<sorted,tags>`` when it carried raw scope tags that did
+      not resolve to a typed witness.
+    """
+
+    producer_family: str
+    frontend_path: str
+    scope_source: str
+
+    @classmethod
+    def for_op(cls, rop: ResolvedOp) -> "ScopeGapProvenance":
+        provenance = rop.provenance
+        if isinstance(provenance, Recovered):
+            producer_family = f"recovered:{provenance.surface.value}"
+            recognizer_chain = "|".join(
+                sorted(member.value for member in provenance.recognizer_ids)
+            )
+            if recognizer_chain:
+                frontend_path = recognizer_chain
+            elif provenance.from_fallback_provenance:
+                frontend_path = "fallback_provenance"
+            else:
+                frontend_path = f"recovered:{provenance.surface.value}"
+        elif isinstance(provenance, Parsed):
+            producer_family = f"parsed:{provenance.grammar_rule_id}"
+            frontend_path = provenance.grammar_rule_id or "parsed"
+        else:
+            producer_family = SCOPE_GAP_PRODUCER_GRAMMAR_NO_RECOVERY
+            frontend_path = "grammar"
+        scope_tags = tuple(
+            sorted(tag for tag in rop.scope_provenance_tags if str(tag).strip())
+        )
+        scope_source = (
+            f"{SCOPE_GAP_SOURCE_UNRESOLVED_TAGS_PREFIX}{','.join(scope_tags)}"
+            if scope_tags
+            else SCOPE_GAP_SOURCE_ABSENT
+        )
+        return cls(
+            producer_family=producer_family,
+            frontend_path=frontend_path,
+            scope_source=scope_source,
+        )
+
 
 def _sweep_scope_confidence_totality(
     *,
@@ -189,6 +268,7 @@ def _sweep_scope_confidence_totality(
     """LS-05: every landed op records HOW its scope was obtained, or is swept."""
     if rop.resolved_scope_confidence is not None:
         return
+    provenance = ScopeGapProvenance.for_op(rop)
     findings_out.append(
         Finding(
             kind=SCOPE_CONFIDENCE_TOTALITY_GAP_AT_OP_CODE,
@@ -203,8 +283,15 @@ def _sweep_scope_confidence_totality(
                     "records every op's scope provenance (LS-05)."
                 ),
                 "op_id": rop.op_id or "",
+                "op_type": str(rop.resolved_action_type or ""),
                 "target_unit_kind": str(rop.target_unit_kind or ""),
                 "target_norm": str(rop.target_norm or ""),
+                # Additive typed provenance (sol §C): producer family / frontend
+                # path / scope source, so the census can group the frozen gap
+                # population without re-deriving provenance from op-id + target.
+                "producer_family": provenance.producer_family,
+                "frontend_path": provenance.frontend_path,
+                "scope_source": provenance.scope_source,
             },
         )
     )
