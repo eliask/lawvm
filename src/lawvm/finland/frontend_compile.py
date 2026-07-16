@@ -574,7 +574,7 @@ def _normalize_historical_top_level_kohta_subsection_ops(
 def _attach_target_version_selectors(
     ops: List[AmendmentOp],
     *,
-    parse_result: "ClauseParseResult | None",
+    parse_result: ClauseParseResult | None,
     amendment_id: str,
 ) -> tuple[List[AmendmentOp], List[Finding]]:
     """Attach explicit cited-version selectors from the parsed johtolause to ops.
@@ -634,7 +634,7 @@ def _attach_target_version_selectors(
 def _restore_heading_facet_for_mixed_scope_section_replaces(
     ops: List[AmendmentOp],
     *,
-    parse_result: "ClauseParseResult | None",
+    parse_result: ClauseParseResult | None,
     amendment_id: str,
 ) -> tuple[List[AmendmentOp], List[Finding]]:
     """Restore heading-scoped replaces when the clause explicitly narrows scope."""
@@ -4389,7 +4389,7 @@ def _act_wide_body_section_replace_findings(
 
 def _resolve_frontend_parse_totality_policy(
     *,
-    parse_result: "ClauseParseResult | None",
+    parse_result: ClauseParseResult | None,
     requested_policy: ParseTotalityPolicy | None,
 ) -> ParseTotalityPolicy:
     if requested_policy is None:
@@ -4435,7 +4435,7 @@ def normalize_and_compile_ops(
     used_preamble_body_fallback: bool,
     parent_id: str = "",
     strict_profile: Optional[StrictProfile] = None,
-    parse_result: "ClauseParseResult | None" = None,
+    parse_result: ClauseParseResult | None = None,
     regex_recognition_coverage_out: Optional[List[RegexRecognitionCoverage]] = None,
     base_ir: IRNode | None = None,
     amendment_metadata: _AmendmentTreeMetadata | None = None,
@@ -5471,7 +5471,7 @@ def normalize_and_compile_ops_staged(
     used_preamble_body_fallback: bool,
     parent_id: str = "",
     strict_profile: Optional[StrictProfile] = None,
-    parse_result: "ClauseParseResult | None" = None,
+    parse_result: ClauseParseResult | None = None,
     regex_recognition_coverage_out: Optional[List[RegexRecognitionCoverage]] = None,
     base_ir: IRNode | None = None,
     amendment_metadata: "_AmendmentTreeMetadata | None" = None,

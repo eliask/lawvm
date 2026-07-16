@@ -8,7 +8,6 @@
       "src/lawvm/estonia/target_resolution.py": 6,
       "src/lawvm/finland/apply_subsection_dispatch.py": 1,
       "src/lawvm/finland/apply_subsection_ops.py": 2,
-      "src/lawvm/finland/frontend_compile.py": 2,
       "src/lawvm/finland/merge.py": 1,
       "src/lawvm/finland/payload_normalize.py": 1,
       "src/lawvm/norway/grafter.py": 1,
@@ -99,9 +98,9 @@
       "src/lawvm/substrate/locus_links.py": 1
     }
   },
-  "grand_total": 430,
+  "grand_total": 428,
   "totals": {
-    "clause_boundary_dup": 55,
+    "clause_boundary_dup": 53,
     "multi_finditer_same_src": 108,
     "per_op_fstring_regex": 248,
     "span_overlap_dedup": 19
