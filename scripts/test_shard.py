@@ -1241,6 +1241,10 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         # T4a LS-05 scope-confidence totality-gap census: additive provenance
         # derivation + deterministic pure grouping (hermetic, no corpus).
         "test_fi_scope_gap_census.py",
+        # Step 3.2b-i: FI execution-subject adapter — ResolvedOp -> closed
+        # executable projection accepted by the frozen neutral carrier, + fail-closed
+        # guards on absent runner reads. Hermetic (synthetic ResolvedOp).
+        "test_fi_execution_subject_adapter.py",
         "test_lawvm_profile_cli.py",
         "test_proof_gate_summary.py",
         "test_fi_self_consistency.py",

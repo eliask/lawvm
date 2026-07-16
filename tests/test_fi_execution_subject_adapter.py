@@ -1,0 +1,183 @@
+"""Round-trip + fail-closed pins for the FI execution-subject adapter (step 3.2b-i).
+
+`extract_closed_executable_operation(rop)` projects one fully-elaborated `ResolvedOp`
+into the closed mapping the FROZEN neutral `ExecutionSubjectDescriptor` binds. These
+tests prove (a) a plain-node Replace projection is ACCEPTED by the neutral carrier
+end-to-end (so the adapter's grammar matches the frozen v1 contract), and (b) the
+adapter FAILS CLOSED with EXECUTION_SUBJECT_UNPROJECTED_RUNNER_INPUT when a required
+runner read is absent — an incomplete op yields no subject, never a degraded one.
+"""
+
+from __future__ import annotations
+
+from typing import Any, cast
+
+import pytest
+
+from lawvm.core.canonical_intent import (
+    ExecutionContract,
+    IntentKind,
+    NodeTarget,
+    OccupancyPolicy,
+    Replace,
+)
+from lawvm.core.ir import IRNode, LegalAddress, LegalOperation, OperationSource
+from lawvm.core.promotion_chain_carriers import (
+    CandidateClaim,
+    EffectiveTimeScope,
+    ExecutionSubjectMember,
+    ExecutionSubjectRejectionCode,
+    PayloadMaterialityKind,
+    UnrepresentableSubjectError,
+    applicability_extent_commitment,
+    canonical_json_hash,
+    elaborated_payload_commitment,
+)
+from lawvm.core.semantic_types import IRNodeKind, StructuralAction
+from lawvm.finland.execution_subject_adapter import extract_closed_executable_operation
+from lawvm.finland.op_provenance import Parsed
+from lawvm.finland.ops import AmendmentOp, OpType, ResolvedOp
+
+_UNPROJECTED = ExecutionSubjectRejectionCode.EXECUTION_SUBJECT_UNPROJECTED_RUNNER_INPUT
+
+
+def _replace_rop(*, with_intent=True, with_lo=True, with_source=True, with_provenance=True):
+    address = LegalAddress(path=(("section", "1"),))
+    payload = IRNode(kind=IRNodeKind.SECTION, label="1", text="new text")
+    lo = (
+        LegalOperation(
+            op_id="op:fi:1",
+            sequence=0,
+            action=StructuralAction.REPLACE,
+            target=address,
+            payload=payload,
+        )
+        if with_lo
+        else None
+    )
+    op = AmendmentOp(
+        op_id="op:fi:1",
+        op_type=OpType.REPLACE,
+        target_section="1",
+        target_unit_kind="section",
+        source_statute="1234/2020",
+    )
+    op.lo = lo
+    rop = ResolvedOp(
+        op=op,
+        muutos_ir=payload,
+        cross_ir=None,
+        amend_sub_ir=None,
+        target_norm="1",
+        target_unit_kind="section",
+        op_id="op:fi:1",
+    )
+    if with_intent:
+        rop.intent = Replace(
+            kind=IntentKind.REPLACE,
+            target=NodeTarget(address),
+            payload=cast("Any", payload),
+            contract=ExecutionContract(occupancy=OccupancyPolicy.same_slot_replace()),
+        )
+    rop._target_address_override = address
+    if with_source:
+        rop._op_source_override = OperationSource(
+            statute_id="1234/2020", enacted="2020-01-01", effective="2020-02-01"
+        )
+        rop._source_statute_override = "1234/2020"
+    rop._provenance = Parsed(grammar_rule_id="R1") if with_provenance else None
+    return rop, address, payload
+
+
+def _claim_for(closed) -> CandidateClaim:
+    return CandidateClaim(
+        source_witness_set_id=canonical_json_hash({"f": "sws"}),
+        candidate_set_hash=canonical_json_hash({"f": "cs"}),
+        candidate_id="candidate:fi:1",
+        action_family="replace",
+        target_address=(("section", "1"),),
+        target_region=("section:1",),
+        payload_materiality_kind=PayloadMaterialityKind.PAYLOAD,
+        payload_materiality_commitment=elaborated_payload_commitment(closed["elaboration_bundle"]),
+        effective_time_scope=EffectiveTimeScope(valid_from="2026-01-01"),
+        extent_commitment=applicability_extent_commitment(closed["applicability"]),
+        branch_id="actual",
+        authority_regime="enacted",
+        jurisdiction="fi",
+        parser_lineage_id="parser:fi:v1",
+        elaborator_lineage_id="elaborator:fi:v1",
+        lowerer_lineage_id="lowerer:fi:v1",
+        expected_migration_paths=("section:1",),
+    )
+
+
+# --------------------------------------------------------------------------- round-trip
+
+
+def test_plain_replace_projection_accepted_by_carrier():
+    rop, _address, _payload = _replace_rop()
+    closed = extract_closed_executable_operation(rop)
+    # The projection is accepted end-to-end by the FROZEN neutral carrier.
+    member = ExecutionSubjectMember(
+        member_ordinal=0,
+        candidate_claim=_claim_for(closed),
+        resolver_binding_id="rb:" + "a" * 24,
+        closed_executable_operation=closed,
+    )
+    assert member.member_leaf_hash.startswith("sha256:")
+
+
+def _d(value: object) -> dict[str, Any]:
+    return cast("dict[str, Any]", value)
+
+
+def test_projection_shape_and_key_fields():
+    rop, _address, _payload = _replace_rop()
+    closed = extract_closed_executable_operation(rop)
+    assert _d(closed["projection_schema"])["adapter_id"] == "fi.execution_subject_adapter"
+    assert _d(closed["operation_identity"])["op_id"] == "op:fi:1"
+    assert _d(closed["execution_action"])["action"] == "replace"
+    routing = _d(closed["routing_intent"])
+    assert routing["kind"] == "Replace"
+    assert routing["target_family"] == "node"
+    assert routing["target_leaf_kind"] == "section"
+    assert _d(_d(closed["resolved_target"])["address"])["path"] == [["section", "1"]]
+    assert _d(closed["elaboration_bundle"])["payload_materiality_kind"] == "payload"
+    assert _d(closed["execution_provenance"])["variant"] == "parsed"
+
+
+def test_deterministic_projection():
+    rop_a, _, _ = _replace_rop()
+    rop_b, _, _ = _replace_rop()
+    assert extract_closed_executable_operation(rop_a) == extract_closed_executable_operation(rop_b)
+
+
+# ----------------------------------------------------------------- fail-closed guards
+
+
+def test_absent_intent_fails_closed():
+    rop, _, _ = _replace_rop(with_intent=False)
+    with pytest.raises(UnrepresentableSubjectError) as exc:
+        extract_closed_executable_operation(rop)
+    assert exc.value.code is _UNPROJECTED
+
+
+def test_absent_legal_operation_fails_closed():
+    rop, _, _ = _replace_rop(with_lo=False)
+    with pytest.raises(UnrepresentableSubjectError) as exc:
+        extract_closed_executable_operation(rop)
+    assert exc.value.code is _UNPROJECTED
+
+
+def test_absent_source_statute_fails_closed():
+    rop, _, _ = _replace_rop(with_source=False)
+    with pytest.raises(UnrepresentableSubjectError) as exc:
+        extract_closed_executable_operation(rop)
+    assert exc.value.code is _UNPROJECTED
+
+
+def test_absent_provenance_fails_closed():
+    rop, _, _ = _replace_rop(with_provenance=False)
+    with pytest.raises(UnrepresentableSubjectError) as exc:
+        extract_closed_executable_operation(rop)
+    assert exc.value.code is _UNPROJECTED
