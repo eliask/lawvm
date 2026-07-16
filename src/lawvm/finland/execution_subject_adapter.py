@@ -136,43 +136,26 @@ def _project_scope_confidence(rop: ResolvedOp) -> JsonValue:
 def _project_execution_provenance(rop: ResolvedOp) -> dict[str, JsonValue]:
     """Project the typed `OpProvenance` sum via the canonical serializer.
 
-    ``serialize_provenance`` already sorts recognizer ids and lists coverage spans
-    (canonical-JSON safe), but emits the discriminant under key ``kind``; the neutral
-    carrier requires ``variant``, so rename it.
+    A `None` provenance is the LEGITIMATE no-recovery stamp of an ordinary
+    grammar-parsed op (`serialize_provenance` returns None; strict apply admits
+    Parsed OR None), so it projects an explicit closed absence variant
+    ``{"variant": "none"}`` — NOT a fabricated Parsed and NOT a fail-closed block
+    (sol 3.2b-i MED 6). ``serialize_provenance`` sorts recognizer ids and lists
+    coverage spans (canonical-JSON safe) but emits the discriminant under ``kind``;
+    the neutral carrier requires ``variant``, so rename it and guard a collision.
     """
 
     serialized = serialize_provenance(rop.provenance)
     if serialized is None:
-        raise _block("ResolvedOp.provenance is absent; a typed provenance is required")
-    # ``serialize_provenance`` returns a canonical-JSON-safe dict typed as
-    # ``dict[str, object]`` (it sorts recognizer ids and lists coverage spans); cast
-    # its values to JsonValue as we rename the discriminant key.
+        return {"variant": "none"}
+    if "variant" in serialized:  # pragma: no cover - serializer emits kind, never variant
+        raise _block("serialized provenance already carries a 'variant' key")
     projection: dict[str, JsonValue] = {}
     for key, value in serialized.items():
         projection["variant" if key == "kind" else key] = cast("JsonValue", value)
-    if "variant" not in projection:  # pragma: no cover - serializer always sets kind
+    if not isinstance(projection.get("variant"), str):  # pragma: no cover - kind is a str
         raise _block("serialized provenance is missing its variant discriminant")
     return projection
-
-
-def _project_sparse_bindings(rop: ResolvedOp) -> list[JsonValue]:
-    assignment = rop.slot_assignment
-    if assignment is None:
-        return []
-    bindings: list[JsonValue] = []
-    for binding in assignment.sparse_slot_bindings:
-        bindings.append(
-            {
-                "op_description": binding.op_description,
-                "op_type": binding.op_type,
-                "target_paragraph": binding.target_paragraph,
-                "target_item": binding.target_item,
-                "target_special": binding.target_special,
-                "payload_slot_index": binding.payload_slot_index,
-                "payload_slot_label": binding.payload_slot_label,
-            }
-        )
-    return bindings
 
 
 def _project_source_slice(rop: ResolvedOp) -> dict[str, JsonValue]:
@@ -206,12 +189,64 @@ def _project_source_slice(rop: ResolvedOp) -> dict[str, JsonValue]:
     }
 
 
-def _payload_materiality_kind(rop: ResolvedOp) -> str:
+def _payload_materiality_kind(rop: ResolvedOp, selected_slot_ir: object) -> str:
+    """Effective payload materiality over EVERY executable payload lane (sol MED 7)."""
+
     if rop.is_repeal_action:
         return "tombstone"
-    if rop.muutos_ir is not None or rop.amend_sub_ir is not None:
+    if rop.muutos_ir is not None or rop.amend_sub_ir is not None or selected_slot_ir is not None:
         return "payload"
     return "no_payload"
+
+
+# The v0 read set: ResolvedOp riders that ALTER the executed tree/timeline but that
+# this narrow-but-sound v0 does not (yet) faithfully project. A POPULATED (non-default)
+# rider blocks with EXECUTION_SUBJECT_UNPROJECTED_RUNNER_INPUT so a subject is never
+# built for an op the projection cannot fully represent (sol 3.2b-i HIGH 3). The faithful
+# fix (promote each to a projected typed subrecord) is a later, wider lane.
+_V0_UNSUPPORTED_RIDERS: tuple[str, ...] = (
+    "is_temporary",
+    "temporal_activation",
+    "post_repeal_item_shift_label",
+    "body_chapter_move_from",
+    "target_version_statute_id",
+    "move_clause_target_unit_kind",
+    "move_clause_target_chapter",
+    "move_clause_target_part",
+    "named_row_targets",
+    "numbered_table_targets",
+    "voimaantulo_repeal",
+)
+
+
+def _enforce_v0_read_set(rop: ResolvedOp) -> None:
+    """Fail closed on any populated runner read this v0 cannot faithfully project.
+
+    Makes the adapter a TOTAL, sound projector: an op either gets a faithful closed
+    projection or a typed block — never a silently-degraded subject (sol 3.2b-i H1/H3/H4).
+    """
+
+    # H1: raw source text still drives apply lanes (live-heading carry suppression,
+    # `muuttuvat kohdiksi` item relabel) that v0 does not project as typed results. An
+    # EMPTY raw_text cannot reach any such lane; a non-empty one might, so block it.
+    source = rop.resolved_op_source
+    if source is not None and source.raw_text:
+        raise _block(
+            "OperationSource.raw_text is non-empty; v0 cannot project the raw-text-driven "
+            "apply lanes (live-heading carry / item relabel) as typed results"
+        )
+    # H3: v0-unsupported tree/timeline riders.
+    for name in _V0_UNSUPPORTED_RIDERS:
+        if getattr(rop, name):
+            raise _block(f"ResolvedOp.{name} is populated; a v0-unsupported runner read")
+    # H4: slot-binding admissibility (has_owned_bound_payload_for_stable_op_id) is a runner
+    # input, but the FROZEN neutral carrier's elaboration_bundle grammar has no slot for it,
+    # so v0 cannot represent a slot-assigned op faithfully.
+    if rop.slot_assignment is not None:
+        raise _block(
+            "ResolvedOp.slot_assignment is present; v0 cannot project slot-binding "
+            "admissibility into the frozen carrier grammar"
+        )
 
 
 def _projection_schema() -> dict[str, JsonValue]:
@@ -241,19 +276,32 @@ def extract_closed_executable_operation(rop: ResolvedOp) -> dict[str, JsonValue]
     address = rop.resolved_target_address
     if address is None:
         raise _block("ResolvedOp has no resolved target address")
+    # Fail closed on any populated runner read v0 cannot faithfully project (raw-text
+    # lanes, unsupported tree/timeline riders, slot-binding admissibility). After this,
+    # slot_assignment is None, so selected_slot_ir is None for every accepted op.
+    _enforce_v0_read_set(rop)
+
+    resolved_destination = rop.resolved_destination_address
 
     return {
         "projection_schema": _projection_schema(),
         "operation_identity": {"op_id": rop.op_id},
-        "execution_action": {"action": lo.action.value},
+        # The EFFECTIVE FI runner action (resolved_action_type), not the lossy
+        # compatibility-shell lo.action which folds HEADING_REPLACE/META/TEXT_PATCH into
+        # REPLACE (sol 3.2b-i HIGH 2). Typed action<->intent<->claim reconciliation is 3.2b-ii.
+        "execution_action": {"action": rop.resolved_action_type.value},
         "resolved_target": {
             "address": closed_address_projection(address),
             "target_unit_kind": rop.target_unit_kind,
             "effective_special_mode": rop.effective_target_special,
         },
         "resolved_relocation": {
+            # The RESOLVED destination the runner reads (canonicalized override or
+            # lo.destination|lo.anchor), not the unresolved lo.destination (sol HIGH 5).
             "destination_address": (
-                closed_address_projection(lo.destination) if lo.destination is not None else None
+                closed_address_projection(resolved_destination)
+                if resolved_destination is not None
+                else None
             ),
             "move_destination": (
                 closed_address_projection(lo.move_destination)
@@ -263,16 +311,15 @@ def extract_closed_executable_operation(rop: ResolvedOp) -> dict[str, JsonValue]
         },
         "routing_intent": _project_routing_intent(intent),
         "elaboration_bundle": {
-            "payload_materiality_kind": _payload_materiality_kind(rop),
+            "payload_materiality_kind": _payload_materiality_kind(rop, None),
             "primary_ir": closed_ir_projection(rop.muutos_ir),
             "cross_ir": closed_ir_projection(rop.cross_ir),
             "assigned_subsection_ir": closed_ir_projection(rop.amend_sub_ir),
-            "selected_slot_ir": closed_ir_projection(
-                rop.slot_assignment.for_stable_op_id(rop.op_id)
-                if rop.slot_assignment is not None
-                else None
-            ),
-            "sparse_slot_bindings": _project_sparse_bindings(rop),
+            # slot_assignment is None here (blocked by _enforce_v0_read_set), so these
+            # slot lanes are empty for every accepted op; they stay in the grammar for a
+            # later slot-supporting version.
+            "selected_slot_ir": None,
+            "sparse_slot_bindings": [],
             "payload_completeness": (
                 rop.payload_completeness.to_dict() if rop.payload_completeness is not None else None
             ),

@@ -136,7 +136,8 @@ def test_projection_shape_and_key_fields():
     closed = extract_closed_executable_operation(rop)
     assert _d(closed["projection_schema"])["adapter_id"] == "fi.execution_subject_adapter"
     assert _d(closed["operation_identity"])["op_id"] == "op:fi:1"
-    assert _d(closed["execution_action"])["action"] == "replace"
+    # The EFFECTIVE resolved action (OpType), not the lossy lo.action compat shell.
+    assert _d(closed["execution_action"])["action"] == "REPLACE"
     routing = _d(closed["routing_intent"])
     assert routing["kind"] == "Replace"
     assert routing["target_family"] == "node"
@@ -176,8 +177,56 @@ def test_absent_source_statute_fails_closed():
     assert exc.value.code is _UNPROJECTED
 
 
-def test_absent_provenance_fails_closed():
+def test_none_provenance_projects_absence_variant_not_blocked():
+    # sol MED 6: None is the LEGITIMATE no-recovery stamp; project {"variant":"none"},
+    # do not block and do not fabricate Parsed.
     rop, _, _ = _replace_rop(with_provenance=False)
+    closed = extract_closed_executable_operation(rop)
+    assert _d(closed["execution_provenance"])["variant"] == "none"
+    # And the projection is still accepted end-to-end by the frozen carrier.
+    member = ExecutionSubjectMember(
+        member_ordinal=0,
+        candidate_claim=_claim_for(closed),
+        resolver_binding_id="rb:" + "a" * 24,
+        closed_executable_operation=closed,
+    )
+    assert member.member_leaf_hash.startswith("sha256:")
+
+
+# ------------------------------------------- v0 read-set: fail closed on unprojectable ops
+
+
+def test_nonempty_raw_text_fails_closed():
+    # sol HIGH 1: raw source text drives apply lanes v0 does not project as typed results.
+    rop, _, _ = _replace_rop()
+    rop._op_source_override = OperationSource(
+        statute_id="1234/2020", raw_text="muutetaan 1 § joka samalla siirretään ..."
+    )
+    with pytest.raises(UnrepresentableSubjectError) as exc:
+        extract_closed_executable_operation(rop)
+    assert exc.value.code is _UNPROJECTED
+
+
+def test_is_temporary_rider_fails_closed():
+    # sol HIGH 3: a populated tree/timeline rider blocks (default-valued != inert).
+    rop, _, _ = _replace_rop()
+    rop.is_temporary = True
+    with pytest.raises(UnrepresentableSubjectError) as exc:
+        extract_closed_executable_operation(rop)
+    assert exc.value.code is _UNPROJECTED
+
+
+def test_target_version_statute_id_rider_fails_closed():
+    rop, _, _ = _replace_rop()
+    rop.target_version_statute_id = "1234/2019"
+    with pytest.raises(UnrepresentableSubjectError) as exc:
+        extract_closed_executable_operation(rop)
+    assert exc.value.code is _UNPROJECTED
+
+
+def test_move_clause_rider_fails_closed():
+    rop, _, _ = _replace_rop()
+    rop.move_clause_target_unit_kind = "chapter"
     with pytest.raises(UnrepresentableSubjectError) as exc:
         extract_closed_executable_operation(rop)
     assert exc.value.code is _UNPROJECTED
