@@ -1,4 +1,10 @@
-"""Tests for BenchAnchorSet + the residual-set diff gate (task T7)."""
+"""Tests for BenchAnchorSet + the residual-set diff report (task T7).
+
+The module under test is EXPERIMENTAL report-only, NOT a correctness/merge gate
+(Sol wave review 2026-07-16 §T7). These tests exercise the report's typed
+partitioning behaviour; a ``passed`` result is a telemetry signal, never a
+benign-change certification or merge/replay authority.
+"""
 
 from __future__ import annotations
 
@@ -92,7 +98,7 @@ def test_anchor_set_rejects_empty_and_duplicate_statutes() -> None:
 
 
 # --------------------------------------------------------------------------
-# Gate: failure families
+# Report signal: failure families
 # --------------------------------------------------------------------------
 
 
@@ -115,7 +121,7 @@ def test_new_unknown_fails() -> None:
 
 
 # --------------------------------------------------------------------------
-# Gate: Sol §C — a benign movement with no source witness is still `unknown`
+# Report signal: Sol §C — a benign movement with no source witness is still `unknown`
 # --------------------------------------------------------------------------
 
 
@@ -150,7 +156,7 @@ def test_witnessed_benign_movement_passes_as_typed_movement() -> None:
 
 
 # --------------------------------------------------------------------------
-# Gate: over-repeal — legal state disappearing is forbidden by default
+# Report signal: over-repeal — legal state disappearing is forbidden by default
 # --------------------------------------------------------------------------
 
 
@@ -187,7 +193,7 @@ def test_over_retention_is_safe() -> None:
 
 
 # --------------------------------------------------------------------------
-# Gate: frozen-anchor discipline
+# Report signal: frozen-anchor discipline
 # --------------------------------------------------------------------------
 
 
@@ -216,7 +222,8 @@ def test_coverage_mismatch_against_frozen_population_fails() -> None:
 def test_scalar_worsens_but_only_witnessed_oracle_movement_passes() -> None:
     """The johtolause-style case: the number goes UP (worse) against a drifted
     oracle, but the only residual movement is a witnessed oracle-newer / editorial
-    residual — no new replay_bug, no over-repeal — so the gate PASSES."""
+    residual — no new replay_bug, no over-repeal — so the experimental report is
+    PASS (report-only; not a benign-change certification)."""
     anchor = _anchor(statute_ids=("1978/734", "1889/39"), pit_queries=())
     base = ResidualSet(
         anchor,
@@ -351,3 +358,25 @@ def test_render_report_marks_scalar_telemetry_only() -> None:
     lines = render_report(diff)
     assert any("TELEMETRY ONLY" in line for line in lines)
     assert any(line == "RESULT: PASS" for line in lines)
+
+
+def test_render_report_leads_with_experimental_report_only_banner() -> None:
+    # Claim boundary (Sol §T7): the printed report must state up-front that it is
+    # experimental report-only and a PASS is NOT a benign-change certification /
+    # merge authority. This is a report, not a correctness gate.
+    anchor = _anchor(statute_ids=("s1",), pit_queries=())
+    base = ResidualSet(anchor, (_rec("s1", structural=0.01),))
+    head = ResidualSet(anchor, (_rec("s1", structural=0.20),))
+    lines = render_report(diff_residual_sets(base, head))
+    assert "EXPERIMENTAL report-only" in lines[0]
+    assert "NOT a correctness/merge gate" in lines[0]
+
+
+def test_repairs_needed_ledger_records_the_five_sol_defects() -> None:
+    # The typed-residual defect ledger is what keeps this module report-only; it
+    # must remain present (and complete) until the bindings are repaired.
+    from lawvm.core.bench_anchor_set import REPAIRS_NEEDED
+
+    ids = {entry["id"] for entry in REPAIRS_NEEDED}
+    assert ids == {"a", "b", "c", "d", "e"}
+    assert all(entry["defect"] and entry["detail"] for entry in REPAIRS_NEEDED)

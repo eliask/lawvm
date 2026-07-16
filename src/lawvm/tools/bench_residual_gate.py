@@ -1,10 +1,26 @@
-"""lawvm bench-residual-gate — the Fable residual-set diff gate (task T7).
+"""lawvm bench-residual-gate — the Fable residual-set diff report (task T7).
+
+**EXPERIMENTAL — REPORT-ONLY. NOT A CORRECTNESS/MERGE GATE** (Sol wave review
+2026-07-16 §T7). Despite the ``-gate`` command name (kept stable to avoid churning
+CLI inventory), this tool is quarantined as experimental *reporting*. It can
+produce **false benign passes** and its "benign" / state-loss exceptions are
+**not proof-carrying** (see ``lawvm.core.bench_anchor_set.REPAIRS_NEEDED``). A
+zero exit / ``RESULT: PASS`` is:
+
+* **NOT** a certification that a change is benign;
+* **NOT** a saved-run proof;
+* **NOT** authority to merge, and **NOT** authority to declare an FI-apply,
+  replay, or other semantic change benign;
+* **NOT** replay authority of any kind.
+
+The exit code and scalar values are **telemetry-only** — do not wire them into a
+CI merge gate. Use the tool to *look at* residual movement while iterating.
 
 Compares two anchored residual sets (BASE vs HEAD), each frozen to the SAME
-``BenchAnchorSet``, and exits non-zero on a genuine benchmark regression: a new
-``replay_bug``/``unknown`` residual, an unwitnessed benign movement, or a
-disappearance of legal state (over-repeal). Legacy structural/Levenshtein scalar
-scores are printed as telemetry only and never gate.
+``BenchAnchorSet``, and (report-only) exits non-zero on an experimental
+regression signal: a new ``replay_bug``/``unknown`` residual, an unwitnessed
+benign movement, or a disappearance of legal state (over-repeal). Legacy
+structural/Levenshtein scalar scores are printed as telemetry only and never gate.
 
 Inputs are JSON (local plumbing shape; parsed into the typed carriers of
 ``lawvm.core.bench_anchor_set`` at the boundary):
@@ -131,8 +147,18 @@ def _load_json(path: Path) -> Any:
 
 
 def render_report(diff: ResidualSetDiff) -> list[str]:
-    """Render the gate verdict as printable lines (telemetry is non-gating)."""
+    """Render the experimental report as printable lines (telemetry is non-gating).
+
+    REPORT-ONLY: the ``RESULT: PASS``/``FAIL`` line and the exit code are an
+    experimental signal, not a benign-change certification or merge/replay
+    authority (Sol wave review §T7; see ``bench_anchor_set.REPAIRS_NEEDED``).
+    """
     lines: list[str] = []
+    lines.append(
+        "EXPERIMENTAL report-only — NOT a correctness/merge gate; PASS is not a "
+        "benign-change certification, saved-run proof, or merge/replay authority "
+        "(Sol §T7; see bench_anchor_set.REPAIRS_NEEDED)."
+    )
     lines.append(f"Anchor set : {diff.anchor_set_id}")
     tel = diff.scalar_telemetry
     if tel.delta_err is None:

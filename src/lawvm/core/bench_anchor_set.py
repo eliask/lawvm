@@ -1,19 +1,44 @@
-"""BenchAnchorSet + residual-set diff gate (Fable correctness-metric slice).
+"""BenchAnchorSet + residual-set diff (Fable correctness-metric slice).
+
+.. warning::
+
+    **EXPERIMENTAL — REPORT-ONLY. NOT A CORRECTNESS/MERGE GATE.**
+
+    This module is quarantined as experimental *reporting* only (Sol wave review
+    2026-07-16 §T7). It can produce **false benign passes**, and its "benign" /
+    state-loss exceptions are **not proof-carrying** (see ``REPAIRS_NEEDED``
+    below). Every scalar it emits is **telemetry-only**. A green /
+    ``ResidualSetDiff.passed`` / ``RESULT: PASS`` result from
+    ``diff_residual_sets`` is:
+
+    * **NOT** a certification that a change is benign;
+    * **NOT** a saved-run proof (a scalar-only regression can pass silently when
+      the residual producer emits nothing — ``REPAIRS_NEEDED`` (c));
+    * **NOT** authority to merge, and **NOT** authority to declare an FI-apply,
+      replay, or other semantic change benign;
+    * **NOT** replay authority of any kind (authority is minted only at an
+      explicit promotion boundary, never here).
+
+    Use it to *look at* residual movement while iterating. Do not consume its
+    verdict as a gate, and do not cite a pass as evidence a change is safe until
+    the ``REPAIRS_NEEDED`` bindings below are repaired. The words "FAILURE" /
+    "regression" / "convict" throughout this module name experimental *report
+    signals*, never certified verdicts.
 
 This is the first executable slice of
-§3 (drift-invariant anchors) and §5 (unified residual verdict). It converts the
-Fable metric from a note into CI semantics:
+§3 (drift-invariant anchors) and §5 (unified residual verdict). It renders the
+Fable metric as an experimental report over typed residuals:
 
-    A benchmark regression is a NEW ``replay_bug`` or ``unknown`` residual, or a
-    disappearance of legal state (over-repeal) — NOT scalar movement against a
-    drifting oracle.
+    An experimental "regression" signal is a NEW ``replay_bug`` or ``unknown``
+    residual, or a disappearance of legal state (over-repeal) — NOT scalar
+    movement against a drifting oracle. This is a report, not a gate verdict.
 
 Two objects live here.
 
 ``BenchAnchorSet``
-    The *frozen measurement set* a bench gate compares against. A code gate
-    (BASE vs HEAD) is only meaningful when BOTH sides are scored against the
-    identical anchor set — otherwise the "score" is a function of two moving
+    The *frozen measurement set* an experimental comparison reports against. A
+    BASE-vs-HEAD comparison is only meaningful when BOTH sides are scored against
+    the identical anchor set — otherwise the "score" is a function of two moving
     inputs (code AND oracle), the exact confusion FABLE §0/§3.2 names. The
     anchor set therefore content-addresses everything that could move the
     measurement out from under the code: source bundle, oracle manifestation,
@@ -21,33 +46,42 @@ Two objects live here.
     rescope) the code revision, source snapshot, selection horizon, authority
     regime, policy/profile fingerprints, denominators, exclusions, and the
     diagnostic-registry root. ``anchor_set_id()`` is the sha256 over all of it;
-    a gate refuses to compare two residual sets whose anchor ids differ.
+    the comparison refuses to compare two residual sets whose anchor ids differ.
+    KNOWN DEFECT (``REPAIRS_NEEDED`` (a)): ``code_revision`` is part of this
+    frozen identity, so an honest BASE-vs-HEAD *code* comparison is impossible —
+    a headline reason this module is report-only.
 
 ``diff_residual_sets``
-    The residual-set diff gate. Given a BASE and a HEAD ``ResidualSet`` (each a
-    per-unit typed residual verdict anchored to the SAME ``BenchAnchorSet``), it
-    partitions every movement into:
+    The residual-set diff (experimental report, NOT a gate). Given a BASE and a
+    HEAD ``ResidualSet`` (each a per-unit typed residual verdict anchored to the
+    SAME ``BenchAnchorSet``), it partitions every movement into:
 
-    * ``replay_bug`` / ``unknown`` increase  -> FAILURE (a genuine regression);
+    * ``replay_bug`` / ``unknown`` increase  -> reported FAILURE signal;
     * over-repeal (legal state disappeared with no witnessed authorizing
-      repeal) -> FAILURE, *even when no new replay_bug and even when the scalar
-      did not move* (AGENTS §0: over-repeal is the forbidden failure, over-
-      retention the safe wrong);
+      repeal) -> reported FAILURE signal, *even when no new replay_bug and even
+      when the scalar did not move* (AGENTS §0: over-repeal is the forbidden
+      failure, over-retention the safe wrong);
     * a benign-family increase (``oracle_editorial_pathology`` /
       ``temporal_mismatch`` / ``state_index`` / ``cnf_unsupported``) that carries
       a source-witnessed ``MovementAdjudication`` -> typed MOVEMENT, non-billable
       to replay;
     * a benign-family increase WITHOUT a source witness -> reclassified to
-      ``unknown`` -> FAILURE. (Sol §C: a movement label inferred from scalar
-      movement ALONE is still ``unknown`` — the label is earned by a source
-      witness, never by the number moving.)
+      ``unknown`` -> reported FAILURE signal. (Sol §C: a movement label inferred
+      from scalar movement ALONE is still ``unknown`` — the label is earned by a
+      source witness, never by the number moving.)
 
     Legacy structural / Levenshtein scalar scores are carried as
     ``ScalarTelemetry`` and NEVER gate. A HEAD whose scalar *worsens* while only
-    witnessed oracle/editorial residuals move (and no state disappears) PASSES.
+    witnessed oracle/editorial residuals move (and no state disappears) is
+    reported PASS — but see ``REPAIRS_NEEDED`` (c): this is only honest if the
+    upstream residual producer is total, which this module does not verify.
 
 The module is jurisdiction-agnostic and reuses the residual-verdict family
 vocabulary from ``ctsf_residual_report`` (single unified taxonomy, FABLE §5.2).
+
+REPAIRS_NEEDED (Sol wave review 2026-07-16 §T7) — the typed residual defects that
+keep this module report-only. See the ``REPAIRS_NEEDED`` module constant below
+for the machine-readable list.
 """
 
 from __future__ import annotations
@@ -59,7 +93,8 @@ from typing import Mapping, Optional, Sequence
 
 from lawvm.core.ctsf_residual_report import RESIDUAL_VERDICT_FAMILIES
 
-# The residual-verdict families that convict replay when they GROW.
+# The residual-verdict families that raise a reported FAILURE signal when they
+# GROW (experimental report-only — never a gate; see the module warning).
 FAILURE_FAMILIES: frozenset[str] = frozenset({"replay_bug", "unknown"})
 
 # Everything else is a benign, non-billable-to-replay movement family — but an
@@ -78,7 +113,7 @@ MOVEMENT_LABELS: tuple[str, ...] = (
 )
 _MOVEMENT_LABELS: frozenset[str] = frozenset(MOVEMENT_LABELS)
 
-# The reason codes the gate can emit for a FAILURE.
+# The reason codes the experimental report can emit for a FAILURE signal.
 FailureReason = str
 FAILURE_REASONS: tuple[str, ...] = (
     "anchor_set_mismatch",
@@ -86,6 +121,76 @@ FAILURE_REASONS: tuple[str, ...] = (
     "replay_bug",
     "over_repeal",
     "unwitnessed_movement",
+)
+
+
+# ---------------------------------------------------------------------------
+# REPAIRS_NEEDED — the typed-residual defect ledger that keeps this module
+# EXPERIMENTAL / report-only (Sol wave review 2026-07-16 §T7). Each entry is a
+# concrete binding that must be repaired before a PASS from this module could be
+# read as a benign-change certification or a merge/replay authority. Until then a
+# green result is telemetry, not proof (see the module docstring warning).
+# ---------------------------------------------------------------------------
+
+REPAIRS_NEEDED: tuple[dict[str, str], ...] = (
+    {
+        "id": "a",
+        "defect": "code_revision_in_anchor_identity",
+        "detail": (
+            "code_revision is part of the frozen BenchAnchorSet identity, so an "
+            "honest BASE-vs-HEAD comparison is impossible: two code revisions "
+            "either mismatch on anchor_set_id (anchor_set_mismatch) or must be "
+            "falsely given the same revision. Code-under-test revision belongs on "
+            "each result/run identity, NOT in the shared frozen measurement "
+            "coordinates."
+        ),
+    },
+    {
+        "id": "b",
+        "defect": "free_text_source_witness_is_sufficient",
+        "detail": (
+            "MovementAdjudication / StateLossAdjudication accept a non-empty "
+            "free-text source_witness string as sufficient. There is no typed "
+            "source identity/span/root, adjudication rule, policy binding, or "
+            "binding to the delta/targets/count. Evidence TEXT can therefore "
+            "suppress a reported failure — the witness is unverifiable prose."
+        ),
+    },
+    {
+        "id": "c",
+        "defect": "scalar_only_worsening_passes_when_producer_silent",
+        "detail": (
+            "A worse scalar with no residual/live_state movement is reported "
+            "PASS. This is only safe if upstream residual reconciliation is "
+            "TOTAL. This module does not prove residual totality: it does not "
+            "verify 'structural_err > 0 iff residual total > 0', nor bind "
+            "denominators to the actual records. A producer that fails to emit a "
+            "residual can turn a semantic regression into a scalar-only pass. The "
+            "diff must CONSUME a proved reconciliation/coverage account, not "
+            "assume one."
+        ),
+    },
+    {
+        "id": "d",
+        "defect": "residual_decrease_passes_without_crosswalk_witness",
+        "detail": (
+            "The diff examines only POSITIVE deltas. A decrease in unknown / "
+            "replay_bug / any family passes with no reclassification/crosswalk "
+            "witness. That violates monotone evidence accounting if the decrease "
+            "came from a classifier/diagnostic DISAPPEARING rather than a repaired "
+            "state — evidence can vanish silently."
+        ),
+    },
+    {
+        "id": "e",
+        "defect": "over_repeal_proxy_under_bound",
+        "detail": (
+            "live_state_count is a single scalar per statute, and ONE free-text "
+            "StateLossAdjudication exempts any size/identity of live_state loss "
+            "for that statute. The proxy does not prove WHICH nodes disappeared "
+            "or that the witnessed repeal authorized exactly those paths."
+        ),
+    },
 )
 
 
@@ -99,10 +204,12 @@ class BenchAnchorSet:
     """A frozen, content-addressed benchmark measurement set.
 
     Every field is part of the identity: two anchor sets are the *same* frozen
-    measurement iff every field matches (``anchor_set_id()`` equality). A gate
-    that compares BASE vs HEAD refuses unless both carry the identical id, so a
-    silently-refreshed oracle or a widened statute set can never masquerade as a
-    code delta.
+    measurement iff every field matches (``anchor_set_id()`` equality). The
+    experimental BASE-vs-HEAD comparison refuses unless both carry the identical
+    id, so a silently-refreshed oracle or a widened statute set can never
+    masquerade as a code delta. (But see ``REPAIRS_NEEDED`` (a): ``code_revision``
+    is currently in this identity, which is itself a defect that blocks honest
+    code comparison — the module is report-only until it is repaired.)
     """
 
     # -- what was measured --
@@ -248,9 +355,15 @@ class MovementAdjudication:
     """A source-witnessed ruling promoting a benign-family movement to a label.
 
     Without one of these, an increase in a benign family is still ``unknown``
-    (Sol §C). ``source_witness`` must be a real, auditable pointer (a source
+    (Sol §C). ``source_witness`` *should* be a real, auditable pointer (a source
     span, an amendment id, an oracle-erratum tag) — NOT a restatement of the
     scalar movement.
+
+    KNOWN DEFECT (``REPAIRS_NEEDED`` (b)): the carrier only checks that
+    ``source_witness`` is a non-empty STRING. There is no typed source
+    identity/span/root, adjudication rule, policy, or binding to the
+    delta/targets/count, so free-text evidence can suppress a reported failure.
+    This is a headline reason the module is report-only.
     """
 
     sid: str
@@ -282,6 +395,12 @@ class StateLossAdjudication:
 
     Over-repeal is forbidden by default (AGENTS §0). A genuine repeal that
     removes live state is only benign with a witnessed authorizing instruction.
+
+    KNOWN DEFECT (``REPAIRS_NEEDED`` (b), (e)): like ``MovementAdjudication`` the
+    witness is only checked non-empty; and because ``live_state_count`` is a
+    single scalar, ONE such ruling exempts any size/identity of loss for the
+    statute without proving which nodes vanished or that the repeal authorized
+    exactly those paths.
     """
 
     sid: str
@@ -302,7 +421,10 @@ class StateLossAdjudication:
 
 @dataclass(frozen=True, slots=True)
 class ResidualDiffFailure:
-    """A gate-tripping event, typed by reason and pinned to a unit (or ``""``)."""
+    """A reported FAILURE signal, typed by reason and pinned to a unit (or ``""``).
+
+    REPORT-ONLY: this records an experimental report signal, not a gate verdict.
+    """
 
     sid: str
     reason: FailureReason
@@ -338,7 +460,12 @@ class ScalarTelemetry:
 
 @dataclass(frozen=True, slots=True)
 class ResidualSetDiff:
-    """The verdict of a residual-set diff gate over a frozen anchor set."""
+    """The EXPERIMENTAL report of a residual-set diff over a frozen anchor set.
+
+    REPORT-ONLY (Sol wave review §T7). ``passed`` is a telemetry signal, NOT a
+    benign-change certification, saved-run proof, or merge/replay authority; it
+    can be a false benign pass (see ``REPAIRS_NEEDED``).
+    """
 
     anchor_set_id: str
     failures: tuple[ResidualDiffFailure, ...]
@@ -411,14 +538,18 @@ def diff_residual_sets(
     movement_adjudications: Sequence[MovementAdjudication] = (),
     state_loss_adjudications: Sequence[StateLossAdjudication] = (),
 ) -> ResidualSetDiff:
-    """Compare two anchored residual sets and produce a typed gate verdict.
+    """Compare two anchored residual sets and produce a typed EXPERIMENTAL report.
 
-    See the module docstring for the full rule set. The gate FAILS on: an anchor
-    id mismatch, a statute-population mismatch against the frozen anchor, a NEW
-    ``replay_bug``/``unknown`` residual, an unwitnessed benign movement, or an
-    unwitnessed disappearance of legal state (over-repeal). Everything else — in
-    particular a worsened *scalar* whose residual movement is fully witnessed —
-    PASSES, with the scalar carried as telemetry.
+    REPORT-ONLY — NOT a correctness/merge gate (see the module warning and
+    ``REPAIRS_NEEDED``). A ``passed`` result is telemetry, not a benign-change
+    certification, saved-run proof, or merge/replay authority.
+
+    See the module docstring for the full rule set. It reports a FAILURE signal
+    on: an anchor id mismatch, a statute-population mismatch against the frozen
+    anchor, a NEW ``replay_bug``/``unknown`` residual, an unwitnessed benign
+    movement, or an unwitnessed disappearance of legal state (over-repeal).
+    Everything else — in particular a worsened *scalar* whose residual movement
+    is fully witnessed — is reported PASS, with the scalar carried as telemetry.
     """
     base_id = base.anchor_set.anchor_set_id()
     head_id = head.anchor_set.anchor_set_id()
@@ -554,6 +685,7 @@ __all__ = [
     "MOVEMENT_FAMILIES",
     "MOVEMENT_LABELS",
     "MovementAdjudication",
+    "REPAIRS_NEEDED",
     "ResidualDiffFailure",
     "ResidualSet",
     "ResidualSetDiff",
