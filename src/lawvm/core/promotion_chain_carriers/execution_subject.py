@@ -600,6 +600,124 @@ def _address_is_plain_representable(address: JsonValue) -> bool:
     return True
 
 
+def _check_addresses_representable(projection: dict[str, JsonValue]) -> None:
+    """sol §4 / HIGH 4: EVERY populated executable address lane must be a plain path.
+
+    `CandidateClaim` v1 target is only a ``(kind, label)`` path tuple; a facet,
+    ordinal, or compartment root on any lane the claim/migration must cover is
+    unrepresentable. Facet/leaf routing mirrors must equal the canonical address.
+    """
+
+    target = cast("dict[str, JsonValue]", projection["resolved_target"])
+    target_address = target["address"]
+    routing = cast("dict[str, JsonValue]", projection["routing_intent"])
+    family = routing["target_family"]
+    facet = routing["target_facet"]
+    # Family ⟷ facet-mirror COHERENCE is checked FIRST — BEFORE any v1-richness
+    # classification — so a contradictory/incomplete routing record is always an
+    # INTERNAL_PROJECTION_INCONSISTENT contradiction, never mislabelled as a
+    # well-formed-but-rich CANDIDATE_TARGET_ADDRESS_UNREPRESENTABLE when it is ALSO
+    # rich (sol pass-5). node: no facet; facet: a concrete FacetKind mirror
+    # (not null / NONE / WHOLE_ACT); text: no facet mirror (its selector rides
+    # elsewhere).
+    if family == "node":
+        if facet is not None:
+            raise _reject(
+                _INTERNAL_INCONSISTENT,
+                "routing_intent.target_facet is set on a node-family target",
+            )
+    elif family == "facet":
+        if facet not in _CONCRETE_FACET_VALUES:
+            raise _reject(
+                _INTERNAL_INCONSISTENT,
+                f"routing_intent.target_family='facet' requires a concrete FacetKind "
+                f"mirror, got target_facet={facet!r}",
+            )
+    elif family == "text":
+        if facet is not None:
+            raise _reject(
+                _INTERNAL_INCONSISTENT,
+                "routing_intent.target_family='text' must not carry a facet mirror",
+            )
+    # Now the coherent record's v1-representability. A rich address, an execution
+    # special mode, or a coherent facet/text family each carries identity the
+    # path-tuple CandidateClaim v1 cannot express.
+    if not _address_is_plain_representable(target_address):
+        raise _reject(
+            _UNREPRESENTABLE_ADDRESS,
+            "resolved_target.address carries a facet/ordinal/compartment root; "
+            "CandidateClaim v1 target is a path tuple and cannot represent it",
+        )
+    if target["effective_special_mode"] is not None:
+        raise _reject(
+            _UNREPRESENTABLE_ADDRESS,
+            "resolved_target.effective_special_mode is a facet execution mode the "
+            "path-tuple CandidateClaim v1 cannot own",
+        )
+    if family != "node":
+        raise _reject(
+            _UNREPRESENTABLE_ADDRESS,
+            f"routing_intent.target_family {family!r} is a facet/text target; CandidateClaim "
+            "v1 carries only a path tuple and cannot represent it",
+        )
+    address_map = cast("dict[str, JsonValue]", target_address)
+    path = cast("list[JsonValue]", address_map["path"])
+    leaf_kind = cast("list[JsonValue]", path[-1])[0]
+    # Node target: the leaf mirror must be present and equal the canonical address
+    # leaf, and the declared target_unit_kind must appear in the canonical path (FI
+    # keeps a coarse unit while appending descendant levels, so containment — not leaf
+    # equality — is the neutral invariant; the leaf mirror stays exact separately).
+    if routing["target_leaf_kind"] != leaf_kind:
+        raise _reject(
+            _INTERNAL_INCONSISTENT,
+            f"routing_intent.target_leaf_kind {routing['target_leaf_kind']!r} != "
+            f"canonical target leaf kind {leaf_kind!r} (null mirror is not accepted)",
+        )
+    path_kinds = {cast("list[JsonValue]", element)[0] for element in path}
+    if target["target_unit_kind"] not in path_kinds:
+        raise _reject(
+            _INTERNAL_INCONSISTENT,
+            f"resolved_target.target_unit_kind {target['target_unit_kind']!r} does not "
+            f"appear in the canonical path kinds {sorted(str(kind) for kind in path_kinds)}",
+        )
+    # Relocation + relabel/move lanes: any populated address must be plain too.
+    relocation = cast("dict[str, JsonValue]", projection["resolved_relocation"])
+    lanes: list[tuple[str, JsonValue]] = [
+        ("resolved_relocation.destination_address", relocation["destination_address"]),
+        ("resolved_relocation.move_destination", relocation["move_destination"]),
+    ]
+    for lane in _ROUTING_ADDRESS_LANES:
+        lanes.append((f"routing_intent.{lane}", routing[lane]))
+    for lane_name, lane_address in lanes:
+        if lane_address is None:
+            continue
+        if not _address_is_plain_representable(lane_address):
+            raise _reject(
+                _UNREPRESENTABLE_ADDRESS,
+                f"{lane_name} carries a facet/ordinal/compartment root the v1 claim "
+                "cannot represent",
+            )
+
+
+def validate_closed_executable_projection(projection: JsonValue) -> dict[str, JsonValue]:
+    """Prove the FULL v1 grammar AND the v0 member-representability rule of a closed
+    executable projection WITHOUT binding a claim; return the validated mapping.
+
+    This is exactly the grammar + representability gate ``ExecutionSubjectMember``
+    enforces at ``__post_init__`` (minus the claim-denotation equalities, which require
+    a claim). A caller that holds only the projection — e.g. the FI action-reconciliation
+    kernel proving its fresh adapter extraction is a closed v0 member — MUST run this so
+    that "the adapter did not raise" is never mistaken for grammatical + representability
+    closure: the neutral grammar/ordinal-root/op_id and the facet-execution-mode /
+    rich-address representability checks otherwise run only later, at member assembly.
+    Raises the typed ``UnrepresentableSubjectError`` on any violation.
+    """
+
+    validated = _validate_closed_operation(projection)
+    _check_addresses_representable(validated)
+    return validated
+
+
 @dataclass(frozen=True, slots=True)
 class ExecutionSubjectMember:
     """One executable operation bound into the subject.
@@ -640,7 +758,7 @@ class ExecutionSubjectMember:
             _normalize_required(self.resolver_binding_id, "resolver_binding_id"),
         )
         validated = _validate_closed_operation(self.closed_executable_operation)
-        self._check_addresses_representable(validated)
+        _check_addresses_representable(validated)
         self._check_claim_denoted(validated)
         # The IMMUTABLE identity boundary is the canonical bytes, not a Python object:
         # ``member_leaf_hash`` and every recompute are derived from a fresh parse of
@@ -664,104 +782,6 @@ class ExecutionSubjectMember:
         """The closed operation re-parsed from the immutable canonical bytes."""
 
         return json.loads(self._closed_operation_canonical)
-
-    def _check_addresses_representable(self, projection: dict[str, JsonValue]) -> None:
-        """sol §4 / HIGH 4: EVERY populated executable address lane must be a plain path.
-
-        `CandidateClaim` v1 target is only a ``(kind, label)`` path tuple; a facet,
-        ordinal, or compartment root on any lane the claim/migration must cover is
-        unrepresentable. Facet/leaf routing mirrors must equal the canonical address.
-        """
-
-        target = cast("dict[str, JsonValue]", projection["resolved_target"])
-        target_address = target["address"]
-        routing = cast("dict[str, JsonValue]", projection["routing_intent"])
-        family = routing["target_family"]
-        facet = routing["target_facet"]
-        # Family ⟷ facet-mirror COHERENCE is checked FIRST — BEFORE any v1-richness
-        # classification — so a contradictory/incomplete routing record is always an
-        # INTERNAL_PROJECTION_INCONSISTENT contradiction, never mislabelled as a
-        # well-formed-but-rich CANDIDATE_TARGET_ADDRESS_UNREPRESENTABLE when it is ALSO
-        # rich (sol pass-5). node: no facet; facet: a concrete FacetKind mirror
-        # (not null / NONE / WHOLE_ACT); text: no facet mirror (its selector rides
-        # elsewhere).
-        if family == "node":
-            if facet is not None:
-                raise _reject(
-                    _INTERNAL_INCONSISTENT,
-                    "routing_intent.target_facet is set on a node-family target",
-                )
-        elif family == "facet":
-            if facet not in _CONCRETE_FACET_VALUES:
-                raise _reject(
-                    _INTERNAL_INCONSISTENT,
-                    f"routing_intent.target_family='facet' requires a concrete FacetKind "
-                    f"mirror, got target_facet={facet!r}",
-                )
-        elif family == "text":
-            if facet is not None:
-                raise _reject(
-                    _INTERNAL_INCONSISTENT,
-                    "routing_intent.target_family='text' must not carry a facet mirror",
-                )
-        # Now the coherent record's v1-representability. A rich address, an execution
-        # special mode, or a coherent facet/text family each carries identity the
-        # path-tuple CandidateClaim v1 cannot express.
-        if not _address_is_plain_representable(target_address):
-            raise _reject(
-                _UNREPRESENTABLE_ADDRESS,
-                "resolved_target.address carries a facet/ordinal/compartment root; "
-                "CandidateClaim v1 target is a path tuple and cannot represent it",
-            )
-        if target["effective_special_mode"] is not None:
-            raise _reject(
-                _UNREPRESENTABLE_ADDRESS,
-                "resolved_target.effective_special_mode is a facet execution mode the "
-                "path-tuple CandidateClaim v1 cannot own",
-            )
-        if family != "node":
-            raise _reject(
-                _UNREPRESENTABLE_ADDRESS,
-                f"routing_intent.target_family {family!r} is a facet/text target; CandidateClaim "
-                "v1 carries only a path tuple and cannot represent it",
-            )
-        address_map = cast("dict[str, JsonValue]", target_address)
-        path = cast("list[JsonValue]", address_map["path"])
-        leaf_kind = cast("list[JsonValue]", path[-1])[0]
-        # Node target: the leaf mirror must be present and equal the canonical address
-        # leaf, and the declared target_unit_kind must appear in the canonical path (FI
-        # keeps a coarse unit while appending descendant levels, so containment — not leaf
-        # equality — is the neutral invariant; the leaf mirror stays exact separately).
-        if routing["target_leaf_kind"] != leaf_kind:
-            raise _reject(
-                _INTERNAL_INCONSISTENT,
-                f"routing_intent.target_leaf_kind {routing['target_leaf_kind']!r} != "
-                f"canonical target leaf kind {leaf_kind!r} (null mirror is not accepted)",
-            )
-        path_kinds = {cast("list[JsonValue]", element)[0] for element in path}
-        if target["target_unit_kind"] not in path_kinds:
-            raise _reject(
-                _INTERNAL_INCONSISTENT,
-                f"resolved_target.target_unit_kind {target['target_unit_kind']!r} does not "
-                f"appear in the canonical path kinds {sorted(str(kind) for kind in path_kinds)}",
-            )
-        # Relocation + relabel/move lanes: any populated address must be plain too.
-        relocation = cast("dict[str, JsonValue]", projection["resolved_relocation"])
-        lanes: list[tuple[str, JsonValue]] = [
-            ("resolved_relocation.destination_address", relocation["destination_address"]),
-            ("resolved_relocation.move_destination", relocation["move_destination"]),
-        ]
-        for lane in _ROUTING_ADDRESS_LANES:
-            lanes.append((f"routing_intent.{lane}", routing[lane]))
-        for lane_name, lane_address in lanes:
-            if lane_address is None:
-                continue
-            if not _address_is_plain_representable(lane_address):
-                raise _reject(
-                    _UNREPRESENTABLE_ADDRESS,
-                    f"{lane_name} carries a facet/ordinal/compartment root the v1 claim "
-                    "cannot represent",
-                )
 
     def _check_claim_denoted(self, projection: dict[str, JsonValue]) -> None:
         """sol HIGH 3: prove the executable projection DENOTES the bound claim."""

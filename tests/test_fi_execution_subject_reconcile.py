@@ -470,3 +470,174 @@ def test_unprojectable_op_propagates_typed_block():
     rop._op_source_override = None
     with pytest.raises(UnrepresentableSubjectError):
         reconcile_action_family(rop)
+
+
+# ----------------------------------------------- sol pass-4 HIGH 1: effective-special override
+#
+# `LegalAddress.special is None` is NOT the only live special/facet owner: FI also derives the
+# effective special mode from `ResolvedOp._target_special_override`. A structural-address node op
+# carrying an `otsikko` override projects `resolved_target.effective_special_mode="otsikko"` — a
+# facet execution mode the path-tuple CandidateClaim v1 cannot own. Reconciliation must run the
+# neutral member-representability gate on the fresh projection and fail closed, not return a family.
+
+
+def _expect_unrepresentable(rop: ResolvedOp, code=None, **kw):
+    from lawvm.core.promotion_chain_carriers import UnrepresentableSubjectError
+
+    with pytest.raises(UnrepresentableSubjectError) as exc:
+        reconcile_action_family(rop, **kw)
+    if code is not None:
+        assert exc.value.code is code
+    return exc
+
+
+def test_otsikko_special_override_member_unrepresentable():
+    from lawvm.core.promotion_chain_carriers.execution_subject import ExecutionSubjectRejectionCode
+
+    rop = _replace_rop()
+    rop._target_special_override = "otsikko"
+    _expect_unrepresentable(
+        rop, ExecutionSubjectRejectionCode.CANDIDATE_TARGET_ADDRESS_UNREPRESENTABLE
+    )
+
+
+# ------------------------------------- sol pass-4 HIGH 2: full LegalAddress semantic invariant
+#
+# The reconcile-side structural-node guard validates pair TYPES; the neutral grammar validator
+# additionally owns the semantic invariant (ordinal index in range + 1-based + unique, non-empty
+# root, no bool integers). A real LegalAddress corrupted past its constructor into those illegal
+# states must fail closed through the fresh-projection gate, not return a family.
+
+
+def _corrupt_matched_target(rop: ResolvedOp, addr: LegalAddress) -> None:
+    """Point the intent target, the resolved override, AND the nested lo.target at the same
+    corrupted address, so the divergence surfaces from the projection grammar gate (not the
+    adapter's earlier lo.target-vs-resolved identity comparison)."""
+
+    object.__setattr__(cast("Any", rop.intent).target, "address", addr)
+    rop._target_address_override = addr
+    object.__setattr__(rop.op.lo, "target", addr)
+
+
+def test_out_of_range_ordinal_projection_blocks_typed():
+    from lawvm.core.promotion_chain_carriers.execution_subject import ExecutionSubjectRejectionCode
+
+    rop = _replace_rop()
+    bad = LegalAddress(path=(("section", "1"),))
+    object.__setattr__(bad, "ordinals", ((9, 1),))  # index 9 out of range for a depth-1 path
+    _corrupt_matched_target(rop, bad)
+    _expect_unrepresentable(
+        rop, ExecutionSubjectRejectionCode.EXECUTION_SUBJECT_UNREPRESENTABLE_PROJECTION
+    )
+
+
+def test_zero_ordinal_value_projection_blocks_typed():
+    from lawvm.core.promotion_chain_carriers.execution_subject import ExecutionSubjectRejectionCode
+
+    rop = _replace_rop()
+    bad = LegalAddress(path=(("section", "1"),))
+    object.__setattr__(bad, "ordinals", ((0, 0),))  # ordinal value must be 1-based
+    _corrupt_matched_target(rop, bad)
+    _expect_unrepresentable(
+        rop, ExecutionSubjectRejectionCode.EXECUTION_SUBJECT_UNREPRESENTABLE_PROJECTION
+    )
+
+
+def test_blank_root_projection_blocks_typed():
+    from lawvm.core.promotion_chain_carriers.execution_subject import ExecutionSubjectRejectionCode
+
+    rop = _replace_rop()
+    bad = LegalAddress(path=(("section", "1"),))
+    object.__setattr__(bad, "root", "")  # a present root must be a non-empty compartment name
+    _corrupt_matched_target(rop, bad)
+    _expect_unrepresentable(
+        rop, ExecutionSubjectRejectionCode.EXECUTION_SUBJECT_UNREPRESENTABLE_PROJECTION
+    )
+
+
+def test_valid_ordinal_is_rich_and_unrepresentable_not_accepted():
+    # A well-formed in-range 1-based ordinal is NOT a malformed projection, but a rich address the
+    # v1 path-tuple claim cannot represent — it is blocked as unrepresentable, never returned as a
+    # family. Confirms ordinal-bearing addresses are outside the accepted evidence domain (no
+    # over-block regression: the block is CANDIDATE_TARGET_ADDRESS_UNREPRESENTABLE, not grammar).
+    from lawvm.core.promotion_chain_carriers.execution_subject import ExecutionSubjectRejectionCode
+
+    rop = _replace_rop()
+    bad = LegalAddress(path=(("section", "1"),))
+    object.__setattr__(bad, "ordinals", ((0, 1),))  # valid: index 0 in range, value 1-based
+    _corrupt_matched_target(rop, bad)
+    _expect_unrepresentable(
+        rop, ExecutionSubjectRejectionCode.CANDIDATE_TARGET_ADDRESS_UNREPRESENTABLE
+    )
+
+
+# ---------------------------------- sol pass-4 HIGH 3: nested owner CARRIERS + identity/target
+#
+# Proving the enum scalars is not enough: a duck-typed `rop.op`/`lo` carrier, a bare object, a
+# foreign-equality `lo.target`, or list-valued op ids all bypassed the scalar checks. The carrier
+# types are proved before dereference, and the fresh-projection grammar gate proves op_id is a
+# non-empty string.
+
+
+def test_duck_typed_op_carrier_blocks_typed():
+    from types import SimpleNamespace
+
+    rop = _replace_rop()
+    real = rop.op
+    rop.op = cast(
+        "Any",
+        SimpleNamespace(op_type=real.op_type, op_id=real.op_id, lo=real.lo),
+    )
+    _expect(_RC.ACTION_OWNER_UNTYPED, rop)
+
+
+def test_bare_object_op_carrier_blocks_typed_not_raw():
+    # A bare object() as rop.op must fail closed typed, NOT raise a raw AttributeError at deref.
+    rop = _replace_rop()
+    rop.op = cast("Any", object())
+    _expect(_RC.ACTION_OWNER_UNTYPED, rop)
+
+
+def test_duck_typed_lo_carrier_blocks_typed():
+    from types import SimpleNamespace
+
+    rop = _replace_rop()
+    real_lo = cast("Any", rop.op.lo)
+    rop.op.lo = cast(
+        "Any",
+        SimpleNamespace(
+            action=real_lo.action, op_id=real_lo.op_id, target=real_lo.target
+        ),
+    )
+    _expect(_RC.ACTION_OWNER_UNTYPED, rop)
+
+
+class _AlwaysEqual:
+    def __eq__(self, other: object) -> bool:
+        return True
+
+    def __hash__(self) -> int:
+        return 0
+
+
+def test_foreign_equality_lo_target_blocks_typed():
+    # A foreign object whose __eq__ claims equality to the resolved address must not satisfy the
+    # adapter's landed-closure identity comparison; the carrier type is proved first.
+    rop = _replace_rop()
+    object.__setattr__(rop.op.lo, "target", _AlwaysEqual())
+    _expect(_RC.ACTION_OWNER_UNTYPED, rop)
+
+
+def test_list_op_id_blocks_via_grammar():
+    # Matching LIST op ids pass the adapter's equality checks but are not valid op_id scalars; the
+    # fresh-projection grammar gate proves op_id is a non-empty string, so extraction success is
+    # not mistaken for a closed member.
+    from lawvm.core.promotion_chain_carriers.execution_subject import ExecutionSubjectRejectionCode
+
+    rop = _replace_rop()
+    rop.op_id = cast("Any", ["op", "id"])
+    rop.op.op_id = cast("Any", ["op", "id"])
+    object.__setattr__(rop.op.lo, "op_id", cast("Any", ["op", "id"]))
+    _expect_unrepresentable(
+        rop, ExecutionSubjectRejectionCode.EXECUTION_SUBJECT_UNREPRESENTABLE_PROJECTION
+    )

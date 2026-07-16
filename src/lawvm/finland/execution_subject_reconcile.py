@@ -49,11 +49,14 @@ from lawvm.core.canonical_intent import (
     TextPatch,
     TextTarget,
 )
-from lawvm.core.ir import LegalAddress
+from lawvm.core.ir import LegalAddress, LegalOperation
+from lawvm.core.promotion_chain_carriers.execution_subject import (
+    validate_closed_executable_projection,
+)
 from lawvm.core.promotion_chain_carriers.hashing import canonical_json_hash
 from lawvm.core.semantic_types import FacetKind, StructuralAction
 from lawvm.finland.execution_subject_adapter import extract_closed_executable_operation
-from lawvm.finland.ops import OpType
+from lawvm.finland.ops import AmendmentOp, OpType
 
 if TYPE_CHECKING:
     from lawvm.core.canonical_intent import CanonicalIntent
@@ -301,26 +304,48 @@ def _require_structural_node_address(value: object, label: str) -> None:
 
 
 def _require_typed_action_owners(rop: ResolvedOp) -> None:
-    """Type-guard every live FI action owner the adapter re-reads (sol pass-3 HIGH 1).
+    """Type-guard every live FI action owner CARRIER the adapter re-reads (sol pass-3/4).
 
     `rop.resolved_action_type` is guarded separately; the adapter ALSO re-reads the nested
-    `AmendmentOp.op_type` (drives the subsection-heading side effect) and `LegalOperation.action`,
-    comparing them string-coercively. A foreign same-value `StrEnum` or raw string in those owners
-    would pass the adapter's `!=`/`.get()` and return a family (or raise a raw error), so require
-    the declared runtime types here before delegating to the adapter.
+    `AmendmentOp` (its `op_type` drives the subsection-heading side effect) and, when present,
+    the `LegalOperation` (`action`/`op_id`/`target`), comparing them string/equality-coercively.
+    Proving only the enum SCALARS is not enough (sol pass-4 HIGH 3): a duck-typed `rop.op`/`lo`
+    carrier, or a foreign-equality `lo.target` that claims equality to the resolved address, still
+    rides through the adapter's `!=`/`.get()`, and a bare `object()` carrier raises a raw
+    `AttributeError` at dereference. Prove the declared CARRIER types BEFORE dereference so those
+    owners fail closed typed. (`op_id` scalars are additionally proved non-empty strings when the
+    fresh projection is validated by the neutral grammar gate.)
     """
 
-    if not isinstance(rop.op.op_type, OpType):
+    op = rop.op
+    if not isinstance(op, AmendmentOp):
         raise _reject(
             ActionReconciliationRejectionCode.ACTION_OWNER_UNTYPED,
-            f"nested AmendmentOp.op_type is not an OpType: {type(rop.op.op_type).__name__}",
+            f"ResolvedOp.op is not an AmendmentOp: {type(op).__name__}",
         )
-    lo = rop.op.lo
-    if lo is not None and not isinstance(lo.action, StructuralAction):
+    if not isinstance(op.op_type, OpType):
         raise _reject(
             ActionReconciliationRejectionCode.ACTION_OWNER_UNTYPED,
-            f"LegalOperation.action is not a StructuralAction: {type(lo.action).__name__}",
+            f"nested AmendmentOp.op_type is not an OpType: {type(op.op_type).__name__}",
         )
+    lo = op.lo
+    if lo is not None:
+        if not isinstance(lo, LegalOperation):
+            raise _reject(
+                ActionReconciliationRejectionCode.ACTION_OWNER_UNTYPED,
+                f"AmendmentOp.lo is not a LegalOperation: {type(lo).__name__}",
+            )
+        if not isinstance(lo.action, StructuralAction):
+            raise _reject(
+                ActionReconciliationRejectionCode.ACTION_OWNER_UNTYPED,
+                f"LegalOperation.action is not a StructuralAction: {type(lo.action).__name__}",
+            )
+        if not isinstance(lo.target, LegalAddress):
+            raise _reject(
+                ActionReconciliationRejectionCode.ACTION_OWNER_UNTYPED,
+                "LegalOperation.target (a landed-closure identity owner the adapter compares by "
+                f"equality) is not a LegalAddress: {type(lo.target).__name__}",
+            )
 
 
 def _reconcile_addresses(rop: ResolvedOp, intent: CanonicalIntent) -> None:
@@ -457,6 +482,14 @@ def reconcile_action_family(
     # Freshly re-extract: acceptance rides on the adapter's read-set proof, not on any caller
     # mapping. UnrepresentableSubjectError (typed) propagates for an unprojectable op.
     fresh = extract_closed_executable_operation(rop)
+    # Extraction NOT raising is not proof of a closed v0 member (sol pass-4 HIGH 1/2/3): the
+    # neutral grammar (full LegalAddress ordinal/root semantics, non-empty op_id) and the v0
+    # member-representability rule (a facet execution mode via `effective_target_special`, a
+    # rich address, a facet/text family) are otherwise enforced only later at member assembly.
+    # Run the SAME neutral gate here so a structural-address op carrying an `otsikko` special
+    # override, or a malformed/rich projected address, fails closed typed rather than returning
+    # a family. Its typed UnrepresentableSubjectError propagates.
+    validate_closed_executable_projection(fresh)
 
     if presented_projection is not None:
         try:
