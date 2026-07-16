@@ -49,7 +49,9 @@ from lawvm.core.canonical_intent import (
     TextPatch,
     TextTarget,
 )
+from lawvm.core.ir import LegalAddress
 from lawvm.core.promotion_chain_carriers.hashing import canonical_json_hash
+from lawvm.core.semantic_types import FacetKind
 from lawvm.finland.execution_subject_adapter import extract_closed_executable_operation
 from lawvm.finland.ops import OpType
 
@@ -85,6 +87,8 @@ class ActionReconciliationRejectionCode(StrEnum):
     INTENT_ABSENT = "intent_absent"
     INTENT_VARIANT_UNKNOWN = "intent_variant_unknown"
     INTENT_KIND_INCOHERENT = "intent_kind_incoherent"
+    ACTION_OWNER_UNTYPED = "action_owner_untyped"
+    MALFORMED_INTENT_TARGET = "malformed_intent_target"
     CONTRACT_PLACEMENT_INVALID = "contract_placement_invalid"
     UNSUPPORTED_PLACEMENT_PROFILE_V0 = "unsupported_placement_profile_v0"
     TARGET_ADDRESS_DIVERGENT = "target_address_divergent"
@@ -163,6 +167,11 @@ def _intent_target_family_and_facet(intent: CanonicalIntent) -> tuple[str, str |
         if isinstance(target, NodeTarget):
             return "node", None
         if isinstance(target, FacetTarget):
+            if not isinstance(target.facet, FacetKind):
+                raise _reject(
+                    ActionReconciliationRejectionCode.MALFORMED_INTENT_TARGET,
+                    f"FacetTarget.facet is not a FacetKind: {type(target.facet).__name__}",
+                )
             return "facet", target.facet.value
         raise _reject(  # pragma: no cover - Replace/Insert/Repeal targets are Node|Facet
             ActionReconciliationRejectionCode.ACTION_INTENT_TUPLE_UNKNOWN,
@@ -229,6 +238,20 @@ def _check_contract_placement(intent: CanonicalIntent) -> None:
         )
 
 
+def _require_address(value: object, label: str) -> None:
+    """Fail closed (typed) if a node/relocation carrier is not a runtime `LegalAddress`.
+
+    Annotations are not runtime validation, so a corrupted intent or resolved override could hold
+    a bare string that compares equal on both sides and then crashes the adapter on ``.path``.
+    """
+
+    if not isinstance(value, LegalAddress):
+        raise _reject(
+            ActionReconciliationRejectionCode.MALFORMED_INTENT_TARGET,
+            f"{label} is not a LegalAddress: {type(value).__name__}",
+        )
+
+
 def _reconcile_addresses(rop: ResolvedOp, intent: CanonicalIntent) -> None:
     """Reconcile the typed intent target/endpoint addresses against the resolved op (HIGH 2).
 
@@ -243,11 +266,14 @@ def _reconcile_addresses(rop: ResolvedOp, intent: CanonicalIntent) -> None:
     resolved_target = rop.resolved_target_address
     if isinstance(intent, (Replace, Insert, Repeal)):
         target = intent.target
-        if isinstance(target, NodeTarget) and target.address != resolved_target:
-            raise _reject(
-                ActionReconciliationRejectionCode.TARGET_ADDRESS_DIVERGENT,
-                f"intent target address {target.address} != resolved target {resolved_target}",
-            )
+        if isinstance(target, NodeTarget):
+            _require_address(target.address, "intent target address")
+            _require_address(resolved_target, "resolved target address")
+            if target.address != resolved_target:
+                raise _reject(
+                    ActionReconciliationRejectionCode.TARGET_ADDRESS_DIVERGENT,
+                    f"intent target address {target.address} != resolved target {resolved_target}",
+                )
         return
     if isinstance(intent, Relabel):
         if not isinstance(intent.source, NodeTarget) or not isinstance(
@@ -257,12 +283,16 @@ def _reconcile_addresses(rop: ResolvedOp, intent: CanonicalIntent) -> None:
                 ActionReconciliationRejectionCode.TARGET_ADDRESS_DIVERGENT,
                 "Relabel source/destination must be NodeTargets",
             )
+        _require_address(intent.source.address, "Relabel source address")
+        _require_address(resolved_target, "resolved target address")
         if intent.source.address != resolved_target:
             raise _reject(
                 ActionReconciliationRejectionCode.TARGET_ADDRESS_DIVERGENT,
                 f"Relabel source {intent.source.address} != resolved target {resolved_target}",
             )
         resolved_destination = rop.resolved_destination_address
+        _require_address(intent.destination.address, "Relabel destination address")
+        _require_address(resolved_destination, "resolved destination address")
         if intent.destination.address != resolved_destination:
             raise _reject(
                 ActionReconciliationRejectionCode.RELOCATION_ENDPOINT_DIVERGENT,
@@ -318,8 +348,17 @@ def reconcile_action_family(
     _check_contract_placement(intent)
 
     family, _facet = _intent_target_family_and_facet(intent)
+    # The accepted map is specified over the typed OpType owner (`ops.py:72-79`), so a foreign
+    # same-spelling StrEnum or a raw string must NOT be normalized through `str` into an accepted
+    # key — that would defeat OpType's member-vs-member guarantee and also raise a raw error at
+    # fresh extraction. Require the typed owner (sol pass-3 HIGH 1).
     op_type = rop.resolved_action_type
-    op_type_value = op_type.value if isinstance(op_type, OpType) else str(op_type)
+    if not isinstance(op_type, OpType):
+        raise _reject(
+            ActionReconciliationRejectionCode.ACTION_OWNER_UNTYPED,
+            f"rop.resolved_action_type is not an OpType: {type(op_type).__name__}",
+        )
+    op_type_value = op_type.value
     key = (op_type_value, variant_name, family)
 
     if key in _RECOGNIZED_MEMBER_UNREPRESENTABLE:

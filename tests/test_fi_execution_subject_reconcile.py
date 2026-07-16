@@ -17,6 +17,7 @@ totality.
 
 from __future__ import annotations
 
+from enum import StrEnum
 from typing import Any, cast
 
 import pytest
@@ -306,6 +307,58 @@ def test_relabel_destination_decoy_blocks():
     # Intent says relabel to section 99, but the op resolves the destination to section 2.
     object.__setattr__(rop.intent, "destination", NodeTarget(_addr(("section", "99"))))
     _expect(_RC.RELOCATION_ENDPOINT_DIVERGENT, rop)
+
+
+class _ForeignOpType(StrEnum):
+    REPLACE = "REPLACE"
+
+
+def test_foreign_same_value_action_enum_blocks_typed():
+    # A foreign StrEnum whose value spells "REPLACE" must NOT obtain fi.replace — the accepted
+    # map is specified over the typed OpType owner, not any object with the same wire spelling.
+    rop = _replace_rop()
+    rop._op_type_seed = cast("Any", _ForeignOpType.REPLACE)
+    _expect(_RC.ACTION_OWNER_UNTYPED, rop)
+
+
+def test_raw_string_action_owner_blocks_typed():
+    rop = _replace_rop()
+    rop._op_type_seed = cast("Any", "REPLACE")
+    _expect(_RC.ACTION_OWNER_UNTYPED, rop)
+
+
+def test_matched_string_target_address_blocks_typed():
+    # Both the intent target address and the resolved override corrupted to the same bare string:
+    # equality would pass and the adapter would crash on `.path`; must fail closed typed instead.
+    rop = _replace_rop()
+    object.__setattr__(cast("Any", rop.intent).target, "address", "not-an-address")
+    rop._target_address_override = cast("Any", "not-an-address")
+    _expect(_RC.MALFORMED_INTENT_TARGET, rop)
+
+
+def test_matched_string_relabel_endpoint_blocks_typed():
+    rop = _relabel_rop()
+    object.__setattr__(cast("Any", rop.intent).source, "address", "not-an-address")
+    rop._target_address_override = cast("Any", "not-an-address")
+    _expect(_RC.MALFORMED_INTENT_TARGET, rop)
+
+
+def test_malformed_facet_enum_blocks_typed():
+    target = _addr(("section", "1"))
+    rop = _base_rop(
+        op_type=OpType.REPLACE, action=StructuralAction.REPLACE, muutos_ir=_payload(), target=target
+    )
+    rop.intent = cast(
+        "Any",
+        Replace(
+            kind=IntentKind.REPLACE,
+            target=FacetTarget(host=target, facet=FacetKind.HEADING),
+            payload=cast("Any", _payload()),
+            contract=_contract(OccupancyPolicy.same_slot_replace()),
+        ),
+    )
+    object.__setattr__(rop.intent.target, "facet", None)
+    _expect(_RC.MALFORMED_INTENT_TARGET, rop)
 
 
 def test_corrupted_relabel_endpoint_type_blocks_typed():
