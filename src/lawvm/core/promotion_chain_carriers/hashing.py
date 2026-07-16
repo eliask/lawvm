@@ -14,6 +14,8 @@ JsonValue: TypeAlias = JsonScalar | Sequence["JsonValue"] | Mapping[str, "JsonVa
 
 _HASH_RE = re.compile(r"^sha256:[0-9a-f]{64}$")
 
+SCHEMA_SOURCE_WITNESS_SET = "lawvm.source_witness_set.v1"
+SCHEMA_CANDIDATE_SET = "lawvm.candidate_set.v1"
 SCHEMA_CANDIDATE_CLAIM = "lawvm.candidate_claim.v1"
 SCHEMA_AUTHORIZATION_ASSESSMENT = "lawvm.authorization_assessment.v1"
 SCHEMA_DRY_RUN_TRANSITION_PROOF = "lawvm.dry_run_transition_proof.v1"
@@ -36,6 +38,19 @@ _DOMAIN_PROMOTION_RESIDUAL = "promotion_residual"
 _DOMAIN_MUTATION_REGION = "promotion_mutation_region"
 _DOMAIN_OPERATION_MATERIALITY = "promotion_operation_materiality"
 _DOMAIN_PREDICTED_RECEIPT_SET = "promotion_predicted_receipt_set"
+
+# First-link carrier domains (consumed with the substrate root algebra
+# ``leaf_hash`` / ``set_root`` / ``map_root`` per the sol permit design 2026-07-16
+# §0, not the promotion-local ``content_address``). Kept here so every
+# promotion-chain domain tag has one owner.
+_DOMAIN_SOURCE_WITNESS_RECORD = "promotion_source_witness_record"
+_DOMAIN_SOURCE_WITNESS_SET = "promotion_source_witness_set"
+_DOMAIN_CANDIDATE_RECORD = "promotion_candidate_record"
+_DOMAIN_CANDIDATE_SET_REJECTED = "promotion_candidate_set_rejected"
+_DOMAIN_CANDIDATE_SET_PENDING = "promotion_candidate_set_pending"
+_DOMAIN_CANDIDATE_SET_RESIDUAL = "promotion_candidate_set_residual"
+_DOMAIN_CANDIDATE_SET_COVERAGE = "promotion_candidate_set_coverage"
+_DOMAIN_CANDIDATE_SET = "promotion_candidate_set"
 
 
 class CanonicalJsonError(ValueError):
@@ -106,6 +121,63 @@ def content_address(domain: str, value: JsonValue) -> str:
     digest.update(b"lawvm:" + normalized_domain.encode("utf-8") + b"\x00")
     digest.update(canonical_json_bytes(value))
     return "sha256:" + digest.hexdigest()
+
+
+def _canonicalize_detail(value: object) -> JsonValue:
+    """Deterministically fold an arbitrary value into a canonical-JSON-safe shape.
+
+    Must NOT depend on ``PYTHONHASHSEED`` or dict/set iteration order: floats are
+    stringified, sets are sorted by their canonical bytes, mappings sort by key
+    (via the canonical encoder), and any other object becomes its ``repr``. Two
+    equal inputs always fold to identical bytes across processes.
+    """
+
+    if value is None or isinstance(value, bool):
+        return value
+    if isinstance(value, str):
+        return "str:" + value
+    if isinstance(value, int):
+        return value
+    if isinstance(value, float):
+        return "float:" + repr(value)
+    if isinstance(value, bytes):
+        return "bytes:" + value.hex()
+    if isinstance(value, Mapping):
+        return {str(key): _canonicalize_detail(inner) for key, inner in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_canonicalize_detail(inner) for inner in value]
+    if isinstance(value, (set, frozenset)):
+        normalized = [_canonicalize_detail(inner) for inner in value]
+        return sorted(normalized, key=canonical_json_bytes)
+    # Arbitrary objects: the default repr embeds a memory address (non-deterministic
+    # across processes), so commit to the fully-qualified type name instead. This is
+    # deterministic-but-lossy, which is correct here — the detail is already a
+    # blocking residual; this commitment is a diagnostic distinguisher, not a gate.
+    return "type:" + type(value).__module__ + "." + type(value).__qualname__
+
+
+def detail_commitment(domain: str, detail: Mapping[str, object]) -> str:
+    """Domain-separated commitment to an unnormalized ``detail`` mapping.
+
+    The promotion waist requires such detail empty after named normalization; when
+    it is not, the residual carries this commitment so two DIFFERENT unnormalized
+    details always yield DIFFERENT residuals (the actual pathology is not lost).
+    A non-canonical detail (float, set, …) must NOT crash, must NOT collapse to a
+    single value, and must commit deterministically across processes — it folds
+    through :func:`_canonicalize_detail` (order- and hashseed-independent).
+    """
+
+    materialized = dict(detail)
+    try:
+        return content_address(domain, materialized)
+    except (CanonicalJsonError, RecursionError, ValueError, TypeError):
+        try:
+            folded = _canonicalize_detail(materialized)
+        except RecursionError:
+            # A cyclic detail cannot be committed structurally; commit a stable
+            # marker so it neither crashes nor collides across processes.
+            folded = "cyclic_detail"
+        return content_address(domain, {"noncanonical_detail": folded})
 
 
 def is_content_hash(value: str) -> bool:

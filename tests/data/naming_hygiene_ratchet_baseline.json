@@ -95,7 +95,7 @@
     "sparse_slot_candidate_certificate",
     "sparse_slot_candidate_certificates"
   ],
-  "public_schema_count": 184,
+  "public_schema_count": 186,
   "public_schemas": [
     "lawvm.address_id.v1",
     "lawvm.address_node.v1",
@@ -110,6 +110,7 @@
     "lawvm.base_tree.v0",
     "lawvm.body_xref.v0",
     "lawvm.candidate_claim.v1",
+    "lawvm.candidate_set.v1",
     "lawvm.candidate_set_report.v1",
     "lawvm.canonical_json.v1",
     "lawvm.certificate.v0",
@@ -245,6 +246,7 @@
     "lawvm.source_unit_coverage.v0",
     "lawvm.source_unit_coverage.v1",
     "lawvm.source_witness_report.v1",
+    "lawvm.source_witness_set.v1",
     "lawvm.sourcedelta.v0",
     "lawvm.stage_account.v0",
     "lawvm.stage_accounts.v0",

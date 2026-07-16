@@ -1,16 +1,19 @@
 """Content-addressed typed carriers for LawVM's promotion-chain authorization subject."""
 
 from .candidate import CandidateClaim
+from .candidate_set import CandidateRecord, CandidateSet
 from .dossier import PromotionDossier
 from .evidence import AdjudicationDecision, AuthorizationAssessment, DryRunTransitionProof
 from .hashing import (
     SCHEMA_ADJUDICATION_DECISION,
     SCHEMA_AUTHORIZATION_ASSESSMENT,
     SCHEMA_CANDIDATE_CLAIM,
+    SCHEMA_CANDIDATE_SET,
     SCHEMA_DRY_RUN_TRANSITION_PROOF,
     SCHEMA_EXECUTION_PERMIT,
     SCHEMA_PERMIT_MINT_RESULT,
     SCHEMA_PROMOTION_DOSSIER,
+    SCHEMA_SOURCE_WITNESS_SET,
     CanonicalJsonError,
     JsonValue,
     canonical_json_bytes,
@@ -18,7 +21,9 @@ from .hashing import (
     content_address,
     is_content_hash,
 )
+from .materiality import operation_materiality_body
 from .mint import mint_execution_permit
+from .source_set import SourceWitnessRecord, SourceWitnessSet
 from .permit import ExecutionPermit, PermitMintRejection, PermitMintResult
 from .types import (
     AdjudicationStatus,
@@ -41,16 +46,19 @@ __all__ = [
     "SCHEMA_ADJUDICATION_DECISION",
     "SCHEMA_AUTHORIZATION_ASSESSMENT",
     "SCHEMA_CANDIDATE_CLAIM",
+    "SCHEMA_CANDIDATE_SET",
     "SCHEMA_DRY_RUN_TRANSITION_PROOF",
     "SCHEMA_EXECUTION_PERMIT",
     "SCHEMA_PERMIT_MINT_RESULT",
     "SCHEMA_PROMOTION_DOSSIER",
+    "SCHEMA_SOURCE_WITNESS_SET",
     "CanonicalJsonError",
     "JsonValue",
     "canonical_json_bytes",
     "canonical_json_hash",
     "content_address",
     "is_content_hash",
+    "operation_materiality_body",
     "PayloadMaterialityKind",
     "AssessmentStatus",
     "DryRunStatus",
@@ -65,6 +73,10 @@ __all__ = [
     "EffectiveTimeScope",
     "DependencyHead",
     "PromotionResidual",
+    "SourceWitnessRecord",
+    "SourceWitnessSet",
+    "CandidateRecord",
+    "CandidateSet",
     "CandidateClaim",
     "AuthorizationAssessment",
     "DryRunTransitionProof",

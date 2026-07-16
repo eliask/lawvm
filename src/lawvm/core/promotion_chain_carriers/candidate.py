@@ -18,6 +18,7 @@ from .hashing import (
     _require_hash,
     content_address,
 )
+from .materiality import operation_materiality_body
 from .types import (
     EffectiveTimeScope,
     PayloadMaterialityKind,
@@ -154,24 +155,24 @@ class CandidateClaim:
         )
 
     def _operation_materiality_body(self) -> dict[str, JsonValue]:
-        return {
-            "candidate_id": self.candidate_id,
-            "action_family": self.action_family,
-            "target_address": [list(pair) for pair in self.target_address],
-            "target_region_commitment": self.target_region_commitment,
-            "payload_materiality_kind": self.payload_materiality_kind.value,
-            "payload_materiality_commitment": self.payload_materiality_commitment,
-            "effective_time_scope": self.effective_time_scope.to_canonical_dict(),
-            "extent_commitment": self.extent_commitment,
-            "branch_id": self.branch_id,
-            "authority_regime": self.authority_regime,
-            "jurisdiction": self.jurisdiction,
-            "expected_migration_paths": list(self.expected_migration_paths),
-            "expected_recovery_paths": list(self.expected_recovery_paths),
-            "expected_editorial_projection_paths": list(
-                self.expected_editorial_projection_paths
-            ),
-        }
+        # Shared canonicalizer: a pre-claim CandidateRecord computes the same
+        # body from the same normalized inputs (sol permit design §4.2).
+        return operation_materiality_body(
+            candidate_id=self.candidate_id,
+            action_family=self.action_family,
+            target_address=self.target_address,
+            target_region_commitment=self.target_region_commitment,
+            payload_materiality_kind=self.payload_materiality_kind,
+            payload_materiality_commitment=self.payload_materiality_commitment,
+            effective_time_scope=self.effective_time_scope,
+            extent_commitment=self.extent_commitment,
+            branch_id=self.branch_id,
+            authority_regime=self.authority_regime,
+            jurisdiction=self.jurisdiction,
+            expected_migration_paths=self.expected_migration_paths,
+            expected_recovery_paths=self.expected_recovery_paths,
+            expected_editorial_projection_paths=self.expected_editorial_projection_paths,
+        )
 
     def _identity_body(self) -> dict[str, JsonValue]:
         return {
