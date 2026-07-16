@@ -36,6 +36,7 @@ from enum import StrEnum
 from typing import TYPE_CHECKING
 
 from lawvm.core.canonical_intent import (
+    ExecutionContract,
     FacetTarget,
     Insert,
     InsertOrder,
@@ -85,6 +86,7 @@ class ActionReconciliationRejectionCode(StrEnum):
     INTENT_VARIANT_UNKNOWN = "intent_variant_unknown"
     INTENT_KIND_INCOHERENT = "intent_kind_incoherent"
     CONTRACT_PLACEMENT_INVALID = "contract_placement_invalid"
+    UNSUPPORTED_PLACEMENT_PROFILE_V0 = "unsupported_placement_profile_v0"
     TARGET_ADDRESS_DIVERGENT = "target_address_divergent"
     RELOCATION_ENDPOINT_DIVERGENT = "relocation_endpoint_divergent"
     ACTION_INTENT_TUPLE_UNKNOWN = "action_intent_tuple_unknown"
@@ -182,33 +184,42 @@ def _intent_target_family_and_facet(intent: CanonicalIntent) -> tuple[str, str |
 
 
 def _check_contract_placement(intent: CanonicalIntent) -> None:
-    """Re-prove the contract/placement/anchor invariant BOTH directions (sol pass-1 HIGH 3).
+    """Type-guard + re-prove the contract/placement profile against FI-v0 (sol pass-1/2 HIGH).
 
-    The CanonicalIntent dataclasses enforce these at construction, but the reconciliation
-    kernel re-validates them so a decoy that bypassed construction (or a future loosening)
-    still fails closed here: Insert REQUIRES insert_order; an anchored order
-    (BEFORE_ANCHOR/AFTER_ANCHOR) REQUIRES a matching anchor and a non-anchored order FORBIDS
-    one; every non-Insert accepted variant FORBIDS insert_order.
+    Annotations are not runtime validation, so this validates exact carrier/enum/address types
+    BEFORE any field access (a `None` contract or a raw-string `insert_order` must fail closed
+    with a typed code, not a raw ``AttributeError``). It then restricts the accepted placement
+    profile to what the current canonical FI-v0 producer actually emits: a node Insert uses
+    ``SORTED_FAMILY`` with NO anchor (`ops.py:2726-2743`, `ops.py:2902-2912`); anchored insertion
+    is not an FI-v0 producer output and is rejected as an unsupported profile until a registered
+    producer + the V5 static anchor-containment proof exist. Every non-Insert accepted variant
+    FORBIDS an insert_order. Occupancy/coverage/placeholder parity is a SEPARATE occupancy/account
+    validator (sol ruling B) owned by member assembly — not this action-family kernel.
     """
 
     contract = intent.contract
+    if not isinstance(contract, ExecutionContract):
+        raise _reject(
+            ActionReconciliationRejectionCode.CONTRACT_PLACEMENT_INVALID,
+            f"intent.contract is not an ExecutionContract: {type(contract).__name__}",
+        )
     if isinstance(intent, Insert):
         order = contract.insert_order
-        if order is None:
+        if not isinstance(order, InsertOrder):
             raise _reject(
                 ActionReconciliationRejectionCode.CONTRACT_PLACEMENT_INVALID,
-                "Insert intent must carry contract.insert_order",
+                f"Insert contract.insert_order is not an InsertOrder: {type(order).__name__}",
             )
-        anchored = order in (InsertOrder.BEFORE_ANCHOR, InsertOrder.AFTER_ANCHOR)
-        if anchored and intent.anchor is None:
+        if order is not InsertOrder.SORTED_FAMILY:
             raise _reject(
-                ActionReconciliationRejectionCode.CONTRACT_PLACEMENT_INVALID,
-                f"Insert with anchored order {order.value!r} must carry an anchor",
+                ActionReconciliationRejectionCode.UNSUPPORTED_PLACEMENT_PROFILE_V0,
+                f"FI-v0 accepts only SORTED_FAMILY inserts; {order.value!r} (anchored insertion) "
+                "is not an FI-v0 producer output and awaits a registered producer + V5 anchor proof",
             )
-        if not anchored and intent.anchor is not None:
+        if intent.anchor is not None:
             raise _reject(
-                ActionReconciliationRejectionCode.CONTRACT_PLACEMENT_INVALID,
-                f"Insert with non-anchored order {order.value!r} must not carry an anchor",
+                ActionReconciliationRejectionCode.UNSUPPORTED_PLACEMENT_PROFILE_V0,
+                "FI-v0 SORTED_FAMILY insert must not carry an anchor",
             )
         return
     if contract.insert_order is not None:
@@ -239,6 +250,13 @@ def _reconcile_addresses(rop: ResolvedOp, intent: CanonicalIntent) -> None:
             )
         return
     if isinstance(intent, Relabel):
+        if not isinstance(intent.source, NodeTarget) or not isinstance(
+            intent.destination, NodeTarget
+        ):
+            raise _reject(
+                ActionReconciliationRejectionCode.TARGET_ADDRESS_DIVERGENT,
+                "Relabel source/destination must be NodeTargets",
+            )
         if intent.source.address != resolved_target:
             raise _reject(
                 ActionReconciliationRejectionCode.TARGET_ADDRESS_DIVERGENT,
@@ -317,6 +335,11 @@ def reconcile_action_family(
             f"no registered FI reconciliation for tuple {key!r}; fail closed",
         )
 
+    # Reconcile the typed intent target/endpoint addresses against the op FIRST — this also
+    # type-guards the intent's structural endpoints, so a corrupted intent fails closed with a
+    # typed code here rather than raising a raw error inside the adapter's fresh extraction.
+    _reconcile_addresses(rop, intent)
+
     # Freshly re-extract: acceptance rides on the adapter's read-set proof, not on any caller
     # mapping. UnrepresentableSubjectError (typed) propagates for an unprojectable op.
     fresh = extract_closed_executable_operation(rop)
@@ -324,18 +347,16 @@ def reconcile_action_family(
     if presented_projection is not None:
         try:
             presented_hash = canonical_json_hash(presented_projection)
-        except (TypeError, ValueError) as exc:
+        except (TypeError, ValueError, RecursionError) as exc:
             raise _reject(
                 ActionReconciliationRejectionCode.MALFORMED_PRESENTED_PROJECTION,
-                f"presented projection is not canonical JSON: {exc}",
+                f"presented projection is not canonical JSON: {type(exc).__name__}",
             ) from exc
         if presented_hash != canonical_json_hash(fresh):
             raise _reject(
                 ActionReconciliationRejectionCode.PRESENTED_PROJECTION_MISMATCH,
                 "presented projection does not equal the fresh adapter projection",
             )
-
-    _reconcile_addresses(rop, intent)
 
     if presented_action_family is not None and presented_action_family != mapped.value:
         raise _reject(

@@ -308,11 +308,46 @@ def test_relabel_destination_decoy_blocks():
     _expect(_RC.RELOCATION_ENDPOINT_DIVERGENT, rop)
 
 
-def test_anchored_insert_without_anchor_blocks():
-    # A corrupted Insert with an anchored order but no anchor must fail the contract re-proof.
+def test_corrupted_relabel_endpoint_type_blocks_typed():
+    # A Relabel whose source was corrupted to a non-NodeTarget must fail closed with a typed
+    # code, not a raw AttributeError on `.address`.
+    rop = _relabel_rop()
+    object.__setattr__(rop.intent, "source", "not-a-node-target")
+    _expect(_RC.TARGET_ADDRESS_DIVERGENT, rop)
+
+
+def test_anchored_insert_order_unsupported_v0():
+    # FI-v0 producer emits only SORTED_FAMILY inserts; an anchored order (even if otherwise
+    # well-formed) is an unsupported profile until a registered producer + V5 anchor proof exist.
     rop = _insert_rop()
-    object.__setattr__(rop.intent.contract, "insert_order", InsertOrder.BEFORE_ANCHOR)
+    object.__setattr__(cast("Any", rop.intent).contract, "insert_order", InsertOrder.BEFORE_ANCHOR)
+    _expect(_RC.UNSUPPORTED_PLACEMENT_PROFILE_V0, rop)
+
+
+def test_sorted_family_insert_with_anchor_unsupported_v0():
+    rop = _insert_rop()
+    object.__setattr__(rop.intent, "anchor", _addr(("section", "3")))
+    _expect(_RC.UNSUPPORTED_PLACEMENT_PROFILE_V0, rop)
+
+
+def test_non_insertorder_placement_blocks_typed():
+    # A raw-string insert_order must fail closed with a typed code, not a raw AttributeError.
+    rop = _insert_rop()
+    object.__setattr__(cast("Any", rop.intent).contract, "insert_order", "before_anchor")
     _expect(_RC.CONTRACT_PLACEMENT_INVALID, rop)
+
+
+def test_none_contract_blocks_typed():
+    rop = _insert_rop()
+    object.__setattr__(rop.intent, "contract", None)
+    _expect(_RC.CONTRACT_PLACEMENT_INVALID, rop)
+
+
+def test_cyclic_presented_projection_blocks_typed():
+    rop = _replace_rop()
+    cyclic: list[Any] = []
+    cyclic.append(cyclic)
+    _expect(_RC.MALFORMED_PRESENTED_PROJECTION, rop, presented_projection=cast("Any", cyclic))
 
 
 def test_presented_projection_mismatch_blocks():
