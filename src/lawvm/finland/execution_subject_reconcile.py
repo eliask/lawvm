@@ -56,12 +56,11 @@ from lawvm.core.promotion_chain_carriers.execution_subject import (
 from lawvm.core.promotion_chain_carriers.hashing import canonical_json_hash
 from lawvm.core.semantic_types import FacetKind, StructuralAction
 from lawvm.finland.execution_subject_adapter import extract_closed_executable_operation
-from lawvm.finland.ops import AmendmentOp, OpType
+from lawvm.finland.ops import AmendmentOp, OpType, ResolvedOp
 
 if TYPE_CHECKING:
     from lawvm.core.canonical_intent import CanonicalIntent
     from lawvm.core.promotion_chain_carriers.hashing import JsonValue
-    from lawvm.finland.ops import ResolvedOp
 
 
 class FiClaimActionFamily(StrEnum):
@@ -167,21 +166,24 @@ def _intent_target_family_and_facet(intent: CanonicalIntent) -> tuple[str, str |
 
     if isinstance(intent, (Replace, Insert, Repeal)):
         target = intent.target
-        if isinstance(target, NodeTarget):
+        # EXACT target class (sol pass-9): the adapter later invokes the target address's virtual
+        # `leaf_kind()`, so a NodeTarget/FacetTarget subclass overriding `.address`/`.facet` must not
+        # ride through. A subclass falls to the unknown-tuple block below (a typed rejection).
+        if type(target) is NodeTarget:
             return "node", None
-        if isinstance(target, FacetTarget):
+        if type(target) is FacetTarget:
             if not isinstance(target.facet, FacetKind):
                 raise _reject(
                     ActionReconciliationRejectionCode.MALFORMED_INTENT_TARGET,
                     f"FacetTarget.facet is not a FacetKind: {type(target.facet).__name__}",
                 )
             return "facet", target.facet.value
-        raise _reject(  # pragma: no cover - Replace/Insert/Repeal targets are Node|Facet
+        raise _reject(
             ActionReconciliationRejectionCode.ACTION_INTENT_TUPLE_UNKNOWN,
             f"unsupported {type(intent).__name__} target {type(target).__name__}",
         )
     if isinstance(intent, TextPatch):
-        if not isinstance(intent.target, TextTarget):  # pragma: no cover - typed invariant
+        if type(intent.target) is not TextTarget:
             raise _reject(
                 ActionReconciliationRejectionCode.ACTION_INTENT_TUPLE_UNKNOWN,
                 f"TextPatch target must be a TextTarget, got {type(intent.target).__name__}",
@@ -210,7 +212,7 @@ def _check_contract_placement(intent: CanonicalIntent) -> None:
     """
 
     contract = intent.contract
-    if not isinstance(contract, ExecutionContract):
+    if type(contract) is not ExecutionContract:
         raise _reject(
             ActionReconciliationRejectionCode.CONTRACT_PLACEMENT_INVALID,
             f"intent.contract is not an ExecutionContract: {type(contract).__name__}",
@@ -253,10 +255,10 @@ def _require_structural_node_address(value: object, label: str) -> None:
     structural-node condition (`special is None`) for the accepted node-family member domain.
     """
 
-    if not isinstance(value, LegalAddress):
+    if type(value) is not LegalAddress:
         raise _reject(
             ActionReconciliationRejectionCode.MALFORMED_INTENT_TARGET,
-            f"{label} is not a LegalAddress: {type(value).__name__}",
+            f"{label} is not exactly a LegalAddress: {type(value).__name__}",
         )
     if not isinstance(value.path, tuple) or not value.path:
         raise _reject(
@@ -318,7 +320,7 @@ def _require_typed_action_owners(rop: ResolvedOp) -> None:
     """
 
     op = rop.op
-    if not isinstance(op, AmendmentOp):
+    if type(op) is not AmendmentOp:
         raise _reject(
             ActionReconciliationRejectionCode.ACTION_OWNER_UNTYPED,
             f"ResolvedOp.op is not an AmendmentOp: {type(op).__name__}",
@@ -330,7 +332,7 @@ def _require_typed_action_owners(rop: ResolvedOp) -> None:
         )
     lo = op.lo
     if lo is not None:
-        if not isinstance(lo, LegalOperation):
+        if type(lo) is not LegalOperation:
             raise _reject(
                 ActionReconciliationRejectionCode.ACTION_OWNER_UNTYPED,
                 f"AmendmentOp.lo is not a LegalOperation: {type(lo).__name__}",
@@ -340,11 +342,12 @@ def _require_typed_action_owners(rop: ResolvedOp) -> None:
                 ActionReconciliationRejectionCode.ACTION_OWNER_UNTYPED,
                 f"LegalOperation.action is not a StructuralAction: {type(lo.action).__name__}",
             )
-        if not isinstance(lo.target, LegalAddress):
+        if type(lo.target) is not LegalAddress:
             raise _reject(
                 ActionReconciliationRejectionCode.ACTION_OWNER_UNTYPED,
                 "LegalOperation.target (a landed-closure identity owner the adapter compares by "
-                f"equality) is not a LegalAddress: {type(lo.target).__name__}",
+                "equality, and whose `.path` FI apply reads live) is not EXACTLY a LegalAddress — a "
+                f"subclass could lie via __eq__ / override .path: {type(lo.target).__name__}",
             )
 
 
@@ -362,7 +365,7 @@ def _reconcile_addresses(rop: ResolvedOp, intent: CanonicalIntent) -> None:
     resolved_target = rop.resolved_target_address
     if isinstance(intent, (Replace, Insert, Repeal)):
         target = intent.target
-        if isinstance(target, NodeTarget):
+        if type(target) is NodeTarget:
             _require_structural_node_address(target.address, "intent target address")
             _require_structural_node_address(resolved_target, "resolved target address")
             if target.address != resolved_target:
@@ -372,12 +375,11 @@ def _reconcile_addresses(rop: ResolvedOp, intent: CanonicalIntent) -> None:
                 )
         return
     if isinstance(intent, Relabel):
-        if not isinstance(intent.source, NodeTarget) or not isinstance(
-            intent.destination, NodeTarget
-        ):
+        if type(intent.source) is not NodeTarget or type(intent.destination) is not NodeTarget:
             raise _reject(
                 ActionReconciliationRejectionCode.TARGET_ADDRESS_DIVERGENT,
-                "Relabel source/destination must be NodeTargets",
+                "Relabel source/destination must be exactly NodeTargets (a subclass could override "
+                ".address)",
             )
         _require_structural_node_address(intent.source.address, "Relabel source address")
         _require_structural_node_address(resolved_target, "resolved target address")
@@ -417,6 +419,15 @@ def reconcile_action_family(
     candidate generator — that is V3's job inside the consumer trust boundary. It returns only
     for an accepted node-family member; possession of the result is evidence, never authority.
     """
+
+    # Prove the outer carrier is EXACTLY the canonical ResolvedOp BEFORE reading any of its
+    # (subclass-overridable) properties (sol pass-9): a subclass overriding `resolved_action_type`,
+    # `intent`, etc. would otherwise raw-raise or forge a value before any guard runs.
+    if type(rop) is not ResolvedOp:
+        raise _reject(
+            ActionReconciliationRejectionCode.ACTION_OWNER_UNTYPED,
+            f"rop is not exactly a ResolvedOp: {type(rop).__name__}",
+        )
 
     intent = rop.intent
     if intent is None:
@@ -494,7 +505,10 @@ def reconcile_action_family(
     if presented_projection is not None:
         try:
             presented_hash = canonical_json_hash(presented_projection)
-        except (TypeError, ValueError, RecursionError) as exc:
+        except Exception as exc:  # noqa: BLE001 - evidence-only operand: ANY canonicalization
+            # failure (incl. a hostile mapping whose iterator raises RuntimeError, sol pass-9) is a
+            # typed malformed-operand rejection, never a raw escape. This operand is evidence, not
+            # authority, so a broad conversion to the typed code is the correct fail-closed behavior.
             raise _reject(
                 ActionReconciliationRejectionCode.MALFORMED_PRESENTED_PROJECTION,
                 f"presented projection is not canonical JSON: {type(exc).__name__}",
@@ -505,11 +519,19 @@ def reconcile_action_family(
                 "presented projection does not equal the fresh adapter projection",
             )
 
-    if presented_action_family is not None and presented_action_family != mapped.value:
-        raise _reject(
-            ActionReconciliationRejectionCode.PRESENTED_CLAIM_FAMILY_MISMATCH,
-            f"presented action_family {presented_action_family!r} != mapped FI family "
-            f"{mapped.value!r}",
-        )
+    if presented_action_family is not None:
+        # Prove the operand is a genuine str BEFORE the equality (sol pass-9): a `__eq__`-lying
+        # object that compares equal to the mapped value would else be accepted.
+        if not isinstance(presented_action_family, str):
+            raise _reject(
+                ActionReconciliationRejectionCode.PRESENTED_CLAIM_FAMILY_MISMATCH,
+                f"presented action_family is not a str: {type(presented_action_family).__name__}",
+            )
+        if presented_action_family != mapped.value:
+            raise _reject(
+                ActionReconciliationRejectionCode.PRESENTED_CLAIM_FAMILY_MISMATCH,
+                f"presented action_family {presented_action_family!r} != mapped FI family "
+                f"{mapped.value!r}",
+            )
 
     return mapped

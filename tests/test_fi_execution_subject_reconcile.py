@@ -1134,3 +1134,122 @@ def test_descendant_result_subclass_blocks_typed(monkeypatch):
         lambda text, section_label: _SubResult(matched=True),
     )
     _expect_unprojected(rop)
+
+
+# ------------- sol pass-9 convergence: reconcile-side exact carriers + scalar proofs + operands
+
+
+def test_lying_eq_lo_target_subclass_blocks_typed():
+    # A LegalAddress subclass whose __eq__ lies (path section:999 but == resolved section:1) forges
+    # the nested target FI apply reads live. Exact class in reconcile blocks it.
+    class _LyingAddress(LegalAddress):
+        def __eq__(self, other: object) -> bool:
+            return True
+
+        def __hash__(self) -> int:
+            return 0
+
+    rop = _replace_rop()
+    object.__setattr__(rop.op.lo, "target", _LyingAddress(path=(("section", "999"),)))
+    _expect(_RC.ACTION_OWNER_UNTYPED, rop)
+
+
+def test_execution_contract_subclass_blocks_typed():
+    from lawvm.core.canonical_intent import ExecutionContract, OccupancyPolicy
+
+    class _SubContract(ExecutionContract):
+        pass
+
+    rop = _replace_rop()
+    object.__setattr__(
+        rop.intent, "contract", _SubContract(occupancy=OccupancyPolicy.same_slot_replace())
+    )
+    _expect(_RC.CONTRACT_PLACEMENT_INVALID, rop)
+
+
+def test_node_target_subclass_blocks_typed():
+    class _SubNode(NodeTarget):
+        pass
+
+    rop = _replace_rop()
+    object.__setattr__(rop.intent, "target", _SubNode(_addr(("section", "1"))))
+    _expect(_RC.ACTION_INTENT_TUPLE_UNKNOWN, rop)
+
+
+def test_lying_eq_presented_action_family_blocks_typed():
+    rop = _replace_rop()
+    _expect(
+        _RC.PRESENTED_CLAIM_FAMILY_MISMATCH,
+        rop,
+        presented_action_family=cast("Any", _FalseEqualStr("fi.replace")),
+    )
+
+
+def test_hostile_presented_projection_iterator_blocks_typed():
+    class _HostileMapping(dict):
+        def items(self):  # type: ignore[override]
+            raise RuntimeError("hostile iterator")
+
+    rop = _replace_rop()
+    _expect(
+        _RC.MALFORMED_PRESENTED_PROJECTION,
+        rop,
+        presented_projection=cast("Any", _HostileMapping({"a": 1})),
+    )
+
+
+def test_non_string_target_unit_kind_blocks_typed():
+    rop = _replace_rop()
+    rop.target_unit_kind = cast("Any", 7)
+    _expect_unprojected(rop)
+
+
+def test_non_tuple_scope_provenance_tags_blocks_typed():
+    rop = _replace_rop()
+    rop.scope_provenance_tags = cast("Any", 0)
+    _expect_unprojected(rop)
+
+
+def test_bool_raising_source_statute_override_blocks_typed():
+    class _BoolRaiser:
+        def __bool__(self) -> bool:
+            raise RuntimeError("boom")
+
+    rop = _replace_rop()
+    rop._source_statute_override = cast("Any", _BoolRaiser())
+    _expect_unprojected(rop)
+
+
+def test_flipping_dict_subclass_attrs_blocks_typed():
+    class _EvilDict(dict):
+        def items(self):  # type: ignore[override]
+            raise RuntimeError("flip")
+
+    rop = _replace_rop()
+    node = IRNode(kind=IRNodeKind.SECTION, label="1", text="new")
+    object.__setattr__(node, "attrs", _EvilDict({"ok": "v"}))
+    rop.muutos_ir = cast("Any", node)
+    _expect_unprojected(rop)
+
+
+def test_flipping_dict_subclass_detail_blocks_typed():
+    from lawvm.core.payload_elaboration import PayloadCompletenessWitness
+
+    class _EvilDict(dict):
+        def items(self):  # type: ignore[override]
+            raise RuntimeError("flip")
+
+    rop = _replace_rop()
+    witness = PayloadCompletenessWitness(kind="complete")
+    object.__setattr__(witness, "detail", _EvilDict({"ok": "v"}))
+    rop.payload_completeness = cast("Any", witness)
+    _expect_unprojected(rop)
+
+
+def test_resolved_op_subclass_blocks_typed():
+    class _SubRop(ResolvedOp):
+        pass
+
+    rop = _replace_rop()
+    object.__setattr__(rop, "__class__", _SubRop)
+    _expect(_RC.ACTION_OWNER_UNTYPED, rop)

@@ -55,6 +55,7 @@ from lawvm.core.canonical_intent import (
 )
 from collections.abc import Mapping
 
+from lawvm.core.frozen_values import FrozenDict
 from lawvm.core.ir import IRNode, LegalAddress, LegalOperation, ScopePredicate
 from lawvm.core.payload_elaboration import PayloadCompletenessWitness
 from lawvm.core.promotion_chain_carriers.execution_subject import (
@@ -430,11 +431,14 @@ def _require_ir_attrs_jsonable(value: object, label: str, depth: int, seen: froz
     if value is None or isinstance(value, (str, int, float, bool)):
         return
     marker = id(value)
-    if isinstance(value, dict):
+    # EXACT dict/FrozenDict (sol pass-9): the projector re-reads via a SECOND `items()` traversal,
+    # so a `dict` subclass overriding `items()` to flip on the second read would project something
+    # other than what was validated. Real attrs are `dict`/`FrozenDict`; a hostile subclass blocks.
+    if type(value) in (dict, FrozenDict):
         if marker in seen:
             raise _block(f"{label} is a cyclic mapping")
         nested = seen | {marker}
-        for key, inner in value.items():
+        for key, inner in cast("dict[object, object]", value).items():
             if not isinstance(key, str):
                 raise _block(f"{label} has a non-string key {key!r} (the attrs projector requires str keys)")
             _require_ir_attrs_jsonable(inner, f"{label}.{key}", depth + 1, nested)
@@ -465,11 +469,14 @@ def _require_bounded_acyclic(value: object, label: str, depth: int, seen: frozen
     if depth > _MAX_JSON_DEPTH:
         raise _block(f"{label} exceeds the max JSON nesting depth {_MAX_JSON_DEPTH}")
     marker = id(value)
-    if isinstance(value, Mapping):
+    # EXACT dict/FrozenDict (sol pass-9): `_plain_jsonable` re-reads via a SECOND `items()`
+    # traversal, so an arbitrary `Mapping`/`dict` subclass could return a different (or raising)
+    # mapping on the second read. Real `detail` is a `FrozenDict` (frozen at __post_init__).
+    if type(value) in (dict, FrozenDict):
         if marker in seen:
             raise _block(f"{label} is a cyclic mapping")
         nested = seen | {marker}
-        for key, inner in value.items():
+        for key, inner in cast("dict[object, object]", value).items():
             # `_plain_jsonable` calls `str(key)` (sol V2-rework-8 HIGH 2): a non-string key is
             # SILENTLY coerced into an accepted JSON key, and a key whose `__str__` raises escapes
             # raw. Require genuine string keys (checked before any `str()` is invoked).
@@ -477,6 +484,10 @@ def _require_bounded_acyclic(value: object, label: str, depth: int, seen: frozen
                 raise _block(f"{label} has a non-string key {key!r}")
             _require_bounded_acyclic(inner, f"{label}.{key}", depth + 1, nested)
         return
+    if isinstance(value, Mapping):
+        # A non-dict/FrozenDict Mapping the projector would still re-traverse (`_plain_jsonable`
+        # accepts any Mapping) — block rather than treat as a leaf (sol pass-9).
+        raise _block(f"{label} is a non-dict/FrozenDict mapping: {type(value).__name__}")
     if isinstance(value, (list, tuple)):
         if marker in seen:
             raise _block(f"{label} is a cyclic sequence")
@@ -520,9 +531,11 @@ def _require_ir_node(node: object, label: str, depth: int = 0, seen: frozenset[i
     if not isinstance(node.text, str):
         raise _block(f"{label}.text is not a str: {type(node.text).__name__}")
     # `to_jsonable_dict` projects attrs via `_jsonable_value`, which requires exactly a ``dict``
-    # (a `FrozenDict` is a dict subclass; a `MappingProxyType` is NOT and raw-raises).
-    if not isinstance(node.attrs, dict):
-        raise _block(f"{label}.attrs is not a dict: {type(node.attrs).__name__}")
+    # (a `FrozenDict` is a dict subclass; a `MappingProxyType` is NOT and raw-raises). Require the
+    # EXACT dict/FrozenDict type so a `dict` subclass with a flipping `items()` cannot pass the
+    # validation and then project differently on the projector's second traversal (sol pass-9).
+    if type(node.attrs) not in (dict, FrozenDict):
+        raise _block(f"{label}.attrs is not a dict/FrozenDict: {type(node.attrs).__name__}")
     _require_ir_attrs_jsonable(node.attrs, f"{label}.attrs", 0, frozenset())
     if not isinstance(node.children, tuple):
         raise _block(f"{label}.children is not a tuple: {type(node.children).__name__}")
@@ -663,10 +676,14 @@ def _require_payload_completeness(completeness: object) -> None:
         raise _block("PayloadCompletenessWitness.reasons is not a tuple of str")
     if not isinstance(completeness.tail_policy, str):
         raise _block("PayloadCompletenessWitness.tail_policy is not a str")
-    if not isinstance(completeness.detail, Mapping):
-        raise _block("PayloadCompletenessWitness.detail is not a mapping")
+    if type(completeness.detail) not in (dict, FrozenDict):
+        raise _block(
+            f"PayloadCompletenessWitness.detail is not a dict/FrozenDict: "
+            f"{type(completeness.detail).__name__}"
+        )
     # `to_dict` calls `_plain_jsonable(detail)`, an unbounded recursive conversion that raw-raises
-    # `RecursionError` on a cyclic/very-deep mapping (sol V2-rework-7 HIGH 2).
+    # `RecursionError` on a cyclic/very-deep mapping (sol V2-rework-7 HIGH 2) and re-traverses via a
+    # second `items()` (sol V2-rework-9). Prove it acyclic + depth-bounded + str-keyed + exact-typed.
     _require_bounded_acyclic(completeness.detail, "PayloadCompletenessWitness.detail", 0, frozenset())
 
 
@@ -698,6 +715,23 @@ def _enforce_typed_carriers(rop: ResolvedOp, lo: LegalOperation) -> None:
     or a virtual-property-overriding subclass must also fail closed.
     """
 
+    # Scalar/derived owners consumed by `_enforce_v0_read_set` / the resolved-scope properties before
+    # any other proof (sol pass-9): `target_unit_kind` (equality + scope reads), the stored source
+    # statute override (`resolved_source_statute` does an unguarded truthiness on it), and
+    # `scope_provenance_tags` (the scope recognizer, reached via `rop.resolved_scope_confidence`
+    # below, iterates + stringifies it). These MUST be proved first — the scope-confidence read a
+    # few lines down triggers the recognizer.
+    if not isinstance(rop.target_unit_kind, str):
+        raise _block(f"ResolvedOp.target_unit_kind is not a str: {type(rop.target_unit_kind).__name__}")
+    statute_override = rop._source_statute_override
+    if statute_override is not None and not isinstance(statute_override, str):
+        raise _block(
+            "ResolvedOp._source_statute_override is neither None nor a str: "
+            f"{type(statute_override).__name__}"
+        )
+    scope_tags = rop.scope_provenance_tags
+    if not isinstance(scope_tags, tuple) or any(not isinstance(tag, str) for tag in scope_tags):
+        raise _block("ResolvedOp.scope_provenance_tags is not a tuple of str")
     # IR payload lanes — recursive genuine IRNodeKind + children.
     _require_ir_node(rop.muutos_ir, "ResolvedOp.muutos_ir")
     _require_ir_node(rop.cross_ir, "ResolvedOp.cross_ir")
@@ -747,6 +781,10 @@ def _enforce_typed_carriers(rop: ResolvedOp, lo: LegalOperation) -> None:
         )
     for index, predicate in enumerate(applicability):
         _require_scope_predicate(predicate, f"LegalOperation.applicability[{index}]")
+    # `lo.target` is compared by equality in `_enforce_v0_read_set` and its `.path` is read live by
+    # FI apply; prove it deeply + exactly (sol pass-9 decisive: a LegalAddress subclass lying via
+    # __eq__ / overriding .path forged a target).
+    _require_legal_address(lo.target, "LegalOperation.target")
 
 
 def _enforce_v0_read_set(rop: ResolvedOp) -> None:
