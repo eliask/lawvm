@@ -6,6 +6,8 @@ LawVM treats legislation as an executable state-transition system: amendment act
 
 This is an operating contract for agents working in the repository, not background prose. It is organized as: (§0) the directive, (§1) what you must never do, (§2) what you must always do, (§3) how to verify, (§4) where to look. Each rule appears once; jurisdiction-specific detail lives in the pointed-to specs. Every legal-rule example here is deliberately jurisdiction-neutral — "the active frontend's parser", "a jurisdiction-local drafting idiom" — because the rules are universal even though most live corpora are not (CLI/quick-start examples in §4 are the exception, and name concrete jurisdictions on purpose).
 
+This file governs *semantics*. The *process/orchestration* protocol — how Claude/Opus (implementation inner loop), Claude subagents (breadth), and codex/`gpt-5.6-sol` (strategic adjudicator) divide labor, run parallel worktree lanes pinned to an exact commit, and gate merges — lives in `CLAUDE.md` at the repo root. codex/sol: read it for your role and the reliance-safety guardrails you must not overclaim past.
+
 ---
 
 ## 0. Prime Directive
