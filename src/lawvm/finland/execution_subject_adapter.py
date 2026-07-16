@@ -17,9 +17,21 @@ waist. It FAILS CLOSED (typed `EXECUTION_SUBJECT_UNPROJECTED_RUNNER_INPUT`) when
 required runner read is absent/unprojectable, so an incomplete op can never yield a
 silently-degraded subject.
 
+SCOPE HONESTY (sol pass-3): this projection is TREE/TIMELINE-faithful over its
+accepted domain — every ResolvedOp field that selects the executed tree, the write
+identity, or the timeline group/source identity is either projected or blocked (the
+`_RESOLVED_OP_DISPOSITIONS` manifest + `_enforce_v0_read_set`). It is NOT yet a
+complete FINDINGS/execution ACCOUNT: the occupancy `ExecutionContract`, the strict
+mutation-boundary read set (`lo.payload`/boundary key), and the raw provenance-bag
+witnesses (`extraction_/target_guessing_/scope_provenance_tags`, `witness_rule_id`,
+`_stamped_recognizers`, `_from_fallback`) affect emitted FINDINGS, not the selected
+mutation path; their parity is DEFERRED to 3.2b-ii member/permit assembly (sol allows
+this only while the artifact is an unreachable tree projection, never a bound account).
+
 DEFERRED to later 3.2b sub-steps (sol's frozen forward-requirements, NOT done here):
 member/claim assembly + claim↔candidate-set membership + full `ResolverBinding`
-recompute + region containment + typed action↔intent↔claim reconciliation
+recompute + region containment + typed action↔intent↔claim reconciliation + the
+occupancy-contract / mutation-boundary / raw-provenance-bag FINDINGS parity above
 (3.2b-ii); the dry-run + immediate-pre-apply extraction seams and the three-way
 re-elaboration equality (3.2b-iii). This module builds ONLY the closed projection;
 possession of it is evidence, never authority.
@@ -49,12 +61,29 @@ from lawvm.core.promotion_chain_carriers.execution_subject import (
     closed_scope_predicate_projection,
 )
 from lawvm.core.promotion_chain_carriers.hashing import JsonValue
+from lawvm.core.semantic_types import StructuralAction
 from lawvm.finland.op_provenance import serialize_provenance
+from lawvm.finland.ops import OpType
 from lawvm.finland.scope import source_names_descendant_scope_below_section
 
 if TYPE_CHECKING:
     from lawvm.core.canonical_intent import CanonicalIntent
     from lawvm.finland.ops import ResolvedOp
+
+# The registered `LegalOperation.action` (StructuralAction) -> effective `OpType`
+# relation, incl. the FI collapse rules (HEADING_REPLACE/META/TEXT_PATCH -> REPLACE).
+# A nested `lo.action` whose mapped OpType != rop.resolved_action_type is a divergent
+# write-identity owner (sol pass-3 §2); MOVE has no OpType and is never reached here
+# (move-clause riders / raw_text block those ops earlier).
+_STRUCTURAL_ACTION_TO_OPTYPE: dict[StructuralAction, OpType] = {
+    StructuralAction.REPLACE: OpType.REPLACE,
+    StructuralAction.HEADING_REPLACE: OpType.REPLACE,
+    StructuralAction.META: OpType.REPLACE,
+    StructuralAction.TEXT_PATCH: OpType.REPLACE,
+    StructuralAction.REPEAL: OpType.REPEAL,
+    StructuralAction.INSERT: OpType.INSERT,
+    StructuralAction.RENUMBER: OpType.RENUMBER,
+}
 
 # The pinned projection-schema identity the neutral carrier records so a consumer
 # can tie the FI-local subrecords to THIS adapter grammar + read-set (sol req #1).
@@ -285,20 +314,21 @@ def _enforce_v0_read_set(rop: ResolvedOp) -> None:
             raise _block(f"ResolvedOp.{name} is populated; a v0-unsupported runner read")
 
     # target_norm re-routes replay grouping/snapshot targeting independently of the
-    # projected address (`resolved_group_key_view` keeps it as the primary group label),
-    # so it must equal the resolved target leaf label or the op is unprojectable (sol H3).
-    address = rop.resolved_target_address
-    leaf_label = address.path[-1][1] if address is not None and address.path else ""
-    if rop.target_norm != leaf_label:
+    # projected address (`resolved_group_key_view` keeps it as the STRUCTURAL-UNIT group
+    # label), so it must equal `resolved_target_label` (the part/chapter/section label
+    # selected by target_unit_kind), NOT the final descendant leaf — a section-5/
+    # subsection-1 op legitimately has target_norm="5" while its leaf is "1" (sol pass-3).
+    if rop.target_norm != rop.resolved_target_label:
         raise _block(
-            f"ResolvedOp.target_norm {rop.target_norm!r} != resolved target leaf {leaf_label!r}; "
-            "v0 cannot represent a re-routed replay group label"
+            f"ResolvedOp.target_norm {rop.target_norm!r} != resolved_target_label "
+            f"{rop.resolved_target_label!r}; a re-routed replay group label"
         )
 
-    # NESTED AmendmentOp still-live per-op reads (sol H2/H3/H5 residuals): the subsection
-    # heading side-effect branches on op.op_type, body-chapter move reads op.body_chapter_move_from,
-    # and lo.move_destination is a decoy the runner does not read post-waist but that would make
-    # the leaf claim a relocation the runner will not perform.
+    # NESTED AmendmentOp/LegalOperation reads that drive the executed tree/write identity.
+    # The subsection heading side-effect branches on op.op_type; body-chapter move reads
+    # op.body_chapter_move_from; lo.move_destination is a relocation decoy; and the landed
+    # write + closure identity read lo.op_id/lo.target/lo.action, so a divergent nested owner
+    # is a same-projection/different-execution op (sol pass-3 §2). Block any divergence.
     if rop.op.op_type != rop.resolved_action_type:
         raise _block(
             f"inner AmendmentOp.op_type {rop.op.op_type!r} != resolved_action_type "
@@ -306,21 +336,37 @@ def _enforce_v0_read_set(rop: ResolvedOp) -> None:
         )
     if rop.op.body_chapter_move_from:
         raise _block("inner AmendmentOp.body_chapter_move_from is populated")
+    if rop.op.op_id != rop.op_id:
+        raise _block(f"inner AmendmentOp.op_id {rop.op.op_id!r} != ResolvedOp.op_id {rop.op_id!r}")
     lo = rop.op.lo
-    if lo is not None and lo.move_destination is not None:
-        raise _block(
-            "LegalOperation.move_destination is populated; v0 does not validate the move decoy"
-        )
+    if lo is not None:
+        if lo.move_destination is not None:
+            raise _block("LegalOperation.move_destination is populated; unvalidated move decoy")
+        if lo.op_id != rop.op_id:
+            raise _block(f"LegalOperation.op_id {lo.op_id!r} != ResolvedOp.op_id {rop.op_id!r}")
+        if lo.target != rop.resolved_target_address:
+            raise _block("LegalOperation.target diverges from the resolved target address")
+        if _STRUCTURAL_ACTION_TO_OPTYPE.get(lo.action) != rop.resolved_action_type:
+            raise _block(
+                f"LegalOperation.action {lo.action!r} does not map to resolved_action_type "
+                f"{rop.resolved_action_type!r}"
+            )
 
-    # Source slice: raw_text (H1) + any non-default unprojected OperationSource lane that
-    # survives into emitted timeline provenance (title/expiry/corrected_by/commencement/
-    # authority/branch/scenario/…).
+    # Source slice: raw_text (H1); the projected source_statute must equal the actual
+    # OperationSource.statute_id (they can diverge — the slice emits resolved_source_statute,
+    # not source.statute_id — and both are read post-waist, sol pass-3 §3); and any non-default
+    # unprojected OperationSource lane that survives into emitted timeline provenance.
     source = rop.resolved_op_source
     if source is not None:
         if source.raw_text:
             raise _block(
                 "OperationSource.raw_text is non-empty; v0 cannot project the raw-text-driven "
                 "apply lanes (live-heading carry / item relabel) as typed results"
+            )
+        if source.statute_id and source.statute_id != rop.resolved_source_statute:
+            raise _block(
+                f"OperationSource.statute_id {source.statute_id!r} != resolved_source_statute "
+                f"{rop.resolved_source_statute!r}; divergent timeline source identity"
             )
         for field in _dc.fields(source):
             if field.name in _SOURCE_PROJECTED or field.name == "raw_text":

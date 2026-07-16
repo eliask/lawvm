@@ -305,3 +305,37 @@ def test_payloadless_replace_fails_closed():
     with pytest.raises(UnrepresentableSubjectError) as exc:
         extract_closed_executable_operation(rop)
     assert exc.value.code is _UNPROJECTED
+
+
+def test_statute_id_divergence_fails_closed():
+    # sol pass-3 §3: OperationSource.statute_id must equal the projected resolved_source_statute.
+    rop, _, _ = _replace_rop()
+    rop._op_source_override = OperationSource(statute_id="9999/2020")  # resolved override is 1234/2020
+    with pytest.raises(UnrepresentableSubjectError) as exc:
+        extract_closed_executable_operation(rop)
+    assert exc.value.code is _UNPROJECTED
+
+
+def test_nested_lo_target_divergence_fails_closed():
+    # sol pass-3 §2: the landed-write boundary reads lo.target; a divergent nested target blocks.
+    rop, _, _ = _replace_rop()
+    object.__setattr__(rop.op.lo, "target", LegalAddress(path=(("section", "2"),)))
+    with pytest.raises(UnrepresentableSubjectError) as exc:
+        extract_closed_executable_operation(rop)
+    assert exc.value.code is _UNPROJECTED
+
+
+def test_nested_lo_action_divergence_fails_closed():
+    rop, _, _ = _replace_rop()
+    object.__setattr__(rop.op.lo, "action", StructuralAction.REPEAL)  # maps to REPEAL != REPLACE
+    with pytest.raises(UnrepresentableSubjectError) as exc:
+        extract_closed_executable_operation(rop)
+    assert exc.value.code is _UNPROJECTED
+
+
+def test_nested_lo_op_id_divergence_fails_closed():
+    rop, _, _ = _replace_rop()
+    object.__setattr__(rop.op.lo, "op_id", "op:fi:OTHER")
+    with pytest.raises(UnrepresentableSubjectError) as exc:
+        extract_closed_executable_operation(rop)
+    assert exc.value.code is _UNPROJECTED
