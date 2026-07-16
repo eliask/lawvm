@@ -2,6 +2,7 @@
 
 from .candidate import CandidateClaim
 from .candidate_set import CandidateRecord, CandidateSet
+from .commitments import PinnedCheckpoint, TransitionContextDescriptor
 from .dossier import PromotionDossier
 from .evidence import AdjudicationDecision, AuthorizationAssessment, DryRunTransitionProof
 from .hashing import (
@@ -14,6 +15,7 @@ from .hashing import (
     SCHEMA_PERMIT_MINT_RESULT,
     SCHEMA_PROMOTION_DOSSIER,
     SCHEMA_SOURCE_WITNESS_SET,
+    SCHEMA_TRANSITION_CONTEXT,
     CanonicalJsonError,
     JsonValue,
     canonical_json_bytes,
@@ -52,6 +54,7 @@ __all__ = [
     "SCHEMA_PERMIT_MINT_RESULT",
     "SCHEMA_PROMOTION_DOSSIER",
     "SCHEMA_SOURCE_WITNESS_SET",
+    "SCHEMA_TRANSITION_CONTEXT",
     "CanonicalJsonError",
     "JsonValue",
     "canonical_json_bytes",
@@ -77,6 +80,8 @@ __all__ = [
     "SourceWitnessSet",
     "CandidateRecord",
     "CandidateSet",
+    "PinnedCheckpoint",
+    "TransitionContextDescriptor",
     "CandidateClaim",
     "AuthorizationAssessment",
     "DryRunTransitionProof",

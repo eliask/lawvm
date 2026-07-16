@@ -16,6 +16,7 @@ _HASH_RE = re.compile(r"^sha256:[0-9a-f]{64}$")
 
 SCHEMA_SOURCE_WITNESS_SET = "lawvm.source_witness_set.v1"
 SCHEMA_CANDIDATE_SET = "lawvm.candidate_set.v1"
+SCHEMA_TRANSITION_CONTEXT = "lawvm.transition_context.v1"
 SCHEMA_CANDIDATE_CLAIM = "lawvm.candidate_claim.v1"
 SCHEMA_AUTHORIZATION_ASSESSMENT = "lawvm.authorization_assessment.v1"
 SCHEMA_DRY_RUN_TRANSITION_PROOF = "lawvm.dry_run_transition_proof.v1"
@@ -51,6 +52,8 @@ _DOMAIN_CANDIDATE_SET_PENDING = "promotion_candidate_set_pending"
 _DOMAIN_CANDIDATE_SET_RESIDUAL = "promotion_candidate_set_residual"
 _DOMAIN_CANDIDATE_SET_COVERAGE = "promotion_candidate_set_coverage"
 _DOMAIN_CANDIDATE_SET = "promotion_candidate_set"
+_DOMAIN_PINNED_CHECKPOINT = "promotion_pinned_checkpoint"
+_DOMAIN_TRANSITION_CONTEXT = "promotion_transition_context"
 
 
 class CanonicalJsonError(ValueError):

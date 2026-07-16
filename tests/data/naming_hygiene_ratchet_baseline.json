@@ -95,7 +95,7 @@
     "sparse_slot_candidate_certificate",
     "sparse_slot_candidate_certificates"
   ],
-  "public_schema_count": 186,
+  "public_schema_count": 187,
   "public_schemas": [
     "lawvm.address_id.v1",
     "lawvm.address_node.v1",
@@ -257,6 +257,7 @@
     "lawvm.strict_profile.v0",
     "lawvm.temporal_holdout.v1",
     "lawvm.token_tape.v1",
+    "lawvm.transition_context.v1",
     "lawvm.uk_acquire_plan_report.v1",
     "lawvm.uk_acquire_report.v1",
     "lawvm.uk_anchor_manifest.v1",

@@ -737,6 +737,10 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         # (SourceWitnessSet + CandidateSet) — correspondence safety, typed residuals,
         # and the shared materiality canonicalizer (record commitment == claim commitment).
         "test_promotion_first_link_carriers.py",
+        # Consolidation step 3: the typed TransitionContextDescriptor commitment
+        # (one of the three non-dossier permit roots) — deterministic identity,
+        # live recompute, schema-set + head-family binding. Evidence-only.
+        "test_promotion_transition_context.py",
         "test_parse_totality_policy.py",
         "test_frozen_slots_discipline.py",
         "test_strict_profile_registry.py",
