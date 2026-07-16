@@ -440,7 +440,7 @@ def _require_ir_attrs_jsonable(value: object, label: str, depth: int, seen: froz
         nested = seen | {marker}
         for key, inner in cast("dict[object, object]", value).items():
             if not isinstance(key, str):
-                raise _block(f"{label} has a non-string key {key!r} (the attrs projector requires str keys)")
+                raise _block(f"{label} has a non-string key of type {type(key).__name__} (the attrs projector requires str keys)")
             _require_ir_attrs_jsonable(inner, f"{label}.{key}", depth + 1, nested)
         return
     if isinstance(value, (list, tuple)):
@@ -481,7 +481,7 @@ def _require_bounded_acyclic(value: object, label: str, depth: int, seen: frozen
             # SILENTLY coerced into an accepted JSON key, and a key whose `__str__` raises escapes
             # raw. Require genuine string keys (checked before any `str()` is invoked).
             if not isinstance(key, str):
-                raise _block(f"{label} has a non-string key {key!r}")
+                raise _block(f"{label} has a non-string key of type {type(key).__name__}")
             _require_bounded_acyclic(inner, f"{label}.{key}", depth + 1, nested)
         return
     if isinstance(value, Mapping):

@@ -71,8 +71,12 @@ def _reject_non_canonical(obj: object, path: str = "<root>") -> None:
     if isinstance(obj, Mapping):
         for key, value in obj.items():
             if not isinstance(key, str):
+                # Render the key's TYPE, never its value: an untrusted oversized `int` key would
+                # raise a raw `ValueError` from its own `str()`/`repr()` (int-to-decimal limit)
+                # before this typed error could be constructed.
                 raise CanonicalJsonError(
-                    f"non-string mapping key {key!r} at {path}; §1.4 requires string keys"
+                    f"non-string mapping key of type {type(key).__name__} at {path}; "
+                    "§1.4 requires string keys"
                 )
             _reject_non_canonical(value, f"{path}.{key}")
         return
@@ -95,9 +99,15 @@ def canonical_json_bytes(obj: JsonValue) -> bytes:
     a generic ``TypeError`` without a substrate-named diagnostic).
     """
     _reject_non_canonical(obj)
-    return json.dumps(obj, ensure_ascii=True, sort_keys=True, separators=(",", ":")).encode(
-        "utf-8"
-    )
+    try:
+        encoded = json.dumps(obj, ensure_ascii=True, sort_keys=True, separators=(",", ":"))
+    except ValueError as exc:
+        # After the forbidden-type guard, the only remaining `json.dumps` failure is an integer
+        # whose decimal rendering exceeds ``sys.get_int_max_str_digits()`` — a normally constructible
+        # but non-representable value. Translate that raw encoder failure into the substrate-typed
+        # error so callers get a typed rejection, never a bare ``builtins.ValueError``.
+        raise CanonicalJsonError(f"value is not canonical-JSON (encoder rejected it): {exc}") from exc
+    return encoded.encode("utf-8")
 
 
 def semantic_hash(obj: JsonValue) -> str:

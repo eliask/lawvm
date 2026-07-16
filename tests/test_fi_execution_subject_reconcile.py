@@ -1253,3 +1253,56 @@ def test_resolved_op_subclass_blocks_typed():
     rop = _replace_rop()
     object.__setattr__(rop, "__class__", _SubRop)
     _expect(_RC.ACTION_OWNER_UNTYPED, rop)
+
+
+# --------- sol pass-10 R1 (class-1): oversized ints raw-raise in json.dumps + key diagnostics
+#
+# A normally-constructible int of >~4300 decimal digits (e.g. 10**5000) cannot be rendered by the
+# canonical encoder (`sys.get_int_max_str_digits()`); the substrate now translates that raw ValueError
+# to a typed CanonicalJsonError, and non-string keys are never rendered by value.
+
+_HUGE_INT = 10**5000
+
+
+def test_oversized_int_attrs_value_blocks_typed():
+    from lawvm.core.promotion_chain_carriers.execution_subject import ExecutionSubjectRejectionCode
+
+    rop = _replace_rop()
+    node = IRNode(kind=IRNodeKind.SECTION, label="1", text="new")
+    object.__setattr__(node, "attrs", {"huge": _HUGE_INT})
+    rop.muutos_ir = cast("Any", node)
+    _expect_unrepresentable(
+        rop, ExecutionSubjectRejectionCode.EXECUTION_SUBJECT_UNREPRESENTABLE_PROJECTION
+    )
+
+
+def test_oversized_int_detail_value_blocks_typed():
+    from lawvm.core.payload_elaboration import PayloadCompletenessWitness
+    from lawvm.core.promotion_chain_carriers.execution_subject import ExecutionSubjectRejectionCode
+
+    rop = _replace_rop()
+    witness = PayloadCompletenessWitness(kind="complete")
+    object.__setattr__(witness, "detail", {"huge": _HUGE_INT})
+    rop.payload_completeness = cast("Any", witness)
+    _expect_unrepresentable(
+        rop, ExecutionSubjectRejectionCode.EXECUTION_SUBJECT_UNREPRESENTABLE_PROJECTION
+    )
+
+
+def test_oversized_int_attrs_key_blocks_typed():
+    # A non-string key that is an oversized int: the diagnostic must not render its value.
+    rop = _replace_rop()
+    node = IRNode(kind=IRNodeKind.SECTION, label="1", text="new")
+    object.__setattr__(node, "attrs", {_HUGE_INT: "x"})
+    rop.muutos_ir = cast("Any", node)
+    _expect_unprojected(rop)
+
+
+def test_oversized_int_detail_key_blocks_typed():
+    from lawvm.core.payload_elaboration import PayloadCompletenessWitness
+
+    rop = _replace_rop()
+    witness = PayloadCompletenessWitness(kind="complete")
+    object.__setattr__(witness, "detail", {_HUGE_INT: "x"})
+    rop.payload_completeness = cast("Any", witness)
+    _expect_unprojected(rop)
