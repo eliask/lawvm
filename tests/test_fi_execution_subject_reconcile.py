@@ -1,12 +1,18 @@
 """Adversarial pins for the FI action/intent/claim reconciliation kernel (step 3.2b-ii, V2).
 
-`reconcile_action_family(rop, closed_op)` is a PURE, fail-closed kernel (sol 3.2b-ii design
-ruling, Option C — off the one-writer waist). It recomputes the expected
-`(OpType, CanonicalIntent variant, target family)` tuple from the ACTUAL `ResolvedOp` + its
-typed intent, maps it through the CLOSED `_RECONCILE_MAP` (unknown → block), and mirror-checks
-the presented projection's `execution_action` + `routing_intent`. These pins cover sol's five
-first-increment requirements: positive node REPLACE, RENUMBER→Relabel, facet INSERT→Replace at
-the mapper level, negative mismatches, and unknown-tuple blocking.
+`reconcile_action_family(rop, *, presented_projection=None, presented_action_family=None)` is a
+PURE, fail-closed kernel (sol 3.2b-ii design ruling, Option C — off the one-writer waist). It
+FRESHLY re-extracts the closed projection from the actual `ResolvedOp` (so acceptance rides on
+the adapter's fail-closed read-set proof, not a caller-supplied mapping), requires any presented
+projection to equal that fresh one, reconciles the concrete intent variant + exact IntentKind +
+typed target/relocation addresses + contract/anchor invariant, and maps the tuple to a CLOSED FI
+family (node-family only; facet/text recognized but member-unrepresentable).
+
+Positive fixtures are ADAPTER-ACCEPTED ResolvedOps (sol pass-1 required this). The pins cover
+node REPLACE/INSERT/REPEAL/RELABEL acceptance, facet INSERT→Replace + facet Replace + text
+TextPatch member-unrepresentable blocking, unknown-tuple + Move blocking, presented==fresh
+freshness, intent-kind corruption, target/relabel-endpoint decoys, anchor invariants, and typed
+totality.
 """
 
 from __future__ import annotations
@@ -28,228 +34,313 @@ from lawvm.core.canonical_intent import (
     Replace,
     Repeal,
 )
-from lawvm.core.ir import IRNode, LegalAddress
-from lawvm.core.semantic_types import FacetKind, IRNodeKind
+from lawvm.core.ir import IRNode, LegalAddress, LegalOperation, OperationSource
+from lawvm.core.semantic_types import FacetKind, IRNodeKind, StructuralAction
+from lawvm.finland.execution_subject_adapter import extract_closed_executable_operation
 from lawvm.finland.execution_subject_reconcile import (
     ActionReconciliationError,
     ActionReconciliationRejectionCode,
     FiClaimActionFamily,
     reconcile_action_family,
 )
+from lawvm.finland.op_provenance import Parsed
 from lawvm.finland.ops import AmendmentOp, OpType, ResolvedOp
 
-
-def _rop(*, op_type_seed: OpType, intent: object) -> ResolvedOp:
-    """A minimal ResolvedOp whose resolved_action_type + intent the kernel reads.
-
-    The reconciliation kernel only touches `rop.resolved_action_type` (= `_op_type_seed`) and
-    `rop.intent`; the rest of the op is inert here (the adapter's read-set enforcement, tested
-    separately, guards full projection admissibility).
-    """
-
-    op = AmendmentOp(
-        op_id="op:fi:1",
-        op_type=op_type_seed,
-        target_unit_kind="section",
-        source_statute="1234/2020",
-    )
-    rop = ResolvedOp(
-        op=op,
-        muutos_ir=None,
-        cross_ir=None,
-        amend_sub_ir=None,
-        target_norm="1",
-        target_unit_kind="section",
-        op_id="op:fi:1",
-    )
-    rop._op_type_seed = op_type_seed
-    rop.intent = cast("Any", intent)
-    return rop
-
-
-def _closed_op(*, action: str, kind: str, family: str, facet: str | None) -> dict[str, Any]:
-    """A synthetic closed projection carrying only the mirror lanes the kernel checks."""
-
-    return {
-        "execution_action": {"action": action},
-        "routing_intent": {
-            "kind": kind,
-            "target_family": family,
-            "target_facet": facet,
-        },
-    }
+_RC = ActionReconciliationRejectionCode
 
 
 def _addr(*steps: tuple[str, str]) -> LegalAddress:
     return LegalAddress(path=tuple(steps))
 
 
-def _payload() -> IRNode:
-    return IRNode(kind=IRNodeKind.SECTION, label="1", text="x")
+def _payload(label: str = "1") -> IRNode:
+    return IRNode(kind=IRNodeKind.SECTION, label=label, text="new text")
 
 
-def _replace_node_intent() -> Replace:
-    return Replace(
-        kind=IntentKind.REPLACE,
-        target=NodeTarget(_addr(("section", "1"))),
-        payload=cast("Any", _payload()),
-        contract=ExecutionContract(occupancy=OccupancyPolicy.same_slot_replace()),
+def _contract(occupancy, **kw):
+    return ExecutionContract(occupancy=occupancy, **kw)
+
+
+def _base_rop(*, op_type: OpType, action: StructuralAction, muutos_ir, target: LegalAddress):
+    """An adapter-acceptable ResolvedOp skeleton (mirrors the adapter test's builder)."""
+
+    lo = LegalOperation(
+        op_id="op:fi:1",
+        sequence=0,
+        action=action,
+        target=target,
+        payload=muutos_ir,
     )
-
-
-def _relabel_intent() -> Relabel:
-    return Relabel(
-        kind=IntentKind.RELABEL,
-        source=NodeTarget(_addr(("section", "1"))),
-        destination=NodeTarget(_addr(("section", "2"))),
-        contract=ExecutionContract(occupancy=OccupancyPolicy.same_slot_replace()),
+    op = AmendmentOp(
+        op_id="op:fi:1",
+        op_type=op_type,
+        target_unit_kind="section",
+        source_statute="1234/2020",
     )
-
-
-def _facet_replace_intent() -> Replace:
-    return Replace(
-        kind=IntentKind.REPLACE,
-        target=FacetTarget(host=_addr(("section", "1")), facet=FacetKind.HEADING),
-        payload=cast("Any", _payload()),
-        contract=ExecutionContract(occupancy=OccupancyPolicy.same_slot_replace()),
+    op.lo = lo
+    rop = ResolvedOp(
+        op=op,
+        muutos_ir=muutos_ir,
+        cross_ir=None,
+        amend_sub_ir=None,
+        target_norm=target.path[-1][1],
+        target_unit_kind="section",
+        op_id="op:fi:1",
     )
+    rop._op_type_seed = op_type
+    rop._target_address_override = target
+    rop._op_source_override = OperationSource(
+        statute_id="1234/2020", enacted="2020-01-01", effective="2020-02-01"
+    )
+    rop._source_statute_override = "1234/2020"
+    rop._provenance = Parsed(grammar_rule_id="R1")
+    return rop
 
 
-# --------------------------------------------------------------------------- positive tuples
-
-
-def test_node_replace_maps_to_fi_replace():
-    rop = _rop(op_type_seed=OpType.REPLACE, intent=_replace_node_intent())
-    closed = _closed_op(action="REPLACE", kind="Replace", family="node", facet=None)
-    assert reconcile_action_family(rop, closed) is FiClaimActionFamily.REPLACE
-
-
-def test_renumber_maps_to_relabel_registered_semantic():
-    # sol §V2: RENUMBER -> Relabel is a REGISTERED FI semantic, not a spelling match.
-    rop = _rop(op_type_seed=OpType.RENUMBER, intent=_relabel_intent())
-    closed = _closed_op(action="RENUMBER", kind="Relabel", family="node", facet=None)
-    assert reconcile_action_family(rop, closed) is FiClaimActionFamily.RELABEL
-
-
-def test_facet_insert_maps_to_replace_at_mapper_level():
-    # sol §V2: the Insert CanonicalIntent cannot carry a FacetTarget, so facet INSERT is
-    # lowered to Replace(FacetTarget). The MAPPER recognizes ('INSERT','Replace','facet');
-    # a facet MEMBER stays unrepresentable under frozen execution-subject v1 (tested there).
-    rop = _rop(op_type_seed=OpType.INSERT, intent=_facet_replace_intent())
-    closed = _closed_op(action="INSERT", kind="Replace", family="facet", facet="heading")
-    assert reconcile_action_family(rop, closed) is FiClaimActionFamily.REPLACE
-
-
-def test_node_insert_maps_to_fi_insert():
-    intent = Insert(
-        kind=IntentKind.INSERT,
-        target=NodeTarget(_addr(("section", "1"))),
-        payload=cast("Any", _payload()),
-        contract=ExecutionContract(
-            occupancy=OccupancyPolicy.fresh_insert(), insert_order=InsertOrder.SORTED_FAMILY
+def _replace_rop() -> ResolvedOp:
+    target = _addr(("section", "1"))
+    payload = _payload()
+    rop = _base_rop(
+        op_type=OpType.REPLACE, action=StructuralAction.REPLACE, muutos_ir=payload, target=target
+    )
+    rop.intent = cast(
+        "Any",
+        Replace(
+            kind=IntentKind.REPLACE,
+            target=NodeTarget(target),
+            payload=cast("Any", payload),
+            contract=_contract(OccupancyPolicy.same_slot_replace()),
         ),
     )
-    rop = _rop(op_type_seed=OpType.INSERT, intent=intent)
-    closed = _closed_op(action="INSERT", kind="Insert", family="node", facet=None)
-    assert reconcile_action_family(rop, closed) is FiClaimActionFamily.INSERT
+    return rop
 
 
-def test_node_repeal_maps_to_fi_repeal():
-    intent = Repeal(
-        kind=IntentKind.REPEAL,
-        target=NodeTarget(_addr(("section", "1"))),
-        contract=ExecutionContract(occupancy=OccupancyPolicy.repeal_to_tombstone()),
+def _insert_rop() -> ResolvedOp:
+    target = _addr(("section", "1"))
+    payload = _payload()
+    rop = _base_rop(
+        op_type=OpType.INSERT, action=StructuralAction.INSERT, muutos_ir=payload, target=target
     )
-    rop = _rop(op_type_seed=OpType.REPEAL, intent=intent)
-    closed = _closed_op(action="REPEAL", kind="Repeal", family="node", facet=None)
-    assert reconcile_action_family(rop, closed) is FiClaimActionFamily.REPEAL
+    rop.intent = cast(
+        "Any",
+        Insert(
+            kind=IntentKind.INSERT,
+            target=NodeTarget(target),
+            payload=cast("Any", payload),
+            contract=_contract(
+                OccupancyPolicy.fresh_insert(), insert_order=InsertOrder.SORTED_FAMILY
+            ),
+        ),
+    )
+    return rop
+
+
+def _repeal_rop() -> ResolvedOp:
+    target = _addr(("section", "1"))
+    rop = _base_rop(
+        op_type=OpType.REPEAL, action=StructuralAction.REPEAL, muutos_ir=None, target=target
+    )
+    rop.intent = cast(
+        "Any",
+        Repeal(
+            kind=IntentKind.REPEAL,
+            target=NodeTarget(target),
+            contract=_contract(OccupancyPolicy.repeal_to_tombstone()),
+        ),
+    )
+    return rop
+
+
+def _relabel_rop() -> ResolvedOp:
+    source = _addr(("section", "1"))
+    dest = _addr(("section", "2"))
+    rop = _base_rop(
+        op_type=OpType.RENUMBER, action=StructuralAction.RENUMBER, muutos_ir=None, target=source
+    )
+    rop._destination_address_override = dest
+    rop.intent = cast(
+        "Any",
+        Relabel(
+            kind=IntentKind.RELABEL,
+            source=NodeTarget(source),
+            destination=NodeTarget(dest),
+            contract=_contract(OccupancyPolicy.same_slot_replace()),
+        ),
+    )
+    return rop
+
+
+def _expect(code: ActionReconciliationRejectionCode, rop: ResolvedOp, **kw):
+    with pytest.raises(ActionReconciliationError) as exc:
+        reconcile_action_family(rop, **kw)
+    assert exc.value.code is code
+
+
+# --------------------------------------------------------------------------- accepted members
+
+
+def test_node_replace_accepted():
+    assert reconcile_action_family(_replace_rop()) is FiClaimActionFamily.REPLACE
+
+
+def test_node_insert_accepted():
+    assert reconcile_action_family(_insert_rop()) is FiClaimActionFamily.INSERT
+
+
+def test_node_repeal_accepted():
+    assert reconcile_action_family(_repeal_rop()) is FiClaimActionFamily.REPEAL
+
+
+def test_renumber_relabel_accepted_registered_semantic():
+    # RENUMBER -> Relabel is a REGISTERED FI semantic, not a spelling match.
+    assert reconcile_action_family(_relabel_rop()) is FiClaimActionFamily.RELABEL
+
+
+def test_presented_projection_equal_accepted():
+    rop = _replace_rop()
+    fresh = extract_closed_executable_operation(rop)
+    assert (
+        reconcile_action_family(rop, presented_projection=cast("Any", fresh))
+        is FiClaimActionFamily.REPLACE
+    )
+
+
+def test_presented_action_family_match_accepted():
+    assert (
+        reconcile_action_family(_replace_rop(), presented_action_family="fi.replace")
+        is FiClaimActionFamily.REPLACE
+    )
+
+
+# ------------------------------------------------------- member-unrepresentable (facet / text)
+
+
+def test_facet_insert_replace_recognized_but_member_unrepresentable():
+    # The Insert CanonicalIntent cannot carry a FacetTarget, so facet INSERT is lowered to
+    # Replace(FacetTarget). The mapper RECOGNIZES ('INSERT','Replace','facet') — not an unknown
+    # tuple — but it blocks as MEMBER_UNREPRESENTABLE_V1 (frozen v1 rejects facet members).
+    target = _addr(("section", "1"))
+    rop = _base_rop(
+        op_type=OpType.INSERT, action=StructuralAction.INSERT, muutos_ir=_payload(), target=target
+    )
+    rop.intent = cast(
+        "Any",
+        Replace(
+            kind=IntentKind.REPLACE,
+            target=FacetTarget(host=target, facet=FacetKind.HEADING),
+            payload=cast("Any", _payload()),
+            contract=_contract(OccupancyPolicy.same_slot_replace()),
+        ),
+    )
+    _expect(_RC.MEMBER_UNREPRESENTABLE_V1, rop)
+
+
+def test_facet_replace_recognized_but_member_unrepresentable():
+    target = _addr(("section", "1"))
+    rop = _base_rop(
+        op_type=OpType.REPLACE, action=StructuralAction.REPLACE, muutos_ir=_payload(), target=target
+    )
+    rop.intent = cast(
+        "Any",
+        Replace(
+            kind=IntentKind.REPLACE,
+            target=FacetTarget(host=target, facet=FacetKind.HEADING),
+            payload=cast("Any", _payload()),
+            contract=_contract(OccupancyPolicy.same_slot_replace()),
+        ),
+    )
+    _expect(_RC.MEMBER_UNREPRESENTABLE_V1, rop)
 
 
 # --------------------------------------------------------------------------- fail-closed
 
 
-def _expect(code: ActionReconciliationRejectionCode, rop: ResolvedOp, closed: dict[str, Any]):
-    with pytest.raises(ActionReconciliationError) as exc:
-        reconcile_action_family(rop, closed)
-    assert exc.value.code is code
-
-
 def test_unknown_tuple_blocks():
-    # A REPEAL OpType paired with a Replace intent is not a registered FI tuple → block.
-    rop = _rop(op_type_seed=OpType.REPEAL, intent=_replace_node_intent())
-    closed = _closed_op(action="REPEAL", kind="Replace", family="node", facet=None)
-    _expect(ActionReconciliationRejectionCode.ACTION_INTENT_TUPLE_UNKNOWN, rop, closed)
+    # A REPEAL OpType paired with a Replace intent is not a registered FI tuple.
+    rop = _replace_rop()
+    rop.op.op_type = OpType.REPEAL
+    rop._op_type_seed = OpType.REPEAL
+    _expect(_RC.ACTION_INTENT_TUPLE_UNKNOWN, rop)
 
 
-def test_move_intent_is_unrepresentable_v0_and_blocks():
-    # FI v0 does not execute Move; ('*','Move','node') is absent from the closed map.
-    intent = Move(
-        kind=IntentKind.MOVE,
-        source=NodeTarget(_addr(("section", "1"))),
-        destination_parent=_addr(("chapter", "2")),
-        contract=ExecutionContract(occupancy=OccupancyPolicy.same_slot_replace()),
+def test_move_intent_blocks_unknown_tuple():
+    target = _addr(("section", "1"))
+    rop = _base_rop(
+        op_type=OpType.RENUMBER, action=StructuralAction.RENUMBER, muutos_ir=None, target=target
     )
-    rop = _rop(op_type_seed=OpType.RENUMBER, intent=intent)
-    closed = _closed_op(action="RENUMBER", kind="Move", family="node", facet=None)
-    _expect(ActionReconciliationRejectionCode.ACTION_INTENT_TUPLE_UNKNOWN, rop, closed)
+    rop.intent = cast(
+        "Any",
+        Move(
+            kind=IntentKind.MOVE,
+            source=NodeTarget(target),
+            destination_parent=_addr(("chapter", "2")),
+            contract=_contract(OccupancyPolicy.same_slot_replace()),
+        ),
+    )
+    _expect(_RC.ACTION_INTENT_TUPLE_UNKNOWN, rop)
 
 
 def test_absent_intent_blocks():
-    rop = _rop(op_type_seed=OpType.REPLACE, intent=_replace_node_intent())
+    rop = _replace_rop()
     rop.intent = None
-    closed = _closed_op(action="REPLACE", kind="Replace", family="node", facet=None)
-    _expect(ActionReconciliationRejectionCode.INTENT_ABSENT, rop, closed)
+    _expect(_RC.INTENT_ABSENT, rop)
 
 
-def test_execution_action_mirror_mismatch_blocks():
-    # The projection claims a different effective action than the op it describes.
-    rop = _rop(op_type_seed=OpType.REPLACE, intent=_replace_node_intent())
-    closed = _closed_op(action="INSERT", kind="Replace", family="node", facet=None)
-    _expect(ActionReconciliationRejectionCode.EXECUTION_ACTION_MIRROR_MISMATCH, rop, closed)
+def test_corrupted_intent_kind_blocks():
+    # A Replace instance whose kind tag was corrupted must not ride through on the class name.
+    rop = _replace_rop()
+    object.__setattr__(rop.intent, "kind", IntentKind.REPEAL)
+    _expect(_RC.INTENT_KIND_INCOHERENT, rop)
 
 
-def test_routing_kind_mirror_mismatch_blocks():
-    rop = _rop(op_type_seed=OpType.REPLACE, intent=_replace_node_intent())
-    closed = _closed_op(action="REPLACE", kind="Repeal", family="node", facet=None)
-    _expect(ActionReconciliationRejectionCode.ROUTING_KIND_MIRROR_MISMATCH, rop, closed)
+def test_target_address_decoy_blocks():
+    # Same leaf kind (section) but a different target path than the resolved op → decoy.
+    rop = _replace_rop()
+    decoy = _addr(("section", "9"))
+    object.__setattr__(rop.intent, "target", NodeTarget(decoy))
+    _expect(_RC.TARGET_ADDRESS_DIVERGENT, rop)
 
 
-def test_routing_family_mirror_mismatch_blocks():
-    rop = _rop(op_type_seed=OpType.REPLACE, intent=_replace_node_intent())
-    closed = _closed_op(action="REPLACE", kind="Replace", family="facet", facet="heading")
-    _expect(ActionReconciliationRejectionCode.ROUTING_FAMILY_MIRROR_MISMATCH, rop, closed)
+def test_relabel_destination_decoy_blocks():
+    rop = _relabel_rop()
+    # Intent says relabel to section 99, but the op resolves the destination to section 2.
+    object.__setattr__(rop.intent, "destination", NodeTarget(_addr(("section", "99"))))
+    _expect(_RC.RELOCATION_ENDPOINT_DIVERGENT, rop)
 
 
-def test_routing_facet_mirror_mismatch_blocks():
-    # Node family must carry a null facet mirror; a populated facet contradicts the intent.
-    rop = _rop(op_type_seed=OpType.REPLACE, intent=_replace_node_intent())
-    closed = _closed_op(action="REPLACE", kind="Replace", family="node", facet="heading")
-    _expect(ActionReconciliationRejectionCode.ROUTING_FACET_MIRROR_MISMATCH, rop, closed)
+def test_anchored_insert_without_anchor_blocks():
+    # A corrupted Insert with an anchored order but no anchor must fail the contract re-proof.
+    rop = _insert_rop()
+    object.__setattr__(rop.intent.contract, "insert_order", InsertOrder.BEFORE_ANCHOR)
+    _expect(_RC.CONTRACT_PLACEMENT_INVALID, rop)
 
 
-def test_presented_action_family_mismatch_blocks():
-    rop = _rop(op_type_seed=OpType.REPLACE, intent=_replace_node_intent())
-    closed = _closed_op(action="REPLACE", kind="Replace", family="node", facet=None)
-    with pytest.raises(ActionReconciliationError) as exc:
-        reconcile_action_family(rop, closed, presented_action_family="fi.insert")
-    assert exc.value.code is ActionReconciliationRejectionCode.PRESENTED_CLAIM_FAMILY_MISMATCH
+def test_presented_projection_mismatch_blocks():
+    rop = _replace_rop()
+    other = extract_closed_executable_operation(_relabel_rop())
+    _expect(_RC.PRESENTED_PROJECTION_MISMATCH, rop, presented_projection=cast("Any", other))
 
 
-def test_presented_action_family_match_accepted():
-    rop = _rop(op_type_seed=OpType.REPLACE, intent=_replace_node_intent())
-    closed = _closed_op(action="REPLACE", kind="Replace", family="node", facet=None)
-    assert (
-        reconcile_action_family(rop, closed, presented_action_family="fi.replace")
-        is FiClaimActionFamily.REPLACE
+def test_malformed_presented_projection_blocks():
+    rop = _replace_rop()
+    _expect(
+        _RC.MALFORMED_PRESENTED_PROJECTION,
+        rop,
+        presented_projection=cast("Any", {"bad": {1, 2, 3}}),
     )
 
 
-def test_reconcile_matches_real_adapter_projection():
-    # Lock-step with the real adapter: a projection built by extract_closed_executable_operation
-    # reconciles without a synthetic closed_op. Proves the mirror lanes agree with production.
-    from tests.test_fi_execution_subject_adapter import _replace_rop
-    from lawvm.finland.execution_subject_adapter import extract_closed_executable_operation
+def test_presented_action_family_mismatch_blocks():
+    _expect(_RC.PRESENTED_CLAIM_FAMILY_MISMATCH, _replace_rop(), presented_action_family="fi.insert")
 
-    rop, _address, _payload_node = _replace_rop()
-    closed = extract_closed_executable_operation(rop)
-    assert reconcile_action_family(rop, cast("Any", closed)) is FiClaimActionFamily.REPLACE
+
+def test_unprojectable_op_propagates_typed_block():
+    # An op the adapter cannot project (no source statute) fails closed through the fresh
+    # extraction — reconciliation never returns a family for an unprojectable op.
+    from lawvm.core.promotion_chain_carriers import UnrepresentableSubjectError
+
+    rop = _replace_rop()
+    rop._source_statute_override = ""
+    rop._op_source_override = None
+    with pytest.raises(UnrepresentableSubjectError):
+        reconcile_action_family(rop)
