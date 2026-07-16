@@ -887,3 +887,113 @@ def test_corrupt_destination_address_internals_blocks_typed():
     object.__setattr__(dest, "path", cast("Any", object()))
     rop._destination_address_override = cast("Any", dest)
     _expect_unprojected(rop)
+
+
+# ---------------------- sol pass-7 convergence: exact-absence blocked lanes, JSON grammar, recursion
+#
+# Truthy blocked-lane checks admit falsey wrong types (`slot_assignment=0` → baseline projection but
+# a different apply path); shallow attrs/detail validation raw-crashes the projector; unbounded IR
+# recursion raw-`RecursionError`s; a truthy `raw_text` gate normalizes `0` into look-alike absence.
+
+
+def test_falsey_slot_assignment_blocks_typed():
+    # slot_assignment=0 is falsey (old truthy gate passed it) but apply branches on `is not None`.
+    rop = _replace_rop()
+    rop.slot_assignment = cast("Any", 0)
+    _expect_unprojected(rop)
+
+
+def test_falsey_temporal_activation_blocks_typed():
+    rop = _replace_rop()
+    rop.temporal_activation = cast("Any", 0)
+    _expect_unprojected(rop)
+
+
+def test_falsey_inner_body_chapter_move_from_blocks_typed():
+    rop = _replace_rop()
+    rop.op.body_chapter_move_from = cast("Any", 0)
+    _expect_unprojected(rop)
+
+
+def test_falsey_raw_text_blocks_typed():
+    # raw_text=0 is falsey; the old truthy gate passed it and fed it to the descendant recognizer
+    # as look-alike absence. Exact `str` proof blocks it.
+    rop = _replace_rop()
+    object.__setattr__(cast("Any", rop._op_source_override), "raw_text", 0)
+    _expect_unprojected(rop)
+
+
+def test_attrs_unsupported_leaf_blocks_typed():
+    rop = _replace_rop()
+    node = IRNode(kind=IRNodeKind.SECTION, label="1", text="new")
+    object.__setattr__(node, "attrs", {"bad": object()})
+    rop.muutos_ir = cast("Any", node)
+    _expect_unprojected(rop)
+
+
+def test_attrs_non_dict_mapping_blocks_typed():
+    from types import MappingProxyType
+
+    rop = _replace_rop()
+    node = IRNode(kind=IRNodeKind.SECTION, label="1", text="new")
+    object.__setattr__(node, "attrs", MappingProxyType({"ok": "v"}))
+    rop.muutos_ir = cast("Any", node)
+    _expect_unprojected(rop)
+
+
+def test_attrs_non_string_key_blocks_typed():
+    rop = _replace_rop()
+    node = IRNode(kind=IRNodeKind.SECTION, label="1", text="new")
+    object.__setattr__(node, "attrs", {7: "v"})
+    rop.muutos_ir = cast("Any", node)
+    _expect_unprojected(rop)
+
+
+def test_cyclic_attrs_blocks_typed():
+    rop = _replace_rop()
+    cyclic: dict = {}
+    cyclic["self"] = cyclic
+    node = IRNode(kind=IRNodeKind.SECTION, label="1", text="new")
+    object.__setattr__(node, "attrs", cyclic)
+    rop.muutos_ir = cast("Any", node)
+    _expect_unprojected(rop)
+
+
+def test_cyclic_ir_children_blocks_typed():
+    rop = _replace_rop()
+    node = IRNode(kind=IRNodeKind.SECTION, label="1", text="new")
+    object.__setattr__(node, "children", (node,))
+    rop.muutos_ir = cast("Any", node)
+    _expect_unprojected(rop)
+
+
+def test_deep_ir_tree_blocks_typed():
+    rop = _replace_rop()
+    node = IRNode(kind=IRNodeKind.SECTION, text="leaf")
+    for _ in range(220):
+        node = IRNode(kind=IRNodeKind.SECTION, text="x", children=(node,))
+    rop.muutos_ir = cast("Any", node)
+    _expect_unprojected(rop)
+
+
+def test_cyclic_payload_completeness_detail_blocks_typed():
+    from lawvm.core.payload_elaboration import PayloadCompletenessWitness
+
+    rop = _replace_rop()
+    witness = PayloadCompletenessWitness(kind="complete")
+    cyclic: dict = {}
+    cyclic["self"] = cyclic
+    object.__setattr__(witness, "detail", cyclic)
+    rop.payload_completeness = cast("Any", witness)
+    _expect_unprojected(rop)
+
+
+def test_malformed_descendant_scope_result_blocks_typed(monkeypatch):
+    from types import SimpleNamespace
+
+    rop = _replace_rop()
+    monkeypatch.setattr(
+        "lawvm.finland.execution_subject_adapter.source_names_descendant_scope_below_section",
+        lambda text, section_label: SimpleNamespace(matched="not-bool", unparsed_cue=7),
+    )
+    _expect_unprojected(rop)

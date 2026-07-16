@@ -84,7 +84,10 @@ from lawvm.finland.ops import (
     ScopeResolutionSource,
     SectionPathResolutionReason,
 )
-from lawvm.finland.scope import source_names_descendant_scope_below_section
+from lawvm.finland.scope import (
+    SourceDescendantScopeResult,
+    source_names_descendant_scope_below_section,
+)
 
 if TYPE_CHECKING:
     from lawvm.core.canonical_intent import CanonicalIntent
@@ -240,6 +243,18 @@ def _project_source_slice(rop: ResolvedOp) -> dict[str, JsonValue]:
     descendant = source_names_descendant_scope_below_section(
         source.raw_text if source is not None else "", rop.target_norm
     )
+    # Prove the typed descendant-scope carrier + its two field types before projection (sol
+    # V2-rework-7 MED 4): the neutral gate only checks it is a mapping, so a malformed but
+    # canonical-JSON-safe result (`matched` non-bool, `unparsed_cue` non-str) would otherwise be
+    # accepted, and a missing attribute would raw-crash `.matched`/`.unparsed_cue` below.
+    if not isinstance(descendant, SourceDescendantScopeResult):
+        raise _block(
+            f"descendant scope result is not a SourceDescendantScopeResult: {type(descendant).__name__}"
+        )
+    if not isinstance(descendant.matched, bool):
+        raise _block("SourceDescendantScopeResult.matched is not a bool")
+    if descendant.unparsed_cue is not None and not isinstance(descendant.unparsed_cue, str):
+        raise _block("SourceDescendantScopeResult.unparsed_cue is neither None nor a str")
     return {
         "source_statute": source_statute,
         "enacted": enacted,
@@ -376,20 +391,103 @@ def _require_scope_confidence(scope: object, label: str) -> None:
         )
 
 
-def _require_ir_node(node: object, label: str) -> None:
-    """Recursively prove a genuine, fully-typed `IRNode` (sol V2-rework-6 HIGH 1B).
+# Documented depth/nesting budgets (sol V2-rework-7 HIGH 3): the projectors + the neutral
+# validator recurse UNBOUNDED, so an input-controlled deep/cyclic graph would exhaust Python's
+# recursion limit as a RAW `RecursionError`. Real legal IR / JSON metadata is shallow (< ~30);
+# a validator-side budget well under the interpreter limit converts a pathological graph into a
+# typed block BEFORE any projector recurses.
+_MAX_JSON_DEPTH = 200
+_MAX_IR_DEPTH = 200
 
-    `IRNode.to_jsonable_dict` projects `kind` via ``str(self.kind)`` and recursively trusts
-    every child, so a FOREIGN enum whose ``__str__`` returns a real kind value projects
-    byte-identically while `kind is IRNodeKind.SECTION` (which FI apply branches on) flips,
-    and a corrupted `children`/`attrs` raw-crashes the projector. Prove the genuine
-    `IRNodeKind`, the owned scalar grammar, and every child before any string projection.
+
+def _require_ir_attrs_jsonable(value: object, label: str, depth: int, seen: frozenset[int]) -> None:
+    """Mirror `core.ir._jsonable_value` (which RAW-raises during `to_jsonable_dict`), typed + bounded.
+
+    The `attrs` projector accepts only ``dict`` (not an arbitrary `Mapping`), string keys, and
+    JSON-primitive / list / tuple / set leaves; anything else raises a raw `TypeError` mid-projection
+    (sol V2-rework-7 HIGH 2). Prove that exact grammar here, cycle-aware + depth-bounded.
     """
 
+    if depth > _MAX_JSON_DEPTH:
+        raise _block(f"{label} exceeds the max JSON nesting depth {_MAX_JSON_DEPTH}")
+    if value is None or isinstance(value, (str, int, float, bool)):
+        return
+    marker = id(value)
+    if isinstance(value, dict):
+        if marker in seen:
+            raise _block(f"{label} is a cyclic mapping")
+        nested = seen | {marker}
+        for key, inner in value.items():
+            if not isinstance(key, str):
+                raise _block(f"{label} has a non-string key {key!r} (the attrs projector requires str keys)")
+            _require_ir_attrs_jsonable(inner, f"{label}.{key}", depth + 1, nested)
+        return
+    if isinstance(value, (list, tuple)):
+        if marker in seen:
+            raise _block(f"{label} is a cyclic sequence")
+        nested = seen | {marker}
+        for index, inner in enumerate(value):
+            _require_ir_attrs_jsonable(inner, f"{label}[{index}]", depth + 1, nested)
+        return
+    if isinstance(value, (set, frozenset)):
+        for inner in value:
+            _require_ir_attrs_jsonable(inner, f"{label}[]", depth + 1, seen)
+        return
+    raise _block(f"{label} is not JSON-serializable: {type(value).__name__}")
+
+
+def _require_bounded_acyclic(value: object, label: str, depth: int, seen: frozenset[int]) -> None:
+    """Prove a value's container graph is acyclic + depth-bounded (leaves pass).
+
+    For lenient projectors like `PayloadCompletenessWitness.detail`'s `_plain_jsonable` (which
+    accepts any `Mapping` and coerces keys) the only RAW failure is a cycle / unbounded depth
+    (`RecursionError`); a non-JSON leaf is caught later, typed, by the neutral canonical-JSON gate.
+    So bound depth + detect cycles here without re-deriving the leaf grammar (no over-block).
+    """
+
+    if depth > _MAX_JSON_DEPTH:
+        raise _block(f"{label} exceeds the max JSON nesting depth {_MAX_JSON_DEPTH}")
+    marker = id(value)
+    if isinstance(value, Mapping):
+        if marker in seen:
+            raise _block(f"{label} is a cyclic mapping")
+        nested = seen | {marker}
+        for inner in value.values():
+            _require_bounded_acyclic(inner, f"{label}.<value>", depth + 1, nested)
+        return
+    if isinstance(value, (list, tuple)):
+        if marker in seen:
+            raise _block(f"{label} is a cyclic sequence")
+        nested = seen | {marker}
+        for inner in value:
+            _require_bounded_acyclic(inner, f"{label}[]", depth + 1, nested)
+        return
+    if isinstance(value, (set, frozenset)):
+        for inner in value:
+            _require_bounded_acyclic(inner, f"{label}[]", depth + 1, seen)
+
+
+def _require_ir_node(node: object, label: str, depth: int = 0, seen: frozenset[int] = frozenset()) -> None:
+    """Recursively prove a genuine, fully-typed, cycle-safe, depth-bounded `IRNode`.
+
+    `IRNode.to_jsonable_dict` projects `kind` via ``str(self.kind)`` and recursively trusts every
+    child + `attrs`, so a FOREIGN enum whose ``__str__`` returns a real kind value projects
+    byte-identically while `kind is IRNodeKind.SECTION` (which FI apply branches on) flips
+    (sol V2-rework-6 HIGH 1B); a corrupted `attrs`/`children`, a cyclic child graph, or a very deep
+    tree raw-crashes the projector (sol V2-rework-7 HIGH 2/3). Prove the genuine `IRNodeKind`, the
+    owned scalar grammar, the exact JSON `attrs` grammar, and every child — cycle-aware +
+    depth-bounded — before any string projection.
+    """
+
+    if depth > _MAX_IR_DEPTH:
+        raise _block(f"{label} exceeds the max IR nesting depth {_MAX_IR_DEPTH}")
     if node is None:
         return
     if not isinstance(node, IRNode):
         raise _block(f"{label} is neither None nor an IRNode: {type(node).__name__}")
+    marker = id(node)
+    if marker in seen:
+        raise _block(f"{label} is a cyclic IR node graph")
     if not isinstance(node.kind, IRNodeKind):
         raise _block(
             f"{label}.kind is not a genuine IRNodeKind (a foreign same-text enum loses the "
@@ -399,12 +497,16 @@ def _require_ir_node(node: object, label: str) -> None:
         raise _block(f"{label}.label is neither None nor a str: {type(node.label).__name__}")
     if not isinstance(node.text, str):
         raise _block(f"{label}.text is not a str: {type(node.text).__name__}")
-    if not isinstance(node.attrs, Mapping):
-        raise _block(f"{label}.attrs is not a mapping: {type(node.attrs).__name__}")
+    # `to_jsonable_dict` projects attrs via `_jsonable_value`, which requires exactly a ``dict``
+    # (a `FrozenDict` is a dict subclass; a `MappingProxyType` is NOT and raw-raises).
+    if not isinstance(node.attrs, dict):
+        raise _block(f"{label}.attrs is not a dict: {type(node.attrs).__name__}")
+    _require_ir_attrs_jsonable(node.attrs, f"{label}.attrs", 0, frozenset())
     if not isinstance(node.children, tuple):
         raise _block(f"{label}.children is not a tuple: {type(node.children).__name__}")
+    nested = seen | {marker}
     for index, child in enumerate(node.children):
-        _require_ir_node(child, f"{label}.children[{index}]")
+        _require_ir_node(child, f"{label}.children[{index}]", depth + 1, nested)
 
 
 def _require_legal_address(address: object, label: str) -> None:
@@ -541,6 +643,9 @@ def _require_payload_completeness(completeness: object) -> None:
         raise _block("PayloadCompletenessWitness.tail_policy is not a str")
     if not isinstance(completeness.detail, Mapping):
         raise _block("PayloadCompletenessWitness.detail is not a mapping")
+    # `to_dict` calls `_plain_jsonable(detail)`, an unbounded recursive conversion that raw-raises
+    # `RecursionError` on a cyclic/very-deep mapping (sol V2-rework-7 HIGH 2).
+    _require_bounded_acyclic(completeness.detail, "PayloadCompletenessWitness.detail", 0, frozenset())
 
 
 def _require_scope_predicate(predicate: object, label: str) -> None:
@@ -588,6 +693,16 @@ def _enforce_typed_carriers(rop: ResolvedOp, lo: LegalOperation) -> None:
             raise _block(
                 f"ResolvedOp.resolved_op_source is not an OperationSource: {type(source).__name__}"
             )
+        # Every `OperationSource` str field the source-slice projector reads, AND `raw_text` —
+        # which `_enforce_v0_read_set` gates by TRUTHINESS (sol V2-rework-7 MED 4): a corrupted
+        # falsey `raw_text=0` would otherwise pass the truthy gate and be fed to the descendant
+        # recognizer as look-alike absence. Prove exact `str` before any truthiness/recognition.
+        for field_name in ("statute_id", "enacted", "effective", "expires", "raw_text"):
+            if not isinstance(getattr(source, field_name), str):
+                raise _block(
+                    f"OperationSource.{field_name} is not a str: "
+                    f"{type(getattr(source, field_name)).__name__}"
+                )
         _require_source_anchor(source.source_anchor)
     # FI scope-confidence subrecord: prove the STORED carrier BEFORE the runtime normalizer
     # reads `.resolved_chapter` (else a corrupted stored field raw-crashes in normalization),
@@ -620,10 +735,21 @@ def _enforce_v0_read_set(rop: ResolvedOp) -> None:
     subject where the leaf equals another op the runner executes differently.
     """
 
-    # BLOCKED riders (H3) — POPULATED => fail closed. Driven by the exhaustive manifest.
+    # BLOCKED riders — must be at their EXACT dataclass default, not merely falsey (sol
+    # V2-rework-7 HIGH 1): the later projection assumes exact absence (e.g. `slot_assignment is
+    # None`), and apply branches on `is not None`, so a falsey wrong-type (`slot_assignment=0`)
+    # would produce the baseline projection yet a different executed path. Prove exact-default.
+    rop_fields = {field.name: field for field in _dc.fields(rop)}
     for name, disposition in _RESOLVED_OP_DISPOSITIONS.items():
-        if disposition == _BLOCKED and getattr(rop, name):
-            raise _block(f"ResolvedOp.{name} is populated; a v0-unsupported runner read")
+        if disposition != _BLOCKED:
+            continue
+        field = rop_fields.get(name)
+        default = _field_default(field) if field is not None else _dc.MISSING
+        if default is _dc.MISSING or getattr(rop, name) != default:
+            raise _block(
+                f"ResolvedOp.{name} is not at its v0 default (exact-absence required, not merely "
+                "falsey); a v0-unsupported runner read"
+            )
 
     # target_norm re-routes replay grouping/snapshot targeting independently of the
     # projected address (`resolved_group_key_view` keeps it as the STRUCTURAL-UNIT group
@@ -658,8 +784,8 @@ def _enforce_v0_read_set(rop: ResolvedOp) -> None:
             f"inner AmendmentOp.op_type {rop.op.op_type!r} != resolved_action_type "
             f"{rop.resolved_action_type!r}"
         )
-    if rop.op.body_chapter_move_from:
-        raise _block("inner AmendmentOp.body_chapter_move_from is populated")
+    if rop.op.body_chapter_move_from is not None:
+        raise _block("inner AmendmentOp.body_chapter_move_from is not None (a v0-unsupported read)")
     if rop.op.op_id != rop.op_id:
         raise _block(f"inner AmendmentOp.op_id {rop.op.op_id!r} != ResolvedOp.op_id {rop.op_id!r}")
     lo = rop.op.lo
