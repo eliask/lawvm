@@ -15,7 +15,7 @@ from lawvm.core.promotion_chain import (
     PromotionResidual,
     mint_execution_permit,
 )
-from promotion_chain_carrier_cases_core import _hash, _promotion_fixture
+from tests.promotion_chain_carrier_cases_core import _hash, _promotion_fixture
 
 @pytest.mark.parametrize(
     "field_name",

@@ -33,8 +33,8 @@ from lawvm.finland.apply_promotion_chain import (
     gate_downchain_retraction,
     gate_promotion_chain_links,
 )
-from promotion_chain_carrier_cases_core import *  # noqa: F401,F403
-from promotion_chain_carrier_cases_negative import *  # noqa: F401,F403
+from tests.promotion_chain_carrier_cases_core import *  # noqa: F401,F403
+from tests.promotion_chain_carrier_cases_negative import *  # noqa: F401,F403
 
 
 def _op_authorization(*, rule_id: str) -> ExecutionAuthorization:
