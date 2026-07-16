@@ -8,7 +8,6 @@ from .hashing import (
     canonical_json_hash,
 )
 from .permit import (
-    ExecutionPermit,
     PermitMintResult,
     _dependency_dicts,
     _rejected,
@@ -22,7 +21,6 @@ from .types import (
     DryRunStatus,
     PermitConsumptionSemantics,
     PermitMintRejectionCode,
-    PermitStatus,
     ProofCheckStatus,
 )
 
@@ -35,10 +33,19 @@ def mint_execution_permit(
         PermitConsumptionSemantics.SINGLE_USE
     ),
 ) -> PermitMintResult:
-    """Verify a dossier and deterministically mint an :class:`ExecutionPermit`.
+    """Run the full structural dossier check chain; REJECTION-ONLY for now.
 
     The minter is total: it returns ``PermitMintResult`` for every typed dossier
     and never ``None``.  It performs no apply/replay call and publishes no state.
+
+    It runs every structural/binding/conservation check in order (so a caller can
+    see EXACTLY which link is incomplete), but it does NOT currently mint a permit:
+    producer self-verification is not independent verification, so until an
+    independent ``PROMOTION_VERIFIER_V0`` over the closed transition-account
+    vocabulary exists, a structurally-complete dossier returns a typed
+    ``VERIFIER_ABSENT`` rejection rather than an :class:`ExecutionPermit` (sol
+    dup-fork adjudication 2026-07-16 §3; normative rule §7). The four-root/no-status
+    permit redesign and the verifier land next in the consolidation.
     """
 
     if not isinstance(dossier, PromotionDossier):
@@ -358,34 +365,22 @@ def mint_execution_permit(
             actual=decision.resolution_status.value,
         )
 
-    permit = ExecutionPermit(
-        promotion_dossier_root=dossier.promotion_dossier_root,
-        candidate_claim_id=claim.candidate_claim_id,
-        candidate_id=claim.candidate_id,
-        operation_materiality_commitment=(
-            claim.operation_materiality_commitment
-        ),
-        before_state_root=proof.before_state_root,
-        expected_after_state_root=proof.after_state_root,
-        predicted_receipt_set_root=proof.predicted_receipt_set_root,
-        mutation_region=claim.target_region,
-        declared_migration_paths=claim.expected_migration_paths,
-        declared_recovery_paths=claim.expected_recovery_paths,
-        declared_editorial_projection_paths=(
-            claim.expected_editorial_projection_paths
-        ),
-        branch_id=claim.branch_id,
-        profile_id=dossier.profile_id,
-        policy_id=dossier.policy_id,
-        policy_profile_fingerprint=dossier.policy_profile_fingerprint,
-        checker_id=dossier.checker_id,
-        authority_regime=dossier.authority_regime,
-        jurisdiction=dossier.jurisdiction,
-        effective_time_scope=claim.effective_time_scope,
-        issued_at=issued_at,
-        expires_at=expires_at,
-        dependency_heads=dossier.dependencies,
-        consumption_semantics=consumption_semantics,
-        permit_status=PermitStatus.VALID,
+    # REJECTION-ONLY (sol dup-fork adjudication 2026-07-16 §3 step 1). Every
+    # structural check above has passed, but no INDEPENDENT verifier over the
+    # closed transition-account vocabulary exists yet. This minter is the carrier
+    # producer, and producer self-verification is NOT independent verification
+    # (PROMOTION_CHAIN_AUTHORIZATION_SUBJECT.md §7). Until PROMOTION_VERIFIER_V0
+    # supplies a typed, content-addressed verification result that the minter
+    # recomputes, a structurally-complete dossier yields VERIFIER_ABSENT — never a
+    # permit. The four-root/no-status ExecutionPermit redesign and the independent
+    # verifier land next in the consolidation; do NOT re-enable minting without
+    # both. `issued_at`/`expires_at` remain in the signature for that seam.
+    return _rejected(
+        PermitMintRejectionCode.VERIFIER_ABSENT,
+        "no independent PROMOTION_VERIFIER_V0 exists; permit minting is "
+        "rejection-only until an independent verifier over the closed "
+        "transition-account vocabulary is supplied and its result recomputed",
+        carrier="promotion_verifier",
+        expected="independent typed verification result",
+        actual="verifier_absent",
     )
-    return PermitMintResult.minted(permit)

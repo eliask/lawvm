@@ -96,6 +96,14 @@ class PermitMintRejectionCode(StrEnum):
     ADJUDICATION_NOT_ALLOWED = "adjudication_not_allowed"
     RETRACTED_DEPENDENCY = "retracted_dependency"
     SUPERSEDED_DEPENDENCY = "superseded_dependency"
+    # No independent verifier exists yet. The minter is REJECTION-ONLY until an
+    # independent PROMOTION_VERIFIER_V0 over the closed transition-account
+    # vocabulary is supplied (sol dup-fork adjudication 2026-07-16 §3 step 1;
+    # normative independent-checker rule PROMOTION_CHAIN_AUTHORIZATION_SUBJECT.md
+    # §7). Self-verification by the producing minter is NOT independent
+    # verification, so even a fully structurally-valid dossier yields this
+    # rejection rather than a permit.
+    VERIFIER_ABSENT = "verifier_absent"
 
 
 _PERMIT_ELIGIBLE_ADJUDICATION_STATUSES: frozenset[AdjudicationStatus] = frozenset(

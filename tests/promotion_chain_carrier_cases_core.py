@@ -21,6 +21,7 @@ from lawvm.core.promotion_chain import (
     EffectiveTimeScope,
     ExecutionPermit,
     PayloadMaterialityKind,
+    PermitMintRejectionCode,
     PermitMintResult,
     PermitMintStatus,
     PromotionDossier,
@@ -132,15 +133,55 @@ def _promotion_fixture():
     return dependency, claim, assessment, proof, decision, dossier
 
 
-def _mint_valid_fixture() -> tuple[PermitMintResult, ExecutionPermit]:
+def _reject_valid_dossier() -> PermitMintResult:
+    """A fully structurally-valid dossier now yields VERIFIER_ABSENT, not a permit.
+
+    The minter is REJECTION-ONLY until an independent PROMOTION_VERIFIER_V0 exists
+    (sol dup-fork adjudication 2026-07-16 §3 step 1): every structural check passes,
+    so the only remaining rejection is the absent independent verifier.
+    """
     *_, dossier = _promotion_fixture()
-    result = mint_execution_permit(
-        dossier,
+    result = mint_execution_permit(dossier, issued_at="2026-07-16T09:00:00Z")
+    assert result.status is PermitMintStatus.REJECTED
+    assert result.permit is None
+    assert result.rejection is not None
+    assert result.rejection.code is PermitMintRejectionCode.VERIFIER_ABSENT
+    return result
+
+
+def _sample_execution_permit() -> ExecutionPermit:
+    """Construct an ExecutionPermit directly to exercise the CARRIER's properties.
+
+    The minter no longer mints (rejection-only until VERIFIER_V0), so permit
+    identity/binding properties are unit-tested on a directly-constructed carrier
+    rather than through mint success. NOTE: this builds the CURRENT permit shape;
+    the four-root/no-status redesign (consolidation step 3) updates this one helper.
+    """
+    _, claim, _, proof, _, dossier = _promotion_fixture()
+    return ExecutionPermit(
+        promotion_dossier_root=dossier.promotion_dossier_root,
+        candidate_claim_id=claim.candidate_claim_id,
+        candidate_id=claim.candidate_id,
+        operation_materiality_commitment=claim.operation_materiality_commitment,
+        before_state_root=proof.before_state_root,
+        expected_after_state_root=proof.after_state_root,
+        predicted_receipt_set_root=proof.predicted_receipt_set_root,
+        mutation_region=claim.target_region,
+        declared_migration_paths=claim.expected_migration_paths,
+        declared_recovery_paths=claim.expected_recovery_paths,
+        declared_editorial_projection_paths=claim.expected_editorial_projection_paths,
+        branch_id=claim.branch_id,
+        profile_id=dossier.profile_id,
+        policy_id=dossier.policy_id,
+        policy_profile_fingerprint=dossier.policy_profile_fingerprint,
+        checker_id=dossier.checker_id,
+        authority_regime=dossier.authority_regime,
+        jurisdiction=dossier.jurisdiction,
+        effective_time_scope=claim.effective_time_scope,
         issued_at="2026-07-16T09:00:00Z",
+        expires_at="",
+        dependency_heads=dossier.dependencies,
     )
-    assert result.status is PermitMintStatus.MINTED
-    assert result.permit is not None
-    return result, result.permit
 
 
 # ---------------------------------------------------------------------------
@@ -186,7 +227,8 @@ def test_canonical_json_helpers_match_substrate_trust_spine() -> None:
 
 def test_all_promotion_carriers_recompute_their_content_ids() -> None:
     _, claim, assessment, proof, decision, dossier = _promotion_fixture()
-    result, permit = _mint_valid_fixture()
+    result = _reject_valid_dossier()
+    permit = _sample_execution_permit()
     identities = (
         (claim.candidate_claim_id, claim.recompute_id()),
         (assessment.assessment_id, assessment.recompute_id()),
@@ -245,22 +287,26 @@ def test_assessment_and_dry_run_are_evidence_only() -> None:
 
 
 def test_only_execution_permit_authorizes_mutation() -> None:
-    result, permit = _mint_valid_fixture()
+    result = _reject_valid_dossier()
+    permit = _sample_execution_permit()
     assert result.authorizes_mutation is False
     assert permit.authorizes_mutation is True
     assert permit.to_canonical_dict()["authorizes_mutation"] is True
 
 
-def test_complete_dossier_mints_single_use_permit() -> None:
+def test_complete_dossier_is_rejected_verifier_absent() -> None:
+    # A structurally-complete dossier passes every check but still does NOT mint:
+    # the minter is rejection-only until an independent verifier exists.
+    result = _reject_valid_dossier()
+    assert result.status is PermitMintStatus.REJECTED
+    assert result.permit is None
+    assert result.rejection is not None
+    assert result.rejection.code is PermitMintRejectionCode.VERIFIER_ABSENT
+
+
+def test_execution_permit_binds_dossier_and_proof_fields() -> None:
     _, claim, assessment, proof, _, dossier = _promotion_fixture()
-    result = mint_execution_permit(
-        dossier,
-        issued_at="2026-07-16T09:00:00Z",
-    )
-    assert result.status is PermitMintStatus.MINTED
-    assert result.rejection is None
-    assert result.permit is not None
-    permit = result.permit
+    permit = _sample_execution_permit()
     assert permit.promotion_dossier_root == dossier.promotion_dossier_root
     assert permit.candidate_claim_id == claim.candidate_claim_id
     assert permit.candidate_id == claim.candidate_id
@@ -272,7 +318,7 @@ def test_complete_dossier_mints_single_use_permit() -> None:
 
 
 def test_permit_identity_binds_every_required_subject_dimension() -> None:
-    _, permit = _mint_valid_fixture()
+    permit = _sample_execution_permit()
     variants = (
         replace(permit, promotion_dossier_root=_hash("other-dossier")),
         replace(permit, candidate_claim_id=_hash("other-claim")),
