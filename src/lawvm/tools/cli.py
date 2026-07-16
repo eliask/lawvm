@@ -5347,6 +5347,7 @@ examples (-j selects jurisdiction, default fi; Finnish IDs unless shown as ukpga
     uk_acquire_p = sub.add_parser(
         "uk-acquire",
         help="download enacted XML, current XML, and effects feed for one UK statute",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
         description=(
             "Single-statute UK acquisition/debug surface.  Fetches primary "
             "source artifacts for one UK statute into the Farchive DB: enacted "
@@ -5354,7 +5355,7 @@ examples (-j selects jurisdiction, default fi; Finnish IDs unless shown as ukpga
             "TTL-governed), and effects feed pages (slow-mutable, "
             "TTL-governed).  Use --affecting to also pre-fetch missing "
             "affecting act XMLs.  Use --dry-run to preview without downloading "
-            "anything.  For full-corpus orchestration, use lawvm uk-corpus all; "
+            "anything.\nFor full-corpus orchestration, use lawvm uk-corpus all; "
             "both surfaces share UK source-state and Multiple Choices rules."
         ),
     )
@@ -5416,12 +5417,13 @@ examples (-j selects jurisdiction, default fi; Finnish IDs unless shown as ukpga
             "UK corpus acquisition into the Farchive "
             "(enumerate, download, affecting, refresh, repair)"
         ),
+        formatter_class=argparse.RawDescriptionHelpFormatter,
         description=(
             "Native UK corpus sync.  Resumable, idempotent batch pipeline that "
             "only fetches what is missing or stale: enumerate primary rows, "
             "download enacted/current/effects sources, fetch affecting acts, "
             "refresh mutable sources, and repair cached Multiple Choices "
-            "ambiguity pages.  For one-statute debugging, use lawvm uk-acquire; "
+            "ambiguity pages.\nFor one-statute debugging, use lawvm uk-acquire; "
             "both surfaces share UK source-state and Multiple Choices rules."
         ),
     )
@@ -9695,6 +9697,237 @@ examples (-j selects jurisdiction, default fi; Finnish IDs unless shown as ukpga
     he_branch_p.add_argument("--json", action="store_true", help="emit JSON instead of the text report")
 
     
+
+
+    # --- fi-he-assessment-bundle ---
+    he_assess_p = sub.add_parser(
+        "fi-he-assessment-bundle",
+        help='',
+        description=(
+            ''
+        ),
+    )
+    # File mode: pre-extracted XML reference + PDF reading-text files.
+    he_assess_p.add_argument("--xml", default=None, help="trusted HE XML reference path (file mode)")
+    he_assess_p.add_argument(
+        "--reading-text", default=None,
+        help="PDF source reading-text (pdfium text layer) path (file mode)",
+    )
+    # Farchive mode: read PDF + XML by locator from the farchive and run the PRODUCTION reader.
+    # This is the real-data re-emit path an integrator uses to reproduce the SAME bundle bytes
+    
+    he_assess_p.add_argument(
+        "--farchive", default=None,
+        help="HE farchive path (farchive mode; reads PDF+XML by locator, runs the production reader)",
+    )
+    he_assess_p.add_argument(
+        "--pdf-locator", default=None, help="HE main.pdf locator inside --farchive (farchive mode)"
+    )
+    he_assess_p.add_argument(
+        "--xml-locator", default=None, help="HE main.xml locator inside --farchive (farchive mode)"
+    )
+    he_assess_p.add_argument(
+        "--out", default=None,
+        help='',
+    )
+    he_assess_p.add_argument(
+        "--overlay-out", default=None,
+        help=(
+            ''
+        ),
+    )
+    he_assess_p.add_argument("--he-year", required=True, type=int, help="HE year (vp)")
+    he_assess_p.add_argument("--he-number", required=True, type=int, help="HE number")
+    he_assess_p.add_argument("--he-id", default="", help="explicit HE id (optional)")
+    he_assess_p.add_argument(
+        "--json", action="store_true", help="emit the canonical-JSON bundle instead of the census"
+    )
+
+    # --- fi-he-op-census ---
+    he_census_p = sub.add_parser(
+        "fi-he-op-census",
+        help="Sequence-A universal HE op-equivalence disposition census over a frozen slice",
+        description=(
+            "Iterate the FROZEN, pre-declared Sequence-A slice manifest "
+            "(lawvm.finland.he_seqA_slice: every 2023 government-proposal with BOTH main.pdf and "
+            "main.xml), run the #25 production assessment on EVERY HE, verify EVERY unit "
+            "(universal), and aggregate the FULL disposition census. The headline is the census "
+            "(R / C=0 / U by reason), never an RX percentage; the reliance-grade REFERENCE_EXACT "
+            "count is a discovered residual reported inside it. Each RX cell is re-proven "
+            "reliance-grade (disjoint lineage, byte-identity payload, strict spec, empty receipt)."
+        ),
+    )
+    he_census_p.add_argument(
+        "--farchive", default=None,
+        help="HE farchive path (default: data/fi_government_proposal.farchive)",
+    )
+    he_census_p.add_argument(
+        "--emit-dir", default=None,
+        help='',
+    )
+    he_census_p.add_argument(
+        "--operation-overlay-dir", default=None,
+        help="emit separate LawVM-owned full-operation claim sidecars into this directory",
+    )
+    he_census_p.add_argument(
+        "--json", action="store_true", help="emit the aggregate census as JSON instead of the headline"
+    )
+
+    # --- fi-he-rx-audit-packet ---
+    he_rxpkt_p = sub.add_parser(
+        "fi-he-rx-audit-packet",
+        help="Generate the blind-audit packet material for the 44 reliance-grade RX HE op-cells",
+        description=(
+            'Output is a GITIGNORED dir (no real HE text is committed; the PDFs are read in-place).'
+        ),
+    )
+    he_rxpkt_p.add_argument(
+        "--farchive", default=None,
+        help="HE farchive path (default: data/fi_government_proposal.farchive)",
+    )
+    he_rxpkt_p.add_argument(
+        "--out-dir", default=None,
+        help="gitignored output dir for the generated packets (default: rx_audit_packets)",
+    )
+    he_rxpkt_p.add_argument(
+        "--salt", default=None,
+        help="audit_id salt (default: a fresh random token; stored only in the sealed unit map)",
+    )
+    he_rxpkt_p.add_argument(
+        "--presentation-salt", default=None,
+        help="presentation-order salt (default: a fresh random token; post-seal)",
+    )
+    he_rxpkt_p.add_argument(
+        "--dpi", type=int, default=None, help="render resolution in DPI (default: 200)",
+    )
+    he_rxpkt_p.add_argument(
+        "--no-verify-rx", action="store_true",
+        help="skip the per-cell reliance-grade re-proof during census (faster; not recommended)",
+    )
+
+
+    # --- fi-statute-ir-census ---
+    statute_census_p = sub.add_parser(
+        "fi-statute-ir-census",
+        help="Sequence-A universal STATUTE IR-equivalence census (independent PDF↔XML section lane)",
+        description=(
+            "Iterate the FROZEN, pre-declared statute slice manifest "
+            "(lawvm.finland.statute_seqA_slice: statutes with BOTH an opendata full-text PDF and an "
+            "sd original XML), run the INDEPENDENT PDF↔XML section assessment on EVERY statute "
+            "(pdfium text-layer spine source vs lxml XML reference — disjoint engine lineages), "
+            "verify EVERY section-unit (universal), and aggregate the FULL disposition census. The "
+            "headline is the census (R / C=0 / U by reason), never an RX percentage; the "
+            "reliance-grade REFERENCE_EXACT count is a discovered residual reported inside it. This "
+            "is a PILOT slice of the statute corpus (the farchive holds statute XML at scale but "
+            "almost no full-text statute PDFs)."
+        ),
+    )
+    statute_census_p.add_argument(
+        "--farchive", default=None,
+        help="finlex farchive path (default: data/finlex.farchive)",
+    )
+    statute_census_p.add_argument(
+        "--emit-dir", default=None,
+        help='',
+    )
+    statute_census_p.add_argument(
+        "--json", action="store_true", help="emit the aggregate census as JSON instead of the headline"
+    )
+
+
+    # --- fi-statute-pdf-acquire ---
+    statute_acquire_p = sub.add_parser(
+        "fi-statute-pdf-acquire",
+        help="SPECIAL: acquire a seed-frozen random sample of opendata full-text statute PDFs (network)",
+        description=(
+            "ACQUISITION tool (firewalled from replay; does NETWORK I/O). Enumerate the sd "
+            "original-statute XML universe from data/finlex.farchive, draw a SEED-FROZEN pre-declared "
+            "random sample over the FULL universe (all years — no yield bias), and fetch each "
+            "statute's opendata full-text PDF "
+            "(.../akn/fi/act/statute/{year}/{number}/fin@/main.pdf). Outcomes are TYPED "
+            "(acquired / pdf_unavailable(404) / fetch_error) and counted, never dropped. Acquired "
+            "PDFs + a byte-identical copy of the sd reference XML are stored under the EXACT census "
+            "locators into a DEDICATED gitignored data/finlex_statute_pdf.farchive (the shared "
+            "finlex.farchive is left pristine), so the #48 statute census runs over the acquired "
+            "sample unchanged. Emits a JSON manifest (loci + counts + hashes; no statute text)."
+        ),
+    )
+    statute_acquire_p.add_argument(
+        "--seed", type=int, default=None,
+        help="frozen sample seed (default: fi_statute_pdf_acquire.DEFAULT_SEED)",
+    )
+    statute_acquire_p.add_argument(
+        "--n-candidates", dest="n_candidates", type=int, default=None,
+        help="pre-declared candidate sample size, owner-bounded 100-1000 (default: 500)",
+    )
+    statute_acquire_p.add_argument(
+        "--finlex", default=None, help="source finlex farchive (default: data/finlex.farchive)",
+    )
+    statute_acquire_p.add_argument(
+        "--acquired", default=None,
+        help="dedicated destination farchive (default: data/finlex_statute_pdf.farchive)",
+    )
+    statute_acquire_p.add_argument(
+        "--manifest", default=None, help="write the acquisition manifest JSON to this path",
+    )
+    statute_acquire_p.add_argument(
+        "--delay", type=float, default=0.5, help="courteous inter-request delay in seconds (default 0.5)",
+    )
+    statute_acquire_p.add_argument(
+        "--timeout", type=float, default=60.0, help="per-request timeout in seconds (default 60)",
+    )
+    statute_acquire_p.add_argument(
+        "--verbose", action="store_true", help="print per-item + periodic progress",
+    )
+    statute_acquire_p.add_argument(
+        "--json", action="store_true", help="emit the full manifest as JSON to stdout",
+    )
+
+    # --- fi-statute-historical-acquire ---
+    hist_acquire_p = sub.add_parser(
+        "fi-statute-historical-acquire",
+        help="SPECIAL: acquire scanned historical statute volumes from the NL digi service (network)",
+        description=(
+            "ACQUISITION tool (firewalled from replay; does NETWORK I/O). Fetch the SCANNED historical "
+            "Suomen asetuskokoelma volumes (bindings 1357344=1917/1138pp, 1357346=1919/2142pp) from "
+            "digi.kansalliskirjasto.fi: per binding the info JSON + METS, and per page the JPEG image, "
+            "the publisher ALTO OCR XML, and the OCR plaintext (which may be empty on blank pages). "
+            "Outcomes are TYPED (acquired / already_present / empty_ok / not_found(404) / fetch_error) "
+            "and counted, never dropped. Stored under a self-describing digi:// locator scheme into a "
+            "DEDICATED gitignored data/fi_statute_historical.farchive (no XML pairing — a scanned/OCR "
+            "corroboration stratum for later). Emits a JSON manifest (loci + counts + hashes; no text)."
+        ),
+    )
+    hist_acquire_p.add_argument(
+        "--bindings", default=None,
+        help="comma-separated binding ids (default: 1357344,1357346)",
+    )
+    hist_acquire_p.add_argument(
+        "--dest", default=None,
+        help="dedicated destination farchive (default: data/fi_statute_historical.farchive)",
+    )
+    hist_acquire_p.add_argument(
+        "--host", default=None, help="digi host (default: https://digi.kansalliskirjasto.fi)",
+    )
+    hist_acquire_p.add_argument(
+        "--manifest", default=None, help="write the acquisition manifest JSON to this path",
+    )
+    hist_acquire_p.add_argument(
+        "--delay", type=float, default=0.35, help="courteous inter-request delay in seconds (default 0.35)",
+    )
+    hist_acquire_p.add_argument(
+        "--timeout", type=float, default=60.0, help="per-request timeout in seconds (default 60)",
+    )
+    hist_acquire_p.add_argument(
+        "--limit-pages", dest="limit_pages", type=int, default=None,
+        help="cap pages per binding (smoke run); default: all pages",
+    )
+    hist_acquire_p.add_argument(
+        "--verbose", action="store_true", help="print per-artifact + periodic progress",
+    )
+    hist_acquire_p.add_argument(
+        "--json", action="store_true", help="emit the full manifest as JSON to stdout",
+    )
 
     # --- fi-parse-attachments ---
     parse_att_p = sub.add_parser(
@@ -15104,6 +15337,38 @@ def _main_impl() -> None:
 
         fi_he_branch_main(args)
 
+    elif args.command == "fi-he-assessment-bundle":
+        from lawvm.tools.fi_he_assessment_bundle import main as fi_he_assessment_bundle_main
+
+        fi_he_assessment_bundle_main(args)
+
+    elif args.command == "fi-he-op-census":
+        from lawvm.tools.fi_he_op_census import main as fi_he_op_census_main
+
+        fi_he_op_census_main(args)
+
+    elif args.command == "fi-he-rx-audit-packet":
+        from lawvm.tools.fi_he_rx_audit_packet import main as fi_he_rx_audit_packet_main
+
+        fi_he_rx_audit_packet_main(args)
+
+    elif args.command == "fi-statute-ir-census":
+        from lawvm.tools.fi_statute_ir_census import main as fi_statute_ir_census_main
+
+        fi_statute_ir_census_main(args)
+
+
+    elif args.command == "fi-statute-pdf-acquire":
+        from lawvm.tools.fi_statute_pdf_acquire import main as fi_statute_pdf_acquire_main
+
+        fi_statute_pdf_acquire_main(args)
+
+    elif args.command == "fi-statute-historical-acquire":
+        from lawvm.tools.fi_statute_historical_acquire import (
+            main as fi_statute_historical_acquire_main,
+        )
+
+        fi_statute_historical_acquire_main(args)
 
     elif args.command == "fi-parse-attachments":
         from lawvm.tools.fi_parse_attachments import main as fi_parse_attachments_main

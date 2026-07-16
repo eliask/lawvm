@@ -78,7 +78,6 @@ from typing import Callable, Optional
 
 from lawvm.core.source_document.disposition import (
     Disposition,
-    ReferenceExact,
     Unresolved,
     UnresolvedReason,
     census_key,
@@ -1176,14 +1175,43 @@ class HEFlatOp:
     ``target_ref`` is the ``BranchProposedOp.target_provision_ref`` (statute id +
     provision, e.g. ``577/2005/9/2``), the key the op-diff pairs the two witnesses on.
     ``action`` is the lowered ``operation_kind`` (replace / insert / repeal / ...).
+    ``relocation_dest`` is the DESTINATION ref of a relabel/move op (''; part of its locus, task #39).
     """
 
     action: str
     target_ref: str
+    relocation_dest: str = ""
 
     @property
     def render(self) -> str:
         return f"{self.action} {self.target_ref}"
+
+
+def partition_branch_ops(ops) -> tuple[tuple[HEFlatOp, ...], tuple[object, ...]]:
+    """Partition a ``BranchProposedOp`` iterable into (comparable flat ops, TARGETLESS drops).
+
+    An op with an empty target reference (no statute citation resolved) cannot be matched
+    op-to-op, so it is NOT a comparable ``HEFlatOp``. Instead of DISCARDING it (which would
+    silently shrink a census denominator — the universal-census hole this feeds), the original
+    ``BranchProposedOp`` is returned in the second tuple so a caller can inventory it as a typed
+    terminal ``Unresolved`` (targetless) unit rather than dropping it. The first tuple is exactly
+    what :func:`flatten_branch_ops` returns (kept, comparable ops); order is preserved on each side.
+    """
+    kept: list[HEFlatOp] = []
+    targetless: list[object] = []
+    for op in ops:
+        ref = getattr(op, "target_provision_ref", "") or ""
+        if not ref or ref.strip("/") == "":
+            targetless.append(op)
+            continue
+        kept.append(
+            HEFlatOp(
+                action=str(op.operation_kind),
+                target_ref=ref,
+                relocation_dest=str(getattr(op, "relocation_dest_ref", "") or ""),
+            )
+        )
+    return tuple(kept), tuple(targetless)
 
 
 def flatten_branch_ops(ops) -> tuple[HEFlatOp, ...]:
@@ -1191,15 +1219,12 @@ def flatten_branch_ops(ops) -> tuple[HEFlatOp, ...]:
 
     Ops with an empty target reference (no statute citation resolved) are dropped: a
     proposed op that names no structural target cannot be matched op-to-op (it surfaces
-    on the trusted XML side as a target-resolution finding, not as a comparable op).
+    on the trusted XML side as a target-resolution finding, not as a comparable op). A caller
+    that must INVENTORY the drops (a universal census) uses :func:`partition_branch_ops` instead,
+    which returns the dropped ops alongside the kept ones.
     """
-    out: list[HEFlatOp] = []
-    for op in ops:
-        ref = getattr(op, "target_provision_ref", "") or ""
-        if not ref or ref.strip("/") == "":
-            continue
-        out.append(HEFlatOp(action=str(op.operation_kind), target_ref=ref))
-    return tuple(out)
+    kept, _targetless = partition_branch_ops(ops)
+    return kept
 
 
 def _canon_ordinal_homograph_key(target_ref: str) -> str:
@@ -1235,6 +1260,134 @@ def _canon_ordinal_homograph_key(target_ref: str) -> str:
         else:
             out.append(seg)
     return "/".join(out)
+
+
+class UnknownOperationActionError(ValueError):
+    """An HE proposed-op ``action`` outside the CLOSED locus-family table (fail-closed, task #39).
+
+    The locus-family table (:data:`_OPERATION_LOCUS_FAMILY`) is EXHAUSTIVE over the action vocabulary
+    the HE lowering can emit. An action NOT in it is NEVER silently folded into the modification
+    family (that was the review defect — a coarse ``{insert}/{else→mod}`` binary hid ``relabel`` in
+    ``mod``); it raises so a new op verb is a VISIBLE, deliberate classification decision.
+    """
+
+
+#: The EXHAUSTIVE, CLOSED map from an HE proposed-op ``action`` to its LOCUS FAMILY. The live action
+#: vocabulary is the image of ``he_branch_parser._VERB_TO_OPERATION_KIND`` — ``replace`` (M), ``repeal``
+#: (K), ``insert`` (L), ``relabel`` (S), ``commencement`` (META) — extended with the wider set
+#: ``he_branch_parser.BranchProposedOp.operation_kind`` documents it MAY carry (``text_replace`` /
+#: ``move`` / ``expiry``) and the heading amend, so a future op verb is mapped by INTENT, not folded.
+#: An action not present here FAILS CLOSED (:class:`UnknownOperationActionError`). Families:
+#:
+#:   * ``ins`` insertion-destination — CREATES new structure AT a destination distinct from any
+#:     existing provision (``insert``);
+#:   * ``mod`` existing-content / existence — modifies or removes the EXISTING provision's content in
+#:     place; ``replace`` / ``repeal`` / ``text_replace`` at ONE provision MUST share this family so a
+#:     genuine replace-vs-repeal-vs-text_replace conflict there still collides into a real
+#:     ``WITHIN_SOURCE_CONTRADICTION``;
+#:   * ``rel`` label / relocation — renames or relocates an existing provision; carries a DESTINATION
+#:     (folded into the key), so it is a DIFFERENT locus than a content modification of the same
+#:     source address (``relabel`` / ``move``);
+#:   * ``tmp`` temporal — acts on the whole enactment's force in time, not a provision (``commencement``
+#:     / ``expiry``);
+#:   * ``hdg`` heading — amends a structural heading, not the provision body (``heading`` /
+#:     ``heading_replace``).
+_OPERATION_LOCUS_FAMILY: dict[str, str] = {
+    "insert": "ins",
+    "replace": "mod",
+    "repeal": "mod",
+    "text_replace": "mod",
+    "relabel": "rel",
+    "move": "rel",
+    "commencement": "tmp",
+    "expiry": "tmp",
+    "heading": "hdg",
+    "heading_replace": "hdg",
+}
+
+#: The marker appended to a fully-specified locus key per NON-modification family. A ``mod`` op keeps
+#: the BARE canonical ``target_ref`` as its key (so a modification locus key — and every RX cell over a
+#: modification — is byte-identical to the pre-#39 target-only key). ``~`` never appears in a
+#: ``target_provision_ref`` (statute-id / chapter / section / momentti / kohta tokens are alphanumerics
+#: + ``/`` + ``_``), so a marker cannot collide with a real segment, and the markers are pairwise
+#: non-prefixing so :func:`split_locus_key` recovers the family unambiguously.
+_LOCUS_FAMILY_MARKER: dict[str, str] = {
+    "ins": "~insert-destination",
+    "rel": "~relocation",
+    "tmp": "~temporal",
+    "hdg": "~heading",
+}
+
+#: Back-compat alias: the insertion-destination marker (kept for the census RX-report projection).
+_INSERTION_DESTINATION_LOCUS_MARKER: str = _LOCUS_FAMILY_MARKER["ins"]
+
+
+def operation_locus_family(action: str) -> str:
+    """The LOCUS FAMILY an op ``action`` belongs to (:data:`_OPERATION_LOCUS_FAMILY`); fail-closed.
+
+    Raises :class:`UnknownOperationActionError` for an action outside the closed table — an unmapped
+    verb is a VISIBLE classification decision, never a silent modification.
+    """
+    try:
+        return _OPERATION_LOCUS_FAMILY[action]
+    except KeyError as exc:
+        raise UnknownOperationActionError(
+            f"HE op action {action!r} is not in the closed locus-family table "
+            f"{sorted(_OPERATION_LOCUS_FAMILY)} — classify it explicitly (do not fold into 'mod')"
+        ) from exc
+
+
+def operation_locus_key(action: str, target_ref: str, *, relocation_dest: str = "") -> str:
+    """The FULLY-SPECIFIED operation-locus key an op-occurrence is matched/grouped on (task #39).
+
+    The finest fully-specified structural position the lowering produces on each side's OWN reading:
+    the ``target_provision_ref`` (statute id + chapter + section + subsection/momentti + point/kohta,
+    canonicalized through :func:`_canon_ordinal_homograph_key` for the capital-``I``/digit-``1``
+    ordinal glyph homograph) PLUS the op's LOCUS FAMILY (:func:`operation_locus_family`) — and, for a
+    ``rel`` (label/relocation) op that carries one, the relocation DESTINATION. So:
+
+      * an INSERTION at a destination is a different locus than a MODIFICATION of the existing
+        provision at the same textual address (the real HE 1/2023 §137 case: ``replace`` of 137/1 vs
+        ``insert`` at 137/1);
+      * a RELABEL/MOVE of an existing provision is a different locus than a content MODIFICATION of
+        the same source address (the review defect: a ``relabel`` folded into ``mod`` FALSELY collided
+        with a ``replace``), and two DISTINCT relocations of one source (different destinations) do
+        not share a key, while two relocations to the SAME destination still collide.
+
+    A ``mod`` (existing-content/existence) op's key is the BARE canonical ``target_ref`` —
+    byte-identical to the pre-#39 target-only key — so every already-unique modification locus (and
+    thus every RX cell over a modification) is unchanged, and a genuine replace-vs-repeal-vs-
+    text_replace conflict at ONE provision still collides into a ``WITHIN_SOURCE_CONTRADICTION``.
+    Applied IDENTICALLY to both witnesses, each computed from that side's own reading — it never
+    consults the other side's value.
+    """
+    base = _canon_ordinal_homograph_key(target_ref)
+    family = operation_locus_family(action)
+    if family == "mod":
+        return base
+    marker = _LOCUS_FAMILY_MARKER[family]
+    if family == "rel" and relocation_dest:
+        return f"{base}{marker}:{_canon_ordinal_homograph_key(relocation_dest)}"
+    return f"{base}{marker}"
+
+
+def split_locus_key(locus_key: str) -> tuple[str, str, str]:
+    """Recover ``(structural_address, family, relocation_dest)`` from a full locus key.
+
+    The inverse of :func:`operation_locus_key`'s serialization: the bare ``target_ref`` (structural
+    address), the locus family (``ins`` / ``mod`` / ``rel`` / ``tmp`` / ``hdg``), and the relocation
+    destination (``""`` unless a ``rel`` op carried one). A key with NO family marker is a ``mod``
+    locus. Used by the census to report FULL, honest unit identity (structural address + family +
+    marker) rather than cosmetically projecting a marked unit id back to the bare address.
+    """
+    for family, marker in _LOCUS_FAMILY_MARKER.items():
+        idx = locus_key.find(marker)
+        if idx != -1:
+            address = locus_key[:idx]
+            rest = locus_key[idx + len(marker):]
+            dest = rest[1:] if rest.startswith(":") else ""
+            return address, family, dest
+    return locus_key, "mod", ""
 
 
 def diff_proposed_ops(
@@ -1487,15 +1640,30 @@ def payload_disposition(
     payload_status: str,
     *,
     reference_id: str = "",
+    independent_disposition: Disposition | None = None,
 ) -> Disposition:
     """Map an existing HE-op payload STATUS → its typed :class:`Disposition` (pure, total).
 
     The DERIVATION seed for the HE-payload claim family — read-only over the existing statuses,
     it changes no wire output. Closed mapping:
 
-      * ``exact``                       → :class:`ReferenceExact` — the proposed body is EQUAL to
-                                          the XML op under :func:`text_equivalence` (through the
-                                          shared parser), reproducing ``reference_id``.
+      * ``exact``                       → :class:`Unresolved` (``independent_path_unavailable``) BY
+                                          DEFAULT (Sol ruling §4.1). A shared-parser "exact" means
+                                          both witnesses (XML + PDF) agreed THROUGH ONE clause
+                                          parser — an agreement that cannot convict that parser, so
+                                          it is only reference-equivalent-under-that-parser, NEVER
+                                          proven operation-correct. It earns :class:`ReferenceExact`
+                                          ONLY when this specific unit ALSO carries a successful
+                                          INDEPENDENT lowering + non-masking payload comparison +
+                                          dual-apply agreement — supplied as ``independent_disposition``
+                                          (the terminal disposition from
+                                          :func:`lawvm.finland.he_independent_lowering.independent_promotion`);
+                                          when it is a ``ReferenceExact`` this returns it, otherwise
+                                          it returns that independent verdict (a masking-risk /
+                                          apply-disagreement / path-unavailable Unresolved). The
+                                          shared-parser exact COUNT survives only as a DIAGNOSTIC
+                                          (``exact_match_rate`` / ``n_exact``), never in the
+                                          ReferenceExact bucket.
       * ``payload_corroborated``        → :class:`Unresolved` (``calibration_insufficient``) — an
                                           independent pixel pair reconciled a corrupt-font body
                                           toward pixel consensus (a SETTLED candidate), but no
@@ -1515,8 +1683,14 @@ def payload_disposition(
     Raises ``ValueError`` on any other status (the mapping is total over the declared set).
     """
     if payload_status == _PAYLOAD_STATUS_EXACT:
-        return ReferenceExact(
-            reference_id=reference_id, equivalence_id=FI_HE_PAYLOAD_EQUIVALENCE_ID
+        # SHARED-PARSER EXACT IS NOT ReferenceExact (Sol ruling §4.1). Promote ONLY on a supplied
+        # independent verdict (typed independent lowering + non-masking + dual-apply agreement);
+        # absent that, the honest terminal state is Unresolved(INDEPENDENT_PATH_UNAVAILABLE).
+        if independent_disposition is not None:
+            return independent_disposition
+        return Unresolved(
+            reason=UnresolvedReason.INDEPENDENT_PATH_UNAVAILABLE,
+            required_action="independent_lower",
         )
     if payload_status == _PDF_PAYLOAD_CORROBORATED:
         # An independent pixel pair RECONCILED a corrupt-font body toward pixel consensus — a
@@ -2900,6 +3074,11 @@ class HECompareResult:
     independent_exact: int = 0
     independent_path_unavailable: int = 0
     independent_apply_disagreement: int = 0
+    #: B1b: matched keys whose PDF SOURCE group is a WITHIN_SOURCE_CONTRADICTION (the single PDF
+    #: witness extracted materially-different ops — e.g. REPLACE + REPEAL — for one target).
+    #: EXCLUDED from the promotable set (emit NO independent ReferenceExact) and counted here.
+    #: Nonzero only under ``independent=True``; NEVER folded into ``independent_exact``.
+    independent_within_source_contradiction: int = 0
     #: The ACCEPTED payload units of THIS HE (T2.1 accepted-unit audit), populated ONLY when
     #: ``compare_he`` is called with ``collect_accepted=True``. Additive + never serialized on
     #: the default wire, so a default (no-audit) row is byte-identical.
@@ -2929,31 +3108,77 @@ class HECompareResult:
         return self.compare_status == "compared" and self.typed_divergence_count == 0
 
 
+def _pdf_source_groups(
+    pdf_flat: tuple[HEFlatOp, ...]
+) -> tuple[dict[str, HEFlatOp], frozenset[str]]:
+    """Group the PDF SOURCE ops by canonical key; return ``(representative_by_key, contradiction_keys)``.
+
+    Closes the B1b false-ReferenceExact hole: the old first-wins ``setdefault`` per canonical key
+    silently discarded a CONTRADICTORY within-PDF duplicate, so PDF ops ``[REPLACE T, REPEAL T]``
+    against XML ``[REPLACE T]`` promoted ``REPLACE`` to exact and dropped the ``REPEAL``
+    contradiction. The grouping is ORDER-INVARIANT and retains ALL source anchors before any
+    dedup:
+
+      * ONE op, or several BYTE/SEMANTIC-IDENTICAL ops (a duplicate-extraction — the same action
+        on the same folded target; e.g. a rinnakkaisteksti reprint or a glyph-homograph re-read
+        ``luku_11``≡``luku_II``): multiplicity is preserved, NOT fabricated into a contradiction —
+        the first op is the group REPRESENTATIVE and the key may still promote if the XML agrees.
+      * several MATERIALLY DIFFERENT ops — ``>1`` DISTINCT action for one canonical target
+        (``REPLACE`` vs ``REPEAL``): the single PDF witness is SELF-CONTRADICTORY on that target,
+        so the group is a :attr:`UnresolvedReason.WITHIN_SOURCE_CONTRADICTION` — it has NO
+        representative and can NEVER first-wins one of its colliding ops into a promotion.
+
+    The classification depends only on the SET of actions in the group, so it is invariant to the
+    PDF reading order (a REPLACE-then-REPEAL and a REPEAL-then-REPLACE both contradict).
+    """
+    groups: dict[str, list[HEFlatOp]] = {}
+    for op in pdf_flat:
+        groups.setdefault(_canon_ordinal_homograph_key(op.target_ref), []).append(op)
+    representatives: dict[str, HEFlatOp] = {}
+    contradiction_keys: set[str] = set()
+    for key, ops in groups.items():
+        if len({op.action for op in ops}) > 1:
+            contradiction_keys.add(key)  # materially-different ops → within-source contradiction
+        else:
+            representatives[key] = ops[0]  # single or identical dups → first is the representative
+    return representatives, frozenset(contradiction_keys)
+
+
 def _matched_pdf_source_ops(
     divergences: tuple[OpDivergence, ...], pdf_flat: tuple[HEFlatOp, ...]
-) -> tuple[HEFlatOp, ...]:
+) -> tuple[tuple[HEFlatOp, ...], frozenset[str]]:
     """Recover the genuine PDF-derived SOURCE op of each ``matched`` row (real PDF target/action).
+
+    Returns ``(matched_source_ops, within_source_contradiction_keys)``.
 
     The two-independent-paths promotion (T3.2) must compare the PDF SOURCE op against the
     independently-lowered XML op — NOT the XML op against itself. ``diff_proposed_ops`` pairs an
     XML op to its PDF op by the homograph-folded key (:func:`_canon_ordinal_homograph_key`); we
     recover the PDF SIDE of each matched pair here so its OWN target + action is what the
     promotion sees (e.g. a PDF Roman-``II`` read of a section the XML wrote arabic ``11`` — a
-    LOOSER op-match that the strict independent dual-apply must NOT certify as exact). First-wins
-    per key (mirrors ``diff_proposed_ops``). Never feeds the XML op back in as the "source".
+    LOOSER op-match that the derived operation-projection check must NOT certify as exact).
+
+    B1b: the PDF side is resolved through :func:`_pdf_source_groups`, so a matched key whose PDF
+    group is a WITHIN_SOURCE_CONTRADICTION (materially-different ops for one target) yields NO
+    source op — it is EXCLUDED from the promotable set and returned in the contradiction keys
+    (typed, counted), never silently first-wins REPLACE over a discarded REPEAL. Never feeds the
+    XML op back in as the "source".
     """
-    pdf_by_key: dict[str, HEFlatOp] = {}
-    for op in pdf_flat:
-        pdf_by_key.setdefault(_canon_ordinal_homograph_key(op.target_ref), op)
+    representatives, contradiction_keys = _pdf_source_groups(pdf_flat)
     out: list[HEFlatOp] = []
+    matched_contradictions: set[str] = set()
     for d in divergences:
         if d.kind != _BENIGN_MATCH:
             continue
         # d.target_ref is the XML op's ref for a matched row; its homograph key finds the PDF op.
-        pdf_op = pdf_by_key.get(_canon_ordinal_homograph_key(d.target_ref))
+        key = _canon_ordinal_homograph_key(d.target_ref)
+        if key in contradiction_keys:
+            matched_contradictions.add(key)  # never promote a self-contradictory source group
+            continue
+        pdf_op = representatives.get(key)
         if pdf_op is not None:
             out.append(pdf_op)
-    return tuple(out)
+    return tuple(out), frozenset(matched_contradictions)
 
 
 def _independent_dual_apply_census(
@@ -3018,6 +3243,7 @@ def _independent_op_disposition_by_key(
     xml_bytes: bytes,
     matched_source_ops: tuple[HEFlatOp, ...],
     pdf_bodies: dict[tuple[str, str], str],
+    contradiction_keys: frozenset[str] = frozenset(),
 ) -> dict[str, str]:
     """Per-op independent ``census_key`` keyed by the op's homograph-folded match key (T2.1).
 
@@ -3028,7 +3254,16 @@ def _independent_op_disposition_by_key(
     accepted-unit audit can label each accepted payload op ``independent`` iff its key maps to
     ``"reference_exact"``. Used ONLY on the opt-in audit path; the byte-identical default census
     still flows through the untouched :func:`_independent_dual_apply_census`.
+
+    B1b: ``contradiction_keys`` (matched keys whose PDF group is a within-source contradiction)
+    are recorded EXPLICITLY as ``unresolved:within_source_contradiction`` — they are excluded from
+    ``matched_source_ops`` (so they never promote), and this makes the exclusion an auditable
+    typed fact rather than a silent absence (so the accepted-unit audit labels them non-independent).
     """
+    out: dict[str, str] = {
+        key: f"unresolved:{UnresolvedReason.WITHIN_SOURCE_CONTRADICTION.value}"
+        for key in contradiction_keys
+    }
     try:
         from lawvm.finland.he_independent_lowering import (
             independent_promotion,
@@ -3037,8 +3272,7 @@ def _independent_op_disposition_by_key(
 
         lowering = lower_xml_reference_independently(xml_bytes)
     except Exception:  # a malformed reference never fabricates OR sinks a promotion
-        return {}
-    out: dict[str, str] = {}
+        return out
     for op in matched_source_ops:
         key = _canon_ordinal_homograph_key(op.target_ref)
         try:
@@ -3339,14 +3573,17 @@ def _compare_pdf_witness(
     # ADDITIVE two-independent-paths census (T3.2), gated so the default sweep is byte-identical
     # (independent=False → all three stay 0 and are never emitted). Computed here where the
     # matched ops + PDF bodies + XML bytes are all in scope.
-    ind_exact = ind_unavailable = ind_disagreement = 0
+    ind_exact = ind_unavailable = ind_disagreement = ind_contradiction = 0
     if independent:
         # DEFECT-2 FIX: promote against the genuine PDF-DERIVED source ops (real PDF target +
         # action + PDF body), NOT the XML ``matched_ops`` — the latter would be XML-vs-XML.
-        matched_source_ops = _matched_pdf_source_ops(divergences, pdf_flat)
+        # B1b: a matched key whose PDF group is a WITHIN_SOURCE_CONTRADICTION is EXCLUDED from the
+        # promotable set (never first-wins one colliding op into a false exact) and counted.
+        matched_source_ops, contradiction_keys = _matched_pdf_source_ops(divergences, pdf_flat)
         ind_exact, ind_unavailable, ind_disagreement = _independent_dual_apply_census(
             xml_bytes, matched_source_ops, pdf_bodies
         )
+        ind_contradiction = len(contradiction_keys)
 
     # ACCEPTED-UNIT AUDIT (T2.1), opt-in only: project each accepted payload op into an
     # AcceptedPayloadUnit tagged with the STRONGER independent stratum (whether the SAME op's
@@ -3357,9 +3594,9 @@ def _compare_pdf_witness(
     accepted: tuple[AcceptedPayloadUnit, ...] = ()
     accepted_pdf_source_unresolved = 0
     if collect_accepted:
-        matched_source_ops = _matched_pdf_source_ops(divergences, pdf_flat)
+        matched_source_ops, contradiction_keys = _matched_pdf_source_ops(divergences, pdf_flat)
         disp_by_key = _independent_op_disposition_by_key(
-            xml_bytes, matched_source_ops, pdf_bodies
+            xml_bytes, matched_source_ops, pdf_bodies, contradiction_keys
         )
         accepted, accepted_pdf_source_unresolved = _assemble_accepted_units(
             hid, pdf_locator, payload.exact_units, matched_source_ops, disp_by_key
@@ -3380,6 +3617,7 @@ def _compare_pdf_witness(
         independent_exact=ind_exact,
         independent_path_unavailable=ind_unavailable,
         independent_apply_disagreement=ind_disagreement,
+        independent_within_source_contradiction=ind_contradiction,
         accepted_units=accepted,
         accepted_pdf_source_unresolved=accepted_pdf_source_unresolved,
     )

@@ -83,15 +83,14 @@ class TestLowering:
         assert legal_address_for("123/2020", "7") in targets
         assert all(op.payload is None for op in lr.ops)
 
-    def test_mixed_verb_clause_is_a_typed_residual_not_a_fallback(self) -> None:
-        clause = (
-            f"Eduskunnan päätöksen mukaisesti muutetaan testilain (123/2020) 5 {_SEC} "
-            f"sekä lisätään uusi 7 {_SEC} seuraavasti:"
-        )
+    def test_verbless_clause_is_a_typed_residual_not_a_fallback(self) -> None:
+        # A clause with NO governing verb in its operative part lowers NOTHING — a typed residual,
+        # never a shared-parser fallback.
+        clause = f"Eduskunnan päätöksen mukaisesti testilain (123/2020) 5 {_SEC} seuraavasti:"
         xml = _modern_xml(clause, bodies={"5": f"5 {_SEC} {_BODY5}"})
         lr = lower_xml_reference_independently(xml)
         assert lr.ops == ()
-        assert any(r.code == "mixed_or_no_verb" for r in lr.residuals)
+        assert any(r.code == "no_governing_verb" for r in lr.residuals)
 
     def test_legacy_structure_is_a_typed_residual(self) -> None:
         legacy = (
@@ -124,6 +123,208 @@ class TestLowering:
 
 
 # --------------------------------------------------------------------------- #
+# Task #40: COORDINATED MULTI-VERB enacting clauses segment into verb spans.   #
+# GENERAL fixtures (NOT HE 1/2023-specific) — synthetic AKN by construction.   #
+# --------------------------------------------------------------------------- #
+
+
+class TestMultiVerbSpanSegmentation:
+    """A coordinated enacting clause is segmented into one verb-governed span per verb and each
+    span lowered independently; every ambiguity is a TYPED residual, never a silent drop and never
+    a shared-parser fallback."""
+
+    @staticmethod
+    def _ops(lr) -> dict:
+        return {(op.action, op.target): op for op in lr.ops}
+
+    def test_replace_plus_insert_coordination_lowers_both(self) -> None:
+        clause = (
+            f"Eduskunnan päätöksen mukaisesti muutetaan testilain (123/2020) 5 {_SEC} "
+            f"ja lisätään testilakiin uusi 6 {_SEC} seuraavasti:"
+        )
+        xml = _modern_xml(
+            clause,
+            bodies={"5": f"5 {_SEC} viidennen pykälän uusi teksti", "6": f"6 {_SEC} kuudennen sisältö"},
+        )
+        lr = lower_xml_reference_independently(xml)
+        ops = self._ops(lr)
+        assert ("replace", legal_address_for("123/2020", "5")) in ops
+        assert ("insert", legal_address_for("123/2020", "6")) in ops
+        assert lr.residuals == ()
+
+    def test_replace_plus_repeal_coordination_lowers_both(self) -> None:
+        clause = (
+            f"Eduskunnan päätöksen mukaisesti kumotaan testilain (123/2020) 9 {_SEC} "
+            f"sekä muutetaan 5 {_SEC} seuraavasti:"
+        )
+        xml = _modern_xml(clause, bodies={"5": f"5 {_SEC} viidennen uusi teksti"})
+        lr = lower_xml_reference_independently(xml)
+        ops = self._ops(lr)
+        assert ("replace", legal_address_for("123/2020", "5")) in ops
+        assert ("repeal", legal_address_for("123/2020", "9")) in ops
+        assert ops[("repeal", legal_address_for("123/2020", "9"))].payload is None
+
+    def test_three_verb_coordination_lowers_all_three(self) -> None:
+        clause = (
+            f"Eduskunnan päätöksen mukaisesti muutetaan testilain (123/2020) 5 {_SEC}, "
+            f"kumotaan 9 {_SEC} ja lisätään uusi 6 {_SEC} seuraavasti:"
+        )
+        xml = _modern_xml(
+            clause, bodies={"5": f"5 {_SEC} viides teksti", "6": f"6 {_SEC} kuudes teksti"}
+        )
+        lr = lower_xml_reference_independently(xml)
+        ops = self._ops(lr)
+        assert ("replace", legal_address_for("123/2020", "5")) in ops
+        assert ("insert", legal_address_for("123/2020", "6")) in ops
+        assert ("repeal", legal_address_for("123/2020", "9")) in ops
+
+    def test_section_claimed_by_no_span_is_unclaimed_section_residual(self) -> None:
+        # A wrapper body for §8 exists but NEITHER the replace nor the insert span names §8 → the
+        # section is a typed ``unclaimed_section`` residual, and NO op is minted for it.
+        clause = (
+            f"Eduskunnan päätöksen mukaisesti muutetaan testilain (123/2020) 5 {_SEC} "
+            f"ja lisätään uusi 6 {_SEC} seuraavasti:"
+        )
+        xml = _modern_xml(
+            clause,
+            bodies={
+                "5": f"5 {_SEC} viides teksti",
+                "6": f"6 {_SEC} kuudes teksti",
+                "8": f"8 {_SEC} kahdeksas orpo teksti",
+            },
+        )
+        lr = lower_xml_reference_independently(xml)
+        assert lr.op_for(legal_address_for("123/2020", "8")) is None
+        assert any(r.code == "unclaimed_section" for r in lr.residuals)
+
+    def test_section_claimed_by_two_spans_is_ambiguous_residual(self) -> None:
+        # BOTH the replace and the insert span name §5 → which verb governs its body is genuinely
+        # ambiguous → typed ``ambiguous_span_segmentation``, NO op minted (never an arbitrary pick).
+        clause = (
+            f"Eduskunnan päätöksen mukaisesti muutetaan testilain (123/2020) 5 {_SEC} "
+            f"ja lisätään 5 {_SEC}:ään uusi 4 momentti seuraavasti:"
+        )
+        xml = _modern_xml(clause, bodies={"5": f"5 {_SEC} viides teksti"})
+        lr = lower_xml_reference_independently(xml)
+        assert lr.op_for(legal_address_for("123/2020", "5")) is None
+        assert any(r.code == "ambiguous_span_segmentation" for r in lr.residuals)
+
+    def test_span_target_with_no_wrapper_body_is_span_target_unresolved(self) -> None:
+        # The insert span names §7 but NO wrapper body satisfies it → typed ``span_target_unresolved``
+        # (a structural incompleteness), never a silent drop. The replace §5 still lowers.
+        clause = (
+            f"Eduskunnan päätöksen mukaisesti muutetaan testilain (123/2020) 5 {_SEC} "
+            f"ja lisätään uusi 7 {_SEC} seuraavasti:"
+        )
+        xml = _modern_xml(clause, bodies={"5": f"5 {_SEC} viides teksti"})
+        lr = lower_xml_reference_independently(xml)
+        op5 = lr.op_for(legal_address_for("123/2020", "5"))
+        assert op5 is not None and op5.action == "replace"
+        assert lr.op_for(legal_address_for("123/2020", "7")) is None
+        assert any(r.code == "span_target_unresolved" for r in lr.residuals)
+
+    def test_single_distinct_verb_repeated_still_governs_whole_wrapper(self) -> None:
+        # Two ``muutetaan`` spans (a single DISTINCT action) govern EVERY wrapper section
+        # unconditionally — preserving the pre-#40 single-verb behaviour — even a §8 the operative
+        # target list never enumerated (no ambiguity: the action is unambiguously replace).
+        clause = (
+            f"Eduskunnan päätöksen mukaisesti muutetaan testilain (123/2020) 5 {_SEC} "
+            f"ja muutetaan 6 {_SEC} seuraavasti:"
+        )
+        xml = _modern_xml(
+            clause,
+            bodies={
+                "5": f"5 {_SEC} viides teksti",
+                "6": f"6 {_SEC} kuudes teksti",
+                "8": f"8 {_SEC} kahdeksas teksti listaamatta",
+            },
+        )
+        lr = lower_xml_reference_independently(xml)
+        assert {op.action for op in lr.ops} == {"replace"}
+        op8 = lr.op_for(legal_address_for("123/2020", "8"))
+        assert op8 is not None and op8.action == "replace"
+        assert lr.residuals == ()
+
+    def test_history_marker_does_not_swallow_a_following_verb_span(self) -> None:
+        # A "sellaisina kuin …" provenance clause after the FIRST span must NOT hide the SECOND
+        # verb: the ``lisätään`` span still lowers, and a prior-act "N §" inside the history (written
+        # "laissa N/Y") injects no phantom target.
+        clause = (
+            f"Eduskunnan päätöksen mukaisesti muutetaan testilain (123/2020) 5 {_SEC}, "
+            f"sellaisina kuin niistä ovat 5 {_SEC} laissa 900/2019, "
+            f"ja lisätään uusi 6 {_SEC} seuraavasti:"
+        )
+        xml = _modern_xml(
+            clause, bodies={"5": f"5 {_SEC} viides teksti", "6": f"6 {_SEC} kuudes teksti"}
+        )
+        lr = lower_xml_reference_independently(xml)
+        ops = self._ops(lr)
+        assert ("replace", legal_address_for("123/2020", "5")) in ops
+        assert ("insert", legal_address_for("123/2020", "6")) in ops
+
+
+class TestMultiVerbPromotionMutations:
+    """A mis-association MUST NOT silently promote: the op tuple (action) still has to agree with the
+    INDEPENDENT source read, so a wrong-verb association degrades to a typed disagreement / path-
+    unavailable, never a false ReferenceExact."""
+
+    _B5 = "Viidennen pykaelan uusi teksti riittaevaen pitkaenae vertailua varten"
+    _B6 = "Kuudennen pykaelan uusi sisaeltoe riittaevaen pitkaenae vertailua varten"
+
+    @classmethod
+    def _xml(cls) -> bytes:
+        clause = (
+            f"Eduskunnan päätöksen mukaisesti muutetaan testilain (123/2020) 5 {_SEC} "
+            f"ja lisätään testilakiin uusi 6 {_SEC} seuraavasti:"
+        )
+        return _modern_xml(
+            clause,
+            bodies={"5": f"5 {_SEC} {cls._B5}", "6": f"6 {_SEC} {cls._B6}"},
+        )
+
+    def test_each_span_promotes_under_its_own_verb(self) -> None:
+        assert isinstance(
+            independent_promotion(self._xml(), "replace", "123/2020/5", self._B5, source_lowering_id=_SRC_PARSER),
+            ReferenceExact,
+        )
+        assert isinstance(
+            independent_promotion(self._xml(), "insert", "123/2020/6", self._B6, source_lowering_id=_SRC_PARSER),
+            ReferenceExact,
+        )
+
+    def test_swapped_verb_on_insert_target_never_promotes(self) -> None:
+        # MUTATION: claim §6 (independently an INSERT) is a REPLACE with the same body. The action
+        # disagreement is surfaced — NEVER a ReferenceExact minted off a mis-associated verb.
+        d = independent_promotion(
+            self._xml(), "replace", "123/2020/6", self._B6, source_lowering_id=_SRC_PARSER
+        )
+        assert isinstance(d, Unresolved)
+        assert d.reason is UnresolvedReason.INDEPENDENT_APPLY_DISAGREEMENT
+
+    def test_swapped_verb_on_replace_target_never_promotes(self) -> None:
+        # MUTATION (mirror): claim §5 (independently a REPLACE) is an INSERT. Action disagreement.
+        d = independent_promotion(
+            self._xml(), "insert", "123/2020/5", self._B5, source_lowering_id=_SRC_PARSER
+        )
+        assert isinstance(d, Unresolved)
+        assert d.reason is UnresolvedReason.INDEPENDENT_APPLY_DISAGREEMENT
+
+    def test_ambiguous_section_is_never_promoted(self) -> None:
+        # A §5 claimed by BOTH a replace and an insert span is an ambiguous residual → NO independent
+        # op → a source claim on §5 (either verb) fail-closes to path-unavailable, never a promotion.
+        clause = (
+            f"Eduskunnan päätöksen mukaisesti muutetaan testilain (123/2020) 5 {_SEC} "
+            f"ja lisätään 5 {_SEC}:ään uusi 4 momentti seuraavasti:"
+        )
+        xml = _modern_xml(clause, bodies={"5": f"5 {_SEC} {self._B5}"})
+        d = independent_promotion(
+            xml, "replace", "123/2020/5", self._B5, source_lowering_id=_SRC_PARSER
+        )
+        assert isinstance(d, Unresolved)
+        assert d.reason is UnresolvedReason.INDEPENDENT_PATH_UNAVAILABLE
+
+
+# --------------------------------------------------------------------------- #
 # Promotion: two independent paths must agree.                                #
 # --------------------------------------------------------------------------- #
 
@@ -140,18 +341,25 @@ class TestPromotionPositive:
         )
         assert isinstance(d, ReferenceExact)
         assert d.reference_id == "123/2020/5"
-        # The equivalence names the INDEPENDENT relation, NOT the shared-parser caveat.
-        assert "independent_dual_apply:" in d.equivalence_id
+        # Review B1a: the equivalence names the INDEPENDENT OPERATION-TUPLE equality, NOT the
+        # shared-parser caveat and NOT a sentinel dual-apply "state proof".
+        assert "independent_operation_equality:" in d.equivalence_id
+        assert "dual_apply" not in d.equivalence_id
         assert "reference_equivalent_under_parser" not in d.equivalence_id
         assert "prose_inert:" in d.equivalence_id
 
-    def test_inert_only_payload_difference_still_promotes(self) -> None:
-        # A whitespace-only difference is closed by the reused inert-fold quotient.
+    def test_whitespace_only_payload_difference_now_escalates(self) -> None:
+        # Sol §4.5 audit (honest correctness fix): WHITESPACE is no longer a certifying fold. A
+        # whitespace-only difference is closed by the diagnostic quotient but is a masking risk
+        # (collapses materially-significant line/table structure), so it escalates rather than
+        # certifies. Only a byte-identical payload promotes (see the matching-replace test above).
         xml = _replace_xml()
         d = independent_promotion(
             xml, "replace", "123/2020/5", f"  {_BODY5}   ", source_lowering_id=_SRC_PARSER
         )
-        assert isinstance(d, ReferenceExact)
+        assert not isinstance(d, ReferenceExact)
+        assert isinstance(d, Unresolved)
+        assert d.reason is UnresolvedReason.EQUIVALENCE_MASKING_RISK
 
     def test_repeal_promotes_without_payload(self) -> None:
         clause = f"Eduskunnan päätöksen mukaisesti kumotaan testilain (123/2020) 5 {_SEC}."
@@ -220,34 +428,277 @@ class TestPromotionNearestWrong:
         assert isinstance(d, Unresolved)
         assert d.reason is UnresolvedReason.INDEPENDENT_PATH_UNAVAILABLE
 
-    def test_mixed_verb_reference_is_path_unavailable(self) -> None:
-        # The shared parser would still lower this bill, but the independent path residuals it,
-        # so the promotion is withheld (shared agreement alone never promotes).
+    def test_multi_verb_reference_lowers_the_governed_span(self) -> None:
+        # Task #40: a coordinated multi-verb clause is SEGMENTED into verb-governed spans and each
+        # span lowered independently. The ``muutetaan`` span governs §5 (its wrapper body is present),
+        # so the source's matching replace §5 now PROMOTES — no longer withheld as a whole-bill mixed
+        # residual. The ``lisätään`` §7 span has no wrapper body → span_target_unresolved, so a source
+        # insert §7 stays path-unavailable (proven in the multi-verb test class below).
         clause = (
             f"Eduskunnan päätöksen mukaisesti muutetaan testilain (123/2020) 5 {_SEC} "
-            f"sekä lisätään uusi 7 {_SEC} seuraavasti:"
+            f"ja lisätään uusi 7 {_SEC} seuraavasti:"
         )
         xml = _modern_xml(clause, bodies={"5": f"5 {_SEC} {_BODY5}"})
         d = independent_promotion(
             xml, "replace", "123/2020/5", _BODY5, source_lowering_id=_SRC_PARSER
         )
+        assert isinstance(d, ReferenceExact)
+        assert d.reference_id == "123/2020/5"
+
+    def test_same_lineage_cannot_self_promote(self) -> None:
+        # HONEST STRENGTHENING (Sol §4.2; was: keyed on the same lowering_id STRING). If the
+        # "source" declares the SAME engine LINEAGE as the independent AKN reference, the pair is
+        # ONE path, not two — never a promotion. Independence is now proven by typed lineage
+        # disjointness, so the test simulates the collapse by handing the source the reference's
+        # own lineage (INDEPENDENT_AKN_LINEAGE); the lowering_id string is no longer the gate.
+        from lawvm.finland.he_independent_lowering import INDEPENDENT_AKN_LINEAGE
+
+        xml = _replace_xml()
+        d = independent_promotion(
+            xml,
+            "replace",
+            "123/2020/5",
+            _BODY5,
+            source_lowering_id=LOWERING_ID,
+            source_lineage=INDEPENDENT_AKN_LINEAGE,
+        )
         assert isinstance(d, Unresolved)
         assert d.reason is UnresolvedReason.INDEPENDENT_PATH_UNAVAILABLE
 
-    def test_same_lowering_id_cannot_self_promote(self) -> None:
-        # If the "source" declares the SAME lowering id as the independent reference, the pair is
-        # ONE path, not two — never a promotion.
+    def test_shared_component_source_lineage_is_refused_despite_distinct_id_string(self) -> None:
+        # THE REGRESSION (the bug being fixed): the source lowering_id STRING differs from the
+        # reference's, and the source acquisition engine differs too, but the source path SHARES
+        # the reference's AKN LOWERING grammar component. The old string inequality would promote
+        # a false ReferenceExact; the typed lineage predicate REFUSES it (shared lowering engine).
+        from lawvm.core.lowering_lineage import (
+            LineageComponent,
+            LineageComponentKind,
+            LoweringLineage,
+        )
+
+        shared_with_reference_grammar = (
+            "lowerer:lawvm.finland.he_independent_lowering.akn_structural"
+        )
+        colliding_source_lineage = LoweringLineage(
+            path_label="masquerade_source",
+            components=frozenset(
+                {
+                    LineageComponent(
+                        LineageComponentKind.ACQUISITION_ENGINE, "engine:pdfium_text_layer"
+                    ),
+                    LineageComponent(
+                        LineageComponentKind.LOWERING_ENGINE, shared_with_reference_grammar
+                    ),
+                }
+            ),
+        )
         xml = _replace_xml()
         d = independent_promotion(
-            xml, "replace", "123/2020/5", _BODY5, source_lowering_id=LOWERING_ID
+            xml,
+            "replace",
+            "123/2020/5",
+            _BODY5,
+            source_lowering_id="some.other.parser@b9",  # a DIFFERENT id string...
+            source_lineage=colliding_source_lineage,  # ...but a SHARED lowering component
         )
         assert isinstance(d, Unresolved)
         assert d.reason is UnresolvedReason.INDEPENDENT_PATH_UNAVAILABLE
 
 
 # --------------------------------------------------------------------------- #
+# Non-masking equivalence gate (Sol ruling §4.4).                             #
+# --------------------------------------------------------------------------- #
+
+
+class TestNonMaskingCertificationGate:
+    """A payload equality that leaned on a fold NOT proven non-masking (WHITESPACE_MIDWORD, a
+    visible dash-run/dot-leader deletion) MUST NOT mint a ReferenceExact — it escalates to
+    ``Unresolved(EQUIVALENCE_MASKING_RISK)``. Only the CERTIFYING (non-masking) fold subset
+    earns a certification. "No counterexample in one corpus" is not non-masking.
+    """
+
+    @staticmethod
+    def _xml(body: str) -> bytes:
+        return _modern_xml(_REPLACE_CLAUSE, bodies={"5": f"5 {_SEC} {body}"})
+
+    def test_tyon_antaja_wordboundary_split_is_masking_risk_not_exact(self) -> None:
+        # THE negative pin (Sol ruling §4.4): the reference reads the SINGLE word "työnantaja"
+        # (employer); the source reads TWO words "työn antaja" (an agent of work). These are a
+        # GENUINE lexical distinction that only WHITESPACE_MIDWORD collapses. It must NOT certify.
+        body_ref = "työnantaja maksaa palkan ja tämä teksti on riittävän pitkä vertailua varten"
+        body_src = body_ref.replace("työnantaja", "työn antaja")
+        d = independent_promotion(
+            self._xml(body_ref), "replace", "123/2020/5", body_src,
+            source_lowering_id=_SRC_PARSER,
+        )
+        assert not isinstance(d, ReferenceExact)
+        assert isinstance(d, Unresolved)
+        assert d.reason is UnresolvedReason.EQUIVALENCE_MASKING_RISK
+
+    def test_dash_run_deletion_is_masking_risk_not_exact(self) -> None:
+        # A visible dash-run "— — —" deletion was graduated by empirical adjudication, not a
+        # structural non-masking proof → excluded from certification.
+        body_ref = "Viidennen pykälän uusi teksti riittävän pitkänä vertailua varten tässä"
+        body_src = body_ref + " — — —"
+        d = independent_promotion(
+            self._xml(body_ref), "replace", "123/2020/5", body_src,
+            source_lowering_id=_SRC_PARSER,
+        )
+        assert not isinstance(d, ReferenceExact)
+        assert isinstance(d, Unresolved)
+        assert d.reason is UnresolvedReason.EQUIVALENCE_MASKING_RISK
+
+    def test_whitespace_only_difference_now_escalates_not_certifies(self) -> None:
+        # Sol §4.5 audit (honest correctness fix, NOT a weakening): WHITESPACE is no longer a
+        # certifying fold — it collapses materially-significant line/table structure. A payload
+        # pair equal ONLY via a whitespace difference must now escalate to EQUIVALENCE_MASKING_RISK,
+        # never a ReferenceExact. Only a byte-identical payload certifies (see the control below).
+        body = "Viidennen pykälän uusi teksti riittävän pitkänä vertailua varten tässä"
+        d = independent_promotion(
+            self._xml(body), "replace", "123/2020/5", f"   {body}    ",
+            source_lowering_id=_SRC_PARSER,
+        )
+        assert not isinstance(d, ReferenceExact)
+        assert isinstance(d, Unresolved)
+        assert d.reason is UnresolvedReason.EQUIVALENCE_MASKING_RISK
+
+    def test_byte_identical_payload_still_certifies(self) -> None:
+        # THE surviving certifying path: a raw BYTE-IDENTICAL payload fires NO fold, so the
+        # (now-empty) certifying gate passes and the full independence/op-tuple/dual-apply gate
+        # mints a ReferenceExact. This is the control proving the empty-fold change did not break
+        # the legitimate byte-exact promotion.
+        body = "Viidennen pykälän uusi teksti riittävän pitkänä vertailua varten tässä"
+        d = independent_promotion(
+            self._xml(body), "replace", "123/2020/5", body,
+            source_lowering_id=_SRC_PARSER,
+        )
+        assert isinstance(d, ReferenceExact)
+
+    def test_certifying_fingerprint_is_distinct_from_full_fold_set(self) -> None:
+        # Re-key discipline (§4.4.v): the strict certifying profile has its OWN content-address.
+        from lawvm.finland.he_independent_lowering import (
+            NON_MASKING_FOLD_SET_FINGERPRINT,
+            FOLD_SET_FINGERPRINT,
+            independent_equivalence_id,
+        )
+
+        assert NON_MASKING_FOLD_SET_FINGERPRINT != FOLD_SET_FINGERPRINT
+        eid = independent_equivalence_id("src@b1", "ref@b1")
+        assert f"prose_inert:{NON_MASKING_FOLD_SET_FINGERPRINT}" in eid
+
+
+# --------------------------------------------------------------------------- #
+# THE INDEPENDENCE FIREWALL (reliance-critical): the AKN lowerer must NOT import #
+# he_branch_parser or the shared fi_he_ir_compare op-lowering symbols.           #
+# --------------------------------------------------------------------------- #
+
+
+class TestIndependenceImportFirewall:
+    """A reviewer WILL grep for a firewall breach. This makes it an executable, AST-level gate: the
+    independent lowerer derives its ops from the AKN/XML structure + its OWN regexes, so importing
+    the shared clause parser or the shared action/target-normalization helpers — which would collapse
+    the two paths into one — must FAIL the build.
+    """
+
+    @staticmethod
+    def _module_source() -> str:
+        import inspect
+
+        import lawvm.finland.he_independent_lowering as mod
+
+        return inspect.getsource(mod)
+
+    @staticmethod
+    def _imported_names() -> set[str]:
+        import ast
+
+        tree = ast.parse(TestIndependenceImportFirewall._module_source())
+        names: set[str] = set()
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                for alias in node.names:
+                    names.add(alias.name)
+            elif isinstance(node, ast.ImportFrom):
+                mod_name = node.module or ""
+                names.add(mod_name)
+                for alias in node.names:
+                    names.add(f"{mod_name}.{alias.name}")
+        return names
+
+    def test_never_imports_he_branch_parser(self) -> None:
+        assert not any("he_branch_parser" in n for n in self._imported_names()), (
+            "INDEPENDENCE FIREWALL BREACH: the AKN lowerer imported he_branch_parser — that "
+            "collapses the two independent paths into one."
+        )
+
+    def test_never_imports_shared_op_lowering_symbols(self) -> None:
+        # The shared action/target normalization in fi_he_ir_compare must NOT be imported: writing an
+        # INDEPENDENT helper here is required instead (module docstring's INDEPENDENCE DISCIPLINE).
+        forbidden = {
+            "flatten_branch_ops",
+            "partition_branch_ops",
+            "operation_locus_key",
+            "operation_locus_family",
+            "_canon_ordinal_homograph_key",
+            "_parse_one_clause",
+        }
+        imported = self._imported_names()
+        offenders = {n for n in imported if n.rsplit(".", 1)[-1] in forbidden}
+        assert not offenders, f"INDEPENDENCE FIREWALL BREACH: shared op-lowering imported: {offenders}"
+        # fi_he_ir_compare itself is not imported at all (FOLD_SET_FINGERPRINT is recomputed locally
+        # to avoid a circular import AND to keep the paths disjoint).
+        assert not any(
+            n == "lawvm.tools.fi_he_ir_compare" or n.startswith("lawvm.tools.fi_he_ir_compare.")
+            for n in imported
+        )
+
+    def test_behavior_version_id_reflects_the_multi_verb_grammar(self) -> None:
+        # The behaviour-versioned LOWERING_ID must have re-keyed for the #40 grammar change, so a
+        # promotion carries the NEW independence identity (the lineage identity honestly changes).
+        assert LOWERING_ID == "lawvm.finland.he_independent_lowering.akn_structural@b2"
+
+
+# --------------------------------------------------------------------------- #
 # Carrier hygiene.                                                             #
 # --------------------------------------------------------------------------- #
+
+
+class TestDeclaredLineagesAreProvablyDisjoint:
+    """Sol §4.2: the two HE paths DECLARE their real engine lineages and are PROVEN disjoint.
+
+    This is the positive proof that the two-independent-paths ReferenceExact is honestly earned:
+    the source (PDF + shared ``he_branch_parser``) and reference (XML + independent AKN grammar)
+    lineages share NO engine-lineage component, so the typed predicate returns independent.
+    """
+
+    def test_source_and_reference_lineages_share_no_component(self) -> None:
+        from lawvm.core.lowering_lineage import LineageIndependent, lineage_independent
+        from lawvm.finland.he_independent_lowering import (
+            INDEPENDENT_AKN_LINEAGE,
+            SOURCE_SHARED_PARSER_LINEAGE,
+        )
+
+        # No shared token in either direction — genuinely disjoint (acquisition AND lowering).
+        assert not (
+            SOURCE_SHARED_PARSER_LINEAGE.component_tokens()
+            & INDEPENDENT_AKN_LINEAGE.component_tokens()
+        )
+        verdict = lineage_independent(
+            SOURCE_SHARED_PARSER_LINEAGE, INDEPENDENT_AKN_LINEAGE
+        )
+        assert isinstance(verdict, LineageIndependent)
+
+    def test_reference_lowering_component_names_this_modules_akn_grammar(self) -> None:
+        # The reference LOWERING engine must name THIS module's AKN grammar (never he_branch_parser)
+        # — the code-level independence discipline, made an inspectable typed fact.
+        from lawvm.finland.he_independent_lowering import INDEPENDENT_AKN_LINEAGE
+
+        tokens = INDEPENDENT_AKN_LINEAGE.component_tokens()
+        assert (
+            "lowering_engine=lowerer:lawvm.finland.he_independent_lowering.akn_structural"
+            in tokens
+        )
+        assert not any("he_branch_parser" in t for t in tokens)
 
 
 class TestCarriers:
@@ -275,3 +726,42 @@ class TestCarriers:
         from lawvm.tools.fi_he_ir_compare import PARSER_ID
 
         assert LOWERING_ID != PARSER_ID
+
+
+# --------------------------------------------------------------------------- #
+# B1a: the sentinel dual-apply's epistemic ROLE is a DERIVED consistency check. #
+# --------------------------------------------------------------------------- #
+
+
+class TestDualApplyRoleIsDerivedConsistencyCheck:
+    """Review B1a: the pure sentinel dual-apply is DEMOTED from an independent-state proof to a
+    deterministic projection-consistency check over already-established operation-tuple equality.
+    Pin the ROLE LABEL so the epistemic claim cannot silently drift back to "independent state
+    proof".
+    """
+
+    def test_role_label_is_the_derived_projection_consistency_semantics(self) -> None:
+        from lawvm.core.op_dual_apply import DERIVED_OPERATION_PROJECTION_CONSISTENT
+        from lawvm.finland.he_independent_lowering import DUAL_APPLY_ROLE
+
+        # The promotion layer re-exports the derived role; it is NOT an "independent state proof".
+        assert DUAL_APPLY_ROLE == DERIVED_OPERATION_PROJECTION_CONSISTENT
+        assert DUAL_APPLY_ROLE == "derived_operation_projection_consistent"
+        assert "proof" not in DUAL_APPLY_ROLE
+        assert "independent_state" not in DUAL_APPLY_ROLE
+
+    def test_module_docstrings_demote_the_dual_apply_from_proof_to_derived_check(self) -> None:
+        import lawvm.core.op_dual_apply as oda
+
+        doc = oda.__doc__ or ""
+        # The module doc must state the DERIVED role and the vacuity of the state/receipt match.
+        assert "DERIVED" in doc
+        assert "BY CONSTRUCTION" in doc
+        assert "NO independent information" in doc
+
+    def test_promotion_equivalence_id_names_operation_equality_not_state_proof(self) -> None:
+        from lawvm.finland.he_independent_lowering import independent_equivalence_id
+
+        eid = independent_equivalence_id("src@b1", "ref@b1")
+        assert eid.startswith("independent_operation_equality:")
+        assert "dual_apply" not in eid

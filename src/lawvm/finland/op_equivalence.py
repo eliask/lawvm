@@ -15,21 +15,31 @@ from __future__ import annotations
 
 from lawvm.core.op_equivalence import *  # noqa: F401,F403  (re-export the public fold API)
 from lawvm.core.op_equivalence import (  # noqa: F401  explicit names (incl. non-public helper)
+    NON_MASKING_FOLDS,
     DEFAULT_FOLD_PROFILE,
     EncodingFold,
     FoldProfile,
+    MASKING_RISK_FOLDS,
     TextEquivalence,
     _canonicalize_text,
+    non_masking_equivalence,
+    non_masking_fold_set_fingerprint,
     make_fold_profile,
+    masking_risk_folds_fired,
     text_equivalence,
 )
 
 __all__ = [
+    "NON_MASKING_FOLDS",
     "DEFAULT_FOLD_PROFILE",
     "EncodingFold",
     "FoldProfile",
+    "MASKING_RISK_FOLDS",
     "TextEquivalence",
     "_canonicalize_text",
+    "non_masking_equivalence",
+    "non_masking_fold_set_fingerprint",
     "make_fold_profile",
+    "masking_risk_folds_fired",
     "text_equivalence",
 ]

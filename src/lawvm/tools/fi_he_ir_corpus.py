@@ -99,6 +99,9 @@ class HEDiffRow:
     independent_exact: int = 0
     independent_path_unavailable: int = 0
     independent_apply_disagreement: int = 0
+    #: B1b: matched keys whose PDF SOURCE group is a within-source contradiction (excluded from
+    #: the promotable set, never a false independent exact). Nonzero only under --independent-census.
+    independent_within_source_contradiction: int = 0
 
     def to_json(self) -> Dict[str, object]:
         payload: Dict[str, object] = {
@@ -134,10 +137,15 @@ class HEDiffRow:
             self.independent_exact
             or self.independent_path_unavailable
             or self.independent_apply_disagreement
+            or self.independent_within_source_contradiction
         ):
             payload["independent_exact"] = self.independent_exact
             payload["independent_path_unavailable"] = self.independent_path_unavailable
             payload["independent_apply_disagreement"] = self.independent_apply_disagreement
+            if self.independent_within_source_contradiction:
+                payload["independent_within_source_contradiction"] = (
+                    self.independent_within_source_contradiction
+                )
         return payload
 
 
@@ -163,6 +171,7 @@ def _row_from_result(result: HECompareResult) -> HEDiffRow:
         independent_exact=result.independent_exact,
         independent_path_unavailable=result.independent_path_unavailable,
         independent_apply_disagreement=result.independent_apply_disagreement,
+        independent_within_source_contradiction=result.independent_within_source_contradiction,
     )
 
 
@@ -206,8 +215,10 @@ class HECorpusReport:
     #: (``reference_exact`` / ``corroborated`` / ``unresolved:<reason>``), DERIVED read-only from
     #: the existing payload_* statuses (see :func:`payload_disposition_census`). Always computed;
     #: emitted only under the ``--disposition-census`` flag, so the default wire output is
-    #: byte-identical. A 1:1 re-projection of the status counts (``reference_exact`` == the exact-
-    #: payload count, ``unresolved:source_semantic_split`` == the sandwich-split HE count, ...).
+    #: byte-identical. Total-conserving over the status counts, but the shared-parser ``exact``
+    #: count maps to ``unresolved:independent_path_unavailable`` (Sol ruling §4.1 — shared-parser
+    #: agreement is NOT ``reference_exact``); ``unresolved:source_semantic_split`` == the
+    #: sandwich-split HE count, etc.
     payload_disposition_census: Dict[str, int] = field(default_factory=dict)
     #: ADDITIVE two-independent-paths census (T3.2), nonzero ONLY when the sweep ran with
     #: ``--independent-census``. ``n_independent_exact`` = matched ops that ALSO promote to an
@@ -219,6 +230,10 @@ class HECorpusReport:
     n_independent_exact: int = 0
     n_independent_path_unavailable: int = 0
     n_independent_apply_disagreement: int = 0
+    #: B1b: matched keys whose PDF SOURCE group is a within-source contradiction (materially-
+    #: different ops for one target). EXCLUDED from the promotable set — NEVER a false independent
+    #: exact — and counted here as a typed WITHIN_SOURCE_CONTRADICTION residual.
+    n_independent_within_source_contradiction: int = 0
 
     @property
     def exact_match_rate(self) -> float:
@@ -239,7 +254,9 @@ def payload_status_counts(rows: Sequence[HEDiffRow]) -> Dict[str, int]:
         (``row.payload_compared``) that left no residual, i.e. ``payload_compared`` minus the
         three residual-bearing kinds (each residual op appends exactly one such divergence).
 
-    This is the honest op-level ``exact`` count the Disposition ``ReferenceExact`` reproduces.
+    This is the honest op-level shared-parser ``exact`` count — a DIAGNOSTIC only (Sol ruling
+    §4.1). It is NO LONGER equated with ``ReferenceExact``: a shared-parser exact maps to
+    ``unresolved:independent_path_unavailable`` in :func:`payload_disposition_census`.
     """
     counts: Dict[str, int] = {
         _PAYLOAD_STATUS_EXACT: 0,
@@ -270,12 +287,17 @@ def payload_disposition_census(rows: Sequence[HEDiffRow]) -> Dict[str, int]:
     The ADDITIVE Disposition census for the payload claim family: each payload status is mapped
     to its typed :class:`~lawvm.core.source_document.disposition.Disposition` and tallied by
     ``census_key``. A 1:1 re-projection (the five payload statuses map onto five distinct kinds),
-    so the census REPRODUCES the status counts exactly — ``reference_exact`` == the exact-payload
-    count, ``unresolved:calibration_insufficient`` == the payload_corroborated count (a settled
-    candidate awaiting a Tier-2 risk bound — never an uncalibrated ``corroborated`` headline),
+    so the census CONSERVES the total but NO LONGER equates shared-parser exact with certification
+    (Sol ruling §4.1): the shared-parser ``exact`` count maps to
+    ``unresolved:independent_path_unavailable`` — a shared-parser agreement earns NO
+    ``reference_exact`` here (a genuine two-independent-paths ``ReferenceExact`` is reported
+    SEPARATELY via the independent-operation-equality census; the shared exact count survives only
+    as the diagnostic ``exact_match_rate`` / ``n_exact``). The other kinds are unchanged:
+    ``unresolved:calibration_insufficient`` == the payload_corroborated count (a settled candidate
+    awaiting a Tier-2 risk bound — never an uncalibrated ``corroborated`` headline),
     ``unresolved:content_difference`` == payload_mismatch, ``unresolved:witness_disagreement`` ==
     payload_witness_disagreement, ``unresolved:source_semantic_split`` == the sandwich-split HE
-    count. Zero-count kinds are kept so the census schema is stable.
+    count.
     """
     status_counts = payload_status_counts(rows)
     census: Dict[str, int] = {}
@@ -317,7 +339,7 @@ def aggregate_rows(rows: Sequence[HEDiffRow], *, worst_limit: int = 15) -> HECor
     escalation_counts: Dict[str, int] = {}
     pathology_counts: Dict[str, int] = {}
     n_resolved = n_agreed = n_verdict_changed = n_corroborated = 0
-    n_ind_exact = n_ind_unavailable = n_ind_disagreement = 0
+    n_ind_exact = n_ind_unavailable = n_ind_disagreement = n_ind_contradiction = 0
     receipts: List[CorroborationReceipt] = []
     for r in rows:
         status_counts[r.compare_status] = status_counts.get(r.compare_status, 0) + 1
@@ -355,6 +377,7 @@ def aggregate_rows(rows: Sequence[HEDiffRow], *, worst_limit: int = 15) -> HECor
             n_ind_exact += r.independent_exact
             n_ind_unavailable += r.independent_path_unavailable
             n_ind_disagreement += r.independent_apply_disagreement
+            n_ind_contradiction += r.independent_within_source_contradiction
         elif r.compare_status in _BENIGN_NONCOMPARED_STATUSES:
             n_benign += 1
         elif r.compare_status in _ESCALATION_PENDING_STATUSES:
@@ -391,6 +414,7 @@ def aggregate_rows(rows: Sequence[HEDiffRow], *, worst_limit: int = 15) -> HECor
         n_independent_exact=n_ind_exact,
         n_independent_path_unavailable=n_ind_unavailable,
         n_independent_apply_disagreement=n_ind_disagreement,
+        n_independent_within_source_contradiction=n_ind_contradiction,
     )
 
 
@@ -686,8 +710,13 @@ def render_report(
     if include_independent_census:
         lines.append("")
         lines.append(
-            "## INDEPENDENT DUAL-APPLY CENSUS (T3.2; two independent paths must agree — "
-            "STRONGER than reference_equivalent_under_parser)"
+            "## INDEPENDENT-LOWERING OPERATION-EQUALITY CENSUS (T3.2; STRONGER than "
+            "reference_equivalent_under_parser)"
+        )
+        lines.append(
+            f"  {report.n_independent_exact} operation tuples ReferenceExact under independent "
+            "PDF/XML lowering and strict operation equality; deterministic "
+            "operation-projection checks also pass."
         )
         lines.append(
             f"  independent_reference_exact              {report.n_independent_exact}"
@@ -696,7 +725,10 @@ def render_report(
             f"  independent_path_unavailable            {report.n_independent_path_unavailable}"
         )
         lines.append(
-            f"  independent_apply_disagreement          {report.n_independent_apply_disagreement}"
+            f"  operation_tuple_disagreement            {report.n_independent_apply_disagreement}"
+        )
+        lines.append(
+            f"  within_source_contradiction             {report.n_independent_within_source_contradiction}"
         )
     return "\n".join(lines)
 
@@ -754,11 +786,15 @@ def report_to_json(
     if include_disposition_census:
         out["payload_disposition_census"] = report.payload_disposition_census
     # Additive two-independent-paths census emitted ONLY under the --independent-census opt-in.
+    # The census counts operation tuples ReferenceExact under INDEPENDENT PDF/XML lowering and
+    # strict operation equality; the sentinel dual-apply is a DERIVED projection-consistency check
+    # over that equality (review B1a), not the proof basis.
     if include_independent_census:
-        out["independent_dual_apply_census"] = {
+        out["independent_operation_equality_census"] = {
             "independent_reference_exact": report.n_independent_exact,
             "independent_path_unavailable": report.n_independent_path_unavailable,
-            "independent_apply_disagreement": report.n_independent_apply_disagreement,
+            "operation_tuple_disagreement": report.n_independent_apply_disagreement,
+            "within_source_contradiction": report.n_independent_within_source_contradiction,
         }
     return out
 

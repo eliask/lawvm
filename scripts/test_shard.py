@@ -293,6 +293,64 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         # SourceValidationProjectionV2 (content + four structural dimensions) — the
         # XML→DF projection→policy→issued authorization envelope→content+structure
         # lowering→replay closer, run against the frozen cross-repo golden + mutations.
+        # Production operator path for both official-HE source-use policies. The
+        # command recomputes manifestation identity and can never authorize replay.
+        # Integration-M1 producer: HE PDF↔XML proposed-op disposition adapter emits a
+        
+        "test_he_disposition_adapter.py",
+        "test_fi_he_operation_claim_overlay.py",
+        
+        # tests/fixtures/he_assessment_bundle_golden.json (the cross-repo validation consumes it).
+        "test_he_assessment_bundle_golden.py",
+        # #53b wire-projection LOCK: the HE RX wire cells are declared_pdf_unicode_mapping /
+        # unicode_codepoints / payload-only (no action/target smuggled), guard-liveness included.
+        "test_wire_projection_declared_mapping_lock.py",
+        # #53b docs-language ratchet: tracked prose must not describe the 44 / wire RX as
+        # operation-tuple / visible-PDF / full-document exactness (negation-aware, guard-liveness).
+        "test_notes_wire_rx_language_ratchet.py",
+        # #25 Integration-M1 PRODUCER run on ONE real born-digital HE (HE 1/2023) from the
+        # farchive: production reader → assess → honest disposition census + poisoned-reference
+        # invariance + independent re-enumeration cross-check (skips cleanly if farchive absent).
+        "test_integration_m1_real_he.py",
+        # #37 Sequence-A UNIVERSAL HE op-equivalence census over a FROZEN pre-declared slice (every
+        # 2023 government-proposal with both witnesses): iterate the manifest, assess every unit of
+        # every HE, freeze the aggregate disposition census counts, and re-prove every reliance-grade
+        # REFERENCE_EXACT cell (skips cleanly if the farchive is absent; marked slow).
+        "test_seqA_he_op_census.py",
+        # #41 Sequence-A UNIVERSAL cross-repo validation harness: rerun the frozen cohort, emit every
+        
+        # no lawvm import), and assert all-validate / DF-re-derived-census-equality / exactly-44-RX-
+        
+        "test_seqA_cross_repo_universal.py",
+        # #22b RX blind-audit PACKET GENERATOR: render each of the 44 frozen reliance-grade RX HE
+        # op-cells to poppler pixels + emit the blind StageA packet / private StageB envelope / sealed
+        # unit map; assert exactly-44 / structural blindness / unit-map round-trip / content-addressed
+        # provenance / neutral MATERIAL_FIELDS (skips cleanly if the farchive is absent; marked slow).
+        "test_fi_he_rx_audit_packet.py",
+        # #57 adversarial source/reference-INDEPENDENCE of the RX blind-audit Stage-A crop: the crop
+        # locus binds to the FROZEN SOURCE occurrence, never to the candidate/reference comparison —
+        # poisoned-candidate / wrong-locus / duplicate-text invariance (hermetic: no farchive/poppler).
+        "test_fi_he_rx_audit_crop_independence.py",
+        # #48 Sequence-A UNIVERSAL STATUTE IR-equivalence census over a FROZEN statute slice: the
+        # INDEPENDENT PDF↔XML section lane (pdfium spine source vs lxml XML reference — disjoint
+        # lineages), frozen census + occurrence conservation + the source-lowerer independence
+        # firewall (skips cleanly if the farchive is absent; marked slow).
+        "test_seqA_statute_ir_census.py",
+        # #48 Sequence-A UNIVERSAL cross-repo STATUTE validation harness: emit every statute bundle,
+        
+        # assert all-validate / DF-census-equality / exactly-the-discovered-RX certified (RX=0 for the
+        
+        "test_seqA_statute_cross_repo_universal.py",
+        # #51 statute-PDF ACQUISITION tool: pure-logic (seed-frozen reproducible sampling over the
+        # full universe, %PDF guard, retry-only-on-transient, total manifest counting) + the
+        # replay-firewall hygiene (no module top-level-imports the network acquisition tool).
+        "test_fi_statute_pdf_acquire.py",
+        "test_fi_statute_pdf_acquire_firewall.py",
+        # #55 historical SCANNED statute ACQUISITION tool (digi.kansalliskirjasto.fi → dedicated
+        # fi_statute_historical.farchive): typed outcomes summing to the universe, empty-.txt =
+        # empty_ok, idempotent resume, page-count/availability STOP gates + the replay firewall.
+        "test_fi_statute_historical_acquire.py",
+        "test_fi_statute_historical_acquire_firewall.py",
         # Derived-IR store: content-addressed cache of LawVM IR parsed from PDFs.
         "test_fi_parsed_store.py",
         # Bulk parse driver: bounded per-PDF concurrency + struct/flat lane routing.
@@ -1319,6 +1377,11 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         # -paths ReferenceExact. Hermetic siblings of the HE op-equivalence family.
         "test_fi_he_dual_apply.py",
         "test_fi_he_independent_lowering.py",
+        # Sol §4.2 typed lineage-disjointness predicate (lawvm.core.lowering_lineage):
+        # the jurisdiction-general PROOF of two-path independence the HE dual-apply /
+        # independent-promotion gate now rests on (replacing the lowering_id string
+        # inequality). Hermetic; a sibling of the HE dual-apply family it serves.
+        "test_lowering_lineage.py",
         # T2.1 hidden accepted-unit audit harness: the report-only Clopper-Pearson
         # error bar + blind adjudication queue over the accepted HE payload/independent
         # population. Driven by the same fi-he-ir-corpus sweep.
@@ -1664,6 +1727,38 @@ TOOL_SOURCE_SHARD_GROUPS: dict[tuple[str, ...], tuple[str, ...]] = {
         "src/lawvm/tools/accepted_unit_audit.py",
         "src/lawvm/tools/fi_he_accepted_audit.py",
         
+        # Integration-M1 producer CLI: emit an HE PDF↔XML op-disposition AssessmentBundle
+        # (thin over lawvm.finland.he_disposition_adapter.assess_he_operations).
+        "src/lawvm/tools/fi_he_assessment_bundle.py",
+        # Official-HE source-use authorization adapter: validates authored trust pins and
+        # recomputed manifestation identity while remaining explicitly non-replay-authoritative.
+        # Sequence-A (#37) universal HE op-equivalence disposition census: iterate the frozen
+        # pre-declared slice manifest (lawvm.finland.he_seqA_slice), assess EVERY HE, aggregate
+        # the full census, re-prove every reliance-grade REFERENCE_EXACT cell.
+        "src/lawvm/tools/fi_he_op_census.py",
+        # Sequence-A (#41) UNIVERSAL cross-repo census publish gate: rerun the frozen cohort,
+        
+        # subprocess, no lawvm import), and publish the universal disposition census artifact.
+        # #22b RX blind-audit PACKET GENERATOR: render the 44 frozen reliance-grade RX HE op-cells to
+        # poppler pixels (renderer independent of the pdfium reading path) and emit the blind StageA
+        # packets / private StageB candidate-op envelopes / sealed opaque<->claim unit map for
+        
+        "src/lawvm/tools/fi_he_rx_audit_packet.py",
+        # Sequence-A (#48) universal STATUTE IR-equivalence disposition census: iterate the frozen
+        # statute slice manifest (lawvm.finland.statute_seqA_slice), assess EVERY statute's sections
+        # over the INDEPENDENT PDF↔XML lane, aggregate the full census, re-prove every RX cell.
+        "src/lawvm/tools/fi_statute_ir_census.py",
+        # Sequence-A (#48) UNIVERSAL cross-repo STATUTE census publish gate: rerun the frozen statute
+        
+        # (read-only subprocess, no lawvm import), and publish the disposition census artifact.
+        # #51 SPECIAL opendata full-text statute PDF ACQUISITION tool (network I/O, firewalled from
+        # replay): enumerate the sd XML universe, draw a seed-frozen sample, fetch each statute's
+        # opendata PDF into a DEDICATED farchive under the exact census locators (+ copied reference
+        # XML), types outcomes (acquired / pdf_unavailable / fetch_error). Grows the statute census.
+        "src/lawvm/tools/fi_statute_pdf_acquire.py",
+        # #55 historical SCANNED statute acquisition (digi.kansalliskirjasto.fi → dedicated
+        # fi_statute_historical.farchive; network-firewalled, resumable, typed-outcome census).
+        "src/lawvm/tools/fi_statute_historical_acquire.py",
         # HE op-equivalence DECLARED spec + masking measurement (P3.2): the content-
         # addressed HEOpEquivalenceSpec descriptor and the nearest-wrong material-mutant
         # battery that MEASURES the shared-parser equivalence's false-accept rate.
@@ -1955,6 +2050,9 @@ TOOLING_BLOCKED_PREFIXES = (
     "src/lawvm/tools/",
 )
 SOURCE_SHARD_PATHS: dict[str, tuple[str, ...]] = {
+    # #21 golden AssessmentBundle fixture (consumed by test_he_assessment_bundle_golden.py +
+    
+    "tests/fixtures/he_assessment_bundle_golden.json": ("finland_sources",),
     "tests/data/classifier_wrap_ratchet_baseline.json": ("core_ir_contracts",),
     "tests/data/ctsf_gate_residual_baseline.json": ("tools_ctsf_gate",),
     "tests/data/ctsf_gate_ee_residual_baseline.json": ("tools_ctsf_gate",),

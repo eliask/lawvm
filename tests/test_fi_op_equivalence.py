@@ -634,3 +634,77 @@ def test_every_fold_fires_on_inert_and_cannot_mask_a_content_difference(fold: En
         f"{fold.name}: a GENUINE content difference in the fold's structural position "
         "MUST survive as a residual — the fold must never mask it."
     )
+
+
+# --------------------------------------------------------------------------- #
+# Certifying (non-masking) profile — Sol ruling §4.4.                         #
+# --------------------------------------------------------------------------- #
+
+
+class TestCertifyingProfile:
+    """The reliance-grade subset of folds. Per the Sol §4.5 audit (verified with FI
+    counterexamples) NO transformation-based fold is currently proven non-masking, so the
+    certifying set is EMPTY — only a byte-identical payload (empty fired set) certifies.
+    """
+
+    def test_certifying_set_is_empty_all_folds_masking_risk(self) -> None:
+        from lawvm.finland.op_equivalence import (
+            NON_MASKING_FOLDS,
+            MASKING_RISK_FOLDS,
+        )
+
+        # The audit conclusion: the ENTIRE fold set is masking-risk; nothing certifies via a fold.
+        assert NON_MASKING_FOLDS == frozenset()
+        assert MASKING_RISK_FOLDS == frozenset(EncodingFold)
+        assert EncodingFold.WHITESPACE_MIDWORD in MASKING_RISK_FOLDS
+        # The two sets still partition the full fold set (now: all vs none).
+        assert MASKING_RISK_FOLDS | NON_MASKING_FOLDS == frozenset(EncodingFold)
+        assert MASKING_RISK_FOLDS & NON_MASKING_FOLDS == frozenset()
+
+    def test_tyon_antaja_equal_but_not_certifying(self) -> None:
+        from lawvm.finland.op_equivalence import (
+            non_masking_equivalence,
+            masking_risk_folds_fired,
+        )
+
+        te = text_equivalence("työn antaja", "työnantaja")
+        # The FULL (diagnostic) quotient collapses the pair...
+        assert te.equal
+        assert EncodingFold.WHITESPACE_MIDWORD in te.folds
+        # ...but it is NOT certification-safe: a masking-risk fold had to fire.
+        assert masking_risk_folds_fired(te) == (EncodingFold.WHITESPACE_MIDWORD,)
+        assert non_masking_equivalence(te) is False
+
+    def test_only_byte_identical_certifies_whitespace_now_escalates(self) -> None:
+        from lawvm.finland.op_equivalence import (
+            non_masking_equivalence,
+            masking_risk_folds_fired,
+        )
+
+        # Byte-identical payload fires NO fold → still certifies (the surviving certifying path).
+        te_id = text_equivalence("sama teksti", "sama teksti")
+        assert te_id.equal
+        assert masking_risk_folds_fired(te_id) == ()
+        assert non_masking_equivalence(te_id) is True
+
+        # Formerly-certifying WHITESPACE-only equality now escalates: WHITESPACE is masking-risk.
+        te_ws = text_equivalence("  sama   teksti ", "sama teksti")
+        assert te_ws.equal  # full diagnostic quotient still collapses it
+        assert EncodingFold.WHITESPACE in te_ws.folds
+        assert masking_risk_folds_fired(te_ws) == (EncodingFold.WHITESPACE,)
+        assert non_masking_equivalence(te_ws) is False
+
+    def test_certifying_fingerprint_is_a_distinct_content_address(self) -> None:
+        import hashlib
+
+        from lawvm.finland.op_equivalence import (
+            NON_MASKING_FOLDS,
+            non_masking_fold_set_fingerprint,
+        )
+
+        full = "|".join(sorted(f.value for f in EncodingFold))
+        full_fp = hashlib.sha256(full.encode()).hexdigest()[:16]
+        cert_fp = non_masking_fold_set_fingerprint()
+        expected = "|".join(sorted(f.value for f in NON_MASKING_FOLDS))
+        assert cert_fp == hashlib.sha256(expected.encode()).hexdigest()[:16]
+        assert cert_fp != full_fp

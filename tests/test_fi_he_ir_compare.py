@@ -17,6 +17,8 @@ Covers:
 """
 from __future__ import annotations
 
+import pytest
+
 from lawvm.ingest.text_layer_repair import NO_PRIOR, TEXT_LAYER
 from lawvm.tools.fi_he_ir_compare import (
     _PDF_BARE_SECTION_HEAD_RE,
@@ -41,8 +43,12 @@ from lawvm.tools.fi_he_ir_compare import (
     _word_overlap,
     compare_he,
     diff_proposed_ops,
+    UnknownOperationActionError,
     extract_enacting_clause_spans,
     flatten_branch_ops,
+    operation_locus_family,
+    operation_locus_key,
+    split_locus_key,
     result_to_json,
 )
 
@@ -1017,6 +1023,84 @@ def test_ordinal_homograph_key_folds_I_run_to_digit_run() -> None:
     assert _canon_ordinal_homograph_key("1062/1979/luku_11/3/2") == "1062/1979/luku_11/3/2"
     assert _canon_ordinal_homograph_key("123/2020/luku_XI/5") == "123/2020/luku_XI/5"
     assert _canon_ordinal_homograph_key("123/2020/luku_5/10") == "123/2020/luku_5/10"
+
+
+def test_operation_locus_family_is_exhaustive_and_fails_closed() -> None:
+    # The family table is EXHAUSTIVE over the HE action vocabulary and maps each action by INTENT,
+    # NOT a coarse {insert}/{else->mod} binary (the review defect that hid `relabel` in `mod`).
+    assert operation_locus_family("insert") == "ins"
+    assert operation_locus_family("replace") == "mod"
+    assert operation_locus_family("repeal") == "mod"
+    assert operation_locus_family("text_replace") == "mod"
+    assert operation_locus_family("relabel") == "rel"
+    assert operation_locus_family("move") == "rel"
+    assert operation_locus_family("commencement") == "tmp"
+    assert operation_locus_family("expiry") == "tmp"
+    assert operation_locus_family("heading") == "hdg"
+    # An UNKNOWN action FAILS CLOSED — never silently folded into a modification family.
+    with pytest.raises(UnknownOperationActionError):
+        operation_locus_family("teleport")
+    with pytest.raises(UnknownOperationActionError):
+        operation_locus_key("teleport", "123/2020/5")
+
+
+def test_operation_locus_key_splits_insert_from_modification_at_one_address() -> None:
+    # THE §137 DEFECT: a target-only key collapsed a replace of 137/1 and an insert at 137/1 onto
+    # ONE key. The fully-specified operation-locus key keeps them DISTINCT — an insertion at a
+    # destination is a different locus than a modification of the existing provision at that address.
+    ref = "9/2023/137/1"
+    replace_key = operation_locus_key("replace", ref)
+    insert_key = operation_locus_key("insert", ref)
+    assert replace_key != insert_key
+    # A MODIFICATION (`mod`) key is the BARE canonical target_ref — byte-identical to the pre-#39
+    # key, so every already-unique modification locus (and thus every frozen RX over a modification)
+    # is unchanged.
+    assert replace_key == _canon_ordinal_homograph_key(ref) == ref
+    # The ordinal-homograph fold still applies INSIDE the locus key (matching-layer normalization).
+    assert operation_locus_key("replace", "180/1958/II") == "180/1958/11"
+
+
+def test_operation_locus_key_still_collides_genuine_same_locus_modifications() -> None:
+    # A genuine replace-vs-repeal-vs-text_replace conflict at ONE existing provision must STILL
+    # collide (all are the `mod` family) so the census still types it a WITHIN_SOURCE_CONTRADICTION,
+    # rather than letting it slip through as distinct keys (do NOT append the raw action).
+    ref = "123/2020/5/2"
+    assert operation_locus_key("replace", ref) == operation_locus_key("repeal", ref)
+    assert operation_locus_key("replace", ref) == operation_locus_key("text_replace", ref)
+    # Two inserts at the SAME destination also still collide (same key → OWNERSHIP_CONFLICT).
+    assert operation_locus_key("insert", ref) == operation_locus_key("insert", ref)
+
+
+def test_operation_locus_key_relabel_no_longer_collides_with_replace() -> None:
+    # THE REVIEW DEFECT: `relabel` was folded into `mod`, so it FALSELY collided with a `replace` at
+    # the same address. A relabel is a label/relocation op (`rel` family) with a DESTINATION — a
+    # DIFFERENT locus than a content modification of the same source address.
+    ref = "654/1992/11/4"
+    assert operation_locus_family("relabel") == "rel"
+    assert operation_locus_key("relabel", ref, relocation_dest="654/1992/6") != operation_locus_key(
+        "replace", ref
+    )
+    # Two DISTINCT relocations of ONE source (different destinations) do NOT share a key ...
+    assert operation_locus_key("relabel", ref, relocation_dest="654/1992/6") != operation_locus_key(
+        "relabel", ref, relocation_dest="654/1992/7"
+    )
+    # ... while two relocations to the SAME destination still collide (ownership/contradiction).
+    assert operation_locus_key("relabel", ref, relocation_dest="654/1992/6") == operation_locus_key(
+        "relabel", ref, relocation_dest="654/1992/6"
+    )
+
+
+def test_split_locus_key_round_trips_family_and_destination() -> None:
+    # split_locus_key recovers the (structural address, family, relocation dest) an RX report needs.
+    assert split_locus_key("360/1968/52j") == ("360/1968/52j", "mod", "")
+    assert split_locus_key(operation_locus_key("insert", "360/1968/52j")) == (
+        "360/1968/52j",
+        "ins",
+        "",
+    )
+    assert split_locus_key(
+        operation_locus_key("relabel", "654/1992/11/4", relocation_dest="654/1992/6")
+    ) == ("654/1992/11/4", "rel", "654/1992/6")
 
 
 def test_diff_homograph_chapter_pairs_are_one_matched_op() -> None:

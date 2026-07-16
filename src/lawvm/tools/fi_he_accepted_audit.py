@@ -15,12 +15,16 @@ population the ``fi-he-ir-corpus`` sweep certifies) into the jurisdiction-agnost
 STRATA
 ------
 An HE is born-digital Finnish prose, so every accepted unit shares the SAME content stratum
-(``born_digital / latin / latin / clean``); the audit strata that MATTER here are the ACCEPTANCE
-strengths ``independent`` and ``shared_only``. Dedup is by the STRONGER stratum: a unit that
-reached an independent two-paths ``ReferenceExact`` is counted ONCE as ``independent`` — never
-also as ``shared_only``. (Measured on ``--sample 60``: independent=156, shared_only=431 — see the
-note in :func:`project_units`; the naive 578−156=422 does NOT hold because 9 of the 156
-independent units are body-less repeal ops that never enter the 578 payload census.)
+(``born_digital / latin / latin / clean``). The AUDITED accepted population is EXACTLY the
+reliance-grade wire ``ReferenceExact`` cells — the ``independent`` two-paths ``ReferenceExact``
+units. A ``shared_only`` unit (agreement reached through the SHARED parser ALONE) is NOT reliance-
+grade and is EXCLUDED from the audited population: a shared-parser-only agreement never certifies a
+wire ``ReferenceExact``, so it must not be sampled as if it were. The exclusion is COUNTED (never
+silent) — the manifest diagnostic ``accepted_unit_shared_only_excluded`` surfaces how many shared-
+parser-only units were dropped, so a non-zero value is visible rather than a hidden dilution.
+(Measured on ``--sample 60``: independent=156 reliance-grade units audited; the ~431 shared_only
+units are EXCLUDED, not sampled. The 156 independent count includes 9 body-less repeal ops that
+never enter the 578 payload census.)
 """
 from __future__ import annotations
 
@@ -83,38 +87,65 @@ def _candidate_op(unit: AcceptedPayloadUnit) -> str:
     return f"{head}\n{unit.candidate_body}" if unit.candidate_body else head
 
 
-def project_units(
+def _partition_accepted(
     accepted: Sequence[AcceptedPayloadUnit],
-) -> Tuple[AcceptedAuditUnit, ...]:
-    """Project corpus accepted ops into audit units (deduped, stronger-stratum wins).
+) -> Tuple[Tuple[AcceptedAuditUnit, ...], int]:
+    """Split accepted ops into the RELIANCE-GRADE audit units + the shared_only excluded count.
 
-    Each :class:`AcceptedPayloadUnit` already carries the STRONGER disposition it reached
-    (``independent`` iff it promoted to a two-paths ``ReferenceExact``), so the projection is a
-    1:1 typing — an independent unit is emitted ONCE as ``INDEPENDENT`` (never also
-    ``SHARED_ONLY``). The corpus surfaces each accepted op exactly once, so no cross-op dedup is
-    needed here; a defensive claim_id de-dup guards against an accidental repeat.
+    Only an ``independent`` unit (it promoted to an INDEPENDENT two-paths ``ReferenceExact`` — the
+    validator-accepted wire ``ReferenceExact``) enters the audited accepted population. A
+    ``shared_only`` unit (``u.independent`` is False — agreement reached through the SHARED parser
+    ALONE) is NOT reliance-grade and is EXCLUDED; the exclusion is COUNTED (never silently dropped)
+    so a non-zero value surfaces as a manifest diagnostic. De-dup is by content-addressed
+    ``claim_id`` (a defensive guard against an accidental repeat; the corpus surfaces each op once).
     """
     seen: set[str] = set()
-    out: List[AcceptedAuditUnit] = []
+    kept: List[AcceptedAuditUnit] = []
+    excluded: set[str] = set()
     for u in accepted:
         cid = _claim_id(u)
         if cid in seen:
             continue
         seen.add(cid)
-        acceptance = (
-            AcceptanceClass.INDEPENDENT if u.independent else AcceptanceClass.SHARED_ONLY
-        )
-        out.append(
+        if not u.independent:
+            # A shared-parser-only agreement is NOT reliance-grade wire ReferenceExact — it must
+            # never be sampled as an accepted RX cell. Counted, not silently discarded.
+            excluded.add(cid)
+            continue
+        kept.append(
             AcceptedAuditUnit(
                 claim_id=cid,
                 he_id=u.he_id,
                 source_locator=u.source_locator,
                 candidate_op=_candidate_op(u),
                 stratum=FI_HE_CONTENT_STRATUM,
-                acceptance=acceptance,
+                acceptance=AcceptanceClass.INDEPENDENT,
             )
         )
-    return tuple(out)
+    return tuple(kept), len(excluded)
+
+
+def project_units(
+    accepted: Sequence[AcceptedPayloadUnit],
+) -> Tuple[AcceptedAuditUnit, ...]:
+    """Project the RELIANCE-GRADE accepted ops into audit units (independent RX only, deduped).
+
+    The audited accepted population is EXACTLY the validator-accepted wire ``ReferenceExact`` cells
+    — the units that promoted to an INDEPENDENT two-paths ``ReferenceExact`` (``u.independent``). A
+    ``shared_only`` unit (shared-parser-only agreement) is NOT reliance-grade and is EXCLUDED here
+    (it never enters the sampled accepted population); its count is surfaced separately via
+    :func:`shared_only_excluded_count`.
+    """
+    return _partition_accepted(accepted)[0]
+
+
+def shared_only_excluded_count(accepted: Sequence[AcceptedPayloadUnit]) -> int:
+    """Count of shared-parser-only (non-reliance-grade) units EXCLUDED from the audited population.
+
+    Surfaced as the manifest diagnostic ``accepted_unit_shared_only_excluded`` so the exclusion of
+    non-reliance-grade agreement is visible, never a silent dilution of the accepted RX census.
+    """
+    return _partition_accepted(accepted)[1]
 
 
 def population_by_cell(units: Sequence[AcceptedAuditUnit]) -> Dict[StratumCell, int]:
@@ -188,12 +219,17 @@ def build_manifest(
     confidence_level: float,
     bounds_available: bool,
     pdf_source_unresolved: int = 0,
+    shared_only_excluded: int = 0,
 ) -> Dict[str, object]:
     """The manifest: population, strata, sampling params, coverage, and bounds availability.
 
     ``pdf_source_unresolved`` is the count of payload accepted units the audit EXCLUDED (fail-
     closed) because no genuine PDF source op backed them — surfaced as a typed diagnostic so a
     non-zero value is visible, never a silent reference leak. 0 today.
+    ``shared_only_excluded`` is the count of shared-parser-only (non-reliance-grade) accepted units
+    EXCLUDED from the audited population — the audited population is EXACTLY the independent wire
+    ``ReferenceExact`` cells; a shared-parser-only agreement never enters it, and the exclusion is
+    counted here rather than silently diluting the accepted RX census.
     """
     pop = population_by_cell(units)
     sample_pop = population_by_cell(sample)
@@ -214,9 +250,32 @@ def build_manifest(
         "sample_total": len(sample),
         "sampling": {"seed": seed, "confidence_level": confidence_level},
         "strata": strata,
-        # Fail-closed residual: payload accepted units EXCLUDED for lack of a genuine PDF source
-        # op (never emitted with the XML target). A typed, counted diagnostic — 0 today.
-        "diagnostics": {"accepted_unit_pdf_source_unresolved": pdf_source_unresolved},
+        # PREDECLARED adjudication protocol (review B2), frozen BEFORE the blind queue is drawn so
+        # a reviewer cannot re-negotiate a hard unit's disposition after seeing it: every selected
+        # unit MUST terminate; the ordinary bound is withheld until the whole sample is terminal.
+        "adjudication_protocol": {
+            "selected_sample_frozen_before_adjudication": True,
+            "terminal_dispositions": [
+                "verified_correct", "false_accept", "source_indeterminate",
+                "reviewer_conflict_resolved",
+            ],
+            "source_indeterminate": "audit_failure",
+            "unresolved_reviewer_conflict": "failure_until_resolved",
+            "missing_source_artifact": "campaign_invalid",
+            "ordinary_bound_available_iff": (
+                "terminal_n == selected_sample_n AND missing_n == 0 AND protocol_invalid_n == 0"
+            ),
+        },
+        # Typed, counted exclusions (never silent):
+        #  * pdf_source_unresolved — payload accepted units EXCLUDED for lack of a genuine PDF
+        #    source op (never emitted with the XML target); 0 today.
+        #  * shared_only_excluded — shared-parser-only (non-reliance-grade) accepted units EXCLUDED
+        #    from the audited population (the audited population is EXACTLY the independent wire
+        #    ReferenceExact cells; a shared-parser-only agreement never certifies wire RX).
+        "diagnostics": {
+            "accepted_unit_pdf_source_unresolved": pdf_source_unresolved,
+            "accepted_unit_shared_only_excluded": shared_only_excluded,
+        },
         # No adjudications yet ⇒ the bound is UNAVAILABLE, never fabricated. The rule-of-three
         # bound (1 - alpha**(1/n), ≈ 3/n at 95 %) applies per stratum once k=0 over n adjudicated.
         "bounds": (
@@ -245,7 +304,11 @@ def build_bounds_report(
         "confidence_level": confidence_level,
         "note": (
             "REPORT-ONLY false-accept upper bound; never a gate, threshold, or per-unit "
-            "probability. UNADJUDICABLE / missing / duplicate / foreign labels never enter n."
+            "probability. The ordinary bound is AVAILABLE only when the WHOLE selected sample is "
+            "terminally adjudicated (no missing / reviewer-conflict / protocol-invalid unit); "
+            "source_indeterminate is a predeclared audit FAILURE. A conservative worst-case "
+            "bound (nonterminal treated as failure) is exposed meanwhile. Foreign / duplicate "
+            "labels never count."
         ),
         "strata": [
             {"cell": _cell_json(cell), **per_cell[cell].to_json()}
@@ -275,6 +338,7 @@ def write_audit(
     """
     os.makedirs(out_dir, exist_ok=True)
     units = project_units(accepted)
+    shared_only_excluded = shared_only_excluded_count(accepted)
     pop = population_by_cell(units)
     sizes = resolve_sample_sizes(pop, requested_sizes)
     sample = stratified_sample(units, sizes, seed=seed)
@@ -288,6 +352,7 @@ def write_audit(
     manifest = build_manifest(
         units, sample, sizes, seed=seed, confidence_level=confidence_level,
         bounds_available=bounds_available, pdf_source_unresolved=pdf_source_unresolved,
+        shared_only_excluded=shared_only_excluded,
     )
     with open(os.path.join(out_dir, "manifest.json"), "w", encoding="utf-8") as fh:
         json.dump(manifest, fh, ensure_ascii=False, indent=2, sort_keys=True)

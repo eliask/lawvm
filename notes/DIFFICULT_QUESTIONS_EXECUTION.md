@@ -1,0 +1,96 @@
+# LawVM difficult questions — decisions, execution order, and proof frontiers
+
+Status: active execution record, 2026-07-15. This is not a speculative idea list. Each row states
+the question, the current evidence, the decision, the proof needed to close it, and whether the
+remaining step can be performed deterministically inside LawVM. “Frontier” means LawVM must retain
+a typed unresolved object; it does not mean the input may be guessed.
+
+The implementation-independent question space and the domain-by-domain stopping rule are now
+separated into [LAWVM_A_PRIORI_HARD_QUESTION_REGISTER.md](LAWVM_A_PRIORI_HARD_QUESTION_REGISTER.md).
+This file remains the ranked execution/evidence record; the register decides what counts as fully
+accounted before jurisdiction-specific work begins.
+
+## What changed in this evaluation
+
+The merge deliberately retained both official-HE policies and both closed
+unresolved reasons (`no_independent_reference`, `within_source_contradiction`).
+
+Three concrete gaps were closed while doing the evaluation:
+
+1. `fi-he-source-authorize` makes both official-HE input policies production-live. It recomputes
+   substrate manifestation identity, rejects unknown JSON shape, and emits only a
+   `replay_authorized=false` source-use report.
+2. The stronger internal HE operation proof is now durable in a separate LawVM-owned operation
+   overlay. Every native `ReferenceExact` yields exactly one no-payload-text, no-replay claim; the
+3. The architecture leak ledger was reconciled with landed code instead of continuing to present
+   already-fixed violations as current work.
+
+The fresh integrated Finland benchmark (`integrated-20260715`, selection horizon 2026-07-15)
+scored 3,545 statutes with zero crashes and one explicit `NO_TRUTH` exclusion: mean structural
+error 1.93%, 2,687 perfect, 2,728 at or above 99%, and 232 below 90%. This is headline-flat against
+the saved 2026-07-08 run. The secondary full-text Levenshtein score was 99.76%; it does not override
+the 98.07% structural accuracy or the source-faithful classification requirement. The evidence
+rollup found 84,920 `APPLY.SCOPE_CONFIDENCE_TOTALITY_GAP_AT_OP` observations. That is now a priority
+proof-totality population: fix the producing scope families, but never erase it with a fabricated
+default confidence.
+
+## Ranked work, with decisions
+
+| Rank | Difficult question | Decision / current state | Closure evidence |
+|---:|---|---|---|
+| 1 | Can any candidate, report, or source-use authorization mutate replay without completing the promotion chain? | **Architecture resolved; implementation open, highest safety priority.** [PROMOTION_CHAIN_AUTHORIZATION_SUBJECT.md](PROMOTION_CHAIN_AUTHORIZATION_SUBJECT.md) separates non-granting assessment from isolated dry-run proof and a final dossier-bound `ExecutionPermit`. Current apply `op_id` authorization remains transitional and cannot be relabeled as the permit. | Implement the typed carriers and production-path negative matrix; strict replay blocks every broken binding before mutation, and committed receipts must equal predicted dry-run receipts. |
+| 2 | What does HE `ReferenceExact` actually certify? | **Resolved by separation.** Native LawVM promotion proves `(action,target,payload)` for 61 cells in the frozen cohort. The wire certifies declared `/ToUnicode` payload equality for 44. The new operation overlay durably carries the native proof and cannot enter the wire or authorize replay. | Overlay count equals native RX; overlay loci are a subset of native RX; no payload text; no action/target appears in wire; both lineage ids and equivalence id retained. |
+| 3 | May born-digital official HE XML be used when no independent same-representation reference exists? | **Resolved as source-use, not documentary truth.** Authored pins plus manifestation identity can authorize the official source as input. Result remains `Unresolved(NO_INDEPENDENT_REFERENCE)`, unadjudicated, no-replay. | Live CLI happy path and tampered-manifestation full-path rejection; policy matrices; production module-role reachability. |
+| 4 | Why are the 44 wire RX cells **not visible-PDF exactness**, and what independent audit could add that evidence? | **Human frontier.** No machine path using the same pixels/text extraction is independent enough. Execute the already-ready blinded 44/44 audit only with registered human engine, sealed Stage A, credential, and exact census completeness. Until then K-22A remains open. | 44 sealed commitments followed by 44 typed verdicts; exact audit-id set equality; no pre-reveal candidate access; report-only statistical bound, never an authority gate. |
+| 5 | Is the 2023 HE cohort representative of the 8,435 paired corpus? | **Open empirical scale question.** It is a predeclared complete year, only ~1.3% of the paired corpus. Run stratified multi-year/full-corpus census; do not extrapolate percentages from 2023. | Frozen all-year manifest, per-stratum conservation, year/source-regime results, no dropped documents or cells, saved cross-repo validation. |
+| 6 | How should the 1,184 HE unresolved cells be reduced? | **Family-first.** Prioritize the 951 `independent_path_unavailable` cells by construction family, then 151 census-incomplete sentinels. Extend the single independent AKN grammar; never add a shared-parser fallback or optimize the score by dropping fine-grained cells. | Production parser + downstream tests, typed residual reduction by family, negative cases, full saved census comparison, every regression adjudicated. |
+| 7 | Is statute PDF↔XML equivalence ready to scale? | **Acquisition-bound.** The one-statute, 15-cell, RX=0 pilot cannot support an equivalence claim. Build a provenance-pinned statute-PDF acquisition manifest before changing semantics. | Multi-statute predeclared sample, raw byte digests, independent reading lineages, total section census, source-regime stratification. |
+| 8 | Does fallback parsing have replay authority? | **Only quirks-mode recovery today; strict rejects typed `Recovered`.** The remaining hard gap is not the fallback label but the incomplete promotion carrier described in rank 1. Do not mint authority from `op_id` or “write landed.” | Full production strict test blocks a recovered op; permissive run emits its finding; future explicit promotion subject binds the recovery rule and proof. |
+| 9 | Are all landed writes conserved and mutation-bounded? | **Mostly resolved for FI; cross-jurisdiction closure remains.** FI emits write receipts, observed-write audits, boundary findings, occupancy checks, migration sweeps, and totality assertions. Apply the same typed receipt contract at every frontend seam. | One receipt per landed write, no receipt for no-op, declared/observed set proof, strict blocking on undeclared touch, corpus witnesses per frontend. |
+| 10 | Can a legal address rely on labels or positional identities? | **Architecture resolved; implementation open.** [IDENTITY_TEMPORAL_ALGEBRA.md](IDENTITY_TEMPORAL_ALGEBRA.md) separates entity, incarnation, version, and time-varying address assignment; identity migrations require total schema-versioned crosswalks. | No positional keys in stored address/timeline/projection; stable reorder tests; migration and PIT tests; total old→new crosswalk. |
+| 11 | Are temporal semantics complete? | **Architecture resolved; implementation open.** The same algebra defines lifecycle states, valid/recorded time, contingent facts, same-moment composition/conflict, repeal/reinsert, and value-plus-residual materialization. Materialized-text patching remains forbidden. | Generated temporal algebra/property tests plus real statutes; ambiguous same-date rows remain competing histories; migration/PIT expectations. |
+| 12 | Is the certificate checker independent of the compiler? | **Open.** A proof-carrying certificate needs closed typed transitions and a small deterministic checker that consumes the committed dossier, not compiler internals or rendered output. | Mutated-certificate rejection matrix; checker has no frontend/parser dependency; every claimed state node traces to source/op/receipt/authority. |
+| 13 | Are projections safe to use as authority? | **Architecture resolved; implementation audit ongoing.** [PUBLIC_SCHEMA_PLANE_REGISTRY.md](PUBLIC_SCHEMA_PLANE_REGISTRY.md) requires one plane and explicit authority/root/coverage/rebuild/import semantics per public schema. Projections are pure re-derivable views; overlays and evidence assessments cannot impersonate permits or state. | Machine descriptor registry, emitter/consumer gates, static boundary ratchet, and round-trip deletion/rebuild with unchanged legal state. |
+| 14 | Are regexes deciding law past the typed waist? | **Open census/migration program.** Keep bounded predicates; replace phrase families with one structured recognizer. No later-stage raw-text semantic reach-back. | Registered classifier inventory, adversarial performance tests, one-parser parity/deletion gate, typed residue for every unmatched construction. |
+| 15 | Is Finland’s latest oracle score a reliable objective? | **No.** It is a regression surface. Preserve over-retention, classify deterministic gaps/manual frontier/oracle-suspect, and publish authority-aware metrics beside raw similarity. | Fresh saved full-corpus run, source-faithful node investigations, explicit oracle-suspect journal, no score-driven deletion. |
+| 16 | Is UK replay ready to claim consolidated legal state? | **No.** The saved UK evidence line explicitly makes no replay/canonical-effect/dry-run claim and carries 12,556 unresolved residual tiers. Prioritize source closure, effect lowering, commencement/extent, and conserved apply before text score. | Source-complete curated strata; every effect accepted/rejected with receipt; no oracle alignment in source-first claims; PIT examples. |
+| 17 | What blocks US federal coverage? | **Target grammar and operation composition.** The observed wall (23/231 exact; 22,050 unresolved targets; 23,546 unlowered effects) is not an apply-tuning problem. | Canonical target parser families, typed unresolved reduction, multi-op composition tests, no broad target search. |
+| 18 | What makes NZ more than a dry-run frontend? | **Execution-authorization and replay promotion.** Current ~11% end-to-end coverage is diagnostic. Promote only source-grounded typed operations through conserved apply. | Real source witnesses, authorization carriers, mutation receipts, PIT output, explicit remaining denominator. |
+| 19 | What is the right work for Norway, Sweden, and Estonia? | **Authority/source ceilings first.** Complete source acquisition lineage and honest authority classification before score chasing; harmonize only proven-shared core shapes. | Per-jurisdiction source closure and residual census, proof carrier, conserved apply, real-corpus PIT witnesses. |
+| 20 | When should frontend concepts enter core? | **Only after the shape is proven across frontends.** Core owns address/IR/tree/timeline/evidence/authority primitives; local drafting grammars remain local. | At least two independent frontend implementations with identical semantic shape and deletion of duplicate kernels after migration. |
+| 21 | Are unsupported lanes and exceptions totally accounted? | **Partially resolved.** Continue replacing bare filters, catch-and-continue paths, and dynamic tuples with `FilterResult`, typed residuals, and named diagnostics carrying source snippets. | Conservation equations at every seam; static no-swallow gate; full-path guard-liveness tests. |
+| 22 | Are benchmark and evidence artifacts fresh and reproducible? | **Open operational discipline.** Every headline needs code revision, source snapshot, selection horizon, authority regime, and saved comparison. | Current integrated run plus per-jurisdiction saved manifests; no unversioned “latest” claims. |
+| 23 | Can OCR/vision close scanned-source claims automatically? | **Not as authority by itself.** OCR/vision is an overlay proposal source. Shared-pixel or shared-model agreement is not independent documentary truth; ambiguous scans terminate in `HUMAN_REQUIRED`. | Disjoint-source or calibrated external audit evidence; otherwise typed unreadable/ambiguous verdict and no replay. |
+| 24 | Which maintenance work has highest leverage? | **Boundary ratchets and dead-code reachability.** Stale architecture ledgers and born-dead semantic modules create false confidence. Keep module-role, naming, shard ownership, and documentation-language ratchets monotone. | Canonical affected CI; dead/test-only sets shrink; docs claims are mechanically linked to executable witnesses. |
+
+## Execution batches
+
+The safe batching boundary is dependency-based, not “all hard questions in one semantic patch”:
+
+1. **Authority batch:** ranks 1, 8, 9, 12, 13, 21. This establishes the proof and conservation
+   substrate other work may rely on.
+2. **Finland evidence batch:** ranks 2–7, 14, 15, 22, 23. The overlay and official-source consumer
+   are closed; corpus scaling, independent grammar coverage, statute acquisition, and human audit
+   remain separately measurable.
+3. **Identity/temporal batch:** ranks 10–11. These are core changes with tree-wide blast radius and
+   require the full canonical gate.
+4. **Frontend promotion batch:** ranks 16–20. Each jurisdiction keeps its local grammar, but adopts
+   the shared proof/receipt/identity waists after those are stable.
+
+The manual frontier is deliberately not delegated to a language model as if it were a coding
+question. Human visible-source adjudication, contingent legal commencement, and genuine source
+ambiguity remain typed work objects until the missing authority arrives.
+
+Cross-jurisdiction sequencing is tracked by typed boundary rather than a jurisdiction score in
+[FRONTEND_MATURITY_BY_WAIST.md](FRONTEND_MATURITY_BY_WAIST.md). Its classifications are
+conservative implementation accounts, never replay authority.
+
+## Saved evaluation artifacts
+
+- Run CSV: `data/bench_runs/20260715T1602_integrated-20260715.csv`
+- Evidence: `data/bench_runs/20260715T1602_integrated-20260715.evidence.json`
+- Diagnostics: `data/bench_runs/20260715T1602_integrated-20260715.diagnostics.jsonl`
+- History label: `integrated-20260715`
+
+These paths are local benchmark artifacts in the configured data store. They are evaluation
+evidence, not replay authority and not substitutes for per-node source witnesses.

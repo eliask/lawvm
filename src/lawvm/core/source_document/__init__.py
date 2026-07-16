@@ -53,7 +53,6 @@ from lawvm.core.source_document.composition import (
     compose_pages,
 )
 from lawvm.core.source_document.disposition import (
-    Corroborated,
     Disposition,
     ReferenceExact,
     Unresolved,
@@ -92,7 +91,6 @@ __all__ = [
     "ComposedDocument",
     "ConditionalBranch",
     "ContinuationJudge",
-    "Corroborated",
     "CoverageReport",
     "DefaultContinuationJudge",
     "Disposition",

@@ -22,7 +22,6 @@ import json
 import pytest
 
 from lawvm.core.source_document.disposition import (
-    Corroborated,
     ReferenceExact,
     Unresolved,
     UnresolvedReason,
@@ -46,12 +45,38 @@ from lawvm.ingest.llm_backends.mineru_producer import (
     verify_mineru_table_textlayer,
 )
 from lawvm.tools.fi_appendix_structure import (
+    DOCLING_CELL_STATES,
+    TABLE_CELL_GARBLE,
+    TABLE_CELL_NO_WITNESS,
+    TABLE_CELL_TWO_DECODER_EXACT,
+    TABLE_CELL_WITNESS_DISAGREEMENT,
+    CrossWitness,
+    NumericRecall,
+    StatuteTableReport,
+    StructuralSanity,
+    StructuredCell,
+    StructuredTable,
     TextRun,
     cell_disposition_census,
     cell_status_counts,
+    docling_cell_disposition,
+    docling_cell_disposition_census,
+    docling_cell_status_counts,
+    reconcile_table_witness,
     recover_cell_bboxes_from_runs,
     run_mineru_lane,
+    table_cell_disposition_states,
+    verify_table_exact,
 )
+
+# The exact, hand-audited Docling table-cell state → census_key table (a BIJECTION: the four
+# geometry-lane states map to four DISTINCT ``unresolved:<reason>`` keys — no positive, no collision).
+_EXPECTED_DOCLING_KEY = {
+    TABLE_CELL_TWO_DECODER_EXACT: "unresolved:calibration_insufficient",
+    TABLE_CELL_WITNESS_DISAGREEMENT: "unresolved:witness_disagreement",
+    TABLE_CELL_GARBLE: "unresolved:content_difference",
+    TABLE_CELL_NO_WITNESS: "unresolved:independent_path_unavailable",
+}
 
 # The exact, hand-audited state → census_key table this family implements (a BIJECTION: all seven
 # states map to seven DISTINCT ``unresolved:<reason>`` keys — no positive, no collision).
@@ -102,9 +127,10 @@ def test_every_real_cell_state_maps_to_typed_unresolved() -> None:
     assert len(MINERU_CELL_STATES) == 7
     for state in MINERU_CELL_STATES:
         disp = cell_disposition(state)
-        # NO positive is ever minted: every cell is a typed Unresolved.
+        # NO positive is ever minted: every cell is a typed Unresolved. (There is no local
+        # Corroborated type at all — task #23 — so a non-ReferenceExact is necessarily Unresolved.)
         assert isinstance(disp, Unresolved)
-        assert not isinstance(disp, (ReferenceExact, Corroborated))
+        assert not isinstance(disp, ReferenceExact)
         assert isinstance(disp.reason, UnresolvedReason)
         assert census_key(disp) == _EXPECTED_KEY[state]
 
@@ -286,3 +312,150 @@ def test_run_mineru_lane_flag_adds_exactly_the_census_keys(tmp_path) -> None:
     # The additive census is present and (empty corpus) trivially mints no positive.
     assert flagged["cell_disposition_census"].get("corroborated", 0) == 0
     assert flagged["cell_disposition_census"].get("reference_exact", 0) == 0
+
+
+# --------------------------------------------------------------------------- #
+# DOCLING (geometry) lane cell Disposition census — the x-band-reconciled tail   #
+# --------------------------------------------------------------------------- #
+def test_every_docling_cell_state_maps_to_typed_unresolved() -> None:
+    # The closed set has exactly the four geometry-lane states, each a DISTINCT typed Unresolved.
+    assert set(DOCLING_CELL_STATES) == set(_EXPECTED_DOCLING_KEY)
+    assert len(DOCLING_CELL_STATES) == 4
+    for state in DOCLING_CELL_STATES:
+        disp = docling_cell_disposition(state)
+        # NO positive is ever minted: an appendix cell has no independent reference (no XML op-gold)
+        # so it can never be ReferenceExact, and there is no local Corroborated type (#23).
+        assert isinstance(disp, Unresolved)
+        assert not isinstance(disp, ReferenceExact)
+        assert isinstance(disp.reason, UnresolvedReason)
+        assert census_key(disp) == _EXPECTED_DOCLING_KEY[state]
+
+
+def test_docling_unknown_state_fails_loud_never_defaults() -> None:
+    for bogus in ("table_cell_bogus", "", "reference_exact", "corroborated"):
+        with pytest.raises(ValueError):
+            docling_cell_disposition(bogus)
+
+
+def _wrapped_tail_table() -> StructuredTable:
+    # A 2-col row whose col0 LABEL wraps to a second physical line; the wrapped tail's glyphs get
+    # drawn under col1's bbox (the dominant ~8% STRUCTURAL appendix failure), so a plain per-cell
+    # bbox read of col0 comes back EMPTY.
+    return StructuredTable(
+        locator="finlex://sd/2003/917/fin/media/x.pdf", page_num=1, table_index=0,
+        n_rows=1, n_cols=2, caption="",
+        cells=(
+            StructuredCell(0, 0, "Sähkön kulutus", is_header=False, bbox=(0.0, 0.0, 10.0, 10.0)),
+            StructuredCell(0, 1, "1,2", is_header=False, bbox=(10.0, 0.0, 20.0, 10.0)),
+        ),
+    )
+
+
+def _per_bbox_under_read(bb: tuple[float, float, float, float]) -> str:
+    # col0 under-reads EMPTY (wrapped tail drawn under col1); col1 reads its value fine.
+    return "" if bb[0] < 10 else "1,2"
+
+
+def test_xband_reconciliation_moves_wrap_cell_from_disagreement_to_settled() -> None:
+    # THE BEFORE/AFTER OF THE GEOMETRY UNLOCK, in disposition terms. WITHOUT reconciliation col0's
+    # per-bbox witness is empty → a witness_disagreement divergence (a FALSE mis-assignment).
+    # WITH the x-band reconciliation the col0 chars ("Sähkön" line 1, "kulutus" wrapped tail — both
+    # centred in col0's x-band) are reassigned to col0, so it verifies exactly → a settled
+    # two-decoder candidate. NO positive is minted on either side.
+    table = _wrapped_tail_table()
+    runs = [
+        TextRun("Sähkön", x0=1.0, y0=0.0, x1=9.0, y1=4.0),   # col0, top line
+        TextRun("kulutus", x0=1.0, y0=5.0, x1=9.0, y1=9.0),  # col0, wrapped tail
+        TextRun("1,2", x0=11.0, y0=0.0, x1=19.0, y1=4.0),    # col1
+    ]
+
+    # BEFORE — plain per-bbox witness (no geometry reconciliation).
+    before = verify_table_exact(table, lambda _pn, bb: _per_bbox_under_read(bb))
+    before_states = table_cell_disposition_states(table, before)
+    before_census = docling_cell_disposition_census(before_states)
+    assert before_census.get("unresolved:witness_disagreement", 0) == 1  # col0 mis-assigned
+    assert before_census.get("unresolved:calibration_insufficient", 0) == 1  # col1 exact
+
+    # AFTER — the x-band-reconciled witness (re-uniting the wrapped tail to col0).
+    recon = reconcile_table_witness(table, runs, _per_bbox_under_read)
+    assert recon[(0, 0)] == "Sähkön\nkulutus"  # rescued from the column x-band
+    after = verify_table_exact(
+        table, lambda _pn, bb: recon[(0, 0) if bb[0] < 10 else (0, 1)]
+    )
+    after_states = table_cell_disposition_states(table, after)
+    after_census = docling_cell_disposition_census(after_states)
+    assert after_census.get("unresolved:witness_disagreement", 0) == 0  # mis-assignment repaired
+    assert after_census.get("unresolved:calibration_insufficient", 0) == 2  # both cells settled
+
+    # DISCIPLINE (both sides): ZERO positives, a fully typed Unresolved tail, sum reconciles.
+    for census in (before_census, after_census):
+        assert census.get("reference_exact", 0) == 0
+        assert census.get("corroborated", 0) == 0
+        assert all(k.startswith("unresolved:") for k in census)
+        assert sum(census.values()) == len(table.cells) == 2
+    # The improvement is exactly ONE wrap-continuation mis-assignment reconciled (no over-claim).
+    assert before_states.count(TABLE_CELL_WITNESS_DISAGREEMENT) == 1
+    assert after_states.count(TABLE_CELL_WITNESS_DISAGREEMENT) == 0
+    assert after_states.count(TABLE_CELL_TWO_DECODER_EXACT) == 2
+
+
+def test_docling_census_reconciles_with_status_counts_over_all_states() -> None:
+    # A lopsided multiset of every geometry-lane state → the census preserves each count into its
+    # DISTINCT bucket and reconciles with the raw status tally (a true bijection, no collision).
+    states: list[str] = []
+    for mult, state in enumerate(DOCLING_CELL_STATES, start=1):
+        states.extend([state] * mult)  # 1,2,3,4 → 10 cells
+    status = docling_cell_status_counts(states)
+    census = docling_cell_disposition_census(states)
+    assert sum(census.values()) == sum(status.values()) == len(states) == 10
+    for state, count in status.items():
+        assert census[_EXPECTED_DOCLING_KEY[state]] == count
+    assert len(census) == len(status) == 4
+    assert census.get("reference_exact", 0) == 0
+    assert census.get("corroborated", 0) == 0
+
+
+def test_wire2_structural_disagreement_types_every_cell_disagreement_not_exact() -> None:
+    # A topology-wrong (dual-merge) table: even though its per-cell content read would be exact,
+    # the Wire-2 gate types EVERY cell witness_disagreement — a topology-wrong cell must NOT
+    # graduate settled on content (the axes stay separate: topology ≠ content).
+    table = _wrapped_tail_table()
+    verif = verify_table_exact(table, lambda _pn, bb: {True: "Sähkön kulutus", False: "1,2"}[bb[0] < 10])
+    exact_states = table_cell_disposition_states(table, verif, structural_disagreement=False)
+    assert exact_states == [TABLE_CELL_TWO_DECODER_EXACT, TABLE_CELL_TWO_DECODER_EXACT]
+    gated_states = table_cell_disposition_states(table, verif, structural_disagreement=True)
+    assert gated_states == [TABLE_CELL_WITNESS_DISAGREEMENT, TABLE_CELL_WITNESS_DISAGREEMENT]
+    census = docling_cell_disposition_census(gated_states)
+    assert census == {"unresolved:witness_disagreement": 2}
+
+
+def test_report_cell_disposition_census_aggregates_and_appears_in_json() -> None:
+    # The report-level census flattens the per-table projection and surfaces in to_jsonable — an
+    # honest, mostly-Unresolved tail with ZERO positives (a no-witness cell + a settled cell).
+    table = StructuredTable(
+        locator="finlex://x", page_num=1, table_index=0, n_rows=1, n_cols=2, caption="",
+        cells=(
+            StructuredCell(0, 0, "settled", is_header=False, bbox=(0.0, 0.0, 10.0, 10.0)),
+            StructuredCell(0, 1, "nobbox", is_header=False, bbox=None),  # no cross-witness leg
+        ),
+    )
+    verif = verify_table_exact(table, lambda _pn, _bb: "settled")
+    sanity = StructuralSanity(
+        rectangular=True, header_row_found=False, dual_table_merge_suspected=False,
+        repeated_header_labels=(), n_bbox_cells=1, n_cells=2, detail="",
+    )
+    report = StatuteTableReport(
+        locator="finlex://x", artifact_digest="0" * 64, n_pages=1,
+        mean_text_chars_per_page=500.0, tables=(table,), sanities=(sanity,),
+        numeric=NumericRecall(0, 0, ()), crosswitness=CrossWitness(0, 0, 0, (), ()),
+        verifications=(verif,),
+    )
+    census = report.cell_disposition_census()
+    assert census == {
+        "unresolved:calibration_insufficient": 1,   # the settled two-decoder cell
+        "unresolved:independent_path_unavailable": 1,  # the bbox-less no-witness cell
+    }
+    assert census.get("reference_exact", 0) == 0
+    assert census.get("corroborated", 0) == 0
+    js = report.to_jsonable()
+    assert js["cell_disposition_census"] == census
