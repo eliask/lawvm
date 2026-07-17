@@ -4505,6 +4505,12 @@ def normalize_and_compile_ops(
                     source_scope_id=amendment_id,
                     source_unit_id=amendment_id,
                     producer_phase=f"frontend_compile.normalize_and_compile_ops:{source}",
+                    # F1: the automatic capture path supplies NO unique-payload
+                    # verdict, so every captured pre-enrichment op stays payload-
+                    # UNRESOLVED (incomplete). Only an opt-in caller that supplies a
+                    # ``SourcePayloadLookupResult`` verdict can yield a complete
+                    # precursor.
+                    payload_lookup=None,
                 )
             failed = FailedOp.from_scope(
                 amendment_id=amendment_id,
