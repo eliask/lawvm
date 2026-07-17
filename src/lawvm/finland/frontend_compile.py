@@ -4497,14 +4497,21 @@ def normalize_and_compile_ops(
             # computed from live op state, so a pre-enrichment bare op honestly
             # marks its missing (source_statute / effective_time_scope / op_id)
             # fields rather than fabricating them.
-            node_replace_precursors_local.append(
-                build_node_replace_precursor(
-                    op,
-                    source_scope_id=amendment_id,
-                    source_unit_id=amendment_id,
-                    producer_phase=f"frontend_compile.normalize_and_compile_ops:{source}",
+            #
+            # GATED ON OPT-IN: the build only runs when a caller supplied a sink.
+            # A non-opted-in caller (every production strict compile today) executes
+            # the ORIGINAL code path byte-for-byte — the sidecar adds no CPU and,
+            # critically, no new raise surface on the strict-rejection waist. The
+            # observer is therefore inert in execution, not merely in output shape.
+            if node_replace_precursors_out is not None:
+                node_replace_precursors_local.append(
+                    build_node_replace_precursor(
+                        op,
+                        source_scope_id=amendment_id,
+                        source_unit_id=amendment_id,
+                        producer_phase=f"frontend_compile.normalize_and_compile_ops:{source}",
+                    )
                 )
-            )
             failed = FailedOp.from_scope(
                 amendment_id=amendment_id,
                 description=op.description(),
