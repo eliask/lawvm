@@ -167,6 +167,65 @@ def test_assess_inconsistent_on_boundary_finding() -> None:
     assert evidence.consistent is False
 
 
+def test_assess_landed_apply_failed_is_not_consistent_from_disposition_alone() -> None:
+    """P2-S0-02 pin: a landed APPLY_FAILED write with a CLEAN receipt and an EMPTY
+    finding sequence is NOT CONSISTENT — from the disposition input ALONE. The
+    aggregate consumes per-landed-write dispositions structurally, so it does not
+    rely solely on a side-channel blocking finding."""
+    clean_receipt = _receipt(
+        bound_target_path=None,
+        landed_primary_path=(("section", "1"),),
+    )
+    evidence = assess_apply_outcome_consistency(
+        write_receipts=(clean_receipt,),
+        findings=(),  # EMPTY findings — the disposition is the only signal
+        landed_write_dispositions=("APPLY_FAILED",),
+    )
+    # The clean-receipt / no-finding conjuncts are True; only the disposition is bad.
+    assert evidence.boundaries_respected is True
+    assert evidence.no_blocking_apply_finding is True
+    assert evidence.all_landed_writes_applied is False
+    assert evidence.consistency_status == "INCONSISTENT"
+    assert evidence.consistent is False
+
+
+def test_landed_non_applied_write_dispositions_reads_firewall_findings() -> None:
+    """P2-S0-02: the disposition helper reads the landed-non-APPLIED firewall
+    findings (which carry a ``disposition`` detail) and excludes the undeclared-touch
+    firewall (same code, no disposition detail)."""
+    from lawvm.finland.apply_replay_authorization import (
+        WRITE_RECEIPT_VIOLATION_FINDING_CODE,
+        landed_non_applied_write_dispositions,
+    )
+
+    landed_failed = Finding(
+        kind=WRITE_RECEIPT_VIOLATION_FINDING_CODE,
+        role="violation",
+        stage="apply",
+        blocking=True,
+        detail={"op_id": "o1", "disposition": "APPLY_FAILED"},
+    )
+    undeclared_touch = Finding(
+        kind=WRITE_RECEIPT_VIOLATION_FINDING_CODE,
+        role="violation",
+        stage="apply",
+        blocking=True,
+        detail={"op_id": "o2"},  # no disposition -> landed op was APPLIED
+    )
+    dispositions = landed_non_applied_write_dispositions(
+        (landed_failed, undeclared_touch)
+    )
+    assert dispositions == ("APPLY_FAILED",)
+    # Feeding it into the aggregate makes the outcome NOT CONSISTENT.
+    clean_receipt = _receipt(bound_target_path=None, landed_primary_path=(("section", "1"),))
+    evidence = assess_apply_outcome_consistency(
+        write_receipts=(clean_receipt,),
+        findings=(),
+        landed_write_dispositions=dispositions,
+    )
+    assert evidence.consistency_status == "INCONSISTENT"
+
+
 def test_assess_inconsistent_on_unexplained_divergence_receipt() -> None:
     """An unexplained bound→landed divergence on a CONSTRUCTED receipt makes the
     outcome INCONSISTENT via the `_receipt_boundary_authorized` arm."""

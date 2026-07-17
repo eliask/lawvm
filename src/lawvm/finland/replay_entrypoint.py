@@ -16,7 +16,10 @@ from lawvm.core.tree_ops import check_invariants as _check_tree_invariants
 from lawvm.core.ir_helpers import irnode_to_text
 from lawvm.core.payload_realization import drop_materialized_payload_realization_false_positives
 from lawvm.finland.amendment_selection import resolve_applicable_amendment_records
-from lawvm.finland.apply_replay_authorization import assess_apply_outcome_consistency
+from lawvm.finland.apply_replay_authorization import (
+    assess_apply_outcome_consistency,
+    landed_non_applied_write_dispositions,
+)
 from lawvm.finland.chapter_seed import seed_missing_chapters as _seed_missing_chapters
 from lawvm.finland.consolidated_store import ConsolidatedArtifactSelector
 from lawvm.finland.corpus import (
@@ -275,6 +278,12 @@ def replay_xml(
         products.apply_outcome_consistency = assess_apply_outcome_consistency(
             write_receipts=signals.write_receipts,
             findings=findings,
+            # P2-S0-02: a landed non-APPLIED write is structurally NOT CONSISTENT
+            # from its disposition alone. Sourced from the SAME post-filter ledger
+            # the certificate re-derivation reads, so carrier↔rederivation stay
+            # byte-identical (0-delta on the green corpus, where every landed write
+            # is APPLIED so this is the vacuous empty tuple).
+            landed_write_dispositions=landed_non_applied_write_dispositions(findings),
         )
 
         # StageResult endgame WAIST #3: aggregate the per-op structural

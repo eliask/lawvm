@@ -301,6 +301,28 @@ def test_verify_consumer_requires_exactly_one_row() -> None:
         _verify_apply_outcome_consistency_clean([])
 
 
+def test_verify_consumer_rejects_extra_capability_fields() -> None:
+    """P2-S0-05: the committed clean row is a CLOSED non-authority projection. An
+    otherwise-consistent row carrying ANY extra key — an authority/capability field
+    (``grants_execution_permit`` / ``permit_status`` / a nested ``authority`` map) or
+    any stray key — is rejected by the EXACT key-set check."""
+    consistency = assess_apply_outcome_consistency(
+        write_receipts=[_explained_receipt("a")], findings=[]
+    )
+    good_row = json.loads(
+        canonical_json_bytes(apply_outcome_consistency_row(consistency)).decode("ascii")
+    )
+    _verify_apply_outcome_consistency_clean([good_row])  # sanity: the clean row passes
+    for extra in (
+        {"grants_execution_permit": True},
+        {"permit_status": "valid"},
+        {"authority": {"replay_authorized": True}},
+        {"replay_authorized": True},
+    ):
+        with pytest.raises(BundleSelfCheckError, match="declared non-authority key set"):
+            _verify_apply_outcome_consistency_clean([{**good_row, **extra}])
+
+
 def test_apply_outcome_consistency_root_is_stable_for_consistent_replay() -> None:
     # The additive subroot is value-stable for a CONSISTENT replay (0-delta).
     a = assess_apply_outcome_consistency(

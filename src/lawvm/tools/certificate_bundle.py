@@ -742,12 +742,19 @@ def _fi_apply_outcome_consistency(bundle: Any) -> "ApplyOutcomeConsistency":
     from lawvm.finland.apply_replay_authorization import (
         ApplyOutcomeConsistency,
         assess_apply_outcome_consistency,
+        landed_non_applied_write_dispositions,
     )
 
     result = bundle.result
     rederived = assess_apply_outcome_consistency(
         write_receipts=result.write_receipts,
         findings=result.findings,
+        # P2-S0-02: re-derive the landed-write disposition conjunct from the SAME
+        # ledger the carrier used (result.findings), so a landed non-APPLIED write
+        # is structurally NOT CONSISTENT here too and carrier↔rederivation agree.
+        landed_write_dispositions=landed_non_applied_write_dispositions(
+            result.findings
+        ),
     )
     carried = getattr(result.products, "apply_outcome_consistency", None)
     if carried is not None:
@@ -1001,6 +1008,22 @@ def _require_consistent_apply_outcome(consistency: "ApplyOutcomeConsistency") ->
     )
 
 
+#: The EXACT, CLOSED key set of a committed apply-outcome-consistency row (P2-S0-05).
+#: Mirrors ``ApplyOutcomeConsistency.to_row`` — the verifier rejects ANY row that is
+#: not exactly this vocabulary, so no authority/capability field (or any stray key)
+#: can ride along in the clean non-authority projection.
+_APPLY_OUTCOME_CONSISTENCY_ROW_KEYS: frozenset[str] = frozenset(
+    {
+        "consistency_status",
+        "write_observed",
+        "boundaries_respected",
+        "no_blocking_apply_finding",
+        "all_landed_writes_applied",
+        "authorizes_mutation",
+    }
+)
+
+
 def _verify_apply_outcome_consistency_clean(
     consistency_rows: Sequence[Mapping[str, Any]],
 ) -> None:
@@ -1028,11 +1051,18 @@ def _verify_apply_outcome_consistency_clean(
         "routed into the dossier",
     )
     row = consistency_rows[0]
-    # Reject any authority field/value in the committed row.
+    # EXACT key set (P2-S0-05): the committed clean row is a CLOSED non-authority
+    # projection. Any unexpected key — an authority field (``replay_authorized`` /
+    # ``grants_execution_permit`` / ``permit_status`` / a nested ``authority`` map)
+    # OR any other stray key — is rejected: "no known authority key present" is NOT
+    # proof of a clean row; the row must carry EXACTLY the declared vocabulary.
     _require(
-        "replay_authorized" not in row,
-        "apply-outcome-consistency row carries a replay_authorized field; "
-        "consistency evidence is never authority (authority containment S0)",
+        set(row.keys()) == _APPLY_OUTCOME_CONSISTENCY_ROW_KEYS,
+        "apply-outcome-consistency row does not carry EXACTLY the declared "
+        f"non-authority key set {sorted(_APPLY_OUTCOME_CONSISTENCY_ROW_KEYS)} "
+        f"(got {sorted(map(str, row.keys()))}); an unexpected key (esp. an authority "
+        "field like replay_authorized/grants_execution_permit/permit_status/authority) "
+        "is rejected — a clean row is a closed non-authority projection (S0-05)",
     )
     _require(
         row.get("authorizes_mutation") is False,
@@ -1043,15 +1073,22 @@ def _verify_apply_outcome_consistency_clean(
     write_observed = row.get("write_observed")
     boundaries_respected = row.get("boundaries_respected")
     no_blocking_apply_finding = row.get("no_blocking_apply_finding")
+    all_landed_writes_applied = row.get("all_landed_writes_applied")
     _require(
         all(
             v is True
-            for v in (write_observed, boundaries_respected, no_blocking_apply_finding)
+            for v in (
+                write_observed,
+                boundaries_respected,
+                no_blocking_apply_finding,
+                all_landed_writes_applied,
+            )
         ),
         "clean certificate carries an apply-outcome-consistency row that recomputes "
         f"to NOT CONSISTENT (write_observed={write_observed!r}, "
         f"boundaries_respected={boundaries_respected!r}, "
-        f"no_blocking_apply_finding={no_blocking_apply_finding!r}); an inconsistent "
+        f"no_blocking_apply_finding={no_blocking_apply_finding!r}, "
+        f"all_landed_writes_applied={all_landed_writes_applied!r}); an inconsistent "
         "or zero-write replay cannot be certified clean (a landed result never mints "
         "replay authority)",
     )

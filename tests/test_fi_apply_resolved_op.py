@@ -473,8 +473,9 @@ def test_ev05_op_id_is_not_replay_authority_strict_blocks() -> None:
         "still block with the missing-authorization finding (op_id is not authority)"
     )
     assert hits[0].detail["required_proofs"]
-    # The gate never reports the op as replay_authorized.
-    assert hits[0].detail["replay_authorized"] is False
+    # The gate never reports the op's carrier as meeting the future replay-authorized
+    # contract (and even an exact-True carrier is not accepted — no promotion proof).
+    assert hits[0].detail["replay_authorized_carrier_shape_ok"] is False
 
 
 def test_resolve_op_execution_authorization_is_neutral_never_replay_authorized() -> None:
@@ -569,6 +570,123 @@ def test_s0_02_post_write_gate_exception_blocks_and_not_consistent() -> None:
         findings=findings,
     )
     assert consistency.consistency_status != "CONSISTENT"
+
+
+def test_s0_01_gate_never_accepts_forged_or_truthy_authorization() -> None:
+    """P2-S0-01: the gate has NO accepting branch. A forged/truthy/subclass carrier —
+    AND even a well-formed exact-True carrier — ALL strict-block; none is accepted."""
+    from types import SimpleNamespace
+
+    import lawvm.finland.apply_resolved_op as _mod
+    from lawvm.core.execution_authorization import ExecutionAuthorization
+
+    def _neutral() -> ExecutionAuthorization:
+        return cast(
+            ExecutionAuthorization,
+            _mod._resolve_op_execution_authorization(
+                cast(Any, SimpleNamespace(op_id="seed"))
+            ),
+        )
+
+    # 1) exact carrier mutated to replay_authorized = 1 (truthy int, NOT `is True`).
+    exact_one = _neutral()
+    object.__setattr__(exact_one, "replay_authorized", 1)
+
+    # 2) a genuine SUBCLASS with a truthy virtual replay_authorized (exact-type fails).
+    class _LyingSubclass(ExecutionAuthorization):  # type: ignore[misc]
+        __slots__ = ()
+
+        @property
+        def replay_authorized(self) -> bool:  # type: ignore[override]
+            return True
+
+    subclass = object.__new__(_LyingSubclass)
+    object.__setattr__(subclass, "authorization_status", "lie")
+
+    # 3) an UNRELATED object with a truthy replay_authorized virtual attr.
+    unrelated = SimpleNamespace(
+        op_id="x", replay_authorized=True, authorization_status="lie"
+    )
+
+    # 4) a WELL-FORMED exact-True carrier — still NOT accepted (no promotion proof).
+    exact_true = _neutral()
+    object.__setattr__(exact_true, "replay_authorized", True)
+
+    for label, forged in (
+        ("exact_one", exact_one),
+        ("subclass", subclass),
+        ("unrelated", unrelated),
+        ("exact_true", exact_true),
+    ):
+        with pytest.MonkeyPatch.context() as mp:
+            mp.setattr(
+                _mod,
+                "_resolve_op_execution_authorization",
+                lambda _rop, _f=forged: _f,
+            )
+            findings: list[Any] = []
+            _mod._gate_execution_authorization_at_op(
+                rop=cast(Any, SimpleNamespace(op_id="forged")),
+                is_strict=True,
+                source_statute="x",
+                findings_out=findings,
+            )
+        blocked = [
+            f
+            for f in findings
+            if f.kind == "EVID.REPLAY_AUTHORIZATION_PROOF_REQUIRED" and f.blocking
+        ]
+        assert blocked, (
+            f"forged carrier {label} must strict-block (no accepting branch exists); "
+            "it must NEVER be accepted as replay authority"
+        )
+
+
+def test_s0_02_landed_write_with_absent_finding_sink_fails_loud() -> None:
+    """P2-S0-02: a LANDED write with no finding ledger fails loud — it can never skip
+    its blocking authority/firewall record because the sink was None. Covers both the
+    ordinary strict write and the post-write-exception reproduction."""
+    import lawvm.finland.apply_resolved_op as _mod
+    from lawvm.finland.apply_resolved_op import LandedWriteMissingFindingSinkError
+
+    state = _state()
+    rop = _ls01_rop_target_section_1()
+    landed = IRNode(
+        kind=IRNodeKind.BODY,
+        children=(IRNode(kind=IRNodeKind.SECTION, label="1", text="x"),),
+    )
+
+    def fake_apply_op(current_state: ReplayState, *_a: Any, **_k: Any) -> ReplayState:
+        return current_state.with_ir(landed)
+
+    def exploding_gate(*_a: Any, **_k: Any) -> None:  # pragma: no cover - unreached
+        raise RuntimeError("gate exploded")
+
+    # ordinary strict write, findings_out=None (absent ledger) -> fail loud
+    request = ApplyResolvedOpRequest(
+        state=state,
+        ctx=_ctx(state),
+        rop=rop,
+        amendment_id="12/2015",
+        replay_mode="official_consolidation",
+        strict_profile=_strict_profile(),
+    )
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(_mod, "apply_op", fake_apply_op)
+        with pytest.raises(LandedWriteMissingFindingSinkError):
+            apply_resolved_op_with_audit(
+                request, ApplyResolvedOpSinks(mutation_events_out=[])
+            )
+
+    # sol's post-write RuntimeError reproduction: the fail-loud fires FIRST (before
+    # the post-write region), so the write can never read clean with an absent sink.
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(_mod, "apply_op", fake_apply_op)
+        mp.setattr(_mod, "_enforce_per_op_apply_authority", exploding_gate)
+        with pytest.raises(LandedWriteMissingFindingSinkError):
+            apply_resolved_op_with_audit(
+                request, ApplyResolvedOpSinks(mutation_events_out=[])
+            )
 
 
 def test_ev04_observation_cannot_enter_apply_authority_source_set() -> None:

@@ -399,14 +399,24 @@ def reject_legacy_execution_permit(
     consolidated-law path calls this to guarantee it never consumes the legacy permit
     as authority.
 
-    AUTHORITY CONTAINMENT (S0-04): the mapping arm reads a COPIED PRIMITIVE SNAPSHOT
-    (``dict(candidate)``) and does exact-key access on the snapshot, so an overridden
-    ``.get`` on a hostile ``Mapping`` cannot lie about what the object carries. The
-    policy is FAIL-CLOSED on the recognized legacy shape: "not the exact legacy
-    schema" is NEVER treated as proof of safety — a mapping carrying a legacy
-    capability field is rejected even with no/other ``schema``. A mapping that
-    carries neither the legacy schema nor any legacy capability field (and inputs of
-    an unrelated shape) pass through untouched.
+    AUTHORITY CONTAINMENT (S0-04, P2-S0-04): at this STRICT authority boundary the
+    mapping arm accepts ONLY an EXACT primitive ``dict``. An arbitrary ``Mapping``
+    implementation can expose the legacy schema through ``__getitem__`` / membership
+    while OMITTING it from iteration (a ``HiddenLegacy`` mapping where
+    ``dict(candidate) == {}`` yet ``candidate["schema"]`` is the legacy schema), so
+    ``dict(candidate)`` is NOT a trustworthy snapshot of a hostile mapping. Any
+    non-exact-``dict`` Mapping is therefore rejected FAIL-CLOSED — decode into an
+    exact ``dict`` / closed typed carrier before this check. On an exact ``dict`` the
+    builtin ``.get`` / membership cannot be overridden, so exact-key access is sound.
+
+    The policy is FAIL-CLOSED on the recognized legacy shape: "not the exact legacy
+    schema" is NEVER treated as proof of safety — a dict carrying a legacy capability
+    field is rejected even with no/other ``schema``. NESTED ENVELOPES are IN contract
+    and RECURSIVELY rejected: a ``{"payload": {"schema": legacy, ...}}`` wrapper is
+    rejected via the nested exact-dict recursion, and a nested non-exact-``dict``
+    Mapping is rejected fail-closed for the same reason as the top level. An exact
+    dict carrying neither the legacy schema nor any legacy capability field at any
+    nesting depth (and inputs of an unrelated shape) passes through untouched.
     """
     if isinstance(candidate, LegacyExecutionPermitV1):
         raise LegacyExecutionPermitRejected(
@@ -415,18 +425,43 @@ def reject_legacy_execution_permit(
             "back a strict consolidated-law artifact"
         )
     if isinstance(candidate, Mapping):
-        # Copied primitive snapshot: read the object's ACTUAL items once (via
-        # ``__getitem__`` during ``dict(...)``), never a possibly-overridden ``.get``.
-        snapshot: dict[object, object] = dict(cast("Mapping[object, object]", candidate))
-        carries_legacy_schema = snapshot.get("schema") == LEGACY_EXECUTION_PERMIT_SCHEMA
-        carries_capability_field = any(
-            capability_field in snapshot
-            for capability_field in ("permit_status", "authorizes_mutation")
-        )
-        if carries_legacy_schema or carries_capability_field:
+        if type(candidate) is not dict:
+            # A non-exact-dict Mapping cannot be trusted at a strict authority
+            # boundary: its iteration/access may lie about (or hide) the legacy shape.
             raise LegacyExecutionPermitRejected(
-                "object carries the legacy execution-permit schema "
-                f"({LEGACY_EXECUTION_PERMIT_SCHEMA}) or a legacy capability field "
-                "(permit_status/authorizes_mutation); it is non-authorizing and "
-                "must not back a strict consolidated-law artifact"
+                "a non-exact-dict Mapping cannot be trusted at the strict "
+                "execution-permit authority boundary (its iteration/access may hide "
+                "the legacy shape); decode into an exact dict / closed typed carrier "
+                "before this check"
+            )
+        _reject_legacy_shape_recursively(cast("dict[object, object]", candidate))
+
+
+def _reject_legacy_shape_recursively(snapshot: dict[object, object]) -> None:
+    """Raise if an EXACT-dict snapshot carries the legacy permit shape (recursively).
+
+    Reads the builtin (non-overridable) ``.get`` / membership of an exact ``dict``.
+    Recurses into nested exact-dict values (the nested-envelope attack); a nested
+    non-exact-``dict`` Mapping is rejected fail-closed like the top level.
+    """
+    carries_legacy_schema = snapshot.get("schema") == LEGACY_EXECUTION_PERMIT_SCHEMA
+    carries_capability_field = any(
+        capability_field in snapshot
+        for capability_field in ("permit_status", "authorizes_mutation")
+    )
+    if carries_legacy_schema or carries_capability_field:
+        raise LegacyExecutionPermitRejected(
+            "object carries the legacy execution-permit schema "
+            f"({LEGACY_EXECUTION_PERMIT_SCHEMA}) or a legacy capability field "
+            "(permit_status/authorizes_mutation); it is non-authorizing and "
+            "must not back a strict consolidated-law artifact"
+        )
+    for value in snapshot.values():
+        if type(value) is dict:
+            _reject_legacy_shape_recursively(cast("dict[object, object]", value))
+        elif isinstance(value, Mapping):
+            raise LegacyExecutionPermitRejected(
+                "a nested non-exact-dict Mapping cannot be trusted at the strict "
+                "execution-permit authority boundary (it may hide the legacy shape "
+                "inside an envelope); decode nested envelopes into exact dicts first"
             )

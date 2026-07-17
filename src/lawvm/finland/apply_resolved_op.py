@@ -244,6 +244,34 @@ def _apply_required_resolved_op(
         _log_apply_op_error(request, rop, e)
         return prev_state, "APPLY_FAILED"
 
+    # === S0-02 fail-loud (STRICT): a LANDED strict write MUST have a finding ledger.
+    # AUTHORITY CONTAINMENT (P2-S0-02). Under a STRICT profile, if a tree mutation
+    # LANDED (``state.ir is not prev_state.ir``) but no finding sink was wired, the
+    # per-op authority suite (``EVID.REPLAY_AUTHORIZATION_PROOF_REQUIRED``) and the
+    # landed-non-APPLIED firewall (``WRITE_RECEIPT_VIOLATION``) below would SILENTLY
+    # return before emitting their blocking records — a landed mutation could then
+    # recompute as CONSISTENT with an empty finding sequence (sol's reproduced hole,
+    # which used a STRICT request). Refuse: a STRICT landed write may NEVER skip its
+    # blocking record because the sink was ``None`` (the finding ledger is effectively
+    # NON-OPTIONAL for a strict landed write). This is 0-delta in production, where a
+    # strict replay is always driven with a concrete process-findings ledger.
+    #
+    # The PERMISSIVE (quirks) apply path legitimately runs with no finding sink for
+    # observation-only / bench flows (those record via other channels and take no
+    # blocking authority record), so this guard is strict-scoped and does NOT change
+    # the permissive corpus/bench 0-delta.
+    if (
+        request.strict_profile is not None
+        and state.ir is not prev_state.ir
+        and sinks.findings_out is None
+    ):
+        raise LandedWriteMissingFindingSinkError(
+            f"op {rop.op_id!r} LANDED a tree mutation under a STRICT profile but no "
+            "finding ledger (ApplyResolvedOpSinks.findings_out) was wired; a strict "
+            "landed write must never be able to skip its blocking authority/firewall "
+            "record because the sink was absent (authority containment P2-S0-02)"
+        )
+
     # === Stage 2: the POST-WRITE AUDIT of the already-landed write. =======
     # From here ``state`` was re-bound to apply_op's (possibly mutated) result — the
     # write has LANDED. Everything below AUDITS that landed write (receipt
@@ -742,20 +770,34 @@ def _gate_execution_authorization_at_op(
 ) -> None:
     """EV-05/FW-01: closure that every state-mutating op resolves an ExecutionAuthorization.
 
-    AUTHORITY CONTAINMENT (S0-01). A per-op authorization is accepted as replay
-    authority ONLY when it is EXPLICITLY ``replay_authorized``. No op's identity /
-    status / ``op_id`` is authorization: ``_resolve_op_execution_authorization``
+    AUTHORITY CONTAINMENT (P2-S0-01). This gate has NO ACCEPTING BRANCH. No
+    promotion-boundary replay verifier exists yet, so there is no promotion PROOF to
+    validate and NO op can be authorized today. ``_resolve_op_execution_authorization``
     returns a verifier-absent NEUTRAL authorization (``replay_authorized=False``) for
-    EVERY op, so — until the future promotion boundary exists — this closure is never
-    met and every state-mutating op strict-blocks below. A non-empty
-    ``authorization_rule_id`` is NOT accepted (that was the op_id->authority leak).
+    EVERY op; the defensive shape-guard below documents the MINIMUM carrier contract a
+    FUTURE promotion boundary must satisfy (exact carrier type AND literal
+    ``replay_authorized is True``) but deliberately does NOT authorize — a
+    truthy/int(``1``)/subclass/virtual-attr carrier fails the exact-type + ``is True``
+    guard, and even a well-formed exact-True carrier still falls through to the
+    unconditional strict-block because the (absent) proof cannot be validated. So
+    EVERY strict state-mutating op strict-blocks below; no op's identity / status /
+    ``op_id`` / a truthy surrogate is ever accepted as authority.
     """
     authorization = _resolve_op_execution_authorization(rop)
-    if authorization is not None and authorization.replay_authorized:
-        # Reachable ONLY once an explicit promotion boundary mints a replay-authorized
-        # authorization (no such path exists today). EV-06: such an authorization, if
-        # it CITES an evidence policy id, must cite a known/pinned policy; a forged
-        # cited unknown policy BLOCKS.
+    # Defensive future-boundary carrier shape-guard: EXACT carrier type AND literal
+    # ``replay_authorized is True``. This is NOT an accepting branch — it never
+    # returns/authorizes; it only documents the future contract and runs the EV-06
+    # cited-policy check for defense-in-depth, then falls through to the block.
+    future_boundary_carrier_shape_ok = (
+        type(authorization) is ExecutionAuthorization
+        and authorization.replay_authorized is True
+    )
+    if future_boundary_carrier_shape_ok:
+        # Reachable ONLY once a producer mints an exact replay-authorized carrier
+        # (no such path exists today). A FUTURE promotion boundary will, HERE,
+        # validate the promotion proof and only THEN accept. Until that boundary is
+        # designed there is no proof to validate: run the EV-06 cited-policy check
+        # (future defense-in-depth) and FALL THROUGH to the block — NEVER accept.
         gate_unknown_attestation_policy(
             authorization=authorization,
             known_policy_ids=_APPLY_OP_KNOWN_ATTESTATION_POLICY_IDS,
@@ -764,8 +806,11 @@ def _gate_execution_authorization_at_op(
             op_id=rop.op_id or "",
             findings_out=findings_out,
         )
-        # The op resolved an EXPLICITLY replay-authorized authorization; closure met.
-        return
+        logger.debug(
+            "apply-path op %r presented an exact replay_authorized carrier but no "
+            "promotion-boundary proof validator exists; NOT accepting.",
+            rop.op_id or "",
+        )
     if not is_strict:
         return
     findings_out.append(
@@ -777,17 +822,20 @@ def _gate_execution_authorization_at_op(
             source_statute=source_statute,
             detail={
                 "message": (
-                    "A state-mutating op landed without an EXPLICITLY replay-authorized "
-                    "ExecutionAuthorization; its identity/op_id/status is NOT authority "
-                    "(the required promotion-boundary replay verifier is absent)."
+                    "A state-mutating op landed without a validated promotion-boundary "
+                    "replay proof; its identity/op_id/status and any truthy/non-exact "
+                    "authorization carrier are NOT authority (the required "
+                    "promotion-boundary replay verifier is absent — no accepting "
+                    "branch exists at this gate)."
                 ),
                 "op_id": rop.op_id or "",
                 "authorization_status": (
                     authorization.authorization_status if authorization is not None else ""
                 ),
-                "replay_authorized": (
-                    bool(authorization.replay_authorized) if authorization is not None else False
-                ),
+                # HONEST: True only for an exact-type carrier with literal
+                # ``replay_authorized is True`` — never for a truthy/int/subclass
+                # surrogate — and even then the op is NOT accepted (no proof).
+                "replay_authorized_carrier_shape_ok": future_boundary_carrier_shape_ok,
                 "required_proofs": list(_APPLY_OP_AUTHORIZATION_REQUIRED_PROOFS),
             },
         )
@@ -899,6 +947,19 @@ def _resolve_op_execution_authorization(
             "landed_write_existence_as_execution_authorization",
         ),
     )
+
+
+class LandedWriteMissingFindingSinkError(AssertionError):
+    """A landed tree mutation was audited with no finding ledger wired (S0-02).
+
+    Authority containment: the finding ledger is the channel through which the
+    per-op authority suite emits ``EVID.REPLAY_AUTHORIZATION_PROOF_REQUIRED`` and
+    the landed-non-APPLIED firewall emits its blocking ``WRITE_RECEIPT_VIOLATION``.
+    If a write LANDED but that ledger is absent, those blocking records would be
+    silently skipped and the landed mutation could recompute CONSISTENT. This is
+    the fail-loud that makes the finding ledger effectively NON-OPTIONAL for a
+    landed write at the apply waist.
+    """
 
 
 class WriteReceiptTotalityError(AssertionError):

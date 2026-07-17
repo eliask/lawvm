@@ -36,6 +36,7 @@ that no strict-publication path consumes it.
 from __future__ import annotations
 
 import logging
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Optional, Sequence
 
@@ -83,11 +84,19 @@ class ApplyOutcomeConsistency:
         no writes — read together with ``write_observed``.
       * ``no_blocking_apply_finding`` — no apply-boundary touch-outside-target
         blocking finding fired.
+      * ``all_landed_writes_applied`` — every LANDED write's per-op disposition was
+        ``APPLIED`` (P2-S0-02). This is a STRUCTURAL disposition conjunct consumed
+        DIRECTLY from the per-op landed-write dispositions — NOT re-derived from a
+        blocking finding. A landed non-APPLIED write (e.g. APPLY_FAILED) makes the
+        whole replay NOT ``CONSISTENT`` from the disposition ALONE, even when the
+        finding sequence is empty. Vacuously ``True`` when no landed non-APPLIED
+        disposition was carried.
     """
 
     write_observed: bool
     boundaries_respected: bool
     no_blocking_apply_finding: bool
+    all_landed_writes_applied: bool = True
 
     # Authority containment: consistency evidence NEVER authorizes a mutation.
     authorizes_mutation = False
@@ -103,6 +112,7 @@ class ApplyOutcomeConsistency:
             "write_observed",
             "boundaries_respected",
             "no_blocking_apply_finding",
+            "all_landed_writes_applied",
         ):
             value = getattr(self, field_name)
             if type(value) is not bool:
@@ -116,7 +126,11 @@ class ApplyOutcomeConsistency:
         """`NO_WRITE_OBSERVED` | `CONSISTENT` | `INCONSISTENT` (evidence only)."""
         if not self.write_observed:
             return CONSISTENCY_STATUS_NO_WRITE_OBSERVED
-        if self.boundaries_respected and self.no_blocking_apply_finding:
+        if (
+            self.boundaries_respected
+            and self.no_blocking_apply_finding
+            and self.all_landed_writes_applied
+        ):
             return CONSISTENCY_STATUS_CONSISTENT
         return CONSISTENCY_STATUS_INCONSISTENT
 
@@ -137,6 +151,7 @@ class ApplyOutcomeConsistency:
             "write_observed": bool(self.write_observed),
             "boundaries_respected": bool(self.boundaries_respected),
             "no_blocking_apply_finding": bool(self.no_blocking_apply_finding),
+            "all_landed_writes_applied": bool(self.all_landed_writes_applied),
             "authorizes_mutation": False,
         }
 
@@ -290,10 +305,45 @@ def _apply_authority_relevant_findings(
     return tuple(relevant)
 
 
+def landed_non_applied_write_dispositions(
+    findings: "Sequence[Finding]",
+) -> tuple[str, ...]:
+    """Per-landed-write dispositions that were NOT ``APPLIED``, read off the ledger.
+
+    P2-S0-02 disposition channel. For every landed write whose disposition is not
+    ``APPLIED``, the apply boundary emits a ``WRITE_RECEIPT_VIOLATION`` firewall
+    finding carrying a ``disposition`` detail key
+    (:func:`apply_resolved_op._emit_landed_non_applied_write_finding`). Because a
+    landed write can NO LONGER skip that record — the finding sink is fail-loud
+    MANDATORY at the apply waist when a write lands (see
+    ``apply_resolved_op._apply_required_resolved_op``) — these findings are the
+    reliable per-landed-write disposition witness the aggregate consumes to make a
+    landed non-APPLIED write STRUCTURALLY NOT CONSISTENT.
+
+    The undeclared-touch firewall reuses the SAME finding code but carries NO
+    ``disposition`` detail key (its landed op is ``APPLIED``), so it is excluded
+    here — this reads dispositions, not boundary violations. Both certificate-side
+    and replay-side aggregate call sites derive from the same post-filter finding
+    ledger, so the re-derivation and the carried evidence stay byte-identical.
+    """
+    dispositions: list[str] = []
+    for finding in findings:
+        if finding.kind != APPLY_BOUNDARY_VIOLATION_FINDING_CODE:
+            continue
+        detail = finding.detail
+        if not isinstance(detail, Mapping) or "disposition" not in detail:
+            continue
+        disposition = str(detail.get("disposition") or "")
+        if disposition and disposition != "APPLIED":
+            dispositions.append(disposition)
+    return tuple(dispositions)
+
+
 def assess_apply_outcome_consistency(
     *,
     write_receipts: Sequence["WriteReceipt"],
     findings: Sequence["Finding"],
+    landed_write_dispositions: Sequence[str] = (),
 ) -> ApplyOutcomeConsistency:
     """Assess the per-replay apply-outcome CONSISTENCY over every LANDED write.
 
@@ -305,6 +355,14 @@ def assess_apply_outcome_consistency(
         when False);
       * ``no_blocking_apply_finding`` = no apply-boundary touch-outside-target
         violation finding was emitted.
+      * ``all_landed_writes_applied`` = every entry of ``landed_write_dispositions``
+        is ``APPLIED`` (P2-S0-02). This conjunct is STRUCTURAL: a landed non-APPLIED
+        disposition (e.g. ``APPLY_FAILED``) forces NOT ``CONSISTENT`` from the
+        disposition ALONE — independent of the finding sequence, so a landed
+        APPLY_FAILED with a clean receipt and EMPTY findings is still NOT CONSISTENT.
+        The production call sites pass
+        :func:`landed_non_applied_write_dispositions` over the same ledger; the
+        default empty tuple is vacuously all-applied.
 
     THE EMPTY-WRITE CASE (§1.5). Zero landed writes → ``write_observed=False`` →
     ``NO_WRITE_OBSERVED``, which is NOT ``consistent``. The old aggregate treated
@@ -333,10 +391,18 @@ def assess_apply_outcome_consistency(
         finding.kind == APPLY_BOUNDARY_VIOLATION_FINDING_CODE
         for finding in consistency_relevant
     )
+    # P2-S0-02 structural disposition conjunct: EVERY landed write must have been
+    # APPLIED. A landed non-APPLIED disposition forces NOT CONSISTENT directly from
+    # the disposition input, NOT via a blocking finding — so a landed APPLY_FAILED
+    # is structurally inconsistent even with an empty finding sequence.
+    all_landed_writes_applied = all(
+        str(disposition) == "APPLIED" for disposition in landed_write_dispositions
+    )
     return ApplyOutcomeConsistency(
         write_observed=write_observed,
         boundaries_respected=boundaries_respected,
         no_blocking_apply_finding=no_blocking_apply_finding,
+        all_landed_writes_applied=all_landed_writes_applied,
     )
 
 
@@ -344,6 +410,7 @@ def assess_apply_outcome_consistency_or_none(
     *,
     write_receipts: Optional[Sequence["WriteReceipt"]],
     findings: Optional[Sequence["Finding"]],
+    landed_write_dispositions: Sequence[str] = (),
 ) -> Optional[ApplyOutcomeConsistency]:
     """Assess, or ``None`` when no apply pass ran.
 
@@ -354,5 +421,7 @@ def assess_apply_outcome_consistency_or_none(
     if write_receipts is None or findings is None:
         return None
     return assess_apply_outcome_consistency(
-        write_receipts=write_receipts, findings=findings
+        write_receipts=write_receipts,
+        findings=findings,
+        landed_write_dispositions=landed_write_dispositions,
     )
