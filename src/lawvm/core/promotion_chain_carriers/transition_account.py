@@ -1,6 +1,14 @@
-"""Closed 15-leaf expected-transition-account SKELETON (sol permit design
-2026-07-16 §2.3/§3; readiness note ``subagent_tailchain_readiness_2026-07-17.md``
+"""Closed 15-leaf expected-transition-account UNVALIDATED DRAFT SKELETON (sol permit
+design 2026-07-16 §2.3/§3; readiness note ``subagent_tailchain_readiness_2026-07-17.md``
 Step B).
+
+⚠️ UNVALIDATED DRAFT — DO NOT CONSUME AS A CHECKED ACCOUNT. sol wave-review 2026-07-17b
+ ruled the ten cross-category
+invariants are DEFERRED here, so this builder does NOT prove the account is a total expected
+account. It therefore emits the DRAFT schema ``lawvm.expected_transition_account_draft.v0``
+(NOT the real ``lawvm.expected_transition_account.v1``) so dry-run v2 / permit v2 / VERIFIER_V0
+structurally cannot bind it. The FULL validating builder (runs all ten checks; returns no
+account on failure) is the next serial step and will own the real v1 schema.
 
 ``ExpectedTransitionAccount`` is the closed total account a later four-root
 ``ExecutionPermit`` v2 binds: it commits before/after state, every closed
@@ -96,16 +104,21 @@ from .types import ProofCheckStatus, PromotionResidual
 # ``hashing.py`` so the eventual hoist is a pure move.
 # ---------------------------------------------------------------------------
 
-#: Public schema — per sol §0's schema table, ``lawvm.expected_transition_account.v1``.
-#: The nested nested records below are NOT independently schematized; they are
-#: closed projections owned and versioned by this one schema.
-SCHEMA_EXPECTED_TRANSITION_ACCOUNT = "lawvm.expected_transition_account.v1"
+#: Public schema — DRAFT. sol wave-review 2026-07-17b (TA-01..05) ruled that emitting
+#: the final ``lawvm.expected_transition_account.v1`` schema/root while the ten
+#: cross-category invariants are DEFERRED is a false-completeness/laundering surface: a
+#: consumer cannot distinguish a checked account from a checks-deferred one. Per sol's
+#: required closure, this SKELETON emits an explicitly-unvalidated DRAFT schema that can
+#: NEVER satisfy the permit contract. The FULL validating builder (which runs all ten
+#: checks and returns no account on failure) will own the real
+#: ``lawvm.expected_transition_account.v1``; dry-run v2 / permit v2 / VERIFIER_V0 must
+#: require that v1 schema and reject this draft.
+SCHEMA_EXPECTED_TRANSITION_ACCOUNT = "lawvm.expected_transition_account_draft.v0"
 
-#: The ``map_root`` domain for the account itself. Verbatim from sol §3's code
-#: block (``map_root("promotion_expected_transition_account.v1", …)``) —
-#: unlike sibling domains this one carries the version suffix by design,
-#: because sol pinned the literal domain string, not just the schema name.
-_DOMAIN_TRANSITION_ACCOUNT = "promotion_expected_transition_account.v1"
+#: The ``map_root`` domain for the DRAFT account. Distinct from the future validated
+#: ``promotion_expected_transition_account.v1`` domain so a draft root can never collide
+#: with (be mistaken for) a validated account root over the same leaf material.
+_DOMAIN_TRANSITION_ACCOUNT = "promotion_expected_transition_account_draft.v0"
 _DOMAIN_TRANSITION_ACCOUNT_META = "promotion_expected_transition_account.meta"
 _DOMAIN_TRANSITION_ACCOUNT_BEFORE_STATE = "promotion_expected_transition_account.before_state"
 _DOMAIN_TRANSITION_ACCOUNT_AFTER_STATE = "promotion_expected_transition_account.after_state"
