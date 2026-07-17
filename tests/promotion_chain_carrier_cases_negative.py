@@ -15,7 +15,13 @@ from lawvm.core.promotion_chain import (
     PromotionResidual,
     mint_execution_permit,
 )
-from tests.promotion_chain_carrier_cases_core import _hash, _promotion_fixture
+from lawvm.core.promotion_chain_carriers import SourceWitnessSet
+from tests.promotion_chain_carrier_cases_core import (
+    _FIRST_LINK_FINGERPRINT,
+    _hash,
+    _promotion_fixture,
+    _witness_record,
+)
 
 @pytest.mark.parametrize(
     "field_name",
@@ -64,6 +70,66 @@ def test_tampered_carrier_content_id_returns_typed_rejection() -> None:
     assert result.rejection is not None
     assert result.rejection.code is PermitMintRejectionCode.CARRIER_HASH_MISMATCH
     assert result.rejection.carrier == "candidate_claim"
+
+
+@pytest.mark.parametrize(
+    "id_field,carrier_name",
+    (
+        ("source_witness_set_id", "source_witness_set"),
+        ("candidate_set_id", "candidate_set"),
+    ),
+)
+def test_first_link_wrong_dossier_ref_returns_typed_rejection(
+    id_field: str, carrier_name: str
+) -> None:
+    # sol F1: a well-formed but wrong stored id for either first-link carrier must
+    # be caught by the mint identity recompute (dossier_id != live recompute).
+    *_, dossier = _promotion_fixture()
+    mismatched = replace(dossier, **{id_field: _hash("wrong-first-link-ref")})
+    result = mint_execution_permit(mismatched, issued_at="2026-07-16T09:00:00Z")
+    assert result.rejection is not None
+    assert result.rejection.code is PermitMintRejectionCode.CARRIER_HASH_MISMATCH
+    assert result.rejection.carrier == carrier_name
+
+
+@pytest.mark.parametrize(
+    "carrier_attr,id_attr,carrier_name",
+    (
+        ("source_witness_set", "source_witness_set_id", "source_witness_set"),
+        ("candidate_set", "candidate_set_hash", "candidate_set"),
+    ),
+)
+def test_first_link_tampered_content_id_returns_typed_rejection(
+    carrier_attr: str, id_attr: str, carrier_name: str
+) -> None:
+    # sol F1: tampering a first-link carrier's own stored id (post-construction) must
+    # be caught by the mint identity recompute (carried_id != live recompute).
+    *_, dossier = _promotion_fixture()
+    carrier = getattr(dossier, carrier_attr)
+    object.__setattr__(carrier, id_attr, _hash("tampered-first-link-id"))
+    result = mint_execution_permit(dossier, issued_at="2026-07-16T09:00:00Z")
+    assert result.rejection is not None
+    assert result.rejection.code is PermitMintRejectionCode.CARRIER_HASH_MISMATCH
+    assert result.rejection.carrier == carrier_name
+
+
+def test_first_link_preserved_reference_swap_returns_typed_rejection() -> None:
+    # sol F1 (the exact laundering scenario): swap the source_witness_set for a
+    # different-but-well-formed one while preserving the old dossier reference id.
+    # The mint identity recompute must reject (old dossier_id != alternate recompute).
+    *_, dossier = _promotion_fixture()
+    alternate = SourceWitnessSet(
+        records=(_witness_record(text="alternate witness §9"),),
+        source_policy_fingerprint=_FIRST_LINK_FINGERPRINT,
+    )
+    assert alternate.source_witness_set_id != dossier.source_witness_set_id
+    swapped = replace(dossier, source_witness_set=alternate)
+    # replace() preserves the old source_witness_set_id ref (declared, non-empty).
+    assert swapped.source_witness_set_id == dossier.source_witness_set_id
+    result = mint_execution_permit(swapped, issued_at="2026-07-16T09:00:00Z")
+    assert result.rejection is not None
+    assert result.rejection.code is PermitMintRejectionCode.CARRIER_HASH_MISMATCH
+    assert result.rejection.carrier == "source_witness_set"
 
 
 def test_open_blocking_residual_returns_typed_rejection() -> None:

@@ -71,18 +71,39 @@ def mint_execution_permit(
             PermitMintRejectionCode.MISSING_CARRIER,
             "promotion dossier is missing one or more required carriers",
             carrier=",".join(missing),
-            expected="candidate_claim,authorization_assessment,dry_run_transition_proof,adjudication_decision",
+            expected="source_witness_set,candidate_set,candidate_claim,authorization_assessment,dry_run_transition_proof,adjudication_decision",
             actual=",".join(dossier._present_carriers()),
         )
 
+    source_witness_set = dossier.source_witness_set
+    candidate_set = dossier.candidate_set
     claim = dossier.candidate_claim
     assessment = dossier.authorization_assessment
     proof = dossier.dry_run_transition_proof
     decision = dossier.adjudication_decision
-    if claim is None or assessment is None or proof is None or decision is None:
+    if (
+        source_witness_set is None
+        or candidate_set is None
+        or claim is None
+        or assessment is None
+        or proof is None
+        or decision is None
+    ):
         raise AssertionError("dossier missing-carrier check failed to narrow carriers")
 
     carrier_checks = (
+        (
+            "source_witness_set",
+            source_witness_set.source_witness_set_id,
+            source_witness_set.recompute_id(),
+            dossier.source_witness_set_id,
+        ),
+        (
+            "candidate_set",
+            candidate_set.candidate_set_hash,
+            candidate_set.recompute_hash(),
+            dossier.candidate_set_id,
+        ),
         (
             "candidate_claim",
             claim.candidate_claim_id,

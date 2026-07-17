@@ -435,7 +435,7 @@ def test_migration_account_record_leaf_hash_deterministic_and_tamper_evident() -
 
 def test_migration_account_record_rejects_non_migration_event() -> None:
     with pytest.raises(TypeError):
-        MigrationAccountRecord(event="not-an-event", source_witness_record_leaf_hash=_MEMBER_LEAF)
+        MigrationAccountRecord(event="not-an-event", source_witness_record_leaf_hash=_MEMBER_LEAF)  # ty: ignore[invalid-argument-type]
 
 
 # ------------------------------------------------------------ reused-carrier leaves
@@ -470,7 +470,7 @@ def test_finding_with_registered_kind_included() -> None:
 
     registered_code = next(iter(FINDING_REGISTRY))
     spec = FINDING_REGISTRY[registered_code]
-    finding = Finding(kind=registered_code, role=spec.role, stage="test", detail={})
+    finding = Finding(kind=registered_code, role=spec.role, stage="test", detail={})  # ty: ignore[invalid-argument-type]
     account = _account(findings=(finding,))
     assert account.expected_transition_account_root != _account().expected_transition_account_root
 
