@@ -341,6 +341,36 @@ def _node_address(op: AmendmentOp) -> tuple[list[tuple[str, str]], list[str]]:
     target region.
     """
     cols = op.target_cols
+    # P6-F4: distinguish a segment that is ABSENT (``None`` — fine) from one that is
+    # PRESENT-but-BLANK (a whitespace/empty/non-str label that yields no usable
+    # segment). Silently DROPPING a present-but-blank descendant/scope while keeping
+    # its ancestor WIDENS the malformed target to a less-specific address that then
+    # looks resolved (sol's ``(("section","5"),("item","   "))`` → ``(("section","5"),)``).
+    # Instead, ANY present-but-blank consumed segment — over the WHOLE path (focus +
+    # every enclosing scope + every descendant) — means there is NO usable node target
+    # region, so materiality stays unresolved (incomplete), never widened. This mirrors
+    # ``CandidateRecord``'s own strip-empty rejection, keeping "complete ⟹ projects".
+    for raw_segment in (
+        cols.target_part,
+        cols.target_chapter,
+        cols.target_section,
+        cols.target_item,
+        cols.target_subitem,
+    ):
+        if raw_segment is not None and _present_label(raw_segment) is None:
+            return [], []
+    # ``target_paragraph`` is consumed via ``str(...)`` and is normally an ``int``; a
+    # present paragraph that is not a genuine ``int`` or non-blank ``str`` is likewise a
+    # malformed, droppable segment (never ``str()``-dispatched on a lying value).
+    paragraph_raw = cols.target_paragraph
+    if paragraph_raw is not None:
+        if type(paragraph_raw) is int:
+            pass  # ``str(int)`` is always a usable non-blank label
+        elif type(paragraph_raw) is str:
+            if _present_label(paragraph_raw) is None:
+                return [], []
+        else:
+            return [], []
     kind = str(cols.target_unit_kind or "")
     focus_label = _present_label(cols.target_section)
     part_scope = _present_label(cols.target_part)
@@ -368,11 +398,10 @@ def _node_address(op: AmendmentOp) -> tuple[list[tuple[str, str]], list[str]]:
             address_pairs.append(("chapter", chapter_scope))
         if focus_label is not None:
             address_pairs.append(("section", focus_label))
-    # Descendant focus segments (momentti / kohta / alakohta) apply to any focus.
-    # A whitespace-only label is NOT a present segment (P5-F4): ``CandidateRecord``
-    # strips every address label and rejects an empty one (``hashing.py``), so a
-    # whitespace label admitted here would make a precursor materiality-complete yet
-    # raise ``ValueError`` in the projector — breaking "complete ⟹ projects".
+    # Descendant focus segments (momentti / kohta / alakohta) apply to any focus. Any
+    # present-but-blank segment already returned an empty region above (P6-F4), so a
+    # present column here is guaranteed to yield a usable label — a blank one can never
+    # be silently dropped-and-widened into a projectable ancestor-only record.
     if cols.target_paragraph is not None:
         paragraph_label = _present_label(str(cols.target_paragraph))
         if paragraph_label is not None:
@@ -383,6 +412,23 @@ def _node_address(op: AmendmentOp) -> tuple[list[tuple[str, str]], list[str]]:
         address_pairs.append(("subitem", subitem_label))
     region = [f"{pair_kind}:{value}" for pair_kind, value in address_pairs]
     return address_pairs, region
+
+
+def _norm_token_or_none(value: object) -> str | None:
+    """``_norm_num_token`` of an EXACT non-blank ``str``, else ``None`` (P6, total).
+
+    Total over adversarial DATA: a non-``str`` label/scope (a lying scalar), or one
+    that normalizes to empty/whitespace, is treated as ABSENT rather than dispatching
+    string ops on a lying value or crashing ``re.sub`` on a non-``str``. Used
+    symmetrically by both query-key derivations and the candidate/query binding so a
+    forged verdict field cannot slip past a ``==`` on a lying value.
+    """
+    if type(value) is not str:
+        return None
+    from lawvm.finland.helpers import _norm_num_token
+
+    normalized = _norm_num_token(value)
+    return normalized or None
 
 
 def _source_query_key_for_op(op: AmendmentOp) -> tuple[str, str, str | None, str | None]:
@@ -396,68 +442,81 @@ def _source_query_key_for_op(op: AmendmentOp) -> tuple[str, str, str | None, str
     ``target_chapter=None`` — reading ``target_chapter`` here was the P4-F2 defect),
     the unit kind is ``target_unit_kind``, and ``target_chapter`` / ``target_part``
     are the enclosing scope QUALIFIERS. Every token is normalized with
-    ``_norm_num_token``; a missing chapter/part is ``None``. Kept TOTAL and SYMMETRIC
-    with :func:`_source_query_key_for_verdict` (same spellings, same None-vs-missing).
+    ``_norm_token_or_none`` (total over adversarial data); a missing / blank / non-str
+    chapter/part is ``None``. Kept TOTAL and SYMMETRIC with
+    :func:`_source_query_key_for_verdict` (same spellings, same None-vs-missing).
     """
-    from lawvm.finland.helpers import _norm_num_token
-
     cols = op.target_cols
     return (
         str(cols.target_unit_kind or ""),
-        _norm_num_token(cols.target_section or ""),
-        _norm_num_token(cols.target_chapter) if cols.target_chapter else None,
-        _norm_num_token(cols.target_part) if cols.target_part else None,
+        _norm_token_or_none(cols.target_section) or "",
+        _norm_token_or_none(cols.target_chapter),
+        _norm_token_or_none(cols.target_part),
     )
 
 
 def _source_query_key_for_verdict(
     query: SourceBodyUnitQuery,
 ) -> tuple[str, str, str | None, str | None]:
-    """The normalized query key carried by a ``SourcePayloadLookupResult.query`` (F1)."""
-    from lawvm.finland.helpers import _norm_num_token
+    """The normalized query key carried by a ``SourcePayloadLookupResult.query`` (F1).
 
+    SYMMETRIC with :func:`_source_query_key_for_op` and total over adversarial data:
+    a non-``str`` / blank label or scope on the (already exact-typed
+    ``SourceBodyUnitQuery``) verdict query is normalized to ``None`` rather than
+    crashing or trusting a lying value.
+    """
     return (
         str(query.unit_kind or ""),
-        _norm_num_token(query.label or ""),
-        _norm_num_token(query.chapter) if query.chapter else None,
-        _norm_num_token(query.part) if query.part else None,
+        _norm_token_or_none(query.label) or "",
+        _norm_token_or_none(query.chapter),
+        _norm_token_or_none(query.part),
     )
 
 
 def _candidate_binds_query(candidate: ObservedBodyUnit, query: SourceBodyUnitQuery) -> bool:
-    """True iff ``candidate`` is a body unit consistent with ``query`` (P5-F1).
+    """True iff ``candidate`` is a body unit the real index could return for ``query``.
 
-    A ``unique`` body verdict must carry exactly the one candidate the query
-    resolves to; a candidate for a DIFFERENT unit (sol's ``section:999`` under a
-    section-5 query) must NOT be accepted. The unit IDENTITY is ``(kind, label)``:
-    both must match the query exactly (same ``_norm_num_token`` normalization). The
-    enclosing ``chapter`` / ``part`` scope is a looser qualifier — a source-body unit
-    is indexed under both its exact scope AND scope-relaxed keys
-    (``source_model`` inventory index), and a genuine unique lookup may carry a
-    candidate whose own scope columns are unset — so scope is checked only in the
-    safe direction: when BOTH the candidate and the query name a scope, they must
-    agree; an unset candidate scope is never treated as a conflict.
+    A body verdict's candidates all come from the same query-specific
+    ``lookup_body_unit`` call (``source_model.py`` 902-931, 1128-1156), so EVERY
+    candidate — under EVERY body-status — must bind the query (P5-F1 / P6-F1 / P6-F2).
+    The binding mirrors the source inventory index exactly (``source_model.py``
+    301-313): a unit is indexed under its ``(kind, label, own_chapter, own_part)`` and
+    the three scope-relaxed keys, so ``lookup_body_unit`` returns a unit for a query
+    key ONLY when
+
+    * ``kind`` and ``label`` match exactly (same ``_norm_num_token`` normalization), AND
+    * for EVERY scope the QUERY names (chapter / part), the candidate CARRIES that
+      scope AND it matches. A candidate MISSING a query-named scope FAILS — an
+      unscoped ``section:5`` cannot be the indexed result for a ``chapter:7/section:5``
+      query (P6-F1). Relaxation is legitimate ONLY in the opposite direction: an
+      UNSCOPED query (chapter/part ``None``) accepts a candidate that carries concrete
+      scopes.
+
+    Total over adversarial DATA (the candidate is an exact ``ObservedBodyUnit`` but its
+    scalar fields are unvalidated): a non-``str`` ``kind`` / ``label`` / scope is
+    treated as absent/non-matching, so a lying scalar can only make binding FAIL, never
+    spuriously succeed.
     """
-    from lawvm.finland.helpers import _norm_num_token
-
-    if str(candidate.kind or "") != str(query.unit_kind or ""):
+    # Unit IDENTITY (kind, label): both sides genuine non-blank strings that match.
+    if type(candidate.kind) is not str or type(query.unit_kind) is not str:
         return False
-    if _norm_num_token(str(candidate.label or "")) != _norm_num_token(str(query.label or "")):
+    if candidate.kind != query.unit_kind:
         return False
-    cand_chapter = _norm_num_token(candidate.chapter_label) if candidate.chapter_label else None
-    if (
-        query.chapter is not None
-        and cand_chapter is not None
-        and cand_chapter != _norm_num_token(query.chapter)
-    ):
+    cand_label = _norm_token_or_none(candidate.label)
+    query_label = _norm_token_or_none(query.label)
+    if cand_label is None or query_label is None or cand_label != query_label:
         return False
-    cand_part = _norm_num_token(candidate.part_label) if candidate.part_label else None
-    if (
-        query.part is not None
-        and cand_part is not None
-        and cand_part != _norm_num_token(query.part)
-    ):
-        return False
+    # For EVERY scope the QUERY names, the candidate MUST carry AND match it.
+    query_chapter = _norm_token_or_none(query.chapter)
+    if query_chapter is not None:
+        cand_chapter = _norm_token_or_none(candidate.chapter_label)
+        if cand_chapter is None or cand_chapter != query_chapter:
+            return False
+    query_part = _norm_token_or_none(query.part)
+    if query_part is not None:
+        cand_part = _norm_token_or_none(candidate.part_label)
+        if cand_part is None or cand_part != query_part:
+            return False
     return True
 
 
@@ -478,8 +537,11 @@ def _body_candidates_coherent(
       empty tuple SUBCLASS whose ``__len__`` lies about its size);
     * every element is an EXACT :class:`ObservedBodyUnit`;
     * ``body_lookup_status`` is one of the three producer-emittable verdicts, and its
-      cardinality is consistent: ``unique`` ⟺ exactly one candidate that BINDS the
-      query; ``missing`` ⟺ zero candidates; ``ambiguous`` ⟺ two or more.
+      cardinality is consistent AND its candidates are ALL query-bound: ``unique`` ⟺
+      exactly one candidate that BINDS the query; ``missing`` ⟺ zero candidates;
+      ``ambiguous`` ⟺ two or more candidates that EACH bind the query (P6-F2 — the
+      producer's ambiguous candidates all come from the same query key, so cardinality
+      alone is not enough; every candidate must bind).
 
     The ONLY thing that legitimately differs by basis (applied by the caller, not
     here) is whether body-uniqueness is REQUIRED for payload uniqueness.
@@ -492,12 +554,19 @@ def _body_candidates_coherent(
     if any(type(candidate) is not ObservedBodyUnit for candidate in candidates):
         return False
     status = payload_lookup.body_lookup_status
+    # Exact-type the caller-supplied status BEFORE comparing (P6-F3 sibling): a lying
+    # ``__eq__`` on a non-``str`` status must not relabel the cardinality/binding
+    # relation. A non-``str`` status is not a producer-emittable verdict.
+    if type(status) is not str:
+        return False
     if status == "unique":
         return len(candidates) == 1 and _candidate_binds_query(candidates[0], query)
     if status == "missing":
         return len(candidates) == 0
     if status == "ambiguous":
-        return len(candidates) >= 2
+        return len(candidates) >= 2 and all(
+            _candidate_binds_query(candidate, query) for candidate in candidates
+        )
     # Any other body_lookup_status is not a value the producer can emit.
     return False
 
@@ -555,13 +624,17 @@ def _resolved_payload(
     # Exact-type the verdict boundary: a duck-typed forgery cannot complete (F1).
     if type(payload_lookup) is not SourcePayloadLookupResult:
         return None
-    if payload_lookup.lookup_status != "unique":
+    # Exact-type the caller-supplied ``lookup_status`` BEFORE comparing (P6-F3 sibling):
+    # a lying ``__ne__`` on a non-``str`` status must not pass the ``!= "unique"`` gate.
+    if type(payload_lookup.lookup_status) is not str or payload_lookup.lookup_status != "unique":
         return None
     if payload_lookup.payload_ir is None:
         return None
     # Basis ALLOWLIST (P4-F1): only a basis a producer actually emits is source-owned.
+    # Exact-type before the set-membership test (P6-F3 sibling): a lying ``__hash__`` /
+    # ``__eq__`` on a non-``str`` basis must not spoof membership in the sanctioned set.
     basis = payload_lookup.payload_basis
-    if basis not in _SANCTIONED_PAYLOAD_BASES:
+    if type(basis) is not str or basis not in _SANCTIONED_PAYLOAD_BASES:
         return None
     # Exact-type the verdict's query BEFORE consuming it (the body-coherence and the
     # op-target binding both read it): a forged non-``SourceBodyUnitQuery`` query
@@ -678,16 +751,20 @@ def _source_is_enacted_authority(op: AmendmentOp) -> bool:
     authority layer (``authority_layer == "enacted"``). A proposal / draft /
     consultation / editorial / oracle op — or one with no ``lo.source`` at all — is
     NOT enacted, so its ``authority_regime`` materiality stays unresolved and it never
-    projects under a false ``fi_enacted`` regime. ``OperationSource.authority_layer``
-    is a plain equality compare, safe for any adversarial (non-``str`` / unknown)
-    value: anything other than the exact ``"enacted"`` literal is treated as not
-    enacted. The whitespace-branch enacted DEFAULT (``_source_branch_id``) is thus
+    projects under a false ``fi_enacted`` regime.
+
+    Adversarial-total (P6-F3): ``authority_layer`` is EXACT-TYPED as a genuine ``str``
+    BEFORE the equality, with the trusted ``ENACTED_AUTHORITY`` constant on the RIGHT
+    only AFTER the type guard. A non-``str`` ``LyingAuthority`` whose ``__eq__`` returns
+    true for ``"enacted"`` therefore never dispatches — it is not a ``str``, so it is
+    not enacted. The whitespace-branch enacted DEFAULT (``_source_branch_id``) is thus
     only ever applied to a source that is genuinely enacted.
     """
     source = op.lo.source if op.lo is not None else None
     if source is None:
         return False
-    return getattr(source, "authority_layer", None) == ENACTED_AUTHORITY
+    authority = getattr(source, "authority_layer", None)
+    return type(authority) is str and authority == ENACTED_AUTHORITY
 
 
 def unresolved_materiality_fields_for_op(
@@ -831,6 +908,17 @@ def _check_op_shape(op: AmendmentOp) -> None:
             raise _MalformedNodeReplaceOpError(
                 f"source.branch_id must be a str or None, got {type(branch_id).__name__}"
             )
+        # Authority/status fields drive the enacted-authority materiality gate
+        # (``_source_is_enacted_authority``). ``OperationSource`` does not type-check
+        # them, so a non-``str`` authority (e.g. an adversarial ``LyingAuthority``) is a
+        # MALFORMED op — excluded here rather than reaching the equality gate (P6-F3).
+        for authority_name in ("authority_layer", "legal_status"):
+            value = getattr(lo.source, authority_name, None)
+            if value is not None and type(value) is not str:
+                raise _MalformedNodeReplaceOpError(
+                    f"source.{authority_name} must be a str or None, "
+                    f"got {type(value).__name__}"
+                )
     for index, predicate in enumerate(lo.applicability):
         if type(predicate) is not ScopePredicate:
             raise _MalformedNodeReplaceOpError(
