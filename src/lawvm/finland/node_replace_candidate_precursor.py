@@ -99,6 +99,7 @@ from dataclasses import dataclass, field
 from datetime import date
 from typing import TYPE_CHECKING, Any
 
+from lawvm.core.branch_authority import ENACTED_AUTHORITY
 from lawvm.core.filter_result import FilterResult, RejectedItem
 from lawvm.core.ir import ScopePredicate
 from lawvm.core.promotion_chain_carriers.hashing import content_address
@@ -108,6 +109,7 @@ from lawvm.finland.ops import AmendmentOp, OpType
 
 if TYPE_CHECKING:
     from lawvm.core.promotion_chain_carriers.candidate_set import CandidateRecord
+    from lawvm.finland.body_pairing import ObservedBodyUnit
     from lawvm.finland.source_model import (
         SourceBodyUnitQuery,
         SourcePayloadLookupResult,
@@ -130,6 +132,12 @@ MATERIALITY_FIELD_TARGET_REGION = "target_region"
 # distinct same-unit occurrence cannot be proved, so a missing anchor keeps this
 # field unresolved (→ incomplete), never fabricates a span.
 MATERIALITY_FIELD_SOURCE_SPAN = "source_span"
+# This sidecar hard-codes ``authority_regime="fi_enacted"`` and the enacted default
+# branch (P5-F3): a precursor may only complete when the op's source PROVES enacted
+# authority (``authority_layer == "enacted"``). A proposal / draft / consultation /
+# editorial / oracle op — or one with no source — leaves this field unresolved, so a
+# genuinely non-enacted op is never projected under a false ``fi_enacted`` regime.
+MATERIALITY_FIELD_AUTHORITY_REGIME = "authority_regime"
 
 CLOSED_MATERIALITY_FIELDS: frozenset[str] = frozenset(
     {
@@ -139,6 +147,7 @@ CLOSED_MATERIALITY_FIELDS: frozenset[str] = frozenset(
         MATERIALITY_FIELD_PAYLOAD,
         MATERIALITY_FIELD_TARGET_REGION,
         MATERIALITY_FIELD_SOURCE_SPAN,
+        MATERIALITY_FIELD_AUTHORITY_REGIME,
     }
 )
 
@@ -300,6 +309,21 @@ def is_node_replace_family(op: AmendmentOp) -> bool:
     return True
 
 
+def _present_label(value: object) -> str | None:
+    """The label when it is a genuine non-whitespace ``str``, else ``None`` (P5-F4).
+
+    A target column read for an address segment clears materiality ONLY as a real
+    non-empty, non-whitespace string. ``target_cols`` does not runtime-validate its
+    columns, so a whitespace-only label would be truthy-present under a bare ``or ""``
+    test yet be rejected by ``CandidateRecord`` (which strips it and requires
+    non-empty) — the P5-F4 "complete but un-projectable" hole. Mirror the
+    ``_is_nonempty_str`` discipline for every emitted address label.
+    """
+    if type(value) is str and value.strip():
+        return value
+    return None
+
+
 def _node_address(op: AmendmentOp) -> tuple[list[tuple[str, str]], list[str]]:
     """Ordered node-level (address_pairs, region) for the op's target.
 
@@ -318,35 +342,45 @@ def _node_address(op: AmendmentOp) -> tuple[list[tuple[str, str]], list[str]]:
     """
     cols = op.target_cols
     kind = str(cols.target_unit_kind or "")
-    focus_label = cols.target_section or ""
+    focus_label = _present_label(cols.target_section)
+    part_scope = _present_label(cols.target_part)
+    chapter_scope = _present_label(cols.target_chapter)
+    item_label = _present_label(cols.target_item)
+    subitem_label = _present_label(cols.target_subitem)
     address_pairs: list[tuple[str, str]] = []
     if kind == "part":
         # A part is the focus; the redundant ``target_part`` column mirrors the
         # focus and collapses into it (codec W2), so emit only the part focus.
-        if focus_label:
+        if focus_label is not None:
             address_pairs.append(("part", focus_label))
     elif kind == "chapter":
         # Optional enclosing part scope; the chapter is the focus.
-        if cols.target_part:
-            address_pairs.append(("part", cols.target_part))
-        if focus_label:
+        if part_scope is not None:
+            address_pairs.append(("part", part_scope))
+        if focus_label is not None:
             address_pairs.append(("chapter", focus_label))
     else:
         # Section focus (any other / empty unit kind defaults to section, mirroring
         # the codec): enclosing part then chapter scope, then the section focus.
-        if cols.target_part:
-            address_pairs.append(("part", cols.target_part))
-        if cols.target_chapter:
-            address_pairs.append(("chapter", cols.target_chapter))
-        if focus_label:
+        if part_scope is not None:
+            address_pairs.append(("part", part_scope))
+        if chapter_scope is not None:
+            address_pairs.append(("chapter", chapter_scope))
+        if focus_label is not None:
             address_pairs.append(("section", focus_label))
     # Descendant focus segments (momentti / kohta / alakohta) apply to any focus.
+    # A whitespace-only label is NOT a present segment (P5-F4): ``CandidateRecord``
+    # strips every address label and rejects an empty one (``hashing.py``), so a
+    # whitespace label admitted here would make a precursor materiality-complete yet
+    # raise ``ValueError`` in the projector — breaking "complete ⟹ projects".
     if cols.target_paragraph is not None:
-        address_pairs.append(("paragraph", str(cols.target_paragraph)))
-    if cols.target_item:
-        address_pairs.append(("item", cols.target_item))
-    if cols.target_subitem:
-        address_pairs.append(("subitem", cols.target_subitem))
+        paragraph_label = _present_label(str(cols.target_paragraph))
+        if paragraph_label is not None:
+            address_pairs.append(("paragraph", paragraph_label))
+    if item_label is not None:
+        address_pairs.append(("item", item_label))
+    if subitem_label is not None:
+        address_pairs.append(("subitem", subitem_label))
     region = [f"{pair_kind}:{value}" for pair_kind, value in address_pairs]
     return address_pairs, region
 
@@ -388,6 +422,84 @@ def _source_query_key_for_verdict(
         _norm_num_token(query.chapter) if query.chapter else None,
         _norm_num_token(query.part) if query.part else None,
     )
+
+
+def _candidate_binds_query(candidate: ObservedBodyUnit, query: SourceBodyUnitQuery) -> bool:
+    """True iff ``candidate`` is a body unit consistent with ``query`` (P5-F1).
+
+    A ``unique`` body verdict must carry exactly the one candidate the query
+    resolves to; a candidate for a DIFFERENT unit (sol's ``section:999`` under a
+    section-5 query) must NOT be accepted. The unit IDENTITY is ``(kind, label)``:
+    both must match the query exactly (same ``_norm_num_token`` normalization). The
+    enclosing ``chapter`` / ``part`` scope is a looser qualifier — a source-body unit
+    is indexed under both its exact scope AND scope-relaxed keys
+    (``source_model`` inventory index), and a genuine unique lookup may carry a
+    candidate whose own scope columns are unset — so scope is checked only in the
+    safe direction: when BOTH the candidate and the query name a scope, they must
+    agree; an unset candidate scope is never treated as a conflict.
+    """
+    from lawvm.finland.helpers import _norm_num_token
+
+    if str(candidate.kind or "") != str(query.unit_kind or ""):
+        return False
+    if _norm_num_token(str(candidate.label or "")) != _norm_num_token(str(query.label or "")):
+        return False
+    cand_chapter = _norm_num_token(candidate.chapter_label) if candidate.chapter_label else None
+    if (
+        query.chapter is not None
+        and cand_chapter is not None
+        and cand_chapter != _norm_num_token(query.chapter)
+    ):
+        return False
+    cand_part = _norm_num_token(candidate.part_label) if candidate.part_label else None
+    if (
+        query.part is not None
+        and cand_part is not None
+        and cand_part != _norm_num_token(query.part)
+    ):
+        return False
+    return True
+
+
+def _body_candidates_coherent(
+    payload_lookup: SourcePayloadLookupResult,
+    query: SourceBodyUnitQuery,
+) -> bool:
+    """UNCONDITIONAL body status↔candidate coherence, over BOTH bases (P5-F1/P5-F2).
+
+    Both producers carry ``body_candidates = body_lookup.candidates`` and
+    ``body_lookup_status = body_lookup.lookup_status`` (``source_model`` 1082-1114,
+    1128-1156), so the cardinality/binding relation the ``lookup_body_unit`` producer
+    can emit (``source_model`` 917-931) must hold WHATEVER the basis — a
+    ``coverage_payload_ref`` verdict does not get to skip it (the P5-F2 hole was
+    that all body checks were conditional on ``basis == "body_inventory"``):
+
+    * ``body_candidates`` is an EXACT ``tuple`` (``type(...) is tuple`` rejects an
+      empty tuple SUBCLASS whose ``__len__`` lies about its size);
+    * every element is an EXACT :class:`ObservedBodyUnit`;
+    * ``body_lookup_status`` is one of the three producer-emittable verdicts, and its
+      cardinality is consistent: ``unique`` ⟺ exactly one candidate that BINDS the
+      query; ``missing`` ⟺ zero candidates; ``ambiguous`` ⟺ two or more.
+
+    The ONLY thing that legitimately differs by basis (applied by the caller, not
+    here) is whether body-uniqueness is REQUIRED for payload uniqueness.
+    """
+    from lawvm.finland.body_pairing import ObservedBodyUnit
+
+    candidates = payload_lookup.body_candidates
+    if type(candidates) is not tuple:
+        return False
+    if any(type(candidate) is not ObservedBodyUnit for candidate in candidates):
+        return False
+    status = payload_lookup.body_lookup_status
+    if status == "unique":
+        return len(candidates) == 1 and _candidate_binds_query(candidates[0], query)
+    if status == "missing":
+        return len(candidates) == 0
+    if status == "ambiguous":
+        return len(candidates) >= 2
+    # Any other body_lookup_status is not a value the producer can emit.
+    return False
 
 
 def _resolved_payload(
@@ -451,24 +563,26 @@ def _resolved_payload(
     basis = payload_lookup.payload_basis
     if basis not in _SANCTIONED_PAYLOAD_BASES:
         return None
-    # Basis-CONDITIONAL internal coherence (P4-F1): a ``body_inventory`` payload is
-    # unique only when the underlying body lookup found exactly one candidate. A
-    # ``body_inventory`` verdict whose body lookup is missing/ambiguous (or whose
-    # candidate tuple is not exactly one) is internally impossible and must NOT
-    # complete. ``coverage_payload_ref`` is the sanctioned exception and needs no
-    # body-lookup uniqueness. ``isinstance(tuple)`` guard keeps a forged non-tuple
-    # ``body_candidates`` from aborting rather than a raw ``len`` error.
-    if basis == "body_inventory":
-        if payload_lookup.body_lookup_status != "unique":
-            return None
-        if not isinstance(payload_lookup.body_candidates, tuple):
-            return None
-        if len(payload_lookup.body_candidates) != 1:
-            return None
-    # Bind the verdict to this op's target: a unique verdict whose query addresses a
-    # different unit must NOT be consumed as this op's payload (F1).
+    # Exact-type the verdict's query BEFORE consuming it (the body-coherence and the
+    # op-target binding both read it): a forged non-``SourceBodyUnitQuery`` query
+    # cannot bind (F1).
     if type(payload_lookup.query) is not SourceBodyUnitQuery:
         return None
+    # UNCONDITIONAL body status↔candidate coherence over BOTH bases (P5-F1/P5-F2):
+    # whatever ``body_lookup_status`` claims, the ``body_candidates`` cardinality +
+    # query-binding must be consistent with what the ``lookup_body_unit`` producer
+    # can emit. This is NOT skipped for ``coverage_payload_ref`` (the P5-F2 hole).
+    if not _body_candidates_coherent(payload_lookup, payload_lookup.query):
+        return None
+    # Basis-CONDITIONAL requirement (the ONLY per-basis difference, P4-F1/P5-F2): a
+    # ``body_inventory`` payload is unique ONLY over a unique single-candidate body
+    # lookup, so it additionally REQUIRES ``body_lookup_status == "unique"``.
+    # ``coverage_payload_ref`` is the sanctioned case where the payload may be unique
+    # even though the ordinary body lookup is not, so it imposes no extra requirement.
+    if basis == "body_inventory" and payload_lookup.body_lookup_status != "unique":
+        return None
+    # Bind the verdict to this op's target: a unique verdict whose query addresses a
+    # different unit must NOT be consumed as this op's payload (F1).
     if _source_query_key_for_verdict(payload_lookup.query) != _source_query_key_for_op(op):
         return None
     if op.lo is None or op.lo.payload is None:
@@ -531,6 +645,15 @@ def _validated_source_dates(op: AmendmentOp) -> tuple[str, str, str] | None:
     from_date = effective_date or enacted_date
     if from_date is None:
         return None
+    # INTERVAL COHERENCE (P5-F5): the exclusive ``valid_to`` (source ``expires``)
+    # must not fall BEFORE ``valid_from``. ``EffectiveTimeScope`` does not order-check,
+    # so an inverted interval (``effective=2020-02-01`` / ``expires=2019-12-31``) would
+    # otherwise project ``valid_from > valid_to``. Mirror the kernel's rejection
+    # (``core/ir.py`` ``ProvisionVersion`` ``effective > expires``): an inverted
+    # interval is temporally INCOMPLETE. An equal boundary (zero-day exclusive window)
+    # is permitted, as in the kernel.
+    if expires_date is not None and from_date > expires_date:
+        return None
     valid_from = from_date.isoformat()
     valid_to = expires_date.isoformat() if expires_date is not None else ""
     recorded_at = enacted_date.isoformat() if enacted_date is not None else ""
@@ -545,6 +668,26 @@ def _is_nonempty_str(value: object) -> bool:
     bare ``!= ""`` test; require a genuine non-empty string instead.
     """
     return type(value) is str and value.strip() != ""
+
+
+def _source_is_enacted_authority(op: AmendmentOp) -> bool:
+    """True iff the op's source proves ENACTED authority (P5-F3).
+
+    The projected record hard-codes ``authority_regime="fi_enacted"`` and the enacted
+    default branch, so completeness must REQUIRE the source to be on the enacted
+    authority layer (``authority_layer == "enacted"``). A proposal / draft /
+    consultation / editorial / oracle op — or one with no ``lo.source`` at all — is
+    NOT enacted, so its ``authority_regime`` materiality stays unresolved and it never
+    projects under a false ``fi_enacted`` regime. ``OperationSource.authority_layer``
+    is a plain equality compare, safe for any adversarial (non-``str`` / unknown)
+    value: anything other than the exact ``"enacted"`` literal is treated as not
+    enacted. The whitespace-branch enacted DEFAULT (``_source_branch_id``) is thus
+    only ever applied to a source that is genuinely enacted.
+    """
+    source = op.lo.source if op.lo is not None else None
+    if source is None:
+        return False
+    return getattr(source, "authority_layer", None) == ENACTED_AUTHORITY
 
 
 def unresolved_materiality_fields_for_op(
@@ -566,9 +709,13 @@ def unresolved_materiality_fields_for_op(
     * ``payload`` — a UNIQUE typed payload-lookup verdict bound to this target and
       consistent with ``op.lo.payload`` (presence of a raw ``lo.payload`` is NOT
       enough, F1);
-    * ``target_region`` — a non-empty node-level target region;
+    * ``target_region`` — a non-empty node-level target region (every emitted address
+      label must be a genuine non-whitespace string, P5-F4);
     * ``source_span`` — a source anchor is present so the occurrence can be pinned
-      (F4).
+      (F4);
+    * ``authority_regime`` — the op's source is on the ENACTED authority layer, so the
+      hard-coded ``fi_enacted`` regime is truthful (a proposal/draft/etc. or
+      source-less op is NOT enacted, P5-F3).
     """
     unresolved: set[str] = set()
     if not _is_nonempty_str(op.source_statute):
@@ -584,6 +731,8 @@ def unresolved_materiality_fields_for_op(
         unresolved.add(MATERIALITY_FIELD_TARGET_REGION)
     if _source_span_for_op(op) is None:
         unresolved.add(MATERIALITY_FIELD_SOURCE_SPAN)
+    if not _source_is_enacted_authority(op):
+        unresolved.add(MATERIALITY_FIELD_AUTHORITY_REGIME)
     return frozenset(unresolved)
 
 
