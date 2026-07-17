@@ -1383,6 +1383,24 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         # Step 3.2b-ii (V2): FI action/intent/claim reconciliation kernel — pure,
         # fail-closed, off the one-writer waist (sol 3.2b-ii Option C). Hermetic.
         "test_fi_execution_subject_reconcile.py",
+        # Step 3.2b-ii (D1): FI relative candidate reconciliation — pure, evidence-only,
+        # off-waist; relative-uniqueness + record->claim conservation, never completeness
+        # (sol 3.2b-ii Ruling D / D2 contract). Hermetic.
+        "test_fi_relative_candidate_reconcile.py",
+        # Step 3.2b-ii (D2, ChatGPT-Pro-adjudicated rework): the human closed-label-account
+        # carrier — content-addressed account/attestation split, source_unit_id binding,
+        # per-entry span closure, target-work resolution (pro_review_d2_witness_2026-07-17).
+        # Hermetic, evidence-only, off-waist.
+        "test_fi_closed_label_account.py",
+        # Step 3.2b-ii (D2): the FiCandidatePopulationProof result carrier — C4 residual
+        # semantics (COMPLETE_RECOMPUTED drops the residual only once bound to a valid
+        # closed-label-account + attestation + totality corroboration). Hermetic.
+        "test_fi_candidate_population_proof.py",
+        # Step 3.2b-ii (D2): verify_candidate_population — runs D1 as a hard prerequisite,
+        # then the C1 completeness-upgrade conjuncts over the closed label account/
+        # attestation/source_unit_id binding; ALWAYS relative unless every conjunct holds.
+        # Hermetic, evidence-only, off-waist.
+        "test_fi_candidate_population_consumer.py",
         "test_lawvm_profile_cli.py",
         "test_proof_gate_summary.py",
         "test_fi_self_consistency.py",

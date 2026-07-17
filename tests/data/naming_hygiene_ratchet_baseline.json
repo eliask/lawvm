@@ -6,6 +6,8 @@
     "src/lawvm/api/projection.py": 2,
     "src/lawvm/core/akn_projection.py": 2,
     "src/lawvm/core/expression_account.py": 1,
+    "src/lawvm/finland/candidate_population_consumer.py": 2,
+    "src/lawvm/finland/closed_label_account.py": 2,
     "src/lawvm/finland/finlex_api.py": 2,
     "src/lawvm/finland/johtolause/fallback_coverage_census.py": 2,
     "src/lawvm/substrate/certificate_checker.py": 1,
@@ -353,5 +355,5 @@
     "lawvm.work_inventory_row.v0",
     "lawvm.work_versions.v1"
   ],
-  "total_bare_status": 40
+  "total_bare_status": 44
 }

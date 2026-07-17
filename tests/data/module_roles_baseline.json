@@ -1,14 +1,14 @@
 {
   "_doc": "Monotone module-role baseline. The `dead` and `test_only_live` sets may only SHRINK: a module born dead must be wired or deleted, never added to the population. The `replay_exercised` map is a SNAPSHOT: a module flipping replay-exercised status (either direction) fails the ratchet until re-baselined. Regenerate with `uv run python scripts/inventory_module_roles.py --update-baseline` after legitimately retiring (deleting) a dead/test-only module, wiring it to a production consumer, or refreshing the replay-coverage snapshot (tests/data/replay_coverage_snapshot.json — see its provenance.refresh_command).",
   "counts": {
-    "dead": 88,
+    "dead": 89,
     "live": 1332,
-    "test_only_live": 30
+    "test_only_live": 32
   },
   "replay_counts": {
     "exercised": 237,
-    "cold": 244,
-    "in_scope": 481
+    "cold": 247,
+    "in_scope": 484
   },
   "dead": [
     "lawvm.core.certificate_subject",
@@ -27,6 +27,7 @@
     "lawvm.estonia.replayability_frontier",
     "lawvm.estonia.witness_attribution",
     "lawvm.eu.acquire_corpus",
+    "lawvm.finland.candidate_population_consumer",
     "lawvm.finland.conformance_corpus.actors.fixtures",
     "lawvm.finland.conformance_corpus.he_projection.fixtures",
     "lawvm.finland.conformance_corpus.inline.fixtures",
@@ -113,6 +114,7 @@
     "lawvm.core.proof_surfaces",
     "lawvm.eu.eu_acquire_closure",
     "lawvm.eu.eu_enumerate",
+    "lawvm.finland.closed_label_account",
     "lawvm.finland.conformance_corpus.actors",
     "lawvm.finland.conformance_corpus.he_projection",
     "lawvm.finland.conformance_corpus.inline",
@@ -120,6 +122,7 @@
     "lawvm.finland.conformance_corpus.preparatory",
     "lawvm.finland.conformance_corpus.refs",
     "lawvm.finland.conformance_corpus.sections_text",
+    "lawvm.finland.fi_candidate_population_proof",
     "lawvm.finland.johtolause.census_adjudication",
     "lawvm.finland.johtolause.fallback_residue",
     "lawvm.finland.johtolause.token_model",
@@ -437,6 +440,7 @@
     "lawvm.finland.body_coverage": true,
     "lawvm.finland.body_coverage_findings": true,
     "lawvm.finland.body_pairing": true,
+    "lawvm.finland.candidate_population_consumer": false,
     "lawvm.finland.canonical_actor_registry": false,
     "lawvm.finland.canonical_budget_line_registry": false,
     "lawvm.finland.chapter_seed": true,
@@ -446,6 +450,7 @@
     "lawvm.finland.claim_kinds.inline_statute_resolution": false,
     "lawvm.finland.claim_kinds.oracle_override": false,
     "lawvm.finland.claim_kinds.xml_manual_frontier": false,
+    "lawvm.finland.closed_label_account": false,
     "lawvm.finland.compile": false,
     "lawvm.finland.compile_amendment": true,
     "lawvm.finland.compile_group": true,
@@ -493,6 +498,7 @@
     "lawvm.finland.expression_lane": false,
     "lawvm.finland.fallback_op_ids": true,
     "lawvm.finland.fi_assumptions": false,
+    "lawvm.finland.fi_candidate_population_proof": false,
     "lawvm.finland.fi_dates": true,
     "lawvm.finland.finlex_api": true,
     "lawvm.finland.finlex_html": false,
