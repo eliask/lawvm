@@ -211,7 +211,7 @@
     "lawvm.projection_payload.v0",
     "lawvm.projection_root.v0",
     "lawvm.projection_specs.v0",
-    "lawvm.promotion_dossier.v1",
+    "lawvm.promotion_dossier.v2",
     "lawvm.promotion_residual.v1",
     "lawvm.proof_surface_graph.v0",
     "lawvm.provenance.v1",

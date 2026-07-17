@@ -5,14 +5,17 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from .candidate import CandidateClaim
+from .candidate_set import CandidateSet
 from .evidence import AdjudicationDecision, AuthorizationAssessment, DryRunTransitionProof
 from .hashing import (
     JsonValue,
     SCHEMA_ADJUDICATION_DECISION,
     SCHEMA_AUTHORIZATION_ASSESSMENT,
     SCHEMA_CANDIDATE_CLAIM,
+    SCHEMA_CANDIDATE_SET,
     SCHEMA_DRY_RUN_TRANSITION_PROOF,
     SCHEMA_PROMOTION_DOSSIER,
+    SCHEMA_SOURCE_WITNESS_SET,
     _DOMAIN_PROMOTION_DOSSIER,
     _normalize_optional,
     _enum_values,
@@ -22,6 +25,7 @@ from .hashing import (
     _require_hash,
     content_address,
 )
+from .source_set import SourceWitnessSet
 from .types import (
     _DEFAULT_ALLOWED_ADJUDICATION_STATUSES,
     AdjudicationStatus,
@@ -46,10 +50,14 @@ class PromotionDossier:
     code_id: str
     authority_regime: str
     jurisdiction: str
+    source_witness_set: SourceWitnessSet | None = None
+    candidate_set: CandidateSet | None = None
     candidate_claim: CandidateClaim | None = None
     authorization_assessment: AuthorizationAssessment | None = None
     dry_run_transition_proof: DryRunTransitionProof | None = None
     adjudication_decision: AdjudicationDecision | None = None
+    source_witness_set_id: str = ""
+    candidate_set_id: str = ""
     candidate_claim_id: str = ""
     assessment_id: str = ""
     dry_run_proof_id: str = ""
@@ -88,6 +96,8 @@ class PromotionDossier:
             ),
         )
         typed_carriers = (
+            ("source_witness_set", self.source_witness_set, SourceWitnessSet),
+            ("candidate_set", self.candidate_set, CandidateSet),
             ("candidate_claim", self.candidate_claim, CandidateClaim),
             (
                 "authorization_assessment",
@@ -110,6 +120,20 @@ class PromotionDossier:
                 raise TypeError(f"{field_name} must be {carrier_type.__name__} or None")
 
         declared_refs = (
+            (
+                "source_witness_set_id",
+                self.source_witness_set_id,
+                self.source_witness_set.source_witness_set_id
+                if self.source_witness_set is not None
+                else "",
+            ),
+            (
+                "candidate_set_id",
+                self.candidate_set_id,
+                self.candidate_set.candidate_set_hash
+                if self.candidate_set is not None
+                else "",
+            ),
             (
                 "candidate_claim_id",
                 self.candidate_claim_id,
@@ -185,6 +209,8 @@ class PromotionDossier:
 
     def _present_carriers(self) -> tuple[str, ...]:
         pairs = (
+            ("source_witness_set", self.source_witness_set),
+            ("candidate_set", self.candidate_set),
             ("candidate_claim", self.candidate_claim),
             ("authorization_assessment", self.authorization_assessment),
             ("dry_run_transition_proof", self.dry_run_transition_proof),
@@ -194,6 +220,8 @@ class PromotionDossier:
 
     def missing_carriers(self) -> tuple[str, ...]:
         required = (
+            "source_witness_set",
+            "candidate_set",
             "candidate_claim",
             "authorization_assessment",
             "dry_run_transition_proof",
@@ -211,12 +239,16 @@ class PromotionDossier:
             "grants_execution_permit": False,
             "authorizes_mutation": False,
             "carrier_schemas": {
+                "source_witness_set": SCHEMA_SOURCE_WITNESS_SET,
+                "candidate_set": SCHEMA_CANDIDATE_SET,
                 "candidate_claim": SCHEMA_CANDIDATE_CLAIM,
                 "authorization_assessment": SCHEMA_AUTHORIZATION_ASSESSMENT,
                 "dry_run_transition_proof": SCHEMA_DRY_RUN_TRANSITION_PROOF,
                 "adjudication_decision": SCHEMA_ADJUDICATION_DECISION,
             },
             "carrier_ids": {
+                "source_witness_set_id": self.source_witness_set_id,
+                "candidate_set_id": self.candidate_set_id,
                 "candidate_claim_id": self.candidate_claim_id,
                 "assessment_id": self.assessment_id,
                 "dry_run_proof_id": self.dry_run_proof_id,
@@ -241,6 +273,8 @@ class PromotionDossier:
             ),
             "completeness": {
                 "required_carriers": [
+                    "source_witness_set",
+                    "candidate_set",
                     "candidate_claim",
                     "authorization_assessment",
                     "dry_run_transition_proof",

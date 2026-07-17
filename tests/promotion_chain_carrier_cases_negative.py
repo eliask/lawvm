@@ -20,6 +20,8 @@ from tests.promotion_chain_carrier_cases_core import _hash, _promotion_fixture
 @pytest.mark.parametrize(
     "field_name",
     (
+        "source_witness_set",
+        "candidate_set",
         "candidate_claim",
         "authorization_assessment",
         "dry_run_transition_proof",

@@ -7,6 +7,8 @@ from typing import Any, cast
 
 import pytest
 
+from lawvm.core.candidate_set_coverage import CandidateSetCoverage
+from lawvm.core.filter_result import FilterResult
 from lawvm.core.promotion_chain import (
     AdjudicationDecision,
     AdjudicationStatus,
@@ -33,9 +35,150 @@ from lawvm.core.promotion_chain import (
     is_content_hash,
     mint_execution_permit,
 )
+from lawvm.core.promotion_chain_carriers import (
+    CandidateRecord,
+    CandidateSet,
+    SourceWitnessRecord,
+    SourceWitnessSet,
+)
+from lawvm.core.source_lane import SourceLaneAttempt, SourceLaneSelectionEvidence
+from lawvm.substrate.source import (
+    Locator,
+    SourceLocatorRef,
+    SourceManifestation,
+    SourceRecord,
+    SourceRole,
+    SourceUnit,
+)
 
 def _hash(label: str) -> str:
     return canonical_json_hash({"fixture": label})
+
+
+_FIRST_LINK_FINGERPRINT = "sha256:" + "11" * 32
+
+
+# ---------------------------------------------------------------------------
+# First-link carrier fixture builders (kept local to this owned test module
+# rather than cross-imported from tests/test_promotion_first_link_carriers.py,
+# so this file's carrier-fixture set has one owner).
+# ---------------------------------------------------------------------------
+
+
+def _source_record(keeper: str = "keeper_a") -> SourceRecord:
+    return SourceRecord(
+        jurisdiction="fi",
+        keeper=keeper,
+        logical_kind="act_xml",
+        logical_key="fi:keeper_a:act_xml:301/2004",
+    )
+
+
+def _source_manifestation(record_id: str) -> SourceManifestation:
+    return SourceManifestation(
+        source_record_id=record_id,
+        raw_witness_hash="sha256:" + "ab" * 32,
+        media_type="application/xml",
+        fetched_at="2026-06-21T08:00:00Z",
+        locator=Locator(scheme="farchive", value="cas://blob", byte_count=48213),
+        availability="available_in_lawvm_cas",
+    )
+
+
+def _source_unit(
+    manifestation_id: str, record_id: str, *, text: str = "hello §1"
+) -> SourceUnit:
+    return SourceUnit(
+        manifestation_id=manifestation_id,
+        source_record_id=record_id,
+        work_id="fi:act:301/2004",
+        source_role=SourceRole.ENACTED,
+        extraction_profile="lawvm.extract.akn_xml.v0",
+        canonical_text=text,
+        source_locator=SourceLocatorRef(
+            jurisdiction="fi",
+            artifact_kind="akn_xml",
+            source_id="src-1",
+            quote_hash="sha256:" + "cd" * 32,
+            normalization_policy="lawvm.canon.source_normalization.v1",
+        ),
+    )
+
+
+def _source_lane() -> SourceLaneSelectionEvidence:
+    return SourceLaneSelectionEvidence(
+        rule_id="fi.source_lane.v0",
+        phase="source_acquisition",
+        reason="single act_xml lane available",
+        selected_lane="act_xml",
+        attempts=(
+            SourceLaneAttempt(
+                lane="act_xml",
+                locator="cas://blob",
+                lane_attempt_status="selected",
+            ),
+        ),
+        selected_locator="cas://blob",
+    )
+
+
+def _witness_record(*, text: str = "hello §1") -> SourceWitnessRecord:
+    record = _source_record()
+    manifestation = _source_manifestation(record.source_record_id)
+    unit = _source_unit(manifestation.manifestation_id, record.source_record_id, text=text)
+    return SourceWitnessRecord(
+        source_record=record,
+        source_unit=unit,
+        manifestation=manifestation,
+        lane_selection=_source_lane(),
+    )
+
+
+def _source_witness_set() -> SourceWitnessSet:
+    return SourceWitnessSet(
+        records=(_witness_record(),),
+        source_policy_fingerprint=_FIRST_LINK_FINGERPRINT,
+    )
+
+
+def _candidate_record(candidate_id: str = "candidate:fi:1") -> CandidateRecord:
+    return CandidateRecord(
+        candidate_id=candidate_id,
+        action_family="replace",
+        target_address=(("section", "1"),),
+        target_region=("section:1",),
+        payload_materiality_kind=PayloadMaterialityKind.PAYLOAD,
+        payload_materiality_commitment=_hash("payload"),
+        effective_time_scope=EffectiveTimeScope(valid_from="2026-01-01"),
+        extent_commitment=_hash("extent"),
+        branch_id="actual",
+        authority_regime="enacted",
+        jurisdiction="fi",
+    )
+
+
+def _candidate_set_coverage() -> CandidateSetCoverage:
+    return CandidateSetCoverage(
+        scope_id="section:1",
+        candidate_set_kind="operation_interpretation",
+        phase="candidate_construction",
+        rule_id="fi.candidate.v0",
+        reason="single interpretation",
+        completeness_status="complete",
+        candidate_count=1,
+        candidate_ids=("candidate:fi:1",),
+        next_promotion_allowed=True,
+    )
+
+
+def _candidate_set() -> CandidateSet:
+    return CandidateSet(
+        construction_family="fi.johtolause.v0",
+        scope_id="section:1",
+        candidates=FilterResult(accepted_items=(_candidate_record(),)),
+        coverage=_candidate_set_coverage(),
+        generator_fingerprint=_FIRST_LINK_FINGERPRINT,
+    )
 
 
 def _promotion_fixture():
@@ -43,9 +186,11 @@ def _promotion_fixture():
         dependency_id="source-ledger:fi:1",
         head_hash=_hash("dependency-head"),
     )
+    source_witness_set = _source_witness_set()
+    candidate_set = _candidate_set()
     claim = CandidateClaim(
-        source_witness_set_id=_hash("source-witness-set"),
-        candidate_set_hash=_hash("candidate-set"),
+        source_witness_set_id=source_witness_set.source_witness_set_id,
+        candidate_set_hash=candidate_set.candidate_set_hash,
         candidate_id="candidate:fi:1",
         action_family="replace",
         target_address=(("section", "1"),),
@@ -123,6 +268,8 @@ def _promotion_fixture():
         code_id="lawvm:test-revision",
         authority_regime=claim.authority_regime,
         jurisdiction=claim.jurisdiction,
+        source_witness_set=source_witness_set,
+        candidate_set=candidate_set,
         candidate_claim=claim,
         authorization_assessment=assessment,
         dry_run_transition_proof=proof,
@@ -229,7 +376,17 @@ def test_all_promotion_carriers_recompute_their_content_ids() -> None:
     _, claim, assessment, proof, decision, dossier = _promotion_fixture()
     result = _reject_valid_dossier()
     permit = _sample_execution_permit()
+    assert dossier.source_witness_set is not None
+    assert dossier.candidate_set is not None
     identities = (
+        (
+            dossier.source_witness_set.source_witness_set_id,
+            dossier.source_witness_set.recompute_id(),
+        ),
+        (
+            dossier.candidate_set.candidate_set_hash,
+            dossier.candidate_set.recompute_hash(),
+        ),
         (claim.candidate_claim_id, claim.recompute_id()),
         (assessment.assessment_id, assessment.recompute_id()),
         (proof.dry_run_proof_id, proof.recompute_id()),
@@ -302,6 +459,47 @@ def test_complete_dossier_is_rejected_verifier_absent() -> None:
     assert result.permit is None
     assert result.rejection is not None
     assert result.rejection.code is PermitMintRejectionCode.VERIFIER_ABSENT
+
+
+def test_dossier_v2_requires_six_carriers_for_completeness() -> None:
+    # Dossier v2 (sol permit design 2026-07-16 §4.3): source_witness_set and
+    # candidate_set join the four previously-required carriers as the first
+    # two links, in promotion order, of a SIX-carrier completeness set.
+    *_, dossier = _promotion_fixture()
+    assert dossier.missing_carriers() == ()
+    assert dossier._present_carriers() == (
+        "source_witness_set",
+        "candidate_set",
+        "candidate_claim",
+        "authorization_assessment",
+        "dry_run_transition_proof",
+        "adjudication_decision",
+    )
+    body = dossier.to_canonical_dict()
+    assert body["completeness"]["required_carriers"] == [
+        "source_witness_set",
+        "candidate_set",
+        "candidate_claim",
+        "authorization_assessment",
+        "dry_run_transition_proof",
+        "adjudication_decision",
+    ]
+    assert body["completeness"]["complete"] is True
+
+
+@pytest.mark.parametrize("field_name", ("source_witness_set", "candidate_set"))
+def test_dossier_missing_first_link_carrier_is_missing_and_rejects_mint(
+    field_name: str,
+) -> None:
+    *_, dossier = _promotion_fixture()
+    incomplete = replace(dossier, **{field_name: None, f"{field_name}_id": ""})
+    assert field_name in incomplete.missing_carriers()
+    result = mint_execution_permit(incomplete, issued_at="2026-07-16T09:00:00Z")
+    assert result.status is PermitMintStatus.REJECTED
+    assert result.permit is None
+    assert result.rejection is not None
+    assert result.rejection.code is PermitMintRejectionCode.MISSING_CARRIER
+    assert field_name in result.rejection.carrier
 
 
 def test_execution_permit_binds_dossier_and_proof_fields() -> None:
