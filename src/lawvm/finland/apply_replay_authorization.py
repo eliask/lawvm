@@ -92,6 +92,25 @@ class ApplyOutcomeConsistency:
     # Authority containment: consistency evidence NEVER authorizes a mutation.
     authorizes_mutation = False
 
+    def __post_init__(self) -> None:
+        # Exact-bool validation (S0-03 overridable-waist / presence-not-proof): each
+        # consistency axis MUST be a real ``bool``, never a truthy surrogate. A
+        # non-bool value (e.g. a lying object with ``__bool__``, an int, a string)
+        # would let a forged carrier smuggle a "consistent" verdict past the
+        # ``consistency_status`` conjuncts. Reject at construction so a malformed
+        # carrier can never be built and then trusted.
+        for field_name in (
+            "write_observed",
+            "boundaries_respected",
+            "no_blocking_apply_finding",
+        ):
+            value = getattr(self, field_name)
+            if type(value) is not bool:
+                raise ValueError(
+                    f"ApplyOutcomeConsistency.{field_name} must be an exact bool, "
+                    f"got {type(value).__name__}"
+                )
+
     @property
     def consistency_status(self) -> str:
         """`NO_WRITE_OBSERVED` | `CONSISTENT` | `INCONSISTENT` (evidence only)."""

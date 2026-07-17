@@ -716,31 +716,56 @@ def _verify_materialization_stage_clean(stage_account_rows: Sequence[Mapping[str
 def _fi_apply_outcome_consistency(bundle: Any) -> "ApplyOutcomeConsistency":
     """The per-replay apply-outcome CONSISTENCY evidence for this dossier.
 
-    READS the type-carried ``ReplayProducts.apply_outcome_consistency`` (WAIST #7),
-    which the replay assembly assessed via :func:`assess_apply_outcome_consistency`
-    over the landed write receipts + findings. The carrier is load-bearing: a clean
-    dossier's clean-claim stands on the evidence the producer carried, not a
-    cert-side re-derivation. AUTHORITY CONTAINMENT (S0): this is EVIDENCE, never
-    authority — a landed result can prove consistency but never mint replay
+    AUTHORITY CONTAINMENT (S0-03): RECOMPUTE, never trust the carrier by presence.
+    The cert-side clean claim stands on a re-derivation from the strict primitives
+    (``bundle.result.write_receipts`` + ``bundle.result.findings``) via
+    :func:`assess_apply_outcome_consistency` — NOT on the virtual ``.consistent`` /
+    ``.consistency_status`` of whatever object the producer carried. This is EVIDENCE,
+    never authority — a landed result can prove consistency but never mint replay
     authority for a strict consolidated-law artifact.
 
-    When the carrier is absent (a replay path that never set it — never the green
-    corpus default), FALL BACK to the re-assessment from ``bundle.result`` so the
-    writer still never trusts an un-set carrier. Both compute the IDENTICAL
-    evidence over the same receipts/findings (0-delta on a faithful replay).
+    When a carrier IS present it is only ADMITTED as agreeing evidence, never trusted
+    to win:
+
+      * it must be an EXACT ``ApplyOutcomeConsistency`` (a subclass that overrides
+        ``.consistent`` / ``.to_row`` is rejected — the overridable-waist forge); and
+      * its committed row MUST byte-equal the re-derivation over the same
+        receipts/findings.
+
+    On ANY disagreement (wrong type or mismatched row) the writer FAILS CLOSED
+    (``BundleSelfCheckError``): a forged/stale carrier can never bypass the
+    re-derivation, and it can never be committed. The RE-DERIVED evidence is always
+    the value returned (never the carried object), so the row/root the dossier
+    commits is the trustworthy recomputation. On a faithful replay the carrier and
+    the re-derivation are identical (0-delta).
     """
     from lawvm.finland.apply_replay_authorization import (
+        ApplyOutcomeConsistency,
         assess_apply_outcome_consistency,
     )
 
     result = bundle.result
-    carried = getattr(result.products, "apply_outcome_consistency", None)
-    if carried is not None:
-        return carried
-    return assess_apply_outcome_consistency(
+    rederived = assess_apply_outcome_consistency(
         write_receipts=result.write_receipts,
         findings=result.findings,
     )
+    carried = getattr(result.products, "apply_outcome_consistency", None)
+    if carried is not None:
+        if type(carried) is not ApplyOutcomeConsistency:
+            raise BundleSelfCheckError(
+                "carried apply-outcome consistency is not an exact "
+                f"ApplyOutcomeConsistency (got {type(carried).__name__}); a subclass "
+                "may override .consistent/.to_row and forge a clean claim — the "
+                "carrier is not trusted by presence (authority containment S0-03)"
+            )
+        if carried.to_row() != rederived.to_row():
+            raise BundleSelfCheckError(
+                "carried apply-outcome consistency disagrees with the re-derivation "
+                f"over the landed receipts/findings (carried={carried.to_row()}, "
+                f"rederived={rederived.to_row()}); a landed result's consistency "
+                "evidence is recomputed, never trusted by presence (S0-03)"
+            )
+    return rederived
 
 
 # ---------------------------------------------------------------------------
@@ -936,9 +961,38 @@ def _require_consistent_apply_outcome(consistency: "ApplyOutcomeConsistency") ->
 
     RED if the evidence is severed (would be ``NO_WRITE_OBSERVED``/``INCONSISTENT``
     and this guard fires) or if the gate is wired to ignore it.
+
+    AUTHORITY CONTAINMENT (S0-03): the object must be an EXACT
+    ``ApplyOutcomeConsistency`` (reject a lying subclass whose ``.consistent`` is
+    overridden), and the clean verdict is RECOMPUTED from the strict boolean
+    primitives, not read off the virtual ``.consistent`` property.
     """
+    from lawvm.finland.apply_replay_authorization import (
+        ApplyOutcomeConsistency,
+        CONSISTENCY_STATUS_CONSISTENT,
+    )
+
     _require(
-        consistency.consistent,
+        type(consistency) is ApplyOutcomeConsistency,
+        "apply-outcome consistency is not an exact ApplyOutcomeConsistency "
+        f"(got {type(consistency).__name__}); a subclass may override .consistent "
+        "and forge a clean claim (authority containment S0-03)",
+    )
+    # Recompute the clean verdict from the strict boolean fields; do not trust the
+    # virtual .consistent property. authorizes_mutation must be a hard False.
+    recomputed_consistent = (
+        consistency.write_observed is True
+        and consistency.boundaries_respected is True
+        and consistency.no_blocking_apply_finding is True
+    )
+    _require(
+        consistency.authorizes_mutation is False,
+        "apply-outcome consistency carries authorizes_mutation != False; "
+        "consistency evidence NEVER authorizes a mutation (authority containment S0)",
+    )
+    _require(
+        recomputed_consistent
+        and consistency.consistency_status == CONSISTENCY_STATUS_CONSISTENT,
         "apply outcome is not CONSISTENT "
         f"(consistency_status={consistency.consistency_status}); a clean "
         "certificate cannot be claimed — an inconsistent or zero-write replay "
@@ -954,10 +1008,18 @@ def _verify_apply_outcome_consistency_clean(
 
     The reader-side recompute of :func:`_require_consistent_apply_outcome` over the
     committed apply-outcome-consistency row. A clean certificate MUST carry exactly
-    one row whose ``consistency_status`` is ``CONSISTENT``. If the evidence was
-    severed before the dossier (dropped to ``NO_WRITE_OBSERVED``/``INCONSISTENT``),
-    the row is absent or non-consistent — a failure here, so the gate cannot
-    regress silently. Raises :class:`BundleSelfCheckError`.
+    one row that RECOMPUTES to ``CONSISTENT`` from ALL of its strict boolean fields.
+    If the evidence was severed before the dossier (dropped to
+    ``NO_WRITE_OBSERVED``/``INCONSISTENT``), the recompute fails here, so the gate
+    cannot regress silently. Raises :class:`BundleSelfCheckError`.
+
+    AUTHORITY CONTAINMENT (S0-03): the committed row is checked by RE-DERIVING
+    ``CONSISTENT`` from ``write_observed`` + ``boundaries_respected`` +
+    ``no_blocking_apply_finding`` (each an EXACT ``True``) with ``authorizes_mutation``
+    a hard ``False`` — not by trusting the author-written ``consistency_status``
+    string. Any authority field/value in the row (a ``replay_authorized`` key, or an
+    ``authorizes_mutation`` other than ``False``) is rejected, and the row's own
+    ``consistency_status`` must AGREE with the recomputation.
     """
     _require(
         len(consistency_rows) == 1,
@@ -966,11 +1028,39 @@ def _verify_apply_outcome_consistency_clean(
         "routed into the dossier",
     )
     row = consistency_rows[0]
+    # Reject any authority field/value in the committed row.
+    _require(
+        "replay_authorized" not in row,
+        "apply-outcome-consistency row carries a replay_authorized field; "
+        "consistency evidence is never authority (authority containment S0)",
+    )
+    _require(
+        row.get("authorizes_mutation") is False,
+        "apply-outcome-consistency row carries authorizes_mutation != False; "
+        "a landed result never mints replay/mutation authority (authority containment S0)",
+    )
+    # Recompute CONSISTENT from ALL strict boolean fields (each an EXACT True).
+    write_observed = row.get("write_observed")
+    boundaries_respected = row.get("boundaries_respected")
+    no_blocking_apply_finding = row.get("no_blocking_apply_finding")
+    _require(
+        all(
+            v is True
+            for v in (write_observed, boundaries_respected, no_blocking_apply_finding)
+        ),
+        "clean certificate carries an apply-outcome-consistency row that recomputes "
+        f"to NOT CONSISTENT (write_observed={write_observed!r}, "
+        f"boundaries_respected={boundaries_respected!r}, "
+        f"no_blocking_apply_finding={no_blocking_apply_finding!r}); an inconsistent "
+        "or zero-write replay cannot be certified clean (a landed result never mints "
+        "replay authority)",
+    )
+    # The author-written status string must AGREE with the recomputation.
     _require(
         row.get("consistency_status") == "CONSISTENT",
-        "clean certificate carries an apply-outcome-consistency row that is NOT "
-        "CONSISTENT; an inconsistent or zero-write replay cannot be certified "
-        "clean (a landed result never mints replay authority)",
+        "clean certificate carries an apply-outcome-consistency row whose "
+        "consistency_status is NOT CONSISTENT; an inconsistent or zero-write replay "
+        "cannot be certified clean (a landed result never mints replay authority)",
     )
 
 

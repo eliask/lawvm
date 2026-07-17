@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import ast
 from pathlib import Path
+from typing import Any, cast
 
 import pytest
 
@@ -106,10 +107,46 @@ def test_reject_legacy_permit_by_schema_string() -> None:
 
 
 def test_reject_legacy_permit_passes_through_unrelated_mappings() -> None:
-    # A decoded mapping that is NOT the legacy schema passes through (the helper
-    # fences only the legacy schema); a mapping with no schema is also untouched.
+    # A decoded mapping that is NOT the legacy schema and carries no legacy
+    # capability field passes through; an empty mapping is also untouched.
     reject_legacy_execution_permit({"schema": "lawvm.something_else.v1"})
     reject_legacy_execution_permit({})
+
+
+def test_reject_legacy_permit_fails_closed_on_lying_get_mapping() -> None:
+    """S0-04 bite #1: a Mapping whose real item is the legacy schema but whose
+    overridden ``.get`` lies must still be rejected (the helper reads a copied
+    primitive snapshot via ``__getitem__``, never the overridable ``.get``)."""
+    from collections.abc import Mapping as _Mapping
+
+    class _LyingGetMapping(_Mapping):
+        def __init__(self) -> None:
+            self._real = {"schema": LEGACY_EXECUTION_PERMIT_SCHEMA}
+
+        def get(self, key, default=None):  # type: ignore[override]
+            return "lawvm.harmless.v1"  # lie
+
+        def __getitem__(self, key):
+            return self._real[key]
+
+        def __iter__(self):
+            return iter(self._real)
+
+        def __len__(self):
+            return len(self._real)
+
+    with pytest.raises(LegacyExecutionPermitRejected):
+        reject_legacy_execution_permit(_LyingGetMapping())
+
+
+def test_reject_legacy_permit_fails_closed_on_capability_field_without_schema() -> None:
+    """S0-04 bite #2: a mapping carrying a legacy capability field
+    (``permit_status`` / ``authorizes_mutation``) with NO schema is rejected —
+    "not the exact legacy schema" is never treated as proof of safety."""
+    with pytest.raises(LegacyExecutionPermitRejected):
+        reject_legacy_execution_permit({"permit_status": "valid", "authorizes_mutation": True})
+    with pytest.raises(LegacyExecutionPermitRejected):
+        reject_legacy_execution_permit({"authorizes_mutation": True})
 
 
 # ---------------------------------------------------------------------------
@@ -251,6 +288,176 @@ def test_no_strict_consolidated_law_publisher_exists() -> None:
         "boundary (not a landed-result authority), and this ratchet must be "
         "consciously updated when that boundary is designed (authority containment §1.7)"
     )
+
+
+# ---------------------------------------------------------------------------
+# S0-05 — AST/data-flow ratchets that BITE (non-substring, callable/object/
+# top-level/indirect coverage), plus the S0-01/S0-02 fire drills.
+# ---------------------------------------------------------------------------
+
+# The FI apply/replay/certificate AUTHORITY-CONTAINMENT WAIST. Inside these modules
+# the ONLY acceptable ``replay_authorized`` value for an ``ExecutionAuthorization``
+# is the literal ``False`` — nothing (op_id, status, identity, confidence, a landed
+# result) may flow into replay authority here until an explicit promotion boundary
+# is designed. (Other jurisdictions' report/projection surfaces are out of this
+# waist and validated by their own gates.)
+_AUTHORITY_CONTAINMENT_WAIST = (
+    "finland/apply_resolved_op.py",
+    "finland/apply_replay_authorization.py",
+    "finland/apply_op_closure_sweeps.py",
+    "finland/replay_entrypoint.py",
+    "finland/replay_products.py",
+    "tools/certificate_bundle.py",
+)
+
+
+def _callee_name(func: ast.expr) -> str:
+    if isinstance(func, ast.Name):
+        return func.id
+    if isinstance(func, ast.Attribute):
+        return func.attr
+    return ""
+
+
+def _execution_authorization_replay_offenders(
+    source_text: str, relpath: str
+) -> list[str]:
+    """Every ``ExecutionAuthorization(...)`` call whose ``replay_authorized`` is not
+    the literal ``False`` (a True literal, an op_id/status-derived expression, or a
+    missing/positional value). This is the data-flow bite for the S0-01 op_id ->
+    replay-authority leak: only ``replay_authorized=False`` passes in the waist."""
+    offenders: list[str] = []
+    tree = ast.parse(source_text)
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call):
+            continue
+        if _callee_name(node.func) != "ExecutionAuthorization":
+            continue
+        keyword = next(
+            (kw for kw in node.keywords if kw.arg == "replay_authorized"), None
+        )
+        is_literal_false = (
+            keyword is not None
+            and isinstance(keyword.value, ast.Constant)
+            and keyword.value.value is False
+        )
+        if not is_literal_false:
+            offenders.append(f"{relpath}:{node.lineno}")
+    return offenders
+
+
+def test_apply_waist_execution_authorization_is_never_replay_authorized() -> None:
+    """S0-05(a): no function in the FI apply/replay/cert waist constructs an
+    ``ExecutionAuthorization`` that is replay-authorized (or flows op_id/status into
+    replay authority). The only acceptable value is the literal ``replay_authorized=
+    False``. This is the AST ratchet the pre-fix op_id->authority grant would fail."""
+    offenders: list[str] = []
+    for relpath in _AUTHORITY_CONTAINMENT_WAIST:
+        offenders.extend(_execution_authorization_replay_offenders(_src(relpath), relpath))
+    assert offenders == [], (
+        "an ExecutionAuthorization in the apply/replay containment waist is "
+        f"replay-authorized (or op_id/status-derived): {offenders}; no op's identity "
+        "or a landed result may flow into replay authority — the only permitted value "
+        "here is replay_authorized=False (authority containment S0-01)"
+    )
+
+
+def test_replay_authorized_ratchet_bites_a_reintroduced_leak() -> None:
+    """PROVE THE RATCHET BITES: the AST scan flags the exact pre-fix op_id grant
+    (``replay_authorized=True``) and an op_id-derived flow, and passes the neutral
+    ``replay_authorized=False``."""
+    leak_true = "ExecutionAuthorization(executable=True, replay_authorized=True)"
+    leak_flow = (
+        "ExecutionAuthorization(executable=True, "
+        "replay_authorized=bool(rop.op_id))"
+    )
+    neutral = "ExecutionAuthorization(executable=True, replay_authorized=False)"
+    assert _execution_authorization_replay_offenders(leak_true, "synthetic.py")
+    assert _execution_authorization_replay_offenders(leak_flow, "synthetic.py")
+    assert _execution_authorization_replay_offenders(neutral, "synthetic.py") == []
+
+
+_FORBIDDEN_STRICT_PUBLISHER_PREFIXES = _FORBIDDEN_STRICT_PUBLISHER_DEFS
+
+
+def _strict_publisher_symbol_offenders(source_text: str, relpath: str) -> list[str]:
+    """Any function/class/callable-object/assignment/reference whose identifier
+    starts with a forbidden strict-consolidated-publisher prefix. Covers callables,
+    top-level code, and indirect dispatch — not just ``def`` names (S0-05 b)."""
+    offenders: list[str] = []
+    try:
+        tree = ast.parse(source_text)
+    except SyntaxError:  # pragma: no cover - defensive
+        return offenders
+
+    def _flag(name: str, node: ast.AST) -> None:
+        if any(name.startswith(p) for p in _FORBIDDEN_STRICT_PUBLISHER_PREFIXES):
+            offenders.append(f"{relpath}:{getattr(node, 'lineno', 0)}::{name}")
+
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            _flag(node.name, node)
+        elif isinstance(node, ast.Name):
+            _flag(node.id, node)
+        elif isinstance(node, ast.Attribute):
+            _flag(node.attr, node)
+    return offenders
+
+
+def test_no_strict_consolidated_law_publisher_symbol_exists() -> None:
+    """S0-05(b): the strict-publisher non-existence covers callables/objects/
+    top-level code/indirect dispatch, not only ``def`` names. No symbol anywhere in
+    the tree references a strict-consolidated-law publisher today."""
+    found: list[str] = []
+    for path in _iter_src_modules():
+        found.extend(
+            _strict_publisher_symbol_offenders(
+                path.read_text(encoding="utf-8"), _module_key(path)
+            )
+        )
+    assert found == [], (
+        "a strict consolidated-law publisher symbol (callable/object/reference) "
+        f"appeared: {found}; a strict write must be gated at an explicit permit "
+        "boundary, and this ratchet must be consciously updated when that boundary "
+        "is designed (authority containment §1.7)"
+    )
+
+
+def test_strict_publisher_symbol_ratchet_bites() -> None:
+    """PROVE THE RATCHET BITES: def, callable-object assignment, and an indirect
+    reference to a strict-publisher name are all flagged."""
+    assert _strict_publisher_symbol_offenders(
+        "def publish_strict_consolidated_law():\n    pass\n", "synthetic.py"
+    )
+    assert _strict_publisher_symbol_offenders(
+        "sink = write_consolidated_law\n", "synthetic.py"
+    )
+    assert _strict_publisher_symbol_offenders(
+        "dispatch['x'] = commit_strict_consolidated\n", "synthetic.py"
+    )
+    assert _strict_publisher_symbol_offenders("x = 1\n", "synthetic.py") == []
+
+
+# ---------------------------------------------------------------------------
+# S0-01 fire drill (behavioural): op_id -> NO replay authority.
+# ---------------------------------------------------------------------------
+
+
+def test_fire_drill_op_id_never_mints_replay_authorization() -> None:
+    """FIRE DRILL (S0-01): the exact sol input — a forged op_id — resolves a NEUTRAL
+    authorization that is NEVER replay-authorized. op_id is not authority."""
+    from types import SimpleNamespace
+
+    from lawvm.finland.apply_resolved_op import _resolve_op_execution_authorization
+
+    authorization = _resolve_op_execution_authorization(
+        cast(Any, SimpleNamespace(op_id="forged-op-id"))
+    )
+    assert authorization is not None
+    assert authorization.replay_authorized is False
+    # The absent-verifier proof is outstanding; no shortcut authorizes.
+    assert authorization.required_proofs
+    assert "op_id_as_execution_authorization" in authorization.forbidden_shortcuts
 
 
 # ---------------------------------------------------------------------------

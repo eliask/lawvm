@@ -5,7 +5,7 @@ from collections import Counter
 import re
 from dataclasses import dataclass, replace as dc_replace
 from functools import lru_cache
-from typing import TYPE_CHECKING, Callable, Literal, Optional, Sequence, cast
+from typing import TYPE_CHECKING, Any, Callable, Literal, Optional, Sequence, cast
 
 from lawvm.core.effect_lifecycle import (
     EffectLifecycleEvent,
@@ -235,6 +235,25 @@ class ReplayProducts:
     # residual/finding single-channel; this carrier is the additive checkable
     # account.
     canonical_op_stage: Optional["StageResult[None]"] = None
+
+    def __setattr__(self, name: str, value: Any) -> None:
+        # AUTHORITY CONTAINMENT (S0-03): the apply-outcome consistency carrier is
+        # assigned AFTER construction (at ReplayResult assembly), so validate its
+        # EXACT type on every assignment — a subclass overriding ``.consistent`` /
+        # ``.to_row`` (the overridable-waist forge) must never be admitted onto the
+        # carrier. ``None`` (the un-set default) is allowed.
+        if name == "apply_outcome_consistency" and value is not None:
+            from lawvm.finland.apply_replay_authorization import (
+                ApplyOutcomeConsistency,
+            )
+
+            if type(value) is not ApplyOutcomeConsistency:
+                raise TypeError(
+                    "ReplayProducts.apply_outcome_consistency must be an exact "
+                    f"ApplyOutcomeConsistency (got {type(value).__name__}); a "
+                    "subclass may override .consistent/.to_row and forge a clean claim"
+                )
+        object.__setattr__(self, name, value)
 
     def __post_init__(self) -> None:
         temporal_events = tuple(self.temporal_events)

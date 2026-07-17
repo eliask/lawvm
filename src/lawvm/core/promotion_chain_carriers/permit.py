@@ -390,14 +390,23 @@ class LegacyExecutionPermitRejected(ValueError):
 def reject_legacy_execution_permit(
     candidate: LegacyExecutionPermitV1 | Mapping[str, object],
 ) -> None:
-    """Exact-type/-schema rejection helper for the future strict lane (§1.3).
+    """Fail-closed rejection helper for the future strict lane (§1.3, S0-04).
 
     Raises :class:`LegacyExecutionPermitRejected` when ``candidate`` is a
-    :class:`LegacyExecutionPermitV1` instance, or a decoded mapping carrying the
-    frozen legacy permit ``schema`` string. A strict consolidated-law path calls
-    this to guarantee it never consumes the legacy permit as authority. Anything
-    outside the legacy schema (including inputs of an unexpected shape) passes
-    through untouched — this helper only fences the legacy schema.
+    :class:`LegacyExecutionPermitV1` instance (or subclass), or a decoded mapping
+    that carries the frozen legacy permit ``schema`` string OR ANY recognized legacy
+    capability field (``permit_status`` / ``authorizes_mutation``). A strict
+    consolidated-law path calls this to guarantee it never consumes the legacy permit
+    as authority.
+
+    AUTHORITY CONTAINMENT (S0-04): the mapping arm reads a COPIED PRIMITIVE SNAPSHOT
+    (``dict(candidate)``) and does exact-key access on the snapshot, so an overridden
+    ``.get`` on a hostile ``Mapping`` cannot lie about what the object carries. The
+    policy is FAIL-CLOSED on the recognized legacy shape: "not the exact legacy
+    schema" is NEVER treated as proof of safety — a mapping carrying a legacy
+    capability field is rejected even with no/other ``schema``. A mapping that
+    carries neither the legacy schema nor any legacy capability field (and inputs of
+    an unrelated shape) pass through untouched.
     """
     if isinstance(candidate, LegacyExecutionPermitV1):
         raise LegacyExecutionPermitRejected(
@@ -406,10 +415,18 @@ def reject_legacy_execution_permit(
             "back a strict consolidated-law artifact"
         )
     if isinstance(candidate, Mapping):
-        schema = cast("Mapping[object, object]", candidate).get("schema")
-        if schema == LEGACY_EXECUTION_PERMIT_SCHEMA:
+        # Copied primitive snapshot: read the object's ACTUAL items once (via
+        # ``__getitem__`` during ``dict(...)``), never a possibly-overridden ``.get``.
+        snapshot: dict[object, object] = dict(cast("Mapping[object, object]", candidate))
+        carries_legacy_schema = snapshot.get("schema") == LEGACY_EXECUTION_PERMIT_SCHEMA
+        carries_capability_field = any(
+            capability_field in snapshot
+            for capability_field in ("permit_status", "authorizes_mutation")
+        )
+        if carries_legacy_schema or carries_capability_field:
             raise LegacyExecutionPermitRejected(
                 "object carries the legacy execution-permit schema "
-                f"({LEGACY_EXECUTION_PERMIT_SCHEMA}); it is non-authorizing and "
+                f"({LEGACY_EXECUTION_PERMIT_SCHEMA}) or a legacy capability field "
+                "(permit_status/authorizes_mutation); it is non-authorizing and "
                 "must not back a strict consolidated-law artifact"
             )

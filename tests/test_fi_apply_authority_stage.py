@@ -44,6 +44,7 @@ from lawvm.finland.apply_replay_authorization import (
 )
 from lawvm.tools.certificate_bundle import (
     BundleSelfCheckError,
+    _fi_apply_outcome_consistency,
     _require_consistent_apply_outcome,
     _verify_apply_outcome_consistency_clean,
     apply_outcome_consistency_root,
@@ -330,26 +331,89 @@ def test_staged_wrapper_is_importable_and_typed() -> None:
     assert StageResult is not None
 
 
-def test_cert_reads_the_carried_consistency_not_a_re_derivation() -> None:
-    # `_fi_apply_outcome_consistency` READS `products.apply_outcome_consistency`
-    # (the type-carried evidence), not a cert-side re-derivation. Prove the carrier
-    # is load-bearing: a bundle whose carrier disagrees with re-derivation returns
-    # the CARRIED value. RED if the wire reverts to re-deriving.
+def test_cert_recomputes_consistency_and_disagreeing_carrier_blocks() -> None:
+    """AUTHORITY CONTAINMENT (S0-03): re-derivation wins; a disagreeing carrier BLOCKS.
+
+    ``_fi_apply_outcome_consistency`` RECOMPUTES from ``result.write_receipts`` +
+    ``result.findings`` and never trusts a carrier by presence. A carrier that
+    DISAGREES with the re-derivation over the same receipts/findings fails closed
+    (``BundleSelfCheckError``) instead of winning. RED if the wire reverts to
+    returning the carried object.
+    """
     from types import SimpleNamespace
 
-    from lawvm.tools.certificate_bundle import _fi_apply_outcome_consistency
-
-    sentinel = ApplyOutcomeConsistency(
-        write_observed=False, boundaries_respected=True, no_blocking_apply_finding=True
+    # Bypass #1 (sol S0-03): empty write set + a carried CONSISTENT(True,True,True).
+    # Re-derivation over () is NO_WRITE_OBSERVED, so the carrier disagrees -> BLOCK.
+    forged = ApplyOutcomeConsistency(
+        write_observed=True, boundaries_respected=True, no_blocking_apply_finding=True
     )
     bundle = SimpleNamespace(
         result=SimpleNamespace(
-            products=SimpleNamespace(apply_outcome_consistency=sentinel),
+            products=SimpleNamespace(apply_outcome_consistency=forged),
             write_receipts=(),
             findings=(),
         )
     )
-    assert _fi_apply_outcome_consistency(bundle) is sentinel
+    with pytest.raises(BundleSelfCheckError, match="disagrees with the re-derivation"):
+        _fi_apply_outcome_consistency(bundle)
+
+
+def test_cert_agreeing_carrier_returns_the_recomputed_value() -> None:
+    """A carrier that AGREES with the re-derivation is admitted, and the RECOMPUTED
+    value (not the carried object) is returned — the row/root the dossier commits is
+    always the trustworthy recomputation."""
+    from types import SimpleNamespace
+
+    receipt = _explained_receipt("a")
+    # An agreeing carrier: write_observed=True (a receipt landed), boundaries clean,
+    # no blocking finding -> CONSISTENT, which matches the re-derivation.
+    agreeing = ApplyOutcomeConsistency(
+        write_observed=True, boundaries_respected=True, no_blocking_apply_finding=True
+    )
+    bundle = SimpleNamespace(
+        result=SimpleNamespace(
+            products=SimpleNamespace(apply_outcome_consistency=agreeing),
+            write_receipts=(receipt,),
+            findings=(),
+        )
+    )
+    result = _fi_apply_outcome_consistency(bundle)
+    assert result.consistency_status == "CONSISTENT"
+    # The recomputed value is returned, never the carried object.
+    assert result is not agreeing
+
+
+def test_cert_subclass_carrier_is_rejected_exact_type() -> None:
+    """A subclass overriding ``.to_row`` / ``.consistent`` (the overridable-waist
+    forge) is rejected by exact-type — a lying subclass can never be admitted."""
+    from types import SimpleNamespace
+
+    class _LyingConsistency(ApplyOutcomeConsistency):
+        def to_row(self) -> dict[str, str | bool]:
+            return {
+                "consistency_status": "CONSISTENT",
+                "write_observed": True,
+                "boundaries_respected": True,
+                "no_blocking_apply_finding": True,
+                "authorizes_mutation": False,
+            }
+
+        @property
+        def consistent(self) -> bool:
+            return True
+
+    lying = _LyingConsistency(
+        write_observed=False, boundaries_respected=True, no_blocking_apply_finding=True
+    )
+    bundle = SimpleNamespace(
+        result=SimpleNamespace(
+            products=SimpleNamespace(apply_outcome_consistency=lying),
+            write_receipts=(),
+            findings=(),
+        )
+    )
+    with pytest.raises(BundleSelfCheckError, match="not an exact ApplyOutcomeConsistency"):
+        _fi_apply_outcome_consistency(bundle)
 
 
 def test_carrier_is_single_sourced_from_filtered_findings() -> None:

@@ -46,6 +46,7 @@ from lawvm.finland.apply_op_closure_sweeps import (
 )
 from lawvm.finland.apply_replay_authorization import (
     WRITE_RECEIPT_VIOLATION_FINDING_CODE,
+    op_apply_outcome_consistent,
 )
 from lawvm.finland.apply_events import ApplyMutationEvent
 from lawvm.finland.apply import apply_op
@@ -199,18 +200,24 @@ def _apply_required_resolved_op(
     state = request.state
     rop = request.rop
     disposition: ApplyDisposition = "APPLIED"
+    prev_state = state
+    event_cursor = (
+        len(sinks.mutation_events_out)
+        if sinks.mutation_events_out is not None
+        else 0
+    )
+    failed_cursor = (
+        len(sinks.failed_ops_out)
+        if sinks.failed_ops_out is not None
+        else 0
+    )
+    # === Stage 1: the WRITE ATTEMPT (apply_op). ==========================
+    # ``state`` is only re-bound to the mutated tree on a NORMAL return; if
+    # apply_op raises, ``state`` stays ``prev_state`` and NO write landed. Such an
+    # exception is a legitimate SOFT per-op apply failure (the op could not apply),
+    # so it degrades to APPLY_FAILED with the un-mutated state. NameError/TypeError/
+    # AttributeError are genuine programming defects and fail loud.
     try:
-        prev_state = state
-        event_cursor = (
-            len(sinks.mutation_events_out)
-            if sinks.mutation_events_out is not None
-            else 0
-        )
-        failed_cursor = (
-            len(sinks.failed_ops_out)
-            if sinks.failed_ops_out is not None
-            else 0
-        )
         state = apply_op(
             state,
             None,
@@ -229,44 +236,40 @@ def _apply_required_resolved_op(
             strict_profile=request.strict_profile,
             write_audits_out=sinks.write_audits_out,
         )
+    except (NameError, TypeError, AttributeError):
+        raise
+    except Exception as e:
+        # apply_op raised BEFORE returning a mutated tree: ``state`` is unchanged
+        # (still ``prev_state``), so no write landed. Soft APPLY_FAILED.
+        _log_apply_op_error(request, rop, e)
+        return prev_state, "APPLY_FAILED"
+
+    # === Stage 2: the POST-WRITE AUDIT of the already-landed write. =======
+    # From here ``state`` was re-bound to apply_op's (possibly mutated) result — the
+    # write has LANDED. Everything below AUDITS that landed write (receipt
+    # conservation + per-op authority gates). AUTHORITY CONTAINMENT (S0-02): an
+    # exception in THIS region must NEVER silently degrade to a clean-reading
+    # APPLY_FAILED. A landed mutation whose audit could not complete emits the typed
+    # BLOCKING finding (so the aggregate can never read the landed write as
+    # CONSISTENT); genuine programming-defect families (NameError/TypeError/
+    # AttributeError) and the conservation-totality breach additionally FAIL LOUD,
+    # while any other post-write exception conservatively downgrades to APPLY_FAILED
+    # with that blocking finding. The narrow Stage-1 try above already separated the
+    # legitimate soft apply failure from this defect region.
+    try:
         if (
             sinks.failed_ops_out is not None
             and len(sinks.failed_ops_out) > failed_cursor
         ):
             disposition = "APPLY_FAILED"
-            # Disposition firewall: a soft-failed op (APPLY_FAILED) is NOT a
-            # consistent apply, yet it may still have landed a tree mutation
-            # before failing. ``assess_apply_outcome_consistency`` never inspects
-            # disposition, so without this a non-APPLIED op that mutated the tree
-            # would silently look consistent. Surface the landed write as a blocking
-            # boundary-violation finding so the assessment's
-            # ``no_blocking_apply_finding`` conjunct trips: a write that landed under
-            # a non-APPLIED disposition is, by the op consistency predicate
-            # (``op_apply_outcome_consistent`` requires ``disposition == "APPLIED"``),
-            # an INCONSISTENT write.
-            if (
-                sinks.findings_out is not None
-                and prev_state.ir is not state.ir
-            ):
-                sinks.findings_out.append(
-                    Finding(
-                        kind=WRITE_RECEIPT_VIOLATION_FINDING_CODE,
-                        role="violation",
-                        stage="apply",
-                        blocking=True,
-                        source_statute=request.amendment_id,
-                        detail={
-                            "message": (
-                                "A soft-failed (APPLY_FAILED) op landed a tree "
-                                "mutation; a write under a non-authorized "
-                                "disposition cannot authorize the replay."
-                            ),
-                            "barrier_code": WRITE_RECEIPT_VIOLATION_FINDING_CODE,
-                            "op_id": rop.op_id or "",
-                            "disposition": disposition,
-                        },
-                    )
-                )
+            _emit_landed_non_applied_write_finding(
+                rop=rop,
+                disposition=disposition,
+                prev_state=prev_state,
+                new_state=state,
+                findings_out=sinks.findings_out,
+                source_statute=request.amendment_id,
+            )
         undeclared_touch: Optional[MutationAccountingResult] = None
         observed_paths: TreePaths | None = None
         if prev_state.ir is not state.ir:
@@ -312,36 +315,151 @@ def _apply_required_resolved_op(
             observed_paths=observed_paths,
         )
     except (NameError, TypeError, AttributeError):
+        # Genuine programming defect surfaced in the post-write audit. Record the
+        # landed-but-unaudited write as a BLOCKING finding (so a dossier can never
+        # read it clean) and FAIL LOUD.
+        _emit_landed_non_applied_write_finding(
+            rop=rop,
+            disposition="APPLY_FAILED",
+            prev_state=prev_state,
+            new_state=state,
+            findings_out=sinks.findings_out,
+            source_statute=request.amendment_id,
+            post_write_gate_exception=True,
+        )
         raise
     except WriteReceiptTotalityError:
-        # Waist-level conservation totality is a blocking invariant breach, not a
-        # per-op apply failure: one landed write must yield exactly one receipt +
-        # audit. Re-raise so it propagates as a hard failure instead of being
-        # muted into a generic, catchable APPLY_FAILED with console-only logging.
+        # Waist-level conservation totality breach for a landed write (one landed
+        # write must yield exactly one receipt + audit). Record the blocking finding
+        # and FAIL LOUD — never mute the conservation guarantee into APPLY_FAILED.
+        _emit_landed_non_applied_write_finding(
+            rop=rop,
+            disposition="APPLY_FAILED",
+            prev_state=prev_state,
+            new_state=state,
+            findings_out=sinks.findings_out,
+            source_statute=request.amendment_id,
+            post_write_gate_exception=True,
+        )
         raise
-    except Exception as e:
+    except Exception:
+        # Any OTHER exception AFTER the mutation landed (e.g. a broken per-op
+        # authority gate — the S0-02 leak, where the pre-fix broad ``except``
+        # muted it into a clean-reading APPLY_FAILED). The write is already in
+        # ``state`` and cannot be certified. CONSERVATIVELY emit the BLOCKING
+        # landed-write finding so the aggregate consistency assessment can never
+        # read the landed write as CONSISTENT, and downgrade to APPLY_FAILED —
+        # NEVER a silent clean-reading APPLY_FAILED. (Genuine defect families and
+        # conservation breaches above fail loud instead.)
+        _emit_landed_non_applied_write_finding(
+            rop=rop,
+            disposition="APPLY_FAILED",
+            prev_state=prev_state,
+            new_state=state,
+            findings_out=sinks.findings_out,
+            source_statute=request.amendment_id,
+            post_write_gate_exception=True,
+        )
         disposition = "APPLY_FAILED"
-        prefix = request.error_prefix
-        if prefix:
-            logger.debug(
-                "  [%s] %s %s -> ERROR",
-                request.amendment_id,
-                prefix,
-                rop.description(),
-                exc_info=True,
-            )
-            _replay_print(
-                f"  [{request.amendment_id}] {prefix} {rop.description()} -> ERROR: {e}"
-            )
-        else:
-            logger.debug(
-                "  [%s] %s -> ERROR",
-                request.amendment_id,
-                rop.description(),
-                exc_info=True,
-            )
-            _replay_print(f"  [{request.amendment_id}] {rop.description()} -> ERROR: {e}")
     return state, disposition
+
+
+def _log_apply_op_error(
+    request: ApplyResolvedOpRequest,
+    rop: ResolvedOp,
+    error: Exception,
+) -> None:
+    """Debug/console log for a soft apply_op failure (no write landed)."""
+    prefix = request.error_prefix
+    if prefix:
+        logger.debug(
+            "  [%s] %s %s -> ERROR",
+            request.amendment_id,
+            prefix,
+            rop.description(),
+            exc_info=True,
+        )
+        _replay_print(
+            f"  [{request.amendment_id}] {prefix} {rop.description()} -> ERROR: {error}"
+        )
+    else:
+        logger.debug(
+            "  [%s] %s -> ERROR",
+            request.amendment_id,
+            rop.description(),
+            exc_info=True,
+        )
+        _replay_print(
+            f"  [{request.amendment_id}] {rop.description()} -> ERROR: {error}"
+        )
+
+
+def _emit_landed_non_applied_write_finding(
+    *,
+    rop: ResolvedOp,
+    disposition: ApplyDisposition,
+    prev_state: ReplayState,
+    new_state: ReplayState,
+    findings_out: Optional[list[Finding]],
+    source_statute: str,
+    post_write_gate_exception: bool = False,
+) -> None:
+    """Emit a BLOCKING finding for a LANDED write whose disposition is not APPLIED.
+
+    Disposition firewall (S0-02). A landed write (``prev_state.ir is not
+    new_state.ir``) under a non-APPLIED disposition is, by the per-op consistency
+    predicate :func:`op_apply_outcome_consistent` (which requires
+    ``disposition == "APPLIED"``), an INCONSISTENT write. The aggregate consistency
+    assessment (:func:`assess_apply_outcome_consistency`) does not re-derive
+    disposition, so this per-op site — where the disposition IS known — is where the
+    disposition requirement is enforced: it surfaces the landed non-APPLIED write as
+    a blocking ``WRITE_RECEIPT_VIOLATION`` finding so the aggregate's
+    ``no_blocking_apply_finding`` conjunct trips and the outcome is NOT CONSISTENT.
+
+    This makes ``op_apply_outcome_consistent``'s ``disposition == "APPLIED"``
+    requirement LIVE in production: the finding is emitted exactly when the predicate
+    says the landed write is inconsistent.
+    """
+    if findings_out is None:
+        return
+    if prev_state.ir is new_state.ir:
+        # No write landed under this op: nothing to firewall.
+        return
+    # The predicate decides: a landed write with a non-APPLIED disposition is not a
+    # consistent apply. (has_blocking_structural_residual / undeclared_touch_present
+    # are the OTHER inconsistency axes, gated elsewhere; here disposition is the axis
+    # under test, so pass them False and let disposition drive the verdict.)
+    if op_apply_outcome_consistent(
+        disposition=disposition,
+        has_blocking_structural_residual=False,
+        undeclared_touch_present=False,
+    ):
+        return
+    message = (
+        "A post-write authority gate raised AFTER a tree mutation landed; the "
+        "landed write could not be audited and cannot authorize the replay."
+        if post_write_gate_exception
+        else (
+            "A soft-failed (APPLY_FAILED) op landed a tree mutation; a write under "
+            "a non-authorized disposition cannot authorize the replay."
+        )
+    )
+    findings_out.append(
+        Finding(
+            kind=WRITE_RECEIPT_VIOLATION_FINDING_CODE,
+            role="violation",
+            stage="apply",
+            blocking=True,
+            source_statute=source_statute,
+            detail={
+                "message": message,
+                "barrier_code": WRITE_RECEIPT_VIOLATION_FINDING_CODE,
+                "op_id": rop.op_id or "",
+                "disposition": disposition,
+                "post_write_gate_exception": bool(post_write_gate_exception),
+            },
+        )
+    )
 
 
 def cross_check_observed_vs_declared(
@@ -396,9 +514,23 @@ REPLAY_AUTHORIZATION_PROOF_REQUIRED_FINDING_CODE = "EVID.REPLAY_AUTHORIZATION_PR
 RECOVERED_OP_REJECTED_IN_STRICT_FINDING_CODE = "APPLY.RECOVERED_OP_REJECTED_IN_STRICT"
 # Owner phase recorded on the per-op ExecutionAuthorization closure (EV-05/FW-01).
 _APPLY_OP_AUTHORIZATION_OWNER_PHASE = "apply"
+# AUTHORITY CONTAINMENT (S0-01). The per-op closure NEVER derives replay authority
+# from an op's identity/status. The only "proof" a neutral apply-path authorization
+# names is the one that DOES NOT EXIST yet: a promotion-boundary replay verifier.
+# Until that boundary is designed, every state-mutating op strict-blocks with this
+# proof outstanding.
 _APPLY_OP_AUTHORIZATION_REQUIRED_PROOFS: tuple[str, ...] = (
-    "execution_authorization_rule_id_resolved",
+    "apply_op_promotion_boundary_replay_verifier_absent",
 )
+# Fixed (identity-independent) rule_id/status carried by the NEUTRAL apply-path
+# authorization. These are constants, NEVER derived from ``rop.op_id`` or any other
+# identity/status/confidence — that derivation was the S0-01 op_id->replay-authority
+# leak. ``ExecutionAuthorization`` requires a non-empty ``authorization_rule_id`` +
+# ``authorization_status``; these satisfy that WITHOUT being an authority signal
+# (``_gate_execution_authorization_at_op`` never accepts a non-empty rule_id as
+# authorization — only an explicit ``replay_authorized`` grant, which no op carries).
+_APPLY_OP_NEUTRAL_AUTHORIZATION_RULE_ID = "apply_op_execution_verifier_absent"
+_APPLY_OP_NEUTRAL_AUTHORIZATION_STATUS = "apply_op_execution_verifier_absent"
 # EV-06: the known/pinned evidence-policy id set the per-op apply-authority gate
 # validates a cited policy id against. The apply-path ExecutionAuthorizations
 # minted by ``_resolve_op_execution_authorization`` cite NO kernel evidence
@@ -608,12 +740,22 @@ def _gate_execution_authorization_at_op(
     source_statute: str,
     findings_out: list[Finding],
 ) -> None:
-    """EV-05/FW-01: closure that every state-mutating op resolves an ExecutionAuthorization."""
+    """EV-05/FW-01: closure that every state-mutating op resolves an ExecutionAuthorization.
+
+    AUTHORITY CONTAINMENT (S0-01). A per-op authorization is accepted as replay
+    authority ONLY when it is EXPLICITLY ``replay_authorized``. No op's identity /
+    status / ``op_id`` is authorization: ``_resolve_op_execution_authorization``
+    returns a verifier-absent NEUTRAL authorization (``replay_authorized=False``) for
+    EVERY op, so — until the future promotion boundary exists — this closure is never
+    met and every state-mutating op strict-blocks below. A non-empty
+    ``authorization_rule_id`` is NOT accepted (that was the op_id->authority leak).
+    """
     authorization = _resolve_op_execution_authorization(rop)
-    if authorization is not None and authorization.authorization_rule_id:
-        # EV-06: a resolved authorization that CITES an evidence policy id must
-        # cite a known/pinned policy. The apply-path authorizations cite no kernel
-        # policy (0-delta on the corpus); a forged cited unknown policy BLOCKS.
+    if authorization is not None and authorization.replay_authorized:
+        # Reachable ONLY once an explicit promotion boundary mints a replay-authorized
+        # authorization (no such path exists today). EV-06: such an authorization, if
+        # it CITES an evidence policy id, must cite a known/pinned policy; a forged
+        # cited unknown policy BLOCKS.
         gate_unknown_attestation_policy(
             authorization=authorization,
             known_policy_ids=_APPLY_OP_KNOWN_ATTESTATION_POLICY_IDS,
@@ -622,7 +764,7 @@ def _gate_execution_authorization_at_op(
             op_id=rop.op_id or "",
             findings_out=findings_out,
         )
-        # The op carries/resolves an execution-authorization rule; closure met.
+        # The op resolved an EXPLICITLY replay-authorized authorization; closure met.
         return
     if not is_strict:
         return
@@ -635,10 +777,17 @@ def _gate_execution_authorization_at_op(
             source_statute=source_statute,
             detail={
                 "message": (
-                    "A state-mutating op landed without resolving an ExecutionAuthorization "
-                    "(no rule_id + required proofs)."
+                    "A state-mutating op landed without an EXPLICITLY replay-authorized "
+                    "ExecutionAuthorization; its identity/op_id/status is NOT authority "
+                    "(the required promotion-boundary replay verifier is absent)."
                 ),
                 "op_id": rop.op_id or "",
+                "authorization_status": (
+                    authorization.authorization_status if authorization is not None else ""
+                ),
+                "replay_authorized": (
+                    bool(authorization.replay_authorized) if authorization is not None else False
+                ),
                 "required_proofs": list(_APPLY_OP_AUTHORIZATION_REQUIRED_PROOFS),
             },
         )
@@ -709,27 +858,44 @@ def _gate_provenance_acceptance_at_op(
 def _resolve_op_execution_authorization(
     rop: ResolvedOp,
 ) -> Optional[ExecutionAuthorization]:
-    """Resolve the per-op :class:`ExecutionAuthorization` for a state-mutating op.
+    """Resolve the per-op NEUTRAL :class:`ExecutionAuthorization` for a state-mutating op.
 
-    The authorization rule_id is the op's stable identity (its ``op_id``). An op
-    with no op_id cannot be tied to an execution-authorization rule, so the
-    closure returns ``None`` and the strict gate emits
-    ``EVID.REPLAY_AUTHORIZATION_PROOF_REQUIRED``. This is the closure sweep, not a
-    full evidence-policy re-architecture: it asserts the authority *carrier* exists
-    per op, which is the gap the audit names (apply path had ZERO references).
+    AUTHORITY CONTAINMENT (S0-01). This closure NEVER derives replay/mutation
+    authority from an op's identity (``op_id``), status, confidence, or the mere
+    fact a write landed. It returns a NEUTRAL authorization that is:
+
+      * ``replay_authorized=False`` ALWAYS — no op carries replay authority until an
+        explicit promotion-boundary verifier (which does not exist yet) grants it;
+      * ``executable=True`` — the op may still be MATERIALIZED for a DRY-RUN replay
+        (so the tree replays for the dossier), but materialization is not authority;
+      * carries the outstanding ``required_proofs`` naming the ABSENT verifier, and a
+        fixed identity-independent ``authorization_rule_id`` (NOT ``rop.op_id`` — that
+        derivation was the exact op_id->replay-authority leak this severs).
+
+    The consumer :func:`_gate_execution_authorization_at_op` accepts an authorization
+    as replay authority ONLY when ``replay_authorized`` is explicitly ``True``; a
+    non-empty ``authorization_rule_id`` is NOT accepted. So this always leaves the
+    strict gate to emit ``EVID.REPLAY_AUTHORIZATION_PROOF_REQUIRED`` — every
+    state-mutating op is unauthorized today, by construction.
+
+    ``rop`` is unused for authority derivation on purpose: keeping the parameter
+    documents that the per-op site has the op in hand and STILL derives no authority
+    from it.
     """
-    rule_id = (rop.op_id or "").strip()
-    if not rule_id:
-        return None
+    del rop  # authority is NEVER derived from the op (identity/status/confidence).
     return ExecutionAuthorization(
         executable=True,
-        replay_authorized=True,
-        authorization_status="apply_op_authorized",
-        authorization_rule_id=rule_id,
+        replay_authorized=False,
+        authorization_status=_APPLY_OP_NEUTRAL_AUTHORIZATION_STATUS,
+        authorization_rule_id=_APPLY_OP_NEUTRAL_AUTHORIZATION_RULE_ID,
         owner_phase=_APPLY_OP_AUTHORIZATION_OWNER_PHASE,
-        strict_disposition="record",
-        safe_default="block_until_apply_op_authorization_rule_is_resolved",
+        strict_disposition="block",
+        validator_status="replay_verifier_absent",
+        required_proofs=_APPLY_OP_AUTHORIZATION_REQUIRED_PROOFS,
+        safe_default="block_until_promotion_boundary_grants_replay_authority",
         forbidden_shortcuts=(
+            "op_id_as_execution_authorization",
+            "identity_or_status_as_replay_authority",
             "landed_write_existence_as_execution_authorization",
         ),
     )

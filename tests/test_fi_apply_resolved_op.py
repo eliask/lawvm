@@ -450,15 +450,125 @@ def test_ev05_op_without_authorization_rule_strict_blocks() -> None:
     assert hits[0].detail["required_proofs"]
 
 
-def test_ev05_op_with_authorization_rule_is_clean() -> None:
-    """EV-05: an op carrying a stable op_id resolves an authorization (no finding)."""
+def test_ev05_op_id_is_not_replay_authority_strict_blocks() -> None:
+    """AUTHORITY CONTAINMENT (S0-01): a stable op_id is NOT replay authority.
+
+    An op carrying a non-empty op_id ("replace_1") still strict-blocks with the
+    missing-authorization finding — its identity never mints replay authority. This
+    replaces the old defect-pinning test that asserted op_id -> clean (no finding).
+    """
     rop = _ls01_rop_target_section_1()  # op_id="replace_1"
     in_boundary = IRNode(
         kind=IRNodeKind.BODY,
         children=(IRNode(kind=IRNodeKind.SECTION, label="1", text="x"),),
     )
     findings = _drive_apply(rop=rop, new_ir=in_boundary, strict=True)
-    assert not [f for f in findings if f.kind == "EVID.REPLAY_AUTHORIZATION_PROOF_REQUIRED"]
+    hits = [
+        f
+        for f in findings
+        if f.kind == "EVID.REPLAY_AUTHORIZATION_PROOF_REQUIRED" and f.blocking
+    ]
+    assert hits, (
+        "a non-empty op_id must NOT resolve replay authority; the strict path must "
+        "still block with the missing-authorization finding (op_id is not authority)"
+    )
+    assert hits[0].detail["required_proofs"]
+    # The gate never reports the op as replay_authorized.
+    assert hits[0].detail["replay_authorized"] is False
+
+
+def test_resolve_op_execution_authorization_is_neutral_never_replay_authorized() -> None:
+    """S0-01: the per-op resolver returns a NEUTRAL authorization for EVERY op.
+
+    A forged/arbitrary op_id can never yield ``replay_authorized=True``. The
+    authorization is executable (dry-run materialization) but carries no replay
+    authority and names the absent verifier in ``required_proofs``.
+    """
+    from types import SimpleNamespace
+
+    from lawvm.finland.apply_resolved_op import (
+        _APPLY_OP_NEUTRAL_AUTHORIZATION_RULE_ID,
+        _resolve_op_execution_authorization,
+    )
+
+    for op_id in ("forged-op-id", "replace_1", "", "  "):
+        authorization = _resolve_op_execution_authorization(
+            cast(Any, SimpleNamespace(op_id=op_id))
+        )
+        assert authorization is not None
+        assert authorization.replay_authorized is False
+        assert authorization.required_proofs  # names the absent verifier
+        # The rule_id is a fixed constant, NEVER derived from the op's identity.
+        assert authorization.authorization_rule_id == _APPLY_OP_NEUTRAL_AUTHORIZATION_RULE_ID
+
+
+def test_s0_02_post_write_gate_exception_blocks_and_not_consistent() -> None:
+    """AUTHORITY CONTAINMENT (S0-02) FIRE-DRILL: a post-write gate exception is never
+    swallowed into a clean-reading APPLY_FAILED.
+
+    sol's exact reproduction: apply_op returns a CHANGED tree (the write lands), then
+    ``_enforce_per_op_apply_authority`` raises RuntimeError. Pre-fix: the broad except
+    muted it into APPLY_FAILED with blocking_findings=[] and the aggregate assessed
+    CONSISTENT. Post-fix: the landed-but-unaudited write records a BLOCKING finding
+    (conservative-blocking) + disposition APPLY_FAILED, and assessing over the
+    collected receipts+findings is NOT CONSISTENT. (Genuine defect families —
+    NameError/TypeError/AttributeError — and conservation-totality breaches fail loud
+    instead; those are pinned in tests/test_fi_apply_write_receipt_seam.py.)
+    """
+    import lawvm.finland.apply_resolved_op as _mod
+    from lawvm.finland.apply_replay_authorization import (
+        assess_apply_outcome_consistency,
+    )
+
+    state = _state()
+    rop = _ls01_rop_target_section_1()
+    landed = IRNode(
+        kind=IRNodeKind.BODY,
+        children=(IRNode(kind=IRNodeKind.SECTION, label="1", text="x"),),
+    )
+
+    def fake_apply_op(current_state: ReplayState, *_a: Any, **_k: Any) -> ReplayState:
+        return current_state.with_ir(landed)
+
+    def exploding_gate(*_a: Any, **_k: Any) -> None:
+        raise RuntimeError("gate exploded")
+
+    findings: list[Any] = []
+    sinks = ApplyResolvedOpSinks(findings_out=findings, mutation_events_out=[])
+    request = ApplyResolvedOpRequest(
+        state=state,
+        ctx=_ctx(state),
+        rop=rop,
+        amendment_id="12/2015",
+        replay_mode="official_consolidation",
+        strict_profile=None,
+    )
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(_mod, "apply_op", fake_apply_op)
+        mp.setattr(_mod, "_enforce_per_op_apply_authority", exploding_gate)
+        result = apply_resolved_op_with_audit(request, sinks)
+
+    # The landed write is surfaced as APPLY_FAILED, never a clean-reading APPLIED.
+    assert result.disposition == "APPLY_FAILED"
+    # A BLOCKING write-receipt-violation finding TAGGED as a post-write gate
+    # exception was recorded for the landed write.
+    post_write = [
+        f
+        for f in findings
+        if f.kind == "REPLAY_APPLY_BOUNDARY_TOUCH_OUTSIDE_TARGET"
+        and f.blocking
+        and f.detail.get("post_write_gate_exception") is True
+    ]
+    assert post_write, (
+        "a post-write gate exception after a landed write must record a blocking "
+        "finding tagged post_write_gate_exception"
+    )
+    # The aggregate over the collected receipts+findings is NOT CONSISTENT.
+    consistency = assess_apply_outcome_consistency(
+        write_receipts=sinks.write_receipts_out,
+        findings=findings,
+    )
+    assert consistency.consistency_status != "CONSISTENT"
 
 
 def test_ev04_observation_cannot_enter_apply_authority_source_set() -> None:
