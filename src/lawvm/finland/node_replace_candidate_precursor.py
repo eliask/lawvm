@@ -33,36 +33,53 @@ Reliance-critical design invariants (sol correctness reviews 2026-07-17, F1-F7):
   mutation cannot change what a re-projection returns, and the public projector
   exact-types its argument (``type(precursor) is
   FiNodeReplaceCandidatePrecursor``) so a duck-typed forgery cannot emit a record.
-* **Unique-source payload materiality (F1).** Payload PRESENCE (``lo.payload is not
-  None``) is insufficient. Completeness clears the ``payload`` field ONLY when an
-  opt-in caller supplies a :class:`SourcePayloadLookupResult` whose
-  ``lookup_status == "unique"``, whose ``payload_ir`` is not None, whose
-  ``payload_basis`` is not ``"none"``, and whose ``payload_ir`` is the SAME closed
-  projection as ``lo.payload``. The committed payload is taken from that verdict
-  and its basis is folded into the commitment, so an ``ambiguous`` / ``missing`` /
-  basis-``none`` payload can never masquerade as a unique source payload. Absent a
-  verdict (the automatic strict-rejection capture site passes ``None``) the
-  payload stays UNRESOLVED → incomplete.
-* **Distinct material identity (F4).** The committed payload, the source
-  occurrence/span, the effective-time scope, and the ``lo.applicability`` extent
-  all fold into ``candidate_id`` so two payload / time / applicability
-  alternatives at one address — and one op at two source spans — get DISTINCT ids;
-  ``extent_commitment`` is derived from ``lo.applicability`` (not a constant);
-  set-valued riders are deduplicated + order-normalized so a reordering or a
-  duplicate keeps the SAME id; and a COMPLETE precursor must carry a source span
-  (no anchor → ``source_span`` unresolved → incomplete).
-* **Usable temporal + target footing (F5).** ``effective_time_scope`` stays
-  unresolved until a REAL parseable effective/enacted date exists (non-emptiness
-  is not enough), and an empty target region stays unresolved; a complete
-  precursor therefore never triggers a projector ``ValueError``.
-* **Totality (F6/F7).** :class:`NodeReplaceCandidateObserver` converts every
-  constructor-accepted boundary op — including one carrying a non-``OpType``
-  ``op_type`` — into a typed lane entry with a closed reason code (an op-shape
-  defect becomes an ``excluded`` boundary rejection, never a raw exception that
-  aborts the observer). A caller/configuration error (empty
-  ``source_scope_id`` / ``source_unit_id`` / ``producer_phase``) is a DISTINCT
-  raised :class:`NodeReplaceObserverConfigurationError`, never mislabelled as an
-  excluded malformed op. Every observed op lands in EXACTLY one lane — accepted /
+* **Unique-source payload materiality, target-bound (F1).** Payload PRESENCE
+  (``lo.payload is not None``) is insufficient. Completeness clears the ``payload``
+  field ONLY when an opt-in caller supplies an EXACT
+  :class:`SourcePayloadLookupResult` (``type(...) is`` — a duck-typed lookup is
+  rejected) whose ``lookup_status == "unique"``, whose ``payload_ir`` is not None,
+  whose ``payload_basis`` is not ``"none"``, whose ``query`` is BOUND to this op's
+  resolved target (a unique verdict for a DIFFERENT unit does NOT complete), and
+  whose ``payload_ir`` is the SAME closed projection as ``lo.payload``. Absent a
+  verdict (the automatic strict-rejection capture site passes ``None``) the payload
+  stays UNRESOLVED → incomplete.
+* **Non-empty string source identity (F2).** ``source_statute`` and ``op_id`` clear
+  materiality only as genuine non-empty, non-whitespace STRINGS; ``None`` /
+  whitespace stays UNRESOLVED (``AmendmentOp`` does not runtime-validate them).
+* **Validated temporal projection (F3/F5).** A SINGLE validator
+  (:func:`_validated_source_dates`) drives BOTH the completeness gate and the
+  projected ``EffectiveTimeScope``, so they can never disagree: every non-empty
+  temporal field (``effective`` / ``enacted`` / ``expires``) must parse (a
+  non-empty invalid one → incomplete, never silently projected), ``valid_from`` is
+  the validated ``effective`` else validated ``enacted`` date, and the record
+  commits the parser's CANONICAL date — never a raw op string. An empty target
+  region also stays unresolved; a complete precursor never triggers a projector
+  ``ValueError``.
+* **Distinct material identity via CANONICAL commitments (F4).** The committed
+  payload, the FULL source occurrence (artifact id + quote hash + byte span, not
+  just ``(start, end)``), the branch, the effective-time scope, and the ordered
+  ``lo.applicability`` extent all fold into ``candidate_id`` so two payload / time /
+  applicability / branch alternatives at one address — and one op at two distinct
+  source occurrences — get DISTINCT ids. ``extent_commitment`` is the CANONICAL
+  ``applicability_extent_commitment`` over the CANONICAL ordered applicability
+  projection (order significant), so a later claim/verifier binds the SAME
+  commitment. The evidence lookup ``payload_basis`` is provenance, NOT legal
+  materiality: it is EXCLUDED from the candidate id and the payload-materiality
+  commitment (kept only on ``payload_evidence_basis`` for audit), so two identical
+  legal candidates from different bases collapse identically. Set-valued riders are
+  deduplicated + order-normalized; a COMPLETE precursor must carry a source anchor.
+* **Totality with narrowed op-shape catch (F5/F6/F7).**
+  :class:`NodeReplaceCandidateObserver` converts every constructor-accepted
+  boundary op — including one carrying a non-``OpType`` ``op_type`` — into a typed
+  lane entry with a closed reason code. ALL caller configuration (empty
+  ``source_scope_id`` / ``source_unit_id`` / ``producer_phase`` / empty
+  ``disposition_reason_code`` / mistyped ``payload_lookup``) is validated BEFORE the
+  op-shape check and raises a DISTINCT
+  :class:`NodeReplaceObserverConfigurationError`, never mislabelled as an excluded
+  malformed op nor counted. The op-shape ``try`` encloses ONLY the narrow
+  :func:`_check_op_shape` adapter and catches ONLY its dedicated exception, so a
+  genuine op-field defect becomes ``excluded`` while any INTERNAL build defect
+  propagates loudly. Every observed op lands in EXACTLY one lane — accepted /
   rejected / excluded — with conservation
   (:meth:`NodeReplaceCandidateObserver.is_conserved`).
 """
@@ -73,16 +90,18 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 from lawvm.core.filter_result import FilterResult, RejectedItem
-from lawvm.core.promotion_chain_carriers.hashing import (
-    CanonicalJsonError,
-    content_address,
-)
+from lawvm.core.ir import ScopePredicate
+from lawvm.core.promotion_chain_carriers.hashing import content_address
+from lawvm.core.provenance import SourceAnchor
 from lawvm.core.semantic_types import StructuralAction
 from lawvm.finland.ops import AmendmentOp, OpType
 
 if TYPE_CHECKING:
     from lawvm.core.promotion_chain_carriers.candidate_set import CandidateRecord
-    from lawvm.finland.source_model import SourcePayloadLookupResult
+    from lawvm.finland.source_model import (
+        SourceBodyUnitQuery,
+        SourcePayloadLookupResult,
+    )
 
 
 # --------------------------------------------------------------------------- #
@@ -148,7 +167,6 @@ _CONSTRUCTION_FAMILY = "fi_node_replace"
 _DOMAIN_DISCRIMINATOR = "fi_node_replace_precursor_discriminator"
 _DOMAIN_CANDIDATE_ID = "fi_node_replace_precursor_candidate_id"
 _DOMAIN_PAYLOAD = "fi_node_replace_precursor_payload"
-_DOMAIN_EXTENT = "fi_node_replace_precursor_extent"
 
 
 class PrecursorNotMaterialityComplete(Exception):
@@ -172,11 +190,25 @@ class PrecursorNotMaterialityComplete(Exception):
 class NodeReplaceObserverConfigurationError(Exception):
     """Raised for a caller/configuration error at :meth:`observe` (F7).
 
-    Empty ``source_scope_id`` / ``source_unit_id`` / ``producer_phase`` is a
-    programming error by the party wiring the observer, NOT a defect in the
-    observed op. It is raised to the caller (loud) instead of being silently
-    mislabelled an ``excluded`` "malformed op"; the op-shape ``try`` is narrowed to
-    op-field derivation only.
+    Empty ``source_scope_id`` / ``source_unit_id`` / ``producer_phase``, an empty
+    ``disposition_reason_code``, or a mistyped ``payload_lookup`` is a programming
+    error by the party wiring the observer, NOT a defect in the observed op (F5). It
+    is raised to the caller (loud) instead of being silently mislabelled an
+    ``excluded`` "malformed op"; ALL caller config is validated BEFORE the op-shape
+    check, which is narrowed to op-field derivation only.
+    """
+
+
+class _MalformedNodeReplaceOpError(Exception):
+    """Internal: a genuine op-FIELD-shape defect at a constructor-accepted boundary.
+
+    Raised ONLY by :func:`_check_op_shape` (the narrow op-field-access adapter) for
+    a boundary value the op-type/family gates could not reject — a non-``str``
+    set-valued rider, a non-``SourceAnchor`` source anchor, or a non-``ScopePredicate``
+    applicability element. The observer catches EXACTLY this type and converts it to
+    a typed ``excluded`` malformed rejection (F5/F6). Every OTHER exception raised
+    while building a precursor is an internal defect and propagates loudly, never
+    mislabelled as a malformed op.
     """
 
 
@@ -251,6 +283,46 @@ def _node_address(op: AmendmentOp) -> tuple[list[tuple[str, str]], list[str]]:
     return address_pairs, region
 
 
+def _source_query_key_for_op(op: AmendmentOp) -> tuple[str, str, str | None, str | None]:
+    """The normalized source-body query key (unit_kind, label, chapter, part) the
+    real payload consumer would derive for THIS op's resolved target (F1).
+
+    Mirrors ``AmendmentSourceModel.lookup_payload_ir`` / ``lookup_body_unit``
+    (``source_model.py`` lines 902-931, 1061-1115): the label is the target's own
+    label for its unit kind and every token is normalized with ``_norm_num_token``.
+    """
+    from lawvm.finland.helpers import _norm_num_token
+
+    cols = op.target_cols
+    kind = str(cols.target_unit_kind or "")
+    if kind == "chapter":
+        raw_label = cols.target_chapter or ""
+    elif kind == "part":
+        raw_label = cols.target_part or ""
+    else:
+        raw_label = cols.target_section or ""
+    return (
+        kind,
+        _norm_num_token(raw_label),
+        _norm_num_token(cols.target_chapter) if cols.target_chapter else None,
+        _norm_num_token(cols.target_part) if cols.target_part else None,
+    )
+
+
+def _source_query_key_for_verdict(
+    query: SourceBodyUnitQuery,
+) -> tuple[str, str, str | None, str | None]:
+    """The normalized query key carried by a ``SourcePayloadLookupResult.query`` (F1)."""
+    from lawvm.finland.helpers import _norm_num_token
+
+    return (
+        str(query.unit_kind or ""),
+        _norm_num_token(query.label or ""),
+        _norm_num_token(query.chapter) if query.chapter else None,
+        _norm_num_token(query.part) if query.part else None,
+    )
+
+
 def _resolved_payload(
     op: AmendmentOp,
     payload_lookup: SourcePayloadLookupResult | None,
@@ -259,26 +331,44 @@ def _resolved_payload(
 
     Presence of ``lo.payload`` is NOT sufficient. A payload is resolved only when:
 
-    * a :class:`SourcePayloadLookupResult` verdict was supplied
-      (``payload_lookup is not None``);
+    * an EXACT :class:`SourcePayloadLookupResult` verdict was supplied
+      (``type(payload_lookup) is SourcePayloadLookupResult`` — a duck-typed object
+      exposing the same attributes is rejected outright);
     * ``lookup_status == "unique"`` and ``payload_ir is not None`` (mirrors the
       real consumer at ``compile_group_surface.py`` lines 165-175);
     * the verdict's ``payload_basis`` is not ``"none"`` (a basis-``none`` verdict
       carries no source-owned payload);
+    * the verdict's ``query`` is bound to THIS op's resolved target (a ``unique``
+      verdict for a DIFFERENT section/unit must not complete — verdict/target
+      mismatch, not just IR equality);
     * ``op.lo.payload`` is present AND is the SAME closed projection as the
       verdict's ``payload_ir`` (consistency — the committed payload comes from the
       verdict, but must match the op it materializes).
 
     Returns ``(closed_projection, payload_basis)`` from the verdict, so the payload
-    commitment is bound to the unique verdict + its basis.
+    commitment is bound to the unique verdict for this target.
     """
+    from lawvm.finland.source_model import (
+        SourceBodyUnitQuery,
+        SourcePayloadLookupResult,
+    )
+
     if payload_lookup is None:
+        return None
+    # Exact-type the verdict boundary: a duck-typed forgery cannot complete (F1).
+    if type(payload_lookup) is not SourcePayloadLookupResult:
         return None
     if payload_lookup.lookup_status != "unique":
         return None
     if payload_lookup.payload_ir is None:
         return None
     if payload_lookup.payload_basis == "none":
+        return None
+    # Bind the verdict to this op's target: a unique verdict whose query addresses a
+    # different unit must NOT be consumed as this op's payload (F1).
+    if type(payload_lookup.query) is not SourceBodyUnitQuery:
+        return None
+    if _source_query_key_for_verdict(payload_lookup.query) != _source_query_key_for_op(op):
         return None
     if op.lo is None or op.lo.payload is None:
         return None
@@ -293,18 +383,61 @@ def _resolved_payload(
     return lookup_projection, payload_lookup.payload_basis
 
 
-def _has_usable_date(op: AmendmentOp) -> bool:
-    """True iff the op carries a REAL parseable effective or enacted date (F5).
+def _validated_source_dates(op: AmendmentOp) -> tuple[str, str, str] | None:
+    """(valid_from, valid_to, recorded_at) as VALIDATED canonical ISO dates, or None.
 
-    Reuses the FI canonical ISO-date parser (``helpers._parse_iso_date``); a merely
-    non-empty string such as ``"not-a-date"`` does NOT qualify.
+    Single source of truth for both the completeness gate and the projection (F3/F5),
+    so the gate and the record can never disagree on which date is used:
+
+    * EVERY non-empty temporal field (``effective`` / ``enacted`` / ``expires``) MUST
+      parse; a non-empty but unparseable one (e.g. ``"not-a-date"``) makes the op
+      temporally incomplete (``None``) — it is never silently projected. This closes
+      the case where an invalid ``effective`` hid behind a valid ``enacted``, and the
+      case where a non-empty invalid ``expires`` silently became ``valid_to``.
+    * ``valid_from`` is the validated ``effective`` date when present, else the
+      validated ``enacted`` date; at least one must be present-and-valid.
+    * ``recorded_at`` is the validated ``enacted`` date (``""`` when absent).
+    * ``valid_to`` is the validated ``expires`` date (``""`` when absent).
+
+    Every returned field is the parser's canonical ``date.isoformat()`` form (never a
+    raw op string), so the projection commits the validated date the gate accepted.
     """
     source = op.lo.source if op.lo is not None else None
     if source is None:
-        return False
+        return None
     from lawvm.finland.helpers import _parse_iso_date
 
-    return _parse_iso_date(source.effective) is not None or _parse_iso_date(source.enacted) is not None
+    effective_raw = source.effective or ""
+    enacted_raw = source.enacted or ""
+    expires_raw = source.expires or ""
+
+    effective_date = _parse_iso_date(effective_raw) if effective_raw else None
+    if effective_raw and effective_date is None:
+        return None
+    enacted_date = _parse_iso_date(enacted_raw) if enacted_raw else None
+    if enacted_raw and enacted_date is None:
+        return None
+    expires_date = _parse_iso_date(expires_raw) if expires_raw else None
+    if expires_raw and expires_date is None:
+        return None
+
+    from_date = effective_date or enacted_date
+    if from_date is None:
+        return None
+    valid_from = from_date.isoformat()
+    valid_to = expires_date.isoformat() if expires_date is not None else ""
+    recorded_at = enacted_date.isoformat() if enacted_date is not None else ""
+    return valid_from, valid_to, recorded_at
+
+
+def _is_nonempty_str(value: object) -> bool:
+    """True iff ``value`` is a non-empty, non-whitespace ``str`` (F2).
+
+    ``AmendmentOp`` does not runtime-validate ``source_statute`` / ``op_id`` at
+    construction, so ``None`` or a whitespace string would clear materiality under a
+    bare ``!= ""`` test; require a genuine non-empty string instead.
+    """
+    return type(value) is str and value.strip() != ""
 
 
 def unresolved_materiality_fields_for_op(
@@ -316,22 +449,26 @@ def unresolved_materiality_fields_for_op(
     Deterministic AST->materiality only; tests the actual op fields. A field is
     unresolved unless a USABLE closed value is present:
 
-    * ``source_statute`` — a non-empty statute id;
-    * ``op_id`` — a non-empty op id;
-    * ``effective_time_scope`` — a REAL parseable effective OR enacted date (a
-      non-empty but unparseable string is NOT enough, F5);
-    * ``payload`` — a UNIQUE typed payload-lookup verdict consistent with
-      ``op.lo.payload`` (presence of a raw ``lo.payload`` is NOT enough, F1);
+    * ``source_statute`` — a non-empty STRING statute id (``None`` / whitespace is
+      NOT resolved, F2);
+    * ``op_id`` — a non-empty STRING op id (``None`` / whitespace is NOT resolved,
+      F2);
+    * ``effective_time_scope`` — a REAL parseable effective/enacted date with every
+      non-empty temporal field valid (a non-empty but unparseable string is NOT
+      enough, F3/F5);
+    * ``payload`` — a UNIQUE typed payload-lookup verdict bound to this target and
+      consistent with ``op.lo.payload`` (presence of a raw ``lo.payload`` is NOT
+      enough, F1);
     * ``target_region`` — a non-empty node-level target region;
     * ``source_span`` — a source anchor is present so the occurrence can be pinned
       (F4).
     """
     unresolved: set[str] = set()
-    if op.source_statute == "":
+    if not _is_nonempty_str(op.source_statute):
         unresolved.add(MATERIALITY_FIELD_SOURCE_STATUTE)
-    if op.op_id == "":
+    if not _is_nonempty_str(op.op_id):
         unresolved.add(MATERIALITY_FIELD_OP_ID)
-    if not _has_usable_date(op):
+    if _validated_source_dates(op) is None:
         unresolved.add(MATERIALITY_FIELD_EFFECTIVE_TIME_SCOPE)
     if _resolved_payload(op, payload_lookup) is None:
         unresolved.add(MATERIALITY_FIELD_PAYLOAD)
@@ -343,21 +480,80 @@ def unresolved_materiality_fields_for_op(
     return frozenset(unresolved)
 
 
-def _source_span_for_op(op: AmendmentOp) -> tuple[int, int] | None:
-    """Canonical byte span of the op's source clause, when an anchor is present.
+def _op_source_anchor(op: AmendmentOp) -> SourceAnchor | None:
+    """The op's canonical :class:`SourceAnchor` when present, else ``None``.
 
-    Returns ``None`` for a bare early precursor with no source anchor — never a
-    fabricated span. A malformed anchor (constructor-accepted boundary value)
-    raises here and is converted to a typed ``excluded`` rejection by the observer
-    (F6); it never fabricates a span.
+    ``_check_op_shape`` has already rejected a non-``SourceAnchor`` anchor as a typed
+    malformed op, so a value returned here is a genuine ``SourceAnchor``.
     """
     lo = op.lo
     if lo is None or lo.source is None:
         return None
-    anchor = lo.source.source_anchor
+    return lo.source.source_anchor
+
+
+def _source_span_for_op(op: AmendmentOp) -> tuple[int, int] | None:
+    """Canonical byte span of the op's source clause, when an anchor is present.
+
+    Returns ``None`` for a bare early precursor with no source anchor — never a
+    fabricated span.
+    """
+    anchor = _op_source_anchor(op)
     if anchor is None:
         return None
     return (anchor.byte_offset, anchor.byte_offset + anchor.byte_len)
+
+
+def _source_occurrence_key(op: AmendmentOp) -> dict[str, object] | None:
+    """FULL source-anchor identity for the occurrence discriminator (F4).
+
+    The byte ``(start, end)`` span is NOT a sufficient occurrence identity: two
+    anchors at the same offsets in DIFFERENT artifacts, or over different verbatim
+    quotes, are distinct source occurrences. Include ``source_artifact_id`` and
+    ``quote_hash`` (the anchor's own identity fields, ``provenance.py`` 55-77), so
+    those do not collide to one candidate id. ``None`` when no anchor is present.
+    """
+    anchor = _op_source_anchor(op)
+    if anchor is None:
+        return None
+    return {
+        "source_artifact_id": anchor.source_artifact_id,
+        "byte_offset": anchor.byte_offset,
+        "byte_len": anchor.byte_len,
+        "quote_hash": anchor.quote_hash,
+    }
+
+
+def _check_op_shape(op: AmendmentOp) -> None:
+    """Narrow op-FIELD-access adapter (F5): raise for a genuine boundary defect.
+
+    The op-type / family gates have already run. This validates ONLY the
+    constructor-accepted boundary values the later build touches — the set-valued
+    riders, the source anchor, and the applicability predicates — raising
+    :class:`_MalformedNodeReplaceOpError` for a defect the observer converts to a
+    typed ``excluded`` malformed rejection. Everything else in the build is internal
+    logic: a defect there propagates loudly rather than being mislabelled malformed.
+    """
+    for rider_name in ("named_row_targets", "numbered_table_targets"):
+        for value in getattr(op, rider_name):
+            if not isinstance(value, str):
+                raise _MalformedNodeReplaceOpError(
+                    f"{rider_name} element must be str, got {type(value).__name__}"
+                )
+    lo = op.lo
+    if lo is None:
+        return
+    if lo.source is not None:
+        anchor = lo.source.source_anchor
+        if anchor is not None and type(anchor) is not SourceAnchor:
+            raise _MalformedNodeReplaceOpError(
+                f"source_anchor must be a SourceAnchor, got {type(anchor).__name__}"
+            )
+    for index, predicate in enumerate(lo.applicability):
+        if type(predicate) is not ScopePredicate:
+            raise _MalformedNodeReplaceOpError(
+                f"applicability[{index}] must be a ScopePredicate, got {type(predicate).__name__}"
+            )
 
 
 def _dedup_sorted(values: Any) -> list[str]:
@@ -365,9 +561,10 @@ def _dedup_sorted(values: Any) -> list[str]:
 
     The riders are declared ``tuple[str, ...]`` set-valued, so ``("a", "b")`` and
     ``("a", "a", "b")`` must normalize to the same value (same candidate id). A
-    non-``str`` element is a genuine op-shape defect at a constructor-accepted
-    boundary; it raises here and the observer converts it to a typed ``excluded``
-    malformed rejection (F6) rather than silently coercing it.
+    non-``str`` element is a genuine op-shape defect; the observer's
+    :func:`_check_op_shape` pre-check rejects it as a typed ``excluded`` malformed
+    op BEFORE the build (F5/F6), so this guard is defense-in-depth for a direct
+    :func:`build_node_replace_precursor` caller rather than the observer path.
     """
     normalized: set[str] = set()
     for value in values:
@@ -377,40 +574,40 @@ def _dedup_sorted(values: Any) -> list[str]:
     return sorted(normalized)
 
 
-def _applicability_key(op: AmendmentOp) -> list[list[object]]:
-    """Order-independent canonical projection of ``lo.applicability`` (F4).
+def _applicability_projection(op: AmendmentOp) -> Any:
+    """CANONICAL ordered applicability projection (F4).
 
-    Each ``ScopePredicate`` becomes ``[dimension, sorted(includes)]``; the whole
-    list is sorted, so two ops whose applicability differs (``territory={FI}`` vs
-    ``{AX}``) get a DISTINCT extent commitment and a DISTINCT candidate id.
+    Delegates to the canonical owner
+    :func:`lawvm.core.promotion_chain_carriers.execution_subject.closed_scope_predicate_projection`
+    — outer predicate ORDER is significant and preserved (only the ``includes`` set
+    within each predicate is sorted). This is the exact projection a later
+    ``CandidateClaim`` / verifier binds via ``applicability_extent_commitment``, so
+    the sidecar's extent commitment matches theirs; and ordered alternatives
+    (``territory`` then ``person`` vs the reverse) get DISTINCT extents + ids.
     """
     lo = op.lo
     if lo is None:
         return []
-    predicates: list[list[object]] = []
-    for predicate in lo.applicability:
-        predicates.append([predicate.dimension, sorted(predicate.includes)])
-    predicates.sort(key=lambda entry: (str(entry[0]), tuple(entry[1])))
-    return predicates
+    from lawvm.core.promotion_chain_carriers.execution_subject import (
+        closed_scope_predicate_projection,
+    )
+
+    return closed_scope_predicate_projection(lo.applicability)
 
 
-def _source_time_fields(op: AmendmentOp) -> tuple[str, str, str, str]:
-    """(valid_from, valid_to, recorded_at, branch_id) projected from ``lo.source``."""
+def _source_branch_id(op: AmendmentOp) -> str:
+    """The op's branch id (first-class candidate materiality, F4), defaulted."""
     source = op.lo.source if op.lo is not None else None
     if source is None:
-        return "", "", "", _FI_DEFAULT_BRANCH_ID
-    valid_from = source.effective or source.enacted or ""
-    valid_to = source.expires or ""
-    recorded_at = source.enacted or ""
-    branch_id = source.branch_id or _FI_DEFAULT_BRANCH_ID
-    return valid_from, valid_to, recorded_at, branch_id
+        return _FI_DEFAULT_BRANCH_ID
+    return source.branch_id or _FI_DEFAULT_BRANCH_ID
 
 
 def _discriminator(
     op: AmendmentOp,
     payload_commitment: str | None,
     time_key: list[str],
-    applicability_key: list[list[object]],
+    applicability_key: Any,
 ) -> str:
     """Order-independent surface/semantic discriminator for the op (F3/F4).
 
@@ -461,12 +658,16 @@ class _MaterialitySnapshot:
     The projector consumes ONLY this snapshot; it never re-reads the mutable
     ``AmendmentOp``, so a post-build op mutation cannot change the projected
     record. ``payload_commitment`` is ``None`` iff the payload is unresolved.
+    ``payload_evidence_basis`` is EVIDENCE PROVENANCE only (F4): it is NOT part of
+    the payload-materiality commitment or the candidate id — it never splits two
+    otherwise-identical legal candidates — and is kept solely for audit.
     """
 
     action_family: str
     target_address: tuple[tuple[str, str], ...]
     target_region: tuple[str, ...]
     payload_commitment: str | None
+    payload_evidence_basis: str | None
     extent_commitment: str
     valid_from: str
     valid_to: str
@@ -483,30 +684,42 @@ def _materiality_snapshot(
     resolved = _resolved_payload(op, payload_lookup)
     if resolved is None:
         payload_commitment: str | None = None
+        payload_evidence_basis: str | None = None
     else:
-        payload_projection, payload_basis = resolved
+        payload_projection, payload_evidence_basis = resolved
+        # The payload-MATERIALITY commitment carries only legal materiality — the
+        # source statute + the exact closed payload. The evidence lookup BASIS is
+        # provenance, NOT legal materiality, so it is deliberately EXCLUDED here (F4):
+        # two identical legal candidates sourced via different bases must commit and
+        # id-collapse identically. The basis is retained separately for audit.
         payload_commitment = content_address(
             _DOMAIN_PAYLOAD,
             {
                 "source_statute": op.source_statute,
                 "payload": payload_projection,
-                # Fold the lookup basis into the commitment so a basis change can
-                # never be mistaken for the same unique-source payload (F1).
-                "payload_basis": payload_basis,
             },
         )
-    valid_from, valid_to, recorded_at, branch_id = _source_time_fields(op)
-    # Extent is DERIVED from applicability (F4), never a constant, so two ops with
-    # distinct applicability commit differently.
-    extent_commitment = content_address(
-        _DOMAIN_EXTENT,
-        {"extent": "whole_node", "applicability": _applicability_key(op)},
+    dates = _validated_source_dates(op)
+    if dates is None:
+        valid_from, valid_to, recorded_at = "", "", ""
+    else:
+        valid_from, valid_to, recorded_at = dates
+    branch_id = _source_branch_id(op)
+    # Extent binds the CANONICAL applicability commitment owner (F4), so a later
+    # claim/verifier computing ``applicability_extent_commitment`` over the same
+    # applicability projection binds the SAME commitment; ordered applicability
+    # alternatives commit differently.
+    from lawvm.core.promotion_chain_carriers.execution_subject import (
+        applicability_extent_commitment,
     )
+
+    extent_commitment = applicability_extent_commitment(_applicability_projection(op))
     return _MaterialitySnapshot(
         action_family=_FI_REPLACE_ACTION_FAMILY,
         target_address=tuple(address_pairs),
         target_region=tuple(region),
         payload_commitment=payload_commitment,
+        payload_evidence_basis=payload_evidence_basis,
         extent_commitment=extent_commitment,
         valid_from=valid_from,
         valid_to=valid_to,
@@ -573,15 +786,20 @@ class FiNodeReplaceCandidatePrecursor:
             self.op,
             snapshot.payload_commitment,
             time_key,
-            _applicability_key(self.op),
+            _applicability_projection(self.op),
         )
         candidate_id = "fi_nrp:" + content_address(
             _DOMAIN_CANDIDATE_ID,
             {
                 "source_unit_id": self.source_unit_id,
                 "construction_family": _CONSTRUCTION_FAMILY,
-                # source occurrence discriminator (F4)
-                "source_span": None if source_span is None else [source_span[0], source_span[1]],
+                # FULL source-occurrence identity (F4): artifact id + quote hash +
+                # byte span, so two anchors at the same offsets in different
+                # artifacts / over different quotes do NOT collide to one id.
+                "source_occurrence": _source_occurrence_key(self.op),
+                # branch is first-class candidate materiality (F4): branch-a vs
+                # branch-b alternatives must get DISTINCT ids.
+                "branch_id": snapshot.branch_id,
                 # candidate-alternative discriminator, incl. committed payload +
                 # effective time + applicability extent (F4)
                 "discriminator": discriminator,
@@ -597,6 +815,17 @@ class FiNodeReplaceCandidatePrecursor:
     def is_materiality_complete(self) -> bool:
         """True iff no materiality field is unresolved (projectable)."""
         return self.unresolved_materiality_fields == frozenset()
+
+    @property
+    def payload_evidence_basis(self) -> str | None:
+        """The payload lookup basis kept for AUDIT only (F4).
+
+        Evidence provenance, NOT legal materiality: it is deliberately absent from
+        ``candidate_id`` and the payload-materiality commitment, so it never splits
+        two otherwise-identical legal candidates. ``None`` when the payload is
+        unresolved.
+        """
+        return self._snapshot.payload_evidence_basis
 
 
 def build_node_replace_precursor(
@@ -667,20 +896,35 @@ class NodeReplaceCandidateObserver:
     ) -> None:
         """Classify one considered op into its typed lane. Never raises on op shape.
 
-        Raises :class:`NodeReplaceObserverConfigurationError` for a caller/config
-        error (empty scope/unit/phase) BEFORE the op is counted (F7). Every other
+        Raises :class:`NodeReplaceObserverConfigurationError` for ANY caller/config
+        error (empty scope/unit/phase, empty ``disposition_reason_code``, or a
+        mistyped ``payload_lookup``) BEFORE the op is counted (F5/F7). Every other
         outcome — including a non-``OpType`` ``op_type`` (F6) — is a typed lane
         entry, so ``is_conserved`` holds.
         """
-        # F7: validate caller metadata BEFORE counting or classifying. This is a
-        # programming error by the observer's wiring, not an op-shape defect, and
-        # must not be mislabelled ``excluded_malformed_op``.
+        # F5/F7: validate ALL caller metadata BEFORE counting or classifying. Each is
+        # a programming error by the observer's wiring, not an op-shape defect, and
+        # must not be mislabelled ``excluded_malformed_op`` (nor inflate the
+        # considered count).
         if not source_scope_id or not source_unit_id or not producer_phase:
             raise NodeReplaceObserverConfigurationError(
                 "observer requires non-empty source_scope_id, source_unit_id, and "
                 f"producer_phase (got source_scope_id={source_scope_id!r}, "
                 f"source_unit_id={source_unit_id!r}, producer_phase={producer_phase!r})"
             )
+        if not isinstance(disposition_reason_code, str) or not disposition_reason_code:
+            raise NodeReplaceObserverConfigurationError(
+                "observer requires a non-empty string disposition_reason_code "
+                f"(got {disposition_reason_code!r})"
+            )
+        if payload_lookup is not None:
+            from lawvm.finland.source_model import SourcePayloadLookupResult
+
+            if type(payload_lookup) is not SourcePayloadLookupResult:
+                raise NodeReplaceObserverConfigurationError(
+                    "payload_lookup must be a SourcePayloadLookupResult or None "
+                    f"(got {type(payload_lookup).__name__})"
+                )
         self._considered += 1
         if not isinstance(op, AmendmentOp):
             self._excluded.append(
@@ -741,31 +985,31 @@ class NodeReplaceCandidateObserver:
                 )
             )
             return
-        # F7: NARROW the try to op-field-dependent derivation only (rider/anchor
-        # canonicalization, snapshot/identity build). Caller/config errors are
-        # already handled above, so a caught exception here is a genuine op-shape
-        # defect, not a mislabelled configuration error.
+        # F5: NARROW op-field validation. The try encloses ONLY the op-field-access
+        # adapter, and catches ONLY its dedicated exception, so a genuine boundary
+        # defect (non-str rider / non-SourceAnchor anchor / non-ScopePredicate
+        # applicability) becomes a typed excluded rejection, while any INTERNAL
+        # defect in the build below propagates loudly instead of being mislabelled
+        # a malformed op. Caller/config errors were already handled above.
         try:
-            precursor = build_node_replace_precursor(
-                op,
-                source_scope_id=source_scope_id,
-                source_unit_id=source_unit_id,
-                producer_phase=producer_phase,
-                disposition_reason_code=disposition_reason_code,
-                payload_lookup=payload_lookup,
-            )
-        except (CanonicalJsonError, AttributeError, TypeError, ValueError) as exc:
+            _check_op_shape(op)
+        except _MalformedNodeReplaceOpError as exc:
             self._excluded.append(
                 RejectedItem(
                     item=op,
-                    reason=(
-                        "malformed node-REPLACE op rejected at a typed boundary: "
-                        f"{type(exc).__name__}: {exc}"
-                    ),
+                    reason=f"malformed node-REPLACE op rejected at a typed boundary: {exc}",
                     reason_code=REASON_CODE_EXCLUDED_MALFORMED_OP,
                 )
             )
             return
+        precursor = build_node_replace_precursor(
+            op,
+            source_scope_id=source_scope_id,
+            source_unit_id=source_unit_id,
+            producer_phase=producer_phase,
+            disposition_reason_code=disposition_reason_code,
+            payload_lookup=payload_lookup,
+        )
         if precursor.is_materiality_complete:
             self._accepted.append(precursor)
         else:
