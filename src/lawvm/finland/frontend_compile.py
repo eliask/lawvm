@@ -41,6 +41,9 @@ _LETTER_SUFFIX_CONTINUATION_CURRENT_RE = re.compile(r"(\d+)([a-z])", flags=re.I)
 if TYPE_CHECKING:
     from lawvm.core.provenance import SourceAnchor
     from lawvm.finland.johtolause import ClauseParseResult
+    from lawvm.finland.node_replace_candidate_precursor import (
+        NodeReplaceCandidateObserver,
+    )
     from lawvm.finland.source_model import AmendmentSourceModel
     from lawvm.finland.statute import ReplayState
 
@@ -52,10 +55,6 @@ from lawvm.core.compile_result import StrictProfile
 from lawvm.core.phase_result import Finding
 from lawvm.core.statute_validity import expires_on_from_valid_until
 from lawvm.core.temporal import ActivationRule, TemporalEvent, TemporalScope
-from lawvm.finland.node_replace_candidate_precursor import (
-    FiNodeReplaceCandidatePrecursor,
-    build_node_replace_precursor,
-)
 from lawvm.finland.op_provenance import RecognizerId, has_recognizer
 from lawvm.finland.ops import AmendmentOp, OpType
 from lawvm.finland.ops import FailedOp
@@ -4445,7 +4444,7 @@ def normalize_and_compile_ops(
     amendment_metadata: _AmendmentTreeMetadata | None = None,
     source_model: "AmendmentSourceModel | None" = None,
     parse_totality_policy: ParseTotalityPolicy | None = None,
-    node_replace_precursors_out: Optional[List["FiNodeReplaceCandidatePrecursor"]] = None,
+    node_replace_precursors_out: "Optional[NodeReplaceCandidateObserver]" = None,
 ) -> "PhaseResult[List[AmendmentOp]]":
     """Normalize PEG output and compile to AmendmentOps.
 
@@ -4482,35 +4481,30 @@ def normalize_and_compile_ops(
         requested_policy=parse_totality_policy,
     )
     frontend_findings_out: List[Finding] = []
-    # C3 typed population sidecar (sol 3.2b-ii D2 contract): an EVIDENCE-ONLY,
-    # observer-transported accumulator of node-REPLACE candidate precursors captured
-    # at the strict-rejection site (the last materiality-bearing point that still has
-    # the live AmendmentOp). Authorizes NOTHING; it is NOT a second decline channel
-    # and never perturbs frontend_findings_out (the 0-delta blocking-finding set).
-    node_replace_precursors_local: List[FiNodeReplaceCandidatePrecursor] = []
 
     def _strict_rejected_op_findings(candidate_ops: List[AmendmentOp], *, source: str) -> List[Finding]:
         findings: List[Finding] = []
         for op in candidate_ops:
-            # Additive, in-waist capture: build a typed precursor from the LIVE op
-            # BEFORE it is flattened to findings. unresolved_materiality_fields is
-            # computed from live op state, so a pre-enrichment bare op honestly
-            # marks its missing (source_statute / effective_time_scope / op_id)
-            # fields rather than fabricating them.
+            # C3 typed population sidecar (sol 3.2b-ii D2 contract): an
+            # EVIDENCE-ONLY, observer-transported node-REPLACE candidate account
+            # captured at the strict-rejection site (the last materiality-bearing
+            # point that still has the live AmendmentOp). Authorizes NOTHING; it is
+            # NOT a second decline channel and never perturbs frontend_findings_out
+            # (the 0-delta blocking-finding set).
             #
-            # GATED ON OPT-IN: the build only runs when a caller supplied a sink.
-            # A non-opted-in caller (every production strict compile today) executes
-            # the ORIGINAL code path byte-for-byte — the sidecar adds no CPU and,
-            # critically, no new raise surface on the strict-rejection waist. The
-            # observer is therefore inert in execution, not merely in output shape.
+            # GATED ON OPT-IN: the observer runs ONLY when a caller supplied a sink.
+            # A non-opted-in caller (every production strict compile today) never
+            # imports the sidecar module, never allocates an accumulator, and never
+            # calls into it — the strict-rejection waist gains zero new import-time,
+            # allocation, or raise surface. The observer narrows to typed node-level
+            # REPLACE, converts every boundary op to a typed lane entry, and never
+            # raises on op shape, so it cannot perturb this waist even when opted in.
             if node_replace_precursors_out is not None:
-                node_replace_precursors_local.append(
-                    build_node_replace_precursor(
-                        op,
-                        source_scope_id=amendment_id,
-                        source_unit_id=amendment_id,
-                        producer_phase=f"frontend_compile.normalize_and_compile_ops:{source}",
-                    )
+                node_replace_precursors_out.observe(
+                    op,
+                    source_scope_id=amendment_id,
+                    source_unit_id=amendment_id,
+                    producer_phase=f"frontend_compile.normalize_and_compile_ops:{source}",
                 )
             failed = FailedOp.from_scope(
                 amendment_id=amendment_id,
@@ -5394,12 +5388,10 @@ def normalize_and_compile_ops(
             )
         )
 
-    # C3 OBSERVER out-param: transport the typed population sidecar to a caller
-    # that opted in, WITHOUT changing the PhaseResult / StageResult.value shape.
-    # Pure observer — the returned PhaseResult is byte-identical whether or not a
-    # sink was supplied.
-    if node_replace_precursors_out is not None:
-        node_replace_precursors_out.extend(node_replace_precursors_local)
+    # C3 OBSERVER out-param: the sidecar is populated in place at the
+    # strict-rejection site via ``node_replace_precursors_out.observe(...)``; there
+    # is no local accumulator to flush here. Pure observer — the returned
+    # PhaseResult is byte-identical whether or not a sink was supplied.
 
     return PhaseResult(
         output=ops,
@@ -5515,7 +5507,7 @@ def normalize_and_compile_ops_staged(
     amendment_metadata: "_AmendmentTreeMetadata | None" = None,
     source_model: "AmendmentSourceModel | None" = None,
     parse_totality_policy: ParseTotalityPolicy | None = None,
-    node_replace_precursors_out: Optional[List["FiNodeReplaceCandidatePrecursor"]] = None,
+    node_replace_precursors_out: "Optional[NodeReplaceCandidateObserver]" = None,
 ) -> "StageResult[List[AmendmentOp]]":
     """StageResult-carried form of :func:`normalize_and_compile_ops` (WAIST #6).
 
