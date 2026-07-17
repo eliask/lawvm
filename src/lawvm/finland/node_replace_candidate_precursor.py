@@ -33,16 +33,24 @@ Reliance-critical design invariants (sol correctness reviews 2026-07-17, F1-F7):
   mutation cannot change what a re-projection returns, and the public projector
   exact-types its argument (``type(precursor) is
   FiNodeReplaceCandidatePrecursor``) so a duck-typed forgery cannot emit a record.
-* **Unique-source payload materiality, target-bound (F1).** Payload PRESENCE
-  (``lo.payload is not None``) is insufficient. Completeness clears the ``payload``
-  field ONLY when an opt-in caller supplies an EXACT
+* **Unique-source payload materiality, target-bound + basis-coherent (F1/P4-F1).**
+  Payload PRESENCE (``lo.payload is not None``) is insufficient. Completeness clears
+  the ``payload`` field ONLY when an opt-in caller supplies an EXACT
   :class:`SourcePayloadLookupResult` (``type(...) is`` — a duck-typed lookup is
   rejected) whose ``lookup_status == "unique"``, whose ``payload_ir`` is not None,
-  whose ``payload_basis`` is not ``"none"``, whose ``query`` is BOUND to this op's
-  resolved target (a unique verdict for a DIFFERENT unit does NOT complete), and
-  whose ``payload_ir`` is the SAME closed projection as ``lo.payload``. Absent a
-  verdict (the automatic strict-rejection capture site passes ``None``) the payload
-  stays UNRESOLVED → incomplete.
+  whose ``payload_basis`` is in the CLOSED sanctioned producer set
+  (``{"body_inventory", "coverage_payload_ref"}`` — ``"none"`` / ``"forged"`` /
+  unknown carries no source-owned payload), which is INTERNALLY COHERENT for its
+  basis (a ``"body_inventory"`` payload requires ``body_lookup_status == "unique"``
+  AND exactly one ``body_candidate`` — the dataclass validates none of its fields at
+  runtime, so an impossible ``unique`` payload over a ``missing`` body lookup must
+  not complete; ``"coverage_payload_ref"`` is the sanctioned non-body-unique case),
+  whose ``query`` is BOUND to this op's resolved target (a unique verdict for a
+  DIFFERENT unit does NOT complete), and whose ``payload_ir`` is the SAME closed
+  projection as ``lo.payload``. Absent a verdict (the automatic strict-rejection
+  capture site passes ``None``) the payload stays UNRESOLVED → incomplete. The
+  verdict carrier has no source-model identity, so the query key proves TARGET
+  equality, NOT source-occurrence provenance (typed carrier residual).
 * **Non-empty string source identity (F2).** ``source_statute`` and ``op_id`` clear
   materiality only as genuine non-empty, non-whitespace STRINGS; ``None`` /
   whitespace stays UNRESOLVED (``AmendmentOp`` does not runtime-validate them).
@@ -86,7 +94,9 @@ Reliance-critical design invariants (sol correctness reviews 2026-07-17, F1-F7):
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
+from datetime import date
 from typing import TYPE_CHECKING, Any
 
 from lawvm.core.filter_result import FilterResult, RejectedItem
@@ -167,6 +177,39 @@ _CONSTRUCTION_FAMILY = "fi_node_replace"
 _DOMAIN_DISCRIMINATOR = "fi_node_replace_precursor_discriminator"
 _DOMAIN_CANDIDATE_ID = "fi_node_replace_precursor_candidate_id"
 _DOMAIN_PAYLOAD = "fi_node_replace_precursor_payload"
+
+# The CLOSED set of payload-lookup bases a source-model producer actually emits for
+# a source-OWNED payload (P4-F1). These are the exact ``payload_basis`` literals the
+# two producers name — ``lookup_payload_ir`` emits ``"body_inventory"`` and
+# ``lookup_payload_ir_for_coverage_ref`` emits ``"coverage_payload_ref"``
+# (``source_model.py`` 1100-1156); ``"none"`` (and any other / forged value) carries
+# no source-owned payload. A basis NOT in this set → payload stays unresolved.
+_SANCTIONED_PAYLOAD_BASES: frozenset[str] = frozenset(
+    {"body_inventory", "coverage_payload_ref"}
+)
+
+# Source dates commit in strict EXTENDED-calendar ISO form ``YYYY-MM-DD`` only
+# (P3-F3 residual decision). ``date.fromisoformat`` ALSO accepts ISO basic
+# (``20200201``) and week (``2020-W05-6``) forms and canonicalizes them to
+# ``2020-02-01``; a legal date must not silently change spelling that way, so those
+# forms are rejected here as temporally incomplete. The pattern is fully bounded
+# (fixed repetition → no catastrophic backtracking).
+_EXTENDED_CALENDAR_DATE_RE = re.compile(r"\d{4}-\d{2}-\d{2}")
+
+
+def _parse_strict_extended_iso_date(raw: str) -> date | None:
+    """Parse ``raw`` strictly as extended-calendar ``YYYY-MM-DD``, else ``None``.
+
+    A source date is committed only in ``YYYY-MM-DD`` form (P3-F3 residual). ISO
+    basic / week forms that ``date.fromisoformat`` would accept and re-spell are
+    rejected (``None``) so a non-``YYYY-MM-DD`` spelling can never silently
+    canonicalize into a projected record.
+    """
+    if type(raw) is not str or _EXTENDED_CALENDAR_DATE_RE.fullmatch(raw) is None:
+        return None
+    from lawvm.finland.helpers import _parse_iso_date
+
+    return _parse_iso_date(raw)
 
 
 class PrecursorNotMaterialityComplete(Exception):
@@ -260,50 +303,74 @@ def is_node_replace_family(op: AmendmentOp) -> bool:
 def _node_address(op: AmendmentOp) -> tuple[list[tuple[str, str]], list[str]]:
     """Ordered node-level (address_pairs, region) for the op's target.
 
-    Excludes the facet ``target_special`` (a facet target is excluded upstream);
-    an empty result means the op has no usable node target region.
+    The FI compat record ALWAYS carries the primary focus label in
+    ``target_section`` and labels its kind on ``target_unit_kind``: a chapter
+    REPLACE has ``target_unit_kind="chapter"``, ``target_section="7"``,
+    ``target_chapter=None`` (``ops.py:_lo_target_record`` 715-766). So the focus
+    segment must be labelled by ``target_unit_kind`` — emitting ``section:7`` for a
+    chapter REPLACE is the P4-F2 mislabel. This mirrors
+    ``TargetSelectorCodecV1.from_legacy`` (``target_selector_codec.py`` 91-119):
+    a part / chapter focus lives in ``target_section`` under its own kind, with the
+    enclosing ``part`` / ``chapter`` columns as scope; a section focus carries
+    optional enclosing part+chapter scope. Excludes the facet ``target_special``
+    (a facet target is excluded upstream); an empty result means no usable node
+    target region.
     """
     cols = op.target_cols
+    kind = str(cols.target_unit_kind or "")
+    focus_label = cols.target_section or ""
     address_pairs: list[tuple[str, str]] = []
-    region: list[str] = []
-    for kind, value in (
-        ("chapter", cols.target_chapter),
-        ("part", cols.target_part),
-        ("section", cols.target_section),
-        (
-            "paragraph",
-            None if cols.target_paragraph is None else str(cols.target_paragraph),
-        ),
-        ("item", cols.target_item),
-        ("subitem", cols.target_subitem),
-    ):
-        if value:
-            address_pairs.append((kind, value))
-            region.append(f"{kind}:{value}")
+    if kind == "part":
+        # A part is the focus; the redundant ``target_part`` column mirrors the
+        # focus and collapses into it (codec W2), so emit only the part focus.
+        if focus_label:
+            address_pairs.append(("part", focus_label))
+    elif kind == "chapter":
+        # Optional enclosing part scope; the chapter is the focus.
+        if cols.target_part:
+            address_pairs.append(("part", cols.target_part))
+        if focus_label:
+            address_pairs.append(("chapter", focus_label))
+    else:
+        # Section focus (any other / empty unit kind defaults to section, mirroring
+        # the codec): enclosing part then chapter scope, then the section focus.
+        if cols.target_part:
+            address_pairs.append(("part", cols.target_part))
+        if cols.target_chapter:
+            address_pairs.append(("chapter", cols.target_chapter))
+        if focus_label:
+            address_pairs.append(("section", focus_label))
+    # Descendant focus segments (momentti / kohta / alakohta) apply to any focus.
+    if cols.target_paragraph is not None:
+        address_pairs.append(("paragraph", str(cols.target_paragraph)))
+    if cols.target_item:
+        address_pairs.append(("item", cols.target_item))
+    if cols.target_subitem:
+        address_pairs.append(("subitem", cols.target_subitem))
+    region = [f"{pair_kind}:{value}" for pair_kind, value in address_pairs]
     return address_pairs, region
 
 
 def _source_query_key_for_op(op: AmendmentOp) -> tuple[str, str, str | None, str | None]:
     """The normalized source-body query key (unit_kind, label, chapter, part) the
-    real payload consumer would derive for THIS op's resolved target (F1).
+    real payload consumer would derive for THIS op's resolved target (F1/P4-F2).
 
-    Mirrors ``AmendmentSourceModel.lookup_payload_ir`` / ``lookup_body_unit``
-    (``source_model.py`` lines 902-931, 1061-1115): the label is the target's own
-    label for its unit kind and every token is normalized with ``_norm_num_token``.
+    Mirrors how the canonical group key + ``AmendmentSourceModel.lookup_body_unit``
+    derive the query (``group_ops.py`` 190-195, ``source_model.py`` 902-931,
+    1061-1081): the FOCUS label is ALWAYS ``target_section`` (the FI compat record
+    writes even a chapter/part focus into ``target_section`` with
+    ``target_chapter=None`` — reading ``target_chapter`` here was the P4-F2 defect),
+    the unit kind is ``target_unit_kind``, and ``target_chapter`` / ``target_part``
+    are the enclosing scope QUALIFIERS. Every token is normalized with
+    ``_norm_num_token``; a missing chapter/part is ``None``. Kept TOTAL and SYMMETRIC
+    with :func:`_source_query_key_for_verdict` (same spellings, same None-vs-missing).
     """
     from lawvm.finland.helpers import _norm_num_token
 
     cols = op.target_cols
-    kind = str(cols.target_unit_kind or "")
-    if kind == "chapter":
-        raw_label = cols.target_chapter or ""
-    elif kind == "part":
-        raw_label = cols.target_part or ""
-    else:
-        raw_label = cols.target_section or ""
     return (
-        kind,
-        _norm_num_token(raw_label),
+        str(cols.target_unit_kind or ""),
+        _norm_num_token(cols.target_section or ""),
         _norm_num_token(cols.target_chapter) if cols.target_chapter else None,
         _norm_num_token(cols.target_part) if cols.target_part else None,
     )
@@ -336,8 +403,18 @@ def _resolved_payload(
       exposing the same attributes is rejected outright);
     * ``lookup_status == "unique"`` and ``payload_ir is not None`` (mirrors the
       real consumer at ``compile_group_surface.py`` lines 165-175);
-    * the verdict's ``payload_basis`` is not ``"none"`` (a basis-``none`` verdict
-      carries no source-owned payload);
+    * the verdict's ``payload_basis`` is in the CLOSED sanctioned set the producers
+      actually emit (``{"body_inventory", "coverage_payload_ref"}``); ``"none"`` /
+      ``"forged"`` / any unknown basis carries no source-owned payload (P4-F1);
+    * the verdict is INTERNALLY COHERENT for its basis (P4-F1): the exact
+      ``SourcePayloadLookupResult`` dataclass runtime-validates none of its fields,
+      so a ``"body_inventory"`` payload is trusted ONLY when the body lookup it is
+      derived from is itself unique (``body_lookup_status == "unique"`` AND exactly
+      one ``body_candidate`` — ``source_model.py`` 902-931, 1082-1114). A
+      ``"coverage_payload_ref"`` payload is the distinct legitimate case where the
+      payload may be unique even though the ordinary body lookup is not
+      (``source_model.py`` 1117-1156), so no body-lookup uniqueness is required for
+      it;
     * the verdict's ``query`` is bound to THIS op's resolved target (a ``unique``
       verdict for a DIFFERENT section/unit must not complete — verdict/target
       mismatch, not just IR equality);
@@ -347,6 +424,14 @@ def _resolved_payload(
 
     Returns ``(closed_projection, payload_basis)`` from the verdict, so the payload
     commitment is bound to the unique verdict for this target.
+
+    CARRIER LIMITATION (typed residual, P4-F1): ``SourcePayloadLookupResult`` has NO
+    source-artifact / source-model identity (``source_model.py`` 96-106). A genuine
+    same-query, same-payload verdict obtained from a DIFFERENT source model is
+    indistinguishable from one obtained from THIS op's source model. The query key
+    below proves TARGET equality, NOT source-occurrence provenance; closing that gap
+    needs a source-model identity on the verdict carrier and cannot be done from this
+    lane (surfaced as a cross-lane carrier limitation).
     """
     from lawvm.finland.source_model import (
         SourceBodyUnitQuery,
@@ -362,8 +447,24 @@ def _resolved_payload(
         return None
     if payload_lookup.payload_ir is None:
         return None
-    if payload_lookup.payload_basis == "none":
+    # Basis ALLOWLIST (P4-F1): only a basis a producer actually emits is source-owned.
+    basis = payload_lookup.payload_basis
+    if basis not in _SANCTIONED_PAYLOAD_BASES:
         return None
+    # Basis-CONDITIONAL internal coherence (P4-F1): a ``body_inventory`` payload is
+    # unique only when the underlying body lookup found exactly one candidate. A
+    # ``body_inventory`` verdict whose body lookup is missing/ambiguous (or whose
+    # candidate tuple is not exactly one) is internally impossible and must NOT
+    # complete. ``coverage_payload_ref`` is the sanctioned exception and needs no
+    # body-lookup uniqueness. ``isinstance(tuple)`` guard keeps a forged non-tuple
+    # ``body_candidates`` from aborting rather than a raw ``len`` error.
+    if basis == "body_inventory":
+        if payload_lookup.body_lookup_status != "unique":
+            return None
+        if not isinstance(payload_lookup.body_candidates, tuple):
+            return None
+        if len(payload_lookup.body_candidates) != 1:
+            return None
     # Bind the verdict to this op's target: a unique verdict whose query addresses a
     # different unit must NOT be consumed as this op's payload (F1).
     if type(payload_lookup.query) is not SourceBodyUnitQuery:
@@ -405,19 +506,25 @@ def _validated_source_dates(op: AmendmentOp) -> tuple[str, str, str] | None:
     source = op.lo.source if op.lo is not None else None
     if source is None:
         return None
-    from lawvm.finland.helpers import _parse_iso_date
+
+    # A non-``str`` temporal field is a MALFORMED op (the observer excludes it via
+    # ``_check_op_shape`` before build); on the direct-build path treat it as
+    # temporally incomplete rather than crashing ``date.fromisoformat`` (P4-F3).
+    for temporal_value in (source.effective, source.enacted, source.expires):
+        if temporal_value is not None and type(temporal_value) is not str:
+            return None
 
     effective_raw = source.effective or ""
     enacted_raw = source.enacted or ""
     expires_raw = source.expires or ""
 
-    effective_date = _parse_iso_date(effective_raw) if effective_raw else None
+    effective_date = _parse_strict_extended_iso_date(effective_raw) if effective_raw else None
     if effective_raw and effective_date is None:
         return None
-    enacted_date = _parse_iso_date(enacted_raw) if enacted_raw else None
+    enacted_date = _parse_strict_extended_iso_date(enacted_raw) if enacted_raw else None
     if enacted_raw and enacted_date is None:
         return None
-    expires_date = _parse_iso_date(expires_raw) if expires_raw else None
+    expires_date = _parse_strict_extended_iso_date(expires_raw) if expires_raw else None
     if expires_raw and expires_date is None:
         return None
 
@@ -527,15 +634,24 @@ def _source_occurrence_key(op: AmendmentOp) -> dict[str, object] | None:
 def _check_op_shape(op: AmendmentOp) -> None:
     """Narrow op-FIELD-access adapter (F5): raise for a genuine boundary defect.
 
-    The op-type / family gates have already run. This validates ONLY the
-    constructor-accepted boundary values the later build touches — the set-valued
-    riders, the source anchor, and the applicability predicates — raising
+    The op-type / family gates have already run. This validates TOTALLY over the
+    constructor-accepted boundary values the later build consumes — the set-valued
+    rider CONTAINERS and their elements, the source anchor, the temporal fields and
+    the branch id, and the applicability predicates — raising
     :class:`_MalformedNodeReplaceOpError` for a defect the observer converts to a
     typed ``excluded`` malformed rejection. Everything else in the build is internal
     logic: a defect there propagates loudly rather than being mislabelled malformed.
     """
+    # Validate the rider CONTAINER itself before iterating (P4-F3): a
+    # constructor-accepted ``named_row_targets=None`` must be a typed malformed op,
+    # not a raw ``TypeError: 'NoneType' object is not iterable`` from the build.
     for rider_name in ("named_row_targets", "numbered_table_targets"):
-        for value in getattr(op, rider_name):
+        container = getattr(op, rider_name)
+        if not isinstance(container, (tuple, list)):
+            raise _MalformedNodeReplaceOpError(
+                f"{rider_name} must be a tuple/list, got {type(container).__name__}"
+            )
+        for value in container:
             if not isinstance(value, str):
                 raise _MalformedNodeReplaceOpError(
                     f"{rider_name} element must be str, got {type(value).__name__}"
@@ -548,6 +664,23 @@ def _check_op_shape(op: AmendmentOp) -> None:
         if anchor is not None and type(anchor) is not SourceAnchor:
             raise _MalformedNodeReplaceOpError(
                 f"source_anchor must be a SourceAnchor, got {type(anchor).__name__}"
+            )
+        # Temporal + branch fields are consumed by the build (dates → the validated
+        # temporal projection; branch_id → the projected/required branch identity);
+        # ``OperationSource`` does not type-check them, so a non-``str`` there is a
+        # MALFORMED op, not a raw ``TypeError: fromisoformat`` / bad-branch abort
+        # (P4-F3).
+        for temporal_name in ("effective", "enacted", "expires"):
+            value = getattr(lo.source, temporal_name)
+            if value is not None and type(value) is not str:
+                raise _MalformedNodeReplaceOpError(
+                    f"source.{temporal_name} must be a str or None, "
+                    f"got {type(value).__name__}"
+                )
+        branch_id = lo.source.branch_id
+        if branch_id is not None and type(branch_id) is not str:
+            raise _MalformedNodeReplaceOpError(
+                f"source.branch_id must be a str or None, got {type(branch_id).__name__}"
             )
     for index, predicate in enumerate(lo.applicability):
         if type(predicate) is not ScopePredicate:
@@ -596,11 +729,23 @@ def _applicability_projection(op: AmendmentOp) -> Any:
 
 
 def _source_branch_id(op: AmendmentOp) -> str:
-    """The op's branch id (first-class candidate materiality, F4), defaulted."""
+    """The op's branch id (first-class candidate materiality, F4), defaulted.
+
+    A WHITESPACE-only ``branch_id`` is treated as ABSENT → the canonical enacted
+    default (P4-F3): ``BranchContext`` accepts an empty branch for enacted authority
+    (``branch_authority.py`` 136-155), but ``CandidateRecord`` strips required fields
+    and rejects a blank one (``candidate_set.py`` 120-123). Preserving truthy
+    whitespace here made a precursor "materiality-complete" yet un-projectable,
+    breaking the "complete ⟹ projects without raising" invariant; canonicalizing
+    whitespace to the enacted default keeps the gate and the projector consistent.
+    """
     source = op.lo.source if op.lo is not None else None
     if source is None:
         return _FI_DEFAULT_BRANCH_ID
-    return source.branch_id or _FI_DEFAULT_BRANCH_ID
+    branch_id = source.branch_id
+    if type(branch_id) is str and branch_id.strip():
+        return branch_id
+    return _FI_DEFAULT_BRANCH_ID
 
 
 def _discriminator(
@@ -760,11 +905,17 @@ class FiNodeReplaceCandidatePrecursor:
     def __post_init__(self) -> None:
         if not isinstance(self.op, AmendmentOp):
             raise TypeError("op must be an AmendmentOp")
-        if not self.source_scope_id:
-            raise ValueError("source_scope_id must not be empty")
-        if not self.source_unit_id:
-            raise ValueError("source_unit_id must not be empty")
-        if not isinstance(self.disposition_reason_code, str) or not self.disposition_reason_code:
+        # P4-F4: validate caller config by its DECLARED type (non-empty ``str``),
+        # mirroring the observer — including ``producer_phase``, which was previously
+        # unvalidated here. Truthy non-strings / whitespace do not clear the public
+        # ``str`` signature.
+        if not _is_nonempty_str(self.source_scope_id):
+            raise ValueError("source_scope_id must be a non-empty string")
+        if not _is_nonempty_str(self.source_unit_id):
+            raise ValueError("source_unit_id must be a non-empty string")
+        if not _is_nonempty_str(self.producer_phase):
+            raise ValueError("producer_phase must be a non-empty string")
+        if not _is_nonempty_str(self.disposition_reason_code):
             raise ValueError("disposition_reason_code must be a non-empty string")
         # Narrow guard (F3/F4, defense in depth): only a node-level structural
         # REPLACE op may become a precursor. The observer already excludes
@@ -902,17 +1053,25 @@ class NodeReplaceCandidateObserver:
         outcome — including a non-``OpType`` ``op_type`` (F6) — is a typed lane
         entry, so ``is_conserved`` holds.
         """
-        # F5/F7: validate ALL caller metadata BEFORE counting or classifying. Each is
-        # a programming error by the observer's wiring, not an op-shape defect, and
-        # must not be mislabelled ``excluded_malformed_op`` (nor inflate the
-        # considered count).
-        if not source_scope_id or not source_unit_id or not producer_phase:
+        # F5/F7 + P4-F4: validate ALL caller metadata BY ITS DECLARED TYPE BEFORE
+        # counting or classifying. Each is a programming error by the observer's
+        # wiring, not an op-shape defect, and must not be mislabelled
+        # ``excluded_malformed_op`` (nor inflate the considered count). Truthiness is
+        # insufficient — a truthy non-string (e.g. ``source_scope_id=1``) or a
+        # whitespace-only value must NOT pass the public ``str`` signature, so each
+        # required field is checked with ``_is_nonempty_str`` (exact ``type(x) is
+        # str`` + non-whitespace).
+        if not (
+            _is_nonempty_str(source_scope_id)
+            and _is_nonempty_str(source_unit_id)
+            and _is_nonempty_str(producer_phase)
+        ):
             raise NodeReplaceObserverConfigurationError(
-                "observer requires non-empty source_scope_id, source_unit_id, and "
-                f"producer_phase (got source_scope_id={source_scope_id!r}, "
+                "observer requires non-empty string source_scope_id, source_unit_id, "
+                f"and producer_phase (got source_scope_id={source_scope_id!r}, "
                 f"source_unit_id={source_unit_id!r}, producer_phase={producer_phase!r})"
             )
-        if not isinstance(disposition_reason_code, str) or not disposition_reason_code:
+        if not _is_nonempty_str(disposition_reason_code):
             raise NodeReplaceObserverConfigurationError(
                 "observer requires a non-empty string disposition_reason_code "
                 f"(got {disposition_reason_code!r})"
