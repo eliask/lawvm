@@ -421,6 +421,15 @@ def reject_legacy_execution_permit(
     legacy shape). An exact dict/list carrying neither the legacy schema nor any legacy
     capability field at any nesting depth (and inputs of an unrelated shape) passes
     through untouched.
+
+    TOP-LEVEL FAIL-CLOSED CONTAINER FALLBACK (P4-S0-02): the top level is held to the
+    SAME policy as a nested value. Only an exact ``dict`` (Mapping arm) and an exact
+    ``list`` are trusted decoded-JSON containers. ANY OTHER top-level container — a
+    ``list`` SUBCLASS, a ``tuple`` / other ``Sequence``, or a ``set`` — is rejected
+    FAIL-CLOSED (a ``HostileList(list)([{"schema": legacy}])``, a
+    ``({"schema": legacy},)`` tuple envelope, and a ``{...}`` set envelope all reject).
+    A top-level scalar leaf (``str`` / ``bytes`` text, or a non-container of an
+    unrelated shape) passes through untouched.
     """
     if isinstance(candidate, LegacyExecutionPermitV1):
         raise LegacyExecutionPermitRejected(
@@ -439,12 +448,34 @@ def reject_legacy_execution_permit(
                 "before this check"
             )
         _reject_legacy_shape_recursively(cast("dict[object, object]", candidate))
-    elif type(candidate) is list:
+        return
+    if type(candidate) is list:
         # A top-level exact-list envelope is IN contract: traverse each element
         # through the same container recursion so a legacy shape hidden in a list
         # (``[{"schema": legacy}]``) cannot slip past (P2-S0-04).
         for element in cast("list[object]", candidate):
             _reject_legacy_in_nested_value(element)
+        return
+    # P4-S0-02 TOP-LEVEL fail-closed container fallback. The exact-dict and exact-list
+    # arms above are the ONLY trusted top-level decoded-JSON containers. Mirror the
+    # nested ``_reject_legacy_in_nested_value`` policy here so the top level is NOT
+    # weaker than a nested value: a scalar leaf (``str`` / ``bytes`` text, or a
+    # non-container of an unrelated shape such as ``int`` / ``None``) carries no nested
+    # legacy shape and passes through untouched, but ANY OTHER top-level container — a
+    # ``list`` SUBCLASS, a ``tuple`` / other ``Sequence``, or a ``set`` — is NOT a
+    # trustworthy snapshot (its overridable iteration/access may hide the legacy shape
+    # inside an envelope), so it is rejected FAIL-CLOSED exactly like a nested one.
+    # Decode a top-level envelope into an exact ``dict`` / ``list`` first.
+    if isinstance(candidate, (str, bytes, bytearray)):
+        return
+    if isinstance(candidate, (Sequence, Set)):
+        raise LegacyExecutionPermitRejected(
+            "a non-exact-dict/list top-level container (a list-subclass / tuple / "
+            "other Sequence, or a set) cannot be trusted at the strict "
+            "execution-permit authority boundary (its overridable iteration/access "
+            "may hide the legacy shape inside an envelope); decode a top-level "
+            "envelope into an exact dict / list first"
+        )
 
 
 def _reject_legacy_shape_recursively(snapshot: dict[object, object]) -> None:
@@ -484,7 +515,20 @@ def _reject_legacy_in_nested_value(value: object) -> None:
     FAIL-CLOSED: it may hide the legacy shape behind overridable iteration/access and
     is not a trustworthy decoded-JSON snapshot. Scalar leaves carry no nested shape and
     pass through untouched.
+
+    P4-S0-02 also rejects a :class:`LegacyExecutionPermitV1` instance (or subclass)
+    appearing as a nested value. Decoded JSON never yields a typed permit instance, so
+    this is out-of-decoded-JSON-contract defense-in-depth: a typed permit is neither a
+    ``dict``/``list`` nor a ``str``/``Mapping``/``Sequence``/``Set``, so without this
+    guard it would fall through and PASS. It is the same non-authorizing carrier the
+    top level rejects by identity, so it is rejected here too.
     """
+    if isinstance(value, LegacyExecutionPermitV1):
+        raise LegacyExecutionPermitRejected(
+            "a LegacyExecutionPermitV1 instance nested inside a decoded container is "
+            f"non-authorizing (schema {LEGACY_EXECUTION_PERMIT_SCHEMA}) and must not "
+            "back a strict consolidated-law artifact"
+        )
     if type(value) is dict:
         _reject_legacy_shape_recursively(cast("dict[object, object]", value))
         return

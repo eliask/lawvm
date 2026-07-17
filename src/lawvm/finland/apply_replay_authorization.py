@@ -369,14 +369,24 @@ def assess_apply_outcome_consistency(
         when False);
       * ``no_blocking_apply_finding`` = no apply-boundary touch-outside-target
         violation finding was emitted.
-      * ``all_landed_writes_applied`` = every entry of ``landed_write_dispositions``
-        is ``APPLIED`` (P2-S0-02). This conjunct is STRUCTURAL: a landed non-APPLIED
-        disposition (e.g. ``APPLY_FAILED``) forces NOT ``CONSISTENT`` from the
-        disposition ALONE — independent of the finding sequence, so a landed
-        APPLY_FAILED with a clean receipt and EMPTY findings is still NOT CONSISTENT.
-        The production call sites pass
-        :func:`landed_non_applied_write_dispositions` over the same ledger; the
-        default empty tuple is vacuously all-applied.
+      * ``all_landed_writes_applied`` = every entry of the supplied
+        ``landed_write_dispositions`` is ``APPLIED`` (P2-S0-02). This conjunct is
+        STRUCTURAL OVER ITS INPUT: given a ``landed_write_dispositions`` argument, a
+        landed non-APPLIED disposition (e.g. ``APPLY_FAILED``) in it forces NOT
+        ``CONSISTENT`` from the disposition ALONE, independent of the finding sequence
+        — so an EXPLICIT ``landed_write_dispositions=("APPLY_FAILED",)`` with a clean
+        receipt and EMPTY findings is still NOT ``CONSISTENT``.
+
+        PREMISE (honest): that disposition-alone independence holds ONLY for a caller
+        that INDEPENDENTLY supplies ``landed_write_dispositions``. Today's production
+        adapters do NOT — they DERIVE the argument from the SAME finding ledger via
+        :func:`landed_non_applied_write_dispositions`, so with EMPTY findings the derived
+        tuple is EMPTY and this conjunct is VACUOUSLY all-applied. On the production
+        derivation path a landed non-APPLIED write is therefore caught NOT because empty
+        findings alone force inconsistency, but because such a write MUST emit a
+        ``WRITE_RECEIPT_VIOLATION`` disposition finding (fail-loud MANDATORY at the apply
+        waist), which populates the derived dispositions. The default empty tuple is
+        vacuously all-applied.
 
     THE EMPTY-WRITE CASE (§1.5). Zero landed writes → ``write_observed=False`` →
     ``NO_WRITE_OBSERVED``, which is NOT ``consistent``. The old aggregate treated
