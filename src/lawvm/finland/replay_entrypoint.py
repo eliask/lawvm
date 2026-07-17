@@ -16,7 +16,7 @@ from lawvm.core.tree_ops import check_invariants as _check_tree_invariants
 from lawvm.core.ir_helpers import irnode_to_text
 from lawvm.core.payload_realization import drop_materialized_payload_realization_false_positives
 from lawvm.finland.amendment_selection import resolve_applicable_amendment_records
-from lawvm.finland.apply_replay_authorization import aggregate_replay_authority
+from lawvm.finland.apply_replay_authorization import assess_apply_outcome_consistency
 from lawvm.finland.chapter_seed import seed_missing_chapters as _seed_missing_chapters
 from lawvm.finland.consolidated_store import ConsolidatedArtifactSelector
 from lawvm.finland.corpus import (
@@ -257,29 +257,29 @@ def replay_xml(
             ),
         )
 
-        # StageResult endgame WAIST #7: aggregate the per-replay apply/replay
-        # execution authority over every landed write (replay_authorized = AND
-        # over all landed writes). Carried on ReplayProducts so the per-replay
-        # clean-claim predicate the certificate firewall branches on is
-        # type-carried, not convention-bridged. Descriptive: it mints
-        # replay_authorized=True iff every landed receipt's boundary is explained
-        # AND no apply-boundary touch-outside-target violation finding fired (the
-        # exact conjunction that lets the writes stand today).
+        # StageResult endgame WAIST #7: assess the per-replay apply-outcome
+        # CONSISTENCY over every landed write (authority containment S0: EVIDENCE,
+        # never authority). Carried on ReplayProducts so the per-replay clean-claim
+        # the dry-run certificate branches on is type-carried, not convention-
+        # bridged. CONSISTENT iff a write was observed AND every landed receipt's
+        # boundary is explained AND no apply-boundary touch-outside-target
+        # violation finding fired; a zero-write replay is NO_WRITE_OBSERVED (not
+        # trivially clean). It can never authorize a strict consolidated-law write.
         #
         # SINGLE-SOURCED from the POST-filter ``findings`` — the SAME findings set
         # carried on ``ReplayResult`` and re-derived by the certificate fallback
-        # (``_fi_apply_authority``). Minting from ``signals.findings`` (pre-filter)
-        # would let the carried authority diverge from the fallback whenever
-        # ``drop_materialized_payload_realization_false_positives`` dropped a
-        # finding, so the carrier↔fallback agreement would hold only by accident.
-        products.apply_authority = aggregate_replay_authority(
+        # (``_fi_apply_outcome_consistency``). Assessing from ``signals.findings``
+        # (pre-filter) would let the carried evidence diverge from the fallback
+        # whenever ``drop_materialized_payload_realization_false_positives`` dropped
+        # a finding, so the carrier↔fallback agreement would hold only by accident.
+        products.apply_outcome_consistency = assess_apply_outcome_consistency(
             write_receipts=signals.write_receipts,
             findings=findings,
         )
 
         # StageResult endgame WAIST #3: aggregate the per-op structural
         # write-footprint accounts over every landed WriteReceipt of this replay
-        # (the same receipts that feed ``apply_authority``). Carried on
+        # (the same receipts that feed ``apply_outcome_consistency``). Carried on
         # ReplayProducts so the certificate dossier routes the structural stage
         # into a per-stage account subroot instead of re-deriving it. The
         # aggregate is a pure fold over the landed receipts: union footprint

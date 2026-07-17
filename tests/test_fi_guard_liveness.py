@@ -5165,7 +5165,7 @@ NO_FIRE_DRILL_YET: Dict[str, GuardLivenessDebtEntry] = {
     ),
     "EVID.OBSERVATION_PROMOTED_TO_AUTHORITY": GuardLivenessDebtEntry(
         owner="lawvm.core.execution_authorization",
-        reason="audit module landed; wire into aggregate_replay_authority/uk amendment replay "
+        reason="audit module landed; wire into assess_apply_outcome_consistency/uk amendment replay "
         "authority_mode staged as follow-up; drill through production once wired",
         deletion_condition="a production fire-drill drives EVID.OBSERVATION_PROMOTED_TO_AUTHORITY from its live emit "
         "site (lawvm.core.execution_authorization) into its guarded state and asserts it reaches "

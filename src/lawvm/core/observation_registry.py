@@ -514,7 +514,7 @@ FINDING_REGISTRY: Dict[str, FindingSpec] = {f.code: f for f in (
                 "(or vice versa); authorized under the receipt_prefix_equivalence rule "
                 "(family presentation_cleanup) with the bound/landed pair preserved as "
                 "the audit witness. Benign-by-relation-shape: the undeclared-touch "
-                "cross-check (no_boundary_violation in aggregate_replay_authority) "
+                "cross-check (no_blocking_apply_finding in assess_apply_outcome_consistency) "
                 "remains the load-bearing independent witness; a dirty cross-check "
                 "still refuses authorization despite the prefix relation",
                 ("comparative", "safety_invariant"), role="observation"),
@@ -2072,7 +2072,7 @@ def make_bound_prefix_observation(
     Non-blocking (role="observation", blocking=False) by registry contract
     (``validate_finding_projection`` rejects a blocking observation). Strict
     mode proceeds; the undeclared-touch cross-check
-    (``no_boundary_violation`` in :func:`aggregate_replay_authority`) is the
+    (``no_blocking_apply_finding`` in :func:`assess_apply_outcome_consistency`) is the
     load-bearing independent witness that refuses authorization when the
     cross-check is dirty.
     """
@@ -2096,7 +2096,7 @@ def make_bound_prefix_observation(
             "Receipt boundary authorized under the receipt_prefix_equivalence rule "
             "(family presentation_cleanup): bound_target_path is a strict prefix of "
             "landed_primary_path (or vice versa). The undeclared-touch cross-check "
-            "(no_boundary_violation in aggregate_replay_authority) is the load-bearing "
+            "(no_blocking_apply_finding in assess_apply_outcome_consistency) is the load-bearing "
             "independent witness; a dirty cross-check still refuses authorization."
         ),
         "op_id": op_id,

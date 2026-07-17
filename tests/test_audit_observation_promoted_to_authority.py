@@ -1,6 +1,6 @@
 """Tests for the D11 ``EVID.AUTHORITY_SOURCE_EXCLUDES_OBSERVATION_KINDS`` audit.
 
-Per :file:`notes_internal/audit_impl_D11.md`: an observation-role finding kind
+Per :file:: an observation-role finding kind
 appearing in the apply-path authority source set voids the
 :class:`ExecutionAuthorization`, breaching the §2.10 evidence→authority
 firewall (``evidence explains authority; it does not become authority by
@@ -13,7 +13,7 @@ existing``). The audit lives in
 * :func:`observation_promoted_findings` projects those records to one
   ``EVID.OBSERVATION_PROMOTED_TO_AUTHORITY`` violation Finding per promotion.
 
-Honest scope: the wire into ``aggregate_replay_authority`` +
+Honest scope: the wire into ``assess_apply_outcome_consistency`` +
 ``uk_amendment_replay.authority_mode`` filter is staged as a follow-up commit
 (parallel to D7/D8's wire-then-promote discipline); until the wire, this audit
 runs only via the unit/helper lane. Hole closes when the wire lands.

@@ -39,7 +39,14 @@ from .hashing import (
 from .materiality import operation_materiality_body
 from .mint import mint_execution_permit
 from .source_set import SourceWitnessRecord, SourceWitnessSet
-from .permit import ExecutionPermit, PermitMintRejection, PermitMintResult
+from .permit import (
+    LEGACY_EXECUTION_PERMIT_SCHEMA,
+    LegacyExecutionPermitRejected,
+    LegacyExecutionPermitV1,
+    PermitMintRejection,
+    PermitMintResult,
+    reject_legacy_execution_permit,
+)
 from .types import (
     AdjudicationStatus,
     AssessmentStatus,
@@ -52,7 +59,6 @@ from .types import (
     PermitConsumptionSemantics,
     PermitMintRejectionCode,
     PermitMintStatus,
-    PermitStatus,
     PromotionResidual,
     ProofCheckStatus,
 )
@@ -83,7 +89,6 @@ __all__ = [
     "DeterminismStatus",
     "AdjudicationStatus",
     "DependencyStatus",
-    "PermitStatus",
     "PermitConsumptionSemantics",
     "PermitMintStatus",
     "PermitMintRejectionCode",
@@ -111,7 +116,10 @@ __all__ = [
     "DryRunTransitionProof",
     "AdjudicationDecision",
     "PromotionDossier",
-    "ExecutionPermit",
+    "LegacyExecutionPermitV1",
+    "LegacyExecutionPermitRejected",
+    "LEGACY_EXECUTION_PERMIT_SCHEMA",
+    "reject_legacy_execution_permit",
     "PermitMintRejection",
     "PermitMintResult",
     "mint_execution_permit",

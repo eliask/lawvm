@@ -104,7 +104,7 @@
     "lawvm.all_pit_journal.v1",
     "lawvm.annotated_token_view.v1",
     "lawvm.applicability_fact.v1",
-    "lawvm.apply_authority.v0",
+    "lawvm.apply_outcome_consistency.v0",
     "lawvm.assumption_register.v0",
     "lawvm.authorization_assessment.v1",
     "lawvm.base_tree.v0",

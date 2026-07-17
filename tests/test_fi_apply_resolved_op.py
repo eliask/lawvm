@@ -127,9 +127,9 @@ def test_undeclared_touch_emits_blocking_finding_with_strict_profile_none() -> N
     Before the fix, surfacing this finding was gated on a non-None strict profile,
     so a replay with strict_profile=None silently authorized a write that landed
     outside its declared target. After the fix the finding always fires, so the
-    per-replay aggregate's no_boundary_violation conjunct trips for any caller.
+    per-replay assessment's no_blocking_apply_finding conjunct trips for any caller.
     """
-    from lawvm.finland.apply_replay_authorization import aggregate_replay_authority
+    from lawvm.finland.apply_replay_authorization import assess_apply_outcome_consistency
 
     state = _state()
     # Landed write touches section 1, but NO mutation event is declared for it.
@@ -173,9 +173,10 @@ def test_undeclared_touch_emits_blocking_finding_with_strict_profile_none() -> N
     ]
     assert boundary_findings, "undeclared touch must emit a blocking finding even with strict_profile=None"
 
-    # The firewall now BITES: the per-replay aggregate un-authorizes the replay.
-    authority = aggregate_replay_authority(write_receipts=[], findings=findings)
-    assert authority.replay_authorized is False
+    # The firewall now BITES: the boundary finding makes the replay INCONSISTENT.
+    consistency = assess_apply_outcome_consistency(write_receipts=[], findings=findings)
+    assert consistency.no_blocking_apply_finding is False
+    assert consistency.consistent is False
 
 
 def test_soft_failed_op_that_landed_a_mutation_unauthorizes_replay() -> None:
@@ -183,7 +184,7 @@ def test_soft_failed_op_that_landed_a_mutation_unauthorizes_replay() -> None:
     mutation emits the blocking boundary finding, so the per-replay aggregate
     un-authorizes the replay (the aggregate never inspects disposition directly).
     """
-    from lawvm.finland.apply_replay_authorization import aggregate_replay_authority
+    from lawvm.finland.apply_replay_authorization import assess_apply_outcome_consistency
 
     state = _state()
     new_ir = IRNode(
@@ -229,8 +230,9 @@ def test_soft_failed_op_that_landed_a_mutation_unauthorizes_replay() -> None:
     ]
     assert blocking, "a soft-failed op that landed a mutation must emit a blocking finding"
 
-    authority = aggregate_replay_authority(write_receipts=[], findings=findings)
-    assert authority.replay_authorized is False
+    consistency = assess_apply_outcome_consistency(write_receipts=[], findings=findings)
+    assert consistency.no_blocking_apply_finding is False
+    assert consistency.consistent is False
 
 
 # ---------------------------------------------------------------------------
@@ -466,7 +468,7 @@ def test_ev04_observation_cannot_enter_apply_authority_source_set() -> None:
     from lawvm.finland.apply_replay_authorization import (
         ObservationPromotedToAuthorityError,
         _apply_authority_relevant_findings,
-        aggregate_replay_authority,
+        assess_apply_outcome_consistency,
     )
 
     # A normal (blocking violation) finding is authority-relevant.
@@ -488,10 +490,11 @@ def test_ev04_observation_cannot_enter_apply_authority_source_set() -> None:
         detail={},
     )
     assert _apply_authority_relevant_findings([observation]) == ()
-    # The aggregate still authorizes when only a non-blocking observation is present.
-    assert aggregate_replay_authority(
+    # The assessment's blocking-finding conjunct stays clean when only a
+    # non-blocking observation is present (it does not enter the source set).
+    assert assess_apply_outcome_consistency(
         write_receipts=[], findings=[observation]
-    ).replay_authorized is True
+    ).no_blocking_apply_finding is True
 
     # A blocking observation (the EV-04 defect) is rejected loudly. Finding's own
     # validation forbids constructing one, so we build it via object.__new__ and

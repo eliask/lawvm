@@ -8,8 +8,8 @@ the other (either direction). The relation is OWNED — the receipt arm emits
 a non-blocking ``APPLY.RECEIPT_BOUND_PREFIX_OF_LANDED`` observation row
 carrying the bound/landed pair as the audit witness (per AGENTS.md §0:
 an *invisible* heuristic is forbidden) — and DEFERS to the undeclared-touch
-cross-check (``no_boundary_violation`` from
-:func:`aggregate_replay_authority`) as the load-bearing independent witness.
+cross-check (``no_blocking_apply_finding`` from
+:func:`assess_apply_outcome_consistency`) as the load-bearing independent witness.
 
 These pin:
 
@@ -28,7 +28,7 @@ These pin:
 * ``_receipt_boundary_authorized`` — the typed fast path (PREFIX_OF_LANDED
   → authorize) AND the legacy defense-in-depth recomputation for
   pre-PR2 constructed receipts;
-* ``aggregate_replay_authority`` — the prefix relation authorizes the
+* ``assess_apply_outcome_consistency`` — the prefix relation authorizes the
   receipt arm BUT a dirty cross-check (an undeclared-touch finding) still
   rejects the aggregate (T-i threading-only: the cross-check is the
   load-bearing independent witness at the aggregate level);
@@ -61,7 +61,7 @@ from lawvm.core.write_receipt import DivergenceKind, WriteReceipt, _paths_consis
 from lawvm.finland.apply_replay_authorization import (
     APPLY_BOUNDARY_VIOLATION_FINDING_CODE,
     _receipt_boundary_authorized,
-    aggregate_replay_authority,
+    assess_apply_outcome_consistency,
 )
 from lawvm.finland.apply_resolved_op import (
     ApplyResolvedOpSinks,
@@ -397,40 +397,37 @@ def test_receipt_boundary_authorized_explained_by_rule_typed_kind_authorizes() -
 
 
 # ---------------------------------------------------------------------------
-# 4. aggregate_replay_authority — prefix authorizes, dirty cross-check refuses
+# 4. assess_apply_outcome_consistency — prefix authorizes, dirty cross-check refuses
 # ---------------------------------------------------------------------------
 
 
-def test_aggregate_replay_authority_authorizes_on_prefix_relation_pattern_a() -> None:
-    """The receipt arm authorizes on the prefix relation AND no_boundary_violation
+def test_assess_apply_outcome_consistency_authorizes_on_prefix_relation_pattern_a() -> None:
+    """The receipt arm authorizes on the prefix relation AND no_blocking_apply_finding
     is clean → aggregate authorizes (Pattern A: landed-is-prefix-of-bound)."""
     receipt = _receipt(
         bound_target_path=(("chapter", "4"), ("section", "5"), ("subsection", "1")),
         landed_primary_path=(("chapter", "4"), ("section", "5")),
         divergence_kind=DivergenceKind.PREFIX_OF_LANDED,
     )
-    surface = aggregate_replay_authority(write_receipts=(receipt,), findings=())
-    assert surface.authorization is not None
-    assert surface.authorization.replay_authorized is True
-    assert surface.authorization.executable is True
+    consistency = assess_apply_outcome_consistency(write_receipts=(receipt,), findings=())
+    assert consistency.consistent is True
 
 
-def test_aggregate_replay_authority_authorizes_on_prefix_relation_pattern_b() -> None:
+def test_assess_apply_outcome_consistency_authorizes_on_prefix_relation_pattern_b() -> None:
     """Same as Pattern A but for Pattern B (bound-is-prefix-of-landed)."""
     receipt = _receipt(
         bound_target_path=(("chapter", "4"), ("section", "5")),
         landed_primary_path=(("chapter", "4"), ("section", "5"), ("subsection", "1")),
         divergence_kind=DivergenceKind.PREFIX_OF_LANDED,
     )
-    surface = aggregate_replay_authority(write_receipts=(receipt,), findings=())
-    assert surface.authorization is not None
-    assert surface.authorization.replay_authorized is True
+    consistency = assess_apply_outcome_consistency(write_receipts=(receipt,), findings=())
+    assert consistency.consistent is True
 
 
-def test_aggregate_replay_authority_refuses_when_undeclared_touch_dirty_despite_prefix() -> None:
+def test_assess_apply_outcome_consistency_refuses_when_undeclared_touch_dirty_despite_prefix() -> None:
     """PR2 design contract: the dirty cross-check refuses authorization
     DESPITE the prefix relation. The undeclared-touch cross-check
-    (``no_boundary_violation``) is the load-bearing independent witness —
+    (``no_blocking_apply_finding``) is the load-bearing independent witness —
     the prefix relation is benign-by-relation-shape ONLY when the
     cross-check is clean (the declared mutation events cover the deeper
     side's descendant keys).
@@ -455,16 +452,13 @@ def test_aggregate_replay_authority_refuses_when_undeclared_touch_dirty_despite_
         source_statute="2020/1",
         detail={"op_id": "op", "message": "boundary touch for tests"},
     )
-    surface = aggregate_replay_authority(
+    consistency = assess_apply_outcome_consistency(
         write_receipts=(receipt,), findings=(finding,)
     )
-    assert surface.authorization is not None
-    assert surface.authorization.replay_authorized is False
-    assert surface.authorization.executable is False
-    assert surface.authorization.strict_disposition == "block"
+    assert consistency.consistent is False
 
 
-def test_aggregate_replay_authority_refuses_on_unrelated_divergence_receipt() -> None:
+def test_assess_apply_outcome_consistency_refuses_on_unrelated_divergence_receipt() -> None:
     """The unrelated-divergence receipt (no prefix relation, no named rule)
     still un-authorizes the aggregate (existing behavior preserved)."""
     receipt = _receipt(
@@ -472,9 +466,8 @@ def test_aggregate_replay_authority_refuses_on_unrelated_divergence_receipt() ->
         landed_primary_path=(("chapter", "4"), ("section", "7"), ("subsection", "1")),
         divergence_kind=DivergenceKind.UNEXPLAINED_DIVERGENCE,
     )
-    surface = aggregate_replay_authority(write_receipts=(receipt,), findings=())
-    assert surface.authorization is not None
-    assert surface.authorization.replay_authorized is False
+    consistency = assess_apply_outcome_consistency(write_receipts=(receipt,), findings=())
+    assert consistency.consistent is False
 
 
 # ---------------------------------------------------------------------------
@@ -545,7 +538,7 @@ def test_fire_drill_pattern_a_full_apply_path_emits_observation_and_authorizes()
       (d) the named ``APPLY.RECEIPT_BOUND_PREFIX_OF_LANDED`` observation
           row fires in the production findings ledger (the §0 audit
           witness); AND
-      (e) ``aggregate_replay_authority`` authorizes the replay (clean
+      (e) ``assess_apply_outcome_consistency`` authorizes the replay (clean
           cross-check, prefix relation holds).
     """
     before, after = _tree_with_section_attrs_change()
@@ -604,16 +597,15 @@ def test_fire_drill_pattern_a_full_apply_path_emits_observation_and_authorizes()
     assert obs.detail.get("rule_family") == "presentation_cleanup"
     assert obs.detail.get("rule_id") == "receipt_prefix_equivalence"
 
-    # (e) aggregate_replay_authority authorizes (clean cross-check, prefix
+    # (e) assess_apply_outcome_consistency authorizes (clean cross-check, prefix
     # relation holds). NOTE: _collect_op_write_receipt does NOT emit an
     # undeclared-touch finding on this synthetic op (no mutation_events_out
-    # wired) so no_boundary_violation is True.
-    surface = aggregate_replay_authority(
+    # wired) so no_blocking_apply_finding is True.
+    consistency = assess_apply_outcome_consistency(
         write_receipts=sinks.write_receipts_out,
         findings=tuple(findings),
     )
-    assert surface.authorization is not None
-    assert surface.authorization.replay_authorized is True
+    assert consistency.consistent is True
 
 
 def test_fire_drill_pattern_b_full_apply_path_emits_observation_and_authorizes() -> None:
@@ -628,7 +620,7 @@ def test_fire_drill_pattern_b_full_apply_path_emits_observation_and_authorizes()
       (c) ``divergence_kind == PREFIX_OF_LANDED``;
       (d) the named ``APPLY.RECEIPT_BOUND_PREFIX_OF_LANDED`` observation
           row fires in the production findings ledger; AND
-      (e) ``aggregate_replay_authority`` authorizes (clean cross-check).
+      (e) ``assess_apply_outcome_consistency`` authorizes (clean cross-check).
     """
     before, after = _tree_with_subsection_attrs_change()
     prev_state, new_state = ReplayState(ir=before), ReplayState(ir=after)
@@ -676,12 +668,11 @@ def test_fire_drill_pattern_b_full_apply_path_emits_observation_and_authorizes()
     assert obs.detail.get("op_id") == "prefix_b_op"
 
     # (e) aggregate authorizes.
-    surface = aggregate_replay_authority(
+    consistency = assess_apply_outcome_consistency(
         write_receipts=sinks.write_receipts_out,
         findings=tuple(findings),
     )
-    assert surface.authorization is not None
-    assert surface.authorization.replay_authorized is True
+    assert consistency.consistent is True
 
 
 def test_fire_drill_negative_unrelated_divergence_does_not_emit_observation() -> None:

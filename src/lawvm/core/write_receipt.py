@@ -110,8 +110,8 @@ def _paths_consistent_under_prefix(
     NOT silently authorize replay. ``_receipt_boundary_authorized`` emits a
     ``RECEIPT_BOUND_PREFIX_OF_LANDED`` observation row carrying the
     bound/landed pair as the witness, AND defers to the undeclared-touch
-    cross-check (``no_boundary_violation`` in
-    :func:`aggregate_replay_authority`) — if the cross-check is dirty the
+    cross-check (``no_blocking_apply_finding`` in
+    :func:`assess_apply_outcome_consistency`) — if the cross-check is dirty the
     aggregate refuses authorization regardless of the prefix relation. The
     observation is the visible audit witness; the cross-check is the
     load-bearing independent witness.

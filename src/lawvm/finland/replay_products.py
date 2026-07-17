@@ -77,8 +77,9 @@ from lawvm.finland.tree_invariant_allowances import (
 from lawvm.finland.temporal_rewrites import reconcile_temporal_event_expiry_with_op_sources
 
 if TYPE_CHECKING:
-    from lawvm.core.stage_result import AuthoritySurface, StageResult
+    from lawvm.core.stage_result import StageResult
     from lawvm.core.write_receipt import WriteReceipt
+    from lawvm.finland.apply_replay_authorization import ApplyOutcomeConsistency
     from lawvm.finland.replay_fold_timeline_backfill import FoldTimelineBackfillRecord
     from lawvm.finland.timeline_version_dedupe import TimelineVersionDedupeRecord
     from lawvm.finland.statute import ReplayState, StatuteContext
@@ -192,15 +193,17 @@ class ReplayProducts:
     # full-products-skipped path.
     materialization_stage: Optional["StageResult[IRStatute]"] = None
     # StageResult-endgame WAIST #7: the per-replay apply/replay execution
-    # authority aggregated over every landed write (replay_authorized = AND over
-    # all landed writes; one unauthorized write un-authorizes the replay). This is
-    # the firewall the certificate dossier branches on — an unauthorized replay
-    # cannot produce an authoritative (clean) receipt/dossier. ``None`` until the
-    # apply path's receipts/findings are known (set at ReplayResult assembly,
-    # where the landed receipts + findings are accumulated); the certificate
-    # re-derives it descriptively from ``bundle.result`` so the writer never
-    # trusts an un-set carrier.
-    apply_authority: Optional["AuthoritySurface"] = None
+    # apply-outcome CONSISTENCY EVIDENCE assessed over every landed write
+    # (authority containment S0: EVIDENCE, never authority — a landed result can
+    # prove consistency but never mint replay authority). ``CONSISTENT`` iff a
+    # write was observed AND every landed write stayed within its declared boundary
+    # AND no blocking apply finding fired; a zero-write replay is
+    # ``NO_WRITE_OBSERVED`` (not trivially clean). The dry-run certificate's
+    # clean-claim branches on it; it can never authorize a strict consolidated-law
+    # write. ``None`` until the apply path's receipts/findings are known (set at
+    # ReplayResult assembly); the certificate re-derives it from ``bundle.result``
+    # so the writer never trusts an un-set carrier.
+    apply_outcome_consistency: Optional["ApplyOutcomeConsistency"] = None
     # StageResult-endgame WAIST #3: the per-replay STRUCTURAL (IRNode /
     # LegalAddress) write-footprint account aggregated over every landed
     # WriteReceipt of the replay. Each landed write already carries the canonical
@@ -210,7 +213,7 @@ class ReplayProducts:
     # the UNION fold over those per-op accounts so the certificate dossier routes
     # the structural stage into a per-stage account subroot instead of re-deriving
     # it. ``None`` until the landed receipts are known (set at ReplayResult
-    # assembly beside ``apply_authority``). On the green corpus every container
+    # assembly beside ``apply_outcome_consistency``). On the green corpus every container
     # write has ``divergence_explained=True`` → empty blocking residuals → clean
     # coverage. The apply-decline VERDICT stays on the existing #3 apply ``Finding``
     # channel (``apply_structure_ops``); this carrier is the additive checkable
@@ -227,7 +230,7 @@ class ReplayProducts:
     # ``canonical_op_stages_out`` sink, NOT re-derived from the stage-tagless union
     # findings) so the certificate dossier routes the canonical-op stage into a
     # per-stage account subroot. ``None`` until the per-amendment accounts are
-    # known (set at ReplayResult assembly beside ``apply_authority`` /
+    # known (set at ReplayResult assembly beside ``apply_outcome_consistency`` /
     # ``structural_stage``). The decline VERDICT stays on the existing #6
     # residual/finding single-channel; this carrier is the additive checkable
     # account.
@@ -331,11 +334,11 @@ def aggregate_structural_stage(
     False (``None != landed_primary_path``).
       * ``evidence``  — ``EMPTY_EVIDENCE``: the per-op source anchors live on the
         receipts; the aggregate carries the partition account, not a merged
-        witness bundle (the witnesses ride ``apply_authority`` / receipts).
+        witness bundle (the witnesses ride ``apply_outcome_consistency`` / receipts).
       * ``findings``  — ``()`` (the apply layer owns the structural-divergence
         ``Finding`` verdict; this carrier is the additive checkable account).
       * ``authority`` — ``NEUTRAL_AUTHORITY`` (Pro §8 firewall; execution
-        authorization rides ``apply_authority`` (#7), not this account).
+        consistency rides ``apply_outcome_consistency`` (#7), not this account).
     """
     from lawvm.core.stage_result import (
         EMPTY_EVIDENCE,

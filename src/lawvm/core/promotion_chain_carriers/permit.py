@@ -1,9 +1,31 @@
-"""Execution permit and total permit-mint result carriers."""
+"""Legacy execution-permit and total permit-mint result carriers.
+
+AUTHORITY CONTAINMENT (S0, Pro 2026-07-17 §1). The v1 execution permit is
+**legacy, permanently non-authorizing evidence**. It is retained ONLY so old
+content-addressed artifacts stay loadable and addressable; it can never authorize
+a mutation. Two invariants enforce that:
+
+  * :attr:`LegacyExecutionPermitV1.authorizes_mutation` is a HARD ``False`` — it
+    is NOT derived from a caller-set ``permit_status`` (a caller that constructs a
+    ``permit_status=VALID`` legacy permit still gets ``authorizes_mutation=False``).
+  * The content-address ``_identity_body`` is preserved BYTE-FOR-BYTE (including
+    the historical ``authorizes_mutation`` body field derived from the wire
+    ``permit_status``) so a re-loaded old artifact recomputes the SAME
+    ``permit_id``. Addressability is a property of the frozen bytes; runtime
+    capability is severed at the property boundary.
+
+Future strict consolidated-law code must never accept this schema as authority:
+:func:`reject_legacy_execution_permit` is the exact-type/-schema rejection the
+strict lane calls. ``replay_authorized`` for a real write is minted only at an
+explicit permit-acceptance boundary that does not exist yet; a landed write never
+mints authority.
+"""
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
+from typing import cast
 
 from .hashing import (
     JsonValue,
@@ -32,8 +54,14 @@ from .types import (
 )
 
 @dataclass(frozen=True, slots=True)
-class ExecutionPermit:
-    """The sole pre-replay carrier in this module with mutation authority."""
+class LegacyExecutionPermitV1:
+    """Legacy v1 permit carrier — retained for addressability, NEVER authorizing.
+
+    Historically this was "the sole pre-replay carrier with mutation authority".
+    Under authority containment (S0) it is permanently non-authorizing evidence:
+    :attr:`authorizes_mutation` is a hard ``False`` regardless of ``permit_status``.
+    The identity body is byte-preserved so old ``permit_id`` values still resolve.
+    """
 
     promotion_dossier_root: str
     candidate_claim_id: str
@@ -135,9 +163,22 @@ class ExecutionPermit:
 
     @property
     def authorizes_mutation(self) -> bool:
-        return self.permit_status is PermitStatus.VALID
+        """HARD ``False`` (authority containment S0).
+
+        A legacy permit can never authorize a mutation, even if a caller set
+        ``permit_status=VALID``. Runtime capability is severed here; the frozen
+        ``_identity_body`` below keeps the historical body field for addressability
+        only. NEVER re-derive this from ``permit_status`` — that is the exact
+        backwards case Pro §1 orders contained.
+        """
+        return False
 
     def _identity_body(self) -> dict[str, JsonValue]:
+        # BYTE-PRESERVED for old-artifact addressability (S0): the historical
+        # ``authorizes_mutation`` body field stays derived from the wire
+        # ``permit_status`` so a re-loaded old permit recomputes the SAME
+        # ``permit_id``. This is a frozen historical byte, NOT a runtime
+        # capability — the :attr:`authorizes_mutation` property above is hard False.
         return {
             "schema": SCHEMA_EXECUTION_PERMIT,
             "authority_plane": "execution_permit",
@@ -241,7 +282,7 @@ class PermitMintResult:
     """Total permit-minter result: exactly one permit or one typed rejection."""
 
     result_status: PermitMintStatus
-    permit: ExecutionPermit | None = None
+    permit: LegacyExecutionPermitV1 | None = None
     rejection: PermitMintRejection | None = None
     permit_mint_result_id: str = field(init=False)
 
@@ -250,8 +291,8 @@ class PermitMintResult:
     def __post_init__(self) -> None:
         _require_enum(self.result_status, PermitMintStatus, "result_status")
         if self.result_status is PermitMintStatus.MINTED:
-            if not isinstance(self.permit, ExecutionPermit) or self.rejection is not None:
-                raise ValueError("minted result requires exactly one ExecutionPermit")
+            if not isinstance(self.permit, LegacyExecutionPermitV1) or self.rejection is not None:
+                raise ValueError("minted result requires exactly one LegacyExecutionPermitV1")
         elif self.result_status is PermitMintStatus.REJECTED:
             if not isinstance(self.rejection, PermitMintRejection) or self.permit is not None:
                 raise ValueError("rejected result requires exactly one PermitMintRejection")
@@ -268,7 +309,7 @@ class PermitMintResult:
         return self.result_status
 
     @classmethod
-    def minted(cls, permit: ExecutionPermit) -> PermitMintResult:
+    def minted(cls, permit: LegacyExecutionPermitV1) -> PermitMintResult:
         return cls(result_status=PermitMintStatus.MINTED, permit=permit)
 
     @classmethod
@@ -325,3 +366,50 @@ def _dependency_dicts(
     dependencies: Sequence[DependencyHead],
 ) -> tuple[dict[str, JsonValue], ...]:
     return tuple(dependency.to_canonical_dict() for dependency in dependencies)
+
+
+# ---------------------------------------------------------------------------
+# Strict-lane rejection of the legacy permit schema (authority containment §1.3)
+# ---------------------------------------------------------------------------
+
+#: The exact wire schema of the legacy, non-authorizing permit. Future strict
+#: consolidated-law code rejects this schema by identity (see
+#: :func:`reject_legacy_execution_permit`).
+LEGACY_EXECUTION_PERMIT_SCHEMA: str = SCHEMA_EXECUTION_PERMIT
+
+
+class LegacyExecutionPermitRejected(ValueError):
+    """A strict path was handed a legacy (non-authorizing) execution permit.
+
+    The legacy v1 permit is retained for addressability only; it can never grant
+    authority for a strict consolidated-law artifact. A strict path that observes
+    it must reject exactly — never coerce it into authority.
+    """
+
+
+def reject_legacy_execution_permit(
+    candidate: LegacyExecutionPermitV1 | Mapping[str, object],
+) -> None:
+    """Exact-type/-schema rejection helper for the future strict lane (§1.3).
+
+    Raises :class:`LegacyExecutionPermitRejected` when ``candidate`` is a
+    :class:`LegacyExecutionPermitV1` instance, or a decoded mapping carrying the
+    frozen legacy permit ``schema`` string. A strict consolidated-law path calls
+    this to guarantee it never consumes the legacy permit as authority. Anything
+    outside the legacy schema (including inputs of an unexpected shape) passes
+    through untouched — this helper only fences the legacy schema.
+    """
+    if isinstance(candidate, LegacyExecutionPermitV1):
+        raise LegacyExecutionPermitRejected(
+            "legacy execution permit "
+            f"({LEGACY_EXECUTION_PERMIT_SCHEMA}) is non-authorizing and must not "
+            "back a strict consolidated-law artifact"
+        )
+    if isinstance(candidate, Mapping):
+        schema = cast("Mapping[object, object]", candidate).get("schema")
+        if schema == LEGACY_EXECUTION_PERMIT_SCHEMA:
+            raise LegacyExecutionPermitRejected(
+                "object carries the legacy execution-permit schema "
+                f"({LEGACY_EXECUTION_PERMIT_SCHEMA}); it is non-authorizing and "
+                "must not back a strict consolidated-law artifact"
+            )

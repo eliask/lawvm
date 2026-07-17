@@ -32,6 +32,7 @@ from lawvm.core.stage_result import (
     CoverageCertificate,
     EMPTY_EVIDENCE,
     EvidenceBundle,
+    NEUTRAL_AUTHORITY,
     Residual,
     StageResult,
 )
@@ -45,8 +46,6 @@ from lawvm.finland.apply_op_closure_sweeps import (
 )
 from lawvm.finland.apply_replay_authorization import (
     WRITE_RECEIPT_VIOLATION_FINDING_CODE,
-    mint_apply_replay_authority,
-    op_replay_authorized,
 )
 from lawvm.finland.apply_events import ApplyMutationEvent
 from lawvm.finland.apply import apply_op
@@ -235,16 +234,16 @@ def _apply_required_resolved_op(
             and len(sinks.failed_ops_out) > failed_cursor
         ):
             disposition = "APPLY_FAILED"
-            # Disposition firewall: a soft-failed op (APPLY_FAILED) is NOT an
-            # authorized apply, yet it may still have landed a tree mutation
-            # before failing. The production ``aggregate_replay_authority`` never
-            # inspects disposition, so without this a non-APPLIED op that mutated
-            # the tree would silently authorize the replay. Surface the landed
-            # write as a blocking boundary-violation finding so the aggregate's
-            # ``no_boundary_violation`` conjunct trips: a write that landed under a
-            # non-authorized disposition is, by the op gate predicate
-            # (``op_replay_authorized`` requires ``disposition == "APPLIED"``), an
-            # un-authorized write.
+            # Disposition firewall: a soft-failed op (APPLY_FAILED) is NOT a
+            # consistent apply, yet it may still have landed a tree mutation
+            # before failing. ``assess_apply_outcome_consistency`` never inspects
+            # disposition, so without this a non-APPLIED op that mutated the tree
+            # would silently look consistent. Surface the landed write as a blocking
+            # boundary-violation finding so the assessment's
+            # ``no_blocking_apply_finding`` conjunct trips: a write that landed under
+            # a non-APPLIED disposition is, by the op consistency predicate
+            # (``op_apply_outcome_consistent`` requires ``disposition == "APPLIED"``),
+            # an INCONSISTENT write.
             if (
                 sinks.findings_out is not None
                 and prev_state.ir is not state.ir
@@ -901,8 +900,8 @@ def _collect_op_write_receipt(
     # case emits a named ``APPLY.RECEIPT_BOUND_PREFIX_OF_LANDED`` observation
     # row carrying the bound/landed pair so the prefix authorization is OWNED
     # (§0 prime directive: an *invisible* heuristic is forbidden), with the
-    # undeclared-touch cross-check (``no_boundary_violation`` in
-    # ``aggregate_replay_authority``) as the load-bearing independent witness.
+    # undeclared-touch cross-check (``no_blocking_apply_finding`` in
+    # ``assess_apply_outcome_consistency``) as the load-bearing independent witness.
     divergence_kind = _classify_receipt_divergence_kind(
         receipt,
         normalized_bound_path=normalized_bound_path,
@@ -960,7 +959,7 @@ def _collect_op_write_receipt(
     # strict profile. Emitting the finding is DECOUPLED from strict mode — a
     # permissive (or absent) ``strict_profile`` must not silently authorize a
     # write that landed outside its declared target. The downstream gate
-    # (``aggregate_replay_authority``'s ``no_boundary_violation`` conjunct) then
+    # (``assess_apply_outcome_consistency``'s ``no_blocking_apply_finding`` conjunct) then
     # trips on this blocking finding for ANY caller profile. (Strictness on
     # StrictProfile is the absence of permissive allowances; the firewall does not
     # depend on it here, so a None profile no longer bypasses the arm.)
@@ -998,9 +997,7 @@ def apply_resolved_op_staged(
 
     A thin wrapper over :func:`apply_resolved_op_with_audit` (the value-path,
     kept untouched so existing callers stay 0-delta). It SURFACES the apply
-    boundary's account as the canonical :class:`StageResult` and — the CRUX —
-    mints a real type-carried :class:`AuthoritySurface` (NOT the neutral default)
-    from the SAME facts that already gate whether the write may stand:
+    boundary's account as the canonical :class:`StageResult`:
 
       * ``value``    = the mutated :class:`ReplayState`.
       * ``coverage`` = the receipt declared-footprint partition; every declared
@@ -1013,16 +1010,15 @@ def apply_resolved_op_staged(
         ``Finding`` etc.), projected as the typed tuple.
       * ``evidence``  = a :class:`SourceWitness` from the receipt ``source_anchor``
         quote-hash when present, else empty footing.
-      * ``authority`` = the minted apply-replay :class:`AuthoritySurface`:
-        ``replay_authorized`` ⟺ ``disposition == "APPLIED"`` AND no blocking
-        structural residual AND a clean undeclared-touch cross-check (the exact
-        conjunction that lets the write stand today). This is the firewall in the
-        type — a permissive strict profile / a bare receipt is named a forbidden
-        shortcut, never authority.
+      * ``authority`` = the NEUTRAL authority surface. AUTHORITY CONTAINMENT (S0):
+        a landed apply never mints authority. The per-replay landed-apply
+        CONSISTENCY is assessed separately as EVIDENCE
+        (``assess_apply_outcome_consistency``) and consumed only by the dry-run
+        certificate's clean-claim; it can never authorize a strict consolidated-law
+        write.
 
     The apply DECLINE verdict is UNCHANGED (it stays on the #3 residual→`Finding`
-    channel — ESCALATE-3W); the new load-bearing branch the authority adds is at
-    the certificate (the clean-claim gate), not a second apply decline.
+    channel — ESCALATE-3W).
     """
     receipts_before = len(sinks.write_receipts_out)
     findings_before = (
@@ -1051,15 +1047,13 @@ def apply_resolved_op_staged(
     residuals = _staged_apply_residuals(receipt, undeclared_touch_present)
     evidence = _staged_apply_evidence(receipt)
 
-    has_blocking_structural_residual = any(item.blocking for item in residuals)
-    replay_authorized = op_replay_authorized(
-        disposition=result.disposition,
-        has_blocking_structural_residual=has_blocking_structural_residual,
-        undeclared_touch_present=undeclared_touch_present,
-    )
-    authority: AuthoritySurface = mint_apply_replay_authority(
-        replay_authorized=replay_authorized
-    )
+    # AUTHORITY CONTAINMENT (S0): a landed apply NEVER mints authority. The
+    # per-op stage carries the NEUTRAL authority surface; the landed-apply
+    # CONSISTENCY of the whole replay is assessed separately as EVIDENCE by
+    # ``assess_apply_outcome_consistency`` over the aggregated receipts/findings
+    # (consumed by the dry-run certificate). ``coverage``/``residuals``/``findings``
+    # above already carry the per-op structural account.
+    authority: AuthoritySurface = NEUTRAL_AUTHORITY
 
     return StageResult(
         value=result.state,

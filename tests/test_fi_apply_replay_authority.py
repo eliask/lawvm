@@ -1,34 +1,19 @@
-"""Tests for the FI apply/replay execution-authorization projection
+"""Tests for the FI apply-outcome CONSISTENCY EVIDENCE
 (``lawvm.finland.apply_replay_authorization``).
 
-The authorizer is the descriptive mapping from the gate predicate (the exact
-conjunction that already lets a write stand) to a typed
-:class:`ExecutionAuthorization` wrapped in an
-:class:`AuthoritySurface`. It NEVER loosens the gate, so its tests pin the
-conjunction precisely:
+AUTHORITY CONTAINMENT (S0). This module no longer mints authority from a landed
+result; it emits an :class:`ApplyOutcomeConsistency` EVIDENCE object. Its tests
+pin the consistency assessment precisely:
 
-1. ``_receipt_boundary_authorized`` — boundary authorization for a landed
-   receipt with a resolver binding. With ``bound_target_path is None``
-   (a legacy / non-threaded op-level apply receipt), it authorizes by
-   absence of a binding. With a BOUND target, it authorizes iff
-   ``divergence_explained`` (bound==landed, or a named
-   recovery/migration/fallback rule explains the divergence).
-2. ``aggregate_replay_authority`` — the per-replay aggregate (AND over all
-   landed receipts) plus the orthogonal ``no_boundary_violation`` conjunct
-   (the blocking ``REPLAY_APPLY_BOUNDARY_TOUCH_OUTSIDE_TARGET`` finding).
-
-Wave N3a PR1 threading (``BOUND_TARGET_PATH_NORMALIZATION_DESIGN`` §3): the
-op-level ``_collect_op_write_receipt`` now threads
-``bound_target_path = rop.resolved_target_address.path`` (canonicalized via
-``finland._receipt_path_norm`` — wrapper-strip + kind-alias rewrite). This
-makes ``_receipt_boundary_authorized`` LIVE in production for any bound
-target. The 29 Pattern-C kind-label-mismatch false-positives on the green
-corpus (1997/1339: ``item:7`` vs ``paragraph:7``) clear via the kind-alias
-canonicalization. The 71+15 Pattern-A/B prefix-count cases (86) remain
-surfaced as false-positives pending PR2's prefix-equivalence rule. The unit
-tests below pin the function-level behavior the future PR2 prefix-equivalence
-work will rely on (a constructed receipt with an unexplained divergence
-authoritatively un-authorizes the aggregate).
+1. ``_receipt_boundary_authorized`` — per-receipt boundary check for a landed
+   receipt with a resolver binding. With ``bound_target_path is None`` (a
+   legacy / non-threaded op-level apply receipt), it passes by absence of a
+   binding. With a BOUND target, it passes iff ``divergence_explained``
+   (bound==landed, or a named recovery/migration/fallback rule explains it).
+2. ``assess_apply_outcome_consistency`` — the per-replay assessment
+   (``write_observed`` AND every landed receipt within its boundary AND the
+   ``no_blocking_apply_finding`` conjunct). CRITICAL: an EMPTY write set is
+   ``NO_WRITE_OBSERVED`` (NOT trivially consistent) — the backwards case §1.5.
 """
 
 from __future__ import annotations
@@ -37,9 +22,8 @@ from lawvm.core.phase_result import Finding
 from lawvm.core.write_receipt import WriteReceipt
 from lawvm.finland.apply_replay_authorization import (
     APPLY_BOUNDARY_VIOLATION_FINDING_CODE,
-    FI_APPLY_REPLAY_AUTHORIZATION_RULE_ID,
     _receipt_boundary_authorized,
-    aggregate_replay_authority,
+    assess_apply_outcome_consistency,
 )
 
 
@@ -135,67 +119,62 @@ def test_receipt_boundary_authorized_explained_divergence_returns_true() -> None
 
 
 # ---------------------------------------------------------------------------
-# aggregate_replay_authority
+# assess_apply_outcome_consistency
 # ---------------------------------------------------------------------------
 
 
-def test_aggregate_replay_authority_empty_receipts_and_findings_authorizes() -> None:
-    """An empty replay (no landed writes AND no findings) authorizes
-    vacuously — the AND over an empty set is True."""
-    surface = aggregate_replay_authority(write_receipts=(), findings=())
-    assert surface.authorization is not None
-    assert surface.authorization.replay_authorized is True
-    assert surface.authorization.executable is True
-    assert surface.authorization.authorization_rule_id == (
-        FI_APPLY_REPLAY_AUTHORIZATION_RULE_ID
-    )
+def test_assess_empty_write_set_is_no_write_observed_not_consistent() -> None:
+    """AUTHORITY CONTAINMENT §1.5: an empty replay (no landed writes) is
+    NO_WRITE_OBSERVED — NOT trivially consistent. The old aggregate treated the
+    empty AND as authorized; that backwards case is removed. A zero-write replay
+    is a clean no-op only with an independently authorized no-op disposition."""
+    evidence = assess_apply_outcome_consistency(write_receipts=(), findings=())
+    assert evidence.write_observed is False
+    assert evidence.consistency_status == "NO_WRITE_OBSERVED"
+    assert evidence.consistent is False
+    assert evidence.authorizes_mutation is False
 
 
-def test_aggregate_replay_authority_with_none_bound_receipt_stays_authorized() -> None:
-    """Today's production op-level apply receipt (bound=None) authorizes;
-    the receipt boundary arm is vacuous, and no_boundary_violation is clean."""
+def test_assess_none_bound_receipt_is_consistent() -> None:
+    """Today's production op-level apply receipt (bound=None) is CONSISTENT:
+    a write was observed, the receipt boundary arm is vacuous, and
+    no_blocking_apply_finding is clean."""
     receipt = _receipt(
         bound_target_path=None,
         landed_primary_path=(("section", "1"),),
     )
-    surface = aggregate_replay_authority(write_receipts=(receipt,), findings=())
-    assert surface.authorization is not None
-    assert surface.authorization.replay_authorized is True
+    evidence = assess_apply_outcome_consistency(write_receipts=(receipt,), findings=())
+    assert evidence.write_observed is True
+    assert evidence.consistency_status == "CONSISTENT"
+    assert evidence.consistent is True
 
 
-def test_aggregate_replay_authority_blocks_on_boundary_finding() -> None:
-    """The orthogonal ``no_boundary_violation`` conjunct: a blocking
-    REPLAY_APPLY_BOUNDARY_TOUCH_OUTSIDE_TARGET finding forces the aggregate
-    unauthorized (this is the load-bearing arm today, per the HONESTY NOTE
+def test_assess_inconsistent_on_boundary_finding() -> None:
+    """The orthogonal ``no_blocking_apply_finding`` conjunct: a blocking
+    REPLAY_APPLY_BOUNDARY_TOUCH_OUTSIDE_TARGET finding makes the outcome
+    INCONSISTENT (this is the load-bearing arm today, per the HONESTY NOTE
     in `_receipt_boundary_authorized`)."""
     receipt = _receipt(
         bound_target_path=None,
         landed_primary_path=(("section", "1"),),
     )
     finding = _boundary_violation_finding()
-    surface = aggregate_replay_authority(
+    evidence = assess_apply_outcome_consistency(
         write_receipts=(receipt,), findings=(finding,)
     )
-    assert surface.authorization is not None
-    assert surface.authorization.replay_authorized is False
-    assert surface.authorization.executable is False
-    assert surface.authorization.strict_disposition == "block"
+    assert evidence.no_blocking_apply_finding is False
+    assert evidence.consistency_status == "INCONSISTENT"
+    assert evidence.consistent is False
 
 
-def test_aggregate_replay_authority_blocks_on_unexplained_divergence_receipt() -> None:
-    """DEFERRED §2.9 fire-drill precondition (function-level liveness):
-    an unexplained bound→landed divergence on a CONSTRUCTED receipt
-    authoritatively un-authorizes the aggregate via the
-    `_receipt_boundary_authorized` arm. In production today the op-level
-    receipt hardcodes ``bound_target_path=None`` so this arm is unreachable
-    from the production lane (see module docstring); this test pins the
-    function-liveness guarantee the future bound-target threading will rely
-    on."""
+def test_assess_inconsistent_on_unexplained_divergence_receipt() -> None:
+    """An unexplained bound→landed divergence on a CONSTRUCTED receipt makes the
+    outcome INCONSISTENT via the `_receipt_boundary_authorized` arm."""
     receipt = _receipt(
         bound_target_path=(("section", "5"),),
         landed_primary_path=(("section", "6"),),
     )
-    surface = aggregate_replay_authority(write_receipts=(receipt,), findings=())
-    assert surface.authorization is not None
-    assert surface.authorization.replay_authorized is False
-    assert surface.authorization.executable is False
+    evidence = assess_apply_outcome_consistency(write_receipts=(receipt,), findings=())
+    assert evidence.boundaries_respected is False
+    assert evidence.consistency_status == "INCONSISTENT"
+    assert evidence.consistent is False

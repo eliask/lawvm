@@ -1,38 +1,44 @@
-"""FI apply/replay execution-authorization projection (StageResult endgame WAIST #7).
+"""FI apply/replay APPLY-OUTCOME CONSISTENCY EVIDENCE (authority containment S0).
 
-The deepest authority boundary: the FI replay/apply path applies writes by
-CONVENTION today (a permissive ``StrictProfile`` + "we just applied" + nothing
-blocked). This module makes that convention an EXPLICIT, type-carried
-:class:`~lawvm.core.execution_authorization.ExecutionAuthorization` wrapped in an
-:class:`~lawvm.core.stage_result.AuthoritySurface` — the authority firewall in
-the type (``pro_on_architectural_coherence.md`` §8).
+AUTHORITY CONTAINMENT (Pro 2026-07-17 §1.4/§1.5). This module used to mint
+``replay_authorized=True`` from the fact that writes LANDED cleanly — i.e. it
+derived authority from a landed result. That is exactly backwards under the
+settled constitution: pre-execution authority permits an attempt; a landed result
+may prove CONSISTENCY, but a landed result can never retroactively create
+authority. So this module now emits an :class:`ApplyOutcomeConsistency` EVIDENCE
+object, NOT an authority surface.
 
-DESCRIPTIVE, NOT NORMATIVE (the Audit-D move). The mapping mints
-``replay_authorized=True`` ⟺ the EXACT conjunction that already lets a write
-stand today:
+``ApplyOutcomeConsistency`` records only, with NO authority conclusion
+(``authorizes_mutation`` is hard ``False``):
 
-  * the op landed (``disposition == "APPLIED"``), AND
-  * no blocking structural mutation-boundary residual (WAIST #3 — an unexplained
-    bound→landed divergence, ``WriteReceipt.divergence_explained is False``), AND
-  * a clean observed-vs-declared cross-check (no undeclared mutation touch).
+  * whether a write was observed at all (``write_observed``);
+  * whether every landed write stayed within its declared mutation boundary and
+    its bound→landed receipt reconciled (``boundaries_respected`` — WAIST #3, an
+    unexplained bound→landed divergence sets this False); and
+  * whether any blocking apply-boundary-violation finding occurred
+    (``no_blocking_apply_finding``).
 
-It NEVER loosens the gate: a permissive strict profile is named as a forbidden
-shortcut, NOT treated as replay authority. The neutral (un-granted) surface is
-``replay_authorized=False`` by construction.
+CRITICAL — the EMPTY WRITE SET (§1.5). A replay that landed ZERO writes is
+``NO_WRITE_OBSERVED``, NOT "authorized". The old aggregate treated the empty AND
+as trivially authorized — the backwards case. A zero-write replay is a valid
+clean no-op ONLY when an independently authorized :class:`AuthorizedNoOpDisposition`
+is supplied; no such independent authority exists yet, so a zero-write replay is
+not, by itself, consistent.
 
-The per-op surface is carried on ``apply_resolved_op_staged``'s
-``StageResult[ReplayState]``; the per-replay aggregate (AND over every landed
-write — one unauthorized write un-authorizes the whole replay) is the
-clean-claim predicate the certificate dossier branches on (the firewall bite).
+This evidence gates only the FI DRY-RUN certificate's clean-claim (a dry-run
+dossier, never a strict consolidated-law write) and stays operationally
+behaviour-preserving for real replays (every real amendment lands writes). It can
+NEVER be read as authority for a strict consolidated-law artifact — the
+negative-reachability ratchet (``test_authority_containment_reachability``) pins
+that no strict-publication path consumes it.
 """
 
 from __future__ import annotations
 
 import logging
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Optional, Sequence
 
-from lawvm.core.execution_authorization import ExecutionAuthorization
-from lawvm.core.stage_result import AuthoritySurface, NEUTRAL_AUTHORITY
 from lawvm.core.write_receipt import DivergenceKind, _paths_consistent_under_prefix
 
 if TYPE_CHECKING:
@@ -41,82 +47,117 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
+# Consistency-status vocabulary (evidence, NOT authority).
+CONSISTENCY_STATUS_CONSISTENT = "CONSISTENT"
+CONSISTENCY_STATUS_INCONSISTENT = "INCONSISTENT"
+CONSISTENCY_STATUS_NO_WRITE_OBSERVED = "NO_WRITE_OBSERVED"
 
-# The registered apply-authority rule id (ESCALATE-5W: descriptive registration
-# in the same vocabulary the other ExecutionAuthorization rule ids use). It names
-# the gate facts; it does not introduce a new normative threshold.
-FI_APPLY_REPLAY_AUTHORIZATION_RULE_ID = "fi_apply_replay_authorization"
-
-# The named anti-patterns this waist closes (the firewall's forbidden shortcuts).
-APPLY_REPLAY_FORBIDDEN_SHORTCUTS: tuple[str, ...] = (
-    "strict_profile_permissiveness_as_replay_authority",
-    "write_receipt_existence_as_replay_authority",
-)
-
-# The proofs a non-authorized apply must supply before replay authority is granted.
-APPLY_REPLAY_REQUIRED_PROOFS: tuple[str, ...] = (
-    "mutation_boundary_divergence_explained",
-    "observed_writes_fully_declared",
-)
-
-_APPLY_REPLAY_SAFE_DEFAULT = "block_until_apply_replay_gate_is_satisfied"
 
 # The blocking finding code the apply boundary already emits for an undeclared
 # mutation touch / an unexplained container boundary divergence (#3/the undeclared
 # touch cross-check). Its presence on a replay's findings ledger is the
 # already-load-bearing signal that a landed write touched outside its declared
-# footprint — i.e. the write does NOT stand under the conservative gate.
+# footprint — i.e. the write did NOT stay within its declared boundary.
 APPLY_BOUNDARY_VIOLATION_FINDING_CODE = "REPLAY_APPLY_BOUNDARY_TOUCH_OUTSIDE_TARGET"
 #: Same code under the apply-producer's name. ``apply_resolved_op`` imports this
 #: alias instead of defining its own literal, so the producer (write-receipt
-#: firewall) and the authority consumer can never silently drift apart.
+#: firewall) and the consistency-evidence consumer can never silently drift apart.
 WRITE_RECEIPT_VIOLATION_FINDING_CODE = APPLY_BOUNDARY_VIOLATION_FINDING_CODE
 
 
-def mint_apply_replay_authority(
-    *,
-    replay_authorized: bool,
-) -> AuthoritySurface:
-    """Mint the per-op/per-replay apply :class:`AuthoritySurface`.
+@dataclass(frozen=True, slots=True)
+class ApplyOutcomeConsistency:
+    """Landed-apply CONSISTENCY EVIDENCE — never authority (authority containment).
 
-    The single descriptive mapping from the gate predicate to a typed
-    :class:`ExecutionAuthorization`. ``replay_authorized`` is the EXACT
-    conjunction that already lets the write(s) stand (see module docstring); this
-    function only PROJECTS that fact into the typed authority shape, satisfying
-    the :func:`validate_execution_authorization` rules
-    (``replay_authorized`` requires ``executable``; a non-authorized row must list
-    ``required_proofs``; ``safe_default`` required).
+    Records whether a replay's landed writes stayed consistent with what the apply
+    boundary declared. It draws NO authority conclusion: :attr:`authorizes_mutation`
+    is a hard ``False`` class attribute, and there is no ``replay_authorized`` field.
+    A landed write proving consistency here can never be read as authority for a
+    strict consolidated-law artifact.
+
+    Fields:
+      * ``write_observed``        — at least one write landed this replay.
+      * ``boundaries_respected``  — every landed write stayed within its declared
+        mutation boundary and its bound→landed receipt reconciled (WAIST #3; an
+        unexplained bound→landed divergence sets this False). Vacuously True with
+        no writes — read together with ``write_observed``.
+      * ``no_blocking_apply_finding`` — no apply-boundary touch-outside-target
+        blocking finding fired.
     """
-    executable = bool(replay_authorized)
-    return AuthoritySurface(
-        authorization=ExecutionAuthorization(
-            executable=executable,
-            replay_authorized=bool(replay_authorized),
-            authorization_status=(
-                "replay_authorized" if replay_authorized else "apply_replay_gate_blocked"
-            ),
-            authorization_rule_id=FI_APPLY_REPLAY_AUTHORIZATION_RULE_ID,
-            owner_phase="apply",
-            strict_disposition="record" if replay_authorized else "block",
-            required_proofs=() if replay_authorized else APPLY_REPLAY_REQUIRED_PROOFS,
-            safe_default=_APPLY_REPLAY_SAFE_DEFAULT,
-            forbidden_shortcuts=APPLY_REPLAY_FORBIDDEN_SHORTCUTS,
-        )
-    )
+
+    write_observed: bool
+    boundaries_respected: bool
+    no_blocking_apply_finding: bool
+
+    # Authority containment: consistency evidence NEVER authorizes a mutation.
+    authorizes_mutation = False
+
+    @property
+    def consistency_status(self) -> str:
+        """`NO_WRITE_OBSERVED` | `CONSISTENT` | `INCONSISTENT` (evidence only)."""
+        if not self.write_observed:
+            return CONSISTENCY_STATUS_NO_WRITE_OBSERVED
+        if self.boundaries_respected and self.no_blocking_apply_finding:
+            return CONSISTENCY_STATUS_CONSISTENT
+        return CONSISTENCY_STATUS_INCONSISTENT
+
+    @property
+    def consistent(self) -> bool:
+        """True iff a write was observed and every consistency check held.
+
+        NOTE the empty-write case: a zero-write replay is ``NO_WRITE_OBSERVED`` and
+        therefore NOT ``consistent`` — it is a valid clean no-op only when an
+        independently authorized :class:`AuthorizedNoOpDisposition` is present.
+        """
+        return self.consistency_status == CONSISTENCY_STATUS_CONSISTENT
+
+    def to_row(self) -> dict[str, str | bool]:
+        """Self-evidencing committed row (a checker reads WHY, not just a flag)."""
+        return {
+            "consistency_status": self.consistency_status,
+            "write_observed": bool(self.write_observed),
+            "boundaries_respected": bool(self.boundaries_respected),
+            "no_blocking_apply_finding": bool(self.no_blocking_apply_finding),
+            "authorizes_mutation": False,
+        }
 
 
-def op_replay_authorized(
+@dataclass(frozen=True, slots=True)
+class AuthorizedNoOpDisposition:
+    """Evidence-only stub for an independently authorized zero-write no-op.
+
+    A ``NO_WRITE_OBSERVED`` apply outcome becomes a valid clean no-op ONLY when an
+    INDEPENDENTLY authorized no-op disposition exists. No such independent authority
+    exists yet, so this is a non-authorizing evidence stub:
+    :attr:`authorizes_mutation` is hard ``False`` and :attr:`independently_authorized`
+    can only ever be ``False`` here. It exists so the certificate gate has a typed
+    place to require independent authorization for a zero-write clean claim, rather
+    than treating "no writes" as trivially clean (the backwards case §1.5).
+    """
+
+    reason: str = ""
+
+    authorizes_mutation = False
+
+    @property
+    def independently_authorized(self) -> bool:
+        """Always ``False`` — no independent no-op authority issuer exists yet."""
+        return False
+
+
+def op_apply_outcome_consistent(
     *,
     disposition: str,
     has_blocking_structural_residual: bool,
     undeclared_touch_present: bool,
 ) -> bool:
-    """The per-op gate predicate — the exact conjunction that lets a write stand.
+    """Per-op apply-CONSISTENCY predicate (evidence, not authority).
 
     ``True`` ⟺ the op landed AND no blocking structural mutation-boundary
-    residual AND a clean observed-vs-declared cross-check. Any other case is a
-    non-authorized apply (the write would not stand cleanly under the default
-    strict profile).
+    residual AND a clean observed-vs-declared cross-check. This is a consistency
+    observation about a landed write; it draws NO authority conclusion. Any other
+    case is an INCONSISTENT apply outcome (the write did not stay cleanly within
+    its declared boundary).
     """
     return (
         disposition == "APPLIED"
@@ -141,8 +182,8 @@ def _receipt_boundary_authorized(receipt: "WriteReceipt") -> bool:
     strict prefix of ``landed_primary_path`` (Pattern B — bound=section-level,
     landed=subsection-level) OR vice versa (Pattern A — bound=subsection-level,
     landed=section-level). The relation is benign-by-relation-shape because the
-    undeclared-touch cross-check (``no_boundary_violation`` in
-    :func:`aggregate_replay_authority`) — the load-bearing independent witness
+    undeclared-touch cross-check (``no_blocking_apply_finding`` in
+    :func:`assess_apply_outcome_consistency`) — the load-bearing independent witness
     — complains when the op's declared mutation events do not cover the deeper
     side's descendant keys. The receipt arm's prefix authorization is therefore
     DESIGNED to defer to that cross-check: a dirty cross-check refuses
@@ -169,8 +210,8 @@ def _receipt_boundary_authorized(receipt: "WriteReceipt") -> bool:
     PR1 closed the 29 Pattern-C kind-label-mismatch false-positives; PR2 (this
     arm's prefix recognition) closes the 71+15 Pattern-A/B prefix-count
     false-positives. A blocking structural residual still fires when the
-    undeclared-touch cross-check (the ``no_boundary_violation`` conjunct of
-    :func:`aggregate_replay_authority`) is dirty — that is the load-bearing
+    undeclared-touch cross-check (the ``no_blocking_apply_finding`` conjunct of
+    :func:`assess_apply_outcome_consistency`) is dirty — that is the load-bearing
     independent witness for the prefix relation's benignity.
     """
     if receipt.bound_target_path is None:
@@ -230,85 +271,69 @@ def _apply_authority_relevant_findings(
     return tuple(relevant)
 
 
-def aggregate_replay_authority(
+def assess_apply_outcome_consistency(
     *,
     write_receipts: Sequence["WriteReceipt"],
     findings: Sequence["Finding"],
-) -> AuthoritySurface:
-    """Aggregate the per-replay apply authority over every LANDED write (1W).
+) -> ApplyOutcomeConsistency:
+    """Assess the per-replay apply-outcome CONSISTENCY over every LANDED write.
 
-    ``replay_authorized`` = AND over all landed writes' surfaces (one unauthorized
-    write un-authorizes the replay). This is the per-replay clean-claim predicate
-    the certificate dossier branches on, computed DESCRIPTIVELY from the same two
-    landed-reality signals the cert already consumes:
+    Returns an :class:`ApplyOutcomeConsistency` EVIDENCE object (never authority):
 
-      * every landed ``WriteReceipt`` carries an explained mutation boundary
-        (``divergence_explained`` — the #3 structural residual fires when False),
-        AND
-      * no apply-boundary touch-outside-target violation finding was emitted (the
-        undeclared-touch / container-divergence blocking signal already on the
-        replay findings ledger).
+      * ``write_observed`` = at least one landed ``WriteReceipt``;
+      * ``boundaries_respected`` = every landed ``WriteReceipt`` carries an
+        explained/reconciled mutation boundary (the #3 structural residual fires
+        when False);
+      * ``no_blocking_apply_finding`` = no apply-boundary touch-outside-target
+        violation finding was emitted.
 
-    With zero landed writes the replay authorizes trivially (nothing to forbid) —
-    the aggregate AND over an empty set is True. The green corpus lands all its
-    writes with explained boundaries and a clean cross-check, so every aggregate
-    is ``replay_authorized=True`` (0-delta).
+    THE EMPTY-WRITE CASE (§1.5). Zero landed writes → ``write_observed=False`` →
+    ``NO_WRITE_OBSERVED``, which is NOT ``consistent``. The old aggregate treated
+    the empty AND as trivially authorized; that backwards case is removed. A
+    zero-write replay is a clean no-op only with an independently authorized
+    :class:`AuthorizedNoOpDisposition`. Real FI replays land writes for every
+    applied amendment, so this is behaviour-preserving for the green corpus.
 
-    NB on ``divergence_explained``: a receipt with ``bound_target_path is None``
-    carried NO resolver binding at this granularity (the op-level apply receipt —
-    see ``apply_resolved_op._collect_op_write_receipt``). There is no bound→landed
-    divergence to explain in that case, and the apply path does NOT block such a
-    write today (the #3 structural mutation-boundary residual fires only for a
-    bound target that diverged from the landed path with no named rule). Treating
-    a ``bound=None`` receipt as an unexplained divergence would mark a write that
-    legitimately stands today as unauthorized — that is a mapping error, NOT a
-    finding. The descriptive gate therefore only un-authorizes on an UNEXPLAINED
-    BOUND→LANDED DIVERGENCE: a receipt that bound a target and landed elsewhere
-    with no named recovery rule.
-
-    POST-PR2 REALITY (the op-level receipt arm IS load-bearing): the op-level
-    apply receipt threads ``bound_target_path = rop.resolved_target_address.path``
-    (PR1+PR2; canonicalized via
-    ``finland/_receipt_path_norm._normalize_receipt_path_for_comparison``); the
-    receipt-bound arm at ``_receipt_boundary_authorized:128`` consumes the typed
-    ``DivergenceKind`` witness from ``receipt.divergence_kind``. Receipts built
-    inside ``apply_typed_dispatch`` / ``apply_structure_ops`` remain on a local
-    list and ARE NOT threaded to the aggregate sink — that additional threading
-    is the explicitly-deferred follow-up.
+    NB on ``boundaries_respected``: a receipt with ``bound_target_path is None``
+    carried NO resolver binding at this granularity (the op-level apply receipt);
+    there is no bound→landed divergence to explain, and it does not fail the check.
+    Only an UNEXPLAINED bound→landed divergence sets ``boundaries_respected=False``.
     """
-    every_receipt_explained = all(
+    write_observed = bool(write_receipts)
+    boundaries_respected = all(
         _receipt_boundary_authorized(receipt) for receipt in write_receipts
     )
-    # EV-04 (observation-not-authority): the authority source set is exactly the
-    # BLOCKING findings. A role=="observation" finding may never gate authority by
-    # existing; it explains, it does not authorize. The conjunction below is
-    # guarded by .blocking, and a role=="observation" finding is structurally
-    # non-blocking (the registry forbids a blocking observation), so it can never
-    # enter the authority set. Assert it loudly rather than rely on that invariant.
-    authority_relevant = _apply_authority_relevant_findings(findings)
-    no_boundary_violation = not any(
+    # EV-04 (observation-not-authority): the consistency source set is exactly the
+    # BLOCKING findings. A role=="observation" finding may never gate consistency by
+    # existing; it explains, it does not conclude. The check below is guarded by
+    # .blocking, and a role=="observation" finding is structurally non-blocking (the
+    # registry forbids a blocking observation), so it can never enter the set.
+    # Assert it loudly rather than rely on that invariant.
+    consistency_relevant = _apply_authority_relevant_findings(findings)
+    no_blocking_apply_finding = not any(
         finding.kind == APPLY_BOUNDARY_VIOLATION_FINDING_CODE
-        for finding in authority_relevant
+        for finding in consistency_relevant
     )
-    replay_authorized = every_receipt_explained and no_boundary_violation
-    return mint_apply_replay_authority(replay_authorized=replay_authorized)
+    return ApplyOutcomeConsistency(
+        write_observed=write_observed,
+        boundaries_respected=boundaries_respected,
+        no_blocking_apply_finding=no_blocking_apply_finding,
+    )
 
 
-def aggregate_replay_authority_or_neutral(
+def assess_apply_outcome_consistency_or_none(
     *,
     write_receipts: Optional[Sequence["WriteReceipt"]],
     findings: Optional[Sequence["Finding"]],
-) -> AuthoritySurface:
-    """Aggregate, or the NEUTRAL (un-granted) surface when no apply path ran.
+) -> Optional[ApplyOutcomeConsistency]:
+    """Assess, or ``None`` when no apply pass ran.
 
-    A replay that never took an apply pass carries no landed writes; rather than
-    mint a vacuously-authorized surface for a path with no execution authority at
-    all, callers that cannot prove an apply pass occurred get the neutral surface.
-    Callers that DID run the apply path pass the receipts/findings and get the
-    descriptive aggregate.
+    A replay that never took an apply pass has no landed-apply outcome to assess;
+    callers that cannot prove an apply pass occurred get ``None`` (absent evidence),
+    never a fabricated "consistent" outcome.
     """
     if write_receipts is None or findings is None:
-        return NEUTRAL_AUTHORITY
-    return aggregate_replay_authority(
+        return None
+    return assess_apply_outcome_consistency(
         write_receipts=write_receipts, findings=findings
     )

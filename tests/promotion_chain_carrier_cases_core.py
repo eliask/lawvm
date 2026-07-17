@@ -21,7 +21,7 @@ from lawvm.core.promotion_chain import (
     DryRunStatus,
     DryRunTransitionProof,
     EffectiveTimeScope,
-    ExecutionPermit,
+    LegacyExecutionPermitV1,
     PayloadMaterialityKind,
     PermitMintRejectionCode,
     PermitMintResult,
@@ -296,8 +296,8 @@ def _reject_valid_dossier() -> PermitMintResult:
     return result
 
 
-def _sample_execution_permit() -> ExecutionPermit:
-    """Construct an ExecutionPermit directly to exercise the CARRIER's properties.
+def _sample_execution_permit() -> LegacyExecutionPermitV1:
+    """Construct a LegacyExecutionPermitV1 directly to exercise the CARRIER's properties.
 
     The minter no longer mints (rejection-only until VERIFIER_V0), so permit
     identity/binding properties are unit-tested on a directly-constructed carrier
@@ -305,7 +305,7 @@ def _sample_execution_permit() -> ExecutionPermit:
     the four-root/no-status redesign (consolidation step 3) updates this one helper.
     """
     _, claim, _, proof, _, dossier = _promotion_fixture()
-    return ExecutionPermit(
+    return LegacyExecutionPermitV1(
         promotion_dossier_root=dossier.promotion_dossier_root,
         candidate_claim_id=claim.candidate_claim_id,
         candidate_id=claim.candidate_id,
@@ -418,7 +418,7 @@ def test_requested_carriers_are_frozen_and_slotted() -> None:
         DryRunTransitionProof,
         AdjudicationDecision,
         PromotionDossier,
-        ExecutionPermit,
+        LegacyExecutionPermitV1,
         PermitMintResult,
     ):
         params = carrier.__dataclass_params__
@@ -443,11 +443,16 @@ def test_assessment_and_dry_run_are_evidence_only() -> None:
     assert "replay_authorized" not in assessment_wire
 
 
-def test_only_execution_permit_authorizes_mutation() -> None:
+def test_legacy_permit_is_permanently_non_authorizing() -> None:
+    # AUTHORITY CONTAINMENT (S0): the legacy permit can NEVER authorize a mutation,
+    # even when constructed with permit_status=VALID. The runtime property is a hard
+    # False; the content-address body byte stays True ONLY for old-artifact
+    # addressability (the permit_id must remain stable), never as a capability.
     result = _reject_valid_dossier()
     permit = _sample_execution_permit()
     assert result.authorizes_mutation is False
-    assert permit.authorizes_mutation is True
+    assert permit.authorizes_mutation is False
+    # Body byte preserved for addressability; the runtime capability is severed.
     assert permit.to_canonical_dict()["authorizes_mutation"] is True
 
 

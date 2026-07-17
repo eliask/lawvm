@@ -729,6 +729,12 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         # rows PROMOTE-02 (authorization scope-match), CHAIN-01/02 (completeness +
         # monotonicity), PROMOTE-01 (retraction down-chain propagation).
         "test_promotion_chain_integrity.py",
+        # Authority containment (S0, Pro 2026-07-17 §1): legacy permit is
+        # non-authorizing + exact-schema rejected; minter terminally VERIFIER_ABSENT;
+        # apply-outcome consistency is evidence-not-authority; negative-reachability
+        # ratchet (no strict consolidated-law publisher; apply path never imports the
+        # legacy authority carriers).
+        "test_authority_containment.py",
         # Consolidation step 2: the canonical OLD package's two first-link carriers
         # (SourceWitnessSet + CandidateSet) — correspondence safety, typed residuals,
         # and the shared materiality canonicalizer (record commitment == claim commitment).

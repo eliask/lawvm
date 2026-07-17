@@ -34,13 +34,16 @@ import dataclasses
 import hashlib
 import json
 from pathlib import Path
-from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
+from typing import TYPE_CHECKING, Any, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 
 from lawvm.core.certified_transition import certified_tree_transitions_from_receipt
 from lawvm.core.observation_registry import FINDING_REGISTRY, FindingSpec
 from lawvm.core.provenance import SourceAnchor
-from lawvm.core.stage_result import AuthoritySurface, StageResult
+from lawvm.core.stage_result import StageResult
 from lawvm.core.write_receipt import WriteReceipt, receipt_address_string
+
+if TYPE_CHECKING:
+    from lawvm.finland.apply_replay_authorization import ApplyOutcomeConsistency
 from lawvm.tools.export_transition_graph import (
     DEFAULT_GRANULARITY,
     _canonical_statute_id,
@@ -126,11 +129,12 @@ D_STAGE_FINDING_LEDGER = "lawvm.stage_finding_ledger.v0"
 D_STAGE_COVERAGE = "lawvm.stage_coverage.v0"
 D_STAGE_ACCOUNT = "lawvm.stage_account.v0"
 D_STAGE_ACCOUNTS = "lawvm.stage_accounts.v0"
-# WAIST #7 — the apply/replay execution-authority subroot. Additive: with an
-# authorized replay (the green-corpus default) its single leaf is value-stable
-# and it NEVER folds into the flat residual/finding/coverage roots, so those stay
-# value-identical (0-delta). The checker can read WHICH replay was unauthorized.
-D_APPLY_AUTHORITY = "lawvm.apply_authority.v0"
+# WAIST #7 — the apply-outcome CONSISTENCY subroot (authority containment S0:
+# EVIDENCE, never authority). Additive: with a CONSISTENT replay (the green-corpus
+# default) its single leaf is value-stable and it NEVER folds into the flat
+# residual/finding/coverage roots, so those stay value-identical (0-delta). The
+# checker can read WHICH replay was inconsistent.
+D_APPLY_OUTCOME_CONSISTENCY = "lawvm.apply_outcome_consistency.v0"
 
 # Stage ids for the per-stage account ledger (WAIST #8/#9 live feeders).
 STAGE_TIMELINE_MATERIALIZATION = "fi.timeline.materialization"
@@ -709,28 +713,31 @@ def _verify_materialization_stage_clean(stage_account_rows: Sequence[Mapping[str
 # ---------------------------------------------------------------------------
 
 
-def _fi_apply_authority(bundle: Any) -> "AuthoritySurface":
-    """The per-replay apply execution authority for this dossier (firewall input).
+def _fi_apply_outcome_consistency(bundle: Any) -> "ApplyOutcomeConsistency":
+    """The per-replay apply-outcome CONSISTENCY evidence for this dossier.
 
-    READS the type-carried ``ReplayProducts.apply_authority`` (WAIST #7), which the
-    replay assembly minted via :func:`aggregate_replay_authority` over the landed
-    write receipts + findings. The carrier is load-bearing: a clean dossier's
-    firewall stands on the authority the producer carried, not a cert-side
-    re-derivation (the re-derivation duplication the exit re-audit flagged).
+    READS the type-carried ``ReplayProducts.apply_outcome_consistency`` (WAIST #7),
+    which the replay assembly assessed via :func:`assess_apply_outcome_consistency`
+    over the landed write receipts + findings. The carrier is load-bearing: a clean
+    dossier's clean-claim stands on the evidence the producer carried, not a
+    cert-side re-derivation. AUTHORITY CONTAINMENT (S0): this is EVIDENCE, never
+    authority — a landed result can prove consistency but never mint replay
+    authority for a strict consolidated-law artifact.
 
     When the carrier is absent (a replay path that never set it — never the green
-    corpus default), FALL BACK to the descriptive re-derivation from
-    ``bundle.result`` so the writer still never trusts an un-set carrier. Both
-    compute the IDENTICAL conjunction over the same receipts/findings, so on a
-    faithful replay the carried value and the fallback agree byte-for-byte (0-delta).
+    corpus default), FALL BACK to the re-assessment from ``bundle.result`` so the
+    writer still never trusts an un-set carrier. Both compute the IDENTICAL
+    evidence over the same receipts/findings (0-delta on a faithful replay).
     """
-    from lawvm.finland.apply_replay_authorization import aggregate_replay_authority
+    from lawvm.finland.apply_replay_authorization import (
+        assess_apply_outcome_consistency,
+    )
 
     result = bundle.result
-    carried = getattr(result.products, "apply_authority", None)
+    carried = getattr(result.products, "apply_outcome_consistency", None)
     if carried is not None:
         return carried
-    return aggregate_replay_authority(
+    return assess_apply_outcome_consistency(
         write_receipts=result.write_receipts,
         findings=result.findings,
     )
@@ -889,75 +896,81 @@ def _stage_blocking_residual_count(stages: Sequence[Tuple[str, "StageResult[Any]
     return count
 
 
-def apply_authority_row(authority: "AuthoritySurface") -> Dict[str, Any]:
-    """Project the per-replay :class:`AuthoritySurface` onto a committed row.
+def apply_outcome_consistency_row(consistency: "ApplyOutcomeConsistency") -> Dict[str, Any]:
+    """Project the per-replay :class:`ApplyOutcomeConsistency` onto a committed row.
 
-    Self-evidencing: it carries the typed authorization fields (a checker reads
-    WHY the replay was/was not authorized), not just a flag.
+    Self-evidencing: it carries the typed consistency fields (a checker reads WHY
+    the replay was/was not consistent), not just a flag. ``authorizes_mutation`` is
+    hard ``False`` — this row is EVIDENCE, never authority (containment S0).
     """
-    authorization = authority.authorization
-    return {
-        "replay_authorized": bool(authority.replay_authorized),
-        "is_neutral": bool(authority.is_neutral),
-        "authorization": authorization.to_dict() if authorization is not None else None,
-    }
+    return consistency.to_row()
 
 
-def apply_authority_root(authority: "AuthoritySurface") -> str:
-    """Subroot over the single per-replay apply-authority row (additive layer).
+def apply_outcome_consistency_root(consistency: "ApplyOutcomeConsistency") -> str:
+    """Subroot over the single per-replay apply-outcome-consistency row (additive).
 
-    A single leaf under ``D_APPLY_AUTHORITY``; with an authorized replay (the
-    green-corpus default) it is value-stable and never folds into the flat
+    A single leaf under ``D_APPLY_OUTCOME_CONSISTENCY``; with a CONSISTENT replay
+    (the green-corpus default) it is value-stable and never folds into the flat
     residual/finding/coverage roots (0-delta).
     """
-    return leaf_hash(D_APPLY_AUTHORITY, apply_authority_row(authority))
-
-
-def _require_authorized_replay(authority: "AuthoritySurface") -> None:
-    """Writer-side firewall (WAIST #7): an unauthorized replay forbids a clean cert.
-
-    The load-bearing branch: a clean/authoritative dossier requires the
-    per-replay apply authority to be ``replay_authorized`` (granted by an explicit
-    :class:`ExecutionAuthorization`). A neutral / un-granted surface, or a replay
-    that landed a write outside the conservative apply gate, makes a clean claim
-    impossible — "an unauthorized replay cannot produce an authoritative receipt".
-    RED if the authority is severed back to the neutral default (it would be
-    ``replay_authorized=False`` and this guard fires) or if the gate is wired to
-    ignore it.
-    """
-    _require(
-        authority.replay_authorized,
-        "apply/replay authority is not replay_authorized (the per-replay "
-        "ExecutionAuthorization does not grant replay authority); a clean "
-        "certificate cannot be claimed over an unauthorized replay — an "
-        "unauthorized replay cannot produce an authoritative receipt",
+    return leaf_hash(
+        D_APPLY_OUTCOME_CONSISTENCY, apply_outcome_consistency_row(consistency)
     )
 
 
-def _verify_apply_authority_clean(
-    apply_authority_rows: Sequence[Mapping[str, Any]],
-) -> None:
-    """`verify_bundle` consumer: re-assert the firewall from the COMMITTED row.
+def _require_consistent_apply_outcome(consistency: "ApplyOutcomeConsistency") -> None:
+    """Writer-side clean-claim gate (WAIST #7): inconsistency forbids a clean cert.
 
-    The writer-side recompute of :func:`_require_authorized_replay` over the
-    committed apply-authority row. A clean certificate MUST carry exactly one
-    apply-authority row whose ``replay_authorized`` is True. If the row was
-    severed before the dossier (the authority dropped to neutral), the row is
-    absent or non-authorized — a failure here, so the firewall cannot regress
-    silently. Raises :class:`BundleSelfCheckError`.
+    AUTHORITY CONTAINMENT (S0). A clean dry-run dossier requires the per-replay
+    apply outcome to be ``CONSISTENT`` (a write was observed AND every landed write
+    stayed within its declared boundary AND no blocking apply finding fired). This
+    is a CONSISTENCY predicate, NOT authority — it can never authorize a strict
+    consolidated-law write. Two backwards cases are explicitly forbidden:
+
+      * an ``INCONSISTENT`` outcome (a write landed outside the conservative apply
+        boundary) cannot be certified clean; and
+      * a ``NO_WRITE_OBSERVED`` outcome is NOT trivially clean (the old "empty AND
+        authorizes" case §1.5) — a zero-write replay is a valid clean no-op only
+        when an independently authorized ``AuthorizedNoOpDisposition`` exists, and
+        no such independent authority exists yet.
+
+    RED if the evidence is severed (would be ``NO_WRITE_OBSERVED``/``INCONSISTENT``
+    and this guard fires) or if the gate is wired to ignore it.
     """
     _require(
-        len(apply_authority_rows) == 1,
-        "clean certificate must carry exactly one apply-authority row "
-        f"(found {len(apply_authority_rows)}); the apply/replay authority was not "
+        consistency.consistent,
+        "apply outcome is not CONSISTENT "
+        f"(consistency_status={consistency.consistency_status}); a clean "
+        "certificate cannot be claimed — an inconsistent or zero-write replay "
+        "is not a clean transition (a zero-write no-op needs an independently "
+        "authorized AuthorizedNoOpDisposition, which does not exist yet)",
+    )
+
+
+def _verify_apply_outcome_consistency_clean(
+    consistency_rows: Sequence[Mapping[str, Any]],
+) -> None:
+    """`verify_bundle` consumer: re-assert the clean-claim from the COMMITTED row.
+
+    The reader-side recompute of :func:`_require_consistent_apply_outcome` over the
+    committed apply-outcome-consistency row. A clean certificate MUST carry exactly
+    one row whose ``consistency_status`` is ``CONSISTENT``. If the evidence was
+    severed before the dossier (dropped to ``NO_WRITE_OBSERVED``/``INCONSISTENT``),
+    the row is absent or non-consistent — a failure here, so the gate cannot
+    regress silently. Raises :class:`BundleSelfCheckError`.
+    """
+    _require(
+        len(consistency_rows) == 1,
+        "clean certificate must carry exactly one apply-outcome-consistency row "
+        f"(found {len(consistency_rows)}); the apply-outcome consistency was not "
         "routed into the dossier",
     )
-    row = apply_authority_rows[0]
+    row = consistency_rows[0]
     _require(
-        bool(row.get("replay_authorized")) is True,
-        "clean certificate carries an apply-authority row that is NOT "
-        "replay_authorized; an unauthorized replay cannot be certified clean "
-        "(an unauthorized replay cannot produce an authoritative receipt)",
+        row.get("consistency_status") == "CONSISTENT",
+        "clean certificate carries an apply-outcome-consistency row that is NOT "
+        "CONSISTENT; an inconsistent or zero-write replay cannot be certified "
+        "clean (a landed result never mints replay authority)",
     )
 
 
@@ -1938,16 +1951,20 @@ def build_certificate_bundle(
 
     stage_accounts_root_value = stage_accounts_root(stage_account_rows)
 
-    # --- apply/replay execution-authority firewall (StageResult endgame WAIST
-    # #7) --- The per-replay apply authority (AND over every landed write):
-    # re-derived descriptively from the landed receipts + findings this dossier
-    # already consumes. Routed into the dossier as an additive subroot (0-delta:
-    # an authorized replay yields a value-stable single leaf that never folds into
-    # the flat roots). The firewall bite (the clean-claim gate) lives just below,
-    # after `certificate_status` is computed.
-    apply_authority = _fi_apply_authority(bundle)
-    apply_authority_row_value = apply_authority_row(apply_authority)
-    apply_authority_root_value = apply_authority_root(apply_authority)
+    # --- apply-outcome CONSISTENCY evidence (StageResult endgame WAIST #7) ---
+    # The per-replay apply-outcome consistency: assessed from the landed receipts +
+    # findings this dossier already consumes (authority containment S0 — EVIDENCE,
+    # never authority). Routed into the dossier as an additive subroot (0-delta: a
+    # CONSISTENT replay yields a value-stable single leaf that never folds into the
+    # flat roots). The clean-claim gate lives just below, after `certificate_status`
+    # is computed.
+    apply_outcome_consistency = _fi_apply_outcome_consistency(bundle)
+    apply_outcome_consistency_row_value = apply_outcome_consistency_row(
+        apply_outcome_consistency
+    )
+    apply_outcome_consistency_root_value = apply_outcome_consistency_root(
+        apply_outcome_consistency
+    )
 
     # --- trace: covering-state evolution per boundary date (§10 carve-out) ---
     ops_by_date = _index_ops_by_date(bundle.lo_ops)
@@ -2776,15 +2793,16 @@ def build_certificate_bundle(
         extra_blocking_residual_count=extra_blocking_residual_count,
     )
 
-    # WAIST #7 firewall bite: a CLEAN/authoritative dossier requires the
-    # per-replay apply authority to be replay_authorized. An unauthorized replay
-    # (neutral/un-granted ExecutionAuthorization, or a write outside the
-    # conservative apply gate) cannot produce an authoritative receipt — the clean
-    # claim is forbidden here (it may still emit a BLOCKED dossier). On the green
-    # corpus every replay authorizes, so this never fires (0-delta). RED if the
-    # authority is severed to neutral or the gate is wired to ignore it.
+    # WAIST #7 clean-claim gate (authority containment S0): a CLEAN dry-run dossier
+    # requires the per-replay apply outcome to be CONSISTENT. An INCONSISTENT replay
+    # (a write outside the conservative apply boundary) or a NO_WRITE_OBSERVED
+    # replay (zero landed writes — not trivially clean §1.5) cannot be certified
+    # clean here (it may still emit a BLOCKED dossier). This is a CONSISTENCY
+    # predicate, never authority — it can never authorize a strict consolidated-law
+    # write. On the green corpus every replay lands writes consistently, so this
+    # never fires (0-delta). RED if the evidence is severed or the gate is ignored.
     if certificate_status == "clean":
-        _require_authorized_replay(apply_authority)
+        _require_consistent_apply_outcome(apply_outcome_consistency)
 
     projection_coverage = {
         "seam": {
@@ -2900,10 +2918,10 @@ def build_certificate_bundle(
             "root": stage_accounts_root_value,
             "locator": "stages/stage_accounts.jsonl",
         },
-        "apply_authority": {
-            "schema": D_APPLY_AUTHORITY,
-            "root": apply_authority_root_value,
-            "locator": "stages/apply_authority.jsonl",
+        "apply_outcome_consistency": {
+            "schema": D_APPLY_OUTCOME_CONSISTENCY,
+            "root": apply_outcome_consistency_root_value,
+            "locator": "stages/apply_outcome_consistency.jsonl",
         },
     }
 
@@ -2920,9 +2938,10 @@ def build_certificate_bundle(
         # Additive per-stage attribution layer (WAIST #9); does NOT fold into the
         # flat residual/finding/coverage roots above (they stay value-identical).
         "stage_accounts_root": stage_accounts_root_value,
-        # Additive apply/replay authority subroot (WAIST #7); value-stable for an
-        # authorized replay, never folds into the flat roots (0-delta).
-        "apply_authority_root": apply_authority_root_value,
+        # Additive apply-outcome consistency subroot (WAIST #7; authority
+        # containment S0 — evidence, never authority); value-stable for a CONSISTENT
+        # replay, never folds into the flat roots (0-delta).
+        "apply_outcome_consistency_root": apply_outcome_consistency_root_value,
         # BOOT-01: the policy-bindings root — the trust root that content-binds
         # the registry/profile/disposition-matrix the certification fold depends
         # on. Committed in `roots` so it folds into certificate_root; a forged
@@ -3022,7 +3041,8 @@ def build_certificate_bundle(
     _write_jsonl(out_path / "coverage" / "potential_operation_coverage.jsonl", potential_op_rows)
     _write_jsonl(out_path / "stages" / "stage_accounts.jsonl", stage_account_rows)
     _write_jsonl(
-        out_path / "stages" / "apply_authority.jsonl", [apply_authority_row_value]
+        out_path / "stages" / "apply_outcome_consistency.jsonl",
+        [apply_outcome_consistency_row_value],
     )
 
     # Writer-side self-check: recompute every committed root from the bundle
@@ -3158,25 +3178,28 @@ def verify_bundle(bundle_dir: str | Path) -> Dict[str, str]:
         _verify_materialization_stage_clean(
             _read_jsonl(bundle_path / artifacts["stage_accounts"]["locator"])
         )
-        # WAIST #7 firewall recompute: a clean certificate MUST carry a
-        # replay_authorized apply-authority row. Re-asserted from the COMMITTED
-        # row so a severed authority (dropped to neutral) makes the self-check
-        # raise BundleSelfCheckError — the guard-liveness property.
-        _verify_apply_authority_clean(
-            _read_jsonl(bundle_path / artifacts["apply_authority"]["locator"])
+        # WAIST #7 clean-claim recompute (authority containment S0): a clean
+        # certificate MUST carry a CONSISTENT apply-outcome-consistency row.
+        # Re-asserted from the COMMITTED row so a severed evidence (dropped to
+        # NO_WRITE_OBSERVED/INCONSISTENT) makes the self-check raise
+        # BundleSelfCheckError — the guard-liveness property.
+        _verify_apply_outcome_consistency_clean(
+            _read_jsonl(
+                bundle_path / artifacts["apply_outcome_consistency"]["locator"]
+            )
         )
 
-    # apply/replay authority subroot (additive): recompute from the committed row.
-    apply_authority_rows = _read_jsonl(
-        bundle_path / artifacts["apply_authority"]["locator"]
+    # apply-outcome consistency subroot (additive): recompute from the committed row.
+    apply_outcome_consistency_rows = _read_jsonl(
+        bundle_path / artifacts["apply_outcome_consistency"]["locator"]
     )
     _require(
-        len(apply_authority_rows) == 1,
-        "apply_authority artifact must carry exactly one row "
-        f"(found {len(apply_authority_rows)})",
+        len(apply_outcome_consistency_rows) == 1,
+        "apply_outcome_consistency artifact must carry exactly one row "
+        f"(found {len(apply_outcome_consistency_rows)})",
     )
-    recomputed["apply_authority_root"] = leaf_hash(
-        D_APPLY_AUTHORITY, apply_authority_rows[0]
+    recomputed["apply_outcome_consistency_root"] = leaf_hash(
+        D_APPLY_OUTCOME_CONSISTENCY, apply_outcome_consistency_rows[0]
     )
 
     # sources
@@ -3618,7 +3641,7 @@ def verify_bundle(bundle_dir: str | Path) -> Dict[str, str]:
         ("residual_ledger", "residual_root"),
         ("finding_ledger", "finding_root"),
         ("stage_accounts", "stage_accounts_root"),
-        ("apply_authority", "apply_authority_root"),
+        ("apply_outcome_consistency", "apply_outcome_consistency_root"),
     ):
         _require(artifacts[key]["root"] == roots[root_name], f"artifacts.{key}.root != roots.{root_name}")
 
