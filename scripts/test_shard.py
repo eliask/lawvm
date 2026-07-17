@@ -742,6 +742,10 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         # rejection, CandidateClaim-target representability, load-bearing-field sensitivity,
         # and live-recompute tamper detection. Evidence-only.
         "test_promotion_execution_subject.py",
+        # Consolidation §5 step 4 (SKELETON): the closed 15-leaf transition account —
+        # TransitionAccountLeafKind closedness, nested record leaf hashes, deterministic
+        # account root, every-vocabulary-key-present. Cross-category invariants deferred.
+        "test_promotion_transition_account.py",
         "test_parse_totality_policy.py",
         "test_frozen_slots_discipline.py",
         "test_strict_profile_registry.py",
