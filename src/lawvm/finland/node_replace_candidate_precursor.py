@@ -16,9 +16,11 @@ here mints replay authority; ``replay_authorized`` stays false.
 
 Reliance-critical design invariants (sol correctness reviews 2026-07-17, F1-F7):
 
-* **Narrow capture (F3/F4).** Only a typed node-level structural REPLACE op may
+* **Narrow capture (F3/F4/P7).** Only a typed node-level structural REPLACE op may
   become a precursor: :func:`is_node_replace_family` guards ``op_type ==
-  OpType.REPLACE`` AND a node-level target (no facet ``target_special``) AND a
+  OpType.REPLACE`` AND a node-level target read from the TYPED ``lo.target.special``
+  (a facet ``HEADING`` / ``INTRO`` / ``TABLE`` / ``FOOTNOTE`` / … is NOT node-level;
+  the lossy legacy ``target_special`` column maps only heading/intro, P7-F3) AND a
   genuine node-structural ``lo.action`` (``StructuralAction.REPLACE`` with
   ``lo.text_patch is None`` — a ``TEXT_PATCH`` / ``META`` sub-node action that
   ``AmendmentOp.from_lo`` wraps as legacy ``OpType.REPLACE`` is NOT a node
@@ -101,7 +103,7 @@ from typing import TYPE_CHECKING, Any
 
 from lawvm.core.branch_authority import ENACTED_AUTHORITY
 from lawvm.core.filter_result import FilterResult, RejectedItem
-from lawvm.core.ir import ScopePredicate
+from lawvm.core.ir import LegalAddress, ScopePredicate
 from lawvm.core.promotion_chain_carriers.hashing import content_address
 from lawvm.core.provenance import SourceAnchor
 from lawvm.core.semantic_types import StructuralAction
@@ -197,6 +199,17 @@ _SANCTIONED_PAYLOAD_BASES: frozenset[str] = frozenset(
     {"body_inventory", "coverage_payload_ref"}
 )
 
+# The CLOSED set of typed ``LegalAddress.path`` kinds the FI legacy target
+# representation (``ops._lo_target_record`` + ``TargetSelectorCodecV1``) can carry
+# faithfully: the primary units {part, chapter, section} plus the descendant units
+# {subsection, item, subitem}. Any OTHER path kind is silently DROPPED by
+# ``_lo_target_record`` (which only reads those keys), so a typed target carrying it
+# cannot be faithfully represented — the address derivation returns no usable node
+# region (→ incomplete), never a silently-widened ancestor (P7-F2).
+_FI_PRIMARY_PATH_KINDS: frozenset[str] = frozenset({"part", "chapter", "section"})
+_FI_DESCENDANT_PATH_KINDS: frozenset[str] = frozenset({"subsection", "item", "subitem"})
+_FI_NODE_PATH_KINDS: frozenset[str] = _FI_PRIMARY_PATH_KINDS | _FI_DESCENDANT_PATH_KINDS
+
 # Source dates commit in strict EXTENDED-calendar ISO form ``YYYY-MM-DD`` only
 # (P3-F3 residual decision). ``date.fromisoformat`` ALSO accepts ISO basic
 # (``20200201``) and week (``2020-W05-6``) forms and canonicalizes them to
@@ -285,16 +298,38 @@ def _lo_is_node_structural_replace(op: AmendmentOp) -> bool:
     return lo.action is StructuralAction.REPLACE
 
 
+def _typed_target_facet(op: AmendmentOp) -> object | None:
+    """The op's target FACET, read from the TYPED ``lo.target`` when available (P7-F3).
+
+    Node-family membership is a property of the TYPED target, not the LOSSY legacy
+    ``target_special`` column. ``ops._lo_target_record`` maps ONLY heading/intro into
+    ``target_special``; every OTHER typed ``FacetKind`` (``TABLE``, ``FOOTNOTE``,
+    ``EDITORIAL_NOTICE`` …) falls through to ``None``, so a facet REPLACE would slip
+    the column-based gate and be admitted as a node REPLACE (the P7-F3 hole).
+
+    Returns the typed ``lo.target.special`` (a ``FacetKind`` or ``None``) whenever the
+    op carries a lowered ``LegalAddress`` target; ``None`` == a whole-node target.
+    Falls back to the legacy column ONLY for a bare pre-enrichment op with no lowered
+    target (or a non-``LegalAddress`` typed target that could not be trusted), where
+    the column is the sole representation. ANY non-``None`` result means the target is
+    a facet / sub-node target, i.e. NOT a node-level REPLACE.
+    """
+    lo = op.lo
+    if lo is not None and type(lo.target) is LegalAddress:
+        return lo.target.special
+    return op.target_cols.target_special or None
+
+
 def is_node_replace_family(op: AmendmentOp) -> bool:
     """True iff ``op`` is a node-level structural REPLACE (the only capturable family).
 
     Guards on the TYPED op fields, never the call-site name: ``op_type`` must be
-    :attr:`OpType.REPLACE`, the target must be node-level (no facet
-    ``target_special`` such as heading/intro), AND the lowered action must be a
-    genuine node-structural REPLACE with no text-patch payload (F3 — a typed
-    ``TEXT_PATCH`` / ``META`` sub-node action wrapped as legacy ``OpType.REPLACE``
-    is NOT a node REPLACE). An INSERT/REPEAL/RENUMBER op, a facet REPLACE, or a
-    text/meta sub-node action is not a node-REPLACE candidate.
+    :attr:`OpType.REPLACE`, the target must be node-level (no typed facet
+    ``lo.target.special`` — heading/intro/table/footnote/… are all facet targets,
+    P7-F3), AND the lowered action must be a genuine node-structural REPLACE with no
+    text-patch payload (F3 — a typed ``TEXT_PATCH`` / ``META`` sub-node action wrapped
+    as legacy ``OpType.REPLACE`` is NOT a node REPLACE). An INSERT/REPEAL/RENUMBER op,
+    a facet REPLACE, or a text/meta sub-node action is not a node-REPLACE candidate.
     """
     if not isinstance(op, AmendmentOp):
         return False
@@ -302,7 +337,7 @@ def is_node_replace_family(op: AmendmentOp) -> bool:
         return False
     if op.op_type != OpType.REPLACE:
         return False
-    if op.target_cols.target_special:
+    if _typed_target_facet(op) is not None:
         return False
     if not _lo_is_node_structural_replace(op):
         return False
@@ -324,10 +359,83 @@ def _present_label(value: object) -> str | None:
     return None
 
 
+def _node_address_from_typed_target(target: LegalAddress) -> tuple[list[tuple[str, str]], list[str]]:
+    """Ordered node-level (address_pairs, region) DERIVED FROM the typed LegalAddress.
+
+    The typed ``lo.target`` is the source of truth (P7-F2): the lossy legacy
+    ``op.target_cols`` erase valid typed facets before any check runs — a blank/
+    non-digit subsection collapses to ``target_paragraph=None``, an empty-string
+    enclosing chapter/part is dropped by the codec's truthiness admission, and
+    ``LegalAddress.ordinals`` / ``LegalAddress.root`` are never read at all. Deriving
+    the address here from ``target.path`` (with ``ordinals`` / ``root`` / ``special``
+    inspected directly) means any typed target richness the emitted
+    :class:`CandidateRecord` — and the FI column/lookup representation it must round-
+    trip through — cannot faithfully carry makes the target INCOMPLETE (empty region),
+    never a silently-widened ancestor/body address.
+
+    Rejects (→ ``[], []`` == no usable node region → incomplete):
+
+    * a facet ``special`` (a non-node target — also excluded upstream by the family
+      gate; defense in depth);
+    * a non-empty ``ordinals`` disambiguator or a non-``None`` ``root`` compartment —
+      first-class typed identity the legacy columns cannot carry;
+    * a path segment whose ``kind`` is outside the closed set the legacy target
+      representation supports ({part, chapter, section, subsection, item, subitem}) —
+      an unsupported kind is dropped by ``_lo_target_record`` and cannot be pinned;
+    * a present-but-blank / non-``str`` label on ANY segment (mirrors
+      ``CandidateRecord``'s own strip-empty rejection);
+    * a NON-digit subsection label — the legacy ``target_paragraph`` column is
+      ``int(sub)`` only, so a non-digit subsection cannot be faithfully carried;
+    * a path with no primary FI unit (part/chapter/section).
+    """
+    if target.special is not None:
+        return [], []
+    if target.ordinals:
+        return [], []
+    if target.root is not None:
+        return [], []
+    address_pairs: list[tuple[str, str]] = []
+    saw_primary = False
+    for element in target.path:
+        if type(element) is not tuple or len(element) != 2:
+            return [], []
+        kind, label = element
+        if type(kind) is not str or kind not in _FI_NODE_PATH_KINDS:
+            return [], []
+        if _present_label(label) is None:
+            return [], []
+        if kind == "subsection" and not label.isdigit():
+            return [], []
+        if kind in _FI_PRIMARY_PATH_KINDS:
+            saw_primary = True
+        address_pairs.append((kind, label))
+    if not saw_primary or not address_pairs:
+        return [], []
+    region = [f"{pair_kind}:{value}" for pair_kind, value in address_pairs]
+    return address_pairs, region
+
+
 def _node_address(op: AmendmentOp) -> tuple[list[tuple[str, str]], list[str]]:
     """Ordered node-level (address_pairs, region) for the op's target.
 
-    The FI compat record ALWAYS carries the primary focus label in
+    Prefers the TYPED ``lo.target`` (:func:`_node_address_from_typed_target`, P7-F2)
+    as the source of truth. Falls back to the lossy legacy columns
+    (:func:`_node_address_from_cols`) ONLY for a bare pre-enrichment op with no
+    lowered target (or a non-``LegalAddress`` typed target) — the sole case where the
+    columns are the only representation and a typed target cannot be read.
+    """
+    lo = op.lo
+    if lo is not None and type(lo.target) is LegalAddress:
+        return _node_address_from_typed_target(lo.target)
+    return _node_address_from_cols(op)
+
+
+def _node_address_from_cols(op: AmendmentOp) -> tuple[list[tuple[str, str]], list[str]]:
+    """Ordered node-level (address_pairs, region) from the LEGACY columns (fallback).
+
+    Used ONLY for a bare op with no lowered ``LegalAddress`` target (:func:`_node_address`
+    dispatches the typed path otherwise). The FI compat record ALWAYS carries the
+    primary focus label in
     ``target_section`` and labels its kind on ``target_unit_kind``: a chapter
     REPLACE has ``target_unit_kind="chapter"``, ``target_section="7"``,
     ``target_chapter=None`` (``ops.py:_lo_target_record`` 715-766). So the focus
@@ -431,6 +539,77 @@ def _norm_token_or_none(value: object) -> str | None:
     return normalized or None
 
 
+# Sentinel: a scope scalar that is PRESENT but is NOT a producer-emittable concrete
+# scope (a non-``str``, or a ``str`` that normalizes empty). It is DISTINCT from
+# ``None`` (absent) — collapsing present-invalid into absent is the P7-F1 hole, where
+# a present-but-blank query scope was silently reclassified as an unscoped query and
+# then matched an actually-unscoped op. Present-invalid must be a typed rejection.
+_PRESENT_INVALID: object = object()
+
+
+def _classify_query_scope(value: object) -> object | None:
+    """Classify an OPTIONAL query scope scalar (``SourceBodyUnitQuery.chapter`` / ``part``).
+
+    * ``None``             → ABSENT (an unscoped query names no such scope);
+    * a non-blank ``str``  → PRESENT-VALID (returns the ``_norm_num_token`` token);
+    * anything else        → ``_PRESENT_INVALID`` (a non-``str``, or a whitespace/empty
+      ``str`` that normalizes away — NOT a value the real query producer emits, so it
+      can never be silently treated as absence, P7-F1).
+    """
+    if value is None:
+        return None
+    if type(value) is not str:
+        return _PRESENT_INVALID
+    from lawvm.finland.helpers import _norm_num_token
+
+    normalized = _norm_num_token(value)
+    return normalized or _PRESENT_INVALID
+
+
+def _classify_candidate_scope(value: object) -> object | None:
+    """Classify an OPTIONAL candidate scope scalar (``ObservedBodyUnit.chapter_label`` /
+    ``part_label``).
+
+    An ``ObservedBodyUnit`` uses the empty string ``""`` as its UNSCOPED default, and
+    the real source index treats a falsy ``chapter_label`` / ``part_label`` as absent
+    (``source_model.py`` 304-305). So ``None`` OR ``""`` → ABSENT here. A non-blank
+    ``str`` → PRESENT-VALID (normalized token). A NON-``str`` (or a whitespace ``str``
+    that normalizes empty) is not a producer-emittable concrete scope →
+    ``_PRESENT_INVALID`` (P7-F1: a ``chapter_label=object()`` candidate must fail to
+    bind, not relax an unscoped query as if it were absent).
+    """
+    if value is None:
+        return None
+    if type(value) is not str:
+        return _PRESENT_INVALID
+    if value == "":
+        return None
+    from lawvm.finland.helpers import _norm_num_token
+
+    normalized = _norm_num_token(value)
+    return normalized or _PRESENT_INVALID
+
+
+def _query_scalar_grammar_ok(query: SourceBodyUnitQuery) -> bool:
+    """Validate the COMPLETE query scalar grammar with EXACT types (P7-F1).
+
+    Run BEFORE any status branching / normalization / key derivation on a
+    caller-supplied verdict query: the required ``unit_kind`` and ``label`` must be
+    genuine usable ``str``s (NO ``str(x or "")`` dispatch on a lying value), and each
+    optional ``chapter`` / ``part`` scope must be ABSENT (``None``) or a valid concrete
+    ``str`` — a PRESENT-INVALID scope (non-``str`` or whitespace) is not
+    producer-emittable and fails the whole grammar rather than collapsing to absence.
+    """
+    if type(query.unit_kind) is not str or query.unit_kind == "":
+        return False
+    if _norm_token_or_none(query.label) is None:
+        return False
+    for scope in (query.chapter, query.part):
+        if _classify_query_scope(scope) is _PRESENT_INVALID:
+            return False
+    return True
+
+
 def _source_query_key_for_op(op: AmendmentOp) -> tuple[str, str, str | None, str | None]:
     """The normalized source-body query key (unit_kind, label, chapter, part) the
     real payload consumer would derive for THIS op's resolved target (F1/P4-F2).
@@ -493,9 +672,11 @@ def _candidate_binds_query(candidate: ObservedBodyUnit, query: SourceBodyUnitQue
       scopes.
 
     Total over adversarial DATA (the candidate is an exact ``ObservedBodyUnit`` but its
-    scalar fields are unvalidated): a non-``str`` ``kind`` / ``label`` / scope is
-    treated as absent/non-matching, so a lying scalar can only make binding FAIL, never
-    spuriously succeed.
+    scalar fields are unvalidated): a non-``str`` ``kind`` / ``label`` is treated as
+    non-matching, and a PRESENT-INVALID candidate scope (a non-``str`` / whitespace
+    ``chapter_label`` / ``part_label``) FAILS binding rather than relaxing an unscoped
+    query as if it were absent (P7-F1). A lying scalar can only make binding FAIL,
+    never spuriously succeed.
     """
     # Unit IDENTITY (kind, label): both sides genuine non-blank strings that match.
     if type(candidate.kind) is not str or type(query.unit_kind) is not str:
@@ -506,17 +687,22 @@ def _candidate_binds_query(candidate: ObservedBodyUnit, query: SourceBodyUnitQue
     query_label = _norm_token_or_none(query.label)
     if cand_label is None or query_label is None or cand_label != query_label:
         return False
-    # For EVERY scope the QUERY names, the candidate MUST carry AND match it.
-    query_chapter = _norm_token_or_none(query.chapter)
-    if query_chapter is not None:
-        cand_chapter = _norm_token_or_none(candidate.chapter_label)
-        if cand_chapter is None or cand_chapter != query_chapter:
+    # Scope binding, chapter then part. A PRESENT-INVALID scope on EITHER side is not a
+    # producer-emittable concrete scope → binding FAILS (never treated as absence). For
+    # every scope the QUERY names (present-valid), the candidate MUST carry AND match
+    # it; an UNSCOPED query (absent) accepts a candidate that is absent OR carries a
+    # valid concrete scope (legitimate relaxation only), but NOT a present-invalid one.
+    for query_scope_value, candidate_scope_value in (
+        (query.chapter, candidate.chapter_label),
+        (query.part, candidate.part_label),
+    ):
+        query_scope = _classify_query_scope(query_scope_value)
+        candidate_scope = _classify_candidate_scope(candidate_scope_value)
+        if query_scope is _PRESENT_INVALID or candidate_scope is _PRESENT_INVALID:
             return False
-    query_part = _norm_token_or_none(query.part)
-    if query_part is not None:
-        cand_part = _norm_token_or_none(candidate.part_label)
-        if cand_part is None or cand_part != query_part:
-            return False
+        if query_scope is not None:
+            if candidate_scope is None or candidate_scope != query_scope:
+                return False
     return True
 
 
@@ -640,6 +826,16 @@ def _resolved_payload(
     # op-target binding both read it): a forged non-``SourceBodyUnitQuery`` query
     # cannot bind (F1).
     if type(payload_lookup.query) is not SourceBodyUnitQuery:
+        return None
+    # Validate the COMPLETE query scalar grammar with EXACT types BEFORE any status
+    # branching, normalization, or key derivation (P7-F1): a present-but-invalid
+    # ``unit_kind`` / ``label`` / ``chapter`` / ``part`` (a non-``str``, a ``str(x or "")``
+    # dispatch target, or a whitespace scope) is a typed rejection, NEVER silently
+    # reclassified as absence. Without this, a present-blank query scope would collapse
+    # to an unscoped key and fabricate an exact match against an actually-unscoped op,
+    # and the ``str(query.unit_kind or "")`` key derivation below would dispatch a lying
+    # ``__str__``.
+    if not _query_scalar_grammar_ok(payload_lookup.query):
         return None
     # UNCONDITIONAL body status↔candidate coherence over BOTH bases (P5-F1/P5-F2):
     # whatever ``body_lookup_status`` claims, the ``body_candidates`` cardinality +
@@ -1353,13 +1549,14 @@ class NodeReplaceCandidateObserver:
                 )
             )
             return
-        if op.target_cols.target_special:
+        typed_facet = _typed_target_facet(op)
+        if typed_facet is not None:
             self._excluded.append(
                 RejectedItem(
                     item=op,
                     reason=(
                         "facet/text sub-node REPLACE "
-                        f"(target_special={op.target_cols.target_special!r}) is not a node-level REPLACE"
+                        f"(target facet={typed_facet!r}) is not a node-level REPLACE"
                     ),
                     reason_code=REASON_CODE_EXCLUDED_FACET_TARGET,
                 )
