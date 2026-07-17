@@ -23,7 +23,7 @@ mints authority.
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping, Sequence, Set
 from dataclasses import dataclass, field
 from typing import cast
 
@@ -388,7 +388,7 @@ class LegacyExecutionPermitRejected(ValueError):
 
 
 def reject_legacy_execution_permit(
-    candidate: LegacyExecutionPermitV1 | Mapping[str, object],
+    candidate: LegacyExecutionPermitV1 | Mapping[str, object] | list[object],
 ) -> None:
     """Fail-closed rejection helper for the future strict lane (§1.3, S0-04).
 
@@ -412,11 +412,15 @@ def reject_legacy_execution_permit(
     The policy is FAIL-CLOSED on the recognized legacy shape: "not the exact legacy
     schema" is NEVER treated as proof of safety — a dict carrying a legacy capability
     field is rejected even with no/other ``schema``. NESTED ENVELOPES are IN contract
-    and RECURSIVELY rejected: a ``{"payload": {"schema": legacy, ...}}`` wrapper is
-    rejected via the nested exact-dict recursion, and a nested non-exact-``dict``
-    Mapping is rejected fail-closed for the same reason as the top level. An exact
-    dict carrying neither the legacy schema nor any legacy capability field at any
-    nesting depth (and inputs of an unrelated shape) passes through untouched.
+    and RECURSIVELY rejected THROUGH EVERY decoded-JSON container — exact ``dict`` AND
+    exact ``list``: a ``{"payload": {"schema": legacy, ...}}`` wrapper and a
+    ``{"payload": [{"schema": legacy, ...}]}`` list-envelope wrapper are both rejected
+    via the container recursion (P2-S0-04). A nested non-exact-``dict`` Mapping, a
+    non-exact-``list`` Sequence (tuple / list subclass), or a set is rejected
+    FAIL-CLOSED for the same reason as the top level (its iteration/access may hide the
+    legacy shape). An exact dict/list carrying neither the legacy schema nor any legacy
+    capability field at any nesting depth (and inputs of an unrelated shape) passes
+    through untouched.
     """
     if isinstance(candidate, LegacyExecutionPermitV1):
         raise LegacyExecutionPermitRejected(
@@ -435,14 +439,22 @@ def reject_legacy_execution_permit(
                 "before this check"
             )
         _reject_legacy_shape_recursively(cast("dict[object, object]", candidate))
+    elif type(candidate) is list:
+        # A top-level exact-list envelope is IN contract: traverse each element
+        # through the same container recursion so a legacy shape hidden in a list
+        # (``[{"schema": legacy}]``) cannot slip past (P2-S0-04).
+        for element in cast("list[object]", candidate):
+            _reject_legacy_in_nested_value(element)
 
 
 def _reject_legacy_shape_recursively(snapshot: dict[object, object]) -> None:
     """Raise if an EXACT-dict snapshot carries the legacy permit shape (recursively).
 
     Reads the builtin (non-overridable) ``.get`` / membership of an exact ``dict``.
-    Recurses into nested exact-dict values (the nested-envelope attack); a nested
-    non-exact-``dict`` Mapping is rejected fail-closed like the top level.
+    Recurses into every nested decoded-JSON container value — exact ``dict`` AND exact
+    ``list`` (the nested-envelope attack, including a list envelope); any other nested
+    container (a non-exact-``dict`` Mapping, a non-exact-``list`` Sequence, or a set)
+    is rejected fail-closed like the top level.
     """
     carries_legacy_schema = snapshot.get("schema") == LEGACY_EXECUTION_PERMIT_SCHEMA
     carries_capability_field = any(
@@ -457,11 +469,35 @@ def _reject_legacy_shape_recursively(snapshot: dict[object, object]) -> None:
             "must not back a strict consolidated-law artifact"
         )
     for value in snapshot.values():
-        if type(value) is dict:
-            _reject_legacy_shape_recursively(cast("dict[object, object]", value))
-        elif isinstance(value, Mapping):
-            raise LegacyExecutionPermitRejected(
-                "a nested non-exact-dict Mapping cannot be trusted at the strict "
-                "execution-permit authority boundary (it may hide the legacy shape "
-                "inside an envelope); decode nested envelopes into exact dicts first"
-            )
+        _reject_legacy_in_nested_value(value)
+
+
+def _reject_legacy_in_nested_value(value: object) -> None:
+    """Recurse into a nested decoded-JSON container value; fail-closed on hostile ones.
+
+    Decoded JSON yields exactly exact ``dict`` / exact ``list`` containers plus scalar
+    leaves (``str`` / ``int`` / ``float`` / ``bool`` / ``None``). Exact dict and exact
+    list are traversed (a legacy shape hidden under ANY key or list index at ANY depth
+    — including THROUGH a list envelope — is rejected). ``str`` / ``bytes`` are scalar
+    text, not containers. Any OTHER container — a non-exact-``dict`` Mapping, a
+    non-exact-``list`` Sequence (tuple / list subclass), or a set — is rejected
+    FAIL-CLOSED: it may hide the legacy shape behind overridable iteration/access and
+    is not a trustworthy decoded-JSON snapshot. Scalar leaves carry no nested shape and
+    pass through untouched.
+    """
+    if type(value) is dict:
+        _reject_legacy_shape_recursively(cast("dict[object, object]", value))
+        return
+    if type(value) is list:
+        for element in cast("list[object]", value):
+            _reject_legacy_in_nested_value(element)
+        return
+    if isinstance(value, (str, bytes, bytearray)):
+        return
+    if isinstance(value, (Mapping, Sequence, Set)):
+        raise LegacyExecutionPermitRejected(
+            "a nested non-exact-dict/list container (a non-exact Mapping, a tuple / "
+            "list-subclass Sequence, or a set) cannot be trusted at the strict "
+            "execution-permit authority boundary (it may hide the legacy shape inside "
+            "an envelope); decode nested envelopes into exact dicts/lists first"
+        )

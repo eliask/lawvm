@@ -192,6 +192,41 @@ def test_reject_legacy_permit_rejects_nested_envelope() -> None:
     reject_legacy_execution_permit({"payload": {"schema": "lawvm.other.v1", "note": "ok"}})
 
 
+def test_reject_legacy_permit_rejects_list_envelope() -> None:
+    """P3-S0-04 bite: a legacy shape hidden THROUGH a decoded-JSON LIST envelope is
+    recursively rejected — the recursion traverses exact ``list`` containers, not only
+    exact ``dict`` values. sol's concrete input: ``{"payload": [{"schema": legacy}]}``."""
+    # sol's exact reproduced input.
+    list_nested = {"payload": [{"schema": LEGACY_EXECUTION_PERMIT_SCHEMA}]}
+    with pytest.raises(LegacyExecutionPermitRejected):
+        reject_legacy_execution_permit(list_nested)
+    # A legacy capability field hidden inside a list is likewise caught.
+    list_capability = {"items": [{"a": 1}, {"permit_status": "valid"}]}
+    with pytest.raises(LegacyExecutionPermitRejected):
+        reject_legacy_execution_permit(list_capability)
+    # Deeply nested through mixed dict/list envelopes.
+    deep_mixed = {"a": [{"b": [{"schema": LEGACY_EXECUTION_PERMIT_SCHEMA}]}]}
+    with pytest.raises(LegacyExecutionPermitRejected):
+        reject_legacy_execution_permit(deep_mixed)
+    # A TOP-LEVEL list envelope is also traversed.
+    with pytest.raises(LegacyExecutionPermitRejected):
+        reject_legacy_execution_permit([{"schema": LEGACY_EXECUTION_PERMIT_SCHEMA}])
+    # An unrelated list of scalars / unrelated dicts passes through untouched.
+    reject_legacy_execution_permit({"payload": ["a", 1, {"schema": "lawvm.other.v1"}]})
+    reject_legacy_execution_permit([{"schema": "lawvm.other.v1"}, "note"])
+
+
+def test_reject_legacy_permit_fails_closed_on_nested_non_list_sequence() -> None:
+    """P3-S0-04 bite: a nested NON-exact-``list`` Sequence (a tuple, whose iteration
+    could hide the legacy shape) is rejected FAIL-CLOSED — only exact decoded-JSON
+    containers (exact dict / exact list) are traversed; any other container is refused."""
+    with pytest.raises(LegacyExecutionPermitRejected):
+        reject_legacy_execution_permit({"payload": ({"schema": LEGACY_EXECUTION_PERMIT_SCHEMA},)})
+    # Even a benign-looking tuple of scalars is refused (untrusted container shape).
+    with pytest.raises(LegacyExecutionPermitRejected):
+        reject_legacy_execution_permit({"payload": ("a", "b")})
+
+
 # ---------------------------------------------------------------------------
 # Point 4/5 — the FI apply outcome is EVIDENCE, never authority
 # ---------------------------------------------------------------------------
@@ -387,12 +422,34 @@ def _import_alias_local_names(
                 if base in canonical_names:
                     locals_.add(alias.asname or base)
     # A same-module rebinding alias: ``EA = ExecutionAuthorization``.
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Assign) and isinstance(node.value, ast.Name):
-            if node.value.id in locals_:
-                for target in node.targets:
-                    if isinstance(target, ast.Name):
-                        locals_.add(target.id)
+    # AND a callable/factory construction alias (P3-S0-02): ``EA = partial(
+    # ExecutionAuthorization, replay_authorized=True)`` or ANY call that wraps the
+    # canonical constructor as a positional argument (a ``partial``-like factory that
+    # PRE-BINDS the carrier's fields). The wrapped name becomes a constructing alias:
+    # a later ``EA()`` is then flagged (its ``replay_authorized`` keyword is absent /
+    # not-literal-False at the call). Iterate to a fixpoint so a chain of aliases
+    # (``EB = partial(EA, ...)``) is fully resolved.
+    changed = True
+    while changed:
+        changed = False
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.Assign):
+                continue
+            value = node.value
+            aliases_canonical = False
+            if isinstance(value, ast.Name) and value.id in locals_:
+                aliases_canonical = True
+            elif isinstance(value, ast.Call):
+                # A callable-factory (``partial``/wrapper) that takes a canonical
+                # constructor name as a positional argument constructs the carrier.
+                if any(isinstance(arg, ast.Name) and arg.id in locals_ for arg in value.args):
+                    aliases_canonical = True
+            if not aliases_canonical:
+                continue
+            for target in node.targets:
+                if isinstance(target, ast.Name) and target.id not in locals_:
+                    locals_.add(target.id)
+                    changed = True
     return locals_
 
 
@@ -435,8 +492,22 @@ def _execution_authorization_replay_offenders(
         if callee in ctor_names:
             if not _is_literal_false(_keyword_value(node, "replay_authorized")):
                 offenders.append(f"{relpath}:{node.lineno}")
-        elif callee in factory_names:
+            continue
+        if callee in factory_names:
             keyword = _keyword_value(node, "replay_authorized_when_policy_satisfied")
+            if keyword is not None and not _is_literal_false(keyword):
+                offenders.append(f"{relpath}:{node.lineno}")
+            continue
+        # P3-S0-02: a callable-factory (``partial``/wrapper) call that WRAPS the
+        # canonical constructor as a positional argument and PRE-BINDS a replay-grant
+        # keyword (``replay_authorized`` not-literal-False) is itself a grant
+        # construction — flag it at the wrapping site even if the resulting alias is
+        # never subsequently called in the waist.
+        wraps_ctor = any(
+            isinstance(arg, ast.Name) and arg.id in ctor_names for arg in node.args
+        )
+        if wraps_ctor:
+            keyword = _keyword_value(node, "replay_authorized")
             if keyword is not None and not _is_literal_false(keyword):
                 offenders.append(f"{relpath}:{node.lineno}")
     return offenders
@@ -498,11 +569,40 @@ def test_replay_authorized_ratchet_bites_alias_and_factory_grants() -> None:
         "x = execution_authorization_from_kernel_result(result, executable=True, "
         'owner_phase="apply")\n'
     )
+    # P3-S0-02: the ``partial``/callable-factory construction sol showed slipping past
+    # the name-flow scan — both the wrapping site AND the later call must be caught.
+    partial_factory = (
+        "from functools import partial\n"
+        "from lawvm.core.execution_authorization import ExecutionAuthorization\n"
+        "EA = partial(ExecutionAuthorization, executable=True, replay_authorized=True)\n"
+        "x = EA()\n"
+    )
+    # A partial that pre-binds NOTHING but is later CALLED with a grant is still caught
+    # via the alias (the resulting ``EA`` is a constructing alias).
+    partial_alias_only = (
+        "from functools import partial\n"
+        "from lawvm.core.execution_authorization import ExecutionAuthorization\n"
+        "EA = partial(ExecutionAuthorization, executable=True)\n"
+        "x = EA(replay_authorized=True)\n"
+    )
+    # A partial pre-binding the SAFE literal ``False`` and never re-granting passes.
+    partial_factory_safe = (
+        "from functools import partial\n"
+        "from lawvm.core.execution_authorization import ExecutionAuthorization\n"
+        "EA = partial(ExecutionAuthorization, executable=True, replay_authorized=False)\n"
+        "x = EA(replay_authorized=False)\n"
+    )
     assert _execution_authorization_replay_offenders(alias_ctor, "synthetic.py")
     assert _execution_authorization_replay_offenders(rebind_alias, "synthetic.py")
     assert _execution_authorization_replay_offenders(factory_grant, "synthetic.py")
+    assert _execution_authorization_replay_offenders(partial_factory, "synthetic.py")
+    assert _execution_authorization_replay_offenders(partial_alias_only, "synthetic.py")
     assert (
         _execution_authorization_replay_offenders(factory_default_safe, "synthetic.py")
+        == []
+    )
+    assert (
+        _execution_authorization_replay_offenders(partial_factory_safe, "synthetic.py")
         == []
     )
 
@@ -618,42 +718,282 @@ def test_gate_accepting_branch_ratchet_bites() -> None:
 
 
 # ---------------------------------------------------------------------------
+# P3-S0-01 — the gate must UNCONDITIONALLY strict-block (post-domination), not
+# merely "have no accepting return". A conditional-block shape that falls through
+# for an exact-True carrier WITHOUT emitting the block is caught here.
+# ---------------------------------------------------------------------------
+
+_PROOF_REQUIRED_FINDING_CODE_NAME = "REPLAY_AUTHORIZATION_PROOF_REQUIRED_FINDING_CODE"
+
+
+def _is_proof_required_blocking_append(node: ast.stmt) -> bool:
+    """True iff ``node`` is the SPECIFIC unconditional proof-required blocking emission
+    ``findings_out.append(Finding(kind=<proof-required code>, ..., blocking=True, ...))``
+    — the strict-block every strict path through the gate must reach."""
+    if not isinstance(node, ast.Expr) or not isinstance(node.value, ast.Call):
+        return False
+    call = node.value
+    func = call.func
+    if not (
+        isinstance(func, ast.Attribute)
+        and func.attr == "append"
+        and isinstance(func.value, ast.Name)
+        and func.value.id == "findings_out"
+    ):
+        return False
+    if not call.args:
+        return False
+    finding = call.args[0]
+    if not (isinstance(finding, ast.Call) and _callee_name(finding.func) == "Finding"):
+        return False
+    kind_kw = _keyword_value(finding, "kind")
+    blocking_kw = _keyword_value(finding, "blocking")
+    kind_ok = (
+        kind_kw is not None
+        and isinstance(kind_kw.value, ast.Name)
+        and kind_kw.value.id == _PROOF_REQUIRED_FINDING_CODE_NAME
+    )
+    blocking_ok = (
+        blocking_kw is not None
+        and isinstance(blocking_kw.value, ast.Constant)
+        and blocking_kw.value.value is True
+    )
+    return kind_ok and blocking_ok
+
+
+def _gate_unconditional_block_offenders(source_text: str, relpath: str) -> list[str]:
+    """Offenders when the gate cannot be SHOWN to unconditionally strict-block.
+
+    Post-domination liveness (P3-S0-01). The AST ``return`` scan
+    (``_gate_accepting_branch_offenders``) proves the ONLY ``return`` is the permissive
+    ``if not is_strict: return`` early-out, but it does NOT prove that every strict path
+    REACHES the proof-required block. This ratchet establishes that structurally: the
+    SPECIFIC proof-required blocking emission must be a DIRECT (unconditional) child of
+    the gate's function body — nothing nested inside an ``if``/``for``/``while``/``try``/
+    ``with`` — positioned AFTER the sole permissive early-out.
+
+    Together the two ratchets pin post-domination: the only exit before the emission is
+    the ``not is_strict`` early-out, so on any strict path control cannot leave the
+    function before hitting the unconditional emission. sol's conditional-block shape
+    (``if not authorization.replay_authorized: findings_out.append(...)``), which falls
+    through for an exact-True carrier WITHOUT blocking, has NO unconditional emission and
+    is flagged."""
+    gate = _find_func(source_text, _AUTHORITY_GATE_FUNC)
+    if gate is None:
+        return [f"{relpath}::{_AUTHORITY_GATE_FUNC} not found"]
+    body = gate.body
+    emission_indices = [
+        index for index, stmt in enumerate(body) if _is_proof_required_blocking_append(stmt)
+    ]
+    if not emission_indices:
+        return [
+            f"{relpath}::{_AUTHORITY_GATE_FUNC} has no UNCONDITIONAL proof-required "
+            "blocking emission as a direct body statement (a strict path could fall "
+            "through without strict-blocking)"
+        ]
+    # The permissive early-out (a direct-body ``if not is_strict:`` whose body returns)
+    # must PRECEDE the emission — otherwise a non-strict call would also block.
+    guard_indices = [
+        index
+        for index, stmt in enumerate(body)
+        if isinstance(stmt, ast.If)
+        and _is_not_is_strict_test(stmt.test)
+        and any(isinstance(inner, ast.Return) for inner in stmt.body)
+    ]
+    if guard_indices and min(emission_indices) < min(guard_indices):
+        return [
+            f"{relpath}::{_AUTHORITY_GATE_FUNC} proof-required emission precedes the "
+            "permissive early-out (a non-strict call would also block)"
+        ]
+    return []
+
+
+def test_authority_gate_unconditionally_strict_blocks() -> None:
+    """P3-S0-01: the REAL gate reaches its proof-required block on EVERY strict path —
+    the block is an unconditional direct-body emission after the sole permissive
+    ``if not is_strict: return``. This is the post-domination the ``return``-only scan
+    cannot establish, so a conditional-block gate that silently drops the block for an
+    exact-True carrier is structurally impossible to introduce undetected."""
+    offenders = _gate_unconditional_block_offenders(
+        _src("finland/apply_resolved_op.py"), "finland/apply_resolved_op.py"
+    )
+    assert offenders == [], (
+        "the per-op execution-authorization gate cannot be shown to unconditionally "
+        f"strict-block on every strict path: {offenders}; a strict state-mutating op "
+        "could fall through without the proof-required block (authority containment "
+        "P3-S0-01)"
+    )
+
+
+def test_gate_unconditional_block_ratchet_bites() -> None:
+    """PROVE THE RATCHET BITES (P3-S0-01): sol's conditional-block shape — which falls
+    through for an exact-True carrier WITHOUT blocking — is flagged, whether it nests a
+    real proof-required emission or appends a non-finding; the unconditional-block gate
+    passes."""
+    # sol's exact shape: the append is a non-finding AND is conditionally nested.
+    sol_fallthrough = (
+        f"def {_AUTHORITY_GATE_FUNC}(*, rop, is_strict, source_statute, findings_out):\n"
+        "    authorization = _resolve(rop)\n"
+        "    if not is_strict:\n"
+        "        return\n"
+        "    if not authorization.replay_authorized:\n"
+        "        findings_out.append(1)\n"
+    )
+    # A subtler variant: a REAL proof-required blocking emission, but nested inside a
+    # carrier-keyed ``if`` so an exact-True carrier skips it (falls through unblocked).
+    conditional_real_block = (
+        f"def {_AUTHORITY_GATE_FUNC}(*, rop, is_strict, source_statute, findings_out):\n"
+        "    authorization = _resolve(rop)\n"
+        "    if not is_strict:\n"
+        "        return\n"
+        "    if not authorization.replay_authorized:\n"
+        "        findings_out.append(Finding("
+        f"kind={_PROOF_REQUIRED_FINDING_CODE_NAME}, blocking=True))\n"
+    )
+    # The clean gate: the proof-required block is an UNCONDITIONAL direct-body emission
+    # after the sole permissive early-out.
+    clean = (
+        f"def {_AUTHORITY_GATE_FUNC}(*, rop, is_strict, source_statute, findings_out):\n"
+        "    authorization = _resolve(rop)\n"
+        "    if authorization.replay_authorized:\n"
+        "        run_future_policy_check(authorization)\n"
+        "    if not is_strict:\n"
+        "        return\n"
+        "    findings_out.append(Finding("
+        f"kind={_PROOF_REQUIRED_FINDING_CODE_NAME}, role='violation', blocking=True))\n"
+    )
+    assert _gate_unconditional_block_offenders(sol_fallthrough, "synthetic.py")
+    assert _gate_unconditional_block_offenders(conditional_real_block, "synthetic.py")
+    assert _gate_unconditional_block_offenders(clean, "synthetic.py") == []
+
+
+def test_gate_behaviorally_strict_blocks_even_an_exact_true_carrier(monkeypatch) -> None:
+    """BEHAVIORAL bite (P3-S0-01): a STRICT call whose resolver is forced to return an
+    exact-type ``ExecutionAuthorization`` with ``replay_authorized is True`` (the shape
+    sol's fall-through gate would consume) STILL emits the proof-required blocking
+    finding — the live gate does NOT fall through. Proves the unconditional block is
+    real behavior, not only an AST shape."""
+    from types import SimpleNamespace
+
+    import lawvm.finland.apply_resolved_op as apply_mod
+    from lawvm.core.execution_authorization import ExecutionAuthorization
+
+    exact_true_carrier = ExecutionAuthorization(
+        executable=True,
+        replay_authorized=True,
+        authorization_status="synthetic-exact-true",
+        authorization_rule_id="synthetic-exact-true",
+        owner_phase="apply",
+        strict_disposition="record",
+        safe_default="synthetic",
+    )
+    monkeypatch.setattr(
+        apply_mod,
+        "_resolve_op_execution_authorization",
+        lambda rop: exact_true_carrier,
+    )
+    findings_out: list[Any] = []
+    apply_mod._gate_execution_authorization_at_op(
+        rop=cast(Any, SimpleNamespace(op_id="forged-op-id")),
+        is_strict=True,
+        source_statute="482/2024",
+        findings_out=findings_out,
+    )
+    blocking = [
+        f
+        for f in findings_out
+        if getattr(f, "kind", "") == apply_mod.REPLAY_AUTHORIZATION_PROOF_REQUIRED_FINDING_CODE
+        and getattr(f, "blocking", False) is True
+    ]
+    assert blocking, (
+        "the strict gate did NOT emit the proof-required block for an exact-True "
+        "carrier; a replay_authorized carrier was consumed as authority (P3-S0-01)"
+    )
+
+
+# ---------------------------------------------------------------------------
 # S0-03 (c) — ratchet a concrete strict-consolidated-law WRITE, not a name prefix.
 # ---------------------------------------------------------------------------
 
 _STRICT_LAW_WRITE_PHRASE = re.compile(r"strict[\W_]{0,4}consolidated", re.IGNORECASE)
-_WRITE_API_CALLEES = frozenset({"write_text", "write_bytes"})
+# Enumerated file-write SINK callees. Broadened past ``.write_text``/``.write_bytes`` to
+# the ordinary artifact-write sinks sol showed slipping past the two-name recognizer
+# (``.write``/``json.dump``/``.writelines``/``.writestr``) (P3-S0-03).
+_WRITE_API_CALLEES = frozenset(
+    {"write_text", "write_bytes", "write", "writelines", "writestr", "dump"}
+)
+
+
+def _module_string_constants(tree: ast.AST) -> dict[str, set[str]]:
+    """Map every ``name = "<literal>"`` (module- or function-level) to its string
+    constant value(s). Used to follow a ONE-ASSIGNMENT string indirection into a write
+    sink — sol's ``payload = "strict consolidated law"; ... write_text(payload)`` (the
+    literal lives outside the write call's AST subtree) (P3-S0-03)."""
+    constants: dict[str, set[str]] = {}
+    for node in ast.walk(tree):
+        if (
+            isinstance(node, ast.Assign)
+            and isinstance(node.value, ast.Constant)
+            and isinstance(node.value.value, str)
+        ):
+            for target in node.targets:
+                if isinstance(target, ast.Name):
+                    constants.setdefault(target.id, set()).add(node.value.value)
+    return constants
 
 
 def _strict_artifact_write_offenders(source_text: str, relpath: str) -> list[str]:
-    """Any ``.write_text``/``.write_bytes`` call whose string argument constructs a
-    STRICT-CONSOLIDATED-LAW artifact (content match), regardless of the callable's
-    NAME. This bites sol's ``ship_artifact = lambda r: r.write_text("strict
-    consolidated law")`` that the name-prefix publisher scan misses (S0-03 c)."""
+    """Any enumerated file-write SINK call whose argument constructs a
+    STRICT-CONSOLIDATED-LAW artifact (content match), regardless of the callable's NAME.
+
+    Recognizes the phrase both as a literal inside the write call's AST subtree AND via
+    a ONE-ASSIGNMENT string indirection (a ``name = "<phrase>"`` bound anywhere in the
+    module then referenced in the write). This bites sol's
+    ``payload = "strict consolidated law"; ship_artifact = lambda r: r.write_text(payload)``
+    that the constant-literal-only scan misses (P3-S0-03).
+
+    SCOPE (honest): this proves no enumerated write sink passes a strict-consolidated-law
+    string CONSTANT (direct or one-assignment-indirected) to a file write. It does NOT
+    prove the absence of a publisher that builds the payload fully dynamically or imports
+    it from another module — that stronger negative rests on the name-prefix/symbol
+    publisher ratchets, the legacy-carrier unreachability fence, and the gate."""
     offenders: list[str] = []
     try:
         tree = ast.parse(source_text)
     except SyntaxError:  # pragma: no cover - defensive
         return offenders
+    name_constants = _module_string_constants(tree)
     for node in ast.walk(tree):
         if not isinstance(node, ast.Call):
             continue
         if _callee_name(node.func) not in _WRITE_API_CALLEES:
             continue
+        flagged = False
         for inner in ast.walk(node):
             if (
                 isinstance(inner, ast.Constant)
                 and isinstance(inner.value, str)
                 and _STRICT_LAW_WRITE_PHRASE.search(inner.value)
             ):
-                offenders.append(f"{relpath}:{node.lineno}")
+                flagged = True
                 break
+            if isinstance(inner, ast.Name) and any(
+                _STRICT_LAW_WRITE_PHRASE.search(value)
+                for value in name_constants.get(inner.id, ())
+            ):
+                flagged = True
+                break
+        if flagged:
+            offenders.append(f"{relpath}:{node.lineno}")
     return offenders
 
 
 def test_no_strict_consolidated_law_write_exists() -> None:
-    """S0-03(c): no code writes a strict-consolidated-law artifact today — the whole
-    vertical is dry-run only. A content-based write ratchet, name-independent."""
+    """S0-03(c)/P3-S0-03: no enumerated write sink passes a strict-consolidated-law
+    string constant (directly or via a one-assignment indirection) to a file write —
+    the whole vertical is dry-run only. Name-independent, content-based, over a broadened
+    sink set. (Stated scope: constant-payload writes; a fully dynamic/imported payload is
+    covered by the publisher-symbol ratchets + the carrier fence, not this test.)"""
     found: list[str] = []
     for path in _iter_src_modules():
         found.extend(
@@ -669,12 +1009,25 @@ def test_no_strict_consolidated_law_write_exists() -> None:
 
 
 def test_strict_artifact_write_ratchet_bites() -> None:
-    """PROVE THE RATCHET BITES: the anonymous lambda publisher (which the name-prefix
-    scan misses) is flagged by content; an innocuous write passes."""
+    """PROVE THE RATCHET BITES: the anonymous lambda publisher AND sol's one-assignment
+    string indirection AND a broadened sink (``.write``) are all flagged by content; an
+    innocuous write passes."""
     anonymous_publisher = (
         'ship_artifact = lambda result: result.write_text("strict consolidated law")\n'
     )
+    # sol's one-assignment indirection: the literal is NOT in the write call subtree.
+    one_assignment_indirection = (
+        'payload = "strict consolidated law"\n'
+        "ship_artifact = lambda result: result.write_text(payload)\n"
+    )
+    # A broadened sink (``.write``) via the indirection is also caught.
+    broadened_sink = (
+        'payload = "a strict-consolidated ruling"\n'
+        "handle.write(payload)\n"
+    )
     assert _strict_artifact_write_offenders(anonymous_publisher, "synthetic.py")
+    assert _strict_artifact_write_offenders(one_assignment_indirection, "synthetic.py")
+    assert _strict_artifact_write_offenders(broadened_sink, "synthetic.py")
     assert (
         _strict_artifact_write_offenders(
             'path.write_text("an ordinary dry-run note")\n', "synthetic.py"

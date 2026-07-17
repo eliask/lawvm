@@ -85,12 +85,26 @@ class ApplyOutcomeConsistency:
       * ``no_blocking_apply_finding`` — no apply-boundary touch-outside-target
         blocking finding fired.
       * ``all_landed_writes_applied`` — every LANDED write's per-op disposition was
-        ``APPLIED`` (P2-S0-02). This is a STRUCTURAL disposition conjunct consumed
-        DIRECTLY from the per-op landed-write dispositions — NOT re-derived from a
-        blocking finding. A landed non-APPLIED write (e.g. APPLY_FAILED) makes the
-        whole replay NOT ``CONSISTENT`` from the disposition ALONE, even when the
-        finding sequence is empty. Vacuously ``True`` when no landed non-APPLIED
-        disposition was carried.
+        ``APPLIED`` (P2-S0-02). This is a STRUCTURAL disposition conjunct: a landed
+        non-APPLIED write (e.g. APPLY_FAILED) makes the whole replay NOT
+        ``CONSISTENT`` from the disposition input ALONE, even when the finding
+        sequence is empty. Vacuously ``True`` when no landed non-APPLIED disposition
+        was carried.
+
+        HONEST PROVENANCE (reliance-safety — NOT independence). The aggregate
+        ACCEPTS an independent typed landed-write-outcome input via the
+        ``landed_write_dispositions`` parameter of
+        :func:`assess_apply_outcome_consistency`, so it SUPPORTS a fully independent
+        disposition channel. TODAY'S production adapter, however, DERIVES that input
+        from the mandatory firewall finding ledger:
+        :func:`landed_non_applied_write_dispositions` reconstructs the dispositions
+        from ``Finding.detail`` and both production call sites pass that
+        reconstruction. This derivation is RELIABLE (not independent) because a strict
+        landed write with no finding sink fails loud at the apply waist, so the
+        firewall ``disposition`` finding is MANDATORY whenever a write lands. The
+        fully independent typed ``ReplayResult`` landed-disposition channel (bypassing
+        the finding ledger entirely) is a documented SCOPED HARDENING ENHANCEMENT,
+        not yet wired.
     """
 
     write_observed: bool
