@@ -1248,6 +1248,10 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         # Step 3.2b-ii (V2): FI action/intent/claim reconciliation kernel — pure,
         # fail-closed, off the one-writer waist (sol 3.2b-ii Option C). Hermetic.
         "test_fi_execution_subject_reconcile.py",
+        # Step 3.2b-ii (D1): FI relative candidate reconciliation — pure, evidence-only,
+        # off-waist; relative-uniqueness + record->claim conservation, never completeness
+        # (sol 3.2b-ii Ruling D / D2 contract). Hermetic.
+        "test_fi_relative_candidate_reconcile.py",
         "test_lawvm_profile_cli.py",
         "test_proof_gate_summary.py",
         "test_fi_self_consistency.py",
