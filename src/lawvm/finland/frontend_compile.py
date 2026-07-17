@@ -52,6 +52,10 @@ from lawvm.core.compile_result import StrictProfile
 from lawvm.core.phase_result import Finding
 from lawvm.core.statute_validity import expires_on_from_valid_until
 from lawvm.core.temporal import ActivationRule, TemporalEvent, TemporalScope
+from lawvm.finland.node_replace_candidate_precursor import (
+    FiNodeReplaceCandidatePrecursor,
+    build_node_replace_precursor,
+)
 from lawvm.finland.op_provenance import RecognizerId, has_recognizer
 from lawvm.finland.ops import AmendmentOp, OpType
 from lawvm.finland.ops import FailedOp
@@ -4441,6 +4445,7 @@ def normalize_and_compile_ops(
     amendment_metadata: _AmendmentTreeMetadata | None = None,
     source_model: "AmendmentSourceModel | None" = None,
     parse_totality_policy: ParseTotalityPolicy | None = None,
+    node_replace_precursors_out: Optional[List["FiNodeReplaceCandidatePrecursor"]] = None,
 ) -> "PhaseResult[List[AmendmentOp]]":
     """Normalize PEG output and compile to AmendmentOps.
 
@@ -4477,10 +4482,29 @@ def normalize_and_compile_ops(
         requested_policy=parse_totality_policy,
     )
     frontend_findings_out: List[Finding] = []
+    # C3 typed population sidecar (sol 3.2b-ii D2 contract): an EVIDENCE-ONLY,
+    # observer-transported accumulator of node-REPLACE candidate precursors captured
+    # at the strict-rejection site (the last materiality-bearing point that still has
+    # the live AmendmentOp). Authorizes NOTHING; it is NOT a second decline channel
+    # and never perturbs frontend_findings_out (the 0-delta blocking-finding set).
+    node_replace_precursors_local: List[FiNodeReplaceCandidatePrecursor] = []
 
     def _strict_rejected_op_findings(candidate_ops: List[AmendmentOp], *, source: str) -> List[Finding]:
         findings: List[Finding] = []
         for op in candidate_ops:
+            # Additive, in-waist capture: build a typed precursor from the LIVE op
+            # BEFORE it is flattened to findings. unresolved_materiality_fields is
+            # computed from live op state, so a pre-enrichment bare op honestly
+            # marks its missing (source_statute / effective_time_scope / op_id)
+            # fields rather than fabricating them.
+            node_replace_precursors_local.append(
+                build_node_replace_precursor(
+                    op,
+                    source_scope_id=amendment_id,
+                    source_unit_id=amendment_id,
+                    producer_phase=f"frontend_compile.normalize_and_compile_ops:{source}",
+                )
+            )
             failed = FailedOp.from_scope(
                 amendment_id=amendment_id,
                 description=op.description(),
@@ -5363,6 +5387,13 @@ def normalize_and_compile_ops(
             )
         )
 
+    # C3 OBSERVER out-param: transport the typed population sidecar to a caller
+    # that opted in, WITHOUT changing the PhaseResult / StageResult.value shape.
+    # Pure observer — the returned PhaseResult is byte-identical whether or not a
+    # sink was supplied.
+    if node_replace_precursors_out is not None:
+        node_replace_precursors_out.extend(node_replace_precursors_local)
+
     return PhaseResult(
         output=ops,
         findings=tuple(frontend_findings_out),
@@ -5477,6 +5508,7 @@ def normalize_and_compile_ops_staged(
     amendment_metadata: "_AmendmentTreeMetadata | None" = None,
     source_model: "AmendmentSourceModel | None" = None,
     parse_totality_policy: ParseTotalityPolicy | None = None,
+    node_replace_precursors_out: Optional[List["FiNodeReplaceCandidatePrecursor"]] = None,
 ) -> "StageResult[List[AmendmentOp]]":
     """StageResult-carried form of :func:`normalize_and_compile_ops` (WAIST #6).
 
@@ -5500,6 +5532,7 @@ def normalize_and_compile_ops_staged(
         amendment_metadata=amendment_metadata,
         source_model=source_model,
         parse_totality_policy=parse_totality_policy,
+        node_replace_precursors_out=node_replace_precursors_out,
     )
     return phase_result_to_canonical_op_stage(phase_result)
 
