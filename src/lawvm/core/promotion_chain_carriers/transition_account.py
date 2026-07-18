@@ -61,44 +61,72 @@ notes.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
-from typing import ClassVar
+from typing import ClassVar, cast
 
 from lawvm.core.canonical_intent import (
+    CoverageMode,
     ExecutionContract,
+    InsertOrder,
     OccupancyPolicy,
+    PlaceholderPolicy,
 )
 from lawvm.core.filter_result import RejectedItem
-from lawvm.core.mutation_boundary import TreePath, TreePaths
+from lawvm.core.frozen_values import FrozenDict
+from lawvm.core.ir import LegalAddress
+from lawvm.core.mutation_boundary import TreePath, TreePaths, tree_path_to_diagnostic_string
 from lawvm.core.mutation_boundary_proof import MutationBoundaryProof
-from lawvm.core.observation_registry import get_finding_spec
+from lawvm.core.observation_registry import get_finding_spec, validate_finding_projection
 from lawvm.core.observed_write_audit import ObservedWriteAudit
 from lawvm.core.occupancy import (
     OccupancyAction,
+    OccupancyClass,
     OccupancyTransition,
     SlotIdentity,
     SlotState,
+    validate_transition,
 )
 from lawvm.core.phase_result import Finding
-from lawvm.core.provenance import MigrationEvent
-from lawvm.core.resolver_binding import ResolverBinding, binding_id_for
+from lawvm.core.provenance import MigrationEvent, SourceAnchor
+from lawvm.core.resolver_binding import (
+    KNOWN_RUNG_IDS,
+    WIDENING_RUNG_IDS,
+    ResolverBinding,
+    binding_id_for,
+)
+from lawvm.core.semantic_types import FacetKind
 from lawvm.core.stage_result import EMPTY_COVERAGE, CoverageCertificate
 from lawvm.core.totalization import NoopIdempotent
-from lawvm.core.write_receipt import WriteReceipt
+from lawvm.core.write_receipt import DivergenceKind, WriteReceipt
 from lawvm.substrate.roots import leaf_hash, map_root, seq_root, set_root
+from lawvm.substrate.selection import SelectionProfile
 
-from .commitments import TransitionContextDescriptor
-from .execution_subject import ExecutionSubjectDescriptor, closed_address_projection
+from .candidate import CandidateClaim
+from .commitments import PinnedCheckpoint, TransitionContextDescriptor
+from .execution_subject import (
+    ExecutionSubjectDescriptor,
+    ExecutionSubjectMember,
+    SubjectKind,
+    closed_address_projection,
+)
 from .hashing import (
     JsonValue,
     _normalize_required,
     _require_enum,
     _require_hash,
+    canonical_json_bytes,
     detail_commitment,
 )
-from .types import ProofCheckStatus, PromotionResidual
+from .types import (
+    DependencyHead,
+    DependencyStatus,
+    EffectiveTimeScope,
+    PayloadMaterialityKind,
+    ProofCheckStatus,
+    PromotionResidual,
+)
 
 # ---------------------------------------------------------------------------
 # Schema / domain constants — LOCAL to this file. Do NOT hoist into
@@ -112,8 +140,8 @@ from .types import ProofCheckStatus, PromotionResidual
 #: cross-category invariants are DEFERRED is a false-completeness/laundering surface: a
 #: consumer cannot distinguish a checked account from a checks-deferred one. Per sol's
 #: required closure, this SKELETON emits an explicitly-unvalidated DRAFT schema that can
-#: NEVER satisfy the permit contract. The FULL validating builder (which runs all ten
-#: checks and returns no account on failure) will own the real
+#: NEVER satisfy the permit contract. A future validating builder (which runs every
+#: required account-local check and returns no account on failure) will own the real
 #: ``lawvm.expected_transition_account.v1``; dry-run v2 / permit v2 / VERIFIER_V0 must
 #: require that v1 schema and reject this draft.
 SCHEMA_EXPECTED_TRANSITION_ACCOUNT = "lawvm.expected_transition_account_draft.v0"
@@ -171,6 +199,12 @@ _DOMAIN_AUTHORIZED_NOOP_DISPOSITION = "promotion_authorized_noop_disposition"
 _DOMAIN_MIGRATION_ACCOUNT_RECORD = "promotion_migration_account_record"
 _DOMAIN_CLOSED_OPERATION_SUBJECT_RECORD = "promotion_closed_operation_subject_record"
 _DOMAIN_ACCEPTED_ACCOUNT_ITEM = "promotion_accepted_account_item"
+_DOMAIN_RESOLVER_BINDING_ACCOUNT_RECORD = "promotion_resolver_binding_account_record"
+_DOMAIN_WRITE_RECEIPT_ACCOUNT_RECORD = "promotion_write_receipt_account_record"
+_DOMAIN_OBSERVED_WRITE_AUDIT_ACCOUNT_RECORD = "promotion_observed_write_audit_account_record"
+_DOMAIN_MUTATION_BOUNDARY_PROOF_ACCOUNT_RECORD = (
+    "promotion_mutation_boundary_proof_account_record"
+)
 
 
 # ---------------------------------------------------------------------------
@@ -260,6 +294,13 @@ class DeferredCrossCategoryInvariant(StrEnum):
     )
 
 
+class MigrationWitnessDisposition(StrEnum):
+    """How a migration's legacy dynamic witness was closed before this waist."""
+
+    NO_LEGACY_WITNESS = "no_legacy_witness"
+    NORMALIZED_BY_RULE = "normalized_by_rule"
+
+
 # ---------------------------------------------------------------------------
 # Small canonical-projection helpers for REUSED existing carriers. Each
 # enumerates every semantic field explicitly — no ``__dict__``/``repr``/
@@ -279,21 +320,266 @@ def _path_seq(paths: TreePaths) -> JsonValue:
     return [_path_pairs(path) for path in paths]
 
 
-def _source_anchor_projection(anchor: object | None) -> JsonValue:
+def _require_exact_string(value: object, field_name: str, *, required: bool) -> str:
+    if type(value) is not str:
+        raise TypeError(f"{field_name} must be exactly a string")
+    if required and not value.strip():
+        raise ValueError(f"{field_name} is required")
+    return value
+
+
+def _require_canonical_string(value: object, field_name: str, *, required: bool) -> str:
+    text = _require_exact_string(value, field_name, required=required)
+    if text != text.strip():
+        raise ValueError(f"{field_name} must be canonical trimmed text")
+    return text
+
+
+def _validate_string_tuple(
+    values: object,
+    field_name: str,
+    *,
+    items_required: bool = True,
+) -> None:
+    if type(values) is not tuple:
+        raise TypeError(f"{field_name} must be exactly a tuple")
+    for index, value in enumerate(values):
+        _require_canonical_string(
+            value,
+            f"{field_name}[{index}]",
+            required=items_required,
+        )
+    if len(set(values)) != len(values):
+        raise ValueError(f"{field_name} must not contain duplicates")
+
+
+def _validate_tree_path(path: object, field_name: str) -> None:
+    if type(path) is not tuple:
+        raise TypeError(f"{field_name} must be exactly a tree-path tuple")
+    for index, step in enumerate(path):
+        if type(step) is not tuple or len(step) != 2:
+            raise TypeError(f"{field_name}[{index}] must be exactly a two-string tuple")
+        kind, label = step
+        _require_canonical_string(kind, f"{field_name}[{index}].kind", required=True)
+        _require_canonical_string(label, f"{field_name}[{index}].label", required=False)
+
+
+def _validate_optional_tree_path(path: object, field_name: str) -> None:
+    if path is None:
+        return
+    _validate_tree_path(path, field_name)
+
+
+def _validate_tree_paths(paths: object, field_name: str) -> None:
+    if type(paths) is not tuple:
+        raise TypeError(f"{field_name} must be exactly a tuple of tree paths")
+    for index, path in enumerate(paths):
+        _validate_tree_path(path, f"{field_name}[{index}]")
+
+
+def _validate_string_mapping(
+    values: object,
+    field_name: str,
+    *,
+    exact_type: type,
+) -> dict[str, str]:
+    if type(values) is not exact_type:
+        raise TypeError(f"{field_name} must be exactly {exact_type.__name__}")
+    assert isinstance(values, Mapping)
+    captured = dict(values)
+    for key, value in captured.items():
+        key_text = _require_canonical_string(key, f"{field_name}.key", required=True)
+        _require_exact_string(value, f"{field_name}[{key_text!r}]", required=False)
+    return captured
+
+
+def _validate_structural_hash_mapping(values: object, field_name: str) -> dict[str, str]:
+    captured = _validate_string_mapping(values, field_name, exact_type=FrozenDict)
+    for key, value in captured.items():
+        if type(value) is not str:
+            raise TypeError(f"{field_name}[{key!r}] must be exactly a string")
+        if value and (len(value) != 64 or any(character not in "0123456789abcdef" for character in value)):
+            raise ValueError(
+                f"{field_name}[{key!r}] must be empty or a 64-lower-hex structural hash"
+            )
+    return captured
+
+
+def _capture_detail_value(value: object, field_name: str) -> JsonValue:
+    if value is None:
+        return None
+    if type(value) is str:
+        return value
+    if type(value) is bool:
+        return value
+    if type(value) is int:
+        return cast(int, value)
+    if type(value) is float:
+        return "float:" + repr(value)
+    if type(value) is bytes:
+        return "bytes:" + value.hex()
+    if type(value) is dict or type(value) is FrozenDict:
+        captured: dict[str, JsonValue] = {}
+        for key, inner in dict(value).items():
+            key_text = _require_canonical_string(key, f"{field_name}.key", required=True)
+            captured[key_text] = _capture_detail_value(inner, f"{field_name}[{key_text!r}]")
+        return captured
+    if isinstance(value, Mapping):
+        raise TypeError(
+            f"{field_name} contains a dynamic mapping {type(value).__name__}; "
+            "normalize it before the transition-account waist"
+        )
+    if type(value) is tuple:
+        return [
+            _capture_detail_value(inner, f"{field_name}[{index}]")
+            for index, inner in enumerate(value)
+        ]
+    if type(value) is frozenset:
+        captured_items = [
+            _capture_detail_value(inner, f"{field_name}[]")
+            for inner in value
+        ]
+        return sorted(captured_items, key=canonical_json_bytes)
+    if isinstance(value, list | tuple | set | frozenset):
+        raise TypeError(
+            f"{field_name} contains a non-canonical container {type(value).__name__}"
+        )
+    return "type:" + type(value).__module__ + "." + type(value).__qualname__
+
+
+def _capture_detail_mapping(values: FrozenDict, field_name: str) -> dict[str, JsonValue]:
+    captured = _capture_detail_value(values, field_name)
+    assert isinstance(captured, dict)
+    return cast(dict[str, JsonValue], captured)
+
+
+def _validate_source_anchor(anchor: SourceAnchor) -> None:
+    if type(anchor) is not SourceAnchor:
+        raise TypeError("source_anchor must be exactly a SourceAnchor")
+    _require_canonical_string(
+        anchor.source_artifact_id,
+        "SourceAnchor.source_artifact_id",
+        required=True,
+    )
+    if type(anchor.byte_offset) is not int:
+        raise TypeError("SourceAnchor.byte_offset must be exactly an int")
+    if anchor.byte_offset < 0:
+        raise ValueError("SourceAnchor.byte_offset must be >= 0")
+    if type(anchor.byte_len) is not int:
+        raise TypeError("SourceAnchor.byte_len must be exactly an int")
+    if anchor.byte_len <= 0:
+        raise ValueError("SourceAnchor.byte_len must be > 0")
+    _require_canonical_string(anchor.quote_hash, "SourceAnchor.quote_hash", required=True)
+    _require_hash(anchor.quote_hash, "SourceAnchor.quote_hash")
+
+
+def _validate_legal_address(address: LegalAddress, field_name: str) -> None:
+    if type(address) is not LegalAddress:
+        raise TypeError(f"{field_name} must be exactly a LegalAddress")
+    _validate_tree_path(address.path, f"{field_name}.path")
+    if address.special is not None and type(address.special) is not FacetKind:
+        raise TypeError(f"{field_name}.special must be exactly a FacetKind or None")
+    if type(address.ordinals) is not tuple:
+        raise TypeError(f"{field_name}.ordinals must be exactly a tuple")
+    seen_indices: set[int] = set()
+    for position, pair in enumerate(address.ordinals):
+        if type(pair) is not tuple or len(pair) != 2:
+            raise TypeError(f"{field_name}.ordinals[{position}] must be exactly an int pair")
+        index, ordinal = pair
+        if type(index) is not int or type(ordinal) is not int:
+            raise TypeError(f"{field_name}.ordinals[{position}] must contain exact ints")
+        if not 0 <= index < len(address.path):
+            raise ValueError(f"{field_name}.ordinals[{position}] index is outside the path")
+        if ordinal < 1:
+            raise ValueError(f"{field_name}.ordinals[{position}] ordinal must be >= 1")
+        if index in seen_indices:
+            raise ValueError(f"{field_name}.ordinals contains duplicate index {index}")
+        seen_indices.add(index)
+    if address.root is not None:
+        _require_canonical_string(address.root, f"{field_name}.root", required=True)
+
+
+def _validate_migration_event(event: MigrationEvent) -> None:
+    if type(event) is not MigrationEvent:
+        raise TypeError("migration event must be exactly a MigrationEvent")
+    _require_canonical_string(event.event_id, "MigrationEvent.event_id", required=True)
+    if type(event.kind) is not str or event.kind not in {"renumber", "move", "split", "merge"}:
+        raise ValueError("MigrationEvent.kind is outside its closed vocabulary")
+    _validate_legal_address(event.from_address, "MigrationEvent.from_address")
+    _validate_legal_address(event.to_address, "MigrationEvent.to_address")
+    _require_canonical_string(event.effective, "MigrationEvent.effective", required=False)
+    _require_canonical_string(
+        event.source_statute,
+        "MigrationEvent.source_statute",
+        required=False,
+    )
+    if event.witness is not None:
+        raise ValueError(
+            "MigrationEvent.witness must be normalized before the transition-account waist"
+        )
+
+
+def _source_anchor_projection(anchor: SourceAnchor | None) -> JsonValue:
     if anchor is None:
         return None
-    # ``WriteReceipt.source_anchor`` is a ``SourceAnchor | None``; its own
-    # ``as_jsonable()`` is the existing stable projection (provenance.py),
-    # reused rather than re-derived.
-    as_jsonable = getattr(anchor, "as_jsonable", None)
-    if as_jsonable is None:
-        raise TypeError("source_anchor must be a SourceAnchor with as_jsonable()")
-    return as_jsonable()
+    _validate_source_anchor(anchor)
+    return anchor.as_jsonable()
 
 
 def _resolver_binding_leaf_hash(binding: ResolverBinding) -> str:
-    if not isinstance(binding, ResolverBinding):
-        raise TypeError("resolver_bindings entries must be ResolverBinding")
+    if type(binding) is not ResolverBinding:
+        raise TypeError("resolver_bindings entries must be exactly ResolverBinding")
+    for field_name, value, required in (
+        ("binding_id", binding.binding_id, True),
+        ("op_label", binding.op_label, True),
+        ("target_text", binding.target_text, True),
+        ("policy_id", binding.policy_id, True),
+    ):
+        _require_canonical_string(value, f"ResolverBinding.{field_name}", required=required)
+    _validate_optional_tree_path(binding.target_path, "ResolverBinding.target_path")
+    if type(binding.binding_status) is not str or binding.binding_status not in {
+        "resolved",
+        "ambiguous",
+        "not_found",
+        "blocked_by_policy",
+    }:
+        raise ValueError("ResolverBinding.binding_status is outside its closed vocabulary")
+    if binding.rung_id is not None:
+        _require_canonical_string(binding.rung_id, "ResolverBinding.rung_id", required=True)
+        if binding.rung_id not in KNOWN_RUNG_IDS:
+            raise ValueError("ResolverBinding.rung_id is not registered")
+    if binding.candidate_count is not None:
+        if type(binding.candidate_count) is not int:
+            raise TypeError("ResolverBinding.candidate_count must be exactly an int or None")
+        if binding.candidate_count < 0:
+            raise ValueError("ResolverBinding.candidate_count must be >= 0")
+    if type(binding.fallback_used) is not bool:
+        raise TypeError("ResolverBinding.fallback_used must be exactly a bool")
+    if binding.fallback_rule_id is not None:
+        _require_canonical_string(
+            binding.fallback_rule_id,
+            "ResolverBinding.fallback_rule_id",
+            required=True,
+        )
+    _validate_string_tuple(binding.rejection_reasons, "ResolverBinding.rejection_reasons")
+    _validate_string_tuple(binding.finding_refs, "ResolverBinding.finding_refs")
+    detail = _validate_string_mapping(
+        binding.detail,
+        "ResolverBinding.detail",
+        exact_type=dict,
+    )
+    if binding.binding_status == "resolved" and binding.target_path is None:
+        raise ValueError("resolved ResolverBinding requires a target_path")
+    if binding.binding_status != "resolved" and binding.target_path is not None:
+        raise ValueError("an unresolved ResolverBinding must not carry a target_path")
+    if binding.rung_id in WIDENING_RUNG_IDS and (
+        not binding.fallback_used or binding.fallback_rule_id is None
+    ):
+        raise ValueError("a widening ResolverBinding rung requires a named fallback rule")
+    if binding.fallback_used and binding.fallback_rule_id is None:
+        raise ValueError("ResolverBinding.fallback_used requires fallback_rule_id")
+    if not binding.fallback_used and binding.fallback_rule_id is not None:
+        raise ValueError("ResolverBinding.fallback_rule_id requires fallback_used")
     # Structural self-consistency: the stored id must equal a live recompute
     # (sol §3 resolver_binding row: "recompute binding_id_for, then hash the
     # complete binding projection").
@@ -323,21 +609,64 @@ def _resolver_binding_leaf_hash(binding: ResolverBinding) -> str:
         "fallback_rule_id": binding.fallback_rule_id,
         "rejection_reasons": list(binding.rejection_reasons),
         "finding_refs": list(binding.finding_refs),
-        "detail": dict(binding.detail),
+        "detail": detail,
     }
     return leaf_hash(_DOMAIN_RESOLVER_BINDING_ELEMENT, body)
 
 
 def _write_receipt_leaf_hash(receipt: WriteReceipt, receipt_ordinal: int) -> str:
-    if not isinstance(receipt, WriteReceipt):
-        raise TypeError("write_receipts entries must be WriteReceipt")
-    # ``receipt_ordinal`` is this receipt's position in the declared apply
+    if type(receipt) is not WriteReceipt:
+        raise TypeError("write_receipts entries must be exactly WriteReceipt")
+    for field_name, value in (
+        ("op_id", receipt.op_id),
+        ("helper", receipt.helper),
+        ("action", receipt.action),
+    ):
+        _require_canonical_string(value, f"WriteReceipt.{field_name}", required=True)
+    _validate_optional_tree_path(receipt.bound_target_path, "WriteReceipt.bound_target_path")
+    _validate_optional_tree_path(receipt.landed_primary_path, "WriteReceipt.landed_primary_path")
+    for field_name, paths in (
+        ("created_paths", receipt.created_paths),
+        ("replaced_paths", receipt.replaced_paths),
+        ("removed_paths", receipt.removed_paths),
+        ("consumed_paths", receipt.consumed_paths),
+        ("placeholder_created_paths", receipt.placeholder_created_paths),
+        ("placeholder_consumed_paths", receipt.placeholder_consumed_paths),
+    ):
+        _validate_tree_paths(paths, f"WriteReceipt.{field_name}")
+    if type(receipt.renumbered_paths) is not tuple:
+        raise TypeError("WriteReceipt.renumbered_paths must be exactly a tuple")
+    for index, pair in enumerate(receipt.renumbered_paths):
+        if type(pair) is not tuple or len(pair) != 2:
+            raise TypeError(f"WriteReceipt.renumbered_paths[{index}] must be exactly a path pair")
+        _validate_tree_path(pair[0], f"WriteReceipt.renumbered_paths[{index}].from")
+        _validate_tree_path(pair[1], f"WriteReceipt.renumbered_paths[{index}].to")
+    for field_name, values in (
+        ("recovery_rule_ids", receipt.recovery_rule_ids),
+        ("migration_rule_ids", receipt.migration_rule_ids),
+        ("fallback_rule_ids", receipt.fallback_rule_ids),
+    ):
+        _validate_string_tuple(values, f"WriteReceipt.{field_name}")
+    pre_hashes = _validate_structural_hash_mapping(
+        receipt.pre_hashes,
+        "WriteReceipt.pre_hashes",
+    )
+    post_hashes = _validate_structural_hash_mapping(
+        receipt.post_hashes,
+        "WriteReceipt.post_hashes",
+    )
+    if receipt.divergence_kind is not None and type(receipt.divergence_kind) is not DivergenceKind:
+        raise TypeError("WriteReceipt.divergence_kind must be exactly a DivergenceKind or None")
+    if receipt.source_anchor is not None:
+        _validate_source_anchor(receipt.source_anchor)
+    # ``receipt_ordinal`` is the occurrence envelope's declared apply
     # order (sol §3 write_receipt row: "Each leaf includes member_ordinal and
     # receipt_ordinal, so two occurrence-distinct equal receipts do not
     # collapse."). True member correlation is one of the ten DEFERRED
     # cross-category invariants (see
     # ``DeferredCrossCategoryInvariant.CARDINALITY_ORDINAL_ALIGNED_WITH_SUBJECT``);
-    # the sequence position alone already gives occurrence-distinctness.
+    # the explicit ordinal gives occurrence-distinctness independently of
+    # Python sequence position.
     body: dict[str, JsonValue] = {
         "schema": SCHEMA_EXPECTED_TRANSITION_ACCOUNT,
         "record": "write_receipt",
@@ -359,8 +688,8 @@ def _write_receipt_leaf_hash(receipt: WriteReceipt, receipt_ordinal: int) -> str
         "recovery_rule_ids": list(receipt.recovery_rule_ids),
         "migration_rule_ids": list(receipt.migration_rule_ids),
         "fallback_rule_ids": list(receipt.fallback_rule_ids),
-        "pre_hashes": dict(receipt.pre_hashes),
-        "post_hashes": dict(receipt.post_hashes),
+        "pre_hashes": pre_hashes,
+        "post_hashes": post_hashes,
         "divergence_kind": (
             receipt.divergence_kind.value if receipt.divergence_kind is not None else None
         ),
@@ -370,8 +699,25 @@ def _write_receipt_leaf_hash(receipt: WriteReceipt, receipt_ordinal: int) -> str
 
 
 def _observed_write_audit_leaf_hash(audit: ObservedWriteAudit, audit_ordinal: int) -> str:
-    if not isinstance(audit, ObservedWriteAudit):
-        raise TypeError("observed_write_audits entries must be ObservedWriteAudit")
+    if type(audit) is not ObservedWriteAudit:
+        raise TypeError("observed_write_audits entries must be exactly ObservedWriteAudit")
+    _require_canonical_string(audit.op_id, "ObservedWriteAudit.op_id", required=True)
+    for field_name, paths in (
+        ("observed_changed_paths", audit.observed_changed_paths),
+        ("receipt_declared_paths", audit.receipt_declared_paths),
+        ("undeclared_paths", audit.undeclared_paths),
+        ("unobserved_declared_paths", audit.unobserved_declared_paths),
+    ):
+        _validate_tree_paths(paths, f"ObservedWriteAudit.{field_name}")
+    if type(audit.audit_status) is not str or audit.audit_status not in {
+        "clean",
+        "qualified",
+        "violation",
+    }:
+        raise ValueError("ObservedWriteAudit.audit_status is outside its closed vocabulary")
+    _validate_string_tuple(audit.matched_rule_ids, "ObservedWriteAudit.matched_rule_ids")
+    if audit.audit_status == "qualified" and not audit.matched_rule_ids:
+        raise ValueError("ObservedWriteAudit.qualified requires matched_rule_ids")
     body: dict[str, JsonValue] = {
         "schema": SCHEMA_EXPECTED_TRANSITION_ACCOUNT,
         "record": "observed_write_audit",
@@ -388,23 +734,116 @@ def _observed_write_audit_leaf_hash(audit: ObservedWriteAudit, audit_ordinal: in
 
 
 def _mutation_boundary_proof_leaf_hash(proof: MutationBoundaryProof) -> str:
-    if not isinstance(proof, MutationBoundaryProof):
-        raise TypeError("mutation_boundary_proofs entries must be MutationBoundaryProof")
-    # Reuse the carrier's own full-field ``to_dict()`` rather than
-    # re-deriving one, but swap the open ``detail: Mapping[str, Any]`` for a
-    # domain-separated commitment so an unnormalized/non-canonical detail
-    # value can never crash or silently fold `leaf_hash`'s canonical-JSON
-    # guard (mirrors ``.hashing.detail_commitment``'s existing discipline).
-    body: dict[str, JsonValue] = dict(proof.to_dict())
-    body["detail"] = detail_commitment(_DOMAIN_MUTATION_BOUNDARY_PROOF_DETAIL, dict(proof.detail))
-    body["schema"] = SCHEMA_EXPECTED_TRANSITION_ACCOUNT
-    body["record"] = "mutation_boundary_proof"
+    if type(proof) is not MutationBoundaryProof:
+        raise TypeError("mutation_boundary_proofs entries must be exactly MutationBoundaryProof")
+    for field_name, value in (
+        ("proof_id", proof.proof_id),
+        ("jurisdiction", proof.jurisdiction),
+        ("materialization_surface", proof.materialization_surface),
+        ("operation_id", proof.operation_id),
+        ("owner_phase", proof.owner_phase),
+        ("rule_id", proof.rule_id),
+        ("safe_default", proof.safe_default),
+    ):
+        _require_canonical_string(value, f"MutationBoundaryProof.{field_name}", required=True)
+    for field_name, value in (("helper", proof.helper), ("outcome", proof.outcome)):
+        _require_canonical_string(value, f"MutationBoundaryProof.{field_name}", required=False)
+    if type(proof.boundary_proof_status) is not str or proof.boundary_proof_status not in {
+        "proved",
+        "proved_with_allowance",
+        "unresolved",
+        "violated",
+    }:
+        raise ValueError("MutationBoundaryProof.boundary_proof_status is outside its vocabulary")
+    for field_name, paths in (
+        ("selected_target_paths", proof.selected_target_paths),
+        ("allowed_mutation_regions", proof.allowed_mutation_regions),
+        ("changed_paths", proof.changed_paths),
+        ("covered_changed_paths", proof.covered_changed_paths),
+        ("unexplained_changed_paths", proof.unexplained_changed_paths),
+        ("declared_allowance_paths", proof.declared_allowance_paths),
+        ("declared_recovery_paths", proof.declared_recovery_paths),
+        ("declared_migration_paths", proof.declared_migration_paths),
+    ):
+        _validate_tree_paths(paths, f"MutationBoundaryProof.{field_name}")
+    for field_name, values in (
+        ("declared_recovery_rule_ids", proof.declared_recovery_rule_ids),
+        ("declared_migration_rule_ids", proof.declared_migration_rule_ids),
+        ("matched_allowance_rule_ids", proof.matched_allowance_rule_ids),
+        ("result_codes", proof.result_codes),
+        ("forbidden_shortcuts", proof.forbidden_shortcuts),
+    ):
+        _validate_string_tuple(values, f"MutationBoundaryProof.{field_name}")
+    if not proof.forbidden_shortcuts:
+        raise ValueError("MutationBoundaryProof.forbidden_shortcuts is required")
+    if type(proof.path_set_invariant_holds) is not bool:
+        raise TypeError("MutationBoundaryProof.path_set_invariant_holds must be exactly a bool")
+    if type(proof.detail) is not FrozenDict:
+        raise TypeError("MutationBoundaryProof.detail must be exactly FrozenDict")
+    proof_detail = _capture_detail_mapping(proof.detail, "MutationBoundaryProof.detail")
+    body: dict[str, JsonValue] = {
+        "schema": SCHEMA_EXPECTED_TRANSITION_ACCOUNT,
+        "record": "mutation_boundary_proof",
+        "proof_id": proof.proof_id,
+        "jurisdiction": proof.jurisdiction,
+        "materialization_surface": proof.materialization_surface,
+        "operation_id": proof.operation_id,
+        "owner_phase": proof.owner_phase,
+        "rule_id": proof.rule_id,
+        "boundary_proof_status": proof.boundary_proof_status,
+        "helper": proof.helper,
+        "outcome": proof.outcome,
+        "selected_target_paths": [
+            tree_path_to_diagnostic_string(path) for path in proof.selected_target_paths
+        ],
+        "allowed_mutation_regions": [
+            tree_path_to_diagnostic_string(path) for path in proof.allowed_mutation_regions
+        ],
+        "changed_paths": [tree_path_to_diagnostic_string(path) for path in proof.changed_paths],
+        "covered_changed_paths": [
+            tree_path_to_diagnostic_string(path) for path in proof.covered_changed_paths
+        ],
+        "unexplained_changed_paths": [
+            tree_path_to_diagnostic_string(path) for path in proof.unexplained_changed_paths
+        ],
+        "declared_allowance_paths": [
+            tree_path_to_diagnostic_string(path) for path in proof.declared_allowance_paths
+        ],
+        "declared_recovery_paths": [
+            tree_path_to_diagnostic_string(path) for path in proof.declared_recovery_paths
+        ],
+        "declared_recovery_rule_ids": list(proof.declared_recovery_rule_ids),
+        "declared_migration_paths": [
+            tree_path_to_diagnostic_string(path) for path in proof.declared_migration_paths
+        ],
+        "declared_migration_rule_ids": list(proof.declared_migration_rule_ids),
+        "matched_allowance_rule_ids": list(proof.matched_allowance_rule_ids),
+        "result_codes": list(proof.result_codes),
+        "path_set_invariant_holds": proof.path_set_invariant_holds,
+        "safe_default": proof.safe_default,
+        "forbidden_shortcuts": list(proof.forbidden_shortcuts),
+        "detail": detail_commitment(_DOMAIN_MUTATION_BOUNDARY_PROOF_DETAIL, proof_detail),
+    }
     return leaf_hash(_DOMAIN_MUTATION_BOUNDARY_PROOF_ELEMENT, body)
 
 
 def _finding_leaf_hash(finding: Finding) -> str:
-    if not isinstance(finding, Finding):
-        raise TypeError("findings entries must be Finding")
+    if type(finding) is not Finding:
+        raise TypeError("findings entries must be exactly Finding")
+    _require_canonical_string(finding.kind, "Finding.kind", required=True)
+    _require_canonical_string(finding.role, "Finding.role", required=True)
+    _require_canonical_string(finding.stage, "Finding.stage", required=True)
+    _require_canonical_string(
+        finding.source_statute,
+        "Finding.source_statute",
+        required=False,
+    )
+    if type(finding.blocking) is not bool:
+        raise TypeError("Finding.blocking must be exactly a bool")
+    if type(finding.detail) is not FrozenDict:
+        raise TypeError("Finding.detail must be exactly FrozenDict")
+    finding_detail = _capture_detail_mapping(finding.detail, "Finding.detail")
+    validate_finding_projection(finding.kind, finding.role, finding.blocking)
     spec = get_finding_spec(finding.kind)
     if spec is None:
         # sol §3 finding row: "Unknown/unregistered detail shape becomes a
@@ -425,7 +864,7 @@ def _finding_leaf_hash(finding: Finding) -> str:
         "stage": finding.stage,
         "source_statute": finding.source_statute,
         "blocking": finding.blocking,
-        "detail_commitment": detail_commitment(_DOMAIN_FINDING_DETAIL, dict(finding.detail)),
+        "detail_commitment": detail_commitment(_DOMAIN_FINDING_DETAIL, finding_detail),
         "registry_phase": spec.phase,
         "registry_family": spec.family,
         "registry_default_enforcement": spec.default_enforcement,
@@ -436,8 +875,17 @@ def _finding_leaf_hash(finding: Finding) -> str:
 
 
 def _coverage_certificate_leaf_hash(coverage: CoverageCertificate) -> str:
-    if not isinstance(coverage, CoverageCertificate):
-        raise TypeError("coverage must be CoverageCertificate")
+    if type(coverage) is not CoverageCertificate:
+        raise TypeError("coverage must be exactly CoverageCertificate")
+    _require_canonical_string(coverage.unit, "CoverageCertificate.unit", required=False)
+    for field_name in ("total", "owned", "benign", "residual", "violation"):
+        value = getattr(coverage, field_name)
+        if type(value) is not int:
+            raise TypeError(f"CoverageCertificate.{field_name} must be exactly an int")
+        if value < 0:
+            raise ValueError(f"CoverageCertificate.{field_name} must be non-negative")
+    if type(coverage.totality_claimed) is not bool:
+        raise TypeError("CoverageCertificate.totality_claimed must be exactly a bool")
     body: dict[str, JsonValue] = {
         "schema": SCHEMA_EXPECTED_TRANSITION_ACCOUNT,
         "record": "coverage",
@@ -458,7 +906,76 @@ def _coverage_certificate_leaf_hash(coverage: CoverageCertificate) -> str:
 # ---------------------------------------------------------------------------
 
 
+def _validate_occupancy_policy(policy: OccupancyPolicy) -> None:
+    if type(policy) is not OccupancyPolicy:
+        raise TypeError("ExecutionContract.occupancy must be exactly OccupancyPolicy")
+    for field_name, values in (
+        ("primary_expected_from", policy.primary_expected_from),
+        ("allowed_from", policy.allowed_from),
+    ):
+        if type(values) is not frozenset:
+            raise TypeError(f"OccupancyPolicy.{field_name} must be exactly a frozenset")
+        if any(type(value) is not OccupancyClass for value in values):
+            raise TypeError(f"OccupancyPolicy.{field_name} must contain exact OccupancyClass values")
+    if not policy.primary_expected_from <= policy.allowed_from:
+        raise ValueError("OccupancyPolicy.primary_expected_from must be a subset of allowed_from")
+    if type(policy.result) is not OccupancyClass:
+        raise TypeError("OccupancyPolicy.result must be exactly OccupancyClass")
+
+
+def _validate_execution_contract(contract: ExecutionContract) -> None:
+    if type(contract) is not ExecutionContract:
+        raise TypeError("contract must be exactly ExecutionContract")
+    _validate_occupancy_policy(contract.occupancy)
+    if type(contract.coverage) is not CoverageMode:
+        raise TypeError("ExecutionContract.coverage must be exactly CoverageMode")
+    if contract.insert_order is not None and type(contract.insert_order) is not InsertOrder:
+        raise TypeError("ExecutionContract.insert_order must be exactly InsertOrder or None")
+    if contract.placeholder is not None and type(contract.placeholder) is not PlaceholderPolicy:
+        raise TypeError("ExecutionContract.placeholder must be exactly PlaceholderPolicy or None")
+
+
+def _validate_slot_identity(identity: SlotIdentity, field_name: str) -> None:
+    if type(identity) is not SlotIdentity:
+        raise TypeError(f"{field_name} must be exactly SlotIdentity")
+    if type(identity.parent_path) is not tuple:
+        raise TypeError(f"{field_name}.parent_path must be exactly a tuple")
+    for index, step in enumerate(identity.parent_path):
+        _require_canonical_string(step, f"{field_name}.parent_path[{index}]", required=True)
+    _require_canonical_string(identity.kind, f"{field_name}.kind", required=True)
+    _require_canonical_string(identity.label, f"{field_name}.label", required=False)
+
+
+def _validate_slot_state(state: SlotState, field_name: str) -> None:
+    if type(state) is not SlotState:
+        raise TypeError(f"{field_name} must be exactly SlotState")
+    _validate_slot_identity(state.identity, f"{field_name}.identity")
+    if type(state.occupancy) is not OccupancyClass:
+        raise TypeError(f"{field_name}.occupancy must be exactly OccupancyClass")
+    for nested_name, value in (
+        ("last_modified_by", state.last_modified_by),
+        ("tombstone_text", state.tombstone_text),
+    ):
+        if value is not None:
+            _require_exact_string(value, f"{field_name}.{nested_name}", required=False)
+
+
+def _validate_occupancy_transition(transition: OccupancyTransition) -> None:
+    if type(transition) is not OccupancyTransition:
+        raise TypeError("validated_transition must be exactly OccupancyTransition")
+    if type(transition.from_state) is not OccupancyClass:
+        raise TypeError("OccupancyTransition.from_state must be exactly OccupancyClass")
+    if type(transition.to_state) is not OccupancyClass:
+        raise TypeError("OccupancyTransition.to_state must be exactly OccupancyClass")
+    if type(transition.action) is not OccupancyAction:
+        raise TypeError("OccupancyTransition.action must be exactly OccupancyAction")
+    expected_to = validate_transition(transition.action, transition.from_state)
+    if transition.to_state is not expected_to:
+        raise ValueError("OccupancyTransition.to_state disagrees with validate_transition")
+
+
 def _occupancy_policy_dict(policy: OccupancyPolicy) -> dict[str, JsonValue]:
+    _validate_occupancy_policy(policy)
     return {
         "primary_expected_from": sorted(member.value for member in policy.primary_expected_from),
         "allowed_from": sorted(member.value for member in policy.allowed_from),
@@ -467,6 +984,7 @@ def _occupancy_policy_dict(policy: OccupancyPolicy) -> dict[str, JsonValue]:
 
 
 def _execution_contract_dict(contract: ExecutionContract) -> dict[str, JsonValue]:
+    _validate_execution_contract(contract)
     return {
         "occupancy": _occupancy_policy_dict(contract.occupancy),
         "coverage": contract.coverage.value,
@@ -476,6 +994,7 @@ def _execution_contract_dict(contract: ExecutionContract) -> dict[str, JsonValue
 
 
 def _slot_identity_dict(identity: SlotIdentity) -> dict[str, JsonValue]:
+    _validate_slot_identity(identity, "SlotIdentity")
     return {
         "parent_path": list(identity.parent_path),
         "kind": identity.kind,
@@ -484,6 +1003,7 @@ def _slot_identity_dict(identity: SlotIdentity) -> dict[str, JsonValue]:
 
 
 def _slot_state_dict(state: SlotState) -> dict[str, JsonValue]:
+    _validate_slot_state(state, "SlotState")
     return {
         "identity": _slot_identity_dict(state.identity),
         "occupancy": state.occupancy.value,
@@ -493,6 +1013,7 @@ def _slot_state_dict(state: SlotState) -> dict[str, JsonValue]:
 
 
 def _occupancy_transition_dict(transition: OccupancyTransition) -> dict[str, JsonValue]:
+    _validate_occupancy_transition(transition)
     return {
         "from_state": transition.from_state.value,
         "to_state": transition.to_state.value,
@@ -507,6 +1028,7 @@ def _migration_event_dict(event: MigrationEvent) -> dict[str, JsonValue]:
     # never serialized by repr or silently omitted."). The normalized witness
     # proxy is carried as :attr:`MigrationAccountRecord.source_witness_record_leaf_hash`
     # alongside this projection, not folded into it.
+    _validate_migration_event(event)
     return {
         "schema": SCHEMA_EXPECTED_TRANSITION_ACCOUNT,
         "record": "migration_event",
@@ -520,23 +1042,54 @@ def _migration_event_dict(event: MigrationEvent) -> dict[str, JsonValue]:
 
 
 def _rejected_item_leaf_hash(rejected: RejectedItem) -> str:
-    if not isinstance(rejected, RejectedItem):
-        raise TypeError("rejected_items entries must be RejectedItem")
+    if type(rejected) is not RejectedItem:
+        raise TypeError("rejected_items entries must be exactly RejectedItem")
+    _require_exact_string(rejected.reason, "RejectedItem.reason", required=True)
+    _require_exact_string(rejected.reason_code, "RejectedItem.reason_code", required=False)
+    if type(rejected.blocking) is not bool:
+        raise TypeError("RejectedItem.blocking must be exactly a bool")
     item = rejected.item
-    if not isinstance(item, ClosedOperationSubjectRecord):
+    if type(item) is not ClosedOperationSubjectRecord:
         raise TypeError(
-            "RejectedItem.item must be a ClosedOperationSubjectRecord in this "
-            "v1 account waist"
+            "RejectedItem.item must be exactly a ClosedOperationSubjectRecord in this "
+            "draft account waist"
         )
+    item_projection = {
+        **item._identity_body(),
+        "closed_operation_subject_leaf_hash": item.recompute_leaf_hash(),
+    }
     body: dict[str, JsonValue] = {
         "schema": SCHEMA_EXPECTED_TRANSITION_ACCOUNT,
         "record": "rejected_item",
-        "item": item.to_canonical_dict(),
+        "item": item_projection,
         "reason": rejected.reason,
         "reason_code": rejected.reason_code,
         "blocking": rejected.blocking,
     }
     return leaf_hash(_DOMAIN_REJECTED_ITEM_ELEMENT, body)
+
+
+def _promotion_residual_live_id(residual: PromotionResidual) -> str:
+    if type(residual) is not PromotionResidual:
+        raise TypeError("residuals entries must be exactly PromotionResidual")
+    _require_canonical_string(residual.code, "PromotionResidual.code", required=True)
+    if type(residual.blocking) is not bool:
+        raise TypeError("PromotionResidual.blocking must be exactly a bool")
+    if type(residual.open) is not bool:
+        raise TypeError("PromotionResidual.open must be exactly a bool")
+    _require_canonical_string(
+        residual.subject_id,
+        "PromotionResidual.subject_id",
+        required=False,
+    )
+    _require_canonical_string(
+        residual.detail_hash,
+        "PromotionResidual.detail_hash",
+        required=False,
+    )
+    if residual.detail_hash:
+        _require_hash(residual.detail_hash, "PromotionResidual.detail_hash")
+    return residual.recompute_id()
 
 
 # ---------------------------------------------------------------------------
@@ -598,6 +1151,17 @@ class ClosedOperationSubjectRecord:
             "resolver_binding_id": self.resolver_binding_id,
         }
 
+    def recompute_leaf_hash(self) -> str:
+        _require_ordinal(self.member_ordinal, "member_ordinal")
+        if type(self.member_leaf_hash) is not str:
+            raise TypeError("member_leaf_hash must be exactly a str")
+        _require_hash(self.member_leaf_hash, "member_leaf_hash")
+        _require_exact_normalized_string(self.candidate_claim_id, "candidate_claim_id")
+        _require_exact_normalized_string(self.candidate_id, "candidate_id")
+        _require_exact_normalized_string(self.op_id_trace, "op_id_trace")
+        _require_exact_normalized_string(self.resolver_binding_id, "resolver_binding_id")
+        return leaf_hash(_DOMAIN_CLOSED_OPERATION_SUBJECT_RECORD, self._identity_body())
+
     def to_canonical_dict(self) -> dict[str, JsonValue]:
         return {
             **self._identity_body(),
@@ -637,6 +1201,10 @@ class AcceptedAccountItem:
             "member_ordinal": self.member_ordinal,
             "subject_leaf_hash": self.subject_leaf_hash,
         }
+
+    def recompute_leaf_hash(self) -> str:
+        _validate_occurrence_header(self.member_ordinal, self.subject_leaf_hash)
+        return leaf_hash(_DOMAIN_ACCEPTED_ACCOUNT_ITEM, self._identity_body())
 
     def to_canonical_dict(self) -> dict[str, JsonValue]:
         return {
@@ -684,7 +1252,7 @@ class OccupancyProofRecord:
         object.__setattr__(
             self,
             "occupancy_proof_leaf_hash",
-            leaf_hash(_DOMAIN_OCCUPANCY_PROOF_RECORD, self._identity_body()),
+            self.recompute_leaf_hash(),
         )
 
     def _identity_body(self) -> dict[str, JsonValue]:
@@ -704,6 +1272,35 @@ class OccupancyProofRecord:
             "disposition": self.disposition.value,
             "reason_code": self.reason_code,
         }
+
+    def recompute_leaf_hash(self) -> str:
+        _require_ordinal(self.member_ordinal, "member_ordinal")
+        _validate_slot_identity(self.slot_identity, "slot_identity")
+        _validate_slot_state(self.observed_before, "observed_before")
+        if self.observed_before.identity != self.slot_identity:
+            raise ValueError("observed_before.identity must equal slot_identity")
+        if type(self.intended_action) is not OccupancyAction:
+            raise TypeError("intended_action must be exactly OccupancyAction")
+        _validate_execution_contract(self.contract)
+        if type(self.disposition) is not ProofCheckStatus:
+            raise TypeError("disposition must be exactly ProofCheckStatus")
+        _require_exact_normalized_string(self.reason_code, "reason_code")
+        if self.validated_transition is None:
+            if self.disposition is ProofCheckStatus.CLEAN:
+                raise ValueError("a clean OccupancyProofRecord requires validated_transition")
+        else:
+            _validate_occupancy_transition(self.validated_transition)
+            if self.disposition is not ProofCheckStatus.CLEAN:
+                raise ValueError("validated_transition requires a clean occupancy disposition")
+            if self.validated_transition.from_state is not self.observed_before.occupancy:
+                raise ValueError("validated_transition.from_state must equal observed occupancy")
+            if self.validated_transition.action is not self.intended_action:
+                raise ValueError("validated_transition.action must equal intended_action")
+            if self.observed_before.occupancy not in self.contract.occupancy.allowed_from:
+                raise ValueError("observed occupancy is outside the contract allowed_from set")
+            if self.validated_transition.to_state is not self.contract.occupancy.result:
+                raise ValueError("validated transition result must equal the occupancy contract result")
+        return leaf_hash(_DOMAIN_OCCUPANCY_PROOF_RECORD, self._identity_body())
 
     def to_canonical_dict(self) -> dict[str, JsonValue]:
         return {**self._identity_body(), "occupancy_proof_leaf_hash": self.occupancy_proof_leaf_hash}
@@ -762,13 +1359,30 @@ class AuthorizedNoOpDisposition:
             "occupancy_reason_code": self.occupancy_reason_code,
         }
 
+    def recompute_leaf_hash(self) -> str:
+        _validate_occurrence_header(self.member_ordinal, self.subject_leaf_hash)
+        if type(self.noop) is not NoopIdempotent:
+            raise TypeError("noop must be exactly NoopIdempotent")
+        _require_exact_normalized_string(self.noop.code, "noop.code")
+        _require_exact_normalized_string(
+            self.authorization_rule_id, "authorization_rule_id"
+        )
+        _require_exact_normalized_string(self.resolver_binding_id, "resolver_binding_id")
+        _require_exact_normalized_string(
+            self.mutation_boundary_proof_id, "mutation_boundary_proof_id"
+        )
+        _require_exact_normalized_string(
+            self.occupancy_reason_code, "occupancy_reason_code"
+        )
+        return leaf_hash(_DOMAIN_AUTHORIZED_NOOP_DISPOSITION, self._identity_body())
+
     def to_canonical_dict(self) -> dict[str, JsonValue]:
         return {**self._identity_body(), "authorized_noop_leaf_hash": self.authorized_noop_leaf_hash}
 
 
 @dataclass(frozen=True, slots=True)
 class MigrationAccountRecord:
-    """Wraps a ``MigrationEvent`` with its normalized source-witness leaf.
+    """Member-bound migration with an owned legacy-witness disposition.
 
     Needed because ``MigrationEvent.witness`` is ``object | None`` and
     therefore cannot cross the account waist as a semantic carrier (sol
@@ -779,11 +1393,19 @@ class MigrationAccountRecord:
 
     event: MigrationEvent
     source_witness_record_leaf_hash: str
+    member_ordinal: int
+    subject_leaf_hash: str
+    witness_disposition: MigrationWitnessDisposition
+    normalization_rule_id: str = ""
     migration_account_leaf_hash: str = field(init=False)
 
     def __post_init__(self) -> None:
-        if not isinstance(self.event, MigrationEvent):
-            raise TypeError("MigrationAccountRecord.event must be a MigrationEvent")
+        if type(self.event) is not MigrationEvent:
+            raise TypeError("MigrationAccountRecord.event must be exactly a MigrationEvent")
+        if self.event.witness is not None:
+            raise ValueError(
+                "MigrationEvent.witness must be normalized before the transition-account waist"
+            )
         object.__setattr__(
             self,
             "source_witness_record_leaf_hash",
@@ -791,6 +1413,26 @@ class MigrationAccountRecord:
                 self.source_witness_record_leaf_hash, "source_witness_record_leaf_hash"
             ),
         )
+        _require_ordinal(self.member_ordinal, "member_ordinal")
+        object.__setattr__(
+            self, "subject_leaf_hash", _require_hash(self.subject_leaf_hash, "subject_leaf_hash")
+        )
+        _require_enum(
+            self.witness_disposition,
+            MigrationWitnessDisposition,
+            "witness_disposition",
+        )
+        if type(self.normalization_rule_id) is not str:
+            raise TypeError("normalization_rule_id must be exactly a str")
+        rule_id = self.normalization_rule_id.strip()
+        if rule_id != self.normalization_rule_id:
+            raise ValueError("normalization_rule_id must be canonical trimmed text")
+        if self.witness_disposition is MigrationWitnessDisposition.NORMALIZED_BY_RULE:
+            if not rule_id:
+                raise ValueError("NORMALIZED_BY_RULE requires normalization_rule_id")
+        elif rule_id:
+            raise ValueError("NO_LEGACY_WITNESS must not carry normalization_rule_id")
+        object.__setattr__(self, "normalization_rule_id", rule_id)
         object.__setattr__(
             self,
             "migration_account_leaf_hash",
@@ -803,7 +1445,42 @@ class MigrationAccountRecord:
             "record": "migration_account_record",
             "event": _migration_event_dict(self.event),
             "source_witness_record_leaf_hash": self.source_witness_record_leaf_hash,
+            "member_ordinal": self.member_ordinal,
+            "subject_leaf_hash": self.subject_leaf_hash,
+            "witness_disposition": self.witness_disposition.value,
+            "normalization_rule_id": self.normalization_rule_id,
         }
+
+    def recompute_leaf_hash(self) -> str:
+        if type(self.event) is not MigrationEvent:
+            raise TypeError("MigrationAccountRecord.event must be exactly a MigrationEvent")
+        if self.event.witness is not None:
+            raise ValueError(
+                "MigrationEvent.witness must be normalized before the transition-account waist"
+            )
+        _validate_occurrence_header(self.member_ordinal, self.subject_leaf_hash)
+        if type(self.source_witness_record_leaf_hash) is not str:
+            raise TypeError("source_witness_record_leaf_hash must be exactly a str")
+        _require_hash(
+            self.source_witness_record_leaf_hash,
+            "source_witness_record_leaf_hash",
+        )
+        _require_enum(
+            self.witness_disposition,
+            MigrationWitnessDisposition,
+            "witness_disposition",
+        )
+        if type(self.normalization_rule_id) is not str:
+            raise TypeError("normalization_rule_id must be exactly a str")
+        rule_id = self.normalization_rule_id.strip()
+        if rule_id != self.normalization_rule_id:
+            raise ValueError("normalization_rule_id must be canonical trimmed text")
+        if self.witness_disposition is MigrationWitnessDisposition.NORMALIZED_BY_RULE:
+            if not rule_id:
+                raise ValueError("NORMALIZED_BY_RULE requires normalization_rule_id")
+        elif rule_id:
+            raise ValueError("NO_LEGACY_WITNESS must not carry normalization_rule_id")
+        return leaf_hash(_DOMAIN_MIGRATION_ACCOUNT_RECORD, self._identity_body())
 
     def to_canonical_dict(self) -> dict[str, JsonValue]:
         return {
@@ -812,12 +1489,474 @@ class MigrationAccountRecord:
         }
 
 
+def _require_ordinal(value: object, field_name: str) -> None:
+    if type(value) is not int:
+        raise TypeError(f"{field_name} must be exactly an int")
+    if value < 0:
+        raise ValueError(f"{field_name} must be non-negative")
+
+
+def _validate_occurrence_header(member_ordinal: object, subject_leaf_hash: object) -> None:
+    _require_ordinal(member_ordinal, "member_ordinal")
+    if type(subject_leaf_hash) is not str:
+        raise TypeError("subject_leaf_hash must be exactly a str")
+    _require_hash(subject_leaf_hash, "subject_leaf_hash")
+
+
+def _require_exact_normalized_string(value: object, field_name: str) -> str:
+    if type(value) is not str:
+        raise TypeError(f"{field_name} must be exactly a str")
+    normalized = value.strip()
+    if not normalized:
+        raise ValueError(f"{field_name} is required")
+    if normalized != value:
+        raise ValueError(f"{field_name} must be canonical trimmed text")
+    return normalized
+
+
+@dataclass(frozen=True, slots=True)
+class ResolverBindingAccountRecord:
+    """Member-occurrence envelope over a resolver binding."""
+
+    member_ordinal: int
+    subject_leaf_hash: str
+    binding: ResolverBinding
+    resolver_binding_account_leaf_hash: str = field(init=False)
+
+    def __post_init__(self) -> None:
+        _require_ordinal(self.member_ordinal, "member_ordinal")
+        object.__setattr__(
+            self, "subject_leaf_hash", _require_hash(self.subject_leaf_hash, "subject_leaf_hash")
+        )
+        if type(self.binding) is not ResolverBinding:
+            raise TypeError("binding must be exactly a ResolverBinding")
+        object.__setattr__(
+            self,
+            "resolver_binding_account_leaf_hash",
+            self.recompute_leaf_hash(),
+        )
+
+    def recompute_leaf_hash(self) -> str:
+        _validate_occurrence_header(self.member_ordinal, self.subject_leaf_hash)
+        return leaf_hash(
+            _DOMAIN_RESOLVER_BINDING_ACCOUNT_RECORD,
+            {
+                "schema": SCHEMA_EXPECTED_TRANSITION_ACCOUNT,
+                "record": "resolver_binding_account_record",
+                "member_ordinal": self.member_ordinal,
+                "subject_leaf_hash": self.subject_leaf_hash,
+                "binding_leaf_hash": _resolver_binding_leaf_hash(self.binding),
+            },
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class WriteReceiptAccountRecord:
+    """Member/global-occurrence envelope over one landed-write receipt."""
+
+    member_ordinal: int
+    receipt_ordinal: int
+    subject_leaf_hash: str
+    receipt: WriteReceipt
+    write_receipt_account_leaf_hash: str = field(init=False)
+
+    def __post_init__(self) -> None:
+        _require_ordinal(self.member_ordinal, "member_ordinal")
+        _require_ordinal(self.receipt_ordinal, "receipt_ordinal")
+        object.__setattr__(
+            self, "subject_leaf_hash", _require_hash(self.subject_leaf_hash, "subject_leaf_hash")
+        )
+        if type(self.receipt) is not WriteReceipt:
+            raise TypeError("receipt must be exactly a WriteReceipt")
+        object.__setattr__(self, "write_receipt_account_leaf_hash", self.recompute_leaf_hash())
+
+    def recompute_leaf_hash(self) -> str:
+        _validate_occurrence_header(self.member_ordinal, self.subject_leaf_hash)
+        _require_ordinal(self.receipt_ordinal, "receipt_ordinal")
+        return leaf_hash(
+            _DOMAIN_WRITE_RECEIPT_ACCOUNT_RECORD,
+            {
+                "schema": SCHEMA_EXPECTED_TRANSITION_ACCOUNT,
+                "record": "write_receipt_account_record",
+                "member_ordinal": self.member_ordinal,
+                "receipt_ordinal": self.receipt_ordinal,
+                "subject_leaf_hash": self.subject_leaf_hash,
+                "receipt_leaf_hash": _write_receipt_leaf_hash(
+                    self.receipt, self.receipt_ordinal
+                ),
+            },
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class ObservedWriteAuditAccountRecord:
+    """Member/receipt-occurrence envelope over one observed-write audit."""
+
+    member_ordinal: int
+    receipt_ordinal: int
+    subject_leaf_hash: str
+    audit: ObservedWriteAudit
+    observed_write_audit_account_leaf_hash: str = field(init=False)
+
+    def __post_init__(self) -> None:
+        _require_ordinal(self.member_ordinal, "member_ordinal")
+        _require_ordinal(self.receipt_ordinal, "receipt_ordinal")
+        object.__setattr__(
+            self, "subject_leaf_hash", _require_hash(self.subject_leaf_hash, "subject_leaf_hash")
+        )
+        if type(self.audit) is not ObservedWriteAudit:
+            raise TypeError("audit must be exactly an ObservedWriteAudit")
+        object.__setattr__(
+            self,
+            "observed_write_audit_account_leaf_hash",
+            self.recompute_leaf_hash(),
+        )
+
+    def recompute_leaf_hash(self) -> str:
+        _validate_occurrence_header(self.member_ordinal, self.subject_leaf_hash)
+        _require_ordinal(self.receipt_ordinal, "receipt_ordinal")
+        return leaf_hash(
+            _DOMAIN_OBSERVED_WRITE_AUDIT_ACCOUNT_RECORD,
+            {
+                "schema": SCHEMA_EXPECTED_TRANSITION_ACCOUNT,
+                "record": "observed_write_audit_account_record",
+                "member_ordinal": self.member_ordinal,
+                "receipt_ordinal": self.receipt_ordinal,
+                "subject_leaf_hash": self.subject_leaf_hash,
+                "audit_leaf_hash": _observed_write_audit_leaf_hash(
+                    self.audit, self.receipt_ordinal
+                ),
+            },
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class MutationBoundaryProofAccountRecord:
+    """Member-occurrence envelope over one mutation-boundary proof."""
+
+    member_ordinal: int
+    subject_leaf_hash: str
+    proof: MutationBoundaryProof
+    mutation_boundary_proof_account_leaf_hash: str = field(init=False)
+
+    def __post_init__(self) -> None:
+        _require_ordinal(self.member_ordinal, "member_ordinal")
+        object.__setattr__(
+            self, "subject_leaf_hash", _require_hash(self.subject_leaf_hash, "subject_leaf_hash")
+        )
+        if type(self.proof) is not MutationBoundaryProof:
+            raise TypeError("proof must be exactly a MutationBoundaryProof")
+        object.__setattr__(
+            self,
+            "mutation_boundary_proof_account_leaf_hash",
+            self.recompute_leaf_hash(),
+        )
+
+    def recompute_leaf_hash(self) -> str:
+        _validate_occurrence_header(self.member_ordinal, self.subject_leaf_hash)
+        return leaf_hash(
+            _DOMAIN_MUTATION_BOUNDARY_PROOF_ACCOUNT_RECORD,
+            {
+                "schema": SCHEMA_EXPECTED_TRANSITION_ACCOUNT,
+                "record": "mutation_boundary_proof_account_record",
+                "member_ordinal": self.member_ordinal,
+                "subject_leaf_hash": self.subject_leaf_hash,
+                "proof_leaf_hash": _mutation_boundary_proof_leaf_hash(self.proof),
+            },
+        )
+
+
+def _validated_candidate_claim(claim: CandidateClaim, field_name: str) -> CandidateClaim:
+    if type(claim) is not CandidateClaim:
+        raise TypeError(f"{field_name} must be exactly CandidateClaim")
+    for hash_field in (
+        "source_witness_set_id",
+        "candidate_set_hash",
+        "payload_materiality_commitment",
+        "extent_commitment",
+    ):
+        value = getattr(claim, hash_field)
+        _require_canonical_string(value, f"{field_name}.{hash_field}", required=True)
+        _require_hash(value, f"{field_name}.{hash_field}")
+    for string_field in (
+        "candidate_id",
+        "action_family",
+        "branch_id",
+        "authority_regime",
+        "jurisdiction",
+        "parser_lineage_id",
+        "elaborator_lineage_id",
+        "lowerer_lineage_id",
+    ):
+        _require_canonical_string(
+            getattr(claim, string_field),
+            f"{field_name}.{string_field}",
+            required=True,
+        )
+    if type(claim.target_address) is not tuple or not claim.target_address:
+        raise TypeError(f"{field_name}.target_address must be a non-empty exact tuple")
+    for index, pair in enumerate(claim.target_address):
+        if type(pair) is not tuple or len(pair) != 2:
+            raise TypeError(f"{field_name}.target_address[{index}] must be exactly a pair")
+        _require_canonical_string(
+            pair[0],
+            f"{field_name}.target_address[{index}].kind",
+            required=True,
+        )
+        _require_canonical_string(
+            pair[1],
+            f"{field_name}.target_address[{index}].label",
+            required=True,
+        )
+    if type(claim.payload_materiality_kind) is not PayloadMaterialityKind:
+        raise TypeError(f"{field_name}.payload_materiality_kind must be exact PayloadMaterialityKind")
+    scope = claim.effective_time_scope
+    if type(scope) is not EffectiveTimeScope:
+        raise TypeError(f"{field_name}.effective_time_scope must be exactly EffectiveTimeScope")
+    _require_canonical_string(scope.valid_from, f"{field_name}.valid_from", required=True)
+    _require_canonical_string(scope.valid_to, f"{field_name}.valid_to", required=False)
+    _require_canonical_string(scope.recorded_at, f"{field_name}.recorded_at", required=False)
+    rebuilt_scope = EffectiveTimeScope(
+        valid_from=scope.valid_from,
+        valid_to=scope.valid_to,
+        recorded_at=scope.recorded_at,
+    )
+    set_fields = (
+        "target_region",
+        "expected_migration_paths",
+        "expected_recovery_paths",
+        "expected_editorial_projection_paths",
+        "forbidden_shortcuts",
+    )
+    for set_field in set_fields:
+        values = getattr(claim, set_field)
+        _validate_string_tuple(values, f"{field_name}.{set_field}")
+        if values != tuple(sorted(values)):
+            raise ValueError(f"{field_name}.{set_field} must be canonically sorted")
+    if not claim.target_region:
+        raise ValueError(f"{field_name}.target_region must not be empty")
+    _validate_string_tuple(claim.residual_ids, f"{field_name}.residual_ids")
+    if claim.residual_ids != tuple(sorted(claim.residual_ids)):
+        raise ValueError(f"{field_name}.residual_ids must be canonically sorted")
+    for index, residual_id in enumerate(claim.residual_ids):
+        _require_hash(residual_id, f"{field_name}.residual_ids[{index}]")
+    return CandidateClaim(
+        source_witness_set_id=claim.source_witness_set_id,
+        candidate_set_hash=claim.candidate_set_hash,
+        candidate_id=claim.candidate_id,
+        action_family=claim.action_family,
+        target_address=claim.target_address,
+        target_region=claim.target_region,
+        payload_materiality_kind=claim.payload_materiality_kind,
+        payload_materiality_commitment=claim.payload_materiality_commitment,
+        effective_time_scope=rebuilt_scope,
+        extent_commitment=claim.extent_commitment,
+        branch_id=claim.branch_id,
+        authority_regime=claim.authority_regime,
+        jurisdiction=claim.jurisdiction,
+        parser_lineage_id=claim.parser_lineage_id,
+        elaborator_lineage_id=claim.elaborator_lineage_id,
+        lowerer_lineage_id=claim.lowerer_lineage_id,
+        expected_migration_paths=claim.expected_migration_paths,
+        expected_recovery_paths=claim.expected_recovery_paths,
+        expected_editorial_projection_paths=claim.expected_editorial_projection_paths,
+        residual_ids=claim.residual_ids,
+        forbidden_shortcuts=claim.forbidden_shortcuts,
+    )
+
+
+def _validated_execution_subject_root(subject: ExecutionSubjectDescriptor) -> str:
+    if type(subject) is not ExecutionSubjectDescriptor:
+        raise TypeError("execution_subject must be exactly ExecutionSubjectDescriptor")
+    if type(subject.kind) is not SubjectKind:
+        raise TypeError("ExecutionSubjectDescriptor.kind must be exactly SubjectKind")
+    if type(subject.members) is not tuple:
+        raise TypeError("ExecutionSubjectDescriptor.members must be exactly a tuple")
+    rebuilt_members: list[ExecutionSubjectMember] = []
+    for index, member in enumerate(subject.members):
+        if type(member) is not ExecutionSubjectMember:
+            raise TypeError(
+                f"ExecutionSubjectDescriptor.members[{index}] must be exactly ExecutionSubjectMember"
+            )
+        _require_ordinal(member.member_ordinal, f"ExecutionSubjectMember[{index}].member_ordinal")
+        rebuilt_claim = _validated_candidate_claim(
+            member.candidate_claim,
+            f"ExecutionSubjectMember[{index}].candidate_claim",
+        )
+        _require_canonical_string(
+            member.resolver_binding_id,
+            f"ExecutionSubjectMember[{index}].resolver_binding_id",
+            required=True,
+        )
+        _require_exact_string(
+            member._closed_operation_canonical,
+            f"ExecutionSubjectMember[{index}]._closed_operation_canonical",
+            required=True,
+        )
+        rebuilt = ExecutionSubjectMember(
+            member_ordinal=member.member_ordinal,
+            candidate_claim=rebuilt_claim,
+            resolver_binding_id=member.resolver_binding_id,
+            closed_executable_operation=member._parsed_operation(),
+        )
+        rebuilt_members.append(rebuilt)
+    if subject.atomic_group_id is not None:
+        _require_canonical_string(
+            subject.atomic_group_id,
+            "ExecutionSubjectDescriptor.atomic_group_id",
+            required=True,
+        )
+    rebuilt_subject = ExecutionSubjectDescriptor(
+        kind=subject.kind,
+        members=tuple(rebuilt_members),
+        atomic_group_id=subject.atomic_group_id,
+    )
+    return rebuilt_subject.recompute_root()
+
+
+def _validated_dependency_head(head: DependencyHead, field_name: str) -> DependencyHead:
+    if type(head) is not DependencyHead:
+        raise TypeError(f"{field_name} must be exactly DependencyHead")
+    _require_canonical_string(head.dependency_id, f"{field_name}.dependency_id", required=True)
+    _require_canonical_string(head.head_hash, f"{field_name}.head_hash", required=True)
+    _require_hash(head.head_hash, f"{field_name}.head_hash")
+    if type(head.dependency_status) is not DependencyStatus:
+        raise TypeError(f"{field_name}.dependency_status must be exactly DependencyStatus")
+    _require_canonical_string(
+        head.superseded_by_head,
+        f"{field_name}.superseded_by_head",
+        required=False,
+    )
+    if head.superseded_by_head:
+        _require_hash(head.superseded_by_head, f"{field_name}.superseded_by_head")
+    return DependencyHead(
+        dependency_id=head.dependency_id,
+        head_hash=head.head_hash,
+        dependency_status=head.dependency_status,
+        superseded_by_head=head.superseded_by_head,
+    )
+
+
+def _validated_transition_context_root(context: TransitionContextDescriptor) -> str:
+    if type(context) is not TransitionContextDescriptor:
+        raise TypeError("transition_context must be exactly TransitionContextDescriptor")
+    checkpoint = context.checkpoint
+    if type(checkpoint) is not PinnedCheckpoint:
+        raise TypeError("TransitionContextDescriptor.checkpoint must be exactly PinnedCheckpoint")
+    _require_canonical_string(checkpoint.work_id, "PinnedCheckpoint.work_id", required=True)
+    _require_canonical_string(checkpoint.as_of, "PinnedCheckpoint.as_of", required=True)
+    _require_canonical_string(
+        checkpoint.before_state_root,
+        "PinnedCheckpoint.before_state_root",
+        required=True,
+    )
+    _require_hash(checkpoint.before_state_root, "PinnedCheckpoint.before_state_root")
+    if type(checkpoint.node_count) is not int:
+        raise TypeError("PinnedCheckpoint.node_count must be exactly an int")
+    if checkpoint.node_count < 0:
+        raise ValueError("PinnedCheckpoint.node_count must be non-negative")
+    rebuilt_checkpoint = PinnedCheckpoint(
+        work_id=checkpoint.work_id,
+        as_of=checkpoint.as_of,
+        before_state_root=checkpoint.before_state_root,
+        node_count=checkpoint.node_count,
+    )
+    profile = context.temporal_selection_profile
+    if type(profile) is not SelectionProfile:
+        raise TypeError(
+            "TransitionContextDescriptor.temporal_selection_profile must be exactly SelectionProfile"
+        )
+    profile_fields = (
+        "profile_id",
+        "effect_date_axis",
+        "account_axis",
+        "branch_axis",
+        "scope_policy",
+        "contingency_policy",
+        "retroactivity_policy",
+        "ultra_activity_policy",
+    )
+    for field_name in profile_fields:
+        _require_canonical_string(
+            getattr(profile, field_name),
+            f"SelectionProfile.{field_name}",
+            required=True,
+        )
+    _require_exact_string(profile.description, "SelectionProfile.description", required=False)
+    rebuilt_profile = SelectionProfile(
+        profile_id=profile.profile_id,
+        effect_date_axis=profile.effect_date_axis,
+        account_axis=profile.account_axis,
+        branch_axis=profile.branch_axis,
+        scope_policy=profile.scope_policy,
+        contingency_policy=profile.contingency_policy,
+        retroactivity_policy=profile.retroactivity_policy,
+        ultra_activity_policy=profile.ultra_activity_policy,
+        description=profile.description,
+    )
+    for field_name in (
+        "deterministic_runner_id",
+        "apply_code_id",
+        "policy_id",
+        "profile_id",
+        "checker_id",
+    ):
+        _require_canonical_string(
+            getattr(context, field_name),
+            f"TransitionContextDescriptor.{field_name}",
+            required=True,
+        )
+    _require_canonical_string(
+        context.policy_profile_fingerprint,
+        "TransitionContextDescriptor.policy_profile_fingerprint",
+        required=True,
+    )
+    _require_hash(
+        context.policy_profile_fingerprint,
+        "TransitionContextDescriptor.policy_profile_fingerprint",
+    )
+    _validate_string_tuple(context.schema_ids, "TransitionContextDescriptor.schema_ids")
+    if not context.schema_ids:
+        raise ValueError("TransitionContextDescriptor.schema_ids must not be empty")
+    if context.schema_ids != tuple(sorted(context.schema_ids)):
+        raise ValueError("TransitionContextDescriptor.schema_ids must be canonically sorted")
+    rebuilt_heads: dict[str, tuple[DependencyHead, ...]] = {}
+    for field_name, heads in (
+        ("dependency_heads", context.dependency_heads),
+        ("revocation_heads", context.revocation_heads),
+    ):
+        if type(heads) is not tuple:
+            raise TypeError(f"TransitionContextDescriptor.{field_name} must be exactly a tuple")
+        rebuilt = tuple(
+            _validated_dependency_head(head, f"TransitionContextDescriptor.{field_name}[{index}]")
+            for index, head in enumerate(heads)
+        )
+        if rebuilt != tuple(sorted(rebuilt, key=lambda item: item.dependency_id)):
+            raise ValueError(f"TransitionContextDescriptor.{field_name} must be canonically sorted")
+        rebuilt_heads[field_name] = rebuilt
+    rebuilt_context = TransitionContextDescriptor(
+        checkpoint=rebuilt_checkpoint,
+        deterministic_runner_id=context.deterministic_runner_id,
+        apply_code_id=context.apply_code_id,
+        schema_ids=context.schema_ids,
+        policy_id=context.policy_id,
+        profile_id=context.profile_id,
+        policy_profile_fingerprint=context.policy_profile_fingerprint,
+        checker_id=context.checker_id,
+        temporal_selection_profile=rebuilt_profile,
+        dependency_heads=rebuilt_heads["dependency_heads"],
+        revocation_heads=rebuilt_heads["revocation_heads"],
+    )
+    return rebuilt_context.recompute_root()
+
+
 def _typed_tuple(values: Sequence[object], expected_type: type, field_name: str) -> tuple:
-    materialized = tuple(values)
-    for index, value in enumerate(materialized):
-        if not isinstance(value, expected_type):
-            raise TypeError(f"{field_name}[{index}] must be {expected_type.__name__}")
-    return materialized
+    if type(values) is not tuple:
+        raise TypeError(f"{field_name} must be exactly a tuple")
+    for index, value in enumerate(values):
+        if type(value) is not expected_type:
+            raise TypeError(f"{field_name}[{index}] must be exactly {expected_type.__name__}")
+    return values
 
 
 # ---------------------------------------------------------------------------
@@ -843,10 +1982,10 @@ class UnvalidatedTransitionAccountDraft:
     before_state_root: str
     after_state_root: str
     closed_operation_subjects: tuple[ClosedOperationSubjectRecord, ...]
-    resolver_bindings: tuple[ResolverBinding, ...]
-    write_receipts: tuple[WriteReceipt, ...]
-    observed_write_audits: tuple[ObservedWriteAudit, ...]
-    mutation_boundary_proofs: tuple[MutationBoundaryProof, ...]
+    resolver_bindings: tuple[ResolverBindingAccountRecord, ...]
+    write_receipts: tuple[WriteReceiptAccountRecord, ...]
+    observed_write_audits: tuple[ObservedWriteAuditAccountRecord, ...]
+    mutation_boundary_proofs: tuple[MutationBoundaryProofAccountRecord, ...]
     occupancy_proofs: tuple[OccupancyProofRecord, ...]
     migrations: tuple[MigrationAccountRecord, ...]
     findings: tuple[Finding, ...]
@@ -886,25 +2025,37 @@ class UnvalidatedTransitionAccountDraft:
         object.__setattr__(
             self,
             "resolver_bindings",
-            _typed_tuple(self.resolver_bindings, ResolverBinding, "resolver_bindings"),
+            _typed_tuple(
+                self.resolver_bindings,
+                ResolverBindingAccountRecord,
+                "resolver_bindings",
+            ),
         )
         object.__setattr__(
             self,
             "write_receipts",
-            _typed_tuple(self.write_receipts, WriteReceipt, "write_receipts"),
+            _typed_tuple(
+                self.write_receipts,
+                WriteReceiptAccountRecord,
+                "write_receipts",
+            ),
         )
         object.__setattr__(
             self,
             "observed_write_audits",
             _typed_tuple(
-                self.observed_write_audits, ObservedWriteAudit, "observed_write_audits"
+                self.observed_write_audits,
+                ObservedWriteAuditAccountRecord,
+                "observed_write_audits",
             ),
         )
         object.__setattr__(
             self,
             "mutation_boundary_proofs",
             _typed_tuple(
-                self.mutation_boundary_proofs, MutationBoundaryProof, "mutation_boundary_proofs"
+                self.mutation_boundary_proofs,
+                MutationBoundaryProofAccountRecord,
+                "mutation_boundary_proofs",
             ),
         )
         object.__setattr__(
@@ -939,6 +2090,52 @@ class UnvalidatedTransitionAccountDraft:
         object.__setattr__(self, "expected_transition_account_root", self._compute_root())
 
     def _leaves(self) -> dict[str, str]:
+        execution_subject_root = _validated_execution_subject_root(self.execution_subject)
+        transition_context_root = _validated_transition_context_root(self.transition_context)
+        if type(self.before_state_root) is not str:
+            raise TypeError("before_state_root must be exactly a str")
+        if type(self.after_state_root) is not str:
+            raise TypeError("after_state_root must be exactly a str")
+        _require_hash(self.before_state_root, "before_state_root")
+        _require_hash(self.after_state_root, "after_state_root")
+        _typed_tuple(
+            self.closed_operation_subjects,
+            ClosedOperationSubjectRecord,
+            "closed_operation_subjects",
+        )
+        _typed_tuple(
+            self.resolver_bindings,
+            ResolverBindingAccountRecord,
+            "resolver_bindings",
+        )
+        _typed_tuple(
+            self.write_receipts,
+            WriteReceiptAccountRecord,
+            "write_receipts",
+        )
+        _typed_tuple(
+            self.observed_write_audits,
+            ObservedWriteAuditAccountRecord,
+            "observed_write_audits",
+        )
+        _typed_tuple(
+            self.mutation_boundary_proofs,
+            MutationBoundaryProofAccountRecord,
+            "mutation_boundary_proofs",
+        )
+        _typed_tuple(self.occupancy_proofs, OccupancyProofRecord, "occupancy_proofs")
+        _typed_tuple(self.migrations, MigrationAccountRecord, "migrations")
+        _typed_tuple(self.findings, Finding, "findings")
+        _typed_tuple(self.accepted_items, AcceptedAccountItem, "accepted_items")
+        _typed_tuple(self.rejected_items, RejectedItem, "rejected_items")
+        _typed_tuple(self.residuals, PromotionResidual, "residuals")
+        if type(self.coverage) is not CoverageCertificate:
+            raise TypeError("coverage must be exactly CoverageCertificate")
+        _typed_tuple(
+            self.authorized_noops,
+            AuthorizedNoOpDisposition,
+            "authorized_noops",
+        )
         before_state_leaf = leaf_hash(
             _DOMAIN_TRANSITION_ACCOUNT_BEFORE_STATE,
             {
@@ -957,37 +2154,31 @@ class UnvalidatedTransitionAccountDraft:
         )
         closed_operation_subject_root = seq_root(
             _DOMAIN_CLOSED_OPERATION_SUBJECT_SEQ,
-            [record.closed_operation_subject_leaf_hash for record in self.closed_operation_subjects],
+            [record.recompute_leaf_hash() for record in self.closed_operation_subjects],
         )
         resolver_binding_root = seq_root(
             _DOMAIN_RESOLVER_BINDING_SEQ,
-            [_resolver_binding_leaf_hash(binding) for binding in self.resolver_bindings],
+            [record.recompute_leaf_hash() for record in self.resolver_bindings],
         )
         write_receipt_root = seq_root(
             _DOMAIN_WRITE_RECEIPT_SEQ,
-            [
-                _write_receipt_leaf_hash(receipt, ordinal)
-                for ordinal, receipt in enumerate(self.write_receipts)
-            ],
+            [record.recompute_leaf_hash() for record in self.write_receipts],
         )
         observed_write_audit_root = seq_root(
             _DOMAIN_OBSERVED_WRITE_AUDIT_SEQ,
-            [
-                _observed_write_audit_leaf_hash(audit, ordinal)
-                for ordinal, audit in enumerate(self.observed_write_audits)
-            ],
+            [record.recompute_leaf_hash() for record in self.observed_write_audits],
         )
         mutation_boundary_proof_root = seq_root(
             _DOMAIN_MUTATION_BOUNDARY_PROOF_SEQ,
-            [_mutation_boundary_proof_leaf_hash(proof) for proof in self.mutation_boundary_proofs],
+            [record.recompute_leaf_hash() for record in self.mutation_boundary_proofs],
         )
         occupancy_proof_root = seq_root(
             _DOMAIN_OCCUPANCY_PROOF_SEQ,
-            [record.occupancy_proof_leaf_hash for record in self.occupancy_proofs],
+            [record.recompute_leaf_hash() for record in self.occupancy_proofs],
         )
         migration_lineage_event_root = seq_root(
             _DOMAIN_MIGRATION_LINEAGE_EVENT_SEQ,
-            [record.migration_account_leaf_hash for record in self.migrations],
+            [record.recompute_leaf_hash() for record in self.migrations],
         )
         finding_root = set_root(
             _DOMAIN_FINDING_SET,
@@ -995,7 +2186,7 @@ class UnvalidatedTransitionAccountDraft:
         )
         accepted_item_root = seq_root(
             _DOMAIN_ACCEPTED_ITEM_SEQ,
-            [record.accepted_account_item_leaf_hash for record in self.accepted_items],
+            [record.recompute_leaf_hash() for record in self.accepted_items],
         )
         rejected_item_root = set_root(
             _DOMAIN_REJECTED_ITEM_SET,
@@ -1003,12 +2194,12 @@ class UnvalidatedTransitionAccountDraft:
         )
         residual_item_root = set_root(
             _DOMAIN_RESIDUAL_ITEM_SET,
-            [residual.recompute_id() for residual in self.residuals],
+            [_promotion_residual_live_id(residual) for residual in self.residuals],
         )
         coverage_leaf = _coverage_certificate_leaf_hash(self.coverage)
         authorized_noop_disposition_root = seq_root(
             _DOMAIN_AUTHORIZED_NOOP_DISPOSITION_SEQ,
-            [record.authorized_noop_leaf_hash for record in self.authorized_noops],
+            [record.recompute_leaf_hash() for record in self.authorized_noops],
         )
 
         meta_leaf = leaf_hash(
@@ -1017,8 +2208,8 @@ class UnvalidatedTransitionAccountDraft:
                 "schema": SCHEMA_EXPECTED_TRANSITION_ACCOUNT,
                 "record": _META_KEY,
                 "leaf_vocabulary": [kind.value for kind in TransitionAccountLeafKind],
-                "execution_subject_root": self.execution_subject.recompute_root(),
-                "transition_context_root": self.transition_context.recompute_root(),
+                "execution_subject_root": execution_subject_root,
+                "transition_context_root": transition_context_root,
             },
         )
 
@@ -1058,7 +2249,11 @@ class UnvalidatedTransitionAccountDraft:
         return self._compute_root()
 
     def to_canonical_dict(self) -> dict[str, JsonValue]:
-        return {**self._leaves(), "expected_transition_account_root": self.expected_transition_account_root}
+        leaves = self._leaves()
+        return {
+            **leaves,
+            "expected_transition_account_root": map_root(_DOMAIN_TRANSITION_ACCOUNT, leaves),
+        }
 
 
 def build_transition_account_draft(
@@ -1068,10 +2263,10 @@ def build_transition_account_draft(
     before_state_root: str,
     after_state_root: str,
     closed_operation_subjects: Sequence[ClosedOperationSubjectRecord] = (),
-    resolver_bindings: Sequence[ResolverBinding] = (),
-    write_receipts: Sequence[WriteReceipt] = (),
-    observed_write_audits: Sequence[ObservedWriteAudit] = (),
-    mutation_boundary_proofs: Sequence[MutationBoundaryProof] = (),
+    resolver_bindings: Sequence[ResolverBindingAccountRecord] = (),
+    write_receipts: Sequence[WriteReceiptAccountRecord] = (),
+    observed_write_audits: Sequence[ObservedWriteAuditAccountRecord] = (),
+    mutation_boundary_proofs: Sequence[MutationBoundaryProofAccountRecord] = (),
     occupancy_proofs: Sequence[OccupancyProofRecord] = (),
     migrations: Sequence[MigrationAccountRecord] = (),
     findings: Sequence[Finding] = (),
@@ -1127,11 +2322,16 @@ __all__ = [
     "SCHEMA_EXPECTED_TRANSITION_ACCOUNT",
     "TransitionAccountLeafKind",
     "DeferredCrossCategoryInvariant",
+    "MigrationWitnessDisposition",
     "ClosedOperationSubjectRecord",
     "AcceptedAccountItem",
     "OccupancyProofRecord",
     "AuthorizedNoOpDisposition",
     "MigrationAccountRecord",
+    "ResolverBindingAccountRecord",
+    "WriteReceiptAccountRecord",
+    "ObservedWriteAuditAccountRecord",
+    "MutationBoundaryProofAccountRecord",
     "UnvalidatedTransitionAccountDraft",
     "build_transition_account_draft",
 ]

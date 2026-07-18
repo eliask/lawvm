@@ -19,6 +19,7 @@ import pytest
 from lawvm.core.promotion_chain_carriers import transition_account as transition_account_module
 from lawvm.core.canonical_intent import ExecutionContract, OccupancyPolicy
 from lawvm.core.filter_result import RejectedItem
+from lawvm.core.mutation_boundary_proof import MutationBoundaryProof
 from lawvm.core.observed_write_audit import ObservedWriteAudit
 from lawvm.core.occupancy import (
     OccupancyAction,
@@ -28,8 +29,8 @@ from lawvm.core.occupancy import (
     SlotState,
 )
 from lawvm.core.phase_result import Finding
-from lawvm.core.provenance import MigrationEvent
-from lawvm.core.resolver_binding import ResolverBinding
+from lawvm.core.provenance import MigrationEvent, SourceAnchor
+from lawvm.core.resolver_binding import ResolverBinding, binding_id_for
 from lawvm.core.stage_result import CoverageCertificate
 from lawvm.core.totalization import NoopIdempotent
 from lawvm.core.write_receipt import WriteReceipt
@@ -60,10 +61,15 @@ from lawvm.core.promotion_chain_carriers.transition_account import (
     AuthorizedNoOpDisposition,
     ClosedOperationSubjectRecord,
     DeferredCrossCategoryInvariant,
-    UnvalidatedTransitionAccountDraft,
     MigrationAccountRecord,
+    MigrationWitnessDisposition,
+    MutationBoundaryProofAccountRecord,
+    ObservedWriteAuditAccountRecord,
     OccupancyProofRecord,
+    ResolverBindingAccountRecord,
     TransitionAccountLeafKind,
+    UnvalidatedTransitionAccountDraft,
+    WriteReceiptAccountRecord,
     build_transition_account_draft,
 )
 from lawvm.substrate.selection import SelectionProfile
@@ -213,6 +219,65 @@ def _closed_operation_subject_record(member: ExecutionSubjectMember, claim: Cand
     )
 
 
+def _resolver_binding() -> ResolverBinding:
+    target = (("section", "1"),)
+    return ResolverBinding(
+        binding_id=binding_id_for(
+            op_label="1 §",
+            target_text="1 §",
+            rung_id="scoped_find",
+            target_path=target,
+        ),
+        op_label="1 §",
+        target_text="1 §",
+        target_path=target,
+        binding_status="resolved",
+        policy_id="fi.default.v1",
+        rung_id="scoped_find",
+    )
+
+
+def _receipt() -> WriteReceipt:
+    return WriteReceipt(
+        op_id="op:fi:1",
+        helper="apply_resolved_op",
+        action="replace",
+        bound_target_path=(("section", "1"),),
+        landed_primary_path=(("section", "1"),),
+    )
+
+
+def _audit() -> ObservedWriteAudit:
+    path = (("section", "1"),)
+    return ObservedWriteAudit(
+        op_id="op:fi:1",
+        observed_changed_paths=(path,),
+        receipt_declared_paths=(path,),
+        undeclared_paths=(),
+        unobserved_declared_paths=(),
+        audit_status="clean",
+    )
+
+
+def _boundary_proof() -> MutationBoundaryProof:
+    path = (("section", "1"),)
+    return MutationBoundaryProof(
+        proof_id="proof:fi:1",
+        jurisdiction="fi",
+        materialization_surface="irnode",
+        operation_id="op:fi:1",
+        owner_phase="replay",
+        rule_id="mutation_boundary_v1",
+        boundary_proof_status="proved",
+        selected_target_paths=(path,),
+        allowed_mutation_regions=(path,),
+        changed_paths=(path,),
+        covered_changed_paths=(path,),
+        safe_default="block",
+        forbidden_shortcuts=("mutation_boundary_proof_as_replay_authorization",),
+    )
+
+
 def _account(**overrides) -> UnvalidatedTransitionAccountDraft:
     defaults: dict = dict(
         execution_subject=_subject(),
@@ -325,6 +390,22 @@ def test_typed_inputs_only_rejects_wrong_type() -> None:
         _account(coverage="not-a-coverage-certificate")
 
 
+@pytest.mark.parametrize(
+    ("field_name", "raw_carrier"),
+    [
+        ("resolver_bindings", _resolver_binding()),
+        ("write_receipts", _receipt()),
+        ("observed_write_audits", _audit()),
+        ("mutation_boundary_proofs", _boundary_proof()),
+    ],
+)
+def test_draft_production_path_requires_occurrence_envelopes(
+    field_name: str, raw_carrier: object
+) -> None:
+    with pytest.raises(TypeError, match="must be exactly"):
+        _account(**{field_name: (raw_carrier,)})
+
+
 # ---------------------------------------------------------- nested record leaf hashes
 
 
@@ -387,7 +468,11 @@ def test_occupancy_proof_record_leaf_hash_deterministic_and_tamper_evident() -> 
     assert a.occupancy_proof_leaf_hash == b.occupancy_proof_leaf_hash
     tampered = _occupancy_proof_record(reason_code="other_reason")
     assert tampered.occupancy_proof_leaf_hash != a.occupancy_proof_leaf_hash
-    no_transition = _occupancy_proof_record(validated_transition=None)
+    no_transition = _occupancy_proof_record(
+        validated_transition=None,
+        disposition=ProofCheckStatus.UNRESOLVED,
+        reason_code="occupancy_unresolved",
+    )
     assert no_transition.occupancy_proof_leaf_hash != a.occupancy_proof_leaf_hash
 
 
@@ -427,7 +512,13 @@ def _migration_account_record(**overrides) -> MigrationAccountRecord:
         effective="2020-01-01",
         source_statute="1234/2020",
     )
-    defaults: dict = dict(event=event, source_witness_record_leaf_hash=_MEMBER_LEAF)
+    defaults: dict = dict(
+        event=event,
+        source_witness_record_leaf_hash=_MEMBER_LEAF,
+        member_ordinal=0,
+        subject_leaf_hash=_MEMBER_LEAF,
+        witness_disposition=MigrationWitnessDisposition.NO_LEGACY_WITNESS,
+    )
     defaults.update(overrides)
     return MigrationAccountRecord(**defaults)
 
@@ -438,11 +529,548 @@ def test_migration_account_record_leaf_hash_deterministic_and_tamper_evident() -
     assert a.migration_account_leaf_hash == b.migration_account_leaf_hash
     tampered = _migration_account_record(source_witness_record_leaf_hash=_ROOT_B)
     assert tampered.migration_account_leaf_hash != a.migration_account_leaf_hash
+    normalized = _migration_account_record(
+        witness_disposition=MigrationWitnessDisposition.NORMALIZED_BY_RULE,
+        normalization_rule_id="migration_witness_to_source_leaf_v1",
+    )
+    assert normalized.migration_account_leaf_hash != a.migration_account_leaf_hash
 
 
 def test_migration_account_record_rejects_non_migration_event() -> None:
     with pytest.raises(TypeError):
-        MigrationAccountRecord(event="not-an-event", source_witness_record_leaf_hash=_MEMBER_LEAF)  # ty: ignore[invalid-argument-type]
+        _migration_account_record(event="not-an-event")
+
+
+def test_migration_account_requires_owned_legacy_witness_disposition() -> None:
+    with pytest.raises(ValueError, match="normalization_rule_id"):
+        _migration_account_record(
+            witness_disposition=MigrationWitnessDisposition.NORMALIZED_BY_RULE
+        )
+    with pytest.raises(ValueError, match="must not carry"):
+        _migration_account_record(normalization_rule_id="unexpected_rule")
+    event = MigrationEvent(
+        event_id="mig:dynamic",
+        kind="move",
+        from_address=LegalAddress(path=(("section", "1"),)),
+        to_address=LegalAddress(path=(("section", "2"),)),
+        witness=object(),
+    )
+    with pytest.raises(ValueError, match="must be normalized"):
+        _migration_account_record(event=event)
+
+
+def test_member_occurrence_envelopes_bind_member_and_receipt_ordinals() -> None:
+    resolver = ResolverBindingAccountRecord(
+        member_ordinal=0,
+        subject_leaf_hash=_MEMBER_LEAF,
+        binding=_resolver_binding(),
+    )
+    other_member = ResolverBindingAccountRecord(
+        member_ordinal=1,
+        subject_leaf_hash=_MEMBER_LEAF,
+        binding=_resolver_binding(),
+    )
+    assert resolver.recompute_leaf_hash() != other_member.recompute_leaf_hash()
+
+    receipt = WriteReceiptAccountRecord(
+        member_ordinal=0,
+        receipt_ordinal=0,
+        subject_leaf_hash=_MEMBER_LEAF,
+        receipt=_receipt(),
+    )
+    other_receipt = WriteReceiptAccountRecord(
+        member_ordinal=0,
+        receipt_ordinal=1,
+        subject_leaf_hash=_MEMBER_LEAF,
+        receipt=_receipt(),
+    )
+    assert receipt.recompute_leaf_hash() != other_receipt.recompute_leaf_hash()
+
+    audit = ObservedWriteAuditAccountRecord(
+        member_ordinal=0,
+        receipt_ordinal=0,
+        subject_leaf_hash=_MEMBER_LEAF,
+        audit=_audit(),
+    )
+    proof = MutationBoundaryProofAccountRecord(
+        member_ordinal=0,
+        subject_leaf_hash=_MEMBER_LEAF,
+        proof=_boundary_proof(),
+    )
+    account = _account(
+        resolver_bindings=(resolver,),
+        write_receipts=(receipt,),
+        observed_write_audits=(audit,),
+        mutation_boundary_proofs=(proof,),
+    )
+    assert account.expected_transition_account_root != _account().expected_transition_account_root
+
+
+def test_draft_recomputes_every_nested_leaf_instead_of_trusting_cached_hash() -> None:
+    member = _subject().members[0]
+    subject = _closed_operation_subject_record(member, member.candidate_claim)
+    rejected_subject = _closed_operation_subject_record(member, member.candidate_claim)
+    cases = [
+        (
+            "closed_operation_subjects",
+            subject,
+            subject,
+            "closed_operation_subject_leaf_hash",
+        ),
+        (
+            "resolver_bindings",
+            ResolverBindingAccountRecord(0, _MEMBER_LEAF, _resolver_binding()),
+            None,
+            "resolver_binding_account_leaf_hash",
+        ),
+        (
+            "write_receipts",
+            WriteReceiptAccountRecord(0, 0, _MEMBER_LEAF, _receipt()),
+            None,
+            "write_receipt_account_leaf_hash",
+        ),
+        (
+            "observed_write_audits",
+            ObservedWriteAuditAccountRecord(0, 0, _MEMBER_LEAF, _audit()),
+            None,
+            "observed_write_audit_account_leaf_hash",
+        ),
+        (
+            "mutation_boundary_proofs",
+            MutationBoundaryProofAccountRecord(0, _MEMBER_LEAF, _boundary_proof()),
+            None,
+            "mutation_boundary_proof_account_leaf_hash",
+        ),
+        (
+            "occupancy_proofs",
+            _occupancy_proof_record(),
+            None,
+            "occupancy_proof_leaf_hash",
+        ),
+        (
+            "migrations",
+            _migration_account_record(),
+            None,
+            "migration_account_leaf_hash",
+        ),
+        (
+            "accepted_items",
+            AcceptedAccountItem(0, _MEMBER_LEAF),
+            None,
+            "accepted_account_item_leaf_hash",
+        ),
+        (
+            "rejected_items",
+            RejectedItem(item=rejected_subject, reason="rejected"),
+            rejected_subject,
+            "closed_operation_subject_leaf_hash",
+        ),
+        (
+            "authorized_noops",
+            _authorized_noop(),
+            None,
+            "authorized_noop_leaf_hash",
+        ),
+    ]
+    for field_name, value, nested_target, cached_field in cases:
+        expected = _account(**{field_name: (value,)}).expected_transition_account_root
+        cache_owner = nested_target if nested_target is not None else value
+        object.__setattr__(cache_owner, cached_field, _ROOT_B)
+        cached_only = _account(**{field_name: (value,)}).expected_transition_account_root
+        assert cached_only == expected, field_name
+        semantic_owner = nested_target if nested_target is not None else value
+        object.__setattr__(semantic_owner, "member_ordinal", 1)
+        changed = _account(**{field_name: (value,)}).expected_transition_account_root
+        assert changed != expected, field_name
+
+
+def test_occurrence_ordinals_reject_bool_and_int_subclasses() -> None:
+    class LyingInt(int):
+        pass
+
+    for value in (True, LyingInt(0)):
+        with pytest.raises(TypeError, match="exactly an int"):
+            WriteReceiptAccountRecord(
+                member_ordinal=value,
+                receipt_ordinal=0,
+                subject_leaf_hash=_MEMBER_LEAF,
+                receipt=_receipt(),
+            )
+
+
+def test_receipt_occurrence_rejects_dynamic_source_anchor_shape() -> None:
+    receipt = WriteReceipt(
+        op_id="op:fi:1",
+        helper="apply_resolved_op",
+        action="replace",
+        bound_target_path=(("section", "1"),),
+        landed_primary_path=(("section", "1"),),
+        source_anchor=object(),  # ty: ignore[invalid-argument-type]
+    )
+    with pytest.raises(TypeError, match="exactly a SourceAnchor"):
+        WriteReceiptAccountRecord(
+            member_ordinal=0,
+            receipt_ordinal=0,
+            subject_leaf_hash=_MEMBER_LEAF,
+            receipt=receipt,
+        )
+
+
+def test_draft_revalidates_envelopes_after_post_construction_tamper() -> None:
+    records = [
+        (
+            "resolver_bindings",
+            ResolverBindingAccountRecord(0, _MEMBER_LEAF, _resolver_binding()),
+            "binding",
+        ),
+        (
+            "write_receipts",
+            WriteReceiptAccountRecord(0, 0, _MEMBER_LEAF, _receipt()),
+            "receipt",
+        ),
+        (
+            "observed_write_audits",
+            ObservedWriteAuditAccountRecord(0, 0, _MEMBER_LEAF, _audit()),
+            "audit",
+        ),
+        (
+            "mutation_boundary_proofs",
+            MutationBoundaryProofAccountRecord(0, _MEMBER_LEAF, _boundary_proof()),
+            "proof",
+        ),
+        ("migrations", _migration_account_record(), "event"),
+    ]
+    for field_name, record, carrier_field in records:
+        object.__setattr__(record, carrier_field, object())
+        with pytest.raises(TypeError, match="exactly"):
+            _account(**{field_name: (record,)})
+
+    receipt_record = WriteReceiptAccountRecord(0, 0, _MEMBER_LEAF, _receipt())
+    object.__setattr__(receipt_record, "receipt_ordinal", True)
+    with pytest.raises(TypeError, match="exactly an int"):
+        _account(write_receipts=(receipt_record,))
+
+    no_witness = _migration_account_record()
+    object.__setattr__(no_witness, "normalization_rule_id", "   ")
+    with pytest.raises(ValueError, match="canonical trimmed"):
+        _account(migrations=(no_witness,))
+
+    normalized = _migration_account_record(
+        witness_disposition=MigrationWitnessDisposition.NORMALIZED_BY_RULE,
+        normalization_rule_id="migration_witness_to_source_leaf_v1",
+    )
+    object.__setattr__(
+        normalized,
+        "normalization_rule_id",
+        " migration_witness_to_source_leaf_v1 ",
+    )
+    with pytest.raises(ValueError, match="canonical trimmed"):
+        _account(migrations=(normalized,))
+
+
+def test_draft_rejects_post_construction_invalid_reused_carrier_semantics() -> None:
+    binding = _resolver_binding()
+    binding_record = ResolverBindingAccountRecord(0, _MEMBER_LEAF, binding)
+    object.__setattr__(binding, "binding_status", "invented")
+    with pytest.raises(ValueError, match="closed vocabulary"):
+        _account(resolver_bindings=(binding_record,))
+
+    receipt = _receipt()
+    receipt_record = WriteReceiptAccountRecord(0, 0, _MEMBER_LEAF, receipt)
+    object.__setattr__(receipt, "recovery_rule_ids", (" padded-rule ",))
+    with pytest.raises(ValueError, match="canonical trimmed"):
+        _account(write_receipts=(receipt_record,))
+
+    hashed_receipt = WriteReceipt(
+        op_id="op:fi:1",
+        helper="apply_resolved_op",
+        action="replace",
+        bound_target_path=(("section", "1"),),
+        landed_primary_path=(("section", "1"),),
+        pre_hashes={"section:1": "a" * 64},
+        post_hashes={"section:1": "b" * 64},
+    )
+    hashed_record = WriteReceiptAccountRecord(0, 0, _MEMBER_LEAF, hashed_receipt)
+    assert _account(write_receipts=(hashed_record,)).expected_transition_account_root
+    from lawvm.core.frozen_values import FrozenDict
+
+    object.__setattr__(
+        hashed_receipt,
+        "pre_hashes",
+        FrozenDict({"section:1": _hash("wrong grammar")}),
+    )
+    with pytest.raises(ValueError, match="64-lower-hex structural hash"):
+        _account(write_receipts=(hashed_record,))
+
+    anchor = SourceAnchor("fi:source:1", 0, 1, _hash("source quote"))
+    anchored_receipt = WriteReceipt(
+        op_id="op:fi:1",
+        helper="apply_resolved_op",
+        action="replace",
+        bound_target_path=(("section", "1"),),
+        landed_primary_path=(("section", "1"),),
+        source_anchor=anchor,
+    )
+    anchored_record = WriteReceiptAccountRecord(0, 0, _MEMBER_LEAF, anchored_receipt)
+    object.__setattr__(anchor, "byte_len", 0)
+    with pytest.raises(ValueError, match="byte_len must be > 0"):
+        _account(write_receipts=(anchored_record,))
+
+    audit = _audit()
+    audit_record = ObservedWriteAuditAccountRecord(0, 0, _MEMBER_LEAF, audit)
+    object.__setattr__(audit, "audit_status", "invented")
+    with pytest.raises(ValueError, match="closed vocabulary"):
+        _account(observed_write_audits=(audit_record,))
+
+    proof = _boundary_proof()
+    proof_record = MutationBoundaryProofAccountRecord(0, _MEMBER_LEAF, proof)
+    object.__setattr__(proof, "path_set_invariant_holds", 1)
+    with pytest.raises(TypeError, match="exactly a bool"):
+        _account(mutation_boundary_proofs=(proof_record,))
+
+    migration = _migration_account_record()
+    object.__setattr__(migration.event, "kind", "teleport")
+    with pytest.raises(ValueError, match="closed vocabulary"):
+        _account(migrations=(migration,))
+
+
+def test_draft_rejects_post_construction_invalid_nested_address_semantics() -> None:
+    migration = _migration_account_record()
+    object.__setattr__(migration.event.from_address, "ordinals", ((0, True),))
+    with pytest.raises(TypeError, match="contain exact ints"):
+        _account(migrations=(migration,))
+
+
+def test_draft_rejects_invalid_exact_legacy_category_carriers_after_tamper() -> None:
+    from lawvm.core.observation_registry import FINDING_REGISTRY
+
+    coverage = CoverageCertificate(total=0)
+    object.__setattr__(coverage, "total", -1)
+    with pytest.raises(ValueError, match="must be non-negative"):
+        _account(coverage=coverage)
+
+    residual = PromotionResidual(code="unresolved", blocking=True)
+    object.__setattr__(residual, "blocking", 1)
+    with pytest.raises(TypeError, match="exactly a bool"):
+        _account(residuals=(residual,))
+
+    member = _subject().members[0]
+    rejected = RejectedItem(
+        item=_closed_operation_subject_record(member, member.candidate_claim),
+        reason="rejected",
+    )
+    object.__setattr__(rejected, "blocking", [])
+    with pytest.raises(TypeError, match="exactly a bool"):
+        _account(rejected_items=(rejected,))
+
+    registered_code = next(iter(FINDING_REGISTRY))
+    spec = FINDING_REGISTRY[registered_code]
+    finding = Finding(
+        kind=registered_code,
+        role=spec.role,  # ty: ignore[invalid-argument-type]
+        stage="test",
+        detail={},
+    )
+    object.__setattr__(finding, "blocking", "not-bool")
+    with pytest.raises(TypeError, match="exactly a bool"):
+        _account(findings=(finding,))
+
+
+def test_draft_revalidates_complete_occupancy_proof_semantics() -> None:
+    invalid_nested = _occupancy_proof_record()
+    object.__setattr__(invalid_nested.observed_before, "occupancy", object())
+    with pytest.raises(TypeError, match="exactly OccupancyClass"):
+        _account(occupancy_proofs=(invalid_nested,))
+
+    broken_policy = _occupancy_proof_record()
+    object.__setattr__(
+        broken_policy.contract.occupancy,
+        "primary_expected_from",
+        frozenset({OccupancyClass.TOMBSTONE}),
+    )
+    with pytest.raises(ValueError, match="must be a subset"):
+        _account(occupancy_proofs=(broken_policy,))
+
+    inconsistent = _occupancy_proof_record()
+    object.__setattr__(inconsistent.observed_before, "occupancy", OccupancyClass.ABSENT)
+    with pytest.raises(ValueError, match="from_state must equal observed occupancy"):
+        _account(occupancy_proofs=(inconsistent,))
+
+
+def test_live_root_rejects_post_construction_category_subclass_replacement() -> None:
+    class EvilResolverRecord(ResolverBindingAccountRecord):
+        def recompute_leaf_hash(self) -> str:
+            return "sha256:" + "11" * 32
+
+    evil = EvilResolverRecord(0, _MEMBER_LEAF, _resolver_binding())
+    account = _account()
+    object.__setattr__(account, "resolver_bindings", (evil,))
+    with pytest.raises(TypeError, match="must be exactly ResolverBindingAccountRecord"):
+        account.recompute_root()
+
+
+def test_live_root_rejects_non_exact_category_containers_before_iteration() -> None:
+    record = ResolverBindingAccountRecord(0, _MEMBER_LEAF, _resolver_binding())
+    account = _account()
+    object.__setattr__(account, "resolver_bindings", [record])
+    with pytest.raises(TypeError, match="must be exactly a tuple"):
+        account.recompute_root()
+
+    class StatefulTuple(tuple):
+        def __iter__(self):
+            raise AssertionError("a non-exact category container must not be iterated")
+
+    object.__setattr__(account, "resolver_bindings", StatefulTuple((record,)))
+    with pytest.raises(TypeError, match="must be exactly a tuple"):
+        account.recompute_root()
+
+
+def test_live_root_reruns_top_descriptor_local_grammar() -> None:
+    empty_subject_account = _account()
+    object.__setattr__(empty_subject_account.execution_subject, "members", ())
+    with pytest.raises(ValueError, match="at least one member"):
+        empty_subject_account.recompute_root()
+
+    bool_ordinal_account = _account()
+    object.__setattr__(bool_ordinal_account.execution_subject.members[0], "member_ordinal", True)
+    with pytest.raises(TypeError, match="exactly an int"):
+        bool_ordinal_account.recompute_root()
+
+    empty_schema_account = _account()
+    object.__setattr__(empty_schema_account.transition_context, "schema_ids", ())
+    with pytest.raises(ValueError, match="must not be empty"):
+        empty_schema_account.recompute_root()
+
+    invalid_claim_account = _account()
+    claim = invalid_claim_account.execution_subject.members[0].candidate_claim
+    object.__setattr__(claim, "jurisdiction", 7)
+    object.__setattr__(claim, "candidate_claim_id", claim.recompute_id())
+    with pytest.raises(TypeError, match="jurisdiction must be exactly a string"):
+        invalid_claim_account.recompute_root()
+
+
+def test_live_root_rejects_dynamic_mapping_subclasses_before_iteration() -> None:
+    from collections.abc import Mapping
+
+    class StatefulDict(dict):
+        def items(self):
+            raise AssertionError("a mapping subclass must be rejected before iteration")
+
+        def __iter__(self):
+            raise AssertionError("a mapping subclass must be rejected before iteration")
+
+    binding = _resolver_binding()
+    binding_record = ResolverBindingAccountRecord(0, _MEMBER_LEAF, binding)
+    object.__setattr__(binding, "detail", StatefulDict())
+    with pytest.raises(TypeError, match="ResolverBinding.detail must be exactly dict"):
+        _account(resolver_bindings=(binding_record,))
+
+    receipt = _receipt()
+    receipt_record = WriteReceiptAccountRecord(0, 0, _MEMBER_LEAF, receipt)
+    object.__setattr__(receipt, "pre_hashes", StatefulDict())
+    with pytest.raises(TypeError, match="WriteReceipt.pre_hashes must be exactly FrozenDict"):
+        _account(write_receipts=(receipt_record,))
+
+    proof = _boundary_proof()
+    proof_record = MutationBoundaryProofAccountRecord(0, _MEMBER_LEAF, proof)
+    object.__setattr__(proof, "detail", StatefulDict())
+    with pytest.raises(TypeError, match="MutationBoundaryProof.detail must be exactly FrozenDict"):
+        _account(mutation_boundary_proofs=(proof_record,))
+
+    from lawvm.core.observation_registry import FINDING_REGISTRY
+
+    registered_code = next(iter(FINDING_REGISTRY))
+    spec = FINDING_REGISTRY[registered_code]
+    finding = Finding(
+        kind=registered_code,
+        role=spec.role,  # ty: ignore[invalid-argument-type]
+        stage="test",
+        detail={},
+    )
+    object.__setattr__(finding, "detail", StatefulDict())
+    with pytest.raises(TypeError, match="Finding.detail must be exactly FrozenDict"):
+        _account(findings=(finding,))
+
+    class NestedStatefulMapping(Mapping):
+        def __iter__(self):
+            raise AssertionError("a nested dynamic mapping must be rejected before iteration")
+
+        def __len__(self):
+            return 1
+
+        def __getitem__(self, key):
+            return key
+
+    from lawvm.core.frozen_values import FrozenDict
+
+    nested_proof = _boundary_proof()
+    nested_proof_record = MutationBoundaryProofAccountRecord(0, _MEMBER_LEAF, nested_proof)
+    object.__setattr__(
+        nested_proof,
+        "detail",
+        FrozenDict({"nested": NestedStatefulMapping()}),
+    )
+    with pytest.raises(TypeError, match="contains a dynamic mapping"):
+        _account(mutation_boundary_proofs=(nested_proof_record,))
+
+    nested_finding = Finding(
+        kind=registered_code,
+        role=spec.role,  # ty: ignore[invalid-argument-type]
+        stage="test",
+        detail={},
+    )
+    object.__setattr__(
+        nested_finding,
+        "detail",
+        FrozenDict({"nested": NestedStatefulMapping()}),
+    )
+    with pytest.raises(TypeError, match="contains a dynamic mapping"):
+        _account(findings=(nested_finding,))
+
+
+def test_canonical_projection_root_commits_its_live_projected_leaves() -> None:
+    receipt = _receipt()
+    record = WriteReceiptAccountRecord(0, 0, _MEMBER_LEAF, receipt)
+    account = _account(write_receipts=(record,))
+    stored_root = account.expected_transition_account_root
+    object.__setattr__(receipt, "action", "insert")
+    projection = account.to_canonical_dict()
+    assert projection["expected_transition_account_root"] == account.recompute_root()
+    assert projection["expected_transition_account_root"] != stored_root
+
+
+def test_live_root_rejects_invalid_semantic_shapes_in_older_nested_records() -> None:
+    member = _subject().members[0]
+    closed = _closed_operation_subject_record(member, member.candidate_claim)
+    accepted = AcceptedAccountItem(0, _MEMBER_LEAF)
+    occupancy = _occupancy_proof_record()
+    noop = _authorized_noop()
+    rejected_subject = _closed_operation_subject_record(member, member.candidate_claim)
+    cases = [
+        ("closed_operation_subjects", closed, closed),
+        ("accepted_items", accepted, accepted),
+        ("occupancy_proofs", occupancy, occupancy),
+        ("authorized_noops", noop, noop),
+        (
+            "rejected_items",
+            RejectedItem(item=rejected_subject, reason="bad"),
+            rejected_subject,
+        ),
+    ]
+    for field_name, value, semantic_owner in cases:
+        object.__setattr__(semantic_owner, "member_ordinal", True)
+        with pytest.raises(TypeError, match="exactly an int"):
+            _account(**{field_name: (value,)})
+
+    occupancy = _occupancy_proof_record()
+    object.__setattr__(occupancy, "slot_identity", object())
+    with pytest.raises(TypeError, match="exactly SlotIdentity"):
+        _account(occupancy_proofs=(occupancy,))
+
+    noop = _authorized_noop()
+    object.__setattr__(noop, "noop", object())
+    with pytest.raises(TypeError, match="exactly NoopIdempotent"):
+        _account(authorized_noops=(noop,))
 
 
 # ------------------------------------------------------------ reused-carrier leaves
@@ -459,7 +1087,11 @@ def test_resolver_binding_recompute_mismatch_rejected() -> None:
         rung_id="scoped_find",
     )
     with pytest.raises(ValueError):
-        _account(resolver_bindings=(tampered,))
+        ResolverBindingAccountRecord(
+            member_ordinal=0,
+            subject_leaf_hash=_MEMBER_LEAF,
+            binding=tampered,
+        )
 
 
 def test_finding_with_unregistered_kind_is_rejected_loudly() -> None:
@@ -483,21 +1115,45 @@ def test_finding_with_registered_kind_included() -> None:
 
 
 def test_write_receipt_and_observed_audit_ordinal_distinguishes_equal_content() -> None:
-    receipt = WriteReceipt(
-        op_id="op:1",
-        helper="apply_resolved_op",
-        action="replace",
-        bound_target_path=(("section", "1"),),
-        landed_primary_path=(("section", "1"),),
+    receipt = _receipt()
+    first = WriteReceiptAccountRecord(
+        member_ordinal=0,
+        receipt_ordinal=0,
+        subject_leaf_hash=_MEMBER_LEAF,
+        receipt=receipt,
     )
-    single = _account(write_receipts=(receipt,))
-    doubled = _account(write_receipts=(receipt, receipt))
+    second = WriteReceiptAccountRecord(
+        member_ordinal=0,
+        receipt_ordinal=1,
+        subject_leaf_hash=_MEMBER_LEAF,
+        receipt=receipt,
+    )
+    single = _account(write_receipts=(first,))
+    doubled = _account(write_receipts=(first, second))
     assert single.expected_transition_account_root != doubled.expected_transition_account_root
 
 
 def test_rejected_item_requires_closed_operation_subject_record_item() -> None:
     with pytest.raises(TypeError):
         _account(rejected_items=(RejectedItem(item="not-a-record", reason="bad"),))
+
+
+def test_rejected_item_rejects_subject_subclass_projection_override() -> None:
+    class SubjectSubclass(ClosedOperationSubjectRecord):
+        pass
+
+    member = _subject().members[0]
+    ordinary = _closed_operation_subject_record(member, member.candidate_claim)
+    subclass = SubjectSubclass(
+        member_ordinal=ordinary.member_ordinal,
+        member_leaf_hash=ordinary.member_leaf_hash,
+        candidate_claim_id=ordinary.candidate_claim_id,
+        candidate_id=ordinary.candidate_id,
+        op_id_trace=ordinary.op_id_trace,
+        resolver_binding_id=ordinary.resolver_binding_id,
+    )
+    with pytest.raises(TypeError, match="exactly a ClosedOperationSubjectRecord"):
+        _account(rejected_items=(RejectedItem(item=subclass, reason="bad"),))
 
 
 def test_residual_included_in_root() -> None:
@@ -514,14 +1170,12 @@ def test_coverage_included_in_root() -> None:
 
 
 def test_observed_write_audit_recomputed() -> None:
-    audit = ObservedWriteAudit(
-        op_id="op:1",
-        observed_changed_paths=((("section", "1"),),),
-        receipt_declared_paths=((("section", "1"),),),
-        undeclared_paths=(),
-        unobserved_declared_paths=(),
-        audit_status="clean",
+    record = ObservedWriteAuditAccountRecord(
+        member_ordinal=0,
+        receipt_ordinal=0,
+        subject_leaf_hash=_MEMBER_LEAF,
+        audit=_audit(),
     )
     base = _account()
-    changed = _account(observed_write_audits=(audit,))
+    changed = _account(observed_write_audits=(record,))
     assert base.expected_transition_account_root != changed.expected_transition_account_root
