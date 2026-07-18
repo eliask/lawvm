@@ -7,6 +7,7 @@ from .commitments import (
     PinnedStateCheckpointV2,
     SemanticRegistrySnapshot,
     StableCaptureBoundary,
+    StableCaptureGenerationChanged,
     TransitionContextDescriptor,
     TransitionContextDescriptorV2,
 )
@@ -53,6 +54,13 @@ from .hashing import (
 from .materiality import operation_materiality_body
 from .mint import mint_execution_permit
 from .source_set import SourceWitnessRecord, SourceWitnessSet
+from .transition_account_validation import (
+    TransitionAccountPreflightRejection,
+    TransitionAccountPreflightRejectionCode,
+    TransitionAccountPreflightResult,
+    TransitionSelectionCoordinates,
+    preflight_transition_account_inputs,
+)
 from .permit import (
     LEGACY_EXECUTION_PERMIT_SCHEMA,
     LegacyExecutionPermitRejected,
@@ -114,12 +122,18 @@ __all__ = [
     "PromotionResidual",
     "SourceWitnessRecord",
     "SourceWitnessSet",
+    "TransitionSelectionCoordinates",
+    "TransitionAccountPreflightRejectionCode",
+    "TransitionAccountPreflightRejection",
+    "TransitionAccountPreflightResult",
+    "preflight_transition_account_inputs",
     "CandidateRecord",
     "CandidateSet",
     "PinnedCheckpoint",
     "PinnedStateCheckpointV2",
     "SemanticRegistrySnapshot",
     "StableCaptureBoundary",
+    "StableCaptureGenerationChanged",
     "TransitionContextDescriptor",
     "TransitionContextDescriptorV2",
     "ExecutionSubjectDescriptor",

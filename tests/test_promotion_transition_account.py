@@ -19,6 +19,9 @@ import sys
 import pytest
 
 from lawvm.core.promotion_chain_carriers import transition_account as transition_account_module
+from lawvm.core.promotion_chain_carriers import (
+    transition_account_validation as transition_account_validation_module,
+)
 from lawvm.core.canonical_intent import ExecutionContract, OccupancyPolicy
 from lawvm.core.filter_result import RejectedItem
 from lawvm.core.mutation_boundary_proof import MutationBoundaryProof
@@ -43,7 +46,11 @@ from lawvm.core.semantic_types import IRNodeKind
 from lawvm.core.promotion_chain_carriers.candidate import CandidateClaim
 from lawvm.core.promotion_chain_carriers.commitments import (
     PinnedCheckpoint,
+    PinnedStateCheckpointV2,
+    SemanticRegistrySnapshot,
+    StableCaptureBoundary,
     TransitionContextDescriptor,
+    TransitionContextDescriptorV2,
 )
 from lawvm.core.promotion_chain_carriers.execution_subject import (
     ExecutionSubjectDescriptor,
@@ -52,11 +59,24 @@ from lawvm.core.promotion_chain_carriers.execution_subject import (
     applicability_extent_commitment,
     elaborated_payload_commitment,
 )
-from lawvm.core.promotion_chain_carriers.hashing import canonical_json_hash
+from lawvm.core.promotion_chain_carriers.hashing import (
+    SCHEMA_PINNED_STATE_CHECKPOINT_V2,
+    SCHEMA_SEMANTIC_REGISTRY_SNAPSHOT,
+    SCHEMA_TRANSITION_CONTEXT_V2,
+    canonical_json_hash,
+)
 from lawvm.core.promotion_chain_carriers.state_snapshot import (
     IRStateSnapshotError,
+    SCHEMA_IR_STATE_SNAPSHOT,
     ImmutableIRStateSnapshot,
 )
+from lawvm.core.promotion_chain_carriers.transition_account_validation import (
+    TransitionAccountPreflightRejection,
+    TransitionAccountPreflightRejectionCode,
+    TransitionSelectionCoordinates,
+    preflight_transition_account_inputs,
+)
+from lawvm.core.provenance_graph import ArtifactRef
 from lawvm.core.promotion_chain_carriers.types import (
     EffectiveTimeScope,
     PayloadMaterialityKind,
@@ -80,7 +100,8 @@ from lawvm.core.promotion_chain_carriers.transition_account import (
     WriteReceiptAccountRecord,
     build_transition_account_draft,
 )
-from lawvm.substrate.selection import SelectionProfile
+from lawvm.substrate.selection import SCHEMA_SELECTION_PROFILE, SelectionProfile
+from lawvm.substrate.roots import seq_root
 
 _ROOT = "sha256:" + "aa" * 32
 _ROOT_B = "sha256:" + "dd" * 32
@@ -1443,3 +1464,521 @@ def test_observed_write_audit_recomputed() -> None:
     base = _account()
     changed = _account(observed_write_audits=(record,))
     assert base.expected_transition_account_root != changed.expected_transition_account_root
+
+
+# --------------------------------------------------------------------------- rejection-only v2 input preflight
+
+
+def _artifact_ref(artifact_type: str, artifact_id: str, digit: str) -> ArtifactRef:
+    return ArtifactRef(
+        artifact_type=artifact_type,
+        artifact_id=artifact_id,
+        content_hash="sha256:" + digit * 64,
+    )
+
+
+def _preflight_context(
+    before_state: ImmutableIRStateSnapshot,
+    *,
+    branch_id: str = "actual",
+    work_id: str = "fi:act:301/2004",
+    as_of: str = "2020-01-01",
+) -> TransitionContextDescriptorV2:
+    boundary = StableCaptureBoundary()
+    account_ref = _artifact_ref("account_version", "fi:corpus:2026-07-18", "1")
+    scope_ref = _artifact_ref("scope_query", "lawvm.scope.all.v1", "2")
+    checkpoint = PinnedStateCheckpointV2(
+        before_state=before_state,
+        state_namespace_id="fi:state:301/2004:actual",
+        head_generation=0,
+        work_id=work_id,
+        branch_id=branch_id,
+        account_version_ref=account_ref,
+        scope_query_ref=scope_ref,
+        capture_boundary=boundary,
+        as_of=as_of,
+    )
+    runner_ref = _artifact_ref("deterministic_runner", "lawvm.apply.v2", "3")
+    apply_ref = _artifact_ref("apply_code", "lawvm.apply.code.v2", "4")
+    schema_refs = (
+        _artifact_ref("schema", SCHEMA_TRANSITION_CONTEXT_V2, "5"),
+        _artifact_ref("schema", SCHEMA_IR_STATE_SNAPSHOT, "6"),
+        _artifact_ref("schema", SCHEMA_PINNED_STATE_CHECKPOINT_V2, "7"),
+        _artifact_ref("schema", SCHEMA_SEMANTIC_REGISTRY_SNAPSHOT, "8"),
+        _artifact_ref("schema", SCHEMA_SELECTION_PROFILE, "9"),
+    )
+    policy_ref = _artifact_ref("policy", "fi.strict.v2", "a")
+    checker_ref = _artifact_ref("checker", "lawvm.transition-account-checker.v1", "b")
+    registry = SemanticRegistrySnapshot(
+        refs=(
+            runner_ref,
+            apply_ref,
+            *schema_refs,
+            policy_ref,
+            checker_ref,
+            account_ref,
+            scope_ref,
+        ),
+        capture_boundary=boundary,
+    )
+    return TransitionContextDescriptorV2(
+        checkpoint=checkpoint,
+        deterministic_runner_ref=runner_ref,
+        apply_code_ref=apply_ref,
+        schema_refs=schema_refs,
+        policy_ref=policy_ref,
+        checker_ref=checker_ref,
+        semantic_registry=registry,
+        capture_boundary=boundary,
+        temporal_selection_profile=_profile(),
+    )
+
+
+def _preflight_selection(
+    context: TransitionContextDescriptorV2,
+    **overrides: object,
+) -> TransitionSelectionCoordinates:
+    checkpoint = context.checkpoint
+    values: dict[str, object] = {
+        "work_id": checkpoint.work_id,
+        "branch_id": checkpoint.branch_id,
+        "as_of": checkpoint.as_of,
+        "account_version_ref": checkpoint.account_version_ref,
+        "scope_query_ref": checkpoint.scope_query_ref,
+    }
+    values.update(overrides)
+    return TransitionSelectionCoordinates(**values)
+
+
+def _preflight(
+    *,
+    before_state: ImmutableIRStateSnapshot | None = None,
+    after_state: ImmutableIRStateSnapshot | None = None,
+    context: object | None = None,
+    selection: object | None = None,
+):
+    before = before_state or _state(attrs={"marker": "before"})
+    resolved_context = context or _preflight_context(before)
+    resolved_selection = (
+        selection
+        if selection is not None
+        else _preflight_selection(resolved_context)  # ty: ignore[invalid-argument-type]
+    )
+    return preflight_transition_account_inputs(
+        execution_subject=_subject(),
+        transition_context=resolved_context,  # ty: ignore[invalid-argument-type]
+        before_state=before,
+        after_state=after_state or before,
+        selection=resolved_selection,  # ty: ignore[invalid-argument-type]
+    )
+
+
+def test_v2_preflight_clean_input_still_emits_only_disabled_rejection() -> None:
+    result = _preflight()
+    assert result.rejection.code is (
+        TransitionAccountPreflightRejectionCode.ACCOUNT_VALUE_EMISSION_DISABLED
+    )
+    assert result.authorizes_mutation is False
+    assert result.rejection.authorizes_mutation is False
+    assert not hasattr(result, "account")
+    assert not hasattr(result, "account_root")
+    assert not hasattr(result, "is_valid")
+
+
+def test_v2_preflight_rejects_legacy_context_before_any_state_join() -> None:
+    result = _preflight(context=_context(), selection="not-used")
+    assert result.rejection.code is TransitionAccountPreflightRejectionCode.INPUT_SHAPE_INVALID
+    assert result.rejection.carrier_path == "transition_context"
+
+
+def test_v2_preflight_rejects_attrs_complete_before_checkpoint_mismatch() -> None:
+    pinned = _state(attrs={"marker": "pinned"})
+    supplied = _state(attrs={"marker": "different"})
+    context = _preflight_context(pinned)
+    result = _preflight(
+        before_state=supplied,
+        context=context,
+        selection=_preflight_selection(context),
+    )
+    assert result.rejection.code is (
+        TransitionAccountPreflightRejectionCode.BEFORE_CHECKPOINT_ROOT_MISMATCH
+    )
+
+
+@pytest.mark.parametrize(
+    ("field_name", "replacement"),
+    (
+        ("work_id", "fi:act:other"),
+        ("branch_id", "other"),
+        ("as_of", "2020-01-02"),
+        (
+            "account_version_ref",
+            _artifact_ref("account_version", "fi:corpus:other", "c"),
+        ),
+        ("scope_query_ref", _artifact_ref("scope_query", "lawvm.scope.other.v1", "d")),
+    ),
+)
+def test_v2_preflight_rejects_each_selection_checkpoint_mismatch(
+    field_name: str,
+    replacement: object,
+) -> None:
+    before = _state(attrs={"marker": "before"})
+    context = _preflight_context(before)
+    selection = _preflight_selection(context, **{field_name: replacement})
+    result = _preflight(before_state=before, context=context, selection=selection)
+    assert result.rejection.code is (
+        TransitionAccountPreflightRejectionCode.SELECTION_CHECKPOINT_MISMATCH
+    )
+    assert result.rejection.carrier_path == f"selection.{field_name}"
+
+
+def test_v2_preflight_rejects_subject_branch_checkpoint_mismatch() -> None:
+    before = _state(attrs={"marker": "before"})
+    context = _preflight_context(before, branch_id="main")
+    result = _preflight(
+        before_state=before,
+        context=context,
+        selection=_preflight_selection(context),
+    )
+    assert result.rejection.code is TransitionAccountPreflightRejectionCode.MEMBER_BRANCH_MISMATCH
+
+
+def test_v2_preflight_rejects_stale_selection_identity() -> None:
+    before = _state(attrs={"marker": "before"})
+    context = _preflight_context(before)
+    selection = _preflight_selection(context)
+    object.__setattr__(selection, "selection_id", _hash("wrong-selection"))
+    result = _preflight(before_state=before, context=context, selection=selection)
+    assert result.rejection.code is TransitionAccountPreflightRejectionCode.SELECTION_ID_STALE
+
+
+@pytest.mark.parametrize(
+    ("field_name", "artifact_type", "artifact_id"),
+    (
+        ("account_version_ref", "account_version", "fi:corpus:same-bytes-other-locator"),
+        ("scope_query_ref", "scope_query", "lawvm.scope.same-bytes-other-locator"),
+    ),
+)
+def test_v2_preflight_rejects_same_content_at_different_selection_locator(
+    field_name: str,
+    artifact_type: str,
+    artifact_id: str,
+) -> None:
+    before = _state(attrs={"marker": "before"})
+    context = _preflight_context(before)
+    pinned_ref = getattr(context.checkpoint, field_name)
+    replacement = ArtifactRef(
+        artifact_type=artifact_type,
+        artifact_id=artifact_id,
+        content_hash=pinned_ref.content_hash,
+    )
+    selection = _preflight_selection(context, **{field_name: replacement})
+    result = _preflight(before_state=before, context=context, selection=selection)
+    assert result.rejection.code is (
+        TransitionAccountPreflightRejectionCode.SELECTION_CHECKPOINT_MISMATCH
+    )
+    assert result.rejection.carrier_path == f"selection.{field_name}"
+
+
+def test_v2_preflight_rejects_stale_member_leaf_identity() -> None:
+    before = _state(attrs={"marker": "before"})
+    context = _preflight_context(before)
+    subject = _subject()
+    object.__setattr__(subject.members[0], "member_leaf_hash", _hash("wrong-member"))
+    result = preflight_transition_account_inputs(
+        execution_subject=subject,
+        transition_context=context,
+        before_state=before,
+        after_state=before,
+        selection=_preflight_selection(context),
+    )
+    assert result.rejection.code is (
+        TransitionAccountPreflightRejectionCode.SUBJECT_MEMBER_IDENTITY_STALE
+    )
+
+
+def test_v2_preflight_rejects_stale_subject_member_root() -> None:
+    before = _state(attrs={"marker": "before"})
+    context = _preflight_context(before)
+    subject = _subject()
+    object.__setattr__(subject, "member_root", _hash("wrong-member-root"))
+    result = preflight_transition_account_inputs(
+        execution_subject=subject,
+        transition_context=context,
+        before_state=before,
+        after_state=before,
+        selection=_preflight_selection(context),
+    )
+    assert result.rejection.code is (
+        TransitionAccountPreflightRejectionCode.SUBJECT_MEMBER_ROOT_STALE
+    )
+
+
+def test_v2_preflight_rejects_stale_nested_candidate_claim_identity() -> None:
+    before = _state(attrs={"marker": "before"})
+    context = _preflight_context(before)
+    subject = _subject()
+    object.__setattr__(
+        subject.members[0].candidate_claim,
+        "candidate_claim_id",
+        _hash("wrong-claim"),
+    )
+    result = preflight_transition_account_inputs(
+        execution_subject=subject,
+        transition_context=context,
+        before_state=before,
+        after_state=before,
+        selection=_preflight_selection(context),
+    )
+    assert result.rejection.code is (
+        TransitionAccountPreflightRejectionCode.SUBJECT_MEMBER_IDENTITY_STALE
+    )
+
+
+def test_v2_preflight_rejects_forged_single_subject_shape_before_outer_root() -> None:
+    before = _state(attrs={"marker": "before"})
+    context = _preflight_context(before)
+    subject = _subject()
+    object.__setattr__(subject, "members", (subject.members[0], _member(1)))
+    result = preflight_transition_account_inputs(
+        execution_subject=subject,
+        transition_context=context,
+        before_state=before,
+        after_state=before,
+        selection=_preflight_selection(context),
+    )
+    assert result.rejection.code is TransitionAccountPreflightRejectionCode.INPUT_SHAPE_INVALID
+
+
+def test_v2_preflight_returns_typed_context_rejection_for_forged_checkpoint() -> None:
+    before = _state(attrs={"marker": "before"})
+    context = _preflight_context(before)
+    object.__setattr__(context.checkpoint, "state_snapshot_schema", "wrong.schema")
+    result = _preflight(
+        before_state=before,
+        context=context,
+        selection=_preflight_selection(context),
+    )
+    assert result.rejection.code is TransitionAccountPreflightRejectionCode.CONTEXT_ROOT_INVALID
+
+
+@pytest.mark.parametrize("state_name", ("before", "after"))
+def test_v2_preflight_returns_typed_rejection_for_malformed_snapshot(state_name: str) -> None:
+    before = _state(attrs={"marker": "before"})
+    after = _state(attrs={"marker": "after"})
+    context = _preflight_context(before)
+    malformed = before if state_name == "before" else after
+    object.__setattr__(malformed, "_canonical_json", "{")
+    result = _preflight(
+        before_state=before,
+        after_state=after,
+        context=context,
+        selection=_preflight_selection(context),
+    )
+    assert result.rejection.code is TransitionAccountPreflightRejectionCode.SNAPSHOT_ROOT_STALE
+    assert result.rejection.carrier_path == f"{state_name}_state"
+
+
+def test_v2_preflight_returns_typed_selection_rejection_for_malformed_nested_ref() -> None:
+    before = _state(attrs={"marker": "before"})
+    context = _preflight_context(before)
+    selection = _preflight_selection(context)
+    object.__setattr__(selection, "account_version_ref", "not-an-artifact-ref")
+    result = _preflight(before_state=before, context=context, selection=selection)
+    assert result.rejection.code is TransitionAccountPreflightRejectionCode.INPUT_SHAPE_INVALID
+    assert result.rejection.carrier_path == "selection"
+
+
+def test_v2_preflight_detects_external_input_change_between_complete_capture_passes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    before = _state(attrs={"marker": "before"})
+    context = _preflight_context(before)
+    selection = _preflight_selection(context)
+    original_capture = transition_account_validation_module._capture_all_inputs
+    calls = 0
+
+    def interleaving_capture(**kwargs):
+        nonlocal calls
+        captured = original_capture(**kwargs)
+        calls += 1
+        if calls == 1:
+            object.__setattr__(selection, "work_id", "fi:act:changed-between-passes")
+            object.__setattr__(selection, "selection_id", selection.recompute_id())
+        return captured
+
+    monkeypatch.setattr(
+        transition_account_validation_module,
+        "_capture_all_inputs",
+        interleaving_capture,
+    )
+    result = _preflight(before_state=before, context=context, selection=selection)
+    assert result.rejection.code is TransitionAccountPreflightRejectionCode.MIXED_ERA_INPUT
+
+
+def test_v2_preflight_rejection_is_detached_from_later_input_mutation() -> None:
+    before = _state(attrs={"marker": "before"})
+    context = _preflight_context(before)
+    selection = _preflight_selection(context)
+    result = _preflight(before_state=before, context=context, selection=selection)
+    rejection_id = result.rejection.rejection_id
+    object.__setattr__(selection, "work_id", "fi:act:changed-after-preflight")
+    assert result.rejection.rejection_id == rejection_id
+
+
+def test_transition_selection_coordinates_rejects_nonexistent_date() -> None:
+    before = _state(attrs={"marker": "before"})
+    context = _preflight_context(before)
+    with pytest.raises(ValueError, match="canonical YYYY-MM-DD"):
+        _preflight_selection(context, as_of="2020-02-31")
+
+
+@pytest.mark.parametrize(
+    "malformed_id",
+    (" not-canonical ", "x" * 100_000),
+)
+def test_v2_preflight_stale_selection_diagnostic_cannot_break_rejection(
+    malformed_id: str,
+) -> None:
+    before = _state(attrs={"marker": "before"})
+    context = _preflight_context(before)
+    selection = _preflight_selection(context)
+    object.__setattr__(selection, "selection_id", malformed_id)
+    result = _preflight(before_state=before, context=context, selection=selection)
+    assert result.rejection.code is TransitionAccountPreflightRejectionCode.SELECTION_ID_STALE
+    assert len(result.rejection.actual_commitment) <= 400
+
+
+def test_v2_preflight_rejects_stale_claim_target_region_commitment() -> None:
+    before = _state(attrs={"marker": "before"})
+    context = _preflight_context(before)
+    subject = _subject()
+    object.__setattr__(
+        subject.members[0].candidate_claim,
+        "target_region_commitment",
+        _hash("wrong-target-region"),
+    )
+    result = preflight_transition_account_inputs(
+        execution_subject=subject,
+        transition_context=context,
+        before_state=before,
+        after_state=before,
+        selection=_preflight_selection(context),
+    )
+    assert result.rejection.code is (
+        TransitionAccountPreflightRejectionCode.SUBJECT_MEMBER_IDENTITY_STALE
+    )
+
+
+def test_v2_preflight_reconstructs_member_and_rejects_invalid_resolver_text() -> None:
+    before = _state(attrs={"marker": "before"})
+    context = _preflight_context(before)
+    subject = _subject()
+    member = subject.members[0]
+    object.__setattr__(member, "resolver_binding_id", " ")
+    live_member_leaf = member.recompute_leaf_hash()
+    object.__setattr__(member, "member_leaf_hash", live_member_leaf)
+    member_root = seq_root("promotion_execution_subject_member", [live_member_leaf])
+    object.__setattr__(subject, "member_root", member_root)
+    object.__setattr__(subject, "execution_subject_root", subject.recompute_root())
+    result = preflight_transition_account_inputs(
+        execution_subject=subject,
+        transition_context=context,
+        before_state=before,
+        after_state=before,
+        selection=_preflight_selection(context),
+    )
+    assert result.rejection.code is TransitionAccountPreflightRejectionCode.INPUT_SHAPE_INVALID
+
+
+def test_v2_preflight_maps_shared_boundary_generation_change_to_mixed_era(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    before = _state(attrs={"marker": "before"})
+    context = _preflight_context(before)
+    selection = _preflight_selection(context)
+    boundary = context._capture_boundary
+    original_capture = transition_account_validation_module._capture_all_inputs
+    calls = 0
+
+    def capture_and_bump(**kwargs):
+        nonlocal calls
+        captured = original_capture(**kwargs)
+        calls += 1
+        if calls == 1:
+            boundary.mutate(lambda: None)
+        return captured
+
+    monkeypatch.setattr(
+        transition_account_validation_module,
+        "_capture_all_inputs",
+        capture_and_bump,
+    )
+    result = _preflight(before_state=before, context=context, selection=selection)
+    assert result.rejection.code is TransitionAccountPreflightRejectionCode.MIXED_ERA_INPUT
+
+
+def test_v2_preflight_rejects_same_locator_with_different_account_content() -> None:
+    before = _state(attrs={"marker": "before"})
+    context = _preflight_context(before)
+    pinned = context.checkpoint.account_version_ref
+    replacement = ArtifactRef(
+        artifact_type=pinned.artifact_type,
+        artifact_id=pinned.artifact_id,
+        content_hash=_hash("different-account-content"),
+    )
+    result = _preflight(
+        before_state=before,
+        context=context,
+        selection=_preflight_selection(context, account_version_ref=replacement),
+    )
+    assert result.rejection.code is (
+        TransitionAccountPreflightRejectionCode.SELECTION_CHECKPOINT_MISMATCH
+    )
+
+
+def test_v2_preflight_maps_nested_context_generation_change_to_mixed_era(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    before = _state(attrs={"marker": "before"})
+    context = _preflight_context(before)
+    original_capture = TransitionContextDescriptorV2._capture_identity_body_once
+    calls = 0
+
+    def capture_and_bump(self):
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            self._capture_boundary.mutate(lambda: None)
+        return original_capture(self)
+
+    monkeypatch.setattr(
+        TransitionContextDescriptorV2,
+        "_capture_identity_body_once",
+        capture_and_bump,
+    )
+    result = _preflight(
+        before_state=before,
+        context=context,
+        selection=_preflight_selection(context),
+    )
+    assert result.rejection.code is TransitionAccountPreflightRejectionCode.MIXED_ERA_INPUT
+
+
+@pytest.mark.parametrize(
+    "field_name",
+    ("carrier_path", "expected_commitment", "actual_commitment"),
+)
+def test_preflight_rejection_carrier_itself_bounds_every_diagnostic_field(
+    field_name: str,
+) -> None:
+    values = {
+        "code": TransitionAccountPreflightRejectionCode.INPUT_SHAPE_INVALID,
+        "message": "bounded message",
+        "carrier_path": "",
+        "expected_commitment": "",
+        "actual_commitment": "",
+    }
+    values[field_name] = "x" * 401
+    with pytest.raises(ValueError, match="bounded diagnostic length"):
+        TransitionAccountPreflightRejection(**values)

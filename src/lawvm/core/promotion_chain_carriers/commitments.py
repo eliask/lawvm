@@ -60,6 +60,10 @@ from .types import DependencyHead, DependencyStatus, _normalize_dependencies
 _CaptureValue = TypeVar("_CaptureValue")
 
 
+class StableCaptureGenerationChanged(ValueError):
+    """A compliant mutation advanced a capture boundary during a read."""
+
+
 class StableCaptureBoundary:
     """Shared synchronization/generation boundary for coupled carrier inputs.
 
@@ -79,7 +83,9 @@ class StableCaptureBoundary:
             generation = self._generation
             value = reader()
             if self._generation != generation:
-                raise ValueError("capture boundary generation changed during capture")
+                raise StableCaptureGenerationChanged(
+                    "capture boundary generation changed during capture"
+                )
             return value
 
     def mutate(self, mutation: Callable[[], _CaptureValue]) -> _CaptureValue:
