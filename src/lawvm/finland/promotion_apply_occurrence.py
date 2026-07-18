@@ -1,0 +1,548 @@
+"""Occurrence-local evidence emitted by the FI resolved-op apply boundary.
+
+This module closes a telemetry seam; it does not prove that a predicted
+occupancy transition landed, that a batch is complete, or that an atomic group
+committed.  Aggregate apply sinks are deliberately not accepted here because
+their entries cannot be joined back to an execution-subject member safely.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from enum import StrEnum
+from typing import ClassVar, cast
+
+from lawvm.core.mutation_events import MutationEvent
+from lawvm.core.observed_write_audit import ObservedWriteAudit
+from lawvm.core.phase_result import Finding
+from lawvm.core.promotion_chain_carriers.hashing import is_content_hash
+from lawvm.core.promotion_chain_carriers.state_snapshot import ImmutableIRStateSnapshot
+from lawvm.core.ir import LegalAddress
+from lawvm.core.provenance import MigrationEvent
+from lawvm.core.write_receipt import WriteReceipt
+from lawvm.finland.promotion_occupancy import (
+    FiPreApplyOccupancyAssessed,
+    FiPreApplyOccupancyAssessment,
+    FiPreApplyOccupancyNotApplicable,
+    FiPreApplyOccupancyUnresolved,
+)
+from lawvm.substrate.canonical_json import nfc
+
+
+class FiPromotionApplyTerminalStatus(StrEnum):
+    APPLIED = "applied"
+    APPLY_FAILED = "apply_failed"
+    NO_APPLY_PASS = "no_apply_pass"
+    APPLY_EXCEPTION = "apply_exception"
+
+
+class FiPromotionApplyExceptionPhase(StrEnum):
+    """Closed location of an exception relative to the mutation return."""
+
+    PRE_RETURN = "pre_return"
+    POST_WRITE_AUDIT = "post_write_audit"
+    OCCURRENCE_CAPTURE = "occurrence_capture"
+
+
+class FiMigrationWitnessDisposition(StrEnum):
+    ABSENT = "absent"
+    CANONICAL_STRING_MAP = "canonical_string_map"
+    UNREPRESENTABLE_TYPED_RESIDUAL = "unrepresentable_typed_residual"
+
+
+class FiOccurrenceProjectionSource(StrEnum):
+    FAILED_RECORD = "failed_record"
+    FINDING = "finding"
+    MUTATION_EVENT = "mutation_event"
+    MIGRATION_EVENT = "migration_event"
+    AFTER_SNAPSHOT = "after_snapshot"
+
+
+@dataclass(frozen=True, slots=True)
+class FiOccurrenceProjectionResidual:
+    """Typed ownership for one legacy slice value that could not be detached."""
+
+    source: FiOccurrenceProjectionSource
+    source_index: int
+    runtime_type: str
+    diagnostic: str
+
+    def __post_init__(self) -> None:
+        if type(self.source) is not FiOccurrenceProjectionSource:
+            raise TypeError("source must be exactly FiOccurrenceProjectionSource")
+        if type(self.source_index) is not int or self.source_index < 0:
+            raise TypeError("source_index must be an exact non-negative int")
+        for field_name, value in (
+            ("runtime_type", self.runtime_type),
+            ("diagnostic", self.diagnostic),
+        ):
+            if (
+                type(value) is not str
+                or not value
+                or value != value.strip()
+                or value != nfc(value)
+                or len(value) > 400
+            ):
+                raise ValueError(f"{field_name} must be bounded canonical NFC text")
+
+
+@dataclass(frozen=True, slots=True)
+class FiMigrationWitnessRecord:
+    """Detached, total projection of the open legacy migration witness slot."""
+
+    disposition: FiMigrationWitnessDisposition
+    string_map_entries: tuple[tuple[str, str], ...] = ()
+    residual_type: str = ""
+
+    def __post_init__(self) -> None:
+        if type(self.disposition) is not FiMigrationWitnessDisposition:
+            raise TypeError("disposition must be exactly FiMigrationWitnessDisposition")
+        if type(self.string_map_entries) is not tuple or any(
+            type(pair) is not tuple
+            or len(pair) != 2
+            or any(type(value) is not str for value in pair)
+            for pair in self.string_map_entries
+        ):
+            raise TypeError("string_map_entries must be exact string pairs")
+        for pair in self.string_map_entries:
+            if any(value != value.strip() or value != nfc(value) for value in pair):
+                raise ValueError("string_map_entries must contain canonical NFC text")
+        if self.string_map_entries != tuple(sorted(self.string_map_entries)):
+            raise ValueError("string_map_entries must be canonically ordered")
+        if (
+            type(self.residual_type) is not str
+            or self.residual_type != self.residual_type.strip()
+            or self.residual_type != nfc(self.residual_type)
+        ):
+            raise ValueError("residual_type must be canonical NFC text")
+        if self.disposition is FiMigrationWitnessDisposition.ABSENT:
+            if self.string_map_entries or self.residual_type:
+                raise ValueError("absent witness record must carry no payload")
+        elif self.disposition is FiMigrationWitnessDisposition.CANONICAL_STRING_MAP:
+            if self.residual_type:
+                raise ValueError("canonical map witness cannot carry a residual type")
+        elif not self.residual_type or self.string_map_entries:
+            raise ValueError("typed residual witness requires only its exact type")
+
+
+@dataclass(frozen=True, slots=True)
+class FiMigrationEventRecord:
+    """Detached occurrence-local migration event; never replay authority."""
+
+    event_id: str
+    kind: str
+    from_address: LegalAddress
+    to_address: LegalAddress
+    effective: str
+    source_statute: str
+    witness: FiMigrationWitnessRecord
+
+    def __post_init__(self) -> None:
+        for field_name, value in (
+            ("event_id", self.event_id),
+            ("kind", self.kind),
+            ("effective", self.effective),
+            ("source_statute", self.source_statute),
+        ):
+            if type(value) is not str or value != value.strip() or value != nfc(value):
+                raise ValueError(f"{field_name} must be canonical NFC text")
+        if not self.event_id:
+            raise ValueError("event_id must be non-empty")
+        if self.kind not in {"renumber", "move", "split", "merge"}:
+            raise ValueError("migration kind is outside the closed core family")
+        if type(self.from_address) is not LegalAddress or type(self.to_address) is not LegalAddress:
+            raise TypeError("migration addresses must be exact LegalAddress values")
+        if type(self.witness) is not FiMigrationWitnessRecord:
+            raise TypeError("witness must be exactly FiMigrationWitnessRecord")
+
+
+def capture_fi_migration_event(event: MigrationEvent) -> FiMigrationEventRecord:
+    """Total projection for every exact core MigrationEvent witness shape."""
+
+    if type(event) is not MigrationEvent:
+        raise TypeError("event must be exactly MigrationEvent")
+    raw_witness = event.witness
+    if raw_witness is None:
+        witness = FiMigrationWitnessRecord(FiMigrationWitnessDisposition.ABSENT)
+    elif type(raw_witness) is dict and all(
+        type(key) is str
+        and type(value) is str
+        and key == key.strip()
+        and value == value.strip()
+        and key == nfc(key)
+        and value == nfc(value)
+        for key, value in raw_witness.items()
+    ):
+        string_map = cast("dict[str, str]", raw_witness)
+        witness = FiMigrationWitnessRecord(
+            FiMigrationWitnessDisposition.CANONICAL_STRING_MAP,
+            string_map_entries=tuple(sorted(string_map.items())),
+        )
+    else:
+        witness_type = f"{type(raw_witness).__module__}.{type(raw_witness).__qualname__}"
+        witness = FiMigrationWitnessRecord(
+            FiMigrationWitnessDisposition.UNREPRESENTABLE_TYPED_RESIDUAL,
+            residual_type=nfc(witness_type),
+        )
+    return FiMigrationEventRecord(
+        event_id=nfc(event.event_id),
+        kind=event.kind,
+        from_address=event.from_address,
+        to_address=event.to_address,
+        effective=nfc(event.effective),
+        source_statute=nfc(event.source_statute),
+        witness=witness,
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class FiPromotionApplyAudit:
+    source_statute: str
+    source_effective: str
+    source_expires: str
+    op_id: str
+    action_type: str
+    description: str
+    target_unit_kind: str
+    target_norm: str
+    target_chapter: str
+    target_part: str
+    target_paragraph: str
+    target_item: str
+    target_special: str
+    disposition: FiPromotionApplyTerminalStatus
+
+    def __post_init__(self) -> None:
+        for field_name, value in (
+            ("source_statute", self.source_statute),
+            ("source_effective", self.source_effective),
+            ("source_expires", self.source_expires),
+            ("op_id", self.op_id),
+            ("action_type", self.action_type),
+            ("description", self.description),
+            ("target_unit_kind", self.target_unit_kind),
+            ("target_norm", self.target_norm),
+            ("target_chapter", self.target_chapter),
+            ("target_part", self.target_part),
+            ("target_paragraph", self.target_paragraph),
+            ("target_item", self.target_item),
+            ("target_special", self.target_special),
+        ):
+            if type(value) is not str or value != value.strip() or value != nfc(value):
+                raise ValueError(f"{field_name} must be canonical NFC text")
+        if type(self.disposition) is not FiPromotionApplyTerminalStatus:
+            raise TypeError("disposition must be exactly FiPromotionApplyTerminalStatus")
+        if self.disposition is FiPromotionApplyTerminalStatus.APPLY_EXCEPTION:
+            raise ValueError("an apply audit cannot claim the exception-only disposition")
+
+
+@dataclass(frozen=True, slots=True)
+class FiLandedWriteEvidence:
+    """The exact op-level receipt/audit pair returned by one apply invocation."""
+
+    receipt: WriteReceipt
+    audit: ObservedWriteAudit
+
+    def __post_init__(self) -> None:
+        if type(self.receipt) is not WriteReceipt:
+            raise TypeError("receipt must be exactly WriteReceipt")
+        if type(self.audit) is not ObservedWriteAudit:
+            raise TypeError("audit must be exactly ObservedWriteAudit")
+        if self.receipt.op_id != self.audit.op_id:
+            raise ValueError("landed receipt and audit must carry the same op_id")
+
+
+@dataclass(frozen=True, slots=True)
+class FiFailedApplyRecord:
+    """Detached occurrence-local projection of the mutable legacy FailedOp."""
+
+    amendment_id: str
+    description: str
+    reason: str
+    target_section: str
+    target_unit_kind: str
+    target_chapter: str
+    target_part: str
+    target_subsection: str
+    target_item: str
+    reason_code: str
+    target_statute_id: str
+
+    def __post_init__(self) -> None:
+        for field_name, value in (
+            ("amendment_id", self.amendment_id),
+            ("description", self.description),
+            ("reason", self.reason),
+            ("target_section", self.target_section),
+            ("target_unit_kind", self.target_unit_kind),
+            ("target_chapter", self.target_chapter),
+            ("target_part", self.target_part),
+            ("target_subsection", self.target_subsection),
+            ("target_item", self.target_item),
+            ("reason_code", self.reason_code),
+            ("target_statute_id", self.target_statute_id),
+        ):
+            if type(value) is not str:
+                raise TypeError(f"{field_name} must preserve an exact legacy string")
+        if self.target_unit_kind not in {"section", "chapter", "part"}:
+            raise ValueError("target_unit_kind is outside the explicit neutral scope")
+
+
+@dataclass(frozen=True, slots=True)
+class FiPromotionApplyOccurrence:
+    """One terminal, member-bound FI apply invocation.
+
+    ``state_identity_changed`` is only an occurrence-local routing fact.  The
+    attrs-complete snapshots are the state commitments.  Even a clean landed
+    pair remains input to a later independent verifier, never a proof here.
+    """
+
+    member_ordinal: int
+    apply_sequence_ordinal: int
+    execution_subject_root: str
+    subject_leaf_hash: str
+    resolver_binding_account_leaf_hash: str
+    assessment: FiPreApplyOccupancyAssessment
+    terminal_status: FiPromotionApplyTerminalStatus
+    before_state: ImmutableIRStateSnapshot
+    after_state: ImmutableIRStateSnapshot | None
+    apply_audit: FiPromotionApplyAudit | None
+    state_identity_changed: bool | None
+    landed_write_evidence: FiLandedWriteEvidence | None
+    failed_records: tuple[FiFailedApplyRecord, ...]
+    findings: tuple[Finding, ...]
+    mutation_events: tuple[MutationEvent, ...]
+    migration_events: tuple[FiMigrationEventRecord, ...]
+    exception_phase: FiPromotionApplyExceptionPhase | None = None
+    exception_type: str = ""
+    exception_diagnostic: str = ""
+    projection_residuals: tuple[FiOccurrenceProjectionResidual, ...] = ()
+
+    phase: ClassVar[str] = "post_apply_occurrence"
+    authorizes_mutation: ClassVar[bool] = False
+    proves_occupancy_transition: ClassVar[bool] = False
+
+    def __post_init__(self) -> None:
+        if type(self.member_ordinal) is not int or self.member_ordinal < 0:
+            raise TypeError("member_ordinal must be an exact non-negative int")
+        if type(self.apply_sequence_ordinal) is not int or self.apply_sequence_ordinal < 0:
+            raise TypeError("apply_sequence_ordinal must be an exact non-negative int")
+        if type(self.assessment) not in {
+            FiPreApplyOccupancyAssessed,
+            FiPreApplyOccupancyNotApplicable,
+            FiPreApplyOccupancyUnresolved,
+        }:
+            raise TypeError("assessment must be one exact FiPreApplyOccupancyAssessment arm")
+        if (
+            self.assessment.member_ordinal != self.member_ordinal
+            or self.assessment.apply_sequence_ordinal != self.apply_sequence_ordinal
+            or self.assessment.execution_subject_root != self.execution_subject_root
+            or self.assessment.subject_leaf_hash != self.subject_leaf_hash
+            or self.assessment.resolver_binding_account_leaf_hash
+            != self.resolver_binding_account_leaf_hash
+        ):
+            raise ValueError("assessment header disagrees with the apply occurrence")
+        if type(self.terminal_status) is not FiPromotionApplyTerminalStatus:
+            raise TypeError("terminal_status must be exactly FiPromotionApplyTerminalStatus")
+        if type(self.before_state) is not ImmutableIRStateSnapshot:
+            raise TypeError("before_state must be exactly ImmutableIRStateSnapshot")
+        if self.before_state.recompute_root() != self.before_state.snapshot_root:
+            raise ValueError("before_state cached identity is stale")
+        for field_name, values, expected_type in (
+            ("failed_records", self.failed_records, FiFailedApplyRecord),
+            ("findings", self.findings, Finding),
+            ("mutation_events", self.mutation_events, MutationEvent),
+            ("migration_events", self.migration_events, FiMigrationEventRecord),
+            (
+                "projection_residuals",
+                self.projection_residuals,
+                FiOccurrenceProjectionResidual,
+            ),
+        ):
+            if type(values) is not tuple or any(type(value) is not expected_type for value in values):
+                raise TypeError(f"{field_name} must be an exact tuple of {expected_type.__name__}")
+        for field_name, value in (
+            ("subject_leaf_hash", self.subject_leaf_hash),
+            ("execution_subject_root", self.execution_subject_root),
+            (
+                "resolver_binding_account_leaf_hash",
+                self.resolver_binding_account_leaf_hash,
+            ),
+            ("exception_type", self.exception_type),
+            ("exception_diagnostic", self.exception_diagnostic),
+        ):
+            if type(value) is not str or value != value.strip() or value != nfc(value):
+                raise ValueError(f"{field_name} must be canonical NFC text")
+        if (
+            not is_content_hash(self.execution_subject_root)
+            or not is_content_hash(self.subject_leaf_hash)
+            or not is_content_hash(self.resolver_binding_account_leaf_hash)
+        ):
+            raise ValueError("occurrence member and resolver identities must be content hashes")
+        if len(self.exception_diagnostic) > 400:
+            raise ValueError("exception_diagnostic must be at most 400 characters")
+        if self.terminal_status is FiPromotionApplyTerminalStatus.APPLY_EXCEPTION:
+            if type(self.exception_phase) is not FiPromotionApplyExceptionPhase:
+                raise TypeError("exception occurrence requires an exact exception phase")
+            if not self.exception_type or not self.exception_diagnostic:
+                raise ValueError("exception occurrence has an incoherent terminal envelope")
+            if self.apply_audit is not None:
+                raise ValueError("exception occurrence cannot claim a terminal apply audit")
+            if self.exception_phase is FiPromotionApplyExceptionPhase.PRE_RETURN:
+                if (
+                    self.after_state is not None
+                    or self.state_identity_changed is not None
+                    or self.landed_write_evidence is not None
+                ):
+                    raise ValueError("pre-return exception cannot claim landed state")
+            elif self.after_state is None:
+                if (
+                    self.state_identity_changed is not None
+                    or (
+                        self.exception_phase
+                        is not FiPromotionApplyExceptionPhase.OCCURRENCE_CAPTURE
+                        and not any(
+                            residual.source
+                            is FiOccurrenceProjectionSource.AFTER_SNAPSHOT
+                            for residual in self.projection_residuals
+                        )
+                    )
+                ):
+                    raise ValueError(
+                        "landed exception may lack after snapshot only with typed residue"
+                    )
+            else:
+                if type(self.after_state) is not ImmutableIRStateSnapshot:
+                    raise TypeError("landed exception after_state must be an exact snapshot")
+                if self.after_state.recompute_root() != self.after_state.snapshot_root:
+                    raise ValueError("landed exception after_state cached identity is stale")
+                if type(self.state_identity_changed) is not bool:
+                    raise TypeError("landed exception requires state_identity_changed")
+                if self.landed_write_evidence is not None and type(
+                    self.landed_write_evidence
+                ) is not FiLandedWriteEvidence:
+                    raise TypeError("landed exception evidence has the wrong type")
+            return
+        if type(self.after_state) is not ImmutableIRStateSnapshot:
+            raise TypeError("normal occurrence requires an exact after-state snapshot")
+        if self.after_state.recompute_root() != self.after_state.snapshot_root:
+            raise ValueError("after_state cached identity is stale")
+        if type(self.apply_audit) is not FiPromotionApplyAudit:
+            raise TypeError("normal occurrence requires an exact apply audit")
+        if type(self.state_identity_changed) is not bool:
+            raise TypeError("normal occurrence requires exact state_identity_changed")
+        if self.apply_audit.disposition is not self.terminal_status:
+            raise ValueError("apply audit disposition disagrees with terminal status")
+        if self.exception_type or self.exception_diagnostic:
+            raise ValueError("normal occurrence must not carry exception metadata")
+        if self.exception_phase is not None:
+            raise ValueError("normal occurrence must not carry an exception phase")
+        evidence = self.landed_write_evidence
+        if self.state_identity_changed:
+            if type(evidence) is not FiLandedWriteEvidence:
+                raise ValueError("a changed normal return requires its exact landed pair")
+            if evidence.receipt.op_id != self.apply_audit.op_id:
+                raise ValueError("landed evidence op_id disagrees with the apply audit")
+        elif evidence is not None:
+            raise ValueError("an unchanged normal return must not carry landed evidence")
+        if (
+            self.terminal_status is FiPromotionApplyTerminalStatus.NO_APPLY_PASS
+            and self.state_identity_changed
+        ):
+            raise ValueError("NO_APPLY_PASS cannot claim a changed state")
+
+
+@dataclass(frozen=True, slots=True)
+class FiPromotionApplyTerminalResidual:
+    """Minimal terminal owner when rich occurrence projection itself fails."""
+
+    member_ordinal: int
+    apply_sequence_ordinal: int
+    execution_subject_root: str
+    subject_leaf_hash: str
+    assessment: FiPreApplyOccupancyAssessment
+    before_state: ImmutableIRStateSnapshot
+    failure_phase: FiPromotionApplyExceptionPhase
+    exception_type: str
+    exception_diagnostic: str
+    original_terminal_phase: FiPromotionApplyExceptionPhase | None = None
+    original_exception_type: str = ""
+    original_exception_diagnostic: str = ""
+
+    authorizes_mutation: ClassVar[bool] = False
+    proves_occupancy_transition: ClassVar[bool] = False
+
+    def __post_init__(self) -> None:
+        if type(self.member_ordinal) is not int or self.member_ordinal < 0:
+            raise TypeError("member_ordinal must be an exact non-negative int")
+        if (
+            type(self.apply_sequence_ordinal) is not int
+            or self.apply_sequence_ordinal < 0
+        ):
+            raise TypeError("apply_sequence_ordinal must be an exact non-negative int")
+        if (
+            self.assessment.member_ordinal != self.member_ordinal
+            or self.assessment.apply_sequence_ordinal != self.apply_sequence_ordinal
+            or self.assessment.execution_subject_root != self.execution_subject_root
+            or self.assessment.subject_leaf_hash != self.subject_leaf_hash
+        ):
+            raise ValueError("terminal residual header disagrees with assessment")
+        if not is_content_hash(self.execution_subject_root) or not is_content_hash(
+            self.subject_leaf_hash
+        ):
+            raise ValueError("terminal residual roots must be content hashes")
+        if type(self.before_state) is not ImmutableIRStateSnapshot:
+            raise TypeError("before_state must be exactly ImmutableIRStateSnapshot")
+        if type(self.failure_phase) is not FiPromotionApplyExceptionPhase:
+            raise TypeError("failure_phase must be exact FiPromotionApplyExceptionPhase")
+        if self.failure_phase is not FiPromotionApplyExceptionPhase.OCCURRENCE_CAPTURE:
+            raise ValueError("terminal residual always owns an occurrence-capture failure")
+        for field_name, value in (
+            ("exception_type", self.exception_type),
+            ("exception_diagnostic", self.exception_diagnostic),
+        ):
+            if (
+                type(value) is not str
+                or not value
+                or value != value.strip()
+                or value != nfc(value)
+                or len(value) > 400
+            ):
+                raise ValueError(f"{field_name} must be bounded canonical NFC text")
+        if self.original_terminal_phase is None:
+            if self.original_exception_type or self.original_exception_diagnostic:
+                raise ValueError("original exception metadata requires its terminal phase")
+        else:
+            if type(self.original_terminal_phase) is not FiPromotionApplyExceptionPhase:
+                raise TypeError("original terminal phase has the wrong type")
+            for field_name, value in (
+                ("original_exception_type", self.original_exception_type),
+                ("original_exception_diagnostic", self.original_exception_diagnostic),
+            ):
+                if (
+                    type(value) is not str
+                    or not value
+                    or value != value.strip()
+                    or value != nfc(value)
+                    or len(value) > 400
+                ):
+                    raise ValueError(
+                        f"{field_name} must be bounded canonical NFC text"
+                    )
+
+
+__all__ = [
+    "FiMigrationEventRecord",
+    "FiMigrationWitnessDisposition",
+    "FiMigrationWitnessRecord",
+    "FiOccurrenceProjectionResidual",
+    "FiOccurrenceProjectionSource",
+    "FiFailedApplyRecord",
+    "FiLandedWriteEvidence",
+    "FiPromotionApplyAudit",
+    "FiPromotionApplyExceptionPhase",
+    "FiPromotionApplyOccurrence",
+    "FiPromotionApplyTerminalResidual",
+    "FiPromotionApplyTerminalStatus",
+    "capture_fi_migration_event",
+]

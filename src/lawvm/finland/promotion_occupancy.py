@@ -22,7 +22,10 @@ from lawvm.core.occupancy import (
     OccupancyTransition,
     validate_transition,
 )
-from lawvm.core.promotion_chain_carriers.execution_subject import ExecutionSubjectMember
+from lawvm.core.promotion_chain_carriers.execution_subject import (
+    ExecutionSubjectDescriptor,
+    ExecutionSubjectMember,
+)
 from lawvm.core.promotion_chain_carriers.hashing import is_content_hash
 from lawvm.core.promotion_chain_carriers.transition_account import (
     ResolverBindingAccountRecord,
@@ -99,6 +102,7 @@ class FiPromotionPreApplyOccupancyInput:
 
     member: ExecutionSubjectMember
     resolver_record: ResolverBindingAccountRecord
+    sequencer: FiPromotionApplySequencer
 
     authorizes_mutation: ClassVar[bool] = False
 
@@ -107,12 +111,140 @@ class FiPromotionPreApplyOccupancyInput:
             raise TypeError("member must be exactly ExecutionSubjectMember")
         if type(self.resolver_record) is not ResolverBindingAccountRecord:
             raise TypeError("resolver_record must be exactly ResolverBindingAccountRecord")
+        if type(self.sequencer) is not FiPromotionApplySequencer:
+            raise TypeError("sequencer must be exactly FiPromotionApplySequencer")
 
 
-def _validate_header(member_ordinal: object, subject_leaf_hash: object, resolver_leaf: object) -> None:
+class FiPromotionApplySequencer:
+    """Run-local owner of actual FI promotion apply order.
+
+    The sequencer is bound to one live-recomputed execution-subject population.
+    Calls mint contiguous ordinals in invocation order and reject duplicate or
+    out-of-subject members.  It is process-local evidence, not a public root.
+    """
+
+    __slots__ = (
+        "execution_subject_root",
+        "_active",
+        "_expected",
+        "_next",
+        "_seen",
+    )
+
+    authorizes_mutation: ClassVar[bool] = False
+
+    def __init__(self, execution_subject: ExecutionSubjectDescriptor) -> None:
+        if type(execution_subject) is not ExecutionSubjectDescriptor:
+            raise TypeError("execution_subject must be exactly ExecutionSubjectDescriptor")
+        live_root = execution_subject.recompute_root()
+        if live_root != execution_subject.execution_subject_root:
+            raise ValueError("execution_subject cached root is stale")
+        expected = frozenset(member.member_leaf_hash for member in execution_subject.members)
+        if len(expected) != len(execution_subject.members):
+            raise ValueError("execution_subject contains duplicate member identities")
+        self.execution_subject_root = live_root
+        self._expected = expected
+        self._next = 0
+        self._seen: set[str] = set()
+        self._active: dict[str, _FiPromotionApplySequenceToken] = {}
+
+    def _claim_at_apply_boundary(
+        self, member: ExecutionSubjectMember
+    ) -> _FiPromotionApplySequenceToken:
+        if type(member) is not ExecutionSubjectMember:
+            raise TypeError("member must be exactly ExecutionSubjectMember")
+        live_leaf = member.recompute_leaf_hash()
+        if live_leaf != member.member_leaf_hash:
+            raise ValueError("execution-subject member cached identity is stale")
+        if live_leaf not in self._expected:
+            raise ValueError("apply member is outside the sequencer execution subject")
+        if live_leaf in self._seen:
+            raise ValueError("apply member already claimed an invocation ordinal")
+        ordinal = self._next
+        self._next += 1
+        self._seen.add(live_leaf)
+        token = _FiPromotionApplySequenceToken(
+            execution_subject_root=self.execution_subject_root,
+            subject_leaf_hash=live_leaf,
+            apply_sequence_ordinal=ordinal,
+        )
+        self._active[live_leaf] = token
+        return token
+
+    def _validate_active_claim(
+        self,
+        member: ExecutionSubjectMember,
+        token: _FiPromotionApplySequenceToken,
+    ) -> None:
+        """Reject structurally valid but non-minted/forged tokens by identity."""
+
+        if type(member) is not ExecutionSubjectMember:
+            raise TypeError("member must be exactly ExecutionSubjectMember")
+        if type(token) is not _FiPromotionApplySequenceToken:
+            raise TypeError("token must be exactly _FiPromotionApplySequenceToken")
+        live_leaf = member.recompute_leaf_hash()
+        if self._active.get(live_leaf) is not token:
+            raise ValueError("apply sequence token is not the active sequencer claim")
+
+    def _complete_assessment_claim(
+        self, token: _FiPromotionApplySequenceToken
+    ) -> None:
+        active = self._active.get(token.subject_leaf_hash)
+        if active is not token:
+            raise ValueError("assessment token is not the active sequencer claim")
+        del self._active[token.subject_leaf_hash]
+
+    def _rollback_failed_assessment(
+        self, token: _FiPromotionApplySequenceToken
+    ) -> None:
+        """Reclaim only the latest claim when assessment never emitted."""
+
+        if type(token) is not _FiPromotionApplySequenceToken:
+            raise TypeError("token must be exactly _FiPromotionApplySequenceToken")
+        if (
+            token.execution_subject_root != self.execution_subject_root
+            or token.apply_sequence_ordinal != self._next - 1
+            or token.subject_leaf_hash not in self._seen
+        ):
+            raise ValueError("only the latest un-emitted assessment claim can roll back")
+        self._seen.remove(token.subject_leaf_hash)
+        del self._active[token.subject_leaf_hash]
+        self._next -= 1
+
+
+@dataclass(frozen=True, slots=True)
+class _FiPromotionApplySequenceToken:
+    """Private proof that the FI apply boundary minted this invocation order."""
+
+    execution_subject_root: str
+    subject_leaf_hash: str
+    apply_sequence_ordinal: int
+
+    def __post_init__(self) -> None:
+        if not is_content_hash(self.execution_subject_root):
+            raise ValueError("execution_subject_root must be a canonical content hash")
+        if not is_content_hash(self.subject_leaf_hash):
+            raise ValueError("subject_leaf_hash must be a canonical content hash")
+        if (
+            type(self.apply_sequence_ordinal) is not int
+            or self.apply_sequence_ordinal < 0
+        ):
+            raise TypeError("apply_sequence_ordinal must be an exact non-negative int")
+
+
+def _validate_header(
+    member_ordinal: object,
+    apply_sequence_ordinal: object,
+    execution_subject_root: object,
+    subject_leaf_hash: object,
+    resolver_leaf: object,
+) -> None:
     if type(member_ordinal) is not int or member_ordinal < 0:
         raise TypeError("member_ordinal must be an exact non-negative int")
+    if type(apply_sequence_ordinal) is not int or apply_sequence_ordinal < 0:
+        raise TypeError("apply_sequence_ordinal must be an exact non-negative int")
     for field_name, value in (
+        ("execution_subject_root", execution_subject_root),
         ("subject_leaf_hash", subject_leaf_hash),
         ("resolver_binding_account_leaf_hash", resolver_leaf),
     ):
@@ -134,6 +266,8 @@ def _validate_diagnostic(value: object) -> None:
 @dataclass(frozen=True, slots=True)
 class FiPreApplyOccupancyAssessed:
     member_ordinal: int
+    apply_sequence_ordinal: int
+    execution_subject_root: str
     subject_leaf_hash: str
     resolver_binding_account_leaf_hash: str
     action_family: FiClaimActionFamily
@@ -154,6 +288,8 @@ class FiPreApplyOccupancyAssessed:
     def __post_init__(self) -> None:
         _validate_header(
             self.member_ordinal,
+            self.apply_sequence_ordinal,
+            self.execution_subject_root,
             self.subject_leaf_hash,
             self.resolver_binding_account_leaf_hash,
         )
@@ -222,6 +358,8 @@ class FiPreApplyOccupancyAssessed:
 @dataclass(frozen=True, slots=True)
 class FiPreApplyOccupancyNotApplicable:
     member_ordinal: int
+    apply_sequence_ordinal: int
+    execution_subject_root: str
     subject_leaf_hash: str
     resolver_binding_account_leaf_hash: str
     action_family: FiClaimActionFamily
@@ -236,6 +374,8 @@ class FiPreApplyOccupancyNotApplicable:
     def __post_init__(self) -> None:
         _validate_header(
             self.member_ordinal,
+            self.apply_sequence_ordinal,
+            self.execution_subject_root,
             self.subject_leaf_hash,
             self.resolver_binding_account_leaf_hash,
         )
@@ -262,6 +402,8 @@ class FiPreApplyOccupancyNotApplicable:
 @dataclass(frozen=True, slots=True)
 class FiPreApplyOccupancyUnresolved:
     member_ordinal: int
+    apply_sequence_ordinal: int
+    execution_subject_root: str
     subject_leaf_hash: str
     resolver_binding_account_leaf_hash: str
     reason: FiPreApplyOccupancyUnresolvedReason
@@ -281,6 +423,8 @@ class FiPreApplyOccupancyUnresolved:
     def __post_init__(self) -> None:
         _validate_header(
             self.member_ordinal,
+            self.apply_sequence_ordinal,
+            self.execution_subject_root,
             self.subject_leaf_hash,
             self.resolver_binding_account_leaf_hash,
         )
@@ -410,6 +554,8 @@ def _unresolved(
     promotion_input: FiPromotionPreApplyOccupancyInput,
     *,
     resolver_leaf: str,
+    apply_sequence_ordinal: int,
+    execution_subject_root: str,
     reason: FiPreApplyOccupancyUnresolvedReason,
     diagnostic: str,
     policy_rule_id: str = "not_evaluated",
@@ -421,6 +567,8 @@ def _unresolved(
     member = promotion_input.member
     return FiPreApplyOccupancyUnresolved(
         member_ordinal=member.member_ordinal,
+        apply_sequence_ordinal=apply_sequence_ordinal,
+        execution_subject_root=execution_subject_root,
         subject_leaf_hash=member.member_leaf_hash,
         resolver_binding_account_leaf_hash=resolver_leaf,
         reason=reason,
@@ -437,6 +585,8 @@ def assess_fi_promotion_preapply_occupancy(
     state: ReplayState,
     rop: ResolvedOp,
     promotion_input: FiPromotionPreApplyOccupancyInput,
+    *,
+    _sequence_token: _FiPromotionApplySequenceToken,
 ) -> FiPreApplyOccupancyAssessment:
     """Return one pre-apply assessment on normal return for one admitted call.
 
@@ -457,6 +607,15 @@ def assess_fi_promotion_preapply_occupancy(
     member = promotion_input.member
     if member.recompute_leaf_hash() != member.member_leaf_hash:
         raise ValueError("execution-subject member cached identity is stale")
+    promotion_input.sequencer._validate_active_claim(member, _sequence_token)
+    if (
+        _sequence_token.execution_subject_root
+        != promotion_input.sequencer.execution_subject_root
+        or _sequence_token.subject_leaf_hash != member.member_leaf_hash
+    ):
+        raise ValueError("apply sequence token is outside this member-bound run")
+    apply_sequence_ordinal = _sequence_token.apply_sequence_ordinal
+    execution_subject_root = _sequence_token.execution_subject_root
     resolver = capture_resolver_binding_account_record(promotion_input.resolver_record)
     resolver_leaf = resolver.resolver_binding_account_leaf_hash
     if (
@@ -467,6 +626,8 @@ def assess_fi_promotion_preapply_occupancy(
         return _unresolved(
             promotion_input,
             resolver_leaf=resolver_leaf,
+            apply_sequence_ordinal=apply_sequence_ordinal,
+            execution_subject_root=execution_subject_root,
             reason=FiPreApplyOccupancyUnresolvedReason.RESOLVER_ENVELOPE_MISMATCH,
             diagnostic="resolver envelope does not bind the supplied execution member",
         )
@@ -481,6 +642,8 @@ def assess_fi_promotion_preapply_occupancy(
         return _unresolved(
             promotion_input,
             resolver_leaf=resolver_leaf,
+            apply_sequence_ordinal=apply_sequence_ordinal,
+            execution_subject_root=execution_subject_root,
             reason=FiPreApplyOccupancyUnresolvedReason.ACTION_RECONCILIATION_FAILED,
             diagnostic=_bounded_diagnostic(error),
         )
@@ -488,6 +651,8 @@ def assess_fi_promotion_preapply_occupancy(
     if action_family is FiClaimActionFamily.RELABEL:
         return FiPreApplyOccupancyNotApplicable(
             member_ordinal=member.member_ordinal,
+            apply_sequence_ordinal=apply_sequence_ordinal,
+            execution_subject_root=execution_subject_root,
             subject_leaf_hash=member.member_leaf_hash,
             resolver_binding_account_leaf_hash=resolver_leaf,
             action_family=action_family,
@@ -499,6 +664,8 @@ def assess_fi_promotion_preapply_occupancy(
         return _unresolved(
             promotion_input,
             resolver_leaf=resolver_leaf,
+            apply_sequence_ordinal=apply_sequence_ordinal,
+            execution_subject_root=execution_subject_root,
             reason=FiPreApplyOccupancyUnresolvedReason.RESOLVER_NOT_RESOLVED,
             diagnostic="resolver binding has no resolved target path",
         )
@@ -508,12 +675,16 @@ def assess_fi_promotion_preapply_occupancy(
         return _unresolved(
             promotion_input,
             resolver_leaf=resolver_leaf,
+            apply_sequence_ordinal=apply_sequence_ordinal,
+            execution_subject_root=execution_subject_root,
             reason=FiPreApplyOccupancyUnresolvedReason.RESOLVER_TARGET_DIVERGENT,
             diagnostic="resolver target path differs from the freshly reconciled operation target",
         )
     if not rop.targets_whole_unit("section"):
         return FiPreApplyOccupancyNotApplicable(
             member_ordinal=member.member_ordinal,
+            apply_sequence_ordinal=apply_sequence_ordinal,
+            execution_subject_root=execution_subject_root,
             subject_leaf_hash=member.member_leaf_hash,
             resolver_binding_account_leaf_hash=resolver_leaf,
             action_family=action_family,
@@ -525,6 +696,8 @@ def assess_fi_promotion_preapply_occupancy(
         return _unresolved(
             promotion_input,
             resolver_leaf=resolver_leaf,
+            apply_sequence_ordinal=apply_sequence_ordinal,
+            execution_subject_root=execution_subject_root,
             reason=FiPreApplyOccupancyUnresolvedReason.ACTION_RECONCILIATION_FAILED,
             diagnostic="freshly reconciled operation unexpectedly has no typed intent",
         )
@@ -539,6 +712,8 @@ def assess_fi_promotion_preapply_occupancy(
     if evaluation.disposition is FiOccupancyPolicyEvaluationDisposition.NOT_APPLICABLE:
         return FiPreApplyOccupancyNotApplicable(
             member_ordinal=member.member_ordinal,
+            apply_sequence_ordinal=apply_sequence_ordinal,
+            execution_subject_root=execution_subject_root,
             subject_leaf_hash=member.member_leaf_hash,
             resolver_binding_account_leaf_hash=resolver_leaf,
             action_family=action_family,
@@ -551,6 +726,8 @@ def assess_fi_promotion_preapply_occupancy(
         return _unresolved(
             promotion_input,
             resolver_leaf=resolver_leaf,
+            apply_sequence_ordinal=apply_sequence_ordinal,
+            execution_subject_root=execution_subject_root,
             reason=FiPreApplyOccupancyUnresolvedReason.NAMED_POLICY_EXCEPTION_UNRESOLVED,
             diagnostic=f"FI occupancy policy rule remains unproved: {evaluation.rule_id}",
             policy_rule_id=evaluation.rule_id,
@@ -564,6 +741,8 @@ def assess_fi_promotion_preapply_occupancy(
         return _unresolved(
             promotion_input,
             resolver_leaf=resolver_leaf,
+            apply_sequence_ordinal=apply_sequence_ordinal,
+            execution_subject_root=execution_subject_root,
             reason=FiPreApplyOccupancyUnresolvedReason.NAMED_POLICY_EXCEPTION_UNRESOLVED,
             diagnostic="FI occupancy policy owner returned no observed slot state",
             policy_rule_id=evaluation.rule_id,
@@ -577,6 +756,8 @@ def assess_fi_promotion_preapply_occupancy(
     except InvalidOccupancyTransition as error:
         return FiPreApplyOccupancyAssessed(
             member_ordinal=member.member_ordinal,
+            apply_sequence_ordinal=apply_sequence_ordinal,
+            execution_subject_root=execution_subject_root,
             subject_leaf_hash=member.member_leaf_hash,
             resolver_binding_account_leaf_hash=resolver_leaf,
             action_family=action_family,
@@ -596,6 +777,8 @@ def assess_fi_promotion_preapply_occupancy(
         return _unresolved(
             promotion_input,
             resolver_leaf=resolver_leaf,
+            apply_sequence_ordinal=apply_sequence_ordinal,
+            execution_subject_root=execution_subject_root,
             reason=FiPreApplyOccupancyUnresolvedReason.OCCUPANCY_CONTRACT_DIVERGENT,
             diagnostic=(
                 "typed intent occupancy contract disagrees with the observed transition table"
@@ -606,6 +789,8 @@ def assess_fi_promotion_preapply_occupancy(
         )
     return FiPreApplyOccupancyAssessed(
         member_ordinal=member.member_ordinal,
+        apply_sequence_ordinal=apply_sequence_ordinal,
+        execution_subject_root=execution_subject_root,
         subject_leaf_hash=member.member_leaf_hash,
         resolver_binding_account_leaf_hash=resolver_leaf,
         action_family=action_family,
@@ -634,5 +819,6 @@ __all__ = [
     "FiPreApplyOccupancyUnresolved",
     "FiPreApplyOccupancyUnresolvedReason",
     "FiPromotionPreApplyOccupancyInput",
+    "FiPromotionApplySequencer",
     "assess_fi_promotion_preapply_occupancy",
 ]

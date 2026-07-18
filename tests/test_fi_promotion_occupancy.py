@@ -25,7 +25,9 @@ from lawvm.core.occupancy import (
 )
 from lawvm.core.promotion_chain_carriers.candidate import CandidateClaim
 from lawvm.core.promotion_chain_carriers.execution_subject import (
+    ExecutionSubjectDescriptor,
     ExecutionSubjectMember,
+    SubjectKind,
     applicability_extent_commitment,
     elaborated_payload_commitment,
 )
@@ -55,7 +57,8 @@ from lawvm.finland.execution_subject_reconcile import (
     FiClaimActionFamily,
 )
 from lawvm.finland.op_provenance import Parsed
-from lawvm.finland.ops import AmendmentOp, OpType, ResolvedOp
+from lawvm.finland.migration_ledger import MigrationLedger
+from lawvm.finland.ops import AmendmentOp, FailedOp, OpType, ResolvedOp
 from lawvm.finland.promotion_occupancy import (
     FiPreApplyOccupancyAssessed,
     FiPreApplyOccupancyAssessmentReason,
@@ -65,7 +68,15 @@ from lawvm.finland.promotion_occupancy import (
     FiPreApplyOccupancyUnresolved,
     FiPreApplyOccupancyUnresolvedReason,
     FiPromotionPreApplyOccupancyInput,
-    assess_fi_promotion_preapply_occupancy,
+    FiPromotionApplySequencer,
+    assess_fi_promotion_preapply_occupancy as _assess_occupancy,
+)
+from lawvm.finland.promotion_apply_occurrence import (
+    FiMigrationWitnessDisposition,
+    FiPromotionApplyExceptionPhase,
+    FiPromotionApplyOccurrence,
+    FiPromotionApplyTerminalResidual,
+    FiPromotionApplyTerminalStatus,
 )
 from lawvm.finland.statute import ReplayState, StatuteContext
 from lawvm.substrate.canonical_json import nfc
@@ -188,14 +199,13 @@ def _state(*, occupancy: OccupancyClass) -> ReplayState:
     return ReplayState(IRNode(kind=IRNodeKind.BODY, children=children))
 
 
-def _promotion_input(
-    rop, family: FiClaimActionFamily
-) -> FiPromotionPreApplyOccupancyInput:
+def _promotion_input(rop, family: FiClaimActionFamily) -> FiPromotionPreApplyOccupancyInput:
     closed = cast("dict[str, Any]", extract_closed_executable_operation(rop))
     target_path = cast(
         "tuple[tuple[str, str], ...]",
         tuple(tuple(pair) for pair in closed["resolved_target"]["address"]["path"]),
     )
+
     materiality = PayloadMaterialityKind(
         closed["elaboration_bundle"]["payload_materiality_kind"]
     )
@@ -247,7 +257,97 @@ def _promotion_input(
             subject_leaf_hash=member.member_leaf_hash,
             binding=binding,
         ),
+        sequencer=FiPromotionApplySequencer(
+            ExecutionSubjectDescriptor(kind=SubjectKind.SINGLE, members=(member,))
+        ),
     )
+
+
+def assess_fi_promotion_preapply_occupancy(
+    state: ReplayState,
+    rop: ResolvedOp,
+    promotion_input: FiPromotionPreApplyOccupancyInput,
+):
+    """Drive the evidence-only assessor through its apply-boundary token in tests."""
+
+    token = promotion_input.sequencer._claim_at_apply_boundary(
+        promotion_input.member
+    )
+    return _assess_occupancy(
+        state, rop, promotion_input, _sequence_token=token
+    )
+
+
+def test_apply_sequencer_mints_actual_invocation_order_and_rejects_duplicates() -> None:
+    rop = _replace_rop()
+    first = _promotion_input(rop, FiClaimActionFamily.REPLACE).member
+    second = ExecutionSubjectMember(
+        member_ordinal=1,
+        candidate_claim=first.candidate_claim,
+        resolver_binding_id=first.resolver_binding_id,
+        closed_executable_operation=cast(
+            "dict[str, Any]", extract_closed_executable_operation(rop)
+        ),
+    )
+    subject = ExecutionSubjectDescriptor(
+        kind=SubjectKind.ATOMIC_GROUP,
+        members=(first, second),
+        atomic_group_id="test:fi:apply-order",
+    )
+    sequencer = FiPromotionApplySequencer(subject)
+    assert sequencer._claim_at_apply_boundary(second).apply_sequence_ordinal == 0
+    first_token = sequencer._claim_at_apply_boundary(first)
+    assert first_token.apply_sequence_ordinal == 1
+    forged = dc_replace(first_token, apply_sequence_ordinal=99)
+    with pytest.raises(ValueError, match="not the active sequencer claim"):
+        sequencer._validate_active_claim(first, forged)
+    sequencer._validate_active_claim(first, first_token)
+    with pytest.raises(ValueError, match="already claimed"):
+        sequencer._claim_at_apply_boundary(second)
+
+
+def test_apply_boundary_reclaims_ordinal_when_assessment_raises(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    state = _state(occupancy=OccupancyClass.SUBSTANTIVE)
+    rop = _replace_rop()
+    promotion_input = _promotion_input(rop, FiClaimActionFamily.REPLACE)
+
+    def fail_assessment(*_args: Any, **_kwargs: Any) -> FiClaimActionFamily:
+        raise TypeError("synthetic assessor defect")
+
+    monkeypatch.setattr(
+        "lawvm.finland.promotion_occupancy.reconcile_action_family",
+        fail_assessment,
+    )
+    with pytest.raises(TypeError, match="synthetic assessor defect"):
+        apply_resolved_op_with_audit(
+            ApplyResolvedOpRequest(
+                state=state,
+                ctx=StatuteContext(
+                    id="100/2010",
+                    title="Synthetic",
+                    base_ir=state.ir,
+                    base_xml_bytes=b"<akn/>",
+                ),
+                rop=rop,
+                amendment_id="1234/2020",
+                replay_mode="official_consolidation",
+                migration_ledger=MigrationLedger(),
+                promotion_preapply_occupancy_input=promotion_input,
+            ),
+            ApplyResolvedOpSinks(
+                findings_out=[],
+                failed_ops_out=[],
+                mutation_events_out=[],
+                promotion_preapply_occupancy_assessments_out=[],
+                promotion_apply_occurrences_out=[],
+            ),
+        )
+    token = promotion_input.sequencer._claim_at_apply_boundary(
+        promotion_input.member
+    )
+    assert token.apply_sequence_ordinal == 0
 
 
 def test_replace_live_section_emits_compatible_preapply_assessment() -> None:
@@ -514,6 +614,7 @@ def test_resolver_envelope_mismatch_is_typed_unresolved() -> None:
             subject_leaf_hash=canonical_json_hash({"fixture": "different-member"}),
             binding=promotion_input.resolver_record.binding,
         ),
+        sequencer=promotion_input.sequencer,
     )
     result = assess_fi_promotion_preapply_occupancy(
         _state(occupancy=OccupancyClass.SUBSTANTIVE), rop, mismatched
@@ -549,6 +650,7 @@ def test_full_apply_boundary_logs_one_assessment_before_successful_apply() -> No
     state = _state(occupancy=OccupancyClass.SUBSTANTIVE)
     rop = _replace_rop()
     assessments = []
+    occurrences: list[FiPromotionApplyOccurrence] = []
     result = apply_resolved_op_with_audit(
         ApplyResolvedOpRequest(
             state=state,
@@ -562,16 +664,29 @@ def test_full_apply_boundary_logs_one_assessment_before_successful_apply() -> No
             amendment_id="1234/2020",
             replay_mode="official_consolidation",
             force_apply_pass=False,
+            migration_ledger=MigrationLedger(),
             promotion_preapply_occupancy_input=_promotion_input(
                 rop, FiClaimActionFamily.REPLACE
             ),
         ),
         ApplyResolvedOpSinks(
-            promotion_preapply_occupancy_assessments_out=assessments
+            findings_out=[],
+            failed_ops_out=[],
+            mutation_events_out=[],
+            promotion_preapply_occupancy_assessments_out=assessments,
+            promotion_apply_occurrences_out=occurrences,
         ),
     )
     assert result.disposition == "APPLIED"
     assert len(assessments) == 1
+    assert len(occurrences) == 1
+    assert occurrences[0].terminal_status is FiPromotionApplyTerminalStatus.APPLIED
+    assert occurrences[0].assessment is assessments[0]
+    assert occurrences[0].execution_subject_root == (
+        assessments[0].execution_subject_root
+    )
+    assert occurrences[0].state_identity_changed is True
+    assert occurrences[0].landed_write_evidence is not None
 
 
 def test_full_apply_boundary_preserves_preapply_assessment_when_apply_soft_fails(
@@ -580,6 +695,7 @@ def test_full_apply_boundary_preserves_preapply_assessment_when_apply_soft_fails
     state = _state(occupancy=OccupancyClass.SUBSTANTIVE)
     rop = _replace_rop()
     assessments = []
+    occurrences: list[FiPromotionApplyOccurrence] = []
 
     def fail_apply(*_args: Any, **_kwargs: Any) -> ReplayState:
         raise RuntimeError("synthetic apply refusal")
@@ -597,16 +713,375 @@ def test_full_apply_boundary_preserves_preapply_assessment_when_apply_soft_fails
             rop=rop,
             amendment_id="1234/2020",
             replay_mode="official_consolidation",
+            migration_ledger=MigrationLedger(),
             promotion_preapply_occupancy_input=_promotion_input(
                 rop, FiClaimActionFamily.REPLACE
             ),
         ),
         ApplyResolvedOpSinks(
-            promotion_preapply_occupancy_assessments_out=assessments
+            findings_out=[],
+            failed_ops_out=[],
+            mutation_events_out=[],
+            promotion_preapply_occupancy_assessments_out=assessments,
+            promotion_apply_occurrences_out=occurrences,
         ),
     )
     assert result.disposition == "APPLY_FAILED"
     assert len(assessments) == 1
+    assert len(occurrences) == 1
+    assert occurrences[0].terminal_status is (
+        FiPromotionApplyTerminalStatus.APPLY_FAILED
+    )
+    assert occurrences[0].state_identity_changed is False
+    assert occurrences[0].landed_write_evidence is None
+
+
+def test_full_apply_boundary_records_terminal_exception_before_reraising(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    state = _state(occupancy=OccupancyClass.SUBSTANTIVE)
+    rop = _replace_rop()
+    assessments = []
+    occurrences: list[FiPromotionApplyOccurrence] = []
+
+    def fail_loud(*_args: Any, **_kwargs: Any) -> ReplayState:
+        raise TypeError("synthetic programming defect")
+
+    monkeypatch.setattr("lawvm.finland.apply_resolved_op.apply_op", fail_loud)
+    with pytest.raises(TypeError, match="synthetic programming defect"):
+        apply_resolved_op_with_audit(
+            ApplyResolvedOpRequest(
+                state=state,
+                ctx=StatuteContext(
+                    id="100/2010",
+                    title="Synthetic",
+                    base_ir=state.ir,
+                    base_xml_bytes=b"<akn/>",
+                ),
+                rop=rop,
+                amendment_id="1234/2020",
+                replay_mode="official_consolidation",
+                migration_ledger=MigrationLedger(),
+                promotion_preapply_occupancy_input=_promotion_input(
+                    rop,
+                    FiClaimActionFamily.REPLACE,
+                ),
+            ),
+            ApplyResolvedOpSinks(
+                findings_out=[],
+                failed_ops_out=[],
+                mutation_events_out=[],
+                promotion_preapply_occupancy_assessments_out=assessments,
+                promotion_apply_occurrences_out=occurrences,
+            ),
+        )
+    assert len(assessments) == 1
+    assert assessments[0].apply_sequence_ordinal == 0
+    assert len(occurrences) == 1
+    occurrence = occurrences[0]
+    assert occurrence.terminal_status is FiPromotionApplyTerminalStatus.APPLY_EXCEPTION
+    assert occurrence.apply_sequence_ordinal == 0
+    assert occurrence.after_state is None
+    assert occurrence.apply_audit is None
+    assert occurrence.state_identity_changed is None
+    assert occurrence.landed_write_evidence is None
+    assert occurrence.exception_type == "builtins.TypeError"
+    assert occurrence.exception_diagnostic == "synthetic programming defect"
+
+
+def test_post_write_defect_preserves_landed_state_and_exact_pair(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    state = _state(occupancy=OccupancyClass.SUBSTANTIVE)
+    rop = _replace_rop()
+    occurrences: list[FiPromotionApplyOccurrence] = []
+
+    def reject_post_write(*_args: Any, **_kwargs: Any) -> None:
+        raise TypeError("synthetic post-write defect")
+
+    monkeypatch.setattr(
+        "lawvm.finland.apply_resolved_op._enforce_per_op_apply_authority",
+        reject_post_write,
+    )
+    with pytest.raises(TypeError, match="synthetic post-write defect"):
+        apply_resolved_op_with_audit(
+            ApplyResolvedOpRequest(
+                state=state,
+                ctx=StatuteContext(
+                    id="100/2010",
+                    title="Synthetic",
+                    base_ir=state.ir,
+                    base_xml_bytes=b"<akn/>",
+                ),
+                rop=rop,
+                amendment_id="1234/2020",
+                replay_mode="official_consolidation",
+                migration_ledger=MigrationLedger(),
+                promotion_preapply_occupancy_input=_promotion_input(
+                    rop, FiClaimActionFamily.REPLACE
+                ),
+            ),
+            ApplyResolvedOpSinks(
+                findings_out=[],
+                failed_ops_out=[],
+                mutation_events_out=[],
+                promotion_preapply_occupancy_assessments_out=[],
+                promotion_apply_occurrences_out=occurrences,
+            ),
+        )
+    assert len(occurrences) == 1
+    occurrence = occurrences[0]
+    assert occurrence.terminal_status is FiPromotionApplyTerminalStatus.APPLY_EXCEPTION
+    assert occurrence.exception_phase is FiPromotionApplyExceptionPhase.POST_WRITE_AUDIT
+    assert occurrence.after_state is not None
+    assert occurrence.state_identity_changed is True
+    assert occurrence.landed_write_evidence is not None
+    assert any(finding.blocking for finding in occurrence.findings)
+
+
+def test_witnessed_migration_is_detached_without_losing_terminal_occurrence(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    state = _state(occupancy=OccupancyClass.SUBSTANTIVE)
+    rop = _replace_rop()
+    occurrences: list[FiPromotionApplyOccurrence] = []
+    ledger = MigrationLedger()
+
+    def apply_with_migration(
+        current: ReplayState, *_args: Any, **kwargs: Any
+    ) -> ReplayState:
+        current_ledger = kwargs["migration_ledger"]
+        assert type(current_ledger) is MigrationLedger
+        current_ledger.record_renumber(
+            _address("1"),
+            _address("2"),
+            source_statute="1234/2020",
+            witness={"reason": "synthetic", "rule_id": "fi.test.migration"},
+        )
+        return current.with_ir(
+            IRNode(
+                kind=IRNodeKind.BODY,
+                children=(IRNode(kind=IRNodeKind.SECTION, label="1", text="new"),),
+            )
+        )
+
+    monkeypatch.setattr("lawvm.finland.apply_resolved_op.apply_op", apply_with_migration)
+    monkeypatch.setattr(
+        "lawvm.finland.apply_resolved_op._enforce_per_op_apply_authority",
+        lambda *_args, **_kwargs: None,
+    )
+    result = apply_resolved_op_with_audit(
+        ApplyResolvedOpRequest(
+            state=state,
+            ctx=StatuteContext(
+                id="100/2010",
+                title="Synthetic",
+                base_ir=state.ir,
+                base_xml_bytes=b"<akn/>",
+            ),
+            rop=rop,
+            amendment_id="1234/2020",
+            replay_mode="official_consolidation",
+            migration_ledger=ledger,
+            promotion_preapply_occupancy_input=_promotion_input(
+                rop, FiClaimActionFamily.REPLACE
+            ),
+        ),
+        ApplyResolvedOpSinks(
+            findings_out=[],
+            failed_ops_out=[],
+            mutation_events_out=[],
+            promotion_preapply_occupancy_assessments_out=[],
+            promotion_apply_occurrences_out=occurrences,
+        ),
+    )
+    assert result.disposition == "APPLIED"
+    assert len(occurrences) == 1
+    migration = occurrences[0].migration_events[0]
+    assert migration.witness.disposition is (
+        FiMigrationWitnessDisposition.CANONICAL_STRING_MAP
+    )
+    assert migration.witness.string_map_entries == (
+        ("reason", "synthetic"),
+        ("rule_id", "fi.test.migration"),
+    )
+
+
+def test_rich_occurrence_projection_failure_emits_minimal_terminal_residual(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    state = _state(occupancy=OccupancyClass.SUBSTANTIVE)
+    rop = _replace_rop()
+    occurrences: list[FiPromotionApplyOccurrence] = []
+    residuals: list[FiPromotionApplyTerminalResidual] = []
+
+    def reject_occurrence(*_args: Any, **_kwargs: Any) -> None:
+        raise ValueError("synthetic occurrence envelope defect")
+
+    monkeypatch.setattr(
+        "lawvm.finland.apply_resolved_op.FiPromotionApplyOccurrence",
+        reject_occurrence,
+    )
+    with pytest.raises(ValueError, match="synthetic occurrence envelope defect"):
+        apply_resolved_op_with_audit(
+            ApplyResolvedOpRequest(
+                state=state,
+                ctx=StatuteContext(
+                    id="100/2010",
+                    title="Synthetic",
+                    base_ir=state.ir,
+                    base_xml_bytes=b"<akn/>",
+                ),
+                rop=rop,
+                amendment_id="1234/2020",
+                replay_mode="official_consolidation",
+                migration_ledger=MigrationLedger(),
+                promotion_preapply_occupancy_input=_promotion_input(
+                    rop, FiClaimActionFamily.REPLACE
+                ),
+            ),
+            ApplyResolvedOpSinks(
+                findings_out=[],
+                failed_ops_out=[],
+                mutation_events_out=[],
+                promotion_preapply_occupancy_assessments_out=[],
+                promotion_apply_occurrences_out=occurrences,
+                promotion_apply_terminal_residuals_out=residuals,
+            ),
+        )
+    assert occurrences == []
+    assert len(residuals) == 1
+    assert residuals[0].failure_phase is (
+        FiPromotionApplyExceptionPhase.OCCURRENCE_CAPTURE
+    )
+    assert residuals[0].exception_diagnostic == "synthetic occurrence envelope defect"
+    assert residuals[0].original_terminal_phase is None
+
+
+def test_terminal_residual_preserves_original_and_projection_exceptions(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    state = _state(occupancy=OccupancyClass.SUBSTANTIVE)
+    rop = _replace_rop()
+    residuals: list[FiPromotionApplyTerminalResidual] = []
+
+    def reject_post_write(*_args: Any, **_kwargs: Any) -> None:
+        raise TypeError("original post-write defect")
+
+    def reject_occurrence(*_args: Any, **_kwargs: Any) -> None:
+        raise ValueError("secondary occurrence projection defect")
+
+    monkeypatch.setattr(
+        "lawvm.finland.apply_resolved_op._enforce_per_op_apply_authority",
+        reject_post_write,
+    )
+    monkeypatch.setattr(
+        "lawvm.finland.apply_resolved_op.FiPromotionApplyOccurrence",
+        reject_occurrence,
+    )
+    with pytest.raises(TypeError, match="original post-write defect"):
+        apply_resolved_op_with_audit(
+            ApplyResolvedOpRequest(
+                state=state,
+                ctx=StatuteContext(
+                    id="100/2010",
+                    title="Synthetic",
+                    base_ir=state.ir,
+                    base_xml_bytes=b"<akn/>",
+                ),
+                rop=rop,
+                amendment_id="1234/2020",
+                replay_mode="official_consolidation",
+                migration_ledger=MigrationLedger(),
+                promotion_preapply_occupancy_input=_promotion_input(
+                    rop, FiClaimActionFamily.REPLACE
+                ),
+            ),
+            ApplyResolvedOpSinks(
+                findings_out=[],
+                failed_ops_out=[],
+                mutation_events_out=[],
+                promotion_preapply_occupancy_assessments_out=[],
+                promotion_apply_occurrences_out=[],
+                promotion_apply_terminal_residuals_out=residuals,
+            ),
+        )
+    assert len(residuals) == 1
+    residual = residuals[0]
+    assert residual.failure_phase is FiPromotionApplyExceptionPhase.OCCURRENCE_CAPTURE
+    assert residual.exception_type == "builtins.ValueError"
+    assert residual.exception_diagnostic == "secondary occurrence projection defect"
+    assert residual.original_terminal_phase is (
+        FiPromotionApplyExceptionPhase.POST_WRITE_AUDIT
+    )
+    assert residual.original_exception_type == "builtins.TypeError"
+    assert residual.original_exception_diagnostic == "original post-write defect"
+
+
+def test_landed_then_failed_occurrence_keeps_pair_and_blocking_finding(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    state = _state(occupancy=OccupancyClass.SUBSTANTIVE)
+    rop = _replace_rop()
+    assessments = []
+    occurrences: list[FiPromotionApplyOccurrence] = []
+    failed_ops: list[FailedOp] = []
+
+    def land_and_fail(current: ReplayState, *_args: Any, **kwargs: Any) -> ReplayState:
+        kwargs["failed_ops_out"].append(
+            FailedOp(
+                amendment_id="1234/2020",
+                description="  synthetic landed failure  ",
+                reason="failed after write",
+                target_section="1",
+                target_unit_kind="section",
+                reason_code="synthetic_landed_failure",
+            )
+        )
+        return current.with_ir(
+            IRNode(
+                kind=IRNodeKind.BODY,
+                children=(IRNode(kind=IRNodeKind.SECTION, label="1", text="landed"),),
+            )
+        )
+
+    monkeypatch.setattr("lawvm.finland.apply_resolved_op.apply_op", land_and_fail)
+    result = apply_resolved_op_with_audit(
+        ApplyResolvedOpRequest(
+            state=state,
+            ctx=StatuteContext(
+                id="100/2010",
+                title="Synthetic",
+                base_ir=state.ir,
+                base_xml_bytes=b"<akn/>",
+            ),
+            rop=rop,
+            amendment_id="1234/2020",
+            replay_mode="official_consolidation",
+            migration_ledger=MigrationLedger(),
+            promotion_preapply_occupancy_input=_promotion_input(
+                rop, FiClaimActionFamily.REPLACE
+            ),
+        ),
+        ApplyResolvedOpSinks(
+            findings_out=[],
+            failed_ops_out=failed_ops,
+            mutation_events_out=[],
+            promotion_preapply_occupancy_assessments_out=assessments,
+            promotion_apply_occurrences_out=occurrences,
+        ),
+    )
+    assert result.disposition == "APPLY_FAILED"
+    assert len(occurrences) == 1
+    occurrence = occurrences[0]
+    assert occurrence.terminal_status is FiPromotionApplyTerminalStatus.APPLY_FAILED
+    assert occurrence.state_identity_changed is True
+    assert occurrence.landed_write_evidence is not None
+    assert len(occurrence.failed_records) == 1
+    assert occurrence.failed_records[0].reason_code == "synthetic_landed_failure"
+    assert occurrence.failed_records[0].description == "  synthetic landed failure  "
+    assert occurrence.projection_residuals == ()
+    assert any(finding.blocking for finding in occurrence.findings)
 
 
 def test_promotion_input_without_required_sink_fails_before_apply(
@@ -622,7 +1097,7 @@ def test_promotion_input_without_required_sink_fails_before_apply(
         return state
 
     monkeypatch.setattr("lawvm.finland.apply_resolved_op.apply_op", should_not_apply)
-    with pytest.raises(ValueError, match="requires an exact list"):
+    with pytest.raises(ValueError, match="requires exact occurrence-local list"):
         apply_resolved_op_with_audit(
             ApplyResolvedOpRequest(
                 state=state,
@@ -661,7 +1136,7 @@ def test_dropping_list_subclass_is_rejected_before_apply(
         return state
 
     monkeypatch.setattr("lawvm.finland.apply_resolved_op.apply_op", should_not_apply)
-    with pytest.raises(ValueError, match="requires an exact list"):
+    with pytest.raises(ValueError, match="requires exact occurrence-local list"):
         apply_resolved_op_with_audit(
             ApplyResolvedOpRequest(
                 state=state,
@@ -674,11 +1149,16 @@ def test_dropping_list_subclass_is_rejected_before_apply(
                 rop=rop,
                 amendment_id="1234/2020",
                 replay_mode="official_consolidation",
+                migration_ledger=MigrationLedger(),
                 promotion_preapply_occupancy_input=_promotion_input(
                     rop, FiClaimActionFamily.REPLACE
                 ),
             ),
             ApplyResolvedOpSinks(
+                findings_out=[],
+                failed_ops_out=[],
+                mutation_events_out=[],
+                promotion_apply_occurrences_out=[],
                 promotion_preapply_occupancy_assessments_out=cast(
                     "Any", DroppingList()
                 )

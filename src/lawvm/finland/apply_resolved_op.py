@@ -27,6 +27,7 @@ from lawvm.core.execution_authorization import ExecutionAuthorization
 from lawvm.core.observation_registry import make_bound_prefix_observation
 from lawvm.core.observed_write_audit import ObservedWriteAudit, build_observed_write_audit
 from lawvm.core.phase_result import Finding
+from lawvm.core.promotion_chain_carriers.state_snapshot import ImmutableIRStateSnapshot
 from lawvm.core.stage_result import (
     AuthoritySurface,
     CoverageCertificate,
@@ -68,9 +69,22 @@ from lawvm.finland.promotion_occupancy import (
     FiPromotionPreApplyOccupancyInput,
     assess_fi_promotion_preapply_occupancy,
 )
+from lawvm.finland.promotion_apply_occurrence import (
+    FiPromotionApplyExceptionPhase,
+    FiFailedApplyRecord,
+    FiLandedWriteEvidence,
+    FiOccurrenceProjectionResidual,
+    FiOccurrenceProjectionSource,
+    FiPromotionApplyAudit,
+    FiPromotionApplyOccurrence,
+    FiPromotionApplyTerminalResidual,
+    FiPromotionApplyTerminalStatus,
+    capture_fi_migration_event,
+)
 from lawvm.finland.replay_notices import replay_print as _replay_print
 from lawvm.finland.standalone_targets import StandaloneSectionTarget
 from lawvm.finland.statute import ReplayState, StatuteContext
+from lawvm.substrate.canonical_json import nfc
 
 logger = logging.getLogger(__name__)
 
@@ -178,6 +192,10 @@ class ApplyResolvedOpSinks:
     promotion_preapply_occupancy_assessments_out: Optional[
         list[FiPreApplyOccupancyAssessment]
     ] = None
+    promotion_apply_occurrences_out: Optional[list[FiPromotionApplyOccurrence]] = None
+    promotion_apply_terminal_residuals_out: list[FiPromotionApplyTerminalResidual] = field(
+        default_factory=list
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -189,6 +207,21 @@ class ApplyResolvedOpResult:
     audit: ApplyResolvedOpAudit
 
 
+class _PromotionPostWriteError(Exception):
+    """Private transport preserving known landed state across a fail-loud audit."""
+
+    def __init__(
+        self,
+        original: Exception,
+        state: ReplayState,
+        landed_evidence: FiLandedWriteEvidence | None,
+    ) -> None:
+        super().__init__(str(original))
+        self.original = original
+        self.state = state
+        self.landed_evidence = landed_evidence
+
+
 def apply_resolved_op_with_audit(
     request: ApplyResolvedOpRequest,
     sinks: ApplyResolvedOpSinks,
@@ -197,33 +230,496 @@ def apply_resolved_op_with_audit(
     state = request.state
     rop = request.rop
     promotion_input = request.promotion_preapply_occupancy_input
+    assessment: FiPreApplyOccupancyAssessment | None = None
+    before_snapshot: ImmutableIRStateSnapshot | None = None
+    finding_cursor = 0
+    failed_cursor = 0
+    mutation_cursor = 0
+    migration_cursor = 0
     if promotion_input is not None:
         assessments = sinks.promotion_preapply_occupancy_assessments_out
-        if type(assessments) is not list:
-            raise ValueError(
-                "promotion_preapply_occupancy_input requires an exact list "
-                "promotion_preapply_occupancy_assessments_out occurrence log"
-            )
-        assessments.append(
-            assess_fi_promotion_preapply_occupancy(state, rop, promotion_input)
+        occurrences = sinks.promotion_apply_occurrences_out
+        required_lists = (
+            (assessments, "promotion_preapply_occupancy_assessments_out"),
+            (occurrences, "promotion_apply_occurrences_out"),
+            (
+                sinks.promotion_apply_terminal_residuals_out,
+                "promotion_apply_terminal_residuals_out",
+            ),
+            (sinks.findings_out, "findings_out"),
+            (sinks.failed_ops_out, "failed_ops_out"),
+            (sinks.mutation_events_out, "mutation_events_out"),
+            (sinks.write_receipts_out, "write_receipts_out"),
+            (sinks.write_audits_out, "write_audits_out"),
         )
+        invalid = [name for value, name in required_lists if type(value) is not list]
+        if invalid or type(request.migration_ledger) is not MigrationLedger:
+            raise ValueError(
+                "promotion mode requires exact occurrence-local list sinks and an "
+                "exact MigrationLedger; invalid: "
+                + ", ".join(invalid or ("migration_ledger",))
+            )
+        assert type(assessments) is list
+        assert type(occurrences) is list
+        assert type(sinks.findings_out) is list
+        assert type(sinks.failed_ops_out) is list
+        assert type(sinks.mutation_events_out) is list
+        assert type(request.migration_ledger) is MigrationLedger
+        before_snapshot = ImmutableIRStateSnapshot(exclusively_owned_root=state.ir)
+        finding_cursor = len(sinks.findings_out)
+        failed_cursor = len(sinks.failed_ops_out)
+        mutation_cursor = len(sinks.mutation_events_out)
+        migration_cursor = len(request.migration_ledger)
+        sequence_token = promotion_input.sequencer._claim_at_apply_boundary(
+            promotion_input.member
+        )
+        try:
+            assessment = assess_fi_promotion_preapply_occupancy(
+                state, rop, promotion_input, _sequence_token=sequence_token
+            )
+            promotion_input.sequencer._complete_assessment_claim(sequence_token)
+        except Exception:
+            # Assessment emitted nothing, so the run-local ordinal must remain
+            # available to the next actual apply invocation.
+            promotion_input.sequencer._rollback_failed_assessment(sequence_token)
+            raise
+        assessments.append(assessment)
     disposition: ApplyDisposition = "NO_APPLY_PASS"
-    if request.force_apply_pass or rop.replay_requires_apply_pass:
-        state, disposition = _apply_required_resolved_op(request, sinks)
-    return ApplyResolvedOpResult(
+    landed_evidence: FiLandedWriteEvidence | None = None
+    try:
+        if request.force_apply_pass or rop.replay_requires_apply_pass:
+            state, disposition, landed_evidence = _apply_required_resolved_op(
+                request, sinks
+            )
+    except _PromotionPostWriteError as transport:
+        assert promotion_input is not None
+        assert assessment is not None
+        assert before_snapshot is not None
+        _append_promotion_apply_occurrence(
+            request=request,
+            sinks=sinks,
+            assessment=assessment,
+            before_snapshot=before_snapshot,
+            after_state=transport.state,
+            disposition=None,
+            landed_evidence=transport.landed_evidence,
+            finding_cursor=finding_cursor,
+            failed_cursor=failed_cursor,
+            mutation_cursor=mutation_cursor,
+            migration_cursor=migration_cursor,
+            error=transport.original,
+            exception_phase=FiPromotionApplyExceptionPhase.POST_WRITE_AUDIT,
+        )
+        raise transport.original from transport
+    except Exception as error:
+        if promotion_input is not None:
+            assert assessment is not None
+            assert before_snapshot is not None
+            _append_promotion_apply_occurrence(
+                request=request,
+                sinks=sinks,
+                assessment=assessment,
+                before_snapshot=before_snapshot,
+                after_state=None,
+                disposition=None,
+                landed_evidence=None,
+                finding_cursor=finding_cursor,
+                failed_cursor=failed_cursor,
+                mutation_cursor=mutation_cursor,
+                migration_cursor=migration_cursor,
+                error=error,
+                exception_phase=FiPromotionApplyExceptionPhase.PRE_RETURN,
+            )
+        raise
+    audit = _audit_for_rop(request, disposition)
+    result = ApplyResolvedOpResult(
         state=state,
         disposition=disposition,
-        audit=_audit_for_rop(request, disposition),
+        audit=audit,
+    )
+    if promotion_input is not None:
+        assert assessment is not None
+        assert before_snapshot is not None
+        _append_promotion_apply_occurrence(
+            request=request,
+            sinks=sinks,
+            assessment=assessment,
+            before_snapshot=before_snapshot,
+            after_state=state,
+            disposition=disposition,
+            landed_evidence=landed_evidence,
+            finding_cursor=finding_cursor,
+            failed_cursor=failed_cursor,
+            mutation_cursor=mutation_cursor,
+            migration_cursor=migration_cursor,
+            error=None,
+            exception_phase=None,
+        )
+    return result
+
+
+def _append_promotion_apply_occurrence(
+    *,
+    request: ApplyResolvedOpRequest,
+    sinks: ApplyResolvedOpSinks,
+    assessment: FiPreApplyOccupancyAssessment,
+    before_snapshot: ImmutableIRStateSnapshot,
+    after_state: ReplayState | None,
+    disposition: ApplyDisposition | None,
+    landed_evidence: FiLandedWriteEvidence | None,
+    finding_cursor: int,
+    failed_cursor: int,
+    mutation_cursor: int,
+    migration_cursor: int,
+    error: Exception | None,
+    exception_phase: FiPromotionApplyExceptionPhase | None,
+) -> None:
+    """Guarantee a rich occurrence or a minimal typed terminal residual."""
+
+    occurrences = sinks.promotion_apply_occurrences_out
+    terminal_residuals = sinks.promotion_apply_terminal_residuals_out
+    if type(occurrences) is not list or type(terminal_residuals) is not list:
+        raise RuntimeError("promotion terminal sinks changed after admission")
+    occurrence_cursor = len(occurrences)
+    try:
+        _build_and_append_promotion_apply_occurrence(
+            request=request,
+            sinks=sinks,
+            assessment=assessment,
+            before_snapshot=before_snapshot,
+            after_state=after_state,
+            disposition=disposition,
+            landed_evidence=landed_evidence,
+            finding_cursor=finding_cursor,
+            failed_cursor=failed_cursor,
+            mutation_cursor=mutation_cursor,
+            migration_cursor=migration_cursor,
+            error=error,
+            exception_phase=exception_phase,
+        )
+    except Exception as projection_error:
+        # Named total-accounting boundary: if the rich builder emitted nothing,
+        # preserve the member/assessment terminality before failing loud.
+        if len(occurrences) == occurrence_cursor:
+            diagnostic = nfc(str(projection_error).strip())[:400] or type(
+                projection_error
+            ).__name__
+            terminal_residuals.append(
+                FiPromotionApplyTerminalResidual(
+                    member_ordinal=assessment.member_ordinal,
+                    apply_sequence_ordinal=assessment.apply_sequence_ordinal,
+                    execution_subject_root=assessment.execution_subject_root,
+                    subject_leaf_hash=assessment.subject_leaf_hash,
+                    assessment=assessment,
+                    before_state=before_snapshot,
+                    failure_phase=FiPromotionApplyExceptionPhase.OCCURRENCE_CAPTURE,
+                    exception_type=(
+                        f"{type(projection_error).__module__}."
+                        f"{type(projection_error).__qualname__}"
+                    )[:400],
+                    exception_diagnostic=diagnostic,
+                    original_terminal_phase=exception_phase,
+                    original_exception_type=(
+                        (
+                            f"{type(error).__module__}."
+                            f"{type(error).__qualname__}"
+                        )[:400]
+                        if error is not None
+                        else ""
+                    ),
+                    original_exception_diagnostic=(
+                        (nfc(str(error).strip())[:400] or type(error).__name__)
+                        if error is not None
+                        else ""
+                    ),
+                )
+            )
+        if error is not None:
+            return
+        raise
+
+
+def _build_and_append_promotion_apply_occurrence(
+    *,
+    request: ApplyResolvedOpRequest,
+    sinks: ApplyResolvedOpSinks,
+    assessment: FiPreApplyOccupancyAssessment,
+    before_snapshot: ImmutableIRStateSnapshot,
+    after_state: ReplayState | None,
+    disposition: ApplyDisposition | None,
+    landed_evidence: FiLandedWriteEvidence | None,
+    finding_cursor: int,
+    failed_cursor: int,
+    mutation_cursor: int,
+    migration_cursor: int,
+    error: Exception | None,
+    exception_phase: FiPromotionApplyExceptionPhase | None,
+) -> None:
+    """Append one terminal promotion occurrence from this invocation's slices."""
+
+    promotion_input = request.promotion_preapply_occupancy_input
+    occurrences = sinks.promotion_apply_occurrences_out
+    findings = sinks.findings_out
+    failed_ops = sinks.failed_ops_out
+    mutation_events = sinks.mutation_events_out
+    migration_ledger = request.migration_ledger
+    if (
+        type(promotion_input) is not FiPromotionPreApplyOccupancyInput
+        or type(occurrences) is not list
+        or type(findings) is not list
+        or type(failed_ops) is not list
+        or type(mutation_events) is not list
+        or type(migration_ledger) is not MigrationLedger
+    ):
+        raise RuntimeError("promotion occurrence sinks changed after admission")
+    projection_residuals: list[FiOccurrenceProjectionResidual] = []
+    failure_records_list: list[FiFailedApplyRecord] = []
+    for index, failed in enumerate(failed_ops[failed_cursor:]):
+        try:
+            if type(failed) is not FailedOp:
+                raise TypeError("legacy failure slice value is not exactly FailedOp")
+            failure_records_list.append(
+                FiFailedApplyRecord(
+                    amendment_id=failed.amendment_id,
+                    description=failed.description,
+                    reason=failed.reason,
+                    target_section=failed.target_section,
+                    target_unit_kind=failed.target_unit_kind,
+                    target_chapter=failed.target_chapter or "",
+                    target_part=failed.target_part or "",
+                    target_subsection=failed.target_subsection or "",
+                    target_item=failed.target_item or "",
+                    reason_code=failed.reason_code,
+                    target_statute_id=failed.target_statute_id or "",
+                )
+            )
+        except (TypeError, ValueError) as projection_error:
+            projection_residuals.append(
+                _occurrence_projection_residual(
+                    FiOccurrenceProjectionSource.FAILED_RECORD,
+                    index,
+                    failed,
+                    projection_error,
+                )
+            )
+    failure_records = tuple(failure_records_list)
+    local_findings_list: list[Finding] = []
+    for index, finding in enumerate(findings[finding_cursor:]):
+        if type(finding) is Finding:
+            local_findings_list.append(finding)
+        else:
+            projection_residuals.append(
+                _occurrence_projection_residual(
+                    FiOccurrenceProjectionSource.FINDING,
+                    index,
+                    finding,
+                    TypeError("legacy finding slice value is not exactly Finding"),
+                )
+            )
+    local_findings = tuple(local_findings_list)
+    local_mutation_events_list: list[ApplyMutationEvent] = []
+    for index, event in enumerate(mutation_events[mutation_cursor:]):
+        if type(event) is ApplyMutationEvent:
+            local_mutation_events_list.append(event)
+        else:
+            projection_residuals.append(
+                _occurrence_projection_residual(
+                    FiOccurrenceProjectionSource.MUTATION_EVENT,
+                    index,
+                    event,
+                    TypeError("legacy mutation slice value has the wrong type"),
+                )
+            )
+    local_mutation_events = tuple(local_mutation_events_list)
+    # Capture the open witness slot exactly once.  The projection is total over
+    # every exact MigrationEvent and records unknown witness shapes as residue,
+    # so a terminal fallback never retries the same fallible conversion.
+    local_migration_events_list = []
+    for index, event in enumerate(migration_ledger.events[migration_cursor:]):
+        try:
+            local_migration_events_list.append(capture_fi_migration_event(event))
+        except (TypeError, ValueError) as projection_error:
+            projection_residuals.append(
+                _occurrence_projection_residual(
+                    FiOccurrenceProjectionSource.MIGRATION_EVENT,
+                    index,
+                    event,
+                    projection_error,
+                )
+            )
+    local_migration_events = tuple(local_migration_events_list)
+    if error is not None:
+        if exception_phase is None:
+            raise RuntimeError("exception occurrence lacks its failure phase")
+        diagnostic = nfc(str(error).strip())[:400] or type(error).__name__
+        after_snapshot = None
+        if after_state is not None:
+            try:
+                after_snapshot = ImmutableIRStateSnapshot(
+                    exclusively_owned_root=after_state.ir
+                )
+            except (TypeError, ValueError) as snapshot_error:
+                projection_residuals.append(
+                    _occurrence_projection_residual(
+                        FiOccurrenceProjectionSource.AFTER_SNAPSHOT,
+                        0,
+                        after_state.ir,
+                        snapshot_error,
+                    )
+                )
+        occurrence = FiPromotionApplyOccurrence(
+            member_ordinal=assessment.member_ordinal,
+            apply_sequence_ordinal=assessment.apply_sequence_ordinal,
+            execution_subject_root=assessment.execution_subject_root,
+            subject_leaf_hash=assessment.subject_leaf_hash,
+            resolver_binding_account_leaf_hash=(
+                assessment.resolver_binding_account_leaf_hash
+            ),
+            assessment=assessment,
+            terminal_status=FiPromotionApplyTerminalStatus.APPLY_EXCEPTION,
+            before_state=before_snapshot,
+            after_state=after_snapshot,
+            apply_audit=None,
+            state_identity_changed=(
+                after_state.ir is not request.state.ir
+                if after_snapshot is not None and after_state is not None
+                else None
+            ),
+            landed_write_evidence=landed_evidence,
+            failed_records=failure_records,
+            findings=local_findings,
+            mutation_events=local_mutation_events,
+            migration_events=local_migration_events,
+            exception_phase=exception_phase,
+            exception_type=f"{type(error).__module__}.{type(error).__qualname__}",
+            exception_diagnostic=diagnostic,
+            projection_residuals=tuple(projection_residuals),
+        )
+    else:
+        if exception_phase is not None:
+            raise RuntimeError("normal occurrence cannot carry an exception phase")
+        if disposition is None or after_state is None:
+            raise RuntimeError("normal promotion occurrence lacks its terminal state")
+        terminal_status = {
+            "APPLIED": FiPromotionApplyTerminalStatus.APPLIED,
+            "APPLY_FAILED": FiPromotionApplyTerminalStatus.APPLY_FAILED,
+            "NO_APPLY_PASS": FiPromotionApplyTerminalStatus.NO_APPLY_PASS,
+        }[disposition]
+        audit = _audit_for_rop(request, disposition)
+        after_snapshot: ImmutableIRStateSnapshot | None = None
+        try:
+            after_snapshot = ImmutableIRStateSnapshot(
+                exclusively_owned_root=after_state.ir
+            )
+            occurrence = FiPromotionApplyOccurrence(
+                member_ordinal=assessment.member_ordinal,
+                apply_sequence_ordinal=assessment.apply_sequence_ordinal,
+                execution_subject_root=assessment.execution_subject_root,
+                subject_leaf_hash=assessment.subject_leaf_hash,
+                resolver_binding_account_leaf_hash=(
+                    assessment.resolver_binding_account_leaf_hash
+                ),
+                assessment=assessment,
+                terminal_status=terminal_status,
+                before_state=before_snapshot,
+                after_state=after_snapshot,
+                apply_audit=FiPromotionApplyAudit(
+                    source_statute=audit.source_statute,
+                    source_effective=audit.source_effective,
+                    source_expires=audit.source_expires,
+                    op_id=audit.op_id,
+                    action_type=audit.action_type,
+                    description=audit.description,
+                    target_unit_kind=audit.target_unit_kind,
+                    target_norm=audit.target_norm,
+                    target_chapter=audit.target_chapter,
+                    target_part=audit.target_part,
+                    target_paragraph=audit.target_paragraph,
+                    target_item=audit.target_item,
+                    target_special=audit.target_special,
+                    disposition=terminal_status,
+                ),
+                state_identity_changed=after_state.ir is not request.state.ir,
+                landed_write_evidence=landed_evidence,
+                failed_records=failure_records,
+                findings=local_findings,
+                mutation_events=local_mutation_events,
+                migration_events=local_migration_events,
+                projection_residuals=tuple(projection_residuals),
+            )
+        except Exception as capture_error:
+            if after_snapshot is None:
+                projection_residuals.append(
+                    _occurrence_projection_residual(
+                        FiOccurrenceProjectionSource.AFTER_SNAPSHOT,
+                        0,
+                        after_state.ir,
+                        capture_error,
+                    )
+                )
+            diagnostic = nfc(str(capture_error).strip())[:400] or type(
+                capture_error
+            ).__name__
+            occurrence = FiPromotionApplyOccurrence(
+                member_ordinal=assessment.member_ordinal,
+                apply_sequence_ordinal=assessment.apply_sequence_ordinal,
+                execution_subject_root=assessment.execution_subject_root,
+                subject_leaf_hash=assessment.subject_leaf_hash,
+                resolver_binding_account_leaf_hash=(
+                    assessment.resolver_binding_account_leaf_hash
+                ),
+                assessment=assessment,
+                terminal_status=FiPromotionApplyTerminalStatus.APPLY_EXCEPTION,
+                before_state=before_snapshot,
+                after_state=after_snapshot,
+                apply_audit=None,
+                state_identity_changed=(
+                    after_state.ir is not request.state.ir
+                    if after_snapshot is not None
+                    else None
+                ),
+                landed_write_evidence=landed_evidence,
+                failed_records=failure_records,
+                findings=local_findings,
+                mutation_events=local_mutation_events,
+                migration_events=local_migration_events,
+                exception_phase=FiPromotionApplyExceptionPhase.OCCURRENCE_CAPTURE,
+                exception_type=(
+                    f"{type(capture_error).__module__}."
+                    f"{type(capture_error).__qualname__}"
+                ),
+                exception_diagnostic=diagnostic,
+                projection_residuals=tuple(projection_residuals),
+            )
+            occurrences.append(occurrence)
+            raise
+    occurrences.append(occurrence)
+
+
+def _occurrence_projection_residual(
+    source: FiOccurrenceProjectionSource,
+    source_index: int,
+    value: object,
+    error: Exception,
+) -> FiOccurrenceProjectionResidual:
+    runtime_type = nfc(f"{type(value).__module__}.{type(value).__qualname__}")
+    diagnostic = nfc(str(error).strip())[:400] or type(error).__name__
+    return FiOccurrenceProjectionResidual(
+        source=source,
+        source_index=source_index,
+        runtime_type=runtime_type,
+        diagnostic=diagnostic,
     )
 
 
 def _apply_required_resolved_op(
     request: ApplyResolvedOpRequest,
     sinks: ApplyResolvedOpSinks,
-) -> tuple[ReplayState, ApplyDisposition]:
+) -> tuple[ReplayState, ApplyDisposition, FiLandedWriteEvidence | None]:
     state = request.state
     rop = request.rop
     disposition: ApplyDisposition = "APPLIED"
+    landed_evidence: FiLandedWriteEvidence | None = None
     prev_state = state
     event_cursor = (
         len(sinks.mutation_events_out)
@@ -270,7 +766,7 @@ def _apply_required_resolved_op(
         # apply_op raised BEFORE returning a mutated tree: ``state`` is unchanged
         # (still ``prev_state``), so no write landed. Soft APPLY_FAILED.
         _log_apply_op_error(request, rop, e)
-        return prev_state, "APPLY_FAILED"
+        return prev_state, "APPLY_FAILED", None
 
     # === S0-02 fail-loud (STRICT): a LANDED strict write MUST have a finding ledger.
     # AUTHORITY CONTAINMENT (P2-S0-02). Under a STRICT profile, if a tree mutation
@@ -346,7 +842,7 @@ def _apply_required_resolved_op(
         # assertion (inside) checks |receipts| == |landed writes|. The strict
         # path promotes the passive observed-vs-declared undeclared-touch signal
         # (a genuine production violation) into a blocking finding.
-        _collect_op_write_receipt(
+        landed_evidence = _collect_op_write_receipt(
             prev_state,
             state,
             rop=rop,
@@ -376,7 +872,7 @@ def _apply_required_resolved_op(
                 else ()
             ),
         )
-    except (NameError, TypeError, AttributeError):
+    except (NameError, TypeError, AttributeError) as error:
         # Genuine programming defect surfaced in the post-write audit. Record the
         # landed-but-unaudited write as a BLOCKING finding (so a dossier can never
         # read it clean) and FAIL LOUD.
@@ -389,8 +885,10 @@ def _apply_required_resolved_op(
             source_statute=request.amendment_id,
             post_write_gate_exception=True,
         )
+        if request.promotion_preapply_occupancy_input is not None:
+            raise _PromotionPostWriteError(error, state, landed_evidence) from error
         raise
-    except WriteReceiptTotalityError:
+    except WriteReceiptTotalityError as error:
         # Waist-level conservation totality breach for a landed write (one landed
         # write must yield exactly one receipt + audit). Record the blocking finding
         # and FAIL LOUD — never mute the conservation guarantee into APPLY_FAILED.
@@ -403,6 +901,8 @@ def _apply_required_resolved_op(
             source_statute=request.amendment_id,
             post_write_gate_exception=True,
         )
+        if request.promotion_preapply_occupancy_input is not None:
+            raise _PromotionPostWriteError(error, state, landed_evidence) from error
         raise
     except Exception:
         # Any OTHER exception AFTER the mutation landed (e.g. a broken per-op
@@ -423,7 +923,7 @@ def _apply_required_resolved_op(
             post_write_gate_exception=True,
         )
         disposition = "APPLY_FAILED"
-    return state, disposition
+    return state, disposition, landed_evidence
 
 
 def _log_apply_op_error(
@@ -1229,7 +1729,7 @@ def _collect_op_write_receipt(
     sinks: ApplyResolvedOpSinks,
     undeclared_touch: Optional[MutationAccountingResult] = None,
     observed_paths: TreePaths | None = None,
-) -> None:
+) -> FiLandedWriteEvidence | None:
     """Produce + account one landed write's receipt and observed-write audit.
 
     No tree change → no landed write → no receipt (the op was a no-op apply
@@ -1252,7 +1752,7 @@ def _collect_op_write_receipt(
     """
     if prev_state.ir is new_state.ir:
         # No landed write: receipts and audits must not grow for this op.
-        return
+        return None
 
     receipts_before = len(sinks.write_receipts_out)
     audits_before = len(sinks.write_audits_out)
@@ -1407,6 +1907,7 @@ def _collect_op_write_receipt(
                 },
             )
         )
+    return FiLandedWriteEvidence(receipt=receipt, audit=audit)
 
 
 def apply_resolved_op_staged(
@@ -1569,7 +2070,7 @@ def _audit_for_rop(
         source_effective=source.effective if source is not None else "",
         source_expires=source.expires if source is not None else "",
         op_id=request.rop.op_id or "",
-        action_type=request.rop.resolved_action_type,
+        action_type=str(request.rop.resolved_action_type),
         description=request.rop.description(),
         target_unit_kind=str(group.unit_kind or ""),
         target_norm=str(group.target_norm or ""),
