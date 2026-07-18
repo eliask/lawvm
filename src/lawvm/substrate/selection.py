@@ -1,8 +1,8 @@
 """``StateSelectionIndex`` v0 — the sparse selection-index objects + multi-root.
 
-Spec: ``notes_internal/STATE_SELECTION_INDEX_V0.md`` (object schemas §3, profiles
+Spec:  (object schemas §3, profiles
 §4, status/block algebra §5, universe §6, root construction §7) with shared
-conventions from ``notes_internal/OBJECT_MODEL_AND_PACK_V0.md`` (canonical-JSON
+conventions (canonical-JSON
 §1, root functions §2, the additive ``selection_index_root`` split §2.4) and the
 six frozen decisions of ``DISTRIBUTABLE_LAW_SUBSTRATE_DESIGN.md §21``.
 
@@ -43,7 +43,7 @@ _SCHEMA_APPLICABILITY_FACT = "lawvm.applicability_fact.v1"
 _SCHEMA_SELECTION_ROW = "lawvm.selection_row.v1"
 _SCHEMA_CANDIDATE_SET = "lawvm.selection_candidate_set.v1"
 _SCHEMA_SCOPE_PREDICATE = "lawvm.scope_predicate.v1"
-_SCHEMA_SELECTION_PROFILE = "lawvm.selection_profile.v1"
+SCHEMA_SELECTION_PROFILE = "lawvm.selection_profile.v1"
 _SCHEMA_SELECTION_UNIVERSE = "lawvm.selection_universe.v1"
 
 # Leaf-hash domains (one per object kind; never reused across kinds).
@@ -555,7 +555,7 @@ class SelectionProfile:
 
     def to_canonical_dict(self) -> dict[str, JsonValue]:
         return {
-            "schema": _SCHEMA_SELECTION_PROFILE,
+            "schema": SCHEMA_SELECTION_PROFILE,
             "profile_id": self.profile_id,
             "effect_date_axis": self.effect_date_axis,
             "account_axis": self.account_axis,

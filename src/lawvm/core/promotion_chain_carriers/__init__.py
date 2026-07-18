@@ -2,7 +2,14 @@
 
 from .candidate import CandidateClaim
 from .candidate_set import CandidateRecord, CandidateSet
-from .commitments import PinnedCheckpoint, TransitionContextDescriptor
+from .commitments import (
+    PinnedCheckpoint,
+    PinnedStateCheckpointV2,
+    SemanticRegistrySnapshot,
+    StableCaptureBoundary,
+    TransitionContextDescriptor,
+    TransitionContextDescriptorV2,
+)
 from .dossier import (
     FirstLinkValidationResult,
     PromotionDossier,
@@ -33,6 +40,9 @@ from .hashing import (
     SCHEMA_PROMOTION_DOSSIER,
     SCHEMA_SOURCE_WITNESS_SET,
     SCHEMA_TRANSITION_CONTEXT,
+    SCHEMA_PINNED_STATE_CHECKPOINT_V2,
+    SCHEMA_SEMANTIC_REGISTRY_SNAPSHOT,
+    SCHEMA_TRANSITION_CONTEXT_V2,
     CanonicalJsonError,
     JsonValue,
     canonical_json_bytes,
@@ -79,6 +89,9 @@ __all__ = [
     "SCHEMA_PROMOTION_DOSSIER",
     "SCHEMA_SOURCE_WITNESS_SET",
     "SCHEMA_TRANSITION_CONTEXT",
+    "SCHEMA_PINNED_STATE_CHECKPOINT_V2",
+    "SCHEMA_SEMANTIC_REGISTRY_SNAPSHOT",
+    "SCHEMA_TRANSITION_CONTEXT_V2",
     "CanonicalJsonError",
     "JsonValue",
     "canonical_json_bytes",
@@ -104,7 +117,11 @@ __all__ = [
     "CandidateRecord",
     "CandidateSet",
     "PinnedCheckpoint",
+    "PinnedStateCheckpointV2",
+    "SemanticRegistrySnapshot",
+    "StableCaptureBoundary",
     "TransitionContextDescriptor",
+    "TransitionContextDescriptorV2",
     "ExecutionSubjectDescriptor",
     "ExecutionSubjectMember",
     "ExecutionSubjectRejectionCode",

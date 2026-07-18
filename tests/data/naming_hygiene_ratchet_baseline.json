@@ -95,7 +95,7 @@
     "sparse_slot_candidate_certificate",
     "sparse_slot_candidate_certificates"
   ],
-  "public_schema_count": 189,
+  "public_schema_count": 192,
   "public_schemas": [
     "lawvm.address_id.v1",
     "lawvm.address_node.v1",
@@ -208,6 +208,7 @@
     "lawvm.permit_mint_result.v1",
     "lawvm.phase_local_replay_gate.v1",
     "lawvm.phase_witness.v1",
+    "lawvm.pinned_state_checkpoint.v2",
     "lawvm.policy_bindings.v0",
     "lawvm.potential_operation_coverage.v0",
     "lawvm.potential_operation_coverage.v1",
@@ -232,6 +233,7 @@
     "lawvm.selection_profile.v1",
     "lawvm.selection_row.v1",
     "lawvm.selection_universe.v1",
+    "lawvm.semantic_registry_snapshot.v1",
     "lawvm.signature_attestation.v1",
     "lawvm.source_artifact.v0",
     "lawvm.source_artifact.v1",
@@ -260,6 +262,7 @@
     "lawvm.temporal_holdout.v1",
     "lawvm.token_tape.v1",
     "lawvm.transition_context.v1",
+    "lawvm.transition_context.v2",
     "lawvm.uk_acquire_plan_report.v1",
     "lawvm.uk_acquire_report.v1",
     "lawvm.uk_anchor_manifest.v1",
