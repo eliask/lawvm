@@ -484,6 +484,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_fi_uncovered_target_resolve.py",
         "test_fi_apply_intent_facade.py",
         "test_fi_apply_resolved_op.py",
+        "test_fi_promotion_occupancy.py",
         "test_fi_apply_authority_stage.py",
         "test_fi_apply_loop_state.py",
         "test_fi_broken_detection.py",

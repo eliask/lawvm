@@ -1,0 +1,638 @@
+"""Evidence-only pre-apply occupancy assessments for FI promotion dry runs.
+
+This is not replay authority and does not feed the legacy transition-account
+draft.  For one successfully admitted invocation it returns one assessment on
+normal return.  It does not establish an execution-subject population, atomic-
+group completion, apply success, or a landed transition.  A later batch
+finalizer must join these occurrence-log entries to the existing closed subject
+denominator, apply dispositions, receipts, and before/after checkpoints.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import date
+from enum import StrEnum
+from typing import ClassVar, TypeAlias
+
+from lawvm.core.occupancy import (
+    InvalidOccupancyTransition,
+    OccupancyAction,
+    OccupancyClass,
+    OccupancyTransition,
+    validate_transition,
+)
+from lawvm.core.promotion_chain_carriers.execution_subject import ExecutionSubjectMember
+from lawvm.core.promotion_chain_carriers.hashing import is_content_hash
+from lawvm.core.promotion_chain_carriers.transition_account import (
+    ResolverBindingAccountRecord,
+    capture_resolver_binding_account_record,
+)
+from lawvm.finland.apply_policy import (
+    FiOccupancyPolicyEvaluationDisposition,
+    evaluate_fi_occupancy_policy,
+)
+from lawvm.finland.execution_subject_reconcile import (
+    ActionReconciliationError,
+    FiClaimActionFamily,
+    reconcile_action_family,
+)
+from lawvm.finland.ops import ResolvedOp
+from lawvm.finland.statute import ReplayState
+from lawvm.substrate.canonical_json import nfc
+
+
+class FiPreApplyOccupancyAssessmentDisposition(StrEnum):
+    """Closed outer sum for one pre-apply prediction."""
+
+    ASSESSED = "assessed"
+    NOT_APPLICABLE = "not_applicable"
+    UNRESOLVED = "unresolved"
+
+
+class FiPreApplyOccupancyAssessmentStatus(StrEnum):
+    COMPATIBLE = "compatible"
+    PREDICTED_INCOMPATIBLE = "predicted_incompatible"
+
+
+class FiPreApplyOccupancyAssessmentReason(StrEnum):
+    TRANSITION_VALIDATED = "fi_typed_occupancy_transition_validated"
+    PREDICTED_TRANSITION_INCOMPATIBLE = (
+        "fi_typed_occupancy_transition_predicted_incompatible"
+    )
+
+
+class FiPreApplyOccupancyNotApplicableReason(StrEnum):
+    RELABEL_OWNED_BY_MIGRATION = "relabel_owned_by_migration"
+    TARGET_OUTSIDE_SECTION_SLOT_MODEL = "target_outside_section_slot_model"
+
+
+class FiPreApplyOccupancyUnresolvedReason(StrEnum):
+    ACTION_RECONCILIATION_FAILED = "action_reconciliation_failed"
+    RESOLVER_ENVELOPE_MISMATCH = "resolver_envelope_mismatch"
+    RESOLVER_NOT_RESOLVED = "resolver_not_resolved"
+    RESOLVER_TARGET_DIVERGENT = "resolver_target_divergent"
+    OCCUPANCY_CONTRACT_DIVERGENT = "occupancy_contract_divergent"
+    NAMED_POLICY_EXCEPTION_UNRESOLVED = "named_policy_exception_unresolved"
+
+
+_PRE_POLICY_UNRESOLVED_REASONS = frozenset(
+    {
+        FiPreApplyOccupancyUnresolvedReason.ACTION_RECONCILIATION_FAILED,
+        FiPreApplyOccupancyUnresolvedReason.RESOLVER_ENVELOPE_MISMATCH,
+        FiPreApplyOccupancyUnresolvedReason.RESOLVER_NOT_RESOLVED,
+        FiPreApplyOccupancyUnresolvedReason.RESOLVER_TARGET_DIVERGENT,
+    }
+)
+_NAMED_UNRESOLVED_RULES = frozenset(
+    {
+        "replace_installs_base_frame_section",
+        "section_move_replace_destination_origin_unresolved",
+        "temporal_insert_history_unavailable",
+    }
+)
+
+
+@dataclass(frozen=True, slots=True)
+class FiPromotionPreApplyOccupancyInput:
+    """Exact member and detached resolver evidence bound to one apply pass."""
+
+    member: ExecutionSubjectMember
+    resolver_record: ResolverBindingAccountRecord
+
+    authorizes_mutation: ClassVar[bool] = False
+
+    def __post_init__(self) -> None:
+        if type(self.member) is not ExecutionSubjectMember:
+            raise TypeError("member must be exactly ExecutionSubjectMember")
+        if type(self.resolver_record) is not ResolverBindingAccountRecord:
+            raise TypeError("resolver_record must be exactly ResolverBindingAccountRecord")
+
+
+def _validate_header(member_ordinal: object, subject_leaf_hash: object, resolver_leaf: object) -> None:
+    if type(member_ordinal) is not int or member_ordinal < 0:
+        raise TypeError("member_ordinal must be an exact non-negative int")
+    for field_name, value in (
+        ("subject_leaf_hash", subject_leaf_hash),
+        ("resolver_binding_account_leaf_hash", resolver_leaf),
+    ):
+        if type(value) is not str or not is_content_hash(value):
+            raise TypeError(f"{field_name} must be an exact canonical content hash")
+
+
+def _validate_diagnostic(value: object) -> None:
+    if (
+        type(value) is not str
+        or not value
+        or value != value.strip()
+        or value != nfc(value)
+        or len(value) > 400
+    ):
+        raise ValueError("diagnostic must be non-empty canonical NFC text of at most 400 chars")
+
+
+@dataclass(frozen=True, slots=True)
+class FiPreApplyOccupancyAssessed:
+    member_ordinal: int
+    subject_leaf_hash: str
+    resolver_binding_account_leaf_hash: str
+    action_family: FiClaimActionFamily
+    target_path: tuple[tuple[str, str], ...]
+    observed_before: OccupancyClass
+    intended_action: OccupancyAction
+    predicted_transition: OccupancyTransition | None
+    assessment_status: FiPreApplyOccupancyAssessmentStatus
+    reason: FiPreApplyOccupancyAssessmentReason
+    diagnostic: str
+
+    disposition: ClassVar[FiPreApplyOccupancyAssessmentDisposition] = (
+        FiPreApplyOccupancyAssessmentDisposition.ASSESSED
+    )
+    phase: ClassVar[str] = "pre_apply_prediction"
+    authorizes_mutation: ClassVar[bool] = False
+
+    def __post_init__(self) -> None:
+        _validate_header(
+            self.member_ordinal,
+            self.subject_leaf_hash,
+            self.resolver_binding_account_leaf_hash,
+        )
+        if type(self.action_family) is not FiClaimActionFamily:
+            raise TypeError("action_family must be exactly FiClaimActionFamily")
+        if type(self.target_path) is not tuple or not self.target_path:
+            raise TypeError("target_path must be an exact non-empty tuple")
+        for step in self.target_path:
+            if (
+                type(step) is not tuple
+                or len(step) != 2
+                or type(step[0]) is not str
+                or not step[0]
+                or type(step[1]) is not str
+            ):
+                raise TypeError("target_path steps must be exact (non-empty str, str) pairs")
+        if type(self.observed_before) is not OccupancyClass:
+            raise TypeError("observed_before must be exactly OccupancyClass")
+        if type(self.intended_action) is not OccupancyAction:
+            raise TypeError("intended_action must be exactly OccupancyAction")
+        if type(self.assessment_status) is not FiPreApplyOccupancyAssessmentStatus:
+            raise TypeError(
+                "assessment_status must be exactly FiPreApplyOccupancyAssessmentStatus"
+            )
+        if type(self.reason) is not FiPreApplyOccupancyAssessmentReason:
+            raise TypeError("reason must be exactly FiPreApplyOccupancyAssessmentReason")
+        _validate_diagnostic(self.diagnostic)
+        transition = self.predicted_transition
+        if self.assessment_status is FiPreApplyOccupancyAssessmentStatus.COMPATIBLE:
+            if type(transition) is not OccupancyTransition:
+                raise ValueError("a clean check requires exactly OccupancyTransition")
+            if self.reason is not FiPreApplyOccupancyAssessmentReason.TRANSITION_VALIDATED:
+                raise ValueError("a clean check requires the validated reason")
+            if (
+                transition.from_state is not self.observed_before
+                or transition.action is not self.intended_action
+            ):
+                raise ValueError("validated transition disagrees with the check inputs")
+            if (
+                transition.to_state
+                is not validate_transition(self.intended_action, self.observed_before)
+            ):
+                raise ValueError("validated transition result disagrees with the typed table")
+        else:
+            if (
+                transition is not None
+                or self.reason
+                is not FiPreApplyOccupancyAssessmentReason.PREDICTED_TRANSITION_INCOMPATIBLE
+            ):
+                raise ValueError(
+                    "an incompatible assessment must have no prediction and its typed reason"
+                )
+            try:
+                validate_transition(self.intended_action, self.observed_before)
+            except InvalidOccupancyTransition:
+                pass
+            else:
+                raise ValueError(
+                    "an incompatible assessment requires an actually invalid typed transition"
+                )
+        expected_action = _FAMILY_TO_ACTION.get(self.action_family)
+        if expected_action is not self.intended_action:
+            raise ValueError("action_family disagrees with intended_action")
+
+
+@dataclass(frozen=True, slots=True)
+class FiPreApplyOccupancyNotApplicable:
+    member_ordinal: int
+    subject_leaf_hash: str
+    resolver_binding_account_leaf_hash: str
+    action_family: FiClaimActionFamily
+    reason: FiPreApplyOccupancyNotApplicableReason
+
+    disposition: ClassVar[FiPreApplyOccupancyAssessmentDisposition] = (
+        FiPreApplyOccupancyAssessmentDisposition.NOT_APPLICABLE
+    )
+    phase: ClassVar[str] = "pre_apply_prediction"
+    authorizes_mutation: ClassVar[bool] = False
+
+    def __post_init__(self) -> None:
+        _validate_header(
+            self.member_ordinal,
+            self.subject_leaf_hash,
+            self.resolver_binding_account_leaf_hash,
+        )
+        if type(self.action_family) is not FiClaimActionFamily:
+            raise TypeError("action_family must be exactly FiClaimActionFamily")
+        if type(self.reason) is not FiPreApplyOccupancyNotApplicableReason:
+            raise TypeError(
+                "reason must be exactly FiPreApplyOccupancyNotApplicableReason"
+            )
+        if (
+            self.reason
+            is FiPreApplyOccupancyNotApplicableReason.RELABEL_OWNED_BY_MIGRATION
+            and self.action_family is not FiClaimActionFamily.RELABEL
+        ):
+            raise ValueError("the relabel not-applicable reason requires fi.relabel")
+        if (
+            self.reason
+            is FiPreApplyOccupancyNotApplicableReason.TARGET_OUTSIDE_SECTION_SLOT_MODEL
+            and self.action_family is FiClaimActionFamily.RELABEL
+        ):
+            raise ValueError("fi.relabel must use the migration-owned reason")
+
+
+@dataclass(frozen=True, slots=True)
+class FiPreApplyOccupancyUnresolved:
+    member_ordinal: int
+    subject_leaf_hash: str
+    resolver_binding_account_leaf_hash: str
+    reason: FiPreApplyOccupancyUnresolvedReason
+    diagnostic: str
+    policy_rule_id: str
+    observed: OccupancyClass | None
+    evaluated_path: tuple[tuple[str, str], ...] | None
+    incoming_effective: str = ""
+    incoming_expires: str = ""
+
+    disposition: ClassVar[FiPreApplyOccupancyAssessmentDisposition] = (
+        FiPreApplyOccupancyAssessmentDisposition.UNRESOLVED
+    )
+    phase: ClassVar[str] = "pre_apply_prediction"
+    authorizes_mutation: ClassVar[bool] = False
+
+    def __post_init__(self) -> None:
+        _validate_header(
+            self.member_ordinal,
+            self.subject_leaf_hash,
+            self.resolver_binding_account_leaf_hash,
+        )
+        if type(self.reason) is not FiPreApplyOccupancyUnresolvedReason:
+            raise TypeError("reason must be exactly FiPreApplyOccupancyUnresolvedReason")
+        _validate_diagnostic(self.diagnostic)
+        if (
+            type(self.policy_rule_id) is not str
+            or not self.policy_rule_id
+            or self.policy_rule_id != self.policy_rule_id.strip()
+            or self.policy_rule_id != nfc(self.policy_rule_id)
+        ):
+            raise ValueError("policy_rule_id must be non-empty canonical NFC text")
+        if self.observed is not None and type(self.observed) is not OccupancyClass:
+            raise TypeError("observed must be exactly OccupancyClass or None")
+        if self.evaluated_path is not None:
+            if type(self.evaluated_path) is not tuple or not self.evaluated_path:
+                raise TypeError("evaluated_path must be an exact non-empty tuple or None")
+            for step in self.evaluated_path:
+                if (
+                    type(step) is not tuple
+                    or len(step) != 2
+                    or type(step[0]) is not str
+                    or not step[0]
+                    or type(step[1]) is not str
+                ):
+                    raise TypeError(
+                        "evaluated_path steps must be exact (non-empty str, str) pairs"
+                    )
+        for field_name, value in (
+            ("incoming_effective", self.incoming_effective),
+            ("incoming_expires", self.incoming_expires),
+        ):
+            if type(value) is not str or value != value.strip() or value != nfc(value):
+                raise ValueError(f"{field_name} must be canonical NFC text")
+        if bool(self.incoming_effective) != bool(self.incoming_expires):
+            raise ValueError("incoming temporal evidence must be complete or absent")
+        has_policy_evidence = self.observed is not None or self.evaluated_path is not None
+        if self.reason in _PRE_POLICY_UNRESOLVED_REASONS:
+            if (
+                self.policy_rule_id != "not_evaluated"
+                or has_policy_evidence
+                or self.incoming_effective
+            ):
+                raise ValueError(
+                    "pre-policy unresolved evidence must remain explicitly not evaluated"
+                )
+            return
+        if self.reason is FiPreApplyOccupancyUnresolvedReason.OCCUPANCY_CONTRACT_DIVERGENT:
+            if (
+                self.policy_rule_id != "ordinary_typed_occupancy_contract"
+                or self.observed is None
+                or self.evaluated_path is None
+                or self.incoming_effective
+            ):
+                raise ValueError(
+                    "contract-divergent evidence requires the ordinary evaluated policy"
+                )
+            return
+        if (
+            self.reason
+            is not FiPreApplyOccupancyUnresolvedReason.NAMED_POLICY_EXCEPTION_UNRESOLVED
+            or self.policy_rule_id not in _NAMED_UNRESOLVED_RULES
+        ):
+            raise ValueError("named-policy unresolved evidence has an incoherent rule")
+        if self.policy_rule_id == "replace_installs_base_frame_section":
+            if (
+                self.observed is not OccupancyClass.ABSENT
+                or self.evaluated_path is None
+                or self.incoming_effective
+            ):
+                raise ValueError("base-frame unresolved evidence requires an absent slot and path")
+            return
+        if self.policy_rule_id == "section_move_replace_destination_origin_unresolved":
+            if (
+                self.observed is not OccupancyClass.ABSENT
+                or self.evaluated_path is None
+                or self.incoming_effective
+            ):
+                raise ValueError("move-origin unresolved evidence requires an absent slot and path")
+            return
+        if (
+            self.observed is not OccupancyClass.SUBSTANTIVE
+            or self.evaluated_path is None
+            or not self.incoming_effective
+        ):
+            raise ValueError(
+                "temporal-history assessment requires substantive occupancy, path, and window"
+            )
+        effective = _require_canonical_iso_date(
+            self.incoming_effective, "incoming_effective"
+        )
+        expires = _require_canonical_iso_date(self.incoming_expires, "incoming_expires")
+        if effective >= expires:
+            raise ValueError("incoming window requires effective < expires")
+
+
+FiPreApplyOccupancyAssessment: TypeAlias = (
+    FiPreApplyOccupancyAssessed
+    | FiPreApplyOccupancyNotApplicable
+    | FiPreApplyOccupancyUnresolved
+)
+
+_FAMILY_TO_ACTION: dict[FiClaimActionFamily, OccupancyAction] = {
+    FiClaimActionFamily.REPLACE: OccupancyAction.REPLACE,
+    FiClaimActionFamily.INSERT: OccupancyAction.INSERT,
+    FiClaimActionFamily.REPEAL: OccupancyAction.REPEAL,
+}
+
+
+def _bounded_diagnostic(error: Exception) -> str:
+    text = nfc(str(error).strip())
+    return text[:400] if text else type(error).__name__
+
+
+def _require_canonical_iso_date(value: str, field_name: str) -> date:
+    try:
+        parsed = date.fromisoformat(value)
+    except ValueError as error:
+        raise ValueError(f"{field_name} requires a canonical ISO date") from error
+    if parsed.isoformat() != value:
+        raise ValueError(f"{field_name} requires a canonical ISO date")
+    return parsed
+
+
+def _unresolved(
+    promotion_input: FiPromotionPreApplyOccupancyInput,
+    *,
+    resolver_leaf: str,
+    reason: FiPreApplyOccupancyUnresolvedReason,
+    diagnostic: str,
+    policy_rule_id: str = "not_evaluated",
+    observed: OccupancyClass | None = None,
+    evaluated_path: tuple[tuple[str, str], ...] | None = None,
+    incoming_effective: str = "",
+    incoming_expires: str = "",
+) -> FiPreApplyOccupancyUnresolved:
+    member = promotion_input.member
+    return FiPreApplyOccupancyUnresolved(
+        member_ordinal=member.member_ordinal,
+        subject_leaf_hash=member.member_leaf_hash,
+        resolver_binding_account_leaf_hash=resolver_leaf,
+        reason=reason,
+        diagnostic=diagnostic[:400],
+        policy_rule_id=policy_rule_id,
+        observed=observed,
+        evaluated_path=evaluated_path,
+        incoming_effective=incoming_effective,
+        incoming_expires=incoming_expires,
+    )
+
+
+def assess_fi_promotion_preapply_occupancy(
+    state: ReplayState,
+    rop: ResolvedOp,
+    promotion_input: FiPromotionPreApplyOccupancyInput,
+) -> FiPreApplyOccupancyAssessment:
+    """Return one pre-apply assessment on normal return for one admitted call.
+
+    The function observes the actual pre-op state.  It never mutates state,
+    authorizes replay, or asserts that the subsequent apply used the supplied
+    resolver binding.
+    """
+
+    if type(state) is not ReplayState:
+        raise TypeError("state must be exactly ReplayState")
+    if type(rop) is not ResolvedOp:
+        raise TypeError("rop must be exactly ResolvedOp")
+    if type(promotion_input) is not FiPromotionPreApplyOccupancyInput:
+        raise TypeError(
+            "promotion_input must be exactly FiPromotionPreApplyOccupancyInput"
+        )
+
+    member = promotion_input.member
+    if member.recompute_leaf_hash() != member.member_leaf_hash:
+        raise ValueError("execution-subject member cached identity is stale")
+    resolver = capture_resolver_binding_account_record(promotion_input.resolver_record)
+    resolver_leaf = resolver.resolver_binding_account_leaf_hash
+    if (
+        resolver.member_ordinal != member.member_ordinal
+        or resolver.subject_leaf_hash != member.member_leaf_hash
+        or resolver.binding.binding_id != member.resolver_binding_id
+    ):
+        return _unresolved(
+            promotion_input,
+            resolver_leaf=resolver_leaf,
+            reason=FiPreApplyOccupancyUnresolvedReason.RESOLVER_ENVELOPE_MISMATCH,
+            diagnostic="resolver envelope does not bind the supplied execution member",
+        )
+
+    try:
+        action_family = reconcile_action_family(
+            rop,
+            presented_projection=member.closed_executable_operation,
+            presented_action_family=member.candidate_claim.action_family,
+        )
+    except ActionReconciliationError as error:
+        return _unresolved(
+            promotion_input,
+            resolver_leaf=resolver_leaf,
+            reason=FiPreApplyOccupancyUnresolvedReason.ACTION_RECONCILIATION_FAILED,
+            diagnostic=_bounded_diagnostic(error),
+        )
+
+    if action_family is FiClaimActionFamily.RELABEL:
+        return FiPreApplyOccupancyNotApplicable(
+            member_ordinal=member.member_ordinal,
+            subject_leaf_hash=member.member_leaf_hash,
+            resolver_binding_account_leaf_hash=resolver_leaf,
+            action_family=action_family,
+            reason=FiPreApplyOccupancyNotApplicableReason.RELABEL_OWNED_BY_MIGRATION,
+        )
+
+    binding = resolver.binding
+    if binding.binding_status != "resolved" or binding.target_path is None:
+        return _unresolved(
+            promotion_input,
+            resolver_leaf=resolver_leaf,
+            reason=FiPreApplyOccupancyUnresolvedReason.RESOLVER_NOT_RESOLVED,
+            diagnostic="resolver binding has no resolved target path",
+        )
+    target_path = binding.target_path
+    resolved_address = rop.resolved_target_address
+    if resolved_address is None or target_path != resolved_address.path:
+        return _unresolved(
+            promotion_input,
+            resolver_leaf=resolver_leaf,
+            reason=FiPreApplyOccupancyUnresolvedReason.RESOLVER_TARGET_DIVERGENT,
+            diagnostic="resolver target path differs from the freshly reconciled operation target",
+        )
+    if not rop.targets_whole_unit("section"):
+        return FiPreApplyOccupancyNotApplicable(
+            member_ordinal=member.member_ordinal,
+            subject_leaf_hash=member.member_leaf_hash,
+            resolver_binding_account_leaf_hash=resolver_leaf,
+            action_family=action_family,
+            reason=FiPreApplyOccupancyNotApplicableReason.TARGET_OUTSIDE_SECTION_SLOT_MODEL,
+        )
+
+    intent = rop.intent
+    if intent is None:  # Defensive: reconciliation above rejects this typed absence.
+        return _unresolved(
+            promotion_input,
+            resolver_leaf=resolver_leaf,
+            reason=FiPreApplyOccupancyUnresolvedReason.ACTION_RECONCILIATION_FAILED,
+            diagnostic="freshly reconciled operation unexpectedly has no typed intent",
+        )
+    evaluation = evaluate_fi_occupancy_policy(
+        state,
+        rop,
+        intent,
+        target_path,
+        replay_history_ops=None,
+        require_exception_closure=True,
+    )
+    if evaluation.disposition is FiOccupancyPolicyEvaluationDisposition.NOT_APPLICABLE:
+        return FiPreApplyOccupancyNotApplicable(
+            member_ordinal=member.member_ordinal,
+            subject_leaf_hash=member.member_leaf_hash,
+            resolver_binding_account_leaf_hash=resolver_leaf,
+            action_family=action_family,
+            reason=FiPreApplyOccupancyNotApplicableReason.TARGET_OUTSIDE_SECTION_SLOT_MODEL,
+        )
+    if evaluation.disposition in {
+        FiOccupancyPolicyEvaluationDisposition.NAMED_EXCEPTION,
+        FiOccupancyPolicyEvaluationDisposition.UNRESOLVED,
+    }:
+        return _unresolved(
+            promotion_input,
+            resolver_leaf=resolver_leaf,
+            reason=FiPreApplyOccupancyUnresolvedReason.NAMED_POLICY_EXCEPTION_UNRESOLVED,
+            diagnostic=f"FI occupancy policy rule remains unproved: {evaluation.rule_id}",
+            policy_rule_id=evaluation.rule_id,
+            observed=evaluation.observed,
+            evaluated_path=evaluation.evaluated_path,
+            incoming_effective=evaluation.incoming_effective,
+            incoming_expires=evaluation.incoming_expires,
+        )
+    observed = evaluation.observed
+    if observed is None:
+        return _unresolved(
+            promotion_input,
+            resolver_leaf=resolver_leaf,
+            reason=FiPreApplyOccupancyUnresolvedReason.NAMED_POLICY_EXCEPTION_UNRESOLVED,
+            diagnostic="FI occupancy policy owner returned no observed slot state",
+            policy_rule_id=evaluation.rule_id,
+            observed=evaluation.observed,
+            evaluated_path=evaluation.evaluated_path,
+        )
+    action = _FAMILY_TO_ACTION[action_family]
+    contract = intent.contract
+    try:
+        resulting = validate_transition(action, observed)
+    except InvalidOccupancyTransition as error:
+        return FiPreApplyOccupancyAssessed(
+            member_ordinal=member.member_ordinal,
+            subject_leaf_hash=member.member_leaf_hash,
+            resolver_binding_account_leaf_hash=resolver_leaf,
+            action_family=action_family,
+            target_path=target_path,
+            observed_before=observed,
+            intended_action=action,
+            predicted_transition=None,
+            assessment_status=(
+                FiPreApplyOccupancyAssessmentStatus.PREDICTED_INCOMPATIBLE
+            ),
+            reason=(
+                FiPreApplyOccupancyAssessmentReason.PREDICTED_TRANSITION_INCOMPATIBLE
+            ),
+            diagnostic=_bounded_diagnostic(error),
+        )
+    if observed not in contract.occupancy.allowed_from or resulting is not contract.occupancy.result:
+        return _unresolved(
+            promotion_input,
+            resolver_leaf=resolver_leaf,
+            reason=FiPreApplyOccupancyUnresolvedReason.OCCUPANCY_CONTRACT_DIVERGENT,
+            diagnostic=(
+                "typed intent occupancy contract disagrees with the observed transition table"
+            ),
+            policy_rule_id=evaluation.rule_id,
+            observed=evaluation.observed,
+            evaluated_path=evaluation.evaluated_path,
+        )
+    return FiPreApplyOccupancyAssessed(
+        member_ordinal=member.member_ordinal,
+        subject_leaf_hash=member.member_leaf_hash,
+        resolver_binding_account_leaf_hash=resolver_leaf,
+        action_family=action_family,
+        target_path=target_path,
+        observed_before=observed,
+        intended_action=action,
+        predicted_transition=OccupancyTransition(
+            from_state=observed,
+            to_state=resulting,
+            action=action,
+        ),
+        assessment_status=FiPreApplyOccupancyAssessmentStatus.COMPATIBLE,
+        reason=FiPreApplyOccupancyAssessmentReason.TRANSITION_VALIDATED,
+        diagnostic="typed occupancy table and intent contract agree",
+    )
+
+
+__all__ = [
+    "FiPreApplyOccupancyAssessment",
+    "FiPreApplyOccupancyAssessmentDisposition",
+    "FiPreApplyOccupancyAssessmentReason",
+    "FiPreApplyOccupancyAssessmentStatus",
+    "FiPreApplyOccupancyAssessed",
+    "FiPreApplyOccupancyNotApplicable",
+    "FiPreApplyOccupancyNotApplicableReason",
+    "FiPreApplyOccupancyUnresolved",
+    "FiPreApplyOccupancyUnresolvedReason",
+    "FiPromotionPreApplyOccupancyInput",
+    "assess_fi_promotion_preapply_occupancy",
+]

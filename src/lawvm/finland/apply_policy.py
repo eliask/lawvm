@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 import logging
+from dataclasses import dataclass
+from datetime import date
+from enum import StrEnum
 from typing import TYPE_CHECKING
 
 from lawvm.core import tree_ops as _tops
@@ -26,6 +29,7 @@ from lawvm.core.resolver_binding import (
     ResolverBinding,
     binding_id_for,
 )
+from lawvm.core.semantic_types import IRNodeKind
 
 from lawvm.finland.op_provenance import RecognizerId, has_recognizer
 from lawvm.finland.ops import (
@@ -646,8 +650,8 @@ def _occupant_installer_effective(
     return None
 
 
-def _replace_installs_base_frame_section(rop: ResolvedOp) -> bool:
-    """True when a whole-section REPLACE legitimately installs into an empty base frame.
+def _base_frame_substantive_child_kinds(rop: ResolvedOp) -> tuple[str, ...]:
+    """Return the payload witness for an empty-frame whole-section REPLACE.
 
     Historical codes (e.g. 1734/4-000, 1868/31-000) carry sparse base text:
     a section the amendment REPLACE-targets simply does not exist in the base
@@ -659,24 +663,471 @@ def _replace_installs_base_frame_section(rop: ResolvedOp) -> bool:
     that resolves ABSENT with no substantive payload (a genuine dropped-create)
     is NOT gated here and remains a violation.
     """
-    from lawvm.core.semantic_types import IRNodeKind
-
     if rop.resolved_action_type != "REPLACE":
-        return False
+        return ()
     if not rop.targets_whole_unit("section"):
-        return False
+        return ()
     if (
         rop.effective_target_paragraph is not None
         or rop.effective_target_item_label is not None
         or rop.effective_target_special is not None
     ):
-        return False
+        return ()
     muutos_ir = rop.muutos_ir
     if muutos_ir is None or muutos_ir.kind is not IRNodeKind.SECTION:
-        return False
-    return any(
-        child.kind not in {IRNodeKind.NUM, IRNodeKind.HEADING, IRNodeKind.OMISSION}
+        return ()
+    return tuple(
+        child.kind.value
         for child in muutos_ir.children
+        if child.kind not in {IRNodeKind.NUM, IRNodeKind.HEADING, IRNodeKind.OMISSION}
+    )
+
+
+class FiOccupancyPolicyEvaluationDisposition(StrEnum):
+    CHECKABLE = "checkable"
+    NOT_APPLICABLE = "not_applicable"
+    NAMED_EXCEPTION = "named_exception"
+    UNRESOLVED = "unresolved"
+
+
+class FiTemporalOccupancyExceptionKind(StrEnum):
+    """Closed FI temporal coexistence proofs for an occupied section slot."""
+
+    FORWARD_TWIN = "forward_twin"
+    BOUNDED_OVERLAY = "bounded_overlay"
+    SERIAL_REENACTMENT = "serial_reenactment"
+
+
+_FI_OCCUPANCY_CHECKABLE_RULES = frozenset(
+    {
+        "ordinary_typed_occupancy_contract",
+        "section_move_replace_destination_rebind",
+    }
+)
+_FI_OCCUPANCY_UNRESOLVED_RULES = frozenset(
+    {
+        "typed_intent_absent",
+        "section_move_replace_destination_origin_unresolved",
+        "temporal_insert_history_unavailable",
+    }
+)
+_FI_OCCUPANCY_TEMPORAL_EXCEPTION_RULES = frozenset(
+    {"temporally_bounded_overlay_insert", "temporally_disjoint_twin_insert"}
+)
+_FI_BASE_FRAME_SUBSTANTIVE_KIND_VALUES = frozenset(
+    kind.value
+    for kind in IRNodeKind
+    if kind not in {IRNodeKind.NUM, IRNodeKind.HEADING, IRNodeKind.OMISSION}
+)
+
+
+@dataclass(frozen=True, slots=True)
+class FiOccupancyPolicyEvaluation:
+    """Typed FI owner result for one pre-apply occupancy observation.
+
+    This is evidence only.  ``CHECKABLE`` says the ordinary typed occupancy
+    contract can be evaluated at ``observed``.  Named drafting exceptions stay
+    explicit; an independent promotion runner without the history needed to
+    decide one receives ``UNRESOLVED`` rather than a false blocked result.
+    """
+
+    disposition: FiOccupancyPolicyEvaluationDisposition
+    observed: OccupancyClass | None
+    rule_id: str
+    evaluated_path: Path | None
+    incoming_effective: str = ""
+    incoming_expires: str = ""
+    occupant_effective: str = ""
+    occupant_expires: str = ""
+    occupant_statute: str = ""
+    temporal_exception_kind: FiTemporalOccupancyExceptionKind | None = None
+    base_frame_payload_kind: str = ""
+    base_frame_substantive_child_kinds: tuple[str, ...] = ()
+
+    def __post_init__(self) -> None:
+        if type(self.disposition) is not FiOccupancyPolicyEvaluationDisposition:
+            raise TypeError("disposition must be exactly FiOccupancyPolicyEvaluationDisposition")
+        if self.observed is not None and type(self.observed) is not OccupancyClass:
+            raise TypeError("observed must be exactly OccupancyClass or None")
+        if (
+            self.temporal_exception_kind is not None
+            and type(self.temporal_exception_kind) is not FiTemporalOccupancyExceptionKind
+        ):
+            raise TypeError(
+                "temporal_exception_kind must be exactly "
+                "FiTemporalOccupancyExceptionKind or None"
+            )
+        if type(self.rule_id) is not str or not self.rule_id or self.rule_id != self.rule_id.strip():
+            raise ValueError("rule_id must be non-empty canonical text")
+        if type(self.base_frame_payload_kind) is not str:
+            raise TypeError("base_frame_payload_kind must be exactly str")
+        if type(self.base_frame_substantive_child_kinds) is not tuple or any(
+            type(kind) is not str or kind not in _FI_BASE_FRAME_SUBSTANTIVE_KIND_VALUES
+            for kind in self.base_frame_substantive_child_kinds
+        ):
+            raise TypeError(
+                "base_frame_substantive_child_kinds must be an exact tuple of "
+                "FI-substantive IRNodeKind values"
+            )
+        if self.rule_id != "replace_installs_base_frame_section" and (
+            self.base_frame_payload_kind or self.base_frame_substantive_child_kinds
+        ):
+            raise ValueError("only the base-frame rule may carry payload witness metadata")
+        if self.evaluated_path is not None:
+            if type(self.evaluated_path) is not tuple:
+                raise TypeError("evaluated_path must be exactly tuple or None")
+            if not self.evaluated_path:
+                raise ValueError("evaluated_path must be non-empty when present")
+            for step in self.evaluated_path:
+                if (
+                    type(step) is not tuple
+                    or len(step) != 2
+                    or type(step[0]) is not str
+                    or not step[0]
+                    or type(step[1]) is not str
+                ):
+                    raise TypeError("evaluated_path steps must be exact (non-empty str, str) pairs")
+        metadata = (
+            self.incoming_effective,
+            self.incoming_expires,
+            self.occupant_effective,
+            self.occupant_expires,
+            self.occupant_statute,
+        )
+        if any(type(value) is not str or value != value.strip() for value in metadata):
+            raise ValueError("occupancy evaluation metadata must be canonical text")
+        if self.disposition is FiOccupancyPolicyEvaluationDisposition.NOT_APPLICABLE:
+            if self.observed is not None or self.rule_id != "target_outside_section_slot_model":
+                raise ValueError("not-applicable evaluation has an incoherent rule or occupancy")
+            if any(metadata) or self.temporal_exception_kind is not None:
+                raise ValueError("not-applicable evaluation must not carry temporal metadata")
+            return
+        if self.observed is None:
+            raise ValueError("every applicable occupancy evaluation requires observed occupancy")
+        if self.disposition is FiOccupancyPolicyEvaluationDisposition.CHECKABLE:
+            if (
+                self.rule_id not in _FI_OCCUPANCY_CHECKABLE_RULES
+                or any(metadata)
+                or self.temporal_exception_kind is not None
+            ):
+                raise ValueError("checkable evaluation has an incoherent rule or metadata")
+            if self.rule_id == "section_move_replace_destination_rebind":
+                if self.observed is OccupancyClass.ABSENT or self.evaluated_path is None:
+                    raise ValueError(
+                        "move-rider rebinding requires a present origin occupancy and path"
+                    )
+            return
+        if self.disposition is FiOccupancyPolicyEvaluationDisposition.UNRESOLVED:
+            if self.rule_id not in _FI_OCCUPANCY_UNRESOLVED_RULES:
+                raise ValueError("unresolved evaluation has an incoherent rule")
+            if self.rule_id == "section_move_replace_destination_origin_unresolved":
+                if (
+                    self.observed is not OccupancyClass.ABSENT
+                    or any(metadata)
+                    or self.temporal_exception_kind is not None
+                ):
+                    raise ValueError("unresolved move origin requires absent destination occupancy")
+            elif self.rule_id == "typed_intent_absent":
+                if any(metadata) or self.temporal_exception_kind is not None:
+                    raise ValueError("missing-intent evaluation must not carry temporal metadata")
+            elif (
+                self.observed is not OccupancyClass.SUBSTANTIVE
+                or self.evaluated_path is None
+                or not self.incoming_effective
+                or not self.incoming_expires
+                or self.occupant_effective
+                or self.occupant_expires
+                or self.occupant_statute
+                or self.temporal_exception_kind is not None
+            ):
+                raise ValueError(
+                    "unresolved temporal insert requires its known incoming window, "
+                    "a substantive slot/path, and no invented occupant metadata"
+                )
+            else:
+                effective = _require_canonical_iso_date(
+                    self.incoming_effective, "incoming_effective"
+                )
+                expires = _require_canonical_iso_date(
+                    self.incoming_expires, "incoming_expires"
+                )
+                if effective >= expires:
+                    raise ValueError(
+                        "unresolved temporal insert requires effective < expires"
+                    )
+            return
+        if self.rule_id == "replace_installs_base_frame_section":
+            if (
+                self.observed is not OccupancyClass.ABSENT
+                or any(metadata)
+                or self.temporal_exception_kind is not None
+                or self.base_frame_payload_kind != "section"
+                or not self.base_frame_substantive_child_kinds
+            ):
+                raise ValueError(
+                    "base-frame exception requires absent occupancy and its payload witness"
+                )
+            return
+        if (
+            self.rule_id not in _FI_OCCUPANCY_TEMPORAL_EXCEPTION_RULES
+            or self.observed is not OccupancyClass.SUBSTANTIVE
+            or self.evaluated_path is None
+            or not self.incoming_effective
+            or not self.incoming_expires
+            or not self.occupant_effective
+            or not self.occupant_statute
+            or self.temporal_exception_kind is None
+        ):
+            raise ValueError("named temporal exception requires its complete typed metadata")
+        incoming_effective = _require_canonical_iso_date(
+            self.incoming_effective, "incoming_effective"
+        )
+        incoming_expires = _require_canonical_iso_date(
+            self.incoming_expires, "incoming_expires"
+        )
+        occupant_effective = _require_canonical_iso_date(
+            self.occupant_effective, "occupant_effective"
+        )
+        occupant_expires = (
+            _require_canonical_iso_date(self.occupant_expires, "occupant_expires")
+            if self.occupant_expires
+            else None
+        )
+        if incoming_effective >= incoming_expires:
+            raise ValueError("named temporal exception requires incoming effective < expires")
+        if self.temporal_exception_kind is FiTemporalOccupancyExceptionKind.BOUNDED_OVERLAY:
+            if (
+                self.rule_id != "temporally_bounded_overlay_insert"
+                or occupant_expires is not None
+                or incoming_effective != occupant_effective
+            ):
+                raise ValueError("bounded-overlay evidence requires equal start dates")
+        elif self.temporal_exception_kind is FiTemporalOccupancyExceptionKind.FORWARD_TWIN:
+            if (
+                self.rule_id != "temporally_disjoint_twin_insert"
+                or occupant_expires is not None
+                or not incoming_effective < incoming_expires <= occupant_effective
+            ):
+                raise ValueError("forward-twin evidence requires incoming end <= occupant start")
+        elif (
+            self.temporal_exception_kind
+            is FiTemporalOccupancyExceptionKind.SERIAL_REENACTMENT
+        ):
+            if (
+                self.rule_id != "temporally_disjoint_twin_insert"
+                or occupant_expires is None
+                or not occupant_effective
+                < occupant_expires
+                <= incoming_effective
+                < incoming_expires
+            ):
+                raise ValueError(
+                    "serial-reenactment evidence requires occupant start < end "
+                    "<= incoming start < end"
+                )
+
+
+def _require_canonical_iso_date(value: str, field_name: str) -> date:
+    try:
+        parsed = date.fromisoformat(value)
+    except ValueError as error:
+        raise ValueError(f"{field_name} must be a canonical ISO date") from error
+    if parsed.isoformat() != value:
+        raise ValueError(f"{field_name} must be a canonical ISO date")
+    return parsed
+
+
+def _canonical_iso_date_or_none(value: str) -> date | None:
+    """Return a canonical source date, or no temporal proof for this value."""
+
+    try:
+        return _require_canonical_iso_date(value, "source date")
+    except ValueError:
+        return None
+
+
+def evaluate_fi_occupancy_policy(
+    state: "ReplayState",
+    rop: ResolvedOp,
+    intent: "CanonicalIntent | None",
+    sec_path: Path | None,
+    *,
+    replay_history_ops=None,
+    require_exception_closure: bool = False,
+) -> FiOccupancyPolicyEvaluation:
+    """Own FI slot selection and named exceptions for occupancy consumers."""
+
+    if type(require_exception_closure) is not bool:
+        raise TypeError("require_exception_closure must be exactly bool")
+
+    from lawvm.core.canonical_intent import Insert, NodeTarget, Replace, Repeal
+
+    if (
+        rop.resolved_action_type not in {"REPLACE", "INSERT", "REPEAL"}
+        or not rop.targets_whole_unit("section")
+        or rop.effective_target_paragraph is not None
+        or rop.effective_target_item_label is not None
+        or rop.effective_target_special is not None
+    ):
+        return FiOccupancyPolicyEvaluation(
+            FiOccupancyPolicyEvaluationDisposition.NOT_APPLICABLE,
+            None,
+            "target_outside_section_slot_model",
+            sec_path,
+        )
+    if intent is None:
+        return FiOccupancyPolicyEvaluation(
+            FiOccupancyPolicyEvaluationDisposition.UNRESOLVED,
+            _section_occupancy(state, sec_path),
+            "typed_intent_absent",
+            sec_path,
+        )
+
+    match intent:
+        case (
+            Replace(target=NodeTarget(address=addr))
+            | Insert(target=NodeTarget(address=addr))
+            | Repeal(target=NodeTarget(address=addr))
+        ):
+            if addr.leaf_kind() != "section":
+                return FiOccupancyPolicyEvaluation(
+                    FiOccupancyPolicyEvaluationDisposition.NOT_APPLICABLE,
+                    None,
+                    "target_outside_section_slot_model",
+                    sec_path,
+                )
+        case _:
+            return FiOccupancyPolicyEvaluation(
+                FiOccupancyPolicyEvaluationDisposition.NOT_APPLICABLE,
+                None,
+                "target_outside_section_slot_model",
+                sec_path,
+            )
+
+    evaluated_path = sec_path
+    current = _section_occupancy(state, evaluated_path)
+    if (
+        current is OccupancyClass.ABSENT
+        and (sec_path is None or require_exception_closure)
+        and isinstance(intent, Replace)
+        and rop.resolved_action_type == "REPLACE"
+        and rop.move_clause_target_unit_kind in ("chapter", "part")
+    ):
+        origin_path = _move_rider_origin_path(state, rop)
+        if origin_path is not None:
+            evaluated_path = origin_path
+            current = _section_occupancy(state, origin_path)
+            return FiOccupancyPolicyEvaluation(
+                FiOccupancyPolicyEvaluationDisposition.CHECKABLE,
+                current,
+                "section_move_replace_destination_rebind",
+                evaluated_path,
+            )
+        if require_exception_closure:
+            return FiOccupancyPolicyEvaluation(
+                FiOccupancyPolicyEvaluationDisposition.UNRESOLVED,
+                current,
+                "section_move_replace_destination_origin_unresolved",
+                evaluated_path,
+            )
+    base_frame_child_kinds = _base_frame_substantive_child_kinds(rop)
+    if (
+        current is OccupancyClass.ABSENT
+        and (sec_path is None or require_exception_closure)
+        and isinstance(intent, Replace)
+        and base_frame_child_kinds
+    ):
+        return FiOccupancyPolicyEvaluation(
+            FiOccupancyPolicyEvaluationDisposition.NAMED_EXCEPTION,
+            current,
+            "replace_installs_base_frame_section",
+            evaluated_path,
+            base_frame_payload_kind="section",
+            base_frame_substantive_child_kinds=base_frame_child_kinds,
+        )
+
+    policy = intent.contract.occupancy
+    if (
+        current is OccupancyClass.SUBSTANTIVE
+        and isinstance(intent, Insert)
+        and rop.resolved_action_type == "INSERT"
+        and current not in policy.allowed_from
+    ):
+        incoming = rop.resolved_op_source
+        occupant = _occupant_installer_effective(
+            replay_history_ops, rop.resolved_target_address
+        )
+        temporal_kind: FiTemporalOccupancyExceptionKind | None = None
+        if incoming is not None and occupant is not None:
+            incoming_effective = _canonical_iso_date_or_none(incoming.effective)
+            incoming_expires = _canonical_iso_date_or_none(incoming.expires)
+            occupant_effective = _canonical_iso_date_or_none(occupant[0])
+            occupant_expires = _canonical_iso_date_or_none(occupant[2])
+            if (
+                incoming_effective is not None
+                and incoming_expires is not None
+                and occupant_effective is not None
+                and incoming_effective < incoming_expires
+            ):
+                if incoming_effective == occupant_effective:
+                    temporal_kind = FiTemporalOccupancyExceptionKind.BOUNDED_OVERLAY
+                elif incoming_expires <= occupant_effective:
+                    temporal_kind = FiTemporalOccupancyExceptionKind.FORWARD_TWIN
+                elif (
+                    occupant_expires is not None
+                    and occupant_effective
+                    < occupant_expires
+                    <= incoming_effective
+                    < incoming_expires
+                ):
+                    temporal_kind = FiTemporalOccupancyExceptionKind.SERIAL_REENACTMENT
+        if temporal_kind is not None and incoming is not None and occupant is not None:
+            rule_id = (
+                "temporally_bounded_overlay_insert"
+                if temporal_kind is FiTemporalOccupancyExceptionKind.BOUNDED_OVERLAY
+                else "temporally_disjoint_twin_insert"
+            )
+            return FiOccupancyPolicyEvaluation(
+                FiOccupancyPolicyEvaluationDisposition.NAMED_EXCEPTION,
+                current,
+                rule_id,
+                evaluated_path,
+                incoming_effective=incoming.effective,
+                incoming_expires=incoming.expires,
+                occupant_effective=occupant[0],
+                occupant_expires=(
+                    occupant[2]
+                    if temporal_kind
+                    is FiTemporalOccupancyExceptionKind.SERIAL_REENACTMENT
+                    else ""
+                ),
+                occupant_statute=occupant[1],
+                temporal_exception_kind=temporal_kind,
+            )
+        bounded_candidate = (
+            incoming is not None
+            and _canonical_iso_date_or_none(incoming.effective) is not None
+            and _canonical_iso_date_or_none(incoming.expires) is not None
+            and incoming.effective < incoming.expires
+        )
+        if (
+            require_exception_closure
+            and replay_history_ops is None
+            and bounded_candidate
+        ):
+            return FiOccupancyPolicyEvaluation(
+                FiOccupancyPolicyEvaluationDisposition.UNRESOLVED,
+                current,
+                "temporal_insert_history_unavailable",
+                evaluated_path,
+                incoming_effective=incoming.effective,
+                incoming_expires=incoming.expires,
+            )
+    return FiOccupancyPolicyEvaluation(
+        FiOccupancyPolicyEvaluationDisposition.CHECKABLE,
+        current,
+        "ordinary_typed_occupancy_contract",
+        evaluated_path,
     )
 
 
@@ -691,150 +1142,83 @@ def _check_occupancy_policy(
     replay_history_ops=None,
 ) -> None:
     """Observational occupancy policy check against the typed contract."""
-    from lawvm.core.canonical_intent import Replace, Insert, Repeal, NodeTarget
-
-    match intent:
-        case (
-            Replace(target=NodeTarget(address=addr))
-            | Insert(target=NodeTarget(address=addr))
-            | Repeal(target=NodeTarget(address=addr))
-        ):
-            if addr.leaf_kind() != "section":
-                return
-        case _:
-            return
-
-    current = _section_occupancy(state, sec_path)
-    if (
-        current is OccupancyClass.ABSENT
-        and sec_path is None
-        and isinstance(intent, Replace)
-        and rop.resolved_action_type == "REPLACE"
-        and rop.move_clause_target_unit_kind in ("chapter", "part")
-    ):
-        # Typed move-rider lane: the REPLACE targets the move DESTINATION
-        # (absent by definition until the move lands); the slot it consumes
-        # is the unique live origin. Evaluate occupancy against the origin
-        # so a legitimate move arrival is not reported as REPLACE-on-absent.
-        origin_path = _move_rider_origin_path(state, rop)
-        if origin_path is not None:
-            current = _section_occupancy(state, origin_path)
-            logger.debug(
-                "  %s → occupancy evaluated at move-rider origin %s (rule: section_move_replace_destination_rebind)",
-                ctx_label,
-                LegalAddress(path=origin_path),
-            )
-    if (
-        current is OccupancyClass.ABSENT
-        and sec_path is None
-        and isinstance(intent, Replace)
-        and _replace_installs_base_frame_section(rop)
-    ):
-        # Base-frame-empty install lane: a whole-section REPLACE whose target
-        # slot never existed in the (sparse) base frame and which the apply
-        # turns into a create that installs the carried section body. The slot
-        # is legitimately absent before the op, so the same_slot_replace
-        # SUBSTANTIVE precondition is not contradicted — recording it as an
-        # occupancy violation is a false positive on historical codes.
+    evaluation = evaluate_fi_occupancy_policy(
+        state,
+        rop,
+        intent,
+        sec_path,
+        replay_history_ops=replay_history_ops,
+    )
+    if evaluation.disposition is FiOccupancyPolicyEvaluationDisposition.NOT_APPLICABLE:
+        return
+    if evaluation.rule_id == "section_move_replace_destination_rebind":
         logger.debug(
-            "  %s → occupancy skipped: base-frame-empty whole-section REPLACE install "
-            "(rule: replace_installs_base_frame_section)",
+            "  %s → occupancy evaluated at move-rider origin %s "
+            "(rule: section_move_replace_destination_rebind)",
             ctx_label,
+            LegalAddress(path=evaluation.evaluated_path or ()),
         )
+    if evaluation.disposition is FiOccupancyPolicyEvaluationDisposition.NAMED_EXCEPTION:
+        if evaluation.rule_id == "replace_installs_base_frame_section":
+            logger.debug(
+                "  %s → occupancy skipped: base-frame-empty whole-section REPLACE install "
+                "(rule: replace_installs_base_frame_section)",
+                ctx_label,
+            )
+            return
+        logger.debug(
+            "  %s → %s: window %s..%s coexists with occupant %s effective %s",
+            ctx_label,
+            evaluation.rule_id,
+            evaluation.incoming_effective,
+            evaluation.incoming_expires,
+            evaluation.occupant_statute,
+            evaluation.occupant_effective,
+        )
+        if findings_out is not None:
+            findings_out.append(
+                Finding(
+                    kind="APPLY.OCCUPANCY_TEMPORALLY_DISJOINT_INSERT",
+                    role="observation",
+                    stage="apply",
+                    source_statute=rop.resolved_source_statute,
+                    detail={
+                        "ctx_label": ctx_label,
+                        "op_id": rop.op_id,
+                        "incoming_source_statute": rop.resolved_source_statute,
+                        "disposition": evaluation.disposition.value,
+                        "legacy_action": rop.resolved_action_type,
+                        "target_label": rop.target_norm,
+                        "observed_occupancy": (
+                            evaluation.observed.value
+                            if evaluation.observed is not None
+                            else ""
+                        ),
+                        "evaluated_path": (
+                            [list(step) for step in evaluation.evaluated_path]
+                            if evaluation.evaluated_path is not None
+                            else []
+                        ),
+                        "incoming_effective": evaluation.incoming_effective,
+                        "incoming_expires": evaluation.incoming_expires,
+                        "occupant_effective": evaluation.occupant_effective,
+                        "occupant_expires": evaluation.occupant_expires,
+                        "occupant_source_statute": evaluation.occupant_statute,
+                        "rule_id": evaluation.rule_id,
+                        "temporal_exception_kind": (
+                            evaluation.temporal_exception_kind.value
+                            if evaluation.temporal_exception_kind is not None
+                            else ""
+                        ),
+                    },
+                    blocking=False,
+                )
+            )
+        return
+    current = evaluation.observed
+    if current is None:
         return
     policy = intent.contract.occupancy
-    if (
-        current is OccupancyClass.SUBSTANTIVE
-        and isinstance(intent, Insert)
-        and rop.resolved_action_type == "INSERT"
-        and current not in policy.allowed_from
-    ):
-        # Typed staggered-twin lane: a temporary gap-filler INSERT
-        # ("lisätään väliaikaisesti uusi X §", in force until D) whose slot
-        # is occupied in the document-order fold by a deferred-commencement
-        # twin that only enters force ON or AFTER the gap-filler expires
-        # ("X § tulee kuitenkin voimaan vasta ..."). The two occupancies are
-        # disjoint in legal time; the collision exists only in fold order.
-        # incoming.expires is the kernel's EXCLUSIVE cutoff (first day NOT in
-        # force), so the canonical hand-off — temporary law valid through
-        # June 30 (expires == 2023-07-01), permanent twin effective July 1 —
-        # gives expires == occupant_effective and is disjoint: hence <=.
-        #
-        # The mirror family is the SERIAL temporary re-enactment: statute A
-        # inserts "uusi X §" temporarily (window [Aeff, Aexp)); when it expires
-        # the section tombstones, then statute B RE-inserts "uusi X §"
-        # temporarily for the next window ([Beff, Bexp) with Beff >= Aexp). In
-        # document-order fold, A's occupant is still present when B's re-insert
-        # is applied, so the same slot reads SUBSTANTIVE — but the two windows
-        # are disjoint in legal time (occupant window ENDS at/before the
-        # incoming window STARTS). Both windows are finite here, so this is the
-        # benign hand-off, not a genuine insert-into-occupied.
-        incoming = rop.resolved_op_source
-        occupant = _occupant_installer_effective(
-            replay_history_ops, rop.resolved_target_address
-        )
-        if (
-            incoming is not None
-            and incoming.effective
-            and incoming.expires
-            and occupant is not None
-            and (
-                (
-                    incoming.effective < occupant[0]
-                    and incoming.expires <= occupant[0]
-                )
-                or (
-                    incoming.effective == occupant[0]
-                    and incoming.expires > incoming.effective
-                )
-                or (
-                    # Serial re-enactment: occupant is an EARLIER already-bounded
-                    # window that ends at/before this bounded window begins.
-                    occupant[2]
-                    and incoming.expires > incoming.effective
-                    and occupant[2] <= incoming.effective
-                    and occupant[0] < occupant[2]
-                )
-            )
-        ):
-            occupant_effective, occupant_statute = occupant[0], occupant[1]
-            rule_id = (
-                "temporally_bounded_overlay_insert"
-                if incoming.effective == occupant_effective
-                else "temporally_disjoint_twin_insert"
-            )
-            logger.debug(
-                "  %s → %s: window %s..%s coexists with "
-                "occupant %s effective %s",
-                ctx_label,
-                rule_id,
-                incoming.effective,
-                incoming.expires,
-                occupant_statute,
-                occupant_effective,
-            )
-            if findings_out is not None:
-                findings_out.append(
-                    Finding(
-                        kind="APPLY.OCCUPANCY_TEMPORALLY_DISJOINT_INSERT",
-                        role="observation",
-                        stage="apply",
-                        source_statute=rop.resolved_source_statute,
-                        detail={
-                            "ctx_label": ctx_label,
-                            "op_id": rop.op_id,
-                            "legacy_action": rop.resolved_action_type,
-                            "target_label": rop.target_norm,
-                            "incoming_effective": incoming.effective,
-                            "incoming_expires": incoming.expires,
-                            "occupant_effective": occupant_effective,
-                            "occupant_source_statute": occupant_statute,
-                            "rule_id": rule_id,
-                        },
-                        blocking=False,
-                    )
-                )
-            return
     if current not in policy.allowed_from:
         allowed_from = sorted(c.value for c in policy.allowed_from)
         if replay_verbose_enabled():

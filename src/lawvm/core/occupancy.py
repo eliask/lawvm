@@ -2,12 +2,12 @@
 
 Typed enumeration of slot states and operation transitions used by the
 replay layer when it wants to *describe* what an operation expects or
-produces. The `VALID_TRANSITIONS` table and `validate_transition` helper
-are currently used **observationally only**: Finland's apply layer calls
-them via `_observe_occupancy_transition` to emit debug/warning signals,
-but no frontend currently *blocks* an operation on a bad occupancy
-transition — operations proceed regardless and tree-level invariants
-catch the fallout later.
+produces. Finland uses the table in three deliberately distinct ways:
+ordinary permissive replay emits observations; strict apply records a
+blocking authority finding for an invalid landed transition; and the FI
+promotion runner emits an evidence-only pre-apply check after the
+frontend-local policy owner has classified named exceptions. None of these
+uses makes this table replay authority by itself.
 
 So this module sits between "type definitions that a future execution
 layer could consume" and "observational telemetry for the layer that
@@ -18,7 +18,7 @@ Current consumers:
 - `src/lawvm/finland/apply_policy.py` — observational-only
 - `src/lawvm/core/canonical_intent.py` — defines a richer
   `OccupancyPolicy` contract (with `primary_expected_from`,
-  `allowed_from`, `result`) that is also not execution-enforced today
+  `allowed_from`, `result`)
 
 Other frontends (Estonia, UK) carry their own tombstone / repeal
 handling independently of this module. Norway and Sweden do not model
@@ -36,10 +36,10 @@ that produced this downgrade.
 
 API tier
 --------
-Typed vocabulary, observational use. Not execution-enforced today.
-Frontends that need replay-time enforcement should layer their own
-checks on top of tree_ops invariants; this module's types are safe to
-consume as documentation or telemetry but are not a validity gate.
+Typed vocabulary, not standalone replay authority. Frontends that need
+replay-time enforcement must layer their named policy and exception rules
+on top of tree_ops invariants; this module cannot by itself decide whether
+a jurisdiction-local transition is legally applicable.
 """
 
 from __future__ import annotations

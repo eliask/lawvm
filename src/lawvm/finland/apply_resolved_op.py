@@ -50,7 +50,11 @@ from lawvm.finland.apply_replay_authorization import (
 )
 from lawvm.finland.apply_events import ApplyMutationEvent
 from lawvm.finland.apply import apply_op
-from lawvm.finland.apply_policy import _OP_TYPE_TO_ACTION, _section_occupancy
+from lawvm.finland.apply_policy import (
+    FiOccupancyPolicyEvaluation,
+    FiOccupancyPolicyEvaluationDisposition,
+    evaluate_fi_occupancy_policy,
+)
 from lawvm.finland.migration_ledger import MigrationLedger
 from lawvm.finland.op_provenance import (
     AcceptanceMode,
@@ -59,6 +63,11 @@ from lawvm.finland.op_provenance import (
     mode_for,
 )
 from lawvm.finland.ops import FailedOp, ResolvedOp
+from lawvm.finland.promotion_occupancy import (
+    FiPreApplyOccupancyAssessment,
+    FiPromotionPreApplyOccupancyInput,
+    assess_fi_promotion_preapply_occupancy,
+)
 from lawvm.finland.replay_notices import replay_print as _replay_print
 from lawvm.finland.standalone_targets import StandaloneSectionTarget
 from lawvm.finland.statute import ReplayState, StatuteContext
@@ -134,6 +143,7 @@ class ApplyResolvedOpRequest:
     strict_profile: Optional[StrictProfile] = None
     error_prefix: str = ""
     force_apply_pass: bool = False
+    promotion_preapply_occupancy_input: FiPromotionPreApplyOccupancyInput | None = None
 
 
 FI_APPLY_OP_WRITE_HELPER = "fi.apply.resolved_op_write"
@@ -165,6 +175,9 @@ class ApplyResolvedOpSinks:
     mutation_events_out: Optional[list[ApplyMutationEvent]] = None
     findings_out: Optional[list[Finding]] = None
     observed_touch_results_out: Optional[list[MutationAccountingResult]] = None
+    promotion_preapply_occupancy_assessments_out: Optional[
+        list[FiPreApplyOccupancyAssessment]
+    ] = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -183,6 +196,17 @@ def apply_resolved_op_with_audit(
     """Apply one ResolvedOp and cross-check declared mutation evidence."""
     state = request.state
     rop = request.rop
+    promotion_input = request.promotion_preapply_occupancy_input
+    if promotion_input is not None:
+        assessments = sinks.promotion_preapply_occupancy_assessments_out
+        if type(assessments) is not list:
+            raise ValueError(
+                "promotion_preapply_occupancy_input requires an exact list "
+                "promotion_preapply_occupancy_assessments_out occurrence log"
+            )
+        assessments.append(
+            assess_fi_promotion_preapply_occupancy(state, rop, promotion_input)
+        )
     disposition: ApplyDisposition = "NO_APPLY_PASS"
     if request.force_apply_pass or rop.replay_requires_apply_pass:
         state, disposition = _apply_required_resolved_op(request, sinks)
@@ -210,6 +234,10 @@ def _apply_required_resolved_op(
         len(sinks.failed_ops_out)
         if sinks.failed_ops_out is not None
         else 0
+    )
+    finding_cursor = len(sinks.findings_out) if sinks.findings_out is not None else 0
+    replay_history_before = (
+        tuple(sinks.lo_ops_out) if sinks.lo_ops_out is not None else None
     )
     # === Stage 1: the WRITE ATTEMPT (apply_op). ==========================
     # ``state`` is only re-bound to the mutated tree on a NORMAL return; if
@@ -341,6 +369,12 @@ def _apply_required_resolved_op(
             findings_out=sinks.findings_out,
             migration_ledger=request.migration_ledger,
             observed_paths=observed_paths,
+            replay_history_ops=replay_history_before,
+            current_apply_findings=(
+                tuple(sinks.findings_out[finding_cursor:])
+                if sinks.findings_out is not None
+                else ()
+            ),
         )
     except (NameError, TypeError, AttributeError):
         # Genuine programming defect surfaced in the post-write audit. Record the
@@ -531,6 +565,12 @@ def cross_check_observed_vs_declared(
 _FI_REPLAY_WRAPPER_ROOT_STEP: tuple[tuple[str, str], ...] = (("hcontainer", ""),)
 
 OCCUPANCY_TRANSITION_BLOCKED_FINDING_CODE = "APPLY.OCCUPANCY_TRANSITION_BLOCKED"
+FI_OCCUPANCY_POLICY_UNRESOLVED_FINDING_CODE = (
+    "APPLY.FI_OCCUPANCY_POLICY_UNRESOLVED"
+)
+FI_OCCUPANCY_NAMED_EXCEPTION_RECEIPT_CODE = (
+    "APPLY.FI_OCCUPANCY_NAMED_EXCEPTION_RECEIPT"
+)
 REPLAY_AUTHORIZATION_PROOF_REQUIRED_FINDING_CODE = "EVID.REPLAY_AUTHORIZATION_PROOF_REQUIRED"
 # AM-01 (strict-blocking): a state-mutating op whose typed OpProvenance is
 # ``Recovered`` (a recognizer guessed it) landed under a StrictProfile that
@@ -578,6 +618,8 @@ def _enforce_per_op_apply_authority(
     findings_out: Optional[list[Finding]],
     migration_ledger: Optional[MigrationLedger] = None,
     observed_paths: TreePaths | None = None,
+    replay_history_ops: tuple[LegalOperation, ...] | None = None,
+    current_apply_findings: tuple[Finding, ...] = (),
 ) -> None:
     """Run the per-op apply-authority gates for one landed write.
 
@@ -587,10 +629,11 @@ def _enforce_per_op_apply_authority(
       subset of its declared mutation boundary. Out-of-boundary → strict BLOCKS
       (``APPLY.MUTATION_BOUNDARY_VIOLATION_AT_OP``), quirks records a non-blocking
       accounting finding (``APPLY.MUTATION_BOUNDARY_FINDING_AT_OP``).
-    * **LS-03** (occupancy gate-liveness): a state-mutating op whose action maps
-      to an occupancy transition must pass the (action, from)->to table. An invalid
-      transition BLOCKS under strict (``APPLY.OCCUPANCY_TRANSITION_BLOCKED``) — the
-      occupancy gate was previously telemetry-only.
+    * **LS-03** (occupancy gate-liveness): the FI policy owner first classifies
+      named exceptions and the slot to observe; an ordinary state-mutating op
+      must then pass the (action, from)->to table. Invalid transitions block as
+      ``APPLY.OCCUPANCY_TRANSITION_BLOCKED``; an exception the strict lane lacks
+      evidence to close blocks as ``APPLY.FI_OCCUPANCY_POLICY_UNRESOLVED``.
     * **EV-05/FW-01** (execution-authorization closure): every state-mutating op
       must resolve an :class:`ExecutionAuthorization` (a non-empty rule_id +
       required proofs). An op that landed a write with no resolvable authorization
@@ -616,6 +659,8 @@ def _enforce_per_op_apply_authority(
     _gate_occupancy_transition_at_op(
         prev_state, rop=rop, is_strict=is_strict,
         source_statute=source_statute, findings_out=findings_out,
+        replay_history_ops=replay_history_ops,
+        current_apply_findings=current_apply_findings,
     )
     _gate_execution_authorization_at_op(
         rop=rop, is_strict=is_strict,
@@ -706,6 +751,81 @@ def _gate_mutation_boundary_at_op(
         )
 
 
+def _named_exception_receipt_detail(
+    rop: ResolvedOp,
+    evaluation: FiOccupancyPolicyEvaluation,
+    *,
+    apply_source_statute: str,
+) -> dict[str, object]:
+    return {
+        "op_id": rop.op_id or "",
+        "incoming_source_statute": rop.resolved_source_statute,
+        "apply_source_statute": apply_source_statute,
+        "disposition": evaluation.disposition.value,
+        "rule_id": evaluation.rule_id,
+        "observed_occupancy": (
+            evaluation.observed.value if evaluation.observed is not None else ""
+        ),
+        "evaluated_path": (
+            tuple(tuple(step) for step in evaluation.evaluated_path)
+            if evaluation.evaluated_path is not None
+            else ()
+        ),
+        "incoming_effective": evaluation.incoming_effective,
+        "incoming_expires": evaluation.incoming_expires,
+        "occupant_effective": evaluation.occupant_effective,
+        "occupant_expires": evaluation.occupant_expires,
+        "occupant_source_statute": evaluation.occupant_statute,
+        "temporal_exception_kind": (
+            evaluation.temporal_exception_kind.value
+            if evaluation.temporal_exception_kind is not None
+            else ""
+        ),
+        "base_frame_payload_kind": evaluation.base_frame_payload_kind,
+        "base_frame_substantive_child_kinds": (
+            evaluation.base_frame_substantive_child_kinds
+        ),
+    }
+
+
+def _has_matching_temporal_exception_receipt(
+    findings: tuple[Finding, ...],
+    rop: ResolvedOp,
+    evaluation: FiOccupancyPolicyEvaluation,
+    *,
+    apply_source_statute: str,
+) -> bool:
+    """Reuse the legacy temporal receipt only when every proof field matches."""
+
+    if evaluation.temporal_exception_kind is None:
+        return False
+    if apply_source_statute != rop.resolved_source_statute:
+        return False
+    expected = _named_exception_receipt_detail(
+        rop, evaluation, apply_source_statute=apply_source_statute
+    )
+    keys = (
+        "op_id",
+        "incoming_source_statute",
+        "disposition",
+        "rule_id",
+        "observed_occupancy",
+        "evaluated_path",
+        "incoming_effective",
+        "incoming_expires",
+        "occupant_effective",
+        "occupant_expires",
+        "occupant_source_statute",
+        "temporal_exception_kind",
+    )
+    return any(
+        finding.kind == "APPLY.OCCUPANCY_TEMPORALLY_DISJOINT_INSERT"
+        and finding.source_statute == expected["incoming_source_statute"]
+        and all(finding.detail.get(key) == expected[key] for key in keys)
+        for finding in findings
+    )
+
+
 def _gate_occupancy_transition_at_op(
     prev_state: ReplayState,
     *,
@@ -713,28 +833,98 @@ def _gate_occupancy_transition_at_op(
     is_strict: bool,
     source_statute: str,
     findings_out: list[Finding],
+    replay_history_ops: tuple[LegalOperation, ...] | None = None,
+    current_apply_findings: tuple[Finding, ...] = (),
 ) -> None:
-    """LS-03: occupancy-transition gate that BLOCKS an invalid transition under strict."""
-    action_value = _OP_TYPE_TO_ACTION.get(rop.resolved_action_type or "")
+    """LS-03: strict occupancy gate routed through the single FI policy owner."""
+    intent = rop.intent
+    target_address = rop.resolved_target_address
+    sec_path = (
+        tuple((str(kind), str(label)) for kind, label in target_address.path)
+        if target_address is not None and target_address.path
+        else None
+    )
+    evaluation = evaluate_fi_occupancy_policy(
+        prev_state,
+        rop,
+        intent,
+        sec_path,
+        replay_history_ops=replay_history_ops,
+        require_exception_closure=True,
+    )
+    if evaluation.disposition is FiOccupancyPolicyEvaluationDisposition.NOT_APPLICABLE:
+        return
+    if evaluation.disposition is FiOccupancyPolicyEvaluationDisposition.NAMED_EXCEPTION:
+        if is_strict and not _has_matching_temporal_exception_receipt(
+            current_apply_findings,
+            rop,
+            evaluation,
+            apply_source_statute=source_statute,
+        ):
+            findings_out.append(
+                Finding(
+                    kind=FI_OCCUPANCY_NAMED_EXCEPTION_RECEIPT_CODE,
+                    role="observation",
+                    stage="apply",
+                    blocking=False,
+                    source_statute=source_statute,
+                    detail=_named_exception_receipt_detail(
+                        rop, evaluation, apply_source_statute=source_statute
+                    ),
+                )
+            )
+        return
+    if evaluation.disposition is FiOccupancyPolicyEvaluationDisposition.UNRESOLVED:
+        if is_strict:
+            findings_out.append(
+                Finding(
+                    kind=FI_OCCUPANCY_POLICY_UNRESOLVED_FINDING_CODE,
+                    role="violation",
+                    stage="apply",
+                    blocking=True,
+                    source_statute=source_statute,
+                    detail={
+                        "message": (
+                            "Strict FI occupancy policy evaluation remains unresolved."
+                        ),
+                        "op_id": rop.op_id or "",
+                        "rule_id": evaluation.rule_id,
+                        "observed_occupancy": (
+                            evaluation.observed.value
+                            if evaluation.observed is not None
+                            else ""
+                        ),
+                        "evaluated_path": (
+                            [list(step) for step in evaluation.evaluated_path]
+                            if evaluation.evaluated_path is not None
+                            else []
+                        ),
+                        "incoming_effective": evaluation.incoming_effective,
+                        "incoming_expires": evaluation.incoming_expires,
+                        "occupant_effective": evaluation.occupant_effective,
+                        "occupant_expires": evaluation.occupant_expires,
+                        "occupant_source_statute": evaluation.occupant_statute,
+                        "temporal_exception_kind": (
+                            evaluation.temporal_exception_kind.value
+                            if evaluation.temporal_exception_kind is not None
+                            else ""
+                        ),
+                    },
+                )
+            )
+        return
+    current = evaluation.observed
+    if current is None:
+        return
+    action_value = {
+        "REPLACE": OccupancyAction.REPLACE,
+        "INSERT": OccupancyAction.INSERT,
+        "REPEAL": OccupancyAction.REPEAL,
+    }.get(rop.resolved_action_type or "")
     if action_value is None:
         return
-    # Occupancy transitions are defined at the whole-section slot level (the
-    # VALID_TRANSITIONS table); descendant (paragraph/item/special) edits do not
-    # change slot occupancy and are out of scope, matching _observe_occupancy_transition.
-    if (
-        not rop.targets_whole_unit("section")
-        or rop.effective_target_paragraph is not None
-        or rop.effective_target_item_label is not None
-        or rop.effective_target_special is not None
-    ):
-        return
-    target_address = rop.resolved_target_address
-    if target_address is None or not target_address.path:
-        return
-    sec_path = tuple((str(kind), str(label)) for kind, label in target_address.path)
-    current = _section_occupancy(prev_state, sec_path)
     try:
-        validate_transition(OccupancyAction(action_value), current)
+        validate_transition(action_value, current)
     except InvalidOccupancyTransition as exc:
         if not is_strict:
             # Quirks: the legacy observational APPLY.OCCUPANCY_POLICY_VIOLATION
@@ -753,7 +943,7 @@ def _gate_occupancy_transition_at_op(
                         "transition for a state-mutating op."
                     ),
                     "op_id": rop.op_id or "",
-                    "action": action_value,
+                    "action": action_value.value,
                     "current_occupancy": current.value,
                     "transition_error": str(exc),
                 },

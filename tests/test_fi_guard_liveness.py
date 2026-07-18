@@ -3272,7 +3272,12 @@ def _drive_per_op_apply_gate(
     return findings
 
 
-def _per_op_gate_rop(*, op_id: str = "replace_1", with_lo: bool = False) -> Any:
+def _per_op_gate_rop(
+    *,
+    op_id: str = "replace_1",
+    with_lo: bool = False,
+    substantive_payload: bool = False,
+) -> Any:
     from typing import Any as _Any, cast as _cast
 
     from lawvm.core.ir import LegalAddress, LegalOperation, OperationSource
@@ -3296,9 +3301,16 @@ def _per_op_gate_rop(*, op_id: str = "replace_1", with_lo: bool = False) -> Any:
         target_section="1",
         lo=lo,
     )
+    payload = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="1",
+        children=(IRNode(kind=IRNodeKind.SUBSECTION, label="1", text="body"),)
+        if substantive_payload
+        else (),
+    )
     return ResolvedOp.from_amendment_op(
         op,
-        muutos_ir=IRNode(kind=IRNodeKind.SECTION, label="1"),
+        muutos_ir=payload,
         cross_ir=None,
         target_unit_kind="section",
         target_norm="1",
@@ -3459,6 +3471,82 @@ def drill_occupancy_transition_blocked_apply_lane() -> None:
         "the production strict occupancy gate"
     )
     assert hits[0].detail["current_occupancy"] == "absent"
+
+
+def drill_occupancy_policy_unresolved_apply_lane() -> None:
+    """APPLY.FI_OCCUPANCY_POLICY_UNRESOLVED fires through strict production apply.
+
+    An INSERT reaches an already-substantive slot without replay-history evidence.
+    The FI policy owner cannot exclude the temporally-disjoint-twin family, so the
+    strict lane preserves that uncertainty instead of raw-table rejection.
+    """
+    from typing import Any as _Any, cast as _cast
+
+    from lawvm.core.ir import OperationSource
+    from lawvm.finland.ops import AmendmentOp, ResolvedOp
+    from lawvm.finland.target_kind import TargetKind
+
+    old = IRNode(kind=IRNodeKind.SECTION, label="1", text="old")
+    state = ReplayState(ir=IRNode(kind=IRNodeKind.BODY, children=(old,)))
+    op = AmendmentOp(
+        op_id="insert_1",
+        op_type=_cast(_Any, "INSERT"),
+        target_kind=TargetKind.SECTION,
+        target_section="1",
+    )
+    payload = IRNode(kind=IRNodeKind.SECTION, label="1", text="new")
+    rop = ResolvedOp.from_amendment_op(
+        op,
+        muutos_ir=payload,
+        cross_ir=None,
+        target_unit_kind="section",
+        target_norm="1",
+        target_chapter=None,
+    )
+    rop._op_source_override = OperationSource(
+        statute_id="12/2015",
+        effective="2020-01-01",
+        expires="2020-06-01",
+    )
+    landed = IRNode(kind=IRNodeKind.BODY, children=(payload,))
+    findings = _drive_per_op_apply_gate(
+        rop=rop, new_ir=landed, state=state, strict=True
+    )
+    hits = [
+        finding
+        for finding in findings
+        if finding.kind == "APPLY.FI_OCCUPANCY_POLICY_UNRESOLVED"
+        and finding.blocking
+    ]
+    assert hits
+    assert hits[0].detail["rule_id"] == "temporal_insert_history_unavailable"
+
+
+def test_occupancy_named_exception_receipt_apply_lane() -> None:
+    """A strict FI base-frame exception emits its positive proof receipt."""
+
+    state = ReplayState(ir=IRNode(kind=IRNodeKind.BODY))
+    rop = _per_op_gate_rop(
+        op_id="base_frame_replace_1", substantive_payload=True
+    )
+    payload = rop.muutos_ir
+    assert payload is not None
+    landed = IRNode(kind=IRNodeKind.BODY, children=(payload,))
+    findings = _drive_per_op_apply_gate(
+        rop=rop, new_ir=landed, state=state, strict=True
+    )
+    hits = [
+        finding
+        for finding in findings
+        if finding.kind == "APPLY.FI_OCCUPANCY_NAMED_EXCEPTION_RECEIPT"
+    ]
+    assert len(hits) == 1
+    assert hits[0].role == "observation"
+    assert hits[0].blocking is False
+    assert hits[0].detail["rule_id"] == "replace_installs_base_frame_section"
+    assert hits[0].detail["observed_occupancy"] == "absent"
+    assert hits[0].detail["base_frame_payload_kind"] == "section"
+    assert hits[0].detail["base_frame_substantive_child_kinds"] == ("subsection",)
 
 
 def drill_replay_authorization_proof_required_apply_lane() -> None:
@@ -4130,6 +4218,7 @@ FIRE_DRILLS: Dict[str, Callable[[], None]] = {
     "REPLAY_APPLY_BOUNDARY_TOUCH_OUTSIDE_TARGET": drill_replay_apply_boundary_touch_outside_target_apply_lane,
     "APPLY.MUTATION_BOUNDARY_VIOLATION_AT_OP": drill_mutation_boundary_violation_at_op_apply_lane,
     "APPLY.OCCUPANCY_TRANSITION_BLOCKED": drill_occupancy_transition_blocked_apply_lane,
+    "APPLY.FI_OCCUPANCY_POLICY_UNRESOLVED": drill_occupancy_policy_unresolved_apply_lane,
     "EVID.REPLAY_AUTHORIZATION_PROOF_REQUIRED": drill_replay_authorization_proof_required_apply_lane,
     # AM-01: typed-acceptance gate rejects a Recovered op under a strict profile.
     "APPLY.RECOVERED_OP_REJECTED_IN_STRICT": drill_recovered_op_rejected_in_strict_apply_lane,

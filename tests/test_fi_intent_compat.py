@@ -48,7 +48,10 @@ from lawvm.finland.ops import (
     _build_canonical_intent,
     intent_compat_stats,
 )
-from lawvm.finland.apply_policy import _check_occupancy_policy
+from lawvm.finland.apply_policy import (
+    _check_occupancy_policy,
+    evaluate_fi_occupancy_policy,
+)
 
 
 # ---------------------------------------------------------------------------
@@ -1164,6 +1167,60 @@ def test_production_lane_temporally_disjoint_twin_insert_is_not_a_violation() ->
     assert note.detail["incoming_expires"] == "2023-07-01"
     assert note.detail["occupant_effective"] == "2023-07-01"
     assert note.detail["occupant_source_statute"] == "2022/1281"
+    assert note.detail["temporal_exception_kind"] == "forward_twin"
+    assert note.detail["occupant_expires"] == ""
+    from lawvm.finland.apply_resolved_op import _has_matching_temporal_exception_receipt
+
+    evaluation = evaluate_fi_occupancy_policy(
+        ReplayState(ir=live),
+        rop,
+        intent,
+        (("chapter", "8"), ("section", "78c")),
+        replay_history_ops=history,
+        require_exception_closure=True,
+    )
+    assert _has_matching_temporal_exception_receipt(
+        tuple(findings),
+        rop,
+        evaluation,
+        apply_source_statute=rop.resolved_source_statute,
+    )
+
+    rop._op_source_override = OperationSource(
+        statute_id="2022/1282",
+        title="seuraava määräaika",
+        effective="2023-07-01",
+        expires="2024-01-01",
+    )
+    history[0] = LegalOperation(
+        op_id="prior_bounded_occupant",
+        sequence=0,
+        action=StructuralAction.INSERT,
+        target=LegalAddress(path=(("chapter", "8"), ("section", "78c"))),
+        source=OperationSource(
+            statute_id="2022/1281",
+            effective="2023-01-01",
+            expires="2023-07-01",
+        ),
+    )
+    serial_findings: list[Finding] = []
+    _check_occupancy_policy(
+        ReplayState(ir=live),
+        rop,
+        intent,
+        (("chapter", "8"), ("section", "78c")),
+        "ctx:serial_reenactment",
+        findings_out=serial_findings,
+        replay_history_ops=history,
+    )
+    serial_notes = [
+        finding
+        for finding in serial_findings
+        if finding.kind == "APPLY.OCCUPANCY_TEMPORALLY_DISJOINT_INSERT"
+    ]
+    assert len(serial_notes) == 1
+    assert serial_notes[0].detail["temporal_exception_kind"] == "serial_reenactment"
+    assert serial_notes[0].detail["occupant_expires"] == "2023-07-01"
 
 
 def test_production_lane_same_effective_temporary_insert_is_window_observation() -> None:
@@ -1247,6 +1304,7 @@ def test_production_lane_same_effective_temporary_insert_is_window_observation()
     assert notes[0].detail["incoming_effective"] == "2010-01-01"
     assert notes[0].detail["incoming_expires"] == "2011-01-01"
     assert notes[0].detail["occupant_effective"] == "2010-01-01"
+    assert notes[0].detail["temporal_exception_kind"] == "bounded_overlay"
 
 
 def test_production_lane_overlapping_twin_insert_still_violates() -> None:

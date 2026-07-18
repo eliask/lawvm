@@ -1,14 +1,14 @@
 {
   "_doc": "Monotone module-role baseline. The `dead` and `test_only_live` sets may only SHRINK: a module born dead must be wired or deleted, never added to the population. The `replay_exercised` map is a SNAPSHOT: a module flipping replay-exercised status (either direction) fails the ratchet until re-baselined. Regenerate with `uv run python scripts/inventory_module_roles.py --update-baseline` after legitimately retiring (deleting) a dead/test-only module, wiring it to a production consumer, or refreshing the replay-coverage snapshot (tests/data/replay_coverage_snapshot.json — see its provenance.refresh_command).",
   "counts": {
-    "dead": 89,
-    "live": 1262,
-    "test_only_live": 30
+    "dead": 88,
+    "live": 1265,
+    "test_only_live": 29
   },
   "replay_counts": {
     "exercised": 170,
-    "cold": 292,
-    "in_scope": 462
+    "cold": 293,
+    "in_scope": 463
   },
   "dead": [
     "lawvm.core.claim_assumption_binding",
@@ -34,7 +34,6 @@
     "lawvm.finland.conformance_corpus.refs.fixtures",
     "lawvm.finland.conformance_corpus.sections_text.fixtures",
     "lawvm.finland.editorial_adjudication",
-    "lawvm.finland.execution_subject_reconcile",
     "lawvm.finland.fi_assumptions",
     "lawvm.finland.footnote_collation",
     "lawvm.finland.johtolause.annotations",
@@ -120,7 +119,6 @@
     "lawvm.finland.conformance_corpus.preparatory",
     "lawvm.finland.conformance_corpus.refs",
     "lawvm.finland.conformance_corpus.sections_text",
-    "lawvm.finland.execution_subject_adapter",
     "lawvm.finland.johtolause.census_adjudication",
     "lawvm.finland.johtolause.fallback_residue",
     "lawvm.finland.johtolause.token_model",
@@ -163,6 +161,8 @@
     "lawvm.finland.elaboration_rule_registry",
     "lawvm.finland.empty_trailing_chapter_adoption",
     "lawvm.finland.evidence_projector",
+    "lawvm.finland.execution_subject_adapter",
+    "lawvm.finland.execution_subject_reconcile",
     "lawvm.finland.fi_dates",
     "lawvm.finland.finlex_html",
     "lawvm.finland.fixed_term_expiry",
@@ -270,6 +270,7 @@
     "lawvm.finland.pool_mention_primitive",
     "lawvm.finland.process_apply_fold",
     "lawvm.finland.profile",
+    "lawvm.finland.promotion_occupancy",
     "lawvm.finland.proof_surface_row_helpers",
     "lawvm.finland.proof_surfaces",
     "lawvm.finland.provenance_tail",
@@ -717,6 +718,7 @@
     "lawvm.finland.profile": false,
     "lawvm.finland.profile.normalize": true,
     "lawvm.finland.projection_rows": true,
+    "lawvm.finland.promotion_occupancy": false,
     "lawvm.finland.proof_surface_row_helpers": false,
     "lawvm.finland.proof_surfaces": false,
     "lawvm.finland.provenance_tail": false,

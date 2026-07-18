@@ -1135,6 +1135,16 @@ FINDING_REGISTRY: Dict[str, FindingSpec] = {f.code: f for f in (
                 "strict-mode occupancy gate: a state-mutating op attempted an invalid "
                 "(action, from->to) occupancy transition",
                 ("safety_invariant",), role="violation"),
+    FindingSpec("APPLY.FI_OCCUPANCY_POLICY_UNRESOLVED", "apply",
+                "violation", "hard_fail", "apply_resolved_op",
+                "strict-mode FI occupancy policy evaluation remains unresolved, including "
+                "missing typed intent or an unclosed jurisdiction-local exception family",
+                ("safety_invariant",), role="violation"),
+    FindingSpec("APPLY.FI_OCCUPANCY_NAMED_EXCEPTION_RECEIPT", "apply",
+                "audit", "info", "apply_resolved_op",
+                "strict-mode FI occupancy policy accepted a named exception with its exact "
+                "slot, rule, payload, and temporal proof witness",
+                ("preservation", "safety_invariant"), role="observation"),
     # LS-03 (occupancy gate-liveness) universal apply-seam OBSERVE lane
     # (B-enforcement increment 3). The blocking
     # ``APPLY.OCCUPANCY_TRANSITION_BLOCKED`` above is FI's strict-mode block

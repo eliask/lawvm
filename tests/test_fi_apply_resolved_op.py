@@ -252,6 +252,9 @@ def _drive_apply(
     new_ir: IRNode,
     strict: bool,
     state: ReplayState | None = None,
+    replay_history: list[Any] | None = None,
+    preseed_findings: list[Any] | None = None,
+    findings_during_apply: list[Any] | None = None,
 ) -> list[Any]:
     """Drive the production apply_resolved_op_with_audit and return the findings.
 
@@ -266,12 +269,15 @@ def _drive_apply(
     state = state if state is not None else _state()
 
     def fake_apply_op(current_state: ReplayState, *_a: Any, **_k: Any) -> ReplayState:
+        if findings_during_apply:
+            _k["findings_out"].extend(findings_during_apply)
         return current_state.with_ir(new_ir)
 
-    findings: list[Any] = []
+    findings: list[Any] = list(preseed_findings or ())
     sinks = ApplyResolvedOpSinks(
         findings_out=findings,
         mutation_events_out=[],
+        lo_ops_out=replay_history,
     )
     request = ApplyResolvedOpRequest(
         state=state,
@@ -414,6 +420,325 @@ def test_ls03_invalid_occupancy_transition_quirks_does_not_block() -> None:
     )
     findings = _drive_apply(rop=rop, new_ir=landed, strict=False)
     assert not [f for f in findings if f.kind == "APPLY.OCCUPANCY_TRANSITION_BLOCKED"]
+
+
+def test_ls03_base_frame_exception_uses_policy_owner_not_raw_table() -> None:
+    """A named base-frame install is not re-decided as raw REPLACE-on-absent."""
+    payload = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="1",
+        children=(IRNode(kind=IRNodeKind.SUBSECTION, label="1", text="new"),),
+    )
+    rop = _rop(op_type=OpType.REPLACE, muutos_ir=payload)
+    landed = IRNode(kind=IRNodeKind.BODY, children=(payload,))
+    findings = _drive_apply(rop=rop, new_ir=landed, strict=True)
+    assert not [
+        finding
+        for finding in findings
+        if finding.kind
+        in {
+            "APPLY.OCCUPANCY_TRANSITION_BLOCKED",
+            "APPLY.FI_OCCUPANCY_POLICY_UNRESOLVED",
+        }
+    ]
+    receipts = [
+        finding
+        for finding in findings
+        if finding.kind == "APPLY.FI_OCCUPANCY_NAMED_EXCEPTION_RECEIPT"
+    ]
+    assert len(receipts) == 1
+    assert receipts[0].detail["rule_id"] == "replace_installs_base_frame_section"
+    assert receipts[0].detail["observed_occupancy"] == "absent"
+    assert receipts[0].detail["evaluated_path"] == (("section", "1"),)
+    assert receipts[0].detail["base_frame_payload_kind"] == "section"
+    assert receipts[0].detail["base_frame_substantive_child_kinds"] == ("subsection",)
+
+
+def test_ls03_unbounded_occupied_insert_strict_blocks_as_invalid_transition() -> None:
+    """An unbounded insert cannot be a bounded temporal exception."""
+    old = IRNode(kind=IRNodeKind.SECTION, label="1", text="old")
+    state = ReplayState(IRNode(kind=IRNodeKind.BODY, children=(old,)))
+    payload = IRNode(kind=IRNodeKind.SECTION, label="1", text="new")
+    rop = _rop(op_type=OpType.INSERT, muutos_ir=payload)
+    landed = IRNode(kind=IRNodeKind.BODY, children=(payload,))
+    findings = _drive_apply(rop=rop, new_ir=landed, strict=True, state=state)
+    blocked = [
+        finding
+        for finding in findings
+        if finding.kind == "APPLY.OCCUPANCY_TRANSITION_BLOCKED" and finding.blocking
+    ]
+    assert blocked
+    assert not [
+        finding
+        for finding in findings
+        if finding.kind == "APPLY.FI_OCCUPANCY_POLICY_UNRESOLVED"
+    ]
+
+
+def test_ls03_bounded_insert_without_history_strict_blocks_as_unresolved() -> None:
+    """A bounded insert retains temporal uncertainty when history is unavailable."""
+    from lawvm.core.ir import OperationSource
+
+    old = IRNode(kind=IRNodeKind.SECTION, label="1", text="old")
+    state = ReplayState(IRNode(kind=IRNodeKind.BODY, children=(old,)))
+    payload = IRNode(kind=IRNodeKind.SECTION, label="1", text="new")
+    rop = _rop(op_type=OpType.INSERT, muutos_ir=payload)
+    rop._op_source_override = OperationSource(
+        statute_id="12/2015",
+        effective="2020-01-01",
+        expires="2020-06-01",
+    )
+    landed = IRNode(kind=IRNodeKind.BODY, children=(payload,))
+    findings = _drive_apply(rop=rop, new_ir=landed, strict=True, state=state)
+    unresolved = [
+        finding
+        for finding in findings
+        if finding.kind == "APPLY.FI_OCCUPANCY_POLICY_UNRESOLVED" and finding.blocking
+    ]
+    assert unresolved
+    assert unresolved[0].detail["rule_id"] == "temporal_insert_history_unavailable"
+    assert unresolved[0].detail["incoming_effective"] == "2020-01-01"
+    assert unresolved[0].detail["incoming_expires"] == "2020-06-01"
+    assert unresolved[0].detail["observed_occupancy"] == "substantive"
+    assert unresolved[0].detail["evaluated_path"] == (("section", "1"),)
+
+
+def test_ls03_preop_history_proves_named_temporal_exception() -> None:
+    """The strict gate consumes the pre-op replay history already wired by apply."""
+    from lawvm.core.ir import LegalAddress, LegalOperation, OperationSource
+    from lawvm.core.semantic_types import StructuralAction
+
+    old = IRNode(kind=IRNodeKind.SECTION, label="1", text="old")
+    state = ReplayState(IRNode(kind=IRNodeKind.BODY, children=(old,)))
+    payload = IRNode(kind=IRNodeKind.SECTION, label="1", text="new")
+    rop = _rop(op_type=OpType.INSERT, muutos_ir=payload)
+    rop._op_source_override = OperationSource(
+        statute_id="12/2015",
+        effective="2020-01-01",
+        expires="2020-06-01",
+    )
+    occupant = LegalOperation(
+        op_id="occupant",
+        sequence=0,
+        action=StructuralAction.INSERT,
+        target=LegalAddress(path=(("section", "1"),)),
+        source=OperationSource(
+            statute_id="13/2015",
+            effective="2020-06-01",
+        ),
+    )
+    landed = IRNode(kind=IRNodeKind.BODY, children=(payload,))
+    findings = _drive_apply(
+        rop=rop,
+        new_ir=landed,
+        strict=True,
+        state=state,
+        replay_history=[occupant],
+    )
+    assert not [
+        finding
+        for finding in findings
+        if finding.kind
+        in {
+            "APPLY.FI_OCCUPANCY_POLICY_UNRESOLVED",
+            "APPLY.OCCUPANCY_TRANSITION_BLOCKED",
+        }
+    ]
+    receipts = [
+        finding
+        for finding in findings
+        if finding.kind == "APPLY.FI_OCCUPANCY_NAMED_EXCEPTION_RECEIPT"
+    ]
+    assert len(receipts) == 1
+    assert receipts[0].detail["rule_id"] == "temporally_disjoint_twin_insert"
+    assert receipts[0].detail["temporal_exception_kind"] == "forward_twin"
+    assert receipts[0].detail["incoming_effective"] == "2020-01-01"
+    assert receipts[0].detail["incoming_expires"] == "2020-06-01"
+    assert receipts[0].detail["occupant_effective"] == "2020-06-01"
+    assert receipts[0].detail["occupant_expires"] == ""
+
+
+def test_ls03_temporal_receipt_dedup_is_invocation_and_source_local() -> None:
+    """Earlier or cross-source receipts cannot witness the current strict apply."""
+    from lawvm.core.ir import LegalAddress, LegalOperation, OperationSource
+    from lawvm.core.semantic_types import StructuralAction
+    from lawvm.finland.apply_policy import _check_occupancy_policy
+
+    old = IRNode(kind=IRNodeKind.SECTION, label="1", text="old")
+    state = ReplayState(IRNode(kind=IRNodeKind.BODY, children=(old,)))
+    payload = IRNode(kind=IRNodeKind.SECTION, label="1", text="new")
+    rop = _rop(op_type=OpType.INSERT, muutos_ir=payload)
+    rop._source_statute_override = "12/2015"
+    rop._op_source_override = OperationSource(
+        statute_id="12/2015",
+        effective="2020-01-01",
+        expires="2020-06-01",
+    )
+    occupant = LegalOperation(
+        op_id="occupant",
+        sequence=0,
+        action=StructuralAction.INSERT,
+        target=LegalAddress(path=(("section", "1"),)),
+        source=OperationSource(statute_id="13/2015", effective="2020-06-01"),
+    )
+    intent = rop.intent
+    assert intent is not None
+    legacy: list[Any] = []
+    _check_occupancy_policy(
+        state,
+        rop,
+        intent,
+        (("section", "1"),),
+        "dedup-current",
+        findings_out=legacy,
+        replay_history_ops=[occupant],
+    )
+    assert len(legacy) == 1
+    landed = IRNode(kind=IRNodeKind.BODY, children=(payload,))
+
+    preseeded = _drive_apply(
+        rop=rop,
+        new_ir=landed,
+        strict=True,
+        state=state,
+        replay_history=[occupant],
+        preseed_findings=legacy,
+    )
+    assert len(
+        [
+            finding
+            for finding in preseeded
+            if finding.kind == "APPLY.FI_OCCUPANCY_NAMED_EXCEPTION_RECEIPT"
+        ]
+    ) == 1
+
+    current = _drive_apply(
+        rop=rop,
+        new_ir=landed,
+        strict=True,
+        state=state,
+        replay_history=[occupant],
+        findings_during_apply=legacy,
+    )
+    assert not [
+        finding
+        for finding in current
+        if finding.kind == "APPLY.FI_OCCUPANCY_NAMED_EXCEPTION_RECEIPT"
+    ]
+    assert len(
+        [
+            finding
+            for finding in current
+            if finding.kind == "APPLY.OCCUPANCY_TEMPORALLY_DISJOINT_INSERT"
+        ]
+    ) == 1
+
+    rop._source_statute_override = "99/2015"
+    cross_source_legacy: list[Any] = []
+    _check_occupancy_policy(
+        state,
+        rop,
+        intent,
+        (("section", "1"),),
+        "dedup-cross-source",
+        findings_out=cross_source_legacy,
+        replay_history_ops=[occupant],
+    )
+    crossed = _drive_apply(
+        rop=rop,
+        new_ir=landed,
+        strict=True,
+        state=state,
+        replay_history=[occupant],
+        findings_during_apply=cross_source_legacy,
+    )
+    receipts = [
+        finding
+        for finding in crossed
+        if finding.kind == "APPLY.FI_OCCUPANCY_NAMED_EXCEPTION_RECEIPT"
+    ]
+    assert len(receipts) == 1
+    assert receipts[0].detail["incoming_source_statute"] == "99/2015"
+    assert receipts[0].detail["apply_source_statute"] == "12/2015"
+
+
+@pytest.mark.parametrize(
+    "address",
+    [
+        (("section", "1"), ("subsection", "1")),
+        (("section", "1"), ("subsection", "1"), ("item", "a")),
+    ],
+)
+def test_ls03_descendant_missing_intent_is_not_occupancy_applicable(address) -> None:
+    """Paragraph/item writes cannot change the whole-section occupancy slot."""
+    from lawvm.core.ir import LegalAddress
+
+    old = IRNode(kind=IRNodeKind.SECTION, label="1", text="old")
+    state = ReplayState(IRNode(kind=IRNodeKind.BODY, children=(old,)))
+    payload = IRNode(kind=IRNodeKind.SECTION, label="1", text="new")
+    rop = _rop(op_type=OpType.REPLACE, muutos_ir=payload)
+    rop._target_address_override = LegalAddress(path=address)
+    rop.intent = None
+    landed = IRNode(kind=IRNodeKind.BODY, children=(payload,))
+    findings = _drive_apply(rop=rop, new_ir=landed, strict=True, state=state)
+    assert not [
+        finding
+        for finding in findings
+        if finding.kind
+        in {
+            "APPLY.FI_OCCUPANCY_POLICY_UNRESOLVED",
+            "APPLY.OCCUPANCY_TRANSITION_BLOCKED",
+        }
+    ]
+
+
+def test_ls03_special_and_unsupported_missing_intent_are_not_applicable() -> None:
+    from lawvm.core.ir import LegalAddress
+    from lawvm.core.semantic_types import FacetKind
+
+    old = IRNode(kind=IRNodeKind.SECTION, label="1", text="old")
+    state = ReplayState(IRNode(kind=IRNodeKind.BODY, children=(old,)))
+    payload = IRNode(kind=IRNodeKind.SECTION, label="1", text="new")
+    rops = [
+        _rop(op_type=OpType.REPLACE, muutos_ir=payload),
+        _rop(op_type=OpType.RENUMBER, muutos_ir=payload),
+    ]
+    rops[0]._target_address_override = LegalAddress(
+        path=(("section", "1"),), special=FacetKind.HEADING
+    )
+    for rop in rops:
+        rop.intent = None
+        landed = IRNode(kind=IRNodeKind.BODY, children=(payload,))
+        findings = _drive_apply(rop=rop, new_ir=landed, strict=True, state=state)
+        assert not [
+            finding
+            for finding in findings
+            if finding.kind
+            in {
+                "APPLY.FI_OCCUPANCY_POLICY_UNRESOLVED",
+                "APPLY.OCCUPANCY_TRANSITION_BLOCKED",
+            }
+        ]
+
+
+def test_ls03_applicable_missing_intent_preserves_slot_evidence() -> None:
+    old = IRNode(kind=IRNodeKind.SECTION, label="1", text="old")
+    state = ReplayState(IRNode(kind=IRNodeKind.BODY, children=(old,)))
+    payload = IRNode(kind=IRNodeKind.SECTION, label="1", text="new")
+    rop = _rop(op_type=OpType.REPLACE, muutos_ir=payload)
+    rop.intent = None
+    landed = IRNode(kind=IRNodeKind.BODY, children=(payload,))
+    findings = _drive_apply(rop=rop, new_ir=landed, strict=True, state=state)
+    unresolved = [
+        finding
+        for finding in findings
+        if finding.kind == "APPLY.FI_OCCUPANCY_POLICY_UNRESOLVED"
+    ]
+    assert unresolved
+    detail = unresolved[0].detail
+    assert detail["rule_id"] == "typed_intent_absent"
+    assert detail["observed_occupancy"] == "substantive"
+    assert detail["evaluated_path"] == (("section", "1"),)
 
 
 def test_ev05_op_without_authorization_rule_strict_blocks() -> None:
