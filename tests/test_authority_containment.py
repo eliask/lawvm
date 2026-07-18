@@ -41,7 +41,9 @@ These tests pin (Pro §1's seven points):
 7. Negative reachability (best-effort): no ENUMERATED strict-consolidated-law
    publisher SYMBOL (name-prefix set) and no ENUMERATED write sink passing a
    strict-consolidated-law string CONSTANT (direct or one-assignment-indirected)
-   exists, and no apply/publication path imports the legacy authority carriers. A
+   exists, and no NON-ALLOWLISTED module CALLS the legacy-carrier rejection helper
+   or constructs a legacy execution permit (a no-CALL-SITE check — the carrier package
+   IS eagerly re-exported/imported, so this is NOT an import-unreachability proof). A
    NEUTRALLY-NAMED sink writing a FULLY-DYNAMIC or IMPORTED payload is out of scope
    (a mitigated residual, not closed by these scans).
 """
@@ -452,8 +454,10 @@ def test_minter_has_no_mint_path_and_is_verifier_absent() -> None:
 # Point 7 — negative reachability
 # ---------------------------------------------------------------------------
 
-# Modules that legitimately DEFINE / re-export the legacy carrier package. Every
-# OTHER production module must not import it — no apply path, no publication path.
+# Modules that legitimately DEFINE / re-export the legacy carrier package. This
+# allowlist scopes the no-CALL-SITE check: no OTHER module may CALL the rejection
+# helper or construct a legacy permit. The package IS eagerly re-exported/imported,
+# so this is NOT an import-graph unreachability fence.
 _CARRIER_PACKAGE_ALLOWLIST = {
     "core/promotion_chain.py",
     "core/promotion_chain_carriers/__init__.py",
@@ -547,7 +551,7 @@ def test_no_strict_consolidated_law_publisher_exists() -> None:
     proves the enumerated def-name shapes are absent — it does NOT prove that no
     dynamically-named or imported publisher exists (that neutral/dynamic surface is out
     of this scan's scope; the symbol-reference and write-sink ratchets plus the
-    legacy-carrier import fence MITIGATE but do not close it). A landed write can never
+    legacy-carrier no-CALL-SITE check MITIGATE but do not close it). A landed write can never
     mint authority, so the whole vertical is dry-run only today."""
     found: list[str] = []
     for path in _iter_src_modules():
@@ -1578,8 +1582,8 @@ def _strict_artifact_write_offenders(source_text: str, relpath: str) -> list[str
     prove the absence of a publisher that builds the payload FULLY DYNAMICALLY or IMPORTS
     it from another module through a NEUTRALLY-NAMED sink (e.g. ``emit(payload)`` where
     ``payload`` is imported): that complementary space is NOT closed by any ratchet. The
-    name-prefix/symbol publisher ratchets, the legacy-carrier unreachability fence, and
-    the gate MITIGATE it (a strict-publisher-named symbol or a legacy-carrier import would
+    name-prefix/symbol publisher ratchets, the legacy-carrier no-CALL-SITE check, and
+    the gate MITIGATE it (a strict-publisher-named symbol or a legacy-carrier CALL SITE would
     trip) but do not close it — a neutrally-named dynamic/imported-payload write is a
     RESIDUAL this structural census does not catch."""
     offenders: list[str] = []
