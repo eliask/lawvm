@@ -42,7 +42,12 @@ from .state_snapshot import (
     ImmutableIRStateSnapshot,
     SCHEMA_IR_STATE_SNAPSHOT,
 )
-from .transition_account import ClosedOperationSubjectRecord
+from .transition_account import (
+    ClosedOperationSubjectRecord,
+    ResolverBindingAccountRecord,
+    ResolverBindingAccountRecordIdentityStale,
+    capture_resolver_binding_account_record,
+)
 from .types import EffectiveTimeScope, PayloadMaterialityKind, PromotionResidual
 
 _DOMAIN_TRANSITION_ACCOUNT_PREFLIGHT_REJECTION = (
@@ -231,6 +236,23 @@ class AccountLocalSubjectPopulation:
             raise TypeError("coverage must be exactly CoverageCertificate")
 
 
+@dataclass(frozen=True, slots=True)
+class AccountLocalResolverEvidence:
+    """One inert resolver envelope for every supplied execution-subject member.
+
+    This proves only account-local shape and identity alignment. It does not
+    prove that replay used the binding or that the selected target was lawful.
+    """
+
+    resolver_bindings: tuple[ResolverBindingAccountRecord, ...]
+
+    authorizes_mutation: ClassVar[bool] = False
+
+    def __post_init__(self) -> None:
+        if type(self.resolver_bindings) is not tuple:
+            raise TypeError("resolver_bindings must be exactly tuple")
+
+
 def transition_occurrence_pending_detail_hash(
     pending: PendingItem[ClosedOperationSubjectRecord],
 ) -> str:
@@ -291,6 +313,14 @@ class TransitionAccountPreflightRejectionCode(StrEnum):
     OCCURRENCE_RESIDUAL_IDENTITY_STALE = "occurrence_residual_identity_stale"
     OCCURRENCE_REJECTED_PRESENT = "occurrence_rejected_present"
     OCCURRENCE_PENDING_PRESENT = "occurrence_pending_present"
+    RESOLVER_EVIDENCE_SHAPE_INVALID = "resolver_evidence_shape_invalid"
+    RESOLVER_EVIDENCE_IDENTITY_STALE = "resolver_evidence_identity_stale"
+    RESOLVER_EVIDENCE_DUPLICATE = "resolver_evidence_duplicate"
+    RESOLVER_EVIDENCE_SHORTFALL = "resolver_evidence_shortfall"
+    RESOLVER_EVIDENCE_SURPLUS = "resolver_evidence_surplus"
+    RESOLVER_EVIDENCE_MEMBER_MISMATCH = "resolver_evidence_member_mismatch"
+    RESOLVER_EVIDENCE_BINDING_ID_MISMATCH = "resolver_evidence_binding_id_mismatch"
+    RESOLVER_EVIDENCE_ORDER_MISMATCH = "resolver_evidence_order_mismatch"
     MIXED_ERA_INPUT = "mixed_era_input"
     ACCOUNT_VALUE_EMISSION_DISABLED = "account_value_emission_disabled"
 
@@ -427,6 +457,19 @@ class _PopulationCapture:
 
 
 @dataclass(frozen=True, slots=True)
+class _ResolverRecordCapture:
+    member_ordinal: int
+    member_leaf_hash: str
+    binding_id: str
+    record_leaf_hash: str
+
+
+@dataclass(frozen=True, slots=True)
+class _ResolverEvidenceCapture:
+    records: tuple[_ResolverRecordCapture, ...]
+
+
+@dataclass(frozen=True, slots=True)
 class _SubjectCapture:
     subject_root: str
     member_root: str
@@ -461,6 +504,7 @@ class _CoupledCapture:
     after_state: _SnapshotCapture
     selection: TransitionSelectionCoordinates
     population: _PopulationCapture
+    resolver_evidence: _ResolverEvidenceCapture
 
 
 def _capture_selection(selection: TransitionSelectionCoordinates) -> TransitionSelectionCoordinates:
@@ -1118,6 +1162,57 @@ def _capture_population(population: AccountLocalSubjectPopulation) -> _Populatio
     )
 
 
+def _capture_resolver_evidence(
+    evidence: AccountLocalResolverEvidence,
+) -> _ResolverEvidenceCapture:
+    if type(evidence.resolver_bindings) is not tuple:
+        raise _CaptureRejected(
+            TransitionAccountPreflightRejectionCode.RESOLVER_EVIDENCE_SHAPE_INVALID,
+            "resolver evidence records must be exactly tuple",
+            carrier_path="resolver_evidence.resolver_bindings",
+        )
+    if len(evidence.resolver_bindings) > _MAX_ACCOUNT_LOCAL_SUBJECT_MEMBERS:
+        raise _CaptureRejected(
+            TransitionAccountPreflightRejectionCode.RESOLVER_EVIDENCE_SHAPE_INVALID,
+            "resolver evidence exceeds the account-local member bound",
+            carrier_path="resolver_evidence.resolver_bindings",
+        )
+    captured: list[_ResolverRecordCapture] = []
+    for index, record in enumerate(evidence.resolver_bindings):
+        path = f"resolver_evidence.resolver_bindings[{index}]"
+        if type(record) is not ResolverBindingAccountRecord:
+            raise _CaptureRejected(
+                TransitionAccountPreflightRejectionCode.RESOLVER_EVIDENCE_SHAPE_INVALID,
+                "resolver evidence record has the wrong exact carrier type",
+                carrier_path=path,
+            )
+        try:
+            owned_record = capture_resolver_binding_account_record(record)
+            live_leaf = owned_record.recompute_leaf_hash()
+        except ResolverBindingAccountRecordIdentityStale as exc:
+            raise _CaptureRejected(
+                TransitionAccountPreflightRejectionCode.RESOLVER_EVIDENCE_IDENTITY_STALE,
+                "resolver evidence cached identity disagrees with reconstruction",
+                carrier_path=f"{path}.resolver_binding_account_leaf_hash",
+                actual=_bounded_diagnostic(record.resolver_binding_account_leaf_hash),
+            ) from exc
+        except (TypeError, ValueError, RuntimeError) as exc:
+            raise _CaptureRejected(
+                TransitionAccountPreflightRejectionCode.RESOLVER_EVIDENCE_SHAPE_INVALID,
+                "resolver evidence violates its closed carrier grammar",
+                carrier_path=path,
+            ) from exc
+        captured.append(
+            _ResolverRecordCapture(
+                member_ordinal=owned_record.member_ordinal,
+                member_leaf_hash=owned_record.subject_leaf_hash,
+                binding_id=owned_record.binding.binding_id,
+                record_leaf_hash=live_leaf,
+            )
+        )
+    return _ResolverEvidenceCapture(records=tuple(captured))
+
+
 def _capture_all_inputs(
     *,
     execution_subject: ExecutionSubjectDescriptor,
@@ -1126,6 +1221,7 @@ def _capture_all_inputs(
     after_state: ImmutableIRStateSnapshot,
     selection: TransitionSelectionCoordinates,
     occurrence_population: AccountLocalSubjectPopulation,
+    resolver_evidence: AccountLocalResolverEvidence,
 ) -> _CoupledCapture:
     return _CoupledCapture(
         subject=_capture_subject(execution_subject),
@@ -1134,6 +1230,7 @@ def _capture_all_inputs(
         after_state=_capture_snapshot(after_state, "after_state"),
         selection=_capture_selection(selection),
         population=_capture_population(occurrence_population),
+        resolver_evidence=_capture_resolver_evidence(resolver_evidence),
     )
 
 
@@ -1145,6 +1242,7 @@ def preflight_transition_account_inputs(
     after_state: ImmutableIRStateSnapshot,
     selection: TransitionSelectionCoordinates,
     occurrence_population: AccountLocalSubjectPopulation,
+    resolver_evidence: AccountLocalResolverEvidence,
 ) -> TransitionAccountPreflightResult:
     """Preflight exact partial joins without emitting an account value.
 
@@ -1167,6 +1265,7 @@ def preflight_transition_account_inputs(
             AccountLocalSubjectPopulation,
             "occurrence_population",
         ),
+        (resolver_evidence, AccountLocalResolverEvidence, "resolver_evidence"),
     )
     for value, expected_type, carrier_path in exact_types:
         if type(value) is not expected_type:
@@ -1184,6 +1283,7 @@ def preflight_transition_account_inputs(
     assert type(after_state) is ImmutableIRStateSnapshot
     assert type(selection) is TransitionSelectionCoordinates
     assert type(occurrence_population) is AccountLocalSubjectPopulation
+    assert type(resolver_evidence) is AccountLocalResolverEvidence
 
     boundary = transition_context._capture_boundary
     if type(boundary) is not StableCaptureBoundary:
@@ -1202,6 +1302,7 @@ def preflight_transition_account_inputs(
                 after_state=after_state,
                 selection=selection,
                 occurrence_population=occurrence_population,
+                resolver_evidence=resolver_evidence,
             )
             captured = _capture_all_inputs(
                 execution_subject=execution_subject,
@@ -1210,6 +1311,7 @@ def preflight_transition_account_inputs(
                 after_state=after_state,
                 selection=selection,
                 occurrence_population=occurrence_population,
+                resolver_evidence=resolver_evidence,
             )
         except _CaptureRejected as rejection:
             return rejection.to_result()
@@ -1424,6 +1526,54 @@ def preflight_transition_account_inputs(
                 "the population carries a mirror not owned by a pending occurrence",
                 carrier_path="occurrence_population.pending_residual_mirrors",
             )
+
+        resolver_records = captured.resolver_evidence.records
+        resolver_keys = tuple(record.member_leaf_hash for record in resolver_records)
+        if len(resolver_keys) != len(set(resolver_keys)):
+            return _rejected(
+                TransitionAccountPreflightRejectionCode.RESOLVER_EVIDENCE_DUPLICATE,
+                "one execution-subject member has multiple resolver evidence records",
+                carrier_path="resolver_evidence.resolver_bindings",
+            )
+        resolver_key_set = set(resolver_keys)
+        if subject_keys - resolver_key_set:
+            return _rejected(
+                TransitionAccountPreflightRejectionCode.RESOLVER_EVIDENCE_SHORTFALL,
+                "resolver evidence does not account for every execution-subject member",
+                carrier_path="resolver_evidence.resolver_bindings",
+            )
+        if resolver_key_set - subject_keys:
+            return _rejected(
+                TransitionAccountPreflightRejectionCode.RESOLVER_EVIDENCE_SURPLUS,
+                "resolver evidence contains a member outside the execution subject",
+                carrier_path="resolver_evidence.resolver_bindings",
+            )
+        if tuple(record.member_ordinal for record in resolver_records) != tuple(
+            sorted(record.member_ordinal for record in resolver_records)
+        ):
+            return _rejected(
+                TransitionAccountPreflightRejectionCode.RESOLVER_EVIDENCE_ORDER_MISMATCH,
+                "resolver evidence must be ordered by execution-subject member ordinal",
+                carrier_path="resolver_evidence.resolver_bindings",
+            )
+        for index, record in enumerate(resolver_records):
+            member = subject_by_leaf[record.member_leaf_hash]
+            if record.member_ordinal != member.ordinal:
+                return _rejected(
+                    TransitionAccountPreflightRejectionCode.RESOLVER_EVIDENCE_MEMBER_MISMATCH,
+                    "resolver evidence ordinal disagrees with its execution-subject member",
+                    carrier_path=f"resolver_evidence.resolver_bindings[{index}].member_ordinal",
+                    expected=str(member.ordinal),
+                    actual=str(record.member_ordinal),
+                )
+            if record.binding_id != member.resolver_binding_id:
+                return _rejected(
+                    TransitionAccountPreflightRejectionCode.RESOLVER_EVIDENCE_BINDING_ID_MISMATCH,
+                    "resolver evidence binding id disagrees with the execution subject",
+                    carrier_path=f"resolver_evidence.resolver_bindings[{index}].binding.binding_id",
+                    expected=member.resolver_binding_id,
+                    actual=record.binding_id,
+                )
         if population.rejected:
             return _rejected(
                 TransitionAccountPreflightRejectionCode.OCCURRENCE_REJECTED_PRESENT,
@@ -1452,6 +1602,7 @@ def preflight_transition_account_inputs(
 
 
 __all__ = [
+    "AccountLocalResolverEvidence",
     "AccountLocalSubjectPopulation",
     "TransitionSelectionCoordinates",
     "TransitionAccountPreflightRejectionCode",

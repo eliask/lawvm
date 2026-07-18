@@ -71,6 +71,7 @@ from lawvm.core.promotion_chain_carriers.state_snapshot import (
     ImmutableIRStateSnapshot,
 )
 from lawvm.core.promotion_chain_carriers.transition_account_validation import (
+    AccountLocalResolverEvidence,
     TransitionAccountPreflightRejection,
     TransitionAccountPreflightRejectionCode,
     AccountLocalSubjectPopulation,
@@ -228,7 +229,12 @@ def _claim(closed: dict, *, candidate_id: str = "candidate:fi:1") -> CandidateCl
     )
 
 
-_RESOLVER_BINDING_ID = "rb:" + "a" * 24
+_RESOLVER_BINDING_ID = binding_id_for(
+    op_label="1 §",
+    target_text="1 §",
+    rung_id="scoped_find",
+    target_path=(("section", "1"),),
+)
 
 
 def _member(ordinal: int = 0) -> ExecutionSubjectMember:
@@ -1601,6 +1607,19 @@ def _preflight_selection(
     return TransitionSelectionCoordinates(**values)
 
 
+def _resolver_evidence(subject: ExecutionSubjectDescriptor) -> AccountLocalResolverEvidence:
+    return AccountLocalResolverEvidence(
+        resolver_bindings=tuple(
+            ResolverBindingAccountRecord(
+                member_ordinal=member.member_ordinal,
+                subject_leaf_hash=member.member_leaf_hash,
+                binding=_resolver_binding(),
+            )
+            for member in subject.members
+        )
+    )
+
+
 def _preflight(
     *,
     before_state: ImmutableIRStateSnapshot | None = None,
@@ -1609,6 +1628,7 @@ def _preflight(
     selection: object | None = None,
     execution_subject: ExecutionSubjectDescriptor | None = None,
     occurrence_population: object | None = None,
+    resolver_evidence: object | None = None,
 ):
     before = before_state or _state(attrs={"marker": "before"})
     resolved_context = context or _preflight_context(before)
@@ -1623,6 +1643,11 @@ def _preflight(
         if occurrence_population is not None
         else _occurrence_population(subject)
     )
+    evidence = (
+        resolver_evidence
+        if resolver_evidence is not None
+        else _resolver_evidence(subject)
+    )
     return preflight_transition_account_inputs(
         execution_subject=subject,
         transition_context=resolved_context,  # ty: ignore[invalid-argument-type]
@@ -1630,6 +1655,7 @@ def _preflight(
         after_state=after_state or before,
         selection=resolved_selection,  # ty: ignore[invalid-argument-type]
         occurrence_population=population,  # ty: ignore[invalid-argument-type]
+        resolver_evidence=evidence,  # ty: ignore[invalid-argument-type]
     )
 
 
@@ -1643,6 +1669,245 @@ def test_v2_preflight_clean_input_still_emits_only_disabled_rejection() -> None:
     assert not hasattr(result, "account")
     assert not hasattr(result, "account_root")
     assert not hasattr(result, "is_valid")
+
+
+def _atomic_subject() -> ExecutionSubjectDescriptor:
+    return ExecutionSubjectDescriptor(
+        kind=SubjectKind.ATOMIC_GROUP,
+        members=(_member(0), _member(1)),
+        atomic_group_id="test:atomic:1",
+    )
+
+
+def test_v2_preflight_rejects_duplicate_resolver_member_evidence() -> None:
+    subject = _atomic_subject()
+    record = _resolver_evidence(subject).resolver_bindings[0]
+    result = _preflight(
+        execution_subject=subject,
+        occurrence_population=_occurrence_population(subject),
+        resolver_evidence=AccountLocalResolverEvidence(
+            resolver_bindings=(record, record)
+        ),
+    )
+    assert result.rejection.code is (
+        TransitionAccountPreflightRejectionCode.RESOLVER_EVIDENCE_DUPLICATE
+    )
+
+
+def test_v2_preflight_rejects_resolver_evidence_shortfall() -> None:
+    subject = _subject()
+    result = _preflight(
+        execution_subject=subject,
+        resolver_evidence=AccountLocalResolverEvidence(resolver_bindings=()),
+    )
+    assert result.rejection.code is (
+        TransitionAccountPreflightRejectionCode.RESOLVER_EVIDENCE_SHORTFALL
+    )
+
+
+def test_v2_preflight_validates_resolver_population_before_rejected_blocker() -> None:
+    subject = _subject()
+    member = subject.members[0]
+    record = _closed_operation_subject_record(member, member.candidate_claim)
+    rejected_population = _occurrence_population(
+        subject,
+        accepted=(),
+        rejected=(RejectedItem(item=record, reason="blocked", reason_code="test.blocked"),),
+    )
+    result = _preflight(
+        execution_subject=subject,
+        occurrence_population=rejected_population,
+        resolver_evidence=AccountLocalResolverEvidence(resolver_bindings=()),
+    )
+    assert result.rejection.code is (
+        TransitionAccountPreflightRejectionCode.RESOLVER_EVIDENCE_SHORTFALL
+    )
+
+
+def test_v2_preflight_validates_resolver_population_before_pending_blocker() -> None:
+    subject = _subject()
+    result = _preflight(
+        execution_subject=subject,
+        occurrence_population=_pending_occurrence_population(
+            subject, include_residual=True
+        ),
+        resolver_evidence=AccountLocalResolverEvidence(resolver_bindings=()),
+    )
+    assert result.rejection.code is (
+        TransitionAccountPreflightRejectionCode.RESOLVER_EVIDENCE_SHORTFALL
+    )
+
+
+def test_v2_preflight_rejects_resolver_evidence_surplus() -> None:
+    subject = _subject()
+    extra = _member(1)
+    evidence = _resolver_evidence(subject)
+    extra_record = ResolverBindingAccountRecord(
+        member_ordinal=extra.member_ordinal,
+        subject_leaf_hash=extra.member_leaf_hash,
+        binding=_resolver_binding(),
+    )
+    result = _preflight(
+        execution_subject=subject,
+        resolver_evidence=AccountLocalResolverEvidence(
+            resolver_bindings=evidence.resolver_bindings + (extra_record,)
+        ),
+    )
+    assert result.rejection.code is (
+        TransitionAccountPreflightRejectionCode.RESOLVER_EVIDENCE_SURPLUS
+    )
+
+
+def test_v2_preflight_rejects_resolver_evidence_order_mismatch() -> None:
+    subject = _atomic_subject()
+    evidence = _resolver_evidence(subject)
+    result = _preflight(
+        execution_subject=subject,
+        occurrence_population=_occurrence_population(subject),
+        resolver_evidence=AccountLocalResolverEvidence(
+            resolver_bindings=tuple(reversed(evidence.resolver_bindings))
+        ),
+    )
+    assert result.rejection.code is (
+        TransitionAccountPreflightRejectionCode.RESOLVER_EVIDENCE_ORDER_MISMATCH
+    )
+
+
+def test_v2_preflight_rejects_resolver_member_ordinal_mismatch() -> None:
+    subject = _atomic_subject()
+    records = list(_resolver_evidence(subject).resolver_bindings)
+    first = records[0]
+    records[0] = ResolverBindingAccountRecord(
+        member_ordinal=1,
+        subject_leaf_hash=first.subject_leaf_hash,
+        binding=first.binding,
+    )
+    result = _preflight(
+        execution_subject=subject,
+        occurrence_population=_occurrence_population(subject),
+        resolver_evidence=AccountLocalResolverEvidence(
+            resolver_bindings=tuple(records)
+        ),
+    )
+    assert result.rejection.code is (
+        TransitionAccountPreflightRejectionCode.RESOLVER_EVIDENCE_MEMBER_MISMATCH
+    )
+
+
+def test_v2_preflight_rejects_resolver_binding_id_mismatch() -> None:
+    subject = _subject()
+    member = subject.members[0]
+    target = (("section", "1"),)
+    mismatched_binding = ResolverBinding(
+        binding_id=binding_id_for(
+            op_label="different label",
+            target_text="1 §",
+            rung_id="scoped_find",
+            target_path=target,
+        ),
+        op_label="different label",
+        target_text="1 §",
+        target_path=target,
+        binding_status="resolved",
+        policy_id="fi.default.v1",
+        rung_id="scoped_find",
+    )
+    evidence = AccountLocalResolverEvidence(
+        resolver_bindings=(
+            ResolverBindingAccountRecord(
+                member_ordinal=member.member_ordinal,
+                subject_leaf_hash=member.member_leaf_hash,
+                binding=mismatched_binding,
+            ),
+        )
+    )
+    result = _preflight(execution_subject=subject, resolver_evidence=evidence)
+    assert result.rejection.code is (
+        TransitionAccountPreflightRejectionCode.RESOLVER_EVIDENCE_BINDING_ID_MISMATCH
+    )
+
+
+def test_v2_preflight_rejects_stale_resolver_evidence_identity() -> None:
+    subject = _subject()
+    evidence = _resolver_evidence(subject)
+    object.__setattr__(
+        evidence.resolver_bindings[0],
+        "resolver_binding_account_leaf_hash",
+        _hash("stale-resolver-record"),
+    )
+    result = _preflight(execution_subject=subject, resolver_evidence=evidence)
+    assert result.rejection.code is (
+        TransitionAccountPreflightRejectionCode.RESOLVER_EVIDENCE_IDENTITY_STALE
+    )
+
+
+def test_v2_preflight_rejects_nested_resolver_mutation_without_reachback() -> None:
+    subject = _subject()
+    evidence = _resolver_evidence(subject)
+    binding = evidence.resolver_bindings[0].binding
+    object.__setattr__(binding, "detail", {"mutated": "after construction"})
+    result = _preflight(execution_subject=subject, resolver_evidence=evidence)
+    assert result.rejection.code is (
+        TransitionAccountPreflightRejectionCode.RESOLVER_EVIDENCE_IDENTITY_STALE
+    )
+
+
+@pytest.mark.parametrize(
+    ("field_name", "value"),
+    (("member_ordinal", 100_000), ("candidate_count", True)),
+)
+def test_v2_preflight_rejects_unbounded_or_nonexact_resolver_integers(
+    field_name: str,
+    value: object,
+) -> None:
+    subject = _subject()
+    evidence = _resolver_evidence(subject)
+    target = (
+        evidence.resolver_bindings[0]
+        if field_name == "member_ordinal"
+        else evidence.resolver_bindings[0].binding
+    )
+    object.__setattr__(target, field_name, value)
+    result = _preflight(execution_subject=subject, resolver_evidence=evidence)
+    assert result.rejection.code is (
+        TransitionAccountPreflightRejectionCode.RESOLVER_EVIDENCE_SHAPE_INVALID
+    )
+
+
+def test_v2_preflight_rejects_oversized_resolver_detail_before_hashing() -> None:
+    subject = _subject()
+    evidence = _resolver_evidence(subject)
+    object.__setattr__(
+        evidence.resolver_bindings[0].binding,
+        "detail",
+        {f"key-{index}": "value" for index in range(1_001)},
+    )
+    result = _preflight(execution_subject=subject, resolver_evidence=evidence)
+    assert result.rejection.code is (
+        TransitionAccountPreflightRejectionCode.RESOLVER_EVIDENCE_SHAPE_INVALID
+    )
+
+
+@pytest.mark.parametrize(
+    ("field_name", "value"),
+    (
+        ("target_path", tuple(("section", str(index)) for index in range(65))),
+        ("rejection_reasons", tuple(f"reason-{index}" for index in range(1_001))),
+        ("op_label", "x" * 401),
+        ("candidate_count", 10_000_001),
+    ),
+)
+def test_v2_preflight_resolver_resource_guards_are_live(
+    field_name: str,
+    value: object,
+) -> None:
+    subject = _subject()
+    evidence = _resolver_evidence(subject)
+    object.__setattr__(evidence.resolver_bindings[0].binding, field_name, value)
+    result = _preflight(execution_subject=subject, resolver_evidence=evidence)
+    assert result.rejection.code is (
+        TransitionAccountPreflightRejectionCode.RESOLVER_EVIDENCE_SHAPE_INVALID
+    )
 
 
 def test_v2_preflight_rejects_duplicate_occurrence_within_one_lane() -> None:
@@ -2047,6 +2312,7 @@ def test_v2_preflight_rejects_stale_member_leaf_identity() -> None:
         after_state=before,
         selection=_preflight_selection(context),
         occurrence_population=_occurrence_population(_subject()),
+        resolver_evidence=_resolver_evidence(_subject()),
     )
     assert result.rejection.code is (
         TransitionAccountPreflightRejectionCode.SUBJECT_MEMBER_IDENTITY_STALE
@@ -2065,6 +2331,7 @@ def test_v2_preflight_rejects_stale_subject_member_root() -> None:
         after_state=before,
         selection=_preflight_selection(context),
         occurrence_population=_occurrence_population(_subject()),
+        resolver_evidence=_resolver_evidence(_subject()),
     )
     assert result.rejection.code is (
         TransitionAccountPreflightRejectionCode.SUBJECT_MEMBER_ROOT_STALE
@@ -2087,6 +2354,7 @@ def test_v2_preflight_rejects_stale_nested_candidate_claim_identity() -> None:
         after_state=before,
         selection=_preflight_selection(context),
         occurrence_population=_occurrence_population(_subject()),
+        resolver_evidence=_resolver_evidence(_subject()),
     )
     assert result.rejection.code is (
         TransitionAccountPreflightRejectionCode.SUBJECT_MEMBER_IDENTITY_STALE
@@ -2105,6 +2373,7 @@ def test_v2_preflight_rejects_forged_single_subject_shape_before_outer_root() ->
         after_state=before,
         selection=_preflight_selection(context),
         occurrence_population=_occurrence_population(_subject()),
+        resolver_evidence=_resolver_evidence(_subject()),
     )
     assert result.rejection.code is TransitionAccountPreflightRejectionCode.INPUT_SHAPE_INVALID
 
@@ -2224,6 +2493,7 @@ def test_v2_preflight_rejects_stale_claim_target_region_commitment() -> None:
         after_state=before,
         selection=_preflight_selection(context),
         occurrence_population=_occurrence_population(_subject()),
+        resolver_evidence=_resolver_evidence(_subject()),
     )
     assert result.rejection.code is (
         TransitionAccountPreflightRejectionCode.SUBJECT_MEMBER_IDENTITY_STALE
@@ -2248,6 +2518,7 @@ def test_v2_preflight_reconstructs_member_and_rejects_invalid_resolver_text() ->
         after_state=before,
         selection=_preflight_selection(context),
         occurrence_population=_occurrence_population(_subject()),
+        resolver_evidence=_resolver_evidence(_subject()),
     )
     assert result.rejection.code is TransitionAccountPreflightRejectionCode.INPUT_SHAPE_INVALID
 
@@ -2312,6 +2583,39 @@ def test_v2_preflight_detects_population_change_between_complete_captures(
     result = _preflight(
         execution_subject=subject,
         occurrence_population=population,
+    )
+    assert result.rejection.code is TransitionAccountPreflightRejectionCode.MIXED_ERA_INPUT
+
+
+def test_v2_preflight_detects_resolver_change_between_complete_captures(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    subject = _atomic_subject()
+    evidence = _resolver_evidence(subject)
+    original_capture = transition_account_validation_module._capture_resolver_evidence
+    calls = 0
+
+    def capture_then_reorder(value):
+        nonlocal calls
+        captured = original_capture(value)
+        calls += 1
+        if calls == 1:
+            object.__setattr__(
+                value,
+                "resolver_bindings",
+                tuple(reversed(value.resolver_bindings)),
+            )
+        return captured
+
+    monkeypatch.setattr(
+        transition_account_validation_module,
+        "_capture_resolver_evidence",
+        capture_then_reorder,
+    )
+    result = _preflight(
+        execution_subject=subject,
+        occurrence_population=_occurrence_population(subject),
+        resolver_evidence=evidence,
     )
     assert result.rejection.code is TransitionAccountPreflightRejectionCode.MIXED_ERA_INPUT
 

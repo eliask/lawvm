@@ -64,6 +64,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
+from itertools import islice
 from typing import ClassVar, cast
 
 from lawvm.core.canonical_intent import (
@@ -201,6 +202,12 @@ _DOMAIN_MIGRATION_ACCOUNT_RECORD = "promotion_migration_account_record"
 _DOMAIN_CLOSED_OPERATION_SUBJECT_RECORD = "promotion_closed_operation_subject_record"
 _DOMAIN_ACCEPTED_ACCOUNT_ITEM = "promotion_accepted_account_item"
 _DOMAIN_RESOLVER_BINDING_ACCOUNT_RECORD = "promotion_resolver_binding_account_record"
+_MAX_RESOLVER_ACCOUNT_MEMBERS = 100_000
+_MAX_RESOLVER_PATH_DEPTH = 64
+_MAX_RESOLVER_LIST_ITEMS = 1_000
+_MAX_RESOLVER_DETAIL_ITEMS = 1_000
+_MAX_RESOLVER_TEXT_LENGTH = 400
+_MAX_RESOLVER_CANDIDATE_COUNT = 10_000_000
 _DOMAIN_WRITE_RECEIPT_ACCOUNT_RECORD = "promotion_write_receipt_account_record"
 _DOMAIN_OBSERVED_WRITE_AUDIT_ACCOUNT_RECORD = "promotion_observed_write_audit_account_record"
 _DOMAIN_MUTATION_BOUNDARY_PROOF_ACCOUNT_RECORD = (
@@ -1561,6 +1568,142 @@ class ResolverBindingAccountRecord:
         )
 
 
+class ResolverBindingAccountRecordIdentityStale(ValueError):
+    """A resolver account envelope disagrees with its detached reconstruction."""
+
+
+def _bounded_resolver_text(value: str, field_name: str, *, required: bool) -> str:
+    text = _require_canonical_string(value, field_name, required=required)
+    if len(text) > _MAX_RESOLVER_TEXT_LENGTH:
+        raise ValueError(f"{field_name} exceeds {_MAX_RESOLVER_TEXT_LENGTH} characters")
+    return text
+
+
+def capture_resolver_binding_account_record(
+    record: ResolverBindingAccountRecord,
+) -> ResolverBindingAccountRecord:
+    """Return a bounded, deeply owned resolver envelope and verify its cache."""
+
+    if type(record) is not ResolverBindingAccountRecord:
+        raise TypeError("record must be exactly ResolverBindingAccountRecord")
+    if (
+        type(record.member_ordinal) is not int
+        or not 0 <= record.member_ordinal < _MAX_RESOLVER_ACCOUNT_MEMBERS
+    ):
+        raise TypeError("member_ordinal must be an exact bounded non-negative int")
+    if type(record.subject_leaf_hash) is not str:
+        raise TypeError("subject_leaf_hash must be exactly str")
+    _require_hash(record.subject_leaf_hash, "subject_leaf_hash")
+    binding = record.binding
+    if type(binding) is not ResolverBinding:
+        raise TypeError("binding must be exactly ResolverBinding")
+    target_path = binding.target_path
+    if target_path is not None:
+        if type(target_path) is not tuple:
+            raise TypeError("ResolverBinding.target_path must be exactly tuple or None")
+        if len(target_path) > _MAX_RESOLVER_PATH_DEPTH:
+            raise ValueError("ResolverBinding.target_path exceeds its depth bound")
+        owned_target_path: list[tuple[str, str]] = []
+        for index, step in enumerate(target_path):
+            if type(step) is not tuple or len(step) != 2:
+                raise TypeError("ResolverBinding.target_path entries must be exact pairs")
+            owned_target_path.append(
+                (
+                    _bounded_resolver_text(
+                        step[0], f"target_path[{index}].kind", required=True
+                    ),
+                    _bounded_resolver_text(
+                        step[1], f"target_path[{index}].label", required=False
+                    ),
+                )
+            )
+        target_path = tuple(owned_target_path)
+    captured_lists: dict[str, tuple[str, ...]] = {}
+    for field_name, values in (
+        ("rejection_reasons", binding.rejection_reasons),
+        ("finding_refs", binding.finding_refs),
+    ):
+        if type(values) is not tuple:
+            raise TypeError(f"ResolverBinding.{field_name} must be exactly tuple")
+        if len(values) > _MAX_RESOLVER_LIST_ITEMS:
+            raise ValueError(f"ResolverBinding.{field_name} exceeds its item bound")
+        captured_lists[field_name] = tuple(
+            _bounded_resolver_text(
+                value,
+                f"ResolverBinding.{field_name}[{index}]",
+                required=True,
+            )
+            for index, value in enumerate(values)
+        )
+    if type(binding.detail) is not dict:
+        raise TypeError("ResolverBinding.detail must be exactly dict")
+    if len(binding.detail) > _MAX_RESOLVER_DETAIL_ITEMS:
+        raise ValueError("ResolverBinding.detail exceeds its item bound")
+    detail_items = cast(
+        "tuple[tuple[str, str], ...]",
+        tuple(islice(binding.detail.items(), _MAX_RESOLVER_DETAIL_ITEMS + 1)),
+    )
+    if len(detail_items) > _MAX_RESOLVER_DETAIL_ITEMS:
+        raise ValueError("ResolverBinding.detail grew beyond its item bound during capture")
+    detail = {
+        _bounded_resolver_text(key, "ResolverBinding.detail.key", required=True):
+        _bounded_resolver_text(
+            value,
+            f"ResolverBinding.detail[{key!r}]",
+            required=False,
+        )
+        for key, value in detail_items
+    }
+    candidate_count = binding.candidate_count
+    if candidate_count is not None and type(candidate_count) is not int:
+        raise TypeError("ResolverBinding.candidate_count must be exactly int or None")
+    if candidate_count is not None and not 0 <= candidate_count <= _MAX_RESOLVER_CANDIDATE_COUNT:
+        raise ValueError("ResolverBinding.candidate_count exceeds its numeric bound")
+    if type(binding.fallback_used) is not bool:
+        raise TypeError("ResolverBinding.fallback_used must be exactly bool")
+    owned_binding = ResolverBinding(
+        binding_id=_bounded_resolver_text(binding.binding_id, "binding_id", required=True),
+        op_label=_bounded_resolver_text(binding.op_label, "op_label", required=True),
+        target_text=_bounded_resolver_text(binding.target_text, "target_text", required=True),
+        target_path=target_path,
+        binding_status=_bounded_resolver_text(
+            binding.binding_status, "binding_status", required=True
+        ),  # ty: ignore[invalid-argument-type]
+        policy_id=_bounded_resolver_text(binding.policy_id, "policy_id", required=True),
+        rung_id=(
+            _bounded_resolver_text(binding.rung_id, "rung_id", required=True)
+            if binding.rung_id is not None
+            else None
+        ),
+        candidate_count=candidate_count,
+        fallback_used=binding.fallback_used,
+        fallback_rule_id=(
+            _bounded_resolver_text(
+                binding.fallback_rule_id, "fallback_rule_id", required=True
+            )
+            if binding.fallback_rule_id is not None
+            else None
+        ),
+        rejection_reasons=captured_lists["rejection_reasons"],
+        finding_refs=captured_lists["finding_refs"],
+        detail=detail,
+    )
+    owned_record = ResolverBindingAccountRecord(
+        member_ordinal=record.member_ordinal,
+        subject_leaf_hash=record.subject_leaf_hash,
+        binding=owned_binding,
+    )
+    if (
+        type(record.resolver_binding_account_leaf_hash) is not str
+        or record.resolver_binding_account_leaf_hash
+        != owned_record.resolver_binding_account_leaf_hash
+    ):
+        raise ResolverBindingAccountRecordIdentityStale(
+            "resolver account envelope cached identity is stale"
+        )
+    return owned_record
+
+
 @dataclass(frozen=True, slots=True)
 class WriteReceiptAccountRecord:
     """Member/global-occurrence envelope over one landed-write receipt."""
@@ -2339,6 +2482,8 @@ __all__ = [
     "AuthorizedNoOpDisposition",
     "MigrationAccountRecord",
     "ResolverBindingAccountRecord",
+    "ResolverBindingAccountRecordIdentityStale",
+    "capture_resolver_binding_account_record",
     "WriteReceiptAccountRecord",
     "ObservedWriteAuditAccountRecord",
     "MutationBoundaryProofAccountRecord",

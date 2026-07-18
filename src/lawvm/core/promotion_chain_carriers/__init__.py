@@ -55,6 +55,7 @@ from .materiality import operation_materiality_body
 from .mint import mint_execution_permit
 from .source_set import SourceWitnessRecord, SourceWitnessSet
 from .transition_account_validation import (
+    AccountLocalResolverEvidence,
     TransitionAccountPreflightRejection,
     TransitionAccountPreflightRejectionCode,
     TransitionAccountPreflightResult,
@@ -125,6 +126,7 @@ __all__ = [
     "SourceWitnessRecord",
     "SourceWitnessSet",
     "TransitionSelectionCoordinates",
+    "AccountLocalResolverEvidence",
     "AccountLocalSubjectPopulation",
     "TransitionAccountPreflightRejectionCode",
     "TransitionAccountPreflightRejection",
