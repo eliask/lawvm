@@ -15,10 +15,12 @@ a mutation. Two invariants enforce that:
     capability is severed at the property boundary.
 
 Future strict consolidated-law code must never accept this schema as authority:
-:func:`reject_legacy_execution_permit` is the exact-type/-schema rejection the
-strict lane calls. ``replay_authorized`` for a real write is minted only at an
-explicit permit-acceptance boundary that does not exist yet; a landed write never
-mints authority.
+:func:`reject_legacy_execution_permit` is the exact-type/-schema rejection such a
+lane would call. There is currently NO production caller (a repository search finds
+no call site); it is a fail-closed decode-boundary guard retained for a FUTURE strict
+consolidated-law caller, not a helper any live path invokes today. ``replay_authorized``
+for a real write is minted only at an explicit permit-acceptance boundary that does not
+exist yet; a landed write never mints authority.
 """
 
 from __future__ import annotations
@@ -419,21 +421,31 @@ def reject_legacy_execution_permit(
     Raises :class:`LegacyExecutionPermitRejected` when ``candidate`` is a
     :class:`LegacyExecutionPermitV1` instance (or subclass), or a decoded mapping
     that carries the frozen legacy permit ``schema`` string OR ANY recognized legacy
-    capability field (``permit_status`` / ``authorizes_mutation``). A strict
-    consolidated-law path calls this to guarantee it never consumes the legacy permit
-    as authority.
+    capability field (``permit_status`` / ``authorizes_mutation``). There is currently
+    NO production caller — a repository search finds no call site; this is a fail-closed
+    decode-boundary guard retained for a FUTURE strict consolidated-law caller, so that
+    when such a lane is built it can guarantee it never consumes the legacy permit as
+    authority.
 
-    WHITELIST-TOTAL POLICY (P5-S0-01). This helper is a WHITELIST, not a blacklist. It
-    traverses EXACT ``dict`` and EXACT ``list`` only; it PASSES an EXACT-typed scalar
-    leaf (``str`` / ``bytes`` / ``bytearray`` / ``int`` / ``float`` / ``bool`` /
-    ``None`` — the closed decoded-JSON leaf set, see ``_WHITELISTED_SCALAR_LEAF_TYPES``);
-    and it REJECTS every OTHER object FAIL-CLOSED — at BOTH the top level and every
-    nesting depth. "Every other object" is exhaustive: a ``dict_values`` /
-    ``dict_keys`` view, a generator / iterator, a generic ``Collection`` / ``Iterable``,
-    a ``tuple`` / ``set`` / ``frozenset``, a ``Mapping`` subclass, a ``list`` subclass, a
-    typed ``LegacyExecutionPermitV1`` instance, or any unrecognized type. Such an object
+    WHITELIST-TOTAL POLICY (P5-S0-01, P6-S0-01). This helper is a WHITELIST, not a
+    blacklist. It traverses EXACT ``dict`` and EXACT ``list`` only; on an exact ``dict``
+    it additionally requires EVERY KEY to be an EXACT ``str`` (``type(k) is str``) and
+    rejects every other key type FAIL-CLOSED before traversing values (P6-S0-01 — decoded
+    JSON has only str keys, so a tuple key or a hashable hostile ``Mapping`` key exposing
+    the legacy schema is out of contract); it PASSES an EXACT-typed scalar leaf (``str`` /
+    ``bytes`` / ``bytearray`` / ``int`` / ``float`` / ``bool`` / ``None`` — the closed
+    decoded-JSON leaf set, see ``_WHITELISTED_SCALAR_LEAF_TYPES``); and it REJECTS every
+    OTHER object FAIL-CLOSED — at BOTH the top level and every nesting depth. "Every
+    other object" is exhaustive: a ``dict_values`` / ``dict_keys`` view, a generator /
+    iterator, a generic ``Collection`` / ``Iterable``, a ``tuple`` / ``set`` /
+    ``frozenset``, a ``Mapping`` subclass, a ``list`` subclass, a typed
+    ``LegacyExecutionPermitV1`` instance, or any unrecognized type. Such an object
     is NOT a trustworthy decoded-JSON snapshot: its overridable iteration/access could
-    hide the legacy shape inside an envelope, so it is refused rather than passed.
+    hide the legacy shape inside an envelope, so it is refused rather than passed. With
+    the exact-str KEY gate, the whitelist is genuinely TOTAL over the exact-type domain:
+    exact-str keys + exact ``dict`` / ``list`` containers + the closed exact scalar-leaf
+    set are the ONLY admitted shapes; every object other than these is rejected at EVERY
+    nesting depth.
 
     Rationale for the exact-``dict``/``list`` traversal restriction: an arbitrary
     ``Mapping`` can expose the legacy schema through ``__getitem__`` / membership while
@@ -512,7 +524,29 @@ def _reject_legacy_shape_recursively(snapshot: dict[object, object]) -> None:
     ``list`` (the nested-envelope attack, including a list envelope); any other nested
     container (a non-exact-``dict`` Mapping, a non-exact-``list`` Sequence, or a set)
     is rejected fail-closed like the top level.
+
+    P6-S0-01 KEY-TYPE GATE. An exact dict's KEYS are objects too: a non-``str`` key (a
+    ``tuple`` key, or a hashable hostile ``Mapping`` key that itself exposes the legacy
+    schema) is outside the decoded-JSON contract (``json.loads`` yields ONLY ``str``
+    keys) and, left unchecked by a values-only traversal, could smuggle the legacy shape
+    past this whitelist. So BEFORE reading the schema / capability fields or traversing
+    any value, require EVERY key to be an EXACT ``str`` (``type(k) is str``) and REJECT
+    every other key type FAIL-CLOSED — at the top level AND every nesting depth (this
+    function is the recursion point for every exact-``dict`` container). A ``str``
+    SUBCLASS key is likewise refused (exact-type keeps it fail-closed). This makes the
+    whitelist genuinely TOTAL over the exact-type domain (exact-str keys + exact
+    ``dict`` / ``list`` + closed exact scalar-leaf set).
     """
+    for key in snapshot:
+        if type(key) is not str:
+            raise LegacyExecutionPermitRejected(
+                "a non-str dict key "
+                f"({type(key).__name__}) cannot be trusted at the strict "
+                "execution-permit authority boundary: decoded JSON yields only exact-str "
+                "keys, so a tuple key, a hashable hostile Mapping key, or any other "
+                "non-str key is out of contract and could hide the legacy shape; every "
+                "key must be an EXACT str (a str subclass is refused fail-closed)"
+            )
     carries_legacy_schema = snapshot.get("schema") == LEGACY_EXECUTION_PERMIT_SCHEMA
     carries_capability_field = any(
         capability_field in snapshot

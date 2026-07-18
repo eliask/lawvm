@@ -50,6 +50,7 @@ from __future__ import annotations
 
 import ast
 import re
+from collections.abc import Iterator, Mapping
 from pathlib import Path
 from typing import Any, cast
 
@@ -344,6 +345,65 @@ def test_reject_legacy_permit_whitelist_passes_exact_scalars_and_containers() ->
     )
 
 
+class _HashableHostileMappingKey(Mapping[str, object]):
+    """A HASHABLE hostile ``Mapping`` usable as a dict KEY.
+
+    It exposes the legacy schema through ``__getitem__`` / membership while iterating
+    EMPTY — so a values-only or ``dict(...)``-snapshot traversal never observes it, yet
+    ``candidate[<this key>]`` (or a lookup keyed on it) would yield the legacy schema.
+    Being a non-``str`` key, the P6-S0-01 key gate must refuse it fail-closed before it
+    can matter.
+    """
+
+    def __getitem__(self, key: object) -> object:
+        return LEGACY_EXECUTION_PERMIT_SCHEMA
+
+    def __iter__(self) -> Iterator[str]:
+        return iter(())
+
+    def __len__(self) -> int:
+        return 0
+
+    def __contains__(self, key: object) -> bool:
+        return True
+
+    def __hash__(self) -> int:
+        return 0
+
+
+def test_reject_legacy_permit_rejects_non_str_dict_keys() -> None:
+    """P6-S0-01 bite: an exact dict's KEYS are objects too, and the whitelist traversal
+    formerly read only ``snapshot.values()`` — so a non-``str`` key could smuggle a legacy
+    shape past it (``{("tuple","key"): "safe"}`` and an exact dict whose KEY is a hashable
+    hostile ``Mapping`` exposing the legacy schema both returned NORMALLY pre-fix). The key
+    gate now requires EVERY key to be an EXACT ``str`` at the top level AND every nesting
+    depth, refusing every other key type fail-closed. Benign exact-str-keyed dicts pass."""
+    hostile_key = _HashableHostileMappingKey()
+    # Top-level: a TUPLE key is refused.
+    with pytest.raises(LegacyExecutionPermitRejected):
+        reject_legacy_execution_permit(cast(Any, {("tuple", "key"): "safe"}))
+    # Top-level: a hashable hostile-Mapping key exposing the legacy schema is refused.
+    with pytest.raises(LegacyExecutionPermitRejected):
+        reject_legacy_execution_permit(cast(Any, {hostile_key: "safe"}))
+    # NESTED (inside an exact-dict value): a non-str key one level down is refused.
+    with pytest.raises(LegacyExecutionPermitRejected):
+        reject_legacy_execution_permit(cast(Any, {"payload": {("tuple", "key"): "safe"}}))
+    with pytest.raises(LegacyExecutionPermitRejected):
+        reject_legacy_execution_permit(cast(Any, {"payload": {hostile_key: "safe"}}))
+    # NESTED inside a LIST envelope: a non-str key is refused via the list recursion.
+    with pytest.raises(LegacyExecutionPermitRejected):
+        reject_legacy_execution_permit(cast(Any, [{(1, 2): "safe"}]))
+    # A str SUBCLASS key is likewise refused (exact-type gate, not isinstance).
+    class _StrSub(str):
+        pass
+
+    with pytest.raises(LegacyExecutionPermitRejected):
+        reject_legacy_execution_permit(cast(Any, {_StrSub("k"): "safe"}))
+    # Benign exact-str-keyed dicts (top-level and nested) still PASS untouched.
+    reject_legacy_execution_permit({"a": "text", "nested": {"b": 1, "c": [None, True]}})
+    reject_legacy_execution_permit({"schema": "lawvm.other.v1", "k": {"deep": "ok"}})
+
+
 # ---------------------------------------------------------------------------
 # Point 4/5 — the FI apply outcome is EVIDENCE, never authority
 # ---------------------------------------------------------------------------
@@ -410,23 +470,42 @@ def _module_key(path: Path) -> str:
     return str(path.relative_to(_SRC_ROOT))
 
 
-def test_no_production_module_imports_the_legacy_authority_carrier() -> None:
-    """No production module (outside the carrier package) imports the legacy
-    permit carrier. The apply/replay/certificate paths in particular must not —
-    that is the structural fence: the legacy authority carrier is unreachable
-    from any code that could publish a strict consolidated-law artifact."""
+def test_no_call_site_of_legacy_permit_helper_or_execution_permit_construction() -> None:
+    """P6-S0-02 — a repository-wide NO-CALL-SITE fence (NOT an import-graph unreachability
+    proof). This is a SUBSTRING scan, not import analysis. It asserts a real, checkable
+    property: no production module OUTSIDE the carrier-package allowlist (a) CALLS
+    ``reject_legacy_execution_permit(...)``, (b) CONSTRUCTS an ``ExecutionPermit(...)``, or
+    (c) even NAMES the legacy carrier type ``LegacyExecutionPermitV1``.
+
+    HONEST SCOPE (why this is NOT an unreachability proof). The carrier package IS eagerly
+    imported/re-exported by production code: ``core/promotion_chain.py`` re-exports
+    ``LegacyExecutionPermitV1`` and ``reject_legacy_execution_permit``, and
+    ``core/promotion_chain_carriers/__init__.py`` eagerly imports the permit module — so
+    production modules (e.g. ``finland/apply_promotion_chain.py`` [dead / off the live
+    apply path per the fire-drill registry], ``finland/relative_candidate_reconcile.py``
+    [evidence-only, off the apply/replay waist]) DO import the carrier package. What this
+    test establishes is narrower and true: NONE of them invokes the rejection helper,
+    constructs a permit, or references the legacy carrier TYPE by name. It does NOT prove
+    the carrier is unreachable "from any code that could publish"; that guarantee rests
+    elsewhere — the live gate's no-accepting-branch structure and the behavioral
+    exact-true-carrier test (authority containment §1.7)."""
     offenders: list[str] = []
     for path in _iter_src_modules():
         key = _module_key(path)
         if key in _CARRIER_PACKAGE_ALLOWLIST:
             continue
         text = path.read_text(encoding="utf-8")
-        if "LegacyExecutionPermitV1" in text or "ExecutionPermit(" in text:
+        if (
+            "reject_legacy_execution_permit(" in text
+            or "ExecutionPermit(" in text
+            or "LegacyExecutionPermitV1" in text
+        ):
             offenders.append(key)
     assert offenders == [], (
-        "legacy execution-permit carrier reached by production module(s): "
-        f"{offenders}; the legacy authority carrier must stay unreachable from "
-        "apply/publication paths (authority containment §1.7)"
+        "a production module outside the carrier allowlist calls the legacy-permit "
+        "rejection helper, constructs an ExecutionPermit, or names the legacy carrier "
+        f"type: {offenders}. This is a NO-CALL-SITE fence over the legacy authority "
+        "carrier, not an import-graph unreachability proof (authority containment §1.7)"
     )
 
 
@@ -1297,10 +1376,16 @@ def _gate_ledger_integrity_offenders(source_text: str, relpath: str) -> list[str
 
 
 def test_authority_gate_preserves_caller_owned_ledger() -> None:
-    """P4-S0-01: the REAL gate never rebinds/clears/deletes the caller-owned
-    ``findings_out``; its proof-required block lands on the original caller ledger, so a
-    strict caller always observes the block. The post-domination scan proves the append
-    is unconditional; THIS proves the append TARGET is not swapped or emptied."""
+    """P4-S0-01 (best-effort TRIPWIRE, P6-S0-03). The REAL gate contains NONE of the
+    ENUMERATED direct ledger-drop idioms on ``findings_out`` — no rebind, no
+    ``.clear()`` / destructive method, no unbound/qualified mutator with the ledger as
+    receiver, no ``getattr``-dynamic mutator, no delete/slice-assign. This is a tripwire
+    over those enumerated shapes, consistent with the scoped disclaimer on
+    ``_gate_ledger_integrity_offenders``; it is NOT a total data-flow proof and does NOT
+    follow aliasing (``x = findings_out; x.clear()``) or a helper mutating its arg. The
+    load-bearing guarantee that a strict caller observes the block is the behavioral
+    exact-true-carrier test plus the live gate's no-accepting-branch / unconditional
+    direct-body append structure — not this AST scan."""
     offenders = _gate_ledger_integrity_offenders(
         _src("finland/apply_resolved_op.py"), "finland/apply_resolved_op.py"
     )
