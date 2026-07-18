@@ -24,6 +24,8 @@ from lawvm.core.occupancy import (
     OccupancyClass,
     OccupancyTransition,
 )
+from lawvm.core.phase_result import Finding
+from lawvm.core.provenance import MigrationEvent
 from lawvm.core.promotion_chain_carriers.candidate import CandidateClaim
 from lawvm.core.promotion_chain_carriers.execution_subject import (
     ExecutionSubjectDescriptor,
@@ -53,10 +55,14 @@ from lawvm.finland.apply_resolved_op import (
     ApplyResolvedOpRequest,
     ApplyResolvedOpSinks,
     apply_resolved_op_with_audit,
+    run_fi_promotion_shadow_batch,
 )
 from lawvm.finland.apply_policy import (
     FiTemporalOccupancyExceptionKind,
     evaluate_fi_occupancy_policy,
+)
+from lawvm.finland.apply_replay_authorization import (
+    WRITE_RECEIPT_VIOLATION_FINDING_CODE,
 )
 from lawvm.finland.execution_subject_adapter import extract_closed_executable_operation
 from lawvm.finland.execution_subject_reconcile import (
@@ -93,6 +99,14 @@ from lawvm.finland.promotion_apply_batch import (
     FiPromotionBatchAtomicStatus,
     FiPromotionBatchRejectionCode,
     finalize_fi_promotion_apply_batch,
+)
+from lawvm.finland.promotion_shadow_batch import (
+    FiPromotionShadowApplyBinding,
+    FiPromotionShadowDisposition,
+    FiPromotionShadowExecuted,
+    FiPromotionShadowRejected,
+    FiPromotionShadowRejectionCode,
+    FiPromotionShadowRequest,
 )
 from lawvm.finland.statute import ReplayState, StatuteContext
 from lawvm.substrate.canonical_json import nfc
@@ -1103,6 +1117,309 @@ def _single_batch_inputs(
         resolver_bindings=(promotion_input.resolver_record,)
     )
     return subject, population, resolver_evidence, occurrences[0]
+
+
+def _single_shadow_request(
+    *,
+    state: ReplayState | None = None,
+    rop: ResolvedOp | None = None,
+) -> FiPromotionShadowRequest:
+    before = state or _state(occupancy=OccupancyClass.SUBSTANTIVE)
+    resolved = rop or _replace_rop()
+    promotion_input = _promotion_input(resolved, FiClaimActionFamily.REPLACE)
+    subject = ExecutionSubjectDescriptor(
+        kind=SubjectKind.SINGLE,
+        members=(promotion_input.member,),
+    )
+    member = subject.members[0]
+    population = AccountLocalSubjectPopulation(
+        dispositions=FilterResult(
+            accepted_items=(
+                ClosedOperationSubjectRecord(
+                    member_ordinal=member.member_ordinal,
+                    member_leaf_hash=member.member_leaf_hash,
+                    candidate_claim_id=member.candidate_claim.candidate_claim_id,
+                    candidate_id=member.candidate_claim.candidate_id,
+                    op_id_trace=member.operation_id,
+                    resolver_binding_id=member.resolver_binding_id,
+                ),
+            )
+        ),
+        pending_residual_mirrors=(),
+        coverage=CoverageCertificate(
+            unit="account_local_execution_subject_members",
+            total=1,
+            owned=1,
+        ),
+    )
+    return FiPromotionShadowRequest(
+        execution_subject=subject,
+        occurrence_population=population,
+        resolver_evidence=AccountLocalResolverEvidence(
+            resolver_bindings=(promotion_input.resolver_record,)
+        ),
+        ordered_bindings=(
+            FiPromotionShadowApplyBinding(
+                member=member,
+                resolver_record=promotion_input.resolver_record,
+                resolved_op=resolved,
+            ),
+        ),
+        starting_state=before,
+        context=StatuteContext(
+            id="100/2010",
+            title="Synthetic",
+            base_ir=before.ir,
+            base_xml_bytes=b"<akn/>",
+        ),
+        amendment_id="1234/2020",
+        replay_mode="official_consolidation",
+    )
+
+
+def test_shadow_batch_returns_unpublished_complete_candidate() -> None:
+    request = _single_shadow_request()
+    original_root = ImmutableIRStateSnapshot(
+        exclusively_owned_root=request.starting_state.ir
+    ).snapshot_root
+
+    result = run_fi_promotion_shadow_batch(request)
+
+    assert type(result) is FiPromotionShadowExecuted
+    assert (
+        result.disposition
+        is FiPromotionShadowDisposition.RESOLVED_OP_CANDIDATE_COMPLETE
+    )
+    assert type(result.batch_result) is FiPromotionApplyBatchClosed
+    assert result.candidate_snapshot is result.batch_result.batch_after
+    assert result.candidate_snapshot.snapshot_root != original_root
+    assert ImmutableIRStateSnapshot(
+        exclusively_owned_root=request.starting_state.ir
+    ).snapshot_root == original_root
+    assert len(result.artifacts.occurrences) == 1
+    assert len(result.artifacts.write_receipts) == 1
+    assert len(result.artifacts.write_audits) == 1
+    assert result.authorizes_mutation is False
+    assert result.publishes_state is False
+    assert result.proves_atomic_commit is False
+
+
+def test_shadow_batch_rejects_bad_population_before_apply(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    request = _single_shadow_request()
+    applied = False
+
+    def should_not_apply(*_args: Any, **_kwargs: Any) -> None:
+        nonlocal applied
+        applied = True
+
+    monkeypatch.setattr(
+        "lawvm.finland.promotion_shadow_batch.apply_resolved_op_with_audit",
+        should_not_apply,
+    )
+    bad_population = dc_replace(
+        request.occurrence_population,
+        coverage=CoverageCertificate(
+            unit="account_local_execution_subject_members",
+            total=2,
+            owned=1,
+            residual=1,
+        ),
+    )
+    result = run_fi_promotion_shadow_batch(
+        dc_replace(request, occurrence_population=bad_population)
+    )
+
+    assert type(result) is FiPromotionShadowRejected
+    assert result.code is FiPromotionShadowRejectionCode.PREFLIGHT_ACCOUNTING_REJECTED
+    assert result.batch_rejection is not None
+    assert applied is False
+
+
+def test_shadow_batch_rejects_atomic_group_until_scheduling_is_owned() -> None:
+    request = _single_shadow_request()
+    first = request.execution_subject.members[0]
+    second = ExecutionSubjectMember(
+        member_ordinal=1,
+        candidate_claim=first.candidate_claim,
+        resolver_binding_id=first.resolver_binding_id,
+        closed_executable_operation=cast(
+            "dict[str, Any]",
+            extract_closed_executable_operation(request.ordered_bindings[0].resolved_op),
+        ),
+    )
+    atomic_subject = ExecutionSubjectDescriptor(
+        kind=SubjectKind.ATOMIC_GROUP,
+        members=(first, second),
+        atomic_group_id="test:fi:shadow-scheduling-frontier",
+    )
+
+    result = run_fi_promotion_shadow_batch(
+        dc_replace(request, execution_subject=atomic_subject)
+    )
+
+    assert type(result) is FiPromotionShadowRejected
+    assert result.code is FiPromotionShadowRejectionCode.SUBJECT_KIND_UNSUPPORTED
+
+
+def test_shadow_batch_accounts_apply_exception_and_withholds_candidate(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    request = _single_shadow_request()
+
+    def apply_then_interrupt(*args: Any, **kwargs: Any) -> None:
+        apply_resolved_op_with_audit(*args, **kwargs)
+        raise RuntimeError("synthetic shadow apply failure")
+
+    monkeypatch.setattr(
+        "lawvm.finland.promotion_shadow_batch.apply_resolved_op_with_audit",
+        apply_then_interrupt,
+    )
+    result = run_fi_promotion_shadow_batch(request)
+
+    assert type(result) is FiPromotionShadowExecuted
+    assert result.disposition is FiPromotionShadowDisposition.EXECUTION_INTERRUPTED
+    assert result.candidate_snapshot is None
+    assert len(result.execution_failures) == 1
+    assert result.execution_failures[0].diagnostic == "synthetic shadow apply failure"
+    assert len(result.artifacts.occurrences) == 1
+    assert (
+        result.artifacts.occurrences[0].terminal_status
+        is FiPromotionApplyTerminalStatus.APPLIED
+    )
+    assert type(result.batch_result) is FiPromotionApplyBatchClosed
+
+
+def test_shadow_batch_preserves_partial_sink_evidence_before_occurrence(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    request = _single_shadow_request()
+    failed = FailedOp(
+        amendment_id="1234/2020",
+        description="partial failure",
+        reason="raised before occurrence capture",
+        target_section="1",
+        target_unit_kind="section",
+        reason_code="synthetic_partial_sink",
+    )
+    witness = {"rule_id": "test.partial"}
+
+    def append_partial_sinks_then_raise(
+        apply_request: ApplyResolvedOpRequest,
+        sinks: ApplyResolvedOpSinks,
+    ) -> None:
+        assert sinks.failed_ops_out is not None
+        assert apply_request.migration_ledger is not None
+        sinks.failed_ops_out.append(failed)
+        apply_request.migration_ledger.record_renumber(
+            LegalAddress(path=(("section", "1"),)),
+            LegalAddress(path=(("section", "2"),)),
+            effective="2020-02-01",
+            source_statute="1234/2020",
+            witness=witness,
+        )
+        raise RuntimeError("partial sink interruption")
+
+    monkeypatch.setattr(
+        "lawvm.finland.promotion_shadow_batch.apply_resolved_op_with_audit",
+        append_partial_sinks_then_raise,
+    )
+    result = run_fi_promotion_shadow_batch(request)
+    failed.description = "tampered"
+    witness["rule_id"] = "tampered"
+
+    assert type(result) is FiPromotionShadowExecuted
+    assert result.disposition is FiPromotionShadowDisposition.EXECUTION_INTERRUPTED
+    assert result.artifacts.aggregate_failed_records[0].description == "partial failure"
+    assert (
+        result.artifacts.emitted_migration_records[0].witness.string_map_entries
+        == (("rule_id", "test.partial"),)
+    )
+    assert result.artifacts.projection_residuals == ()
+
+
+def test_shadow_batch_rejects_operation_projection_mismatch_before_apply(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    request = _single_shadow_request()
+    divergent = _replace_rop(text="different", op_id="op:fi:occupancy:other")
+    binding = dc_replace(request.ordered_bindings[0], resolved_op=divergent)
+    applied = False
+
+    def should_not_apply(*_args: Any, **_kwargs: Any) -> None:
+        nonlocal applied
+        applied = True
+
+    monkeypatch.setattr(
+        "lawvm.finland.promotion_shadow_batch.apply_resolved_op_with_audit",
+        should_not_apply,
+    )
+
+    result = run_fi_promotion_shadow_batch(
+        dc_replace(request, ordered_bindings=(binding,))
+    )
+
+    assert type(result) is FiPromotionShadowRejected
+    assert (
+        result.code
+        is FiPromotionShadowRejectionCode.OPERATION_RECONCILIATION_FAILED
+    )
+    assert applied is False
+
+
+def test_shadow_batch_blocking_apply_finding_withholds_candidate(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    request = _single_shadow_request()
+
+    def append_blocking_finding(*_args: Any, **kwargs: Any) -> None:
+        kwargs["findings_out"].append(
+            Finding(
+                kind=WRITE_RECEIPT_VIOLATION_FINDING_CODE,
+                role="violation",
+                stage="apply",
+                blocking=True,
+                source_statute="1234/2020",
+                detail={"message": "synthetic blocking shadow finding"},
+            )
+        )
+
+    monkeypatch.setattr(
+        "lawvm.finland.apply_resolved_op._enforce_per_op_apply_authority",
+        append_blocking_finding,
+    )
+    result = run_fi_promotion_shadow_batch(request)
+
+    assert type(result) is FiPromotionShadowExecuted
+    assert result.disposition is FiPromotionShadowDisposition.ACCOUNTED_NOT_CANDIDATE
+    assert result.candidate_snapshot is None
+    assert type(result.batch_result) is FiPromotionApplyBatchClosed
+    assert any(finding.blocking for finding in result.artifacts.findings)
+
+
+def test_shadow_batch_detaches_migration_seed_witness() -> None:
+    request = _single_shadow_request()
+    witness = {"rule_id": "test.seed"}
+    seed = MigrationEvent(
+        event_id="migration:test:seed",
+        kind="renumber",
+        from_address=LegalAddress(path=(("section", "9"),)),
+        to_address=LegalAddress(path=(("section", "10"),)),
+        effective="2019-01-01",
+        source_statute="9/2019",
+        witness=witness,
+    )
+    result = run_fi_promotion_shadow_batch(
+        dc_replace(request, migration_history_seed=(seed,))
+    )
+    witness["rule_id"] = "tampered"
+
+    assert type(result) is FiPromotionShadowExecuted
+    assert result.environment.migration_history_seed[0].witness.string_map_entries == (
+        ("rule_id", "test.seed"),
+    )
+    assert result.environment.proves_full_runner_equivalence is False
 
 
 def test_apply_batch_finalizer_closes_real_production_occurrence() -> None:

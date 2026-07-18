@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass, field, replace as dc_replace
-from typing import Literal, Optional
+from typing import TYPE_CHECKING, Literal, Optional
 
 from lawvm.core.compile_result import SourcePathology, StrictProfile
 from lawvm.core.ir import LegalOperation
@@ -94,6 +94,12 @@ from lawvm.finland.statute import ReplayState, StatuteContext
 from lawvm.substrate.canonical_json import nfc
 
 logger = logging.getLogger(__name__)
+
+if TYPE_CHECKING:
+    from lawvm.finland.promotion_shadow_batch import (
+        FiPromotionShadowRequest,
+        FiPromotionShadowResult,
+    )
 
 # Stage-0 passive observed-vs-declared tree cross-check. Defaults ON: after each
 # applied op the replay fold computes an identity-pruned structural diff of the
@@ -227,6 +233,21 @@ class _PromotionPostWriteError(Exception):
         self.original = original
         self.state = state
         self.landed_evidence = landed_evidence
+
+
+def run_fi_promotion_shadow_batch(
+    request: FiPromotionShadowRequest,
+) -> FiPromotionShadowResult:
+    """Production facade for the FI-local unpublished promotion driver."""
+
+    # Local import keeps the apply primitive independent of its orchestration
+    # companion while making the companion reachable through this live public
+    # boundary.  The driver itself calls ``apply_resolved_op_with_audit`` below.
+    from lawvm.finland.promotion_shadow_batch import (
+        run_fi_promotion_shadow_batch as _run,
+    )
+
+    return _run(request)
 
 
 def apply_resolved_op_with_audit(

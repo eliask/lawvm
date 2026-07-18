@@ -2,13 +2,13 @@
   "_doc": "Monotone module-role baseline. The `dead` and `test_only_live` sets may only SHRINK: a module born dead must be wired or deleted, never added to the population. The `replay_exercised` map is a SNAPSHOT: a module flipping replay-exercised status (either direction) fails the ratchet until re-baselined. Regenerate with `uv run python scripts/inventory_module_roles.py --update-baseline` after legitimately retiring (deleting) a dead/test-only module, wiring it to a production consumer, or refreshing the replay-coverage snapshot (tests/data/replay_coverage_snapshot.json — see its provenance.refresh_command).",
   "counts": {
     "dead": 88,
-    "live": 1267,
+    "live": 1268,
     "test_only_live": 29
   },
   "replay_counts": {
     "exercised": 170,
-    "cold": 295,
-    "in_scope": 465
+    "cold": 296,
+    "in_scope": 466
   },
   "dead": [
     "lawvm.core.claim_assumption_binding",
@@ -273,6 +273,7 @@
     "lawvm.finland.promotion_apply_batch",
     "lawvm.finland.promotion_apply_occurrence",
     "lawvm.finland.promotion_occupancy",
+    "lawvm.finland.promotion_shadow_batch",
     "lawvm.finland.proof_surface_row_helpers",
     "lawvm.finland.proof_surfaces",
     "lawvm.finland.provenance_tail",
@@ -723,6 +724,7 @@
     "lawvm.finland.promotion_apply_batch": false,
     "lawvm.finland.promotion_apply_occurrence": false,
     "lawvm.finland.promotion_occupancy": false,
+    "lawvm.finland.promotion_shadow_batch": false,
     "lawvm.finland.proof_surface_row_helpers": false,
     "lawvm.finland.proof_surfaces": false,
     "lawvm.finland.provenance_tail": false,
