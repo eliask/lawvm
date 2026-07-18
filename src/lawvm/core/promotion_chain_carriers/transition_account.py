@@ -1187,6 +1187,8 @@ class AcceptedAccountItem:
             raise TypeError("member_ordinal must be an int")
         if self.member_ordinal < 0:
             raise ValueError("member_ordinal must be non-negative")
+        if type(self.subject_leaf_hash) is not str:
+            raise TypeError("subject_leaf_hash must be exactly a str")
         object.__setattr__(
             self, "subject_leaf_hash", _require_hash(self.subject_leaf_hash, "subject_leaf_hash")
         )
@@ -1221,6 +1223,7 @@ class OccupancyProofRecord:
     typed disposition, never absence (sol §3 occupancy_proof row)."""
 
     member_ordinal: int
+    subject_leaf_hash: str
     slot_identity: SlotIdentity
     observed_before: SlotState
     intended_action: OccupancyAction
@@ -1235,6 +1238,11 @@ class OccupancyProofRecord:
             raise TypeError("member_ordinal must be an int")
         if self.member_ordinal < 0:
             raise ValueError("member_ordinal must be non-negative")
+        if type(self.subject_leaf_hash) is not str:
+            raise TypeError("subject_leaf_hash must be exactly a str")
+        object.__setattr__(
+            self, "subject_leaf_hash", _require_hash(self.subject_leaf_hash, "subject_leaf_hash")
+        )
         if not isinstance(self.slot_identity, SlotIdentity):
             raise TypeError("slot_identity must be SlotIdentity")
         if not isinstance(self.observed_before, SlotState):
@@ -1262,6 +1270,7 @@ class OccupancyProofRecord:
             "schema": SCHEMA_EXPECTED_TRANSITION_ACCOUNT,
             "record": "occupancy_proof_record",
             "member_ordinal": self.member_ordinal,
+            "subject_leaf_hash": self.subject_leaf_hash,
             "slot_identity": _slot_identity_dict(self.slot_identity),
             "observed_before": _slot_state_dict(self.observed_before),
             "intended_action": self.intended_action.value,
@@ -1276,7 +1285,7 @@ class OccupancyProofRecord:
         }
 
     def recompute_leaf_hash(self) -> str:
-        _require_ordinal(self.member_ordinal, "member_ordinal")
+        _validate_occurrence_header(self.member_ordinal, self.subject_leaf_hash)
         _validate_slot_identity(self.slot_identity, "slot_identity")
         _validate_slot_state(self.observed_before, "observed_before")
         if self.observed_before.identity != self.slot_identity:

@@ -8,11 +8,14 @@ join first; later account-local checks extend the same fail-closed result.
 from __future__ import annotations
 
 from datetime import date
+from collections import Counter
 from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import ClassVar
 
+from lawvm.core.filter_result import FilterResult, PendingItem, RejectedItem
 from lawvm.core.provenance_graph import ArtifactRef
+from lawvm.core.stage_result import CoverageCertificate
 from lawvm.substrate.canonical_json import nfc
 from lawvm.substrate.roots import leaf_hash
 
@@ -30,6 +33,7 @@ from .execution_subject import (
 )
 from .hashing import (
     JsonValue,
+    _DOMAIN_TRANSITION_OCCURRENCE_PENDING_DETAIL,
     _DOMAIN_TRANSITION_SELECTION_COORDINATES,
     is_content_hash,
 )
@@ -38,13 +42,19 @@ from .state_snapshot import (
     ImmutableIRStateSnapshot,
     SCHEMA_IR_STATE_SNAPSHOT,
 )
-from .types import EffectiveTimeScope, PayloadMaterialityKind
+from .transition_account import ClosedOperationSubjectRecord
+from .types import EffectiveTimeScope, PayloadMaterialityKind, PromotionResidual
 
 _DOMAIN_TRANSITION_ACCOUNT_PREFLIGHT_REJECTION = (
     "promotion_transition_account_preflight_rejection.v1"
 )
 _TRANSITION_SELECTION_RECIPE = "promotion_transition_selection_coordinates.v1"
 _MAX_DIAGNOSTIC_LENGTH = 400
+_ACCOUNT_LOCAL_SUBJECT_COVERAGE_UNIT = "account_local_execution_subject_members"
+_TRANSITION_OCCURRENCE_PENDING_CODE = "transition_occurrence_pending"
+_MAX_ACCOUNT_LOCAL_SUBJECT_MEMBERS = 100_000
+_MAX_ACCOUNT_LOCAL_PENDING_MIRRORS = 100_000
+_MAX_OCCURRENCE_METADATA_LENGTH = 400
 
 
 def _bounded_diagnostic(value: object) -> str:
@@ -66,6 +76,27 @@ def _canonical_required(value: object, field_name: str) -> str:
     if not value or value != value.strip() or value != nfc(value):
         raise ValueError(f"{field_name} must be non-empty canonical NFC text")
     return value
+
+
+def _canonical_optional(value: object, field_name: str) -> str:
+    if type(value) is not str:
+        raise TypeError(f"{field_name} must be exactly str")
+    if value != value.strip() or value != nfc(value):
+        raise ValueError(f"{field_name} must be canonical NFC text")
+    return value
+
+
+def _bounded_occurrence_text(value: object, field_name: str, *, required: bool) -> str:
+    text = (
+        _canonical_required(value, field_name)
+        if required
+        else _canonical_optional(value, field_name)
+    )
+    if len(text) > _MAX_OCCURRENCE_METADATA_LENGTH:
+        raise ValueError(
+            f"{field_name} exceeds {_MAX_OCCURRENCE_METADATA_LENGTH} characters"
+        )
+    return text
 
 
 def _owned_ref(value: object, field_name: str, artifact_type: str) -> ArtifactRef:
@@ -175,6 +206,64 @@ class TransitionSelectionCoordinates:
         )
 
 
+@dataclass(frozen=True, slots=True)
+class AccountLocalSubjectPopulation:
+    """Sole owner of the supplied execution subject's member partition.
+
+    This evidence-plane carrier has no public schema or authority-bearing root.
+    The preflight independently reconstructs every nested value before using it.
+    Its coverage denominator is ONLY the already-supplied execution subject. It
+    does not prove source-occurrence, CandidateSet, D2, or corpus completeness.
+    """
+
+    dispositions: FilterResult[ClosedOperationSubjectRecord]
+    pending_residual_mirrors: tuple[PromotionResidual, ...]
+    coverage: CoverageCertificate
+
+    authorizes_mutation: ClassVar[bool] = False
+
+    def __post_init__(self) -> None:
+        if type(self.dispositions) is not FilterResult:
+            raise TypeError("dispositions must be exactly FilterResult")
+        if type(self.pending_residual_mirrors) is not tuple:
+            raise TypeError("pending_residual_mirrors must be exactly tuple")
+        if type(self.coverage) is not CoverageCertificate:
+            raise TypeError("coverage must be exactly CoverageCertificate")
+
+
+def transition_occurrence_pending_detail_hash(
+    pending: PendingItem[ClosedOperationSubjectRecord],
+) -> str:
+    """Commit the exact pending disposition fields mirrored by its residual."""
+
+    if type(pending) is not PendingItem:
+        raise TypeError("pending must be exactly PendingItem")
+    if type(pending.item) is not ClosedOperationSubjectRecord:
+        raise TypeError("pending.item must be exactly ClosedOperationSubjectRecord")
+    live_subject_leaf = pending.item.recompute_leaf_hash()
+    if (
+        type(pending.item.closed_operation_subject_leaf_hash) is not str
+        or pending.item.closed_operation_subject_leaf_hash != live_subject_leaf
+    ):
+        raise ValueError("pending.item cached identity is stale")
+    return leaf_hash(
+        _DOMAIN_TRANSITION_OCCURRENCE_PENDING_DETAIL,
+        {
+            "member_ordinal": pending.item.member_ordinal,
+            "member_leaf_hash": pending.item.member_leaf_hash,
+            "condition": _bounded_occurrence_text(
+                pending.condition, "pending.condition", required=True
+            ),
+            "reason_code": _bounded_occurrence_text(
+                pending.reason_code, "pending.reason_code", required=False
+            ),
+            "reason": _bounded_occurrence_text(
+                pending.reason, "pending.reason", required=True
+            ),
+        },
+    )
+
+
 class TransitionAccountPreflightRejectionCode(StrEnum):
     INPUT_SHAPE_INVALID = "input_shape_invalid"
     SELECTION_ID_STALE = "selection_id_stale"
@@ -188,6 +277,20 @@ class TransitionAccountPreflightRejectionCode(StrEnum):
     BEFORE_CHECKPOINT_NODE_COUNT_MISMATCH = "before_checkpoint_node_count_mismatch"
     SELECTION_CHECKPOINT_MISMATCH = "selection_checkpoint_mismatch"
     MEMBER_BRANCH_MISMATCH = "member_branch_mismatch"
+    OCCURRENCE_POPULATION_SHAPE_INVALID = "occurrence_population_shape_invalid"
+    OCCURRENCE_RECORD_IDENTITY_STALE = "occurrence_record_identity_stale"
+    OCCURRENCE_DUPLICATE_WITHIN_LANE = "occurrence_duplicate_within_lane"
+    OCCURRENCE_CROSS_LANE_OVERLAP = "occurrence_cross_lane_overlap"
+    OCCURRENCE_SUBJECT_SHORTFALL = "occurrence_subject_shortfall"
+    OCCURRENCE_SUBJECT_SURPLUS = "occurrence_subject_surplus"
+    OCCURRENCE_SUBJECT_BINDING_MISMATCH = "occurrence_subject_binding_mismatch"
+    OCCURRENCE_COVERAGE_MISMATCH = "occurrence_coverage_mismatch"
+    OCCURRENCE_PENDING_RESIDUAL_MISSING = "occurrence_pending_residual_missing"
+    OCCURRENCE_PENDING_RESIDUAL_SURPLUS = "occurrence_pending_residual_surplus"
+    OCCURRENCE_PENDING_RESIDUAL_DUPLICATE = "occurrence_pending_residual_duplicate"
+    OCCURRENCE_RESIDUAL_IDENTITY_STALE = "occurrence_residual_identity_stale"
+    OCCURRENCE_REJECTED_PRESENT = "occurrence_rejected_present"
+    OCCURRENCE_PENDING_PRESENT = "occurrence_pending_present"
     MIXED_ERA_INPUT = "mixed_era_input"
     ACCOUNT_VALUE_EMISSION_DISABLED = "account_value_emission_disabled"
 
@@ -300,6 +403,27 @@ class _MemberCapture:
     ordinal: int
     live_leaf: str
     branch_id: str
+    candidate_claim_id: str
+    candidate_id: str
+    resolver_binding_id: str
+    operation_id: str
+
+
+@dataclass(frozen=True, slots=True)
+class _OccurrenceCapture:
+    record: ClosedOperationSubjectRecord
+    subject_leaf: str
+
+
+@dataclass(frozen=True, slots=True)
+class _PopulationCapture:
+    accepted: tuple[_OccurrenceCapture, ...]
+    rejected: tuple[_OccurrenceCapture, ...]
+    pending: tuple[_OccurrenceCapture, ...]
+    rejected_items: tuple[RejectedItem[ClosedOperationSubjectRecord], ...]
+    pending_items: tuple[PendingItem[ClosedOperationSubjectRecord], ...]
+    pending_residual_mirrors: tuple[PromotionResidual, ...]
+    coverage: CoverageCertificate
 
 
 @dataclass(frozen=True, slots=True)
@@ -336,6 +460,7 @@ class _CoupledCapture:
     before_state: _SnapshotCapture
     after_state: _SnapshotCapture
     selection: TransitionSelectionCoordinates
+    population: _PopulationCapture
 
 
 def _capture_selection(selection: TransitionSelectionCoordinates) -> TransitionSelectionCoordinates:
@@ -496,6 +621,12 @@ def _capture_subject(subject: ExecutionSubjectDescriptor) -> _SubjectCapture:
             "execution subject members must be a non-empty exact tuple",
             carrier_path="execution_subject.members",
         )
+    if len(subject.members) > _MAX_ACCOUNT_LOCAL_SUBJECT_MEMBERS:
+        raise _CaptureRejected(
+            TransitionAccountPreflightRejectionCode.INPUT_SHAPE_INVALID,
+            "execution subject exceeds the account-local member resource bound",
+            carrier_path="execution_subject.members",
+        )
     if type(subject.kind) is not SubjectKind:
         raise _CaptureRejected(
             TransitionAccountPreflightRejectionCode.INPUT_SHAPE_INVALID,
@@ -581,6 +712,10 @@ def _capture_subject(subject: ExecutionSubjectDescriptor) -> _SubjectCapture:
                 ordinal=member.member_ordinal,
                 live_leaf=live_member_leaf,
                 branch_id=branch_id,
+                candidate_claim_id=owned_claim.candidate_claim_id,
+                candidate_id=owned_claim.candidate_id,
+                resolver_binding_id=resolver_binding_id,
+                operation_id=owned_member.operation_id,
             )
         )
     if ordinals != list(range(len(subject.members))):
@@ -722,6 +857,267 @@ def _capture_context(context: TransitionContextDescriptorV2) -> _ContextCapture:
     )
 
 
+def _capture_occurrence_record(
+    record: ClosedOperationSubjectRecord,
+    field_name: str,
+) -> _OccurrenceCapture:
+    if type(record) is not ClosedOperationSubjectRecord:
+        raise _CaptureRejected(
+            TransitionAccountPreflightRejectionCode.OCCURRENCE_POPULATION_SHAPE_INVALID,
+            "occurrence lane payload has the wrong exact carrier type",
+            carrier_path=field_name,
+        )
+    try:
+        owned = ClosedOperationSubjectRecord(
+            member_ordinal=record.member_ordinal,
+            member_leaf_hash=_canonical_required(
+                record.member_leaf_hash, f"{field_name}.member_leaf_hash"
+            ),
+            candidate_claim_id=_canonical_required(
+                record.candidate_claim_id, f"{field_name}.candidate_claim_id"
+            ),
+            candidate_id=_canonical_required(
+                record.candidate_id, f"{field_name}.candidate_id"
+            ),
+            op_id_trace=_canonical_required(
+                record.op_id_trace, f"{field_name}.op_id_trace"
+            ),
+            resolver_binding_id=_canonical_required(
+                record.resolver_binding_id, f"{field_name}.resolver_binding_id"
+            ),
+        )
+        live_leaf = record.recompute_leaf_hash()
+    except _CaptureRejected:
+        raise
+    except (TypeError, ValueError) as exc:
+        raise _CaptureRejected(
+            TransitionAccountPreflightRejectionCode.OCCURRENCE_POPULATION_SHAPE_INVALID,
+            "occurrence record violates its closed carrier grammar",
+            carrier_path=field_name,
+        ) from exc
+    if (
+        type(record.closed_operation_subject_leaf_hash) is not str
+        or record.closed_operation_subject_leaf_hash != live_leaf
+        or owned.closed_operation_subject_leaf_hash != live_leaf
+    ):
+        raise _CaptureRejected(
+            TransitionAccountPreflightRejectionCode.OCCURRENCE_RECORD_IDENTITY_STALE,
+            "occurrence record cached identity disagrees with its owned reconstruction",
+            carrier_path=f"{field_name}.closed_operation_subject_leaf_hash",
+            expected=owned.closed_operation_subject_leaf_hash,
+            actual=_bounded_diagnostic(record.closed_operation_subject_leaf_hash),
+        )
+    return _OccurrenceCapture(record=owned, subject_leaf=live_leaf)
+
+
+def _capture_population(population: AccountLocalSubjectPopulation) -> _PopulationCapture:
+    if type(population.dispositions) is not FilterResult:
+        raise _CaptureRejected(
+            TransitionAccountPreflightRejectionCode.OCCURRENCE_POPULATION_SHAPE_INVALID,
+            "occurrence dispositions must be exactly FilterResult",
+            carrier_path="occurrence_population.dispositions",
+        )
+    dispositions = population.dispositions
+    for name, value in (
+        ("accepted_items", dispositions.accepted_items),
+        ("rejected_items", dispositions.rejected_items),
+        ("pending_items", dispositions.pending_items),
+    ):
+        if type(value) is not tuple:
+            raise _CaptureRejected(
+                TransitionAccountPreflightRejectionCode.OCCURRENCE_POPULATION_SHAPE_INVALID,
+                "occurrence disposition lanes must be exact tuples",
+                carrier_path=f"occurrence_population.dispositions.{name}",
+            )
+    disposition_count = (
+        len(dispositions.accepted_items)
+        + len(dispositions.rejected_items)
+        + len(dispositions.pending_items)
+    )
+    if disposition_count > _MAX_ACCOUNT_LOCAL_SUBJECT_MEMBERS:
+        raise _CaptureRejected(
+            TransitionAccountPreflightRejectionCode.OCCURRENCE_POPULATION_SHAPE_INVALID,
+            "account-local subject dispositions exceed the resource bound",
+            carrier_path="occurrence_population.dispositions",
+        )
+
+    accepted = tuple(
+        _capture_occurrence_record(
+            record,
+            f"occurrence_population.dispositions.accepted_items[{index}]",
+        )
+        for index, record in enumerate(dispositions.accepted_items)
+    )
+
+    rejected_captures: list[_OccurrenceCapture] = []
+    owned_rejected: list[RejectedItem[ClosedOperationSubjectRecord]] = []
+    for index, rejected in enumerate(dispositions.rejected_items):
+        path = f"occurrence_population.dispositions.rejected_items[{index}]"
+        if type(rejected) is not RejectedItem:
+            raise _CaptureRejected(
+                TransitionAccountPreflightRejectionCode.OCCURRENCE_POPULATION_SHAPE_INVALID,
+                "rejected occurrence has the wrong exact wrapper type",
+                carrier_path=path,
+            )
+        try:
+            reason = _bounded_occurrence_text(
+                rejected.reason, f"{path}.reason", required=True
+            )
+            reason_code = _bounded_occurrence_text(
+                rejected.reason_code, f"{path}.reason_code", required=False
+            )
+            if type(rejected.blocking) is not bool:
+                raise TypeError(f"{path}.blocking must be exactly bool")
+        except (TypeError, ValueError) as exc:
+            raise _CaptureRejected(
+                TransitionAccountPreflightRejectionCode.OCCURRENCE_POPULATION_SHAPE_INVALID,
+                "rejected occurrence metadata violates its closed grammar",
+                carrier_path=path,
+            ) from exc
+        captured_record = _capture_occurrence_record(rejected.item, f"{path}.item")
+        rejected_captures.append(captured_record)
+        owned_rejected.append(
+            RejectedItem(
+                item=captured_record.record,
+                reason=reason,
+                reason_code=reason_code,
+                blocking=rejected.blocking,
+            )
+        )
+
+    pending_captures: list[_OccurrenceCapture] = []
+    owned_pending: list[PendingItem[ClosedOperationSubjectRecord]] = []
+    for index, pending in enumerate(dispositions.pending_items):
+        path = f"occurrence_population.dispositions.pending_items[{index}]"
+        if type(pending) is not PendingItem:
+            raise _CaptureRejected(
+                TransitionAccountPreflightRejectionCode.OCCURRENCE_POPULATION_SHAPE_INVALID,
+                "pending occurrence has the wrong exact wrapper type",
+                carrier_path=path,
+            )
+        try:
+            reason = _bounded_occurrence_text(
+                pending.reason, f"{path}.reason", required=True
+            )
+            reason_code = _bounded_occurrence_text(
+                pending.reason_code, f"{path}.reason_code", required=False
+            )
+            condition = _bounded_occurrence_text(
+                pending.condition, f"{path}.condition", required=True
+            )
+        except (TypeError, ValueError) as exc:
+            raise _CaptureRejected(
+                TransitionAccountPreflightRejectionCode.OCCURRENCE_POPULATION_SHAPE_INVALID,
+                "pending occurrence metadata violates its closed grammar",
+                carrier_path=path,
+            ) from exc
+        captured_record = _capture_occurrence_record(pending.item, f"{path}.item")
+        try:
+            owned_wrapper = PendingItem(
+                item=captured_record.record,
+                reason=reason,
+                reason_code=reason_code,
+                condition=condition,
+            )
+        except ValueError as exc:
+            raise _CaptureRejected(
+                TransitionAccountPreflightRejectionCode.OCCURRENCE_POPULATION_SHAPE_INVALID,
+                "pending occurrence condition is outside its closed vocabulary",
+                carrier_path=f"{path}.condition",
+            ) from exc
+        pending_captures.append(captured_record)
+        owned_pending.append(owned_wrapper)
+
+    if type(population.pending_residual_mirrors) is not tuple:
+        raise _CaptureRejected(
+            TransitionAccountPreflightRejectionCode.OCCURRENCE_POPULATION_SHAPE_INVALID,
+            "pending residual mirrors must be exactly tuple",
+            carrier_path="occurrence_population.pending_residual_mirrors",
+        )
+    if len(population.pending_residual_mirrors) > _MAX_ACCOUNT_LOCAL_PENDING_MIRRORS:
+        raise _CaptureRejected(
+            TransitionAccountPreflightRejectionCode.OCCURRENCE_POPULATION_SHAPE_INVALID,
+            "pending residual mirrors exceed the resource bound",
+            carrier_path="occurrence_population.pending_residual_mirrors",
+        )
+    owned_residuals: list[PromotionResidual] = []
+    for index, residual in enumerate(population.pending_residual_mirrors):
+        path = f"occurrence_population.pending_residual_mirrors[{index}]"
+        if type(residual) is not PromotionResidual:
+            raise _CaptureRejected(
+                TransitionAccountPreflightRejectionCode.OCCURRENCE_POPULATION_SHAPE_INVALID,
+                "occurrence residual has the wrong exact carrier type",
+                carrier_path=path,
+            )
+        try:
+            code = _canonical_required(residual.code, f"{path}.code")
+            if type(residual.blocking) is not bool or type(residual.open) is not bool:
+                raise TypeError("residual flags must be exactly bool")
+            subject_id = _canonical_optional(residual.subject_id, f"{path}.subject_id")
+            detail_hash = _canonical_optional(residual.detail_hash, f"{path}.detail_hash")
+            owned_residual = PromotionResidual(
+                code=code,
+                blocking=residual.blocking,
+                open=residual.open,
+                subject_id=subject_id,
+                detail_hash=detail_hash,
+            )
+            live_id = residual.recompute_id()
+        except (TypeError, ValueError) as exc:
+            raise _CaptureRejected(
+                TransitionAccountPreflightRejectionCode.OCCURRENCE_POPULATION_SHAPE_INVALID,
+                "occurrence residual violates its closed carrier grammar",
+                carrier_path=path,
+            ) from exc
+        if type(residual.residual_id) is not str or residual.residual_id != live_id:
+            raise _CaptureRejected(
+                TransitionAccountPreflightRejectionCode.OCCURRENCE_RESIDUAL_IDENTITY_STALE,
+                "occurrence residual cached identity disagrees with its live identity",
+                carrier_path=f"{path}.residual_id",
+                expected=owned_residual.residual_id,
+                actual=_bounded_diagnostic(residual.residual_id),
+            )
+        owned_residuals.append(owned_residual)
+
+    if type(population.coverage) is not CoverageCertificate:
+        raise _CaptureRejected(
+            TransitionAccountPreflightRejectionCode.OCCURRENCE_POPULATION_SHAPE_INVALID,
+            "occurrence coverage has the wrong exact carrier type",
+            carrier_path="occurrence_population.coverage",
+        )
+    coverage = population.coverage
+    try:
+        for field_name in ("total", "owned", "benign", "residual", "violation"):
+            if type(getattr(coverage, field_name)) is not int:
+                raise TypeError(f"coverage.{field_name} must be exactly int")
+        if type(coverage.totality_claimed) is not bool:
+            raise TypeError("coverage.totality_claimed must be exactly bool")
+        owned_coverage = CoverageCertificate(
+            unit=_canonical_required(coverage.unit, "occurrence_population.coverage.unit"),
+            total=coverage.total,
+            owned=coverage.owned,
+            benign=coverage.benign,
+            residual=coverage.residual,
+            violation=coverage.violation,
+            totality_claimed=coverage.totality_claimed,
+        )
+    except (TypeError, ValueError) as exc:
+        raise _CaptureRejected(
+            TransitionAccountPreflightRejectionCode.OCCURRENCE_POPULATION_SHAPE_INVALID,
+            "occurrence coverage violates its closed carrier grammar",
+            carrier_path="occurrence_population.coverage",
+        ) from exc
+    return _PopulationCapture(
+        accepted=accepted,
+        rejected=tuple(rejected_captures),
+        pending=tuple(pending_captures),
+        rejected_items=tuple(owned_rejected),
+        pending_items=tuple(owned_pending),
+        pending_residual_mirrors=tuple(owned_residuals),
+        coverage=owned_coverage,
+    )
+
+
 def _capture_all_inputs(
     *,
     execution_subject: ExecutionSubjectDescriptor,
@@ -729,6 +1125,7 @@ def _capture_all_inputs(
     before_state: ImmutableIRStateSnapshot,
     after_state: ImmutableIRStateSnapshot,
     selection: TransitionSelectionCoordinates,
+    occurrence_population: AccountLocalSubjectPopulation,
 ) -> _CoupledCapture:
     return _CoupledCapture(
         subject=_capture_subject(execution_subject),
@@ -736,6 +1133,7 @@ def _capture_all_inputs(
         before_state=_capture_snapshot(before_state, "before_state"),
         after_state=_capture_snapshot(after_state, "after_state"),
         selection=_capture_selection(selection),
+        population=_capture_population(occurrence_population),
     )
 
 
@@ -746,6 +1144,7 @@ def preflight_transition_account_inputs(
     before_state: ImmutableIRStateSnapshot,
     after_state: ImmutableIRStateSnapshot,
     selection: TransitionSelectionCoordinates,
+    occurrence_population: AccountLocalSubjectPopulation,
 ) -> TransitionAccountPreflightResult:
     """Preflight exact partial joins without emitting an account value.
 
@@ -763,6 +1162,11 @@ def preflight_transition_account_inputs(
         (before_state, ImmutableIRStateSnapshot, "before_state"),
         (after_state, ImmutableIRStateSnapshot, "after_state"),
         (selection, TransitionSelectionCoordinates, "selection"),
+        (
+            occurrence_population,
+            AccountLocalSubjectPopulation,
+            "occurrence_population",
+        ),
     )
     for value, expected_type, carrier_path in exact_types:
         if type(value) is not expected_type:
@@ -779,6 +1183,7 @@ def preflight_transition_account_inputs(
     assert type(before_state) is ImmutableIRStateSnapshot
     assert type(after_state) is ImmutableIRStateSnapshot
     assert type(selection) is TransitionSelectionCoordinates
+    assert type(occurrence_population) is AccountLocalSubjectPopulation
 
     boundary = transition_context._capture_boundary
     if type(boundary) is not StableCaptureBoundary:
@@ -796,6 +1201,7 @@ def preflight_transition_account_inputs(
                 before_state=before_state,
                 after_state=after_state,
                 selection=selection,
+                occurrence_population=occurrence_population,
             )
             captured = _capture_all_inputs(
                 execution_subject=execution_subject,
@@ -803,6 +1209,7 @@ def preflight_transition_account_inputs(
                 before_state=before_state,
                 after_state=after_state,
                 selection=selection,
+                occurrence_population=occurrence_population,
             )
         except _CaptureRejected as rejection:
             return rejection.to_result()
@@ -886,6 +1293,149 @@ def preflight_transition_account_inputs(
                     expected=checkpoint.branch_id,
                     actual=member.branch_id,
                 )
+
+        population = captured.population
+        lanes = (
+            ("accepted_items", population.accepted),
+            ("rejected_items", population.rejected),
+            ("pending_items", population.pending),
+        )
+        lane_keys: dict[str, tuple[str, ...]] = {}
+        for lane_name, occurrences in lanes:
+            keys = tuple(item.record.member_leaf_hash for item in occurrences)
+            lane_keys[lane_name] = keys
+            if len(keys) != len(set(keys)):
+                return _rejected(
+                    TransitionAccountPreflightRejectionCode.OCCURRENCE_DUPLICATE_WITHIN_LANE,
+                    "one execution-subject member occurs more than once in a disposition lane",
+                    carrier_path=f"occurrence_population.dispositions.{lane_name}",
+                )
+        for left_name, right_name in (
+            ("accepted_items", "rejected_items"),
+            ("accepted_items", "pending_items"),
+            ("rejected_items", "pending_items"),
+        ):
+            overlap = set(lane_keys[left_name]) & set(lane_keys[right_name])
+            if overlap:
+                return _rejected(
+                    TransitionAccountPreflightRejectionCode.OCCURRENCE_CROSS_LANE_OVERLAP,
+                    "one execution-subject member occurs in multiple disposition lanes",
+                    carrier_path="occurrence_population.dispositions",
+                )
+
+        subject_by_leaf = {member.live_leaf: member for member in captured.subject.members}
+        population_by_leaf = {
+            occurrence.record.member_leaf_hash: occurrence
+            for _, occurrences in lanes
+            for occurrence in occurrences
+        }
+        subject_keys = set(subject_by_leaf)
+        population_keys = set(population_by_leaf)
+        if subject_keys - population_keys:
+            return _rejected(
+                TransitionAccountPreflightRejectionCode.OCCURRENCE_SUBJECT_SHORTFALL,
+                "the occurrence population does not account for every execution-subject member",
+                carrier_path="occurrence_population.dispositions",
+            )
+        if population_keys - subject_keys:
+            return _rejected(
+                TransitionAccountPreflightRejectionCode.OCCURRENCE_SUBJECT_SURPLUS,
+                "the occurrence population contains a member outside the execution subject",
+                carrier_path="occurrence_population.dispositions",
+            )
+
+        for member_leaf, occurrence in population_by_leaf.items():
+            member = subject_by_leaf[member_leaf]
+            record = occurrence.record
+            bindings = (
+                ("member_ordinal", record.member_ordinal, member.ordinal),
+                (
+                    "candidate_claim_id",
+                    record.candidate_claim_id,
+                    member.candidate_claim_id,
+                ),
+                ("candidate_id", record.candidate_id, member.candidate_id),
+                (
+                    "resolver_binding_id",
+                    record.resolver_binding_id,
+                    member.resolver_binding_id,
+                ),
+                ("op_id_trace", record.op_id_trace, member.operation_id),
+            )
+            for field_name, actual, expected in bindings:
+                if actual != expected:
+                    return _rejected(
+                        TransitionAccountPreflightRejectionCode.OCCURRENCE_SUBJECT_BINDING_MISMATCH,
+                        "occurrence record disagrees with its execution-subject member",
+                        carrier_path=f"occurrence_population.{field_name}",
+                        expected=str(expected),
+                        actual=str(actual),
+                    )
+
+        expected_coverage = CoverageCertificate(
+            unit=_ACCOUNT_LOCAL_SUBJECT_COVERAGE_UNIT,
+            total=len(captured.subject.members),
+            owned=len(population.accepted),
+            benign=0,
+            residual=len(population.pending),
+            violation=len(population.rejected),
+            totality_claimed=True,
+        )
+        if population.coverage != expected_coverage:
+            return _rejected(
+                TransitionAccountPreflightRejectionCode.OCCURRENCE_COVERAGE_MISMATCH,
+                "occurrence coverage does not exactly describe the disposition partition",
+                carrier_path="occurrence_population.coverage",
+            )
+
+        expected_pending_residuals = tuple(
+            PromotionResidual(
+                code=_TRANSITION_OCCURRENCE_PENDING_CODE,
+                blocking=True,
+                open=True,
+                subject_id=pending.item.member_leaf_hash,
+                detail_hash=transition_occurrence_pending_detail_hash(pending),
+            )
+            for pending in population.pending_items
+        )
+        actual_residual_ids = tuple(
+            item.residual_id for item in population.pending_residual_mirrors
+        )
+        expected_residual_ids = tuple(
+            item.residual_id for item in expected_pending_residuals
+        )
+        actual_counts = Counter(actual_residual_ids)
+        expected_counts = Counter(expected_residual_ids)
+        if any(count > 1 for count in actual_counts.values()):
+            return _rejected(
+                TransitionAccountPreflightRejectionCode.OCCURRENCE_PENDING_RESIDUAL_DUPLICATE,
+                "one pending residual mirror occurs more than once",
+                carrier_path="occurrence_population.pending_residual_mirrors",
+            )
+        if expected_counts - actual_counts:
+            return _rejected(
+                TransitionAccountPreflightRejectionCode.OCCURRENCE_PENDING_RESIDUAL_MISSING,
+                "a pending occurrence has no exact open blocking residual mirror",
+                carrier_path="occurrence_population.pending_residual_mirrors",
+            )
+        if actual_counts - expected_counts:
+            return _rejected(
+                TransitionAccountPreflightRejectionCode.OCCURRENCE_PENDING_RESIDUAL_SURPLUS,
+                "the population carries a mirror not owned by a pending occurrence",
+                carrier_path="occurrence_population.pending_residual_mirrors",
+            )
+        if population.rejected:
+            return _rejected(
+                TransitionAccountPreflightRejectionCode.OCCURRENCE_REJECTED_PRESENT,
+                "the fully accounted occurrence population contains rejected members",
+                carrier_path="occurrence_population.dispositions.rejected_items",
+            )
+        if population.pending:
+            return _rejected(
+                TransitionAccountPreflightRejectionCode.OCCURRENCE_PENDING_PRESENT,
+                "the fully accounted occurrence population contains temporally pending members",
+                carrier_path="occurrence_population.dispositions.pending_items",
+            )
         return _rejected(
             TransitionAccountPreflightRejectionCode.ACCOUNT_VALUE_EMISSION_DISABLED,
             "account value emission remains disabled until every account-local invariant converges",
@@ -902,9 +1452,11 @@ def preflight_transition_account_inputs(
 
 
 __all__ = [
+    "AccountLocalSubjectPopulation",
     "TransitionSelectionCoordinates",
     "TransitionAccountPreflightRejectionCode",
     "TransitionAccountPreflightRejection",
     "TransitionAccountPreflightResult",
+    "transition_occurrence_pending_detail_hash",
     "preflight_transition_account_inputs",
 ]

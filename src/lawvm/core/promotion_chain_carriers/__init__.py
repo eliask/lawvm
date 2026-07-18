@@ -58,8 +58,10 @@ from .transition_account_validation import (
     TransitionAccountPreflightRejection,
     TransitionAccountPreflightRejectionCode,
     TransitionAccountPreflightResult,
+    AccountLocalSubjectPopulation,
     TransitionSelectionCoordinates,
     preflight_transition_account_inputs,
+    transition_occurrence_pending_detail_hash,
 )
 from .permit import (
     LEGACY_EXECUTION_PERMIT_SCHEMA,
@@ -123,10 +125,12 @@ __all__ = [
     "SourceWitnessRecord",
     "SourceWitnessSet",
     "TransitionSelectionCoordinates",
+    "AccountLocalSubjectPopulation",
     "TransitionAccountPreflightRejectionCode",
     "TransitionAccountPreflightRejection",
     "TransitionAccountPreflightResult",
     "preflight_transition_account_inputs",
+    "transition_occurrence_pending_detail_hash",
     "CandidateRecord",
     "CandidateSet",
     "PinnedCheckpoint",

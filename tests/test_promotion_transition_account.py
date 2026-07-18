@@ -23,7 +23,7 @@ from lawvm.core.promotion_chain_carriers import (
     transition_account_validation as transition_account_validation_module,
 )
 from lawvm.core.canonical_intent import ExecutionContract, OccupancyPolicy
-from lawvm.core.filter_result import RejectedItem
+from lawvm.core.filter_result import FilterResult, PendingItem, RejectedItem
 from lawvm.core.mutation_boundary_proof import MutationBoundaryProof
 from lawvm.core.observed_write_audit import ObservedWriteAudit
 from lawvm.core.occupancy import (
@@ -73,8 +73,10 @@ from lawvm.core.promotion_chain_carriers.state_snapshot import (
 from lawvm.core.promotion_chain_carriers.transition_account_validation import (
     TransitionAccountPreflightRejection,
     TransitionAccountPreflightRejectionCode,
+    AccountLocalSubjectPopulation,
     TransitionSelectionCoordinates,
     preflight_transition_account_inputs,
+    transition_occurrence_pending_detail_hash,
 )
 from lawvm.core.provenance_graph import ArtifactRef
 from lawvm.core.promotion_chain_carriers.types import (
@@ -251,6 +253,40 @@ def _closed_operation_subject_record(member: ExecutionSubjectMember, claim: Cand
         candidate_id=claim.candidate_id,
         op_id_trace="op:fi:1",
         resolver_binding_id=_RESOLVER_BINDING_ID,
+    )
+
+
+def _occurrence_population(
+    subject: ExecutionSubjectDescriptor,
+    *,
+    accepted: tuple[ClosedOperationSubjectRecord, ...] | None = None,
+    rejected: tuple[RejectedItem[ClosedOperationSubjectRecord], ...] = (),
+    pending: tuple[PendingItem[ClosedOperationSubjectRecord], ...] = (),
+    residuals: tuple[PromotionResidual, ...] = (),
+    coverage: CoverageCertificate | None = None,
+) -> AccountLocalSubjectPopulation:
+    if accepted is None:
+        accepted = tuple(
+            _closed_operation_subject_record(member, member.candidate_claim)
+            for member in subject.members
+        )
+    return AccountLocalSubjectPopulation(
+        dispositions=FilterResult(
+            accepted_items=accepted,
+            rejected_items=rejected,
+            pending_items=pending,
+        ),
+        pending_residual_mirrors=residuals,
+        coverage=coverage
+        or CoverageCertificate(
+            unit="account_local_execution_subject_members",
+            total=len(subject.members),
+            owned=len(accepted),
+            benign=0,
+            residual=len(pending),
+            violation=len(rejected),
+            totality_claimed=True,
+        ),
     )
 
 
@@ -722,6 +758,7 @@ def test_accepted_account_item_leaf_hash_deterministic_and_tamper_evident() -> N
 def _occupancy_proof_record(**overrides) -> OccupancyProofRecord:
     defaults: dict = dict(
         member_ordinal=0,
+        subject_leaf_hash=_MEMBER_LEAF,
         slot_identity=SlotIdentity(parent_path=(), kind="section", label="1"),
         observed_before=SlotState(
             identity=SlotIdentity(parent_path=(), kind="section", label="1"),
@@ -759,6 +796,20 @@ def test_occupancy_proof_record_leaf_hash_deterministic_and_tamper_evident() -> 
         reason_code="occupancy_unresolved",
     )
     assert no_transition.occupancy_proof_leaf_hash != a.occupancy_proof_leaf_hash
+
+    other_subject = _occupancy_proof_record(subject_leaf_hash=_hash("other-subject"))
+    assert other_subject.occupancy_proof_leaf_hash != a.occupancy_proof_leaf_hash
+    object.__setattr__(a, "subject_leaf_hash", _hash("post-construction-tamper"))
+    assert a.recompute_leaf_hash() != a.occupancy_proof_leaf_hash
+
+
+def test_occupancy_proof_record_rejects_string_coercible_subject_hash() -> None:
+    class HashLike:
+        def __str__(self) -> str:
+            return _MEMBER_LEAF
+
+    with pytest.raises(TypeError, match="subject_leaf_hash must be exactly"):
+        _occupancy_proof_record(subject_leaf_hash=HashLike())
 
 
 def _authorized_noop(**overrides) -> AuthorizedNoOpDisposition:
@@ -1556,6 +1607,8 @@ def _preflight(
     after_state: ImmutableIRStateSnapshot | None = None,
     context: object | None = None,
     selection: object | None = None,
+    execution_subject: ExecutionSubjectDescriptor | None = None,
+    occurrence_population: object | None = None,
 ):
     before = before_state or _state(attrs={"marker": "before"})
     resolved_context = context or _preflight_context(before)
@@ -1564,12 +1617,19 @@ def _preflight(
         if selection is not None
         else _preflight_selection(resolved_context)  # ty: ignore[invalid-argument-type]
     )
+    subject = execution_subject or _subject()
+    population = (
+        occurrence_population
+        if occurrence_population is not None
+        else _occurrence_population(subject)
+    )
     return preflight_transition_account_inputs(
-        execution_subject=_subject(),
+        execution_subject=subject,
         transition_context=resolved_context,  # ty: ignore[invalid-argument-type]
         before_state=before,
         after_state=after_state or before,
         selection=resolved_selection,  # ty: ignore[invalid-argument-type]
+        occurrence_population=population,  # ty: ignore[invalid-argument-type]
     )
 
 
@@ -1583,6 +1643,301 @@ def test_v2_preflight_clean_input_still_emits_only_disabled_rejection() -> None:
     assert not hasattr(result, "account")
     assert not hasattr(result, "account_root")
     assert not hasattr(result, "is_valid")
+
+
+def test_v2_preflight_rejects_duplicate_occurrence_within_one_lane() -> None:
+    subject = _subject()
+    record = _closed_operation_subject_record(subject.members[0], subject.members[0].candidate_claim)
+    population = _occurrence_population(subject, accepted=(record, record))
+    result = _preflight(execution_subject=subject, occurrence_population=population)
+    assert result.rejection.code is (
+        TransitionAccountPreflightRejectionCode.OCCURRENCE_DUPLICATE_WITHIN_LANE
+    )
+
+
+def test_v2_preflight_rejects_occurrence_cross_lane_overlap() -> None:
+    subject = _subject()
+    record = _closed_operation_subject_record(subject.members[0], subject.members[0].candidate_claim)
+    rejected = RejectedItem(item=record, reason="blocked", reason_code="test.blocked")
+    population = _occurrence_population(
+        subject,
+        accepted=(record,),
+        rejected=(rejected,),
+    )
+    result = _preflight(execution_subject=subject, occurrence_population=population)
+    assert result.rejection.code is (
+        TransitionAccountPreflightRejectionCode.OCCURRENCE_CROSS_LANE_OVERLAP
+    )
+
+
+def test_v2_preflight_rejects_occurrence_subject_shortfall() -> None:
+    subject = _subject()
+    population = _occurrence_population(subject, accepted=())
+    result = _preflight(execution_subject=subject, occurrence_population=population)
+    assert result.rejection.code is (
+        TransitionAccountPreflightRejectionCode.OCCURRENCE_SUBJECT_SHORTFALL
+    )
+
+
+def test_v2_preflight_rejects_occurrence_subject_surplus() -> None:
+    subject = _subject()
+    member = subject.members[0]
+    extra = _member(1)
+    population = _occurrence_population(
+        subject,
+        accepted=(
+            _closed_operation_subject_record(member, member.candidate_claim),
+            _closed_operation_subject_record(extra, extra.candidate_claim),
+        ),
+    )
+    result = _preflight(execution_subject=subject, occurrence_population=population)
+    assert result.rejection.code is (
+        TransitionAccountPreflightRejectionCode.OCCURRENCE_SUBJECT_SURPLUS
+    )
+
+
+def test_v2_preflight_rejects_occurrence_member_binding_mismatch() -> None:
+    subject = _subject()
+    member = subject.members[0]
+    record = ClosedOperationSubjectRecord(
+        member_ordinal=member.member_ordinal,
+        member_leaf_hash=member.member_leaf_hash,
+        candidate_claim_id=member.candidate_claim.candidate_claim_id,
+        candidate_id="different-candidate",
+        op_id_trace=member.operation_id,
+        resolver_binding_id=member.resolver_binding_id,
+    )
+    population = _occurrence_population(subject, accepted=(record,))
+    result = _preflight(execution_subject=subject, occurrence_population=population)
+    assert result.rejection.code is (
+        TransitionAccountPreflightRejectionCode.OCCURRENCE_SUBJECT_BINDING_MISMATCH
+    )
+    assert result.rejection.carrier_path == "occurrence_population.candidate_id"
+
+
+def test_v2_preflight_rejects_occurrence_coverage_mismatch() -> None:
+    subject = _subject()
+    population = _occurrence_population(
+        subject,
+        coverage=CoverageCertificate(
+            unit="account_local_execution_subject_members",
+            total=1,
+            owned=0,
+            residual=1,
+        ),
+    )
+    result = _preflight(execution_subject=subject, occurrence_population=population)
+    assert result.rejection.code is (
+        TransitionAccountPreflightRejectionCode.OCCURRENCE_COVERAGE_MISMATCH
+    )
+
+
+def test_v2_preflight_rejects_integer_subclass_in_occurrence_coverage() -> None:
+    class IntSubclass(int):
+        pass
+
+    subject = _subject()
+    population = _occurrence_population(subject)
+    object.__setattr__(population.coverage, "total", IntSubclass(1))
+    result = _preflight(execution_subject=subject, occurrence_population=population)
+    assert result.rejection.code is (
+        TransitionAccountPreflightRejectionCode.OCCURRENCE_POPULATION_SHAPE_INVALID
+    )
+
+
+def test_v2_preflight_rejects_population_over_resource_bound_before_copying() -> None:
+    subject = _subject()
+    record = _closed_operation_subject_record(subject.members[0], subject.members[0].candidate_claim)
+    population = _occurrence_population(subject, accepted=(record,) * 100_001)
+    result = _preflight(execution_subject=subject, occurrence_population=population)
+    assert result.rejection.code is (
+        TransitionAccountPreflightRejectionCode.OCCURRENCE_POPULATION_SHAPE_INVALID
+    )
+
+
+def test_v2_preflight_rejects_oversized_occurrence_reason_as_typed_shape_error() -> None:
+    subject = _subject()
+    member = subject.members[0]
+    record = _closed_operation_subject_record(member, member.candidate_claim)
+    population = _occurrence_population(
+        subject,
+        accepted=(),
+        rejected=(RejectedItem(item=record, reason="x" * 401),),
+    )
+    result = _preflight(execution_subject=subject, occurrence_population=population)
+    assert result.rejection.code is (
+        TransitionAccountPreflightRejectionCode.OCCURRENCE_POPULATION_SHAPE_INVALID
+    )
+
+
+def _pending_occurrence_population(
+    subject: ExecutionSubjectDescriptor,
+    *,
+    include_residual: bool,
+) -> AccountLocalSubjectPopulation:
+    member = subject.members[0]
+    record = _closed_operation_subject_record(member, member.candidate_claim)
+    pending = PendingItem(
+        item=record,
+        reason="await commencement instrument",
+        reason_code="test.await_commencement",
+        condition="later_instrument",
+    )
+    residuals = ()
+    if include_residual:
+        residuals = (
+            PromotionResidual(
+                code="transition_occurrence_pending",
+                blocking=True,
+                open=True,
+                subject_id=record.member_leaf_hash,
+                detail_hash=transition_occurrence_pending_detail_hash(pending),
+            ),
+        )
+    return _occurrence_population(
+        subject,
+        accepted=(),
+        pending=(pending,),
+        residuals=residuals,
+    )
+
+
+def test_v2_preflight_rejects_pending_occurrence_without_residual_mirror() -> None:
+    subject = _subject()
+    result = _preflight(
+        execution_subject=subject,
+        occurrence_population=_pending_occurrence_population(subject, include_residual=False),
+    )
+    assert result.rejection.code is (
+        TransitionAccountPreflightRejectionCode.OCCURRENCE_PENDING_RESIDUAL_MISSING
+    )
+
+
+def test_v2_preflight_accounts_pending_occurrence_before_blocking_it() -> None:
+    subject = _subject()
+    result = _preflight(
+        execution_subject=subject,
+        occurrence_population=_pending_occurrence_population(subject, include_residual=True),
+    )
+    assert result.rejection.code is (
+        TransitionAccountPreflightRejectionCode.OCCURRENCE_PENDING_PRESENT
+    )
+
+
+def test_v2_preflight_pending_mirror_equality_is_order_independent() -> None:
+    subject = ExecutionSubjectDescriptor(
+        kind=SubjectKind.ATOMIC_GROUP,
+        members=(_member(0), _member(1)),
+        atomic_group_id="test:atomic:1",
+    )
+    pending_items = tuple(
+        PendingItem(
+            item=_closed_operation_subject_record(member, member.candidate_claim),
+            reason="await instrument",
+            reason_code="test.await",
+            condition="later_instrument",
+        )
+        for member in subject.members
+    )
+    mirrors = tuple(
+        PromotionResidual(
+            code="transition_occurrence_pending",
+            blocking=True,
+            subject_id=pending.item.member_leaf_hash,
+            detail_hash=transition_occurrence_pending_detail_hash(pending),
+        )
+        for pending in pending_items
+    )
+    population = _occurrence_population(
+        subject,
+        accepted=(),
+        pending=pending_items,
+        residuals=tuple(reversed(mirrors)),
+    )
+    result = _preflight(execution_subject=subject, occurrence_population=population)
+    assert result.rejection.code is (
+        TransitionAccountPreflightRejectionCode.OCCURRENCE_PENDING_PRESENT
+    )
+
+
+def test_v2_preflight_rejects_duplicate_pending_residual_mirror() -> None:
+    subject = _subject()
+    population = _pending_occurrence_population(subject, include_residual=True)
+    mirror = population.pending_residual_mirrors[0]
+    population = AccountLocalSubjectPopulation(
+        dispositions=population.dispositions,
+        pending_residual_mirrors=(mirror, mirror),
+        coverage=population.coverage,
+    )
+    result = _preflight(execution_subject=subject, occurrence_population=population)
+    assert result.rejection.code is (
+        TransitionAccountPreflightRejectionCode.OCCURRENCE_PENDING_RESIDUAL_DUPLICATE
+    )
+
+
+def test_v2_preflight_rejects_wrong_pending_occurrence_residual_as_missing() -> None:
+    subject = _subject()
+    population = _pending_occurrence_population(subject, include_residual=True)
+    stale = PromotionResidual(
+        code="transition_occurrence_pending",
+        blocking=True,
+        open=True,
+        subject_id=population.pending_residual_mirrors[0].subject_id,
+        detail_hash=_hash("wrong-pending-detail"),
+    )
+    population = AccountLocalSubjectPopulation(
+        dispositions=population.dispositions,
+        pending_residual_mirrors=(stale,),
+        coverage=population.coverage,
+    )
+    result = _preflight(execution_subject=subject, occurrence_population=population)
+    assert result.rejection.code is (
+        TransitionAccountPreflightRejectionCode.OCCURRENCE_PENDING_RESIDUAL_MISSING
+    )
+
+
+def test_v2_preflight_rejects_surplus_occurrence_residual() -> None:
+    subject = _subject()
+    population = _occurrence_population(
+        subject,
+        residuals=(
+            PromotionResidual(
+                code="unowned-residual",
+                blocking=True,
+                subject_id="not-a-pending-occurrence",
+            ),
+        ),
+    )
+    result = _preflight(execution_subject=subject, occurrence_population=population)
+    assert result.rejection.code is (
+        TransitionAccountPreflightRejectionCode.OCCURRENCE_PENDING_RESIDUAL_SURPLUS
+    )
+
+
+def test_v2_preflight_accounts_rejected_occurrence_before_blocking_it() -> None:
+    subject = _subject()
+    member = subject.members[0]
+    record = _closed_operation_subject_record(member, member.candidate_claim)
+    population = _occurrence_population(
+        subject,
+        accepted=(),
+        rejected=(RejectedItem(item=record, reason="invalid target", reason_code="test.target"),),
+    )
+    result = _preflight(execution_subject=subject, occurrence_population=population)
+    assert result.rejection.code is (
+        TransitionAccountPreflightRejectionCode.OCCURRENCE_REJECTED_PRESENT
+    )
+
+
+def test_v2_preflight_rejects_stale_occurrence_record_identity() -> None:
+    subject = _subject()
+    population = _occurrence_population(subject)
+    record = population.dispositions.accepted_items[0]
+    object.__setattr__(record, "closed_operation_subject_leaf_hash", _hash("stale-record"))
+    result = _preflight(execution_subject=subject, occurrence_population=population)
+    assert result.rejection.code is (
+        TransitionAccountPreflightRejectionCode.OCCURRENCE_RECORD_IDENTITY_STALE
+    )
 
 
 def test_v2_preflight_rejects_legacy_context_before_any_state_join() -> None:
@@ -1691,6 +2046,7 @@ def test_v2_preflight_rejects_stale_member_leaf_identity() -> None:
         before_state=before,
         after_state=before,
         selection=_preflight_selection(context),
+        occurrence_population=_occurrence_population(_subject()),
     )
     assert result.rejection.code is (
         TransitionAccountPreflightRejectionCode.SUBJECT_MEMBER_IDENTITY_STALE
@@ -1708,6 +2064,7 @@ def test_v2_preflight_rejects_stale_subject_member_root() -> None:
         before_state=before,
         after_state=before,
         selection=_preflight_selection(context),
+        occurrence_population=_occurrence_population(_subject()),
     )
     assert result.rejection.code is (
         TransitionAccountPreflightRejectionCode.SUBJECT_MEMBER_ROOT_STALE
@@ -1729,6 +2086,7 @@ def test_v2_preflight_rejects_stale_nested_candidate_claim_identity() -> None:
         before_state=before,
         after_state=before,
         selection=_preflight_selection(context),
+        occurrence_population=_occurrence_population(_subject()),
     )
     assert result.rejection.code is (
         TransitionAccountPreflightRejectionCode.SUBJECT_MEMBER_IDENTITY_STALE
@@ -1746,6 +2104,7 @@ def test_v2_preflight_rejects_forged_single_subject_shape_before_outer_root() ->
         before_state=before,
         after_state=before,
         selection=_preflight_selection(context),
+        occurrence_population=_occurrence_population(_subject()),
     )
     assert result.rejection.code is TransitionAccountPreflightRejectionCode.INPUT_SHAPE_INVALID
 
@@ -1864,6 +2223,7 @@ def test_v2_preflight_rejects_stale_claim_target_region_commitment() -> None:
         before_state=before,
         after_state=before,
         selection=_preflight_selection(context),
+        occurrence_population=_occurrence_population(_subject()),
     )
     assert result.rejection.code is (
         TransitionAccountPreflightRejectionCode.SUBJECT_MEMBER_IDENTITY_STALE
@@ -1887,6 +2247,7 @@ def test_v2_preflight_reconstructs_member_and_rejects_invalid_resolver_text() ->
         before_state=before,
         after_state=before,
         selection=_preflight_selection(context),
+        occurrence_population=_occurrence_population(_subject()),
     )
     assert result.rejection.code is TransitionAccountPreflightRejectionCode.INPUT_SHAPE_INVALID
 
@@ -1915,6 +2276,43 @@ def test_v2_preflight_maps_shared_boundary_generation_change_to_mixed_era(
         capture_and_bump,
     )
     result = _preflight(before_state=before, context=context, selection=selection)
+    assert result.rejection.code is TransitionAccountPreflightRejectionCode.MIXED_ERA_INPUT
+
+
+def test_v2_preflight_detects_population_change_between_complete_captures(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    subject = _subject()
+    member = subject.members[0]
+    population = _occurrence_population(subject)
+    replacement = ClosedOperationSubjectRecord(
+        member_ordinal=member.member_ordinal,
+        member_leaf_hash=member.member_leaf_hash,
+        candidate_claim_id=member.candidate_claim.candidate_claim_id,
+        candidate_id="changed-between-captures",
+        op_id_trace=member.operation_id,
+        resolver_binding_id=member.resolver_binding_id,
+    )
+    original_capture = transition_account_validation_module._capture_population
+    calls = 0
+
+    def capture_then_change(value):
+        nonlocal calls
+        captured = original_capture(value)
+        calls += 1
+        if calls == 1:
+            object.__setattr__(value.dispositions, "accepted_items", (replacement,))
+        return captured
+
+    monkeypatch.setattr(
+        transition_account_validation_module,
+        "_capture_population",
+        capture_then_change,
+    )
+    result = _preflight(
+        execution_subject=subject,
+        occurrence_population=population,
+    )
     assert result.rejection.code is TransitionAccountPreflightRejectionCode.MIXED_ERA_INPUT
 
 

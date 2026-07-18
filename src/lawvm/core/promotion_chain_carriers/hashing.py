@@ -64,6 +64,9 @@ _DOMAIN_POLICY_PROFILE_BINDING_V2 = "promotion_policy_profile_binding.v2"
 _DOMAIN_SEMANTIC_REGISTRY_MEMBER = "promotion_semantic_registry_member.v1"
 _DOMAIN_SEMANTIC_REGISTRY_SNAPSHOT = "promotion_semantic_registry_snapshot.v1"
 _DOMAIN_TRANSITION_SELECTION_COORDINATES = "promotion_transition_selection_coordinates.v1"
+_DOMAIN_TRANSITION_OCCURRENCE_PENDING_DETAIL = (
+    "promotion_transition_occurrence_pending_detail.v1"
+)
 _DOMAIN_EXECUTION_SUBJECT_MEMBER = "promotion_execution_subject_member"
 _DOMAIN_EXECUTION_SUBJECT = "promotion_execution_subject"
 # The subject builder recomputes these two commitments FROM the closed executable
