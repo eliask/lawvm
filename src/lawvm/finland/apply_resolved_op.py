@@ -81,6 +81,13 @@ from lawvm.finland.promotion_apply_occurrence import (
     FiPromotionApplyTerminalStatus,
     capture_fi_migration_event,
 )
+# Public companion accounting seam for callers that already depend on this
+# apply boundary.  The explicit same-name alias is a deliberate re-export; the
+# finalizer remains implemented in its FI-local module and has no mutation
+# authority.
+from lawvm.finland.promotion_apply_batch import (
+    finalize_fi_promotion_apply_batch as finalize_fi_promotion_apply_batch,
+)
 from lawvm.finland.replay_notices import replay_print as _replay_print
 from lawvm.finland.standalone_targets import StandaloneSectionTarget
 from lawvm.finland.statute import ReplayState, StatuteContext

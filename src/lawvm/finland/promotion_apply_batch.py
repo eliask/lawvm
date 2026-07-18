@@ -1,0 +1,844 @@
+"""FI-local total accounting over one closed promotion apply subject.
+
+This finalizer proves only that the supplied promotion-lane terminal records
+account for an exact execution subject and form one independently checked IR
+state chain.  It emits no transition account, occupancy proof, atomic-commit
+proof, replay permit, or mutation authority.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, replace as dc_replace
+from enum import StrEnum
+from typing import ClassVar, TypeAlias, cast
+
+from lawvm.core.filter_result import FilterResult
+from lawvm.core.observed_write_audit import build_observed_write_audit
+from lawvm.core.promotion_chain_carriers.execution_subject import (
+    ExecutionSubjectDescriptor,
+    SubjectKind,
+)
+from lawvm.core.promotion_chain_carriers.state_snapshot import ImmutableIRStateSnapshot
+from lawvm.core.promotion_chain_carriers.transition_account import (
+    ClosedOperationSubjectRecord,
+    ObservedWriteAuditAccountRecord,
+    WriteReceiptAccountRecord,
+    capture_resolver_binding_account_record,
+)
+from lawvm.core.promotion_chain_carriers.transition_account_validation import (
+    AccountLocalResolverEvidence,
+    AccountLocalSubjectPopulation,
+)
+from lawvm.core.stage_result import CoverageCertificate
+from lawvm.finland.promotion_apply_occurrence import (
+    FiPromotionApplyOccurrence,
+    FiPromotionApplyTerminalResidual,
+    FiPromotionApplyTerminalStatus,
+)
+from lawvm.finland.promotion_occupancy import (
+    FiPreApplyOccupancyAssessed,
+    FiPreApplyOccupancyAssessmentStatus,
+    FiPreApplyOccupancyNotApplicable,
+    FiPreApplyOccupancyUnresolved,
+)
+from lawvm.substrate.canonical_json import nfc
+
+_COVERAGE_UNIT = "fi_promotion_apply_subject_members"
+_MAX_BATCH_MEMBERS = 100_000
+
+
+class FiPromotionBatchDisposition(StrEnum):
+    CLOSED = "closed"
+    INCOMPLETE = "incomplete"
+    REJECTED = "rejected"
+
+
+class FiPromotionBatchIncompleteReason(StrEnum):
+    MEMBER_TERMINAL_MISSING = "member_terminal_missing"
+    TERMINAL_RESIDUAL_PRESENT = "terminal_residual_present"
+    TERMINAL_AFTER_STATE_MISSING = "terminal_after_state_missing"
+
+
+class FiPromotionBatchRejectionCode(StrEnum):
+    INPUT_SHAPE_INVALID = "input_shape_invalid"
+    SUBJECT_IDENTITY_STALE = "subject_identity_stale"
+    POPULATION_CONTRADICTION = "population_contradiction"
+    RESOLVER_EVIDENCE_CONTRADICTION = "resolver_evidence_contradiction"
+    TERMINAL_LANE_ORDER_INVALID = "terminal_lane_order_invalid"
+    TERMINAL_DUPLICATE = "terminal_duplicate"
+    TERMINAL_SUBJECT_SURPLUS = "terminal_subject_surplus"
+    TERMINAL_SUBJECT_BINDING_MISMATCH = "terminal_subject_binding_mismatch"
+    TERMINAL_IDENTITY_STALE = "terminal_identity_stale"
+    BATCH_BEFORE_MISMATCH = "batch_before_mismatch"
+    STATE_CHAIN_DISCONTINUITY = "state_chain_discontinuity"
+    NO_APPLY_STATE_CHANGED = "no_apply_state_changed"
+    LANDED_EVIDENCE_MISSING = "landed_evidence_missing"
+    LANDED_EVIDENCE_CONTRADICTION = "landed_evidence_contradiction"
+
+
+class FiPromotionBatchExecutionStatus(StrEnum):
+    ALL_MEMBERS_APPLIED = "all_members_applied"
+    CLEAN_TERMINALS_ACCOUNTED = "clean_terminals_accounted"
+    NON_APPLIED_TERMINAL_ACCOUNTED = "non_applied_terminal_accounted"
+    PROJECTION_RESIDUAL_ACCOUNTED = "projection_residual_accounted"
+
+
+class FiPromotionBatchAtomicStatus(StrEnum):
+    NOT_APPLICABLE = "not_applicable"
+    ALL_MEMBERS_SEQUENTIALLY_ACCOUNTED = "all_members_sequentially_accounted"
+    PARTIAL_LANDING_OBSERVED = "partial_landing_observed"
+
+
+@dataclass(frozen=True, slots=True)
+class FiPromotionApplyBatchClosed:
+    execution_subject_root: str
+    ordered_occurrences: tuple[FiPromotionApplyOccurrence, ...]
+    batch_before: ImmutableIRStateSnapshot
+    batch_after: ImmutableIRStateSnapshot
+    write_receipts: tuple[WriteReceiptAccountRecord, ...]
+    write_audits: tuple[ObservedWriteAuditAccountRecord, ...]
+    coverage: CoverageCertificate
+    execution_status: FiPromotionBatchExecutionStatus
+    atomic_status: FiPromotionBatchAtomicStatus
+
+    disposition: ClassVar[FiPromotionBatchDisposition] = FiPromotionBatchDisposition.CLOSED
+    phase: ClassVar[str] = "post_apply_batch_accounting"
+    authorizes_mutation: ClassVar[bool] = False
+    proves_occupancy_transition: ClassVar[bool] = False
+    proves_atomic_commit: ClassVar[bool] = False
+
+
+@dataclass(frozen=True, slots=True)
+class FiPromotionApplyBatchIncomplete:
+    execution_subject_root: str
+    ordered_occurrences: tuple[FiPromotionApplyOccurrence, ...]
+    terminal_residuals: tuple[FiPromotionApplyTerminalResidual, ...]
+    missing_member_ordinals: tuple[int, ...]
+    missing_sequence_ordinals: tuple[int, ...]
+    reasons: tuple[FiPromotionBatchIncompleteReason, ...]
+    coverage: CoverageCertificate
+
+    disposition: ClassVar[FiPromotionBatchDisposition] = (
+        FiPromotionBatchDisposition.INCOMPLETE
+    )
+    phase: ClassVar[str] = "post_apply_batch_accounting"
+    authorizes_mutation: ClassVar[bool] = False
+    proves_occupancy_transition: ClassVar[bool] = False
+    proves_atomic_commit: ClassVar[bool] = False
+
+
+@dataclass(frozen=True, slots=True)
+class FiPromotionApplyBatchRejected:
+    code: FiPromotionBatchRejectionCode
+    diagnostic: str
+    carrier_path: str = ""
+    expected: str = ""
+    actual: str = ""
+
+    disposition: ClassVar[FiPromotionBatchDisposition] = FiPromotionBatchDisposition.REJECTED
+    phase: ClassVar[str] = "post_apply_batch_accounting"
+    authorizes_mutation: ClassVar[bool] = False
+    proves_occupancy_transition: ClassVar[bool] = False
+    proves_atomic_commit: ClassVar[bool] = False
+
+    def __post_init__(self) -> None:
+        if type(self.code) is not FiPromotionBatchRejectionCode:
+            raise TypeError("code must be exactly FiPromotionBatchRejectionCode")
+        for field_name, value in (
+            ("diagnostic", self.diagnostic),
+            ("carrier_path", self.carrier_path),
+            ("expected", self.expected),
+            ("actual", self.actual),
+        ):
+            if (
+                type(value) is not str
+                or value != value.strip()
+                or value != nfc(value)
+                or len(value) > 400
+            ):
+                raise ValueError(f"{field_name} must be bounded canonical NFC text")
+        if not self.diagnostic:
+            raise ValueError("diagnostic must be non-empty")
+
+
+FiPromotionApplyBatchResult: TypeAlias = (
+    FiPromotionApplyBatchClosed
+    | FiPromotionApplyBatchIncomplete
+    | FiPromotionApplyBatchRejected
+)
+
+
+def _rejected(
+    code: FiPromotionBatchRejectionCode,
+    diagnostic: str,
+    *,
+    path: str = "",
+    expected: str = "",
+    actual: str = "",
+) -> FiPromotionApplyBatchRejected:
+    return FiPromotionApplyBatchRejected(
+        code=code,
+        diagnostic=nfc(diagnostic.strip())[:400],
+        carrier_path=nfc(path.strip())[:400],
+        expected=nfc(expected.strip())[:400],
+        actual=nfc(actual.strip())[:400],
+    )
+
+
+def _validate_population(
+    subject: ExecutionSubjectDescriptor,
+    population: AccountLocalSubjectPopulation,
+) -> FiPromotionApplyBatchRejected | None:
+    if type(population) is not AccountLocalSubjectPopulation:
+        return _rejected(
+            FiPromotionBatchRejectionCode.INPUT_SHAPE_INVALID,
+            "subject population has the wrong exact carrier type",
+            path="occurrence_population",
+        )
+    dispositions = population.dispositions
+    if type(dispositions) is not FilterResult:
+        return _rejected(
+            FiPromotionBatchRejectionCode.INPUT_SHAPE_INVALID,
+            "subject population dispositions have the wrong exact carrier type",
+            path="occurrence_population.dispositions",
+        )
+    if type(dispositions.accepted_items) is not tuple:
+        return _rejected(
+            FiPromotionBatchRejectionCode.INPUT_SHAPE_INVALID,
+            "accepted population lane must be an exact tuple",
+            path="occurrence_population.dispositions.accepted_items",
+        )
+    if dispositions.rejected_items or dispositions.pending_items:
+        return _rejected(
+            FiPromotionBatchRejectionCode.POPULATION_CONTRADICTION,
+            "executable batch population contains rejected or pending members",
+            path="occurrence_population.dispositions",
+        )
+    records = dispositions.accepted_items
+    if len(records) != len(subject.members):
+        return _rejected(
+            FiPromotionBatchRejectionCode.POPULATION_CONTRADICTION,
+            "accepted population does not equal the execution-subject denominator",
+            path="occurrence_population.dispositions.accepted_items",
+            expected=str(len(subject.members)),
+            actual=str(len(records)),
+        )
+    expected_coverage = CoverageCertificate(
+        unit="account_local_execution_subject_members",
+        total=len(subject.members),
+        owned=len(subject.members),
+        benign=0,
+        residual=0,
+        violation=0,
+        totality_claimed=True,
+    )
+    if population.coverage != expected_coverage or population.pending_residual_mirrors:
+        return _rejected(
+            FiPromotionBatchRejectionCode.POPULATION_CONTRADICTION,
+            "subject population coverage or pending mirror lane is inconsistent",
+            path="occurrence_population",
+        )
+    for index, (record, member) in enumerate(zip(records, subject.members, strict=True)):
+        if type(record) is not ClosedOperationSubjectRecord:
+            return _rejected(
+                FiPromotionBatchRejectionCode.INPUT_SHAPE_INVALID,
+                "accepted population record has the wrong exact type",
+                path=f"occurrence_population.accepted_items[{index}]",
+            )
+        try:
+            live_record_leaf = record.recompute_leaf_hash()
+        except (TypeError, ValueError) as error:
+            return _rejected(
+                FiPromotionBatchRejectionCode.POPULATION_CONTRADICTION,
+                str(error) or type(error).__name__,
+                path=f"occurrence_population.accepted_items[{index}]",
+            )
+        if live_record_leaf != record.closed_operation_subject_leaf_hash:
+            return _rejected(
+                FiPromotionBatchRejectionCode.POPULATION_CONTRADICTION,
+                "accepted population record cached identity is stale",
+                path=f"occurrence_population.accepted_items[{index}]",
+            )
+        expected_fields = (
+            record.member_ordinal == member.member_ordinal,
+            record.member_leaf_hash == member.member_leaf_hash,
+            record.candidate_claim_id == member.candidate_claim.candidate_claim_id,
+            record.candidate_id == member.candidate_claim.candidate_id,
+            record.op_id_trace == member.operation_id,
+            record.resolver_binding_id == member.resolver_binding_id,
+        )
+        if not all(expected_fields):
+            return _rejected(
+                FiPromotionBatchRejectionCode.POPULATION_CONTRADICTION,
+                "accepted population record disagrees with its subject member",
+                path=f"occurrence_population.accepted_items[{index}]",
+            )
+    return None
+
+
+def _capture_resolver_leaves(
+    subject: ExecutionSubjectDescriptor,
+    resolver_evidence: AccountLocalResolverEvidence,
+) -> tuple[tuple[str, ...] | None, FiPromotionApplyBatchRejected | None]:
+    if type(resolver_evidence) is not AccountLocalResolverEvidence:
+        return None, _rejected(
+            FiPromotionBatchRejectionCode.INPUT_SHAPE_INVALID,
+            "resolver evidence has the wrong exact carrier type",
+            path="resolver_evidence",
+        )
+    records = resolver_evidence.resolver_bindings
+    if type(records) is not tuple or len(records) != len(subject.members):
+        return None, _rejected(
+            FiPromotionBatchRejectionCode.RESOLVER_EVIDENCE_CONTRADICTION,
+            "resolver evidence does not equal the subject denominator",
+            path="resolver_evidence.resolver_bindings",
+        )
+    leaves: list[str] = []
+    for index, (record, member) in enumerate(zip(records, subject.members, strict=True)):
+        try:
+            captured = capture_resolver_binding_account_record(record)
+        except (TypeError, ValueError) as error:
+            return None, _rejected(
+                FiPromotionBatchRejectionCode.RESOLVER_EVIDENCE_CONTRADICTION,
+                str(error) or type(error).__name__,
+                path=f"resolver_evidence.resolver_bindings[{index}]",
+            )
+        if (
+            captured.member_ordinal != member.member_ordinal
+            or captured.subject_leaf_hash != member.member_leaf_hash
+            or captured.binding.binding_id != member.resolver_binding_id
+        ):
+            return None, _rejected(
+                FiPromotionBatchRejectionCode.RESOLVER_EVIDENCE_CONTRADICTION,
+                "resolver evidence disagrees with its subject member",
+                path=f"resolver_evidence.resolver_bindings[{index}]",
+            )
+        leaves.append(captured.resolver_binding_account_leaf_hash)
+    return tuple(leaves), None
+
+
+def _terminal_header(
+    terminal: FiPromotionApplyOccurrence | FiPromotionApplyTerminalResidual,
+) -> tuple[int, int, str, str, str]:
+    return (
+        terminal.member_ordinal,
+        terminal.apply_sequence_ordinal,
+        terminal.execution_subject_root,
+        terminal.subject_leaf_hash,
+        terminal.assessment.resolver_binding_account_leaf_hash,
+    )
+
+
+def finalize_fi_promotion_apply_batch(
+    *,
+    execution_subject: ExecutionSubjectDescriptor,
+    occurrence_population: AccountLocalSubjectPopulation,
+    resolver_evidence: AccountLocalResolverEvidence,
+    expected_batch_before: ImmutableIRStateSnapshot,
+    occurrences: tuple[FiPromotionApplyOccurrence, ...],
+    terminal_residuals: tuple[FiPromotionApplyTerminalResidual, ...],
+) -> FiPromotionApplyBatchResult:
+    """Close one FI promotion apply batch without minting execution authority."""
+
+    if type(execution_subject) is not ExecutionSubjectDescriptor:
+        return _rejected(
+            FiPromotionBatchRejectionCode.INPUT_SHAPE_INVALID,
+            "execution subject has the wrong exact carrier type",
+            path="execution_subject",
+        )
+    if len(execution_subject.members) > _MAX_BATCH_MEMBERS:
+        return _rejected(
+            FiPromotionBatchRejectionCode.INPUT_SHAPE_INVALID,
+            "execution subject exceeds the FI promotion batch resource bound",
+            path="execution_subject.members",
+        )
+    try:
+        live_subject_root = execution_subject.recompute_root()
+        member_identities_stale = any(
+            member.recompute_leaf_hash() != member.member_leaf_hash
+            for member in execution_subject.members
+        )
+    except (TypeError, ValueError) as error:
+        return _rejected(
+            FiPromotionBatchRejectionCode.SUBJECT_IDENTITY_STALE,
+            str(error) or type(error).__name__,
+            path="execution_subject",
+        )
+    if (
+        live_subject_root != execution_subject.execution_subject_root
+        or member_identities_stale
+    ):
+        return _rejected(
+            FiPromotionBatchRejectionCode.SUBJECT_IDENTITY_STALE,
+            "execution subject or member cached identity is stale",
+            path="execution_subject",
+        )
+    population_rejection = _validate_population(execution_subject, occurrence_population)
+    if population_rejection is not None:
+        return population_rejection
+    resolver_leaves, resolver_rejection = _capture_resolver_leaves(
+        execution_subject, resolver_evidence
+    )
+    if resolver_rejection is not None:
+        return resolver_rejection
+    assert resolver_leaves is not None
+    if type(expected_batch_before) is not ImmutableIRStateSnapshot:
+        return _rejected(
+            FiPromotionBatchRejectionCode.INPUT_SHAPE_INVALID,
+            "expected batch-before has the wrong exact snapshot type",
+            path="expected_batch_before",
+        )
+    try:
+        expected_before_root = expected_batch_before.recompute_root()
+    except (TypeError, ValueError) as error:
+        return _rejected(
+            FiPromotionBatchRejectionCode.TERMINAL_IDENTITY_STALE,
+            str(error) or type(error).__name__,
+            path="expected_batch_before",
+        )
+    if expected_before_root != expected_batch_before.snapshot_root:
+        return _rejected(
+            FiPromotionBatchRejectionCode.TERMINAL_IDENTITY_STALE,
+            "expected batch-before cached root is stale",
+            path="expected_batch_before.snapshot_root",
+        )
+    if type(occurrences) is not tuple or type(terminal_residuals) is not tuple:
+        return _rejected(
+            FiPromotionBatchRejectionCode.INPUT_SHAPE_INVALID,
+            "terminal lanes must be exact tuples",
+            path="terminals",
+        )
+    if len(occurrences) + len(terminal_residuals) > _MAX_BATCH_MEMBERS:
+        return _rejected(
+            FiPromotionBatchRejectionCode.INPUT_SHAPE_INVALID,
+            "terminal lanes exceed the FI promotion batch resource bound",
+            path="terminals",
+        )
+    for lane_name, lane in (
+        ("occurrences", occurrences),
+        ("terminal_residuals", terminal_residuals),
+    ):
+        expected_type = (
+            FiPromotionApplyOccurrence
+            if lane_name == "occurrences"
+            else FiPromotionApplyTerminalResidual
+        )
+        if any(type(item) is not expected_type for item in lane):
+            return _rejected(
+                FiPromotionBatchRejectionCode.INPUT_SHAPE_INVALID,
+                "terminal lane value has the wrong exact carrier type",
+                path=lane_name,
+            )
+        ordinals = tuple(item.apply_sequence_ordinal for item in lane)
+        if any(type(ordinal) is not int or ordinal < 0 for ordinal in ordinals):
+            return _rejected(
+                FiPromotionBatchRejectionCode.INPUT_SHAPE_INVALID,
+                "terminal invocation ordinal must be an exact non-negative int",
+                path=lane_name,
+            )
+        if ordinals != tuple(sorted(ordinals)) or len(ordinals) != len(set(ordinals)):
+            return _rejected(
+                FiPromotionBatchRejectionCode.TERMINAL_LANE_ORDER_INVALID,
+                "terminal lane is not strictly ordered by unique invocation ordinal",
+                path=lane_name,
+            )
+    terminal_by_sequence: dict[
+        int, FiPromotionApplyOccurrence | FiPromotionApplyTerminalResidual
+    ] = {}
+    for lane_name, lane, expected_type in (
+        ("occurrences", occurrences, FiPromotionApplyOccurrence),
+        ("terminal_residuals", terminal_residuals, FiPromotionApplyTerminalResidual),
+    ):
+        for index, terminal in enumerate(lane):
+            if type(terminal) is not expected_type:
+                return _rejected(
+                    FiPromotionBatchRejectionCode.INPUT_SHAPE_INVALID,
+                    "terminal lane value has the wrong exact carrier type",
+                    path=f"{lane_name}[{index}]",
+                )
+            try:
+                owned_assessment = dc_replace(terminal.assessment)
+                if type(terminal) is FiPromotionApplyOccurrence:
+                    owned_apply_audit = (
+                        dc_replace(terminal.apply_audit)
+                        if terminal.apply_audit is not None
+                        else None
+                    )
+                    evidence = terminal.landed_write_evidence
+                    owned_evidence = None
+                    if evidence is not None:
+                        owned_evidence = dc_replace(
+                            evidence,
+                            receipt=dc_replace(evidence.receipt),
+                            audit=dc_replace(evidence.audit),
+                        )
+                    terminal = dc_replace(
+                        terminal,
+                        assessment=owned_assessment,
+                        apply_audit=owned_apply_audit,
+                        landed_write_evidence=owned_evidence,
+                    )
+                else:
+                    terminal = dc_replace(terminal, assessment=owned_assessment)
+            except (AttributeError, TypeError, ValueError) as error:
+                return _rejected(
+                    FiPromotionBatchRejectionCode.TERMINAL_IDENTITY_STALE,
+                    str(error) or type(error).__name__,
+                    path=f"{lane_name}[{index}]",
+                )
+            ordinal = terminal.apply_sequence_ordinal
+            if ordinal in terminal_by_sequence:
+                return _rejected(
+                    FiPromotionBatchRejectionCode.TERMINAL_DUPLICATE,
+                    "one invocation ordinal occurs in multiple terminal lanes",
+                    path="terminals",
+                    actual=str(ordinal),
+                )
+            terminal_by_sequence[ordinal] = terminal
+    members = execution_subject.members
+    member_by_ordinal = {member.member_ordinal: member for member in members}
+    terminal_member_ordinals: set[int] = set()
+    for sequence_ordinal, terminal in terminal_by_sequence.items():
+        if sequence_ordinal >= len(members):
+            return _rejected(
+                FiPromotionBatchRejectionCode.TERMINAL_SUBJECT_SURPLUS,
+                "terminal invocation is outside the execution subject denominator",
+                path=f"terminals[{sequence_ordinal}]",
+            )
+        if type(terminal.assessment) not in {
+            FiPreApplyOccupancyAssessed,
+            FiPreApplyOccupancyNotApplicable,
+            FiPreApplyOccupancyUnresolved,
+        }:
+            return _rejected(
+                FiPromotionBatchRejectionCode.INPUT_SHAPE_INVALID,
+                "terminal assessment has the wrong exact sum arm",
+                path=f"terminals[{sequence_ordinal}].assessment",
+            )
+        if type(terminal.before_state) is not ImmutableIRStateSnapshot:
+            return _rejected(
+                FiPromotionBatchRejectionCode.INPUT_SHAPE_INVALID,
+                "terminal before-state has the wrong exact snapshot type",
+                path=f"terminals[{sequence_ordinal}].before_state",
+            )
+        member_ordinal, actual_sequence, subject_root, member_leaf, resolver_leaf = (
+            _terminal_header(terminal)
+        )
+        member = member_by_ordinal.get(member_ordinal)
+        if member is None:
+            return _rejected(
+                FiPromotionBatchRejectionCode.TERMINAL_SUBJECT_SURPLUS,
+                "terminal member ordinal is outside the execution subject",
+                path=f"terminals[{sequence_ordinal}].member_ordinal",
+            )
+        if member_ordinal in terminal_member_ordinals:
+            return _rejected(
+                FiPromotionBatchRejectionCode.TERMINAL_DUPLICATE,
+                "one execution-subject member has multiple terminal records",
+                path=f"terminals[{sequence_ordinal}].member_ordinal",
+            )
+        terminal_member_ordinals.add(member_ordinal)
+        assessment = terminal.assessment
+        if (
+            actual_sequence != sequence_ordinal
+            or member_leaf != member.member_leaf_hash
+            or subject_root != live_subject_root
+            or resolver_leaf != resolver_leaves[member_ordinal]
+            or assessment.member_ordinal != terminal.member_ordinal
+            or assessment.apply_sequence_ordinal != terminal.apply_sequence_ordinal
+            or assessment.execution_subject_root != terminal.execution_subject_root
+            or assessment.subject_leaf_hash != terminal.subject_leaf_hash
+        ):
+            return _rejected(
+                FiPromotionBatchRejectionCode.TERMINAL_SUBJECT_BINDING_MISMATCH,
+                "terminal header does not bind the scheduled subject member",
+                path=f"terminals[{sequence_ordinal}]",
+            )
+        if type(terminal) is FiPromotionApplyOccurrence:
+            occurrence = terminal
+            if (
+                occurrence.resolver_binding_account_leaf_hash
+                != assessment.resolver_binding_account_leaf_hash
+            ):
+                return _rejected(
+                    FiPromotionBatchRejectionCode.TERMINAL_SUBJECT_BINDING_MISMATCH,
+                    "occurrence resolver header disagrees with its assessment",
+                    path=f"terminals[{sequence_ordinal}].resolver_binding_account_leaf_hash",
+                )
+            if occurrence.terminal_status is FiPromotionApplyTerminalStatus.APPLY_EXCEPTION:
+                if occurrence.apply_audit is not None:
+                    return _rejected(
+                        FiPromotionBatchRejectionCode.TERMINAL_SUBJECT_BINDING_MISMATCH,
+                        "exception occurrence carries a normal terminal audit",
+                        path=f"terminals[{sequence_ordinal}].apply_audit",
+                    )
+            elif (
+                occurrence.apply_audit is None
+                or occurrence.apply_audit.disposition is not occurrence.terminal_status
+                or occurrence.apply_audit.op_id != member.operation_id
+            ):
+                return _rejected(
+                    FiPromotionBatchRejectionCode.TERMINAL_SUBJECT_BINDING_MISMATCH,
+                    "normal occurrence audit disagrees with its terminal/member",
+                    path=f"terminals[{sequence_ordinal}].apply_audit",
+                )
+        try:
+            before_root = terminal.before_state.recompute_root()
+        except (TypeError, ValueError) as error:
+            return _rejected(
+                FiPromotionBatchRejectionCode.TERMINAL_IDENTITY_STALE,
+                str(error) or type(error).__name__,
+                path=f"terminals[{sequence_ordinal}].before_state",
+            )
+        if before_root != terminal.before_state.snapshot_root:
+            return _rejected(
+                FiPromotionBatchRejectionCode.TERMINAL_IDENTITY_STALE,
+                "terminal before-state cached root is stale",
+                path=f"terminals[{sequence_ordinal}].before_state",
+            )
+
+    missing_sequence = tuple(
+        ordinal for ordinal in range(len(members)) if ordinal not in terminal_by_sequence
+    )
+    missing_member_ordinals = tuple(
+        member.member_ordinal
+        for member in members
+        if member.member_ordinal not in terminal_member_ordinals
+    )
+    ordered_occurrences: list[FiPromotionApplyOccurrence] = []
+    ordered_residuals: list[FiPromotionApplyTerminalResidual] = []
+    receipt_records: list[WriteReceiptAccountRecord] = []
+    audit_records: list[ObservedWriteAuditAccountRecord] = []
+    incomplete_reasons: set[FiPromotionBatchIncompleteReason] = set()
+    if missing_sequence or missing_member_ordinals:
+        incomplete_reasons.add(
+            FiPromotionBatchIncompleteReason.MEMBER_TERMINAL_MISSING
+        )
+    expected_chain_root = expected_before_root
+    chain_open = True
+    failure_count = 0
+    projection_residual_count = 0
+    landed_before_failure = False
+    for sequence_ordinal in range(len(members)):
+        terminal = terminal_by_sequence.get(sequence_ordinal)
+        if terminal is None:
+            chain_open = False
+            continue
+        member = member_by_ordinal[terminal.member_ordinal]
+        if chain_open and terminal.before_state.snapshot_root != expected_chain_root:
+            return _rejected(
+                (
+                    FiPromotionBatchRejectionCode.BATCH_BEFORE_MISMATCH
+                    if sequence_ordinal == 0
+                    else FiPromotionBatchRejectionCode.STATE_CHAIN_DISCONTINUITY
+                ),
+                "terminal before-state does not continue the batch state chain",
+                path=f"terminals[{sequence_ordinal}].before_state.snapshot_root",
+                expected=expected_chain_root,
+                actual=terminal.before_state.snapshot_root,
+            )
+        if type(terminal) is FiPromotionApplyTerminalResidual:
+            ordered_residuals.append(terminal)
+            incomplete_reasons.add(
+                FiPromotionBatchIncompleteReason.TERMINAL_RESIDUAL_PRESENT
+            )
+            chain_open = False
+            continue
+        occurrence = cast(FiPromotionApplyOccurrence, terminal)
+        ordered_occurrences.append(occurrence)
+        if occurrence.projection_residuals:
+            projection_residual_count += 1
+        after = occurrence.after_state
+        if after is None:
+            incomplete_reasons.add(
+                FiPromotionBatchIncompleteReason.TERMINAL_AFTER_STATE_MISSING
+            )
+            chain_open = False
+            failure_count += 1
+            continue
+        if type(after) is not ImmutableIRStateSnapshot:
+            return _rejected(
+                FiPromotionBatchRejectionCode.INPUT_SHAPE_INVALID,
+                "terminal after-state has the wrong exact snapshot type",
+                path=f"terminals[{sequence_ordinal}].after_state",
+            )
+        try:
+            after_root = after.recompute_root()
+        except (TypeError, ValueError) as error:
+            return _rejected(
+                FiPromotionBatchRejectionCode.TERMINAL_IDENTITY_STALE,
+                str(error) or type(error).__name__,
+                path=f"terminals[{sequence_ordinal}].after_state",
+            )
+        if after_root != after.snapshot_root:
+            return _rejected(
+                FiPromotionBatchRejectionCode.TERMINAL_IDENTITY_STALE,
+                "terminal after-state cached root is stale",
+                path=f"terminals[{sequence_ordinal}].after_state",
+            )
+        if (
+            occurrence.terminal_status is FiPromotionApplyTerminalStatus.NO_APPLY_PASS
+            and after_root != occurrence.before_state.snapshot_root
+        ):
+            return _rejected(
+                FiPromotionBatchRejectionCode.NO_APPLY_STATE_CHANGED,
+                "NO_APPLY_PASS changed the committed state root",
+                path=f"terminals[{sequence_ordinal}]",
+            )
+        evidence = occurrence.landed_write_evidence
+        state_root_changed = after_root != occurrence.before_state.snapshot_root
+        if state_root_changed and evidence is None:
+            return _rejected(
+                FiPromotionBatchRejectionCode.LANDED_EVIDENCE_MISSING,
+                "changed terminal state has no exact landed receipt/audit pair",
+                path=f"terminals[{sequence_ordinal}].landed_write_evidence",
+            )
+        if evidence is not None:
+            if (
+                evidence.receipt.op_id != member.operation_id
+                or evidence.audit.op_id != member.operation_id
+            ):
+                return _rejected(
+                    FiPromotionBatchRejectionCode.LANDED_EVIDENCE_CONTRADICTION,
+                    "landed receipt/audit op id disagrees with the subject operation",
+                    path=f"terminals[{sequence_ordinal}].landed_write_evidence",
+                )
+            try:
+                rebuilt_audit = build_observed_write_audit(
+                    occurrence.before_state.to_ir_node(),
+                    after.to_ir_node(),
+                    evidence.receipt,
+                )
+            except (TypeError, ValueError) as error:
+                return _rejected(
+                    FiPromotionBatchRejectionCode.LANDED_EVIDENCE_CONTRADICTION,
+                    str(error) or type(error).__name__,
+                    path=f"terminals[{sequence_ordinal}].landed_write_evidence",
+                )
+            if rebuilt_audit != evidence.audit:
+                return _rejected(
+                    FiPromotionBatchRejectionCode.LANDED_EVIDENCE_CONTRADICTION,
+                    "stored observed-write audit disagrees with independent reconstruction",
+                    path=f"terminals[{sequence_ordinal}].landed_write_evidence.audit",
+                )
+            receipt_ordinal = len(receipt_records)
+            try:
+                receipt_records.append(
+                    WriteReceiptAccountRecord(
+                        member_ordinal=member.member_ordinal,
+                        receipt_ordinal=receipt_ordinal,
+                        subject_leaf_hash=member.member_leaf_hash,
+                        receipt=evidence.receipt,
+                    )
+                )
+                audit_records.append(
+                    ObservedWriteAuditAccountRecord(
+                        member_ordinal=member.member_ordinal,
+                        receipt_ordinal=receipt_ordinal,
+                        subject_leaf_hash=member.member_leaf_hash,
+                        audit=evidence.audit,
+                    )
+                )
+            except (TypeError, ValueError) as error:
+                return _rejected(
+                    FiPromotionBatchRejectionCode.LANDED_EVIDENCE_CONTRADICTION,
+                    str(error) or type(error).__name__,
+                    path=f"terminals[{sequence_ordinal}].landed_write_evidence",
+                )
+            landed_before_failure = True
+        if occurrence.terminal_status in {
+            FiPromotionApplyTerminalStatus.APPLY_FAILED,
+            FiPromotionApplyTerminalStatus.APPLY_EXCEPTION,
+        }:
+            failure_count += 1
+        expected_chain_root = after_root
+
+    owned_count = 0
+    residual_count = 0
+    violation_count = 0
+    for sequence_ordinal in range(len(members)):
+        terminal = terminal_by_sequence.get(sequence_ordinal)
+        if terminal is None or type(terminal) is FiPromotionApplyTerminalResidual:
+            residual_count += 1
+            continue
+        occurrence = cast(FiPromotionApplyOccurrence, terminal)
+        if occurrence.after_state is None:
+            residual_count += 1
+        elif occurrence.terminal_status in {
+            FiPromotionApplyTerminalStatus.APPLY_FAILED,
+            FiPromotionApplyTerminalStatus.APPLY_EXCEPTION,
+        } or (
+            type(occurrence.assessment) is FiPreApplyOccupancyAssessed
+            and occurrence.assessment.assessment_status
+            is FiPreApplyOccupancyAssessmentStatus.PREDICTED_INCOMPATIBLE
+        ):
+            violation_count += 1
+        elif (
+            occurrence.projection_residuals
+            or type(occurrence.assessment) is FiPreApplyOccupancyUnresolved
+        ):
+            residual_count += 1
+        else:
+            owned_count += 1
+    coverage = CoverageCertificate(
+        unit=_COVERAGE_UNIT,
+        total=len(members),
+        owned=owned_count,
+        benign=0,
+        residual=residual_count,
+        violation=violation_count,
+        totality_claimed=True,
+    )
+    if incomplete_reasons:
+        return FiPromotionApplyBatchIncomplete(
+            execution_subject_root=live_subject_root,
+            ordered_occurrences=tuple(ordered_occurrences),
+            terminal_residuals=tuple(ordered_residuals),
+            missing_member_ordinals=missing_member_ordinals,
+            missing_sequence_ordinals=missing_sequence,
+            reasons=tuple(sorted(incomplete_reasons, key=lambda reason: reason.value)),
+            coverage=coverage,
+        )
+    all_applied = all(
+        occurrence.terminal_status is FiPromotionApplyTerminalStatus.APPLIED
+        for occurrence in ordered_occurrences
+    )
+    if failure_count:
+        execution_status = FiPromotionBatchExecutionStatus.NON_APPLIED_TERMINAL_ACCOUNTED
+    elif projection_residual_count:
+        execution_status = FiPromotionBatchExecutionStatus.PROJECTION_RESIDUAL_ACCOUNTED
+    elif not all_applied:
+        execution_status = FiPromotionBatchExecutionStatus.CLEAN_TERMINALS_ACCOUNTED
+    else:
+        execution_status = FiPromotionBatchExecutionStatus.ALL_MEMBERS_APPLIED
+    if execution_subject.kind is SubjectKind.SINGLE:
+        atomic_status = FiPromotionBatchAtomicStatus.NOT_APPLICABLE
+    elif not all_applied and landed_before_failure:
+        atomic_status = FiPromotionBatchAtomicStatus.PARTIAL_LANDING_OBSERVED
+    else:
+        atomic_status = FiPromotionBatchAtomicStatus.ALL_MEMBERS_SEQUENTIALLY_ACCOUNTED
+    return FiPromotionApplyBatchClosed(
+        execution_subject_root=live_subject_root,
+        ordered_occurrences=tuple(ordered_occurrences),
+        batch_before=expected_batch_before,
+        batch_after=cast(ImmutableIRStateSnapshot, ordered_occurrences[-1].after_state),
+        write_receipts=tuple(receipt_records),
+        write_audits=tuple(audit_records),
+        coverage=coverage,
+        execution_status=execution_status,
+        atomic_status=atomic_status,
+    )
+
+
+__all__ = [
+    "FiPromotionApplyBatchClosed",
+    "FiPromotionApplyBatchIncomplete",
+    "FiPromotionApplyBatchRejected",
+    "FiPromotionApplyBatchResult",
+    "FiPromotionBatchAtomicStatus",
+    "FiPromotionBatchDisposition",
+    "FiPromotionBatchExecutionStatus",
+    "FiPromotionBatchIncompleteReason",
+    "FiPromotionBatchRejectionCode",
+    "finalize_fi_promotion_apply_batch",
+]

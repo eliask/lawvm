@@ -17,6 +17,7 @@ from lawvm.core.canonical_intent import (
     Relabel,
     Replace,
 )
+from lawvm.core.filter_result import FilterResult
 from lawvm.core.ir import IRNode, LegalAddress, LegalOperation, OperationSource
 from lawvm.core.occupancy import (
     OccupancyAction,
@@ -32,8 +33,14 @@ from lawvm.core.promotion_chain_carriers.execution_subject import (
     elaborated_payload_commitment,
 )
 from lawvm.core.promotion_chain_carriers.hashing import canonical_json_hash
+from lawvm.core.promotion_chain_carriers.state_snapshot import ImmutableIRStateSnapshot
 from lawvm.core.promotion_chain_carriers.transition_account import (
+    ClosedOperationSubjectRecord,
     ResolverBindingAccountRecord,
+)
+from lawvm.core.promotion_chain_carriers.transition_account_validation import (
+    AccountLocalResolverEvidence,
+    AccountLocalSubjectPopulation,
 )
 from lawvm.core.promotion_chain_carriers.types import (
     EffectiveTimeScope,
@@ -41,6 +48,7 @@ from lawvm.core.promotion_chain_carriers.types import (
 )
 from lawvm.core.resolver_binding import ResolverBinding, binding_id_for
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction
+from lawvm.core.stage_result import CoverageCertificate
 from lawvm.finland.apply_resolved_op import (
     ApplyResolvedOpRequest,
     ApplyResolvedOpSinks,
@@ -78,6 +86,14 @@ from lawvm.finland.promotion_apply_occurrence import (
     FiPromotionApplyTerminalResidual,
     FiPromotionApplyTerminalStatus,
 )
+from lawvm.finland.promotion_apply_batch import (
+    FiPromotionApplyBatchClosed,
+    FiPromotionApplyBatchIncomplete,
+    FiPromotionApplyBatchRejected,
+    FiPromotionBatchAtomicStatus,
+    FiPromotionBatchRejectionCode,
+    finalize_fi_promotion_apply_batch,
+)
 from lawvm.finland.statute import ReplayState, StatuteContext
 from lawvm.substrate.canonical_json import nfc
 
@@ -87,18 +103,22 @@ def _address(label: str) -> LegalAddress:
 
 
 def _base_rop(
-    *, op_type: OpType, action: StructuralAction, payload: IRNode | None
+    *,
+    op_type: OpType,
+    action: StructuralAction,
+    payload: IRNode | None,
+    op_id: str = "op:fi:occupancy:1",
 ) -> ResolvedOp:
     target = _address("1")
     lo = LegalOperation(
-        op_id="op:fi:occupancy:1",
+        op_id=op_id,
         sequence=0,
         action=action,
         target=target,
         payload=payload,
     )
     op = AmendmentOp(
-        op_id="op:fi:occupancy:1",
+        op_id=op_id,
         op_type=op_type,
         target_unit_kind="section",
         source_statute="1234/2020",
@@ -111,7 +131,7 @@ def _base_rop(
         amend_sub_ir=None,
         target_norm="1",
         target_unit_kind="section",
-        op_id="op:fi:occupancy:1",
+        op_id=op_id,
     )
     rop._op_type_seed = op_type
     rop._target_address_override = target
@@ -123,12 +143,15 @@ def _base_rop(
     return rop
 
 
-def _replace_rop() -> ResolvedOp:
-    payload = IRNode(kind=IRNodeKind.SECTION, label="1", text="new")
+def _replace_rop(
+    *, text: str = "new", op_id: str = "op:fi:occupancy:1"
+) -> ResolvedOp:
+    payload = IRNode(kind=IRNodeKind.SECTION, label="1", text=text)
     rop = _base_rop(
         op_type=OpType.REPLACE,
         action=StructuralAction.REPLACE,
         payload=payload,
+        op_id=op_id,
     )
     rop.intent = cast(
         "Any",
@@ -1016,6 +1039,369 @@ def test_terminal_residual_preserves_original_and_projection_exceptions(
     )
     assert residual.original_exception_type == "builtins.TypeError"
     assert residual.original_exception_diagnostic == "original post-write defect"
+
+
+def _single_batch_inputs(
+    *,
+    state: ReplayState | None = None,
+) -> tuple[
+    ExecutionSubjectDescriptor,
+    AccountLocalSubjectPopulation,
+    AccountLocalResolverEvidence,
+    FiPromotionApplyOccurrence,
+]:
+    before = state or _state(occupancy=OccupancyClass.SUBSTANTIVE)
+    rop = _replace_rop()
+    promotion_input = _promotion_input(rop, FiClaimActionFamily.REPLACE)
+    subject = ExecutionSubjectDescriptor(
+        kind=SubjectKind.SINGLE,
+        members=(promotion_input.member,),
+    )
+    occurrences: list[FiPromotionApplyOccurrence] = []
+    apply_resolved_op_with_audit(
+        ApplyResolvedOpRequest(
+            state=before,
+            ctx=StatuteContext(
+                id="100/2010",
+                title="Synthetic",
+                base_ir=before.ir,
+                base_xml_bytes=b"<akn/>",
+            ),
+            rop=rop,
+            amendment_id="1234/2020",
+            replay_mode="official_consolidation",
+            migration_ledger=MigrationLedger(),
+            promotion_preapply_occupancy_input=promotion_input,
+        ),
+        ApplyResolvedOpSinks(
+            findings_out=[],
+            failed_ops_out=[],
+            mutation_events_out=[],
+            promotion_preapply_occupancy_assessments_out=[],
+            promotion_apply_occurrences_out=occurrences,
+        ),
+    )
+    member = subject.members[0]
+    population_record = ClosedOperationSubjectRecord(
+        member_ordinal=member.member_ordinal,
+        member_leaf_hash=member.member_leaf_hash,
+        candidate_claim_id=member.candidate_claim.candidate_claim_id,
+        candidate_id=member.candidate_claim.candidate_id,
+        op_id_trace=member.operation_id,
+        resolver_binding_id=member.resolver_binding_id,
+    )
+    population = AccountLocalSubjectPopulation(
+        dispositions=FilterResult(accepted_items=(population_record,)),
+        pending_residual_mirrors=(),
+        coverage=CoverageCertificate(
+            unit="account_local_execution_subject_members",
+            total=1,
+            owned=1,
+        ),
+    )
+    resolver_evidence = AccountLocalResolverEvidence(
+        resolver_bindings=(promotion_input.resolver_record,)
+    )
+    return subject, population, resolver_evidence, occurrences[0]
+
+
+def test_apply_batch_finalizer_closes_real_production_occurrence() -> None:
+    subject, population, resolver_evidence, occurrence = _single_batch_inputs()
+    result = finalize_fi_promotion_apply_batch(
+        execution_subject=subject,
+        occurrence_population=population,
+        resolver_evidence=resolver_evidence,
+        expected_batch_before=occurrence.before_state,
+        occurrences=(occurrence,),
+        terminal_residuals=(),
+    )
+    assert type(result) is FiPromotionApplyBatchClosed
+    assert result.batch_after is occurrence.after_state
+    assert len(result.write_receipts) == 1
+    assert len(result.write_audits) == 1
+    assert result.coverage.is_partition
+    assert result.coverage.owned == 1
+    assert result.authorizes_mutation is False
+    assert result.proves_occupancy_transition is False
+    assert result.proves_atomic_commit is False
+
+
+def test_apply_batch_finalizer_reports_exact_missing_denominator() -> None:
+    subject, population, resolver_evidence, occurrence = _single_batch_inputs()
+    result = finalize_fi_promotion_apply_batch(
+        execution_subject=subject,
+        occurrence_population=population,
+        resolver_evidence=resolver_evidence,
+        expected_batch_before=occurrence.before_state,
+        occurrences=(),
+        terminal_residuals=(),
+    )
+    assert type(result) is FiPromotionApplyBatchIncomplete
+    assert result.missing_member_ordinals == (0,)
+    assert result.missing_sequence_ordinals == (0,)
+    assert result.coverage.residual == 1
+
+
+def test_apply_batch_finalizer_rejects_wrong_pinned_batch_before() -> None:
+    subject, population, resolver_evidence, occurrence = _single_batch_inputs()
+    wrong_before = ImmutableIRStateSnapshot(
+        exclusively_owned_root=_state(occupancy=OccupancyClass.ABSENT).ir
+    )
+    result = finalize_fi_promotion_apply_batch(
+        execution_subject=subject,
+        occurrence_population=population,
+        resolver_evidence=resolver_evidence,
+        expected_batch_before=wrong_before,
+        occurrences=(occurrence,),
+        terminal_residuals=(),
+    )
+    assert type(result) is FiPromotionApplyBatchRejected
+    assert result.code is FiPromotionBatchRejectionCode.BATCH_BEFORE_MISMATCH
+
+
+def test_apply_batch_finalizer_reconstructs_audit_instead_of_trusting_pair() -> None:
+    subject, population, resolver_evidence, occurrence = _single_batch_inputs()
+    assert occurrence.landed_write_evidence is not None
+    tampered_audit = dc_replace(
+        occurrence.landed_write_evidence.audit,
+        audit_status="violation",
+    )
+    tampered = dc_replace(
+        occurrence,
+        landed_write_evidence=dc_replace(
+            occurrence.landed_write_evidence,
+            audit=tampered_audit,
+        ),
+    )
+    result = finalize_fi_promotion_apply_batch(
+        execution_subject=subject,
+        occurrence_population=population,
+        resolver_evidence=resolver_evidence,
+        expected_batch_before=occurrence.before_state,
+        occurrences=(tampered,),
+        terminal_residuals=(),
+    )
+    assert type(result) is FiPromotionApplyBatchRejected
+    assert result.code is (
+        FiPromotionBatchRejectionCode.LANDED_EVIDENCE_CONTRADICTION
+    )
+
+
+def test_apply_batch_finalizer_rejects_terminal_subject_root_mismatch() -> None:
+    subject, population, resolver_evidence, occurrence = _single_batch_inputs()
+    tampered = dc_replace(
+        occurrence,
+        execution_subject_root=canonical_json_hash({"wrong": "subject"}),
+        assessment=dc_replace(
+            occurrence.assessment,
+            execution_subject_root=canonical_json_hash({"wrong": "subject"}),
+        ),
+    )
+    result = finalize_fi_promotion_apply_batch(
+        execution_subject=subject,
+        occurrence_population=population,
+        resolver_evidence=resolver_evidence,
+        expected_batch_before=occurrence.before_state,
+        occurrences=(tampered,),
+        terminal_residuals=(),
+    )
+    assert type(result) is FiPromotionApplyBatchRejected
+    assert result.code is FiPromotionBatchRejectionCode.TERMINAL_SUBJECT_BINDING_MISMATCH
+
+
+def test_apply_batch_finalizer_rejects_malformed_lane_without_dereference() -> None:
+    subject, population, resolver_evidence, occurrence = _single_batch_inputs()
+    result = finalize_fi_promotion_apply_batch(
+        execution_subject=subject,
+        occurrence_population=population,
+        resolver_evidence=resolver_evidence,
+        expected_batch_before=occurrence.before_state,
+        occurrences=cast("tuple[FiPromotionApplyOccurrence, ...]", (object(),)),
+        terminal_residuals=(),
+    )
+    assert type(result) is FiPromotionApplyBatchRejected
+    assert result.code is FiPromotionBatchRejectionCode.INPUT_SHAPE_INVALID
+
+
+def test_apply_batch_finalizer_rechecks_occurrence_assessment_resolver_join() -> None:
+    subject, population, resolver_evidence, occurrence = _single_batch_inputs()
+    object.__setattr__(
+        occurrence,
+        "resolver_binding_account_leaf_hash",
+        canonical_json_hash({"tampered": "resolver"}),
+    )
+    result = finalize_fi_promotion_apply_batch(
+        execution_subject=subject,
+        occurrence_population=population,
+        resolver_evidence=resolver_evidence,
+        expected_batch_before=occurrence.before_state,
+        occurrences=(occurrence,),
+        terminal_residuals=(),
+    )
+    assert type(result) is FiPromotionApplyBatchRejected
+    assert result.code is FiPromotionBatchRejectionCode.TERMINAL_IDENTITY_STALE
+
+
+@pytest.mark.parametrize("field_name", ["apply_audit", "landed_write_evidence"])
+def test_apply_batch_finalizer_rejects_tampered_terminal_matrix_without_raising(
+    field_name: str,
+) -> None:
+    subject, population, resolver_evidence, occurrence = _single_batch_inputs()
+    object.__setattr__(occurrence, field_name, object())
+    result = finalize_fi_promotion_apply_batch(
+        execution_subject=subject,
+        occurrence_population=population,
+        resolver_evidence=resolver_evidence,
+        expected_batch_before=occurrence.before_state,
+        occurrences=(occurrence,),
+        terminal_residuals=(),
+    )
+    assert type(result) is FiPromotionApplyBatchRejected
+    assert result.code is FiPromotionBatchRejectionCode.TERMINAL_IDENTITY_STALE
+
+
+def test_apply_batch_finalizer_rejects_bool_member_ordinal_alias() -> None:
+    subject, population, resolver_evidence, occurrence = _single_batch_inputs()
+    object.__setattr__(occurrence, "member_ordinal", True)
+    object.__setattr__(occurrence.assessment, "member_ordinal", True)
+    result = finalize_fi_promotion_apply_batch(
+        execution_subject=subject,
+        occurrence_population=population,
+        resolver_evidence=resolver_evidence,
+        expected_batch_before=occurrence.before_state,
+        occurrences=(occurrence,),
+        terminal_residuals=(),
+    )
+    assert type(result) is FiPromotionApplyBatchRejected
+    assert result.code is FiPromotionBatchRejectionCode.TERMINAL_IDENTITY_STALE
+
+
+def test_apply_batch_finalizer_rejects_nested_landed_audit_tamper() -> None:
+    subject, population, resolver_evidence, occurrence = _single_batch_inputs()
+    assert occurrence.landed_write_evidence is not None
+    object.__setattr__(occurrence.landed_write_evidence, "audit", object())
+    result = finalize_fi_promotion_apply_batch(
+        execution_subject=subject,
+        occurrence_population=population,
+        resolver_evidence=resolver_evidence,
+        expected_batch_before=occurrence.before_state,
+        occurrences=(occurrence,),
+        terminal_residuals=(),
+    )
+    assert type(result) is FiPromotionApplyBatchRejected
+    assert result.code is FiPromotionBatchRejectionCode.TERMINAL_IDENTITY_STALE
+
+
+def test_apply_batch_finalizer_keeps_member_and_actual_apply_order_independent() -> None:
+    state = _state(occupancy=OccupancyClass.SUBSTANTIVE)
+    rop_zero = _replace_rop(text="second landed", op_id="op:fi:order:0")
+    rop_one = _replace_rop(text="first landed", op_id="op:fi:order:1")
+    base_zero = _promotion_input(rop_zero, FiClaimActionFamily.REPLACE)
+    base_one = _promotion_input(rop_one, FiClaimActionFamily.REPLACE)
+    member_zero = base_zero.member
+    member_one = ExecutionSubjectMember(
+        member_ordinal=1,
+        candidate_claim=base_one.member.candidate_claim,
+        resolver_binding_id=base_one.member.resolver_binding_id,
+        closed_executable_operation=cast(
+            "dict[str, Any]", extract_closed_executable_operation(rop_one)
+        ),
+    )
+    subject = ExecutionSubjectDescriptor(
+        kind=SubjectKind.ATOMIC_GROUP,
+        members=(member_zero, member_one),
+        atomic_group_id="test:fi:reordered-apply",
+    )
+    sequencer = FiPromotionApplySequencer(subject)
+    resolver_zero = ResolverBindingAccountRecord(
+        member_ordinal=0,
+        subject_leaf_hash=member_zero.member_leaf_hash,
+        binding=base_zero.resolver_record.binding,
+    )
+    resolver_one = ResolverBindingAccountRecord(
+        member_ordinal=1,
+        subject_leaf_hash=member_one.member_leaf_hash,
+        binding=base_one.resolver_record.binding,
+    )
+    promotion_zero = FiPromotionPreApplyOccupancyInput(
+        member=member_zero,
+        resolver_record=resolver_zero,
+        sequencer=sequencer,
+    )
+    promotion_one = FiPromotionPreApplyOccupancyInput(
+        member=member_one,
+        resolver_record=resolver_one,
+        sequencer=sequencer,
+    )
+    occurrences: list[FiPromotionApplyOccurrence] = []
+    for rop, promotion_input in (
+        (rop_one, promotion_one),
+        (rop_zero, promotion_zero),
+    ):
+        result = apply_resolved_op_with_audit(
+            ApplyResolvedOpRequest(
+                state=state,
+                ctx=StatuteContext(
+                    id="100/2010",
+                    title="Synthetic",
+                    base_ir=state.ir,
+                    base_xml_bytes=b"<akn/>",
+                ),
+                rop=rop,
+                amendment_id="1234/2020",
+                replay_mode="official_consolidation",
+                migration_ledger=MigrationLedger(),
+                promotion_preapply_occupancy_input=promotion_input,
+            ),
+            ApplyResolvedOpSinks(
+                findings_out=[],
+                failed_ops_out=[],
+                mutation_events_out=[],
+                promotion_preapply_occupancy_assessments_out=[],
+                promotion_apply_occurrences_out=occurrences,
+            ),
+        )
+        state = result.state
+    population_records = tuple(
+        ClosedOperationSubjectRecord(
+            member_ordinal=member.member_ordinal,
+            member_leaf_hash=member.member_leaf_hash,
+            candidate_claim_id=member.candidate_claim.candidate_claim_id,
+            candidate_id=member.candidate_claim.candidate_id,
+            op_id_trace=member.operation_id,
+            resolver_binding_id=member.resolver_binding_id,
+        )
+        for member in subject.members
+    )
+    population = AccountLocalSubjectPopulation(
+        dispositions=FilterResult(accepted_items=population_records),
+        pending_residual_mirrors=(),
+        coverage=CoverageCertificate(
+            unit="account_local_execution_subject_members",
+            total=2,
+            owned=2,
+        ),
+    )
+    batch = finalize_fi_promotion_apply_batch(
+        execution_subject=subject,
+        occurrence_population=population,
+        resolver_evidence=AccountLocalResolverEvidence(
+            resolver_bindings=(resolver_zero, resolver_one)
+        ),
+        expected_batch_before=occurrences[0].before_state,
+        occurrences=tuple(occurrences),
+        terminal_residuals=(),
+    )
+    assert type(batch) is FiPromotionApplyBatchClosed
+    assert tuple(item.member_ordinal for item in batch.ordered_occurrences) == (1, 0)
+    assert tuple(item.apply_sequence_ordinal for item in batch.ordered_occurrences) == (
+        0,
+        1,
+    )
+    assert batch.atomic_status is (
+        FiPromotionBatchAtomicStatus.ALL_MEMBERS_SEQUENTIALLY_ACCOUNTED
+    )
+    assert batch.proves_atomic_commit is False
 
 
 def test_landed_then_failed_occurrence_keeps_pair_and_blocking_finding(
