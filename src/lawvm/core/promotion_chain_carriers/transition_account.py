@@ -119,6 +119,7 @@ from .hashing import (
     canonical_json_bytes,
     detail_commitment,
 )
+from .state_snapshot import ImmutableIRStateSnapshot
 from .types import (
     DependencyHead,
     DependencyStatus,
@@ -261,8 +262,9 @@ class DeferredCrossCategoryInvariant(StrEnum):
     SUBJECT_CONTEXT_ROOTS_RECOMPUTE_EQUAL_META = (
         "subject_and_context_roots_recompute_and_equal_meta"
     )
-    BEFORE_AFTER_ROOTS_MATCH_CONTEXT = (
-        "before_root_equals_context_checkpoint_after_root_reproducible_tree_hash"
+    BEFORE_AFTER_SNAPSHOT_RECIPE_AND_CHECKPOINT_RECONCILIATION = (
+        "before_and_after_snapshot_roots_use_the_owned_state_recipe_checkpoint_compatibility_"
+        "is_schema_aware_and_never_raw_hash_equality"
     )
     CARDINALITY_ORDINAL_ALIGNED_WITH_SUBJECT = (
         "closed_subjects_bindings_mutation_proofs_occupancy_proofs_accepted_items_"
@@ -1979,8 +1981,8 @@ class UnvalidatedTransitionAccountDraft:
 
     execution_subject: ExecutionSubjectDescriptor
     transition_context: TransitionContextDescriptor
-    before_state_root: str
-    after_state_root: str
+    before_state: ImmutableIRStateSnapshot
+    after_state: ImmutableIRStateSnapshot
     closed_operation_subjects: tuple[ClosedOperationSubjectRecord, ...]
     resolver_bindings: tuple[ResolverBindingAccountRecord, ...]
     write_receipts: tuple[WriteReceiptAccountRecord, ...]
@@ -2000,6 +2002,7 @@ class UnvalidatedTransitionAccountDraft:
     # the existing ``CandidateClaim.authorizes_mutation = False`` precedent
     # (candidate.py): mere construction never grants replay authority (sol §0).
     authorizes_mutation = False
+    checkpoint_reconciliation_proved: ClassVar[bool] = False
     schema: ClassVar[str] = SCHEMA_EXPECTED_TRANSITION_ACCOUNT
 
     def __post_init__(self) -> None:
@@ -2007,12 +2010,10 @@ class UnvalidatedTransitionAccountDraft:
             raise TypeError("execution_subject must be ExecutionSubjectDescriptor")
         if not isinstance(self.transition_context, TransitionContextDescriptor):
             raise TypeError("transition_context must be TransitionContextDescriptor")
-        object.__setattr__(
-            self, "before_state_root", _require_hash(self.before_state_root, "before_state_root")
-        )
-        object.__setattr__(
-            self, "after_state_root", _require_hash(self.after_state_root, "after_state_root")
-        )
+        if type(self.before_state) is not ImmutableIRStateSnapshot:
+            raise TypeError("before_state must be exactly ImmutableIRStateSnapshot")
+        if type(self.after_state) is not ImmutableIRStateSnapshot:
+            raise TypeError("after_state must be exactly ImmutableIRStateSnapshot")
         object.__setattr__(
             self,
             "closed_operation_subjects",
@@ -2092,12 +2093,12 @@ class UnvalidatedTransitionAccountDraft:
     def _leaves(self) -> dict[str, str]:
         execution_subject_root = _validated_execution_subject_root(self.execution_subject)
         transition_context_root = _validated_transition_context_root(self.transition_context)
-        if type(self.before_state_root) is not str:
-            raise TypeError("before_state_root must be exactly a str")
-        if type(self.after_state_root) is not str:
-            raise TypeError("after_state_root must be exactly a str")
-        _require_hash(self.before_state_root, "before_state_root")
-        _require_hash(self.after_state_root, "after_state_root")
+        if type(self.before_state) is not ImmutableIRStateSnapshot:
+            raise TypeError("before_state must be exactly ImmutableIRStateSnapshot")
+        if type(self.after_state) is not ImmutableIRStateSnapshot:
+            raise TypeError("after_state must be exactly ImmutableIRStateSnapshot")
+        before_state_snapshot_root = self.before_state.recompute_root()
+        after_state_snapshot_root = self.after_state.recompute_root()
         _typed_tuple(
             self.closed_operation_subjects,
             ClosedOperationSubjectRecord,
@@ -2141,7 +2142,7 @@ class UnvalidatedTransitionAccountDraft:
             {
                 "schema": SCHEMA_EXPECTED_TRANSITION_ACCOUNT,
                 "record": "before_state",
-                "before_state_root": self.before_state_root,
+                "before_state_snapshot_root": before_state_snapshot_root,
             },
         )
         after_state_leaf = leaf_hash(
@@ -2149,7 +2150,7 @@ class UnvalidatedTransitionAccountDraft:
             {
                 "schema": SCHEMA_EXPECTED_TRANSITION_ACCOUNT,
                 "record": "after_state",
-                "after_state_root": self.after_state_root,
+                "after_state_snapshot_root": after_state_snapshot_root,
             },
         )
         closed_operation_subject_root = seq_root(
@@ -2260,8 +2261,8 @@ def build_transition_account_draft(
     *,
     execution_subject: ExecutionSubjectDescriptor,
     transition_context: TransitionContextDescriptor,
-    before_state_root: str,
-    after_state_root: str,
+    before_state: ImmutableIRStateSnapshot,
+    after_state: ImmutableIRStateSnapshot,
     closed_operation_subjects: Sequence[ClosedOperationSubjectRecord] = (),
     resolver_bindings: Sequence[ResolverBindingAccountRecord] = (),
     write_receipts: Sequence[WriteReceiptAccountRecord] = (),
@@ -2300,8 +2301,8 @@ def build_transition_account_draft(
     return UnvalidatedTransitionAccountDraft(
         execution_subject=execution_subject,
         transition_context=transition_context,
-        before_state_root=before_state_root,
-        after_state_root=after_state_root,
+        before_state=before_state,
+        after_state=after_state,
         closed_operation_subjects=tuple(closed_operation_subjects),
         resolver_bindings=tuple(resolver_bindings),
         write_receipts=tuple(write_receipts),
@@ -2332,6 +2333,7 @@ __all__ = [
     "WriteReceiptAccountRecord",
     "ObservedWriteAuditAccountRecord",
     "MutationBoundaryProofAccountRecord",
+    "ImmutableIRStateSnapshot",
     "UnvalidatedTransitionAccountDraft",
     "build_transition_account_draft",
 ]

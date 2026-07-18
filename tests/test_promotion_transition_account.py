@@ -14,6 +14,8 @@ leaves.
 
 from __future__ import annotations
 
+import sys
+
 import pytest
 
 from lawvm.core.promotion_chain_carriers import transition_account as transition_account_module
@@ -34,7 +36,9 @@ from lawvm.core.resolver_binding import ResolverBinding, binding_id_for
 from lawvm.core.stage_result import CoverageCertificate
 from lawvm.core.totalization import NoopIdempotent
 from lawvm.core.write_receipt import WriteReceipt
-from lawvm.core.ir import LegalAddress
+from lawvm.core.ir import IRNode, LegalAddress
+from lawvm.core.ir_helpers import structural_subtree_hash
+from lawvm.core.semantic_types import IRNodeKind
 
 from lawvm.core.promotion_chain_carriers.candidate import CandidateClaim
 from lawvm.core.promotion_chain_carriers.commitments import (
@@ -49,6 +53,10 @@ from lawvm.core.promotion_chain_carriers.execution_subject import (
     elaborated_payload_commitment,
 )
 from lawvm.core.promotion_chain_carriers.hashing import canonical_json_hash
+from lawvm.core.promotion_chain_carriers.state_snapshot import (
+    IRStateSnapshotError,
+    ImmutableIRStateSnapshot,
+)
 from lawvm.core.promotion_chain_carriers.types import (
     EffectiveTimeScope,
     PayloadMaterialityKind,
@@ -100,6 +108,12 @@ def _profile() -> SelectionProfile:
 def _checkpoint() -> PinnedCheckpoint:
     return PinnedCheckpoint(
         work_id="fi:act:301/2004", as_of="2020-01-01", before_state_root=_ROOT, node_count=12
+    )
+
+
+def _state(*, text: str = "state", attrs: dict | None = None) -> ImmutableIRStateSnapshot:
+    return ImmutableIRStateSnapshot(
+        exclusively_owned_root=IRNode(kind=IRNodeKind.BODY, text=text, attrs=attrs or {})
     )
 
 
@@ -282,8 +296,8 @@ def _account(**overrides) -> UnvalidatedTransitionAccountDraft:
     defaults: dict = dict(
         execution_subject=_subject(),
         transition_context=_context(),
-        before_state_root=_ROOT,
-        after_state_root=_ROOT,
+        before_state=_state(),
+        after_state=_state(),
     )
     defaults.update(overrides)
     return build_transition_account_draft(**defaults)
@@ -351,10 +365,260 @@ def test_every_vocabulary_key_present_even_when_empty() -> None:
     assert len(body) == 17
 
 
-def test_before_state_root_change_changes_account_root() -> None:
+def test_after_state_snapshot_change_changes_account_root() -> None:
     base = _account()
-    changed = _account(after_state_root=_ROOT_B)
+    changed = _account(after_state=_state(text="changed"))
     assert base.expected_transition_account_root != changed.expected_transition_account_root
+
+
+def test_state_snapshot_is_attrs_complete_while_legacy_structural_hash_is_not() -> None:
+    plain = IRNode(kind=IRNodeKind.SECTION, label="1", text="same")
+    repealed = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="1",
+        text="same",
+        attrs={"Status": "Repealed"},
+    )
+    assert structural_subtree_hash(plain) == structural_subtree_hash(repealed)
+    assert ImmutableIRStateSnapshot(
+        exclusively_owned_root=plain
+    ).snapshot_root != ImmutableIRStateSnapshot(exclusively_owned_root=repealed).snapshot_root
+
+
+def test_state_snapshot_owns_deep_bytes_and_returns_fresh_projections() -> None:
+    child = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="1",
+        attrs={"nested": {"values": ["a", "b"]}},
+    )
+    root = IRNode(kind=IRNodeKind.BODY, children=(child,))
+    snapshot = ImmutableIRStateSnapshot(exclusively_owned_root=root)
+    original_root = snapshot.snapshot_root
+
+    object.__setattr__(child, "text", "caller-tamper")
+    projection = snapshot.canonical_projection()
+    projection["text"] = "projection-tamper"
+
+    assert snapshot.recompute_root() == original_root
+    rebuilt = snapshot.to_ir_node()
+    assert rebuilt.children[0].text == ""
+    assert rebuilt.children[0].attrs["nested"]["values"] == ("a", "b")
+
+
+def test_state_snapshot_child_order_and_nested_attrs_are_committed() -> None:
+    a = IRNode(kind=IRNodeKind.SECTION, label="a")
+    b = IRNode(kind=IRNodeKind.SECTION, label="b")
+    ab = ImmutableIRStateSnapshot(
+        exclusively_owned_root=IRNode(kind=IRNodeKind.BODY, children=(a, b))
+    )
+    ba = ImmutableIRStateSnapshot(
+        exclusively_owned_root=IRNode(kind=IRNodeKind.BODY, children=(b, a))
+    )
+    assert ab.snapshot_root != ba.snapshot_root
+
+    left = _state(attrs={"nested": {"values": ("a", "b")}})
+    right = _state(attrs={"nested": {"values": ("a", "c")}})
+    assert left.snapshot_root != right.snapshot_root
+
+
+def test_state_snapshot_rejects_noncanonical_attr_and_tree_shapes() -> None:
+    with pytest.raises(TypeError, match="unsupported exact type float"):
+        ImmutableIRStateSnapshot(
+            exclusively_owned_root=IRNode(kind=IRNodeKind.BODY, attrs={"score": 0.5})
+        )
+
+    corrupt = IRNode(kind=IRNodeKind.BODY)
+    object.__setattr__(corrupt, "children", [])
+    with pytest.raises(TypeError, match="children must be exactly tuple"):
+        ImmutableIRStateSnapshot(exclusively_owned_root=corrupt)
+
+    cycle = IRNode(kind=IRNodeKind.BODY)
+    object.__setattr__(cycle, "children", (cycle,))
+    with pytest.raises(IRStateSnapshotError, match="cycle"):
+        ImmutableIRStateSnapshot(exclusively_owned_root=cycle)
+
+    shared = IRNode(kind=IRNodeKind.SECTION, label="1")
+    dag = IRNode(kind=IRNodeKind.BODY, children=(shared, shared))
+    with pytest.raises(IRStateSnapshotError, match="shared DAG"):
+        ImmutableIRStateSnapshot(exclusively_owned_root=dag)
+
+
+def test_state_snapshot_rejects_tuple_frozenset_identity_collision() -> None:
+    tuple_state = _state(attrs={"values": ("a", "b")})
+    assert tuple_state.recompute_root() == tuple_state.snapshot_root
+    with pytest.raises(TypeError, match="frozenset is rejected"):
+        _state(attrs={"values": frozenset(("a", "b"))})
+
+
+def test_state_snapshot_rejects_forged_owned_bytes_and_cached_identity() -> None:
+    snapshot = _state()
+    object.__setattr__(snapshot, "_canonical_json", '{"attacker":true}')
+    with pytest.raises(IRStateSnapshotError, match="closed grammar"):
+        snapshot.recompute_root()
+
+    snapshot = _state()
+    object.__setattr__(snapshot, "_canonical_json", '{"kind":"body","kind":"section"}')
+    with pytest.raises(IRStateSnapshotError, match="duplicate key"):
+        snapshot.recompute_root()
+
+    for bad_child in ("[]", '"not-an-object"'):
+        snapshot = _state()
+        object.__setattr__(
+            snapshot,
+            "_canonical_json",
+            '{"attrs":{},"children":['
+            + bad_child
+            + '],"kind":"body","label":null,"text":""}',
+        )
+        with pytest.raises(IRStateSnapshotError, match="closed grammar"):
+            snapshot.recompute_root()
+
+    snapshot = _state()
+    object.__setattr__(
+        snapshot,
+        "_canonical_json",
+        '{"attrs":{"x":' + "9" * 5_000 + '},"children":[],"kind":"body","label":null,"text":""}',
+    )
+    with pytest.raises(IRStateSnapshotError, match="oversized numeric token"):
+        snapshot.recompute_root()
+
+    snapshot = _state()
+    object.__setattr__(snapshot, "snapshot_root", _ROOT_B)
+    with pytest.raises(IRStateSnapshotError, match="snapshot_root mismatch"):
+        snapshot.recompute_root()
+
+    snapshot = _state()
+    object.__setattr__(snapshot, "node_count", True)
+    with pytest.raises(IRStateSnapshotError, match="node_count must be a positive int"):
+        snapshot.recompute_root()
+
+    class StatefulEquality:
+        def __ne__(self, _other: object) -> bool:
+            return False
+
+    snapshot = _state()
+    object.__setattr__(snapshot, "snapshot_root", StatefulEquality())
+    with pytest.raises(IRStateSnapshotError, match="exact canonical hash string"):
+        snapshot.recompute_root()
+
+
+def test_state_snapshot_bounds_strings_before_encoding(monkeypatch: pytest.MonkeyPatch) -> None:
+    from lawvm.core.promotion_chain_carriers import state_snapshot as snapshot_module
+
+    monkeypatch.setattr(snapshot_module, "_MAX_SINGLE_STRING_BYTES", 4)
+    with pytest.raises(IRStateSnapshotError, match="string exceeds"):
+        ImmutableIRStateSnapshot(
+            exclusively_owned_root=IRNode(kind=IRNodeKind.BODY, text="abcde")
+        )
+
+
+def test_state_snapshot_preflights_forged_json_before_parser_allocation(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from lawvm.core.promotion_chain_carriers import state_snapshot as snapshot_module
+
+    snapshot = _state()
+    object.__setattr__(snapshot, "_canonical_json", "x" * 9)
+    monkeypatch.setattr(snapshot_module, "_MAX_ESTIMATED_CANONICAL_BYTES", 8)
+
+    def forbidden_loads(*_args: object, **_kwargs: object) -> object:
+        raise AssertionError("json.loads must not run before size preflight")
+
+    monkeypatch.setattr(snapshot_module.json, "loads", forbidden_loads)
+    with pytest.raises(IRStateSnapshotError, match="encoded-size bound"):
+        snapshot.recompute_root()
+
+
+def test_state_snapshot_preflights_structural_budget_before_json_loads(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from lawvm.core.promotion_chain_carriers import state_snapshot as snapshot_module
+
+    snapshot = _state()
+    object.__setattr__(
+        snapshot,
+        "_canonical_json",
+        '{"attrs":{"x":[0,0,0]},"children":[],"kind":"body","label":null,"text":""}',
+    )
+    monkeypatch.setattr(snapshot_module, "_MAX_STRUCTURAL_TOKENS", 2)
+
+    def forbidden_loads(*_args: object, **_kwargs: object) -> object:
+        raise AssertionError("json.loads must not run before structural preflight")
+
+    monkeypatch.setattr(snapshot_module.json, "loads", forbidden_loads)
+    with pytest.raises(IRStateSnapshotError, match="structural-token bound"):
+        snapshot.recompute_root()
+
+
+def test_state_snapshot_integer_grammar_is_process_limit_independent() -> None:
+    previous = sys.get_int_max_str_digits()
+    try:
+        sys.set_int_max_str_digits(640)
+        accepted = _state(attrs={"integer": 1 << 2_000})
+        assert accepted.recompute_root() == accepted.snapshot_root
+        with pytest.raises(IRStateSnapshotError, match="2048 bits"):
+            _state(attrs={"integer": 1 << 2_100})
+    finally:
+        sys.set_int_max_str_digits(previous)
+
+
+def test_state_snapshot_diagnostic_paths_bound_long_nested_keys() -> None:
+    value: object = 0.5
+    long_key = "k" * 10_000
+    for _ in range(5):
+        value = {long_key: value}
+    with pytest.raises(TypeError) as caught:
+        _state(attrs={"outer": value})
+    assert len(str(caught.value)) < 1_000
+    assert long_key not in str(caught.value)
+
+
+def test_state_snapshot_maximum_tree_depth_round_trips_through_account() -> None:
+    root = IRNode(kind=IRNodeKind.SECTION, label="leaf")
+    for index in range(256):
+        root = IRNode(kind=IRNodeKind.BODY, label=str(index), children=(root,))
+    snapshot = ImmutableIRStateSnapshot(exclusively_owned_root=root)
+    assert snapshot.recompute_root() == snapshot.snapshot_root
+    account = _account(before_state=snapshot, after_state=snapshot)
+    assert account.recompute_root() == account.expected_transition_account_root
+
+    too_deep = IRNode(kind=IRNodeKind.BODY, children=(root,))
+    with pytest.raises(IRStateSnapshotError, match="exceeds 256 levels"):
+        ImmutableIRStateSnapshot(exclusively_owned_root=too_deep)
+
+
+def test_equal_legacy_checkpoint_hash_does_not_prove_snapshot_reconciliation() -> None:
+    snapshot = _state()
+    checkpoint = PinnedCheckpoint(
+        work_id="fi:act:301/2004",
+        as_of="2020-01-01",
+        before_state_root=snapshot.snapshot_root,
+        node_count=snapshot.node_count,
+    )
+    context = TransitionContextDescriptor(
+        checkpoint=checkpoint,
+        deterministic_runner_id="lawvm.apply.v1",
+        apply_code_id="code:abc",
+        schema_ids=("lawvm.transition_context.v1",),
+        policy_id="fi.strict.v1",
+        profile_id="lawvm.selection.in_force.v1",
+        policy_profile_fingerprint=_FINGERPRINT,
+        checker_id="lawvm.checker.v0",
+        temporal_selection_profile=_profile(),
+    )
+    account = _account(transition_context=context, before_state=snapshot)
+    assert account.checkpoint_reconciliation_proved is False
+    assert account.authorizes_mutation is False
+    assert "never_raw_hash_equality" in (
+        DeferredCrossCategoryInvariant.BEFORE_AFTER_SNAPSHOT_RECIPE_AND_CHECKPOINT_RECONCILIATION.value
+    )
+
+
+def test_account_rejects_tampered_snapshot_cached_identity() -> None:
+    account = _account()
+    object.__setattr__(account.after_state, "snapshot_root", _ROOT_B)
+    with pytest.raises(IRStateSnapshotError, match="snapshot_root mismatch"):
+        account.recompute_root()
 
 
 def test_execution_subject_change_changes_account_root() -> None:
