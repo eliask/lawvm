@@ -149,11 +149,15 @@ def _candidate_record(candidate_id: str = "candidate:fi:1") -> CandidateRecord:
         target_region=("section:1",),
         payload_materiality_kind=PayloadMaterialityKind.PAYLOAD,
         payload_materiality_commitment=_hash("payload"),
-        effective_time_scope=EffectiveTimeScope(valid_from="2026-01-01"),
+        effective_time_scope=EffectiveTimeScope(
+            valid_from="2026-01-01",
+            recorded_at="2026-07-16T08:00:00Z",
+        ),
         extent_commitment=_hash("extent"),
         branch_id="actual",
         authority_regime="enacted",
         jurisdiction="fi",
+        expected_migration_paths=("section:1",),
     )
 
 
@@ -167,6 +171,7 @@ def _candidate_set_coverage() -> CandidateSetCoverage:
         completeness_status="complete",
         candidate_count=1,
         candidate_ids=("candidate:fi:1",),
+        selected_candidate_ids=("candidate:fi:1",),
         next_promotion_allowed=True,
     )
 

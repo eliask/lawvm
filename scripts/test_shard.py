@@ -2095,6 +2095,11 @@ TOOLING_BLOCKED_PREFIXES = (
     "src/lawvm/tools/",
 )
 SOURCE_SHARD_PATHS: dict[str, tuple[str, ...]] = {
+    # Helper modules imported wholesale by test_promotion_chain_integrity.py.
+    # They intentionally do not use the test_ prefix, so affected selection
+    # needs an explicit owner instead of silently treating them as unknown.
+    "tests/promotion_chain_carrier_cases_core.py": ("core_discipline_gates",),
+    "tests/promotion_chain_carrier_cases_negative.py": ("core_discipline_gates",),
     # #21 golden AssessmentBundle fixture (consumed by test_he_assessment_bundle_golden.py +
     
     "tests/fixtures/he_assessment_bundle_golden.json": ("finland_sources",),

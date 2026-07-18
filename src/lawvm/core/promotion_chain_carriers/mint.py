@@ -2,7 +2,11 @@
 
 from __future__ import annotations
 
-from .dossier import PromotionDossier
+from dataclasses import fields
+from enum import StrEnum
+
+from .dossier import PromotionDossier, validate_first_link_bindings
+from .evidence import AdjudicationDecision, AuthorizationAssessment, DryRunTransitionProof
 from .hashing import (
     _require_enum,
     canonical_json_hash,
@@ -16,22 +20,342 @@ from .types import (
     _PERMIT_ELIGIBLE_ADJUDICATION_STATUSES,
     AdjudicationStatus,
     AssessmentStatus,
+    DependencyHead,
     DependencyStatus,
     DeterminismStatus,
     DryRunStatus,
     PermitConsumptionSemantics,
     PermitMintRejectionCode,
+    PromotionResidual,
     ProofCheckStatus,
 )
+
+
+def _public_dossier_shape_mismatch(dossier: PromotionDossier) -> str:
+    """Return the first malformed public carrier path without dispatching values."""
+
+    def _strings(path: str, owner: object, names: tuple[str, ...]) -> str:
+        for name in names:
+            if type(getattr(owner, name)) is not str:
+                return f"{path}.{name}"
+        return ""
+
+    def _string_tuple(path: str, value: object) -> str:
+        if type(value) is not tuple:
+            return path
+        for index, item in enumerate(value):
+            if type(item) is not str:
+                return f"{path}[{index}]"
+        return ""
+
+    def _registered(value: object, enum_type: type[StrEnum]) -> bool:
+        if type(value) is not enum_type:
+            return False
+        raw_value = getattr(value, "_value_", None)
+        return type(raw_value) is str and enum_type._value2member_map_.get(raw_value) is value
+
+    def _dependency(path: str, value: object) -> str:
+        if type(value) is not DependencyHead:
+            return path
+        bad = strings(path, value, ("dependency_id", "head_hash", "superseded_by_head"))
+        if bad:
+            return bad
+        if not registered(value.dependency_status, DependencyStatus):
+            return f"{path}.dependency_status"
+        return ""
+
+    strings = _strings
+    string_tuple = _string_tuple
+    registered = _registered
+    dependency = _dependency
+
+    bad = strings(
+        "promotion_dossier",
+        dossier,
+        (
+            "policy_id",
+            "profile_id",
+            "policy_profile_fingerprint",
+            "checker_id",
+            "code_id",
+            "authority_regime",
+            "jurisdiction",
+            "source_witness_set_id",
+            "candidate_set_id",
+            "candidate_claim_id",
+            "assessment_id",
+            "dry_run_proof_id",
+            "adjudication_decision_id",
+            "promotion_dossier_root",
+        ),
+    )
+    if bad:
+        return bad
+    bad = string_tuple("promotion_dossier.finding_ids", dossier.finding_ids)
+    if bad:
+        return bad
+    if type(dossier.allowed_adjudication_statuses) is not tuple:
+        return "promotion_dossier.allowed_adjudication_statuses"
+    for index, status in enumerate(dossier.allowed_adjudication_statuses):
+        if not registered(status, AdjudicationStatus):
+            return f"promotion_dossier.allowed_adjudication_statuses[{index}]"
+    if type(dossier.dependencies) is not tuple:
+        return "promotion_dossier.dependencies"
+    for index, item in enumerate(dossier.dependencies):
+        bad = dependency(f"promotion_dossier.dependencies[{index}]", item)
+        if bad:
+            return bad
+
+    assessment = dossier.authorization_assessment
+    if assessment is not None:
+        if type(assessment) is not AuthorizationAssessment:
+            return "promotion_dossier.authorization_assessment"
+        bad = strings(
+            "authorization_assessment",
+            assessment,
+            (
+                "candidate_claim_id",
+                "policy_id",
+                "profile_id",
+                "policy_profile_fingerprint",
+                "strict_disposition",
+                "permissive_disposition",
+                "safe_default",
+                "evidence_bundle_root",
+                "assessment_id",
+            ),
+        )
+        if bad:
+            return bad
+        if not registered(assessment.authorization_status, AssessmentStatus):
+            return "authorization_assessment.authorization_status"
+        for name in ("satisfied_clauses", "unsatisfied_clauses", "forbidden_proof_clauses", "forbidden_shortcuts"):
+            bad = string_tuple(f"authorization_assessment.{name}", getattr(assessment, name))
+            if bad:
+                return bad
+
+    proof = dossier.dry_run_transition_proof
+    if proof is not None:
+        if type(proof) is not DryRunTransitionProof:
+            return "promotion_dossier.dry_run_transition_proof"
+        bad = strings(
+            "dry_run_transition_proof",
+            proof,
+            (
+                "candidate_claim_id",
+                "assessment_id",
+                "policy_id",
+                "profile_id",
+                "policy_profile_fingerprint",
+                "before_state_root",
+                "after_state_root",
+                "resolver_binding",
+                "candidate_resolution_proof_root",
+                "observed_write_audit_root",
+                "deterministic_runner_id",
+                "determinism_proof_root",
+                "predicted_receipt_set_root",
+                "dry_run_proof_id",
+            ),
+        )
+        if bad:
+            return bad
+        for name in (
+            "predicted_write_receipt_ids",
+            "predicted_migration_ids",
+            "predicted_finding_ids",
+            "rejected_item_ids",
+        ):
+            bad = string_tuple(f"dry_run_transition_proof.{name}", getattr(proof, name))
+            if bad:
+                return bad
+        for name, enum_type in (
+            ("mutation_boundary_status", ProofCheckStatus),
+            ("occupancy_status", ProofCheckStatus),
+            ("conservation_status", ProofCheckStatus),
+            ("determinism_status", DeterminismStatus),
+            ("phase_status", DryRunStatus),
+        ):
+            if not registered(getattr(proof, name), enum_type):
+                return f"dry_run_transition_proof.{name}"
+        if type(proof.determinism_execution_count) is not int:
+            return "dry_run_transition_proof.determinism_execution_count"
+        if type(proof.checker_equivalent_proof) is not bool:
+            return "dry_run_transition_proof.checker_equivalent_proof"
+
+    decision = dossier.adjudication_decision
+    if decision is not None:
+        if type(decision) is not AdjudicationDecision:
+            return "promotion_dossier.adjudication_decision"
+        bad = strings(
+            "adjudication_decision",
+            decision,
+            (
+                "candidate_claim_id",
+                "dry_run_proof_id",
+                "policy_id",
+                "authority_regime",
+                "adjudicator_id",
+                "protocol_id",
+                "adjudication_decision_id",
+            ),
+        )
+        if bad:
+            return bad
+        if not registered(decision.resolution_status, AdjudicationStatus):
+            return "adjudication_decision.resolution_status"
+        for name in ("comparison_manifestation_ids", "finding_ids"):
+            bad = string_tuple(f"adjudication_decision.{name}", getattr(decision, name))
+            if bad:
+                return bad
+        if type(decision.dependency_heads) is not tuple:
+            return "adjudication_decision.dependency_heads"
+        for index, item in enumerate(decision.dependency_heads):
+            bad = dependency(f"adjudication_decision.dependency_heads[{index}]", item)
+            if bad:
+                return bad
+    return ""
+
+
+def _is_public_runtime_type_mismatch(path: str) -> bool:
+    if path in (
+        "promotion_dossier.authorization_assessment",
+        "promotion_dossier.dry_run_transition_proof",
+        "promotion_dossier.adjudication_decision",
+    ):
+        return True
+    if path.endswith(
+        (
+            ".authorization_status",
+            ".mutation_boundary_status",
+            ".occupancy_status",
+            ".conservation_status",
+            ".determinism_status",
+            ".phase_status",
+            ".resolution_status",
+            ".dependency_status",
+        )
+    ):
+        return True
+    if path.startswith("promotion_dossier.allowed_adjudication_statuses["):
+        return True
+    return (
+        path.startswith("promotion_dossier.dependencies[") or path.startswith("adjudication_decision.dependency_heads[")
+    ) and path.endswith("]")
+
 
 def mint_execution_permit(
     dossier: PromotionDossier,
     *,
     issued_at: str,
     expires_at: str = "",
-    consumption_semantics: PermitConsumptionSemantics = (
-        PermitConsumptionSemantics.SINGLE_USE
-    ),
+    consumption_semantics: PermitConsumptionSemantics = (PermitConsumptionSemantics.SINGLE_USE),
+) -> PermitMintResult:
+    """Typed-total public boundary for the rejection-only structural minter."""
+
+    if type(dossier) is not PromotionDossier:
+        if isinstance(dossier, PromotionDossier):
+            return _rejected(
+                PermitMintRejectionCode.CARRIER_RUNTIME_TYPE_MISMATCH,
+                "promotion dossier must have its exact registered runtime type",
+                carrier="promotion_dossier",
+                expected=PromotionDossier.__name__,
+                actual="non_exact_promotion_dossier_type",
+            )
+        raise TypeError("dossier must be PromotionDossier")
+    if type(consumption_semantics) is not PermitConsumptionSemantics:
+        return _rejected(
+            PermitMintRejectionCode.CARRIER_FIELD_INVALID,
+            "consumption semantics must be an exact registered enum member",
+            carrier="consumption_semantics",
+            expected="registered_PermitConsumptionSemantics",
+            actual="unregistered_enum_member",
+        )
+    try:
+        raw_consumption_semantics = consumption_semantics._value_
+    except AttributeError:
+        raw_consumption_semantics = None
+    if (
+        type(raw_consumption_semantics) is not str
+        or PermitConsumptionSemantics._value2member_map_.get(raw_consumption_semantics) is not consumption_semantics
+    ):
+        return _rejected(
+            PermitMintRejectionCode.CARRIER_FIELD_INVALID,
+            "consumption semantics must be an exact registered enum member",
+            carrier="consumption_semantics",
+            expected="registered_PermitConsumptionSemantics",
+            actual="unregistered_enum_member",
+        )
+    try:
+        malformed_path = _public_dossier_shape_mismatch(dossier)
+        if malformed_path:
+            return _rejected(
+                PermitMintRejectionCode.CARRIER_RUNTIME_TYPE_MISMATCH
+                if _is_public_runtime_type_mismatch(malformed_path)
+                else PermitMintRejectionCode.CARRIER_FIELD_INVALID,
+                "promotion dossier graph violates its exact public carrier shape",
+                carrier=malformed_path,
+                expected="exact_registered_carrier_field",
+                actual="malformed_carrier_field",
+            )
+        residuals = dossier.residuals
+        if type(residuals) is not tuple:
+            return _rejected(
+                PermitMintRejectionCode.CARRIER_FIELD_INVALID,
+                "dossier residual container must be an exact tuple",
+                carrier="promotion_dossier.residuals",
+                expected="tuple",
+                actual="unexpected_runtime_type",
+            )
+        for index, residual in enumerate(residuals):
+            if type(residual) is not PromotionResidual:
+                return _rejected(
+                    PermitMintRejectionCode.CARRIER_FIELD_INVALID,
+                    "dossier residual must have its exact registered runtime type",
+                    carrier=f"promotion_dossier.residuals[{index}]",
+                    expected=PromotionResidual.__name__,
+                    actual="unexpected_runtime_type",
+                )
+            for field_name, value, exact_type in (
+                ("code", residual.code, str),
+                ("blocking", residual.blocking, bool),
+                ("open", residual.open, bool),
+                ("subject_id", residual.subject_id, str),
+                ("detail_hash", residual.detail_hash, str),
+                ("residual_id", residual.residual_id, str),
+            ):
+                if type(value) is not exact_type:
+                    return _rejected(
+                        PermitMintRejectionCode.CARRIER_FIELD_INVALID,
+                        "dossier residual scalar must have its exact runtime type",
+                        carrier=(f"promotion_dossier.residuals[{index}].{field_name}"),
+                        expected=exact_type.__name__,
+                        actual="unexpected_runtime_type",
+                    )
+        return _mint_execution_permit_unchecked(
+            dossier,
+            issued_at=issued_at,
+            expires_at=expires_at,
+            consumption_semantics=consumption_semantics,
+        )
+    except Exception:  # lawvm-failloud: malformed public dossier becomes CARRIER_FIELD_INVALID
+        # Named malformed-carrier boundary: an exact carrier can be corrupted
+        # after construction. Never render the exception or hostile field.
+        return _rejected(
+            PermitMintRejectionCode.CARRIER_FIELD_INVALID,
+            "promotion dossier graph could not be validated",
+            carrier="promotion_dossier",
+            expected="closed_reconstructable_carrier_graph",
+            actual="malformed_carrier_graph",
+        )
+
+
+def _mint_execution_permit_unchecked(
+    dossier: PromotionDossier,
+    *,
+    issued_at: str,
+    expires_at: str = "",
+    consumption_semantics: PermitConsumptionSemantics = (PermitConsumptionSemantics.SINGLE_USE),
 ) -> PermitMintResult:
     """Run the full structural dossier check chain; REJECTION-ONLY for now.
 
@@ -48,22 +372,11 @@ def mint_execution_permit(
     permit redesign and the verifier land next in the consolidation.
     """
 
-    if not isinstance(dossier, PromotionDossier):
-        raise TypeError("dossier must be PromotionDossier")
     _require_enum(
         consumption_semantics,
         PermitConsumptionSemantics,
         "consumption_semantics",
     )
-
-    if dossier.promotion_dossier_root != dossier.recompute_root():
-        return _rejected(
-            PermitMintRejectionCode.CARRIER_HASH_MISMATCH,
-            "promotion dossier root does not match its canonical content",
-            carrier="promotion_dossier",
-            expected=dossier.recompute_root(),
-            actual=dossier.promotion_dossier_root,
-        )
 
     missing = dossier.missing_carriers()
     if missing:
@@ -90,6 +403,399 @@ def mint_execution_permit(
         or decision is None
     ):
         raise AssertionError("dossier missing-carrier check failed to narrow carriers")
+
+    for carrier_name, carrier, exact_type in (
+        ("authorization_assessment", assessment, AuthorizationAssessment),
+        ("dry_run_transition_proof", proof, DryRunTransitionProof),
+        ("adjudication_decision", decision, AdjudicationDecision),
+    ):
+        if type(carrier) is not exact_type:
+            return _rejected(
+                PermitMintRejectionCode.CARRIER_RUNTIME_TYPE_MISMATCH,
+                "promotion carrier must have its exact registered runtime type",
+                carrier=carrier_name,
+                expected=exact_type.__name__,
+                actual=type(carrier).__name__,
+            )
+    sequence_fields = (
+        ("allowed_adjudication_statuses", dossier.allowed_adjudication_statuses),
+        ("dependencies", dossier.dependencies),
+        ("residuals", dossier.residuals),
+        ("finding_ids", dossier.finding_ids),
+        ("adjudication_decision.dependency_heads", decision.dependency_heads),
+        ("adjudication_decision.finding_ids", decision.finding_ids),
+        ("dry_run_transition_proof.predicted_finding_ids", proof.predicted_finding_ids),
+    )
+    for field_name, value in sequence_fields:
+        if type(value) is not tuple:
+            return _rejected(
+                PermitMintRejectionCode.CARRIER_FIELD_INVALID
+                if field_name == "residuals"
+                else PermitMintRejectionCode.CARRIER_RUNTIME_TYPE_MISMATCH,
+                "promotion carrier sequence must be an exact tuple",
+                carrier=field_name,
+                expected="tuple",
+                actual=type(value).__name__,
+            )
+    for index, finding_id in enumerate(dossier.finding_ids):
+        if type(finding_id) is not str:
+            return _rejected(
+                PermitMintRejectionCode.CARRIER_FIELD_INVALID,
+                "dossier finding id must be an exact string",
+                carrier=f"finding_ids[{index}]",
+                expected="str",
+                actual=type(finding_id).__name__,
+            )
+    if len(dossier.finding_ids) != len(set(dossier.finding_ids)):
+        return _rejected(
+            PermitMintRejectionCode.CARRIER_FIELD_INVALID,
+            "dossier finding ids must be normalized and unique",
+            carrier="finding_ids",
+            expected="unique_finding_ids",
+            actual="duplicate_finding_id",
+        )
+    enum_fields = (
+        (
+            "authorization_assessment.authorization_status",
+            assessment.authorization_status,
+            AssessmentStatus,
+        ),
+        ("dry_run_transition_proof.phase_status", proof.phase_status, DryRunStatus),
+        (
+            "dry_run_transition_proof.mutation_boundary_status",
+            proof.mutation_boundary_status,
+            ProofCheckStatus,
+        ),
+        (
+            "dry_run_transition_proof.occupancy_status",
+            proof.occupancy_status,
+            ProofCheckStatus,
+        ),
+        (
+            "dry_run_transition_proof.conservation_status",
+            proof.conservation_status,
+            ProofCheckStatus,
+        ),
+        (
+            "dry_run_transition_proof.determinism_status",
+            proof.determinism_status,
+            DeterminismStatus,
+        ),
+        (
+            "adjudication_decision.resolution_status",
+            decision.resolution_status,
+            AdjudicationStatus,
+        ),
+    )
+    for field_name, value, exact_type in enum_fields:
+        if type(value) is not exact_type:
+            return _rejected(
+                PermitMintRejectionCode.CARRIER_RUNTIME_TYPE_MISMATCH,
+                "promotion status must use its registered enum",
+                carrier=field_name,
+                expected=exact_type.__name__,
+                actual=type(value).__name__,
+            )
+    for index, status in enumerate(dossier.allowed_adjudication_statuses):
+        if type(status) is not AdjudicationStatus:
+            return _rejected(
+                PermitMintRejectionCode.CARRIER_RUNTIME_TYPE_MISMATCH,
+                "allowed adjudication status must use the registered enum",
+                carrier=f"allowed_adjudication_statuses[{index}]",
+                expected=AdjudicationStatus.__name__,
+                actual=type(status).__name__,
+            )
+    if len(dossier.allowed_adjudication_statuses) != len(set(dossier.allowed_adjudication_statuses)):
+        return _rejected(
+            PermitMintRejectionCode.CARRIER_FIELD_INVALID,
+            "allowed adjudication statuses must be unique",
+            carrier="allowed_adjudication_statuses",
+            expected="unique_registered_statuses",
+            actual="duplicate_status",
+        )
+    typed_dependency_groups = (
+        ("dependencies", dossier.dependencies),
+        ("adjudication_decision.dependency_heads", decision.dependency_heads),
+    )
+    for group_name, dependencies in typed_dependency_groups:
+        for index, dependency in enumerate(dependencies):
+            if type(dependency) is not DependencyHead:
+                return _rejected(
+                    PermitMintRejectionCode.CARRIER_RUNTIME_TYPE_MISMATCH,
+                    "dependency head must have its exact registered runtime type",
+                    carrier=f"{group_name}[{index}]",
+                    expected=DependencyHead.__name__,
+                    actual=type(dependency).__name__,
+                )
+            if type(dependency.dependency_status) is not DependencyStatus:
+                return _rejected(
+                    PermitMintRejectionCode.CARRIER_RUNTIME_TYPE_MISMATCH,
+                    "dependency status must use the registered dependency enum",
+                    carrier=f"{group_name}[{index}].dependency_status",
+                    expected=DependencyStatus.__name__,
+                    actual=type(dependency.dependency_status).__name__,
+                )
+            for field_name in (
+                "dependency_id",
+                "head_hash",
+                "superseded_by_head",
+            ):
+                value = getattr(dependency, field_name)
+                if type(value) is not str:
+                    return _rejected(
+                        PermitMintRejectionCode.CARRIER_FIELD_INVALID,
+                        "dependency scalar field must be an exact string",
+                        carrier=f"{group_name}[{index}].{field_name}",
+                        expected="str",
+                        actual=type(value).__name__,
+                    )
+        dependency_ids = tuple(item.dependency_id for item in dependencies)
+        if len(dependency_ids) != len(set(dependency_ids)):
+            return _rejected(
+                PermitMintRejectionCode.DEPENDENCY_MULTIPLICITY,
+                "dependency sequence contains duplicate dependency ids",
+                carrier=group_name,
+                expected="unique_dependency_ids",
+                actual=",".join(dependency_ids),
+            )
+    for index, residual in enumerate(dossier.residuals):
+        if type(residual) is not PromotionResidual:
+            return _rejected(
+                PermitMintRejectionCode.CARRIER_FIELD_INVALID,
+                "dossier residual must have its exact registered runtime type",
+                carrier=f"residuals[{index}]",
+                expected=PromotionResidual.__name__,
+                actual=type(residual).__name__,
+            )
+        for field_name, exact_type in (
+            ("code", str),
+            ("blocking", bool),
+            ("open", bool),
+            ("subject_id", str),
+            ("detail_hash", str),
+            ("residual_id", str),
+        ):
+            value = getattr(residual, field_name)
+            if type(value) is not exact_type:
+                return _rejected(
+                    PermitMintRejectionCode.CARRIER_FIELD_INVALID,
+                    "dossier residual scalar field has an invalid runtime shape",
+                    carrier=f"residuals[{index}].{field_name}",
+                    expected=exact_type.__name__,
+                    actual=type(value).__name__,
+                )
+    dossier_residual_ids = tuple(residual.residual_id for residual in dossier.residuals)
+    if len(dossier_residual_ids) != len(set(dossier_residual_ids)):
+        return _rejected(
+            PermitMintRejectionCode.DOSSIER_RESIDUAL_MULTIPLICITY,
+            "promotion dossier contains duplicate residual ids",
+            carrier="residuals",
+            expected="unique_residual_ids",
+            actual=",".join(dossier_residual_ids),
+        )
+
+    # Reconstruct the dossier after the precise type/multiplicity checks above.
+    # This owns scalar normalization and canonical sequence order at the same
+    # hostile-input boundary as the downstream carrier rebuild below.
+    dossier_init_fields = tuple(item for item in fields(PromotionDossier) if item.init)
+    try:
+        rebuilt_dossier = PromotionDossier(**{item.name: getattr(dossier, item.name) for item in dossier_init_fields})
+    except Exception:  # lawvm-failloud: dossier reconstruction failure becomes CARRIER_FIELD_INVALID
+        return _rejected(
+            PermitMintRejectionCode.CARRIER_FIELD_INVALID,
+            "promotion dossier field does not satisfy its constructor contract",
+            carrier="promotion_dossier",
+            expected="constructor_normalized_typed_fields",
+            actual="invalid_field",
+        )
+    if any(
+        type(getattr(dossier, item.name)) is not type(getattr(rebuilt_dossier, item.name))
+        or getattr(dossier, item.name) != getattr(rebuilt_dossier, item.name)
+        for item in dossier_init_fields
+    ):
+        return _rejected(
+            PermitMintRejectionCode.CARRIER_FIELD_INVALID,
+            "promotion dossier is not in constructor-normalized form",
+            carrier="promotion_dossier",
+            expected="constructor_normalized_typed_fields",
+            actual="non_normalized_field",
+        )
+
+    def _normalized_fields_match(original: object, rebuilt: object) -> bool:
+        return all(
+            type(getattr(original, item.name)) is type(getattr(rebuilt, item.name))
+            and getattr(original, item.name) == getattr(rebuilt, item.name)
+            for item in fields(type(rebuilt))
+            if item.init
+        )
+
+    normalized_fields_match = _normalized_fields_match
+
+    # Named hostile-input boundary: reconstruct every downstream carrier from
+    # its live primitives so constructor-level scalar/hash/set invariants are
+    # re-established before any recompute or status decision. Any field failure
+    # becomes one typed diagnostic; caught exceptions are deliberately not
+    # rendered because an invalid value may have a raising ``__str__``.
+    try:
+        rebuilt_dependencies = tuple(
+            DependencyHead(
+                dependency_id=item.dependency_id,
+                head_hash=item.head_hash,
+                dependency_status=item.dependency_status,
+                superseded_by_head=item.superseded_by_head,
+            )
+            for item in dossier.dependencies
+        )
+        rebuilt_residuals = tuple(
+            PromotionResidual(
+                code=item.code,
+                blocking=item.blocking,
+                open=item.open,
+                subject_id=item.subject_id,
+                detail_hash=item.detail_hash,
+            )
+            for item in dossier.residuals
+        )
+        rebuilt_assessment = AuthorizationAssessment(
+            candidate_claim_id=assessment.candidate_claim_id,
+            policy_id=assessment.policy_id,
+            profile_id=assessment.profile_id,
+            policy_profile_fingerprint=assessment.policy_profile_fingerprint,
+            authorization_status=assessment.authorization_status,
+            strict_disposition=assessment.strict_disposition,
+            permissive_disposition=assessment.permissive_disposition,
+            safe_default=assessment.safe_default,
+            evidence_bundle_root=assessment.evidence_bundle_root,
+            satisfied_clauses=assessment.satisfied_clauses,
+            unsatisfied_clauses=assessment.unsatisfied_clauses,
+            forbidden_proof_clauses=assessment.forbidden_proof_clauses,
+            forbidden_shortcuts=assessment.forbidden_shortcuts,
+        )
+        rebuilt_proof = DryRunTransitionProof(
+            candidate_claim_id=proof.candidate_claim_id,
+            assessment_id=proof.assessment_id,
+            policy_id=proof.policy_id,
+            profile_id=proof.profile_id,
+            policy_profile_fingerprint=proof.policy_profile_fingerprint,
+            before_state_root=proof.before_state_root,
+            after_state_root=proof.after_state_root,
+            resolver_binding=proof.resolver_binding,
+            candidate_resolution_proof_root=proof.candidate_resolution_proof_root,
+            predicted_write_receipt_ids=proof.predicted_write_receipt_ids,
+            observed_write_audit_root=proof.observed_write_audit_root,
+            mutation_boundary_status=proof.mutation_boundary_status,
+            occupancy_status=proof.occupancy_status,
+            conservation_status=proof.conservation_status,
+            deterministic_runner_id=proof.deterministic_runner_id,
+            determinism_status=proof.determinism_status,
+            determinism_proof_root=proof.determinism_proof_root,
+            determinism_execution_count=proof.determinism_execution_count,
+            checker_equivalent_proof=proof.checker_equivalent_proof,
+            phase_status=proof.phase_status,
+            predicted_migration_ids=proof.predicted_migration_ids,
+            predicted_finding_ids=proof.predicted_finding_ids,
+            rejected_item_ids=proof.rejected_item_ids,
+        )
+        rebuilt_decision = AdjudicationDecision(
+            candidate_claim_id=decision.candidate_claim_id,
+            dry_run_proof_id=decision.dry_run_proof_id,
+            policy_id=decision.policy_id,
+            authority_regime=decision.authority_regime,
+            resolution_status=decision.resolution_status,
+            comparison_manifestation_ids=decision.comparison_manifestation_ids,
+            adjudicator_id=decision.adjudicator_id,
+            protocol_id=decision.protocol_id,
+            finding_ids=decision.finding_ids,
+            dependency_heads=decision.dependency_heads,
+        )
+    except Exception:  # lawvm-failloud: downstream reconstruction failure becomes CARRIER_FIELD_INVALID
+        return _rejected(
+            PermitMintRejectionCode.CARRIER_FIELD_INVALID,
+            "downstream carrier field does not satisfy its constructor contract",
+            carrier="downstream_carrier_graph",
+            expected="constructor_normalized_typed_fields",
+            actual="invalid_field",
+        )
+    normalized_pairs = (
+        ("authorization_assessment", assessment, rebuilt_assessment),
+        ("dry_run_transition_proof", proof, rebuilt_proof),
+        ("adjudication_decision", decision, rebuilt_decision),
+    )
+    if (
+        not all(normalized_fields_match(original, rebuilt) for _, original, rebuilt in normalized_pairs)
+        or any(
+            not normalized_fields_match(original, rebuilt)
+            for original, rebuilt in zip(dossier.dependencies, rebuilt_dependencies, strict=True)
+        )
+        or any(
+            not normalized_fields_match(original, rebuilt)
+            for original, rebuilt in zip(dossier.residuals, rebuilt_residuals, strict=True)
+        )
+    ):
+        return _rejected(
+            PermitMintRejectionCode.CARRIER_FIELD_INVALID,
+            "downstream carrier graph is not in constructor-normalized form",
+            carrier="downstream_carrier_graph",
+            expected="constructor_normalized_typed_fields",
+            actual="non_normalized_field",
+        )
+    derived_commitments = (
+        (
+            "authorization_assessment.assessment_id",
+            assessment.assessment_id,
+            rebuilt_assessment.assessment_id,
+        ),
+        (
+            "dry_run_transition_proof.predicted_receipt_set_root",
+            proof.predicted_receipt_set_root,
+            rebuilt_proof.predicted_receipt_set_root,
+        ),
+        (
+            "dry_run_transition_proof.dry_run_proof_id",
+            proof.dry_run_proof_id,
+            rebuilt_proof.dry_run_proof_id,
+        ),
+        (
+            "adjudication_decision.adjudication_decision_id",
+            decision.adjudication_decision_id,
+            rebuilt_decision.adjudication_decision_id,
+        ),
+    )
+    for carrier_name, carried, rebuilt in derived_commitments:
+        if type(carried) is not str or carried != rebuilt:
+            return _rejected(
+                PermitMintRejectionCode.CARRIER_HASH_MISMATCH,
+                "derived carrier commitment differs from constructor recomputation",
+                carrier=carrier_name,
+                expected=rebuilt,
+                actual=(carried if type(carried) is str else type(carried).__name__),
+            )
+    assessment = rebuilt_assessment
+    proof = rebuilt_proof
+    decision = rebuilt_decision
+
+    # Exact-type and live first-link validation runs before any overridable
+    # first-link carrier method is invoked by the general carrier loop below.
+    first_link = validate_first_link_bindings(dossier)
+    if not first_link.valid:
+        if first_link.rejection_code is None:
+            raise AssertionError("invalid first-link result lacks a rejection code")
+        return _rejected(
+            first_link.rejection_code,
+            first_link.reason,
+            carrier=first_link.carrier,
+            expected=first_link.expected,
+            actual=first_link.actual,
+        )
+
+    if dossier.promotion_dossier_root != dossier.recompute_root():
+        return _rejected(
+            PermitMintRejectionCode.CARRIER_HASH_MISMATCH,
+            "promotion dossier root does not match its canonical content",
+            carrier="promotion_dossier",
+            expected=dossier.recompute_root(),
+            actual=dossier.promotion_dossier_root,
+        )
 
     carrier_checks = (
         (
@@ -215,9 +921,7 @@ def mint_execution_permit(
                 actual=actual,
             )
 
-    if _dependency_dicts(dossier.dependencies) != _dependency_dicts(
-        decision.dependency_heads
-    ):
+    if _dependency_dicts(dossier.dependencies) != _dependency_dicts(decision.dependency_heads):
         return _rejected(
             PermitMintRejectionCode.CARRIER_BINDING_MISMATCH,
             "dossier dependency heads differ from adjudication dependency heads",
@@ -237,9 +941,7 @@ def mint_execution_permit(
                 actual=residual.residual_id,
             )
     dossier_residual_ids = {residual.residual_id for residual in dossier.residuals}
-    omitted_claim_residuals = tuple(
-        sorted(set(claim.residual_ids) - dossier_residual_ids)
-    )
+    omitted_claim_residuals = tuple(sorted(set(claim.residual_ids) - dossier_residual_ids))
     if omitted_claim_residuals:
         return _rejected(
             PermitMintRejectionCode.CARRIER_BINDING_MISMATCH,
@@ -249,13 +951,24 @@ def mint_execution_permit(
             actual=",".join(sorted(dossier_residual_ids)),
             residual_ids=omitted_claim_residuals,
         )
+    unverified_dossier_residual_ids = tuple(
+        residual.residual_id for residual in dossier.residuals if not residual.is_open_blocking
+    )
+    if unverified_dossier_residual_ids:
+        # Residual content is evidence, while blocking/open are producer-authored
+        # dispositions. Until the independent verifier owns a residual-policy
+        # registry, no dossier residual may be treated as closed or nonblocking.
+        return _rejected(
+            PermitMintRejectionCode.UNVERIFIED_RESIDUAL_DISPOSITION,
+            "dossier residual disposition has not been independently verified",
+            carrier="promotion_dossier.residuals",
+            expected="independently_verified_residual_disposition",
+            actual=",".join(unverified_dossier_residual_ids),
+            residual_ids=unverified_dossier_residual_ids,
+        )
 
-    expected_finding_ids = set(proof.predicted_finding_ids) | set(
-        decision.finding_ids
-    )
-    omitted_findings = tuple(
-        sorted(expected_finding_ids - set(dossier.finding_ids))
-    )
+    expected_finding_ids = set(proof.predicted_finding_ids) | set(decision.finding_ids)
+    omitted_findings = tuple(sorted(expected_finding_ids - set(dossier.finding_ids)))
     if omitted_findings:
         return _rejected(
             PermitMintRejectionCode.CARRIER_BINDING_MISMATCH,
@@ -265,11 +978,7 @@ def mint_execution_permit(
             actual=",".join(dossier.finding_ids),
         )
 
-    blocking = tuple(
-        residual.residual_id
-        for residual in dossier.residuals
-        if residual.is_open_blocking
-    )
+    blocking = tuple(residual.residual_id for residual in dossier.residuals if residual.is_open_blocking)
     if blocking:
         return _rejected(
             PermitMintRejectionCode.BLOCKING_RESIDUAL,
@@ -334,12 +1043,8 @@ def mint_execution_permit(
                 expected=ProofCheckStatus.CLEAN.value,
                 actual=status.value,
             )
-    determinism_complete = (
-        proof.determinism_status is DeterminismStatus.PROVED
-        and (
-            proof.determinism_execution_count >= 2
-            or proof.checker_equivalent_proof
-        )
+    determinism_complete = proof.determinism_status is DeterminismStatus.PROVED and (
+        proof.determinism_execution_count >= 2 or proof.checker_equivalent_proof
     )
     if not determinism_complete:
         return _rejected(
@@ -367,12 +1072,7 @@ def mint_execution_permit(
             PermitMintRejectionCode.ADJUDICATION_NOT_ALLOWED,
             "adjudication status is not permit-eligible",
             carrier="adjudication_decision.resolution_status",
-            expected=",".join(
-                sorted(
-                    status.value
-                    for status in _PERMIT_ELIGIBLE_ADJUDICATION_STATUSES
-                )
-            ),
+            expected=",".join(sorted(status.value for status in _PERMIT_ELIGIBLE_ADJUDICATION_STATUSES)),
             actual=decision.resolution_status.value,
         )
     if decision.resolution_status not in dossier.allowed_adjudication_statuses:
@@ -380,9 +1080,7 @@ def mint_execution_permit(
             PermitMintRejectionCode.ADJUDICATION_NOT_ALLOWED,
             "adjudication status is not allowed by the dossier policy",
             carrier="adjudication_decision.resolution_status",
-            expected=",".join(
-                status.value for status in dossier.allowed_adjudication_statuses
-            ),
+            expected=",".join(status.value for status in dossier.allowed_adjudication_statuses),
             actual=decision.resolution_status.value,
         )
 

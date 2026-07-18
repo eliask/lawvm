@@ -34,6 +34,7 @@ from enum import Enum
 from lawvm.core.source_lane import SourceLaneSelectionEvidence
 from lawvm.substrate.roots import leaf_hash, set_root
 from lawvm.substrate.source import (
+    Availability,
     SourceManifestation,
     SourceRecord,
     SourceRole,
@@ -51,7 +52,22 @@ from .hashing import (
 from .types import PromotionResidual
 
 _KNOWN_SOURCE_ROLES: frozenset[str] = frozenset(role.value for role in SourceRole)
+_NON_AUTHORIZING_SOURCE_ROLES: frozenset[str] = frozenset(
+    {
+        SourceRole.CURRENT_CONSOLIDATION_ORACLE.value,
+        SourceRole.PUBLIC_DISPLAY_SNAPSHOT.value,
+        SourceRole.PREPARATORY.value,
+    }
+)
 _DOMAIN_SOURCE_LANE_DETAIL = "promotion_source_witness_lane_detail"
+_DOMAIN_SOURCE_MULTIPLICITY_DETAIL = "promotion_source_witness_multiplicity_detail"
+_UNCHECKABLE_AVAILABILITIES: frozenset[str] = frozenset(
+    {
+        Availability.DIGEST_ONLY.value,
+        Availability.UNKNOWN.value,
+        Availability.LOST.value,
+    }
+)
 
 # The closed set of lane-attempt statuses that actually denote a SUCCESSFUL
 # selection. A prefix test on "selected" is unsafe: production evidence carries
@@ -59,9 +75,7 @@ _DOMAIN_SOURCE_LANE_DETAIL = "promotion_source_witness_lane_detail"
 # "context_selected_not_payload". Anything outside this set fails closed (the
 # witness gets a typed residual); a new success status must be added here
 # deliberately rather than admitted implicitly.
-_LANE_SUCCESS_STATUSES: frozenset[str] = frozenset(
-    {"selected", "selected_existing_identical"}
-)
+_LANE_SUCCESS_STATUSES: frozenset[str] = frozenset({"selected", "selected_existing_identical"})
 
 
 def _lane_selection_body(evidence: SourceLaneSelectionEvidence) -> dict[str, JsonValue]:
@@ -144,11 +158,7 @@ class SourceWitnessRecord:
         subject = self.source_unit.source_unit_id
 
         def add(code: str, detail_hash: str = "") -> None:
-            residuals.append(
-                PromotionResidual(
-                    code=code, blocking=True, subject_id=subject, detail_hash=detail_hash
-                )
-            )
+            residuals.append(PromotionResidual(code=code, blocking=True, subject_id=subject, detail_hash=detail_hash))
 
         if self.manifestation.source_record_id != self.source_record.source_record_id:
             add("source_witness_manifestation_record_mismatch")
@@ -156,6 +166,11 @@ class SourceWitnessRecord:
             add("source_witness_unit_manifestation_mismatch")
         if self.source_unit.source_record_id != self.source_record.source_record_id:
             add("source_witness_unit_record_mismatch")
+
+        raw_availability = self.manifestation.availability
+        availability = raw_availability.value if isinstance(raw_availability, Enum) else str(raw_availability)
+        if availability in _UNCHECKABLE_AVAILABILITIES:
+            add("source_witness_bytes_uncheckable")
 
         # The unit's source role must be a member of the closed substrate
         # vocabulary — an unknown role (e.g. "verified_authority") is never a
@@ -165,6 +180,11 @@ class SourceWitnessRecord:
         role = raw_role.value if isinstance(raw_role, Enum) else str(raw_role)
         if role not in _KNOWN_SOURCE_ROLES:
             add("source_witness_unknown_source_role")
+        elif role in _NON_AUTHORIZING_SOURCE_ROLES:
+            # Comparison/projection/overlay witnesses belong in their own planes;
+            # putting one in the claim's source-witness set must never make it a
+            # legal-state authority merely because the set is non-empty.
+            add("source_witness_non_authorizing_source_role")
 
         # Lane coherence: a blocking lane, a lane that selected nothing, a lane
         # whose selected attempt did not actually succeed, and an unproved locator
@@ -184,8 +204,7 @@ class SourceWitnessRecord:
             successful = [
                 attempt
                 for attempt in self.lane_selection.attempts
-                if attempt.lane == selected_lane
-                and str(attempt.lane_attempt_status) in _LANE_SUCCESS_STATUSES
+                if attempt.lane == selected_lane and str(attempt.lane_attempt_status) in _LANE_SUCCESS_STATUSES
             ]
             if not successful:
                 add("source_witness_selected_lane_not_successful")
@@ -225,6 +244,11 @@ class SourceWitnessRecord:
 
     def recompute_leaf_hash(self) -> str:
         return leaf_hash(_DOMAIN_SOURCE_WITNESS_RECORD, self._identity_body())
+
+    def recompute_residuals(self) -> tuple[PromotionResidual, ...]:
+        """Recompute record residuals from live normalized fields."""
+
+        return tuple(sorted(self._compute_residuals(), key=lambda item: item.residual_id))
 
     def to_canonical_dict(self) -> dict[str, JsonValue]:
         return {
@@ -272,9 +296,7 @@ class SourceWitnessSet:
         )
         object.__setattr__(self, "residuals", caller_residuals)
         object.__setattr__(self, "all_residuals", self._aggregate_residuals())
-        object.__setattr__(
-            self, "source_witness_record_set_root", self._record_set_root()
-        )
+        object.__setattr__(self, "source_witness_record_set_root", self._record_set_root())
         object.__setattr__(
             self,
             "source_witness_set_id",
@@ -283,22 +305,48 @@ class SourceWitnessSet:
 
     def _aggregate_residuals(self) -> tuple[PromotionResidual, ...]:
         aggregated: list[PromotionResidual] = list(self.residuals)
+        caller_counts: dict[str, int] = {}
+        for residual in self.residuals:
+            caller_counts[residual.residual_id] = caller_counts.get(residual.residual_id, 0) + 1
+        for residual_id, occurrence_count in sorted(caller_counts.items()):
+            if occurrence_count < 2:
+                continue
+            aggregated.append(
+                PromotionResidual(
+                    code="source_witness_duplicate_caller_residual",
+                    blocking=True,
+                    subject_id=residual_id,
+                    detail_hash=detail_commitment(
+                        _DOMAIN_SOURCE_MULTIPLICITY_DETAIL,
+                        {
+                            "residual_id": residual_id,
+                            "occurrence_count": occurrence_count,
+                        },
+                    ),
+                )
+            )
         for record in self.records:
-            aggregated.extend(record.residuals)
+            aggregated.extend(record.recompute_residuals())
         # Correspondence conflict: two records claiming the same extracted unit.
-        seen: set[str] = set()
-        duplicated: set[str] = set()
+        occurrence_counts: dict[str, int] = {}
         for record in self.records:
             unit_id = record.source_unit.source_unit_id
-            if unit_id in seen:
-                duplicated.add(unit_id)
-            seen.add(unit_id)
-        for unit_id in sorted(duplicated):
+            occurrence_counts[unit_id] = occurrence_counts.get(unit_id, 0) + 1
+        for unit_id, occurrence_count in sorted(occurrence_counts.items()):
+            if occurrence_count < 2:
+                continue
             aggregated.append(
                 PromotionResidual(
                     code="source_witness_duplicate_source_unit",
                     blocking=True,
                     subject_id=unit_id,
+                    detail_hash=detail_commitment(
+                        _DOMAIN_SOURCE_MULTIPLICITY_DETAIL,
+                        {
+                            "source_unit_id": unit_id,
+                            "occurrence_count": occurrence_count,
+                        },
+                    ),
                 )
             )
         deduped = {residual.residual_id: residual for residual in aggregated}
@@ -310,9 +358,17 @@ class SourceWitnessSet:
 
     @property
     def is_complete(self) -> bool:
-        return bool(self.records) and not any(
-            residual.is_open_blocking for residual in self.all_residuals
-        )
+        return bool(self.records) and not any(residual.is_open_blocking for residual in self.all_residuals)
+
+    def recompute_all_residuals(self) -> tuple[PromotionResidual, ...]:
+        """Return the live aggregate rather than the construction snapshot."""
+
+        return self._aggregate_residuals()
+
+    def recompute_completeness(self) -> bool:
+        """Re-evaluate completeness from the live record graph."""
+
+        return bool(self.records) and not any(residual.is_open_blocking for residual in self.recompute_all_residuals())
 
     def _identity_body(self) -> dict[str, JsonValue]:
         # Recomputed live: never trusts the cached root/residual snapshot.
@@ -322,25 +378,21 @@ class SourceWitnessSet:
             "authorizes_mutation": False,
             "source_witness_record_set_root": self._record_set_root(),
             "source_policy_fingerprint": self.source_policy_fingerprint,
-            "residual_ids": [
-                residual.residual_id for residual in self._aggregate_residuals()
-            ],
+            "residual_ids": [residual.residual_id for residual in self._aggregate_residuals()],
         }
 
     def recompute_id(self) -> str:
         return leaf_hash(_DOMAIN_SOURCE_WITNESS_SET, self._identity_body())
 
     def to_canonical_dict(self) -> dict[str, JsonValue]:
-        # De-duplicate by record leaf so the transported records match the
-        # distinct-leaf basis of the set root (identity and transport agree; an
-        # exact-duplicate record is already flagged by a blocking residual).
-        distinct: dict[str, SourceWitnessRecord] = {}
-        for record in self.records:
-            distinct.setdefault(record.record_leaf_hash, record)
-        ordered = sorted(distinct.values(), key=lambda record: record.record_leaf_hash)
+        # Preserve every occurrence. Exact duplicates are blocking, and their
+        # count is committed by the multiplicity residual; transport must retain
+        # the same count so the input population remains reconstructable.
+        ordered = sorted(self.records, key=lambda record: record.record_leaf_hash)
         return {
             **self._identity_body(),
             "source_witness_set_id": self.source_witness_set_id,
             "records": [record.to_canonical_dict() for record in ordered],
+            "caller_residuals": [residual.to_canonical_dict() for residual in self.residuals],
             "is_complete": self.is_complete,
         }

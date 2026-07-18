@@ -3,7 +3,11 @@
 from .candidate import CandidateClaim
 from .candidate_set import CandidateRecord, CandidateSet
 from .commitments import PinnedCheckpoint, TransitionContextDescriptor
-from .dossier import PromotionDossier
+from .dossier import (
+    FirstLinkValidationResult,
+    PromotionDossier,
+    validate_first_link_bindings,
+)
 from .evidence import AdjudicationDecision, AuthorizationAssessment, DryRunTransitionProof
 from .execution_subject import (
     ExecutionSubjectDescriptor,
@@ -116,6 +120,8 @@ __all__ = [
     "DryRunTransitionProof",
     "AdjudicationDecision",
     "PromotionDossier",
+    "FirstLinkValidationResult",
+    "validate_first_link_bindings",
     "LegacyExecutionPermitV1",
     "LegacyExecutionPermitRejected",
     "LEGACY_EXECUTION_PERMIT_SCHEMA",

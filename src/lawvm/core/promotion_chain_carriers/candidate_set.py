@@ -60,6 +60,7 @@ from .materiality import operation_materiality_body
 from .types import EffectiveTimeScope, PayloadMaterialityKind, PromotionResidual
 
 _DOMAIN_COVERAGE_DETAIL = "promotion_candidate_set_coverage_detail"
+_DOMAIN_CANDIDATE_MULTIPLICITY_DETAIL = "promotion_candidate_set_multiplicity_detail"
 
 
 @dataclass(frozen=True, slots=True)
@@ -98,12 +99,8 @@ class CandidateRecord:
         )
         if not isinstance(self.effective_time_scope, EffectiveTimeScope):
             raise TypeError("effective_time_scope must be EffectiveTimeScope")
-        object.__setattr__(
-            self, "candidate_id", _normalize_required(self.candidate_id, "candidate_id")
-        )
-        object.__setattr__(
-            self, "action_family", _normalize_required(self.action_family, "action_family")
-        )
+        object.__setattr__(self, "candidate_id", _normalize_required(self.candidate_id, "candidate_id"))
+        object.__setattr__(self, "action_family", _normalize_required(self.action_family, "action_family"))
         object.__setattr__(self, "target_address", _normalize_address(self.target_address))
         region = _normalize_set(self.target_region, "target_region")
         if not region:
@@ -114,21 +111,15 @@ class CandidateRecord:
             "payload_materiality_commitment",
             _require_hash(self.payload_materiality_commitment, "payload_materiality_commitment"),
         )
-        object.__setattr__(
-            self, "extent_commitment", _require_hash(self.extent_commitment, "extent_commitment")
-        )
+        object.__setattr__(self, "extent_commitment", _require_hash(self.extent_commitment, "extent_commitment"))
         for field_name in ("branch_id", "authority_regime", "jurisdiction"):
-            object.__setattr__(
-                self, field_name, _normalize_required(getattr(self, field_name), field_name)
-            )
+            object.__setattr__(self, field_name, _normalize_required(getattr(self, field_name), field_name))
         for field_name in (
             "expected_migration_paths",
             "expected_recovery_paths",
             "expected_editorial_projection_paths",
         ):
-            object.__setattr__(
-                self, field_name, _normalize_set(getattr(self, field_name), field_name)
-            )
+            object.__setattr__(self, field_name, _normalize_set(getattr(self, field_name), field_name))
         # target_region_commitment + operation_materiality_commitment use the
         # promotion content_address recipe the claim uses — required for equality.
         object.__setattr__(
@@ -152,7 +143,7 @@ class CandidateRecord:
             candidate_id=self.candidate_id,
             action_family=self.action_family,
             target_address=self.target_address,
-            target_region_commitment=self.target_region_commitment,
+            target_region_commitment=self.recompute_target_region_commitment(),
             payload_materiality_kind=self.payload_materiality_kind,
             payload_materiality_commitment=self.payload_materiality_commitment,
             effective_time_scope=self.effective_time_scope,
@@ -164,6 +155,12 @@ class CandidateRecord:
             expected_recovery_paths=self.expected_recovery_paths,
             expected_editorial_projection_paths=self.expected_editorial_projection_paths,
         )
+
+    def recompute_target_region_commitment(self) -> str:
+        return content_address(_DOMAIN_MUTATION_REGION, list(self.target_region))
+
+    def recompute_operation_materiality_commitment(self) -> str:
+        return content_address(_DOMAIN_OPERATION_MATERIALITY, self._materiality_body())
 
     def _identity_body(self) -> dict[str, JsonValue]:
         return {
@@ -269,9 +266,7 @@ class CandidateSet:
             if not isinstance(residual, PromotionResidual):
                 raise TypeError(f"residuals[{index}] must be a PromotionResidual")
         for field_name in ("construction_family", "scope_id"):
-            object.__setattr__(
-                self, field_name, _normalize_required(getattr(self, field_name), field_name)
-            )
+            object.__setattr__(self, field_name, _normalize_required(getattr(self, field_name), field_name))
         object.__setattr__(
             self,
             "generator_fingerprint",
@@ -301,6 +296,24 @@ class CandidateSet:
                 )
             )
 
+        caller_counts: dict[str, int] = {}
+        for residual in self.residuals:
+            caller_counts[residual.residual_id] = caller_counts.get(residual.residual_id, 0) + 1
+        for residual_id, occurrence_count in sorted(caller_counts.items()):
+            if occurrence_count < 2:
+                continue
+            add(
+                "candidate_set_duplicate_caller_residual",
+                subject_id=residual_id,
+                detail_hash=detail_commitment(
+                    _DOMAIN_CANDIDATE_MULTIPLICITY_DETAIL,
+                    {
+                        "residual_id": residual_id,
+                        "occurrence_count": occurrence_count,
+                    },
+                ),
+            )
+
         # Coverage detail must be empty; when it is not, commit the actual detail
         # so different unnormalized details yield different residuals.
         coverage_detail = dict(self.coverage.detail)
@@ -316,11 +329,24 @@ class CandidateSet:
             "pending": [r.item.candidate_id for r in self.candidates.pending_items],
         }
         for lane, ids in lane_ids.items():
-            seen: set[str] = set()
+            occurrence_counts: dict[str, int] = {}
             for candidate_id in ids:
-                if candidate_id in seen:
-                    add(f"candidate_set_duplicate_{lane}_candidate", subject_id=candidate_id)
-                seen.add(candidate_id)
+                occurrence_counts[candidate_id] = occurrence_counts.get(candidate_id, 0) + 1
+            for candidate_id, occurrence_count in sorted(occurrence_counts.items()):
+                if occurrence_count < 2:
+                    continue
+                add(
+                    f"candidate_set_duplicate_{lane}_candidate",
+                    subject_id=candidate_id,
+                    detail_hash=detail_commitment(
+                        _DOMAIN_CANDIDATE_MULTIPLICITY_DETAIL,
+                        {
+                            "lane": lane,
+                            "candidate_id": candidate_id,
+                            "occurrence_count": occurrence_count,
+                        },
+                    ),
+                )
         multi_lane = {
             candidate_id
             for candidate_id in set().union(*(set(ids) for ids in lane_ids.values()))
@@ -335,7 +361,13 @@ class CandidateSet:
         accepted_ids = lane_ids["accepted"]
         if self.coverage.scope_id != self.scope_id:
             add("candidate_set_coverage_scope_mismatch")
+        if len(self.coverage.candidate_ids) != len(set(self.coverage.candidate_ids)):
+            add("candidate_set_coverage_duplicate_candidate_id")
+        if self.coverage.candidate_count != len(self.coverage.candidate_ids):
+            add("candidate_set_coverage_declared_count_mismatch")
         if self.coverage.completeness_status == CANDIDATE_SET_COMPLETE:
+            if self.coverage.missing_candidate_count != 0:
+                add("candidate_set_coverage_complete_with_missing_candidates")
             if set(self.coverage.candidate_ids) != set(accepted_ids):
                 add("candidate_set_coverage_population_mismatch")
             if self.coverage.candidate_count != len(accepted_ids):
@@ -371,9 +403,7 @@ class CandidateSet:
         )
 
     def _root_mapping(self) -> dict[str, str]:
-        accepted_leaves = sorted(
-            record.recompute_leaf_hash() for record in self.candidates.accepted_items
-        )
+        accepted_leaves = sorted(record.recompute_leaf_hash() for record in self.candidates.accepted_items)
         rejected_leaves = sorted(
             leaf_hash(_DOMAIN_CANDIDATE_SET_REJECTED, _rejected_body(rejected))
             for rejected in self.candidates.rejected_items
@@ -382,9 +412,7 @@ class CandidateSet:
             leaf_hash(_DOMAIN_CANDIDATE_SET_PENDING, _pending_body(pending))
             for pending in self.candidates.pending_items
         )
-        residual_ids = sorted(
-            residual.residual_id for residual in self._aggregate_residuals()
-        )
+        residual_ids = sorted(residual.residual_id for residual in self._aggregate_residuals())
         return {
             "header": self._header_leaf(),
             # Duplicate leaves are already turned into blocking residuals above
@@ -393,9 +421,7 @@ class CandidateSet:
             "accepted": set_root(_DOMAIN_CANDIDATE_RECORD, sorted(set(accepted_leaves))),
             "rejected": set_root(_DOMAIN_CANDIDATE_SET_REJECTED, sorted(set(rejected_leaves))),
             "pending": set_root(_DOMAIN_CANDIDATE_SET_PENDING, sorted(set(pending_leaves))),
-            "coverage": leaf_hash(
-                _DOMAIN_CANDIDATE_SET_COVERAGE, _coverage_projection(self.coverage)
-            ),
+            "coverage": leaf_hash(_DOMAIN_CANDIDATE_SET_COVERAGE, _coverage_projection(self.coverage)),
             "residuals": set_root(_DOMAIN_CANDIDATE_SET_RESIDUAL, residual_ids),
         }
 
@@ -411,32 +437,60 @@ class CandidateSet:
             return False
         return not any(residual.is_open_blocking for residual in self.all_residuals)
 
+    def recompute_all_residuals(self) -> tuple[PromotionResidual, ...]:
+        """Return the live aggregate rather than the construction snapshot."""
+
+        return self._aggregate_residuals()
+
+    def recompute_mintability(self) -> bool:
+        """Re-evaluate local mintability from the live candidate graph."""
+
+        if not self.candidates.accepted_items:
+            return False
+        if self.coverage.completeness_status != CANDIDATE_SET_COMPLETE:
+            return False
+        if self.candidates.pending_items:
+            return False
+        if any(rejected.blocking for rejected in self.candidates.rejected_items):
+            return False
+        return not any(residual.is_open_blocking for residual in self.recompute_all_residuals())
+
     def recompute_hash(self) -> str:
         return map_root(_DOMAIN_CANDIDATE_SET, self._root_mapping())
 
     def to_canonical_dict(self) -> dict[str, JsonValue]:
-        # De-duplicate every lane by leaf so transport matches the distinct-leaf
-        # basis of the set root (identity and transport agree; exact-duplicate
-        # candidates are already flagged by blocking residuals).
-        accepted_by_leaf: dict[str, dict[str, JsonValue]] = {}
-        for record in self.candidates.accepted_items:
-            accepted_by_leaf.setdefault(
-                record.candidate_record_leaf_hash, record.to_canonical_dict()
-            )
+        # Preserve every occurrence. Multiplicity is a blocking, count-committed
+        # residual, and transport retains the population needed to reconstruct it.
         accepted = sorted(
-            accepted_by_leaf.values(),
+            (record.to_canonical_dict() for record in self.candidates.accepted_items),
             key=lambda body: str(body["candidate_record_leaf_hash"]),
         )
-        rejected_by_leaf: dict[str, dict[str, JsonValue]] = {}
-        for item in self.candidates.rejected_items:
-            leaf = leaf_hash(_DOMAIN_CANDIDATE_SET_REJECTED, _rejected_body(item))
-            rejected_by_leaf.setdefault(leaf, {**_rejected_body(item), "leaf_hash": leaf})
-        rejected = sorted(rejected_by_leaf.values(), key=lambda body: str(body["leaf_hash"]))
-        pending_by_leaf: dict[str, dict[str, JsonValue]] = {}
-        for item in self.candidates.pending_items:
-            leaf = leaf_hash(_DOMAIN_CANDIDATE_SET_PENDING, _pending_body(item))
-            pending_by_leaf.setdefault(leaf, {**_pending_body(item), "leaf_hash": leaf})
-        pending = sorted(pending_by_leaf.values(), key=lambda body: str(body["leaf_hash"]))
+        rejected = sorted(
+            (
+                {
+                    **_rejected_body(item),
+                    "leaf_hash": leaf_hash(
+                        _DOMAIN_CANDIDATE_SET_REJECTED,
+                        _rejected_body(item),
+                    ),
+                }
+                for item in self.candidates.rejected_items
+            ),
+            key=lambda body: str(body["leaf_hash"]),
+        )
+        pending = sorted(
+            (
+                {
+                    **_pending_body(item),
+                    "leaf_hash": leaf_hash(
+                        _DOMAIN_CANDIDATE_SET_PENDING,
+                        _pending_body(item),
+                    ),
+                }
+                for item in self.candidates.pending_items
+            ),
+            key=lambda body: str(body["leaf_hash"]),
+        )
         return {
             "schema": SCHEMA_CANDIDATE_SET,
             "authority_plane": "evidence",
@@ -450,5 +504,6 @@ class CandidateSet:
             "pending_candidates": pending,
             "coverage": _coverage_projection(self.coverage),
             "residual_ids": [residual.residual_id for residual in self.all_residuals],
+            "caller_residuals": [residual.to_canonical_dict() for residual in self.residuals],
             "is_mintable": self.is_mintable,
         }

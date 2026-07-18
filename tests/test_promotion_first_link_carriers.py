@@ -665,8 +665,8 @@ def test_noncanonical_detail_commitment_is_order_independent() -> None:
 
 
 def test_duplicate_wrapper_transport_matches_identity() -> None:
-    # sol re-review new hole: 2 vs 3 identical rejected wrappers collapse in BOTH
-    # identity and transport (consistent), and the duplication is flagged.
+    # Exact wrapper multiplicity is input accounting: 2 vs 3 must have distinct
+    # identities, remain present in transport, and stay blocking.
     def build(n: int) -> CandidateSet:
         return _candidate_set(
             candidates=FilterResult(
@@ -679,8 +679,13 @@ def test_duplicate_wrapper_transport_matches_identity() -> None:
         )
 
     two, three = build(2), build(3)
-    assert two.candidate_set_hash == three.candidate_set_hash
-    assert two.to_canonical_dict() == three.to_canonical_dict()
+    assert two.candidate_set_hash != three.candidate_set_hash
+    two_rejected = two.to_canonical_dict()["rejected_candidates"]
+    three_rejected = three.to_canonical_dict()["rejected_candidates"]
+    assert isinstance(two_rejected, list)
+    assert isinstance(three_rejected, list)
+    assert len(two_rejected) == 2
+    assert len(three_rejected) == 3
     assert any(
         r.code == "candidate_set_duplicate_rejected_candidate" for r in two.all_residuals
     )

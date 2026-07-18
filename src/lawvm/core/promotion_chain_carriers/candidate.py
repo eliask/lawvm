@@ -161,7 +161,7 @@ class CandidateClaim:
             candidate_id=self.candidate_id,
             action_family=self.action_family,
             target_address=self.target_address,
-            target_region_commitment=self.target_region_commitment,
+            target_region_commitment=self.recompute_target_region_commitment(),
             payload_materiality_kind=self.payload_materiality_kind,
             payload_materiality_commitment=self.payload_materiality_commitment,
             effective_time_scope=self.effective_time_scope,
@@ -172,6 +172,15 @@ class CandidateClaim:
             expected_migration_paths=self.expected_migration_paths,
             expected_recovery_paths=self.expected_recovery_paths,
             expected_editorial_projection_paths=self.expected_editorial_projection_paths,
+        )
+
+    def recompute_target_region_commitment(self) -> str:
+        return content_address(_DOMAIN_MUTATION_REGION, list(self.target_region))
+
+    def recompute_operation_materiality_commitment(self) -> str:
+        return content_address(
+            _DOMAIN_OPERATION_MATERIALITY,
+            self._operation_materiality_body(),
         )
 
     def _identity_body(self) -> dict[str, JsonValue]:
