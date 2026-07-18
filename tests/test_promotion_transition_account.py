@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import pytest
 
+from lawvm.core.promotion_chain_carriers import transition_account as transition_account_module
 from lawvm.core.canonical_intent import ExecutionContract, OccupancyPolicy
 from lawvm.core.filter_result import RejectedItem
 from lawvm.core.observed_write_audit import ObservedWriteAudit
@@ -59,11 +60,11 @@ from lawvm.core.promotion_chain_carriers.transition_account import (
     AuthorizedNoOpDisposition,
     ClosedOperationSubjectRecord,
     DeferredCrossCategoryInvariant,
-    ExpectedTransitionAccount,
+    UnvalidatedTransitionAccountDraft,
     MigrationAccountRecord,
     OccupancyProofRecord,
     TransitionAccountLeafKind,
-    build_transition_account,
+    build_transition_account_draft,
 )
 from lawvm.substrate.selection import SelectionProfile
 
@@ -212,7 +213,7 @@ def _closed_operation_subject_record(member: ExecutionSubjectMember, claim: Cand
     )
 
 
-def _account(**overrides) -> ExpectedTransitionAccount:
+def _account(**overrides) -> UnvalidatedTransitionAccountDraft:
     defaults: dict = dict(
         execution_subject=_subject(),
         transition_context=_context(),
@@ -220,7 +221,7 @@ def _account(**overrides) -> ExpectedTransitionAccount:
         after_state_root=_ROOT,
     )
     defaults.update(overrides)
-    return build_transition_account(**defaults)
+    return build_transition_account_draft(**defaults)
 
 
 # --------------------------------------------------------------------------- enum
@@ -250,6 +251,12 @@ def test_leaf_kind_is_exactly_the_closed_15() -> None:
 
 def test_deferred_invariant_marker_names_exactly_ten() -> None:
     assert len(list(DeferredCrossCategoryInvariant)) == 10
+
+
+def test_draft_has_no_validated_account_public_name() -> None:
+    assert UnvalidatedTransitionAccountDraft.schema.endswith("_draft.v0")
+    assert not hasattr(transition_account_module, "ExpectedTransitionAccount")
+    assert not hasattr(transition_account_module, "build_transition_account")
 
 
 # --------------------------------------------------------------------- account root

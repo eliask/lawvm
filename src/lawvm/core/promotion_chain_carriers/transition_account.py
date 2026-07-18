@@ -7,11 +7,13 @@ Step B).
 invariants are DEFERRED here, so this builder does NOT prove the account is a total expected
 account. It therefore emits the DRAFT schema ``lawvm.expected_transition_account_draft.v0``
 (NOT the real ``lawvm.expected_transition_account.v1``) so dry-run v2 / permit v2 / VERIFIER_V0
-structurally cannot bind it. The FULL validating builder (runs all ten checks; returns no
-account on failure) is the next serial step and will own the real v1 schema.
+structurally cannot bind it. A future validating builder will own the real v1 schema only
+after it enforces every account-local invariant and returns no account on structural failure;
+dry-run v2 separately owns cross-carrier compatibility with legacy predicted roots.
 
-``ExpectedTransitionAccount`` is the closed total account a later four-root
-``ExecutionPermit`` v2 binds: it commits before/after state, every closed
+``UnvalidatedTransitionAccountDraft`` is an inert closed-shape precursor to the future
+validated account that a later four-root ``ExecutionPermit`` v2 may bind. No permit binds
+this draft. Its shape commits before/after state, every closed
 operation subject, resolver binding, write receipt, observed write audit,
 mutation-boundary proof, occupancy proof, migration event, finding, accepted
 item, rejected item, residual, the coverage certificate, and every authorized
@@ -36,7 +38,8 @@ SKELETON SCOPE (this commit). This module builds:
     each with its own recomputed leaf hash and no independent public schema
     (owned by ``SCHEMA_EXPECTED_TRANSITION_ACCOUNT``, sol §1 "no independent
     schema ID is to be minted for ... each transition-account leaf");
-  * :class:`ExpectedTransitionAccount` and :func:`build_transition_account`,
+  * :class:`UnvalidatedTransitionAccountDraft` and
+    :func:`build_transition_account_draft`,
     which assemble the closed, always-15-keys-present ``map_root`` from
     supplied typed inputs and validate each supplied record's OWN
     self-consistency (type, recomputed sub-identity, e.g. a
@@ -208,7 +211,7 @@ _META_KEY = "__meta__"
 
 class DeferredCrossCategoryInvariant(StrEnum):
     """Typed marker for the ten sol §3 (lines 343-354) cross-category
-    invariants this SKELETON's :func:`build_transition_account` does NOT yet
+    invariants this SKELETON's :func:`build_transition_account_draft` does NOT yet
     enforce.
 
     Full enforcement is GATED on the Step-A execution-subject member
@@ -818,13 +821,13 @@ def _typed_tuple(values: Sequence[object], expected_type: type, field_name: str)
 
 
 # ---------------------------------------------------------------------------
-# ExpectedTransitionAccount
+# UnvalidatedTransitionAccountDraft
 # ---------------------------------------------------------------------------
 
 
 @dataclass(frozen=True, slots=True)
-class ExpectedTransitionAccount:
-    """The closed total-account root (sol permit design 2026-07-16 §2.3).
+class UnvalidatedTransitionAccountDraft:
+    """Unvalidated closed-shape draft (sol permit design 2026-07-16 §2.3).
 
     EVIDENCE ONLY — ``authorizes_mutation`` is always ``False``. The identical
     shape/builder is used for both the dry-run's EXPECTED account and a later
@@ -1058,7 +1061,7 @@ class ExpectedTransitionAccount:
         return {**self._leaves(), "expected_transition_account_root": self.expected_transition_account_root}
 
 
-def build_transition_account(
+def build_transition_account_draft(
     *,
     execution_subject: ExecutionSubjectDescriptor,
     transition_context: TransitionContextDescriptor,
@@ -1077,7 +1080,7 @@ def build_transition_account(
     residuals: Sequence[PromotionResidual] = (),
     coverage: CoverageCertificate = EMPTY_COVERAGE,
     authorized_noops: Sequence[AuthorizedNoOpDisposition] = (),
-) -> ExpectedTransitionAccount:
+) -> UnvalidatedTransitionAccountDraft:
     """SKELETON builder (sol §3; readiness note Step B).
 
     Assembles the closed, always-15-keys-plus-``__meta__``-present
@@ -1099,7 +1102,7 @@ def build_transition_account(
     inputs and the T3a dry-run's dynamic leaves, neither of which exist yet.
     """
 
-    return ExpectedTransitionAccount(
+    return UnvalidatedTransitionAccountDraft(
         execution_subject=execution_subject,
         transition_context=transition_context,
         before_state_root=before_state_root,
@@ -1129,6 +1132,6 @@ __all__ = [
     "OccupancyProofRecord",
     "AuthorizedNoOpDisposition",
     "MigrationAccountRecord",
-    "ExpectedTransitionAccount",
-    "build_transition_account",
+    "UnvalidatedTransitionAccountDraft",
+    "build_transition_account_draft",
 ]

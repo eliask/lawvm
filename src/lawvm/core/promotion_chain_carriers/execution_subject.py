@@ -786,6 +786,20 @@ class ExecutionSubjectMember:
 
         return json.loads(self._closed_operation_canonical)
 
+    @property
+    def operation_id(self) -> str:
+        """Stable operation id owned by the validated executable projection.
+
+        The value is read from the immutable canonical bytes, never from the
+        exposed frozen view.  Account-side trace strings can therefore be
+        checked against the operation owner without reinterpreting raw input or
+        trusting a caller-maintained duplicate.
+        """
+
+        parsed = cast("dict[str, JsonValue]", self._parsed_operation())
+        identity = cast("dict[str, JsonValue]", parsed["operation_identity"])
+        return cast("str", identity["op_id"])
+
     def _check_claim_denoted(self, projection: dict[str, JsonValue]) -> None:
         """sol HIGH 3: prove the executable projection DENOTES the bound claim."""
 
