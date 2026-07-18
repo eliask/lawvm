@@ -920,11 +920,14 @@ def _resolve_op_execution_authorization(
         fixed identity-independent ``authorization_rule_id`` (NOT ``rop.op_id`` — that
         derivation was the exact op_id->replay-authority leak this severs).
 
-    The consumer :func:`_gate_execution_authorization_at_op` accepts an authorization
-    as replay authority ONLY when ``replay_authorized`` is explicitly ``True``; a
-    non-empty ``authorization_rule_id`` is NOT accepted. So this always leaves the
-    strict gate to emit ``EVID.REPLAY_AUTHORIZATION_PROOF_REQUIRED`` — every
-    state-mutating op is unauthorized today, by construction.
+    An exact ``replay_authorized=True`` carrier is the MINIMUM carrier shape a FUTURE
+    promotion boundary would have to present — but it is STILL BLOCKED today: the
+    consumer :func:`_gate_execution_authorization_at_op` has NO ACCEPTING BRANCH and
+    accepts NOTHING as replay authority (neither ``replay_authorized=True`` nor a
+    non-empty ``authorization_rule_id``). So the strict gate ALWAYS emits
+    ``EVID.REPLAY_AUTHORIZATION_PROOF_REQUIRED`` — every state-mutating op is unauthorized
+    today, by construction, and remains so until an explicit promotion boundary is
+    designed (verified behaviorally by the exact-true-carrier containment test).
 
     ``rop`` is unused for authority derivation on purpose: keeping the parameter
     documents that the per-op site has the op in hand and STILL derives no authority

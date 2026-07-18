@@ -1,12 +1,32 @@
 """Authority-containment ratchets (S0, Pro 2026-07-17 §1).
 
-REVERSIBLE-NOW containment. It makes the existing forge-able / backwards authority
-surfaces STRUCTURALLY INCAPABLE of authorizing a future strict consolidated-law
-write, without changing FI replay/reconstruction behaviour.
+REVERSIBLE-NOW containment. It hardens the existing forge-able / backwards authority
+surfaces against authorizing a future strict consolidated-law write, without changing
+FI replay/reconstruction behaviour.
 
 The binding invariant: replay authority exists ONLY at an explicit permit
 boundary; ``replay_authorized`` defaults false; a landed write NEVER mints
 authority; the canonical minter stays terminally ``VERIFIER_ABSENT``.
+
+WHAT IS LOAD-BEARING vs BEST-EFFORT (honest scope, P5-S0-02/03). The guarantee that no
+op mints replay authority does NOT rest on total AST coverage. It rests on two
+behavioural/structural facts about the LIVE gate: (i) ``_gate_execution_authorization_
+at_op`` has NO ACCEPTING BRANCH — it consumes NOTHING as authority and unconditionally
+strict-blocks every state-mutating op (pinned by the exact-true-carrier BEHAVIORAL test
+``test_gate_behaviorally_strict_blocks_even_an_exact_true_carrier`` that drives the real
+gate, and by the byte-stable no-accepting-``return`` + unconditional-block AST shape);
+and (ii) the neutral per-op authorization is constructed with the literal
+``replay_authorized=False``. The AST/substring/data-flow scans below are BEST-EFFORT
+STRUCTURAL TRIPWIRES for KNOWN authority-reintroduction SHAPES (a reintroduced
+``replay_authorized=True``, a named constructor alias, a ledger-drop idiom, a
+strict-publisher symbol, a strict-law write). They are NOT total and do NOT prove no
+reintroduction is possible. Explicitly OUT of their scope — acknowledged best-effort
+gaps mitigated by the live gate — are: arbitrary data flow / value aliasing; attribute
+or subscript rebind chains (``ns.EA = ...`` / ``d["EA"] = ...``); dynamic dispatch
+(``getattr``/``globals()``/imported callables); and a fully dynamic or imported payload
+written through a neutrally-named sink. Adding a real authority boundary must update
+these ratchets AND pass a fresh adversarial review — the tripwires reduce the chance of
+a SILENT slip, they do not certify impossibility.
 
 These tests pin (Pro §1's seven points):
 
@@ -18,8 +38,12 @@ These tests pin (Pro §1's seven points):
 5. An empty write set is ``NO_WRITE_OBSERVED`` (a valid no-op needs an
    independently authorized ``AuthorizedNoOpDisposition``, which cannot authorize).
 6. ``mint_execution_permit`` is terminally ``VERIFIER_ABSENT`` (no mint path).
-7. Negative reachability: no strict consolidated-law publisher exists, and no
-   apply/publication path imports the legacy authority carriers.
+7. Negative reachability (best-effort): no ENUMERATED strict-consolidated-law
+   publisher SYMBOL (name-prefix set) and no ENUMERATED write sink passing a
+   strict-consolidated-law string CONSTANT (direct or one-assignment-indirected)
+   exists, and no apply/publication path imports the legacy authority carriers. A
+   NEUTRALLY-NAMED sink writing a FULLY-DYNAMIC or IMPORTED payload is out of scope
+   (a mitigated residual, not closed by these scans).
 """
 
 from __future__ import annotations
@@ -269,6 +293,57 @@ def test_reject_legacy_permit_rejects_nested_typed_permit_instance() -> None:
         reject_legacy_execution_permit([permit])
 
 
+def test_reject_legacy_permit_whitelist_total_rejects_non_container_objects() -> None:
+    """P5-S0-01 bite: the rejection helper is a WHITELIST — it traverses exact ``dict`` /
+    exact ``list``, PASSES an exact-typed scalar leaf, and REJECTS every OTHER object
+    FAIL-CLOSED at BOTH the top level and nested. sol's four reproductions — a
+    ``dict_values`` view and a generator, each top-level and nested, all returned
+    NORMALLY pre-fix (fell through the ``str``/``Sequence``/``Set`` blacklist) while
+    carrying the legacy shape; each now rejects, as do an iterator, a ``dict_keys`` view,
+    and even a BENIGN non-whitelisted container (the whitelist is fail-closed on the
+    container SHAPE, not its content)."""
+    legacy = {"schema": LEGACY_EXECUTION_PERMIT_SCHEMA}
+    # sol reproduction #1: a TOP-LEVEL dict_values view carrying the legacy shape.
+    with pytest.raises(LegacyExecutionPermitRejected):
+        reject_legacy_execution_permit(cast(Any, {"x": legacy}.values()))
+    # sol reproduction #2: a NESTED dict_values view.
+    with pytest.raises(LegacyExecutionPermitRejected):
+        reject_legacy_execution_permit(cast(Any, {"payload": {"x": legacy}.values()}))
+    # sol reproduction #3: a TOP-LEVEL generator yielding the legacy shape.
+    with pytest.raises(LegacyExecutionPermitRejected):
+        reject_legacy_execution_permit(cast(Any, (x for x in [legacy])))
+    # sol reproduction #4: a NESTED generator.
+    with pytest.raises(LegacyExecutionPermitRejected):
+        reject_legacy_execution_permit(cast(Any, {"payload": (x for x in [legacy])}))
+    # An iterator and a dict_keys view (generic Collections) are likewise refused.
+    with pytest.raises(LegacyExecutionPermitRejected):
+        reject_legacy_execution_permit(cast(Any, iter([legacy])))
+    with pytest.raises(LegacyExecutionPermitRejected):
+        reject_legacy_execution_permit(cast(Any, {"payload": iter([legacy])}))
+    with pytest.raises(LegacyExecutionPermitRejected):
+        reject_legacy_execution_permit(cast(Any, {"a": 1}.keys()))
+    # A BENIGN non-whitelisted container (hides no legacy shape) is still refused —
+    # fail-closed on the container SHAPE, top-level and nested.
+    with pytest.raises(LegacyExecutionPermitRejected):
+        reject_legacy_execution_permit(cast(Any, (x for x in ["harmless"])))
+    with pytest.raises(LegacyExecutionPermitRejected):
+        reject_legacy_execution_permit(cast(Any, {"payload": {"h": 1}.values()}))
+
+
+def test_reject_legacy_permit_whitelist_passes_exact_scalars_and_containers() -> None:
+    """P5-S0-01 regression: the whitelist still PASSES the legitimate decoded-JSON
+    shapes — exact ``dict`` / exact ``list`` containers and exact-typed scalar leaves
+    (``str``/``bytes``/``bytearray``/``int``/``float``/``bool``/``None``) at the top
+    level and nested — untouched."""
+    for scalar in ("text", b"bytes", bytearray(b"ba"), 42, 3.14, True, False, None):
+        reject_legacy_execution_permit(cast(Any, scalar))
+    reject_legacy_execution_permit({})
+    reject_legacy_execution_permit(["a", 1, 3.14, True, None, b"x"])
+    reject_legacy_execution_permit(
+        {"a": "text", "b": 1, "c": [None, True, 2.0], "d": {"e": b"x"}}
+    )
+
+
 # ---------------------------------------------------------------------------
 # Point 4/5 — the FI apply outcome is EVIDENCE, never authority
 # ---------------------------------------------------------------------------
@@ -388,9 +463,13 @@ _FORBIDDEN_STRICT_PUBLISHER_DEFS = (
 
 
 def test_no_strict_consolidated_law_publisher_exists() -> None:
-    """Negative existence: no function constructs / publishes a strict
-    consolidated-law artifact anywhere in the tree yet. A landed write can never
-    mint authority, so there must be nothing that publishes strict law today."""
+    """Negative existence (scoped): no function DEFINITION whose name starts with an
+    ENUMERATED strict-consolidated-law publisher prefix exists in the tree today. This
+    proves the enumerated def-name shapes are absent — it does NOT prove that no
+    dynamically-named or imported publisher exists (that neutral/dynamic surface is out
+    of this scan's scope; the symbol-reference and write-sink ratchets plus the
+    legacy-carrier import fence MITIGATE but do not close it). A landed write can never
+    mint authority, so the whole vertical is dry-run only today."""
     found: list[str] = []
     for path in _iter_src_modules():
         text = path.read_text(encoding="utf-8")
@@ -460,13 +539,15 @@ def _value_aliases_canonical(value: ast.expr, locals_: set[str]) -> bool:
 
 
 def _default_param_alias_names(
-    func: ast.FunctionDef | ast.AsyncFunctionDef, locals_: set[str]
+    func: ast.FunctionDef | ast.AsyncFunctionDef | ast.Lambda, locals_: set[str]
 ) -> list[str]:
     """Parameter names whose DEFAULT value is the canonical constructor/factory.
 
     ``def build(EA=ExecutionAuthorization): return EA(replay_authorized=True)`` binds
     ``EA`` to the canonical constructor inside ``build`` — a later ``EA(...)`` call is
-    then a construction (P4-S0-03 default-parameter alias)."""
+    then a construction (P4-S0-03 default-parameter alias). Also handles a ``lambda``
+    default (``lambda EA=ExecutionAuthorization: EA(replay_authorized=True)``, P5-S0-03),
+    since :class:`ast.Lambda` exposes the same ``.args`` shape."""
     names: list[str] = []
     args = func.args
     positional = list(args.posonlyargs) + list(args.args)
@@ -519,14 +600,20 @@ def _import_alias_local_names(
     # Iterate to a fixpoint so a chain of aliases (``EB = partial(EA, ...)``) is fully
     # resolved.
     #
-    # SCOPE (best-effort, P4-S0-03). This covers NAME rebinds, POSITIONAL/KEYWORD
-    # factory wrapping, and DEFAULT-PARAMETER binding — the bounded alias shapes sol
-    # enumerated. It deliberately does NOT chase the canonical constructor through an
-    # ATTRIBUTE / SUBSCRIPT target (``ns.EA = ...`` / ``d["EA"] = ...``) or arbitrary
-    # data flow; that unbounded space is NOT claimed closed by this structural ratchet.
-    # The LOAD-BEARING guarantee is the live fail-closed gate (no accepting branch;
-    # unconditional strict-block) and its behavioral test — this ratchet is a
-    # best-effort structural tripwire on the named alias shapes, not a totality proof.
+    # SCOPE (best-effort structural TRIPWIRE, P5-S0-03). This covers the enumerated
+    # named binding shapes: plain NAME rebinds (``ast.Assign``), ANNOTATED rebinds
+    # (``EA: object = ExecutionAuthorization``, ``ast.AnnAssign``), WALRUS rebinds
+    # (``(EA := ExecutionAuthorization)``, ``ast.NamedExpr``), POSITIONAL/KEYWORD factory
+    # wrapping, and DEFAULT-PARAMETER binding on both ``def`` and ``lambda``. It
+    # deliberately does NOT chase the canonical constructor through an ATTRIBUTE /
+    # SUBSCRIPT target (``ns.EA = ...`` / ``d["EA"] = ...``), through dynamic dispatch
+    # (``getattr``/``globals()``), or through arbitrary data flow; that unbounded space
+    # is a KNOWN, ACKNOWLEDGED best-effort GAP and is NOT claimed closed by this
+    # structural scan. The LOAD-BEARING guarantee that no op mints replay authority is
+    # NOT total AST coverage — it is (i) the live gate's byte-stable NO-ACCEPTING-BRANCH
+    # structure (it consumes NOTHING as authority) and (ii) the behavioral exact-true
+    # carrier test that drives the real gate. This ratchet is a best-effort tripwire for
+    # KNOWN authority-reintroduction shapes, not a totality proof.
     changed = True
     while changed:
         changed = False
@@ -539,7 +626,22 @@ def _import_alias_local_names(
                         for target in node.targets
                         if isinstance(target, ast.Name)
                     )
-            elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            elif isinstance(node, ast.AnnAssign):
+                # P5-S0-03: an ANNOTATED rebind ``EA: object = ExecutionAuthorization``.
+                if (
+                    node.value is not None
+                    and isinstance(node.target, ast.Name)
+                    and _value_aliases_canonical(node.value, locals_)
+                ):
+                    new_alias_targets.append(node.target.id)
+            elif isinstance(node, ast.NamedExpr):
+                # P5-S0-03: a WALRUS rebind ``(EA := ExecutionAuthorization)``.
+                if isinstance(node.target, ast.Name) and _value_aliases_canonical(
+                    node.value, locals_
+                ):
+                    new_alias_targets.append(node.target.id)
+            elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)):
+                # P4/P5-S0-03: DEFAULT-PARAMETER binding on ``def`` AND ``lambda``.
                 new_alias_targets.extend(_default_param_alias_names(node, locals_))
             for name in new_alias_targets:
                 if name not in locals_:
@@ -577,11 +679,14 @@ def _execution_authorization_replay_offenders(
     This is the data-flow bite for the S0-01 op_id -> replay-authority leak: only a
     literal ``replay_authorized=False`` (and the un-set factory default) passes.
 
-    ALIAS SCOPE (best-effort, P4-S0-03): alias discovery covers name rebinds, POSITIONAL
-    and KEYWORD factory wrapping, and DEFAULT-PARAMETER binding. It does NOT resolve an
-    attribute/subscript-target rebind or arbitrary data flow — that is NOT claimed
-    closed here; the load-bearing guarantee is the live fail-closed gate + its
-    behavioral test, and this ratchet is a best-effort structural tripwire."""
+    ALIAS SCOPE (best-effort structural TRIPWIRE, P5-S0-03): alias discovery covers plain
+    name rebinds, ANNOTATED rebinds, WALRUS rebinds, POSITIONAL and KEYWORD factory
+    wrapping, and DEFAULT-PARAMETER binding on ``def`` and ``lambda``. It does NOT resolve
+    an attribute/subscript-target rebind, dynamic dispatch, or arbitrary data flow — those
+    are KNOWN, ACKNOWLEDGED best-effort GAPS, NOT claimed closed here. The load-bearing
+    guarantee is the live fail-closed gate (no accepting branch) + its behavioral
+    exact-true carrier test; this ratchet is a best-effort tripwire for known
+    authority-reintroduction shapes, not a totality proof."""
     offenders: list[str] = []
     tree = ast.parse(source_text)
     ctor_names = _import_alias_local_names(tree, {_EXECUTION_AUTHORIZATION_CTOR})
@@ -740,6 +845,42 @@ def test_replay_authorized_ratchet_bites_keyword_and_default_factory_aliases() -
     assert _execution_authorization_replay_offenders(default_param, "synthetic.py")
     assert (
         _execution_authorization_replay_offenders(default_param_safe, "synthetic.py")
+        == []
+    )
+
+
+def test_replay_authorized_ratchet_bites_annotated_walrus_lambda_aliases() -> None:
+    """PROVE THE RATCHET BITES (P5-S0-03): the three alias idioms sol found slipping past
+    the plain-``Assign``/``def``-default scan — an ANNOTATED rebind
+    (``EA: object = ExecutionAuthorization``), a WALRUS rebind
+    (``(EA := ExecutionAuthorization)``), and a ``lambda`` DEFAULT-PARAMETER binding — are
+    all flagged when the aliased call grants replay authority; the ``lambda`` default that
+    only constructs the safe literal ``False`` passes."""
+    annotated_rebind = (
+        "from lawvm.core.execution_authorization import ExecutionAuthorization\n"
+        "EA: object = ExecutionAuthorization\n"
+        "x = EA(executable=True, replay_authorized=True)\n"
+    )
+    walrus_rebind = (
+        "from lawvm.core.execution_authorization import ExecutionAuthorization\n"
+        "y = (EA := ExecutionAuthorization)\n"
+        "x = EA(executable=True, replay_authorized=True)\n"
+    )
+    lambda_default = (
+        "from lawvm.core.execution_authorization import ExecutionAuthorization\n"
+        "build = lambda EA=ExecutionAuthorization: "
+        "EA(executable=True, replay_authorized=True)\n"
+    )
+    lambda_default_safe = (
+        "from lawvm.core.execution_authorization import ExecutionAuthorization\n"
+        "build = lambda EA=ExecutionAuthorization: "
+        "EA(executable=True, replay_authorized=False)\n"
+    )
+    assert _execution_authorization_replay_offenders(annotated_rebind, "synthetic.py")
+    assert _execution_authorization_replay_offenders(walrus_rebind, "synthetic.py")
+    assert _execution_authorization_replay_offenders(lambda_default, "synthetic.py")
+    assert (
+        _execution_authorization_replay_offenders(lambda_default_safe, "synthetic.py")
         == []
     )
 
@@ -949,8 +1090,11 @@ def test_authority_gate_unconditionally_strict_blocks() -> None:
     """P3-S0-01: the REAL gate reaches its proof-required block on EVERY strict path —
     the block is an unconditional direct-body emission after the sole permissive
     ``if not is_strict: return``. This is the post-domination the ``return``-only scan
-    cannot establish, so a conditional-block gate that silently drops the block for an
-    exact-True carrier is structurally impossible to introduce undetected."""
+    cannot establish. Together with the behavioral exact-true-carrier test (which drives
+    the real gate), it is a strong best-effort TRIPWIRE against a conditional-block gate
+    that silently drops the block for an exact-True carrier — it makes such a regression
+    much harder to introduce UNDETECTED, but it is a structural check over KNOWN shapes,
+    not a proof that no reintroduction is possible."""
     offenders = _gate_unconditional_block_offenders(
         _src("finland/apply_resolved_op.py"), "finland/apply_resolved_op.py"
     )
@@ -1016,6 +1160,26 @@ _LEDGER_PARAM = "findings_out"
 # Only IN-PLACE GROWTH of the caller-owned ledger is permitted; anything that could
 # rebind or drop it is forbidden.
 _LEDGER_SAFE_METHODS = frozenset({"append", "extend"})
+# P5-S0-02: known list-DESTRUCTIVE mutators (everything that could DROP / EMPTY / SWAP /
+# reorder-away the block) MINUS the safe in-place growth methods. Applied to the ledger
+# via an UNBOUND / qualified call (``list.clear(findings_out)``) — where ``findings_out``
+# is the receiver ARGUMENT rather than the ``.attr`` receiver — these drop the caller's
+# block just like ``findings_out.clear()``.
+_LEDGER_DESTRUCTIVE_MUTATORS = frozenset(
+    {
+        "clear",
+        "pop",
+        "remove",
+        "insert",
+        "sort",
+        "reverse",
+        "__delitem__",
+        "__setitem__",
+        "__init__",
+        "__iadd__",
+        "__imul__",
+    }
+)
 
 
 def _ledger_root_name(node: ast.expr) -> str:
@@ -1028,21 +1192,55 @@ def _ledger_root_name(node: ast.expr) -> str:
     return cursor.id if isinstance(cursor, ast.Name) else ""
 
 
+def _flatten_assign_targets(targets: list[ast.expr]) -> list[ast.expr]:
+    """Flatten tuple/list DESTRUCTURING and starred targets so ``findings_out, x = ...``
+    and ``[findings_out] = ...`` and ``*findings_out, x = ...`` each expose
+    ``findings_out`` as an individual target (P5-S0-02)."""
+    flat: list[ast.expr] = []
+    stack = list(targets)
+    while stack:
+        target = stack.pop()
+        if isinstance(target, (ast.Tuple, ast.List)):
+            stack.extend(target.elts)
+        elif isinstance(target, ast.Starred):
+            stack.append(target.value)
+        else:
+            flat.append(target)
+    return flat
+
+
 def _gate_ledger_integrity_offenders(source_text: str, relpath: str) -> list[str]:
     """Offenders when the gate REBINDS, CLEARS, or DELETES the caller-owned
     ``findings_out`` ledger anywhere in its body (P4-S0-01).
 
     The proof-required blocking append must land on the ORIGINAL caller-supplied
     ``findings_out`` list so the caller observes the block. A gate that does
-    ``findings_out = []`` (rebind to a fresh local), ``findings_out.clear()`` /
-    ``del findings_out[...]`` / ``findings_out[:] = []`` (drop the ledger) before or
-    after appending leaves the caller's ledger empty even though the append executed —
-    the ``_gate_unconditional_block_offenders`` post-domination scan cannot see that the
+    ``findings_out = []`` (rebind to a fresh local), ``findings_out, x = [], None``
+    (DESTRUCTURING rebind), ``(findings_out := [])`` (WALRUS rebind),
+    ``findings_out.clear()`` / ``list.clear(findings_out)`` (bound OR unbound clear),
+    ``getattr(findings_out, "clear")()`` (dynamic mutator), ``del findings_out[...]`` /
+    ``findings_out[:] = []`` (drop the ledger) before or after appending leaves the
+    caller's ledger empty even though the append executed — the
+    ``_gate_unconditional_block_offenders`` post-domination scan cannot see that the
     append target was swapped or emptied. This ratchet forbids any assignment/delete
-    TARGETING the ledger (as a Name, subscript, or attribute) and any method call on it
-    other than in-place growth (``.append`` / ``.extend``). Passing ``findings_out`` as
-    an argument to a helper (``gate(..., findings_out=findings_out)``) is NOT a mutation
-    of the ledger binding and is allowed."""
+    TARGETING the ledger (as a Name, a tuple/list/starred destructuring element, a walrus
+    target, a subscript, or an attribute), any method call ON it other than in-place
+    growth (``.append`` / ``.extend``), any UNBOUND/qualified destructive mutator applied
+    to it as the receiver ARGUMENT (``list.clear(findings_out)``), and a ``getattr``-style
+    dynamic mutator lookup on it. Passing ``findings_out`` as an argument to a NEUTRAL
+    helper (``gate(..., findings_out=findings_out)``) is NOT a mutation of the ledger
+    binding and is allowed.
+
+    SCOPE (best-effort structural TRIPWIRE, P5-S0-02). This covers the enumerated
+    ledger-drop idioms above. It does NOT close arbitrary aliasing/data flow (rebinding
+    ``x = findings_out`` then ``x.clear()``, passing the ledger into a helper that mutates
+    it, or a fully dynamic dispatch through ``globals()``/an imported mutator). That
+    unbounded space is a KNOWN, ACKNOWLEDGED best-effort GAP. The load-bearing guarantee
+    that a strict caller observes the block is NOT this AST scan — it is the live gate's
+    byte-stable structure (the append is the sole, unconditional, direct-body emission on
+    the caller-owned ``findings_out``) and the behavioral exact-true carrier test that
+    drives the real gate. This is a tripwire for known ledger-drop shapes, not a totality
+    proof."""
     gate = _find_func(source_text, _AUTHORITY_GATE_FUNC)
     if gate is None:
         return [f"{relpath}::{_AUTHORITY_GATE_FUNC} not found"]
@@ -1051,20 +1249,50 @@ def _gate_ledger_integrity_offenders(source_text: str, relpath: str) -> list[str
         targets: list[ast.expr] = []
         if isinstance(node, ast.Assign):
             targets = list(node.targets)
-        elif isinstance(node, (ast.AnnAssign, ast.AugAssign)):
+        elif isinstance(node, (ast.AnnAssign, ast.AugAssign, ast.NamedExpr)):
+            # P5-S0-02: ``ast.NamedExpr`` catches a WALRUS rebind ``(findings_out := [])``.
             targets = [node.target]
         elif isinstance(node, ast.Delete):
             targets = list(node.targets)
-        if any(_ledger_root_name(target) == _LEDGER_PARAM for target in targets):
-            offenders.append(f"{relpath}:{getattr(node, 'lineno', 0)}")
-        if (
-            isinstance(node, ast.Call)
-            and isinstance(node.func, ast.Attribute)
-            and isinstance(node.func.value, ast.Name)
-            and node.func.value.id == _LEDGER_PARAM
-            and node.func.attr not in _LEDGER_SAFE_METHODS
+        # P5-S0-02: flatten tuple/list DESTRUCTURING (``findings_out, x = [], None``) so
+        # the ledger name is exposed even when it is one element of a compound target.
+        if any(
+            _ledger_root_name(target) == _LEDGER_PARAM
+            for target in _flatten_assign_targets(targets)
         ):
             offenders.append(f"{relpath}:{getattr(node, 'lineno', 0)}")
+        if isinstance(node, ast.Call):
+            # A method call ON the ledger (``findings_out.clear()``) other than growth.
+            if (
+                isinstance(node.func, ast.Attribute)
+                and isinstance(node.func.value, ast.Name)
+                and node.func.value.id == _LEDGER_PARAM
+                and node.func.attr not in _LEDGER_SAFE_METHODS
+            ):
+                offenders.append(f"{relpath}:{getattr(node, 'lineno', 0)}")
+            # P5-S0-02: an UNBOUND / qualified destructive mutator applied to the ledger
+            # as its receiver ARGUMENT (``list.clear(findings_out)`` / ``list.pop(
+            # findings_out)``): the ledger is the first positional arg to a known list
+            # DROP/EMPTY/SWAP mutator, so the caller's block is lost.
+            elif (
+                isinstance(node.func, ast.Attribute)
+                and node.func.attr in _LEDGER_DESTRUCTIVE_MUTATORS
+                and node.args
+                and _ledger_root_name(node.args[0]) == _LEDGER_PARAM
+            ):
+                offenders.append(f"{relpath}:{getattr(node, 'lineno', 0)}")
+            # P5-S0-02: a ``getattr``-style dynamic mutator lookup on the ledger
+            # (``getattr(findings_out, "clear")()``) to any method other than growth.
+            elif (
+                isinstance(node.func, ast.Name)
+                and node.func.id == "getattr"
+                and len(node.args) >= 2
+                and _ledger_root_name(node.args[0]) == _LEDGER_PARAM
+                and isinstance(node.args[1], ast.Constant)
+                and isinstance(node.args[1].value, str)
+                and node.args[1].value not in _LEDGER_SAFE_METHODS
+            ):
+                offenders.append(f"{relpath}:{getattr(node, 'lineno', 0)}")
     return offenders
 
 
@@ -1115,10 +1343,57 @@ def test_gate_ledger_integrity_ratchet_bites() -> None:
         "    findings_out[:] = []\n"
         "    findings_out.append(Finding(kind=X, blocking=True))\n"
     )
+    # P5-S0-02: the four idioms sol found slipping past the P4 scan.
+    destructure_rebind = (
+        f"def {_AUTHORITY_GATE_FUNC}(*, rop, is_strict, source_statute, findings_out):\n"
+        "    if authorization.replay_authorized:\n"
+        "        findings_out, x = [], None\n"
+        "    if not is_strict:\n"
+        "        return\n"
+        "    findings_out.append(Finding(kind=X, blocking=True))\n"
+    )
+    walrus_rebind = (
+        f"def {_AUTHORITY_GATE_FUNC}(*, rop, is_strict, source_statute, findings_out):\n"
+        "    if authorization.replay_authorized and (findings_out := []):\n"
+        "        pass\n"
+        "    if not is_strict:\n"
+        "        return\n"
+        "    findings_out.append(Finding(kind=X, blocking=True))\n"
+    )
+    qualified_unbound_clear = (
+        f"def {_AUTHORITY_GATE_FUNC}(*, rop, is_strict, source_statute, findings_out):\n"
+        "    if not is_strict:\n"
+        "        return\n"
+        "    findings_out.append(Finding(kind=X, blocking=True))\n"
+        "    if authorization.replay_authorized:\n"
+        "        list.clear(findings_out)\n"
+    )
+    getattr_mutator = (
+        f"def {_AUTHORITY_GATE_FUNC}(*, rop, is_strict, source_statute, findings_out):\n"
+        "    if not is_strict:\n"
+        "        return\n"
+        "    findings_out.append(Finding(kind=X, blocking=True))\n"
+        "    if authorization.replay_authorized:\n"
+        '        getattr(findings_out, "clear")()\n'
+    )
     assert _gate_ledger_integrity_offenders(rebind_then_append, "synthetic.py")
     assert _gate_ledger_integrity_offenders(append_then_clear, "synthetic.py")
     assert _gate_ledger_integrity_offenders(del_ledger, "synthetic.py")
     assert _gate_ledger_integrity_offenders(slice_assign, "synthetic.py")
+    assert _gate_ledger_integrity_offenders(destructure_rebind, "synthetic.py")
+    assert _gate_ledger_integrity_offenders(walrus_rebind, "synthetic.py")
+    assert _gate_ledger_integrity_offenders(qualified_unbound_clear, "synthetic.py")
+    assert _gate_ledger_integrity_offenders(getattr_mutator, "synthetic.py")
+    # A NEUTRAL helper that merely RECEIVES the ledger (does not mutate its binding) is
+    # still allowed — no false positive on the legitimate pass-through.
+    neutral_passthrough = (
+        f"def {_AUTHORITY_GATE_FUNC}(*, rop, is_strict, source_statute, findings_out):\n"
+        "    if not is_strict:\n"
+        "        return\n"
+        "    emit_diagnostic(findings_out)\n"
+        "    findings_out.append(Finding(kind=X, blocking=True))\n"
+    )
+    assert _gate_ledger_integrity_offenders(neutral_passthrough, "synthetic.py") == []
     # The live unchanged gate passes (it only .append()s to the caller-owned ledger).
     assert (
         _gate_ledger_integrity_offenders(
