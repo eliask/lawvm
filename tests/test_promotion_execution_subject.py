@@ -14,12 +14,14 @@ detection.
 from __future__ import annotations
 
 import copy
+import dataclasses as dc
 import json
 
 import pytest
 
-from lawvm.core.ir import IRNode, LegalAddress, ScopePredicate
-from lawvm.core.semantic_types import FacetKind, IRNodeKind
+from lawvm.core.ir import IRNode, LegalAddress, LegalOperation, ScopePredicate
+from lawvm.core.provenance import OperationSource
+from lawvm.core.semantic_types import FacetKind, IRNodeKind, StructuralAction
 from lawvm.core.promotion_chain_carriers import (
     CandidateClaim,
     EffectiveTimeScope,
@@ -34,6 +36,7 @@ from lawvm.core.promotion_chain_carriers import (
     canonical_json_hash,
     closed_address_projection,
     closed_ir_projection,
+    closed_legal_operation_projection,
     closed_scope_predicate_projection,
     elaborated_payload_commitment,
 )
@@ -208,6 +211,49 @@ def _root(**closed_kwargs):
 
 def test_schema_id_frozen():
     assert SCHEMA_EXECUTION_SUBJECT == "lawvm.execution_subject.v1"
+
+
+def test_closed_legal_operation_projection_binds_every_core_owned_lane():
+    payload = IRNode(kind=IRNodeKind.SECTION, label="1", text="replacement")
+    operation = LegalOperation(
+        op_id="op:1",
+        sequence=7,
+        action=StructuralAction.REPLACE,
+        target=LegalAddress(path=(("section", "1"),)),
+        payload=payload,
+        source=OperationSource(
+            statute_id="2/2020",
+            enacted="2020-01-01",
+            effective="2020-02-01",
+        ),
+        applicability=(ScopePredicate("territory", frozenset({"AX"})),),
+        group_id="group:1",
+        raw_text="replaces section 1",
+    )
+    projection = closed_legal_operation_projection(operation)
+    assert set(projection) == {field.name for field in dc.fields(LegalOperation)}
+    assert projection["op_id"] == "op:1"
+    assert projection["sequence"] == 7
+    assert projection["payload"] == payload.to_jsonable_dict()
+    assert projection["applicability"] == [
+        {"dimension": "territory", "includes": ["AX"]}
+    ]
+    assert projection["group_id"] == "group:1"
+    assert projection["raw_text"] == "replaces section 1"
+    changed = dc.replace(operation, sequence=8)
+    assert closed_legal_operation_projection(changed) != projection
+
+
+def test_closed_legal_operation_projection_rejects_frontend_private_scope():
+    operation = LegalOperation(
+        op_id="op:1",
+        sequence=0,
+        action=StructuralAction.REPLACE,
+        target=LegalAddress(path=(("section", "1"),)),
+    )
+    object.__setattr__(operation, "scope_confidence", object())
+    with pytest.raises(TypeError, match="frontend-private scope_confidence"):
+        closed_legal_operation_projection(operation)
 
 
 def test_single_subject_deterministic_and_recomputes():

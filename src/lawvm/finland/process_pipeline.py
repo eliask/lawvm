@@ -12,7 +12,11 @@ import hashlib
 import logging
 from collections.abc import Callable, Mapping
 from dataclasses import replace
-from typing import TypeVar
+from typing import TYPE_CHECKING, TypeVar
+
+if TYPE_CHECKING:
+    from lawvm.finland.johtolause.api import ClauseParseResult
+    from lawvm.finland.pilot_text_occurrence import FiPilotOccurrenceResult
 
 from lawvm.core.compile_result import StrictProfile
 from lawvm.core.invariant_surface_matrix import (
@@ -55,7 +59,7 @@ from lawvm.finland.frontend_compile import (
     _tree_title,
     normalize_and_compile_ops,
 )
-from lawvm.finland.ops import AmendmentOp
+from lawvm.finland.ops import AmendmentOp, ResolvedOp
 from lawvm.finland.process_acquisition import ProcessAcquisitionContext
 from lawvm.finland.process_apply_fold import normalize_process_apply_fold
 from lawvm.finland.process_apply_projection import ProcessApplyProjectionContext
@@ -349,6 +353,7 @@ def process_muutoslaki_resolved(
     write_receipts_out = process_call.write_receipts_out
     migration_events_out = process_call.migration_events_out
     canonical_op_stages_out = process_call.canonical_op_stages_out
+    pilot_candidate_accounts_out = process_call.pilot_candidate_accounts_out
     runtime = build_process_runtime(process_call)
     amendment_temporal_events = runtime.amendment_temporal_events
     process_findings = runtime.process_findings
@@ -375,6 +380,11 @@ def process_muutoslaki_resolved(
     migration_ledger = runtime.migration_ledger
     migration_ledger_initial_len = runtime.migration_ledger_initial_len
     result_builder = runtime.result_builder
+    pilot_candidate_sink_start = (
+        len(pilot_candidate_accounts_out)
+        if pilot_candidate_accounts_out is not None
+        else 0
+    )
 
     pipeline_specs = validate_elaboration_pipeline(PROCESS_AMENDMENT_PIPELINE)
     emit_elaboration_pipeline_observation(
@@ -389,11 +399,44 @@ def process_muutoslaki_resolved(
     try:
         pilot_sink = process_call.pilot_occurrence_scopes_out
         pilot_cue_sink = process_call.pilot_target_cue_accounts_out
+        pilot_candidate_sink = pilot_candidate_accounts_out
         pilot_sink_requested = False
-        if pilot_sink is not None or pilot_cue_sink is not None:
+        if (
+            pilot_sink is not None
+            or pilot_cue_sink is not None
+            or pilot_candidate_sink is not None
+        ):
             from lawvm.finland.pilot_text_occurrence import FI_PILOT_AMENDING_WORK_ID
 
             pilot_sink_requested = amendment_id == FI_PILOT_AMENDING_WORK_ID
+        pilot_occurrence_result: FiPilotOccurrenceResult | None = None
+        pilot_parse_result: ClauseParseResult | None = None
+
+        def append_pilot_candidate_rejection(
+            code: str,
+            message: str,
+            *,
+            source_root: str = "source_unavailable",
+            source_snippet: str = "",
+        ) -> None:
+            if (
+                pilot_candidate_sink is None
+                or not pilot_sink_requested
+                or len(pilot_candidate_sink) != pilot_candidate_sink_start
+            ):
+                return
+            from lawvm.finland.pilot_candidate_account import (
+                FiPilotCandidateAccountRejection,
+            )
+
+            pilot_candidate_sink.append(
+                FiPilotCandidateAccountRejection(
+                    code=code,
+                    source_root=source_root,
+                    message=message,
+                    source_snippet=source_snippet[:400],
+                )
+            )
 
         # Staged source read (WAIST #1): the dominant amendment-source consumer.
         # Reads .value as the bytes AND the additive accounts — the content
@@ -433,6 +476,10 @@ def process_muutoslaki_resolved(
                         source_snippet="",
                     )
                 )
+            append_pilot_candidate_rejection(
+                "fi_pilot_candidate_staged_source_missing",
+                "requested pilot candidate account had no staged source occurrence",
+            )
 
             _replay_print(f"  [{amendment_id}] not found in corpus — skipping")
             return _finish_process_amendment(
@@ -517,6 +564,20 @@ def process_muutoslaki_resolved(
                         ),
                     )
                 )
+            append_pilot_candidate_rejection(
+                "fi_pilot_candidate_staged_source_verification_failed",
+                "staged pilot source failed before the candidate join",
+                source_root=(
+                    f"sha256:{hashlib.sha256(diagnostic_source_value).hexdigest()}"
+                    if type(diagnostic_source_value) is bytes
+                    else "source_value_not_exact_bytes"
+                ),
+                source_snippet=(
+                    diagnostic_source_value.decode("utf-8", errors="replace")
+                    if type(diagnostic_source_value) is bytes
+                    else f"staged source value type={type(diagnostic_source_value).__name__}"
+                ),
+            )
             raise
 
         if pilot_sink_requested:
@@ -614,6 +675,12 @@ def process_muutoslaki_resolved(
                 amendment_id=amendment_id,
             )
             if route_rejection.should_return_state:
+                append_pilot_candidate_rejection(
+                    "fi_pilot_candidate_route_rejected",
+                    "pilot route ended before canonical candidate compilation",
+                    source_root=f"sha256:{hashlib.sha256(xml_bytes).hexdigest()}",
+                    source_snippet=johto,
+                )
                 return _finish_process_amendment(
                     state,
                     result_builder=result_builder,
@@ -659,6 +726,12 @@ def process_muutoslaki_resolved(
                 amendment_id=amendment_id,
             )
             if route_rejection.should_return_state:
+                append_pilot_candidate_rejection(
+                    "fi_pilot_candidate_route_rejected",
+                    "pilot route ended before canonical candidate compilation",
+                    source_root=f"sha256:{hashlib.sha256(xml_bytes).hexdigest()}",
+                    source_snippet=johto,
+                )
                 return _finish_process_amendment(
                     state,
                     result_builder=result_builder,
@@ -710,6 +783,12 @@ def process_muutoslaki_resolved(
             amendment_id=amendment_id,
         )
         if precompile_selection.should_return_state:
+            append_pilot_candidate_rejection(
+                "fi_pilot_candidate_precompile_rejected",
+                "pilot precompile selection ended before the canonical candidate stage",
+                source_root=f"sha256:{hashlib.sha256(xml_bytes).hexdigest()}",
+                source_snippet=johto,
+            )
             return _finish_process_amendment(
                 state,
                 result_builder=result_builder,
@@ -741,6 +820,7 @@ def process_muutoslaki_resolved(
                 parent_id=parent_id,
                 amendment_id=amendment_id,
             )
+            pilot_parse_result = phase2_result.parse_result
             ops = list(phase2_result.ops)
             amendment_temporal_events.extend(phase2_result.temporal_events)
             append_unique_effect_refs(
@@ -793,6 +873,14 @@ def process_muutoslaki_resolved(
         amendment_expiry_date = temporal_authority.expiry_date
         amendment_issue_date = temporal_authority.issue_date
 
+        pilot_candidate_stage_capture: list[StageResult[list[ResolvedOp]]] | None = (
+            [] if pilot_candidate_sink is not None and pilot_sink_requested else None
+        )
+        canonical_stage_sink = (
+            pilot_candidate_stage_capture
+            if pilot_candidate_stage_capture is not None
+            else canonical_op_stages_out
+        )
         with muutos_node_lookup_cache_scope():
             compile_result = compile_amendment_ops(
                 state,
@@ -805,9 +893,27 @@ def process_muutoslaki_resolved(
                 source_ref=amendment_id,
                 source_title=source_title,
                 target_statute=ctx.id,
-                canonical_op_stage_out=canonical_op_stages_out,
+                canonical_op_stage_out=canonical_stage_sink,
             )
         resolved = compile_result.output
+        if (
+            pilot_candidate_stage_capture is not None
+            and canonical_op_stages_out is not None
+        ):
+            canonical_op_stages_out.extend(pilot_candidate_stage_capture)
+        if pilot_candidate_sink is not None and pilot_sink_requested:
+            from lawvm.finland.pilot_candidate_account import (
+                build_fi_2000_1021_candidate_account,
+            )
+
+            pilot_candidate_sink.append(
+                build_fi_2000_1021_candidate_account(
+                    pilot_occurrence_result,
+                    pilot_parse_result,
+                    tuple(pilot_candidate_stage_capture or ()),
+                    temporal_authority,
+                )
+            )
 
         _run_process_stage(
             "fi.process.compile_signals",
@@ -1000,6 +1106,25 @@ def process_muutoslaki_resolved(
         )
 
     except KeyError:
+        if (
+            pilot_candidate_accounts_out is not None
+            and len(pilot_candidate_accounts_out) == pilot_candidate_sink_start
+        ):
+            from lawvm.finland.pilot_candidate_account import (
+                FiPilotCandidateAccountRejection,
+            )
+            from lawvm.finland.pilot_text_occurrence import FI_PILOT_AMENDING_WORK_ID
+
+            if amendment_id == FI_PILOT_AMENDING_WORK_ID:
+                pilot_candidate_accounts_out.append(
+                    FiPilotCandidateAccountRejection(
+                        code="fi_pilot_candidate_key_error",
+                        source_root="source_unavailable",
+                        message=(
+                            "pilot process ended on a missing source key before candidate closure"
+                        ),
+                    )
+                )
         _replay_print(f"  [{amendment_id}] SKIPPED — not found in zip")
         return _finish_process_amendment(
             state,

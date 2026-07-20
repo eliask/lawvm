@@ -26,6 +26,7 @@ from .execution_subject import (
     applicability_extent_commitment,
     closed_address_projection,
     closed_ir_projection,
+    closed_legal_operation_projection,
     closed_scope_predicate_projection,
     elaborated_payload_commitment,
 )
@@ -150,6 +151,7 @@ __all__ = [
     "applicability_extent_commitment",
     "closed_address_projection",
     "closed_ir_projection",
+    "closed_legal_operation_projection",
     "closed_scope_predicate_projection",
     "elaborated_payload_commitment",
     "CandidateClaim",

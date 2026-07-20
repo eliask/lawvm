@@ -34,9 +34,16 @@ from lawvm.core.promotion_chain_carriers import (
     elaborated_payload_commitment,
 )
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction
-from lawvm.finland.execution_subject_adapter import extract_closed_executable_operation
+from lawvm.finland.execution_subject_adapter import (
+    extract_closed_executable_operation,
+    project_closed_elaboration_bundle,
+)
 from lawvm.finland.op_provenance import Parsed
 from lawvm.finland.ops import AmendmentOp, OpType, ResolvedOp
+from lawvm.finland.payload_normalize import (
+    SubsectionSlotAssignmentResult,
+    SubsectionSlotMap,
+)
 
 _UNPROJECTED = ExecutionSubjectRejectionCode.EXECUTION_SUBJECT_UNPROJECTED_RUNNER_INPUT
 
@@ -151,6 +158,35 @@ def test_deterministic_projection():
     rop_a, _, _ = _replace_rop()
     rop_b, _, _ = _replace_rop()
     assert extract_closed_executable_operation(rop_a) == extract_closed_executable_operation(rop_b)
+
+
+def test_candidate_elaboration_projection_accepts_exact_empty_slot_assignment():
+    rop, _, payload = _replace_rop()
+    rop.slot_assignment = SubsectionSlotAssignmentResult(
+        subsec_map=SubsectionSlotMap(),
+        sparse_slot_bindings=(),
+        used_subs=(),
+        unassigned_payload_slots=(),
+    )
+    bundle = project_closed_elaboration_bundle(rop)
+    assert _d(bundle)["primary_ir"] == payload.to_jsonable_dict()
+    assert _d(bundle)["selected_slot_ir"] is None
+    assert _d(bundle)["sparse_slot_bindings"] == []
+
+
+def test_candidate_elaboration_projection_rejects_live_slot_binding():
+    rop, _, payload = _replace_rop()
+    slot_map = SubsectionSlotMap()
+    slot_map.bind_stable_op_id(rop.op_id, payload)
+    rop.slot_assignment = SubsectionSlotAssignmentResult(
+        subsec_map=slot_map,
+        sparse_slot_bindings=(),
+        used_subs=(),
+        unassigned_payload_slots=(),
+    )
+    with pytest.raises(UnrepresentableSubjectError) as exc:
+        project_closed_elaboration_bundle(rop)
+    assert exc.value.code is _UNPROJECTED
 
 
 # ----------------------------------------------------------------- fail-closed guards

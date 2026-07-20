@@ -23,7 +23,10 @@ from lawvm.core.ir import IRNode
 from lawvm.core.phase_result import Finding
 from lawvm.core.regex_recognition_coverage import RegexRecognitionCoverage
 from lawvm.core.temporal import TemporalEvent
-from lawvm.finland.johtolause import parse_clause as _parse_johtolause_clause
+from lawvm.finland.johtolause import (
+    ClauseParseResult,
+    parse_clause as _parse_johtolause_clause,
+)
 from lawvm.finland.effect_lifecycle_projection import build_finland_effect_lifecycle
 from lawvm.finland.ops import AmendmentOp
 from lawvm.finland.source_model import AmendmentSourceModel
@@ -32,6 +35,7 @@ from lawvm.finland.temporal_rewrites import _normalize_frontend_temporal_events
 
 @dataclass(frozen=True, slots=True)
 class FrontendNormalizationResult:
+    parse_result: ClauseParseResult
     ops: tuple[AmendmentOp, ...]
     temporal_events: tuple[TemporalEvent, ...]
     source_effects: tuple[EffectRef, ...]
@@ -122,6 +126,7 @@ class ProcessFrontendNormalizationContext:
         )
         findings = phase_result.findings()
         return FrontendNormalizationResult(
+            parse_result=parse_result,
             ops=tuple(phase_result.output),
             temporal_events=tuple(temporal_events),
             source_effects=tuple(source_effects),

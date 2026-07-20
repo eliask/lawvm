@@ -74,7 +74,9 @@ from enum import StrEnum
 from typing import cast
 
 from lawvm.core.frozen_values import freeze_mapping
-from lawvm.core.ir import IRNode, LegalAddress, ScopePredicate
+from lawvm.core.ir import IRNode, LegalAddress, LegalOperation, ScopePredicate
+from lawvm.core.parse_witness import ParseWitness, ResolutionWitness
+from lawvm.core.provenance import ExpiryOverride, OperationSource
 from lawvm.core.semantic_types import FacetKind, IRNodeKind
 from lawvm.substrate.canonical_json import CanonicalJsonError, canonical_json_bytes
 from lawvm.substrate.roots import leaf_hash, seq_root
@@ -282,6 +284,129 @@ def closed_ir_projection(node: IRNode | None) -> JsonValue:
     if not isinstance(node, IRNode):
         raise TypeError("closed_ir_projection requires an IRNode or None")
     return node.to_jsonable_dict()
+
+
+def closed_legal_operation_projection(operation: LegalOperation) -> dict[str, JsonValue]:
+    """Project every core-owned ``LegalOperation`` field without frontend reach-back.
+
+    The projection deliberately fails closed on a populated frontend-private
+    ``scope_confidence`` rider.  Core can carry that protocol value but cannot
+    interpret or canonically serialize a jurisdiction-local implementation.
+    """
+
+    if type(operation) is not LegalOperation:
+        raise TypeError("closed_legal_operation_projection requires an exact LegalOperation")
+    if operation.scope_confidence is not None:
+        raise TypeError(
+            "closed LegalOperation projection cannot own frontend-private scope_confidence"
+        )
+
+    source: JsonValue = None
+    if operation.source is not None:
+        if type(operation.source) is not OperationSource:
+            raise TypeError("LegalOperation.source must be an exact OperationSource")
+        expiry_chain: list[JsonValue] = []
+        for index, override in enumerate(operation.source.expiry_chain):
+            if type(override) is not ExpiryOverride:
+                raise TypeError(
+                    f"LegalOperation.source.expiry_chain[{index}] must be an exact ExpiryOverride"
+                )
+            expiry_chain.append(
+                {
+                    "source_statute_id": override.source_statute_id,
+                    "source_title": override.source_title,
+                    "enacted": override.enacted,
+                    "effective": override.effective,
+                    "new_expires": override.new_expires,
+                    "section_labels": sorted(override.section_labels),
+                }
+            )
+        source = {
+            "statute_id": operation.source.statute_id,
+            "title": operation.source.title,
+            "enacted": operation.source.enacted,
+            "effective": operation.source.effective,
+            "expires": operation.source.expires,
+            "expires_original": operation.source.expires_original,
+            "expiry_chain": expiry_chain,
+            "raw_text": operation.source.raw_text,
+            "source_anchor": (
+                operation.source.source_anchor.as_jsonable()
+                if operation.source.source_anchor is not None
+                else None
+            ),
+            "corrected_by": operation.source.corrected_by,
+            "commencement_source": operation.source.commencement_source,
+            "commencement_title": operation.source.commencement_title,
+            "authority_layer": operation.source.authority_layer,
+            "legal_status": operation.source.legal_status,
+            "branch_id": operation.source.branch_id,
+            "scenario_id": operation.source.scenario_id,
+            "expected_apply_count": operation.source.expected_apply_count,
+        }
+
+    witness: JsonValue = None
+    if operation.parse_witness is not None:
+        if type(operation.parse_witness) is not ParseWitness:
+            raise TypeError("LegalOperation.parse_witness must be an exact ParseWitness")
+        resolution: JsonValue = None
+        if operation.parse_witness.resolution is not None:
+            if type(operation.parse_witness.resolution) is not ResolutionWitness:
+                raise TypeError(
+                    "LegalOperation.parse_witness.resolution must be an exact ResolutionWitness"
+                )
+            resolution = {
+                "resolver_rule_id": operation.parse_witness.resolution.resolver_rule_id,
+                "antecedent_span": operation.parse_witness.resolution.antecedent_span,
+                "context": operation.parse_witness.resolution.context,
+            }
+        witness = {
+            "rule_id": operation.parse_witness.rule_id,
+            "source_span": operation.parse_witness.source_span,
+            "resolution": resolution,
+        }
+
+    text_patch: JsonValue = None
+    if operation.text_patch is not None:
+        selector = operation.text_patch.selector
+        text_patch = {
+            "kind": operation.text_patch.kind.value,
+            "selector": {
+                "match_text": selector.match_text,
+                "occurrence": selector.occurrence,
+                "end_occurrence": selector.end_occurrence,
+                "end_match_text": selector.end_match_text,
+                "occurrence_mode": selector.occurrence_mode,
+            },
+            "replacement": operation.text_patch.replacement,
+        }
+
+    execution_authorization: JsonValue = None
+    if operation.execution_authorization is not None:
+        execution_authorization = cast(
+            "JsonValue", operation.execution_authorization.to_dict()
+        )
+
+    return {
+        "op_id": operation.op_id,
+        "sequence": operation.sequence,
+        "action": operation.action.value,
+        "target": closed_address_projection(operation.target),
+        "payload": closed_ir_projection(operation.payload),
+        "anchor": closed_address_projection(operation.anchor),
+        "destination": closed_address_projection(operation.destination),
+        "source": source,
+        "applicability": closed_scope_predicate_projection(operation.applicability),
+        "provenance_tags": list(operation.provenance_tags),
+        "text_patch": text_patch,
+        "group_id": operation.group_id,
+        "witness_rule_id": operation.witness_rule_id,
+        "parse_witness": witness,
+        "scope_confidence": None,
+        "move_destination": closed_address_projection(operation.move_destination),
+        "raw_text": operation.raw_text,
+        "execution_authorization": execution_authorization,
+    }
 
 
 def elaborated_payload_commitment(elaboration_bundle: JsonValue) -> str:

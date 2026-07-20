@@ -87,6 +87,7 @@ from lawvm.finland.ops import (
     ScopeResolutionSource,
     SectionPathResolutionReason,
 )
+from lawvm.finland.payload_normalize import SubsectionSlotAssignmentResult
 from lawvm.finland.scope import (
     SourceDescendantScopeResult,
     source_names_descendant_scope_below_section,
@@ -278,6 +279,63 @@ def _payload_materiality_kind(rop: ResolvedOp, selected_slot_ir: object) -> str:
     if rop.muutos_ir is not None or rop.amend_sub_ir is not None or selected_slot_ir is not None:
         return "payload"
     return "no_payload"
+
+
+def project_closed_elaboration_bundle(rop: ResolvedOp) -> dict[str, JsonValue]:
+    """Project the payload lanes owned by FI elaboration, without claiming executability.
+
+    This is the single payload projector used by both the full execution-subject
+    adapter and pre-authorization candidate evidence.  A non-empty slot assignment
+    still fails closed: its admissibility semantics are not part of the v1 bundle.
+    An exact empty assignment is evidence-equivalent to no selected slot for this
+    payload projection, but does not make the enclosing operation executable.
+    """
+
+    if type(rop) is not ResolvedOp:
+        raise _block(f"elaboration bundle input is not exactly ResolvedOp: {type(rop).__name__}")
+    _require_ir_node(rop.muutos_ir, "ResolvedOp.muutos_ir")
+    _require_ir_node(rop.cross_ir, "ResolvedOp.cross_ir")
+    _require_ir_node(rop.amend_sub_ir, "ResolvedOp.amend_sub_ir")
+    _require_payload_completeness(rop.payload_completeness)
+
+    assignment = rop.slot_assignment
+    if assignment is not None:
+        if type(assignment) is not SubsectionSlotAssignmentResult:
+            raise _block(
+                "ResolvedOp.slot_assignment is not exactly SubsectionSlotAssignmentResult"
+            )
+        has_current_binding = assignment.resolve_apply_subsection_ir_for_binding(
+            rop.op_id,
+            rop.op,
+        ) is not None
+        if (
+            has_current_binding
+            or assignment.sparse_slot_bindings
+            or assignment.used_subs
+            or assignment.unassigned_payload_slots
+            or assignment.binding_certificates
+            or assignment.binding_observations
+            or assignment.binding_admissibility_by_op_id
+            or assignment.fallback_order_mismatches
+        ):
+            raise _block(
+                "ResolvedOp.slot_assignment carries payload-selection semantics not "
+                "representable by the v1 elaboration bundle"
+            )
+
+    return {
+        "payload_materiality_kind": _payload_materiality_kind(rop, None),
+        "primary_ir": closed_ir_projection(rop.muutos_ir),
+        "cross_ir": closed_ir_projection(rop.cross_ir),
+        "assigned_subsection_ir": closed_ir_projection(rop.amend_sub_ir),
+        "selected_slot_ir": None,
+        "sparse_slot_bindings": [],
+        "payload_completeness": (
+            rop.payload_completeness.to_dict()
+            if rop.payload_completeness is not None
+            else None
+        ),
+    }
 
 
 # ---------------------------------------------------------------------------
@@ -1059,20 +1117,7 @@ def extract_closed_executable_operation(rop: ResolvedOp) -> dict[str, JsonValue]
             ),
         },
         "routing_intent": _project_routing_intent(intent),
-        "elaboration_bundle": {
-            "payload_materiality_kind": _payload_materiality_kind(rop, None),
-            "primary_ir": closed_ir_projection(rop.muutos_ir),
-            "cross_ir": closed_ir_projection(rop.cross_ir),
-            "assigned_subsection_ir": closed_ir_projection(rop.amend_sub_ir),
-            # slot_assignment is None here (blocked by _enforce_v0_read_set), so these
-            # slot lanes are empty for every accepted op; they stay in the grammar for a
-            # later slot-supporting version.
-            "selected_slot_ir": None,
-            "sparse_slot_bindings": [],
-            "payload_completeness": (
-                rop.payload_completeness.to_dict() if rop.payload_completeness is not None else None
-            ),
-        },
+        "elaboration_bundle": project_closed_elaboration_bundle(rop),
         "source_execution_slice": _project_source_slice(rop),
         "scope_confidence": _project_scope_confidence(rop),
         "execution_provenance": _project_execution_provenance(rop),
