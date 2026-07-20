@@ -41,9 +41,6 @@ _LETTER_SUFFIX_CONTINUATION_CURRENT_RE = re.compile(r"(\d+)([a-z])", flags=re.I)
 if TYPE_CHECKING:
     from lawvm.core.provenance import SourceAnchor
     from lawvm.finland.johtolause import ClauseParseResult
-    from lawvm.finland.node_replace_candidate_precursor import (
-        NodeReplaceCandidateObserver,
-    )
     from lawvm.finland.source_model import AmendmentSourceModel
     from lawvm.finland.statute import ReplayState
 
@@ -4444,7 +4441,6 @@ def normalize_and_compile_ops(
     amendment_metadata: _AmendmentTreeMetadata | None = None,
     source_model: "AmendmentSourceModel | None" = None,
     parse_totality_policy: ParseTotalityPolicy | None = None,
-    node_replace_precursors_out: "Optional[NodeReplaceCandidateObserver]" = None,
 ) -> "PhaseResult[List[AmendmentOp]]":
     """Normalize PEG output and compile to AmendmentOps.
 
@@ -4485,33 +4481,6 @@ def normalize_and_compile_ops(
     def _strict_rejected_op_findings(candidate_ops: List[AmendmentOp], *, source: str) -> List[Finding]:
         findings: List[Finding] = []
         for op in candidate_ops:
-            # C3 typed population sidecar (sol 3.2b-ii D2 contract): an
-            # EVIDENCE-ONLY, observer-transported node-REPLACE candidate account
-            # captured at the strict-rejection site (the last materiality-bearing
-            # point that still has the live AmendmentOp). Authorizes NOTHING; it is
-            # NOT a second decline channel and never perturbs frontend_findings_out
-            # (the 0-delta blocking-finding set).
-            #
-            # GATED ON OPT-IN: the observer runs ONLY when a caller supplied a sink.
-            # A non-opted-in caller (every production strict compile today) never
-            # imports the sidecar module, never allocates an accumulator, and never
-            # calls into it — the strict-rejection waist gains zero new import-time,
-            # allocation, or raise surface. The observer narrows to typed node-level
-            # REPLACE, converts every boundary op to a typed lane entry, and never
-            # raises on op shape, so it cannot perturb this waist even when opted in.
-            if node_replace_precursors_out is not None:
-                node_replace_precursors_out.observe(
-                    op,
-                    source_scope_id=amendment_id,
-                    source_unit_id=amendment_id,
-                    producer_phase=f"frontend_compile.normalize_and_compile_ops:{source}",
-                    # F1: the automatic capture path supplies NO unique-payload
-                    # verdict, so every captured pre-enrichment op stays payload-
-                    # UNRESOLVED (incomplete). Only an opt-in caller that supplies a
-                    # ``SourcePayloadLookupResult`` verdict can yield a complete
-                    # precursor.
-                    payload_lookup=None,
-                )
             failed = FailedOp.from_scope(
                 amendment_id=amendment_id,
                 description=op.description(),
@@ -5394,11 +5363,6 @@ def normalize_and_compile_ops(
             )
         )
 
-    # C3 OBSERVER out-param: the sidecar is populated in place at the
-    # strict-rejection site via ``node_replace_precursors_out.observe(...)``; there
-    # is no local accumulator to flush here. Pure observer — the returned
-    # PhaseResult is byte-identical whether or not a sink was supplied.
-
     return PhaseResult(
         output=ops,
         findings=tuple(frontend_findings_out),
@@ -5513,7 +5477,6 @@ def normalize_and_compile_ops_staged(
     amendment_metadata: "_AmendmentTreeMetadata | None" = None,
     source_model: "AmendmentSourceModel | None" = None,
     parse_totality_policy: ParseTotalityPolicy | None = None,
-    node_replace_precursors_out: "Optional[NodeReplaceCandidateObserver]" = None,
 ) -> "StageResult[List[AmendmentOp]]":
     """StageResult-carried form of :func:`normalize_and_compile_ops` (WAIST #6).
 
@@ -5537,7 +5500,6 @@ def normalize_and_compile_ops_staged(
         amendment_metadata=amendment_metadata,
         source_model=source_model,
         parse_totality_policy=parse_totality_policy,
-        node_replace_precursors_out=node_replace_precursors_out,
     )
     return phase_result_to_canonical_op_stage(phase_result)
 

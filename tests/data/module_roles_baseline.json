@@ -1,14 +1,14 @@
 {
   "_doc": "Monotone module-role baseline. The `dead` and `test_only_live` sets may only SHRINK: a module born dead must be wired or deleted, never added to the population. The `replay_exercised` map is a SNAPSHOT: a module flipping replay-exercised status (either direction) fails the ratchet until re-baselined. Regenerate with `uv run python scripts/inventory_module_roles.py --update-baseline` after legitimately retiring (deleting) a dead/test-only module, wiring it to a production consumer, or refreshing the replay-coverage snapshot (tests/data/replay_coverage_snapshot.json — see its provenance.refresh_command).",
   "counts": {
-    "dead": 88,
-    "live": 1272,
+    "dead": 87,
+    "live": 1271,
     "test_only_live": 29
   },
   "replay_counts": {
     "exercised": 235,
-    "cold": 234,
-    "in_scope": 469
+    "cold": 232,
+    "in_scope": 467
   },
   "dead": [
     "lawvm.core.claim_assumption_binding",
@@ -61,7 +61,6 @@
     "lawvm.finland.references.derivation_edges",
     "lawvm.finland.references.eu_transposition_edges",
     "lawvm.finland.references.surface_totality",
-    "lawvm.finland.relative_candidate_reconcile",
     "lawvm.finland.source_document.adjudicated_ingest",
     "lawvm.finland.source_document.docling_producer",
     "lawvm.finland.source_document.page_elements",
@@ -219,7 +218,6 @@
     "lawvm.finland.llm_backends",
     "lawvm.finland.llm_backends.llm_adjudicator",
     "lawvm.finland.llm_backends.qwen_local",
-    "lawvm.finland.node_replace_candidate_precursor",
     "lawvm.finland.official_he_proposal_source_policy",
     "lawvm.finland.official_he_xml_input_policy",
     "lawvm.finland.op_equivalence",
@@ -349,13 +347,13 @@
     "us_char_span_boundary_audit"
   ],
   "replay_provenance": {
-    "source_artifact": "/tmp/lawvm-replay-coverage-2026-07-20-cue.json",
-    "sha256": "836ec5f7885a667b1949f94df4ba9e0586c7063016289fa7a0caff5a7567ef27",
-    "source_mtime": "2026-07-20T07:18:59+00:00",
+    "source_artifact": "/tmp/lawvm-replay-coverage-2026-07-20-retired.json",
+    "sha256": "8bcd156162585cee459a0eeb8d321441bcd00694fb903a55f334312895250be4",
+    "source_mtime": "2026-07-20T07:54:24+00:00",
     "corpus": "full farchive, 59,720 statutes (lawvm replay-all enumeration)",
     "replay_mode": "official_consolidation",
-    "module_count": 456,
-    "refresh_command": "Run eight disjoint single-process coverage shards: uv run coverage run --data-file=/tmp/lawvm-coverage-cue-I --source=src/lawvm/finland -m lawvm.tools.cli replay-all --workers 1 --shard I/8 for I=0..7; combine them into /tmp/lawvm-coverage-cue-combined; emit /tmp/lawvm-replay-coverage-2026-07-20-cue.json; reduce coverage summary.num_statements/covered_lines and run scripts/inventory_module_roles.py --update-baseline."
+    "module_count": 454,
+    "refresh_command": "Run eight disjoint single-process coverage shards: UV_CACHE_DIR=/tmp/uv-cache uv run coverage run --data-file=/tmp/lawvm-coverage-retired-final-I --source=src/lawvm/finland -m lawvm.tools.cli replay-all --workers 1 --shard I/8 for I=0..7; combine them into /tmp/lawvm-coverage-retired-final-combined; emit /tmp/lawvm-replay-coverage-2026-07-20-retired.json; reduce coverage summary.num_statements/covered_lines and run scripts/inventory_module_roles.py --update-baseline."
   },
   "replay_exercised": {
     "lawvm.finland._compile": false,
@@ -617,7 +615,6 @@
     "lawvm.finland.morphology.plurals": true,
     "lawvm.finland.morphology.stems": true,
     "lawvm.finland.mutation_boundary_proof_projector": true,
-    "lawvm.finland.node_replace_candidate_precursor": false,
     "lawvm.finland.normalize": true,
     "lawvm.finland.normalize_fallback_heuristic_census": false,
     "lawvm.finland.official_he_proposal_source_policy": false,
@@ -721,7 +718,6 @@
     "lawvm.finland.references.treaty_article": false,
     "lawvm.finland.references.vague": false,
     "lawvm.finland.relabel_identity": true,
-    "lawvm.finland.relative_candidate_reconcile": false,
     "lawvm.finland.replay_base_evidence": true,
     "lawvm.finland.replay_capture": true,
     "lawvm.finland.replay_entrypoint": true,

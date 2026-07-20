@@ -485,10 +485,10 @@ def test_no_call_site_of_legacy_permit_helper_or_execution_permit_construction()
     imported/re-exported by production code: ``core/promotion_chain.py`` re-exports
     ``LegacyExecutionPermitV1`` and ``reject_legacy_execution_permit``, and
     ``core/promotion_chain_carriers/__init__.py`` eagerly imports the permit module — so
-    production modules (e.g. ``finland/apply_promotion_chain.py`` [dead / off the live
-    apply path per the fire-drill registry], ``finland/relative_candidate_reconcile.py``
-    [evidence-only, off the apply/replay waist]) DO import the carrier package. What this
-    test establishes is narrower and true: NONE of them invokes the rejection helper,
+    production modules (for example ``finland/apply_promotion_chain.py``, which is
+    dead / off the live apply path per the fire-drill registry) DO import the carrier
+    package. What this test establishes is narrower and true: NONE of them invokes
+    the rejection helper,
     constructs a permit, or references the legacy carrier TYPE by name. It does NOT prove
     the carrier is unreachable "from any code that could publish"; that guarantee rests
     elsewhere — the live gate's no-accepting-branch structure and the behavioral
