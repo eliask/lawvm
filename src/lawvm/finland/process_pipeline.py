@@ -388,8 +388,9 @@ def process_muutoslaki_resolved(
 
     try:
         pilot_sink = process_call.pilot_occurrence_scopes_out
+        pilot_cue_sink = process_call.pilot_target_cue_accounts_out
         pilot_sink_requested = False
-        if pilot_sink is not None:
+        if pilot_sink is not None or pilot_cue_sink is not None:
             from lawvm.finland.pilot_text_occurrence import FI_PILOT_AMENDING_WORK_ID
 
             pilot_sink_requested = amendment_id == FI_PILOT_AMENDING_WORK_ID
@@ -416,6 +417,23 @@ def process_muutoslaki_resolved(
                         source_snippet="",
                     )
                 )
+            if pilot_cue_sink is not None and pilot_sink_requested:
+                from lawvm.finland.pilot_target_cue_account import (
+                    FiPilotCueAccountRejection,
+                )
+
+                pilot_cue_sink.append(
+                    FiPilotCueAccountRejection(
+                        code="fi_pilot_cue_staged_source_missing",
+                        source_ref=amendment_id,
+                        source_root="source_unavailable",
+                        message=(
+                            "requested pilot cue account had no staged source occurrence"
+                        ),
+                        source_snippet="",
+                    )
+                )
+
             _replay_print(f"  [{amendment_id}] not found in corpus — skipping")
             return _finish_process_amendment(
                 state,
@@ -470,9 +488,38 @@ def process_muutoslaki_resolved(
                         ),
                     )
                 )
+            if pilot_cue_sink is not None and pilot_sink_requested:
+                from lawvm.finland.pilot_target_cue_account import (
+                    FiPilotCueAccountRejection,
+                )
+
+                pilot_cue_sink.append(
+                    FiPilotCueAccountRejection(
+                        code="fi_pilot_cue_staged_source_verification_failed",
+                        source_ref=amendment_id,
+                        source_root=(
+                            f"sha256:{hashlib.sha256(diagnostic_source_value).hexdigest()}"
+                            if type(diagnostic_source_value) is bytes
+                            else "source_value_not_exact_bytes"
+                        ),
+                        message=(
+                            "staged pilot source failed before a cue account could be built"
+                        ),
+                        source_snippet=(
+                            diagnostic_source_value.decode(
+                                "utf-8", errors="replace"
+                            )[:400]
+                            if type(diagnostic_source_value) is bytes
+                            else (
+                                "staged source value type="
+                                f"{type(diagnostic_source_value).__name__}"
+                            )
+                        ),
+                    )
+                )
             raise
 
-        if pilot_sink is not None and pilot_sink_requested:
+        if pilot_sink_requested:
             # The source-occurrence adapter runs before general XML acquisition.
             # It therefore owns a conservative result even when a later frontend
             # parser fails, and it consumes the exact already-validated carriers.
@@ -480,13 +527,24 @@ def process_muutoslaki_resolved(
                 build_fi_2000_1021_occurrence_scope,
             )
 
-            pilot_sink.append(
-                build_fi_2000_1021_occurrence_scope(
-                    xml_bytes,
-                    staged_source_witness=source_read_witness,
-                    source_admission=source_admission,
-                )
+            pilot_occurrence_result = build_fi_2000_1021_occurrence_scope(
+                xml_bytes,
+                staged_source_witness=source_read_witness,
+                source_admission=source_admission,
             )
+            if pilot_sink is not None:
+                pilot_sink.append(pilot_occurrence_result)
+            if pilot_cue_sink is not None:
+                from lawvm.finland.pilot_target_cue_account import (
+                    build_fi_2000_1021_machine_cue_account,
+                )
+
+                pilot_cue_sink.append(
+                    build_fi_2000_1021_machine_cue_account(
+                        xml_bytes,
+                        pilot_occurrence_result,
+                    )
+                )
 
         acquired = _run_process_stage(
             "fi.process.acquisition",

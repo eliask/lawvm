@@ -1,13 +1,13 @@
 {
   "_doc": "Committed replay-coverage snapshot consumed by scripts/inventory_module_roles.py to emit per-module replay_exercised. Generated NOT declared: a module is replay_exercised iff it has >0 executed statements in a full-corpus lawvm replay-all run under coverage. Refresh (heavy, ~900s): see provenance.refresh_command. The cheap CI tier reads this committed snapshot; it does NOT re-run replay.",
   "provenance": {
-    "source_artifact": "/tmp/lawvm-replay-coverage-2026-07-19.json",
-    "sha256": "0b93d0f79531223dda9740645aeb4b2ddccd6e1b6ac956db196f3d9acb805b73",
-    "source_mtime": "2026-07-19T01:42:47+00:00",
+    "source_artifact": "/tmp/lawvm-replay-coverage-2026-07-20-cue.json",
+    "sha256": "836ec5f7885a667b1949f94df4ba9e0586c7063016289fa7a0caff5a7567ef27",
+    "source_mtime": "2026-07-20T07:18:59+00:00",
     "corpus": "full farchive, 59,720 statutes (lawvm replay-all enumeration)",
     "replay_mode": "official_consolidation",
-    "module_count": 455,
-    "refresh_command": "Run eight disjoint single-process coverage shards: uv run coverage run --data-file=/tmp/lawvm-coverage-replay-I --source=src/lawvm/finland -m lawvm.tools.cli replay-all --workers 1 --shard I/8 for I=0..7; then combine those eight data files and emit /tmp/lawvm-replay-coverage-2026-07-19.json; reduce via coverage JSON summary.num_statements/covered_lines and run scripts/inventory_module_roles.py --update-baseline."
+    "module_count": 456,
+    "refresh_command": "Run eight disjoint single-process coverage shards: uv run coverage run --data-file=/tmp/lawvm-coverage-cue-I --source=src/lawvm/finland -m lawvm.tools.cli replay-all --workers 1 --shard I/8 for I=0..7; combine them into /tmp/lawvm-coverage-cue-combined; emit /tmp/lawvm-replay-coverage-2026-07-20-cue.json; reduce coverage summary.num_statements/covered_lines and run scripts/inventory_module_roles.py --update-baseline."
   },
   "coverage": {
     "lawvm.finland": {
@@ -1241,7 +1241,7 @@
       "pct": 61.4
     },
     "lawvm.finland.node_replace_candidate_precursor": {
-      "stmts": 527,
+      "stmts": 528,
       "exec": 0,
       "pct": 0.0
     },
@@ -1340,8 +1340,13 @@
       "exec": 0,
       "pct": 0.0
     },
+    "lawvm.finland.pilot_target_cue_account": {
+      "stmts": 374,
+      "exec": 0,
+      "pct": 0.0
+    },
     "lawvm.finland.pilot_text_occurrence": {
-      "stmts": 354,
+      "stmts": 356,
       "exec": 0,
       "pct": 0.0
     },
@@ -1376,8 +1381,8 @@
       "pct": 97.1
     },
     "lawvm.finland.process_call": {
-      "stmts": 56,
-      "exec": 56,
+      "stmts": 57,
+      "exec": 57,
       "pct": 100.0
     },
     "lawvm.finland.process_compile_signals": {
@@ -1401,9 +1406,9 @@
       "pct": 100.0
     },
     "lawvm.finland.process_pipeline": {
-      "stmts": 260,
-      "exec": 217,
-      "pct": 83.5
+      "stmts": 272,
+      "exec": 218,
+      "pct": 80.1
     },
     "lawvm.finland.process_precompile_selection": {
       "stmts": 74,
@@ -1416,8 +1421,8 @@
       "pct": 100.0
     },
     "lawvm.finland.process_result_builder": {
-      "stmts": 168,
-      "exec": 165,
+      "stmts": 169,
+      "exec": 166,
       "pct": 98.2
     },
     "lawvm.finland.process_route_rejection": {

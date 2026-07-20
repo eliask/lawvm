@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Any, List, Optional, Sequence
 
 if TYPE_CHECKING:
     from lawvm.core.stage_result import StageResult
+    from lawvm.finland.pilot_target_cue_account import FiPilotCueAccountResult
     from lawvm.finland.pilot_text_occurrence import FiPilotOccurrenceResult
 
 from lawvm.core.effect_lifecycle import (
@@ -142,6 +143,9 @@ class ProcessAmendmentSinks:
     # production process coordinator appends the exact source-root account
     # immediately after its staged source read; replay never consumes this sink.
     pilot_occurrence_scopes_out: Optional[List["FiPilotOccurrenceResult"]] = None
+    # Evidence-only lexical/cue proposal derived from the reconciled pilot
+    # occurrence. It is a process-local audit sink, never a replay input.
+    pilot_target_cue_accounts_out: Optional[List["FiPilotCueAccountResult"]] = None
 
 
 @dataclass(slots=True)

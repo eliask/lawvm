@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Any, Dict, Iterable, Literal, Optional, Set
 
 if TYPE_CHECKING:
     from lawvm.core.stage_result import StageResult
+    from lawvm.finland.pilot_target_cue_account import FiPilotCueAccountResult
     from lawvm.finland.pilot_text_occurrence import FiPilotOccurrenceResult
 
 from lawvm.corpus_store import CorpusStore
@@ -65,6 +66,7 @@ class ResolvedProcessAmendmentCall:
     # ``ProcessAmendmentSinks.canonical_op_stages_out``).
     canonical_op_stages_out: Optional[list["StageResult[Any]"]]
     pilot_occurrence_scopes_out: Optional[list["FiPilotOccurrenceResult"]]
+    pilot_target_cue_accounts_out: Optional[list["FiPilotCueAccountResult"]]
 
 
 def resolve_process_amendment_call(
@@ -105,4 +107,5 @@ def resolve_process_amendment_call(
         amendment_edge_kind=request.amendment_edge_kind,
         canonical_op_stages_out=sinks.canonical_op_stages_out,
         pilot_occurrence_scopes_out=sinks.pilot_occurrence_scopes_out,
+        pilot_target_cue_accounts_out=sinks.pilot_target_cue_accounts_out,
     )
