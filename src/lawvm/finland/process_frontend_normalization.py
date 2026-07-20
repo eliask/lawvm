@@ -27,6 +27,7 @@ from lawvm.finland.johtolause import (
     ClauseParseResult,
     parse_clause as _parse_johtolause_clause,
 )
+from lawvm.finland.johtolause.totality import PARSE_TOTALITY_SAMPLED
 from lawvm.finland.effect_lifecycle_projection import build_finland_effect_lifecycle
 from lawvm.finland.ops import AmendmentOp
 from lawvm.finland.source_model import AmendmentSourceModel
@@ -61,7 +62,11 @@ class ProcessFrontendNormalizationContext:
     amendment_metadata: Any = None
 
     def run(self) -> FrontendNormalizationResult:
-        parse_result = _parse_johtolause_clause(self.johto)
+        parse_result = _parse_johtolause_clause(
+            self.johto,
+            statute_id=self.amendment_id,
+            totality_policy=PARSE_TOTALITY_SAMPLED,
+        )
         phase_result = self.source_model.normalize_and_compile_ops(
             compile_ops=self.normalize_and_compile_ops,
             johto=self.johto,
