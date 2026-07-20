@@ -117,6 +117,7 @@ def parsed_op_to_clause_node(op: ParsedOp) -> ClauseNode:
             notes=notes,
             source_tokens=source_tokens,
             witness_rule_id=witness_rule_id,
+            parse_witness=witness,
         )
 
     if parsed_facet is FacetKind.HEADING:
@@ -128,6 +129,7 @@ def parsed_op_to_clause_node(op: ParsedOp) -> ClauseNode:
             notes=notes,
             source_tokens=source_tokens,
             witness_rule_id=witness_rule_id,
+            parse_witness=witness,
         )
 
     if op.renumber_dest and not op.momentti and not op.item:
@@ -139,6 +141,7 @@ def parsed_op_to_clause_node(op: ParsedOp) -> ClauseNode:
             notes=notes,
             source_tokens=source_tokens,
             witness_rule_id=witness_rule_id,
+            parse_witness=witness,
         )
 
     node = RefAmend(
@@ -147,6 +150,7 @@ def parsed_op_to_clause_node(op: ParsedOp) -> ClauseNode:
         notes=notes,
         source_tokens=source_tokens,
         witness_rule_id=witness_rule_id,
+        parse_witness=witness,
     )
     return node
 

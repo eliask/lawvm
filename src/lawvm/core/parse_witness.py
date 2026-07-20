@@ -30,7 +30,7 @@ and remain the cross-cutting witness contract.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Mapping, Optional, Tuple
+from typing import Any, Mapping, Optional, Tuple, TypedDict
 
 from lawvm.core.frozen_values import freeze_mapping
 
@@ -102,3 +102,79 @@ class ResolutionWitness:
         )
         if self.context is not None:
             object.__setattr__(self, "context", freeze_mapping(self.context))
+
+
+class ResolutionWitnessProjection(TypedDict):
+    resolver_rule_id: str
+    antecedent_span: list[int] | None
+    context: dict[str, Any] | None
+
+
+class ParseWitnessProjection(TypedDict):
+    rule_id: str
+    source_span: list[int] | None
+    resolution: ResolutionWitnessProjection | None
+
+
+def _projection_span(value: list[int] | None, *, field_name: str) -> tuple[int, int] | None:
+    if value is None:
+        return None
+    if len(value) != 2:
+        raise ValueError(f"{field_name} must be a two-item token span")
+    return (value[0], value[1])
+
+
+def parse_witness_to_dict(witness: ParseWitness) -> ParseWitnessProjection:
+    """Project a parse witness without losing its typed provenance fields."""
+    if not isinstance(witness, ParseWitness):
+        raise ValueError("parse_witness_to_dict requires a ParseWitness")
+    resolution = witness.resolution
+    return {
+        "rule_id": witness.rule_id,
+        "source_span": list(witness.source_span) if witness.source_span else None,
+        "resolution": None
+        if resolution is None
+        else {
+            "resolver_rule_id": resolution.resolver_rule_id,
+            "antecedent_span": (
+                list(resolution.antecedent_span)
+                if resolution.antecedent_span
+                else None
+            ),
+            "context": (
+                dict(resolution.context)
+                if resolution.context is not None
+                else None
+            ),
+        },
+    }
+
+
+def parse_witness_from_dict(value: ParseWitnessProjection) -> ParseWitness:
+    """Restore the typed witness carried by a serialized phase-boundary row."""
+    if not isinstance(value, Mapping):
+        raise ValueError("serialized parse witness must be a mapping")
+    resolution_value = value.get("resolution")
+    resolution: ResolutionWitness | None = None
+    if resolution_value is not None:
+        if not isinstance(resolution_value, Mapping):
+            raise ValueError("serialized parse witness resolution must be a mapping")
+        context = resolution_value.get("context")
+        if context is not None and not isinstance(context, Mapping):
+            raise ValueError("serialized parse witness resolution context must be a mapping")
+        resolution = ResolutionWitness(
+            resolver_rule_id=str(resolution_value.get("resolver_rule_id") or ""),
+            antecedent_span=_projection_span(
+                resolution_value.get("antecedent_span"),
+                field_name="serialized parse witness antecedent_span",
+            ),
+            context=context,
+        )
+    return ParseWitness(
+        rule_id=str(value.get("rule_id") or ""),
+        source_span=_projection_span(
+            value.get("source_span"),
+            field_name="serialized parse witness source_span",
+        ),
+        resolution=resolution,
+    )

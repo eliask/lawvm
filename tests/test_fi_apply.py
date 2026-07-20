@@ -16915,6 +16915,8 @@ def test_apply_mutation_invariant_report_preserves_allowed_touch_witness() -> No
             op_id="op-allow",
             helper="_apply_materialization",
             outcome="applied",
+            source_statute="2024/1",
+            action="replace",
             touched_paths=(
                 (("chapter", "6"), ("section", "23")),
                 (("section", "23"),),
@@ -16992,6 +16994,8 @@ def test_apply_mutation_invariant_report_preserves_unexplained_touch_paths() -> 
             op_id="op-1",
             helper="_apply_whole_section_op",
             outcome="applied",
+            source_statute="2024/1",
+            action="replace",
             touched_paths=(
                 (("chapter", "1"), ("section", "3")),
             ),

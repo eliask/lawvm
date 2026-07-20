@@ -309,15 +309,16 @@ def _append_mutation_report_findings(
         return ()
     seen_apply_mutation_findings: set[tuple[str, str, str, str]] = set()
     for report in mutation_invariant_reports:
+        source_statute = report.source_statute or request.parent_id
         for accounting_result in report.results:
             finding = _apply_mutation_invariant_report_finding(
                 report=report,
                 result=accounting_result,
-                source_statute=request.parent_id,
+                source_statute=source_statute,
             )
             if finding is None:
                 continue
-            dedupe_key = (finding.kind, report.op_id, report.helper, request.parent_id)
+            dedupe_key = (finding.kind, report.op_id, report.helper, source_statute)
             if dedupe_key in seen_apply_mutation_findings:
                 continue
             request.replay_findings.append(finding)

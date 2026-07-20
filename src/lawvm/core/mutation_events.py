@@ -18,6 +18,7 @@ from lawvm.core.mutation_boundary import (
     path_has_prefix,
     validate_tree_path,
 )
+from lawvm.core.parse_witness import ParseWitness
 
 
 @dataclass(frozen=True)
@@ -35,6 +36,8 @@ class MutationEvent:
     action: str
     helper: str
     outcome: str
+    intrinsic_operation_id: str = ""
+    operation_parse_witness: ParseWitness | None = None
     resolved_target_path: TreePath | None = None
     parent_path: TreePath | None = None
     declared_allowances: tuple[DeclaredMutationAllowance, ...] = ()

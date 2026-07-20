@@ -103,11 +103,27 @@ def test_mutation_invariant_report_validates_direct_construction() -> None:
 
     assert report.touched_paths == ((("section", "2"),),)
     assert report.results == (result,)
+    with pytest.raises(ValueError, match="source_statute"):
+        MutationInvariantReport(
+            op_id="op",
+            helper="helper",
+            outcome="applied",
+            source_statute=cast(Any, 123),
+        )
+    with pytest.raises(ValueError, match="action"):
+        MutationInvariantReport(
+            op_id="op",
+            helper="helper",
+            outcome="applied",
+            action=cast(Any, 123),
+        )
     with pytest.raises(ValueError, match="path_set_invariant_holds"):
         MutationInvariantReport(
             op_id="op",
             helper="helper",
             outcome="applied",
+            source_statute="src",
+            action="replace",
             path_set_invariant_holds=cast(Any, "yes"),
         )
     with pytest.raises(ValueError, match="results"):
@@ -401,6 +417,8 @@ def test_core_mutation_accounting_flags_out_of_scope_touches() -> None:
             op_id="op",
             helper="helper",
             outcome="applied",
+            source_statute="src",
+            action="replace",
             touched_paths=((("section", "2"),),),
             changed_paths=((("section", "2"),),),
             allowed_roots=((("section", "1"),),),

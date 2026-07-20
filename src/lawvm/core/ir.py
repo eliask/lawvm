@@ -21,6 +21,7 @@ if TYPE_CHECKING:
     # runtime typed-carrier validation in ``__post_init__`` lazy-imports the
     # class (the ``provenance.MigrationEvent`` precedent for the same cycle).
     from lawvm.core.execution_authorization import ExecutionAuthorization
+    from lawvm.core.parse_witness import ParseWitness
 
 
 @dataclass(frozen=True, slots=True)
@@ -272,6 +273,7 @@ class LegalOperation:
     text_patch: Optional[TextPatchSpec] = None
     group_id: Optional[str] = None
     witness_rule_id: Optional[str] = None
+    parse_witness: Optional["ParseWitness"] = None
     # Frontend-owned typed riders. Core stores these carriers but does not
     # interpret jurisdiction-local values; ``scope_confidence`` is typed as
     # ``Optional[ScopeConfidence]`` (a marker protocol, see
@@ -340,6 +342,13 @@ class LegalOperation:
             raise TypeError(
                 f"LegalOperation.raw_text must be a str, got {type(self.raw_text).__name__}"
             )
+        if self.parse_witness is not None:
+            from lawvm.core.parse_witness import ParseWitness
+
+            if not isinstance(self.parse_witness, ParseWitness):
+                raise TypeError(
+                    "LegalOperation.parse_witness must be ParseWitness when provided"
+                )
         if self.anchor is not None and self.action is not StructuralAction.INSERT:
             raise ValueError(f"LegalOperation anchor is only valid for insert; got action={self.action!r}")
         if self.destination is not None and self.action not in {

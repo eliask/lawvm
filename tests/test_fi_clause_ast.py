@@ -28,14 +28,16 @@ from lawvm.core.clause_ast import (
     VerbGroup,
     clause_ast_to_legal_ops_with_diagnostics,
     clause_node_to_legal_operation,
+    legal_op_to_clause_node,
 )
 from lawvm.core.ir import LegalAddress, LegalOperation, TextPatchSpec, TextSelector
+from lawvm.core.parse_witness import ParseWitness, ResolutionWitness
 from lawvm.core.semantic_types import FacetKind, LabelAction, MetaClauseKind, StructuralAction, TextPatchKindEnum
 from lawvm.finland.johtolause.api import infer_move_clause_target_unit_kind
 from lawvm.finland.johtolause.parsed_op_clause_ast import build_clause_ast, parsed_op_to_clause_node
 from lawvm.finland.johtolause.types import ParsedOp
 from lawvm.finland.johtolause.diagnostics import extract_ops_diagnostic
-from typing import Optional
+from typing import Any, Optional, cast
 
 
 def _op(
@@ -230,6 +232,107 @@ def test_core_carriers_do_not_store_move_tail_residue():
     assert lo.move_destination is None
 
 
+def test_clause_parse_witness_survives_legal_operation_round_trip() -> None:
+    witness = ParseWitness(
+        rule_id="fi.section_ref",
+        source_span=(7, 10),
+        resolution=ResolutionWitness(
+            resolver_rule_id="resolution.backref_singular",
+            antecedent_span=(2, 5),
+            context={"antecedent": "section:2"},
+        ),
+    )
+    node = RefAmend(
+        action=StructuralAction.REPLACE,
+        target=LegalAddress(path=(("section", "2"),)),
+        source_tokens=(7, 10),
+        witness_rule_id="fi.section_ref",
+        parse_witness=witness,
+    )
+
+    lo = clause_node_to_legal_operation(node)
+
+    assert lo is not None
+    assert lo.parse_witness is not None
+    assert lo.parse_witness.rule_id == "fi.section_ref"
+    assert lo.parse_witness.source_span == (7, 10)
+    assert lo.parse_witness.resolution == witness.resolution
+    round_tripped = legal_op_to_clause_node(lo)
+    assert isinstance(round_tripped, RefAmend)
+    assert round_tripped.source_tokens == (7, 10)
+    assert round_tripped.witness_rule_id == "fi.section_ref"
+    assert round_tripped.parse_witness == witness
+
+
+def test_text_amend_parse_witness_survives_clause_bridge() -> None:
+    witness = ParseWitness(rule_id="fi.text_replace", source_span=(4, 9))
+    operation = LegalOperation(
+        op_id="source-local",
+        sequence=2,
+        action=StructuralAction.TEXT_PATCH,
+        target=LegalAddress(path=(("section", "4"),)),
+        text_patch=TextPatchSpec(
+            kind=TextPatchKindEnum.REPLACE,
+            selector=TextSelector(match_text="old"),
+            replacement="new",
+        ),
+        parse_witness=witness,
+    )
+
+    node = legal_op_to_clause_node(operation)
+    assert isinstance(node, TextAmend)
+    assert node.parse_witness == witness
+    restored = clause_node_to_legal_operation(node)
+    assert restored is not None
+    assert restored.parse_witness == witness
+
+
+def test_clause_node_rejects_conflicting_parse_witness_projection() -> None:
+    with pytest.raises(ValueError, match="must match parse_witness.rule_id"):
+        RefAmend(
+            action=StructuralAction.REPLACE,
+            target=LegalAddress(path=(("section", "2"),)),
+            witness_rule_id="fi.section_ref",
+            parse_witness=ParseWitness(
+                rule_id="fi.backref_singular",
+                source_span=(7, 10),
+            ),
+        )
+
+    with pytest.raises(TypeError, match="must be ParseWitness"):
+        TextAmend(
+            action=StructuralAction.TEXT_PATCH,
+            target=LegalAddress(path=(("section", "2"),)),
+            text_patch=TextPatchSpec(
+                kind=TextPatchKindEnum.DELETE,
+                selector=TextSelector(match_text="obsolete"),
+            ),
+            parse_witness=cast(Any, "dynamic-shape"),
+        )
+
+    with pytest.raises(ValueError, match="resolution_kind must match"):
+        RefAmend(
+            action=StructuralAction.REPLACE,
+            target=LegalAddress(path=(("section", "7"),)),
+            source_tokens=(4, 8),
+            witness_rule_id="fi.backref_singular",
+            resolution_kind="backref_plural",
+            parse_witness=ParseWitness(
+                rule_id="fi.backref_singular",
+                source_span=(4, 8),
+                resolution=ResolutionWitness(
+                    resolver_rule_id=(
+                        "fi.surface_resolution.backref_singular.v1"
+                    ),
+                    context={
+                        "resolution_kind": "backref_singular",
+                        "resolution_detail": "7",
+                    },
+                ),
+            ),
+        )
+
+
 # ---------------------------------------------------------------------------
 # Test 5: extract_ops_diagnostic emits a ClauseAST
 # ---------------------------------------------------------------------------
@@ -388,6 +491,32 @@ def test_numero_renumber_backref_subref_no_destination():
     assert ops[0].destination == LegalAddress(path=(("section", "4"),))
     # Sub-ref backref: no destination
     assert ops[1].destination is None
+
+
+def test_native_backref_resolution_witness_reaches_legal_operation() -> None:
+    from lawvm.finland.johtolause.api import parse_clause
+    from lawvm.core.clause_ast import clause_ast_to_legal_ops
+
+    ops = clause_ast_to_legal_ops(
+        parse_clause("muutetaan 7 § ja mainitun pykälän 2 momentti").clause_ast
+    )
+
+    assert len(ops) == 2
+    assert ops[1].parse_witness is not None
+    assert ops[1].parse_witness.rule_id == "fi.backref_singular"
+    assert ops[1].parse_witness.source_span == (4, 8)
+    assert ops[1].parse_witness.resolution is not None
+    assert (
+        ops[1].parse_witness.resolution.resolver_rule_id
+        == "fi.surface_resolution.backref_singular.v1"
+    )
+    assert ops[1].parse_witness.resolution.context == {
+        "resolution_kind": "backref_singular",
+        "resolution_detail": "7",
+        "antecedent_label": "7",
+        "antecedent_chapter": "",
+        "resolution_source_span": (4, 8),
+    }
 
 
 def test_verb_s_renumber_destination():

@@ -8,6 +8,8 @@ not read live replay state or mutate IR.
 
 from __future__ import annotations
 
+import hashlib
+import json
 from typing import Any, List, Optional
 
 from lawvm.core.mutation_accounting import (
@@ -24,9 +26,92 @@ from lawvm.core.mutation_events import (
     DeclaredMutationAllowance,
     MutationEvent as ApplyMutationEvent,
 )
+from lawvm.core.ir import LegalAddress, LegalOperation
 from lawvm.core.tree_ops import Path
 from lawvm.core.write_receipt import WriteReceipt
 from lawvm.finland.ops import AmendmentOp, ResolvedOp
+
+_INTRINSIC_OPERATION_ID_SCHEMA = "lawvm.fi.legal_operation_intrinsic_id.v1"
+
+
+def _address_identity(address: LegalAddress | None) -> object:
+    if address is None:
+        return None
+    return {
+        "path": address.path,
+        "special": str(address.special) if address.special is not None else "",
+        "ordinals": address.ordinals,
+        "root": address.root,
+    }
+
+
+def _intrinsic_operation_id(
+    lo: LegalOperation | None,
+    *,
+    source_statute: str,
+) -> str:
+    """Return FI's source-bound semantic op identity, or empty when unprovable."""
+    if lo is None or lo.parse_witness is None:
+        return ""
+    witness = lo.parse_witness
+    if witness.source_span is None:
+        return ""
+    resolution = witness.resolution
+    text_patch = lo.text_patch
+    identity_payload = {
+        "schema": _INTRINSIC_OPERATION_ID_SCHEMA,
+        "source_statute": source_statute,
+        "parse_witness": {
+            "rule_id": witness.rule_id,
+            "source_span": witness.source_span,
+            "resolution": None
+            if resolution is None
+            else {
+                "resolver_rule_id": resolution.resolver_rule_id,
+                "antecedent_span": resolution.antecedent_span,
+                "context": (
+                    dict(resolution.context)
+                    if resolution.context is not None
+                    else None
+                ),
+            },
+        },
+        "action": lo.action.value,
+        "target": _address_identity(lo.target),
+        "anchor": _address_identity(lo.anchor),
+        "destination": _address_identity(lo.destination),
+        "move_destination": _address_identity(lo.move_destination),
+        "payload": lo.payload.to_jsonable_dict() if lo.payload is not None else None,
+        "text_patch": None
+        if text_patch is None
+        else {
+            "kind": text_patch.kind.value,
+            "match_text": text_patch.selector.match_text,
+            "occurrence": text_patch.selector.occurrence,
+            "end_occurrence": text_patch.selector.end_occurrence,
+            "end_match_text": text_patch.selector.end_match_text,
+            "occurrence_mode": text_patch.selector.occurrence_mode,
+            "replacement": text_patch.replacement,
+        },
+        "applicability": tuple(
+            {
+                "dimension": predicate.dimension,
+                "includes": tuple(sorted(predicate.includes)),
+            }
+            for predicate in lo.applicability
+        ),
+        "group_id": lo.group_id or "",
+        "raw_text": lo.raw_text,
+    }
+    digest = hashlib.sha256(
+        json.dumps(
+            identity_payload,
+            ensure_ascii=False,
+            sort_keys=True,
+            separators=(",", ":"),
+        ).encode("utf-8")
+    ).hexdigest()
+    return f"fi-op:v1:sha256:{digest}"
 
 
 def _path_to_tuple(path: Path | None) -> TreePath | None:
@@ -172,6 +257,13 @@ def _emit_apply_mutation_event(
             action=op.op_type.lower(),
             helper=helper,
             outcome=outcome,
+            intrinsic_operation_id=_intrinsic_operation_id(
+                op.lo,
+                source_statute=op.source_statute,
+            ),
+            operation_parse_witness=(
+                op.lo.parse_witness if op.lo is not None else None
+            ),
             resolved_target_path=resolved_target_path,
             parent_path=parent_path,
             declared_allowances=declared_allowances,
@@ -233,6 +325,13 @@ def _emit_apply_mutation_event_for_rop(
             action=rop.resolved_action_type.lower(),
             helper=helper,
             outcome=outcome,
+            intrinsic_operation_id=_intrinsic_operation_id(
+                rop.op.lo,
+                source_statute=rop.resolved_source_statute,
+            ),
+            operation_parse_witness=(
+                rop.op.lo.parse_witness if rop.op.lo is not None else None
+            ),
             resolved_target_path=resolved_target_path,
             parent_path=parent_path,
             declared_allowances=effective_declared_allowances,

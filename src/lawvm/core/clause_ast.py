@@ -20,7 +20,7 @@ bridge payloads.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import List, Optional, Tuple, Union
 
 from lawvm.core.ir import (
@@ -28,6 +28,7 @@ from lawvm.core.ir import (
     LegalOperation,
     TextPatchSpec,
 )
+from lawvm.core.parse_witness import ParseWitness
 from lawvm.core.semantic_types import FacetKind, LabelAction, MetaClauseKind, StructuralAction
 from lawvm.core.quirks_disposition import QuirksDisposition
 
@@ -89,6 +90,7 @@ class RefAmend:
     witness_rule_id: Optional[str] = None  # construction rule that produced this op (diagnostic)
     resolution_kind: Optional[str] = None  # how the target was resolved (e.g. "backref_singular", "pass_through")
     resolution_detail: Optional[str] = None  # antecedent label/chapter for backref/intermediate-heading resolutions
+    parse_witness: Optional[ParseWitness] = None
 
     def __post_init__(self) -> None:
         if self.action not in {
@@ -101,6 +103,13 @@ class RefAmend:
             raise ValueError("RefAmend.target must have a non-empty path")
         if self.anchor is not None and self.action is not StructuralAction.INSERT:
             raise ValueError("RefAmend.anchor is only valid for insert actions")
+        _validate_node_parse_witness_fields(
+            parse_witness=self.parse_witness,
+            source_tokens=self.source_tokens,
+            witness_rule_id=self.witness_rule_id,
+            resolution_kind=self.resolution_kind,
+            resolution_detail=self.resolution_detail,
+        )
 
 
 @dataclass(frozen=True)
@@ -118,12 +127,20 @@ class TextAmend:
     action: StructuralAction  # StructuralAction.TEXT_PATCH (kind on text_patch)
     target: LegalAddress  # provision containing the text; empty path means statute-wide/root text scope
     text_patch: TextPatchSpec  # authoritative structured text patch
+    parse_witness: Optional[ParseWitness] = None
 
     def __post_init__(self) -> None:
         if self.action is not StructuralAction.TEXT_PATCH:
             raise ValueError(
                 f"TextAmend requires text_patch action, got {self.action!r}"
             )
+        _validate_node_parse_witness_fields(
+            parse_witness=self.parse_witness,
+            source_tokens=None,
+            witness_rule_id=None,
+            resolution_kind=None,
+            resolution_detail=None,
+        )
 
 
 @dataclass(frozen=True)
@@ -161,8 +178,16 @@ class LabelAmend:
     witness_rule_id: Optional[str] = None  # construction rule that produced this op (diagnostic)
     resolution_kind: Optional[str] = None  # how the target was resolved (e.g. "backref_singular", "pass_through")
     resolution_detail: Optional[str] = None  # antecedent label/chapter for backref/intermediate-heading resolutions
+    parse_witness: Optional[ParseWitness] = None
 
     def __post_init__(self) -> None:
+        _validate_node_parse_witness_fields(
+            parse_witness=self.parse_witness,
+            source_tokens=self.source_tokens,
+            witness_rule_id=self.witness_rule_id,
+            resolution_kind=self.resolution_kind,
+            resolution_detail=self.resolution_detail,
+        )
         if not self.target.path:
             raise ValueError("LabelAmend.target must have a non-empty path")
 
@@ -393,6 +418,13 @@ def legal_op_to_clause_node(op: LegalOperation) -> ClauseNode:
         otherwise             → RefAmend
     """
     target = op.target
+    parse_witness = op.parse_witness
+    source_tokens = parse_witness.source_span if parse_witness is not None else None
+    witness_rule_id = (
+        parse_witness.rule_id
+        if parse_witness is not None
+        else op.witness_rule_id
+    )
 
     # Text-level amendments (EE/other: textual replace/repeal).
     if op.action is StructuralAction.TEXT_PATCH:
@@ -405,6 +437,7 @@ def legal_op_to_clause_node(op: LegalOperation) -> ClauseNode:
             action=op.action,
             target=target,
             text_patch=patch,
+            parse_witness=parse_witness,
         )
 
     # Renumber
@@ -417,6 +450,9 @@ def legal_op_to_clause_node(op: LegalOperation) -> ClauseNode:
             target=target,
             new_label=dest_label,
             destination=op.destination,
+            source_tokens=source_tokens,
+            witness_rule_id=witness_rule_id,
+            parse_witness=parse_witness,
         )
 
     # Heading replace (may carry destination from NUMERO-based renumber context)
@@ -429,6 +465,9 @@ def legal_op_to_clause_node(op: LegalOperation) -> ClauseNode:
             new_label=dest_label_h,
             target=target,
             destination=op.destination,
+            source_tokens=source_tokens,
+            witness_rule_id=witness_rule_id,
+            parse_witness=parse_witness,
         )
 
     # Default structural amendment
@@ -436,6 +475,9 @@ def legal_op_to_clause_node(op: LegalOperation) -> ClauseNode:
         action=op.action,
         target=target,
         anchor=op.anchor,
+        source_tokens=source_tokens,
+        witness_rule_id=witness_rule_id,
+        parse_witness=parse_witness,
     )
     return node
 
@@ -480,6 +522,7 @@ def clause_node_to_legal_operation(
         return None
 
     if isinstance(node, RefAmend):
+        parse_witness = _node_parse_witness(node)
         lo = LegalOperation(
             op_id="",
             sequence=sequence,
@@ -488,6 +531,7 @@ def clause_node_to_legal_operation(
             anchor=node.anchor,
             provenance_tags=tuple(node.notes),
             witness_rule_id=node.witness_rule_id,
+            parse_witness=parse_witness,
         )
         return lo
 
@@ -498,6 +542,7 @@ def clause_node_to_legal_operation(
         # Heading-replace nodes carry LabelAction.HEADING_REPLACE.
         notes = list(node.notes)
         if node.action == LabelAction.HEADING_REPLACE:
+            parse_witness = _node_parse_witness(node)
             lo = LegalOperation(
                 op_id="",
                 sequence=sequence,
@@ -505,6 +550,7 @@ def clause_node_to_legal_operation(
                 target=node.target,
                 provenance_tags=tuple(notes),
                 witness_rule_id=node.witness_rule_id,
+                parse_witness=parse_witness,
             )
             return lo
         _dest: Optional[LegalAddress] = None
@@ -523,6 +569,7 @@ def clause_node_to_legal_operation(
             destination=_dest,
             provenance_tags=tuple(notes),
             witness_rule_id=node.witness_rule_id,
+            parse_witness=_node_parse_witness(node),
         )
         return lo
 
@@ -534,6 +581,12 @@ def clause_node_to_legal_operation(
             action=node.action,
             target=node.target,
             text_patch=text_patch,
+            witness_rule_id=(
+                node.parse_witness.rule_id
+                if node.parse_witness is not None
+                else None
+            ),
+            parse_witness=node.parse_witness,
         )
         return lo
 
@@ -584,21 +637,64 @@ def _op_with_scope(op: LegalOperation, scope: LegalAddress | None) -> LegalOpera
     anchor = _address_with_scope(op.anchor, scope) if op.anchor is not None else None
     if target == op.target and anchor == op.anchor:
         return op
-    return LegalOperation(
-        op_id=op.op_id,
-        sequence=op.sequence,
-        action=op.action,
-        target=target,
-        payload=op.payload,
-        source=op.source,
-        text_patch=op.text_patch,
-        applicability=op.applicability,
-        destination=op.destination,
-        anchor=anchor,
-        group_id=op.group_id,
-        provenance_tags=op.provenance_tags,
-        witness_rule_id=op.witness_rule_id,
+    return replace(op, target=target, anchor=anchor)
+
+
+def _node_parse_witness(node: RefAmend | LabelAmend) -> ParseWitness | None:
+    if node.parse_witness is not None:
+        return node.parse_witness
+    if not node.witness_rule_id:
+        return None
+    return ParseWitness(
+        rule_id=node.witness_rule_id,
+        source_span=node.source_tokens,
     )
+
+
+def _validate_node_parse_witness_fields(
+    *,
+    parse_witness: ParseWitness | None,
+    source_tokens: tuple[int, int] | None,
+    witness_rule_id: str | None,
+    resolution_kind: str | None,
+    resolution_detail: str | None,
+) -> None:
+    if parse_witness is None:
+        return
+    if not isinstance(parse_witness, ParseWitness):
+        raise TypeError(
+            "ClauseNode.parse_witness must be ParseWitness when provided"
+        )
+    if witness_rule_id is not None and witness_rule_id != parse_witness.rule_id:
+        raise ValueError(
+            "ClauseNode witness_rule_id must match parse_witness.rule_id"
+        )
+    if source_tokens is not None and source_tokens != parse_witness.source_span:
+        raise ValueError(
+            "ClauseNode source_tokens must match parse_witness.source_span"
+        )
+    if resolution_kind is None and resolution_detail is None:
+        return
+    resolution = parse_witness.resolution
+    if resolution is None:
+        raise ValueError(
+            "ClauseNode legacy resolution fields require parse_witness.resolution"
+        )
+    context = resolution.context or {}
+    if (
+        resolution_kind is not None
+        and context.get("resolution_kind") != resolution_kind
+    ):
+        raise ValueError(
+            "ClauseNode resolution_kind must match parse_witness resolution context"
+        )
+    if (
+        resolution_detail is not None
+        and context.get("resolution_detail") != resolution_detail
+    ):
+        raise ValueError(
+            "ClauseNode resolution_detail must match parse_witness resolution context"
+        )
 
 
 def _unsupported_generic_lowering_detail(node: ClauseNode) -> str:

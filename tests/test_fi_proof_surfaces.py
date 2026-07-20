@@ -2,6 +2,9 @@ import ast
 import hashlib
 from datetime import date
 from pathlib import Path
+from typing import Any, cast
+
+import pytest
 
 from lawvm.core.compile_result import SourcePathology
 from lawvm.core.candidate_set_coverage import CANDIDATE_SET_COMPLETE, CandidateSetCoverage
@@ -1062,7 +1065,134 @@ def test_mutation_boundary_reports_project_shared_proof_rows() -> None:
     assert proof["operation_id"] == "op-1"
     assert proof["boundary_proof_status"] == "proved"
     assert proof["path_set_invariant_holds"] is True
+    assert proof["proof_id"] == "fi:2001/1234:mutation-boundary:1:op-1"
+    assert proof["identity_schema"] == (
+        "lawvm.fi.mutation_boundary_proof_id.v1_positional_unresolved"
+    )
+    assert proof["identity_residual"] == (
+        "intrinsic_operation_id_missing_preserved_legacy_projection_key"
+    )
     assert "mutation_boundary_report_as_replay_authorization" in proof["forbidden_shortcuts"]
+
+
+def test_mutation_boundary_proof_identity_survives_same_local_op_id() -> None:
+    reports = tuple(
+        MutationInvariantReport(
+            op_id="op_0",
+            helper="_apply_whole_section_op",
+            outcome="applied",
+            source_statute=source_statute,
+            action="replace",
+            intrinsic_operation_id=f"fi-op:v1:{source_statute}",
+            changed_paths=((("section", section),),),
+            allowed_roots=((("section", section),),),
+            permitted_paths=((("section", section),),),
+            covered_changed_paths=((("section", section),),),
+        )
+        for source_statute, section in (("1997/771", "8"), ("2000/1021", "2"))
+    )
+
+    rows = mutation_boundary_proof_rows(reports, statute_id="1995/283")
+
+    assert len({row["proof_id"] for row in rows}) == 2
+    assert all(
+        str(row["proof_id"]).startswith(
+            "fi:1995/283:mutation-boundary:v2:sha256:"
+        )
+        for row in rows
+    )
+    assert [row["source_artifact_id"] for row in rows] == [
+        "1997/771",
+        "2000/1021",
+    ]
+    assert {row["action"] for row in rows} == {"replace"}
+    assert [row["legacy_proof_ids"] for row in rows] == [
+        ["fi:1995/283:mutation-boundary:1:op_0"],
+        ["fi:1995/283:mutation-boundary:2:op_0"],
+    ]
+    assert {row["identity_schema"] for row in rows} == {
+        "lawvm.fi.mutation_boundary_proof_id.v2"
+    }
+
+
+def test_source_less_mutation_proof_identity_is_content_bound_not_positional() -> None:
+    reports = tuple(
+        MutationInvariantReport(
+            op_id="legacy-op",
+            helper="apply_op",
+            outcome="applied",
+            intrinsic_operation_id=f"fi-op:v1:section-{section}",
+            changed_paths=((("section", section),),),
+            allowed_roots=((("section", section),),),
+        )
+        for section in ("1", "2")
+    )
+
+    forward = mutation_boundary_proof_rows(reports, statute_id="2001/1234")
+    reversed_rows = mutation_boundary_proof_rows(
+        tuple(reversed(reports)), statute_id="2001/1234"
+    )
+
+    forward_ids = {row["proof_id"] for row in forward}
+    assert forward_ids == {row["proof_id"] for row in reversed_rows}
+    assert len(forward_ids) == 2
+    assert all(":mutation-boundary:v2:sha256:" in row_id for row_id in forward_ids)
+
+
+def test_identical_mutation_proof_commitments_fail_loudly() -> None:
+    report = MutationInvariantReport(
+        op_id="position-one",
+        helper="apply_op",
+        outcome="applied",
+        source_statute="2000/1",
+        action="replace",
+        intrinsic_operation_id="fi-op:v1:same-intrinsic-operation",
+        changed_paths=((("section", "1"),),),
+        allowed_roots=((("section", "1"),),),
+    )
+    same_semantics_different_positional_id = MutationInvariantReport(
+        op_id="position-two",
+        helper=report.helper,
+        outcome=report.outcome,
+        source_statute=report.source_statute,
+        action=report.action,
+        intrinsic_operation_id=report.intrinsic_operation_id,
+        changed_paths=report.changed_paths,
+        allowed_roots=report.allowed_roots,
+    )
+
+    with pytest.raises(
+        ValueError, match="fi_mutation_boundary_intrinsic_identity_collision"
+    ):
+        mutation_boundary_proof_rows(
+            (report, same_semantics_different_positional_id),
+            statute_id="1999/1",
+        )
+
+
+def test_real_same_target_operations_have_distinct_intrinsic_proof_identity() -> None:
+    from tests.corpus_pin_helpers import replay_xml_for_test
+
+    replay_meta: dict[str, object] = {}
+    replay_xml_for_test("2002/1244", replay_meta_out=replay_meta, quiet=True)
+
+    proof_rows = cast("list[dict[str, Any]]", replay_meta["proof_rows"])
+    witnesses = {
+        row["operation_id"]: row
+        for row in proof_rows
+        if row.get("source_artifact_id") == "2009/234"
+        and row.get("operation_id") in {"op_15", "op_29"}
+    }
+
+    assert set(witnesses) == {"op_15", "op_29"}
+    first = witnesses["op_15"]
+    second = witnesses["op_29"]
+    assert first["changed_paths"] == second["changed_paths"] == [
+        "hcontainer/chapter:2a/section:17"
+    ]
+    assert first["intrinsic_operation_id"] != second["intrinsic_operation_id"]
+    assert first["proof_id"] != second["proof_id"]
+    assert first["operation_parse_witness"] != second["operation_parse_witness"]
 
 
 def test_serialized_mutation_boundary_reports_project_shared_proof_rows() -> None:
@@ -1070,6 +1200,7 @@ def test_serialized_mutation_boundary_reports_project_shared_proof_rows() -> Non
         (
             {
                 "op_id": "op-2",
+                "action": "replace",
                 "helper": "apply_op",
                 "outcome": "failed",
                 "touched_paths": [[["chapter", "1"], ["section", "9"]]],
@@ -1092,6 +1223,7 @@ def test_serialized_mutation_boundary_reports_project_shared_proof_rows() -> Non
     assert proof["operation_id"] == "op-2"
     assert proof["boundary_proof_status"] == "violated"
     assert proof["source_artifact_id"] == "2010/100"
+    assert proof["action"] == "replace"
     assert proof["result_codes"] == ["REPLAY_FAILED_OP_MUTATED_TREE"]
 
 

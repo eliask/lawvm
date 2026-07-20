@@ -61,8 +61,18 @@ from lawvm.core.clause_ast import (
     VerbGroup,
 )
 from lawvm.core.ir import LegalAddress, TextPatchSpec, TextSelector
+from lawvm.core.parse_witness import (
+    ParseWitness,
+    ResolutionWitness as CoreResolutionWitness,
+)
 from lawvm.core.semantic_types import FacetKind, LabelAction, StructuralAction, TextPatchKindEnum
-from lawvm.finland.johtolause.surface_model import ScopeKind, SurfaceSubRef, TargetKind, VerbKind
+from lawvm.finland.johtolause.surface_model import (
+    ScopeKind,
+    SurfaceSubRef,
+    SurfaceWitness,
+    TargetKind,
+    VerbKind,
+)
 from lawvm.finland.johtolause.surface_resolve import (
     ResolvedDescendantCoordination,
     ResolvedHeadingPlacement,
@@ -74,7 +84,7 @@ from lawvm.finland.johtolause.surface_resolve import (
     ResolvedTargetRef,
     ResolvedTextAmend,
     ResolvedVerbGroup,
-    ResolutionWitness,
+    ResolutionWitness as SurfaceResolutionWitness,
 )
 from lawvm.core.quirks_disposition import QuirksDisposition
 
@@ -126,7 +136,7 @@ def _verb_action(verb: VerbKind) -> StructuralAction:
 
 
 def _resolution_fields(
-    rw: Optional[ResolutionWitness],
+    rw: Optional[SurfaceResolutionWitness],
 ) -> Tuple[Optional[str], Optional[str]]:
     """Extract (resolution_kind, resolution_detail) from a ResolutionWitness.
 
@@ -147,6 +157,50 @@ def _resolution_fields(
         else:
             detail = rw.antecedent_label
     return kind, detail
+
+
+def _typed_parse_witness(
+    surface_witness: SurfaceWitness | None,
+    resolution_witness: SurfaceResolutionWitness | None,
+) -> ParseWitness | None:
+    """Preserve native FI parse and resolution provenance at the core waist."""
+    resolution_kind = (
+        resolution_witness.resolution_kind
+        if resolution_witness is not None
+        else None
+    )
+    core_resolution: CoreResolutionWitness | None = None
+    if resolution_witness is not None and resolution_kind is not None:
+        _, resolution_detail = _resolution_fields(resolution_witness)
+        core_resolution = CoreResolutionWitness(
+            resolver_rule_id=(
+                f"fi.surface_resolution.{resolution_kind.value}.v1"
+            ),
+            context={
+                "resolution_kind": resolution_kind.value,
+                "resolution_detail": resolution_detail,
+                "antecedent_label": resolution_witness.antecedent_label,
+                "antecedent_chapter": resolution_witness.antecedent_chapter,
+                "resolution_source_span": resolution_witness.source_span,
+            },
+        )
+    rule_id = surface_witness.rule_id if surface_witness is not None else ""
+    if not rule_id and core_resolution is not None:
+        rule_id = core_resolution.resolver_rule_id
+    if not rule_id:
+        return None
+    source_span = (
+        surface_witness.source_span
+        if surface_witness is not None
+        else resolution_witness.source_span
+        if resolution_witness is not None
+        else None
+    )
+    return ParseWitness(
+        rule_id=rule_id,
+        source_span=source_span,
+        resolution=core_resolution,
+    )
 
 
 def _supplementary_text_targets(resolved: ResolvedSurfaceClause) -> Tuple[LegalAddress, ...]:
@@ -315,6 +369,9 @@ def _lower_resolved_target_ref(
         source_tokens = node.surface_witness.source_span
 
     res_kind, res_detail = _resolution_fields(node.resolution_witness)
+    parse_witness = _typed_parse_witness(
+        node.surface_witness, node.resolution_witness
+    )
 
     # --- Whole-target (no sub_refs) ---
     if not node.sub_refs:
@@ -352,6 +409,7 @@ def _lower_resolved_target_ref(
                     witness_rule_id=witness_rule_id,
                     resolution_kind=res_kind,
                     resolution_detail=res_detail,
+                    parse_witness=parse_witness,
                 )
             ]
 
@@ -378,6 +436,7 @@ def _lower_resolved_target_ref(
                     witness_rule_id=witness_rule_id,
                     resolution_kind=res_kind,
                     resolution_detail=res_detail,
+                    parse_witness=parse_witness,
                 )
             ]
 
@@ -392,6 +451,7 @@ def _lower_resolved_target_ref(
                 witness_rule_id=witness_rule_id,
                 resolution_kind=res_kind,
                 resolution_detail=res_detail,
+                parse_witness=parse_witness,
             )
         ]
 
@@ -453,6 +513,7 @@ def _lower_resolved_target_ref(
                     witness_rule_id=witness_rule_id,
                     resolution_kind=res_kind,
                     resolution_detail=res_detail,
+                    parse_witness=parse_witness,
                 )
             )
             continue
@@ -481,6 +542,7 @@ def _lower_resolved_target_ref(
                     witness_rule_id=witness_rule_id,
                     resolution_kind=res_kind,
                     resolution_detail=res_detail,
+                    parse_witness=parse_witness,
                 )
             )
             continue
@@ -496,6 +558,7 @@ def _lower_resolved_target_ref(
                 witness_rule_id=witness_rule_id,
                 resolution_kind=res_kind,
                 resolution_detail=res_detail,
+                parse_witness=parse_witness,
             )
         )
 
@@ -569,6 +632,9 @@ def _lower_resolved_insertion(
         source_tokens = node.surface_witness.source_span
 
     res_kind, res_detail = _resolution_fields(node.resolution_witness)
+    parse_witness = _typed_parse_witness(
+        node.surface_witness, node.resolution_witness
+    )
 
     momentti = 0
     item = ""
@@ -602,6 +668,7 @@ def _lower_resolved_insertion(
             witness_rule_id=witness_rule_id,
             resolution_kind=res_kind,
             resolution_detail=res_detail,
+            parse_witness=parse_witness,
         )
     ]
 
@@ -623,6 +690,9 @@ def _lower_resolved_heading_placement(
         source_tokens = node.surface_witness.source_span
 
     res_kind, res_detail = _resolution_fields(node.resolution_witness)
+    parse_witness = _typed_parse_witness(
+        node.surface_witness, node.resolution_witness
+    )
 
     target = _build_target_address(
         TargetKind.SECTION,
@@ -642,6 +712,7 @@ def _lower_resolved_heading_placement(
             witness_rule_id=witness_rule_id,
             resolution_kind=res_kind,
             resolution_detail=res_detail,
+            parse_witness=parse_witness,
         )
     ]
 
@@ -713,6 +784,7 @@ def _lower_resolved_descendant_coordination(
         source_tokens = sw.source_span
 
     res_kind, res_detail = _resolution_fields(node.resolution_witness)
+    parse_witness = _typed_parse_witness(sw, node.resolution_witness)
 
     result: List[ClauseNode] = []
     action = _VERB_TO_ACTION.get(verb, StructuralAction.REPLACE)
@@ -758,6 +830,7 @@ def _lower_resolved_descendant_coordination(
                     witness_rule_id=witness_rule_id,
                     resolution_kind=res_kind,
                     resolution_detail=res_detail,
+                    parse_witness=parse_witness,
                 )
             )
         else:
@@ -770,6 +843,7 @@ def _lower_resolved_descendant_coordination(
                     witness_rule_id=witness_rule_id,
                     resolution_kind=res_kind,
                     resolution_detail=res_detail,
+                    parse_witness=parse_witness,
                 )
             )
 
@@ -840,6 +914,9 @@ def _lower_resolved_text_amend(
             kind=TextPatchKindEnum.DELETE,
             selector=TextSelector(match_text=node.old_text),
         )
+    parse_witness = _typed_parse_witness(
+        node.surface_witness, node.resolution_witness
+    )
     return [
         TextAmend(
             # Single TEXT_PATCH action (§2.1 O6); the replace-vs-delete
@@ -847,6 +924,7 @@ def _lower_resolved_text_amend(
             action=StructuralAction.TEXT_PATCH,
             target=target,
             text_patch=patch,
+            parse_witness=parse_witness,
         )
     ]
 
@@ -1058,6 +1136,7 @@ def lower_to_clause_ast_with_diagnostics(
             )
 
         for ta_target in ta_targets:
+            parse_witness = _typed_parse_witness(ta.witness, None)
             supplementary_nodes.append(
                 TextAmend(
                     # Single TEXT_PATCH action (§2.1 O6); ``patch.kind`` above
@@ -1065,6 +1144,7 @@ def lower_to_clause_ast_with_diagnostics(
                     action=StructuralAction.TEXT_PATCH,
                     target=ta_target,
                     text_patch=patch,
+                    parse_witness=parse_witness,
                 )
             )
 

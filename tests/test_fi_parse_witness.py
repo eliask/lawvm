@@ -6,7 +6,12 @@ from typing import Any, cast
 import pytest
 
 from lawvm.core.frozen_values import FrozenDict
-from lawvm.core.parse_witness import ParseWitness, ResolutionWitness
+from lawvm.core.parse_witness import (
+    ParseWitness,
+    ResolutionWitness,
+    parse_witness_from_dict,
+    parse_witness_to_dict,
+)
 from lawvm.finland.johtolause.rule_registry import ALL_RULES, all_rule_ids, get_rule
 
 
@@ -169,3 +174,29 @@ def test_resolution_witness_freezes_context_and_normalizes_span() -> None:
     assert witness.antecedent_span == (2, 5)
     assert isinstance(witness.context, FrozenDict)
     assert witness.context["is_singular"] is True
+
+
+def test_parse_witness_serialization_round_trip_preserves_resolution() -> None:
+    witness = ParseWitness(
+        rule_id="fi.section_ref",
+        source_span=(3, 8),
+        resolution=ResolutionWitness(
+            resolver_rule_id="resolution.backref",
+            antecedent_span=(1, 3),
+            context={"is_singular": True},
+        ),
+    )
+
+    restored = parse_witness_from_dict(parse_witness_to_dict(witness))
+
+    assert restored == witness
+
+
+def test_parse_witness_serialization_rejects_dynamic_resolution_shape() -> None:
+    with pytest.raises(ValueError, match="resolution must be a mapping"):
+        parse_witness_from_dict(
+            cast(
+                Any,
+                {"rule_id": "fi.section_ref", "resolution": "untyped-fallback"},
+            )
+        )

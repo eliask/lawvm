@@ -20,6 +20,7 @@ from lawvm.core.mutation_accounting import (
     MUTATION_ACCOUNTING_HARD_CODES,
     MutationInvariantReport,
 )
+from lawvm.core.parse_witness import ParseWitness, parse_witness_to_dict
 from lawvm.core.ir import IRNode, LegalOperation
 from lawvm.core.mutation_boundary import (
     TreePath,
@@ -68,6 +69,10 @@ class MutationBoundaryProof:
     owner_phase: str
     rule_id: str
     boundary_proof_status: MutationBoundaryProofStatus
+    source_artifact_id: str = ""
+    action: str = ""
+    intrinsic_operation_id: str = ""
+    operation_parse_witness: ParseWitness | None = None
     helper: str = ""
     outcome: str = ""
     selected_target_paths: TreePaths = ()
@@ -98,6 +103,21 @@ class MutationBoundaryProof:
         object.__setattr__(self, "operation_id", _required_string("operation_id", self.operation_id))
         object.__setattr__(self, "owner_phase", _required_string("owner_phase", self.owner_phase))
         object.__setattr__(self, "rule_id", _required_string("rule_id", self.rule_id))
+        if not isinstance(self.source_artifact_id, str):
+            raise ValueError("MutationBoundaryProof.source_artifact_id must be a string")
+        if not isinstance(self.action, str):
+            raise ValueError("MutationBoundaryProof.action must be a string")
+        if not isinstance(self.intrinsic_operation_id, str):
+            raise ValueError(
+                "MutationBoundaryProof.intrinsic_operation_id must be a string"
+            )
+        if self.operation_parse_witness is not None and not isinstance(
+            self.operation_parse_witness, ParseWitness
+        ):
+            raise ValueError(
+                "MutationBoundaryProof.operation_parse_witness must be "
+                "ParseWitness when provided"
+            )
         status = _required_string("status", self.boundary_proof_status)
         if status not in _VALID_STATUSES:
             raise ValueError(
@@ -165,6 +185,10 @@ class MutationBoundaryProof:
             owner_phase=owner_phase,
             rule_id=_rule_id_for_report(report),
             boundary_proof_status=_status_for_report(report),
+            source_artifact_id=report.source_statute,
+            action=report.action,
+            intrinsic_operation_id=report.intrinsic_operation_id,
+            operation_parse_witness=report.operation_parse_witness,
             helper=report.helper,
             outcome=report.outcome,
             selected_target_paths=report.allowed_roots,
@@ -185,7 +209,7 @@ class MutationBoundaryProof:
         )
 
     def to_dict(self) -> dict[str, Any]:
-        return {
+        payload = {
             "proof_id": self.proof_id,
             "jurisdiction": self.jurisdiction,
             "materialization_surface": self.materialization_surface,
@@ -212,6 +236,17 @@ class MutationBoundaryProof:
             "forbidden_shortcuts": list(self.forbidden_shortcuts),
             "detail": _plain_jsonable(self.detail),
         }
+        if self.source_artifact_id:
+            payload["source_artifact_id"] = self.source_artifact_id
+        if self.action:
+            payload["action"] = self.action
+        if self.intrinsic_operation_id:
+            payload["intrinsic_operation_id"] = self.intrinsic_operation_id
+        if self.operation_parse_witness is not None:
+            payload["operation_parse_witness"] = parse_witness_to_dict(
+                self.operation_parse_witness
+            )
+        return payload
 
 
 # The registered per-op blocking finding code for LS-01: a landed op whose

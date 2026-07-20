@@ -1710,9 +1710,12 @@ def test_replay_xml_projects_apply_mutation_boundary_violations(monkeypatch) -> 
         "REPLAY_SKIPPED_OP_MUTATED_TREE op_id=skipped_tree_touch helper=apply_op touched=1",
     ]
     assert replay_meta["apply_mutation_invariant_reports"] == [
-        {
-            "op_id": "skipped_tree_touch",
-            "helper": "apply_op",
+            {
+                "op_id": "skipped_tree_touch",
+                "source_statute": "1996/1261",
+                "action": "replace",
+                "intrinsic_operation_id": "",
+                "helper": "apply_op",
             "outcome": "skipped",
             "touched_paths": ((("section", "7"),),),
             "changed_paths": ((("section", "7"),),),

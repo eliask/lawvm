@@ -26,6 +26,7 @@ from lawvm.core.mutation_events import (
     mutation_event_declared_allowance_paths,
     mutation_event_touched_paths,
 )
+from lawvm.core.parse_witness import ParseWitness
 
 # The Finland replay IR is rooted under an unlabeled hcontainer wrapper
 # (``("hcontainer", "")``). Tree-diff paths and resolver-bound event paths both
@@ -156,6 +157,10 @@ class MutationInvariantReport:
     op_id: str
     helper: str
     outcome: str
+    source_statute: str = ""
+    action: str = ""
+    intrinsic_operation_id: str = ""
+    operation_parse_witness: ParseWitness | None = None
     touched_paths: TreePaths = ()
     changed_paths: TreePaths = ()
     allowed_roots: TreePaths = ()
@@ -181,6 +186,21 @@ class MutationInvariantReport:
             raise ValueError("MutationInvariantReport.helper must be a string")
         if not isinstance(self.outcome, str):
             raise ValueError("MutationInvariantReport.outcome must be a string")
+        if not isinstance(self.source_statute, str):
+            raise ValueError("MutationInvariantReport.source_statute must be a string")
+        if not isinstance(self.action, str):
+            raise ValueError("MutationInvariantReport.action must be a string")
+        if not isinstance(self.intrinsic_operation_id, str):
+            raise ValueError(
+                "MutationInvariantReport.intrinsic_operation_id must be a string"
+            )
+        if self.operation_parse_witness is not None and not isinstance(
+            self.operation_parse_witness, ParseWitness
+        ):
+            raise ValueError(
+                "MutationInvariantReport.operation_parse_witness must be "
+                "ParseWitness when provided"
+            )
         for field_name, paths in (
             ("touched_paths", self.touched_paths),
             ("changed_paths", self.changed_paths),
@@ -400,6 +420,10 @@ def build_mutation_invariant_reports(
                 op_id=event.op_id,
                 helper=event.helper,
                 outcome=event.outcome,
+                source_statute=event.source_statute,
+                action=event.action,
+                intrinsic_operation_id=event.intrinsic_operation_id,
+                operation_parse_witness=event.operation_parse_witness,
                 touched_paths=touched_paths,
                 changed_paths=touched_paths,
                 allowed_roots=allowed_roots,

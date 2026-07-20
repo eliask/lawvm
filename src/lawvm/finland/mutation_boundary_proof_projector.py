@@ -5,6 +5,8 @@ Report/read-model adapters only; no replay authorization semantics.
 
 from __future__ import annotations
 
+import hashlib
+import json
 from functools import lru_cache
 from typing import Any, Mapping, cast
 
@@ -15,6 +17,12 @@ from lawvm.core.mutation_accounting import (
 )
 from lawvm.core.mutation_boundary import tree_path_to_diagnostic_string
 from lawvm.core.mutation_boundary_proof import MutationBoundaryProof
+from lawvm.core.parse_witness import (
+    ParseWitness,
+    ParseWitnessProjection,
+    parse_witness_from_dict,
+    parse_witness_to_dict,
+)
 from lawvm.finland.proof_surface_row_helpers import (
     mapping_sequence as _mapping_sequence,
     string_sequence as _string_sequence,
@@ -25,6 +33,7 @@ _MUTATION_BOUNDARY_FORBIDDEN_SHORTCUTS: tuple[str, ...] = (
     "ignore_unexplained_changed_paths",
     "treat_allowed_recovery_as_universal_target_widening",
 )
+_PROOF_IDENTITY_SCHEMA = "lawvm.fi.mutation_boundary_proof_id.v2"
 
 
 def mutation_boundary_proof_rows(
@@ -36,26 +45,20 @@ def mutation_boundary_proof_rows(
     """Project Finland apply mutation-invariant reports into shared proof rows."""
 
     rows: list[dict[str, Any]] = []
+    seen_proof_ids: set[str] = set()
     for index, report_like in enumerate(reports, start=1):
         if isinstance(report_like, MutationInvariantReport):
+            report = report_like
             row = _mutation_boundary_proof_row_from_report(
-                report_like,
-                proof_id=_mutation_boundary_proof_id(
-                    statute_id=statute_id,
-                    index=index,
-                    op_id=report_like.op_id,
-                ),
+                report,
+                proof_id="pending-fi-mutation-boundary-proof-id",
                 materialization_surface=materialization_surface,
             )
         else:
             report = _mutation_invariant_report(report_like)
             proof = MutationBoundaryProof.from_mutation_invariant_report(
                 report,
-                proof_id=_mutation_boundary_proof_id(
-                    statute_id=statute_id,
-                    index=index,
-                    op_id=report.op_id,
-                ),
+                proof_id="pending-fi-mutation-boundary-proof-id",
                 jurisdiction="fi",
                 materialization_surface=materialization_surface,
                 owner_phase="replay_apply",
@@ -63,12 +66,49 @@ def mutation_boundary_proof_rows(
                 forbidden_shortcuts=_MUTATION_BOUNDARY_FORBIDDEN_SHORTCUTS,
             )
             row = proof.to_dict()
-        source_statute = ""
-        if isinstance(report_like, Mapping):
-            report_mapping = cast("Mapping[str, Any]", report_like)
-            source_statute = str(report_mapping.get("source_statute") or "")
-        if source_statute:
-            row["source_artifact_id"] = source_statute
+        if report.source_statute:
+            row["source_artifact_id"] = report.source_statute
+        if report.action:
+            row["action"] = report.action
+        if report.operation_parse_witness is not None:
+            row["operation_parse_witness"] = parse_witness_to_dict(
+                report.operation_parse_witness
+            )
+        legacy_proof_id = (
+            f"fi:{statute_id}:mutation-boundary:{index}:"
+            f"{report.op_id or 'unknown-op'}"
+        )
+        if report.intrinsic_operation_id:
+            row["intrinsic_operation_id"] = report.intrinsic_operation_id
+            proof_id = _mutation_boundary_proof_id(statute_id=statute_id, row=row)
+            if proof_id in seen_proof_ids:
+                raise ValueError(
+                    "fi_mutation_boundary_intrinsic_identity_collision: distinct "
+                    "proof occurrences have the same semantic commitment and "
+                    "intrinsic operation id"
+                )
+            seen_proof_ids.add(proof_id)
+            row["proof_id"] = proof_id
+            row["identity_schema"] = _PROOF_IDENTITY_SCHEMA
+            row["legacy_proof_ids"] = [legacy_proof_id]
+            row["identity_crosswalk"] = {
+                "schema": "lawvm.fi.mutation_boundary_proof_id_crosswalk.v1",
+                "old_id": legacy_proof_id,
+                "new_id": proof_id,
+                "semantic_equivalence": (
+                    "same_emitted_proof_semantics_excluding_legacy_operation_id"
+                ),
+            }
+            row["identity_crosswalk_status"] = "same_report_semantics"
+        else:
+            row["proof_id"] = legacy_proof_id
+            row["identity_schema"] = (
+                "lawvm.fi.mutation_boundary_proof_id.v1_positional_unresolved"
+            )
+            row["identity_residual"] = (
+                "intrinsic_operation_id_missing_preserved_legacy_projection_key"
+            )
+        row["operation_id_role"] = "source_local_witness_not_projection_key"
         rows.append(row)
     return rows
 
@@ -82,6 +122,12 @@ def _mutation_invariant_report(
         op_id=str(report.get("op_id") or ""),
         helper=str(report.get("helper") or ""),
         outcome=str(report.get("outcome") or ""),
+        source_statute=str(report.get("source_statute") or ""),
+        action=str(report.get("action") or ""),
+        intrinsic_operation_id=str(report.get("intrinsic_operation_id") or ""),
+        operation_parse_witness=_operation_parse_witness(
+            report.get("operation_parse_witness")
+        ),
         touched_paths=_path_tuple(report.get("touched_paths")),
         changed_paths=_path_tuple(report.get("changed_paths")),
         allowed_roots=_path_tuple(report.get("allowed_roots")),
@@ -104,6 +150,14 @@ def _mutation_invariant_report(
         ),
         results=tuple(_mutation_accounting_result(result) for result in _mapping_sequence(report.get("results"))),
     )
+
+
+def _operation_parse_witness(value: Any) -> ParseWitness | None:
+    if value in (None, ""):
+        return None
+    if not isinstance(value, Mapping):
+        raise ValueError("mutation invariant operation_parse_witness must be a mapping")
+    return parse_witness_from_dict(cast("ParseWitnessProjection", value))
 
 
 _UNRESOLVED_RESULT_CODES = frozenset(
@@ -199,10 +253,26 @@ def _mutation_accounting_result(row: Mapping[str, Any]) -> MutationAccountingRes
 def _mutation_boundary_proof_id(
     *,
     statute_id: str,
-    index: int,
-    op_id: str,
+    row: Mapping[str, Any],
 ) -> str:
-    return f"fi:{statute_id}:mutation-boundary:{index}:{op_id or 'unknown-op'}"
+    identity_payload = {
+        "schema": _PROOF_IDENTITY_SCHEMA,
+        "statute_id": statute_id,
+        "proof_semantics": {
+            key: value
+            for key, value in row.items()
+            if key not in {"proof_id", "operation_id"}
+        },
+    }
+    commitment = hashlib.sha256(
+        json.dumps(
+            identity_payload,
+            ensure_ascii=False,
+            sort_keys=True,
+            separators=(",", ":"),
+        ).encode("utf-8")
+    ).hexdigest()
+    return f"fi:{statute_id}:mutation-boundary:v2:sha256:{commitment}"
 
 
 def _path_tuple(value: Any) -> tuple[tuple[tuple[str, str], ...], ...]:

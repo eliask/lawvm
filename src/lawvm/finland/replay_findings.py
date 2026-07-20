@@ -16,6 +16,7 @@ from lawvm.core.mutation_accounting import MutationAccountingResult, MutationInv
 from lawvm.core.mutation_events import DeclaredMutationAllowance, MutationEvent
 from lawvm.core.observation_registry import get_finding_spec
 from lawvm.core.observed_write_audit import ObservedWriteAudit
+from lawvm.core.parse_witness import parse_witness_to_dict
 from lawvm.core.phase_result import Finding
 from lawvm.core.tree_ops import iter_tree_invariant_violations
 from lawvm.finland.replay_notices import replay_print as _replay_print
@@ -209,6 +210,12 @@ def _serialize_apply_mutation_event(event: MutationEvent) -> dict[str, object]:
     }
     if not payload.get("declared_allowances"):
         payload.pop("declared_allowances", None)
+    if event.intrinsic_operation_id:
+        payload["intrinsic_operation_id"] = event.intrinsic_operation_id
+    if event.operation_parse_witness is not None:
+        payload["operation_parse_witness"] = parse_witness_to_dict(
+            event.operation_parse_witness
+        )
     return payload
 
 
@@ -226,8 +233,11 @@ def _serialize_mutation_accounting_result(result: MutationAccountingResult) -> d
 
 
 def _serialize_apply_mutation_invariant_report(report: MutationInvariantReport) -> dict[str, object]:
-    return {
+    payload: dict[str, object] = {
         "op_id": report.op_id,
+        "source_statute": report.source_statute,
+        "action": report.action,
+        "intrinsic_operation_id": report.intrinsic_operation_id,
         "helper": report.helper,
         "outcome": report.outcome,
         "touched_paths": report.touched_paths,
@@ -248,6 +258,11 @@ def _serialize_apply_mutation_invariant_report(report: MutationInvariantReport) 
         "path_set_invariant_holds": report.path_set_invariant_holds,
         "results": tuple(_serialize_mutation_accounting_result(result) for result in report.results),
     }
+    if report.operation_parse_witness is not None:
+        payload["operation_parse_witness"] = parse_witness_to_dict(
+            report.operation_parse_witness
+        )
+    return payload
 
 
 def _serialize_observed_write_audit(audit: ObservedWriteAudit) -> dict[str, object]:

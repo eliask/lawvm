@@ -2210,6 +2210,8 @@ def test_mutation_boundary_proof_projects_passive_accounting() -> None:
 
     assert data["boundary_proof_status"] == "violated"
     assert data["rule_id"] == "mutation_boundary_path_set_violated"
+    assert data["source_artifact_id"] == "ukpga/2000/1"
+    assert data["action"] == "replace"
     assert data["selected_target_paths"] == ["body/section:1"]
     assert data["unexplained_changed_paths"] == ["body/section:2"]
     assert data["result_codes"] == ["REPLAY_APPLY_BOUNDARY_TOUCH_OUTSIDE_TARGET"]
