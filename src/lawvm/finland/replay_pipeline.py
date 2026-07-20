@@ -49,6 +49,13 @@ from lawvm.finland.process_request import ProcessAmendmentRequest
 from lawvm.finland.process_result_builder import ProcessAmendmentSinks
 from lawvm.finland.restructure_plan import StructuralTransformPlan
 from lawvm.finland.source_model import SourceMetadataSeed
+from lawvm.finland.effective_date_authority import (
+    EffectiveDateAuthorityProjectionError,
+    restore_fixed_entry_into_force_qualification,
+)
+from lawvm.finland.corrigendum import (
+    restore_amendment_source_correction_evidence,
+)
 from lawvm.finland.temporal_rewrites import reconcile_temporal_event_expiry_with_op_sources
 from lawvm.finland.vts import VtsSkippedTarget, VtsSourceDiagnostic
 
@@ -72,6 +79,20 @@ class ReplayPlan:
     oracle_suspect: str
     base_source_correction_op_ids: tuple[str, ...] = ()
     amendment_selection_residuals: tuple[AmendmentSourcePathology, ...] = ()
+
+
+class BlockingAmendmentSelectionResiduals(ValueError):
+    """The replay plan cannot omit amendments with unresolved ordering authority."""
+
+    def __init__(self, residuals: tuple[AmendmentSourcePathology, ...]) -> None:
+        self.residuals = residuals
+        super().__init__(
+            "blocking amendment-selection residuals prevent replay: "
+            + " | ".join(
+                f"{residual.amendment_id}:{residual.rule_id}"
+                for residual in residuals
+            )
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -401,7 +422,13 @@ def prepare_replay_plan(
         mode,
         corpus=corpus,
         residuals_out=amendment_selection_residuals,
+        apply_source_corrections=corr_gate,
     )
+    blocking_selection_residuals = tuple(
+        residual for residual in amendment_selection_residuals if residual.blocking
+    )
+    if blocking_selection_residuals:
+        raise BlockingAmendmentSelectionResiduals(blocking_selection_residuals)
     amendment_records = _dedupe_consecutive_amendment_records(amendment_records)
     amendment_ids = [str(rec["statute_id"]) for rec in amendment_records]
 
@@ -491,13 +518,25 @@ def build_amendment_selection_source_pathologies(
             SourcePathology(
                 code=residual.rule_id,
                 message=residual.reason,
-                source_statute=parent_id,
+                source_statute=residual.amendment_id,
                 detail={
                     "family": residual.family,
                     "phase": residual.phase,
                     "amendment_id": residual.amendment_id,
+                    "parent_statute": parent_id,
                     "blocking": residual.blocking,
                     "strict_disposition": residual.strict_disposition,
+                    "source_snippet": residual.source_snippet,
+                    "source_correction_evidence": (
+                        residual.source_correction_evidence.as_jsonable()
+                        if residual.source_correction_evidence is not None
+                        else None
+                    ),
+                    "rejected_source_correction_evidence": (
+                        residual.rejected_source_correction_evidence.as_jsonable()
+                        if residual.rejected_source_correction_evidence is not None
+                        else None
+                    ),
                 },
             )
         )
@@ -625,11 +664,43 @@ def _selection_metadata_by_amendment_record(
         effective_date_step = str(record.get("effective_date_step") or "")
         if not amendment_id or not effective_date_step:
             continue
+        effective_date_qualification = restore_fixed_entry_into_force_qualification(
+            record["effective_date_qualification"]
+            if "effective_date_qualification" in record
+            else None
+        )
+        effective_date_authority = (
+            effective_date_qualification.authority
+            if effective_date_qualification is not None
+            else None
+        )
+        if (
+            effective_date_authority is not None
+            and effective_date_authority.source_ref != amendment_id
+        ):
+            raise EffectiveDateAuthorityProjectionError(
+                "typed effective-date authority source_ref disagrees with replay-plan amendment"
+            )
         metadata_by_amendment[amendment_id] = SourceMetadataSeed(
             source_issue_date=_parse_iso_date(str(record.get("issue_date") or "")),
             source_title=str(record.get("title") or ""),
             effective_date=_parse_iso_date(str(record.get("effective_date") or "")),
             effective_date_step=effective_date_step,
+            effective_date_qualification=effective_date_qualification,
+            source_correction_evidence=(
+                restore_amendment_source_correction_evidence(
+                    record["source_correction_evidence"]
+                    if "source_correction_evidence" in record
+                    else None
+                )
+            ),
+            rejected_source_correction_evidence=(
+                restore_amendment_source_correction_evidence(
+                    record["rejected_source_correction_evidence"]
+                    if "rejected_source_correction_evidence" in record
+                    else None
+                )
+            ),
         )
     return metadata_by_amendment
 

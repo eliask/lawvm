@@ -901,6 +901,33 @@ def test_extract_inline_corrections_strips_only_corrigendum_authorial_notes() ->
     assert b"legitimate note outside corrigendum" in cleaned
 
 
+def test_extract_inline_corrections_owns_nested_inline_text_before_stripping() -> None:
+    xml = """<?xml version="1.0" encoding="UTF-8"?>
+<akomaNtoso xmlns="http://docs.oasis-open.org/legaldocml/ns/akn/3.0">
+  <act><body><section eId="sec_2"><num>2 §</num><content><p>
+    <span class="corrigendum"><i>Ekvivalenttiannoksella</i> tarkoitetaan säteilystä
+      <authorialNote><p>Merkitty kohta oikaistu (v. 1992), alkuperäinen sanamuoto kuului:</p>
+        <p><i>Ekvivalenttiannoksella</i> säteilystä tarkoitetaan</p>
+      </authorialNote>
+    </span> kudokseen tai elimeen.
+  </p></content></section></body></act>
+</akomaNtoso>
+""".encode()
+
+    ops, cleaned = corr.extract_inline_corrections(xml, "1991/1512")
+
+    assert len(ops) == 1
+    assert ops[0].text_patch is not None
+    assert ops[0].text_patch.selector.match_text == (
+        "Ekvivalenttiannoksella säteilystä tarkoitetaan"
+    )
+    assert ops[0].text_patch.replacement == (
+        "Ekvivalenttiannoksella tarkoitetaan säteilystä"
+    )
+    assert b"authorialNote" not in cleaned
+    assert "Ekvivalenttiannoksella".encode() in cleaned
+
+
 def test_extract_inline_corrections_records_missing_authorial_note() -> None:
     corr.clear_misapplied_records()
     xml = b"""<?xml version="1.0" encoding="UTF-8"?><akomaNtoso><act><body><section eId="sec_1"><content><span class="corrigendum">oikea teksti</span></content></section></body></act></akomaNtoso>"""
@@ -921,7 +948,8 @@ def test_extract_inline_corrections_records_missing_wrong_text() -> None:
     records = corr.get_misapplied_records()
 
     assert ops == []
-    assert b"authorialNote" not in cleaned
+    assert cleaned == xml
+    assert b"authorialNote" in cleaned
     assert b"oikea teksti" in cleaned
     assert records[-1]["reason"] == "FINLAND.INLINE_CORRIGENDUM_MISSING_WRONG_TEXT"
 

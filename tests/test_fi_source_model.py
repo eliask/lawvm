@@ -13,6 +13,9 @@ from lawvm.finland.amendment_payload_lookup import _find_muutos_ir
 from lawvm.finland.body_coverage import BodyCoveragePayloadRef, extract_body_coverage
 from lawvm.finland.body_pairing import build_observed_body_inventory
 from lawvm.finland.corpus import get_corpus_store
+from lawvm.finland.effective_date_authority import (
+    qualify_fixed_entry_into_force_authority,
+)
 from lawvm.finland.ops import OpType, AmendmentOp
 from lawvm.finland.source_model import AmendmentSourceModel, SourceMetadataSeed
 from lawvm.finland.statute import ReplayState
@@ -430,18 +433,33 @@ def test_source_model_metadata_surface_caches_xml_adapter_calls(
     }
 
 
-def test_source_model_metadata_seed_skips_precomputed_xml_adapter_calls(
+def test_source_model_metadata_seed_is_reverified_against_xml_adapter_facts(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    tree = etree.fromstring(b"<akomaNtoso><act><body>Teksti</body></act></akomaNtoso>")
+    source_bytes = (
+        b"<akomaNtoso><act><meta><identification><FRBRWork>"
+        b'<FRBRdate name="dateIssued" date="2020-01-02"/>'
+        b"</FRBRWork></identification><proprietary>"
+        b'<dateEntryIntoForce date="2020-03-04"/>'
+        b"</proprietary></meta><preface><docTitle>Seeded title</docTitle></preface>"
+        b"<body>Teksti</body></act></akomaNtoso>"
+    )
+    tree = etree.fromstring(source_bytes)
+    qualification = qualify_fixed_entry_into_force_authority(
+        tree,
+        source_ref="2020/3",
+        source_bytes=source_bytes,
+    )
     model = AmendmentSourceModel.from_tree(
         tree,
         source_ref="2020/3",
+        source_bytes=source_bytes,
         metadata_seed=SourceMetadataSeed(
             source_issue_date=dt.date(2020, 1, 2),
             source_title="Seeded title",
             effective_date=dt.date(2020, 3, 4),
-            effective_date_step="selection-metadata",
+            effective_date_step="metadata",
+            effective_date_qualification=qualification,
         ),
     )
     calls = {"title": 0, "issue": 0, "effective": 0, "expiry": 0}
@@ -449,20 +467,31 @@ def test_source_model_metadata_seed_skips_precomputed_xml_adapter_calls(
     import lawvm.finland.frontend_compile as frontend_compile
     import lawvm.finland.metadata as metadata
 
-    def fake_title(_tree: etree._Element) -> str:
+    original_title = frontend_compile._tree_title
+    original_issue = metadata._statute_issue_date
+    original_effective = metadata._amendment_effective_date_with_step
+
+    def fake_title(adapter_tree: etree._Element) -> str:
         calls["title"] += 1
-        raise AssertionError("title adapter should not run for seeded metadata")
+        return original_title(adapter_tree)
 
-    def fake_issue(_tree: etree._Element) -> dt.date:
+    def fake_issue(adapter_tree: etree._Element) -> dt.date | None:
         calls["issue"] += 1
-        raise AssertionError("issue-date adapter should not run for seeded metadata")
+        return original_issue(adapter_tree)
 
-    def fake_effective(_tree: etree._Element) -> tuple[dt.date, str]:
+    def fake_effective(
+        adapter_tree: etree._Element,
+        *,
+        precomputed_issue_date: dt.date | None = None,
+    ) -> tuple[dt.date | None, str]:
         calls["effective"] += 1
-        raise AssertionError("effective-date adapter should not run for seeded metadata")
+        return original_effective(
+            adapter_tree,
+            precomputed_issue_date=precomputed_issue_date,
+        )
 
     def fake_expiry(_tree: etree._Element, *, raw_text: str | None = None) -> None:
-        assert raw_text == "Teksti"
+        assert raw_text == "Seeded titleTeksti"
         calls["expiry"] += 1
         return None
 
@@ -476,10 +505,10 @@ def test_source_model_metadata_seed_skips_precomputed_xml_adapter_calls(
     assert model.effective_date() == dt.date(2020, 3, 4)
     assert model.effective_date_with_step() == (
         dt.date(2020, 3, 4),
-        "selection-metadata",
+        "metadata",
     )
     assert model.expiry_date() is None
-    assert calls == {"title": 0, "issue": 0, "effective": 0, "expiry": 1}
+    assert calls == {"title": 1, "issue": 1, "effective": 1, "expiry": 1}
 
 
 def test_source_model_exposes_commencement_expiry_override() -> None:

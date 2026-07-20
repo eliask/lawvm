@@ -8,11 +8,28 @@ cross-check fires when bytes changed under correction with no owning patch op.
 
 from __future__ import annotations
 
+from typing import Any, cast
+
 import lxml.etree as etree
 import pytest
 
 from lawvm.core.phase_result import Finding
-from lawvm.finland.process_acquisition import ProcessAcquisitionContext
+from lawvm.finland.process_acquisition import (
+    AmendmentSourceCorrectionApplication,
+    AmendmentSourceCorrectionBindingError,
+    ProcessAcquisitionContext,
+)
+from lawvm.finland.corrigendum import (
+    AmendmentSourceCorrectionEvidence,
+    AmendmentSourceCorrectionInvariantError,
+    restore_amendment_source_correction_evidence,
+)
+from lawvm.finland.effective_date_authority import (
+    EffectiveDateAuthoritySourceBindingError,
+    project_fixed_entry_into_force_qualification,
+    qualify_fixed_entry_into_force_authority,
+    restore_fixed_entry_into_force_qualification,
+)
 from lawvm.finland.process_findings import ProcessFindingRecorder
 from lawvm.finland.source_model import AmendmentSourceModel, SourceMetadataSeed
 
@@ -50,6 +67,22 @@ def _model(post: bytes, pre: bytes | None) -> AmendmentSourceModel:
         source_ref="2020/100",
         source_bytes=post,
         pre_correction_bytes=pre,
+    )
+
+
+def _matching_seed(
+    xml_bytes: bytes,
+    *,
+    correction_evidence: AmendmentSourceCorrectionEvidence | None = None,
+) -> SourceMetadataSeed:
+    surface = _model(xml_bytes, None).metadata_surface()
+    return SourceMetadataSeed(
+        source_issue_date=surface.source_issue_date,
+        source_title=surface.source_title,
+        effective_date=surface.effective_date,
+        effective_date_step=surface.effective_date_step,
+        effective_date_qualification=surface.effective_date_qualification,
+        source_correction_evidence=correction_evidence,
     )
 
 
@@ -100,6 +133,19 @@ def test_no_patch_quiet_when_content_unchanged() -> None:
     assert _findings(ctx) == []
 
 
+def test_strict_correction_observation_is_quiet_when_no_correction_exists() -> None:
+    from lawvm.core.compile_result import StrictProfile
+
+    ctx = _context()
+    ctx.strict_profile = StrictProfile(name="no_correction")
+
+    application = ctx._apply_source_corrections(_POST_XML)
+
+    assert application.source_bytes == _POST_XML
+    assert application.applied_evidence is None
+    assert application.rejected_evidence is None
+
+
 def test_no_patch_flags_unowned_content_drift() -> None:
     ctx = _context()
     # Content changed under correction (distinct pre/post digests) but no patch
@@ -126,18 +172,17 @@ def test_no_patch_flags_unowned_content_drift() -> None:
 def test_acquisition_uses_selection_metadata_seed_when_source_is_uncorrected(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    seed = SourceMetadataSeed(
-        source_issue_date=None,
-        source_title="selection title",
-        effective_date=None,
-        effective_date_step="selection-step",
-    )
+    seed = _matching_seed(_POST_XML)
     ctx = _context()
     ctx.selection_metadata = seed
     monkeypatch.setattr(
         ProcessAcquisitionContext,
         "_apply_source_corrections",
-        lambda self, xml_bytes: (xml_bytes, ()),
+        lambda self, xml_bytes: AmendmentSourceCorrectionApplication(
+            source_bytes=xml_bytes,
+            applied_evidence=None,
+            rejected_evidence=None,
+        ),
     )
 
     acquired = ctx.acquire()
@@ -145,23 +190,156 @@ def test_acquisition_uses_selection_metadata_seed_when_source_is_uncorrected(
     assert acquired.source_model.metadata_seed is seed
 
 
-def test_acquisition_drops_selection_metadata_seed_when_source_is_corrected(
+def test_acquisition_revalidates_selection_seed_when_source_is_corrected(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    seed = SourceMetadataSeed(
-        source_issue_date=None,
-        source_title="stale selection title",
-        effective_date=None,
-        effective_date_step="selection-step",
+    corrected_model = _model(_PRE_XML, _POST_XML)
+    assert corrected_model.pre_correction_digest is not None
+    assert corrected_model.source_digest is not None
+    evidence = AmendmentSourceCorrectionEvidence(
+        correction_op_ids=("patch-op",),
+        pre_correction_digest=corrected_model.pre_correction_digest,
+        corrected_digest=corrected_model.source_digest,
     )
+    seed = _matching_seed(_PRE_XML, correction_evidence=evidence)
     ctx = _context()
     ctx.selection_metadata = seed
     monkeypatch.setattr(
         ProcessAcquisitionContext,
         "_apply_source_corrections",
-        lambda self, xml_bytes: (xml_bytes, ("patch-op",)),
+        lambda self, xml_bytes: AmendmentSourceCorrectionApplication(
+            source_bytes=_PRE_XML,
+            applied_evidence=evidence,
+            rejected_evidence=None,
+        ),
     )
 
     acquired = ctx.acquire()
 
-    assert acquired.source_model.metadata_seed is None
+    assert acquired.source_model.metadata_seed is seed
+
+
+def test_acquisition_revalidates_seed_on_changed_bytes_without_reported_op(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    seed = _matching_seed(_POST_XML)
+    ctx = _context()
+    ctx.selection_metadata = seed
+    monkeypatch.setattr(
+        ProcessAcquisitionContext,
+        "_apply_source_corrections",
+        lambda self, xml_bytes: AmendmentSourceCorrectionApplication(
+            source_bytes=_PRE_XML,
+            applied_evidence=None,
+            rejected_evidence=None,
+        ),
+    )
+
+    with pytest.raises(AmendmentSourceCorrectionInvariantError):
+        ctx.acquire()
+
+
+def test_acquisition_binding_mismatch_is_named_and_carries_both_accounts(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    corrected_model = _model(_PRE_XML, _POST_XML)
+    pre_correction_digest = corrected_model.pre_correction_digest
+    corrected_digest = corrected_model.source_digest
+    assert pre_correction_digest is not None
+    assert corrected_digest is not None
+    expected = AmendmentSourceCorrectionEvidence(
+        correction_op_ids=("selection-op",),
+        pre_correction_digest=pre_correction_digest,
+        corrected_digest=corrected_digest,
+    )
+    seed = _matching_seed(_PRE_XML, correction_evidence=expected)
+    ctx = _context()
+    ctx.selection_metadata = seed
+    monkeypatch.setattr(
+        ProcessAcquisitionContext,
+        "_apply_source_corrections",
+        lambda self, xml_bytes: AmendmentSourceCorrectionApplication(
+            source_bytes=_PRE_XML,
+            applied_evidence=AmendmentSourceCorrectionEvidence(
+                correction_op_ids=("acquisition-op",),
+                pre_correction_digest=pre_correction_digest,
+                corrected_digest=corrected_digest,
+            ),
+            rejected_evidence=None,
+        ),
+    )
+
+    with pytest.raises(AmendmentSourceCorrectionBindingError) as exc_info:
+        ctx.acquire()
+
+    assert exc_info.value.amendment_id == "2020/100"
+    assert exc_info.value.expected_applied is expected
+    assert exc_info.value.actual_applied is not None
+    assert exc_info.value.actual_applied.correction_op_ids == ("acquisition-op",)
+    assert "fix the shared correction waist" in str(exc_info.value)
+
+
+def test_acquisition_rebinds_restored_temporal_anchor_before_compilation() -> None:
+    source_bytes = (
+        b"<akomaNtoso><act><meta><identification><FRBRWork>"
+        b'<FRBRdate name="dateIssued" date="2000-11-30"/>'
+        b"</FRBRWork></identification></meta><body>"
+        b'<hcontainer name="entryIntoForce"><content><p>'
+        b"T\xc3\xa4m\xc3\xa4 laki tulee voimaan 7 p\xc3\xa4iv\xc3\xa4n\xc3\xa4 joulukuuta 2000."
+        b"</p></content></hcontainer></body></act></akomaNtoso>"
+    )
+    qualification = qualify_fixed_entry_into_force_authority(
+        etree.fromstring(source_bytes),
+        source_ref="2020/100",
+        source_bytes=source_bytes,
+    )
+    authority = qualification.authority
+    assert authority is not None
+    projected = project_fixed_entry_into_force_qualification(qualification)
+    assert projected is not None
+    projected_authority = cast(dict[str, object], projected["authority"])
+    projected_authority["anchor_byte_offset"] = authority.source_anchor.byte_offset + 1
+    restored = restore_fixed_entry_into_force_qualification(projected)
+    assert restored is not None
+    ctx = _context()
+    ctx.xml_bytes = source_bytes
+    ctx.selection_metadata = SourceMetadataSeed(
+        source_issue_date=_model(source_bytes, None).metadata_surface().source_issue_date,
+        source_title="Unknown",
+        effective_date=authority.effective_date,
+        effective_date_step="typed_entry_into_force_clause",
+        effective_date_qualification=restored,
+    )
+
+    with pytest.raises(EffectiveDateAuthoritySourceBindingError):
+        ctx.acquire()
+
+
+@pytest.mark.parametrize(
+    "mutate",
+    (
+        lambda value: value["correction_op_ids"].__setitem__(0, 7),
+        lambda value: value["pre_correction_digest"].__setitem__("digest", 7),
+        lambda value: value["corrected_digest"].__setitem__("digest_algorithm", True),
+        lambda value: value["pre_correction_digest"].__setitem__("surplus", "x"),
+    ),
+)
+def test_correction_evidence_projection_rejects_coercions_and_surplus_fields(
+    mutate,
+) -> None:
+    model = _model(_PRE_XML, _POST_XML)
+    assert model.pre_correction_digest is not None
+    assert model.source_digest is not None
+    evidence = AmendmentSourceCorrectionEvidence(
+        correction_op_ids=("patch-op",),
+        pre_correction_digest=model.pre_correction_digest,
+        corrected_digest=model.source_digest,
+    )
+    projected = cast(dict[str, Any], evidence.as_jsonable())
+    correction_op_ids = projected["correction_op_ids"]
+    assert isinstance(correction_op_ids, tuple)
+    projected["correction_op_ids"] = list(correction_op_ids)
+    mutate(projected)
+
+    with pytest.raises(AmendmentSourceCorrectionInvariantError):
+        restore_amendment_source_correction_evidence(projected)

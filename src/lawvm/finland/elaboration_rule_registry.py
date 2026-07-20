@@ -122,6 +122,12 @@ ELABORATION_RULE_REGISTRY: tuple[ElaborationRuleSpec, ...] = (
         description="Select precompile/VTS enrichment path before frontend normalization.",
     ),
     ElaborationRuleSpec(
+        rule_id="fi.process.parse_operative_formula",
+        module="process_pipeline",
+        owner_phase="process",
+        description="Parse the operative formula once for all downstream process phases.",
+    ),
+    ElaborationRuleSpec(
         rule_id="fi.process.frontend_normalization",
         module="process_frontend_normalization",
         owner_phase="process",

@@ -96,12 +96,49 @@ def test_prepare_replay_plan_carries_base_source_body_patch_ids(monkeypatch) -> 
         stop_before="",
         label_postprocessor=lambda _sid, label: label,
         get_replay_profile=lambda _mode: SimpleNamespace(normalize_replay_text=False),
-        resolve_applicable_amendment_records=lambda _sid, _mode, corpus=None, residuals_out=None: ([], None, ""),
+        resolve_applicable_amendment_records=lambda _sid, _mode, corpus=None, residuals_out=None, apply_source_corrections=True: ([], None, ""),
         get_consolidated_oracle_suspect=lambda _sid, corpus=None: None,
         extract_inline_corrections=lambda xml_bytes, _sid: ([], xml_bytes),
     )
 
     assert plan.base_source_correction_op_ids == ("body_patch/1989/354/0",)
+
+
+def test_prepare_replay_plan_uses_same_source_correction_lane_for_selection() -> None:
+    observed: list[bool] = []
+
+    def resolve_records(
+        _sid,
+        _mode,
+        corpus=None,
+        residuals_out=None,
+        apply_source_corrections=True,
+    ):
+        observed.append(apply_source_corrections)
+        return ([], None, "")
+
+    prepare_replay_plan(
+        "test/1",
+        mode="legal_pit",
+        strict_profile=SimpleNamespace(allows_source_correction_rules=False),
+        corpus=cast(
+            CorpusStore,
+            SimpleNamespace(
+                read_source=lambda _sid: b"<body/>",
+                load_spine_base_ir=lambda _sid, _base_ir, _xml_bytes: None,
+            ),
+        ),
+        stop_before="",
+        label_postprocessor=lambda _sid, label: label,
+        get_replay_profile=lambda _mode: SimpleNamespace(
+            normalize_replay_text=False
+        ),
+        resolve_applicable_amendment_records=resolve_records,
+        get_consolidated_oracle_suspect=lambda _sid, corpus=None: None,
+        extract_inline_corrections=lambda xml_bytes, _sid: ([], xml_bytes),
+    )
+
+    assert observed == [False]
 
 
 def test_execute_replay_plan_emits_base_source_correction_finding() -> None:
@@ -704,7 +741,7 @@ def test_prepare_replay_plan_dedupes_consecutive_identical_amendment_records() -
         stop_before="",
         label_postprocessor=lambda _sid, label: label,
         get_replay_profile=lambda _mode: SimpleNamespace(normalize_replay_text=False),
-        resolve_applicable_amendment_records=lambda _sid, _mode, corpus=None, residuals_out=None: (records, None, ""),
+        resolve_applicable_amendment_records=lambda _sid, _mode, corpus=None, residuals_out=None, apply_source_corrections=True: (records, None, ""),
         get_consolidated_oracle_suspect=lambda _sid, corpus=None: None,
         extract_inline_corrections=lambda xml_bytes, _sid: ([], xml_bytes),
     )

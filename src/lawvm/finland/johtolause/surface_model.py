@@ -118,6 +118,24 @@ class VerbKind(Enum):
         raise ValueError(f"Unknown verb code: {code!r}")
 
 
+class MetaClauseScope(Enum):
+    """Parser-owned scope of a meta clause when the subject is explicit."""
+
+    LAW_WIDE = "law_wide"
+    TARGET_PROVISION = "target_provision"
+    TARGET_INSTRUMENT = "target_instrument"
+    UNRESOLVED = "unresolved"
+
+
+class MetaClauseTemporalShape(Enum):
+    """Parser-owned completeness of one meta-clause temporal construction."""
+
+    SIMPLE_FIXED_DATE = "simple_fixed_date"
+    NON_FIXED_LAW_WIDE = "non_fixed_law_wide"
+    COMPLEX_OR_PHASED = "complex_or_phased"
+    UNRESOLVED = "unresolved"
+
+
 # ---------------------------------------------------------------------------
 # TargetKind — the structural target types
 # ---------------------------------------------------------------------------
@@ -470,6 +488,25 @@ class SurfaceMetaClause:
     kind: MetaClauseKind
     text: str = ""
     witness: Optional[SurfaceWitness] = None
+    scope: MetaClauseScope = MetaClauseScope.UNRESOLVED
+    temporal_shape: MetaClauseTemporalShape = MetaClauseTemporalShape.UNRESOLVED
+    effective_date: str = ""
+
+    def __post_init__(self) -> None:
+        if self.effective_date and (
+            self.kind is not MetaClauseKind.COMMENCEMENT
+            or self.temporal_shape is not MetaClauseTemporalShape.SIMPLE_FIXED_DATE
+        ):
+            raise ValueError(
+                "surface meta effective date requires a simple fixed commencement"
+            )
+        if (
+            self.temporal_shape is MetaClauseTemporalShape.SIMPLE_FIXED_DATE
+            and not self.effective_date
+        ):
+            raise ValueError(
+                "simple fixed commencement requires its parser-owned effective date"
+            )
 
 
 @dataclass(frozen=True, slots=True)

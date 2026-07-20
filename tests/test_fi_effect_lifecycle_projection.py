@@ -25,7 +25,7 @@ from lawvm.finland.effect_lifecycle_projection import (
     _lifecycle_events_from_resolved_signal_relations,
     build_finland_effect_lifecycle,
 )
-from lawvm.finland import process_frontend_normalization as pfn
+from lawvm.finland.johtolause import parse_clause
 from lawvm.finland.process_frontend_normalization import ProcessFrontendNormalizationContext
 from lawvm.finland.migration_ledger import MigrationLedger
 from lawvm.finland.process_compile_signals import ProcessCompileSignalsContext
@@ -1256,7 +1256,7 @@ def test_process_result_builder_rejects_conflicting_projected_relation_id() -> N
         builder.build(output_state="state")
 
 
-def test_frontend_normalization_preserves_phase_effect_relation_lane(monkeypatch) -> None:
+def test_frontend_normalization_preserves_phase_effect_relation_lane() -> None:
     instrument = SourceInstrumentRef(instrument_id="2024/1")
     witness = SourceProvisionRef(instrument=instrument, path=("1",))
     effect = EffectRef(effect_id="effect:1", source_instrument=instrument)
@@ -1284,10 +1284,9 @@ def test_frontend_normalization_preserves_phase_effect_relation_lane(monkeypatch
                 effect_lifecycle_events=(lifecycle,),
             )
 
-    monkeypatch.setattr(pfn, "_parse_johtolause_clause", lambda _text: None)
-
     result = ProcessFrontendNormalizationContext(
         johto="",
+        parse_result=parse_clause(""),
         source_model=cast(Any, SourceModel()),
         state=object(),
         base_ir=None,

@@ -18,15 +18,65 @@ from lawvm.finland.citation_routing import (
     johtolause_cited_target_ids,
     title_targets_pending_amendment_title,
 )
-from lawvm.finland.corrigendum import extract_inline_corrections, get_patch_table
+from lawvm.finland.corrigendum import (
+    AmendmentSourceCorrectionEvidence,
+    AmendmentSourceCorrectionInvariantError,
+    apply_amendment_source_corrections,
+)
 from lawvm.finland.effect_lifecycle_signals import EffectRelationSignal
 from lawvm.finland.process_findings import ProcessFindingRecorder
-from lawvm.finland.source_model import AmendmentSourceModel, SourceMetadataSeed
+from lawvm.finland.source_model import (
+    AmendmentSourceModel,
+    SourceMetadataSeed,
+    content_digest_witness,
+)
 
 RecordProcessFinding = Callable[..., Finding]
 ReplayPrint = Callable[[str], None]
 TreeTitle = Callable[[etree._Element], str]
 OperativeStructureCheck = Callable[[etree._Element], tuple[bool, list[str]]]
+
+
+class AmendmentSourceCorrectionBindingError(
+    AmendmentSourceCorrectionInvariantError
+):
+    """Selection and acquisition disagree about the corrected source artifact."""
+
+    def __init__(
+        self,
+        *,
+        amendment_id: str,
+        expected_applied: AmendmentSourceCorrectionEvidence | None,
+        actual_applied: AmendmentSourceCorrectionEvidence | None,
+        expected_rejected: AmendmentSourceCorrectionEvidence | None,
+        actual_rejected: AmendmentSourceCorrectionEvidence | None,
+    ) -> None:
+        self.amendment_id = amendment_id
+        self.expected_applied = expected_applied
+        self.actual_applied = actual_applied
+        self.expected_rejected = expected_rejected
+        self.actual_rejected = actual_rejected
+        super().__init__(
+            "selection source-correction evidence disagrees with acquisition for "
+            f"{amendment_id}; expected_applied={expected_applied!r}; "
+            f"actual_applied={actual_applied!r}; "
+            f"expected_rejected={expected_rejected!r}; "
+            f"actual_rejected={actual_rejected!r}; "
+            "fix the shared correction waist or its replay-plan projection"
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class AmendmentSourceCorrectionApplication:
+    """Applied-or-rejected disposition of the canonical correction result."""
+
+    source_bytes: bytes
+    applied_evidence: AmendmentSourceCorrectionEvidence | None
+    rejected_evidence: AmendmentSourceCorrectionEvidence | None
+
+    def __post_init__(self) -> None:
+        if self.applied_evidence is not None and self.rejected_evidence is not None:
+            raise ValueError("a source correction cannot be both applied and rejected")
 
 
 @dataclass(frozen=True, slots=True)
@@ -61,17 +111,46 @@ class ProcessAcquisitionContext:
 
     def acquire(self) -> ProcessAcquisitionResult:
         pre_correction_bytes = self.xml_bytes
-        xml_bytes, source_patch_op_ids = self._apply_source_corrections(pre_correction_bytes)
+        correction_application = self._apply_source_corrections(pre_correction_bytes)
+        xml_bytes = correction_application.source_bytes
+        source_patch_op_ids = (
+            correction_application.applied_evidence.correction_op_ids
+            if correction_application.applied_evidence is not None
+            else ()
+        )
         muutos_tree = etree.fromstring(xml_bytes)
-        metadata_seed = self.selection_metadata if not source_patch_op_ids else None
         source_model = AmendmentSourceModel.from_tree(
             muutos_tree,
             source_ref=self.amendment_id,
             source_bytes=xml_bytes,
             pre_correction_bytes=pre_correction_bytes,
-            metadata_seed=metadata_seed,
+            metadata_seed=self.selection_metadata,
         )
         self._record_source_correction_findings(source_model, source_patch_op_ids)
+        if self.selection_metadata is not None:
+            actual_correction_evidence = self._source_correction_evidence(
+                pre_correction_bytes=pre_correction_bytes,
+                corrected_bytes=xml_bytes,
+                correction_op_ids=source_patch_op_ids,
+            )
+            if (
+                self.selection_metadata.source_correction_evidence
+                != actual_correction_evidence
+                or self.selection_metadata.rejected_source_correction_evidence
+                != correction_application.rejected_evidence
+            ):
+                raise AmendmentSourceCorrectionBindingError(
+                    amendment_id=self.amendment_id,
+                    expected_applied=(
+                        self.selection_metadata.source_correction_evidence
+                    ),
+                    actual_applied=actual_correction_evidence,
+                    expected_rejected=(
+                        self.selection_metadata.rejected_source_correction_evidence
+                    ),
+                    actual_rejected=correction_application.rejected_evidence,
+                )
+            source_model.metadata_surface()
         lacks_operative_structure, operative_tags = self.amendment_lacks_operative_structure(muutos_tree)
         source_title = self.tree_title(muutos_tree)
         acquisition = self._build_acquisition(
@@ -116,32 +195,62 @@ class ProcessAcquisitionContext:
             source_anchor=acquisition.source_anchor,
         )
 
-    def _apply_source_corrections(self, xml_bytes: bytes) -> tuple[bytes, tuple[str, ...]]:
-        # Corrigendum patches (Population B): apply johtolause corrections in
-        # both modes. The oracle already has the corrected result; applying the
-        # corrigendum to the source johtolause makes PEG target the right provisions.
-        # Heuristic #35: gated by strict_profile.allows_source_correction_rules.
+    @staticmethod
+    def _source_correction_evidence(
+        *,
+        pre_correction_bytes: bytes,
+        corrected_bytes: bytes,
+        correction_op_ids: tuple[str, ...],
+    ) -> AmendmentSourceCorrectionEvidence | None:
+        changed = pre_correction_bytes != corrected_bytes
+        if not changed and not correction_op_ids:
+            return None
+        if changed != bool(correction_op_ids):
+            raise AmendmentSourceCorrectionInvariantError(
+                "source-correction ownership and acquisition bytes disagree"
+            )
+        return AmendmentSourceCorrectionEvidence(
+            correction_op_ids=correction_op_ids,
+            pre_correction_digest=content_digest_witness(pre_correction_bytes),
+            corrected_digest=content_digest_witness(corrected_bytes),
+        )
+
+    def _apply_source_corrections(
+        self,
+        xml_bytes: bytes,
+    ) -> AmendmentSourceCorrectionApplication:
+        # The canonical source-correction waist owns inline and patch-table
+        # corrections together. Permissive profiles apply its corrected bytes;
+        # strict profiles retain raw bytes and conserve the same typed evidence
+        # as a rejected-correction receipt.
         correction_allowed = (
             self.strict_profile is None
             or self.strict_profile.allows_source_correction_rules
         )
+        correction = apply_amendment_source_corrections(xml_bytes, self.amendment_id)
+        evidence = correction.evidence
         if correction_allowed:
-            _, corrected = extract_inline_corrections(xml_bytes, self.amendment_id)
-            patch_table = get_patch_table()
-            corrected, johtolause_patch_ids = patch_table.patch_source_xml(
-                corrected, self.amendment_id
+            return AmendmentSourceCorrectionApplication(
+                source_bytes=correction.source_bytes,
+                applied_evidence=evidence,
+                rejected_evidence=None,
             )
-            corrected, body_patch_ids = patch_table.patch_source_body_xml(
-                corrected, self.amendment_id
-            )
-            return corrected, (*johtolause_patch_ids, *body_patch_ids)
 
-        self.record_finding(
-            kind="APPLY.STRICT_REJECTED_CORRIGENDUM_PATCH",
-            message="Corrigendum Population B patch rejected by strict profile",
-            source_statute=self.amendment_id,
+        if evidence is not None:
+            self.record_finding(
+                kind="APPLY.STRICT_REJECTED_CORRIGENDUM_PATCH",
+                message="Named source correction rejected by strict profile",
+                source_statute=self.amendment_id,
+                detail={
+                    "source_correction_evidence": evidence.as_jsonable(),
+                    "correction_disposition": "rejected_raw_source_retained",
+                },
+            )
+        return AmendmentSourceCorrectionApplication(
+            source_bytes=xml_bytes,
+            applied_evidence=None,
+            rejected_evidence=evidence,
         )
-        return xml_bytes, ()
 
     def _record_source_correction_findings(
         self,
@@ -186,14 +295,19 @@ class ProcessAcquisitionContext:
             digest_detail["digest_drift"] = "patch_claimed_change_without_distinct_digests"
 
         for op_id in source_patch_op_ids:
+            correction_lane = (
+                "inline_corrigendum"
+                if op_id.startswith("corr/inline/")
+                else "corrigendum_patch_table"
+            )
             self.finding_recorder.record(
                 kind="APPLY.SOURCE_CORRECTED_BY_PATCH",
-                message="A corrigendum patch corrected amendment source XML before parsing.",
+                message="A typed source correction changed amendment XML before parsing.",
                 source_statute=self.amendment_id,
                 detail={
                     "op_id": op_id,
                     "source_role": "amendment_source_xml",
-                    "corrected_by": "corrigendum_patch_table",
+                    "corrected_by": correction_lane,
                     **digest_detail,
                 },
                 role="obligation",

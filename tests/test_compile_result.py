@@ -1766,6 +1766,21 @@ class TestCompileResultPathologyCarriers:
                 },
             )
 
+    def test_source_pathology_from_internal_detail_accepts_explicit_neutral_scope(
+        self,
+    ) -> None:
+        pathology = SourcePathology.from_internal_detail(
+            source_statute="2024/1",
+            detail={
+                "code": "SOURCE_WIDE_TEMPORAL_RESIDUAL",
+                "message": "test",
+                "target_unit_kind": "",
+            },
+        )
+
+        assert pathology.target_unit_kind == ""
+        assert pathology.as_detail()["target_unit_kind"] == ""
+
     def test_source_pathology_from_internal_detail_ignores_target_kind_when_scope_is_neutral(
         self,
     ) -> None:

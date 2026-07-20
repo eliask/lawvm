@@ -43,6 +43,11 @@ from lawvm.finland.execution_subject_adapter import (
     extract_closed_executable_operation,
     project_closed_elaboration_bundle,
 )
+from lawvm.finland.effective_date_authority import FI_TYPED_ENTRY_INTO_FORCE_STEP
+from lawvm.finland.effective_date_authority import (
+    FixedEntryIntoForceAuthority,
+    project_fixed_entry_into_force_authority,
+)
 from lawvm.finland.johtolause.api import ClauseParseResult
 from lawvm.finland.johtolause.totality import ParseTotalityCoverageStatus
 from lawvm.finland.ops import ResolvedOp
@@ -112,6 +117,7 @@ class FiPilotCandidateAccount:
     source_witness_set: SourceWitnessSet
     candidate_set: CandidateSet
     selected_claim: CandidateClaim
+    temporal_authority: AmendmentTemporalAuthority
     account_root: str = field(init=False)
 
     authorizes_mutation: ClassVar[bool] = False
@@ -127,6 +133,8 @@ class FiPilotCandidateAccount:
             raise TypeError("candidate_set must be exactly CandidateSet")
         if type(self.selected_claim) is not CandidateClaim:
             raise TypeError("selected_claim must be exactly CandidateClaim")
+        if type(self.temporal_authority) is not AmendmentTemporalAuthority:
+            raise TypeError("temporal_authority must be exactly AmendmentTemporalAuthority")
         object.__setattr__(self, "account_root", self.recompute_account_root())
 
     def recompute_account_root(self) -> str:
@@ -152,6 +160,25 @@ class FiPilotCandidateAccount:
             != self.selected_claim.operation_materiality_commitment
         ):
             raise FiPilotCandidateAccountError("selected record and claim materiality differ")
+        expected_generator_fingerprint = content_address(
+            _GENERATOR_DOMAIN,
+            {
+                "rule_id": FI_PILOT_CANDIDATE_GENERATOR_RULE_ID,
+                "occurrence_account_root": self.occurrence_account_root,
+                "parser_output_root": self.parser_output_root,
+                "canonical_stage_root": self.canonical_stage_root,
+                "captured_candidate_id": accepted[0].candidate_id,
+                "branch_crosswalk_rule_id": FI_PILOT_DEFAULT_ENACTED_BRANCH_RULE_ID,
+                "source_stamp_join_rule_id": FI_PILOT_SOURCE_STAMP_JOIN_RULE_ID,
+                "temporal_authority": _temporal_authority_projection(
+                    self.temporal_authority
+                ),
+            },
+        )
+        if self.candidate_set.generator_fingerprint != expected_generator_fingerprint:
+            raise FiPilotCandidateAccountError(
+                "candidate generator fingerprint disagrees with temporal authority"
+            )
         return content_address(
             _ACCOUNT_DOMAIN,
             {
@@ -161,6 +188,9 @@ class FiPilotCandidateAccount:
                 "source_witness_set_id": self.source_witness_set.recompute_id(),
                 "candidate_set_hash": self.candidate_set.recompute_hash(),
                 "selected_claim_id": self.selected_claim.recompute_id(),
+                "temporal_authority": _temporal_authority_projection(
+                    self.temporal_authority
+                ),
                 "residual_ids": [
                     item.residual_id for item in self.candidate_set.recompute_all_residuals()
                 ],
@@ -331,10 +361,46 @@ def _effective_scope(
     if temporal.issue_date is not None and source.enacted:
         if source.enacted != temporal.issue_date.isoformat():
             raise FiPilotCandidateAccountError("operation source enactment date disagrees with authority")
+    fixed_authority = temporal.fixed_entry_into_force_authority
+    if (
+        temporal.effective_step == FI_TYPED_ENTRY_INTO_FORCE_STEP
+        and fixed_authority is None
+    ):
+        raise FiPilotCandidateAccountError(
+            "typed effective-date step lost its source authority carrier"
+        )
+    if (
+        fixed_authority is not None
+        and temporal.effective_step != FI_TYPED_ENTRY_INTO_FORCE_STEP
+    ):
+        raise FiPilotCandidateAccountError(
+            "typed source authority carrier has a non-typed effective-date step"
+        )
+    if fixed_authority is not None:
+        if fixed_authority.source_ref != source.statute_id:
+            raise FiPilotCandidateAccountError(
+                "typed effective-date authority source disagrees with operation source"
+            )
+        if fixed_authority.effective_date != temporal.effective_date:
+            raise FiPilotCandidateAccountError(
+                "typed source authority date disagrees with temporal authority"
+            )
+        if fixed_authority.activation_rule != temporal.primary_activation_rule:
+            raise FiPilotCandidateAccountError(
+                "typed source activation rule disagrees with temporal authority"
+            )
+    temporal_projection = _temporal_authority_projection(temporal)
+    return EffectiveTimeScope(valid_from=valid_from, valid_to=valid_to), temporal_projection
+
+
+def _temporal_authority_projection(
+    temporal: AmendmentTemporalAuthority,
+) -> dict[str, JsonValue]:
     activation = temporal.primary_activation_rule
-    temporal_projection: dict[str, JsonValue] = {
+    valid_to = temporal.expiry_date.isoformat() if temporal.expiry_date is not None else ""
+    return {
         "effective_step": temporal.effective_step,
-        "effective_date": valid_from,
+        "effective_date": temporal.effective_date.isoformat() if temporal.effective_date else "",
         "expiry_date": valid_to,
         "issue_date": temporal.issue_date.isoformat() if temporal.issue_date else "",
         "typed_contingent": temporal.typed_contingent,
@@ -344,8 +410,16 @@ def _effective_scope(
             "condition_ref": activation.condition_ref,
             "raw_text": activation.raw_text,
         },
+        "fixed_entry_into_force_authority": _fixed_authority_projection(
+            temporal.fixed_entry_into_force_authority
+        ),
     }
-    return EffectiveTimeScope(valid_from=valid_from, valid_to=valid_to), temporal_projection
+
+
+def _fixed_authority_projection(
+    authority: FixedEntryIntoForceAuthority | None,
+) -> JsonValue:
+    return cast(JsonValue, project_fixed_entry_into_force_authority(authority))
 
 
 def _promotion_branch_id(source: OperationSource) -> str:
@@ -493,6 +567,7 @@ def build_fi_2000_1021_candidate_account(
         if cast(AmendmentTemporalAuthority, temporal_authority).effective_step not in {
             "metadata",
             "separate_commencement_law",
+            FI_TYPED_ENTRY_INTO_FORCE_STEP,
         }:
             residuals.append(
                 _residual(
@@ -610,6 +685,10 @@ def build_fi_2000_1021_candidate_account(
             source_witness_set=source_set,
             candidate_set=candidate_set,
             selected_claim=claim,
+            temporal_authority=cast(
+                AmendmentTemporalAuthority,
+                temporal_authority,
+            ),
         )
     except (FiPilotCandidateAccountError, TypeError, ValueError) as exc:
         return _rejection(

@@ -59,6 +59,8 @@ from lawvm.finland.frontend_compile import (
     _tree_title,
     normalize_and_compile_ops,
 )
+from lawvm.finland.johtolause import parse_clause
+from lawvm.finland.johtolause.totality import PARSE_TOTALITY_SAMPLED
 from lawvm.finland.ops import AmendmentOp, ResolvedOp
 from lawvm.finland.process_acquisition import ProcessAcquisitionContext
 from lawvm.finland.process_apply_fold import normalize_process_apply_fold
@@ -799,11 +801,25 @@ def process_muutoslaki_resolved(
         ops = list(precompile_selection.ops)
         vts_ops_enrich_done = precompile_selection.vts_ops_enrich_done
 
+        canonical_parse_result = _run_process_stage(
+            "fi.process.parse_operative_formula",
+            lambda: parse_clause(
+                johto,
+                statute_id=amendment_id,
+                totality_policy=PARSE_TOTALITY_SAMPLED,
+            ),
+            process_findings=process_findings,
+            parent_id=parent_id,
+            amendment_id=amendment_id,
+        )
+        pilot_parse_result = canonical_parse_result
+
         if not vts_ops_enrich_done:
             phase2_result = _run_process_stage(
                 "fi.process.frontend_normalization",
                 lambda: ProcessFrontendNormalizationContext(
                     johto=johto,
+                    parse_result=canonical_parse_result,
                     source_model=source_model,
                     state=state,
                     base_ir=ctx.base_ir,
@@ -820,7 +836,6 @@ def process_muutoslaki_resolved(
                 parent_id=parent_id,
                 amendment_id=amendment_id,
             )
-            pilot_parse_result = phase2_result.parse_result
             ops = list(phase2_result.ops)
             amendment_temporal_events.extend(phase2_result.temporal_events)
             append_unique_effect_refs(
@@ -840,6 +855,11 @@ def process_muutoslaki_resolved(
             )
             compat_elaboration_observations.extend(phase2_result.elaboration_observations)
             process_findings.extend(phase2_result.process_findings)
+        else:
+            # The VTS lane legitimately skips structural frontend compilation,
+            # but the shared canonical parse still owns its diagnostics.  The
+            # normal lane receives these through frontend_compile exactly once.
+            process_findings.extend(canonical_parse_result.findings)
 
         ops = _run_process_stage(
             "fi.process.structural_prepare",
@@ -861,7 +881,7 @@ def process_muutoslaki_resolved(
             "fi.process.temporal_authority",
             lambda: ProcessTemporalAuthorityContext(
                 amendment_id=amendment_id,
-                johto=johto,
+                parse_result=canonical_parse_result,
                 source_model=source_model,
                 record_finding=record_process_finding,
             ).derive(),

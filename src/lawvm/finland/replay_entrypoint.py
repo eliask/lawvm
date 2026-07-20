@@ -123,12 +123,13 @@ def replay_xml(
             label_postprocessor=_fi_label_postprocessor,
             get_replay_profile=get_replay_profile,
             resolve_applicable_amendment_records=(
-                lambda resolved_parent_id, resolved_mode, corpus=None, residuals_out=None: resolve_applicable_amendment_records(
+                lambda resolved_parent_id, resolved_mode, corpus=None, residuals_out=None, apply_source_corrections=True: resolve_applicable_amendment_records(
                     resolved_parent_id,
                     resolved_mode,
                     corpus=corpus,
                     selector=oracle_selector,
                     residuals_out=residuals_out,
+                    apply_source_corrections=apply_source_corrections,
                 )
             ),
             get_consolidated_oracle_suspect=(

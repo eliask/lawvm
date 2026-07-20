@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import datetime as dt
 import re
-from lawvm.core.regex_safety import PrefilteredPattern, compile_classifier_regex
+from lawvm.core.regex_safety import compile_classifier_regex
 from dataclasses import dataclass
 from typing import List, Literal, Optional
 
@@ -30,6 +30,12 @@ from lawvm.finland.fi_dates import (
     match_fi_date,
     parse_fi_day_month_year,
 )
+from lawvm.finland.johtolause.meta_parse import extract_meta_surface_clauses
+from lawvm.finland.johtolause.surface_model import (
+    MetaClauseScope,
+    MetaClauseTemporalShape,
+    SurfaceMetaClause,
+)
 
 UNSUPPORTED_META_CLAUSE_RULE_ID = "PARSE.META_CLAUSE_UNSUPPORTED"
 
@@ -38,9 +44,13 @@ UnsupportedMetaClauseReason = Literal[
     "unsupported_meta_clause_kind",
     "commencement_shape_no_effect_intent",
     "expiry_shape_no_effect_intent",
+    "target_state_commencement_not_amendment_effect",
 ]
 
 COMMENCEMENT_SHAPE_NO_EFFECT_RULE_ID = "PARSE.COMMENCEMENT_SHAPE_NO_EFFECT"
+TARGET_STATE_COMMENCEMENT_EXCLUDED_RULE_ID = (
+    "PARSE.TARGET_STATE_COMMENCEMENT_EXCLUDED"
+)
 
 
 @dataclass(frozen=True)
@@ -168,49 +178,56 @@ def _unsupported_meta_clause_record(clause: MetaClause) -> UnsupportedMetaClause
     )
 
 
-_META_SENTENCE_PATTERNS: List[tuple[MetaClauseKind, re.Pattern[str] | PrefilteredPattern]] = [
-    (
-        MetaClauseKind.TRANSITION,
-        compile_classifier_regex(r"soveltamiss[aä][äa]nn[öo]s"
-            r"|siirtymäs[aä][äa]nn[öo]s"
-            r"|tätä\s+lakia\s+sovelletaan"
-            r"|ennen\s+(?:tämän\s+lain|lain)\s+voimaantuloa\s+(?:vireille|käsitelty|myönnetty)", re.IGNORECASE, classifier_id="fi.effect_lowering.meta_sentence_patterns[transition]"),
-    ),
-    (
-        MetaClauseKind.EXPIRY,
-        compile_classifier_regex(r"on\s+voimassa"
-            r"|voimassaoloaika", re.IGNORECASE, classifier_id="fi.effect_lowering.meta_sentence_patterns[expiry]"),
-    ),
-    (
-        MetaClauseKind.COMMENCEMENT,
-        compile_classifier_regex(r"(?:tulee|tuli)\s+voimaan", re.IGNORECASE, classifier_id="fi.effect_lowering.meta_sentence_patterns[commencement]"),
-    ),
-    (
-        MetaClauseKind.DELEGATION,
-        re.compile(
-            r"(?:antaa|voidaan\s+antaa)\s+(?:tarkempia?\s+)?(?:säännöksiä|määräyksiä)",
-            re.IGNORECASE,
-        ),
-    ),
-]
-
-_SENTENCE_SPLIT = re.compile(r"(?<=[.!?])\s+(?=[A-ZÄÖÅ])")
-
-
 def extract_meta_clauses(johto: str) -> List[MetaClause]:
-    if not johto:
-        return []
-    sentences = _SENTENCE_SPLIT.split(johto)
-    result: List[MetaClause] = []
-    for sentence in sentences:
-        sentence = sentence.strip()
-        if not sentence:
-            continue
-        for kind, pattern in _META_SENTENCE_PATTERNS:
-            if pattern.search(sentence):
-                result.append(MetaClause(kind=kind, raw_text=sentence))
-                break
-    return result
+    """Compatibility projection of the canonical surface meta parser.
+
+    This function intentionally owns no recognizer.  ClauseAST consumers keep
+    their historical carrier while classification remains single-source in
+    :func:`extract_meta_surface_clauses`.
+    """
+
+    return [
+        MetaClause(kind=clause.kind, raw_text=clause.text)
+        for clause in extract_meta_surface_clauses(johto)
+    ]
+
+
+def _lower_surface_meta_clause(clause: SurfaceMetaClause) -> Optional[EffectIntent]:
+    """Lower one surface clause without reaching behind typed analysis."""
+
+    if clause.kind is MetaClauseKind.COMMENCEMENT:
+        legacy_compatibility = (
+            clause.witness is None
+            and clause.scope is MetaClauseScope.UNRESOLVED
+            and clause.temporal_shape is MetaClauseTemporalShape.UNRESOLVED
+            and not clause.effective_date
+        )
+        if legacy_compatibility:
+            return lower_meta_clause(
+                MetaClause(kind=clause.kind, raw_text=clause.text)
+            )
+        if (
+            clause.scope is MetaClauseScope.LAW_WIDE
+            and clause.temporal_shape
+            is MetaClauseTemporalShape.SIMPLE_FIXED_DATE
+        ):
+            return Commencement(
+                effective_date=dt.date.fromisoformat(clause.effective_date),
+                raw_text=clause.text,
+            )
+        if (
+            clause.scope is MetaClauseScope.LAW_WIDE
+            and clause.temporal_shape
+            is MetaClauseTemporalShape.NON_FIXED_LAW_WIDE
+        ):
+            return Commencement(
+                is_contingent=bool(_CONTINGENT_PATTERNS.search(clause.text)),
+                raw_text=clause.text,
+            )
+        return None
+    return lower_meta_clause(
+        MetaClause(kind=clause.kind, raw_text=clause.text)
+    )
 
 
 def lower_johto_effects(
@@ -225,10 +242,33 @@ def lower_johto_effects(
     so an unrecognized commencement/expiry shape can never drop silently.
     """
     intents: List[EffectIntent] = []
-    for clause in extract_meta_clauses(johto):
-        intent = lower_meta_clause(clause)
+    for clause in extract_meta_surface_clauses(johto):
+        if (
+            clause.kind is MetaClauseKind.COMMENCEMENT
+            and clause.scope
+            in {
+                MetaClauseScope.TARGET_PROVISION,
+                MetaClauseScope.TARGET_INSTRUMENT,
+            }
+        ):
+            unsupported_out.append(
+                UnsupportedMetaClause(
+                    rule_id=TARGET_STATE_COMMENCEMENT_EXCLUDED_RULE_ID,
+                    reason_code=(
+                        "target_state_commencement_not_amendment_effect"
+                    ),
+                    clause_kind=clause.kind.value,
+                    raw_text=clause.text,
+                )
+            )
+            continue
+        intent = _lower_surface_meta_clause(clause)
         if intent is not None:
             intents.append(intent)
         else:
-            unsupported_out.append(_unsupported_meta_clause_record(clause))
+            unsupported_out.append(
+                _unsupported_meta_clause_record(
+                    MetaClause(kind=clause.kind, raw_text=clause.text)
+                )
+            )
     return intents

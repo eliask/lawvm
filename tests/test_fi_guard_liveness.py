@@ -69,6 +69,13 @@ from lawvm.finland.frontend_compile import normalize_and_compile_ops
 from lawvm.finland.metadata import get_johtolause
 from lawvm.finland.ops import OpType, AmendmentOp
 from lawvm.finland.payload_normalize import elaborate_payload_against_live
+from lawvm.finland.process_findings import ProcessFindingRecorder
+from lawvm.finland.process_temporal_authority import (
+    ConflictingEffectiveDateAuthority,
+    ProcessTemporalAuthorityContext,
+    UnresolvedAmendmentCommencementAuthority,
+)
+from lawvm.finland.johtolause.api import parse_clause
 from lawvm.finland.replay_pipeline import (
     ReplayPlan,
     build_tree_invariant_finding,
@@ -3358,6 +3365,132 @@ def drill_recovered_op_rejected_in_strict_apply_lane() -> None:
     )
 
 
+def drill_strict_rejected_corrigendum_patch_full_replay() -> None:
+    """A real corrected amendment reaches the strict rejection finding ledger."""
+    result = replay_xml(
+        request=ReplayXmlRequest(
+            parent_id="2002/672",
+            mode="legal_pit",
+            strict_profile=StrictProfile(name="corrigendum_rejection_fire_drill"),
+            quiet=True,
+        )
+    )
+    hits = [
+        finding
+        for finding in result.findings
+        if finding.kind == "APPLY.STRICT_REJECTED_CORRIGENDUM_PATCH"
+        and finding.source_statute == "2021/1331"
+    ]
+    assert len(hits) == 1
+    evidence = hits[0].detail.get("source_correction_evidence")
+    assert isinstance(evidence, dict)
+    assert evidence["correction_op_ids"] == ("body_patch/2021/1331/0",)
+    assert hits[0].detail["correction_disposition"] == (
+        "rejected_raw_source_retained"
+    )
+
+
+def _drive_temporal_authority_guard(
+    *,
+    source_bytes: bytes,
+    operative_formula: str,
+    expected_code: str,
+    expected_exception: type[Exception] | None,
+) -> None:
+    recorder = ProcessFindingRecorder(process_findings=[])
+    context = ProcessTemporalAuthorityContext(
+        amendment_id="2000/1021",
+        parse_result=parse_clause(operative_formula),
+        source_model=AmendmentSourceModel.from_tree(
+            etree.fromstring(source_bytes),
+            source_ref="2000/1021",
+            source_bytes=source_bytes,
+        ),
+        record_finding=recorder.record,
+    )
+    if expected_exception is None:
+        context.derive()
+    else:
+        with pytest.raises(expected_exception):
+            context.derive()
+    hits = [
+        finding
+        for finding in recorder.process_findings
+        if finding.kind == expected_code
+    ]
+    assert len(hits) == 1
+    assert hits[0].source_statute == "2000/1021"
+
+
+def drill_entry_into_force_authority_unresolved() -> None:
+    _drive_temporal_authority_guard(
+        source_bytes=b"<akomaNtoso><act><body/><body/></act></akomaNtoso>",
+        operative_formula="",
+        expected_code="TIME.ENTRY_INTO_FORCE_AUTHORITY_UNRESOLVED",
+        expected_exception=UnresolvedAmendmentCommencementAuthority,
+    )
+
+
+def drill_entry_into_force_legacy_compatibility_deferred() -> None:
+    _drive_temporal_authority_guard(
+        source_bytes=(
+            b"<akomaNtoso><act><body>"
+            b'<hcontainer name="entryIntoForce"><content>'
+            b"<p>T\xc3\xa4m\xc3\xa4 laki tulee voimaan 1 p\xc3\xa4iv\xc3\xa4n\xc3\xa4 tammikuuta 2002.</p>"
+            b"<p>Siirtym\xc3\xa4s\xc3\xa4\xc3\xa4nn\xc3\xb6s.</p>"
+            b"</content></hcontainer></body></act></akomaNtoso>"
+        ),
+        operative_formula="",
+        expected_code="TIME.ENTRY_INTO_FORCE_LEGACY_COMPATIBILITY_DEFERRED",
+        expected_exception=None,
+    )
+
+
+def drill_amendment_commencement_scope_unresolved() -> None:
+    _drive_temporal_authority_guard(
+        source_bytes=b"<akomaNtoso><act><body/></act></akomaNtoso>",
+        operative_formula="Lain 5 § tulee voimaan 1 päivänä tammikuuta 2025.",
+        expected_code="TIME.AMENDMENT_COMMENCEMENT_SCOPE_UNRESOLVED",
+        expected_exception=UnresolvedAmendmentCommencementAuthority,
+    )
+
+
+def drill_complex_amendment_commencement_unresolved() -> None:
+    _drive_temporal_authority_guard(
+        source_bytes=b"<akomaNtoso><act><body/></act></akomaNtoso>",
+        operative_formula=(
+            "Tämä laki tulee voimaan 5 §:n osalta 1 päivänä tammikuuta 2025 "
+            "ja muilta osin 1 päivänä maaliskuuta 2025."
+        ),
+        expected_code="TIME.COMPLEX_AMENDMENT_COMMENCEMENT_UNRESOLVED",
+        expected_exception=UnresolvedAmendmentCommencementAuthority,
+    )
+
+
+def drill_amendment_effective_date_unresolved() -> None:
+    _drive_temporal_authority_guard(
+        source_bytes=b"<akomaNtoso><act><body/></act></akomaNtoso>",
+        operative_formula="Tämä laki tulee voimaan 7 päivänä joulukuuta 2000.",
+        expected_code="TIME.AMENDMENT_EFFECTIVE_DATE_UNRESOLVED",
+        expected_exception=UnresolvedAmendmentCommencementAuthority,
+    )
+
+
+def drill_conflicting_effective_date_authority() -> None:
+    _drive_temporal_authority_guard(
+        source_bytes=(
+            b"<akomaNtoso><act><meta><identification><FRBRWork>"
+            b'<FRBRdate name="dateIssued" date="2000-11-30"/>'
+            b"</FRBRWork></identification><lifecycle>"
+            b'<dateEntryIntoForce date="2000-12-08"/>'
+            b"</lifecycle></meta><body/></act></akomaNtoso>"
+        ),
+        operative_formula="Tämä laki tulee voimaan 7 päivänä joulukuuta 2000.",
+        expected_code="TIME.CONFLICTING_EFFECTIVE_DATE_AUTHORITY",
+        expected_exception=ConflictingEffectiveDateAuthority,
+    )
+
+
 def test_recovered_op_acceptance_is_strict_only_at_apply_lane() -> None:
     """AM-01: strict rejects a ``Recovered`` op; quirks admits it; Parsed always admitted.
 
@@ -4222,6 +4355,27 @@ FIRE_DRILLS: Dict[str, Callable[[], None]] = {
     "EVID.REPLAY_AUTHORIZATION_PROOF_REQUIRED": drill_replay_authorization_proof_required_apply_lane,
     # AM-01: typed-acceptance gate rejects a Recovered op under a strict profile.
     "APPLY.RECOVERED_OP_REJECTED_IN_STRICT": drill_recovered_op_rejected_in_strict_apply_lane,
+    "APPLY.STRICT_REJECTED_CORRIGENDUM_PATCH": (
+        drill_strict_rejected_corrigendum_patch_full_replay
+    ),
+    "TIME.AMENDMENT_COMMENCEMENT_SCOPE_UNRESOLVED": (
+        drill_amendment_commencement_scope_unresolved
+    ),
+    "TIME.AMENDMENT_EFFECTIVE_DATE_UNRESOLVED": (
+        drill_amendment_effective_date_unresolved
+    ),
+    "TIME.COMPLEX_AMENDMENT_COMMENCEMENT_UNRESOLVED": (
+        drill_complex_amendment_commencement_unresolved
+    ),
+    "TIME.CONFLICTING_EFFECTIVE_DATE_AUTHORITY": (
+        drill_conflicting_effective_date_authority
+    ),
+    "TIME.ENTRY_INTO_FORCE_AUTHORITY_UNRESOLVED": (
+        drill_entry_into_force_authority_unresolved
+    ),
+    "TIME.ENTRY_INTO_FORCE_LEGACY_COMPATIBILITY_DEFERRED": (
+        drill_entry_into_force_legacy_compatibility_deferred
+    ),
     # Wave-2 apply-authority closure (blocking arms).
     "APPLY.GRANULARITY_ESCALATION_AT_OP": drill_granularity_escalation_at_op_apply_lane,
     "EVID.UNKNOWN_ATTESTATION_POLICY": drill_unknown_attestation_policy_at_op_apply_lane,
@@ -4523,15 +4677,6 @@ NO_FIRE_DRILL_YET: Dict[str, GuardLivenessDebtEntry] = {
         "(lawvm.finland.process_route_rejection) into its guarded state and asserts it reaches its "
         "consumer surface (PhaseResult finding ledger / verdict barrier code), then move it from "
         "NO_FIRE_DRILL_YET to FIRE_DRILLS",
-        last_reviewed="2026-06-20",
-    ),
-    "APPLY.STRICT_REJECTED_CORRIGENDUM_PATCH": GuardLivenessDebtEntry(
-        owner="lawvm.finland.process_acquisition",
-        reason="strict-mode barrier; needs fixture",
-        deletion_condition="a production fire-drill drives APPLY.STRICT_REJECTED_CORRIGENDUM_PATCH from its live emit "
-        "site (lawvm.finland.process_acquisition) into its guarded state and asserts it reaches "
-        "its consumer surface (PhaseResult finding ledger / verdict barrier code), then move it "
-        "from NO_FIRE_DRILL_YET to FIRE_DRILLS",
         last_reviewed="2026-06-20",
     ),
     "APPLY.STRICT_REJECTED_UNCOVERED_BODY": GuardLivenessDebtEntry(
@@ -5516,6 +5661,8 @@ def test_no_fire_drill_allowlist_within_monotone_ceiling() -> None:
 # drill whose only production touch is the verdict mapping is a SECONDARY /
 # verdict-mapping drill (see ``_VERDICT_SURFACE_PRIMARY_DRILLS``).
 _PRODUCTION_BUILDER_CALLS = (
+    "replay_xml(",
+    "ProcessTemporalAuthorityContext(",
     "execute_replay_plan",
     "apply_op",
     "apply_ops_executor._apply_ops_to_tree_typed",

@@ -35,7 +35,11 @@ from lawvm.finland.fi_dates import (
     FiDateForm,
     match_fi_date,
 )
-from lawvm.finland.johtolause.surface_model import SurfaceMetaClause
+from lawvm.finland.johtolause.surface_model import (
+    MetaClauseScope,
+    MetaClauseTemporalShape,
+    SurfaceMetaClause,
+)
 
 _MONTH_MAP = FI_MONTH_PARTITIVE_TO_NUMBER
 
@@ -275,6 +279,24 @@ def _extract_date_from_text(text: str) -> str:
     return match.value.isoformat()
 
 
+def _is_legacy_surface_meta_compatibility_input(
+    clause: SurfaceMetaClause,
+) -> bool:
+    """Identify the exact pre-analysis carrier accepted by the public helper.
+
+    Direct callers historically constructed ``SurfaceMetaClause(kind, text)``.
+    Preserve that narrow API lane, while any populated typed analysis remains
+    authoritative and may never fall back to a raw-text semantic re-scan.
+    """
+
+    return (
+        clause.witness is None
+        and clause.scope is MetaClauseScope.UNRESOLVED
+        and clause.temporal_shape is MetaClauseTemporalShape.UNRESOLVED
+        and not clause.effective_date
+    )
+
+
 # ---------------------------------------------------------------------------
 # Expiry date extraction — "on voimassa ... DD päivään MM YYYY"
 # ---------------------------------------------------------------------------
@@ -379,6 +401,66 @@ def activation_rules_from_meta_clauses_with_findings(
             continue
         text = clause.text
 
+        if clause.scope in {
+            MetaClauseScope.TARGET_PROVISION,
+            MetaClauseScope.TARGET_INSTRUMENT,
+        }:
+            findings.append(
+                _activation_rule_input_skipped(
+                    lane="meta_clause",
+                    input_kind=clause.kind.value,
+                    detail={
+                        "reason_code": (
+                            "target_state_commencement_not_amendment_effect"
+                        ),
+                        "scope": clause.scope.value,
+                        "temporal_shape": clause.temporal_shape.value,
+                        "text": text,
+                    },
+                )
+            )
+            continue
+
+        legacy_compatibility = _is_legacy_surface_meta_compatibility_input(
+            clause
+        )
+        if not legacy_compatibility:
+            if (
+                clause.scope is not MetaClauseScope.LAW_WIDE
+                or clause.temporal_shape
+                in {
+                    MetaClauseTemporalShape.COMPLEX_OR_PHASED,
+                    MetaClauseTemporalShape.UNRESOLVED,
+                }
+            ):
+                findings.append(
+                    _activation_rule_input_skipped(
+                        lane="meta_clause",
+                        input_kind=clause.kind.value,
+                        detail={
+                            "reason_code": (
+                                "typed_commencement_not_execution_authorized"
+                            ),
+                            "scope": clause.scope.value,
+                            "temporal_shape": clause.temporal_shape.value,
+                            "text": text,
+                        },
+                    )
+                )
+                continue
+            if (
+                clause.temporal_shape
+                is MetaClauseTemporalShape.SIMPLE_FIXED_DATE
+            ):
+                rules.append(
+                    ActivationRule(
+                        kind="fixed_date",
+                        effective_date=clause.effective_date,
+                        raw_text=text,
+                    )
+                )
+                continue
+
         # lawvm-regex: owning_parser contingent-class discriminator over COMMENCEMENT-classified SurfaceMetaClause text; mints only the rule kind
         if _DECREE_SET_PATTERN.search(text):
             rules.append(ActivationRule(
@@ -397,7 +479,10 @@ def activation_rules_from_meta_clauses_with_findings(
             ))
             continue
 
-        date_str = _extract_date_from_text(text)
+        # Only the exact legacy compatibility carrier reaches this date scan.
+        # Canonical typed clauses either used their parser-owned date above or
+        # were rejected with a receipt; no downstream representation reach-back.
+        date_str = _extract_date_from_text(text) if legacy_compatibility else ""
         if date_str:
             rules.append(ActivationRule(
                 kind="fixed_date",

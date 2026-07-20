@@ -10,9 +10,22 @@ Covers:
 
 from __future__ import annotations
 
+import pytest
+
 from lawvm.core.semantic_types import MetaClauseKind
-from lawvm.finland.johtolause.meta_parse import extract_meta_surface_clauses
-from lawvm.finland.johtolause.surface_model import SurfaceMetaClause
+from lawvm.finland.johtolause.meta_parse import (
+    CommencementCue,
+    TargetProvisionFrame,
+    extract_meta_surface_clauses,
+    extract_target_framed_meta_surface_clauses,
+    recognize_commencement_cue,
+    recognize_target_provision_frame,
+)
+from lawvm.finland.johtolause.surface_model import (
+    MetaClauseScope,
+    MetaClauseTemporalShape,
+    SurfaceMetaClause,
+)
 from lawvm.finland.johtolause.api import parse_clause, ClauseParseResult
 
 
@@ -29,6 +42,299 @@ def test_extract_commencement_clause():
     assert len(commencement) == 1
     assert "voimaan" in commencement[0].text.lower()
     assert isinstance(commencement[0], SurfaceMetaClause)
+    assert commencement[0].scope is MetaClauseScope.LAW_WIDE
+    assert commencement[0].temporal_shape is MetaClauseTemporalShape.SIMPLE_FIXED_DATE
+
+
+def test_provision_commencement_scope_remains_unresolved():
+    clauses = extract_meta_surface_clauses(
+        "Lain 5 § tulee voimaan 1 päivänä tammikuuta 2025."
+    )
+    assert len(clauses) == 1
+    assert clauses[0].kind is MetaClauseKind.COMMENCEMENT
+    assert clauses[0].scope is MetaClauseScope.UNRESOLVED
+    assert clauses[0].temporal_shape is MetaClauseTemporalShape.UNRESOLVED
+
+
+def test_amended_commencement_provision_is_typed_as_target_provision() -> None:
+    clauses = extract_meta_surface_clauses(
+        "muutetaan lain voimaantulosäännös näin kuuluvaksi:"
+        "Tämä laki tulee voimaan 1 päivänä marraskuuta 1984."
+    )
+    assert len(clauses) == 1
+    clause = clauses[0]
+    assert clause.scope is MetaClauseScope.TARGET_PROVISION
+    assert clause.temporal_shape is MetaClauseTemporalShape.SIMPLE_FIXED_DATE
+    assert clause.witness is not None
+    assert clause.witness.rule_id == "meta_parse:commencement_target_provision"
+
+
+def test_amended_commencement_provision_seuraavasti_is_target_provision() -> None:
+    clauses = extract_meta_surface_clauses(
+        "muutetaan asetuksen voimaantulosäännös, sellaisena kuin se on "
+        "asetuksessa 533/2005, seuraavasti:"
+        "Tämä asetus tulee voimaan 1 päivänä lokakuuta 2003."
+    )
+    assert len(clauses) == 1
+    clause = clauses[0]
+    assert clause.scope is MetaClauseScope.TARGET_PROVISION
+    assert clause.temporal_shape is MetaClauseTemporalShape.SIMPLE_FIXED_DATE
+    assert clause.witness is not None
+    assert clause.witness.rule_id == "meta_parse:commencement_target_provision"
+
+
+def test_target_commencement_frame_survives_numbered_sentence_split() -> None:
+    clauses = extract_target_framed_meta_surface_clauses(
+        preamble_text=(
+            "muutetaan asetuksen voimaantulosäännöksen 1 momentti seuraavasti:"
+        ),
+        payload_text="1. Tämä asetus tulee voimaan 1 päivänä elokuuta 1997.",
+    )
+    commencement = tuple(
+        clause
+        for clause in clauses
+        if clause.kind is MetaClauseKind.COMMENCEMENT
+    )
+    assert len(commencement) == 1
+    assert commencement[0].scope is MetaClauseScope.TARGET_PROVISION
+    assert commencement[0].witness is not None
+    assert (
+        commencement[0].witness.rule_id
+        == "meta_parse:commencement_target_provision"
+    )
+
+
+def test_target_commencement_frame_owns_section_specific_payload() -> None:
+    clauses = extract_target_framed_meta_surface_clauses(
+        preamble_text=(
+            "muutetaan asetuksen voimaantulosäännöksen 2 momentti seuraavasti:"
+        ),
+        payload_text=(
+            "2. Auton kääntyvyyttä koskeva 41 c § tulee voimaan "
+            "4 päivänä huhtikuuta 2002."
+        ),
+    )
+    commencement = tuple(
+        clause
+        for clause in clauses
+        if clause.kind is MetaClauseKind.COMMENCEMENT
+    )
+    assert len(commencement) == 1
+    assert commencement[0].scope is MetaClauseScope.TARGET_PROVISION
+    assert commencement[0].witness is not None
+    assert (
+        commencement[0].witness.rule_id
+        == "meta_parse:commencement_target_provision"
+    )
+
+
+def test_generic_amendment_payload_frame_owns_law_wide_looking_replacement() -> None:
+    clauses = extract_target_framed_meta_surface_clauses(
+        preamble_text="muutetaan lain 2 § seuraavasti:",
+        payload_text="Tämä laki tulee voimaan 1 päivänä huhtikuuta 2020.",
+    )
+    assert len(clauses) == 1
+    assert clauses[0].scope is MetaClauseScope.TARGET_PROVISION
+    assert clauses[0].witness is not None
+    assert clauses[0].witness.rule_id == (
+        "meta_parse:commencement_target_provision"
+    )
+
+
+def test_ministry_perfect_tense_payload_frame_owns_target_effect() -> None:
+    clauses = extract_target_framed_meta_surface_clauses(
+        preamble_text=(
+            "Kauppa- ja teollisuusministeriö on muuttanut päätöksen liitettä "
+            "seuraavasti:"
+        ),
+        payload_text=(
+            "(a): ellei enimmäismäärää ole asetettu, tulee voimaan "
+            "enimmäismäärä."
+        ),
+    )
+    assert len(clauses) == 1
+    assert clauses[0].scope is MetaClauseScope.TARGET_PROVISION
+
+
+def test_hyphenated_multiline_commencement_target_frame_is_owned() -> None:
+    preamble = (
+        "muutetaan lain voimaantulo-säännös,\n"
+        "sellaisena kuin se on laissa 1158/2020, seuraavasti:"
+    )
+    frame = recognize_target_provision_frame(preamble)
+    assert isinstance(frame, TargetProvisionFrame)
+    assert preamble[frame.char_start : frame.char_end].endswith(":")
+    clauses = extract_target_framed_meta_surface_clauses(
+        preamble_text=preamble,
+        payload_text="Tämä laki tulee voimaan 1 päivänä heinäkuuta 2018.",
+    )
+    assert len(clauses) == 1
+    assert clauses[0].scope is MetaClauseScope.TARGET_PROVISION
+
+
+def test_completed_replacement_frame_does_not_capture_later_own_commencement() -> None:
+    clauses = extract_meta_surface_clauses(
+        "muutetaan lain 2 § seuraavasti: Korvataan sana. "
+        "Tämä laki tulee voimaan 1 päivänä tammikuuta 2025."
+    )
+    commencement = tuple(
+        clause
+        for clause in clauses
+        if clause.kind is MetaClauseKind.COMMENCEMENT
+    )
+    assert len(commencement) == 1
+    assert commencement[0].scope is MetaClauseScope.LAW_WIDE
+
+
+def test_embedded_law_wide_commencement_without_xml_whitespace_is_owned() -> None:
+    clauses = extract_meta_surface_clauses(
+        "muutetaan liitettä siten kuin oheisena on esitetty."
+        "Tämä päätös tulee voimaan 1 päivänä tammikuuta 1996."
+        "Ennen tämän päätöksen voimaantuloa voidaan ryhtyä toimiin."
+    )
+    commencement = tuple(
+        clause
+        for clause in clauses
+        if clause.kind is MetaClauseKind.COMMENCEMENT
+    )
+    assert len(commencement) == 1
+    assert commencement[0].scope is MetaClauseScope.LAW_WIDE
+    assert (
+        commencement[0].temporal_shape
+        is MetaClauseTemporalShape.SIMPLE_FIXED_DATE
+    )
+
+
+def test_following_structural_colon_does_not_make_commencement_target_scoped() -> None:
+    clauses = extract_meta_surface_clauses(
+        "lisätään liitteeseen uusi kohta seuraavasti:"
+        "Tämä asetus tulee voimaan 17 päivänä marraskuuta 2010"
+    )
+    assert len(clauses) == 1
+    assert clauses[0].scope is MetaClauseScope.LAW_WIDE
+    assert clauses[0].temporal_shape is MetaClauseTemporalShape.SIMPLE_FIXED_DATE
+
+
+def test_named_new_instrument_commencement_is_target_state() -> None:
+    clauses = extract_meta_surface_clauses(
+        "Uusi perintökaari tulee voimaan 1 päivänä tammikuuta 1966."
+    )
+    assert len(clauses) == 1
+    assert clauses[0].scope is MetaClauseScope.TARGET_INSTRUMENT
+    assert clauses[0].temporal_shape is MetaClauseTemporalShape.SIMPLE_FIXED_DATE
+    assert clauses[0].effective_date == "1966-01-01"
+    assert clauses[0].witness is not None
+    assert clauses[0].witness.rule_id == "meta_parse:commencement_target_instrument"
+
+
+@pytest.mark.parametrize("subject", ["Uusi menettely", "Uusi vaatimus"])
+def test_named_new_ordinary_subject_is_not_target_instrument(
+    subject: str,
+) -> None:
+    clauses = extract_meta_surface_clauses(
+        f"{subject} tulee voimaan 1 päivänä tammikuuta 1966."
+    )
+
+    assert len(clauses) == 1
+    assert clauses[0].scope is MetaClauseScope.UNRESOLVED
+    assert clauses[0].temporal_shape is MetaClauseTemporalShape.UNRESOLVED
+
+
+def test_explicitly_cited_instrument_commencement_is_target_state() -> None:
+    text = "Isyyslaki (700/75) tulee voimaan 1 päivänä lokakuuta 1976."
+
+    cue = recognize_commencement_cue(text)
+    clauses = extract_meta_surface_clauses(text)
+
+    assert isinstance(cue, CommencementCue)
+    assert text[cue.char_start : cue.char_end] == (
+        "Isyyslaki (700/75) tulee voimaan"
+    )
+    assert cue.scope is MetaClauseScope.TARGET_INSTRUMENT
+    assert len(clauses) == 1
+    assert clauses[0].scope is MetaClauseScope.TARGET_INSTRUMENT
+    assert clauses[0].temporal_shape is MetaClauseTemporalShape.SIMPLE_FIXED_DATE
+    assert clauses[0].effective_date == "1976-10-01"
+    assert clauses[0].witness is not None
+    assert clauses[0].witness.rule_id == (
+        "meta_parse:commencement_target_instrument"
+    )
+
+
+def test_descriptive_cited_instrument_title_is_target_state() -> None:
+    clauses = extract_meta_surface_clauses(
+        "Tammikuun 28 päivänä 1972 annettu kansanterveyslaki (66/72) "
+        "tulee voimaan 1 päivänä huhtikuuta 1972."
+    )
+    assert len(clauses) == 1
+    assert clauses[0].scope is MetaClauseScope.TARGET_INSTRUMENT
+    assert clauses[0].temporal_shape is MetaClauseTemporalShape.SIMPLE_FIXED_DATE
+
+
+def test_conditional_cited_instrument_commencement_remains_unresolved() -> None:
+    clauses = extract_meta_surface_clauses(
+        "Jos Isyyslaki (700/75) tulee voimaan 1 päivänä lokakuuta 1976, "
+        "tätä lakia ei sovelleta."
+    )
+    assert len(clauses) == 1
+    assert clauses[0].scope is MetaClauseScope.UNRESOLVED
+    assert clauses[0].temporal_shape is MetaClauseTemporalShape.UNRESOLVED
+
+
+def test_flat_wrapper_repeal_then_own_commencement_is_law_wide() -> None:
+    clauses = extract_meta_surface_clauses(
+        "Täten kumotaan ottolapsista 5 päivänä kesäkuuta 1925 annetun lain "
+        "(208/25) 6 § Tämä laki tulee voimaan 1 päivänä joulukuuta 1969."
+    )
+    assert len(clauses) == 1
+    assert clauses[0].scope is MetaClauseScope.LAW_WIDE
+    assert clauses[0].temporal_shape is MetaClauseTemporalShape.SIMPLE_FIXED_DATE
+    assert clauses[0].effective_date == "1969-12-01"
+
+
+def test_locative_section_reference_does_not_open_law_wide_clause() -> None:
+    clauses = extract_meta_surface_clauses(
+        "Lain 6 §:ssä tarkoitettu tämä laki tulee voimaan myöhemmin."
+    )
+    assert len(clauses) == 1
+    assert clauses[0].scope is MetaClauseScope.UNRESOLVED
+    assert clauses[0].temporal_shape is MetaClauseTemporalShape.UNRESOLVED
+
+
+def test_subordinate_reference_to_commencement_is_not_law_wide_authority() -> None:
+    clauses = extract_meta_surface_clauses(
+        "Jos asian käsittely on kesken silloin kun tämä asetus tulee voimaan, "
+        "asian käsittelyä jatkaa uusi hallintoelin."
+    )
+    assert len(clauses) == 1
+    assert clauses[0].scope is MetaClauseScope.UNRESOLVED
+
+
+def test_phased_law_wide_commencement_is_not_a_simple_fixed_date():
+    clauses = extract_meta_surface_clauses(
+        "Tämä laki tulee voimaan 5 §:n osalta 1 päivänä tammikuuta 2025 "
+        "ja muilta osin 1 päivänä maaliskuuta 2025."
+    )
+    assert len(clauses) == 1
+    assert clauses[0].scope is MetaClauseScope.LAW_WIDE
+    assert clauses[0].temporal_shape is MetaClauseTemporalShape.COMPLEX_OR_PHASED
+
+
+def test_parse_clause_preserves_meta_scope_and_temporal_shape() -> None:
+    result = parse_clause(
+        "Tämä laki tulee voimaan 1 päivänä tammikuuta 2025."
+    )
+    assert len(result.meta_clauses) == 1
+    assert result.meta_clauses[0].scope is MetaClauseScope.LAW_WIDE
+    assert (
+        result.meta_clauses[0].temporal_shape
+        is MetaClauseTemporalShape.SIMPLE_FIXED_DATE
+    )
+    assert result.meta_clauses[0].witness is not None
+    assert result.enriched_surface_clause is not None
+    assert result.meta_clauses == tuple(
+        result.enriched_surface_clause.meta_clauses
+    )
 
 
 def test_extract_expiry_clause():

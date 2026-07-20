@@ -30,6 +30,17 @@ from lawvm.finland.body_pairing import (
     _part_label_from_cross_heading,
     build_observed_body_inventory,
 )
+from lawvm.finland.effective_date_authority import (
+    FI_TYPED_ENTRY_INTO_FORCE_STEP,
+    FI_TYPED_ENTRY_INTO_FORCE_UNRESOLVED_STEP,
+    EffectiveDateAuthoritySourceBindingError,
+    FixedEntryIntoForceAuthority,
+    FixedEntryIntoForceQualification,
+    FixedEntryIntoForceQualificationStatus,
+    qualify_fixed_entry_into_force_authority,
+    validate_legacy_compatibility_temporal_result,
+)
+from lawvm.finland.corrigendum import AmendmentSourceCorrectionEvidence
 from lawvm.finland.helpers import (
     _normalize_source_part_num,
     _normalize_source_section_num,
@@ -216,6 +227,14 @@ class SourceMetadataSurface:
     effective_date: dt.date | None
     effective_date_step: str
     expiry_date: dt.date | None
+    effective_date_qualification: FixedEntryIntoForceQualification | None = None
+
+    def __post_init__(self) -> None:
+        _validate_effective_date_qualification(
+            self.effective_date,
+            self.effective_date_step,
+            self.effective_date_qualification,
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -226,6 +245,82 @@ class SourceMetadataSeed:
     source_title: str
     effective_date: dt.date | None
     effective_date_step: str
+    effective_date_qualification: FixedEntryIntoForceQualification | None = None
+    source_correction_evidence: AmendmentSourceCorrectionEvidence | None = None
+    rejected_source_correction_evidence: AmendmentSourceCorrectionEvidence | None = None
+
+    def __post_init__(self) -> None:
+        _validate_effective_date_qualification(
+            self.effective_date,
+            self.effective_date_step,
+            self.effective_date_qualification,
+        )
+        if (
+            self.source_correction_evidence is not None
+            and type(self.source_correction_evidence)
+            is not AmendmentSourceCorrectionEvidence
+        ):
+            raise TypeError("metadata seed correction evidence must be exact carrier")
+        if (
+            self.rejected_source_correction_evidence is not None
+            and type(self.rejected_source_correction_evidence)
+            is not AmendmentSourceCorrectionEvidence
+        ):
+            raise TypeError(
+                "metadata seed rejected correction evidence must be exact carrier"
+            )
+        if (
+            self.source_correction_evidence is not None
+            and self.rejected_source_correction_evidence is not None
+        ):
+            raise ValueError("a source correction cannot be both applied and rejected")
+
+
+def _validate_effective_date_qualification(
+    effective_date: dt.date | None,
+    effective_step: str,
+    qualification: FixedEntryIntoForceQualification | None,
+) -> None:
+    if qualification is None:
+        if effective_step in {
+            FI_TYPED_ENTRY_INTO_FORCE_STEP,
+            FI_TYPED_ENTRY_INTO_FORCE_UNRESOLVED_STEP,
+        }:
+            raise ValueError("typed effective-date step requires its qualification carrier")
+        return
+    if type(qualification) is not FixedEntryIntoForceQualification:
+        raise TypeError("effective-date qualification must be exact carrier type")
+    status = qualification.qualification_status
+    if status is FixedEntryIntoForceQualificationStatus.QUALIFIED:
+        authority = qualification.authority
+        if authority is None:
+            raise ValueError("qualified effective-date result lost its authority")
+        if effective_step != FI_TYPED_ENTRY_INTO_FORCE_STEP:
+            raise ValueError("qualified effective-date result requires typed step")
+        if effective_date != authority.effective_date:
+            raise ValueError("qualified effective-date result disagrees with date")
+    elif status is FixedEntryIntoForceQualificationStatus.UNRESOLVED:
+        if effective_step != FI_TYPED_ENTRY_INTO_FORCE_UNRESOLVED_STEP:
+            raise ValueError("unresolved effective-date result requires unresolved step")
+        if effective_date is not None:
+            raise ValueError("unresolved effective-date result cannot carry a date")
+    elif status is FixedEntryIntoForceQualificationStatus.DEFERRED_TO_METADATA:
+        if effective_step != "metadata" or effective_date is None:
+            raise ValueError("metadata-deferred qualification requires metadata date")
+    elif (
+        status
+        is FixedEntryIntoForceQualificationStatus.DEFERRED_TO_LEGACY_COMPATIBILITY
+    ):
+        validate_legacy_compatibility_temporal_result(
+            qualification,
+            effective_date=effective_date,
+            effective_step=effective_step,
+        )
+    elif effective_step in {
+        FI_TYPED_ENTRY_INTO_FORCE_STEP,
+        FI_TYPED_ENTRY_INTO_FORCE_UNRESOLVED_STEP,
+    }:
+        raise ValueError("absent qualification cannot carry a typed step")
 
 
 @dataclass(frozen=True, slots=True)
@@ -1356,6 +1451,17 @@ class AmendmentSourceModel:
         surface = self.metadata_surface()
         return surface.effective_date, surface.effective_date_step
 
+    def effective_date_authority(self) -> FixedEntryIntoForceAuthority | None:
+        """Return the parser-owned source authority for a qualified fixed date."""
+
+        qualification = self.metadata_surface().effective_date_qualification
+        return qualification.authority if qualification is not None else None
+
+    def effective_date_qualification(self) -> FixedEntryIntoForceQualification | None:
+        """Return the total typed qualification account for source commencement."""
+
+        return self.metadata_surface().effective_date_qualification
+
     def expiry_date(self) -> dt.date | None:
         """Return the source amendment expiry date through the source-model adapter."""
         return self.metadata_surface().expiry_date
@@ -1369,29 +1475,92 @@ class AmendmentSourceModel:
     def metadata_surface(self) -> SourceMetadataSurface:
         """Return cached source metadata facts used by compile and temporal phases."""
         if self._metadata_surface_cache is None:
+            from lawvm.finland.frontend_compile import _tree_title
             from lawvm.finland.metadata import (
+                _amendment_effective_date_with_step,
                 _amendment_expiry_date,
+                _statute_issue_date,
             )
 
             seed = self.metadata_seed
             if seed is None:
-                from lawvm.finland.frontend_compile import _tree_title
-                from lawvm.finland.metadata import (
-                    _amendment_effective_date_with_step,
-                    _statute_issue_date,
-                )
-
                 source_issue_date = _statute_issue_date(self.muutos_tree)
-                effective_date, effective_step = _amendment_effective_date_with_step(
+                effective_date_qualification = qualify_fixed_entry_into_force_authority(
                     self.muutos_tree,
-                    precomputed_issue_date=source_issue_date,
+                    source_ref=self.source_ref,
+                    source_bytes=self.source_bytes,
                 )
+                if (
+                    effective_date_qualification.qualification_status
+                    is FixedEntryIntoForceQualificationStatus.QUALIFIED
+                ):
+                    effective_date_authority = effective_date_qualification.authority
+                    if effective_date_authority is None:
+                        raise ValueError("qualified effective-date result lost authority")
+                    effective_date = effective_date_authority.effective_date
+                    effective_step = FI_TYPED_ENTRY_INTO_FORCE_STEP
+                elif (
+                    effective_date_qualification.qualification_status
+                    is FixedEntryIntoForceQualificationStatus.UNRESOLVED
+                ):
+                    effective_date = None
+                    effective_step = FI_TYPED_ENTRY_INTO_FORCE_UNRESOLVED_STEP
+                else:
+                    effective_date, effective_step = _amendment_effective_date_with_step(
+                        self.muutos_tree,
+                        precomputed_issue_date=source_issue_date,
+                    )
                 source_title = _tree_title(self.muutos_tree)
             else:
-                effective_date = seed.effective_date
-                effective_step = seed.effective_date_step
-                source_issue_date = seed.source_issue_date
-                source_title = seed.source_title
+                actual_issue_date = _statute_issue_date(self.muutos_tree)
+                actual_title = _tree_title(self.muutos_tree)
+                rederived = qualify_fixed_entry_into_force_authority(
+                    self.muutos_tree,
+                    source_ref=self.source_ref,
+                    source_bytes=self.source_bytes,
+                )
+                effective_date_qualification = seed.effective_date_qualification
+                if effective_date_qualification is not None:
+                    if rederived != effective_date_qualification:
+                        raise EffectiveDateAuthoritySourceBindingError(
+                            "typed effective-date qualification disagrees with acquired source"
+                        )
+                elif (
+                    rederived.qualification_status
+                    is not FixedEntryIntoForceQualificationStatus.ABSENT
+                ):
+                    raise EffectiveDateAuthoritySourceBindingError(
+                        "source-present entry-into-force qualification is missing from seed"
+                    )
+                if rederived.qualification_status is FixedEntryIntoForceQualificationStatus.QUALIFIED:
+                    authority = rederived.authority
+                    if authority is None:
+                        raise ValueError("qualified effective-date result lost authority")
+                    actual_effective_date = authority.effective_date
+                    actual_effective_step = FI_TYPED_ENTRY_INTO_FORCE_STEP
+                elif rederived.qualification_status is FixedEntryIntoForceQualificationStatus.UNRESOLVED:
+                    actual_effective_date = None
+                    actual_effective_step = FI_TYPED_ENTRY_INTO_FORCE_UNRESOLVED_STEP
+                else:
+                    actual_effective_date, actual_effective_step = (
+                        _amendment_effective_date_with_step(
+                            self.muutos_tree,
+                            precomputed_issue_date=actual_issue_date,
+                        )
+                    )
+                if (
+                    seed.source_issue_date != actual_issue_date
+                    or seed.source_title != actual_title
+                    or seed.effective_date != actual_effective_date
+                    or seed.effective_date_step != actual_effective_step
+                ):
+                    raise EffectiveDateAuthoritySourceBindingError(
+                        "seeded source metadata disagrees with acquired XML facts"
+                    )
+                effective_date = actual_effective_date
+                effective_step = actual_effective_step
+                source_issue_date = actual_issue_date
+                source_title = actual_title
             self._metadata_surface_cache = SourceMetadataSurface(
                 source_issue_date=source_issue_date,
                 source_title=source_title,
@@ -1401,6 +1570,7 @@ class AmendmentSourceModel:
                     self.muutos_tree,
                     raw_text=self.source_text(),
                 ),
+                effective_date_qualification=effective_date_qualification,
             )
         return self._metadata_surface_cache
 

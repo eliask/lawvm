@@ -22,6 +22,7 @@ PROCESS_AMENDMENT_PIPELINE: tuple[str, ...] = (
     "fi.process.runtime",
     "fi.process.acquisition",
     "fi.process.precompile_selection",
+    "fi.process.parse_operative_formula",
     "fi.process.frontend_normalization",
     "fi.process.structural_prepare",
     "fi.process.temporal_authority",

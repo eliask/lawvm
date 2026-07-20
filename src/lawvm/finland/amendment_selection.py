@@ -18,6 +18,10 @@ from lawvm.core.filter_result import FilterResult, RejectedItem
 from lawvm.core.stage_result import PartitionResult
 from lawvm.corpus_store import CorpusStore
 from lawvm.finland.consolidated_artifacts import ConsolidatedArtifactSelector
+from lawvm.finland.corrigendum import (
+    AmendmentSourceCorrectionEvidence,
+    apply_amendment_source_corrections,
+)
 from lawvm.finland.corpus import (
     _get_corpus_store,
     _oracle_mode_sort_key,
@@ -28,6 +32,15 @@ from lawvm.finland.metadata import (
     _amendment_effective_date_with_step,
     _statute_id_sort_key,
     _statute_issue_date,
+)
+from lawvm.finland.effective_date_authority import (
+    FI_TYPED_ENTRY_INTO_FORCE_STEP,
+    FI_TYPED_ENTRY_INTO_FORCE_UNRESOLVED_STEP,
+    FixedEntryIntoForceQualification,
+    FixedEntryIntoForceQualificationStatus,
+    project_fixed_entry_into_force_qualification,
+    qualify_fixed_entry_into_force_authority,
+    validate_legacy_compatibility_temporal_result,
 )
 
 
@@ -52,9 +65,79 @@ class AmendmentSelectionCandidate:
     issue_date: dt.date | None
     title: str
     edge_kind: str = "oracle_amendedBy"
+    effective_date_qualification: FixedEntryIntoForceQualification | None = None
+    source_correction_evidence: AmendmentSourceCorrectionEvidence | None = None
+    rejected_source_correction_evidence: AmendmentSourceCorrectionEvidence | None = None
+
+    def __post_init__(self) -> None:
+        qualification = self.effective_date_qualification
+        if (
+            self.source_correction_evidence is not None
+            and type(self.source_correction_evidence)
+            is not AmendmentSourceCorrectionEvidence
+        ):
+            raise TypeError(
+                "selection source-correction evidence must be the exact carrier"
+            )
+        if (
+            self.rejected_source_correction_evidence is not None
+            and type(self.rejected_source_correction_evidence)
+            is not AmendmentSourceCorrectionEvidence
+        ):
+            raise TypeError(
+                "selection rejected correction evidence must be the exact carrier"
+            )
+        if (
+            self.source_correction_evidence is not None
+            and self.rejected_source_correction_evidence is not None
+        ):
+            raise ValueError("a source correction cannot be both applied and rejected")
+        if qualification is None:
+            if self.effective_date_step in {
+                FI_TYPED_ENTRY_INTO_FORCE_STEP,
+                FI_TYPED_ENTRY_INTO_FORCE_UNRESOLVED_STEP,
+            }:
+                raise ValueError("typed selection step requires qualification carrier")
+            return
+        if type(qualification) is not FixedEntryIntoForceQualification:
+            raise TypeError("selection qualification must be exact carrier type")
+        if qualification.qualification_status is FixedEntryIntoForceQualificationStatus.QUALIFIED:
+            authority = qualification.authority
+            if authority is None or authority.source_ref != self.amendment_id:
+                raise ValueError("selection authority source disagrees with amendment id")
+            if self.effective_date_step != FI_TYPED_ENTRY_INTO_FORCE_STEP:
+                raise ValueError("qualified selection requires typed effective-date step")
+            if authority.effective_date != self.effective_date:
+                raise ValueError("selection authority date disagrees with ordering date")
+        elif qualification.qualification_status is FixedEntryIntoForceQualificationStatus.UNRESOLVED:
+            if (
+                self.effective_date is not None
+                or self.effective_date_step != FI_TYPED_ENTRY_INTO_FORCE_UNRESOLVED_STEP
+            ):
+                raise ValueError("unresolved selection cannot carry ordering authority")
+        elif qualification.qualification_status is FixedEntryIntoForceQualificationStatus.DEFERRED_TO_METADATA:
+            if self.effective_date is None or self.effective_date_step != "metadata":
+                raise ValueError("metadata-deferred selection requires metadata date")
+        elif (
+            qualification.qualification_status
+            is FixedEntryIntoForceQualificationStatus.DEFERRED_TO_LEGACY_COMPATIBILITY
+        ):
+            validate_legacy_compatibility_temporal_result(
+                qualification,
+                effective_date=self.effective_date,
+                effective_step=self.effective_date_step,
+            )
 
     @property
     def ordering_date(self) -> dt.date:
+        qualification = self.effective_date_qualification
+        if (
+            qualification is not None
+            and qualification.qualification_status is FixedEntryIntoForceQualificationStatus.UNRESOLVED
+        ):
+            raise ValueError(
+                "unresolved entry-into-force qualification has no ordering authority"
+            )
         return amendment_ordering_date(self.effective_date, self.issue_date)
 
 
@@ -77,6 +160,36 @@ class AmendmentSourcePathology:
     amendment_id: str
     blocking: bool = False
     strict_disposition: str = "record"
+    source_snippet: str = ""
+    source_correction_evidence: AmendmentSourceCorrectionEvidence | None = None
+    rejected_source_correction_evidence: AmendmentSourceCorrectionEvidence | None = None
+
+    def __post_init__(self) -> None:
+        if type(self.source_snippet) is not str:
+            raise TypeError("amendment source pathology snippet must be exactly str")
+        if len(self.source_snippet) > 400:
+            raise ValueError("amendment source pathology snippet must be bounded")
+        if (
+            self.source_correction_evidence is not None
+            and type(self.source_correction_evidence)
+            is not AmendmentSourceCorrectionEvidence
+        ):
+            raise TypeError(
+                "source pathology correction evidence must be the exact carrier"
+            )
+        if (
+            self.rejected_source_correction_evidence is not None
+            and type(self.rejected_source_correction_evidence)
+            is not AmendmentSourceCorrectionEvidence
+        ):
+            raise TypeError(
+                "source pathology rejected correction evidence must be exact"
+            )
+        if (
+            self.source_correction_evidence is not None
+            and self.rejected_source_correction_evidence is not None
+        ):
+            raise ValueError("a source correction cannot be both applied and rejected")
 
 
 @dataclass(frozen=True, slots=True)
@@ -125,6 +238,7 @@ def select_applicable_amendments(
     *,
     corpus: CorpusStore | None = None,
     selector: ConsolidatedArtifactSelector | None = None,
+    apply_source_corrections: bool = True,
 ) -> ApplicableAmendmentSelection:
     """Select amendment acts applicable to one replay mode.
 
@@ -138,7 +252,11 @@ def select_applicable_amendments(
         parent_id,
         selector=selector or ConsolidatedArtifactSelector.latest_cached_editorial(),
     )
-    candidates, residuals = _read_amendment_candidates(parent_id, corpus)
+    candidates, residuals = _read_amendment_candidates(
+        parent_id,
+        corpus,
+        apply_source_corrections=apply_source_corrections,
+    )
     partition, cutoff_date, selection_basis_by_amendment = _filter_candidates(
         parent_id=parent_id,
         mode=mode,
@@ -184,6 +302,7 @@ def resolve_applicable_amendment_records(
     selector: ConsolidatedArtifactSelector | None = None,
     *,
     residuals_out: list[AmendmentSourcePathology] | None = None,
+    apply_source_corrections: bool = True,
 ) -> tuple[list[dict[str, object]], dt.date | None, str | None]:
     """Backward-shaped tuple adapter for replay-plan callers.
 
@@ -200,16 +319,39 @@ def resolve_applicable_amendment_records(
         mode,
         corpus=corpus,
         selector=selector,
+        apply_source_corrections=apply_source_corrections,
     )
     if residuals_out is not None:
         residuals_out.extend(selection.residuals)
+        residuals_out.extend(
+            AmendmentSourcePathology(
+                rule_id=rejected.reason_code,
+                family="temporal_selection",
+                phase="selection",
+                reason=rejected.reason,
+                amendment_id=rejected.item.amendment_id,
+                blocking=rejected.blocking,
+                strict_disposition="record",
+                source_correction_evidence=(
+                    rejected.item.source_correction_evidence
+                ),
+                rejected_source_correction_evidence=(
+                    rejected.item.rejected_source_correction_evidence
+                ),
+            )
+            for rejected in selection.out_of_scope
+        )
     return list(selection.records), selection.cutoff_date, selection.oracle_version_amendment_id
 
 
 def _read_amendment_candidates(
     parent_id: str,
     corpus: CorpusStore,
+    *,
+    apply_source_corrections: bool = True,
 ) -> tuple[tuple[AmendmentSelectionCandidate, ...], tuple[AmendmentSourcePathology, ...]]:
+    from lawvm.finland.frontend_compile import _tree_title
+
     candidates: list[AmendmentSelectionCandidate] = []
     residuals: list[AmendmentSourcePathology] = []
     edge_kind_by_amendment = {
@@ -235,14 +377,86 @@ def _read_amendment_candidates(
                 )
             )
             continue
-        amendment_tree = etree.fromstring(xml_bytes)
-        title_el = amendment_tree.find(".//{*}docTitle")
-        title = " ".join("".join(str(text) for text in title_el.itertext()).split()) if title_el is not None else ""
-        issue_date = _statute_issue_date(amendment_tree)
-        effective_date, effective_date_step = _amendment_effective_date_with_step(
-            amendment_tree,
-            precomputed_issue_date=issue_date,
+        correction = apply_amendment_source_corrections(
+            xml_bytes,
+            amendment_id,
         )
+        source_correction_evidence = None
+        rejected_source_correction_evidence = None
+        if apply_source_corrections:
+            xml_bytes = correction.source_bytes
+            source_correction_evidence = correction.evidence
+        else:
+            rejected_source_correction_evidence = correction.evidence
+        amendment_tree = etree.fromstring(xml_bytes)
+        title = _tree_title(amendment_tree)
+        issue_date = _statute_issue_date(amendment_tree)
+        effective_date_qualification = qualify_fixed_entry_into_force_authority(
+            amendment_tree,
+            source_ref=amendment_id,
+            source_bytes=xml_bytes,
+        )
+        if (
+            effective_date_qualification.qualification_status
+            is FixedEntryIntoForceQualificationStatus.UNRESOLVED
+        ):
+            residuals.append(
+                AmendmentSourcePathology(
+                    rule_id=effective_date_qualification.reason_code,
+                    family="temporal_recovery",
+                    phase="acquisition",
+                    reason=(
+                        "Typed entry-into-force qualification rejected the amendment "
+                        "before replay ordering."
+                    ),
+                    amendment_id=amendment_id,
+                    blocking=True,
+                    strict_disposition="block",
+                    source_snippet=effective_date_qualification.clause_snippet,
+                    source_correction_evidence=source_correction_evidence,
+                    rejected_source_correction_evidence=(
+                        rejected_source_correction_evidence
+                    ),
+                )
+            )
+            continue
+        if (
+            effective_date_qualification.qualification_status
+            is FixedEntryIntoForceQualificationStatus.DEFERRED_TO_LEGACY_COMPATIBILITY
+        ):
+            residuals.append(
+                AmendmentSourcePathology(
+                    rule_id=effective_date_qualification.reason_code,
+                    family="temporal_recovery",
+                    phase="acquisition",
+                    reason=(
+                        "Entry-into-force source is outside the qualified fixed-date "
+                        "family and remains on the declared legacy compatibility owner."
+                    ),
+                    amendment_id=amendment_id,
+                    blocking=False,
+                    strict_disposition="block",
+                    source_snippet=effective_date_qualification.clause_snippet,
+                    source_correction_evidence=source_correction_evidence,
+                    rejected_source_correction_evidence=(
+                        rejected_source_correction_evidence
+                    ),
+                )
+            )
+        if (
+            effective_date_qualification.qualification_status
+            is FixedEntryIntoForceQualificationStatus.QUALIFIED
+        ):
+            effective_date_authority = effective_date_qualification.authority
+            if effective_date_authority is None:
+                raise ValueError("qualified selection lost effective-date authority")
+            effective_date = effective_date_authority.effective_date
+            effective_date_step = FI_TYPED_ENTRY_INTO_FORCE_STEP
+        else:
+            effective_date, effective_date_step = _amendment_effective_date_with_step(
+                amendment_tree,
+                precomputed_issue_date=issue_date,
+            )
         candidates.append(
             AmendmentSelectionCandidate(
                 amendment_id=amendment_id,
@@ -251,6 +465,11 @@ def _read_amendment_candidates(
                 issue_date=issue_date,
                 title=title,
                 edge_kind=edge_kind_by_amendment.get(amendment_id, "oracle_amendedBy"),
+                effective_date_qualification=effective_date_qualification,
+                source_correction_evidence=source_correction_evidence,
+                rejected_source_correction_evidence=(
+                    rejected_source_correction_evidence
+                ),
             )
         )
     return tuple(candidates), tuple(residuals)
@@ -418,6 +637,19 @@ def _record_for_candidate(
         "title": candidate.title,
         "effective_date": candidate.effective_date.isoformat() if candidate.effective_date else "",
         "effective_date_step": candidate.effective_date_step,
+        "effective_date_qualification": project_fixed_entry_into_force_qualification(
+            candidate.effective_date_qualification
+        ),
+        "source_correction_evidence": (
+            candidate.source_correction_evidence.as_jsonable()
+            if candidate.source_correction_evidence is not None
+            else None
+        ),
+        "rejected_source_correction_evidence": (
+            candidate.rejected_source_correction_evidence.as_jsonable()
+            if candidate.rejected_source_correction_evidence is not None
+            else None
+        ),
         "issue_date": candidate.issue_date.isoformat() if candidate.issue_date else "",
         "sort_mode": mode,
         "included": True,

@@ -256,6 +256,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
     ),
     "finland_sources": (
         "test_fi_amendment_index.py",
+        "test_fi_effective_date_authority.py",
         "test_fi_pilot_candidate_account.py",
         "test_fi_pilot_target_cue_account.py",
         "test_fi_pilot_text_occurrence.py",

@@ -9,10 +9,16 @@ source.
 """
 from __future__ import annotations
 
+import datetime as dt
 from typing import cast
+
+import lxml.etree as etree
+import pytest
 
 import lawvm.finland.amendment_selection as sel
 from lawvm.corpus_store import CorpusStore
+from lawvm.finland.corpus import get_corpus_store
+from lawvm.finland.source_model import AmendmentSourceModel, SourceMetadataSeed
 
 
 _PRESENT_XML = (
@@ -83,6 +89,265 @@ def test_all_sources_present_yields_no_residual(monkeypatch) -> None:
     assert residuals == ()
 
 
+def test_real_selection_title_seed_rebinds_to_same_xml_fact(monkeypatch) -> None:
+    amendment_id = "2026/234"
+    parent_id = "2014/1444"
+    corpus = get_corpus_store()
+    source_bytes = corpus.read_source(amendment_id)
+    assert source_bytes is not None
+    monkeypatch.setattr(
+        sel,
+        "amendment_children_by_parent",
+        lambda: {parent_id: [amendment_id]},
+    )
+
+    candidates, _residuals = sel._read_amendment_candidates(parent_id, corpus)
+    assert len(candidates) == 1
+    candidate = candidates[0]
+    model = AmendmentSourceModel.from_tree(
+        etree.fromstring(source_bytes),
+        source_ref=amendment_id,
+        source_bytes=source_bytes,
+        metadata_seed=SourceMetadataSeed(
+            source_issue_date=candidate.issue_date,
+            source_title=candidate.title,
+            effective_date=candidate.effective_date,
+            effective_date_step=candidate.effective_date_step,
+            effective_date_qualification=candidate.effective_date_qualification,
+        ),
+    )
+
+    assert model.metadata_surface().source_title == candidate.title
+
+
+def test_selection_qualifies_corrected_source_before_ordering(monkeypatch) -> None:
+    amendment_id = "2021/1331"
+    parent_id = "test/correction-aware-selection"
+    corpus = get_corpus_store()
+    monkeypatch.setattr(
+        sel,
+        "amendment_children_by_parent",
+        lambda: {parent_id: [amendment_id]},
+    )
+
+    corrected, corrected_residuals = sel._read_amendment_candidates(
+        parent_id,
+        corpus,
+        apply_source_corrections=True,
+    )
+    raw, raw_residuals = sel._read_amendment_candidates(
+        parent_id,
+        corpus,
+        apply_source_corrections=False,
+    )
+
+    assert corrected_residuals == ()
+    assert raw_residuals == ()
+    assert corrected[0].effective_date == dt.date(2022, 1, 1)
+    assert raw[0].effective_date == dt.date(2021, 1, 1)
+    assert corrected[0].effective_date_qualification is not None
+    authority = corrected[0].effective_date_qualification.authority
+    assert authority is not None
+    assert authority.effective_date == corrected[0].effective_date
+
+
+def test_real_corrected_source_residual_retains_correction_evidence(monkeypatch) -> None:
+    amendment_id = "2009/132"
+    parent_id = "test/corrected-compatibility-residual"
+    corpus = get_corpus_store()
+    monkeypatch.setattr(
+        sel,
+        "amendment_children_by_parent",
+        lambda: {parent_id: [amendment_id]},
+    )
+
+    candidates, residuals = sel._read_amendment_candidates(parent_id, corpus)
+
+    assert [candidate.amendment_id for candidate in candidates] == [amendment_id]
+    compatibility = next(
+        residual
+        for residual in residuals
+        if residual.strict_disposition == "block"
+    )
+    assert compatibility.source_correction_evidence is not None
+    assert compatibility.source_correction_evidence.correction_op_ids
+
+
+def test_replay_plan_cutoff_uses_corrected_date_and_conserves_strict_rejection(
+    monkeypatch,
+) -> None:
+    """The real plan seam orders the selected source lane, not raw metadata."""
+    from types import SimpleNamespace
+
+    from lawvm.finland.replay_pipeline import prepare_replay_plan
+
+    corrected_id = "2021/1331"
+    neighbor_id = "2021/9000"
+    parent_id = "test/correction-aware-plan"
+    real_corpus = get_corpus_store()
+    neighbor_xml = (
+        b"<akomaNtoso><act><preface><docTitle>Neighbor</docTitle></preface><body>"
+        b'<hcontainer name="entryIntoForce"><content>'
+        b"<p>T\xc3\xa4m\xc3\xa4 laki tulee voimaan 1 p\xc3\xa4iv\xc3\xa4n\xc3\xa4 helmikuuta 2021.</p>"
+        b"</content></hcontainer></body></act></akomaNtoso>"
+    )
+
+    class _PlanCorpus:
+        def read_source(self, statute_id: str) -> bytes | None:
+            if statute_id == parent_id:
+                return _PRESENT_XML
+            if statute_id == neighbor_id:
+                return neighbor_xml
+            return real_corpus.read_source(statute_id)
+
+        def load_spine_base_ir(
+            self,
+            sid: str,
+            base_ir: object,
+            base_xml_bytes: bytes,
+        ) -> None:
+            return None
+
+    monkeypatch.setattr(
+        sel,
+        "amendment_children_by_parent",
+        lambda: {parent_id: [corrected_id, neighbor_id]},
+    )
+    monkeypatch.setattr(sel, "amendment_child_edges_by_parent", lambda: {})
+    monkeypatch.setattr(
+        sel,
+        "get_consolidated_meta",
+        lambda *_args, **_kwargs: (dt.date(2021, 6, 1), None),
+    )
+    monkeypatch.setattr(
+        sel,
+        "get_consolidated_oracle_reflected_source_vts_children",
+        lambda *_args, **_kwargs: (),
+    )
+
+    def build_plan(strict_profile):
+        return prepare_replay_plan(
+            parent_id,
+            mode="legal_pit",
+            strict_profile=strict_profile,
+            corpus=cast(CorpusStore, _PlanCorpus()),
+            stop_before="",
+            label_postprocessor=lambda _sid, label: label,
+            get_replay_profile=lambda _mode: SimpleNamespace(
+                normalize_replay_text=False
+            ),
+            resolve_applicable_amendment_records=(
+                sel.resolve_applicable_amendment_records
+            ),
+            get_consolidated_oracle_suspect=lambda _sid, corpus=None: None,
+            extract_inline_corrections=lambda xml_bytes, _sid: ([], xml_bytes),
+        )
+
+    corrected_plan = build_plan(None)
+    assert corrected_plan.amendment_ids == [neighbor_id]
+    excluded = next(
+        residual
+        for residual in corrected_plan.amendment_selection_residuals
+        if residual.amendment_id == corrected_id
+    )
+    assert excluded.rule_id == sel.AMENDMENT_OUT_OF_SCOPE_REASON_CODE
+    assert excluded.source_correction_evidence is not None
+    assert excluded.source_correction_evidence.correction_op_ids == (
+        "body_patch/2021/1331/0",
+    )
+
+    strict_plan = build_plan(
+        SimpleNamespace(allows_source_correction_rules=False)
+    )
+    assert strict_plan.amendment_ids == [corrected_id, neighbor_id]
+    corrected_record = next(
+        record
+        for record in strict_plan.amendment_records
+        if record["statute_id"] == corrected_id
+    )
+    assert corrected_record["effective_date"] == "2021-01-01"
+    rejected = corrected_record["rejected_source_correction_evidence"]
+    assert isinstance(rejected, dict)
+    assert rejected["correction_op_ids"] == ("body_patch/2021/1331/0",)
+
+
+def test_legacy_compatibility_handoff_is_visible_and_strict_blocking(monkeypatch) -> None:
+    parent_id = "2000/2"
+    amendment_id = "2001/11"
+    source_bytes = (
+        b"<akomaNtoso><act><body>"
+        b'<hcontainer name="entryIntoForce"><content>'
+        b"<p>T\xc3\xa4m\xc3\xa4 laki tulee voimaan 1 p\xc3\xa4iv\xc3\xa4n\xc3\xa4 tammikuuta 2002.</p>"
+        b"<p>Siirtym\xc3\xa4s\xc3\xa4\xc3\xa4nn\xc3\xb6s.</p>"
+        b"</content></hcontainer></body></act></akomaNtoso>"
+    )
+    monkeypatch.setattr(
+        sel,
+        "amendment_children_by_parent",
+        lambda: {parent_id: [amendment_id]},
+    )
+
+    class _CompatibilityCorpus:
+        def read_source(self, sid: str) -> bytes | None:
+            return source_bytes if sid == amendment_id else None
+
+    candidates, residuals = sel._read_amendment_candidates(
+        parent_id,
+        cast(CorpusStore, _CompatibilityCorpus()),
+    )
+
+    assert [candidate.amendment_id for candidate in candidates] == [amendment_id]
+    assert len(residuals) == 1
+    residual = residuals[0]
+    assert not residual.blocking
+    assert residual.strict_disposition == "block"
+    assert residual.source_snippet.startswith("Tämä laki tulee voimaan")
+    assert residual.rule_id == "fi_entry_into_force_multi_paragraph_legacy_family_deferred"
+
+
+@pytest.mark.parametrize(
+    ("source_bytes", "expected_rule_id"),
+    (
+        (
+            b"<akomaNtoso><act><body/><body/></act></akomaNtoso>",
+            "fi_entry_into_force_body_ambiguous",
+        ),
+        (
+            b"<akomaNtoso><act><body/></act><act><body/></act></akomaNtoso>",
+            "fi_entry_into_force_act_ambiguous",
+        ),
+    ),
+)
+def test_selection_blocks_ambiguous_direct_act_or_body_population(
+    monkeypatch,
+    source_bytes: bytes,
+    expected_rule_id: str,
+) -> None:
+    parent_id = "2000/2"
+    amendment_id = "2001/11"
+    monkeypatch.setattr(
+        sel,
+        "amendment_children_by_parent",
+        lambda: {parent_id: [amendment_id]},
+    )
+
+    class _AmbiguousPopulationCorpus:
+        def read_source(self, sid: str) -> bytes | None:
+            return source_bytes if sid == amendment_id else None
+
+    candidates, residuals = sel._read_amendment_candidates(
+        parent_id,
+        cast(CorpusStore, _AmbiguousPopulationCorpus()),
+    )
+
+    assert candidates == ()
+    assert len(residuals) == 1
+    assert residuals[0].amendment_id == amendment_id
+    assert residuals[0].blocking
+    assert residuals[0].strict_disposition == "block"
+    assert residuals[0].rule_id == expected_rule_id
+
+
 def test_tuple_adapter_carries_residuals_through_residuals_out(monkeypatch) -> None:
     """The live replay path uses the backward tuple adapter; it must NOT drop the
     selection residuals. With a ``residuals_out`` sink supplied (as the replay
@@ -151,8 +416,9 @@ def test_build_amendment_selection_source_pathologies_projects_to_sink() -> None
     pathology = pathologies[0]
     assert isinstance(pathology, SourcePathology)
     assert pathology.code == "fi_amendment_selection_source_artifact_missing"
-    assert pathology.source_statute == "2000/3"
+    assert pathology.source_statute == "2002/22"
     assert pathology.detail["amendment_id"] == "2002/22"
+    assert pathology.detail["parent_statute"] == "2000/3"
     assert pathology.detail["family"] == "source_pathology"
 
 
@@ -182,7 +448,13 @@ def test_prepare_replay_plan_carries_amendment_selection_residuals() -> None:
         amendment_id="2002/22",
     )
 
-    def resolver(_sid, _mode, corpus=None, residuals_out=None):
+    def resolver(
+        _sid,
+        _mode,
+        corpus=None,
+        residuals_out=None,
+        apply_source_corrections=True,
+    ):
         if residuals_out is not None:
             residuals_out.append(residual)
         return ([{"sequence": 1, "statute_id": "2001/12", "included": True}], None, "")
@@ -205,3 +477,64 @@ def test_prepare_replay_plan_carries_amendment_selection_residuals() -> None:
     assert [r.amendment_id for r in plan.amendment_selection_residuals] == ["2002/22"]
     # Selected records unchanged.
     assert [str(rec["statute_id"]) for rec in plan.amendment_records] == ["2001/12"]
+
+
+def test_prepare_replay_plan_blocks_unresolved_ordering_authority() -> None:
+    """A blocking selection residual stops before any partial replay plan exists."""
+    from types import SimpleNamespace
+
+    from lawvm.finland.replay_pipeline import (
+        BlockingAmendmentSelectionResiduals,
+        prepare_replay_plan,
+    )
+
+    class _BaseCorpus:
+        def read_source(self, statute_id: str) -> bytes | None:
+            return _PRESENT_XML
+
+        def load_spine_base_ir(
+            self,
+            sid: str,
+            base_ir: object,
+            base_xml_bytes: bytes,
+        ) -> None:
+            return None
+
+    residual = sel.AmendmentSourcePathology(
+        rule_id="fi_entry_into_force_meta_clause_unresolved",
+        family="temporal_recovery",
+        phase="acquisition",
+        reason="typed commencement qualification unresolved",
+        amendment_id="2000/1021",
+        blocking=True,
+        strict_disposition="block",
+        source_snippet="Tämä laki tulee voimaan eri ajankohtina.",
+    )
+
+    def resolver(
+        _sid,
+        _mode,
+        corpus=None,
+        residuals_out=None,
+        apply_source_corrections=True,
+    ):
+        if residuals_out is not None:
+            residuals_out.append(residual)
+        return ([{"sequence": 1, "statute_id": "2001/12", "included": True}], None, "")
+
+    with pytest.raises(BlockingAmendmentSelectionResiduals) as exc_info:
+        prepare_replay_plan(
+            "2000/3",
+            mode="legal_pit",
+            strict_profile=None,
+            corpus=cast(CorpusStore, _BaseCorpus()),
+            stop_before="",
+            label_postprocessor=lambda _sid, label: label,
+            get_replay_profile=lambda _mode: SimpleNamespace(
+                normalize_replay_text=False
+            ),
+            resolve_applicable_amendment_records=resolver,
+            get_consolidated_oracle_suspect=lambda _sid, corpus=None: None,
+            extract_inline_corrections=lambda xml_bytes, _sid: ([], xml_bytes),
+        )
+    assert exc_info.value.residuals == (residual,)

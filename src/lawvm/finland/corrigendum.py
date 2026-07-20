@@ -74,11 +74,13 @@ sk* = Finnish (relevant to LawVM), fs* = Swedish (skipped).
 from __future__ import annotations
 
 import difflib
+import hashlib
 import json
 import re
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Iterable, Iterator, List, Literal, Optional, Tuple
+from typing import Any, Iterable, Iterator, List, Literal, Optional, Tuple, TypedDict, cast
 
 import Levenshtein
 from lxml import etree
@@ -93,6 +95,8 @@ from lawvm.core.ir import (
 )
 from lawvm.core.mutation_boundary import TreePathStep
 from lawvm.core.semantic_types import StructuralAction, TextPatchKindEnum
+from lawvm.core.source_witness import DigestWitness
+from lawvm.core.promotion_chain_carriers.hashing import JsonValue
 from lawvm.core.xml_parse import parse_corpus_xml
 from lawvm.finland.corrigendum_records import (
     _RETRY_OVERLAYS_JSONL,  # noqa: F401 — used by tools.corr_records writers
@@ -130,6 +134,27 @@ from lawvm.finland.metadata import _normalize_fi_parse_text as _normalize_ws_bas
 # stripping all authorialNotes is safe and equivalent.
 
 _CORR_YEAR_RE = re.compile(r"oikaistu.*?v\.\s*(\d{4})", re.IGNORECASE)
+
+
+def _exact_element_text(element: etree._Element) -> str:
+    parts = tuple(element.itertext())
+    if any(type(part) is not str for part in parts):
+        raise TypeError("inline corrigendum XML text must contain exact strings")
+    return "".join(cast(tuple[str, ...], parts))
+
+
+def _inline_corrected_text(span: etree._Element) -> str:
+    """Read operative span text while excluding its editorial note subtree."""
+
+    parts: list[str] = []
+    if span.text:
+        parts.append(span.text)
+    for child in span:
+        if etree.QName(child).localname != "authorialNote":
+            parts.append(_exact_element_text(child))
+        if child.tail:
+            parts.append(child.tail)
+    return "".join(parts).strip()
 _NUM_STRIP_RE = re.compile(r"[\u2009\xa0\s]+")  # thin space, NBSP, whitespace
 
 
@@ -447,6 +472,7 @@ def extract_inline_corrections(
         return [], xml_bytes
 
     ops: list[LegalOperation] = []
+    authorized_spans: list[etree._Element] = []
     seq = 0
 
     for span_index, span in enumerate(spans):
@@ -468,14 +494,16 @@ def extract_inline_corrections(
 
         note = notes[0]
 
-        # Corrected text = span.text (what Finlex has now)
-        corrected_text = (span.text or "").strip()
+        # Corrected text is the complete operative span content (what Finlex has
+        # now), excluding only the structurally identified editorial note. The
+        # text may live in inline formatting children rather than ``span.text``.
+        corrected_text = _inline_corrected_text(span)
 
         # Original wrong text = second <p> in authorialNote (not the "alkuperäinen" label)
         wrong_text = ""
         corr_year = ""
         for p in note.iter("{*}p"):
-            p_text = (p.text or "").strip()
+            p_text = _exact_element_text(p).strip()
             if not p_text:
                 continue
             if "alkuperäinen" in p_text.lower() or "oikaistu" in p_text.lower():
@@ -518,16 +546,220 @@ def extract_inline_corrections(
                 corrected_by=corr_source,
             ),
         ))
+        authorized_spans.append(span)
 
-    # Remove authorialNote elements only from matched corrigendum spans.
-    # Unrelated authorial notes elsewhere in the XML must survive.
-    for span in spans:
+    if not authorized_spans:
+        return [], xml_bytes
+
+    # Remove authorialNote elements only from corrigendum spans whose correction
+    # operation was fully constructed. A malformed span remains byte-for-byte
+    # source evidence and is owned by its misapplied-correction diagnostic.
+    for span in authorized_spans:
         for note in cast(list[etree._Element], span.xpath('.//*[local-name()="authorialNote"]')):
             parent = note.getparent()
             if parent is not None:
                 parent.remove(note)
     cleaned = etree.tostring(root, encoding="utf-8", xml_declaration=True)
     return ops, cleaned
+
+
+@dataclass(frozen=True, slots=True)
+class AmendmentSourceCorrectionResult:
+    """One canonical corrected amendment-source artifact and its owners."""
+
+    source_bytes: bytes
+    inline_operations: tuple[LegalOperation, ...]
+    johtolause_patch_op_ids: tuple[str, ...]
+    body_patch_op_ids: tuple[str, ...]
+    pre_correction_digest: DigestWitness
+    corrected_digest: DigestWitness
+
+    @property
+    def correction_op_ids(self) -> tuple[str, ...]:
+        return (
+            *(operation.op_id for operation in self.inline_operations),
+            *self.johtolause_patch_op_ids,
+            *self.body_patch_op_ids,
+        )
+
+    @property
+    def evidence(self) -> AmendmentSourceCorrectionEvidence | None:
+        changed = self.pre_correction_digest != self.corrected_digest
+        op_ids = self.correction_op_ids
+        if not changed and not op_ids:
+            return None
+        if changed != bool(op_ids):
+            raise AmendmentSourceCorrectionInvariantError(
+                "source-correction ownership and content digests disagree"
+            )
+        return AmendmentSourceCorrectionEvidence(
+            correction_op_ids=op_ids,
+            pre_correction_digest=self.pre_correction_digest,
+            corrected_digest=self.corrected_digest,
+        )
+
+
+class AmendmentSourceCorrectionInvariantError(ValueError):
+    """Correction ownership disagrees with the actual byte transform."""
+
+
+class DigestWitnessProjection(TypedDict):
+    """JSON projection of one exact digest witness."""
+
+    digest_algorithm: str
+    digest: str
+
+
+class AmendmentSourceCorrectionEvidenceProjection(TypedDict):
+    """Typed JSON projection of source-correction ownership evidence."""
+
+    correction_op_ids: tuple[str, ...]
+    pre_correction_digest: DigestWitnessProjection
+    corrected_digest: DigestWitnessProjection
+
+
+@dataclass(frozen=True, slots=True)
+class AmendmentSourceCorrectionEvidence:
+    """Proof that named correction operations produced the selected source."""
+
+    correction_op_ids: tuple[str, ...]
+    pre_correction_digest: DigestWitness
+    corrected_digest: DigestWitness
+
+    def __post_init__(self) -> None:
+        if not self.correction_op_ids or any(
+            type(op_id) is not str or not op_id for op_id in self.correction_op_ids
+        ):
+            raise ValueError("source-correction evidence requires named operation ids")
+        if type(self.pre_correction_digest) is not DigestWitness:
+            raise TypeError("pre-correction digest must be exact DigestWitness")
+        if type(self.corrected_digest) is not DigestWitness:
+            raise TypeError("corrected digest must be exact DigestWitness")
+        if self.pre_correction_digest == self.corrected_digest:
+            raise ValueError("source-correction evidence requires a byte change")
+
+    def as_jsonable(self) -> AmendmentSourceCorrectionEvidenceProjection:
+        return {
+            "correction_op_ids": self.correction_op_ids,
+            "pre_correction_digest": DigestWitnessProjection(
+                digest_algorithm=self.pre_correction_digest.digest_algorithm,
+                digest=self.pre_correction_digest.digest,
+            ),
+            "corrected_digest": DigestWitnessProjection(
+                digest_algorithm=self.corrected_digest.digest_algorithm,
+                digest=self.corrected_digest.digest,
+            ),
+        }
+
+
+def _digest_witness(source_bytes: bytes) -> DigestWitness:
+    return DigestWitness(
+        digest_algorithm="sha256",
+        digest=hashlib.sha256(source_bytes).hexdigest(),
+    )
+
+
+def restore_amendment_source_correction_evidence(
+    value: JsonValue,
+) -> AmendmentSourceCorrectionEvidence | None:
+    """Restore a correction-evidence projection; malformed input fails loud."""
+
+    if value is None:
+        return None
+    if not isinstance(value, Mapping) or set(value.keys()) != {
+        "correction_op_ids",
+        "pre_correction_digest",
+        "corrected_digest",
+    }:
+        raise AmendmentSourceCorrectionInvariantError(
+            "source-correction evidence has missing or surplus fields"
+        )
+    record = cast(Mapping[str, object], value)
+    op_ids = record["correction_op_ids"]
+    before = record["pre_correction_digest"]
+    after = record["corrected_digest"]
+    if (
+        not isinstance(op_ids, (list, tuple))
+        or any(type(op_id) is not str for op_id in op_ids)
+        or not isinstance(before, Mapping)
+        or not isinstance(after, Mapping)
+    ):
+        raise AmendmentSourceCorrectionInvariantError(
+            "source-correction evidence fields have invalid shapes"
+        )
+    typed_op_ids = cast(list[str] | tuple[str, ...], op_ids)
+    before_record = cast(Mapping[str, object], before)
+    after_record = cast(Mapping[str, object], after)
+    digest_keys = {"digest_algorithm", "digest"}
+    if (
+        set(before_record.keys()) != digest_keys
+        or set(after_record.keys()) != digest_keys
+    ):
+        raise AmendmentSourceCorrectionInvariantError(
+            "source-correction digest evidence has missing or surplus fields"
+        )
+    before_algorithm = before_record["digest_algorithm"]
+    before_digest = before_record["digest"]
+    after_algorithm = after_record["digest_algorithm"]
+    after_digest = after_record["digest"]
+    if any(
+        type(field) is not str
+        for field in (
+            before_algorithm,
+            before_digest,
+            after_algorithm,
+            after_digest,
+        )
+    ):
+        raise AmendmentSourceCorrectionInvariantError(
+            "source-correction digest fields must be exact strings"
+        )
+    before_algorithm = cast(str, before_algorithm)
+    before_digest = cast(str, before_digest)
+    after_algorithm = cast(str, after_algorithm)
+    after_digest = cast(str, after_digest)
+    try:
+        return AmendmentSourceCorrectionEvidence(
+            correction_op_ids=tuple(typed_op_ids),
+            pre_correction_digest=DigestWitness(
+                digest_algorithm=before_algorithm,
+                digest=before_digest,
+            ),
+            corrected_digest=DigestWitness(
+                digest_algorithm=after_algorithm,
+                digest=after_digest,
+            ),
+        )
+    except (KeyError, TypeError, ValueError) as exc:
+        raise AmendmentSourceCorrectionInvariantError(
+            "source-correction evidence failed carrier validation"
+        ) from exc
+
+
+def apply_amendment_source_corrections(
+    xml_bytes: bytes,
+    amendment_id: str,
+) -> AmendmentSourceCorrectionResult:
+    """Build the correction-owned source waist shared by selection and replay."""
+
+    inline_operations, corrected = extract_inline_corrections(
+        xml_bytes, amendment_id
+    )
+    patch_table = get_patch_table()
+    corrected, johtolause_patch_op_ids = patch_table.patch_source_xml(
+        corrected, amendment_id
+    )
+    corrected, body_patch_op_ids = patch_table.patch_source_body_xml(
+        corrected, amendment_id
+    )
+    return AmendmentSourceCorrectionResult(
+        source_bytes=corrected,
+        inline_operations=tuple(inline_operations),
+        johtolause_patch_op_ids=tuple(johtolause_patch_op_ids),
+        body_patch_op_ids=tuple(body_patch_op_ids),
+        pre_correction_digest=_digest_witness(xml_bytes),
+        corrected_digest=_digest_witness(corrected),
+    )
 
 
 # ---------------------------------------------------------------------------

@@ -246,6 +246,10 @@ _REGISTER_TIERS: dict[str, Register] = {
     "fi.heading_edelle_luvun_otsikko": "accepted",
     "fi.text_amend_target": "accepted",  # target ref inside a text-amend clause
     "fi.insertion_alakohta_into_item": "accepted",  # explicit item subparagraph insert
+    # Explicit provision-scoped commencement is a clear, valid construction;
+    # unlike the sentence-level meta catch-all, it preserves the target scope.
+    "meta_parse:commencement_target_provision": "accepted",
+    "meta_parse:commencement_target_instrument": "accepted",
     # --- DISCOURAGED: needlessly-variant / ambiguous / hack / catch-all ---
     # Catch-all buckets: a witness signalling a shape that matched no precise
     # rule — by definition off the recommended subset.
@@ -1333,6 +1337,53 @@ def _build_registry() -> RuleRegistry:
             category="meta",
             shape="tulee|tuli voimaan",
             examples=(),
+        )
+    )
+
+    reg.register(
+        ParseRule(
+            rule_id="meta_parse:commencement_target_provision",
+            description=(
+                "Meta-parse provision-scoped commencement with an explicit target"
+            ),
+            node_kind="SurfaceMetaClause",
+            category="meta",
+            shape="TARGET tulee voimaan DATE",
+            examples=(
+                RuleExample(
+                    input_text=(
+                        "muutetaan lain voimaantulosäännös näin kuuluvaksi: "
+                        "Tämä laki tulee voimaan 1 päivänä marraskuuta 1984."
+                    ),
+                    expected_node_kind="SurfaceMetaClause",
+                    expected_fields={"kind": "commencement"},
+                    description="explicit amended commencement provision",
+                ),
+            ),
+        )
+    )
+
+    reg.register(
+        ParseRule(
+            rule_id="meta_parse:commencement_target_instrument",
+            description=(
+                "Meta-parse commencement of an explicitly named or cited target "
+                "instrument"
+            ),
+            node_kind="SurfaceMetaClause",
+            category="meta",
+            shape="INSTRUMENT [(NUMBER/YEAR)] tulee|tuli voimaan DATE",
+            examples=(
+                RuleExample(
+                    input_text=(
+                        "Isyyslaki (700/75) tulee voimaan "
+                        "1 päivänä lokakuuta 1976."
+                    ),
+                    expected_node_kind="SurfaceMetaClause",
+                    expected_fields={"kind": "commencement"},
+                    description="explicitly cited target instrument",
+                ),
+            ),
         )
     )
 

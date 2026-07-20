@@ -2,13 +2,13 @@
   "_doc": "Monotone module-role baseline. The `dead` and `test_only_live` sets may only SHRINK: a module born dead must be wired or deleted, never added to the population. The `replay_exercised` map is a SNAPSHOT: a module flipping replay-exercised status (either direction) fails the ratchet until re-baselined. Regenerate with `uv run python scripts/inventory_module_roles.py --update-baseline` after legitimately retiring (deleting) a dead/test-only module, wiring it to a production consumer, or refreshing the replay-coverage snapshot (tests/data/replay_coverage_snapshot.json — see its provenance.refresh_command).",
   "counts": {
     "dead": 87,
-    "live": 1272,
+    "live": 1273,
     "test_only_live": 29
   },
   "replay_counts": {
-    "exercised": 235,
+    "exercised": 236,
     "cold": 233,
-    "in_scope": 468
+    "in_scope": 469
   },
   "dead": [
     "lawvm.core.claim_assumption_binding",
@@ -348,13 +348,13 @@
     "us_char_span_boundary_audit"
   ],
   "replay_provenance": {
-    "source_artifact": "/tmp/lawvm-replay-coverage-2026-07-20-retired.json",
-    "sha256": "8bcd156162585cee459a0eeb8d321441bcd00694fb903a55f334312895250be4",
-    "source_mtime": "2026-07-20T07:54:24+00:00",
+    "source_artifact": "/tmp/lawvm-replay-coverage-final.json",
+    "sha256": "2cce79fcd5882bebefeac6f958bacda9f97985e5a4f17f86dde7a5410acb57d6",
+    "source_mtime": "2026-07-20T17:37:39.811193+00:00",
     "corpus": "full farchive, 59,720 statutes (lawvm replay-all enumeration)",
     "replay_mode": "official_consolidation",
-    "module_count": 454,
-    "refresh_command": "Run eight disjoint single-process coverage shards: UV_CACHE_DIR=/tmp/uv-cache uv run coverage run --data-file=/tmp/lawvm-coverage-retired-final-I --source=src/lawvm/finland -m lawvm.tools.cli replay-all --workers 1 --shard I/8 for I=0..7; combine them into /tmp/lawvm-coverage-retired-final-combined; emit /tmp/lawvm-replay-coverage-2026-07-20-retired.json; reduce coverage summary.num_statements/covered_lines and run scripts/inventory_module_roles.py --update-baseline."
+    "module_count": 456,
+    "refresh_command": "Run eight disjoint single-process coverage shards: UV_CACHE_DIR=/tmp/uv-cache uv run coverage run --data-file=/tmp/lawvm-coverage-final-I --source=src/lawvm/finland -m lawvm.tools.cli replay-all --workers 1 --shard I/8 for I=0..7; combine them into /tmp/lawvm-coverage-final-combined; emit /tmp/lawvm-replay-coverage-final.json; reduce coverage summary.num_statements/covered_lines and run scripts/inventory_module_roles.py --update-baseline."
   },
   "replay_exercised": {
     "lawvm.finland._compile": false,
@@ -440,6 +440,7 @@
     "lawvm.finland.effect_lifecycle_projection": true,
     "lawvm.finland.effect_lifecycle_signals": true,
     "lawvm.finland.effect_lowering": true,
+    "lawvm.finland.effective_date_authority": true,
     "lawvm.finland.elaborated_group": true,
     "lawvm.finland.elaboration_rule_dispatch": true,
     "lawvm.finland.elaboration_rule_registry": true,

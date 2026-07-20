@@ -13,6 +13,7 @@ The non-network tests use monkeypatching to avoid any HTTP traffic.
 from __future__ import annotations
 
 import datetime as dt
+import os
 from pathlib import Path
 from typing import Any
 
@@ -28,7 +29,11 @@ from lawvm.finland.corpus import (
     list_cached_corrigendum_locators,
 )
 from lawvm.finland.finlex_api import store_consolidated_xml
-from lawvm.finland.transparent_store import TransparentCorpusStore
+from lawvm.finland.transparent_store import (
+    KnownMissingSourceRegistryInvalid,
+    TransparentCorpusStore,
+    is_known_missing_source,
+)
 
 
 # ---------------------------------------------------------------------------
@@ -240,6 +245,57 @@ class TestFreshnessCheck:
         archive.store(statute_url("2002/738"), xml, storage_class="xml")
 
         assert store.read_source("2002/738") == xml
+
+    def test_present_canonical_source_cannot_be_suppressed_by_stale_missing_claim(
+        self,
+        archive: Farchive,
+        monkeypatch,
+    ):
+        from lawvm.corpus_store import statute_url
+
+        sid = "2099/71"
+        xml = _make_xml(sid)
+        archive.store(statute_url(sid), xml, storage_class="xml")
+        monkeypatch.setattr(
+            "lawvm.finland.transparent_store._KNOWN_MISSING_SOURCES",
+            frozenset({sid}),
+        )
+        store = TransparentCorpusStore(archive=archive, cache_only=True)
+
+        assert store.read_source(sid) == xml
+        assert store.read_amendment(sid) == xml
+
+    def test_internal_scan_rejects_parseable_source_in_missing_registry(
+        self,
+        archive: Farchive,
+        monkeypatch,
+    ):
+        from lawvm.corpus_store import statute_url
+
+        sid = "2099/72"
+        xml = _make_xml(sid)
+        locator = statute_url(sid)
+        archive.store(locator, xml, storage_class="xml")
+        monkeypatch.setattr(
+            "lawvm.finland.transparent_store._KNOWN_MISSING_SOURCES",
+            frozenset({sid}),
+        )
+        store = TransparentCorpusStore(archive=archive, cache_only=True)
+
+        with pytest.raises(KnownMissingSourceRegistryInvalid) as exc_info:
+            store.validate_known_missing_source_registry()
+
+        assert exc_info.value.conflicts[0].statute_id == sid
+        assert exc_info.value.conflicts[0].locator == locator
+        assert len(exc_info.value.conflicts[0].content_sha256) == 64
+
+        with pytest.raises(KnownMissingSourceRegistryInvalid):
+            next(store.iter_source_bytes_for_internal_scan())
+
+    def test_newly_acquired_canonical_sources_are_not_declared_missing(self):
+        assert not is_known_missing_source("1938/83")
+        assert not is_known_missing_source("2026/174")
+        assert not is_known_missing_source("2026/183")
 
     def test_cache_only_later_oracle_cache_is_read_when_present(
         self,
@@ -477,6 +533,27 @@ class TestListStatuteIds:
         sids = store.list_statute_ids()
         assert "2002/738" in sids
         assert "2018/1121" in sids
+
+
+def _canonical_finlex_archive_path() -> Path:
+    root = Path(os.environ.get("LAWVM_CANONICAL_DATA_ROOT", Path(__file__).resolve().parents[1]))
+    return root / "data" / "finlex.farchive"
+
+
+@pytest.mark.skipif(
+    not _canonical_finlex_archive_path().exists(),
+    reason="canonical finlex.farchive is not available",
+)
+@pytest.mark.slow
+def test_known_missing_registry_matches_current_canonical_archive() -> None:
+    """Every permanent-missing claim remains live against current source bytes."""
+
+    archive = Farchive(_canonical_finlex_archive_path(), readonly=True)
+    try:
+        store = TransparentCorpusStore(archive=archive, cache_only=True)
+        store.validate_known_missing_source_registry()
+    finally:
+        archive.close()
 
 
 # ---------------------------------------------------------------------------

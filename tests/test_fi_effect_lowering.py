@@ -226,6 +226,53 @@ def test_lower_johto_effects_commencement():
     assert unsupported == []
 
 
+def test_lower_johto_effects_excludes_cited_target_instrument() -> None:
+    unsupported: list[UnsupportedMetaClause] = []
+
+    intents = lower_johto_effects(
+        "Isyyslaki (700/75) tulee voimaan 1 päivänä lokakuuta 1976.",
+        unsupported_out=unsupported,
+    )
+
+    assert intents == []
+    assert len(unsupported) == 1
+    assert unsupported[0].rule_id == (
+        "PARSE.TARGET_STATE_COMMENCEMENT_EXCLUDED"
+    )
+    assert unsupported[0].reason_code == (
+        "target_state_commencement_not_amendment_effect"
+    )
+
+
+def test_lower_johto_effects_does_not_reparse_typed_phased_dates() -> None:
+    unsupported: list[UnsupportedMetaClause] = []
+
+    intents = lower_johto_effects(
+        "Tämä laki tulee voimaan 5 §:n osalta "
+        "1 päivänä tammikuuta 2025 ja muilta osin "
+        "1 päivänä maaliskuuta 2025.",
+        unsupported_out=unsupported,
+    )
+
+    assert intents == []
+    assert len(unsupported) == 1
+    assert unsupported[0].reason_code == "commencement_shape_no_effect_intent"
+
+
+def test_lower_johto_effects_does_not_reparse_typed_conditional_date() -> None:
+    unsupported: list[UnsupportedMetaClause] = []
+
+    intents = lower_johto_effects(
+        "Jos Isyyslaki (700/75) tulee voimaan "
+        "1 päivänä lokakuuta 1976, tätä lakia ei sovelleta.",
+        unsupported_out=unsupported,
+    )
+
+    assert intents == []
+    assert len(unsupported) == 1
+    assert unsupported[0].reason_code == "commencement_shape_no_effect_intent"
+
+
 def test_temporal_event_from_effect_intent_commencement() -> None:
     intent = Commencement(effective_date=dt.date(2026, 3, 1), raw_text="raw")
 

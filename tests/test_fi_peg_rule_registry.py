@@ -355,6 +355,8 @@ def _collect_emitted_rule_ids() -> set[str]:
             expanded.add("fi.scope_block_part")
         elif rid == "meta_parse:":
             expanded.add("meta_parse:commencement")
+            expanded.add("meta_parse:commencement_target_provision")
+            expanded.add("meta_parse:commencement_target_instrument")
             expanded.add("meta_parse:expiry")
             expanded.add("meta_parse:transition")
             expanded.add("meta_parse:delegation")

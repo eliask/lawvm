@@ -641,7 +641,16 @@ def parse_clause(
                         text=node.raw_text,
                     )
                 )
-    meta_clauses = tuple(ast_meta) if ast_meta else tuple(extract_meta_surface_clauses(text))
+    surface_meta = (
+        tuple(enriched_surface_clause.meta_clauses)
+        if enriched_surface_clause is not None
+        else ()
+    )
+    # Preserve the already-owned enriched surface output. Re-running the meta
+    # parser from raw text here would cross back behind the surface/ClauseAST
+    # waist and could disagree with or silently replace its typed scope facts.
+    # The legacy AST bridge remains only when the enriched owner emitted none.
+    meta_clauses = surface_meta if surface_meta else tuple(ast_meta)
 
     phase_surface = _build_finland_clause_phase_surface(
         text=text,

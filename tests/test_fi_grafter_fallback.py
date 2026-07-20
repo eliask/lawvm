@@ -1016,35 +1016,38 @@ def test_apply_ops_to_tree_records_resolved_op_apply_audit(monkeypatch: pytest.M
 
 def _base_process_muutoslaki_xml() -> bytes:
     return """
-    <akn xmlns="http://docs.oasis-open.org/legaldocml/ns/akn/3.0">
-      <meta>
-        <lifecycle>
-          <eventRef date="2026-01-01" />
-        </lifecycle>
-      </meta>
-      <dateEntryIntoForce date="2026-01-01" />
-      <formula name="enactingClause">Muutetaan 1 §.</formula>
-    </akn>
+    <akomaNtoso xmlns="http://docs.oasis-open.org/legaldocml/ns/akn/3.0">
+      <act>
+        <meta>
+          <lifecycle><dateEntryIntoForce date="2026-01-01" /></lifecycle>
+        </meta>
+        <preamble>
+          <formula name="enactingClause"><p>Muutetaan 1 §.</p></formula>
+        </preamble>
+        <body />
+      </act>
+    </akomaNtoso>
     """.encode("utf-8")
 
 
 def _sec1_fallback_process_muutoslaki_xml() -> bytes:
     return """
-    <akn xmlns="http://docs.oasis-open.org/legaldocml/ns/akn/3.0">
-      <meta>
-        <lifecycle>
-          <eventRef date="2026-01-01" />
-        </lifecycle>
-      </meta>
-      <dateEntryIntoForce date="2026-01-01" />
-      <formula name="enactingClause">Ympäristöministerin esittelystä säädetään:</formula>
-      <body>
-        <section eId="sec_1">
-          <num>1 §</num>
-          <content>muutetaan rakennuslain (370/1958) 3 § seuraavasti:</content>
-        </section>
-      </body>
-    </akn>
+    <akomaNtoso xmlns="http://docs.oasis-open.org/legaldocml/ns/akn/3.0">
+      <act>
+        <meta>
+          <lifecycle><dateEntryIntoForce date="2026-01-01" /></lifecycle>
+        </meta>
+        <preamble>
+          <formula name="enactingClause"><p>Ympäristöministerin esittelystä säädetään:</p></formula>
+        </preamble>
+        <body>
+          <section eId="sec_1">
+            <num>1 §</num>
+            <content><p>muutetaan rakennuslain (370/1958) 3 § seuraavasti:</p></content>
+          </section>
+        </body>
+      </act>
+    </akomaNtoso>
     """.encode("utf-8")
 
 
@@ -1090,7 +1093,15 @@ def test_process_muutoslaki_flags_missing_temporal_coverage(monkeypatch) -> None
         "1996/1261",
         state,
         ctx,
-        corpus=_corpus_store({"1996/1261": _base_process_muutoslaki_xml()}),
+        corpus=_corpus_store(
+            {
+                "1996/1261": (
+                    '<akn xmlns="http://docs.oasis-open.org/legaldocml/ns/akn/3.0">'
+                    '<formula name="enactingClause">Muutetaan 1 §.</formula>'
+                    "</akn>"
+                ).encode("utf-8")
+            }
+        ),
         mutation_events_out=mutation_events,
     )
 
@@ -7634,32 +7645,40 @@ def test_resolve_applicable_amendment_records_re_admits_oracle_reflected_source_
     corpus = _corpus_store(
         {
             "1991/806": b"""
-            <akn xmlns="http://docs.oasis-open.org/legaldocml/ns/akn/3.0">
-              <dateEntryIntoForce date="1991-06-01"/>
-              <meta><identification><FRBRManifestation><FRBRdate date="1991-05-10" name="dateIssued"/></FRBRManifestation></identification></meta>
-              <docTitle>806/1991</docTitle>
-            </akn>
+            <akomaNtoso xmlns="http://docs.oasis-open.org/legaldocml/ns/akn/3.0"><act>
+              <meta>
+                <identification><FRBRManifestation><FRBRdate date="1991-05-10" name="dateIssued"/></FRBRManifestation></identification>
+                <lifecycle><dateEntryIntoForce date="1991-06-01"/></lifecycle>
+              </meta>
+              <preface><docTitle>806/1991</docTitle></preface>
+            </act></akomaNtoso>
             """,
             "1993/872": b"""
-            <akn xmlns="http://docs.oasis-open.org/legaldocml/ns/akn/3.0">
-              <dateEntryIntoForce date="1993-12-01"/>
-              <meta><identification><FRBRManifestation><FRBRdate date="1993-10-15" name="dateIssued"/></FRBRManifestation></identification></meta>
-              <docTitle>872/1993</docTitle>
-            </akn>
+            <akomaNtoso xmlns="http://docs.oasis-open.org/legaldocml/ns/akn/3.0"><act>
+              <meta>
+                <identification><FRBRManifestation><FRBRdate date="1993-10-15" name="dateIssued"/></FRBRManifestation></identification>
+                <lifecycle><dateEntryIntoForce date="1993-12-01"/></lifecycle>
+              </meta>
+              <preface><docTitle>872/1993</docTitle></preface>
+            </act></akomaNtoso>
             """,
             "1994/1264": b"""
-            <akn xmlns="http://docs.oasis-open.org/legaldocml/ns/akn/3.0">
-              <dateEntryIntoForce date="1995-01-01"/>
-              <meta><identification><FRBRManifestation><FRBRdate date="1994-12-16" name="dateIssued"/></FRBRManifestation></identification></meta>
-              <docTitle>1264/1994</docTitle>
-            </akn>
+            <akomaNtoso xmlns="http://docs.oasis-open.org/legaldocml/ns/akn/3.0"><act>
+              <meta>
+                <identification><FRBRManifestation><FRBRdate date="1994-12-16" name="dateIssued"/></FRBRManifestation></identification>
+                <lifecycle><dateEntryIntoForce date="1995-01-01"/></lifecycle>
+              </meta>
+              <preface><docTitle>1264/1994</docTitle></preface>
+            </act></akomaNtoso>
             """,
             "2024/1049": b"""
-            <akn xmlns="http://docs.oasis-open.org/legaldocml/ns/akn/3.0">
-              <dateEntryIntoForce date="2025-01-01"/>
-              <meta><identification><FRBRManifestation><FRBRdate date="2024-12-30" name="dateIssued"/></FRBRManifestation></identification></meta>
-              <docTitle>1049/2024</docTitle>
-            </akn>
+            <akomaNtoso xmlns="http://docs.oasis-open.org/legaldocml/ns/akn/3.0"><act>
+              <meta>
+                <identification><FRBRManifestation><FRBRdate date="2024-12-30" name="dateIssued"/></FRBRManifestation></identification>
+                <lifecycle><dateEntryIntoForce date="2025-01-01"/></lifecycle>
+              </meta>
+              <preface><docTitle>1049/2024</docTitle></preface>
+            </act></akomaNtoso>
             """,
         }
     )
@@ -13388,10 +13407,11 @@ def test_strict_replay_emits_explicit_source_pathology_rejection_for_1994_1472()
     # so a subsection op no longer chases a renumber wave that predates its
     # content lineage. This removes a spurious rebound and improves the 1994/1472
     # replay score; the remaining genuine pathologies are unchanged.
-    assert {
+    rejected_codes = {
         cast(dict[str, object], row.get("detail") or {}).get("code")
         for row in rejected
-        } == {
+    }
+    assert {
             "DESTRUCTIVE_SHAPE_LOSS_RISK",
             "MALFORMED_BROAD_REPLACE_BODY",
             "PARTIAL_WHOLE_SECTION_PAYLOAD",
@@ -13399,7 +13419,12 @@ def test_strict_replay_emits_explicit_source_pathology_rejection_for_1994_1472()
             # target is now witnessed (was a silent ``return False``); additive
             # observability only — the replay/drop decisions are unchanged.
             "UNRESOLVED_DESCENDANT_SCOPE_CUE",
-        }
+        } <= rejected_codes
+    assert {
+        "fi_entry_into_force_multi_paragraph_legacy_family_deferred",
+        "fi_entry_into_force_unrecognized_clause_legacy_family_deferred",
+        "fi_statute_text_wrapper_commencement_legacy_family_deferred",
+    } <= rejected_codes
 
 
 def test_strict_replay_emits_explicit_source_pathology_rejection_for_2001_1234() -> None:

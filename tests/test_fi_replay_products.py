@@ -68,6 +68,7 @@ from lawvm.finland.replay_products import project_materialized_provisions_wrappe
 from lawvm.finland.replay_products import validate_replay_products
 from lawvm.finland.replay_fold_projection import ReplayFoldProjectionRequest, project_replay_fold
 from lawvm.finland.source_model import AmendmentSourceModel
+from lawvm.finland.johtolause.totality import ParseTotalityPolicy
 from lawvm.core.timeline_addresses import _retarget_root_node
 from lawvm.tools.inspect_amendment import build_amendment_bundle
 from tests.corpus_pin_helpers import pinned_replay
@@ -1449,6 +1450,21 @@ def test_replay_xml_1984_602_pure_kumotaan_split_momentti_repeals_section_16_sub
     )
 
 
+def test_replay_xml_cross_layout_wrapper_exclusion_reaches_full_process() -> None:
+    replay = pinned_replay("1982/710", mode="official_consolidation", quiet=True)
+    wrapper_exclusions = tuple(
+        finding
+        for finding in replay.findings
+        if finding.kind == "TIME.TARGET_STATE_COMMENCEMENT_EXCLUDED"
+        and finding.source_statute == "2008/1020"
+    )
+    assert len(wrapper_exclusions) == 1
+    assert wrapper_exclusions[0].detail["scopes"] == ("target_provision",)
+    assert wrapper_exclusions[0].detail["rule_ids"] == (
+        "meta_parse:commencement_target_provision",
+    )
+
+
 def test_replay_xml_2007_829_pure_kumotaan_subsection_repeals_section_36_subsection_2() -> None:
     """2008/617 repeals 36 §:n 2 momentti even though the body rewrites §36."""
     lo_ops: list[LegalOperation] = []
@@ -1575,6 +1591,17 @@ def test_replay_xml_1987_1203_preserves_jolloin_section_renumber_chain() -> None
     assert "valtiovarainministeriö" in text_11
     assert text_12.startswith("12 § Voimaantulo")
     assert "Tämä asetus tulee voimaan 1 päivänä tammikuuta 1988." in text_12
+    inline_corrections = tuple(
+        finding
+        for finding in replay.findings
+        if finding.kind == "APPLY.SOURCE_CORRECTED_BY_PATCH"
+        and finding.source_statute == "1997/1033"
+        and finding.detail.get("corrected_by") == "inline_corrigendum"
+    )
+    assert len(inline_corrections) == 1
+    assert str(inline_corrections[0].detail["op_id"]).startswith(
+        "corr/inline/1997/1033/"
+    )
 
 
 @pytest.mark.slow
@@ -1980,6 +2007,93 @@ def test_replay_xml_1929_234_materializes_part_v_after_2001_1226(
     assert sec110_text.startswith("110 §")
     assert "avioliitto aiotaan solmia Suomen viranomaisen edessä vieraassa valtiossa" in sec110_text
     assert "Tarkemmat säännökset tämän osan täytäntöönpanosta" in " ".join(irnode_to_text(sec142).split())
+
+
+def test_replay_xml_1929_234_excludes_1965_41_target_instrument_commencement(
+    replay_1929_234_finlex_oracle: ReplayResult,
+) -> None:
+    findings = replay_1929_234_finlex_oracle.findings
+    exclusions = tuple(
+        finding
+        for finding in findings
+        if finding.kind == "TIME.TARGET_STATE_COMMENCEMENT_EXCLUDED"
+        and finding.source_statute == "1965/41"
+    )
+    assert len(exclusions) == 1
+    assert exclusions[0].detail["scopes"] == ("target_instrument",)
+    assert exclusions[0].detail["rule_ids"] == (
+        "meta_parse:commencement_target_instrument",
+    )
+    assert not any(
+        finding.kind == "TIME.AMENDMENT_COMMENCEMENT_SCOPE_UNRESOLVED"
+        and finding.source_statute == "1965/41"
+        for finding in findings
+    )
+
+
+def test_replay_xml_1929_235_excludes_cited_target_instrument_commencement() -> None:
+    compiled_ops: list[dict[str, object]] = []
+    replay = replay_xml_for_test(
+        "1929/235",
+        mode="official_consolidation",
+        quiet=True,
+        compiled_ops_out=compiled_ops,
+    )
+
+    exclusions = tuple(
+        finding
+        for finding in replay.findings
+        if finding.kind == "TIME.TARGET_STATE_COMMENCEMENT_EXCLUDED"
+        and finding.source_statute == "1975/701"
+    )
+    assert len(exclusions) == 1
+    assert exclusions[0].detail["scopes"] == ("target_instrument",)
+    assert exclusions[0].detail["rule_ids"] == (
+        "meta_parse:commencement_target_instrument",
+    )
+    assert not any(
+        finding.kind == "TIME.AMENDMENT_COMMENCEMENT_SCOPE_UNRESOLVED"
+        and finding.source_statute == "1975/701"
+        for finding in replay.findings
+    )
+    target_repeals = tuple(
+        row
+        for row in compiled_ops
+        if row.get("op_id") == "vts_repeal_P_6_m1"
+        and row.get("source_statute") == "1975/701"
+    )
+    assert len(target_repeals) == 1
+    target_repeal = target_repeals[0]
+    assert target_repeal["activation_rule"] == {
+        "kind": "immediate",
+        "effective_date": "",
+        "condition_ref": "",
+    }
+
+
+def test_replay_xml_1925_208_uses_flat_wrapper_commencement_date() -> None:
+    replay = replay_xml_for_test(
+        "1925/208",
+        mode="official_consolidation",
+        quiet=True,
+    )
+
+    events = tuple(
+        event
+        for event in replay.temporal_events
+        if event.kind == "commence"
+        and event.source is not None
+        and event.source.statute_id == "1969/325"
+    )
+    assert len(events) == 1
+    assert events[0].effective == "1969-12-01"
+    assert events[0].activation_rule is not None
+    assert events[0].activation_rule.effective_date == "1969-12-01"
+    assert not any(
+        finding.kind == "TIME.CONFLICTING_EFFECTIVE_DATE_AUTHORITY"
+        and finding.source_statute == "1969/325"
+        for finding in replay.findings
+    )
 
 
 def test_replay_xml_1929_234_part_v_rebirth_does_not_repeal_unrelated_part_chapters(
@@ -4515,6 +4629,45 @@ def test_replay_xml_repealed_1974_258_section_15_stays_absent() -> None:
     replay = pinned_replay("1974/258", mode="official_consolidation", quiet=True)
 
     assert replay.materialized_state.find_section("15") is None
+    authority_findings = tuple(
+        finding
+        for finding in replay.findings
+        if finding.kind == "TIME.TYPED_EFFECTIVE_DATE_AUTHORITY"
+        and finding.source_statute == "1976/668"
+    )
+    assert len(authority_findings) == 1
+    assert authority_findings[0].detail["rule_id"] == (
+        "fi_statute_text_wrapper_fixed_entry_into_force_v1"
+    )
+    assert "unique-law-wide-fixed-date" in str(
+        authority_findings[0].detail["source_locator"]
+    )
+    assert not any(
+        finding.kind == "TIME.AMENDMENT_EFFECTIVE_DATE_UNRESOLVED"
+        and finding.source_statute == "1976/668"
+        for finding in replay.findings
+    )
+
+
+def test_replay_xml_1994_1511_uses_embedded_1995_commencement_authority() -> None:
+    replay = replay_xml_for_test("1994/1511", mode="official_consolidation", quiet=True)
+
+    authority_findings = tuple(
+        finding
+        for finding in replay.findings
+        if finding.kind == "TIME.TYPED_EFFECTIVE_DATE_AUTHORITY"
+        and finding.source_statute == "1995/1786"
+    )
+    assert len(authority_findings) == 1
+    assert authority_findings[0].detail["rule_id"] == (
+        "fi_enacting_clause_embedded_fixed_date_v1"
+    )
+    assert authority_findings[0].detail["effective_date"] == "1996-01-01"
+    assert not any(
+        finding.kind == "TIME.AMENDMENT_EFFECTIVE_DATE_UNRESOLVED"
+        and finding.source_statute == "1995/1786"
+        for finding in replay.findings
+    )
 
 
 def test_replay_xml_1901_15_applies_1987_411_source_vts_side_repeal() -> None:
@@ -4525,6 +4678,69 @@ def test_replay_xml_1901_15_applies_1987_411_source_vts_side_repeal() -> None:
     assert section is not None
     assert section.attrs.get("lawvm_repeal_placeholder") == "1"
     assert "oikeus ratkaiskoon" not in irnode_to_text(section).lower()
+
+
+def test_vts_lane_conserves_canonical_parse_findings(monkeypatch) -> None:
+    """Skipping structural normalization must not discard parse evidence."""
+    from lawvm.core.phase_result import Finding
+    import lawvm.finland.process_pipeline as process_pipeline
+
+    original_parse = process_pipeline.parse_clause
+
+    def parse_with_witness(
+        text: str,
+        *,
+        statute_id: str,
+        totality_policy: ParseTotalityPolicy,
+    ):
+        result = original_parse(
+            text,
+            statute_id=statute_id,
+            totality_policy=totality_policy,
+        )
+        if statute_id == "1987/411":
+            result.findings = (
+                *result.findings,
+                Finding(
+                    kind="PARSE.FRONTEND_DIAGNOSTIC",
+                    role="observation",
+                    stage="parse",
+                    blocking=False,
+                    source_statute=statute_id,
+                    detail={"message": "vts parse conservation witness"},
+                ),
+            )
+        return result
+
+    monkeypatch.setattr(process_pipeline, "parse_clause", parse_with_witness)
+    replay = pinned_replay("1901/15-001", mode="official_consolidation", quiet=True)
+
+    assert any(
+        finding.kind == "PARSE.FRONTEND_DIAGNOSTIC"
+        and finding.source_statute == "1987/411"
+        and finding.detail.get("message") == "vts parse conservation witness"
+        for finding in replay.findings
+    )
+
+
+def test_strict_replay_rejects_entry_into_force_compatibility_handoff() -> None:
+    from lawvm.core.compile_result import StrictProfile
+
+    replay = pinned_replay(
+        "1901/15-001",
+        mode="official_consolidation",
+        quiet=True,
+        strict_profile=StrictProfile(name="entry_into_force_compatibility_strict"),
+    )
+
+    assert any(
+        finding.kind == "APPLY.SOURCE_PATHOLOGY_DETECTED"
+        and finding.blocking
+        and str(finding.detail.get("code") or "").endswith(
+            "legacy_family_deferred"
+        )
+        for finding in replay.findings
+    )
 
 
 def test_replay_xml_1951_83_ignores_self_relabel_bridge_from_1982_601() -> None:

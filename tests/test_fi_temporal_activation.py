@@ -270,6 +270,79 @@ class TestIntegrationParseClauseToActivationRules:
         assert len(rules) >= 1
         assert rules[0].kind == "immediate"
 
+    def test_typed_cue_date_wins_over_incidental_structural_date(self) -> None:
+        from lawvm.finland.johtolause.api import parse_clause
+
+        result = parse_clause(
+            "Täten kumotaan ottolapsista 5 päivänä kesäkuuta 1925 annetun "
+            "lain (208/25) 6 § Tämä laki tulee voimaan "
+            "1 päivänä joulukuuta 1969."
+        )
+
+        rules = activation_rules_from_meta_clauses(result.meta_clauses)
+        assert len(rules) == 1
+        assert rules[0].kind == "fixed_date"
+        assert rules[0].effective_date == "1969-12-01"
+
+    def test_target_instrument_commencement_is_rejected_with_receipt(self) -> None:
+        from lawvm.finland.johtolause.api import parse_clause
+
+        parsed = parse_clause(
+            "Isyyslaki (700/75) tulee voimaan "
+            "1 päivänä lokakuuta 1976."
+        )
+
+        result = activation_rules_from_meta_clauses_with_findings(
+            parsed.meta_clauses
+        )
+
+        assert result.activation_rules == ()
+        assert len(result.findings) == 1
+        assert result.findings[0].detail["reason_code"] == (
+            "target_state_commencement_not_amendment_effect"
+        )
+
+    def test_typed_phased_commencement_cannot_mint_first_date(self) -> None:
+        from lawvm.finland.johtolause.api import parse_clause
+
+        parsed = parse_clause(
+            "Tämä laki tulee voimaan 5 §:n osalta "
+            "1 päivänä tammikuuta 2025 ja muilta osin "
+            "1 päivänä maaliskuuta 2025."
+        )
+
+        result = activation_rules_from_meta_clauses_with_findings(
+            parsed.meta_clauses
+        )
+
+        assert result.activation_rules == ()
+        assert len(result.findings) == 1
+        assert result.findings[0].detail["reason_code"] == (
+            "typed_commencement_not_execution_authorized"
+        )
+        assert result.findings[0].detail["temporal_shape"] == (
+            "complex_or_phased"
+        )
+
+    def test_typed_conditional_commencement_cannot_mint_date(self) -> None:
+        from lawvm.finland.johtolause.api import parse_clause
+
+        parsed = parse_clause(
+            "Jos Isyyslaki (700/75) tulee voimaan "
+            "1 päivänä lokakuuta 1976, tätä lakia ei sovelleta."
+        )
+
+        result = activation_rules_from_meta_clauses_with_findings(
+            parsed.meta_clauses
+        )
+
+        assert result.activation_rules == ()
+        assert len(result.findings) == 1
+        assert result.findings[0].detail["reason_code"] == (
+            "typed_commencement_not_execution_authorized"
+        )
+        assert result.findings[0].detail["temporal_shape"] == "unresolved"
+
     def test_meta_clauses_from_real_surface_model(self) -> None:
         """Test with actual SurfaceMetaClause objects from the surface model."""
         clauses = (

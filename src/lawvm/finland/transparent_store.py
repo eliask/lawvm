@@ -48,7 +48,10 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterator, cast
 
+from lxml import etree
+
 from lawvm.corpus_store import CorpusStore, oracle_url, statute_url
+from lawvm.core.xml_parse import parse_corpus_xml
 from lawvm.core.source_acquisition import (
     SourceAcquisitionAssertion,
     SourceBundleAdmission,
@@ -214,6 +217,27 @@ def is_known_missing_source(sid: str) -> bool:
     than letting it fail with FileNotFoundError.
     """
     return sid in _KNOWN_MISSING_SOURCES
+
+
+@dataclass(frozen=True, slots=True)
+class KnownMissingSourceConflict:
+    """A parseable canonical source contradicts the permanent-missing registry."""
+
+    statute_id: str
+    locator: str
+    content_sha256: str
+
+
+class KnownMissingSourceRegistryInvalid(ValueError):
+    """The permanent-missing registry suppresses present canonical source XML."""
+
+    def __init__(self, conflicts: tuple[KnownMissingSourceConflict, ...]) -> None:
+        self.conflicts = conflicts
+        ids = ", ".join(conflict.statute_id for conflict in conflicts)
+        super().__init__(
+            "FI.KNOWN_MISSING_SOURCE_PRESENT: remove or re-adjudicate parseable "
+            f"canonical source(s) in data/finland/known_missing_sources.txt: {ids}"
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -792,12 +816,14 @@ class TransparentCorpusStore(CorpusStore):
         if min_year is not None:
             where += " AND locator >= ?"
             params = (*params, f"finlex://sd/{min_year:04d}/")
+        self.validate_known_missing_source_registry()
         rows = self._archive._conn.execute(
             "SELECT locator, digest FROM locator_span "
             f"WHERE {where} "
             "ORDER BY locator",
             params,
         ).fetchall()
+
         for locator, digest in rows:
             m = re.match(r"finlex://sd/(\d{4}/[^/]+)/fin/main\.xml$", str(locator))
             if m is None:
@@ -809,20 +835,59 @@ class TransparentCorpusStore(CorpusStore):
             if data is not None:
                 yield sid, data
 
+    def validate_known_missing_source_registry(self) -> None:
+        """Reject a permanent-missing claim contradicted by canonical XML.
+
+        Corpus enumeration calls this before honoring the negative registry, so
+        an acquired source cannot silently disappear from a census. Malformed
+        bytes do not refute a claim that *parseable source XML* is unavailable;
+        their parse failure remains owned by the ordinary acquisition lane.
+        """
+
+        rows = self._archive._conn.execute(
+            "SELECT locator, digest FROM locator_span "
+            "WHERE locator LIKE ? AND observed_until IS NULL "
+            "ORDER BY locator",
+            ("finlex://sd/%/fin/main.xml",),
+        ).fetchall()
+        conflicts: list[KnownMissingSourceConflict] = []
+        for locator, digest in rows:
+            match = re.match(r"finlex://sd/(\d{4}/[^/]+)/fin/main\.xml$", str(locator))
+            if match is None or match.group(1) not in _KNOWN_MISSING_SOURCES:
+                continue
+            data = self._archive.read(str(digest))
+            if data is None:
+                continue
+            try:
+                parse_corpus_xml(data)
+            except etree.XMLSyntaxError:
+                continue
+            conflicts.append(
+                KnownMissingSourceConflict(
+                    statute_id=match.group(1),
+                    locator=str(locator),
+                    content_sha256=hashlib.sha256(data).hexdigest(),
+                )
+            )
+        if conflicts:
+            raise KnownMissingSourceRegistryInvalid(tuple(conflicts))
+
     def _read_source_bytes(self, sid: str) -> bytes | None:
         """Read original enacted statute XML bytes (Farchive cache only).
 
         Live source fetch is reserved for explicit refresh_source() calls.
-        Returns None immediately for IDs in the repo-managed permanent-404 list.
+        A present canonical archive artifact takes precedence over the
+        repo-managed permanent-404 list. The list is negative evidence only; it
+        must never suppress source bytes that have subsequently been acquired.
         """
-        if sid in _KNOWN_MISSING_SOURCES:
-            return None
         from lawvm.corpus_store import statute_url
         url = statute_url(sid)
         # Check archive (source/amendment XMLs live under finlex://sd/... locators)
         data = self._archive.get(url)
         if data is not None:
             return data
+        if sid in _KNOWN_MISSING_SOURCES:
+            return None
         if self._archive.has(_source_missing_url(sid)):
             return None
 
@@ -881,15 +946,15 @@ class TransparentCorpusStore(CorpusStore):
 
         Checks Farchive cache only. Live amendment fetch is reserved for
         explicit refresh_source() calls.
-        Returns None immediately for IDs in the repo-managed permanent-404 list.
+        Present canonical bytes take precedence over the permanent-404 list.
         """
-        if sid in _KNOWN_MISSING_SOURCES:
-            return None
         from lawvm.corpus_store import statute_url
         url = statute_url(sid)
         data = self._archive.get(url)
         if data is not None:
             return data
+        if sid in _KNOWN_MISSING_SOURCES:
+            return None
         if self._archive.has(_source_missing_url(sid)):
             return None
 

@@ -37,7 +37,6 @@
     "src/lawvm/finland/compile_group_scope_recovery.py": 1,
     "src/lawvm/finland/constraints.py": 5,
     "src/lawvm/finland/delegation.py": 14,
-    "src/lawvm/finland/effect_lowering.py": 2,
     "src/lawvm/finland/fixed_term_expiry.py": 2,
     "src/lawvm/finland/frontend_compile.py": 20,
     "src/lawvm/finland/frontend_observations.py": 1,
@@ -209,5 +208,5 @@
     "src/lawvm/us_federal/table3.py": 4,
     "src/lawvm/us_federal/usc_witness.py": 4
   },
-  "total_raw_re_compile": 1326
+  "total_raw_re_compile": 1324
 }

@@ -62,6 +62,9 @@ def test_elaboration_rule_registry_has_uncovered_rules() -> None:
     assert len(ELABORATION_RULE_REGISTRY) >= 25
     assert rule_by_id("fi.uncovered.body_recovery") is not None
     assert rule_by_id("fi.process.pipeline") is not None
+    operative_parse = rule_by_id("fi.process.parse_operative_formula")
+    assert operative_parse is not None
+    assert operative_parse.module == "process_pipeline"
 
 
 def test_process_amendment_pipeline_registry_observation() -> None:

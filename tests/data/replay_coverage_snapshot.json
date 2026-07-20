@@ -1,13 +1,13 @@
 {
   "_doc": "Committed replay-coverage snapshot consumed by scripts/inventory_module_roles.py to emit per-module replay_exercised. Generated NOT declared: a module is replay_exercised iff it has >0 executed statements in a full-corpus lawvm replay-all run under coverage. Refresh (heavy, ~900s): see provenance.refresh_command. The cheap CI tier reads this committed snapshot; it does NOT re-run replay.",
   "provenance": {
-    "source_artifact": "/tmp/lawvm-replay-coverage-2026-07-20-retired.json",
-    "sha256": "8bcd156162585cee459a0eeb8d321441bcd00694fb903a55f334312895250be4",
-    "source_mtime": "2026-07-20T07:54:24+00:00",
+    "source_artifact": "/tmp/lawvm-replay-coverage-final.json",
+    "sha256": "2cce79fcd5882bebefeac6f958bacda9f97985e5a4f17f86dde7a5410acb57d6",
+    "source_mtime": "2026-07-20T17:37:39.811193+00:00",
     "corpus": "full farchive, 59,720 statutes (lawvm replay-all enumeration)",
     "replay_mode": "official_consolidation",
-    "module_count": 454,
-    "refresh_command": "Run eight disjoint single-process coverage shards: UV_CACHE_DIR=/tmp/uv-cache uv run coverage run --data-file=/tmp/lawvm-coverage-retired-final-I --source=src/lawvm/finland -m lawvm.tools.cli replay-all --workers 1 --shard I/8 for I=0..7; combine them into /tmp/lawvm-coverage-retired-final-combined; emit /tmp/lawvm-replay-coverage-2026-07-20-retired.json; reduce coverage summary.num_statements/covered_lines and run scripts/inventory_module_roles.py --update-baseline."
+    "module_count": 456,
+    "refresh_command": "Run eight disjoint single-process coverage shards: UV_CACHE_DIR=/tmp/uv-cache uv run coverage run --data-file=/tmp/lawvm-coverage-final-I --source=src/lawvm/finland -m lawvm.tools.cli replay-all --workers 1 --shard I/8 for I=0..7; combine them into /tmp/lawvm-coverage-final-combined; emit /tmp/lawvm-replay-coverage-final.json; reduce coverage summary.num_statements/covered_lines and run scripts/inventory_module_roles.py --update-baseline."
   },
   "coverage": {
     "lawvm.finland": {
@@ -61,9 +61,9 @@
       "pct": 89.1
     },
     "lawvm.finland.amendment_selection": {
-      "stmts": 129,
-      "exec": 112,
-      "pct": 86.8
+      "stmts": 201,
+      "exec": 160,
+      "pct": 79.6
     },
     "lawvm.finland.apply": {
       "stmts": 16,
@@ -71,9 +71,9 @@
       "pct": 100.0
     },
     "lawvm.finland.apply_events": {
-      "stmts": 84,
-      "exec": 61,
-      "pct": 72.6
+      "stmts": 103,
+      "exec": 80,
+      "pct": 77.7
     },
     "lawvm.finland.apply_group_replay": {
       "stmts": 113,
@@ -316,9 +316,9 @@
       "pct": 63.7
     },
     "lawvm.finland.corrigendum": {
-      "stmts": 1642,
-      "exec": 1334,
-      "pct": 81.2
+      "stmts": 1748,
+      "exec": 1428,
+      "pct": 81.7
     },
     "lawvm.finland.corrigendum_proof_projector": {
       "stmts": 129,
@@ -356,9 +356,14 @@
       "pct": 88.4
     },
     "lawvm.finland.effect_lowering": {
-      "stmts": 99,
-      "exec": 67,
-      "pct": 67.7
+      "stmts": 102,
+      "exec": 56,
+      "pct": 54.9
+    },
+    "lawvm.finland.effective_date_authority": {
+      "stmts": 578,
+      "exec": 429,
+      "pct": 74.2
     },
     "lawvm.finland.elaborated_group": {
       "stmts": 18,
@@ -386,8 +391,8 @@
       "pct": 41.3
     },
     "lawvm.finland.execution_subject_adapter": {
-      "stmts": 422,
-      "exec": 54,
+      "stmts": 438,
+      "exec": 56,
       "pct": 12.8
     },
     "lawvm.finland.execution_subject_reconcile": {
@@ -566,9 +571,9 @@
       "pct": 0.0
     },
     "lawvm.finland.johtolause.api": {
-      "stmts": 469,
-      "exec": 390,
-      "pct": 83.2
+      "stmts": 470,
+      "exec": 394,
+      "pct": 83.8
     },
     "lawvm.finland.johtolause.census_accounting": {
       "stmts": 170,
@@ -592,8 +597,8 @@
     },
     "lawvm.finland.johtolause.coverage_audit": {
       "stmts": 166,
-      "exec": 37,
-      "pct": 22.3
+      "exec": 58,
+      "pct": 34.9
     },
     "lawvm.finland.johtolause.curated_cases": {
       "stmts": 75,
@@ -701,9 +706,9 @@
       "pct": 98.5
     },
     "lawvm.finland.johtolause.lower_clause_ast": {
-      "stmts": 302,
-      "exec": 259,
-      "pct": 85.8
+      "stmts": 322,
+      "exec": 275,
+      "pct": 85.4
     },
     "lawvm.finland.johtolause.lower_surface": {
       "stmts": 189,
@@ -711,9 +716,9 @@
       "pct": 0.0
     },
     "lawvm.finland.johtolause.meta_parse": {
-      "stmts": 23,
-      "exec": 22,
-      "pct": 95.7
+      "stmts": 187,
+      "exec": 173,
+      "pct": 92.5
     },
     "lawvm.finland.johtolause.parsed_op_clause_ast": {
       "stmts": 125,
@@ -726,7 +731,7 @@
       "pct": 92.7
     },
     "lawvm.finland.johtolause.rule_registry": {
-      "stmts": 152,
+      "stmts": 154,
       "exec": 0,
       "pct": 0.0
     },
@@ -741,14 +746,14 @@
       "pct": 81.0
     },
     "lawvm.finland.johtolause.surface_model": {
-      "stmts": 204,
-      "exec": 171,
-      "pct": 83.8
+      "stmts": 222,
+      "exec": 187,
+      "pct": 84.2
     },
     "lawvm.finland.johtolause.surface_parse": {
       "stmts": 2906,
-      "exec": 2174,
-      "pct": 74.8
+      "exec": 2180,
+      "pct": 75.0
     },
     "lawvm.finland.johtolause.surface_resolve": {
       "stmts": 523,
@@ -762,8 +767,8 @@
     },
     "lawvm.finland.johtolause.totality": {
       "stmts": 345,
-      "exec": 139,
-      "pct": 40.3
+      "exec": 305,
+      "pct": 88.4
     },
     "lawvm.finland.johtolause.types": {
       "stmts": 52,
@@ -1236,9 +1241,9 @@
       "pct": 67.8
     },
     "lawvm.finland.mutation_boundary_proof_projector": {
-      "stmts": 83,
-      "exec": 51,
-      "pct": 61.4
+      "stmts": 113,
+      "exec": 78,
+      "pct": 69.0
     },
     "lawvm.finland.normalize": {
       "stmts": 485,
@@ -1335,6 +1340,11 @@
       "exec": 0,
       "pct": 0.0
     },
+    "lawvm.finland.pilot_candidate_account": {
+      "stmts": 263,
+      "exec": 0,
+      "pct": 0.0
+    },
     "lawvm.finland.pilot_target_cue_account": {
       "stmts": 376,
       "exec": 0,
@@ -1361,9 +1371,9 @@
       "pct": 58.4
     },
     "lawvm.finland.process_acquisition": {
-      "stmts": 118,
-      "exec": 114,
-      "pct": 96.6
+      "stmts": 148,
+      "exec": 133,
+      "pct": 89.9
     },
     "lawvm.finland.process_apply_fold": {
       "stmts": 13,
@@ -1376,8 +1386,8 @@
       "pct": 97.1
     },
     "lawvm.finland.process_call": {
-      "stmts": 57,
-      "exec": 57,
+      "stmts": 58,
+      "exec": 58,
       "pct": 100.0
     },
     "lawvm.finland.process_compile_signals": {
@@ -1396,14 +1406,14 @@
       "pct": 90.9
     },
     "lawvm.finland.process_frontend_normalization": {
-      "stmts": 53,
-      "exec": 53,
+      "stmts": 54,
+      "exec": 54,
       "pct": 100.0
     },
     "lawvm.finland.process_pipeline": {
-      "stmts": 272,
-      "exec": 218,
-      "pct": 80.1
+      "stmts": 304,
+      "exec": 237,
+      "pct": 78.0
     },
     "lawvm.finland.process_precompile_selection": {
       "stmts": 74,
@@ -1416,8 +1426,8 @@
       "pct": 100.0
     },
     "lawvm.finland.process_result_builder": {
-      "stmts": 169,
-      "exec": 166,
+      "stmts": 170,
+      "exec": 167,
       "pct": 98.2
     },
     "lawvm.finland.process_route_rejection": {
@@ -1436,9 +1446,9 @@
       "pct": 97.3
     },
     "lawvm.finland.process_temporal_authority": {
-      "stmts": 50,
-      "exec": 48,
-      "pct": 96.0
+      "stmts": 144,
+      "exec": 106,
+      "pct": 73.6
     },
     "lawvm.finland.process_temporal_postprocessing": {
       "stmts": 394,
@@ -1771,14 +1781,14 @@
       "pct": 89.0
     },
     "lawvm.finland.replay_evidence_projection": {
-      "stmts": 159,
-      "exec": 136,
-      "pct": 85.5
+      "stmts": 160,
+      "exec": 137,
+      "pct": 85.6
     },
     "lawvm.finland.replay_findings": {
-      "stmts": 128,
-      "exec": 111,
-      "pct": 86.7
+      "stmts": 136,
+      "exec": 119,
+      "pct": 87.5
     },
     "lawvm.finland.replay_fold_projection": {
       "stmts": 53,
@@ -1806,9 +1816,9 @@
       "pct": 91.7
     },
     "lawvm.finland.replay_pipeline": {
-      "stmts": 255,
-      "exec": 222,
-      "pct": 87.1
+      "stmts": 268,
+      "exec": 227,
+      "pct": 84.7
     },
     "lawvm.finland.replay_product_assembly": {
       "stmts": 95,
@@ -2006,9 +2016,9 @@
       "pct": 0.0
     },
     "lawvm.finland.source_model": {
-      "stmts": 674,
-      "exec": 641,
-      "pct": 95.1
+      "stmts": 753,
+      "exec": 681,
+      "pct": 90.4
     },
     "lawvm.finland.source_normalization_kinds": {
       "stmts": 25,
@@ -2087,8 +2097,8 @@
     },
     "lawvm.finland.statute_id": {
       "stmts": 44,
-      "exec": 28,
-      "pct": 63.6
+      "exec": 27,
+      "pct": 61.4
     },
     "lawvm.finland.statute_pdf_source_lowering": {
       "stmts": 56,
@@ -2146,9 +2156,9 @@
       "pct": 0.0
     },
     "lawvm.finland.temporal_lowering": {
-      "stmts": 114,
-      "exec": 59,
-      "pct": 51.8
+      "stmts": 127,
+      "exec": 76,
+      "pct": 59.8
     },
     "lawvm.finland.temporal_rewrites": {
       "stmts": 466,
@@ -2181,9 +2191,9 @@
       "pct": 0.0
     },
     "lawvm.finland.transparent_store": {
-      "stmts": 500,
-      "exec": 222,
-      "pct": 44.4
+      "stmts": 529,
+      "exec": 237,
+      "pct": 44.8
     },
     "lawvm.finland.tree_invariant_allowances": {
       "stmts": 62,

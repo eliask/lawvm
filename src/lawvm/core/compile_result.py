@@ -227,6 +227,7 @@ class SourcePathology:
     ) -> "SourcePathology":
         code = str(detail.get("code") or "")
         message = str(detail.get("message") or "")
+        target_unit_kind_is_explicit = "target_unit_kind" in detail
         target_unit_kind = str(detail.get("target_unit_kind") or "")
         target_label = str(detail.get("target_label") or "")
         detail_payload = {
@@ -240,6 +241,15 @@ class SourcePathology:
                 message=message,
                 source_statute=source_statute,
                 target_unit_kind=target_unit_kind,
+                target_label=target_label,
+                detail=detail_payload,
+            )
+        if target_unit_kind_is_explicit:
+            return cls(
+                code=code,
+                message=message,
+                source_statute=source_statute,
+                target_unit_kind="",
                 target_label=target_label,
                 detail=detail_payload,
             )

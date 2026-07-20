@@ -25,9 +25,7 @@ from lawvm.core.regex_recognition_coverage import RegexRecognitionCoverage
 from lawvm.core.temporal import TemporalEvent
 from lawvm.finland.johtolause import (
     ClauseParseResult,
-    parse_clause as _parse_johtolause_clause,
 )
-from lawvm.finland.johtolause.totality import PARSE_TOTALITY_SAMPLED
 from lawvm.finland.effect_lifecycle_projection import build_finland_effect_lifecycle
 from lawvm.finland.ops import AmendmentOp
 from lawvm.finland.source_model import AmendmentSourceModel
@@ -49,6 +47,7 @@ class FrontendNormalizationResult:
 @dataclass(slots=True)
 class ProcessFrontendNormalizationContext:
     johto: str
+    parse_result: ClauseParseResult
     source_model: AmendmentSourceModel
     state: Any
     base_ir: IRNode | None
@@ -62,11 +61,6 @@ class ProcessFrontendNormalizationContext:
     amendment_metadata: Any = None
 
     def run(self) -> FrontendNormalizationResult:
-        parse_result = _parse_johtolause_clause(
-            self.johto,
-            statute_id=self.amendment_id,
-            totality_policy=PARSE_TOTALITY_SAMPLED,
-        )
         phase_result = self.source_model.normalize_and_compile_ops(
             compile_ops=self.normalize_and_compile_ops,
             johto=self.johto,
@@ -77,7 +71,7 @@ class ProcessFrontendNormalizationContext:
             used_preamble_body_fallback=self.used_preamble_body_fallback,
             parent_id=self.parent_id,
             strict_profile=self.strict_profile,
-            parse_result=parse_result,
+            parse_result=self.parse_result,
             regex_recognition_coverage_out=self.regex_recognition_coverage_out,
             amendment_metadata=self.amendment_metadata,
         )
@@ -131,7 +125,7 @@ class ProcessFrontendNormalizationContext:
         )
         findings = phase_result.findings()
         return FrontendNormalizationResult(
-            parse_result=parse_result,
+            parse_result=self.parse_result,
             ops=tuple(phase_result.output),
             temporal_events=tuple(temporal_events),
             source_effects=tuple(source_effects),
