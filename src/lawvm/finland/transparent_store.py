@@ -39,6 +39,7 @@ Or via factory:
 from __future__ import annotations
 from typing_extensions import override
 
+import hashlib
 import re
 import sys
 import time
@@ -47,12 +48,14 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterator, cast
 
-from lawvm.corpus_store import CorpusStore, oracle_url
+from lawvm.corpus_store import CorpusStore, oracle_url, statute_url
 from lawvm.core.source_acquisition import (
     SourceAcquisitionAssertion,
     SourceBundleAdmission,
     SourceBundlePolicy,
 )
+from lawvm.core.frozen_values import FrozenDict
+from lawvm.core.source_witness import DigestWitness
 from lawvm.core.source_witness import SourceWitness
 from lawvm.core.stage_result import (
     EMPTY_COVERAGE,
@@ -233,6 +236,211 @@ _FI_DEFAULT_SOURCE_BUNDLE_POLICY: SourceBundlePolicy = SourceBundlePolicy(
     jurisdiction="fi",
     admitted_source_lanes=(_FI_FARCHIVE_SOURCE_LANE,),
 )
+
+
+class FiStagedSourceBindingInvalid(ValueError):
+    """The staged FI source carrier differs from its declared acquisition profile."""
+
+
+def fi_source_bundle_admission(sid: str) -> SourceBundleAdmission:
+    """Build the canonical Farchive-cache admission for one FI source artifact."""
+
+    assertion = SourceAcquisitionAssertion(
+        assertion_id=f"fi:source:{sid}",
+        jurisdiction="fi",
+        artifact_id=sid,
+        source_lane=_FI_FARCHIVE_SOURCE_LANE,
+        assertion_kind="enacted_statute_source",
+        acquisition_status="cached",
+    )
+    return _FI_DEFAULT_SOURCE_BUNDLE_POLICY.evaluate(assertion)
+
+
+def _exact_string_field(value: object, expected: str, *, field_name: str) -> None:
+    if type(value) is not str or value != expected:
+        raise FiStagedSourceBindingInvalid(
+            f"staged FI source {field_name} differs from the canonical acquisition profile"
+        )
+
+
+def _exact_string_tuple_field(
+    value: object,
+    expected: tuple[str, ...],
+    *,
+    field_name: str,
+) -> None:
+    if (
+        type(value) is not tuple
+        or any(type(item) is not str for item in value)
+        or value != expected
+    ):
+        raise FiStagedSourceBindingInvalid(
+            f"staged FI source {field_name} differs from the canonical acquisition profile"
+        )
+
+
+def _validate_admission_detail(
+    detail: object,
+    expected: object,
+) -> None:
+    if (
+        type(detail) is not FrozenDict
+        or type(expected) is not FrozenDict
+        or len(detail) != len(expected)
+    ):
+        raise FiStagedSourceBindingInvalid(
+            "staged FI source admission detail differs from the canonical acquisition profile"
+        )
+    for key, expected_value in expected.items():
+        if type(key) is not str or key not in detail:
+            raise FiStagedSourceBindingInvalid(
+                "staged FI source admission detail differs from the canonical acquisition profile"
+            )
+        value = detail[key]
+        if type(value) is not type(expected_value) or value != expected_value:
+            raise FiStagedSourceBindingInvalid(
+                "staged FI source admission detail differs from the canonical acquisition profile"
+            )
+    if any(type(key) is not str or key not in expected for key in detail):
+        raise FiStagedSourceBindingInvalid(
+            "staged FI source admission detail differs from the canonical acquisition profile"
+        )
+
+
+def validate_fi_staged_source_binding(
+    *,
+    artifact_id: str,
+    source_bytes: bytes,
+    staged_source_witness: SourceWitness | DigestWitness | None,
+    source_admission: SourceBundleAdmission | None,
+) -> None:
+    """Validate the complete FI staged-read provenance before XML acquisition.
+
+    Two explicit profiles exist: the generic ``CorpusStore`` digest-only read
+    (no admission), and the production Farchive read with its exact FI policy,
+    locator, lane, and admission projection. Any other carrier shape fails loud;
+    source footing remains non-executable.
+    """
+
+    if type(artifact_id) is not str or not artifact_id:
+        raise FiStagedSourceBindingInvalid("FI staged source artifact id is invalid")
+    if type(source_bytes) is not bytes:
+        raise FiStagedSourceBindingInvalid("FI staged source value must be exactly bytes")
+    if type(staged_source_witness) is not SourceWitness:
+        raise FiStagedSourceBindingInvalid(
+            "FI staged source witness must be exactly SourceWitness"
+        )
+
+    witness = staged_source_witness
+    try:
+        _exact_string_field(
+            witness.source_role,
+            "amendment_source_xml",
+            field_name="witness source role",
+        )
+        _exact_string_field(
+            witness.artifact_id,
+            artifact_id,
+            field_name="witness artifact id",
+        )
+        if type(witness.digest) is not DigestWitness:
+            raise FiStagedSourceBindingInvalid(
+                "FI staged source witness must carry an exact DigestWitness"
+            )
+        _exact_string_field(
+            witness.digest.digest_algorithm,
+            "sha256",
+            field_name="witness digest algorithm",
+        )
+        _exact_string_field(
+            witness.digest.digest,
+            hashlib.sha256(source_bytes).hexdigest(),
+            field_name="witness content digest",
+        )
+        for field_name, value in (
+            ("witness source unit id", witness.source_unit_id),
+            ("witness version id", witness.version_id),
+            ("witness source path", witness.source_path),
+            ("witness bounded preview", witness.bounded_preview),
+        ):
+            _exact_string_field(value, "", field_name=field_name)
+        if witness.preview_digest is not None:
+            raise FiStagedSourceBindingInvalid(
+                "FI staged source witness unexpectedly carries a preview digest"
+            )
+        if type(witness.metadata) is not FrozenDict or witness.metadata:
+            raise FiStagedSourceBindingInvalid(
+                "FI staged source witness metadata differs from the canonical empty profile"
+            )
+
+        if source_admission is None:
+            _exact_string_field(witness.locator, "", field_name="witness locator")
+            _exact_string_field(witness.source_lane, "", field_name="witness source lane")
+            return
+
+        if type(source_admission) is not SourceBundleAdmission:
+            raise FiStagedSourceBindingInvalid(
+                "FI staged source admission must be exactly SourceBundleAdmission"
+            )
+        expected = fi_source_bundle_admission(artifact_id)
+        admission = source_admission
+        _exact_string_field(
+            witness.locator,
+            statute_url(artifact_id),
+            field_name="witness locator",
+        )
+        _exact_string_field(
+            witness.source_lane,
+            _FI_FARCHIVE_SOURCE_LANE,
+            field_name="witness source lane",
+        )
+        if type(admission.admitted) is not bool or admission.admitted is not True:
+            raise FiStagedSourceBindingInvalid(
+                "FI staged source admission is not the canonical admitted verdict"
+            )
+        for field_name, value, expected_value in (
+            ("assertion_id", admission.assertion_id, expected.assertion_id),
+            (
+                "admission_status",
+                admission.admission_status,
+                expected.admission_status,
+            ),
+            ("policy_id", admission.policy_id, expected.policy_id),
+            ("source_lane", admission.source_lane, expected.source_lane),
+            ("safe_default", admission.safe_default, expected.safe_default),
+        ):
+            _exact_string_field(
+                value,
+                expected_value,
+                field_name=f"admission {field_name}",
+            )
+        for field_name, value, expected_value in (
+            (
+                "missing_attestation_kinds",
+                admission.missing_attestation_kinds,
+                expected.missing_attestation_kinds,
+            ),
+            (
+                "blocking_attestation_ids",
+                admission.blocking_attestation_ids,
+                expected.blocking_attestation_ids,
+            ),
+            (
+                "forbidden_shortcuts",
+                admission.forbidden_shortcuts,
+                expected.forbidden_shortcuts,
+            ),
+        ):
+            _exact_string_tuple_field(
+                value,
+                expected_value,
+                field_name=f"admission {field_name}",
+            )
+        _validate_admission_detail(admission.detail, expected.detail)
+    except AttributeError as exc:
+        raise FiStagedSourceBindingInvalid(
+            "FI staged source carrier is missing a required provenance field"
+        ) from exc
 
 
 # ---------------------------------------------------------------------------
@@ -640,7 +848,11 @@ class TransparentCorpusStore(CorpusStore):
         nothing to partition) and there are no residuals/findings on success.
         """
         witnessed = self._read_with_witness(
-            self._read_source_bytes(sid), sid, "amendment_source_xml"
+            self._read_source_bytes(sid),
+            sid,
+            "amendment_source_xml",
+            locator=statute_url(sid),
+            source_lane=_FI_FARCHIVE_SOURCE_LANE,
         )
         if witnessed is None:
             return None
@@ -661,15 +873,7 @@ class TransparentCorpusStore(CorpusStore):
         Farchive cache lane, which the default policy admits. Admission is source
         footing, never replay authority.
         """
-        assertion = SourceAcquisitionAssertion(
-            assertion_id=f"fi:source:{sid}",
-            jurisdiction="fi",
-            artifact_id=sid,
-            source_lane=_FI_FARCHIVE_SOURCE_LANE,
-            assertion_kind="enacted_statute_source",
-            acquisition_status="cached",
-        )
-        return _FI_DEFAULT_SOURCE_BUNDLE_POLICY.evaluate(assertion)
+        return fi_source_bundle_admission(sid)
 
     @override
     def read_amendment(self, sid: str) -> bytes | None:
@@ -707,12 +911,22 @@ class TransparentCorpusStore(CorpusStore):
         identity get a content hash rather than reconstructing it from a name.
         Returns None when the read is absent (same as ``read_source``).
         """
-        return self._read_with_witness(self.read_source(sid), sid, "amendment_source_xml")
+        return self._read_with_witness(
+            self.read_source(sid),
+            sid,
+            "amendment_source_xml",
+            locator=statute_url(sid),
+            source_lane=_FI_FARCHIVE_SOURCE_LANE,
+        )
 
     def read_amendment_witness(self, sid: str) -> tuple[bytes, SourceWitness] | None:
         """Return amendment XML bytes paired with a content-addressed witness."""
         return self._read_with_witness(
-            self.read_amendment(sid), sid, "amendment_source_xml"
+            self.read_amendment(sid),
+            sid,
+            "amendment_source_xml",
+            locator=statute_url(sid),
+            source_lane=_FI_FARCHIVE_SOURCE_LANE,
         )
 
     def read_oracle_witness(self, sid: str) -> tuple[bytes, SourceWitness] | None:
@@ -726,6 +940,9 @@ class TransparentCorpusStore(CorpusStore):
         data: bytes | None,
         sid: str,
         source_role: str,
+        *,
+        locator: str = "",
+        source_lane: str = "",
     ) -> tuple[bytes, SourceWitness] | None:
         if data is None:
             return None
@@ -733,6 +950,8 @@ class TransparentCorpusStore(CorpusStore):
             source_role=source_role,
             artifact_id=sid,
             digest=content_digest_witness(data),
+            locator=locator,
+            source_lane=source_lane,
         )
         return data, witness
 

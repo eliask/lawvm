@@ -256,6 +256,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
     ),
     "finland_sources": (
         "test_fi_amendment_index.py",
+        "test_fi_pilot_text_occurrence.py",
         "test_fi_amendment_selection_residuals.py",
         "test_fi_lane_c_filter_conservation.py",
         "test_fi_source_xml_label_policy_audit.py",
@@ -759,6 +760,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
     ),
     "core_ir_contracts": (
         "test_quirks_disposition_enum.py",
+        "test_text_instruction_scope.py",
         "test_scope_confidence_protocol.py",
         # iter3 W1 Fix 4: mirror of ``test_scope_confidence_protocol.py`` for the
         # typed ``ClaimAssertion`` / ``ExecutionAuthorizationResult`` /
@@ -2120,6 +2122,7 @@ SOURCE_SHARD_PATHS: dict[str, tuple[str, ...]] = {
     # T4a LS-05 scope-gap census golden (consumed by test_fi_scope_gap_census.py).
     "tests/data/fi_scope_gap_census_golden.json": ("tools_cli_debug",),
     "tests/data/module_roles_baseline.json": ("core_ir_contracts",),
+    "tests/data/replay_coverage_snapshot.json": ("core_ir_contracts",),
     "tests/data/regex_ratchet_baseline.json": ("core_ir_contracts",),
     "src/lawvm/core/ctsf_gate.py": ("tools_ctsf_gate",),
     # XP-06 parity is read-mostly audit/report code. It is not on the replay

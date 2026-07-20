@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Any, List, Optional, Sequence
 
 if TYPE_CHECKING:
     from lawvm.core.stage_result import StageResult
+    from lawvm.finland.pilot_text_occurrence import FiPilotOccurrenceResult
 
 from lawvm.core.effect_lifecycle import (
     EffectLifecycleEvent,
@@ -137,6 +138,10 @@ class ProcessAmendmentSinks:
     # stage-tagless union findings. The sink only OBSERVES; the decline channel is
     # unchanged.
     canonical_op_stages_out: Optional[List["StageResult[Any]"]] = None
+    # Evidence-only source/promotion sidecar for the pinned FI vertical. The
+    # production process coordinator appends the exact source-root account
+    # immediately after its staged source read; replay never consumes this sink.
+    pilot_occurrence_scopes_out: Optional[List["FiPilotOccurrenceResult"]] = None
 
 
 @dataclass(slots=True)

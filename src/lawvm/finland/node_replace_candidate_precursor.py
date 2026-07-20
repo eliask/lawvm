@@ -96,7 +96,6 @@ Reliance-critical design invariants (sol correctness reviews 2026-07-17, F1-F7):
 
 from __future__ import annotations
 
-import re
 from dataclasses import dataclass, field
 from datetime import date
 from typing import TYPE_CHECKING, Any
@@ -214,9 +213,8 @@ _FI_NODE_PATH_KINDS: frozenset[str] = _FI_PRIMARY_PATH_KINDS | _FI_DESCENDANT_PA
 # (P3-F3 residual decision). ``date.fromisoformat`` ALSO accepts ISO basic
 # (``20200201``) and week (``2020-W05-6``) forms and canonicalizes them to
 # ``2020-02-01``; a legal date must not silently change spelling that way, so those
-# forms are rejected here as temporally incomplete. The pattern is fully bounded
-# (fixed repetition → no catastrophic backtracking).
-_EXTENDED_CALENDAR_DATE_RE = re.compile(r"\d{4}-\d{2}-\d{2}")
+# forms are rejected here as temporally incomplete. This fixed-width shape check
+# is clearer than a classifier regex and admits ASCII ``YYYY-MM-DD`` only.
 
 
 def _parse_strict_extended_iso_date(raw: str) -> date | None:
@@ -227,7 +225,15 @@ def _parse_strict_extended_iso_date(raw: str) -> date | None:
     rejected (``None``) so a non-``YYYY-MM-DD`` spelling can never silently
     canonicalize into a projected record.
     """
-    if type(raw) is not str or _EXTENDED_CALENDAR_DATE_RE.fullmatch(raw) is None:
+    if type(raw) is not str or len(raw) != 10:
+        return None
+    digits = raw[:4] + raw[5:7] + raw[8:]
+    if (
+        raw[4] != "-"
+        or raw[7] != "-"
+        or not digits.isascii()
+        or not digits.isdigit()
+    ):
         return None
     from lawvm.finland.helpers import _parse_iso_date
 

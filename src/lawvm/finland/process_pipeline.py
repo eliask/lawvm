@@ -8,6 +8,7 @@ compile projection, apply, temporal postprocessing, and failed-op governance.
 
 from __future__ import annotations
 
+import hashlib
 import logging
 from collections.abc import Callable, Mapping
 from dataclasses import replace
@@ -22,6 +23,12 @@ from lawvm.core.mutation_accounting import MutationAccountingResult
 from lawvm.core.phase_result import Finding, PhaseResult
 from lawvm.core.source_acquisition import SourceBundleAdmission
 from lawvm.core.source_witness import DigestWitness, SourceWitness
+from lawvm.core.stage_result import (
+    AuthoritySurface,
+    CoverageCertificate,
+    EvidenceBundle,
+    StageResult,
+)
 from lawvm.core.effect_lifecycle import (
     append_unique_effect_lifecycle_events,
     append_unique_effect_refs,
@@ -68,6 +75,10 @@ from lawvm.finland.payload_realization_audit import payload_realization_findings
 from lawvm.finland.replay_notices import replay_print as _replay_print
 from lawvm.finland.source_model import AmendmentSourceModel
 from lawvm.finland.statute import ReplayState
+from lawvm.finland.transparent_store import (
+    FiStagedSourceBindingInvalid,
+    validate_fi_staged_source_binding,
+)
 from lawvm.finland.vts import extract_vts_repeals_fallback
 
 logger = logging.getLogger(__name__)
@@ -95,53 +106,126 @@ def _run_process_stage(
 def _verify_staged_source_identity(
     *,
     amendment_id: str,
-    source_model: AmendmentSourceModel,
-    read_witness: SourceWitness | DigestWitness | None,
+    source_bytes: bytes,
+    read_witness: SourceWitness | DigestWitness,
     admission: SourceBundleAdmission | None,
 ) -> None:
     """Consume the staged source read's evidence + authority (WAIST #1).
 
-    The content witness carried out of ``read_source_staged`` must agree with the
-    source model's own intrinsic content digest over the bytes the read returned
-    (the pre-correction bytes acquisition received), and the source lane must be
-    admitted to the bundle. This is the production read that proves the witness is
-    no longer severed: a content/lane divergence at the source identity boundary
-    becomes a fail-loud stop instead of a silent acceptance. Source-bundle
+    This pre-acquisition boundary validates the complete explicit source profile,
+    including exact artifact/role/digest identity and, when present, the exact FI
+    Farchive locator, lane, policy projection, and admission detail. Source-bundle
     admission is footing, never replay authority.
     """
     if read_witness is None:
-        raise ValueError(
+        raise FiStagedSourceBindingInvalid(
             f"staged source read for {amendment_id} returned no content witness; "
             "the source identity account must be present"
         )
-    # Admission is the FI store's authority half. When a backing store evaluates a
-    # source-bundle policy (the production TransparentCorpusStore always does), an
-    # UN-admitted lane is a typed boundary fact, not a silent acceptance. A store
-    # with no policy (the ABC default / a duck-typed stub) carries no admission;
-    # the witness-digest consistency below still holds.
-    if admission is not None and not admission.admitted:
-        raise ValueError(
-            f"source lane for {amendment_id} not admitted to the bundle "
-            f"(status={admission.admission_status!r}, lane={admission.source_lane!r})"
-        )
-    witness_digest = (
-        read_witness.digest
-        if isinstance(read_witness, SourceWitness)
-        else read_witness
+    validate_fi_staged_source_binding(
+        artifact_id=amendment_id,
+        source_bytes=source_bytes,
+        staged_source_witness=read_witness,
+        source_admission=admission,
     )
-    if witness_digest is None:
-        raise ValueError(
-            f"staged source witness for {amendment_id} carries no content digest"
+
+
+def _consume_staged_source_result(
+    source_staged: object,
+) -> tuple[bytes, SourceWitness | DigestWitness, SourceBundleAdmission | None]:
+    """Consume the complete staged-read account without silently dropping a lane."""
+
+    if type(source_staged) is not StageResult:
+        raise FiStagedSourceBindingInvalid(
+            "FI staged source read must return exactly StageResult"
         )
+    try:
+        if type(source_staged.value) is not bytes:
+            raise FiStagedSourceBindingInvalid(
+                "FI staged source StageResult value must be exactly bytes"
+            )
+        if type(source_staged.evidence) is not EvidenceBundle:
+            raise FiStagedSourceBindingInvalid(
+                "FI staged source evidence must be exactly EvidenceBundle"
+            )
+        witnesses = source_staged.evidence.witnesses
+        if type(witnesses) is not tuple or len(witnesses) != 1:
+            raise FiStagedSourceBindingInvalid(
+                "staged source read returned no content witness or multiple witnesses; "
+                "FI evidence must contain exactly one"
+            )
+        if type(source_staged.residuals) is not tuple or source_staged.residuals:
+            raise FiStagedSourceBindingInvalid(
+                "FI staged source residual lane is not empty and cannot be silently dropped"
+            )
+        if type(source_staged.findings) is not tuple or source_staged.findings:
+            raise FiStagedSourceBindingInvalid(
+                "FI staged source finding lane is not empty and cannot be silently dropped"
+            )
+        coverage = source_staged.coverage
+        if (
+            type(coverage) is not CoverageCertificate
+            or type(coverage.unit) is not str
+            or coverage.unit != ""
+            or any(
+                type(value) is not int or value != 0
+                for value in (
+                    coverage.total,
+                    coverage.owned,
+                    coverage.benign,
+                    coverage.residual,
+                    coverage.violation,
+                )
+            )
+            or type(coverage.totality_claimed) is not bool
+            or coverage.totality_claimed is not True
+        ):
+            raise FiStagedSourceBindingInvalid(
+                "FI staged source coverage differs from the exact empty identity account"
+            )
+        authority = source_staged.authority
+        if type(authority) is not AuthoritySurface:
+            raise FiStagedSourceBindingInvalid(
+                "FI staged source authority must be exactly AuthoritySurface"
+            )
+        if authority.authorization is not None:
+            raise FiStagedSourceBindingInvalid(
+                "FI staged source footing must not carry execution authorization"
+            )
+        admission = authority.source_admission
+        if admission is not None and type(admission) is not SourceBundleAdmission:
+            raise FiStagedSourceBindingInvalid(
+                "FI staged source admission has a noncanonical carrier type"
+            )
+        return source_staged.value, witnesses[0], admission
+    except AttributeError as exc:
+        raise FiStagedSourceBindingInvalid(
+            "FI staged source StageResult is missing a required account field"
+        ) from exc
+
+
+def _verify_acquired_source_model_identity(
+    *,
+    amendment_id: str,
+    source_bytes: bytes,
+    source_model: AmendmentSourceModel,
+) -> None:
+    """Bind the acquired model's pre-correction identity to the staged bytes."""
+
     # The read returns the pre-correction bytes acquisition consumes; the model's
     # pre_correction_digest is set iff a correction changed bytes, else the bytes
     # are unchanged and source_digest is over those same bytes.
     expected = source_model.pre_correction_digest or source_model.source_digest
-    if expected is not None and expected.digest != witness_digest.digest:
+    if (
+        type(expected) is not DigestWitness
+        or type(expected.digest_algorithm) is not str
+        or expected.digest_algorithm != "sha256"
+        or type(expected.digest) is not str
+        or expected.digest != hashlib.sha256(source_bytes).hexdigest()
+    ):
         raise ValueError(
-            f"staged source content digest for {amendment_id} "
-            f"({witness_digest.digest}) diverges from the source model digest "
-            f"({expected.digest}) over the same read bytes"
+            f"acquired source model digest for {amendment_id} diverges from "
+            "the exact staged pre-correction bytes"
         )
 
 
@@ -303,6 +387,13 @@ def process_muutoslaki_resolved(
     )
 
     try:
+        pilot_sink = process_call.pilot_occurrence_scopes_out
+        pilot_sink_requested = False
+        if pilot_sink is not None:
+            from lawvm.finland.pilot_text_occurrence import FI_PILOT_AMENDING_WORK_ID
+
+            pilot_sink_requested = amendment_id == FI_PILOT_AMENDING_WORK_ID
+
         # Staged source read (WAIST #1): the dominant amendment-source consumer.
         # Reads .value as the bytes AND the additive accounts — the content
         # SourceWitness/DigestWitness (.evidence) and the SourceBundleAdmission
@@ -311,6 +402,20 @@ def process_muutoslaki_resolved(
         # that un-severs the previously-dead read_source_witness asset.
         source_staged = corpus.read_source_staged(amendment_id)
         if source_staged is None:
+            if pilot_sink is not None and pilot_sink_requested:
+                from lawvm.finland.pilot_text_occurrence import (
+                    FiPilotOccurrenceRejection,
+                )
+
+                pilot_sink.append(
+                    FiPilotOccurrenceRejection(
+                        code="fi_pilot_staged_source_missing",
+                        source_ref=amendment_id,
+                        source_root="source_unavailable",
+                        message="requested pilot source was absent from the staged source boundary",
+                        source_snippet="",
+                    )
+                )
             _replay_print(f"  [{amendment_id}] not found in corpus — skipping")
             return _finish_process_amendment(
                 state,
@@ -319,13 +424,70 @@ def process_muutoslaki_resolved(
                 parent_id=parent_id,
                 amendment_id=amendment_id,
             )
-        xml_bytes = source_staged.value
-        source_admission = source_staged.authority.source_admission
-        source_read_witness = (
-            source_staged.evidence.witnesses[0]
-            if source_staged.evidence.witnesses
-            else None
-        )
+        # Validate staged bytes and their complete provenance BEFORE parsing.
+        # This makes the requested pilot sink total even when acquisition later
+        # rejects malformed XML: the source occurrence result is owned first.
+        diagnostic_source_value: object = None
+        try:
+            if type(source_staged) is StageResult:
+                diagnostic_source_value = source_staged.value
+            (
+                xml_bytes,
+                source_read_witness,
+                source_admission,
+            ) = _consume_staged_source_result(source_staged)
+            _verify_staged_source_identity(
+                amendment_id=amendment_id,
+                source_bytes=xml_bytes,
+                read_witness=source_read_witness,
+                admission=source_admission,
+            )
+        except FiStagedSourceBindingInvalid:
+            if pilot_sink is not None and pilot_sink_requested:
+                from lawvm.finland.pilot_text_occurrence import (
+                    FiPilotOccurrenceRejection,
+                )
+
+                pilot_sink.append(
+                    FiPilotOccurrenceRejection(
+                        code="fi_pilot_staged_source_verification_failed",
+                        source_ref=amendment_id,
+                        source_root=(
+                            f"sha256:{hashlib.sha256(diagnostic_source_value).hexdigest()}"
+                            if type(diagnostic_source_value) is bytes
+                            else "source_value_not_exact_bytes"
+                        ),
+                        message="staged pilot source witness or admission failed production verification",
+                        source_snippet=(
+                            diagnostic_source_value.decode(
+                                "utf-8", errors="replace"
+                            )[:400]
+                            if type(diagnostic_source_value) is bytes
+                            else (
+                                "staged source value type="
+                                f"{type(diagnostic_source_value).__name__}"
+                            )
+                        ),
+                    )
+                )
+            raise
+
+        if pilot_sink is not None and pilot_sink_requested:
+            # The source-occurrence adapter runs before general XML acquisition.
+            # It therefore owns a conservative result even when a later frontend
+            # parser fails, and it consumes the exact already-validated carriers.
+            from lawvm.finland.pilot_text_occurrence import (
+                build_fi_2000_1021_occurrence_scope,
+            )
+
+            pilot_sink.append(
+                build_fi_2000_1021_occurrence_scope(
+                    xml_bytes,
+                    staged_source_witness=source_read_witness,
+                    source_admission=source_admission,
+                )
+            )
+
         acquired = _run_process_stage(
             "fi.process.acquisition",
             lambda: ProcessAcquisitionContext(
@@ -356,18 +518,12 @@ def process_muutoslaki_resolved(
         acquisition = acquired.acquisition
         used_preamble_body_fallback = acquired.used_preamble_body_fallback
 
-        # Consume the staged-read evidence/authority (WAIST #1): the content
-        # witness from the READ must agree with the source model's own intrinsic
-        # content digest (over the SAME pre-correction bytes the read returned),
-        # and the source lane must be admitted to the bundle. Both are typed,
-        # returned facts now — a content/lane divergence at the source boundary is
-        # caught here, not silently accepted. 0-delta on the green corpus (same
-        # bytes -> same sha256; the Farchive lane is admitted).
-        _verify_staged_source_identity(
+        # Acquisition may apply an owned correction. Its pre-correction digest
+        # (or source digest when unchanged) must still bind to the staged bytes.
+        _verify_acquired_source_model_identity(
             amendment_id=amendment_id,
+            source_bytes=xml_bytes,
             source_model=source_model,
-            read_witness=source_read_witness,
-            admission=source_admission,
         )
 
         should_apply = acquisition.decision.should_apply

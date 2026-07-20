@@ -179,7 +179,8 @@ class _DivergentWitnessStore(CorpusStore):
     ``mode="digest"`` returns the real bytes with a DELIBERATELY WRONG
     ``DigestWitness`` (the silent content-divergence the witness exists to catch);
     ``mode="unadmitted"`` returns a staged read whose ``SourceBundleAdmission`` is
-    NOT admitted. Both must make ``_verify_staged_source_identity`` raise.
+    NOT admitted; the other modes corrupt the nested digest carrier or the full
+    provenance profile. Every mode must make the production boundary raise.
     """
 
     def __init__(self, inner: CorpusStore, *, target_id: str, mode: str) -> None:
@@ -234,6 +235,42 @@ class _DivergentWitnessStore(CorpusStore):
             tampered_witness = replace(witness, digest=wrong)
             return replace(staged, evidence=EvidenceBundle((tampered_witness,)))
 
+        if self._mode == "nested_digest":
+            witness = staged.evidence.witnesses[0]
+            assert isinstance(witness, SourceWitness)
+            tampered_witness = replace(witness)
+            object.__setattr__(tampered_witness, "digest", object())
+            return replace(staged, evidence=EvidenceBundle((tampered_witness,)))
+
+        if self._mode == "forged_provenance":
+            witness = staged.evidence.witnesses[0]
+            assert isinstance(witness, SourceWitness)
+            assert witness.digest is not None
+            tampered_witness = replace(
+                witness,
+                source_role="wrong",
+                artifact_id="wrong",
+                locator="wrong",
+                source_lane="wrong",
+                digest=DigestWitness(
+                    digest_algorithm="md5",
+                    digest=witness.digest.digest,
+                ),
+            )
+            admission = staged.authority.source_admission
+            assert admission is not None
+            forged_admission = replace(
+                admission,
+                assertion_id="forged:assertion",
+                policy_id="forged:policy",
+                source_lane="wrong",
+            )
+            return replace(
+                staged,
+                evidence=EvidenceBundle((tampered_witness,)),
+                authority=AuthoritySurface(source_admission=forged_admission),
+            )
+
         # mode == "unadmitted": carry a NON-admitted source lane.
         unadmitted = SourceBundleAdmission(
             assertion_id=f"fire-drill:{sid}",
@@ -281,7 +318,7 @@ def test_divergent_witness_digest_fails_the_pipeline(corpus: CorpusStore) -> Non
     # the production pipeline fail loud (the silent content-divergence the witness
     # catches). RED if the `_verify_staged_source_identity` call is deleted.
     store = _DivergentWitnessStore(corpus, target_id=_AMENDMENT_ID, mode="digest")
-    with pytest.raises(ValueError, match="diverges from the source model digest"):
+    with pytest.raises(ValueError, match="witness content digest differs"):
         _drive_amendment(store)
 
 
@@ -290,7 +327,18 @@ def test_unadmitted_lane_fails_the_pipeline(corpus: CorpusStore) -> None:
     # A staged read whose source lane is NOT admitted must make the pipeline fail
     # loud (a typed boundary fact, not a silent acceptance).
     store = _DivergentWitnessStore(corpus, target_id=_AMENDMENT_ID, mode="unadmitted")
-    with pytest.raises(ValueError, match="not admitted to the bundle"):
+    with pytest.raises(ValueError, match="not the canonical admitted verdict"):
+        _drive_amendment(store)
+
+
+@_corpus_skip
+@pytest.mark.parametrize("mode", ("nested_digest", "forged_provenance"))
+def test_malformed_or_forged_provenance_fails_the_pipeline(
+    corpus: CorpusStore,
+    mode: str,
+) -> None:
+    store = _DivergentWitnessStore(corpus, target_id=_AMENDMENT_ID, mode=mode)
+    with pytest.raises(ValueError, match="(?:FI staged source|staged FI source)"):
         _drive_amendment(store)
 
 
