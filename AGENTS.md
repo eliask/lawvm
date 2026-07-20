@@ -136,6 +136,23 @@ A frontend's source-language recognizers should converge on exactly ONE canonica
 ### 2.6 Code is a lab notebook first; rule of three; then crystallize
 Special-case-heavy frontend code is legitimate discovery sediment — a drafting "source language" is recovered empirically, and **compression comes AFTER the phenomenon is understood, never before**; do not demand a spec or a premature abstraction before the shape is known. But when the same fix shape (a substring guard, a bound, a recovery) lands for the **third** time (count it), that is a missing abstraction, not three fixes: stop patching site N+1, build the general thing extraction-ready (small public surface), and delete the sediment behind a totality predicate.
 
+### 2.6a Scaffolding must buy evidence, not become a second compiler
+Every fake, scaffold, shim, shadow recognizer, or compatibility layer names the
+one primary seam or claim it exercises and must buy near-term operational value,
+qualification evidence, or the cheapest discriminating falsifier. Tests against
+it prove only the scaffold unless they drive the real frontend/core/replay seam.
+It may discover a rule family; it may not invent convenient legal authority,
+timeline, identity, migration, persistence, or publication truth, nor rebuild an
+unratified future compiler beside the real one.
+
+Before implementation, state the stop, bank, parity/replacement, and deletion
+triggers. Stop for review if the scaffold needs a generic ontology, a durable
+schema change, or further scaffolding chiefly to validate itself. When the real
+owner or parser exists, replace or delete the active scaffold and retain only
+fixtures/tests that exercise that owner or preserve independent regression
+evidence. A compatibility layer remains only by an explicit decision that it is
+the maintained seam; operational usefulness never grants replay authority.
+
 ### 2.7 Performance discipline
 A single-statute compile + replay over ~10s is a signal, not a fact of nature — legal amendment streams are not algorithmically hard. **Profile (`cProfile`) the single-statute path before reasoning about the cause; code-reading hypotheses about hot paths are usually wrong.** The usual culprits are catastrophic regex backtracking and O(N²) tree/text walks that should be O(1) index lookups; build explicit indexes for repeated `eId`/label/table lookups, and cache per-source-root extraction context (per-call re-parsing has dominated compile cost). **Source-root cache lifecycle is a known high-memory failure mode:** caches keyed on a parsed source root retain that whole tree, so a long run accumulates roots and exhausts memory (the UK ~20GB leak). Wrap the use of a source root in `try`/`finally` and call `evict_source_root_caches(root)` after that source's last effect; any new cache keyed on a source root must register for the same eviction. `tests/test_uk_source_root_lifecycle.py` pins the exact caches that retain roots. Never optimize away findings, rejected ops, diagnostics, or strict-mode behavior to improve wall time or a benchmark; if a fix cannot bring a statute under ~10s, document the specific algorithmic reason.
 
