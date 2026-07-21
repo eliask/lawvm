@@ -283,7 +283,7 @@ def test_parse_clause_exports_typed_phase_surface_authority_boundary() -> None:
     assert artifact["phase_status"] == "derived_compatibility_projection"
     assert artifact["lossy"] is True
     assert artifact["semantic_authority"] is False
-    assert artifact["replay_authorized"] is False
+    assert artifact["effect_execution_authorization"] is False
     assert "compatibility_artifact_as_semantic_authority" in artifact["forbidden_shortcuts"]
     compat_artifacts = rows["parsed_ops_compat"]["detail"]["compatibility_artifacts"]
     assert compat_artifacts[0]["artifact_id"] == artifact["artifact_id"]
@@ -319,7 +319,7 @@ def test_parse_clause_phase_surface_projects_to_shared_report_read_model() -> No
     rows = {(row["surface"], row["phase"]): row for row in data["rows"]}
     compat = rows[("frontend_phase_row", "parsed_ops_compat")]
     assert compat["authority_role"] == "compatibility_projection_not_authority"
-    assert compat["replay_authorized"] is False
+    assert compat["effect_execution_authorization"] is False
     assert compat["detail"]["compatibility_artifacts"][0]["semantic_authority"] is False
     assert proof_surface["surface_kind"] == "finland_johtolause_phase_surface"
     assert proof_surface["rows"][0]["row_kind"] == "frontend_phase_row"

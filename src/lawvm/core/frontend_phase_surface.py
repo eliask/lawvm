@@ -407,7 +407,7 @@ def _phase_row_report_row(row: Mapping[str, Any], *, data: Mapping[str, Any]) ->
         "output_artifacts": tuple(str(item) for item in _sequence(row.get("output_artifacts"))),
         "diagnostic_ids": tuple(str(item) for item in _sequence(row.get("diagnostic_ids"))),
         "detail": _mapping(row.get("detail")),
-        "replay_authorized": False,
+        "effect_execution_authorization": False,
         "forbidden_shortcuts": list(_FRONTEND_PHASE_FORBIDDEN_SHORTCUTS),
     }
 
@@ -429,7 +429,7 @@ def _diagnostic_report_row(row: Mapping[str, Any], *, data: Mapping[str, Any]) -
         "quirks_disposition": str(row.get("quirks_disposition") or "record"),
         "safe_default": str(row.get("safe_default") or "record_without_replay_authority"),
         "detail": _mapping(row.get("detail")),
-        "replay_authorized": False,
+        "effect_execution_authorization": False,
         "forbidden_shortcuts": tuple(
             dict.fromkeys(
                 (

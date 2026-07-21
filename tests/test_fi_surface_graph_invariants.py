@@ -9,7 +9,7 @@ It builds the per-statute :func:`build_legal_surface_graph` over a SMALL
 deterministic statute slice (the first N from the corpus listing) and asserts:
 
   1. FIREWALL holds universally — every node/edge is ``surface_only`` and never
-     ``replay_authorized``; every derived lint is ``surface_only`` and never a
+     ``effect_execution_authorization``; every derived lint is ``surface_only`` and never a
      ``legal_conclusion`` (the single most important invariant).
   2. DETERMINISM — building the same statute twice yields the identical
      ``graph_id`` and identical node/edge id sets.
@@ -142,13 +142,13 @@ def test_firewall_holds_over_every_node_and_edge(slice_graphs) -> None:
     for sid, graph in slice_graphs:
         for node in graph.nodes.values():
             assert node.surface_only is True, f"{sid}: node {node.node_id} not surface_only"
-            assert node.replay_authorized is False, (
-                f"{sid}: node {node.node_id} is replay_authorized"
+            assert node.effect_execution_authorization is False, (
+                f"{sid}: node {node.node_id} is effect_execution_authorization"
             )
         for edge in graph.edges:
             assert edge.surface_only is True, f"{sid}: edge {edge.edge_id} not surface_only"
-            assert edge.replay_authorized is False, (
-                f"{sid}: edge {edge.edge_id} is replay_authorized"
+            assert edge.effect_execution_authorization is False, (
+                f"{sid}: edge {edge.edge_id} is effect_execution_authorization"
             )
 
 
@@ -162,8 +162,8 @@ def test_firewall_holds_over_every_derived_lint(slice_graphs) -> None:
             assert lint.legal_conclusion is False, (
                 f"{sid}: lint {lint.lint_id} claims legal_conclusion"
             )
-            assert lint.replay_authorized is False, (
-                f"{sid}: lint {lint.lint_id} is replay_authorized"
+            assert lint.effect_execution_authorization is False, (
+                f"{sid}: lint {lint.lint_id} is effect_execution_authorization"
             )
     # Not asserting that lints exist (default set may change); only that any that
     # ARE derived obey the firewall. The flag documents whether the slice

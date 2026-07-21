@@ -12,7 +12,7 @@ Authority discipline (§D6/§D7): this lint is a SOURCE-SURFACE static-analysis
 observation, NEVER a legal conclusion. It says "the source delegates rulemaking
 but names no instrument ON THE SURFACE", which is emphatically NOT "this
 delegation is unconstitutional / ultra vires / invalid". ``legal_conclusion`` is
-False, ``surface_only`` is True, ``replay_authorized`` is structurally
+False, ``surface_only`` is True, ``effect_execution_authorization`` is structurally
 impossible, and ``forbidden_overclaims`` names exactly the legal readings the
 lint must never be mistaken for. The message is self-evidencing (embeds the
 delegating actor surface) so the finding is auditable from the message alone.

@@ -37,12 +37,12 @@ class OperationReferenceExact:
     claim_id: str
     wire_projection: str = WIRE_PROJECTION
     visible_pdf_caveat: str = VISIBLE_PDF_CAVEAT
-    replay_authorized: bool = False
+    effect_execution_authorization: bool = False
 
     def __post_init__(self) -> None:
         if self.action not in {"replace", "insert", "repeal"}:
             raise OperationClaimOverlayInvariantError(f"unsupported operation action {self.action!r}")
-        if self.replay_authorized:
+        if self.effect_execution_authorization:
             raise OperationClaimOverlayInvariantError(
                 "operation-claim evidence cannot authorize replay"
             )
@@ -63,14 +63,14 @@ class OperationClaimOverlay:
     he_id: str
     claims: tuple[OperationReferenceExact, ...]
     schema: str = SCHEMA_ID
-    replay_authorized: bool = False
+    effect_execution_authorization: bool = False
 
     def __post_init__(self) -> None:
         if not self.he_id:
             raise OperationClaimOverlayInvariantError("he_id must be non-empty")
         if self.schema != SCHEMA_ID:
             raise OperationClaimOverlayInvariantError(f"unsupported overlay schema {self.schema!r}")
-        if self.replay_authorized:
+        if self.effect_execution_authorization:
             raise OperationClaimOverlayInvariantError("operation overlay cannot authorize replay")
 
 
@@ -89,7 +89,7 @@ def _claim_json_record(claim: OperationReferenceExact) -> dict[str, object]:
         "reference_id": claim.reference_id,
         "wire_projection": claim.wire_projection,
         "visible_pdf_caveat": claim.visible_pdf_caveat,
-        "replay_authorized": False,
+        "effect_execution_authorization": False,
     }
 
 

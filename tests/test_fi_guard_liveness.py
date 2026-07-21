@@ -2276,19 +2276,19 @@ def drill_overlay_unauthorized_promotion_apply_lane() -> None:
 
     Production lane: ``compile_timelines_ex`` is the public compile-timelines
     entrypoint that surfaces the D8 audit's TimelineIssues via
-    ``iter_overlay_default_replay_authorized_false_violations`` (vendored from
-    ``core.overlay_default_replay_authorized_false_audit``). The wire in
+    ``iter_overlay_default_effect_execution_authorization_false_violations`` (vendored from
+    ``core.overlay_default_effect_execution_authorization_false_audit``). The wire in
     ``compile_timelines`` routes each Observation to a TimelineIssue on the
     ``issue_sink`` with ``kind="overlay_unauthorized_promotion"``. The drill
     drives a known-violating input (an overlay-tagged IRNode carrying
-    ``replay_authorized=True`` WITHOUT a matching ExecutionAuthorization
+    ``effect_execution_authorization=True`` WITHOUT a matching ExecutionAuthorization
     promotion) through the production lane; without the audit the overlay
     plane would silently mutate legal state — the §2.10 deterministic-firewall
     breach surface (a §0 silent-state mutation by an unowned overlay lane).
     """
     from lawvm.core.execution_authorization import ExecutionAuthorization
     from lawvm.core.ir import IRNode, IRNodeKind, IRStatute
-    from lawvm.core.overlay_default_replay_authorized_false_audit import (
+    from lawvm.core.overlay_default_effect_execution_authorization_false_audit import (
         OVERLAY_UNAUTHORIZED_PROMOTION_FINDING_CODE,
     )
     from lawvm.core.timeline import compile_timelines_ex
@@ -2298,7 +2298,7 @@ def drill_overlay_unauthorized_promotion_apply_lane() -> None:
         label="d8-drill-target",
         attrs={
             "overlay_kind": "test_overlay",
-            "replay_authorized": True,
+            "effect_execution_authorization": True,
             "source_unit": "d8-drill-overlay",
         },
     )
@@ -2318,13 +2318,13 @@ def drill_overlay_unauthorized_promotion_apply_lane() -> None:
     ]
     assert len(d8_issues) == 1, (
         "D8 audit must fire through the production compile_timelines lane for "
-        "an overlay-tagged node carrying replay_authorized=True without a "
+        "an overlay-tagged node carrying effect_execution_authorization=True without a "
         f"matching ExecutionAuthorization promotion; got {len(d8_issues)} "
         f"matching issues out of {len(result.issues)}"
     )
     issue = d8_issues[0]
     assert "d8-drill-target" in issue.message
-    assert "replay_authorized=True" in issue.message
+    assert "effect_execution_authorization=True" in issue.message
     assert issue.source_statute == "ukpga/2020/1-d8-drill"
     # The overlay-suppressed branch: attaching a matching ExecutionAuthorization
     # promotion suppresses the issue so legitimate promotion traffic stays quiet
@@ -2335,7 +2335,7 @@ def drill_overlay_unauthorized_promotion_apply_lane() -> None:
     )
     promotion = ExecutionAuthorization(
         executable=True,
-        replay_authorized=True,
+        effect_execution_authorization=True,
         authorization_status="promoted",
         authorization_rule_id=promoted_subject,
         owner_phase="d8_fire_drill",
@@ -4016,7 +4016,7 @@ def drill_unknown_attestation_policy_at_op_apply_lane() -> None:
 
     forged = ExecutionAuthorization(
         executable=True,
-        replay_authorized=True,
+        effect_execution_authorization=True,
         authorization_status="apply_op_authorized",
         authorization_rule_id="op_ev06",
         owner_phase="apply",
@@ -4043,7 +4043,7 @@ def drill_unknown_attestation_policy_at_op_apply_lane() -> None:
     # Negative (clean) case: a known cited policy id does not fire.
     clean = ExecutionAuthorization(
         executable=True,
-        replay_authorized=True,
+        effect_execution_authorization=True,
         authorization_status="apply_op_authorized",
         authorization_rule_id="op_ev06_clean",
         owner_phase="apply",
@@ -4089,21 +4089,21 @@ def drill_surface_node_replay_authority_unwitnessed_tree_closure() -> None:
 
     with pytest.raises(SurfaceAuthorityClosureError, match="FW.SURFACE_NODE_REPLAY_AUTHORITY_UNWITNESSED"):
         _closure_replay_products(
-            surface_attrs={"lawvm_surface_only": "1", "lawvm_replay_authorized": "1"}
+            surface_attrs={"lawvm_surface_only": "1", "lawvm_effect_execution_authorization": "1"}
         )
     # Negative (clean) case: a surface_only node that is NOT replay-authorized builds clean.
     _closure_replay_products(surface_attrs={"lawvm_surface_only": "1"})
 
 
-def drill_overlay_replay_authorized_without_promotion_tree_closure() -> None:
-    """OVERLAY.REPLAY_AUTHORIZED_WITHOUT_PROMOTION fires from the ReplayProducts build (OV-01)."""
+def drill_overlay_effect_execution_authorization_without_promotion_tree_closure() -> None:
+    """OVERLAY.EFFECT_EXECUTION_AUTHORIZATION_WITHOUT_PROMOTION fires from the ReplayProducts build (OV-01)."""
     from lawvm.finland.apply_tree_closure import OverlayPromotionClosureError
 
-    with pytest.raises(OverlayPromotionClosureError, match="OVERLAY.REPLAY_AUTHORIZED_WITHOUT_PROMOTION") as exc:
+    with pytest.raises(OverlayPromotionClosureError, match="OVERLAY.EFFECT_EXECUTION_AUTHORIZATION_WITHOUT_PROMOTION") as exc:
         _closure_replay_products(
-            surface_attrs={"lawvm_overlay_origin": "1", "lawvm_replay_authorized": "1"}
+            surface_attrs={"lawvm_overlay_origin": "1", "lawvm_effect_execution_authorization": "1"}
         )
-    assert exc.value.code == "OVERLAY.REPLAY_AUTHORIZED_WITHOUT_PROMOTION"
+    assert exc.value.code == "OVERLAY.EFFECT_EXECUTION_AUTHORIZATION_WITHOUT_PROMOTION"
 
 
 def drill_overlay_promotion_witness_incomplete_tree_closure() -> None:
@@ -4114,7 +4114,7 @@ def drill_overlay_promotion_witness_incomplete_tree_closure() -> None:
         _closure_replay_products(
             surface_attrs={
                 "lawvm_overlay_origin": "1",
-                "lawvm_replay_authorized": "1",
+                "lawvm_effect_execution_authorization": "1",
                 "lawvm_overlay_promotion_event": "promote_1",
                 # Promotion event present but cites NEITHER provider+model NOR registry+entry.
             }
@@ -4124,7 +4124,7 @@ def drill_overlay_promotion_witness_incomplete_tree_closure() -> None:
     _closure_replay_products(
         surface_attrs={
             "lawvm_overlay_origin": "1",
-            "lawvm_replay_authorized": "1",
+            "lawvm_effect_execution_authorization": "1",
             "lawvm_overlay_promotion_event": "promote_1",
             "lawvm_overlay_provider_id": "prov_x",
             "lawvm_overlay_model_version": "v1",
@@ -4167,7 +4167,7 @@ def drill_authorization_identity_mismatch_promotion_chain() -> None:
     )
     smuggled = ExecutionAuthorization(
         executable=True,
-        replay_authorized=True,
+        effect_execution_authorization=True,
         authorization_status="apply_op_authorized",
         authorization_rule_id="op_promote02_A",  # minted for a DIFFERENT op
         owner_phase="apply",
@@ -4198,7 +4198,7 @@ def drill_authorization_identity_mismatch_promotion_chain() -> None:
     # Negative (clean): a correctly-bound authorization does not fire.
     aligned = ExecutionAuthorization(
         executable=True,
-        replay_authorized=True,
+        effect_execution_authorization=True,
         authorization_status="apply_op_authorized",
         authorization_rule_id="op_promote02_B",
         owner_phase="apply",
@@ -4380,7 +4380,7 @@ FIRE_DRILLS: Dict[str, Callable[[], None]] = {
     "APPLY.GRANULARITY_ESCALATION_AT_OP": drill_granularity_escalation_at_op_apply_lane,
     "EVID.UNKNOWN_ATTESTATION_POLICY": drill_unknown_attestation_policy_at_op_apply_lane,
     "FW.SURFACE_NODE_REPLAY_AUTHORITY_UNWITNESSED": drill_surface_node_replay_authority_unwitnessed_tree_closure,
-    "OVERLAY.REPLAY_AUTHORIZED_WITHOUT_PROMOTION": drill_overlay_replay_authorized_without_promotion_tree_closure,
+    "OVERLAY.EFFECT_EXECUTION_AUTHORIZATION_WITHOUT_PROMOTION": drill_overlay_effect_execution_authorization_without_promotion_tree_closure,
     "OVERLAY.PROMOTION_WITNESS_INCOMPLETE": drill_overlay_promotion_witness_incomplete_tree_closure,
     # Promotion-chain integrity wave (CHAIN-/PROMOTE- families, §0).
     "PROMOTE.AUTHORIZATION_IDENTITY_MISMATCH": drill_authorization_identity_mismatch_promotion_chain,
@@ -4395,11 +4395,11 @@ FIRE_DRILLS: Dict[str, Callable[[], None]] = {
     "COMMENCEMENT.OP_WITHOUT_TEMPORAL_AUTHORIZATION": (
         drill_commencement_op_without_temporal_authorization_apply_lane
     ),
-    # D8 OVERLAY.DEFAULT_REPLAY_AUTHORIZED_FALSE — drives the production
+    # D8 OVERLAY.DEFAULT_EFFECT_EXECUTION_AUTHORIZATION_FALSE — drives the production
     # compile_timelines lane to surface OVERLAY.UNAUTHORIZED_PROMOTION for
-    # an overlay-tagged IRNode carrying replay_authorized=True without a
+    # an overlay-tagged IRNode carrying effect_execution_authorization=True without a
     # matching ExecutionAuthorization promotion. Audit-vendored in
-    # core/overlay_default_replay_authorized_false_audit.py; wired in
+    # core/overlay_default_effect_execution_authorization_false_audit.py; wired in
     # compile_timelines alongside the D7 commencement audit.
     "OVERLAY.UNAUTHORIZED_PROMOTION": (
         drill_overlay_unauthorized_promotion_apply_lane

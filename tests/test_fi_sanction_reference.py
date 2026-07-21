@@ -18,7 +18,7 @@ to, bound by a closed deferral cue. This pass joins each ``sanction_frame`` to t
   (d) a sanction with NO forward deferral reference (a standalone offence
       definition) → NO edge; a typed UnattachedSanction diagnostic instead — the
       co-occurrence sanctioned_by edge is the only thing that links it (kept);
-  (e) firewall: every emitted edge is surface_only / not replay_authorized;
+  (e) firewall: every emitted edge is surface_only / not effect_execution_authorization;
   (f) determinism: building the same statute twice yields identical edges + graph_id;
   (g) a citation that merely CO-OCCURS with a sanction but has NO deferral cue does
       NOT produce a penal-reference edge (cue-gated, not proximity);
@@ -146,7 +146,7 @@ def test_penal_deferral_edges_obey_the_firewall() -> None:
     assert edges, "expected penal-deferral edges to exercise the firewall assertion"
     for edge in edges:
         assert edge.surface_only is True
-        assert edge.replay_authorized is False
+        assert edge.effect_execution_authorization is False
         assert edge.surface_edge_status in ("asserted", "ambiguous")
 
 

@@ -20,7 +20,7 @@ CONTAINS — a structural containment attachment, never a proximity mesh.
       "ohje", outside the construction instrument set) -> NO edge, a typed
       UnattachedFrame diagnostic (NO_INSTRUMENT_IN_FRAME);
   (e) firewall: every delegated_instrument node + every edge is surface_only /
-      not replay_authorized;
+      not effect_execution_authorization;
   (f) determinism: building the same statute twice yields identical edges +
       graph_id;
   (g) the construction DelegatedInstrumentLens runs ALONGSIDE the recognizer
@@ -175,12 +175,12 @@ def test_instrument_nodes_and_edges_obey_the_firewall() -> None:
     for n in graph.nodes.values():
         if n.node_kind == DELEGATED_INSTRUMENT_NODE_KIND:
             assert n.surface_only is True
-            assert n.replay_authorized is False
+            assert n.effect_execution_authorization is False
     edges = _instr_edges(graph)
     assert edges, "expected edges to exercise the firewall assertion"
     for edge in edges:
         assert edge.surface_only is True
-        assert edge.replay_authorized is False
+        assert edge.effect_execution_authorization is False
         assert edge.surface_edge_status in ("asserted", "ambiguous")
 
 

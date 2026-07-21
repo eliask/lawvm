@@ -39,7 +39,7 @@ Attachment status → edge status (tag-don't-guess; never a silent pick):
     recorded as a typed diagnostic, never an invented edge.
 
 THE AUTHORITY FIREWALL (§D7) is preserved unconditionally: every edge is minted by
-the assembler with ``surface_only=True`` / ``replay_authorized=False``. A NORM edge
+the assembler with ``surface_only=True`` / ``effect_execution_authorization=False``. A NORM edge
 is a SURFACE candidate ("the construction grammar attaches this qualifier to that
 deontic core"), NOT a legal conclusion that the norm is conditioned/excepted as a
 matter of law — that conclusion must LEAVE the graph through a named
@@ -1974,7 +1974,7 @@ def procedure_governance_passes(
 #     typed :data:`NO_SUBSECTION_FOR_MOMENTTI_ANAPHOR` diagnostic.
 #
 # The cue surface is recorded but it is NOT a legal conclusion — surface_only /
-# replay_authorized=False holds (the assembler mints every edge that way).
+# effect_execution_authorization=False holds (the assembler mints every edge that way).
 
 PASS_ID_ENCLOSING = "fi.norm_composition.enclosing_anaphora.v0"
 
@@ -2318,7 +2318,7 @@ def enclosing_anaphora_passes(
 #   * NO deontic core anywhere in the unit → NO edge; a typed
 #     :data:`NO_CORE_IN_UNIT` diagnostic (the honest target-less case).
 #
-# surface_only / replay_authorized=False holds (the assembler mints every edge).
+# surface_only / effect_execution_authorization=False holds (the assembler mints every edge).
 
 PASS_ID_FOREST_STRUCT = "fi.norm_composition.forest_structural.v0"
 RULE_CONDITION_FOREST = "fi.norm_composition.condition_attaches_norm.forest"

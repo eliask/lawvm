@@ -263,7 +263,7 @@ def test_scores_are_overlay_not_legal_state(synthetic_pack: Path) -> None:
         assert body["anchor"]["anchor_kind"] == "content_leaf"
         # The determinism firewall: the enricher can never mutate legal state.
         assert body["authority"]["surface_only"] is True
-        assert body["authority"]["replay_authorized"] is False
+        assert body["authority"]["effect_execution_authorization"] is False
         assert body["producer"]["determinism"] == "external_generated"
     # No score column name leaks into the legal-state (base/state) layers.
     score_cols = {"enforcement_discretion", "opacity", "paternalism", "problem_salience"}

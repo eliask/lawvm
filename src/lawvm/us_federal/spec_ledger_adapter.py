@@ -24,7 +24,7 @@ about US amendment law, with how often the oracle corroborates vs contradicts ea
 It is read-only and additive: it never edits ``tools/spec_ledger.py`` (no dispatch
 authority there — the shared registry dispatches this adapter lazily, and the legacy
 ``us-spec-ledger`` CLI remains a thin convenience wrapper), never enables actual replay
-(``replay_authorized`` stays False throughout), and never mutates the archive. It only
+(``effect_execution_authorization`` stays False throughout), and never mutates the archive. It only
 IMPORTS the us_federal bench/dry-run modules.
 
 Run:  python -m lawvm.us_federal.spec_ledger_adapter

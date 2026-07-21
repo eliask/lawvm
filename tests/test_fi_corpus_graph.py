@@ -5,7 +5,7 @@ the SAME target across statutes to ONE shared entity node, asserts cross-statute
 ``refers_to`` edges into it, and makes ``citations_of`` answer "what cites this
 provision". Plus a real-corpus smoke that the graph builds over ~20 statutes and
 has cross-statute edges. The authority firewall is asserted to hold over the
-merged graph (surface_only / never replay_authorized).
+merged graph (surface_only / never effect_execution_authorization).
 """
 from __future__ import annotations
 
@@ -165,10 +165,10 @@ def test_firewall_holds_over_merged_graph() -> None:
     graph = _build()
     for node in graph.nodes.values():
         assert node.surface_only is True
-        assert node.replay_authorized is False
+        assert node.effect_execution_authorization is False
     for edge in graph.edges:
         assert edge.surface_only is True
-        assert edge.replay_authorized is False
+        assert edge.effect_execution_authorization is False
 
 
 def test_corpus_subject_is_corpus_slice() -> None:

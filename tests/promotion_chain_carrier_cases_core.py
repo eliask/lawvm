@@ -445,7 +445,7 @@ def test_assessment_and_dry_run_are_evidence_only() -> None:
     assert proof.commits_state is False
     assessment_wire = assessment.to_canonical_dict()
     assert assessment_wire["grants_execution_permit"] is False
-    assert "replay_authorized" not in assessment_wire
+    assert "effect_execution_authorization" not in assessment_wire
 
 
 def test_legacy_permit_is_permanently_non_authorizing() -> None:

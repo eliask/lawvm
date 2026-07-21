@@ -27,8 +27,8 @@ never a member of the body it hashes), mirroring the ``content_leaf_hash`` /
 The §14 cross-work reference resolution (:func:`lawvm.substrate.corpus
 .make_cross_work_resolution`) is the FIRST profile of this edge (§25.4 —
 extraction, not greenfield): its ``authority.surface_only=True,
-replay_authorized=False`` posture maps to ``authority_plane=surface`` +
-``verification_level=registry_resolved`` + ``replay_authorized=false``, a
+effect_execution_authorization=False`` posture maps to ``authority_plane=surface`` +
+``verification_level=registry_resolved`` + ``effect_execution_authorization=false``, a
 combination the legality matrix ACCEPTS.
 """
 
@@ -118,7 +118,7 @@ class EdgeStatus(enum.Enum):
 # The legality matrix (§25.3) — the teeth. A PURE function over the body.      #
 # --------------------------------------------------------------------------- #
 
-# legal_state ⇒ verification_level ∈ this set ∧ replay_authorized=true.
+# legal_state ⇒ verification_level ∈ this set ∧ effect_execution_authorization=true.
 _LEGAL_STATE_ALLOWED_VERIFICATION: frozenset[str] = frozenset(
     {
         VerificationLevel.HASH_IDENTITY.value,
@@ -130,7 +130,7 @@ _LEGAL_STATE_ALLOWED_VERIFICATION: frozenset[str] = frozenset(
 )
 
 # {induced_similarity, external_assessment, source_asserted, unverified} ⇒
-# authority_plane ∈ {surface, evidence, overlay} ∧ replay_authorized=false.
+# authority_plane ∈ {surface, evidence, overlay} ∧ effect_execution_authorization=false.
 _WEAK_VERIFICATION: frozenset[str] = frozenset(
     {
         VerificationLevel.INDUCED_SIMILARITY.value,
@@ -156,11 +156,11 @@ def edge_authority_violation(body: dict[str, JsonValue]) -> str | None:
 
     1. ``authority_plane == legal_state`` REQUIRES ``verification_level`` in
        ``{hash_identity, replay_verified, delta_verified, date_computable,
-       registry_resolved}`` AND ``replay_authorized is True``. (A kinship /
+       registry_resolved}`` AND ``effect_execution_authorization is True``. (A kinship /
        induced edge masquerading as legal_state must fail.)
     2. ``verification_level`` in ``{induced_similarity, external_assessment,
        source_asserted, unverified}`` REQUIRES ``authority_plane`` in
-       ``{surface, evidence, overlay}`` AND ``replay_authorized is False``.
+       ``{surface, evidence, overlay}`` AND ``effect_execution_authorization is False``.
 
     The two rules together also forbid the cross-combination (e.g.
     ``source_asserted`` + ``legal_state``: rule 1 bars it because the level is
@@ -169,7 +169,7 @@ def edge_authority_violation(body: dict[str, JsonValue]) -> str | None:
     """
     plane = body.get("authority_plane")
     level = body.get("verification_level")
-    replay = body.get("replay_authorized")
+    replay = body.get("effect_execution_authorization")
 
     # Rule 1 — legal_state demands a strong evidence class + replay authority.
     if plane == AuthorityPlane.LEGAL_STATE.value:
@@ -181,8 +181,8 @@ def edge_authority_violation(body: dict[str, JsonValue]) -> str | None:
             )
         if replay is not True:
             return (
-                "authority_plane=legal_state requires replay_authorized=true "
-                f"(got replay_authorized={replay!r})"
+                "authority_plane=legal_state requires effect_execution_authorization=true "
+                f"(got effect_execution_authorization={replay!r})"
             )
 
     # Rule 2 — a weak evidence class is barred from any strong plane and from
@@ -195,8 +195,8 @@ def edge_authority_violation(body: dict[str, JsonValue]) -> str | None:
             )
         if replay is not False:
             return (
-                f"verification_level={level!r} requires replay_authorized=false "
-                f"(got replay_authorized={replay!r})"
+                f"verification_level={level!r} requires effect_execution_authorization=false "
+                f"(got effect_execution_authorization={replay!r})"
             )
 
     return None
@@ -215,7 +215,7 @@ def build_relation_edge(
     target_set_semantics: TargetSetSemantics,
     authority_plane: AuthorityPlane,
     verification_level: VerificationLevel,
-    replay_authorized: bool,
+    effect_execution_authorization: bool,
     edge_status: EdgeStatus,
     effective_scope: dict[str, JsonValue],
     corpus_version: str,
@@ -249,7 +249,7 @@ def build_relation_edge(
         "target_set_semantics": target_set_semantics.value,
         "authority_plane": authority_plane.value,
         "verification_level": verification_level.value,
-        "replay_authorized": bool(replay_authorized),
+        "effect_execution_authorization": bool(effect_execution_authorization),
         "edge_status": edge_status.value,
         "effective_scope": dict(effective_scope),
         "corpus_version": corpus_version,

@@ -3,7 +3,7 @@
 This is the first substrate producer that emits the STRONG side of the §25.3
 authority×evidence legality matrix: a ``verified_textual_derivation`` edge on the
 ``legal_state`` plane with ``verification_level=delta_verified`` and
-``replay_authorized=true``. Everything below it is a profile of the SAME
+``effect_execution_authorization=true``. Everything below it is a profile of the SAME
 ``lawvm.legal_relation_edge.v0`` algebra, never a special architecture (design
 §25.6 three transclusions / §25.7 three adoption shapes / §25.9 Step 3).
 
@@ -24,16 +24,16 @@ The ladder, per provision (and the exact matrix-legal mapping each tier earns):
 * **kinship** — two city provisions share a normalized title skeleton (the same
   dotted number + the same normalized heading). A discovery-only resemblance:
   ``authority_plane=overlay``, ``verification_level=induced_similarity``,
-  ``replay_authorized=false`` (§25.3 weak-evidence rule). NEVER legal-state.
+  ``effect_execution_authorization=false`` (§25.3 weak-evidence rule). NEVER legal-state.
 * **incorporates_by_reference** — the provision body NAMES an ``(ORC 4xxx.xx)``
   section. The city text asserts the cite; it does not reproduce the ORC:
   ``authority_plane=evidence``, ``verification_level=source_asserted``,
-  ``replay_authorized=false``.
+  ``effect_execution_authorization=false``.
 * **verified_textual_derivation** — a deterministic edit script
   (:func:`compute_edit_script`) from the BASELINE provision text to the SIBLING
   provision text, REPLAYED (:func:`apply_edit_script`) to reproduce the sibling
   text BYTE-FOR-BYTE. Only then: ``authority_plane=legal_state``,
-  ``verification_level=delta_verified``, ``replay_authorized=true``. The edge body
+  ``verification_level=delta_verified``, ``effect_execution_authorization=true``. The edge body
   CARRIES the edit script + its content hash and the replayed-output hash, so the
   ``delta_verified`` claim is checkable, not asserted. If replay does NOT
   reproduce the sibling exactly, the engine FALLS BACK to a kinship edge and
@@ -322,7 +322,7 @@ def _assert_legal(body: dict[str, JsonValue]) -> dict[str, JsonValue]:
         "model_code_derivation produced a matrix-ILLEGAL edge "
         f"(authority_plane={body.get('authority_plane')!r}, "
         f"verification_level={body.get('verification_level')!r}, "
-        f"replay_authorized={body.get('replay_authorized')!r}): {reason}"
+        f"effect_execution_authorization={body.get('effect_execution_authorization')!r}): {reason}"
     )
     return body
 
@@ -349,7 +349,7 @@ def build_kinship_edge(
 
     Two city provisions share a normalized title skeleton. This is NEVER
     legal-state — ``induced_similarity`` evidence on the overlay plane with
-    ``replay_authorized=false``. Status ``qualified`` (a resemblance, not a pinned
+    ``effect_execution_authorization=false``. Status ``qualified`` (a resemblance, not a pinned
     identity).
     """
     body = build_relation_edge(
@@ -359,7 +359,7 @@ def build_kinship_edge(
         target_set_semantics=TargetSetSemantics.SINGLE,
         authority_plane=AuthorityPlane.OVERLAY,
         verification_level=VerificationLevel.INDUCED_SIMILARITY,
-        replay_authorized=False,
+        effect_execution_authorization=False,
         edge_status=EdgeStatus.QUALIFIED,
         effective_scope={"branch_id": "actual", "title_skeleton": skeleton},
         corpus_version=corpus_version,
@@ -377,7 +377,7 @@ def build_incorporation_edge(
     """A provenance cite: ``incorporates_by_reference`` on the EVIDENCE plane.
 
     The city body NAMES ``(ORC <orc_section>)``; it does not reproduce the ORC
-    text. ``source_asserted`` evidence, evidence plane, ``replay_authorized=false``,
+    text. ``source_asserted`` evidence, evidence plane, ``effect_execution_authorization=false``,
     status ``resolved`` (the cite target is a named, identifiable ORC section).
     """
     body = build_relation_edge(
@@ -387,7 +387,7 @@ def build_incorporation_edge(
         target_set_semantics=TargetSetSemantics.SINGLE,
         authority_plane=AuthorityPlane.EVIDENCE,
         verification_level=VerificationLevel.SOURCE_ASSERTED,
-        replay_authorized=False,
+        effect_execution_authorization=False,
         edge_status=EdgeStatus.RESOLVED,
         effective_scope={"branch_id": "actual", "orc_section": orc_section},
         corpus_version=corpus_version,
@@ -406,7 +406,7 @@ def build_verified_derivation_edge(
     """A byte-reproducible derivation: ``verified_textual_derivation``, LEGAL_STATE.
 
     The STRONG side of the matrix — ``delta_verified`` evidence, ``legal_state``
-    plane, ``replay_authorized=true``. The caller MUST have already replayed the
+    plane, ``effect_execution_authorization=true``. The caller MUST have already replayed the
     ``script`` over the baseline text and confirmed it reproduces the sibling text
     byte-for-byte. The edge body carries the ``edit_script_id`` + the baseline/
     sibling text hashes (in ``effective_scope``), so the ``delta_verified`` claim
@@ -415,8 +415,8 @@ def build_verified_derivation_edge(
     """
     authorization = ExecutionAuthorization(
         executable=True,
-        replay_authorized=True,
-        authorization_status="replay_authorized",
+        effect_execution_authorization=True,
+        authorization_status="effect_execution_authorization",
         authorization_rule_id="model_code_verified_textual_derivation_delta_verified",
         owner_phase="substrate.model_code_derivation",
         strict_disposition="record",
@@ -440,7 +440,7 @@ def build_verified_derivation_edge(
         target_set_semantics=TargetSetSemantics.SINGLE,
         authority_plane=AuthorityPlane.LEGAL_STATE,
         verification_level=VerificationLevel.DELTA_VERIFIED,
-        replay_authorized=authorization.replay_authorized,
+        effect_execution_authorization=authorization.effect_execution_authorization,
         edge_status=EdgeStatus.RESOLVED,
         effective_scope={
             "branch_id": "actual",
@@ -493,7 +493,7 @@ def derive_model_code_edges(
        in the SIBLING body (evidence/source_asserted) — the localized provenance;
     3. compute the city↔city delta + REPLAY it; iff it reproduces the sibling text
        byte-for-byte, emit a **verified_textual_derivation** edge (legal_state/
-       delta_verified/replay_authorized=true); else emit NOTHING legal-state, keep
+       delta_verified/effect_execution_authorization=true); else emit NOTHING legal-state, keep
        the kinship edge, and record a typed ``replay_mismatch`` residual.
 
     Deterministic + fail-loud: provisions are visited in sorted-address order;

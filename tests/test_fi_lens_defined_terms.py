@@ -121,7 +121,7 @@ def test_local_binding_resolution_round_trips_to_graph() -> None:
         assert graph.nodes[edge.src].node_kind == "reference_resolution"
         # firewall holds for the locally-resolved edge too
         assert edge.surface_only is True
-        assert edge.replay_authorized is False
+        assert edge.effect_execution_authorization is False
 
 
 def test_use_before_binding_does_not_resolve_locally() -> None:

@@ -28,7 +28,7 @@ _PHASE_REPLAY_GATE_FORBIDDEN_SHORTCUTS: tuple[str, ...] = (
 class PhaseReplayGateEvaluation:
     """Result of checking a phase-local gate against one claim/frontier."""
 
-    replay_authorized: bool
+    effect_execution_authorization: bool
     reason_code: str
     missing_proofs: tuple[str, ...] = ()
     blocked_proofs: tuple[str, ...] = ()
@@ -117,7 +117,7 @@ class PhaseLocalReplayGate:
         return tuple(proof for proof in self.required_proofs if proof not in satisfied)
 
     @property
-    def replay_authorized(self) -> bool:
+    def effect_execution_authorization(self) -> bool:
         return (
             self.executable
             and not self.missing_proofs
@@ -166,7 +166,7 @@ class PhaseLocalReplayGate:
     def to_execution_authorization(self) -> ExecutionAuthorization:
         """Project the gate into the shared execution-authorization surface."""
 
-        replay_authorized = self.replay_authorized
+        effect_execution_authorization = self.effect_execution_authorization
         blocking_proofs = (
             self.missing_proofs
             or self.blocked_proofs
@@ -175,19 +175,19 @@ class PhaseLocalReplayGate:
         )
         return ExecutionAuthorization(
             executable=self.executable,
-            replay_authorized=replay_authorized,
+            effect_execution_authorization=effect_execution_authorization,
             authorization_status=(
-                "replay_authorized" if replay_authorized else "phase_replay_gate_blocked"
+                "effect_execution_authorization" if effect_execution_authorization else "phase_replay_gate_blocked"
             ),
             authorization_rule_id=self.authorization_rule_id,
             owner_phase=self.owner_phase,
             strict_disposition=self.strict_disposition,
             quirks_disposition=self.quirks_disposition,
             validator_status=self.validator_status,
-            required_proofs=() if replay_authorized else blocking_proofs,
+            required_proofs=() if effect_execution_authorization else blocking_proofs,
             safe_default=(
                 "execute_only_after_phase_local_replay_gate"
-                if replay_authorized
+                if effect_execution_authorization
                 else self.safe_default
             ),
             forbidden_shortcuts=self.forbidden_shortcuts,
@@ -215,7 +215,7 @@ class PhaseLocalReplayGate:
             "candidate_operation_family": self.candidate_operation_family,
             "candidate_targets": list(self.candidate_targets),
             "executable": self.executable,
-            "replay_authorized": self.replay_authorized,
+            "effect_execution_authorization": self.effect_execution_authorization,
             "strict_disposition": self.strict_disposition,
             "quirks_disposition": self.quirks_disposition,
             "validator_status": self.validator_status,

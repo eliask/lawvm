@@ -102,7 +102,7 @@ def test_resolved_single_maps_to_registry_resolved_surface() -> None:
     assert edge["edge_status"] == EdgeStatus.RESOLVED.value
     assert edge["authority_plane"] == AuthorityPlane.SURFACE.value
     assert edge["verification_level"] == VerificationLevel.REGISTRY_RESOLVED.value
-    assert edge["replay_authorized"] is False
+    assert edge["effect_execution_authorization"] is False
     # Matrix-legal by construction.
     assert edge_authority_violation(edge) is None
 
@@ -121,7 +121,7 @@ def test_ambiguous_maps_to_source_asserted_surface() -> None:
     assert edge["edge_status"] == EdgeStatus.AMBIGUOUS.value
     assert edge["authority_plane"] == AuthorityPlane.SURFACE.value
     assert edge["verification_level"] == VerificationLevel.SOURCE_ASSERTED.value
-    assert edge["replay_authorized"] is False
+    assert edge["effect_execution_authorization"] is False
     assert edge_authority_violation(edge) is None
 
 
@@ -289,7 +289,7 @@ def test_checker_rejects_misbuilt_legal_state_citation() -> None:
         target_set_semantics=TargetSetSemantics.SINGLE,
         authority_plane=AuthorityPlane.LEGAL_STATE,  # the lie
         verification_level=VerificationLevel.SOURCE_ASSERTED,
-        replay_authorized=False,
+        effect_execution_authorization=False,
         edge_status=EdgeStatus.RESOLVED,
         effective_scope={"branch_id": "actual"},
         corpus_version=CV,

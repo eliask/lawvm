@@ -43,7 +43,7 @@ construction with TOTAL TOKEN OWNERSHIP (every char is a typed construction span
 invariant is "no silent drop", NOT "no residue"). It is purely ADDITIVE and
 surface-only — it makes NO legal conclusion (no "this is a valid delegation", no
 asserted graph edge), authorizes NO replay (``surface_only`` /
-``replay_authorized=False``), and is NOT wired into the production delegation
+``effect_execution_authorization=False``), and is NOT wired into the production delegation
 extractor. The construction is a CANDIDATE projection, never asserted.
 
 The CENSUS (:mod:`delegation_census`) compares this projection against the

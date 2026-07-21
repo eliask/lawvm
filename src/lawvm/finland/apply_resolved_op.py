@@ -1124,7 +1124,7 @@ _APPLY_OP_AUTHORIZATION_REQUIRED_PROOFS: tuple[str, ...] = (
 # leak. ``ExecutionAuthorization`` requires a non-empty ``authorization_rule_id`` +
 # ``authorization_status``; these satisfy that WITHOUT being an authority signal
 # (``_gate_execution_authorization_at_op`` never accepts a non-empty rule_id as
-# authorization — only an explicit ``replay_authorized`` grant, which no op carries).
+# authorization — only an explicit ``effect_execution_authorization`` grant, which no op carries).
 _APPLY_OP_NEUTRAL_AUTHORIZATION_RULE_ID = "apply_op_execution_verifier_absent"
 _APPLY_OP_NEUTRAL_AUTHORIZATION_STATUS = "apply_op_execution_verifier_absent"
 # EV-06: the known/pinned evidence-policy id set the per-op apply-authority gate
@@ -1491,10 +1491,10 @@ def _gate_execution_authorization_at_op(
     AUTHORITY CONTAINMENT (P2-S0-01). This gate has NO ACCEPTING BRANCH. No
     promotion-boundary replay verifier exists yet, so there is no promotion PROOF to
     validate and NO op can be authorized today. ``_resolve_op_execution_authorization``
-    returns a verifier-absent NEUTRAL authorization (``replay_authorized=False``) for
+    returns a verifier-absent NEUTRAL authorization (``effect_execution_authorization=False``) for
     EVERY op; the defensive shape-guard below documents the MINIMUM carrier contract a
     FUTURE promotion boundary must satisfy (exact carrier type AND literal
-    ``replay_authorized is True``) but deliberately does NOT authorize — a
+    ``effect_execution_authorization is True``) but deliberately does NOT authorize — a
     truthy/int(``1``)/subclass/virtual-attr carrier fails the exact-type + ``is True``
     guard, and even a well-formed exact-True carrier still falls through to the
     unconditional strict-block because the (absent) proof cannot be validated. So
@@ -1503,12 +1503,12 @@ def _gate_execution_authorization_at_op(
     """
     authorization = _resolve_op_execution_authorization(rop)
     # Defensive future-boundary carrier shape-guard: EXACT carrier type AND literal
-    # ``replay_authorized is True``. This is NOT an accepting branch — it never
+    # ``effect_execution_authorization is True``. This is NOT an accepting branch — it never
     # returns/authorizes; it only documents the future contract and runs the EV-06
     # cited-policy check for defense-in-depth, then falls through to the block.
     future_boundary_carrier_shape_ok = (
         type(authorization) is ExecutionAuthorization
-        and authorization.replay_authorized is True
+        and authorization.effect_execution_authorization is True
     )
     if future_boundary_carrier_shape_ok:
         # Reachable ONLY once a producer mints an exact replay-authorized carrier
@@ -1525,7 +1525,7 @@ def _gate_execution_authorization_at_op(
             findings_out=findings_out,
         )
         logger.debug(
-            "apply-path op %r presented an exact replay_authorized carrier but no "
+            "apply-path op %r presented an exact effect_execution_authorization carrier but no "
             "promotion-boundary proof validator exists; NOT accepting.",
             rop.op_id or "",
         )
@@ -1551,9 +1551,9 @@ def _gate_execution_authorization_at_op(
                     authorization.authorization_status if authorization is not None else ""
                 ),
                 # HONEST: True only for an exact-type carrier with literal
-                # ``replay_authorized is True`` — never for a truthy/int/subclass
+                # ``effect_execution_authorization is True`` — never for a truthy/int/subclass
                 # surrogate — and even then the op is NOT accepted (no proof).
-                "replay_authorized_carrier_shape_ok": future_boundary_carrier_shape_ok,
+                "effect_execution_authorization_carrier_shape_ok": future_boundary_carrier_shape_ok,
                 "required_proofs": list(_APPLY_OP_AUTHORIZATION_REQUIRED_PROOFS),
             },
         )
@@ -1630,7 +1630,7 @@ def _resolve_op_execution_authorization(
     authority from an op's identity (``op_id``), status, confidence, or the mere
     fact a write landed. It returns a NEUTRAL authorization that is:
 
-      * ``replay_authorized=False`` ALWAYS — no op carries replay authority until an
+      * ``effect_execution_authorization=False`` ALWAYS — no op carries replay authority until an
         explicit promotion-boundary verifier (which does not exist yet) grants it;
       * ``executable=True`` — the op may still be MATERIALIZED for a DRY-RUN replay
         (so the tree replays for the dossier), but materialization is not authority;
@@ -1638,10 +1638,10 @@ def _resolve_op_execution_authorization(
         fixed identity-independent ``authorization_rule_id`` (NOT ``rop.op_id`` — that
         derivation was the exact op_id->replay-authority leak this severs).
 
-    An exact ``replay_authorized=True`` carrier is the MINIMUM carrier shape a FUTURE
+    An exact ``effect_execution_authorization=True`` carrier is the MINIMUM carrier shape a FUTURE
     promotion boundary would have to present — but it is STILL BLOCKED today: the
     consumer :func:`_gate_execution_authorization_at_op` has NO ACCEPTING BRANCH and
-    accepts NOTHING as replay authority (neither ``replay_authorized=True`` nor a
+    accepts NOTHING as replay authority (neither ``effect_execution_authorization=True`` nor a
     non-empty ``authorization_rule_id``). So the strict gate ALWAYS emits
     ``EVID.REPLAY_AUTHORIZATION_PROOF_REQUIRED`` — every state-mutating op is unauthorized
     today, by construction, and remains so until an explicit promotion boundary is
@@ -1654,7 +1654,7 @@ def _resolve_op_execution_authorization(
     del rop  # authority is NEVER derived from the op (identity/status/confidence).
     return ExecutionAuthorization(
         executable=True,
-        replay_authorized=False,
+        effect_execution_authorization=False,
         authorization_status=_APPLY_OP_NEUTRAL_AUTHORIZATION_STATUS,
         authorization_rule_id=_APPLY_OP_NEUTRAL_AUTHORIZATION_RULE_ID,
         owner_phase=_APPLY_OP_AUTHORIZATION_OWNER_PHASE,

@@ -9,7 +9,7 @@ defines_term / uses_term / term_use_resolves_to edges produced by the H2
 
 Authority discipline (§D6/§D7): every lint is a SOURCE-SURFACE static-analysis
 observation, NEVER a legal conclusion (``legal_conclusion=False``,
-``surface_only=True``, ``replay_authorized`` impossible) and every lint declares
+``surface_only=True``, ``effect_execution_authorization`` impossible) and every lint declares
 ``forbidden_overclaims`` — the legal readings it must never be mistaken for.
 Messages are self-evidencing: they embed the term so the finding is auditable
 from the message alone (AGENTS.md §1.8).

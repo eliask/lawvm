@@ -6,7 +6,7 @@ Standalone, import-light sibling of ``spec_ledger.py``'s ``_FI_RULE_SPECS`` and 
 here; nothing in this module imports the us_federal frontend, so it carries no heavy
 deps and stays conflict-free with parallel edits under ``src/lawvm/us_federal/``.
 
-Voice and contract (see ``spec_ledger.py`` and notes_internal/SPEC_DISCOVERY_DESIGN.md):
+Voice and contract (see ``spec_ledger.py`` and ):
 each entry is a one-line, falsifiable hypothesis about the *legal-amendment semantics*
 (or the source-import / source-parse / coverage discipline) the witness rule encodes —
 the believed spec the compiler is testing against the witness. The US witness is the
@@ -584,9 +584,9 @@ _US_RULE_SPECS: Dict[str, str] = {
         "The dry-run keeps the source-authorized strike and classifies the retained "
         "oracle phrase as oracle_suspect rather than suppressing the operation."
     ),
-    "us_dry_run_surface_not_replay_authorized": (
+    "us_dry_run_surface_not_effect_execution_authorization": (
         "Invariant: the dry-run surface never authorizes actual replay — the gate is "
-        "always closed (replay_authorized is False)."
+        "always closed (effect_execution_authorization is False)."
     ),
     "us_dry_run_window_source_not_in_archive": (
         "A requested window source (a before/after edition or a PL blob) was absent "

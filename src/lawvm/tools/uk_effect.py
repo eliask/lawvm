@@ -371,7 +371,7 @@ def uk_effect_report_jsonable(
         owner_phase=manual_frontier_owner_phase,
     ).to_dict()
     frontier_work_item: dict[str, Any] = {}
-    if execution_authorization["replay_authorized"] is False:
+    if execution_authorization["effect_execution_authorization"] is False:
         frontier_work_item = uk_frontier_work_item_from_manual_frontier_row(
             {
                 "statute_id": statute_id,
@@ -450,7 +450,7 @@ def uk_effect_report_jsonable(
                 "suggested_claim_template": suggested_claim_template,
                 "execution_authorization": execution_authorization,
                 "executable": execution_authorization["executable"],
-                "replay_authorized": execution_authorization["replay_authorized"],
+                "effect_execution_authorization": execution_authorization["effect_execution_authorization"],
                 "authorization_status": execution_authorization[
                     "authorization_status"
                 ],
@@ -569,7 +569,7 @@ def uk_effect_report_jsonable(
         "owner_phase": manual_frontier_owner_phase,
         "authorization_status": execution_authorization["authorization_status"],
         "executable": execution_authorization["executable"],
-        "replay_authorized": execution_authorization["replay_authorized"],
+        "effect_execution_authorization": execution_authorization["effect_execution_authorization"],
         "candidate": candidate,
     }
     report_row = {

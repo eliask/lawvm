@@ -297,7 +297,7 @@ def make_cross_work_resolution(
         },
         "authority": {
             "surface_only": True,
-            "replay_authorized": False,
+            "effect_execution_authorization": False,
             "projection_not_source": False,
         },
         "resolution_status": "resolved",
@@ -316,11 +316,11 @@ def make_cross_work_resolution(
         # working; the relation-graph view reads these typed mirrors). The
         # surface-only / replay-not-authorized posture maps to:
         #   authority_plane=surface · verification_level=registry_resolved ·
-        #   replay_authorized=false — a combination the matrix ACCEPTS.
+        #   effect_execution_authorization=false — a combination the matrix ACCEPTS.
         "relation_kind": RelationKind.CITATION.value,
         "authority_plane": AuthorityPlane.SURFACE.value,
         "verification_level": VerificationLevel.REGISTRY_RESOLVED.value,
-        "replay_authorized": False,
+        "effect_execution_authorization": False,
         "target_set_semantics": TargetSetSemantics.SINGLE.value,
     }
     # Self-check: the §14 reference profile must itself satisfy the firewall.

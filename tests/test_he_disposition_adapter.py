@@ -563,7 +563,7 @@ class TestAdapterEndToEnd:
         assert claim["action"] == "replace"
         assert claim["target_reference"] == "123/2020/5"
         assert claim["payload_present"] is True
-        assert claim["replay_authorized"] is False
+        assert claim["effect_execution_authorization"] is False
         assert _BODY5 not in report.operation_overlay_json()
         assert "operation_claims" not in report.bundle
         assert "claims" not in report.bundle

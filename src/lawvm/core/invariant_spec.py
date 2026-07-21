@@ -882,7 +882,7 @@ _INV_LSG_MERGE_TOTALITY = InvariantSpec(
 # AUTHORITY_FIREWALL: every cross-statute edge is minted through the assembler's
 # firewall-enforcing path (run_edge_passes -> _mint_edge_from_seed ->
 # _enforce_edge_firewall), which RAISES AuthorityFirewallError on any node/edge
-# carrying replay_authorized=True or surface_only=False. The corpus graph can
+# carrying effect_execution_authorization=True or surface_only=False. The corpus graph can
 # never carry legal authority or replay authorization — it is structurally
 # surface-only.
 _INV_LSG_AUTHORITY_FIREWALL = InvariantSpec(
@@ -895,7 +895,7 @@ _INV_LSG_AUTHORITY_FIREWALL = InvariantSpec(
         "every cross-statute reference/candidate edge is minted through the "
         "assembler's firewall-enforcing path (run_edge_passes -> "
         "_enforce_edge_firewall), which RAISES AuthorityFirewallError on any "
-        "node/edge with replay_authorized=True or surface_only=False; the corpus "
+        "node/edge with effect_execution_authorization=True or surface_only=False; the corpus "
         "graph never carries legal authority and is never replay authorization — "
         "the firewall is structural, not a tunable threshold"
     ),

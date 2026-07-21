@@ -1151,7 +1151,7 @@ def insert_sorted_witnessed(
 # carried, not as a side channel.
 #
 # Authority firewall (Pro §8): the core tree-op surface carries value + coverage
-# + evidence ONLY. It never defaults ``replay_authorized`` on — the apply/
+# + evidence ONLY. It never defaults ``effect_execution_authorization`` on — the apply/
 # authority waist attaches an ``ExecutionAuthorization`` later. ``authority``
 # here is always the neutral surface.
 

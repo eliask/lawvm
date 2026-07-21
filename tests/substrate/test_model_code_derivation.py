@@ -105,7 +105,7 @@ def test_trivial_delta_pair_yields_verified_textual_derivation() -> None:
     # The STRONG side of the matrix.
     assert edge["authority_plane"] == AuthorityPlane.LEGAL_STATE.value
     assert edge["verification_level"] == VerificationLevel.DELTA_VERIFIED.value
-    assert edge["replay_authorized"] is True
+    assert edge["effect_execution_authorization"] is True
     assert edge_authority_violation(edge) is None
     # The delta is carried so the claim is checkable.
     scope = edge["effective_scope"]
@@ -129,7 +129,7 @@ def test_kinship_also_emitted_for_verbatim_pair() -> None:
     assert len(kin) == 1
     assert kin[0]["authority_plane"] == AuthorityPlane.OVERLAY.value
     assert kin[0]["verification_level"] == VerificationLevel.INDUCED_SIMILARITY.value
-    assert kin[0]["replay_authorized"] is False
+    assert kin[0]["effect_execution_authorization"] is False
     assert edge_authority_violation(kin[0]) is None
 
 
@@ -174,7 +174,7 @@ def test_orc_cite_yields_incorporates_by_reference_edge() -> None:
     edge = inc[0]
     assert edge["authority_plane"] == AuthorityPlane.EVIDENCE.value
     assert edge["verification_level"] == VerificationLevel.SOURCE_ASSERTED.value
-    assert edge["replay_authorized"] is False
+    assert edge["effect_execution_authorization"] is False
     assert edge["target_set"] == ["us-oh-orc:section:4511.20"]
     assert edge_authority_violation(edge) is None
 

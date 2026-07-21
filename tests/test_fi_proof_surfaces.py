@@ -312,7 +312,7 @@ def test_finland_corrigendum_open_manual_evidence_surface_is_frontier_listing_on
     assert frontier["frontier_status"] == "manual_claim_needed"
     assert frontier["required_claim_kind"] == "fi.v1.CORRIGENDUM_SOURCE_CORRECTION"
     assert frontier["executable"] is False
-    assert frontier["replay_authorized"] is False
+    assert frontier["effect_execution_authorization"] is False
     assert frontier["authorization_status"] == "blocked_manual_claim_required"
     assert "open_manual_candidate_as_manual_claim" in report["forbidden_shortcuts"]
 
@@ -413,7 +413,7 @@ def test_finland_evidence_bundle_projects_passive_shared_report() -> None:
         "source_witness",
     }
     pathology_row = next(row for row in report["rows"] if row["surface"] == "source_pathology")
-    assert pathology_row["replay_authorized"] is False
+    assert pathology_row["effect_execution_authorization"] is False
     assert pathology_row["pathology_kind"] == "SPARSE_ITEM_BODY_MISSING"
     assert pathology_row["suggested_lane"] == "source_pathology"
     assert "proof_claim_as_mutation_instruction" in report["forbidden_shortcuts"]
@@ -540,7 +540,7 @@ def test_finland_he_branch_evidence_surface_keeps_proposals_non_enacted() -> Non
     assert proposed["authority_status"] == "proposed_branch_op_not_enacted_authority"
     assert proposed["target_resolution"] == "proposal_relative"
     assert proposed["execution_authorization"]["executable"] is False
-    assert proposed["execution_authorization"]["replay_authorized"] is False
+    assert proposed["execution_authorization"]["effect_execution_authorization"] is False
     assert proposed["execution_authorization"]["authorization_status"] == "he_branch_proposal_not_replay_authority"
     target_finding = report["rows"][1]
     assert target_finding["owner_phase"] == "target_resolution"
@@ -548,7 +548,7 @@ def test_finland_he_branch_evidence_surface_keeps_proposals_non_enacted() -> Non
     branch_projection = report["rows"][3]
     assert branch_projection["authority_status"] == "branch_projection_not_enacted_authority"
     assert branch_projection["executable"] is False
-    assert branch_projection["replay_authorized"] is False
+    assert branch_projection["effect_execution_authorization"] is False
     assert branch_projection["projection"]["projection_status"] == "diagnostic_only"
     assert branch_projection["projection"]["branch"]["authority_layer"] == "proposal"
     assert branch_projection["projection"]["rows"][0]["edge_kind"] == "would_insert"
@@ -617,7 +617,7 @@ def test_finland_corrigendum_review_projects_source_diagnostic_envelope() -> Non
         "unblamed_section",
     }
     pathology_row = next(row for row in report["rows"] if row["surface"] == "source_pathology")
-    assert pathology_row["replay_authorized"] is False
+    assert pathology_row["effect_execution_authorization"] is False
     assert pathology_row["pathology_kind"] == "DESTRUCTIVE_SHAPE_LOSS_RISK"
     assert "corrigendum_source_witness_as_patch_application" in report["forbidden_shortcuts"]
 
@@ -737,7 +737,7 @@ def test_finland_corrigendum_overview_projects_corpus_diagnostic_envelope() -> N
     source_status = rows_by_surface["source_completeness_status"]
     assert source_status["row_status"] == "incomplete"
     assert source_status["owner_phase"] == "source_acquisition"
-    assert source_status["replay_authorized"] is False
+    assert source_status["effect_execution_authorization"] is False
     assert "status_count_as_manual_claim" in report["forbidden_shortcuts"]
 
 
@@ -774,7 +774,7 @@ def test_finland_corrigendum_manual_template_projects_frontier_work_item() -> No
     assert item["frontier_status"] == "manual_claim_needed"
     assert item["required_claim_kind"] == "fi.v1.CORRIGENDUM_SOURCE_CORRECTION"
     assert item["executable"] is False
-    assert item["replay_authorized"] is False
+    assert item["effect_execution_authorization"] is False
     assert item["authorization_status"] == "blocked_manual_claim_required"
     assert item["source_witness"]["digest"] == "c" * 64
     assert "manual_template_entry_as_manual_claim" in item["forbidden_shortcuts"]
@@ -813,7 +813,7 @@ def test_finland_corrigendum_unsupported_patch_projects_frontier_work_item() -> 
     assert item["frontier_status"] == "unsupported_corrigendum_patch_frontier"
     assert item["required_claim_kind"] == "fi.v1.CORRIGENDUM_UNSUPPORTED_PATCH_RESOLUTION"
     assert item["executable"] is False
-    assert item["replay_authorized"] is False
+    assert item["effect_execution_authorization"] is False
     assert item["authorization_status"] == "blocked_unsupported_corrigendum_patch"
     assert item["source_witness"]["digest"] == "e" * 64
     assert item["target_witness"]["target"] == "preamble:formula"
@@ -834,7 +834,7 @@ def test_finland_corrigendum_unsupported_patch_projects_frontier_work_item() -> 
         "unsupported_reason_code": "FINLAND.CORRIGENDUM_ADD_UNSUPPORTED",
     }
     assert item["suggested_claim_template"]["executable"] is False
-    assert item["suggested_claim_template"]["replay_authorized"] is False
+    assert item["suggested_claim_template"]["effect_execution_authorization"] is False
 
 
 def test_finland_corrigendum_unsupported_patch_evidence_surface_projects_frontier_envelope() -> None:
@@ -1027,7 +1027,7 @@ def test_finland_corrigendum_sources_projects_source_manifest_envelope() -> None
     source_admission = rows_by_surface["source_bundle_admission"]
     assert source_admission["admitted"] is True
     assert source_admission["execution_authorization"]["executable"] is False
-    assert source_admission["execution_authorization"]["replay_authorized"] is False
+    assert source_admission["execution_authorization"]["effect_execution_authorization"] is False
     assert (
         source_admission["execution_authorization"]["authorization_status"]
         == "source_bundle_admitted_not_replay_authority"
@@ -1035,8 +1035,8 @@ def test_finland_corrigendum_sources_projects_source_manifest_envelope() -> None
     source_status = rows_by_surface["source_completeness_status"]
     assert source_status["row_status"] == "incomplete"
     assert source_status["owner_phase"] == "source_acquisition"
-    assert source_status["replay_authorized"] is False
-    assert source_status["execution_authorization"]["replay_authorized"] is False
+    assert source_status["effect_execution_authorization"] is False
+    assert source_status["execution_authorization"]["effect_execution_authorization"] is False
     assert "source_manifest_as_replay_authorization" in report["forbidden_shortcuts"]
     assert "source_bundle_admission_as_replay_authorization" in report["forbidden_shortcuts"]
 
@@ -1267,7 +1267,7 @@ def test_source_pathology_authorization_is_not_replay_authority() -> None:
     authorization = source_pathology_execution_authorization(pathology).to_dict()
 
     assert authorization["executable"] is False
-    assert authorization["replay_authorized"] is False
+    assert authorization["effect_execution_authorization"] is False
     assert authorization["owner_phase"] == "payload_normalization"
     assert authorization["strict_disposition"] == "block"
     assert authorization["quirks_disposition"] == "record"
@@ -1295,14 +1295,14 @@ def test_source_pathology_frontier_work_item_is_non_executable() -> None:
     assert item["frontier_family"] == "fi_sparse_item_body_missing"
     assert item["owner_phase"] == "typed_elaboration"
     assert item["executable"] is False
-    assert item["replay_authorized"] is False
+    assert item["effect_execution_authorization"] is False
     assert item["authorization_status"] == "source_pathology_not_replay_authority"
     assert item["source_witness"]["source_role"] == "finland_source_pathology"
     assert item["source_witness"]["preview_digest_algorithm"] == "sha256"
     assert item["source_witness"]["preview_digest"]
     assert item["target_witness"]["target_label"] == "section 5 subsection 2 item 3"
     assert "validate_source_pathology_resolution_claim" in item["required_validator_checks"]
-    assert item["detail"]["execution_authorization"]["replay_authorized"] is False
+    assert item["detail"]["execution_authorization"]["effect_execution_authorization"] is False
     assert item["suggested_claim_template_status"] == "available"
     assert item["suggested_claim_template"]["claim_kind"] == "fi.v1.SPARSE_SLOT_PAYLOAD_RESOLUTION"
     assert item["suggested_claim_template"]["required_value_fields"] == [
@@ -1322,7 +1322,7 @@ def test_source_pathology_frontier_work_item_is_non_executable() -> None:
         "source_pathology_code": "SPARSE_ITEM_BODY_MISSING",
     }
     assert item["suggested_claim_template"]["executable"] is False
-    assert item["suggested_claim_template"]["replay_authorized"] is False
+    assert item["suggested_claim_template"]["effect_execution_authorization"] is False
 
 
 def test_real_fi_source_pathology_frontier_claim_closure_requires_phase_gate() -> None:
@@ -1386,13 +1386,13 @@ def test_real_fi_source_pathology_frontier_claim_closure_requires_phase_gate() -
         "evidence_policy_satisfied_phase_gate_required": 1
     }
     assert passive["summary"]["phase_gate_required_count"] == 1
-    assert passive["summary"]["replay_authorized_count"] == 0
+    assert passive["summary"]["effect_execution_authorization_count"] == 0
     row = passive["rows"][0]
     assert row["claim_kind_matches"] is True
     assert row["frontier_ref_matches"] is True
     assert row["policy_authorized"] is True
     assert row["executable"] is False
-    assert row["replay_authorized"] is False
+    assert row["effect_execution_authorization"] is False
     assert "phase_local_replay_authorization" in row["required_proofs"]
     assert "frontier_claim_closure_as_replay_authorization" in row["forbidden_shortcuts"]
 
@@ -1421,9 +1421,9 @@ def test_real_fi_source_pathology_frontier_claim_closure_requires_phase_gate() -
         "phase_replay_gate_authorized": 1
     }
     assert authorized["summary"]["phase_gate_authorized_count"] == 1
-    assert authorized["summary"]["replay_authorized_count"] == 1
+    assert authorized["summary"]["effect_execution_authorization_count"] == 1
     assert authorized["rows"][0]["executable"] is True
-    assert authorized["rows"][0]["replay_authorized"] is True
+    assert authorized["rows"][0]["effect_execution_authorization"] is True
 
 
 def test_source_pathology_proof_surface_rows_bundle_authorization_and_frontier() -> None:
@@ -1679,14 +1679,14 @@ def test_finland_strict_report_evidence_surface_declares_claim_boundary() -> Non
     ]
     rows_by_surface = {row["surface"]: row for row in report["rows"]}
     source_pathology = rows_by_surface["source_pathology"]
-    assert source_pathology["replay_authorized"] is False
+    assert source_pathology["effect_execution_authorization"] is False
     assert source_pathology["affected_phase"] == "replay_apply"
     source_authorization = rows_by_surface["source_pathology_execution_authorization"]
     assert source_authorization["row_id"]
     assert source_authorization["subject_id"] == "fi_source_pathology_destructive_shape_loss_risk"
     assert source_authorization["row_status"] == "source_pathology_not_replay_authority"
     assert source_authorization["authorization_ref"] == "fi_source_pathology_destructive_shape_loss_risk"
-    assert source_authorization["replay_authorized"] is False
+    assert source_authorization["effect_execution_authorization"] is False
     assert "authorization_report_as_operation_payload" in source_authorization["forbidden_shortcuts"]
     source_frontier = rows_by_surface["source_pathology_frontier_work_item"]
     assert source_frontier["row_id"] == source_frontier["work_item_id"]
@@ -1694,7 +1694,7 @@ def test_finland_strict_report_evidence_surface_declares_claim_boundary() -> Non
     assert source_frontier["row_status"] == "mutation_boundary_frontier"
     assert "frontier_work_item_as_replay_authorization" in source_frontier["forbidden_shortcuts"]
     agreement = rows_by_surface["agreement_residual"]
-    assert agreement["replay_authorized"] is False
+    assert agreement["effect_execution_authorization"] is False
     assert agreement["family"] == "non_commensurable_surface"
     temporal = rows_by_surface["temporal_resolution_evidence"]
     assert temporal["family"] == "temporal_recovery"
@@ -1707,7 +1707,7 @@ def test_finland_strict_report_evidence_surface_declares_claim_boundary() -> Non
     assert recovery["row_status"] == "strict_recovery_blocked"
     assert recovery["authorization_ref"] == "fi_recovery_apply_uncovered_body_recovery"
     assert recovery["authorization_status"] == "strict_recovery_blocked"
-    assert recovery["replay_authorized"] is False
+    assert recovery["effect_execution_authorization"] is False
     assert recovery["owner_phase"] == "replay_apply"
     assert recovery["finding_kind"] == "APPLY.UNCOVERED_BODY_RECOVERY"
     assert recovery["family"] == "uncovered_body_recovery"
@@ -2117,7 +2117,7 @@ def test_finland_strict_report_candidate_set_frontier_rows_are_non_executable() 
     assert len(rows) == 1
     row = rows[0]
     assert row["executable"] is False
-    assert row["replay_authorized"] is False
+    assert row["effect_execution_authorization"] is False
     assert row["authorization_status"] == "candidate_set_incomplete_not_replay_authority"
     assert row["frontier_family"] == "fi_fi_strict_report_operation_cue_coverage_coverage_gap"
     assert row["frontier_status"] == "partial_candidate_set_frontier"
@@ -2170,7 +2170,7 @@ def test_finland_sparse_slot_candidate_set_frontier_uses_manual_compilation_lane
     assert len(rows) == 1
     row = rows[0]
     assert row["executable"] is False
-    assert row["replay_authorized"] is False
+    assert row["effect_execution_authorization"] is False
     assert row["frontier_family"] == (
         "fi_sparse_payload_slot_assignment_manual_compilation_frontier"
     )
@@ -2254,7 +2254,7 @@ def test_recovery_execution_authorization_rows_project_finland_recoveries() -> N
     assert rows[0]["authorization_status"] == "recovery_projection_not_replay_authority"
     assert rows[0]["owner_phase"] == "canonical_op_compilation"
     assert rows[0]["strict_disposition"] == "record"
-    assert rows[0]["replay_authorized"] is False
+    assert rows[0]["effect_execution_authorization"] is False
     assert rows[0]["detail"]["family"] == "context_dependent_anchor_resolution"
     assert rows[0]["source_artifact_id"] == "2020/1"
     assert rows[1]["authorization_status"] == "strict_recovery_blocked"

@@ -317,7 +317,7 @@ def payload_elaboration_projection_from_group_result(
         observation_count=len(result.elaboration_observations or ()),
         payload_completeness=completeness,
         slot_binding_report=slot_report,
-        replay_authorized=False,
+        effect_execution_authorization=False,
         authorization_status="projection_only_not_replay_authority",
         safe_default="record_without_replay_authority",
         forbidden_shortcuts=("treat_payload_projection_as_replay_authorization",),

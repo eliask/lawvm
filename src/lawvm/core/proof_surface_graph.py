@@ -116,7 +116,7 @@ def _row_to_assertion(
         "detail": dict(row.detail),
         "surface_claim_flags": dict(surface.claim_flags),
         "read_model_only": True,
-        "replay_authorized": False,
+        "effect_execution_authorization": False,
         "forbidden_shortcuts": list(_FORBIDDEN_SHORTCUTS),
     }
     scope: dict[str, Any] = {

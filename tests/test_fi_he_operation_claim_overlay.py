@@ -48,7 +48,7 @@ def test_cli_emits_overlay_separately_from_wire(
     overlay = json.loads(overlay_path.read_text(encoding="utf-8"))
     assert "claims" not in wire
     assert overlay["claim_count"] == 1
-    assert overlay["claims"][0]["replay_authorized"] is False
+    assert overlay["claims"][0]["effect_execution_authorization"] is False
     assert _BODY not in overlay_path.read_text(encoding="utf-8")
 
 
@@ -62,4 +62,4 @@ def test_operation_claim_cannot_be_relabelled_as_replay_authority(tmp_path: Path
     )
     (claim,) = report.operation_claims
     with pytest.raises(OperationClaimOverlayInvariantError, match="cannot authorize replay"):
-        dataclasses.replace(claim, replay_authorized=True)
+        dataclasses.replace(claim, effect_execution_authorization=True)

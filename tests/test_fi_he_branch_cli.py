@@ -28,7 +28,7 @@ def test_pdf_absent_is_a_typed_finding_not_a_crash() -> None:
     assert isinstance(result, HeBranchResult)
     assert result.proposal_id == "fi:he:1999/404"
     assert result.package.branches == ()
-    assert result.package.replay_authorized is False
+    assert result.package.effect_execution_authorization is False
     assert any("not in" in f and "acquire-fi-proposals" in f for f in result.findings)
     # The run-level finding is not duplicated onto the package.
     assert result.package.findings == ()

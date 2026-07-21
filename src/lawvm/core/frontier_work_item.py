@@ -60,7 +60,7 @@ class FrontierWorkItem:
     required_proofs: tuple[str, ...] = ()
     forbidden_shortcuts: tuple[str, ...] = ()
     executable: bool = False
-    replay_authorized: bool = False
+    effect_execution_authorization: bool = False
     authorization_status: str = ""
     suggested_claim_template_status: str = ""
     suggested_claim_template: Mapping[str, Any] = field(default_factory=dict)
@@ -160,7 +160,7 @@ class FrontierWorkItem:
             "safe_default": self.safe_default,
             "forbidden_shortcuts": list(self.forbidden_shortcuts),
             "executable": self.executable,
-            "replay_authorized": self.replay_authorized,
+            "effect_execution_authorization": self.effect_execution_authorization,
             "authorization_status": self.authorization_status,
             "suggested_claim_template_status": self.suggested_claim_template_status,
             "suggested_claim_template": _plain_jsonable(self.suggested_claim_template),
@@ -187,7 +187,7 @@ def validate_frontier_work_item(row: Mapping[str, Any]) -> tuple[str, ...]:
             issues.append(f"{key} is required")
     if row.get("executable") is not False:
         issues.append("frontier work items must be non-executable")
-    if row.get("replay_authorized") is not False:
+    if row.get("effect_execution_authorization") is not False:
         issues.append("frontier work items must not be replay-authorized")
     for key in ("source_witness", "target_witness", "compare_witness"):
         if not isinstance(row.get(key, {}), Mapping):
@@ -201,7 +201,7 @@ def validate_frontier_work_item(row: Mapping[str, Any]) -> tuple[str, ...]:
     if isinstance(template, Mapping):
         if template.get("executable") is True:
             issues.append("suggested_claim_template must be non-executable")
-        if template.get("replay_authorized") is True:
+        if template.get("effect_execution_authorization") is True:
             issues.append("suggested_claim_template must not authorize replay")
     for key in (
         "candidate_targets",
@@ -243,7 +243,7 @@ def _frontier_work_item_validation_row(work_item: FrontierWorkItem) -> dict[str,
         "safe_default": work_item.safe_default,
         "forbidden_shortcuts": work_item.forbidden_shortcuts,
         "executable": work_item.executable,
-        "replay_authorized": work_item.replay_authorized,
+        "effect_execution_authorization": work_item.effect_execution_authorization,
         "authorization_status": work_item.authorization_status,
         "suggested_claim_template_status": work_item.suggested_claim_template_status,
         "suggested_claim_template": work_item.suggested_claim_template,
@@ -302,7 +302,7 @@ def frontier_work_item_claim_template(
         "safe_default": str(row.get("safe_default") or ""),
         "forbidden_shortcuts": list(forbidden_shortcuts),
         "executable": False,
-        "replay_authorized": False,
+        "effect_execution_authorization": False,
         "authorization_status": "claim_template_not_replay_authority",
         "detail": {
             "frontier_family": str(row.get("frontier_family") or ""),
@@ -401,7 +401,7 @@ def frontier_work_item_evidence_report(
         "required_validator_check_counts": required_validator_check_counts,
         "suggested_claim_template_status_counts": suggested_claim_template_status_counts,
         "suggested_claim_template_kind_counts": suggested_claim_template_kind_counts,
-        "replay_authorized_count": 0,
+        "effect_execution_authorization_count": 0,
         "executable_count": 0,
         "claim_flags": {
             "replay_claims": False,
@@ -462,7 +462,7 @@ def frontier_work_item_claim_closure_report(
         phase_replay_gate=phase_replay_gate,
     )
     closure_status = str(row.get("closure_status") or "")
-    replay_authorized = bool(row["replay_authorized"])
+    effect_execution_authorization = bool(row["effect_execution_authorization"])
     executable = bool(row["executable"])
     summary = {
         "frontier_claim_closure_count": 1,
@@ -473,10 +473,10 @@ def frontier_work_item_claim_closure_report(
         "authorization_subject_match_count": 1 if row["authorization_subject_matches"] else 0,
         "phase_gate_required_count": 1 if row["phase_gate_required"] else 0,
         "phase_gate_authorized_count": 1 if row["phase_gate_authorized"] else 0,
-        "replay_authorized_count": 1 if replay_authorized else 0,
+        "effect_execution_authorization_count": 1 if effect_execution_authorization else 0,
         "executable_count": 1 if executable else 0,
         "claim_flags": {
-            "replay_claims": replay_authorized,
+            "replay_claims": effect_execution_authorization,
             "canonical_effect_claims": False,
             "candidate_effect_claims": False,
             "dry_run_claims": False,
@@ -488,7 +488,7 @@ def frontier_work_item_claim_closure_report(
         report_kind=report_kind,
         schema="lawvm.frontier_work_item_claim_closure_report.v1",
         truth_claim="manual-claim authorization matched to frontier work item",
-        replay_claims=replay_authorized,
+        replay_claims=effect_execution_authorization,
         canonical_effect_claims=False,
         candidate_effect_claims=False,
         dry_run_claims=False,
@@ -540,7 +540,7 @@ def _frontier_claim_closure_row(
         else None
     )
     phase_gate_authorized = bool(
-        phase_gate_evaluation is not None and phase_gate_evaluation.replay_authorized
+        phase_gate_evaluation is not None and phase_gate_evaluation.effect_execution_authorization
     )
     if phase_gate_authorized:
         closure_status = "phase_replay_gate_authorized"
@@ -549,10 +549,10 @@ def _frontier_claim_closure_row(
     phase_gate_required = closure_status == "evidence_policy_satisfied_phase_gate_required" or (
         phase_gate_evaluation is not None and not phase_gate_authorized
     )
-    replay_authorized = phase_gate_authorized
+    effect_execution_authorization = phase_gate_authorized
     required_proofs = (
         []
-        if replay_authorized
+        if effect_execution_authorization
         else list(_sequence(frontier.get("required_proofs"))) + [
             "phase_local_replay_authorization",
         ]
@@ -574,12 +574,12 @@ def _frontier_claim_closure_row(
         "closure_status": closure_status,
         "phase_gate_required": phase_gate_required,
         "phase_gate_authorized": phase_gate_authorized,
-        "executable": replay_authorized,
-        "replay_authorized": replay_authorized,
+        "executable": effect_execution_authorization,
+        "effect_execution_authorization": effect_execution_authorization,
         "required_proofs": required_proofs,
         "safe_default": (
             "execute_only_after_frontier_claim_and_phase_replay_gate"
-            if replay_authorized
+            if effect_execution_authorization
             else "do_not_replay_manual_claim_from_closure_report"
         ),
         "forbidden_shortcuts": list(
@@ -605,7 +605,7 @@ def _frontier_claim_closure_row(
             ),
             "phase_replay_gate_evaluation": (
                 {
-                    "replay_authorized": phase_gate_evaluation.replay_authorized,
+                    "effect_execution_authorization": phase_gate_evaluation.effect_execution_authorization,
                     "reason_code": phase_gate_evaluation.reason_code,
                     "missing_proofs": list(phase_gate_evaluation.missing_proofs),
                     "blocked_proofs": list(phase_gate_evaluation.blocked_proofs),

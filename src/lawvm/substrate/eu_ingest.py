@@ -593,7 +593,7 @@ def resolve_fi_eu_edge(
         target_set_semantics=_target_set_semantics(edge),
         authority_plane=AuthorityPlane.SURFACE,
         verification_level=VerificationLevel.REGISTRY_RESOLVED,
-        replay_authorized=False,
+        effect_execution_authorization=False,
         edge_status=EdgeStatus.RESOLVED,
         effective_scope=cast("dict[str, JsonValue]", edge.get("effective_scope", {"branch_id": _BRANCH_ID})),
         corpus_version=corpus_version,

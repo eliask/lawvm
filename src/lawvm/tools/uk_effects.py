@@ -817,7 +817,7 @@ def uk_effects_summary_counts(
                 manual_compile_rule_id=summary.manual_compile_rule_id,
                 owner_phase=owner_phase_key,
             )
-            if authorization.replay_authorized is False:
+            if authorization.effect_execution_authorization is False:
                 manual_frontier_work_item_family_counts[manual_rule_key] = (
                     manual_frontier_work_item_family_counts.get(manual_rule_key, 0) + 1
                 )
@@ -1604,7 +1604,7 @@ def _effect_report_row_jsonable(
         ),
         "lowering_rejections": [dict(item) for item in lowering_rejections],
     }
-    if execution_authorization.get("replay_authorized") is False:
+    if execution_authorization.get("effect_execution_authorization") is False:
         payload["frontier_work_item"] = (
             uk_frontier_work_item_from_manual_frontier_row(
                 {
@@ -1613,7 +1613,7 @@ def _effect_report_row_jsonable(
                     "manual_compile_status": summary.manual_compile_status or "",
                     "manual_compile_rule_id": summary.manual_compile_rule_id or "",
                     "executable": execution_authorization["executable"],
-                    "replay_authorized": execution_authorization["replay_authorized"],
+                    "effect_execution_authorization": execution_authorization["effect_execution_authorization"],
                     "authorization_status": execution_authorization[
                         "authorization_status"
                     ],
@@ -1966,8 +1966,8 @@ def _manual_compile_evidence_row_jsonable(
         "source_witness": _effect_context_source_jsonable(context),
         "execution_authorization": execution_authorization,
         "executable": bool(execution_authorization.get("executable", False)),
-        "replay_authorized": bool(
-            execution_authorization.get("replay_authorized", False)
+        "effect_execution_authorization": bool(
+            execution_authorization.get("effect_execution_authorization", False)
         ),
         "authorization_status": str(
             execution_authorization.get("authorization_status") or ""
@@ -1985,7 +1985,7 @@ def _manual_compile_evidence_row_jsonable(
         "strict_disposition": "record",
         "quirks_disposition": QuirksDisposition.RECORD,
     }
-    if payload["replay_authorized"] is False:
+    if payload["effect_execution_authorization"] is False:
         payload["frontier_work_item"] = (
             uk_frontier_work_item_from_manual_frontier_row(payload).to_dict()
         )

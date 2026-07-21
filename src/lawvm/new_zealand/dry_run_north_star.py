@@ -57,7 +57,7 @@ from typing import Any, Iterator
 
 from lawvm.new_zealand.corpus_cache import active_corpus_run_cache, corpus_run_cache
 from lawvm.new_zealand.dry_run import (
-    NZ_DRY_RUN_NOT_REPLAY_AUTHORIZED_RULE_ID,
+    NZ_DRY_RUN_NOT_EFFECT_EXECUTION_AUTHORIZATION_RULE_ID,
     NZ_DRY_RUN_SCOPE_SELECTED_FAMILY_INSERT,
     NZ_DRY_RUN_SCOPE_SELECTED_FAMILY_REPEAL,
     NZ_DRY_RUN_SCOPE_SELECTED_FAMILY_REPLACE,
@@ -271,7 +271,7 @@ class NZDryRunNorthStarReport:
             "replay_claims": False,
             "dry_run_claims": True,
             "actual_replay_agreements": 0,
-            "actual_replay_blocking_rule_id": NZ_DRY_RUN_NOT_REPLAY_AUTHORIZED_RULE_ID,
+            "actual_replay_blocking_rule_id": NZ_DRY_RUN_NOT_EFFECT_EXECUTION_AUTHORIZATION_RULE_ID,
         }
 
     def to_jsonable(self) -> dict[str, Any]:
@@ -283,7 +283,7 @@ class NZDryRunNorthStarReport:
             ),
             "replay_claims": False,
             "dry_run_claims": True,
-            "actual_replay_blocking_rule_id": NZ_DRY_RUN_NOT_REPLAY_AUTHORIZED_RULE_ID,
+            "actual_replay_blocking_rule_id": NZ_DRY_RUN_NOT_EFFECT_EXECUTION_AUTHORIZATION_RULE_ID,
             "selected_work_ids_count": len(self.selected_work_ids or tuple(c.work_id for c in self.work_censuses)),
             "summary": self.summary(),
         }

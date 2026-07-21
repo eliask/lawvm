@@ -69,7 +69,7 @@ def test_compile_diagnostic_frontier_work_item_uses_family_defaults() -> None:
             "manual_compile_status": "manual_compile_candidate",
             "manual_compile_rule_id": "uk_manual_frontier_table_entry_candidate",
             "owner_phase": "typed_elaboration",
-            "replay_authorized": False,
+            "effect_execution_authorization": False,
             "executable": False,
             "authorization_status": "manual_claim_required",
             "required_proofs": ["mutation_boundary_proof"],
@@ -106,7 +106,7 @@ def test_manual_frontier_dict_projection_matches_typed_work_item() -> None:
         "manual_compile_status": "manual_compile_candidate",
         "manual_compile_rule_id": "uk_manual_frontier_table_entry_candidate",
         "owner_phase": "typed_elaboration",
-        "replay_authorized": False,
+        "effect_execution_authorization": False,
         "executable": False,
         "authorization_status": "manual_claim_required",
         "required_proofs": ["mutation_boundary_proof"],
@@ -190,7 +190,7 @@ def test_score_one_reports_both_metadata_only_as_base_and_oracle_source_frontier
     assert work_item["frontier_status"] == "source_footing_gap"
     assert work_item["authorization_status"] == "source_footing_gap"
     assert work_item["executable"] is False
-    assert work_item["replay_authorized"] is False
+    assert work_item["effect_execution_authorization"] is False
     assert work_item["source_witness"]["source_role"] == "uk_broad_base_source"
     assert work_item["required_proofs"] == [
         "source_identity",
@@ -2423,7 +2423,7 @@ def test_source_chain_frontier_marks_text_patch_chain_gap_manual_rows() -> None:
     assert summary["non_manual_source_chain_frontier_statutes"] == []
 
 
-def test_replay_lens_residual_allows_replay_authorized_rows() -> None:
+def test_replay_lens_residual_allows_effect_execution_authorization_rows() -> None:
     summary = uk_broad_baseline.summarize_results(
         [
             {

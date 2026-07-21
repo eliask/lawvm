@@ -20,13 +20,13 @@ committed baseline that may only fall:
 
 XP-01 plane-noncollapse: the cheapest *sound static* form of "no value carries
 two operational planes (surface AND legal-state authority)". Every *defaulted*
-dataclass field named ``replay_authorized`` MUST default to the literal ``False``
+dataclass field named ``effect_execution_authorization`` MUST default to the literal ``False``
 and every ``surface_only`` field MUST default to the literal ``True``. A surface
-carrier that defaults ``replay_authorized=True`` (or ``surface_only=False``) has
+carrier that defaults ``effect_execution_authorization=True`` (or ``surface_only=False``) has
 collapsed the surface and legal-state planes into one value at the type level —
 the canonical XP-01 violation. A field with NO default is a required field on a
 legal-state/authority record (its value is computed, e.g.
-``ExecutionAuthorization.replay_authorized``) — not a surface carrier and not a
+``ExecutionAuthorization.effect_execution_authorization``) — not a surface carrier and not a
 collapse; it is exempt. A non-literal default cannot be proven safe and is
 flagged. (A full "no field used as two planes anywhere"
 proof needs whole-program dataflow; this default-direction invariant is the
@@ -58,7 +58,7 @@ _BASELINE_PATH = "tests/data/typed_carrier_boundary_ratchet_baseline.json"
 _SCAN_ROOTS = ("src/lawvm/core", "src/lawvm/finland")
 
 _XP01_LIMITATION = (
-    "XP-01 here is the default-direction invariant (replay_authorized defaults "
+    "XP-01 here is the default-direction invariant (effect_execution_authorization defaults "
     "False, surface_only defaults True). A fully general 'no single value is used "
     "as both a surface fact and a legal-state authority' check needs whole-program "
     "dataflow across plane boundaries, which a bounded AST visitor cannot do "
@@ -66,13 +66,13 @@ _XP01_LIMITATION = (
 )
 
 # XP-01 construction-site arm — RESIDUAL (named gap, deliberately NOT a ratchet).
-# A construction-site sweep ("a SURFACE carrier built with replay_authorized=True /
+# A construction-site sweep ("a SURFACE carrier built with effect_execution_authorization=True /
 # surface_only=False at a call site") is NOT soundly static: distinguishing a
 # surface-carrier construction that collapses the plane from a LEGITIMATE
 # legal-state authorization (an ExecutionAuthorization whose whole job is to set
-# replay_authorized=True) requires resolving the constructed type's PLANE, which
+# effect_execution_authorization=True) requires resolving the constructed type's PLANE, which
 # needs cross-module type resolution a bounded AST cannot do. The single live
-# ``replay_authorized=True`` keyword construction in core/finland is exactly that
+# ``effect_execution_authorization=True`` keyword construction in core/finland is exactly that
 # legitimate authorization (the apply_receipt waist conferring execution
 # authority), NOT a surface collapse. ``test_xp01_construction_arm_is_residual``
 # pins this honestly: the default-direction core is the defensible ceiling; the
@@ -80,14 +80,14 @@ _XP01_LIMITATION = (
 _XP01_CONSTRUCTION_RESIDUAL = (
     "XP-01 construction-site arm is RESIDUAL: a sound 'surface carrier constructed "
     "with the plane collapsed' check needs cross-module type-plane resolution. The "
-    "only live replay_authorized=True keyword construction is the legitimate apply "
+    "only live effect_execution_authorization=True keyword construction is the legitimate apply "
     "authorization, so a naive construction-site ban would false-positive. The "
     "field-default core (TestPlaneNonCollapse) is the static ceiling."
 )
 
 
 def _replay_true_construction_sites(repo_root: Path) -> list[dict[str, object]]:
-    """Every call-site passing ``replay_authorized=True`` / ``surface_only=False``
+    """Every call-site passing ``effect_execution_authorization=True`` / ``surface_only=False``
     as a keyword over core/finland (the construction-arm candidate set). Used ONLY
     to PIN the residual (assert the candidate set is the small, known-legitimate
     one) — NOT wired as a ratchet, because soundness needs type-plane resolution."""
@@ -105,12 +105,12 @@ def _replay_true_construction_sites(repo_root: Path) -> list[dict[str, object]]:
                     val = kw.value
                     if not isinstance(val, ast.Constant):
                         continue
-                    if kw.arg == "replay_authorized" and val.value is True:
+                    if kw.arg == "effect_execution_authorization" and val.value is True:
                         sites.append(
                             {
                                 "file": str(path.relative_to(repo_root)),
                                 "line": node.lineno,
-                                "kw": "replay_authorized=True",
+                                "kw": "effect_execution_authorization=True",
                             }
                         )
                     if kw.arg == "surface_only" and val.value is False:
@@ -260,13 +260,13 @@ def scan_carrier_boundary(repo_root: Path) -> dict[str, int]:
 # ---------------------------------------------------------------------------
 
 _PLANE_FIELD_DEFAULTS = {
-    "replay_authorized": False,
+    "effect_execution_authorization": False,
     "surface_only": True,
 }
 
 
 def scan_plane_fields(text: str) -> list[_PlaneRec]:
-    """Every ``replay_authorized``/``surface_only`` annotated field; record its
+    """Every ``effect_execution_authorization``/``surface_only`` annotated field; record its
     default literal (or None if non-literal / absent)."""
     try:
         tree = ast.parse(text)
@@ -301,7 +301,7 @@ def scan_plane_noncollapse(repo_root: Path) -> dict[str, list[_PlaneRec]]:
                 expected = _PLANE_FIELD_DEFAULTS[r["field"]]
                 default = r["default"]
                 # A field with NO default is a REQUIRED field on a legal-state /
-                # authority record (e.g. ExecutionAuthorization.replay_authorized is
+                # authority record (e.g. ExecutionAuthorization.effect_execution_authorization is
                 # computed, not surface-defaulted) — not a plane collapse. Only a
                 # DEFAULTED field that defaults the wrong way collapses the plane; a
                 # non-literal default is flagged as suspicious (cannot prove safe).
@@ -468,14 +468,14 @@ class TestPlaneNonCollapse:
             )
 
     def test_plane_fields_are_actually_present(self) -> None:
-        """Liveness: there must be real replay_authorized/surface_only fields, else
+        """Liveness: there must be real effect_execution_authorization/surface_only fields, else
         the check is vacuous."""
         assert _count_plane_fields(_REPO_ROOT) > 0
 
     def test_xp01_construction_arm_is_residual(self) -> None:
         """XP-01 completer: the construction-site sweep is a NAMED RESIDUAL, pinned
         here rather than wired as a ratchet. The candidate set (call-sites passing
-        ``replay_authorized=True``/``surface_only=False``) is small and consists of
+        ``effect_execution_authorization=True``/``surface_only=False``) is small and consists of
         the LEGITIMATE legal-state authorization site(s), not surface collapses — a
         sound ban would need cross-module type-plane resolution. We assert the
         candidate set stays small + that every member is in core/finland (so a NEW
@@ -548,16 +548,16 @@ class TestCarrierGuardLiveness:
 
     # ---- XP-01 ----
 
-    def test_replay_authorized_true_default_is_a_collapse(self) -> None:
-        recs = scan_plane_fields("class C:\n    replay_authorized: bool = True\n")
+    def test_effect_execution_authorization_true_default_is_a_collapse(self) -> None:
+        recs = scan_plane_fields("class C:\n    effect_execution_authorization: bool = True\n")
         assert recs[0]["default"] is True
         # and the file-level check would flag it:
-        text = "class C:\n    replay_authorized: bool = True\n"
+        text = "class C:\n    effect_execution_authorization: bool = True\n"
         bad = [r for r in scan_plane_fields(text) if r["default"] is not False]
         assert bad
 
-    def test_replay_authorized_false_default_is_clean(self) -> None:
-        text = "class C:\n    replay_authorized: bool = False\n"
+    def test_effect_execution_authorization_false_default_is_clean(self) -> None:
+        text = "class C:\n    effect_execution_authorization: bool = False\n"
         bad = [r for r in scan_plane_fields(text) if r["default"] is not False]
         assert bad == []
 
@@ -567,7 +567,7 @@ class TestCarrierGuardLiveness:
         assert bad
 
     def test_non_literal_default_is_flagged(self) -> None:
-        text = "class C:\n    replay_authorized: bool = some_flag\n"
+        text = "class C:\n    effect_execution_authorization: bool = some_flag\n"
         recs = scan_plane_fields(text)
         assert recs[0]["default"] == "<<non-literal>>"
 

@@ -19,7 +19,7 @@ It is deliberately narrow and honest:
   match it. The disagreement is carried as a typed residual with a disposition:
   ``lawvm_wrong`` (our op is wrong), ``oracle_suspect`` (the edition looks off), or
   ``missing_source`` (we failed to find/lower an amendment the oracle reflects).
-- ``replay_authorized`` is ``False`` always. This is the dry-run gate; replay stays
+- ``effect_execution_authorization`` is ``False`` always. This is the dry-run gate; replay stays
   blocked here.
 
 Two honest proofs are produced and projected onto the shared core objects:
@@ -122,7 +122,7 @@ _BOUNDARY_MARKER_RE = re.compile(r"(?<![^\s)])\((?P<token>[0-9A-Za-z]+)\)")
 
 # --- Stable rule-id vocabulary (agreement / residual / refusal). --------------
 
-US_DRY_RUN_NOT_REPLAY_AUTHORIZED_RULE_ID = "us_dry_run_surface_not_replay_authorized"
+US_DRY_RUN_NOT_EFFECT_EXECUTION_AUTHORIZATION_RULE_ID = "us_dry_run_surface_not_effect_execution_authorization"
 
 # A requested window source (before/after edition or a PL blob) was absent from
 # the archive: the window cannot be assembled, refused loudly (never partial).
@@ -343,7 +343,7 @@ US_DRY_RUN_DEFERRED_OP_INFLATED_AS_MISSING_SOURCE_RULE_ID = (
 # §0 ownership: the heuristic is named (this rule id), witness-anchored (the bare-
 # leaf target address + the resolved node segments travel on
 # :class:`USDryRunTargetRecovery`), strict-mode rejectable (the dry-run surface is
-# ``replay_authorized=False`` always — the recovery cannot leak into replay; a
+# ``effect_execution_authorization=False`` always — the recovery cannot leak into replay; a
 # reviewer can compare ``target_recoveries`` against the residual ledger to audit
 # any agree that depended on a recovery), and pinned by a synthetic regression
 # (the witnessing test). The source witness is the lowerer's bare-leaf address
@@ -1031,7 +1031,7 @@ class USDryRunTargetRecovery:
     segment) and exactly one source-tree node ended with the target's segments,
     the materializer resolved to that node. The recovery is non-blocking
     (materialization proceeds) and non-authoritative (the dry-run is
-    ``replay_authorized=False`` always); this row only makes the heuristic visible
+    ``effect_execution_authorization=False`` always); this row only makes the heuristic visible
     so a reviewer can audit any agreement that depended on a recovery.
 
     ``target_segments`` is what the lowerer emitted (carries the family witness:
@@ -1084,7 +1084,7 @@ class USDryRunTextAnchorRecovery:
 class USDryRunReport:
     """Section-level dry-run report for one (before-edition, PL window) pair.
 
-    ``replay_authorized`` is ``False`` always; this is the dry-run gate. The report
+    ``effect_execution_authorization`` is ``False`` always; this is the dry-run gate. The report
     carries the per-section rows, typed refusals, the changed-section mutation
     boundary, and the witness-anchored coverage north-star.
     """
@@ -1108,7 +1108,7 @@ class USDryRunReport:
     # target was resolved via the suffix-match fallback in
     # :func:`_locate_subsection_text`. Carries the witness (target + resolved
     # segments). Non-blocking and non-authoritative (the dry-run surface stays
-    # ``replay_authorized=False``); surfaced for audit only.
+    # ``effect_execution_authorization=False``); surfaced for audit only.
     target_recoveries: tuple[USDryRunTargetRecovery, ...] = ()
     # Owned text-anchor recoveries (AGENTS.md §0 typed emission): one row per op
     # whose quoted anchor was absent exactly but had a unique, witnessed
@@ -1140,7 +1140,7 @@ class USDryRunReport:
     # op, so a same-section oracle-changed mismatch is a source/lowering
     # capability gap, not a wrong landed text op.
     lowering_sentence_strike_sections: tuple[str, ...] = ()
-    replay_authorized: bool = False
+    effect_execution_authorization: bool = False
 
     def sunset_reversion_section_keys(self) -> frozenset[str]:
         return frozenset(f"{self.title}:{c.section}" for c in self.sunset_reversions)
@@ -1463,7 +1463,7 @@ class USDryRunReport:
             "north_star": self.north_star(),
             "boundary_status": self.boundary_proof.boundary_proof_status,
             # Dry-run gate: replay stays blocked here.
-            "replay_authorized": self.replay_authorized,
+            "effect_execution_authorization": self.effect_execution_authorization,
             "replay_claims": False,
             "dry_run_claims": True,
         }
@@ -1473,10 +1473,10 @@ class USDryRunReport:
             "jurisdiction": "us_federal",
             "report_kind": "dry_run_section_replay",
             "truth_claim": "dry_run_after_section_text_vs_usc_annual_edition_not_actual_replay",
-            "replay_authorized": self.replay_authorized,
+            "effect_execution_authorization": self.effect_execution_authorization,
             "replay_claims": False,
             "dry_run_claims": True,
-            "actual_replay_blocking_rule_id": US_DRY_RUN_NOT_REPLAY_AUTHORIZED_RULE_ID,
+            "actual_replay_blocking_rule_id": US_DRY_RUN_NOT_EFFECT_EXECUTION_AUTHORIZATION_RULE_ID,
             "summary": self.summary(),
         }
         if summary_only:
@@ -1512,14 +1512,14 @@ class USDryRunConservedAccount:
     US is a char-span section materializer, not an IR/tree grafter. Its conserved
     unit is therefore the dry-run account: claimed section rows, refused ops, and
     the agreement-surface residuals that also account for oracle-changed but
-    unclaimed sections. This is evidence only; ``replay_authorized`` remains
+    unclaimed sections. This is evidence only; ``effect_execution_authorization`` remains
     false.
     """
 
     section_rows: tuple[USDryRunSectionRow, ...]
     refused_ops: tuple[USDryRunRefusal, ...]
     agreement_surface_residuals: tuple[Mapping[str, Any], ...]
-    replay_authorized: bool
+    effect_execution_authorization: bool
 
     @property
     def row_count(self) -> int:
@@ -1548,7 +1548,7 @@ def build_us_dry_run_conserved_account(report: USDryRunReport) -> USDryRunConser
         section_rows=report.rows,
         refused_ops=report.refusals,
         agreement_surface_residuals=residuals,
-        replay_authorized=report.replay_authorized,
+        effect_execution_authorization=report.effect_execution_authorization,
     )
 
 
@@ -2788,7 +2788,7 @@ def _materialize_one(
     :func:`_locate_subsection_text` resolved a bare-leaf sub-section target to a
     unique source-tree node (AGENTS.md §0 typed emission, family
     ``target_resolution_recovery``). Non-blocking and non-authoritative — the
-    dry-run surface stays ``replay_authorized=False`` always. ``None`` skips
+    dry-run surface stays ``effect_execution_authorization=False`` always. ``None`` skips
     observation tracking (used by direct unit tests).
     """
     action = operation.action

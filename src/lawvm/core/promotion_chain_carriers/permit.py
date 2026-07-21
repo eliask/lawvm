@@ -18,7 +18,7 @@ Future strict consolidated-law code must never accept this schema as authority:
 :func:`reject_legacy_execution_permit` is the exact-type/-schema rejection such a
 lane would call. There is currently NO production caller (a repository search finds
 no call site); it is a fail-closed decode-boundary guard retained for a FUTURE strict
-consolidated-law caller, not a helper any live path invokes today. ``replay_authorized``
+consolidated-law caller, not a helper any live path invokes today. ``effect_execution_authorization``
 for a real write is minted only at an explicit permit-acceptance boundary that does not
 exist yet; a landed write never mints authority.
 """

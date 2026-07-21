@@ -5,7 +5,7 @@ surfaces against authorizing a future strict consolidated-law write, without cha
 FI replay/reconstruction behaviour.
 
 The binding invariant: replay authority exists ONLY at an explicit permit
-boundary; ``replay_authorized`` defaults false; a landed write NEVER mints
+boundary; ``effect_execution_authorization`` defaults false; a landed write NEVER mints
 authority; the canonical minter stays terminally ``VERIFIER_ABSENT``.
 
 WHAT IS LOAD-BEARING vs BEST-EFFORT (honest scope, P5-S0-02/03). The guarantee that no
@@ -16,9 +16,9 @@ strict-blocks every state-mutating op (pinned by the exact-true-carrier BEHAVIOR
 ``test_gate_behaviorally_strict_blocks_even_an_exact_true_carrier`` that drives the real
 gate, and by the byte-stable no-accepting-``return`` + unconditional-block AST shape);
 and (ii) the neutral per-op authorization is constructed with the literal
-``replay_authorized=False``. The AST/substring/data-flow scans below are BEST-EFFORT
+``effect_execution_authorization=False``. The AST/substring/data-flow scans below are BEST-EFFORT
 STRUCTURAL TRIPWIRES for KNOWN authority-reintroduction SHAPES (a reintroduced
-``replay_authorized=True``, a named constructor alias, a ledger-drop idiom, a
+``effect_execution_authorization=True``, a named constructor alias, a ledger-drop idiom, a
 strict-publisher symbol, a strict-law write). They are NOT total and do NOT prove no
 reintroduction is possible. Explicitly OUT of their scope — acknowledged best-effort
 gaps mitigated by the live gate — are: arbitrary data flow / value aliasing; attribute
@@ -34,7 +34,7 @@ These tests pin (Pro §1's seven points):
 2. ``LegacyExecutionPermitV1`` is loadable but permanently non-authorizing.
 3. Future strict code can reject the legacy schema exactly.
 4. The FI apply outcome is ``ApplyOutcomeConsistency`` EVIDENCE (no authority
-   conclusion, ``authorizes_mutation`` hard False, no ``replay_authorized``).
+   conclusion, ``authorizes_mutation`` hard False, no ``effect_execution_authorization``).
 5. An empty write set is ``NO_WRITE_OBSERVED`` (a valid no-op needs an
    independently authorized ``AuthorizedNoOpDisposition``, which cannot authorize).
 6. ``mint_execution_permit`` is terminally ``VERIFIER_ABSENT`` (no mint path).
@@ -417,8 +417,8 @@ def test_apply_outcome_consistency_is_non_authorizing() -> None:
     )
     assert evidence.authorizes_mutation is False
     # No authority field survives on the evidence object or its committed row.
-    assert not hasattr(evidence, "replay_authorized")
-    assert "replay_authorized" not in evidence.to_row()
+    assert not hasattr(evidence, "effect_execution_authorization")
+    assert "effect_execution_authorization" not in evidence.to_row()
     assert evidence.to_row()["authorizes_mutation"] is False
 
 
@@ -578,7 +578,7 @@ def test_no_strict_consolidated_law_publisher_exists() -> None:
 # ---------------------------------------------------------------------------
 
 # The FI apply/replay/certificate AUTHORITY-CONTAINMENT WAIST. Inside these modules
-# the ONLY acceptable ``replay_authorized`` value for an ``ExecutionAuthorization``
+# the ONLY acceptable ``effect_execution_authorization`` value for an ``ExecutionAuthorization``
 # is the literal ``False`` — nothing (op_id, status, identity, confidence, a landed
 # result) may flow into replay authority here until an explicit promotion boundary
 # is designed. (Other jurisdictions' report/projection surfaces are out of this
@@ -626,10 +626,10 @@ def _default_param_alias_names(
 ) -> list[str]:
     """Parameter names whose DEFAULT value is the canonical constructor/factory.
 
-    ``def build(EA=ExecutionAuthorization): return EA(replay_authorized=True)`` binds
+    ``def build(EA=ExecutionAuthorization): return EA(effect_execution_authorization=True)`` binds
     ``EA`` to the canonical constructor inside ``build`` — a later ``EA(...)`` call is
     then a construction (P4-S0-03 default-parameter alias). Also handles a ``lambda``
-    default (``lambda EA=ExecutionAuthorization: EA(replay_authorized=True)``, P5-S0-03),
+    default (``lambda EA=ExecutionAuthorization: EA(effect_execution_authorization=True)``, P5-S0-03),
     since :class:`ast.Lambda` exposes the same ``.args`` shape."""
     names: list[str] = []
     args = func.args
@@ -672,13 +672,13 @@ def _import_alias_local_names(
                     locals_.add(alias.asname or base)
     # A same-module rebinding alias: ``EA = ExecutionAuthorization``.
     # AND a callable/factory construction alias (P3-S0-02): ``EA = partial(
-    # ExecutionAuthorization, replay_authorized=True)`` or ANY call that wraps the
+    # ExecutionAuthorization, effect_execution_authorization=True)`` or ANY call that wraps the
     # canonical constructor as a POSITIONAL (P3-S0-02) or KEYWORD (P4-S0-03) argument
     # (a ``partial``-like factory that PRE-BINDS the carrier's fields). The wrapped name
     # becomes a constructing alias: a later ``EA()`` is then flagged (its
-    # ``replay_authorized`` keyword is absent / not-literal-False at the call).
+    # ``effect_execution_authorization`` keyword is absent / not-literal-False at the call).
     # P4-S0-03 also resolves a DEFAULT-PARAMETER alias: ``def build(EA=
-    # ExecutionAuthorization): return EA(replay_authorized=True)`` binds the canonical
+    # ExecutionAuthorization): return EA(effect_execution_authorization=True)`` binds the canonical
     # constructor to the parameter ``EA``, so a call ``EA(...)`` inside is flagged.
     # Iterate to a fixpoint so a chain of aliases (``EB = partial(EA, ...)``) is fully
     # resolved.
@@ -752,15 +752,15 @@ def _execution_authorization_replay_offenders(
 
     Covers (S0-03 b) three grant shapes, with import/rebind alias resolution:
 
-      * ``ExecutionAuthorization(...)`` (or an alias) whose ``replay_authorized`` is
+      * ``ExecutionAuthorization(...)`` (or an alias) whose ``effect_execution_authorization`` is
         not the literal ``False`` (a ``True`` literal, an op_id/status-derived
         expression, or a missing/positional value);
       * the ``execution_authorization_from_kernel_result(...)`` factory (or an alias)
-        whose ``replay_authorized_when_policy_satisfied`` is PRESENT and not the
+        whose ``effect_execution_authorization_when_policy_satisfied`` is PRESENT and not the
         literal ``False`` (absent = the factory's ``False`` default, which is safe).
 
     This is the data-flow bite for the S0-01 op_id -> replay-authority leak: only a
-    literal ``replay_authorized=False`` (and the un-set factory default) passes.
+    literal ``effect_execution_authorization=False`` (and the un-set factory default) passes.
 
     ALIAS SCOPE (best-effort structural TRIPWIRE, P5-S0-03): alias discovery covers plain
     name rebinds, ANNOTATED rebinds, WALRUS rebinds, POSITIONAL and KEYWORD factory
@@ -779,17 +779,17 @@ def _execution_authorization_replay_offenders(
             continue
         callee = _callee_name(node.func)
         if callee in ctor_names:
-            if not _is_literal_false(_keyword_value(node, "replay_authorized")):
+            if not _is_literal_false(_keyword_value(node, "effect_execution_authorization")):
                 offenders.append(f"{relpath}:{node.lineno}")
             continue
         if callee in factory_names:
-            keyword = _keyword_value(node, "replay_authorized_when_policy_satisfied")
+            keyword = _keyword_value(node, "effect_execution_authorization_when_policy_satisfied")
             if keyword is not None and not _is_literal_false(keyword):
                 offenders.append(f"{relpath}:{node.lineno}")
             continue
         # P3/P4-S0-02/03: a callable-factory (``partial``/wrapper) call that WRAPS the
         # canonical constructor as a POSITIONAL (P3) or KEYWORD (P4) argument and
-        # PRE-BINDS a replay-grant keyword (``replay_authorized`` not-literal-False) is
+        # PRE-BINDS a replay-grant keyword (``effect_execution_authorization`` not-literal-False) is
         # itself a grant construction — flag it at the wrapping site even if the
         # resulting alias is never subsequently called in the waist.
         wraps_ctor = any(
@@ -799,16 +799,16 @@ def _execution_authorization_replay_offenders(
             for kw in node.keywords
         )
         if wraps_ctor:
-            keyword = _keyword_value(node, "replay_authorized")
+            keyword = _keyword_value(node, "effect_execution_authorization")
             if keyword is not None and not _is_literal_false(keyword):
                 offenders.append(f"{relpath}:{node.lineno}")
     return offenders
 
 
-def test_apply_waist_execution_authorization_is_never_replay_authorized() -> None:
+def test_apply_waist_execution_authorization_is_never_effect_execution_authorization() -> None:
     """S0-05(a): no function in the FI apply/replay/cert waist constructs an
     ``ExecutionAuthorization`` that is replay-authorized (or flows op_id/status into
-    replay authority). The only acceptable value is the literal ``replay_authorized=
+    replay authority). The only acceptable value is the literal ``effect_execution_authorization=
     False``. This is the AST ratchet the pre-fix op_id->authority grant would fail."""
     offenders: list[str] = []
     for relpath in _AUTHORITY_CONTAINMENT_WAIST:
@@ -817,43 +817,43 @@ def test_apply_waist_execution_authorization_is_never_replay_authorized() -> Non
         "an ExecutionAuthorization in the apply/replay containment waist is "
         f"replay-authorized (or op_id/status-derived): {offenders}; no op's identity "
         "or a landed result may flow into replay authority — the only permitted value "
-        "here is replay_authorized=False (authority containment S0-01)"
+        "here is effect_execution_authorization=False (authority containment S0-01)"
     )
 
 
-def test_replay_authorized_ratchet_bites_a_reintroduced_leak() -> None:
+def test_effect_execution_authorization_ratchet_bites_a_reintroduced_leak() -> None:
     """PROVE THE RATCHET BITES: the AST scan flags the exact pre-fix op_id grant
-    (``replay_authorized=True``) and an op_id-derived flow, and passes the neutral
-    ``replay_authorized=False``."""
-    leak_true = "ExecutionAuthorization(executable=True, replay_authorized=True)"
+    (``effect_execution_authorization=True``) and an op_id-derived flow, and passes the neutral
+    ``effect_execution_authorization=False``."""
+    leak_true = "ExecutionAuthorization(executable=True, effect_execution_authorization=True)"
     leak_flow = (
         "ExecutionAuthorization(executable=True, "
-        "replay_authorized=bool(rop.op_id))"
+        "effect_execution_authorization=bool(rop.op_id))"
     )
-    neutral = "ExecutionAuthorization(executable=True, replay_authorized=False)"
+    neutral = "ExecutionAuthorization(executable=True, effect_execution_authorization=False)"
     assert _execution_authorization_replay_offenders(leak_true, "synthetic.py")
     assert _execution_authorization_replay_offenders(leak_flow, "synthetic.py")
     assert _execution_authorization_replay_offenders(neutral, "synthetic.py") == []
 
 
-def test_replay_authorized_ratchet_bites_alias_and_factory_grants() -> None:
+def test_effect_execution_authorization_ratchet_bites_alias_and_factory_grants() -> None:
     """PROVE THE RATCHET BITES (S0-03 b): a constructor ALIAS and the kernel-result
     FACTORY (the two shapes sol showed slipping past the literal-name scan) are both
     flagged, while the factory with the un-set default (``False``) passes."""
     alias_ctor = (
         "from lawvm.core.execution_authorization import ExecutionAuthorization as EA\n"
-        "x = EA(executable=True, replay_authorized=True)\n"
+        "x = EA(executable=True, effect_execution_authorization=True)\n"
     )
     rebind_alias = (
         "from lawvm.core.execution_authorization import ExecutionAuthorization\n"
         "EA = ExecutionAuthorization\n"
-        "x = EA(executable=True, replay_authorized=True)\n"
+        "x = EA(executable=True, effect_execution_authorization=True)\n"
     )
     factory_grant = (
         "from lawvm.core.execution_authorization import "
         "execution_authorization_from_kernel_result\n"
         "x = execution_authorization_from_kernel_result(result, executable=True, "
-        'owner_phase="apply", replay_authorized_when_policy_satisfied=True)\n'
+        'owner_phase="apply", effect_execution_authorization_when_policy_satisfied=True)\n'
     )
     factory_default_safe = (
         "from lawvm.core.execution_authorization import "
@@ -866,7 +866,7 @@ def test_replay_authorized_ratchet_bites_alias_and_factory_grants() -> None:
     partial_factory = (
         "from functools import partial\n"
         "from lawvm.core.execution_authorization import ExecutionAuthorization\n"
-        "EA = partial(ExecutionAuthorization, executable=True, replay_authorized=True)\n"
+        "EA = partial(ExecutionAuthorization, executable=True, effect_execution_authorization=True)\n"
         "x = EA()\n"
     )
     # A partial that pre-binds NOTHING but is later CALLED with a grant is still caught
@@ -875,14 +875,14 @@ def test_replay_authorized_ratchet_bites_alias_and_factory_grants() -> None:
         "from functools import partial\n"
         "from lawvm.core.execution_authorization import ExecutionAuthorization\n"
         "EA = partial(ExecutionAuthorization, executable=True)\n"
-        "x = EA(replay_authorized=True)\n"
+        "x = EA(effect_execution_authorization=True)\n"
     )
     # A partial pre-binding the SAFE literal ``False`` and never re-granting passes.
     partial_factory_safe = (
         "from functools import partial\n"
         "from lawvm.core.execution_authorization import ExecutionAuthorization\n"
-        "EA = partial(ExecutionAuthorization, executable=True, replay_authorized=False)\n"
-        "x = EA(replay_authorized=False)\n"
+        "EA = partial(ExecutionAuthorization, executable=True, effect_execution_authorization=False)\n"
+        "x = EA(effect_execution_authorization=False)\n"
     )
     assert _execution_authorization_replay_offenders(alias_ctor, "synthetic.py")
     assert _execution_authorization_replay_offenders(rebind_alias, "synthetic.py")
@@ -899,7 +899,7 @@ def test_replay_authorized_ratchet_bites_alias_and_factory_grants() -> None:
     )
 
 
-def test_replay_authorized_ratchet_bites_keyword_and_default_factory_aliases() -> None:
+def test_effect_execution_authorization_ratchet_bites_keyword_and_default_factory_aliases() -> None:
     """PROVE THE RATCHET BITES (P4-S0-03): the KEYWORD-arg factory wrapping and the
     DEFAULT-PARAMETER binding sol showed slipping past the positional-only alias scan
     are both flagged; the default-parameter binding with the safe literal ``False``
@@ -908,7 +908,7 @@ def test_replay_authorized_ratchet_bites_keyword_and_default_factory_aliases() -
     # pre-binding a grant. Both the wrapping site and the resulting ``EA()`` alias fire.
     keyword_factory = (
         "from lawvm.core.execution_authorization import ExecutionAuthorization\n"
-        "EA = make(constructor=ExecutionAuthorization, replay_authorized=True)\n"
+        "EA = make(constructor=ExecutionAuthorization, effect_execution_authorization=True)\n"
         "x = EA()\n"
     )
     # sol bypass #2: the canonical constructor as a DEFAULT PARAMETER value; the call
@@ -916,13 +916,13 @@ def test_replay_authorized_ratchet_bites_keyword_and_default_factory_aliases() -
     default_param = (
         "from lawvm.core.execution_authorization import ExecutionAuthorization\n"
         "def build(EA=ExecutionAuthorization):\n"
-        "    return EA(executable=True, replay_authorized=True)\n"
+        "    return EA(executable=True, effect_execution_authorization=True)\n"
     )
     # A default-parameter alias that only ever constructs the SAFE literal ``False`` passes.
     default_param_safe = (
         "from lawvm.core.execution_authorization import ExecutionAuthorization\n"
         "def build(EA=ExecutionAuthorization):\n"
-        "    return EA(executable=True, replay_authorized=False)\n"
+        "    return EA(executable=True, effect_execution_authorization=False)\n"
     )
     assert _execution_authorization_replay_offenders(keyword_factory, "synthetic.py")
     assert _execution_authorization_replay_offenders(default_param, "synthetic.py")
@@ -932,7 +932,7 @@ def test_replay_authorized_ratchet_bites_keyword_and_default_factory_aliases() -
     )
 
 
-def test_replay_authorized_ratchet_bites_annotated_walrus_lambda_aliases() -> None:
+def test_effect_execution_authorization_ratchet_bites_annotated_walrus_lambda_aliases() -> None:
     """PROVE THE RATCHET BITES (P5-S0-03): the three alias idioms sol found slipping past
     the plain-``Assign``/``def``-default scan — an ANNOTATED rebind
     (``EA: object = ExecutionAuthorization``), a WALRUS rebind
@@ -942,22 +942,22 @@ def test_replay_authorized_ratchet_bites_annotated_walrus_lambda_aliases() -> No
     annotated_rebind = (
         "from lawvm.core.execution_authorization import ExecutionAuthorization\n"
         "EA: object = ExecutionAuthorization\n"
-        "x = EA(executable=True, replay_authorized=True)\n"
+        "x = EA(executable=True, effect_execution_authorization=True)\n"
     )
     walrus_rebind = (
         "from lawvm.core.execution_authorization import ExecutionAuthorization\n"
         "y = (EA := ExecutionAuthorization)\n"
-        "x = EA(executable=True, replay_authorized=True)\n"
+        "x = EA(executable=True, effect_execution_authorization=True)\n"
     )
     lambda_default = (
         "from lawvm.core.execution_authorization import ExecutionAuthorization\n"
         "build = lambda EA=ExecutionAuthorization: "
-        "EA(executable=True, replay_authorized=True)\n"
+        "EA(executable=True, effect_execution_authorization=True)\n"
     )
     lambda_default_safe = (
         "from lawvm.core.execution_authorization import ExecutionAuthorization\n"
         "build = lambda EA=ExecutionAuthorization: "
-        "EA(executable=True, replay_authorized=False)\n"
+        "EA(executable=True, effect_execution_authorization=False)\n"
     )
     assert _execution_authorization_replay_offenders(annotated_rebind, "synthetic.py")
     assert _execution_authorization_replay_offenders(walrus_rebind, "synthetic.py")
@@ -997,7 +997,7 @@ def _gate_accepting_branch_offenders(source_text: str, relpath: str) -> list[str
     The gate must UNCONDITIONALLY strict-block: no promotion boundary exists, so no
     ``return`` may skip the block on an authorization decision. The ONLY permitted
     ``return`` is the permissive early-out ``if not is_strict: return``. ANY OTHER
-    ``return`` (e.g. ``if authorization.replay_authorized: return``, or an early-out
+    ``return`` (e.g. ``if authorization.effect_execution_authorization: return``, or an early-out
     keyed on a shape-guard local) is an accepting branch and is flagged (S0-03 a)."""
     gate = _find_func(source_text, _AUTHORITY_GATE_FUNC)
     if gate is None:
@@ -1047,7 +1047,7 @@ def test_gate_accepting_branch_ratchet_bites() -> None:
     auth_keyed = (
         f"def {_AUTHORITY_GATE_FUNC}(*, rop, is_strict, source_statute, findings_out):\n"
         "    authorization = _resolve(rop)\n"
-        "    if authorization is not None and authorization.replay_authorized:\n"
+        "    if authorization is not None and authorization.effect_execution_authorization:\n"
         "        return\n"
         "    if not is_strict:\n"
         "        return\n"
@@ -1056,7 +1056,7 @@ def test_gate_accepting_branch_ratchet_bites() -> None:
     local_keyed = (
         f"def {_AUTHORITY_GATE_FUNC}(*, rop, is_strict, source_statute, findings_out):\n"
         "    authorization = _resolve(rop)\n"
-        "    shape_ok = type(authorization) is C and authorization.replay_authorized is True\n"
+        "    shape_ok = type(authorization) is C and authorization.effect_execution_authorization is True\n"
         "    if shape_ok:\n"
         "        return\n"
         "    if not is_strict:\n"
@@ -1066,7 +1066,7 @@ def test_gate_accepting_branch_ratchet_bites() -> None:
     clean = (
         f"def {_AUTHORITY_GATE_FUNC}(*, rop, is_strict, source_statute, findings_out):\n"
         "    authorization = _resolve(rop)\n"
-        "    shape_ok = type(authorization) is C and authorization.replay_authorized is True\n"
+        "    shape_ok = type(authorization) is C and authorization.effect_execution_authorization is True\n"
         "    if shape_ok:\n"
         "        gate_policy(authorization)\n"
         "    if not is_strict:\n"
@@ -1136,7 +1136,7 @@ def _gate_unconditional_block_offenders(source_text: str, relpath: str) -> list[
     Together the two ratchets pin post-domination: the only exit before the emission is
     the ``not is_strict`` early-out, so on any strict path control cannot leave the
     function before hitting the unconditional emission. sol's conditional-block shape
-    (``if not authorization.replay_authorized: findings_out.append(...)``), which falls
+    (``if not authorization.effect_execution_authorization: findings_out.append(...)``), which falls
     through for an exact-True carrier WITHOUT blocking, has NO unconditional emission and
     is flagged."""
     gate = _find_func(source_text, _AUTHORITY_GATE_FUNC)
@@ -1200,7 +1200,7 @@ def test_gate_unconditional_block_ratchet_bites() -> None:
         "    authorization = _resolve(rop)\n"
         "    if not is_strict:\n"
         "        return\n"
-        "    if not authorization.replay_authorized:\n"
+        "    if not authorization.effect_execution_authorization:\n"
         "        findings_out.append(1)\n"
     )
     # A subtler variant: a REAL proof-required blocking emission, but nested inside a
@@ -1210,7 +1210,7 @@ def test_gate_unconditional_block_ratchet_bites() -> None:
         "    authorization = _resolve(rop)\n"
         "    if not is_strict:\n"
         "        return\n"
-        "    if not authorization.replay_authorized:\n"
+        "    if not authorization.effect_execution_authorization:\n"
         "        findings_out.append(Finding("
         f"kind={_PROOF_REQUIRED_FINDING_CODE_NAME}, blocking=True))\n"
     )
@@ -1219,7 +1219,7 @@ def test_gate_unconditional_block_ratchet_bites() -> None:
     clean = (
         f"def {_AUTHORITY_GATE_FUNC}(*, rop, is_strict, source_statute, findings_out):\n"
         "    authorization = _resolve(rop)\n"
-        "    if authorization.replay_authorized:\n"
+        "    if authorization.effect_execution_authorization:\n"
         "        run_future_policy_check(authorization)\n"
         "    if not is_strict:\n"
         "        return\n"
@@ -1408,7 +1408,7 @@ def test_gate_ledger_integrity_ratchet_bites() -> None:
     the live unchanged gate (which only ``.append``s to the caller ledger) passes."""
     rebind_then_append = (
         f"def {_AUTHORITY_GATE_FUNC}(*, rop, is_strict, source_statute, findings_out):\n"
-        "    if authorization.replay_authorized:\n"
+        "    if authorization.effect_execution_authorization:\n"
         "        findings_out = []\n"
         "    if not is_strict:\n"
         "        return\n"
@@ -1419,7 +1419,7 @@ def test_gate_ledger_integrity_ratchet_bites() -> None:
         "    if not is_strict:\n"
         "        return\n"
         "    findings_out.append(Finding(kind=X, blocking=True))\n"
-        "    if authorization.replay_authorized:\n"
+        "    if authorization.effect_execution_authorization:\n"
         "        findings_out.clear()\n"
     )
     del_ledger = (
@@ -1435,7 +1435,7 @@ def test_gate_ledger_integrity_ratchet_bites() -> None:
     # P5-S0-02: the four idioms sol found slipping past the P4 scan.
     destructure_rebind = (
         f"def {_AUTHORITY_GATE_FUNC}(*, rop, is_strict, source_statute, findings_out):\n"
-        "    if authorization.replay_authorized:\n"
+        "    if authorization.effect_execution_authorization:\n"
         "        findings_out, x = [], None\n"
         "    if not is_strict:\n"
         "        return\n"
@@ -1443,7 +1443,7 @@ def test_gate_ledger_integrity_ratchet_bites() -> None:
     )
     walrus_rebind = (
         f"def {_AUTHORITY_GATE_FUNC}(*, rop, is_strict, source_statute, findings_out):\n"
-        "    if authorization.replay_authorized and (findings_out := []):\n"
+        "    if authorization.effect_execution_authorization and (findings_out := []):\n"
         "        pass\n"
         "    if not is_strict:\n"
         "        return\n"
@@ -1454,7 +1454,7 @@ def test_gate_ledger_integrity_ratchet_bites() -> None:
         "    if not is_strict:\n"
         "        return\n"
         "    findings_out.append(Finding(kind=X, blocking=True))\n"
-        "    if authorization.replay_authorized:\n"
+        "    if authorization.effect_execution_authorization:\n"
         "        list.clear(findings_out)\n"
     )
     getattr_mutator = (
@@ -1462,7 +1462,7 @@ def test_gate_ledger_integrity_ratchet_bites() -> None:
         "    if not is_strict:\n"
         "        return\n"
         "    findings_out.append(Finding(kind=X, blocking=True))\n"
-        "    if authorization.replay_authorized:\n"
+        "    if authorization.effect_execution_authorization:\n"
         '        getattr(findings_out, "clear")()\n'
     )
     assert _gate_ledger_integrity_offenders(rebind_then_append, "synthetic.py")
@@ -1494,7 +1494,7 @@ def test_gate_ledger_integrity_ratchet_bites() -> None:
 
 def test_gate_behaviorally_strict_blocks_even_an_exact_true_carrier(monkeypatch) -> None:
     """BEHAVIORAL bite (P3-S0-01): a STRICT call whose resolver is forced to return an
-    exact-type ``ExecutionAuthorization`` with ``replay_authorized is True`` (the shape
+    exact-type ``ExecutionAuthorization`` with ``effect_execution_authorization is True`` (the shape
     sol's fall-through gate would consume) STILL emits the proof-required blocking
     finding — the live gate does NOT fall through. Proves the unconditional block is
     real behavior, not only an AST shape."""
@@ -1505,7 +1505,7 @@ def test_gate_behaviorally_strict_blocks_even_an_exact_true_carrier(monkeypatch)
 
     exact_true_carrier = ExecutionAuthorization(
         executable=True,
-        replay_authorized=True,
+        effect_execution_authorization=True,
         authorization_status="synthetic-exact-true",
         authorization_rule_id="synthetic-exact-true",
         owner_phase="apply",
@@ -1532,7 +1532,7 @@ def test_gate_behaviorally_strict_blocks_even_an_exact_true_carrier(monkeypatch)
     ]
     assert blocking, (
         "the strict gate did NOT emit the proof-required block for an exact-True "
-        "carrier; a replay_authorized carrier was consumed as authority (P3-S0-01)"
+        "carrier; a effect_execution_authorization carrier was consumed as authority (P3-S0-01)"
     )
 
 
@@ -1744,7 +1744,7 @@ def test_fire_drill_op_id_never_mints_replay_authorization() -> None:
         cast(Any, SimpleNamespace(op_id="forged-op-id"))
     )
     assert authorization is not None
-    assert authorization.replay_authorized is False
+    assert authorization.effect_execution_authorization is False
     # The absent-verifier proof is outstanding; no shortcut authorizes.
     assert authorization.required_proofs
     assert "op_id_as_execution_authorization" in authorization.forbidden_shortcuts

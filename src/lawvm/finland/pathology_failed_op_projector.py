@@ -146,7 +146,7 @@ def source_pathology_execution_authorization(
     rule = source_pathology_proof_rule(str(row.get("code") or ""))
     return ExecutionAuthorization(
         executable=False,
-        replay_authorized=False,
+        effect_execution_authorization=False,
         authorization_status="source_pathology_not_replay_authority",
         authorization_rule_id=f"fi_source_pathology_{rule.code.lower()}",
         owner_phase=rule.owner_phase,
@@ -218,7 +218,7 @@ def source_pathology_frontier_work_item(
         safe_default=rule.safe_default,
         forbidden_shortcuts=rule.forbidden_shortcuts,
         executable=False,
-        replay_authorized=False,
+        effect_execution_authorization=False,
         authorization_status=authorization.authorization_status,
         detail={
             "execution_authorization": authorization.to_dict(),
@@ -260,7 +260,7 @@ def failed_operation_execution_authorization(
     reason_code = str(row.get("reason_code") or "unknown")
     return ExecutionAuthorization(
         executable=False,
-        replay_authorized=False,
+        effect_execution_authorization=False,
         authorization_status="failed_operation_not_replay_authority",
         authorization_rule_id=f"fi_failed_operation_{kind_slug(reason_code)}",
         owner_phase="replay_apply",
@@ -340,7 +340,7 @@ def failed_operation_frontier_work_item(
         safe_default=FAILED_OPERATION_SAFE_DEFAULT,
         forbidden_shortcuts=FAILED_OPERATION_FORBIDDEN_SHORTCUTS,
         executable=False,
-        replay_authorized=False,
+        effect_execution_authorization=False,
         authorization_status=authorization.authorization_status,
         detail={
             "execution_authorization": authorization.to_dict(),

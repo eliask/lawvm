@@ -147,11 +147,11 @@ from lawvm.core.verification_contracts import (
 from lawvm.core.quirks_disposition import QuirksDisposition
 
 
-def test_execution_authorization_allows_explicit_replay_authorized_rows() -> None:
+def test_execution_authorization_allows_explicit_effect_execution_authorization_rows() -> None:
     authorization = ExecutionAuthorization(
         executable=True,
-        replay_authorized=True,
-        authorization_status="replay_authorized",
+        effect_execution_authorization=True,
+        authorization_status="effect_execution_authorization",
         authorization_rule_id="test_authorized_rule",
         owner_phase="canonical_op_compilation",
         strict_disposition="record",
@@ -161,7 +161,7 @@ def test_execution_authorization_allows_explicit_replay_authorized_rows() -> Non
 
     data = authorization.to_dict()
 
-    assert data["replay_authorized"] is True
+    assert data["effect_execution_authorization"] is True
     assert data["required_proofs"] == []
     assert validate_execution_authorization(data) == ()
 
@@ -197,13 +197,13 @@ def test_phase_local_replay_gate_authorizes_only_complete_exact_claim() -> None:
     )
     authorization = gate.to_execution_authorization().to_dict()
 
-    assert evaluation.replay_authorized is True
+    assert evaluation.effect_execution_authorization is True
     assert evaluation.reason_code == "phase_replay_gate_authorized"
     assert gate.to_dict()["schema"] == "lawvm.phase_local_replay_gate.v1"
-    assert authorization["replay_authorized"] is True
+    assert authorization["effect_execution_authorization"] is True
     assert authorization["executable"] is True
     assert authorization["required_proofs"] == []
-    assert authorization["authorization_status"] == "replay_authorized"
+    assert authorization["authorization_status"] == "effect_execution_authorization"
     assert "manual_claim_as_phase_replay_gate" in authorization["forbidden_shortcuts"]
 
 
@@ -236,15 +236,15 @@ def test_phase_local_replay_gate_blocks_mismatch_and_missing_proofs() -> None:
     )
     authorization = gate.to_execution_authorization().to_dict()
 
-    assert mismatch.replay_authorized is False
+    assert mismatch.effect_execution_authorization is False
     assert mismatch.reason_code == "rejected_phase_replay_gate_frontier_mismatch"
-    assert incomplete.replay_authorized is False
+    assert incomplete.effect_execution_authorization is False
     assert incomplete.reason_code == "rejected_phase_replay_gate_missing_proofs"
     assert incomplete.missing_proofs == (
         "payload_identity_proof",
         "mutation_boundary_proof",
     )
-    assert authorization["replay_authorized"] is False
+    assert authorization["effect_execution_authorization"] is False
     assert authorization["authorization_status"] == "phase_replay_gate_blocked"
     assert authorization["required_proofs"] == [
         "payload_identity_proof",
@@ -271,7 +271,7 @@ def test_ownership_closure_coverage_closes_only_zero_unowned_slice() -> None:
             "potential_ops_without_status": 0,
             "candidates_without_authorization": 0,
         },
-        owned_counts={"replay_authorized_operations": 3},
+        owned_counts={"effect_execution_authorization_operations": 3},
         detail={
             "closure_dimensions": (
                 "source_artifact_coverage",
@@ -291,7 +291,7 @@ def test_ownership_closure_coverage_closes_only_zero_unowned_slice() -> None:
     assert report["candidate_effect_claims"] is False
     assert report["summary"]["closed_count"] == 1
     assert report["summary"]["unowned_counts"]["candidates_without_authorization"] == 0
-    assert report["summary"]["owned_counts"] == {"replay_authorized_operations": 3}
+    assert report["summary"]["owned_counts"] == {"effect_execution_authorization_operations": 3}
     assert report["rows"][0]["closed"] is True
     assert report["rows"][0]["surface"] == "ownership_closure_coverage"
     assert report["rows"][0]["row_id"] == "closure-fi-demo"
@@ -415,7 +415,7 @@ def test_source_pathology_projection_is_passive_proof_surface_row() -> None:
     }
     row = report_data["rows"][0]
     assert row["surface"] == "source_pathology"
-    assert row["replay_authorized"] is False
+    assert row["effect_execution_authorization"] is False
     assert row["source_artifact_id"] == "2001/748"
     assert "source_pathology_as_replay_authorization" in row["forbidden_shortcuts"]
     assert proof_surface["surface_kind"] == "finland_source_pathology"
@@ -439,11 +439,11 @@ def test_source_completeness_status_is_passive_authorization_row() -> None:
     assert data["counts"]["missing_sources"] == 1
     assert data["counts"]["missing_dates"] == 0
     assert data["executable"] is False
-    assert data["replay_authorized"] is False
+    assert data["effect_execution_authorization"] is False
     assert data["authorization_ref"] == (
         "fi:2001/1234:source-completeness:source-chain-completeness"
     )
-    assert data["execution_authorization"]["replay_authorized"] is False
+    assert data["execution_authorization"]["effect_execution_authorization"] is False
     assert data["execution_authorization"]["strict_disposition"] == "block"
     assert (
         "source_completeness_status_as_replay_authorization"
@@ -473,7 +473,7 @@ def test_source_completeness_report_projects_proof_surface_rows() -> None:
     assert report_data["replay_claims"] is False
     assert report_data["summary"]["status_counts"] == {"complete": 1}
     assert report_data["rows"][0]["surface"] == "source_completeness_status"
-    assert report_data["rows"][0]["replay_authorized"] is False
+    assert report_data["rows"][0]["effect_execution_authorization"] is False
     assert proof_surface["surface_kind"] == "source_completeness_status"
     assert proof_surface["rows"][0]["row_kind"] == "source_completeness_status"
     assert proof_surface["rows"][0]["subject_id"] == "2001/1234"
@@ -570,7 +570,7 @@ def test_kernel_authorization_projection_does_not_promote_policy_success_by_defa
     )
     data = authorization.to_dict()
 
-    assert data["replay_authorized"] is False
+    assert data["effect_execution_authorization"] is False
     assert data["authorization_status"] == "evidence_policy_satisfied_replay_gate_required"
     assert data["required_proofs"] == ["phase_local_replay_authorization"]
     assert (
@@ -586,7 +586,7 @@ def test_kernel_authorization_projection_does_not_promote_policy_success_by_defa
     assert report_data["report_kind"] == "execution_authorization"
     assert report_data["replay_claims"] is False
     assert report_data["summary"]["authorization_count"] == 1
-    assert report_data["summary"]["replay_authorized_count"] == 0
+    assert report_data["summary"]["effect_execution_authorization_count"] == 0
     assert report_data["summary"]["strict_blocked_count"] == 1
     assert report_data["summary"]["strict_disposition_counts"] == {"block": 1}
     assert report_data["summary"]["quirks_disposition_counts"] == {"record": 1}
@@ -597,7 +597,7 @@ def test_kernel_authorization_projection_does_not_promote_policy_success_by_defa
     assert report_data["summary"]["claim_flags"]["replay_claims"] is False
     assert report_data["rows"][0]["surface"] == "execution_authorization"
     assert report_data["rows"][0]["subject_id"] == "assertion-1"
-    assert report_data["rows"][0]["replay_authorized"] is False
+    assert report_data["rows"][0]["effect_execution_authorization"] is False
     assert report_data["rows"][0]["required_proofs"] == [
         "phase_local_replay_authorization"
     ]
@@ -633,7 +633,7 @@ def test_kernel_authorization_projection_blocks_unsatisfied_policy_clauses() -> 
     )
     data = authorization.to_dict()
 
-    assert data["replay_authorized"] is False
+    assert data["effect_execution_authorization"] is False
     assert data["authorization_status"] == "evidence_policy_unsatisfied"
     assert data["strict_disposition"] == "block"
     assert data["required_proofs"] == [
@@ -662,12 +662,12 @@ def test_kernel_authorization_projection_requires_explicit_replay_gate() -> None
         result,
         executable=True,
         owner_phase="semantic_compilation",
-        replay_authorized_when_policy_satisfied=True,
+        effect_execution_authorization_when_policy_satisfied=True,
     )
     data = authorization.to_dict()
 
-    assert data["replay_authorized"] is True
-    assert data["authorization_status"] == "replay_authorized"
+    assert data["effect_execution_authorization"] is True
+    assert data["authorization_status"] == "effect_execution_authorization"
     assert data["required_proofs"] == []
     assert data["strict_disposition"] == "record"
 
@@ -676,12 +676,12 @@ def test_kernel_authorization_projection_requires_explicit_replay_gate() -> None
 
     assert report_data["replay_claims"] is True
     assert report_data["summary"]["authorization_count"] == 1
-    assert report_data["summary"]["replay_authorized_count"] == 1
+    assert report_data["summary"]["effect_execution_authorization_count"] == 1
     assert report_data["summary"]["strict_blocked_count"] == 0
     assert report_data["summary"]["strict_disposition_counts"] == {"record": 1}
     assert report_data["summary"]["required_proof_counts"] == {}
     assert report_data["summary"]["claim_flags"]["replay_claims"] is True
-    assert report_data["rows"][0]["replay_authorized"] is True
+    assert report_data["rows"][0]["effect_execution_authorization"] is True
 
 
 def test_execution_authorization_report_validates_mapping_rows() -> None:
@@ -689,7 +689,7 @@ def test_execution_authorization_report_validates_mapping_rows() -> None:
         execution_authorization_evidence_report(
             {
                 "executable": False,
-                "replay_authorized": False,
+                "effect_execution_authorization": False,
                 "authorization_status": "blocked",
                 "authorization_rule_id": "bad_rule",
                 "owner_phase": "typed_elaboration",
@@ -704,7 +704,7 @@ def test_execution_authorization_report_validates_mapping_rows() -> None:
 def test_execution_authorization_report_preserves_distinct_same_rule_rows() -> None:
     base = {
         "executable": False,
-        "replay_authorized": False,
+        "effect_execution_authorization": False,
         "authorization_status": "candidate_set_incomplete_not_replay_authority",
         "authorization_rule_id": "fi_strict_report_candidate_set_operation_cue_coverage",
         "owner_phase": "operation_cue_detection",
@@ -779,7 +779,7 @@ def test_source_bundle_policy_admission_does_not_authorize_replay() -> None:
     assert admission.admitted is True
     assert admission.admission_status == "source_bundle_admitted"
     assert authorization["executable"] is False
-    assert authorization["replay_authorized"] is False
+    assert authorization["effect_execution_authorization"] is False
     assert authorization["authorization_status"] == "source_bundle_admitted_not_replay_authority"
     assert (
         "source_bundle_admission_as_replay_authorization"
@@ -879,7 +879,7 @@ def test_source_bundle_evidence_report_projects_passive_admissions() -> None:
     assert admission_row["authorization_ref"] == "fi.source_bundle.v1:assertion-3"
     assert admission_row["proof_ref"] == "fi.source_bundle.v1"
     assert admission_row["execution_authorization"]["executable"] is False
-    assert admission_row["execution_authorization"]["replay_authorized"] is False
+    assert admission_row["execution_authorization"]["effect_execution_authorization"] is False
     assert (
         "source_bundle_admission_as_replay_authorization"
         in admission_row["execution_authorization"]["forbidden_shortcuts"]
@@ -1007,7 +1007,7 @@ def test_frontend_phase_surface_projects_to_evidence_report_without_authority() 
         "frontend_diagnostic",
     ]
     assert data["rows"][1]["authority_role"] == "compatibility_projection_not_authority"
-    assert data["rows"][1]["replay_authorized"] is False
+    assert data["rows"][1]["effect_execution_authorization"] is False
     assert "compatibility_output_as_semantic_authority" in data["forbidden_shortcuts"]
     assert proof_surface["surface_kind"] == "frontend_phase_surface"
     assert proof_surface["rows"][0]["row_kind"] == "frontend_phase_row"
@@ -1047,7 +1047,7 @@ def test_frontend_capability_declares_supported_waists_without_replay_authority(
     assert report_data["summary"]["frontend_capability_count"] == 1
     assert report_data["summary"]["supported_waist_count"] == 3
     assert report_data["rows"][0]["surface"] == "frontend_capability"
-    assert report_data["rows"][0]["replay_authorized"] is False
+    assert report_data["rows"][0]["effect_execution_authorization"] is False
     assert "has_token_tape" in report_data["rows"][0]["supported_waists"]
     assert "frontend_capability_as_replay_authorization" in report_data["forbidden_shortcuts"]
     assert proof_surface["surface_kind"] == "frontend_capability"
@@ -1094,7 +1094,7 @@ def test_frontend_capability_matrix_projects_multiple_declarations() -> None:
         "frontend_capability",
         "frontend_capability",
     ]
-    assert data["rows"][0]["replay_authorized"] is False
+    assert data["rows"][0]["effect_execution_authorization"] is False
     assert proof_surface["surface_kind"] == "frontend_capability_matrix"
     assert proof_surface["rows"][0]["row_kind"] == "frontend_capability"
 
@@ -1119,7 +1119,7 @@ def test_derived_compatibility_artifact_declares_non_authority_boundary() -> Non
     data = artifact.to_dict()
 
     assert data["semantic_authority"] is False
-    assert data["replay_authorized"] is False
+    assert data["effect_execution_authorization"] is False
     assert data["lossy"] is True
     assert data["preserved_fields"] == ["operation_kind"]
     assert data["lost_fields"] == ["native_clause_ast_node_identity"]
@@ -1341,7 +1341,7 @@ def test_payload_elaboration_result_is_projection_only_not_replay_authority() ->
 
     data = result.to_dict()
 
-    assert data["replay_authorized"] is False
+    assert data["effect_execution_authorization"] is False
     assert data["authorization_status"] == "projection_only_not_replay_authority"
     assert data["payload_completeness"]["kind"] == "complete"
     assert data["slot_binding_report"]["binding_count"] == 1
@@ -1398,10 +1398,10 @@ def test_payload_elaboration_projection_has_shared_report_read_model() -> None:
     payload_row = rows[("payload_elaboration_result", "fi:demo:payload")]
     completeness_row = rows[("payload_completeness_witness", "fi:demo:payload:payload_completeness")]
     binding_row = rows[("slot_binding", "fi:demo:slot:0")]
-    assert payload_row["replay_authorized"] is False
+    assert payload_row["effect_execution_authorization"] is False
     assert completeness_row["completeness_kind"] == "complete"
     assert completeness_row["tail_policy"] == "replace_if_target_scope_requires"
-    assert completeness_row["replay_authorized"] is False
+    assert completeness_row["effect_execution_authorization"] is False
     assert binding_row["source_slot_id"] == "payload:1"
     assert binding_row["target_slot_id"] == "subsection:1"
     assert "payload_elaboration_report_as_replay_authorization" in data["forbidden_shortcuts"]
@@ -1418,7 +1418,7 @@ def test_execution_authorization_rejects_hidden_promotion() -> None:
     issues = validate_execution_authorization(
         {
             "executable": False,
-            "replay_authorized": True,
+            "effect_execution_authorization": True,
             "authorization_status": "bad",
             "authorization_rule_id": "bad_rule",
             "owner_phase": "typed_elaboration",
@@ -1429,14 +1429,14 @@ def test_execution_authorization_rejects_hidden_promotion() -> None:
         }
     )
 
-    assert "replay_authorized requires executable" in issues
+    assert "effect_execution_authorization requires executable" in issues
 
 
 def test_execution_authorization_requires_missing_proofs_for_frontier_rows() -> None:
     with pytest.raises(ValueError, match="non-authorized row must list required_proofs"):
         ExecutionAuthorization(
             executable=False,
-            replay_authorized=False,
+            effect_execution_authorization=False,
             authorization_status="manual_claim_required",
             authorization_rule_id="test_manual_rule",
             owner_phase="typed_elaboration",
@@ -1477,7 +1477,7 @@ def test_frontier_work_item_requires_non_executable_work() -> None:
     data = item.to_dict()
 
     assert data["executable"] is False
-    assert data["replay_authorized"] is False
+    assert data["effect_execution_authorization"] is False
     assert data["target_witness"]["affected_provisions"] == "s. 1"
     assert data["compare_witness"]["compare_shape"] == "commensurable"
     assert validate_frontier_work_item(data) == ()
@@ -1500,7 +1500,7 @@ def test_frontier_work_item_rejects_replay_promotion() -> None:
             "safe_default": "block",
             "forbidden_shortcuts": ["shortcut"],
             "executable": True,
-            "replay_authorized": True,
+            "effect_execution_authorization": True,
             "authorization_status": "bad",
             "detail": {},
         }
@@ -1563,7 +1563,7 @@ def test_frontier_work_item_evidence_report_is_passive_shared_surface() -> None:
     assert row["row_id"] == "fi-frontier-demo"
     assert row["frontier_ref"] == "fi-frontier-demo"
     assert row["executable"] is False
-    assert row["replay_authorized"] is False
+    assert row["effect_execution_authorization"] is False
     assert "frontier_work_item_as_replay_authorization" in row["forbidden_shortcuts"]
 
 
@@ -1620,7 +1620,7 @@ def test_frontier_work_item_claim_template_is_passive_review_scaffold() -> None:
         "mutation_boundary_proof_ref",
     ]
     assert template["executable"] is False
-    assert template["replay_authorized"] is False
+    assert template["effect_execution_authorization"] is False
     assert "frontier_claim_template_as_replay_authorization" in template["forbidden_shortcuts"]
     assert frontier_work_item_claim_template_status(template) == "available"
 
@@ -1656,7 +1656,7 @@ def test_frontier_work_item_with_claim_template_attaches_available_template() ->
         "affected_target": "section:2",
     }
     assert item["suggested_claim_template"]["executable"] is False
-    assert item["suggested_claim_template"]["replay_authorized"] is False
+    assert item["suggested_claim_template"]["effect_execution_authorization"] is False
 
     report = frontier_work_item_evidence_report(item).to_dict()
 
@@ -1721,7 +1721,7 @@ def test_frontier_work_item_claim_closure_report_keeps_phase_gate_closed() -> No
         "evidence_policy_satisfied_phase_gate_required": 1
     }
     assert data["summary"]["phase_gate_required_count"] == 1
-    assert data["summary"]["replay_authorized_count"] == 0
+    assert data["summary"]["effect_execution_authorization_count"] == 0
     row = data["rows"][0]
     assert row["policy_authorized"] is True
     assert row["claim_kind_matches"] is True
@@ -1729,7 +1729,7 @@ def test_frontier_work_item_claim_closure_report_keeps_phase_gate_closed() -> No
     assert row["authorization_subject_matches"] is True
     assert row["phase_gate_required"] is True
     assert row["executable"] is False
-    assert row["replay_authorized"] is False
+    assert row["effect_execution_authorization"] is False
     assert row["required_proofs"] == [
         "mutation_boundary_proof",
         "phase_local_replay_authorization",
@@ -1810,12 +1810,12 @@ def test_frontier_work_item_claim_closure_report_consumes_matching_phase_gate() 
     }
     assert data["summary"]["phase_gate_required_count"] == 0
     assert data["summary"]["phase_gate_authorized_count"] == 1
-    assert data["summary"]["replay_authorized_count"] == 1
+    assert data["summary"]["effect_execution_authorization_count"] == 1
     row = data["rows"][0]
     assert row["closure_status"] == "phase_replay_gate_authorized"
     assert row["phase_gate_authorized"] is True
     assert row["executable"] is True
-    assert row["replay_authorized"] is True
+    assert row["effect_execution_authorization"] is True
     assert row["required_proofs"] == []
     assert row["detail"]["phase_replay_gate_evaluation"]["reason_code"] == (
         "phase_replay_gate_authorized"
@@ -1885,7 +1885,7 @@ def test_frontier_work_item_claim_closure_report_blocks_incomplete_phase_gate() 
     row = report["rows"][0]
     assert row["phase_gate_required"] is True
     assert row["phase_gate_authorized"] is False
-    assert row["replay_authorized"] is False
+    assert row["effect_execution_authorization"] is False
     assert row["detail"]["phase_replay_gate_evaluation"]["missing_proofs"] == [
         "mutation_boundary_proof"
     ]
@@ -1940,7 +1940,7 @@ def test_frontier_work_item_claim_closure_report_exposes_mismatched_claim() -> N
     assert report["rows"][0]["policy_authorized"] is True
     assert report["rows"][0]["claim_kind_matches"] is False
     assert report["rows"][0]["closure_status"] == "claim_kind_mismatch"
-    assert report["rows"][0]["replay_authorized"] is False
+    assert report["rows"][0]["effect_execution_authorization"] is False
 
 
 def test_frontier_work_item_report_rejects_invalid_mapping_rows() -> None:
@@ -1958,7 +1958,7 @@ def test_frontier_work_item_report_rejects_invalid_mapping_rows() -> None:
                 "safe_default": "block",
                 "forbidden_shortcuts": ["shortcut"],
                 "executable": False,
-                "replay_authorized": False,
+                "effect_execution_authorization": False,
                 "authorization_status": "blocked",
             }
         )
@@ -1984,7 +1984,7 @@ def test_frontier_work_item_report_enforces_canonical_report_edge_fields() -> No
             "required_proofs": ["mutation_boundary_proof"],
             "forbidden_shortcuts": ["manual_claim_as_replay_authorization"],
             "executable": False,
-            "replay_authorized": False,
+            "effect_execution_authorization": False,
             "authorization_status": "blocked_manual_claim_required",
         }
     ).to_dict()
@@ -2148,7 +2148,7 @@ def test_agreement_surface_report_projects_residuals_without_replay_claims() -> 
     }
     assert report_data["filters"]["materialization_kind"] == "legal_text_state"
     assert report_data["rows"][0]["surface"] == "agreement_residual"
-    assert report_data["rows"][0]["replay_authorized"] is False
+    assert report_data["rows"][0]["effect_execution_authorization"] is False
     assert proof_surface["surface_kind"] == "finland_agreement_surface"
     assert proof_surface["rows"][0]["row_kind"] == "agreement_residual"
 
@@ -2704,7 +2704,7 @@ def test_proof_surface_rows_are_queryable_without_replay_authority() -> None:
         proof_status="block",
         source_refs=("2025/78",),
         proof_refs=("proof-1",),
-        detail={"replay_authorized": False},
+        detail={"effect_execution_authorization": False},
     )
     surface = ProofSurface(
         surface_id="fi:strict:demo",
@@ -2720,7 +2720,7 @@ def test_proof_surface_rows_are_queryable_without_replay_authority() -> None:
     assert data["rows"][0]["row_kind"] == "temporal_resolution_evidence"
     assert data["rows"][0]["proof_status"] == "block"
     assert data["rows"][0]["source_refs"] == ["2025/78"]
-    assert data["rows"][0]["detail"]["replay_authorized"] is False
+    assert data["rows"][0]["detail"]["effect_execution_authorization"] is False
 
 
 def test_proof_surface_rejects_duplicate_row_ids() -> None:

@@ -366,14 +366,14 @@ _MUST_CONFIDENCE_NOT_CONTROL = MustClause(
     target_ref="tests.test_confidence_control_ratchet",
 )
 
-# §7 — "Projection rows MUST NOT carry author-set replay_authorized=True ...".
+# §7 — "Projection rows MUST NOT carry author-set effect_execution_authorization=True ...".
 # The live firewall: the surface assembler RAISES AuthorityFirewallError on any
-# node/edge with replay_authorized=True (the writer refusal that backs the rule).
+# node/edge with effect_execution_authorization=True (the writer refusal that backs the rule).
 _MUST_PROJECTION_NO_AUTHORITY = MustClause(
     must_id="PIPE-MUST-08",
     spec_source=_C,
     excerpt=(
-        "Projection rows MUST NOT carry author-set `replay_authorized=True` / "
+        "Projection rows MUST NOT carry author-set `effect_execution_authorization=True` / "
         "review/validator-status minted at projection time from deterministic "
         "extraction (current fi_refs violation)."
     ),

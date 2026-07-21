@@ -3192,7 +3192,7 @@ def test_real_title28_pl115_141_title_only_inheritance_reaches_agreement() -> No
     assert row.target_address == "title:28/section:1871/subsection:b"
     assert row.match_text == "$40"
     assert row.replacement == "$50"
-    assert report.replay_authorized is False
+    assert report.effect_execution_authorization is False
 
 
 def test_precise_text_strike_with_subsection_letter_d_keeps_full_path():

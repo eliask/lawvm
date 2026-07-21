@@ -169,7 +169,7 @@ SOURCE_ANCHOR_UNAVAILABLE_CODE = "CERT.SOURCE_ANCHOR_UNAVAILABLE"
 RECEIPT_TRANSITION_DIVERGENCE_CODE = "CERT.RECEIPT_TRANSITION_DIVERGENCE"
 
 # WAIST #7 firewall: a landed WriteReceipt carried into the dossier under a
-# replay whose aggregate apply authority is NOT replay_authorized (a neutral /
+# replay whose aggregate apply authority is NOT effect_execution_authorization (a neutral /
 # un-granted ExecutionAuthorization, or a write that does not stand under the
 # conservative apply gate). This BLOCKS the clean claim: an unauthorized replay
 # cannot masquerade as an authoritative receipt/dossier (Pro §8 the authority
@@ -1040,7 +1040,7 @@ def _verify_apply_outcome_consistency_clean(
     ``CONSISTENT`` from ``write_observed`` + ``boundaries_respected`` +
     ``no_blocking_apply_finding`` (each an EXACT ``True``) with ``authorizes_mutation``
     a hard ``False`` — not by trusting the author-written ``consistency_status``
-    string. Any authority field/value in the row (a ``replay_authorized`` key, or an
+    string. Any authority field/value in the row (a ``effect_execution_authorization`` key, or an
     ``authorizes_mutation`` other than ``False``) is rejected, and the row's own
     ``consistency_status`` must AGREE with the recomputation.
     """
@@ -1052,7 +1052,7 @@ def _verify_apply_outcome_consistency_clean(
     )
     row = consistency_rows[0]
     # EXACT key set (P2-S0-05): the committed clean row is a CLOSED non-authority
-    # projection. Any unexpected key — an authority field (``replay_authorized`` /
+    # projection. Any unexpected key — an authority field (``effect_execution_authorization`` /
     # ``grants_execution_permit`` / ``permit_status`` / a nested ``authority`` map)
     # OR any other stray key — is rejected: "no known authority key present" is NOT
     # proof of a clean row; the row must carry EXACTLY the declared vocabulary.
@@ -1061,7 +1061,7 @@ def _verify_apply_outcome_consistency_clean(
         "apply-outcome-consistency row does not carry EXACTLY the declared "
         f"non-authority key set {sorted(_APPLY_OUTCOME_CONSISTENCY_ROW_KEYS)} "
         f"(got {sorted(map(str, row.keys()))}); an unexpected key (esp. an authority "
-        "field like replay_authorized/grants_execution_permit/permit_status/authority) "
+        "field like effect_execution_authorization/grants_execution_permit/permit_status/authority) "
         "is rejected — a clean row is a closed non-authority projection (S0-05)",
     )
     _require(

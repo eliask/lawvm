@@ -700,7 +700,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_replay_determinism_firedrill.py",
         # Audit-invariant registry program (PROJECTION plane): row PROJ-01
         # (projection re-derivability from committed matter) + row PROJ-02
-        # (tree-wide no-author-set-replay_authorized-at-projection sweep).
+        # (tree-wide no-author-set-effect_execution_authorization-at-projection sweep).
         "test_projection_rederivability.py",
         # D9 PROJECTION.REDERIVATION_DRIFT guard-liveness fire-drill (task #104):
         # drives the projection-rederivation audit into its firing state over the
@@ -1119,7 +1119,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_replay_determinism_audit.py",
         "test_provenance_totality_audit.py",
         "test_coverage_totality_audit.py",
-        "test_overlay_default_replay_authorized_false.py",
+        "test_overlay_default_effect_execution_authorization_false.py",
         "test_audit_observation_promoted_to_authority.py",
         "test_audit_attestation_policy_gap.py",
         "test_know_invariants.py",

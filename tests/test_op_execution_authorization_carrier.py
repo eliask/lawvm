@@ -44,8 +44,8 @@ def _proof(rule_id: str = "act/2025:s3") -> ExecutionAuthorization:
     """A minimal, VALID replay-authorized ExecutionAuthorization proof."""
     return ExecutionAuthorization(
         executable=True,
-        replay_authorized=True,
-        authorization_status="replay_authorized",
+        effect_execution_authorization=True,
+        authorization_status="effect_execution_authorization",
         authorization_rule_id=rule_id,
         owner_phase="apply",
         strict_disposition="record",
@@ -145,7 +145,7 @@ def test_carrier_rejects_a_bare_non_authorization_value() -> None:
     with pytest.raises(TypeError):
         _make_legal_operation(execution_authorization={"authorization_rule_id": "x"})
     with pytest.raises(TypeError):
-        _make_legal_operation(execution_authorization="replay_authorized")
+        _make_legal_operation(execution_authorization="effect_execution_authorization")
 
 
 # ── The generic core resolver reads the carrier ───────────────────────────────
@@ -212,8 +212,8 @@ def test_empty_rule_id_proof_does_not_quiet_the_gate() -> None:
     with pytest.raises(ValueError):
         ExecutionAuthorization(
             executable=True,
-            replay_authorized=True,
-            authorization_status="replay_authorized",
+            effect_execution_authorization=True,
+            authorization_status="effect_execution_authorization",
             authorization_rule_id="",  # blank — rejected at construction
             owner_phase="apply",
             strict_disposition="record",

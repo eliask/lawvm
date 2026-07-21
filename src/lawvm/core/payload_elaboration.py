@@ -184,7 +184,7 @@ class PayloadElaborationResult:
     observation_count: int = 0
     payload_completeness: PayloadCompletenessWitness | None = None
     slot_binding_report: SlotBindingReport | None = None
-    replay_authorized: bool = False
+    effect_execution_authorization: bool = False
     authorization_status: str = "projection_only_not_replay_authority"
     safe_default: str = "record_without_replay_authority"
     forbidden_shortcuts: tuple[str, ...] = ("treat_payload_projection_as_replay_authorization",)
@@ -242,10 +242,10 @@ class PayloadElaborationResult:
             PayloadCompletenessWitness,
         ):
             raise ValueError("PayloadElaborationResult.payload_completeness must be a PayloadCompletenessWitness")
-        if not isinstance(self.replay_authorized, bool):
-            raise ValueError("PayloadElaborationResult.replay_authorized must be boolean")
-        if self.replay_authorized:
-            raise ValueError("PayloadElaborationResult projection must not be replay_authorized")
+        if not isinstance(self.effect_execution_authorization, bool):
+            raise ValueError("PayloadElaborationResult.effect_execution_authorization must be boolean")
+        if self.effect_execution_authorization:
+            raise ValueError("PayloadElaborationResult projection must not be effect_execution_authorization")
         object.__setattr__(
             self,
             "forbidden_shortcuts",
@@ -277,7 +277,7 @@ class PayloadElaborationResult:
             "slot_binding_report": (
                 self.slot_binding_report.to_dict() if self.slot_binding_report is not None else None
             ),
-            "replay_authorized": self.replay_authorized,
+            "effect_execution_authorization": self.effect_execution_authorization,
             "authorization_status": self.authorization_status,
             "safe_default": self.safe_default,
             "forbidden_shortcuts": list(self.forbidden_shortcuts),
@@ -373,7 +373,7 @@ def _payload_result_report_row(data: Mapping[str, Any]) -> dict[str, Any]:
         "rejected_op_count": _nonnegative_int(data.get("rejected_op_count")),
         "source_pathology_count": _nonnegative_int(data.get("source_pathology_count")),
         "observation_count": _nonnegative_int(data.get("observation_count")),
-        "replay_authorized": False,
+        "effect_execution_authorization": False,
         "authorization_status": str(data.get("authorization_status") or ""),
         "safe_default": str(data.get("safe_default") or "record_without_replay_authority"),
         "forbidden_shortcuts": tuple(
@@ -403,7 +403,7 @@ def _payload_completeness_report_row(
         "completeness_kind": str(witness.get("kind") or ""),
         "reasons": tuple(str(item) for item in _sequence(witness.get("reasons"))),
         "tail_policy": str(witness.get("tail_policy") or ""),
-        "replay_authorized": False,
+        "effect_execution_authorization": False,
         "forbidden_shortcuts": _PAYLOAD_ELABORATION_FORBIDDEN_SHORTCUTS,
         "detail": _mapping(witness.get("detail")),
     }
@@ -426,7 +426,7 @@ def _slot_report_rows(
         "binding_count": _nonnegative_int(slot_report.get("binding_count")),
         "unassigned_source_slots": tuple(str(item) for item in _sequence(slot_report.get("unassigned_source_slots"))),
         "unfilled_target_slots": tuple(str(item) for item in _sequence(slot_report.get("unfilled_target_slots"))),
-        "replay_authorized": False,
+        "effect_execution_authorization": False,
         "forbidden_shortcuts": _PAYLOAD_ELABORATION_FORBIDDEN_SHORTCUTS,
         "detail": _mapping(slot_report.get("detail")),
     }
@@ -450,7 +450,7 @@ def _slot_binding_report_row(
         "target_slot_id": str(row.get("target_slot_id") or ""),
         "operation_id": str(row.get("operation_id") or ""),
         "binding_rule_id": str(row.get("binding_rule_id") or ""),
-        "replay_authorized": False,
+        "effect_execution_authorization": False,
         "forbidden_shortcuts": _PAYLOAD_ELABORATION_FORBIDDEN_SHORTCUTS,
         "detail": _mapping(row.get("detail")),
     }

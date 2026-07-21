@@ -89,7 +89,7 @@ def _record_required_proof_counts(
 ) -> dict[str, int]:
     counts: dict[str, int] = {}
     for record in records:
-        if record.get("replay_authorized") is True:
+        if record.get("effect_execution_authorization") is True:
             continue
         proofs = record.get("required_proofs") or ()
         if not isinstance(proofs, list | tuple):
@@ -162,7 +162,7 @@ def _uk_replay_adjudication_to_dict(adjudication: Any) -> dict[str, Any]:
     payload["owner_phase"] = owner_phase
     payload["execution_authorization"] = authorization
     payload["executable"] = authorization["executable"]
-    payload["replay_authorized"] = authorization["replay_authorized"]
+    payload["effect_execution_authorization"] = authorization["effect_execution_authorization"]
     payload["authorization_status"] = authorization["authorization_status"]
     payload["authorization_rule_id"] = authorization["authorization_rule_id"]
     payload["required_proofs"] = authorization["required_proofs"]
@@ -266,13 +266,13 @@ def _with_uk_compile_authorization(
         ).to_dict()
         row["execution_authorization"] = authorization
         row["executable"] = authorization["executable"]
-        row["replay_authorized"] = authorization["replay_authorized"]
+        row["effect_execution_authorization"] = authorization["effect_execution_authorization"]
         row["authorization_status"] = authorization["authorization_status"]
         row["authorization_rule_id"] = authorization["authorization_rule_id"]
         row["required_proofs"] = authorization["required_proofs"]
         row["safe_default"] = authorization["safe_default"]
         row["forbidden_shortcuts"] = authorization["forbidden_shortcuts"]
-        if lane == "manual_compile_frontier" and row["replay_authorized"] is False:
+        if lane == "manual_compile_frontier" and row["effect_execution_authorization"] is False:
             from lawvm.uk_legislation.frontier_work_items import (
                 uk_frontier_work_item_from_manual_frontier_row,
             )

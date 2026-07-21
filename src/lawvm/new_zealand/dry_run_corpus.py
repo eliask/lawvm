@@ -34,7 +34,7 @@ from lawvm.new_zealand.acquisition import open_farchive
 from lawvm.new_zealand.benchmark import NZBenchmarkSelectionError, select_benchmark_work_ids
 from lawvm.new_zealand.corpus_cache import active_corpus_run_cache, corpus_run_cache
 from lawvm.new_zealand.dry_run import (
-    NZ_DRY_RUN_NOT_REPLAY_AUTHORIZED_RULE_ID,
+    NZ_DRY_RUN_NOT_EFFECT_EXECUTION_AUTHORIZATION_RULE_ID,
     NZ_DRY_RUN_REFUSED_NO_REPEAL_CANDIDATE_RULE_ID,
     NZ_DRY_RUN_SCOPE_COMPLETE_SET,
     _SCOPE_OPERATION_FAMILY,
@@ -235,7 +235,7 @@ class NZDryRunRepealCorpusReport:
             "replay_claims": False,
             "actual_replay_agreements": 0,
             "dry_run_claims": True,
-            "actual_replay_blocking_rule_id": NZ_DRY_RUN_NOT_REPLAY_AUTHORIZED_RULE_ID,
+            "actual_replay_blocking_rule_id": NZ_DRY_RUN_NOT_EFFECT_EXECUTION_AUTHORIZATION_RULE_ID,
         }
 
     def to_jsonable(self, *, summary_only: bool = False) -> dict[str, Any]:
@@ -246,7 +246,7 @@ class NZDryRunRepealCorpusReport:
             "replay_claims": False,
             "dry_run_claims": True,
             "scope": self.scope,
-            "actual_replay_blocking_rule_id": NZ_DRY_RUN_NOT_REPLAY_AUTHORIZED_RULE_ID,
+            "actual_replay_blocking_rule_id": NZ_DRY_RUN_NOT_EFFECT_EXECUTION_AUTHORIZATION_RULE_ID,
             "selection_context": self.selection_context(),
             "summary": self.summary(),
         }

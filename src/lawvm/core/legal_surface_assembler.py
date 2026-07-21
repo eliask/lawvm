@@ -1,6 +1,6 @@
 """Deterministic assembler for the Legal Surface Graph (Phase 0).
 
-Authoritative design: ``notes_internal/pro_on_fi_theory_grammar5.txt`` §D1
+Authoritative design:  §D1
 (stable identity), §D5 (cross-lens edge passes), §D7 (authority firewall).
 
 Responsibilities (§D2):
@@ -12,7 +12,7 @@ Responsibilities (§D2):
   * DEDUPLICATE nodes by minted id (identical payload) and edges by edge_id.
   * RUN cross-lens edge passes in declared order (§D5).
   * ENFORCE the authority firewall: refuse any node/edge with
-    ``replay_authorized=True`` (§D7).
+    ``effect_execution_authorization=True`` (§D7).
   * ASSEMBLE the graph with a deterministic ``graph_id`` (invariant under the
     order lenses ran in: node/edge ids are sorted before hashing).
 """
@@ -68,7 +68,7 @@ class SurfaceAssemblyError(Exception):
 
 
 class AuthorityFirewallError(SurfaceAssemblyError):
-    """A node/edge attempted ``replay_authorized=True`` (§D7).
+    """A node/edge attempted ``effect_execution_authorization=True`` (§D7).
 
     The surface graph is structurally incapable of authorizing replay. A fact
     that becomes executable must LEAVE this graph through a named
@@ -297,9 +297,9 @@ def _residual_to_node_seed(seed: SurfaceResidualSeed) -> SurfaceNodeSeed:
 
 
 def _enforce_node_firewall(node: SurfaceNode) -> None:
-    if node.replay_authorized:
+    if node.effect_execution_authorization:
         raise AuthorityFirewallError(
-            f"node {node.node_id!r} (kind={node.node_kind!r}) has replay_authorized=True; "
+            f"node {node.node_id!r} (kind={node.node_kind!r}) has effect_execution_authorization=True; "
             f"the surface graph can never authorize replay (§D7)"
         )
     if not node.surface_only:
@@ -310,9 +310,9 @@ def _enforce_node_firewall(node: SurfaceNode) -> None:
 
 
 def _enforce_edge_firewall(edge: SurfaceEdge) -> None:
-    if edge.replay_authorized:
+    if edge.effect_execution_authorization:
         raise AuthorityFirewallError(
-            f"edge {edge.edge_id!r} (kind={edge.edge_kind!r}) has replay_authorized=True; "
+            f"edge {edge.edge_id!r} (kind={edge.edge_kind!r}) has effect_execution_authorization=True; "
             f"the surface graph can never authorize replay (§D7)"
         )
     if not edge.surface_only:

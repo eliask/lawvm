@@ -86,7 +86,7 @@ def _make_decision(
     profile: ProfileTag,
     authorized: bool,
     reason_code: str,
-    replay_authorized: bool,
+    effect_execution_authorization: bool,
 ) -> ClaimCompositionDecision:
     return ClaimCompositionDecision(
         claim_id=claim.claim_id,
@@ -94,7 +94,7 @@ def _make_decision(
         profile=profile,
         authorized=authorized,
         reason_code=reason_code,
-        replay_authorized=replay_authorized,
+        effect_execution_authorization=effect_execution_authorization,
     )
 
 
@@ -171,7 +171,7 @@ def derive_composition_decision(
         - state.validator_status in {span_verified, entailment_verified, migration_revalidated}
         - source_witness_type in {finlex_corrigendum, external_archival, operator_filing}
           OR (source_witness_type == llm_proposal AND review_status == verified_manual)
-        - For semantic compilation claims: additionally replay_authorized=True
+        - For semantic compilation claims: additionally effect_execution_authorization=True
           (not yet wired to a real validator; returns False for unknown kinds)
 
     non_strict_with_claims:
@@ -180,7 +180,7 @@ def derive_composition_decision(
 
     exploratory:
       Accepts any claim with state.status == accepted.
-      Semantic compilation claims STILL require replay_authorized=True.
+      Semantic compilation claims STILL require effect_execution_authorization=True.
     """
     # Build a stable composer producer with the correct timestamp
     producer = Producer(
@@ -350,14 +350,14 @@ def _derive(
     if state.claim_state_status != ClaimStatus.ACCEPTED:
         return _reject("rejected_not_accepted_status")
 
-    # --- exploratory: accept any accepted claim (semantic still needs replay_authorized) ---
+    # --- exploratory: accept any accepted claim (semantic still needs effect_execution_authorization) ---
     if profile == ProfileTag.EXPLORATORY:
         is_sem = _is_semantic_compilation(claim.claim_kind)
         if is_sem:
             gate = _semantic_phase_replay_gate_evaluation(claim, phase_replay_gate)
-            if not gate.replay_authorized:
+            if not gate.effect_execution_authorization:
                 return _reject(gate.reason_code)
-            return _accept("exploratory_accepted_phase_replay_authorized", replay_auth=True)
+            return _accept("exploratory_accepted_phase_effect_execution_authorization", replay_auth=True)
         return _accept("exploratory_accepted", replay_auth=False)
 
     # --- strict and non_strict: check validator status ---
@@ -388,16 +388,16 @@ def _derive(
         elif not is_attested:
             return _reject("rejected_non_attested_witness")
 
-    # --- semantic compilation claims need replay_authorized ---
+    # --- semantic compilation claims need effect_execution_authorization ---
     is_sem = _is_semantic_compilation(claim.claim_kind)
     if is_sem:
         gate = _semantic_phase_replay_gate_evaluation(claim, phase_replay_gate)
-        if not gate.replay_authorized:
+        if not gate.effect_execution_authorization:
             return _reject(gate.reason_code)
         reason = (
-            "accepted_strict_attested_phase_replay_authorized"
+            "accepted_strict_attested_phase_effect_execution_authorization"
             if profile == ProfileTag.STRICT_WITH_ATTESTED_CLAIMS
-            else "accepted_non_strict_phase_replay_authorized"
+            else "accepted_non_strict_phase_effect_execution_authorization"
         )
         return _accept(reason, replay_auth=True)
 
@@ -415,7 +415,7 @@ def _semantic_phase_replay_gate_evaluation(
     phase_replay_gate: PhaseLocalReplayGate | None,
 ) -> PhaseReplayGateEvaluation:
     if phase_replay_gate is None:
-        return PhaseReplayGateEvaluation(False, "rejected_replay_authorized_false")
+        return PhaseReplayGateEvaluation(False, "rejected_effect_execution_authorization_false")
     return phase_replay_gate.evaluate_for_claim(
         claim_id=claim.claim_id,
         claim_kind=claim.claim_kind,

@@ -26,7 +26,7 @@ produced ONLY when a caller passes a ``write_receipts_out`` sink to
 :func:`build_us_dry_run`. With the sink absent (the default), the dry-run is
 byte-identical — the report rows, refusals, coverage, and boundary proof are
 unchanged. The receipt is additive evidence; it never feeds the dry-run gate
-(``replay_authorized`` stays ``False`` always).
+(``effect_execution_authorization`` stays ``False`` always).
 """
 
 from __future__ import annotations

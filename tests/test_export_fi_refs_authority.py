@@ -10,7 +10,7 @@ This gate pins that every row produced by the deterministic projector
 (``_DETERMINISTIC_ROW_EXTRAS`` / ``_augment_row`` / ``_project_refs_for_statute``)
 carries surface-truthful authority values:
 
-  * ``replay_authorized`` is falsy (NOT True),
+  * ``effect_execution_authorization`` is falsy (NOT True),
   * ``review_status`` is NOT ``verified_manual`` (machine-produced → ``proposed``),
   * ``validator_status`` is NOT ``span_verified``/``entailment_verified``
     (no human validation → ``unvalidated``),
@@ -61,9 +61,9 @@ class _DictStore:
 
 
 def _assert_no_authority(row: Dict[str, Any]) -> None:
-    assert not row.get("replay_authorized"), (
-        "deterministic export row claims replay_authorized="
-        f"{row.get('replay_authorized')!r}; a surface projection carries no replay authority"
+    assert not row.get("effect_execution_authorization"), (
+        "deterministic export row claims effect_execution_authorization="
+        f"{row.get('effect_execution_authorization')!r}; a surface projection carries no replay authority"
     )
     assert row.get("review_status") != ReviewStatus.VERIFIED_MANUAL.value, (
         "deterministic export row claims review_status=verified_manual; "
@@ -80,7 +80,7 @@ def _assert_no_authority(row: Dict[str, Any]) -> None:
 
 def test_deterministic_row_extras_carry_no_replay_or_review_authority() -> None:
     """The author-set deterministic extras must not stamp replay/human-review authority."""
-    assert _DETERMINISTIC_ROW_EXTRAS.get("replay_authorized") is False
+    assert _DETERMINISTIC_ROW_EXTRAS.get("effect_execution_authorization") is False
     assert (
         _DETERMINISTIC_ROW_EXTRAS.get("review_status")
         != ReviewStatus.VERIFIED_MANUAL.value

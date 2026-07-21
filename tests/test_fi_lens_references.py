@@ -140,13 +140,13 @@ def test_e2e_assemble_graph() -> None:
         assert graph.nodes[edge.src].node_kind == "reference_resolution"
         assert graph.nodes[edge.dst].node_kind == "reference_expr"
 
-    # firewall holds: every node and edge is surface_only and not replay_authorized
+    # firewall holds: every node and edge is surface_only and not effect_execution_authorization
     for node in graph.nodes.values():
         assert node.surface_only is True
-        assert node.replay_authorized is False
+        assert node.effect_execution_authorization is False
     for edge in graph.edges:
         assert edge.surface_only is True
-        assert edge.replay_authorized is False
+        assert edge.effect_execution_authorization is False
 
 
 def test_e2e_with_registry_resolves_target() -> None:

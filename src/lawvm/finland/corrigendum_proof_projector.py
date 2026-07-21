@@ -409,7 +409,7 @@ def _corrigendum_open_manual_frontier_work_item(
             "manual_entry_count_as_claim_validation",
         ),
         executable=False,
-        replay_authorized=False,
+        effect_execution_authorization=False,
         authorization_status="blocked_manual_claim_required",
         detail={
             "amendment_id": amendment_id,
@@ -499,7 +499,7 @@ def finland_corrigendum_unsupported_patch_frontier_item(
             "source_witness_as_patch_application",
         ),
         executable=False,
-        replay_authorized=False,
+        effect_execution_authorization=False,
         authorization_status="blocked_unsupported_corrigendum_patch",
         detail={
             "amendment_id": amendment_id,
@@ -667,7 +667,7 @@ def finland_corrigendum_manual_template_frontier_item(
             "manual_template_entry_as_manual_claim",
         ),
         executable=False,
-        replay_authorized=False,
+        effect_execution_authorization=False,
         authorization_status="blocked_manual_claim_required",
         detail={
             "amendment_id": amendment_id,

@@ -137,7 +137,7 @@ class SourceCompletenessStatus:
     def to_execution_authorization(self) -> ExecutionAuthorization:
         return ExecutionAuthorization(
             executable=False,
-            replay_authorized=False,
+            effect_execution_authorization=False,
             authorization_status=(
                 "source_chain_complete_not_replay_authority"
                 if self.status == "complete"
@@ -172,7 +172,7 @@ class SourceCompletenessStatus:
             "owner_phase": self.owner_phase,
             "counts": self.counts,
             "executable": False,
-            "replay_authorized": False,
+            "effect_execution_authorization": False,
             "authorization_status": authorization["authorization_status"],
             "authorization_ref": authorization_ref,
             "execution_authorization": authorization,

@@ -11,7 +11,7 @@ Cases:
       -> ``frame_contains_reference`` candidate edge appears;
   (b) a frame near a date -> ``frame_qualified_by_temporal`` candidate edge;
   (c) a reference OUTSIDE every frame's window -> no edge points at it;
-  (d) firewall: every emitted edge surface_only / not replay_authorized / candidate;
+  (d) firewall: every emitted edge surface_only / not effect_execution_authorization / candidate;
   (e) determinism: build + run twice -> identical edge sets and graph_id.
 """
 from __future__ import annotations
@@ -140,7 +140,7 @@ def test_cross_lens_edges_firewall_and_candidate_status() -> None:
     assert cross, "expected the experimental cross-lens edges to be present"
     for edge in cross:
         assert edge.surface_only is True
-        assert edge.replay_authorized is False
+        assert edge.effect_execution_authorization is False
         assert edge.surface_edge_status == "candidate"
 
 

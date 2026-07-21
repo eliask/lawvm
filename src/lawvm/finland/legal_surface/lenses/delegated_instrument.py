@@ -53,7 +53,7 @@ instrument anchor, the ``delegation_frame`` span is the whole frame.
 SAFETY BOUNDARY: SURFACE FACTS ONLY. A node records the instrument's SURFACE form
 (``instrument_kind``, the matched anchor surface), never a legal conclusion (no
 "valid delegation", no "ultra vires", no "discretion"). It defaults to the
-firewall-safe configuration (``surface_only=True`` / ``replay_authorized=False``).
+firewall-safe configuration (``surface_only=True`` / ``effect_execution_authorization=False``).
 
 Coordinate space: the canonical parser is TOKEN-NATIVE — it consumes
 ``unit.token_tape`` (a :class:`TokenTape` over ``unit.raw_text``) and reports

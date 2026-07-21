@@ -158,10 +158,10 @@ def test_validate_manual_frontier_rows_marks_stale_and_still_blocked(
         "uk_effect_metadata_cross_container_renumber_rejected"
     ]
     assert rows[1]["current_suggested_claim_template_status"] == "available"
-    assert rows[0]["current_authorization_status"] == "replay_authorized"
-    assert rows[0]["current_replay_authorized"] is True
+    assert rows[0]["current_authorization_status"] == "effect_execution_authorization"
+    assert rows[0]["current_effect_execution_authorization"] is True
     assert rows[1]["current_authorization_status"] == "manual_claim_required"
-    assert rows[1]["current_replay_authorized"] is False
+    assert rows[1]["current_effect_execution_authorization"] is False
     assert "mutation_boundary_proof" in rows[1]["current_required_proofs"]
     assert rows[2]["current_compiled_op_count"] == 1
     assert rows[2]["current_blocking_lowering_rule_ids"] == []
@@ -221,7 +221,7 @@ def test_uk_manual_frontier_validate_main_emits_json(
                 },
                 "current_execution_authorization": {
                     "executable": False,
-                    "replay_authorized": False,
+                    "effect_execution_authorization": False,
                     "authorization_status": "manual_claim_required",
                     "authorization_rule_id": (
                         "uk_execution_authorization_manual_claim_required"
@@ -238,7 +238,7 @@ def test_uk_manual_frontier_validate_main_emits_json(
                     "detail": {},
                 },
                 "current_executable": False,
-                "current_replay_authorized": False,
+                "current_effect_execution_authorization": False,
                 "current_authorization_status": "manual_claim_required",
                 "current_authorization_rule_id": (
                     "uk_execution_authorization_manual_claim_required"
@@ -385,7 +385,7 @@ def test_uk_manual_frontier_validate_main_emits_json(
     assert remaining_row["validator_current_owner_phase"] == "typed_elaboration"
     assert remaining_row["current_owner_phase"] == "typed_elaboration"
     assert remaining_row["authorization_status"] == "manual_claim_required"
-    assert remaining_row["replay_authorized"] is False
+    assert remaining_row["effect_execution_authorization"] is False
     assert remaining_row["required_proofs"] == ["mutation_boundary_proof"]
     assert remaining_row["execution_authorization"]["authorization_status"] == (
         "manual_claim_required"
@@ -400,7 +400,7 @@ def test_uk_manual_frontier_validate_main_emits_json(
         "manual_compile_candidate"
     )
     assert remaining_row["frontier_work_item"]["executable"] is False
-    assert remaining_row["frontier_work_item"]["replay_authorized"] is False
+    assert remaining_row["frontier_work_item"]["effect_execution_authorization"] is False
     assert remaining_row["frontier_work_item"]["authorization_status"] == (
         "manual_claim_required"
     )
@@ -661,7 +661,7 @@ def test_remaining_workqueue_rows_keep_only_live_manual_frontier_rows() -> None:
             },
             "current_execution_authorization": {
                 "executable": False,
-                "replay_authorized": False,
+                "effect_execution_authorization": False,
                 "authorization_status": "manual_claim_required",
                 "authorization_rule_id": "uk_execution_authorization_manual_claim_required",
                 "owner_phase": "typed_elaboration",
@@ -674,7 +674,7 @@ def test_remaining_workqueue_rows_keep_only_live_manual_frontier_rows() -> None:
                 "detail": {},
             },
             "current_executable": False,
-            "current_replay_authorized": False,
+            "current_effect_execution_authorization": False,
             "current_authorization_status": "manual_claim_required",
             "current_authorization_rule_id": (
                 "uk_execution_authorization_manual_claim_required"
@@ -718,7 +718,7 @@ def test_remaining_workqueue_rows_keep_only_live_manual_frontier_rows() -> None:
         "uk_effect_table_entry_instruction_rejected"
     ]
     assert remaining[0]["authorization_status"] == "manual_claim_required"
-    assert remaining[0]["replay_authorized"] is False
+    assert remaining[0]["effect_execution_authorization"] is False
     assert remaining[0]["required_proofs"] == ["mutation_boundary_proof"]
     assert remaining[0]["execution_authorization"]["authorization_status"] == (
         "manual_claim_required"

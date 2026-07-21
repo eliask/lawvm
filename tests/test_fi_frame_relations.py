@@ -14,7 +14,7 @@ Cases:
   (b) a cue lying strictly AFTER a frame (beyond window) -> no edge to it;
   (c) a frame near an actor_modal_frame -> ``frame_has_colocated_actor`` edge,
       and an actor_modal_frame is never the source / never self-paired;
-  (d) firewall: every emitted edge surface_only / not replay_authorized / candidate;
+  (d) firewall: every emitted edge surface_only / not effect_execution_authorization / candidate;
   (e) determinism: build + run twice -> identical edge sets and graph_id;
   (f) tighter window never adds edges;
   (g) sanction lint: a sanction unit with NO exception cue is flagged, surface-only.
@@ -149,7 +149,7 @@ def test_frame_relation_edges_firewall_and_candidate_status() -> None:
     assert rel, "expected the experimental frame-relation edges to be present"
     for edge in rel:
         assert edge.surface_only is True
-        assert edge.replay_authorized is False
+        assert edge.effect_execution_authorization is False
         assert edge.surface_edge_status == "candidate"
 
 
@@ -228,7 +228,7 @@ def test_sanction_without_condition_lint() -> None:
         # surface-only firewall
         assert lint.surface_only is True
         assert lint.legal_conclusion is False
-        assert lint.replay_authorized is False
+        assert lint.effect_execution_authorization is False
         assert lint.severity == "info"
         assert lint.forbidden_overclaims
         # subject is a sanction frame with NO exception cue within the window

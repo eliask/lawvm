@@ -248,7 +248,7 @@ def _make_compile_adjudication(*, kind: str = "uk_replay_target_not_found") -> C
 def _make_frontier_work_item(*, work_item_id: str = "fi-boundary-probe") -> FrontierWorkItem:
     """Minimal ``FrontierWorkItem`` that passes ``validate_frontier_work_item``.
 
-    The validation requires ``executable=False``, ``replay_authorized=False``,
+    The validation requires ``executable=False``, ``effect_execution_authorization=False``,
     and non-empty ``required_proofs`` / ``forbidden_shortcuts``.  The defaults
     on the dataclass handle the two flags; the two sequence fields are
     populated with canonical placeholder strings.

@@ -44,8 +44,8 @@ def uk_execution_authorization_from_manual_frontier(
     if status == "deterministic_frontend_supported":
         return ExecutionAuthorization(
             executable=True,
-            replay_authorized=True,
-            authorization_status="replay_authorized",
+            effect_execution_authorization=True,
+            authorization_status="effect_execution_authorization",
             authorization_rule_id="uk_execution_authorization_deterministic_supported",
             owner_phase=owner_phase,
             strict_disposition=strict_disposition,
@@ -217,7 +217,7 @@ def uk_execution_authorization_from_replay_adjudication(
     bucket_id = str(bucket or "unknown")
     return ExecutionAuthorization(
         executable=False,
-        replay_authorized=False,
+        effect_execution_authorization=False,
         authorization_status=f"replay_adjudication_{bucket_id}",
         authorization_rule_id=f"uk_execution_authorization_replay_adjudication_{bucket_id}",
         owner_phase=owner_phase,
@@ -356,7 +356,7 @@ def uk_execution_authorization_from_residual_claim(
     status = f"residual_claim_{_status_token(tier)}"
     return ExecutionAuthorization(
         executable=False,
-        replay_authorized=False,
+        effect_execution_authorization=False,
         authorization_status=status,
         authorization_rule_id="uk_execution_authorization_residual_claim_workqueue",
         owner_phase=owner_phase,
@@ -400,7 +400,7 @@ def _non_authorized_compile_record(
 ) -> ExecutionAuthorization:
     return ExecutionAuthorization(
         executable=False,
-        replay_authorized=False,
+        effect_execution_authorization=False,
         authorization_status=authorization_status,
         authorization_rule_id=rule_id,
         owner_phase=owner_phase,
@@ -445,7 +445,7 @@ def _non_authorized_frontier(
 ) -> ExecutionAuthorization:
     return ExecutionAuthorization(
         executable=False,
-        replay_authorized=False,
+        effect_execution_authorization=False,
         authorization_status=authorization_status,
         authorization_rule_id=rule_id,
         owner_phase=owner_phase,
@@ -480,7 +480,7 @@ def _non_authorized_claim(
 ) -> ExecutionAuthorization:
     return ExecutionAuthorization(
         executable=False,
-        replay_authorized=False,
+        effect_execution_authorization=False,
         authorization_status=authorization_status,
         authorization_rule_id=rule_id,
         owner_phase=owner_phase,
@@ -540,7 +540,7 @@ def _mint_uk_execution_authorization(
     is UNKNOWN: we return ``None`` and never fabricate a proof, so the EV-05 gate
     honestly witnesses that op as unauthorized.
 
-    The proof is replay-authorized (``executable``/``replay_authorized`` both
+    The proof is replay-authorized (``executable``/``effect_execution_authorization`` both
     ``True``) because the affecting act IS the apply authority for UK's replay
     lane — UK's apply is the act executing its own directed amendments. This is
     the honest UK footing, not a blanket pass: the gate still fires on every op
@@ -552,8 +552,8 @@ def _mint_uk_execution_authorization(
         return None
     return ExecutionAuthorization(
         executable=True,
-        replay_authorized=True,
-        authorization_status="replay_authorized",
+        effect_execution_authorization=True,
+        authorization_status="effect_execution_authorization",
         authorization_rule_id=f"uk_affecting_act:{statute_id}",
         owner_phase="apply",
         strict_disposition="record",

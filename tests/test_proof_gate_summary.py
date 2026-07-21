@@ -215,13 +215,13 @@ def test_proof_gate_summary_counts_frontier_claim_closure_phase_gates() -> None:
                 "closure_status": "evidence_policy_satisfied_phase_gate_required",
                 "phase_gate_required": True,
                 "phase_gate_authorized": False,
-                "replay_authorized": False,
+                "effect_execution_authorization": False,
             },
             {
                 "closure_status": "phase_replay_gate_authorized",
                 "phase_gate_required": False,
                 "phase_gate_authorized": True,
-                "replay_authorized": True,
+                "effect_execution_authorization": True,
             },
         ],
     ).to_dict()
@@ -233,7 +233,7 @@ def test_proof_gate_summary_counts_frontier_claim_closure_phase_gates() -> None:
     }
     assert summary["frontier_claim_closure_phase_gate_required_count"] == 1
     assert summary["frontier_claim_closure_phase_gate_authorized_count"] == 1
-    assert summary["frontier_claim_closure_replay_authorized_count"] == 1
+    assert summary["frontier_claim_closure_effect_execution_authorization_count"] == 1
     assert "frontier_claim_closure" in summary["does_not_claim"]
     assert "replay_authorization" in summary["does_not_claim"]
 

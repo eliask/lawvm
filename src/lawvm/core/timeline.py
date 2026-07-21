@@ -112,8 +112,8 @@ from lawvm.core.timeline_temporal_events import (
 )
 from lawvm.core.commencement_totality_audit import assert_effect_totality
 from lawvm.core.execution_authorization import ExecutionAuthorization
-from lawvm.core.overlay_default_replay_authorized_false_audit import (
-    iter_overlay_default_replay_authorized_false_violations,
+from lawvm.core.overlay_default_effect_execution_authorization_false_audit import (
+    iter_overlay_default_effect_execution_authorization_false_violations,
 )
 
 # Compatibility re-exports while timeline address helpers migrate out.
@@ -298,15 +298,15 @@ def compile_timelines(
     issue_sink: Optional[List[TimelineIssue]] = None,
     authority_context: BranchContext = DEFAULT_ENACTED_CONTEXT,
     # §2.10 overlay-default-False audit (D8): the §2.10 deterministic firewall
-    # asserts every overlay-tagged node defaults to ``replay_authorized=False``
+    # asserts every overlay-tagged node defaults to ``effect_execution_authorization=False``
     # and may mutate legal state only via a typed ``ExecutionAuthorization``
     # promotion event. ``authorizations`` carries the promotions this
     # timeline-compilation pass is willing to honour; the audit emits one
     # ``OVERLAY.UNAUTHORIZED_PROMOTION`` Observation per overlay-tagged node
-    # that claims ``replay_authorized=True`` without a matching promotion. The
+    # that claims ``effect_execution_authorization=True`` without a matching promotion. The
     # default-empty tuple is the conservative "no promotions will be honoured"
     # case — the audit fires on any overlay-tagged node carrying a node-side
-    # ``replay_authorized=True`` claim.
+    # ``effect_execution_authorization=True`` claim.
     authorizations: Tuple[ExecutionAuthorization, ...] = (),
 ) -> Timelines:
     """Build a ProvisionTimeline for each addressable provision.
@@ -626,9 +626,9 @@ def compile_timelines(
             ),
             source_statute=_finding.source_statute,
         )
-    # D8 OVERLAY.DEFAULT_REPLAY_AUTHORIZED_FALSE (audit_impl_D8): the §2.10
+    # D8 OVERLAY.DEFAULT_EFFECT_EXECUTION_AUTHORIZATION_FALSE (audit_impl_D8): the §2.10
     # deterministic firewall. An overlay-tagged node carrying
-    # ``replay_authorized=True`` WITHOUT a matching typed
+    # ``effect_execution_authorization=True`` WITHOUT a matching typed
     # ExecutionAuthorization promotion breaches the firewall — the audit
     # emits Observations only; we route each one to the issue_sink as a
     # TimelineIssue with kind
@@ -640,7 +640,7 @@ def compile_timelines(
     # checkpoint per audit_impl_D8 §3 (callsite for the existing per-stage
     # ExecutionAuthorization sequence gathered before PIT materialization).
     _overlay_findings = tuple(
-        iter_overlay_default_replay_authorized_false_violations(
+        iter_overlay_default_effect_execution_authorization_false_violations(
             base,
             authorizations=authorizations,
         )
@@ -651,7 +651,7 @@ def compile_timelines(
             kind="overlay_unauthorized_promotion",
             message=(
                 "compile_timelines: overlay-tagged IRNode carries "
-                "replay_authorized=True but has no matching "
+                "effect_execution_authorization=True but has no matching "
                 "ExecutionAuthorization promotion event (§2.10 deterministic "
                 "firewall) (node_label="
                 f"{_overlay_finding.detail.get('node_label', '?')}, "

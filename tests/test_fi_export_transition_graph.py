@@ -1139,7 +1139,7 @@ def test_export_emits_empty_derivation_edges_table_without_provider(
             "authority_plane",
             "source_ref",
             "target_ref",
-            "replay_authorized",
+            "effect_execution_authorization",
             "edge_status",
             "edge_json",
         )
@@ -1216,7 +1216,7 @@ def test_export_emits_typed_derivation_edges_when_provider_supplied(
         # The byte-verified textual edge is the ONLY one carrying a legal_state
         # authority grant — the non-conflation reaches the viewer intact.
         textual = conn.execute(
-            "SELECT authority_plane, replay_authorized, source_ref FROM derivation_edges "
+            "SELECT authority_plane, effect_execution_authorization, source_ref FROM derivation_edges "
             "WHERE derivation_kind='textual'"
         ).fetchall()
         assert len(textual) == 1
@@ -1226,7 +1226,7 @@ def test_export_emits_typed_derivation_edges_when_provider_supplied(
 
         # Conformance edges are NOT legal_state and never replay-authorized.
         conformance = conn.execute(
-            "SELECT authority_plane, replay_authorized FROM derivation_edges "
+            "SELECT authority_plane, effect_execution_authorization FROM derivation_edges "
             "WHERE derivation_kind='conformance'"
         ).fetchall()
         assert len(conformance) == 2

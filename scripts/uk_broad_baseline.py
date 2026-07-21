@@ -1862,7 +1862,7 @@ def _source_frontier_work_item(row: Mapping[str, Any]) -> FrontierWorkItem:
             "source_frontier_as_replay_authorization",
         ),
         executable=False,
-        replay_authorized=False,
+        effect_execution_authorization=False,
         authorization_status="source_footing_gap",
         detail={
             "statute_id": statute_id,
@@ -2432,10 +2432,10 @@ def _has_replay_lens_or_source_insufficient_only_manual_frontier(
         return False
     replay_lens_count = int(counts.get("non_textual_or_out_of_scope") or 0)
     source_insufficient_count = int(counts.get("source_insufficient") or 0)
-    replay_authorized_count = int(counts.get("deterministic_frontend_supported") or 0)
+    effect_execution_authorization_count = int(counts.get("deterministic_frontend_supported") or 0)
     if replay_lens_count == 0:
         return False
-    return replay_lens_count + source_insufficient_count + replay_authorized_count == total
+    return replay_lens_count + source_insufficient_count + effect_execution_authorization_count == total
 
 
 def _is_retained_eu_mixed_representation_residual(row: dict[str, Any]) -> bool:
@@ -2676,7 +2676,7 @@ def _manual_frontier_missing_proof_counts(
 ) -> dict[str, int]:
     counts: Counter[str] = Counter()
     for row in rows:
-        if row.get("replay_authorized") is True:
+        if row.get("effect_execution_authorization") is True:
             continue
         required_proofs = row.get("required_proofs") or ()
         if not isinstance(required_proofs, list | tuple):
@@ -2707,7 +2707,7 @@ def _manual_frontier_work_item_sequence_field_counts(
 ) -> dict[str, int]:
     counts: Counter[str] = Counter()
     for row in rows:
-        if row.get("replay_authorized") is True:
+        if row.get("effect_execution_authorization") is True:
             continue
         work_item = row.get("frontier_work_item")
         if not isinstance(work_item, dict):
@@ -2726,7 +2726,7 @@ def _manual_frontier_work_item_missing_field_count(
 ) -> int:
     missing = 0
     for row in rows:
-        if row.get("replay_authorized") is True:
+        if row.get("effect_execution_authorization") is True:
             continue
         work_item = row.get("frontier_work_item")
         if not isinstance(work_item, dict) or not str(work_item.get(field) or ""):
@@ -2740,7 +2740,7 @@ def _manual_frontier_work_item_missing_sequence_field_count(
 ) -> int:
     missing = 0
     for row in rows:
-        if row.get("replay_authorized") is True:
+        if row.get("effect_execution_authorization") is True:
             continue
         work_item = row.get("frontier_work_item")
         if not isinstance(work_item, dict):
@@ -2757,7 +2757,7 @@ def _manual_frontier_work_item_packet_ready_counts(
 ) -> dict[str, int]:
     counts: Counter[str] = Counter()
     for row in rows:
-        if row.get("replay_authorized") is True:
+        if row.get("effect_execution_authorization") is True:
             continue
         packet = _manual_frontier_work_item_packet_completeness(row)
         if not packet:
@@ -2777,7 +2777,7 @@ def _manual_frontier_work_item_packet_missing_field_counts(
 ) -> dict[str, int]:
     counts: Counter[str] = Counter()
     for row in rows:
-        if row.get("replay_authorized") is True:
+        if row.get("effect_execution_authorization") is True:
             continue
         packet = _manual_frontier_work_item_packet_completeness(row)
         if not packet:
@@ -2797,7 +2797,7 @@ def _manual_frontier_work_item_packet_validation_issue_counts(
 ) -> dict[str, int]:
     counts: Counter[str] = Counter()
     for row in rows:
-        if row.get("replay_authorized") is True:
+        if row.get("effect_execution_authorization") is True:
             continue
         packet = _manual_frontier_work_item_packet_completeness(row)
         if not packet:
@@ -2815,7 +2815,7 @@ def _manual_frontier_work_item_packet_target_resolution_coverage_counts(
 ) -> dict[str, int]:
     counts: Counter[str] = Counter()
     for row in rows:
-        if row.get("replay_authorized") is True:
+        if row.get("effect_execution_authorization") is True:
             continue
         packet = _manual_frontier_work_item_packet_completeness(row)
         if not packet:
@@ -2836,7 +2836,7 @@ def _manual_frontier_work_item_target_resolution_status_counts(
 ) -> dict[str, int]:
     counts: Counter[str] = Counter()
     for row in rows:
-        if row.get("replay_authorized") is True:
+        if row.get("effect_execution_authorization") is True:
             continue
         work_item = row.get("frontier_work_item")
         if not isinstance(work_item, dict):
@@ -2860,7 +2860,7 @@ def _manual_frontier_work_item_target_resolution_gap_counts(
 ) -> dict[str, int]:
     counts: Counter[str] = Counter()
     for row in rows:
-        if row.get("replay_authorized") is True:
+        if row.get("effect_execution_authorization") is True:
             continue
         work_item = row.get("frontier_work_item")
         if not isinstance(work_item, dict):
@@ -2880,7 +2880,7 @@ def _manual_frontier_work_item_target_resolution_exempt_counts(
 ) -> dict[str, int]:
     counts: Counter[str] = Counter()
     for row in rows:
-        if row.get("replay_authorized") is True:
+        if row.get("effect_execution_authorization") is True:
             continue
         work_item = row.get("frontier_work_item")
         if not isinstance(work_item, dict):
@@ -2908,7 +2908,7 @@ def _target_resolution_gap_exempt(work_item: Mapping[str, Any]) -> bool:
         str(work_item.get("authorization_status") or "") == "out_of_scope"
         and str(work_item.get("candidate_operation_family") or "")
         == "non_textual_or_out_of_scope"
-        and work_item.get("replay_authorized") is False
+        and work_item.get("effect_execution_authorization") is False
     )
 
 
@@ -3056,7 +3056,7 @@ def _manual_frontier_work_item_candidate_set_status_counts(
 ) -> dict[str, int]:
     counts: Counter[str] = Counter()
     for row in rows:
-        if row.get("replay_authorized") is True:
+        if row.get("effect_execution_authorization") is True:
             continue
         work_item = row.get("frontier_work_item")
         if not isinstance(work_item, dict):
@@ -3078,7 +3078,7 @@ def _manual_frontier_work_item_candidate_set_gap_counts(
 ) -> dict[str, int]:
     counts: Counter[str] = Counter()
     for row in rows:
-        if row.get("replay_authorized") is True:
+        if row.get("effect_execution_authorization") is True:
             continue
         work_item = row.get("frontier_work_item")
         if not isinstance(work_item, dict):
@@ -3098,7 +3098,7 @@ def _manual_frontier_work_item_candidate_set_exempt_counts(
 ) -> dict[str, int]:
     counts: Counter[str] = Counter()
     for row in rows:
-        if row.get("replay_authorized") is True:
+        if row.get("effect_execution_authorization") is True:
             continue
         work_item = row.get("frontier_work_item")
         if not isinstance(work_item, dict):
@@ -3126,7 +3126,7 @@ def _manual_frontier_work_item_source_membership_status_counts(
 ) -> dict[str, int]:
     counts: Counter[str] = Counter()
     for row in rows:
-        if row.get("replay_authorized") is True:
+        if row.get("effect_execution_authorization") is True:
             continue
         certificate = _source_membership_certificate_for_row(row)
         if not certificate:
@@ -3141,7 +3141,7 @@ def _manual_frontier_work_item_source_membership_blocker_counts(
 ) -> dict[str, int]:
     counts: Counter[str] = Counter()
     for row in rows:
-        if row.get("replay_authorized") is True:
+        if row.get("effect_execution_authorization") is True:
             continue
         certificate = _source_membership_certificate_for_row(row)
         if not certificate:
@@ -3168,7 +3168,7 @@ def _manual_frontier_work_item_exclusion_scope_status_counts(
 ) -> dict[str, int]:
     counts: Counter[str] = Counter()
     for row in rows:
-        if row.get("replay_authorized") is True:
+        if row.get("effect_execution_authorization") is True:
             continue
         certificate = _exclusion_scope_certificate_for_row(row)
         if not certificate:
@@ -3183,7 +3183,7 @@ def _manual_frontier_work_item_exclusion_scope_blocker_counts(
 ) -> dict[str, int]:
     counts: Counter[str] = Counter()
     for row in rows:
-        if row.get("replay_authorized") is True:
+        if row.get("effect_execution_authorization") is True:
             continue
         certificate = _exclusion_scope_certificate_for_row(row)
         if not certificate:
@@ -3210,7 +3210,7 @@ def _manual_frontier_work_item_proof_obligation_status_counts(
 ) -> dict[str, int]:
     counts: Counter[str] = Counter()
     for row in rows:
-        if row.get("replay_authorized") is True:
+        if row.get("effect_execution_authorization") is True:
             continue
         certificate = _proof_obligation_coverage_for_row(row)
         if not certificate:
@@ -3225,7 +3225,7 @@ def _manual_frontier_work_item_proof_obligation_proved_counts(
 ) -> dict[str, int]:
     counts: Counter[str] = Counter()
     for row in rows:
-        if row.get("replay_authorized") is True:
+        if row.get("effect_execution_authorization") is True:
             continue
         certificate = _proof_obligation_coverage_for_row(row)
         if not certificate:
@@ -3239,7 +3239,7 @@ def _manual_frontier_work_item_proof_obligation_blocker_counts(
 ) -> dict[str, int]:
     counts: Counter[str] = Counter()
     for row in rows:
-        if row.get("replay_authorized") is True:
+        if row.get("effect_execution_authorization") is True:
             continue
         certificate = _proof_obligation_coverage_for_row(row)
         if not certificate:
@@ -3266,7 +3266,7 @@ def _manual_frontier_work_item_source_witness_role_counts(
 ) -> dict[str, int]:
     counts: Counter[str] = Counter()
     for row in rows:
-        if row.get("replay_authorized") is True:
+        if row.get("effect_execution_authorization") is True:
             continue
         work_item = row.get("frontier_work_item")
         if not isinstance(work_item, dict):
@@ -3284,7 +3284,7 @@ def _manual_frontier_work_item_source_witness_digest_coverage_counts(
 ) -> dict[str, int]:
     counts: Counter[str] = Counter()
     for row in rows:
-        if row.get("replay_authorized") is True:
+        if row.get("effect_execution_authorization") is True:
             continue
         work_item = row.get("frontier_work_item")
         if not isinstance(work_item, dict):
@@ -3328,7 +3328,7 @@ def _compile_authorization_rows(
             "owner_phase": owner_phase,
             "execution_authorization": authorization,
             "executable": authorization["executable"],
-            "replay_authorized": authorization["replay_authorized"],
+            "effect_execution_authorization": authorization["effect_execution_authorization"],
             "authorization_status": authorization["authorization_status"],
             "authorization_rule_id": authorization["authorization_rule_id"],
             "required_proofs": authorization["required_proofs"],
@@ -3349,7 +3349,7 @@ def _authorization_missing_proof_counts(
 ) -> dict[str, int]:
     counts: Counter[str] = Counter()
     for row in rows:
-        if row.get("replay_authorized") is True:
+        if row.get("effect_execution_authorization") is True:
             continue
         required_proofs = row.get("required_proofs") or ()
         if not isinstance(required_proofs, list | tuple):

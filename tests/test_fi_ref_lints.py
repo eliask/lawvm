@@ -66,7 +66,7 @@ def _assert_firewall(lints) -> None:
     for lint in lints:
         assert lint.surface_only is True
         assert lint.legal_conclusion is False
-        assert lint.replay_authorized is False
+        assert lint.effect_execution_authorization is False
         assert lint.forbidden_overclaims  # non-empty
         # never a legal conclusion in the prose either
         assert "legally invalid" not in lint.message

@@ -135,7 +135,7 @@ def test_firewall_holds_for_frame_nodes() -> None:
     graph = _build()
     for node in graph.nodes.values():
         assert node.surface_only is True
-        assert node.replay_authorized is False
+        assert node.effect_execution_authorization is False
     for edge in graph.edges:
         assert edge.surface_only is True
-        assert edge.replay_authorized is False
+        assert edge.effect_execution_authorization is False

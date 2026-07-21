@@ -128,7 +128,7 @@ def test_authority_is_neutral_findings_empty_evidence_empty() -> None:
     subject, unit = _clean_unit()
     stage = assemble_source_syntax_graph_staged(subject=subject, unit=unit)
     assert stage.authority.is_neutral
-    assert stage.authority.replay_authorized is False
+    assert stage.authority.effect_execution_authorization is False
     assert stage.findings == ()
     assert stage.evidence.is_empty
 

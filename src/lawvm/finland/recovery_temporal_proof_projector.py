@@ -92,7 +92,7 @@ def recovery_execution_authorization_rows_from_projection_rows(
         blocking = kind in fail_reason_set or rule.blocks_in_strict()
         authorization = ExecutionAuthorization(
             executable=False,
-            replay_authorized=False,
+            effect_execution_authorization=False,
             authorization_status="strict_recovery_blocked" if blocking else "recovery_projection_not_replay_authority",
             authorization_rule_id=f"fi_recovery_{kind_slug(kind)}",
             owner_phase=rule.owner_phase,

@@ -10,7 +10,7 @@ matrix (``checker._check_relation_edge_authority``) exercises live FI data.
 
 A citation is **source-anchored evidence**: the source text POINTS at a target.
 It is NEVER an assertion of legal state. The mapping therefore pins every edge
-to the ``surface`` authority plane with ``replay_authorized=false`` — a posture
+to the ``surface`` authority plane with ``effect_execution_authorization=false`` — a posture
 the §25.3 matrix accepts for both ``registry_resolved`` (a deterministically
 resolved target) and ``source_asserted`` (a target whose identity is not pinned:
 statute-only / ambiguous / open). The mapping is matrix-legal **by construction**
@@ -77,7 +77,7 @@ def _edge_status_and_verification(
     but the target identity is NOT registry-pinned.
 
     Both ``registry_resolved`` and ``source_asserted`` are legal on the surface
-    plane with ``replay_authorized=false`` (§25.3), so every edge this bridge
+    plane with ``effect_execution_authorization=false`` (§25.3), so every edge this bridge
     builds is matrix-legal by construction.
     """
     status = resolution.reference_status
@@ -166,7 +166,7 @@ def reference_set_to_relation_edge(
         # A citation is source-anchored evidence — NEVER legal_state.
         authority_plane=AuthorityPlane.SURFACE,
         verification_level=verification,
-        replay_authorized=False,
+        effect_execution_authorization=False,
         edge_status=status,
         effective_scope={"branch_id": branch_id},
         corpus_version=corpus_version,
@@ -182,7 +182,7 @@ def reference_set_to_relation_edge(
         "relation_edge_bridge produced a matrix-ILLEGAL edge "
         f"(authority_plane={body['authority_plane']!r}, "
         f"verification_level={body['verification_level']!r}, "
-        f"replay_authorized={body['replay_authorized']!r}): {reason}"
+        f"effect_execution_authorization={body['effect_execution_authorization']!r}): {reason}"
     )
     return body
 

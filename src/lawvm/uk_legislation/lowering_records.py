@@ -592,14 +592,14 @@ def append_manual_compile_frontier_diagnostic(
     ).to_dict()
     record["execution_authorization"] = authorization
     record["executable"] = authorization["executable"]
-    record["replay_authorized"] = authorization["replay_authorized"]
+    record["effect_execution_authorization"] = authorization["effect_execution_authorization"]
     record["authorization_status"] = authorization["authorization_status"]
     record["authorization_rule_id"] = authorization["authorization_rule_id"]
     record["required_proofs"] = authorization["required_proofs"]
     record["safe_default"] = authorization["safe_default"]
     record["forbidden_shortcuts"] = authorization["forbidden_shortcuts"]
     record["validator_status"] = authorization["validator_status"]
-    if record["replay_authorized"] is False:
+    if record["effect_execution_authorization"] is False:
         record["frontier_work_item"] = uk_frontier_work_item_dict_from_manual_frontier_row(record)
     diagnostics_out.append(record)
 

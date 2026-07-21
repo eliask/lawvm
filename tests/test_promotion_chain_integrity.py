@@ -42,7 +42,7 @@ def _op_authorization(*, rule_id: str) -> ExecutionAuthorization:
 
     return ExecutionAuthorization(
         executable=True,
-        replay_authorized=True,
+        effect_execution_authorization=True,
         authorization_status="apply_op_authorized",
         authorization_rule_id=rule_id,
         owner_phase="apply",

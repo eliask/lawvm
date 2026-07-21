@@ -40,7 +40,7 @@ class ClaimKindSpec:
 
     is_semantic_compilation_claim: bool = False
     """True for kinds that imply replay/projection mutation (BRANCH_OP_SET,
-    TARGET_SELECTION, substrate body atoms). These require replay_authorized=True
+    TARGET_SELECTION, substrate body atoms). These require effect_execution_authorization=True
     per §6 of UNIFIED_MANUAL_CLAIMS_DESIGN.md. INLINE_STATUTE_RESOLUTION is False."""
 
 

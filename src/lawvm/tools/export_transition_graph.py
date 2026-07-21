@@ -192,7 +192,7 @@ class DerivationEdgeRow:
     authority_plane: str
     source_ref: str
     target_ref: str
-    replay_authorized: int
+    effect_execution_authorization: int
     edge_status: str
     edge_json: str
 
@@ -204,7 +204,7 @@ class DerivationEdgeRow:
             self.authority_plane,
             self.source_ref,
             self.target_ref,
-            self.replay_authorized,
+            self.effect_execution_authorization,
             self.edge_status,
             self.edge_json,
         )
@@ -1095,7 +1095,7 @@ def build_derivation_edge_rows(edge_set: Any) -> List[DerivationEdgeRow]:
         source_ref = str(edge.get("source_ref") or "")
         edge_id = str(edge.get("edge_id") or "")
         edge_status = str(edge.get("edge_status") or "")
-        replay_authorized = 1 if bool(edge.get("replay_authorized")) else 0
+        effect_execution_authorization = 1 if bool(edge.get("effect_execution_authorization")) else 0
         edge_json = json.dumps(edge, ensure_ascii=False, sort_keys=True)
         targets = edge.get("target_set") or []
         target_list = list(targets) if isinstance(targets, (list, tuple)) else [targets]
@@ -1110,7 +1110,7 @@ def build_derivation_edge_rows(edge_set: Any) -> List[DerivationEdgeRow]:
                     authority_plane=authority_plane,
                     source_ref=source_ref,
                     target_ref=str(target),
-                    replay_authorized=replay_authorized,
+                    effect_execution_authorization=effect_execution_authorization,
                     edge_status=edge_status,
                     edge_json=edge_json,
                 )
@@ -1208,7 +1208,7 @@ CREATE TABLE derivation_edges (
     authority_plane   TEXT,   -- legal_state | evidence | overlay | surface
     source_ref        TEXT,
     target_ref        TEXT,
-    replay_authorized INTEGER,-- 1 only for byte-verified textual derivation
+    effect_execution_authorization INTEGER,-- 1 only for byte-verified textual derivation
     edge_status       TEXT,
     edge_json         TEXT,   -- full edge body (checkable claim travels intact)
     PRIMARY KEY (edge_id, target_ref)
@@ -1845,7 +1845,7 @@ def export_transition_graph(
         conn.executemany(
             "INSERT OR REPLACE INTO derivation_edges"
             "(edge_id, derivation_kind, relation_kind, authority_plane, source_ref, "
-            " target_ref, replay_authorized, edge_status, edge_json) "
+            " target_ref, effect_execution_authorization, edge_status, edge_json) "
             "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
             [row.sql_values() for row in derivation_rows],
         )

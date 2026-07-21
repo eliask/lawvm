@@ -27,7 +27,7 @@ Architectural observations
   canonical ops (`core.LegalOperation` via `compile_se_official_act_ops`), and the
   apply waist (`apply_se_ops` / `apply_se_ops_conserved` returning a typed
   `SEApplyResult` with a `FilterResult[LegalOperation]` partition per §1.8).
-- The remaining architectural gap (per `notes_internal/SWEDEN_STATE_SURVEY.md`)
+- The remaining architectural gap
   is that the replay-vs-oracle classification residual is emitted as a
   dict-shaped ``classification`` string rather than the shared typed
   ``agreement_residual`` object FI/UK/EE use; promotion is a documented
@@ -4172,7 +4172,7 @@ def _mint_se_execution_authorization(
     return ``None`` and never fabricate a proof, so the EV-05 gate honestly
     witnesses that op as unauthorized.
 
-    The proof is replay-authorized (``executable``/``replay_authorized`` both
+    The proof is replay-authorized (``executable``/``effect_execution_authorization`` both
     ``True``) because the affecting act IS the apply authority for SE's replay
     lane — SE's apply is the act executing its own directed changes. This is the
     honest SE footing, not a blanket pass: the gate still fires on every op whose
@@ -4184,8 +4184,8 @@ def _mint_se_execution_authorization(
         return None
     return ExecutionAuthorization(
         executable=True,
-        replay_authorized=True,
-        authorization_status="replay_authorized",
+        effect_execution_authorization=True,
+        authorization_status="effect_execution_authorization",
         authorization_rule_id=f"se_affecting_act:{statute_id}",
         owner_phase="apply",
         strict_disposition="record",

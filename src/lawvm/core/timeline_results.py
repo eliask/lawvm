@@ -221,8 +221,8 @@ TimelineIssueKind = Literal[
     # as a TimelineIssue here so a compile_timelines consumer that does not
     # route PhaseResult.Observations still sees it on the issue_sink.
     "commencement_op_without_temporal_authorization",
-    # D8 OVERLAY.DEFAULT_REPLAY_AUTHORIZED_FALSE: an overlay-tagged IRNode
-    # carrying replay_authorized=True reached compile_timelines without a
+    # D8 OVERLAY.DEFAULT_EFFECT_EXECUTION_AUTHORIZATION_FALSE: an overlay-tagged IRNode
+    # carrying effect_execution_authorization=True reached compile_timelines without a
     # matching typed ExecutionAuthorization promotion event (§2.10
     # deterministic-firewall breach). Mirrors the D7-commencement TimelineIssue
     # discipline: the audit emits Observations only; this TimelineIssue value
@@ -543,7 +543,7 @@ def materialization_result_to_stage_account(
     """Project a :class:`MaterializationResult` onto the canonical stage contract.
 
     This is the StageResult-endgame adapter for the timeline/materialization
-    waist (program spine ``notes_internal/STAGERESULT_ENDGAME.md``). The PIT
+    waist (program spine ). The PIT
     materialization already computes the rich account
     (:class:`MaterializationCoverage` + typed :class:`TimelineIssue` issues +
     ambiguous addresses); this surfaces that account on a

@@ -235,14 +235,14 @@ def test_authority_firewall_holds_everywhere() -> None:
     graph, lints = _run_pipeline(xml)
     for node in graph.nodes.values():
         assert node.surface_only is True
-        assert node.replay_authorized is False
+        assert node.effect_execution_authorization is False
     for edge in graph.edges:
         assert edge.surface_only is True
-        assert edge.replay_authorized is False
+        assert edge.effect_execution_authorization is False
     for lint in lints:
         assert lint.surface_only is True
         assert lint.legal_conclusion is False
-        assert lint.replay_authorized is False
+        assert lint.effect_execution_authorization is False
         assert lint.forbidden_overclaims  # every lint names what it is NOT
 
 

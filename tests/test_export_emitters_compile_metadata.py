@@ -201,7 +201,7 @@ def test_real_corpus_regression_fi_refs_parquet_compile_metadata_roundtrip(
             "claim_id": None,
             "validator_status": "span_verified",
             "review_status": "verified_manual",
-            "replay_authorized": True,
+            "effect_execution_authorization": True,
             "deterministic_extraction": True,
             "emit_profile": "deterministic_only",
         }

@@ -56,7 +56,7 @@ def test_load_strict_run_reads_source_pathology_codes(tmp_path, monkeypatch) -> 
     assert rows[0]["proof_gate_other_frontier_count"] == 0
     assert rows[0]["proof_gate_frontier_claim_closure_phase_gate_required_count"] == 0
     assert rows[0]["proof_gate_frontier_claim_closure_phase_gate_authorized_count"] == 0
-    assert rows[0]["proof_gate_frontier_claim_closure_replay_authorized_count"] == 0
+    assert rows[0]["proof_gate_frontier_claim_closure_effect_execution_authorization_count"] == 0
     assert rows[0]["proof_gate_source_completeness_missing_count"] == 0
     assert rows[0]["proof_gate_source_unit_unresolved_count"] == 0
     assert rows[0]["proof_gate_potential_operation_unresolved_count"] == 0
@@ -237,7 +237,7 @@ def test_save_strict_run_writes_source_pathology_codes(tmp_path, monkeypatch) ->
                 "proof_gate_other_frontier_count": 2,
                 "proof_gate_frontier_claim_closure_phase_gate_required_count": 2,
                 "proof_gate_frontier_claim_closure_phase_gate_authorized_count": 1,
-                "proof_gate_frontier_claim_closure_replay_authorized_count": 1,
+                "proof_gate_frontier_claim_closure_effect_execution_authorization_count": 1,
                 "proof_gate_source_completeness_missing_count": 3,
                 "proof_gate_source_unit_unresolved_count": 3,
                 "proof_gate_potential_operation_unresolved_count": 5,
@@ -340,7 +340,7 @@ def test_save_strict_run_writes_source_pathology_codes(tmp_path, monkeypatch) ->
     assert "proof_gate_other_claim_kind_counts" in text
     assert "proof_gate_frontier_claim_closure_phase_gate_required_count" in text
     assert "proof_gate_frontier_claim_closure_phase_gate_authorized_count" in text
-    assert "proof_gate_frontier_claim_closure_replay_authorized_count" in text
+    assert "proof_gate_frontier_claim_closure_effect_execution_authorization_count" in text
     assert "proof_gate_frontier_claim_closure_status_counts" in text
     assert "fi.v1.FAILED_OPERATION_RESOLUTION" in text
     assert "source_pathology_resolution" in text
@@ -375,7 +375,7 @@ def test_save_strict_run_writes_source_pathology_codes(tmp_path, monkeypatch) ->
     assert loaded[0]["proof_gate_other_frontier_count"] == 2
     assert loaded[0]["proof_gate_frontier_claim_closure_phase_gate_required_count"] == 2
     assert loaded[0]["proof_gate_frontier_claim_closure_phase_gate_authorized_count"] == 1
-    assert loaded[0]["proof_gate_frontier_claim_closure_replay_authorized_count"] == 1
+    assert loaded[0]["proof_gate_frontier_claim_closure_effect_execution_authorization_count"] == 1
     assert loaded[0]["proof_gate_source_completeness_missing_count"] == 3
     assert loaded[0]["proof_gate_source_unit_unresolved_count"] == 3
     assert loaded[0]["proof_gate_potential_operation_unresolved_count"] == 5
@@ -520,7 +520,7 @@ def test_show_corpus_summary_reports_source_pathology_codes(capsys) -> None:
                 "proof_gate_other_frontier_count": 2,
                 "proof_gate_frontier_claim_closure_phase_gate_required_count": 2,
                 "proof_gate_frontier_claim_closure_phase_gate_authorized_count": 1,
-                "proof_gate_frontier_claim_closure_replay_authorized_count": 1,
+                "proof_gate_frontier_claim_closure_effect_execution_authorization_count": 1,
                 "proof_gate_source_completeness_missing_count": 3,
                 "proof_gate_source_unit_unresolved_count": 3,
                 "proof_gate_potential_operation_unresolved_count": 5,
@@ -861,7 +861,7 @@ def test_to_json_preserves_failed_op_rule_and_scope_detail() -> None:
     assert len(authorizations) == 1
     assert authorizations[0]["authorization_status"] == "failed_operation_not_replay_authority"
     assert authorizations[0]["executable"] is False
-    assert authorizations[0]["replay_authorized"] is False
+    assert authorizations[0]["effect_execution_authorization"] is False
     assert authorizations[0]["owner_phase"] == "replay_apply"
     assert authorizations[0]["detail"]["target_label"] == "chapter:4/section:5"
     frontier_items = payload["failed_operation_frontier_work_items"]
@@ -1158,15 +1158,15 @@ def test_to_json_preserves_source_pathology_target_unit_kind() -> None:
     authorization = payload["source_pathology_execution_authorizations"][0]
     frontier_item = payload["source_pathology_frontier_work_items"][0]
     assert authorization["executable"] is False
-    assert authorization["replay_authorized"] is False
+    assert authorization["effect_execution_authorization"] is False
     assert authorization["authorization_status"] == "source_pathology_not_replay_authority"
     assert frontier_item["jurisdiction"] == "fi"
     assert frontier_item["executable"] is False
-    assert frontier_item["replay_authorized"] is False
+    assert frontier_item["effect_execution_authorization"] is False
     assert frontier_item["required_claim_kind"] == "fi.v1.MUTATION_BOUNDARY_RESOLUTION"
     assert frontier_item["source_witness"]["preview_digest_algorithm"] == "sha256"
     assert frontier_item["source_witness"]["preview_digest"]
-    assert frontier_item["detail"]["execution_authorization"]["replay_authorized"] is False
+    assert frontier_item["detail"]["execution_authorization"]["effect_execution_authorization"] is False
     assert payload["evidence_surface_report"]["summary"]["source_pathology_count"] == 1
     assert payload["evidence_surface_report"]["summary"]["source_pathology_kind_counts"] == {
         "DESTRUCTIVE_SHAPE_LOSS_RISK": 1
@@ -1177,7 +1177,7 @@ def test_to_json_preserves_source_pathology_target_unit_kind() -> None:
         if row["surface"] == "source_pathology"
     ]
     assert len(source_pathology_rows) == 1
-    assert source_pathology_rows[0]["replay_authorized"] is False
+    assert source_pathology_rows[0]["effect_execution_authorization"] is False
     assert source_pathology_rows[0]["affected_phase"] == "replay_apply"
     assert payload["evidence_surface_report"]["summary"][
         "source_pathology_frontier_source_witness_digest_coverage_counts"
@@ -1313,11 +1313,11 @@ def test_to_json_exports_open_ownership_closure_coverage_without_replay_claims()
         "fi_strict_report_source_unit_enumeration": "candidate_set_incomplete_not_replay_authority",
         "fi_strict_report_operation_cue_coverage": "candidate_set_incomplete_not_replay_authority",
     }
-    assert all(row["replay_authorized"] is False for row in candidate_set_authorizations)
+    assert all(row["effect_execution_authorization"] is False for row in candidate_set_authorizations)
     candidate_set_frontier_items = payload["strict_report_candidate_set_frontier_work_items"]
     assert len(candidate_set_frontier_items) == 4
     assert all(row["executable"] is False for row in candidate_set_frontier_items)
-    assert all(row["replay_authorized"] is False for row in candidate_set_frontier_items)
+    assert all(row["effect_execution_authorization"] is False for row in candidate_set_frontier_items)
     assert {
         row["frontier_status"]
         for row in candidate_set_frontier_items
@@ -1624,7 +1624,7 @@ def test_format_report_surfaces_candidate_set_closure_boundaries() -> None:
     assert "Candidate set certificates" in out
     assert "fi_strict_report_source_unit_enumeration: unavailable" in out
     assert "fi_strict_report_operation_cue_coverage: partial" in out
-    assert "replay_authorized=False" in out
+    assert "effect_execution_authorization=False" in out
     assert "candidate_set_incomplete_not_replay_authority" in out
     assert "independent_source_text_cue_detector" in out
 

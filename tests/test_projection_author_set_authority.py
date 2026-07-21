@@ -2,7 +2,7 @@
 
 Registry assertion (LAWVM_AUDIT_INVARIANT_REGISTRY.md §7 / §3.E, PROJECTION
 plane; ``core/stage_result.py`` AuthoritySurface): a projection row is
-NON-AUTHORITATIVE by construction. ``replay_authorized`` — the legal-state
+NON-AUTHORITATIVE by construction. ``effect_execution_authorization`` — the legal-state
 replay-authority field — may be granted ONLY by an explicit, granting
 ``ExecutionAuthorization`` carrier; it may NEVER be author-set to True on any
 other row / dataclass / dict at projection time.
@@ -10,18 +10,18 @@ other row / dataclass / dict at projection time.
 IMPL status. PROJ-02 is **IMPL-by-construction at the per-row level** today:
   * ``core/frontier_work_item.py``: ``validate_frontier_work_item`` RAISES if a
     FrontierWorkItem (or its suggested claim template) carries
-    ``replay_authorized`` != False;
+    ``effect_execution_authorization`` != False;
   * ``core/legal_surface_assembler.py``: the assembler RAISES on any surface
-    node/edge with ``replay_authorized=True`` (§D7);
+    node/edge with ``effect_execution_authorization=True`` (§D7);
   * ``tools/export_fi_refs.py``: the fi_refs deterministic export — the CANONICAL
     prior violation (it stamped every deterministic extraction row
-    ``replay_authorized: True`` via ``_DETERMINISTIC_ROW_EXTRAS``) — was fixed
+    ``effect_execution_authorization: True`` via ``_DETERMINISTIC_ROW_EXTRAS``) — was fixed
     (2f7f30e6) to ``False`` + a positive ``deterministic_extraction`` surface fact.
 
 This module supplies the **tree-wide closed-property sweep** that was the PART
 left to deliver: the fi_refs fix, generalized. An AST scan
 (``scripts/inventory_architecture_smells.py:scan_projection_authority_ratchet``)
-finds every site that author-sets ``replay_authorized`` to a TRUTHY literal and
+finds every site that author-sets ``effect_execution_authorization`` to a TRUTHY literal and
 classifies it ALLOWED iff it is a keyword inside an ``ExecutionAuthorization(...)``
 grant carrier, VIOLATION otherwise (a dict literal, a non-grant constructor
 kwarg, or a class/module default). The committed baseline is 0 — the firewall is
@@ -80,7 +80,7 @@ class TestProjectionAuthorSetAuthorityRatchet:
         baseline = _load_baseline()
         assert baseline["total_violations"] == 0, (
             "The projection-authority baseline must be 0 — no projection row may "
-            "author-set replay_authorized outside an ExecutionAuthorization grant "
+            "author-set effect_execution_authorization outside an ExecutionAuthorization grant "
             f"carrier. Baseline records {baseline['total_violations']} violation(s): "
             f"{baseline['violation_counts']}"
         )
@@ -97,7 +97,7 @@ class TestProjectionAuthorSetAuthorityRatchet:
             allowed = baseline_counts.get(rel, 0)
             if count > allowed:
                 increases.append(
-                    f"  {rel}: {count} author-set truthy replay_authorized site(s) "
+                    f"  {rel}: {count} author-set truthy effect_execution_authorization site(s) "
                     f"outside an ExecutionAuthorization carrier (baseline {allowed}, "
                     f"+{count - allowed})"
                 )
@@ -108,7 +108,7 @@ class TestProjectionAuthorSetAuthorityRatchet:
                 "crossing(s) at projection:\n"
                 + "\n".join(increases)
                 + "\n\nA projection row is non-authoritative by construction; "
-                "replay_authorized may be granted ONLY by an explicit, granting "
+                "effect_execution_authorization may be granted ONLY by an explicit, granting "
                 "ExecutionAuthorization carrier — never author-set True on a dict "
                 "row, a class default, or a non-grant constructor. Set the row's "
                 "value to surface-truthful False (record a positive surface fact "
@@ -161,21 +161,21 @@ class TestProjectionAuthorSetAuthorityGuardLiveness:
     def test_execution_authorization_grant_is_allowed(self) -> None:
         text = (
             "def grant():\n"
-            "    return ExecutionAuthorization(replay_authorized=True)\n"
+            "    return ExecutionAuthorization(effect_execution_authorization=True)\n"
         )
         assert self._scan(text) == []
 
     def test_qualified_execution_authorization_grant_is_allowed(self) -> None:
         text = (
             "def grant():\n"
-            "    return mod.ExecutionAuthorization(replay_authorized=True)\n"
+            "    return mod.ExecutionAuthorization(effect_execution_authorization=True)\n"
         )
         assert self._scan(text) == []
 
     def test_non_grant_constructor_kwarg_is_violation(self) -> None:
         text = (
             "def make():\n"
-            "    return FrontierWorkItem(replay_authorized=True)\n"
+            "    return FrontierWorkItem(effect_execution_authorization=True)\n"
         )
         records = self._scan(text)
         assert len(records) == 1
@@ -185,7 +185,7 @@ class TestProjectionAuthorSetAuthorityGuardLiveness:
         text = (
             "ROW = {\n"
             "    'target': 'x',\n"
-            "    'replay_authorized': True,\n"
+            "    'effect_execution_authorization': True,\n"
             "}\n"
         )
         records = self._scan(text)
@@ -195,14 +195,14 @@ class TestProjectionAuthorSetAuthorityGuardLiveness:
     def test_class_default_truthy_is_violation(self) -> None:
         text = (
             "class Row:\n"
-            "    replay_authorized: bool = True\n"
+            "    effect_execution_authorization: bool = True\n"
         )
         records = self._scan(text)
         assert len(records) == 1
         assert records[0]["kind"] == "default_assignment"
 
     def test_bare_assign_truthy_is_violation(self) -> None:
-        text = "replay_authorized = True\n"
+        text = "effect_execution_authorization = True\n"
         records = self._scan(text)
         assert len(records) == 1
         assert records[0]["kind"] == "default_assignment"
@@ -210,11 +210,11 @@ class TestProjectionAuthorSetAuthorityGuardLiveness:
     def test_false_literal_is_not_flagged(self) -> None:
         """The surface-truthful default (the fi_refs fix) must NOT be flagged."""
         text = (
-            "ROW = {'replay_authorized': False}\n"
+            "ROW = {'effect_execution_authorization': False}\n"
             "class Row:\n"
-            "    replay_authorized: bool = False\n"
+            "    effect_execution_authorization: bool = False\n"
             "def make():\n"
-            "    return FrontierWorkItem(replay_authorized=False)\n"
+            "    return FrontierWorkItem(effect_execution_authorization=False)\n"
         )
         assert self._scan(text) == []
 
@@ -222,7 +222,7 @@ class TestProjectionAuthorSetAuthorityGuardLiveness:
         """A read / equality check is not an author-set authority claim."""
         text = (
             "def check(row):\n"
-            "    return row.replay_authorized == True\n"
+            "    return row.effect_execution_authorization == True\n"
         )
         assert self._scan(text) == []
 
@@ -232,16 +232,16 @@ class TestProjectionAuthorSetAuthorityGuardLiveness:
         which the keyword-allow path handles separately."""
         text = (
             "def make(authorized):\n"
-            "    return FrontierWorkItem(replay_authorized=authorized)\n"
+            "    return FrontierWorkItem(effect_execution_authorization=authorized)\n"
         )
         assert self._scan(text) == []
 
     def test_fi_refs_canonical_fix_would_be_clean(self) -> None:
         """The shape of the fixed fi_refs _DETERMINISTIC_ROW_EXTRAS is clean; the
-        pre-fix shape (replay_authorized: True) would have been a violation."""
-        fixed = "EXTRAS = {'replay_authorized': False, 'deterministic_extraction': True}\n"
+        pre-fix shape (effect_execution_authorization: True) would have been a violation."""
+        fixed = "EXTRAS = {'effect_execution_authorization': False, 'deterministic_extraction': True}\n"
         assert self._scan(fixed) == []
-        pre_fix = "EXTRAS = {'replay_authorized': True}\n"
+        pre_fix = "EXTRAS = {'effect_execution_authorization': True}\n"
         records = self._scan(pre_fix)
         assert len(records) == 1
         assert records[0]["kind"] == "dict_literal"

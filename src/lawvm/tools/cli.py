@@ -9721,9 +9721,6 @@ examples (-j selects jurisdiction, default fi; Finnish IDs unless shown as ukpga
                              help="compile each targeted enacted statute and show the conditional provision + diff")
     he_branch_p.add_argument("--json", action="store_true", help="emit JSON instead of the text report")
 
-    
-
-
     # --- fi-he-assessment-bundle ---
     he_assess_p = sub.add_parser(
         "fi-he-assessment-bundle",
@@ -16191,7 +16188,7 @@ def _main_impl() -> None:
                 f"{_agg['oracle_changed_section_total']} = {_cov_str}"
             )
             print(f"  disposition breakdown: {_agg['disposition_breakdown']}")
-            print("  replay_authorized: False (dry-run gate)")
+            print("  effect_execution_authorization: False (dry-run gate)")
 
     elif args.command == "us-dry-run":
         import json

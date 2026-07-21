@@ -125,9 +125,9 @@ def test_mint_authorization_from_known_amending_public_law():
         _op(statute_id="117-2", tags=("us_amendatory", "target_resolution:prose"))
     )
     assert proof is not None
-    assert proof.replay_authorized is True
+    assert proof.effect_execution_authorization is True
     assert proof.executable is True
-    assert proof.authorization_status == "replay_authorized"
+    assert proof.authorization_status == "effect_execution_authorization"
     assert proof.authorization_rule_id == "us_public_law:117-2"
     assert proof.owner_phase == "apply"
     # The detail is read-as-witness: it records the concrete instrument + the
@@ -150,8 +150,8 @@ def test_mint_returns_none_for_unknown_authority():
 def test_resolver_prefers_an_already_carried_proof():
     carried = ExecutionAuthorization(
         executable=True,
-        replay_authorized=True,
-        authorization_status="replay_authorized",
+        effect_execution_authorization=True,
+        authorization_status="effect_execution_authorization",
         authorization_rule_id="us_public_law:CARRIED-99",
         owner_phase="apply",
         strict_disposition="record",

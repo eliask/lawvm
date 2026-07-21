@@ -1,6 +1,6 @@
 """Canonical core stage-result types — the StageResult endgame keystone.
 
-Program spine: ``notes_internal/STAGERESULT_ENDGAME.md`` (the goal, the target
+Program spine:  (the goal, the target
 contract, the §LEDGER, the wave plan). Doctrine: ``pro_on_architectural_coherence.md``
 §2 (the stage contract) and §7 (a SMALL set of typed waists, NOT one universal
 object).
@@ -35,7 +35,7 @@ TOTAL ACCOUNTING (the identity defaults)
 A stage with nothing to report must still construct a clean StageResult
 trivially. Empty ``residuals`` = "fully owned"; the empty :class:`CoverageCertificate`
 is the totality-satisfied account; the neutral :class:`AuthoritySurface` is
-non-authoritative by construction (``replay_authorized`` is False because there is
+non-authoritative by construction (``effect_execution_authorization`` is False because there is
 no authorization at all). This is the authority firewall in the type defaults
 (Pro §8): a surface/evidence object is non-authoritative unless an
 :class:`ExecutionAuthorization` is explicitly attached.
@@ -272,9 +272,9 @@ class AuthoritySurface:
     :class:`SourceBundleAdmission` — whether the source bundle is admitted) WITHOUT
     reinventing them. Both are optional, and BOTH ABSENT is the default neutral
     surface: a surface/evidence object is NON-AUTHORITATIVE by construction (Pro §8
-    authority firewall) — ``replay_authorized`` is False precisely because there is
+    authority firewall) — ``effect_execution_authorization`` is False precisely because there is
     no ``ExecutionAuthorization`` granting it. Authority must be EXPLICITLY attached
-    (an author may not set ``replay_authorized=True`` by default).
+    (an author may not set ``effect_execution_authorization=True`` by default).
 
     Attributes:
         authorization: The execution authorization, or ``None`` (neutral = no
@@ -300,10 +300,10 @@ class AuthoritySurface:
             )
 
     @property
-    def replay_authorized(self) -> bool:
+    def effect_execution_authorization(self) -> bool:
         """The firewall: replay authority is granted ONLY by an explicit, granting
         :class:`ExecutionAuthorization`. The neutral surface is False."""
-        return self.authorization is not None and self.authorization.replay_authorized
+        return self.authorization is not None and self.authorization.effect_execution_authorization
 
     @property
     def is_neutral(self) -> bool:

@@ -93,7 +93,7 @@ def test_projection_authority_is_neutral_and_load_bearing() -> None:
     assert projection.authority is NEUTRAL_AUTHORITY
     assert projection.authority.is_neutral
     # The firewall: a projection can never claim replay authority.
-    assert projection.authority.replay_authorized is False
+    assert projection.authority.effect_execution_authorization is False
 
 
 def test_dropped_universe_member_is_a_blocking_residual_not_a_silent_drop() -> None:

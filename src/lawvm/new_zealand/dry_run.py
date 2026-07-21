@@ -67,7 +67,7 @@ from lawvm.new_zealand.version_diff import (
 
 # Rule ids: agreement / refusal vocabulary for the dry-run surface.
 NZ_DRY_RUN_REPEAL_TOMBSTONE_AGREES_RULE_ID = "nz_dry_run_repeal_tombstone_matches_oracle"
-NZ_DRY_RUN_NOT_REPLAY_AUTHORIZED_RULE_ID = "nz_dry_run_surface_not_replay_authorized"
+NZ_DRY_RUN_NOT_EFFECT_EXECUTION_AUTHORIZATION_RULE_ID = "nz_dry_run_surface_not_effect_execution_authorization"
 
 NZ_DRY_RUN_REFUSED_PREFLIGHT_NOT_READY_RULE_ID = "nz_dry_run_refused_preflight_not_ready_for_dry_run"
 NZ_DRY_RUN_REFUSED_NO_REPEAL_CANDIDATE_RULE_ID = "nz_dry_run_refused_no_replayable_repeal_candidate"
@@ -903,7 +903,7 @@ class NZDryRunReport:
             "dry_run_claims": True,
             "scope": self.scope,
             "scope_completeness": self.scope_completeness.to_jsonable() if self.scope_completeness else None,
-            "actual_replay_blocking_rule_id": NZ_DRY_RUN_NOT_REPLAY_AUTHORIZED_RULE_ID,
+            "actual_replay_blocking_rule_id": NZ_DRY_RUN_NOT_EFFECT_EXECUTION_AUTHORIZATION_RULE_ID,
             "summary": self.summary(),
         }
         if summary_only:
@@ -5297,7 +5297,7 @@ def main(args: Any) -> None:
         f"dry_run_oracle_residuals={summary['dry_run_oracle_residuals']} "
         f"neighbors_unchanged_all={summary['neighbors_unchanged_all']}"
     )
-    print(f"actual_replay_blocking_rule_id={NZ_DRY_RUN_NOT_REPLAY_AUTHORIZED_RULE_ID}")
+    print(f"actual_replay_blocking_rule_id={NZ_DRY_RUN_NOT_EFFECT_EXECUTION_AUTHORIZATION_RULE_ID}")
     if summary["refusal_rule_counts"]:
         print(f"refusal_rule_counts={summary['refusal_rule_counts']}")
     if args.summary_only:

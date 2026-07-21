@@ -61,7 +61,7 @@ def _surface_citation() -> dict[str, JsonValue]:
         target_set_semantics=TargetSetSemantics.SINGLE,
         authority_plane=AuthorityPlane.SURFACE,
         verification_level=VerificationLevel.REGISTRY_RESOLVED,
-        replay_authorized=False,
+        effect_execution_authorization=False,
         edge_status=EdgeStatus.RESOLVED,
         effective_scope={"corpus_version": CV, "branch_id": "actual"},
         corpus_version=CV,
@@ -78,7 +78,7 @@ def _legal_state_derivation() -> dict[str, JsonValue]:
         target_set_semantics=TargetSetSemantics.SINGLE,
         authority_plane=AuthorityPlane.LEGAL_STATE,
         verification_level=VerificationLevel.REPLAY_VERIFIED,
-        replay_authorized=True,
+        effect_execution_authorization=True,
         edge_status=EdgeStatus.RESOLVED,
         effective_scope={"corpus_version": CV, "branch_id": "actual"},
         corpus_version=CV,
@@ -115,7 +115,7 @@ def test_edge_id_is_byte_stable_under_ref_order() -> None:
         target_set_semantics=TargetSetSemantics.ALL_VALID,
         authority_plane=AuthorityPlane.SURFACE,
         verification_level=VerificationLevel.REGISTRY_RESOLVED,
-        replay_authorized=False,
+        effect_execution_authorization=False,
         edge_status=EdgeStatus.RESOLVED,
         effective_scope={"corpus_version": CV},
         corpus_version=CV,
@@ -128,7 +128,7 @@ def test_edge_id_is_byte_stable_under_ref_order() -> None:
         target_set_semantics=TargetSetSemantics.ALL_VALID,
         authority_plane=AuthorityPlane.SURFACE,
         verification_level=VerificationLevel.REGISTRY_RESOLVED,
-        replay_authorized=False,
+        effect_execution_authorization=False,
         edge_status=EdgeStatus.RESOLVED,
         effective_scope={"corpus_version": CV},
         corpus_version=CV,
@@ -159,7 +159,7 @@ def test_matrix_rejects_legal_state_with_induced_similarity() -> None:
         target_set_semantics=TargetSetSemantics.SINGLE,
         authority_plane=AuthorityPlane.LEGAL_STATE,
         verification_level=VerificationLevel.INDUCED_SIMILARITY,
-        replay_authorized=False,
+        effect_execution_authorization=False,
         edge_status=EdgeStatus.RESOLVED,
         effective_scope={"corpus_version": CV},
         corpus_version=CV,
@@ -178,7 +178,7 @@ def test_matrix_rejects_source_asserted_on_legal_state() -> None:
         target_set_semantics=TargetSetSemantics.SINGLE,
         authority_plane=AuthorityPlane.LEGAL_STATE,
         verification_level=VerificationLevel.SOURCE_ASSERTED,
-        replay_authorized=False,
+        effect_execution_authorization=False,
         edge_status=EdgeStatus.RESOLVED,
         effective_scope={"corpus_version": CV},
         corpus_version=CV,
@@ -189,14 +189,14 @@ def test_matrix_rejects_source_asserted_on_legal_state() -> None:
 
 
 def test_matrix_rejects_legal_state_without_replay_authority() -> None:
-    """A strong evidence class on legal_state still needs replay_authorized."""
+    """A strong evidence class on legal_state still needs effect_execution_authorization."""
     bad = dict(_legal_state_derivation())
     bad.pop("edge_id")
-    bad["replay_authorized"] = False
+    bad["effect_execution_authorization"] = False
     bad["edge_id"] = leaf_hash("legal_relation_edge", bad)
     reason = edge_authority_violation(bad)
     assert reason is not None
-    assert "replay_authorized" in reason
+    assert "effect_execution_authorization" in reason
 
 
 def test_matrix_rejects_weak_class_claiming_replay() -> None:
@@ -208,14 +208,14 @@ def test_matrix_rejects_weak_class_claiming_replay() -> None:
         target_set_semantics=TargetSetSemantics.SINGLE,
         authority_plane=AuthorityPlane.SURFACE,
         verification_level=VerificationLevel.UNVERIFIED,
-        replay_authorized=True,
+        effect_execution_authorization=True,
         edge_status=EdgeStatus.OPEN,
         effective_scope={"corpus_version": CV},
         corpus_version=CV,
     )
     reason = edge_authority_violation(bad)
     assert reason is not None
-    assert "replay_authorized" in reason
+    assert "effect_execution_authorization" in reason
 
 
 # --------------------------------------------------------------------------- #
@@ -305,7 +305,7 @@ def test_checker_fires_on_illegal_edge_authority() -> None:
         target_set_semantics=TargetSetSemantics.SINGLE,
         authority_plane=AuthorityPlane.LEGAL_STATE,
         verification_level=VerificationLevel.INDUCED_SIMILARITY,
-        replay_authorized=False,
+        effect_execution_authorization=False,
         edge_status=EdgeStatus.RESOLVED,
         effective_scope={"corpus_version": CV},
         corpus_version=CV,
@@ -345,7 +345,7 @@ def test_existing_cross_work_resolution_carries_typed_edge_fields() -> None:
     # Now also carries the typed relation-edge mirror fields, matrix-legal.
     assert res["authority_plane"] == AuthorityPlane.SURFACE.value
     assert res["verification_level"] == VerificationLevel.REGISTRY_RESOLVED.value
-    assert res["replay_authorized"] is False
+    assert res["effect_execution_authorization"] is False
     assert edge_authority_violation(res) is None  # type: ignore[arg-type]
 
 

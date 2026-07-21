@@ -97,7 +97,7 @@ def test_clean_statute_has_no_violation_and_neutral_authority() -> None:
     assert not stage.has_blocking_residual
     # Surface facts are never replay authority (ESCALATE-1D / firewall default).
     assert stage.authority.is_neutral
-    assert not stage.authority.replay_authorized
+    assert not stage.authority.effect_execution_authorization
     # Evidence re-carries the upstream #2 bundle witness footing (not empty).
     assert not stage.evidence.is_empty
 

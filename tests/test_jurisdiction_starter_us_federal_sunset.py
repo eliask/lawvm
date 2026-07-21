@@ -304,4 +304,4 @@ def test_real_title11_109_and_1182_reclassify_as_sunset_reversion() -> None:
     assert w1182.quoted_prior_text_matches is True
 
     # Never repaired to the oracle; replay stays blocked.
-    assert report.replay_authorized is False
+    assert report.effect_execution_authorization is False

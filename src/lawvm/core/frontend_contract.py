@@ -251,7 +251,7 @@ class DerivedCompatibilityArtifact:
     lost_fields: tuple[str, ...] = ()
     input_artifacts: tuple[str, ...] = ()
     output_artifacts: tuple[str, ...] = ()
-    replay_authorized: bool = False
+    effect_execution_authorization: bool = False
     semantic_authority: bool = False
     safe_default: str = "treat_compatibility_artifact_as_projection_not_authority"
     forbidden_shortcuts: tuple[str, ...] = (
@@ -315,7 +315,7 @@ class DerivedCompatibilityArtifact:
         )
         for field_name, value in (
             ("lossy", self.lossy),
-            ("replay_authorized", self.replay_authorized),
+            ("effect_execution_authorization", self.effect_execution_authorization),
             ("semantic_authority", self.semantic_authority),
         ):
             if not isinstance(value, bool):
@@ -376,7 +376,7 @@ class DerivedCompatibilityArtifact:
             "lost_fields": list(self.lost_fields),
             "input_artifacts": list(self.input_artifacts),
             "output_artifacts": list(self.output_artifacts),
-            "replay_authorized": self.replay_authorized,
+            "effect_execution_authorization": self.effect_execution_authorization,
             "semantic_authority": self.semantic_authority,
             "safe_default": self.safe_default,
             "forbidden_shortcuts": list(self.forbidden_shortcuts),
@@ -512,7 +512,7 @@ def _frontend_capability_row(data: Mapping[str, Any]) -> dict[str, Any]:
         "row_id": str(data.get("frontend_id") or ""),
         "subject_id": str(data.get("frontend_id") or ""),
         "capability_status": str(data.get("capability_status") or "reported"),
-        "replay_authorized": False,
+        "effect_execution_authorization": False,
         "semantic_authority": False,
         "supported_waists": supported_waists,
         "forbidden_shortcuts": _FRONTEND_CAPABILITY_FORBIDDEN_SHORTCUTS,

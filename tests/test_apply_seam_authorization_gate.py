@@ -217,8 +217,8 @@ def test_resolved_authorization_closes_the_gate() -> None:
     def _resolver(op: LegalOperation) -> ExecutionAuthorization:
         return ExecutionAuthorization(
             executable=True,
-            replay_authorized=True,
-            authorization_status="replay_authorized",
+            effect_execution_authorization=True,
+            authorization_status="effect_execution_authorization",
             authorization_rule_id=op.op_id or "rule",
             owner_phase="apply",
             strict_disposition="record",

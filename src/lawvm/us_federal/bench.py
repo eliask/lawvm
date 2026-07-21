@@ -397,7 +397,7 @@ class BenchReport:
             "jurisdiction": "us_federal",
             "report_kind": "dry_run_bench",
             "truth_claim": "witness_anchored_dry_run_coverage_not_actual_replay",
-            "replay_authorized": False,
+            "effect_execution_authorization": False,
             "corpus": self.corpus_path,
             "aggregate": self.aggregate(),
             "windows": [r.to_jsonable() for r in self.results],
@@ -870,7 +870,7 @@ def main(argv: list[str] | None = None) -> int:
         )
     print(f"  disposition breakdown: {agg['disposition_breakdown']}")
     print(f"  refusals total: {agg['refusals_total']}")
-    print("  replay_authorized: False (dry-run gate)")
+    print("  effect_execution_authorization: False (dry-run gate)")
     return 0
 
 

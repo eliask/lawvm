@@ -41,7 +41,7 @@ from lawvm.core.agreement_residual import (
 from lawvm.new_zealand.acquisition import open_farchive
 from lawvm.new_zealand.agreement import compare_source_documents
 from lawvm.new_zealand.dry_run import (
-    NZ_DRY_RUN_NOT_REPLAY_AUTHORIZED_RULE_ID,
+    NZ_DRY_RUN_NOT_EFFECT_EXECUTION_AUTHORIZATION_RULE_ID,
     NZ_DRY_RUN_REFUSED_BEFORE_XML_UNREADABLE_RULE_ID,
     NZ_DRY_RUN_REFUSED_MISSING_VERSION_WINDOW_RULE_ID,
     NZ_DRY_RUN_REFUSED_ORACLE_XML_UNREADABLE_RULE_ID,
@@ -444,7 +444,7 @@ class NZDryRunOracleComparisonReport:
             ),
             "replay_claims": False,
             "dry_run_claims": True,
-            "actual_replay_blocking_rule_id": NZ_DRY_RUN_NOT_REPLAY_AUTHORIZED_RULE_ID,
+            "actual_replay_blocking_rule_id": NZ_DRY_RUN_NOT_EFFECT_EXECUTION_AUTHORIZATION_RULE_ID,
             "forbidden_shortcuts": list(self.forbidden_shortcuts),
             "summary": self.summary(),
         }
@@ -737,7 +737,7 @@ def main(args: Any) -> None:
     )
     print(f"residual_family_counts={summary['residual_family_counts']}")
     print(f"residual_core_family_counts={summary['residual_core_family_counts']}")
-    print(f"actual_replay_blocking_rule_id={NZ_DRY_RUN_NOT_REPLAY_AUTHORIZED_RULE_ID}")
+    print(f"actual_replay_blocking_rule_id={NZ_DRY_RUN_NOT_EFFECT_EXECUTION_AUTHORIZATION_RULE_ID}")
     if args.summary_only:
         return
     diverging = report.diverging_residuals()

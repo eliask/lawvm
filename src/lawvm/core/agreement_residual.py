@@ -373,7 +373,7 @@ def _agreement_residual_report_row(residual: AgreementResidual) -> dict[str, Any
         "row_id": residual.residual_id,
         "subject_id": residual.source_artifact_id or residual.residual_id,
         "agreement_residual_status": residual.agreement_residual_status,
-        "replay_authorized": False,
+        "effect_execution_authorization": False,
         **data,
     }
 

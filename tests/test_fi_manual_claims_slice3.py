@@ -210,7 +210,7 @@ def _make_null_fi_refs_row(
         "claim_id": None,
         "validator_status": "span_verified",
         "review_status": "verified_manual",
-        "replay_authorized": True,
+        "effect_execution_authorization": True,
         # Surface fact column (A1) — production deterministic rows always carry
         # it, so the fixture must too or the pinned-schema write fails loud.
         "deterministic_extraction": True,

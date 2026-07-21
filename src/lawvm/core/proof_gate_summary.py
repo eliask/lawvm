@@ -59,7 +59,7 @@ class ProofGateSummary:
     frontier_claim_closure_status_counts: Mapping[str, int] = field(default_factory=dict)
     frontier_claim_closure_phase_gate_required_count: int = 0
     frontier_claim_closure_phase_gate_authorized_count: int = 0
-    frontier_claim_closure_replay_authorized_count: int = 0
+    frontier_claim_closure_effect_execution_authorization_count: int = 0
     incomplete_candidate_set_count: int = 0
     candidate_set_completeness_counts: Mapping[str, int] = field(default_factory=dict)
     source_completeness_counts: Mapping[str, int] = field(default_factory=dict)
@@ -119,8 +119,8 @@ class ProofGateSummary:
                 self.frontier_claim_closure_phase_gate_authorized_count,
             ),
             (
-                "frontier_claim_closure_replay_authorized_count",
-                self.frontier_claim_closure_replay_authorized_count,
+                "frontier_claim_closure_effect_execution_authorization_count",
+                self.frontier_claim_closure_effect_execution_authorization_count,
             ),
             ("incomplete_candidate_set_count", self.incomplete_candidate_set_count),
             ("source_completeness_missing_count", self.source_completeness_missing_count),
@@ -256,8 +256,8 @@ class ProofGateSummary:
             "frontier_claim_closure_phase_gate_authorized_count": (
                 self.frontier_claim_closure_phase_gate_authorized_count
             ),
-            "frontier_claim_closure_replay_authorized_count": (
-                self.frontier_claim_closure_replay_authorized_count
+            "frontier_claim_closure_effect_execution_authorization_count": (
+                self.frontier_claim_closure_effect_execution_authorization_count
             ),
             "incomplete_candidate_set_count": self.incomplete_candidate_set_count,
             "candidate_set_completeness_counts": dict(self.candidate_set_completeness_counts),
@@ -366,8 +366,8 @@ def proof_gate_summary_from_surfaces(
     closure_phase_gate_authorized_count = sum(
         1 for row in closure_rows if bool(row.get("phase_gate_authorized"))
     )
-    closure_replay_authorized_count = sum(
-        1 for row in closure_rows if bool(row.get("replay_authorized"))
+    closure_effect_execution_authorization_count = sum(
+        1 for row in closure_rows if bool(row.get("effect_execution_authorization"))
     )
     candidate_sets = _mapping_rows(candidate_set_coverages)
     incomplete_candidate_sets = tuple(
@@ -508,8 +508,8 @@ def proof_gate_summary_from_surfaces(
         frontier_claim_closure_phase_gate_authorized_count=(
             closure_phase_gate_authorized_count
         ),
-        frontier_claim_closure_replay_authorized_count=(
-            closure_replay_authorized_count
+        frontier_claim_closure_effect_execution_authorization_count=(
+            closure_effect_execution_authorization_count
         ),
         incomplete_candidate_set_count=len(incomplete_candidate_sets),
         candidate_set_completeness_counts=_count_values(

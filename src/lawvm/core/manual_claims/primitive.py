@@ -176,7 +176,7 @@ class ManualCompilationClaim:
     Once filed, claim_id never changes. Lifecycle state lives in ClaimState.
 
     Critical fields NOT present here (they live in separate records):
-      review_status, validator_status, replay_authorized,
+      review_status, validator_status, effect_execution_authorization,
       admissibility_profile, consumed_by_builds, affected_projection_rows.
     """
 
@@ -277,8 +277,8 @@ class ClaimCompositionDecision:
     profile: ProfileTag
     authorized: bool
     reason_code: str
-    """e.g. 'extraction_layer_null_slot_filled' | 'rejected_replay_authorized_false'"""
-    replay_authorized: bool
+    """e.g. 'extraction_layer_null_slot_filled' | 'rejected_effect_execution_authorization_false'"""
+    effect_execution_authorization: bool
     """Derived from validator passes per MANUAL_COMPILATION_CLAIMS.md §107."""
 
 

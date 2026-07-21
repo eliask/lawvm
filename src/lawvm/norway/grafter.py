@@ -3450,7 +3450,7 @@ def _mint_no_execution_authorization(
     authority is UNKNOWN: we return ``None`` and never fabricate a proof, so the
     EV-05 gate honestly witnesses that op as unauthorized.
 
-    The proof is replay-authorized (``executable``/``replay_authorized`` both
+    The proof is replay-authorized (``executable``/``effect_execution_authorization`` both
     ``True``) because the affecting act IS the apply authority for NO's replay
     lane — NO's apply is the act executing its own directed changes. This is the
     honest NO footing, not a blanket pass: the gate still fires on every op whose
@@ -3466,8 +3466,8 @@ def _mint_no_execution_authorization(
         rung = getattr(scope_confidence, "rung_id", "") or ""
     return ExecutionAuthorization(
         executable=True,
-        replay_authorized=True,
-        authorization_status="replay_authorized",
+        effect_execution_authorization=True,
+        authorization_status="effect_execution_authorization",
         authorization_rule_id=f"no_affecting_act:{statute_id}",
         owner_phase="apply",
         strict_disposition="record",

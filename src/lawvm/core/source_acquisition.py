@@ -158,7 +158,7 @@ class SourceBundleAdmission:
 
         return ExecutionAuthorization(
             executable=False,
-            replay_authorized=False,
+            effect_execution_authorization=False,
             authorization_status=(
                 "source_bundle_admitted_not_replay_authority"
                 if self.admitted

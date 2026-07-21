@@ -392,7 +392,7 @@ def _validation_row_jsonable(
             "current_suggested_claim_template": current_template,
             "current_execution_authorization": current_authorization,
             "current_executable": current_authorization["executable"],
-            "current_replay_authorized": current_authorization["replay_authorized"],
+            "current_effect_execution_authorization": current_authorization["effect_execution_authorization"],
             "current_authorization_status": current_authorization[
                 "authorization_status"
             ],
@@ -807,7 +807,7 @@ def _string_tuple_from_value(value: object) -> tuple[str, ...]:
 def _required_proof_counter(rows: tuple[Mapping[str, Any], ...]) -> Counter[str]:
     counts: Counter[str] = Counter()
     for row in rows:
-        if row.get("current_replay_authorized") is True:
+        if row.get("current_effect_execution_authorization") is True:
             continue
         proofs = row.get("current_required_proofs") or ()
         counts.update(_string_tuple_from_value(proofs))
@@ -935,10 +935,10 @@ def _remaining_workqueue_rows(
             if "current_executable" in validation
             else row["execution_authorization"].get("executable")
         )
-        row["replay_authorized"] = bool(
-            validation.get("current_replay_authorized")
-            if "current_replay_authorized" in validation
-            else row["execution_authorization"].get("replay_authorized")
+        row["effect_execution_authorization"] = bool(
+            validation.get("current_effect_execution_authorization")
+            if "current_effect_execution_authorization" in validation
+            else row["execution_authorization"].get("effect_execution_authorization")
         )
         row["authorization_status"] = str(
             validation.get("current_authorization_status")

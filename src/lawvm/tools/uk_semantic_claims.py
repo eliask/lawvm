@@ -289,7 +289,7 @@ def _string_tuple_from_value(value: Any) -> tuple[str, ...]:
 def _required_proof_counter(rows: tuple[Mapping[str, Any], ...]) -> Counter[str]:
     counts: Counter[str] = Counter()
     for row in rows:
-        if row.get("replay_authorized") is True:
+        if row.get("effect_execution_authorization") is True:
             continue
         counts.update(_string_tuple_from_value(row.get("required_proofs")))
     return counts
@@ -458,9 +458,9 @@ def _validate_claim_schema(row: Mapping[str, Any]) -> tuple[str, ...]:
         )
     if _asserts_authorization(row.get("executable")):
         issues.append("claim.executable cannot be true in the non-executable validator")
-    if _asserts_authorization(row.get("replay_authorized")):
+    if _asserts_authorization(row.get("effect_execution_authorization")):
         issues.append(
-            "claim.replay_authorized cannot be true in the non-executable validator"
+            "claim.effect_execution_authorization cannot be true in the non-executable validator"
         )
     for key in (
         "claim_id",
@@ -487,9 +487,9 @@ def _validate_claim_schema(row: Mapping[str, Any]) -> tuple[str, ...]:
         issues.append(
             "proposed_outcome.executable cannot be true in the non-executable validator"
         )
-    if _asserts_authorization(proposed_outcome.get("replay_authorized")):
+    if _asserts_authorization(proposed_outcome.get("effect_execution_authorization")):
         issues.append(
-            "proposed_outcome.replay_authorized cannot be true in the non-executable validator"
+            "proposed_outcome.effect_execution_authorization cannot be true in the non-executable validator"
         )
     issues.extend(_validator_check_identity_issues(row))
     issues.extend(_ownership_claim_identity_issues(row))
@@ -5515,7 +5515,7 @@ def _validation_row(
         "validation_issues": list(issues),
         "execution_authorization": authorization,
         "executable": authorization["executable"],
-        "replay_authorized": authorization["replay_authorized"],
+        "effect_execution_authorization": authorization["effect_execution_authorization"],
         "authorization_status": authorization["authorization_status"],
         "authorization_rule_id": authorization["authorization_rule_id"],
         "required_proofs": authorization["required_proofs"],
@@ -5968,7 +5968,7 @@ def _validation_report_jsonable(
         "accepted_count": accepted_count,
         "rejected_count": rejected_count,
         "input_error_count": input_error_count,
-        "replay_authorized_count": 0,
+        "effect_execution_authorization_count": 0,
         "validator_status_counts": dict(sorted(status_counts.items())),
         "validator_rule_counts": dict(sorted(rule_counts.items())),
         "manual_compile_rule_counts": dict(sorted(manual_rule_counts.items())),
@@ -6113,7 +6113,7 @@ def _print_text_report(report: Mapping[str, Any], *, summary_only: bool = False)
         f"accepted={summary.get('accepted_count', 0)} "
         f"rejected={summary.get('rejected_count', 0)} "
         f"input_errors={summary.get('input_error_count', 0)} "
-        f"replay_authorized={summary.get('replay_authorized_count', 0)}"
+        f"effect_execution_authorization={summary.get('effect_execution_authorization_count', 0)}"
     )
     print("Statuses: " + _format_count_map(summary.get("validator_status_counts")))
     print("Rules: " + _format_count_map(summary.get("validator_rule_counts")))
@@ -6262,7 +6262,7 @@ def _print_text_report(report: Mapping[str, Any], *, summary_only: bool = False)
             f"rule={row.get('manual_compile_rule_id') or '-'} "
             f"owner_phase={row.get('owner_phase') or '-'} "
             f"outcome={row.get('proposed_outcome_kind') or '-'} "
-            f"replay_authorized={row.get('replay_authorized')}"
+            f"effect_execution_authorization={row.get('effect_execution_authorization')}"
         )
 
 

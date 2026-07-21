@@ -35,7 +35,7 @@ class ExecutionAuthorization:
     """
 
     executable: bool
-    replay_authorized: bool
+    effect_execution_authorization: bool
     authorization_status: str
     authorization_rule_id: str
     owner_phase: str
@@ -47,7 +47,7 @@ class ExecutionAuthorization:
     forbidden_shortcuts: tuple[str, ...] = ()
     # Read-as-witness-only. ``detail`` carries free-form evidence (e.g. the
     # projected EvidenceKernel result) for human/report consumption. It drives
-    # NO control flow: the executable/replay_authorized two-flag promotion plus
+    # NO control flow: the executable/effect_execution_authorization two-flag promotion plus
     # ``forbidden_shortcuts`` are the canonical authority waist, and nothing in
     # this module branches on ``detail`` contents. ``Mapping[str, Any]`` is the
     # intended type here precisely because no caller may treat it as authority.
@@ -72,7 +72,7 @@ class ExecutionAuthorization:
     def to_dict(self) -> dict[str, Any]:
         return {
             "executable": self.executable,
-            "replay_authorized": self.replay_authorized,
+            "effect_execution_authorization": self.effect_execution_authorization,
             "authorization_status": self.authorization_status,
             "authorization_rule_id": self.authorization_rule_id,
             "owner_phase": self.owner_phase,
@@ -100,17 +100,17 @@ def validate_execution_authorization(row: Mapping[str, Any]) -> tuple[str, ...]:
         if not isinstance(value, str) or not value:
             issues.append(f"{key} is required")
     executable = row.get("executable")
-    replay_authorized = row.get("replay_authorized")
+    effect_execution_authorization = row.get("effect_execution_authorization")
     if not isinstance(executable, bool):
         issues.append("executable must be a boolean")
-    if not isinstance(replay_authorized, bool):
-        issues.append("replay_authorized must be a boolean")
-    if replay_authorized is True and executable is not True:
-        issues.append("replay_authorized requires executable")
+    if not isinstance(effect_execution_authorization, bool):
+        issues.append("effect_execution_authorization must be a boolean")
+    if effect_execution_authorization is True and executable is not True:
+        issues.append("effect_execution_authorization requires executable")
     required_proofs = row.get("required_proofs", ())
     if not isinstance(required_proofs, (list, tuple)):
         issues.append("required_proofs must be a sequence")
-    elif replay_authorized is False and not required_proofs:
+    elif effect_execution_authorization is False and not required_proofs:
         issues.append("non-authorized row must list required_proofs")
     forbidden_shortcuts = row.get("forbidden_shortcuts", ())
     if not isinstance(forbidden_shortcuts, (list, tuple)):
@@ -132,7 +132,7 @@ def execution_authorization_from_kernel_result(
     strict_disposition: str = "",
     quirks_disposition: QuirksDisposition = QuirksDisposition.RECORD,
     validator_status: str = "",
-    replay_authorized_when_policy_satisfied: bool = False,
+    effect_execution_authorization_when_policy_satisfied: bool = False,
     required_proofs: tuple[str, ...] = (),
     safe_default: str = "",
     forbidden_shortcuts: tuple[str, ...] = (),
@@ -143,36 +143,36 @@ def execution_authorization_from_kernel_result(
     ``AuthorizationResult.authorized`` means a declarative evidence policy was
     satisfied.  It is intentionally not replay authority by itself.  Callers
     that want a satisfied policy to authorize replay must also set
-    ``executable=True`` and ``replay_authorized_when_policy_satisfied=True``.
+    ``executable=True`` and ``effect_execution_authorization_when_policy_satisfied=True``.
     """
-    replay_authorized = (
+    effect_execution_authorization = (
         bool(result.authorized)
         and bool(executable)
-        and bool(replay_authorized_when_policy_satisfied)
+        and bool(effect_execution_authorization_when_policy_satisfied)
     )
     status = _kernel_authorization_status(
         result_authorized=result.authorized,
         executable=executable,
-        replay_authorized=replay_authorized,
+        effect_execution_authorization=effect_execution_authorization,
     )
     blocked_proofs = required_proofs or _kernel_required_proofs(result)
     default_safe = safe_default or _kernel_safe_default(
         result_authorized=result.authorized,
-        replay_authorized=replay_authorized,
+        effect_execution_authorization=effect_execution_authorization,
     )
     shortcuts = forbidden_shortcuts or (
         "treat_evidence_policy_satisfaction_as_replay_authority",
     )
     return ExecutionAuthorization(
         executable=bool(executable),
-        replay_authorized=replay_authorized,
+        effect_execution_authorization=effect_execution_authorization,
         authorization_status=status,
         authorization_rule_id=authorization_rule_id or result.policy_id,
         owner_phase=owner_phase,
-        strict_disposition=strict_disposition or ("record" if replay_authorized else "block"),
+        strict_disposition=strict_disposition or ("record" if effect_execution_authorization else "block"),
         quirks_disposition=quirks_disposition,
         validator_status=validator_status,
-        required_proofs=() if replay_authorized else blocked_proofs,
+        required_proofs=() if effect_execution_authorization else blocked_proofs,
         safe_default=default_safe,
         forbidden_shortcuts=shortcuts,
         detail={
@@ -222,7 +222,7 @@ def execution_authorization_evidence_report(
         _authorization_report_row(row, index=index)
         for index, row in enumerate(rows, start=1)
     )
-    replay_authorized_count = sum(1 for row in rows if bool(row.get("replay_authorized")))
+    effect_execution_authorization_count = sum(1 for row in rows if bool(row.get("effect_execution_authorization")))
     executable_count = sum(1 for row in rows if bool(row.get("executable")))
     status_counts = _counts(str(row.get("authorization_status") or "") for row in rows)
     owner_phase_counts = _counts(str(row.get("owner_phase") or "") for row in rows)
@@ -244,8 +244,8 @@ def execution_authorization_evidence_report(
     summary = {
         "authorization_count": len(rows),
         "executable_count": executable_count,
-        "replay_authorized_count": replay_authorized_count,
-        "non_authorized_count": len(rows) - replay_authorized_count,
+        "effect_execution_authorization_count": effect_execution_authorization_count,
+        "non_authorized_count": len(rows) - effect_execution_authorization_count,
         "strict_blocked_count": strict_disposition_counts.get("block", 0),
         "authorization_status_counts": status_counts,
         "owner_phase_counts": owner_phase_counts,
@@ -254,7 +254,7 @@ def execution_authorization_evidence_report(
         "validator_status_counts": validator_status_counts,
         "required_proof_counts": required_proof_counts,
         "claim_flags": {
-            "replay_claims": replay_authorized_count > 0,
+            "replay_claims": effect_execution_authorization_count > 0,
             "canonical_effect_claims": False,
             "candidate_effect_claims": False,
             "dry_run_claims": False,
@@ -266,7 +266,7 @@ def execution_authorization_evidence_report(
         report_kind=report_kind,
         schema="lawvm.execution_authorization_report.v1",
         truth_claim="execution authorization projections",
-        replay_claims=replay_authorized_count > 0,
+        replay_claims=effect_execution_authorization_count > 0,
         canonical_effect_claims=False,
         candidate_effect_claims=False,
         dry_run_claims=False,
@@ -288,10 +288,10 @@ def _kernel_authorization_status(
     *,
     result_authorized: bool,
     executable: bool,
-    replay_authorized: bool,
+    effect_execution_authorization: bool,
 ) -> str:
-    if replay_authorized:
-        return "replay_authorized"
+    if effect_execution_authorization:
+        return "effect_execution_authorization"
     if not result_authorized:
         return "evidence_policy_unsatisfied"
     if not executable:
@@ -316,9 +316,9 @@ def _kernel_required_proofs(result: "AuthorizationResult") -> tuple[str, ...]:
 def _kernel_safe_default(
     *,
     result_authorized: bool,
-    replay_authorized: bool,
+    effect_execution_authorization: bool,
 ) -> str:
-    if replay_authorized:
+    if effect_execution_authorization:
         return "execute_only_after_evidence_policy_and_phase_local_gate"
     if result_authorized:
         return "record_evidence_policy_result_without_promoting_to_replay"
@@ -364,7 +364,7 @@ def _authorization_report_row(row: Mapping[str, Any], *, index: int) -> dict[str
         "authorization_rule_id": str(row.get("authorization_rule_id") or ""),
         "owner_phase": str(row.get("owner_phase") or ""),
         "executable": bool(row.get("executable", False)),
-        "replay_authorized": bool(row.get("replay_authorized", False)),
+        "effect_execution_authorization": bool(row.get("effect_execution_authorization", False)),
         "strict_disposition": str(row.get("strict_disposition") or ""),
         "quirks_disposition": str(row.get("quirks_disposition") or ""),
         "validator_status": str(row.get("validator_status") or ""),

@@ -8,7 +8,7 @@ esityöt / travaux préparatoires — authoritative for READING the op, never fo
 APPLYING it). This module is the jurisdiction-neutral product these lower into.
 
 The one hard invariant (the review §9 authority-laundering countermeasure, and
-the branch model): a proposal is NEVER ``replay_authorized`` — a draft may not
+the branch model): a proposal is NEVER ``effect_execution_authorization`` — a draft may not
 mutate the enacted timeline. Only enactment flips that, via a different lane.
 
 Discipline (AGENTS.md §1.9, §1.10): typed frozen carriers; the non-authorization
@@ -90,7 +90,7 @@ class CandidateOperation:
 class ConditionalBranch:
     """A non-authoritative overlay: "IF ``condition`` THEN ``candidate_ops`` apply".
 
-    The "if enacted, then …" object. ``replay_authorized`` is fixed ``False`` and
+    The "if enacted, then …" object. ``effect_execution_authorization`` is fixed ``False`` and
     enforced — a conditional branch may never mutate the enacted timeline.
     ``commencement`` is the voimaantulo as read (``""`` = unresolved: a draft's
     date is typically blank or "mahdollisimman pian").
@@ -101,7 +101,7 @@ class ConditionalBranch:
     """The activating condition, e.g. "HE VM045:00/2026 enacted as introduced"."""
     candidate_ops: Tuple[CandidateOperation, ...]
     authority_status: ProposalAuthorityStatus
-    replay_authorized: bool = False
+    effect_execution_authorization: bool = False
     commencement: str = ""
 
     def __post_init__(self) -> None:
@@ -109,9 +109,9 @@ class ConditionalBranch:
             raise ValueError("ConditionalBranch.branch_id must be non-empty")
         if not self.condition:
             raise ValueError("ConditionalBranch.condition must be non-empty")
-        if self.replay_authorized:
+        if self.effect_execution_authorization:
             raise ValueError(
-                "ConditionalBranch.replay_authorized must be False — a proposal may "
+                "ConditionalBranch.effect_execution_authorization must be False — a proposal may "
                 "not mutate the enacted timeline (the review §9; the branch model). "
                 "Enactment authorizes replay through a different lane, not here."
             )
@@ -140,15 +140,15 @@ class ProposalPackage:
     reasoning_root: SourceDocumentNode
     """The perustelut (esityöt) subtree — interpretive attachment, non-operative."""
     authority_status: ProposalAuthorityStatus
-    replay_authorized: bool = False
+    effect_execution_authorization: bool = False
     findings: Tuple[str, ...] = field(default_factory=tuple)
 
     def __post_init__(self) -> None:
         if not self.proposal_id:
             raise ValueError("ProposalPackage.proposal_id must be non-empty")
-        if self.replay_authorized:
+        if self.effect_execution_authorization:
             raise ValueError(
-                "ProposalPackage.replay_authorized must be False until the proposal "
+                "ProposalPackage.effect_execution_authorization must be False until the proposal "
                 "is enacted (via the enactment lane, not this carrier)."
             )
         if not isinstance(self.branches, tuple):

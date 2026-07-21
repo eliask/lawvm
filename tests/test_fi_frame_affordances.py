@@ -5,7 +5,7 @@ settled semantics:
   (a) an actor/modal clause near a date  -> candidate colocation edge appears;
   (b) a delegation frame missing an instrument -> the experimental lint fires;
   (c) a clean delegation WITH an instrument    -> no lint;
-plus the firewall (surface_only / not replay_authorized) and the candidate (not
+plus the firewall (surface_only / not effect_execution_authorization) and the candidate (not
 asserted) status invariant.
 """
 from __future__ import annotations
@@ -159,7 +159,7 @@ def test_delegation_without_instrument_lint_fires() -> None:
     # firewall on the lint itself
     assert lint.surface_only is True
     assert lint.legal_conclusion is False
-    assert lint.replay_authorized is False
+    assert lint.effect_execution_authorization is False
     # the experimental affordance must NOT be read as a legal verdict
     assert any(
         "ultra vires" in c for c in lint.forbidden_overclaims
@@ -181,10 +181,10 @@ def test_frame_affordances_firewall_and_candidate_status() -> None:
     graph = build_legal_surface_graph(_XML_ACTOR_NEAR_DATE, "123/2020")
     for node in graph.nodes.values():
         assert node.surface_only is True
-        assert node.replay_authorized is False
+        assert node.effect_execution_authorization is False
     for edge in graph.edges:
         assert edge.surface_only is True
-        assert edge.replay_authorized is False
+        assert edge.effect_execution_authorization is False
         # the experimental cross-frame affordance is never asserted
         if edge.edge_kind == "actor_modal_temporal_colocated":
             assert edge.surface_edge_status == "candidate"

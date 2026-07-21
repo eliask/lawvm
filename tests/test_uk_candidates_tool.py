@@ -4842,7 +4842,7 @@ def test_uk_candidates_fast_json_exports_replay_adjudication_evidence_jsonl(
     assert evidence_rows[0]["validator_status"] == "not_validated"
     assert evidence_rows[0]["work_item_id"].startswith("uk-replay-adjudication-")
     assert evidence_rows[0]["executable"] is False
-    assert evidence_rows[0]["replay_authorized"] is False
+    assert evidence_rows[0]["effect_execution_authorization"] is False
     assert evidence_rows[0]["authorization_status"] == (
         "replay_adjudication_nonblocking_observation"
     )
@@ -4865,7 +4865,7 @@ def test_uk_candidates_fast_json_exports_replay_adjudication_evidence_jsonl(
         ],
         "owner_phase": "replay_invariants",
         "quirks_disposition": "record",
-        "replay_authorized": False,
+        "effect_execution_authorization": False,
         "required_proofs": ["replay_authority_not_claimed"],
         "safe_default": "treat_adjudication_as_residual_not_replay_authority",
         "strict_disposition": "record",
@@ -4881,7 +4881,7 @@ def test_uk_candidates_fast_json_exports_replay_adjudication_evidence_jsonl(
     )
     assert work_item["owner_phase"] == "replay_invariants"
     assert work_item["executable"] is False
-    assert work_item["replay_authorized"] is False
+    assert work_item["effect_execution_authorization"] is False
     assert work_item["source_witness"]["source_role"] == (
         "uk_replay_adjudication_record"
     )
@@ -5034,7 +5034,7 @@ def test_uk_candidates_fast_json_exports_residual_claim_evidence_jsonl(
     assert evidence_rows[0]["work_item_id"].startswith("uk-residual-claim-")
     assert evidence_rows[0]["owner_phase"] == "compare_oracle_classification"
     assert evidence_rows[0]["executable"] is False
-    assert evidence_rows[0]["replay_authorized"] is False
+    assert evidence_rows[0]["effect_execution_authorization"] is False
     assert evidence_rows[0]["authorization_status"] == "residual_claim_unresolved"
     assert evidence_rows[0]["execution_authorization"][
         "authorization_rule_id"
@@ -5090,7 +5090,7 @@ def test_uk_candidates_fast_json_exports_residual_claim_evidence_jsonl(
         evidence_rows[0]["agreement_residual"]
     )
     assert work_item["executable"] is False
-    assert work_item["replay_authorized"] is False
+    assert work_item["effect_execution_authorization"] is False
     assert evidence_rows[0]["bench_label"] == "demo"
     assert evidence_rows[0]["statute_id"] == "asc/2024/6"
     assert evidence_rows[0]["uk_residual_claim"]["only_in_replayed_count"] == 53

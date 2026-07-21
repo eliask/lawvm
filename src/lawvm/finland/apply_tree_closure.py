@@ -13,7 +13,7 @@ HONEST SCOPE (the load-bearing finding for FW-01/OV-01/OV-02): the FI replay-fol
 IR tree carries NO surface-origin or overlay-origin provenance markers today —
 every node in it descends from an execution-authorized apply op (the per-op
 EV-05/FW-01 gate already polices that ingress), and the LegalSurfaceGraph
-(where ``surface_only`` / ``replay_authorized`` actually live) is a SEPARATE plane
+(where ``surface_only`` / ``effect_execution_authorization`` actually live) is a SEPARATE plane
 that never feeds the replay tree. So the closure's totality is trivially met on
 the production corpus: ZERO surface/overlay-marked nodes exist, so ZERO mint
 unauthorized replay authority (0-delta, every replay product builds clean).
@@ -29,10 +29,10 @@ sweep.
 Markers (IR ``attrs`` keys) the sweep recognizes:
 
 * ``lawvm_surface_only`` — a node tagged as surface-plane-originated. It MUST NOT
-  be replay-authoritative; a surface_only node with ``lawvm_replay_authorized``
+  be replay-authoritative; a surface_only node with ``lawvm_effect_execution_authorization``
   truthy is the FW-01 violation.
 * ``lawvm_overlay_origin`` — a node promoted from a provider/registry overlay. If
-  it is ``lawvm_replay_authorized`` it MUST carry a typed promotion witness
+  it is ``lawvm_effect_execution_authorization`` it MUST carry a typed promotion witness
   (``lawvm_overlay_promotion_event``) — else OV-01; and that promotion MUST cite
   provider_id+model_version OR registry_version+entry_id — else OV-02.
 """
@@ -46,7 +46,7 @@ from lawvm.core.ir import IRNode
 # IR attrs markers (see module docstring).
 SURFACE_ONLY_ATTR = "lawvm_surface_only"
 OVERLAY_ORIGIN_ATTR = "lawvm_overlay_origin"
-REPLAY_AUTHORIZED_ATTR = "lawvm_replay_authorized"
+EFFECT_EXECUTION_AUTHORIZATION_ATTR = "lawvm_effect_execution_authorization"
 OVERLAY_PROMOTION_EVENT_ATTR = "lawvm_overlay_promotion_event"
 OVERLAY_PROMOTION_PROVIDER_ID_ATTR = "lawvm_overlay_provider_id"
 OVERLAY_PROMOTION_MODEL_VERSION_ATTR = "lawvm_overlay_model_version"
@@ -69,7 +69,7 @@ class SurfaceAuthorityClosureError(AssertionError):
 class OverlayPromotionClosureError(AssertionError):
     """An overlay-origin node was replay-authorized without a complete promotion.
 
-    OV-01: replay_authorized overlay node with no typed promotion event.
+    OV-01: effect_execution_authorization overlay node with no typed promotion event.
     OV-02: a promotion event that does not cite provider_id+model_version OR
     registry_version+entry_id.
     """
@@ -85,7 +85,7 @@ class OverlayPromotionClosureError(AssertionError):
 # blocking surface for these is the raised closure error, the registry entry pins
 # their role/enforcement.
 SURFACE_NODE_REPLAY_AUTHORITY_UNWITNESSED_CODE = "FW.SURFACE_NODE_REPLAY_AUTHORITY_UNWITNESSED"
-OVERLAY_REPLAY_AUTHORIZED_WITHOUT_PROMOTION_CODE = "OVERLAY.REPLAY_AUTHORIZED_WITHOUT_PROMOTION"
+OVERLAY_EFFECT_EXECUTION_AUTHORIZATION_WITHOUT_PROMOTION_CODE = "OVERLAY.EFFECT_EXECUTION_AUTHORIZATION_WITHOUT_PROMOTION"
 OVERLAY_PROMOTION_WITNESS_INCOMPLETE_CODE = "OVERLAY.PROMOTION_WITNESS_INCOMPLETE"
 
 
@@ -115,16 +115,16 @@ def assert_tree_authority_closure(materialized_ir: IRNode) -> None:
         attrs = node.attrs
         if not attrs:
             continue
-        replay_authorized = _truthy_attr(attrs, REPLAY_AUTHORIZED_ATTR)
+        effect_execution_authorization = _truthy_attr(attrs, EFFECT_EXECUTION_AUTHORIZATION_ATTR)
 
         # FW-01: a surface_only node must never be replay-authoritative.
-        if _truthy_attr(attrs, SURFACE_ONLY_ATTR) and replay_authorized:
+        if _truthy_attr(attrs, SURFACE_ONLY_ATTR) and effect_execution_authorization:
             offending = {
                 "kind": str(node.kind),
                 "label": node.label or "",
                 "code": SURFACE_NODE_REPLAY_AUTHORITY_UNWITNESSED_CODE,
                 SURFACE_ONLY_ATTR: attrs.get(SURFACE_ONLY_ATTR),
-                REPLAY_AUTHORIZED_ATTR: attrs.get(REPLAY_AUTHORIZED_ATTR),
+                EFFECT_EXECUTION_AUTHORIZATION_ATTR: attrs.get(EFFECT_EXECUTION_AUTHORIZATION_ATTR),
             }
             raise SurfaceAuthorityClosureError(
                 f"{SURFACE_NODE_REPLAY_AUTHORITY_UNWITNESSED_CODE}: surface-origin "
@@ -136,7 +136,7 @@ def assert_tree_authority_closure(materialized_ir: IRNode) -> None:
 
         # OV-01 / OV-02: an overlay-origin node that is replay-authorized must
         # carry a complete typed promotion witness.
-        if _truthy_attr(attrs, OVERLAY_ORIGIN_ATTR) and replay_authorized:
+        if _truthy_attr(attrs, OVERLAY_ORIGIN_ATTR) and effect_execution_authorization:
             _assert_overlay_promotion_complete(node, attrs)
 
 
@@ -150,10 +150,10 @@ def _assert_overlay_promotion_complete(node: IRNode, attrs: Mapping[str, Any]) -
     # OV-01: a typed promotion event must exist.
     if not _truthy_attr(attrs, OVERLAY_PROMOTION_EVENT_ATTR):
         raise OverlayPromotionClosureError(
-            f"{OVERLAY_REPLAY_AUTHORIZED_WITHOUT_PROMOTION_CODE}: overlay-origin "
+            f"{OVERLAY_EFFECT_EXECUTION_AUTHORIZATION_WITHOUT_PROMOTION_CODE}: overlay-origin "
             f"node {node.kind}:{node.label or ''} is replay-authorized with no "
             "typed promotion event + witness (OV-01).",
-            code=OVERLAY_REPLAY_AUTHORIZED_WITHOUT_PROMOTION_CODE,
+            code=OVERLAY_EFFECT_EXECUTION_AUTHORIZATION_WITHOUT_PROMOTION_CODE,
             offending=base_offending,
         )
     # OV-02: the promotion must cite provider_id+model_version (LLM) OR

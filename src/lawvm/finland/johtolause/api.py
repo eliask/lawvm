@@ -978,7 +978,7 @@ def _build_parsed_ops_compatibility_artifact(
         ),
         input_artifacts=("clause_ast",),
         output_artifacts=("parsed_ops",),
-        replay_authorized=False,
+        effect_execution_authorization=False,
         semantic_authority=False,
         detail={
             "parsed_op_count": len(parsed_ops),

@@ -7,7 +7,7 @@ No network. Two layers:
    agreement, a ``lawvm_wrong`` text-mismatch residual, a ``lawvm_wrong``
    match-text-not-found residual, the ``missing_source`` oracle-changed-but-not-
    claimed boundary gap, the off-title and section-not-in-before refusals, the
-   witness-anchored north-star, and the ``replay_authorized=False`` gate.
+   witness-anchored north-star, and the ``effect_execution_authorization=False`` gate.
 
 2. The real Title 11 / PL 118-42 / 2023->2024 window, run from the canonical
    archive when present (skipped otherwise). This is the end-to-end proof.
@@ -44,7 +44,7 @@ from lawvm.us_federal.dry_run import (
     DISPOSITION_LAWVM_WRONG,
     DISPOSITION_MISSING_SOURCE,
     DISPOSITION_ORACLE_SUSPECT,
-    US_DRY_RUN_NOT_REPLAY_AUTHORIZED_RULE_ID,
+    US_DRY_RUN_NOT_EFFECT_EXECUTION_AUTHORIZATION_RULE_ID,
     US_DRY_RUN_REFUSED_SECTION_NOT_IN_BEFORE_RULE_ID,
     US_DRY_RUN_REFUSED_STRUCTURAL_NOT_SECTION_REPRESENTABLE_RULE_ID,
     US_DRY_RUN_REFUSED_TARGET_NOT_TITLE_RULE_ID,
@@ -113,7 +113,7 @@ def test_us_dry_run_conserved_account_projects_section_surface_accounting():
     assert account.row_count == len(report.rows)
     assert account.refused_count == len(report.refusals)
     assert account.has_accounting_surface
-    assert account.replay_authorized is False
+    assert account.effect_execution_authorization is False
 
     families = {
         residual["family"]
@@ -1098,9 +1098,9 @@ def test_build_us_dry_run_carries_target_recoveries_through_the_report() -> None
         ["subsection", "b"],
         ["paragraph", "1"],
     ]
-    # ``replay_authorized`` stays False: the recovery cannot authorize replay.
-    assert report.replay_authorized is False
-    assert payload["replay_authorized"] is False
+    # ``effect_execution_authorization`` stays False: the recovery cannot authorize replay.
+    assert report.effect_execution_authorization is False
+    assert payload["effect_execution_authorization"] is False
 
 
 def test_build_us_dry_run_default_report_has_no_target_recoveries() -> None:
@@ -1313,12 +1313,12 @@ def test_sentence_surgery_finding_reclassifies_same_section_mismatch_as_missing_
 
 def test_report_never_authorizes_replay() -> None:
     report = _build()
-    assert report.replay_authorized is False
+    assert report.effect_execution_authorization is False
     payload = report.to_jsonable()
-    assert payload["replay_authorized"] is False
+    assert payload["effect_execution_authorization"] is False
     assert payload["replay_claims"] is False
     assert payload["dry_run_claims"] is True
-    assert payload["actual_replay_blocking_rule_id"] == US_DRY_RUN_NOT_REPLAY_AUTHORIZED_RULE_ID
+    assert payload["actual_replay_blocking_rule_id"] == US_DRY_RUN_NOT_EFFECT_EXECUTION_AUTHORIZATION_RULE_ID
 
 
 def test_to_jsonable_is_self_describing_and_complete() -> None:
@@ -1557,7 +1557,7 @@ def test_real_title11_pl118_42_window_507d_insert_after_anchor_materializes_in_a
     assert rev_by_section["109"].witness.sunset_date == "2024-06-21"
     assert rev_by_section["1182"].witness.sunset_date == "2024-06-21"
     # The gate stays closed.
-    assert report.replay_authorized is False
+    assert report.effect_execution_authorization is False
 
 
 @pytest.mark.skipif(
@@ -1697,7 +1697,7 @@ def test_real_title11_2018_2020_window_composes_multi_law_amendments() -> None:
             DISPOSITION_LAWVM_WRONG,
             DISPOSITION_ORACLE_SUSPECT,
         )
-    assert report.replay_authorized is False
+    assert report.effect_execution_authorization is False
 
     # Residual regression fence: these sections previously fell into lawvm_wrong
     # because of redesignate-range mis-typing, mis-applied conditional/sunset
@@ -2392,7 +2392,7 @@ def test_nonpositive_title15_act_section_amendment_materializes_in_agreement() -
     # and no §636 over-claim in the boundary).
     assert "15:636" not in rows
     assert "15:636" not in report.claimed_sections
-    assert report.replay_authorized is False
+    assert report.effect_execution_authorization is False
 
 
 def test_nonpositive_note_only_target_is_an_uncodified_holdout_not_a_claim() -> None:

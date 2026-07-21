@@ -87,7 +87,7 @@ def test_clean_account_is_still_explicitly_non_authorizing() -> None:
     assert result.supplied_populations_reconciled
     assert not result.authorizes_mutation
     assert not result.grants_execution_permit
-    assert not result.replay_authorized
+    assert not result.effect_execution_authorization
     assert not result.proves_candidate_population_complete
     assert not result.reliance_denominator_eligible
 

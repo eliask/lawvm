@@ -800,13 +800,13 @@ def test_ev05_op_id_is_not_replay_authority_strict_blocks() -> None:
     assert hits[0].detail["required_proofs"]
     # The gate never reports the op's carrier as meeting the future replay-authorized
     # contract (and even an exact-True carrier is not accepted — no promotion proof).
-    assert hits[0].detail["replay_authorized_carrier_shape_ok"] is False
+    assert hits[0].detail["effect_execution_authorization_carrier_shape_ok"] is False
 
 
-def test_resolve_op_execution_authorization_is_neutral_never_replay_authorized() -> None:
+def test_resolve_op_execution_authorization_is_neutral_never_effect_execution_authorization() -> None:
     """S0-01: the per-op resolver returns a NEUTRAL authorization for EVERY op.
 
-    A forged/arbitrary op_id can never yield ``replay_authorized=True``. The
+    A forged/arbitrary op_id can never yield ``effect_execution_authorization=True``. The
     authorization is executable (dry-run materialization) but carries no replay
     authority and names the absent verifier in ``required_proofs``.
     """
@@ -822,7 +822,7 @@ def test_resolve_op_execution_authorization_is_neutral_never_replay_authorized()
             cast(Any, SimpleNamespace(op_id=op_id))
         )
         assert authorization is not None
-        assert authorization.replay_authorized is False
+        assert authorization.effect_execution_authorization is False
         assert authorization.required_proofs  # names the absent verifier
         # The rule_id is a fixed constant, NEVER derived from the op's identity.
         assert authorization.authorization_rule_id == _APPLY_OP_NEUTRAL_AUTHORIZATION_RULE_ID
@@ -913,29 +913,29 @@ def test_s0_01_gate_never_accepts_forged_or_truthy_authorization() -> None:
             ),
         )
 
-    # 1) exact carrier mutated to replay_authorized = 1 (truthy int, NOT `is True`).
+    # 1) exact carrier mutated to effect_execution_authorization = 1 (truthy int, NOT `is True`).
     exact_one = _neutral()
-    object.__setattr__(exact_one, "replay_authorized", 1)
+    object.__setattr__(exact_one, "effect_execution_authorization", 1)
 
-    # 2) a genuine SUBCLASS with a truthy virtual replay_authorized (exact-type fails).
+    # 2) a genuine SUBCLASS with a truthy virtual effect_execution_authorization (exact-type fails).
     class _LyingSubclass(ExecutionAuthorization):  # type: ignore[misc]
         __slots__ = ()
 
         @property
-        def replay_authorized(self) -> bool:  # type: ignore[override]
+        def effect_execution_authorization(self) -> bool:  # type: ignore[override]
             return True
 
     subclass = object.__new__(_LyingSubclass)
     object.__setattr__(subclass, "authorization_status", "lie")
 
-    # 3) an UNRELATED object with a truthy replay_authorized virtual attr.
+    # 3) an UNRELATED object with a truthy effect_execution_authorization virtual attr.
     unrelated = SimpleNamespace(
-        op_id="x", replay_authorized=True, authorization_status="lie"
+        op_id="x", effect_execution_authorization=True, authorization_status="lie"
     )
 
     # 4) a WELL-FORMED exact-True carrier — still NOT accepted (no promotion proof).
     exact_true = _neutral()
-    object.__setattr__(exact_true, "replay_authorized", True)
+    object.__setattr__(exact_true, "effect_execution_authorization", True)
 
     for label, forged in (
         ("exact_one", exact_one),

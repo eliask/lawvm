@@ -267,7 +267,7 @@ def test_evidence_plane_authorizes_nothing():
     body = _single().to_canonical_dict()
     assert body["authority_plane"] == "evidence"
     assert body["authorizes_mutation"] is False
-    assert "replay_authorized" not in body
+    assert "effect_execution_authorization" not in body
     assert body["members"][0]["authorizes_mutation"] is False
 
 

@@ -219,7 +219,7 @@ def test_firewall_every_lint_is_surface_only() -> None:
     for lint in lints:
         assert lint.surface_only is True
         assert lint.legal_conclusion is False
-        assert lint.replay_authorized is False
+        assert lint.effect_execution_authorization is False
         assert lint.forbidden_overclaims  # non-empty, as the validator requires
 
 

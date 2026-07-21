@@ -26,7 +26,7 @@ planes. They must NEVER be conflated:
   coincidence, by common upstream source, or by genuine modelling, and bytes
   cannot tell them apart. Therefore model-code kinship is, by default, a
   ``kinship`` edge on the ``overlay`` plane (``induced_similarity``,
-  ``replay_authorized=false``): a *discovery-only resemblance*, explicitly
+  ``effect_execution_authorization=false``): a *discovery-only resemblance*, explicitly
   typed-UNKNOWN as to legal lineage. We never upgrade shared bytes to a lineage
   claim without external authority.
 
@@ -348,7 +348,7 @@ def _assert_legal(body: dict[str, JsonValue]) -> dict[str, JsonValue]:
         "fi.derivation_edges produced a matrix-ILLEGAL edge "
         f"(authority_plane={body.get('authority_plane')!r}, "
         f"verification_level={body.get('verification_level')!r}, "
-        f"replay_authorized={body.get('replay_authorized')!r}): {reason}"
+        f"effect_execution_authorization={body.get('effect_execution_authorization')!r}): {reason}"
     )
     return body
 
@@ -363,7 +363,7 @@ def build_textual_edge(
     """A byte-reproducible TEXTUAL derivation: ``verified_textual_derivation``.
 
     The STRONG side of the §25.3 matrix — ``legal_state`` / ``delta_verified`` /
-    ``replay_authorized=true``. The caller MUST have already replayed ``script``
+    ``effect_execution_authorization=true``. The caller MUST have already replayed ``script``
     over ``source.normalized_text`` and confirmed it reproduces
     ``target.normalized_text`` byte-for-byte. The edge body CARRIES the
     ``edit_script_id`` + both text hashes so the claim is checkable, not asserted.
@@ -372,15 +372,15 @@ def build_textual_edge(
     edge does and does NOT mean — shared bytes, NOT lineage / conformance /
     citation. A consumer reading this edge cannot mistake it for any of those.
 
-    The ``replay_authorized`` legal-state grant is NOT author-set on the edge: it
+    The ``effect_execution_authorization`` legal-state grant is NOT author-set on the edge: it
     is carried by an explicit, granting :class:`ExecutionAuthorization` (PROJ-02 —
     a projection row may never hard-code replay authority; only a grant carrier
     may). The forbidden shortcuts name the exact crossings this builder must never
     take — the byte match is the ONLY authority, never a resemblance or a cite."""
     authorization = ExecutionAuthorization(
         executable=True,
-        replay_authorized=True,
-        authorization_status="replay_authorized",
+        effect_execution_authorization=True,
+        authorization_status="effect_execution_authorization",
         authorization_rule_id="fi_verified_textual_derivation_delta_verified",
         owner_phase="finland.references.derivation_edges",
         strict_disposition="record",
@@ -404,7 +404,7 @@ def build_textual_edge(
         target_set_semantics=TargetSetSemantics.SINGLE,
         authority_plane=AuthorityPlane.LEGAL_STATE,
         verification_level=VerificationLevel.DELTA_VERIFIED,
-        replay_authorized=authorization.replay_authorized,
+        effect_execution_authorization=authorization.effect_execution_authorization,
         edge_status=EdgeStatus.RESOLVED,
         effective_scope={
             "branch_id": "actual",
@@ -437,7 +437,7 @@ def build_model_code_kinship_edge(
     Lineage is NOT decidable from bytes (shared text can be coincidence, common
     upstream source, or genuine modelling — bytes cannot distinguish). So this is
     a discovery-only ``overlay`` / ``induced_similarity`` edge with
-    ``replay_authorized=false`` (§25.3 weak-evidence rule), status ``qualified``.
+    ``effect_execution_authorization=false`` (§25.3 weak-evidence rule), status ``qualified``.
     ``effective_scope`` carries ``lineage_decided=False`` so the typed-UNKNOWN is
     explicit: we found a resemblance; we did NOT establish ancestry."""
     body = build_relation_edge(
@@ -447,7 +447,7 @@ def build_model_code_kinship_edge(
         target_set_semantics=TargetSetSemantics.SINGLE,
         authority_plane=AuthorityPlane.OVERLAY,
         verification_level=VerificationLevel.INDUCED_SIMILARITY,
-        replay_authorized=False,
+        effect_execution_authorization=False,
         edge_status=EdgeStatus.QUALIFIED,
         effective_scope={
             "branch_id": "actual",
@@ -475,7 +475,7 @@ def build_conformance_absence_edge(
 
     We do NOT perform EU-conformance assessment. The honest edge records that no
     assessment exists: ``overlay`` plane, ``external_assessment``,
-    ``status=open``, ``replay_authorized=false``. The target is the directive (by
+    ``status=open``, ``effect_execution_authorization=false``. The target is the directive (by
     CELEX when bound, else by surface) and ``effective_scope`` carries the
     binding status verbatim — never guessed."""
     target = (
@@ -490,7 +490,7 @@ def build_conformance_absence_edge(
         target_set_semantics=TargetSetSemantics.SINGLE,
         authority_plane=AuthorityPlane.OVERLAY,
         verification_level=VerificationLevel.EXTERNAL_ASSESSMENT,
-        replay_authorized=False,
+        effect_execution_authorization=False,
         edge_status=EdgeStatus.OPEN,
         effective_scope={
             "branch_id": "actual",
@@ -519,7 +519,7 @@ def build_conformance_claim_edge(
 
     Evidence the act asserts ("pannaan täytäntöön ... direktiivi"), NOT a verified
     conformance: ``evidence`` plane, ``source_asserted``,
-    ``replay_authorized=false``, status ``resolved`` when the directive bound, else
+    ``effect_execution_authorization=false``, status ``resolved`` when the directive bound, else
     ``open``. This is the act's claim; the paired absence edge records that we did
     not verify it."""
     target = (
@@ -534,7 +534,7 @@ def build_conformance_claim_edge(
         target_set_semantics=TargetSetSemantics.SINGLE,
         authority_plane=AuthorityPlane.EVIDENCE,
         verification_level=VerificationLevel.SOURCE_ASSERTED,
-        replay_authorized=False,
+        effect_execution_authorization=False,
         edge_status=(
             EdgeStatus.RESOLVED if directive_celex else EdgeStatus.OPEN
         ),
@@ -564,7 +564,7 @@ def build_citation_edge(
     Source-anchored evidence, NEVER legal state — a cross-reference says the text
     mentions a target, nothing about shared wording or lineage.
     ``registry_resolved`` when the target identity is deterministically pinned,
-    else ``source_asserted``; either way ``replay_authorized=false``."""
+    else ``source_asserted``; either way ``effect_execution_authorization=false``."""
     level = (
         VerificationLevel.REGISTRY_RESOLVED
         if target_resolved
@@ -577,7 +577,7 @@ def build_citation_edge(
         target_set_semantics=TargetSetSemantics.SINGLE,
         authority_plane=AuthorityPlane.SURFACE,
         verification_level=level,
-        replay_authorized=False,
+        effect_execution_authorization=False,
         edge_status=(EdgeStatus.RESOLVED if target_resolved else EdgeStatus.OPEN),
         effective_scope={
             "branch_id": "actual",

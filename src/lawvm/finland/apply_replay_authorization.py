@@ -1,7 +1,7 @@
 """FI apply/replay APPLY-OUTCOME CONSISTENCY EVIDENCE (authority containment S0).
 
 AUTHORITY CONTAINMENT (Pro 2026-07-17 §1.4/§1.5). This module used to mint
-``replay_authorized=True`` from the fact that writes LANDED cleanly — i.e. it
+``effect_execution_authorization=True`` from the fact that writes LANDED cleanly — i.e. it
 derived authority from a landed result. That is exactly backwards under the
 settled constitution: pre-execution authority permits an attempt; a landed result
 may prove CONSISTENCY, but a landed result can never retroactively create
@@ -72,7 +72,7 @@ class ApplyOutcomeConsistency:
 
     Records whether a replay's landed writes stayed consistent with what the apply
     boundary declared. It draws NO authority conclusion: :attr:`authorizes_mutation`
-    is a hard ``False`` class attribute, and there is no ``replay_authorized`` field.
+    is a hard ``False`` class attribute, and there is no ``effect_execution_authorization`` field.
     A landed write proving consistency here can never be read as authority for a
     strict consolidated-law artifact.
 

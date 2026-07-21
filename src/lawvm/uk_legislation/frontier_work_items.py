@@ -1027,10 +1027,10 @@ def _uk_frontier_work_item_payload_from_manual_frontier_row(
     executable = _bool_flag(
         row.get("executable", execution_authorization.get("executable"))
     )
-    replay_authorized = _bool_flag(
+    effect_execution_authorization = _bool_flag(
         row.get(
-            "replay_authorized",
-            execution_authorization.get("replay_authorized"),
+            "effect_execution_authorization",
+            execution_authorization.get("effect_execution_authorization"),
         )
     )
     authorization_status = str(
@@ -1100,7 +1100,7 @@ def _uk_frontier_work_item_payload_from_manual_frontier_row(
         "safe_default": safe_default,
         "forbidden_shortcuts": forbidden_shortcuts,
         "executable": executable,
-        "replay_authorized": replay_authorized,
+        "effect_execution_authorization": effect_execution_authorization,
         "authorization_status": authorization_status,
         "detail": detail,
     }
@@ -1127,7 +1127,7 @@ def _uk_frontier_work_item_payload_from_manual_frontier_row(
         safe_default=safe_default,
         forbidden_shortcuts=forbidden_shortcuts,
         executable=executable,
-        replay_authorized=replay_authorized,
+        effect_execution_authorization=effect_execution_authorization,
         authorization_status=authorization_status,
     )
     return {
@@ -1150,7 +1150,7 @@ def _uk_frontier_work_item_payload_from_manual_frontier_row(
         "safe_default": safe_default,
         "forbidden_shortcuts": forbidden_shortcuts,
         "executable": executable,
-        "replay_authorized": replay_authorized,
+        "effect_execution_authorization": effect_execution_authorization,
         "authorization_status": authorization_status,
         "detail": detail,
     }
@@ -1179,7 +1179,7 @@ def _frontier_work_item_payload_to_dict(payload: Mapping[str, Any]) -> dict[str,
         "safe_default": str(payload.get("safe_default") or ""),
         "forbidden_shortcuts": list(_string_tuple(payload.get("forbidden_shortcuts"))),
         "executable": _bool_flag(payload.get("executable")),
-        "replay_authorized": _bool_flag(payload.get("replay_authorized")),
+        "effect_execution_authorization": _bool_flag(payload.get("effect_execution_authorization")),
         "authorization_status": str(payload.get("authorization_status") or ""),
         "suggested_claim_template_status": str(
             payload.get("suggested_claim_template_status") or ""
@@ -1256,7 +1256,7 @@ def _execution_authorization_packet(row: Mapping[str, Any]) -> Mapping[str, Any]
         compact_packet = _compact_witness(
             {
                 "executable": _bool_flag(packet.get("executable")),
-                "replay_authorized": _bool_flag(packet.get("replay_authorized")),
+                "effect_execution_authorization": _bool_flag(packet.get("effect_execution_authorization")),
                 "authorization_status": str(packet.get("authorization_status") or ""),
                 "authorization_rule_id": str(packet.get("authorization_rule_id") or ""),
                 "owner_phase": str(packet.get("owner_phase") or ""),
@@ -1271,7 +1271,7 @@ def _execution_authorization_packet(row: Mapping[str, Any]) -> Mapping[str, Any]
         )
         required_contract_keys = (
             "executable",
-            "replay_authorized",
+            "effect_execution_authorization",
             "authorization_status",
             "authorization_rule_id",
             "owner_phase",
@@ -1287,7 +1287,7 @@ def _execution_authorization_packet(row: Mapping[str, Any]) -> Mapping[str, Any]
     compact_row = _compact_witness(
         {
             "executable": _bool_flag(row.get("executable")),
-            "replay_authorized": _bool_flag(row.get("replay_authorized")),
+            "effect_execution_authorization": _bool_flag(row.get("effect_execution_authorization")),
             "authorization_status": str(row.get("authorization_status") or ""),
             "authorization_rule_id": str(row.get("authorization_rule_id") or ""),
             "owner_phase": str(
@@ -1804,7 +1804,7 @@ def _packet_completeness(
     safe_default: str,
     forbidden_shortcuts: tuple[str, ...],
     executable: bool,
-    replay_authorized: bool,
+    effect_execution_authorization: bool,
     authorization_status: str,
 ) -> Mapping[str, Any]:
     checks = {
@@ -1831,7 +1831,7 @@ def _packet_completeness(
         "has_safe_default": bool(safe_default),
         "has_forbidden_shortcuts": bool(forbidden_shortcuts),
         "non_executable_frontier_invariant": (
-            executable is False and replay_authorized is False
+            executable is False and effect_execution_authorization is False
         ),
         "valid_execution_authorization_contract": (
             not execution_authorization_validation_issues
@@ -1875,7 +1875,7 @@ def _packet_completeness(
         "ready_for_manual_claim_validation": ready,
         "proof_boundary": (
             "frontier_work_item_is_non_executable_until_execution_authorization_"
-            "is_replay_authorized"
+            "is_effect_execution_authorization"
         ),
     }
 

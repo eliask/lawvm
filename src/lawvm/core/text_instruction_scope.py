@@ -326,7 +326,7 @@ class TextInstructionScopeValidation:
 
     authorizes_mutation: ClassVar[bool] = False
     grants_execution_permit: ClassVar[bool] = False
-    replay_authorized: ClassVar[bool] = False
+    effect_execution_authorization: ClassVar[bool] = False
     proves_candidate_population_complete: ClassVar[bool] = False
     reliance_denominator_eligible: ClassVar[bool] = False
 

@@ -93,7 +93,7 @@ def test_claimed_transposition_is_matrix_legal_evidence_edge() -> None:
     assert edge["relation_kind"] == RelationKind.SOURCE_CLAIMED_TRANSPOSITION.value
     assert edge["authority_plane"] == AuthorityPlane.EVIDENCE.value
     assert edge["verification_level"] == VerificationLevel.SOURCE_ASSERTED.value
-    assert edge["replay_authorized"] is False
+    assert edge["effect_execution_authorization"] is False
     assert edge["edge_status"] == EdgeStatus.RESOLVED.value
     assert edge["target_set"] == ["celex:32010L0075"]
     # Matrix-legal by construction.
@@ -137,7 +137,7 @@ def test_timeliness_late_when_commencement_after_deadline() -> None:
     edge = timeliness_edge(_claim(), commencement_date="2014-09-01", corpus_version=CV)
     assert edge["verification_level"] == VerificationLevel.DATE_COMPUTABLE.value
     assert edge["authority_plane"] == AuthorityPlane.EVIDENCE.value
-    assert edge["replay_authorized"] is False
+    assert edge["effect_execution_authorization"] is False
     assert edge["edge_status"] == EdgeStatus.RESOLVED.value
     scope = _effective_scope(edge)
     assert scope["timeliness_verdict"] == "late"
@@ -194,7 +194,7 @@ def test_conformance_is_always_not_assessed_residual() -> None:
         assert edge["edge_status"] == EdgeStatus.OPEN.value
         assert edge["authority_plane"] == AuthorityPlane.OVERLAY.value
         assert edge["verification_level"] == VerificationLevel.EXTERNAL_ASSESSMENT.value
-        assert edge["replay_authorized"] is False
+        assert edge["effect_execution_authorization"] is False
         scope = _effective_scope(edge)
         assert scope["conformance"] == "not_assessed"
         assert edge_authority_violation(edge) is None
@@ -321,7 +321,7 @@ def test_checker_rejects_misbuilt_legal_state_transposition() -> None:
         target_set_semantics=TargetSetSemantics.SINGLE,
         authority_plane=AuthorityPlane.LEGAL_STATE,  # the lie
         verification_level=VerificationLevel.DATE_COMPUTABLE,
-        replay_authorized=False,  # legal_state requires replay=true → illegal
+        effect_execution_authorization=False,  # legal_state requires replay=true → illegal
         edge_status=EdgeStatus.RESOLVED,
         effective_scope={"branch_id": "actual"},
         corpus_version=CV,

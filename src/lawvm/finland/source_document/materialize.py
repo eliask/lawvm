@@ -37,10 +37,10 @@ class MaterializedProvision:
     conditional_ir: IRNode
     diff_lines: Tuple[str, ...]
     findings: Tuple[str, ...]
-    replay_authorized: bool = False
+    effect_execution_authorization: bool = False
 
     def __post_init__(self) -> None:
-        if self.replay_authorized:
+        if self.effect_execution_authorization:
             raise ValueError("MaterializedProvision is a branch view — never replay-authorized")
 
 

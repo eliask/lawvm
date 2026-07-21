@@ -1,8 +1,8 @@
 """§2.9 production-lane guard-liveness for the UK overlay-authorization probe (D8).
 
 CONTEXT
-``lawvm.core.overlay_default_replay_authorized_false_audit.iter_overlay_
-default_replay_authorized_false_violations`` (registry row **D8** /
+``lawvm.core.overlay_default_effect_execution_authorization_false_audit.iter_overlay_
+default_effect_execution_authorization_false_violations`` (registry row **D8** /
 ``OVERLAY.UNAUTHORIZED_PROMOTION`` — AGENTS.md §2.10 deterministic
 firewall). Wired at commit `728af919` as a v0 env-gated observation-only
 probe with ``authorizations=()`` (mirrors FI's canonical compile_timelines
@@ -21,10 +21,10 @@ from typing import Iterable, Iterator, Optional
 
 from lawvm.core.execution_authorization import ExecutionAuthorization
 from lawvm.core.ir import IRStatute
-from lawvm.core.overlay_default_replay_authorized_false_audit import (
-    OVERLAY_DEFAULT_REPLAY_AUTHORIZED_FALSE_AUDIT_RULE_ID,
+from lawvm.core.overlay_default_effect_execution_authorization_false_audit import (
+    OVERLAY_DEFAULT_EFFECT_EXECUTION_AUTHORIZATION_FALSE_AUDIT_RULE_ID,
     OVERLAY_UNAUTHORIZED_PROMOTION_FINDING_CODE,
-    iter_overlay_default_replay_authorized_false_violations,
+    iter_overlay_default_effect_execution_authorization_false_violations,
 )
 from lawvm.core.phase_result import Finding
 from lawvm.replay_adjudication import CompileAdjudication
@@ -44,8 +44,8 @@ _PROBE_SPEC = ProbeSpec(
     skipped_kind="uk_replay_overlay_authorization_probe_skipped",
     family="overlay_authorization",
     audit_module_path=(
-        "core.overlay_default_replay_authorized_false_audit."
-        "iter_overlay_default_replay_authorized_false_violations"
+        "core.overlay_default_effect_execution_authorization_false_audit."
+        "iter_overlay_default_effect_execution_authorization_false_violations"
     ),
     witness_prior_art="d8_overlay_authorized_false_audit_compile_timelines_wire",
     core_registry_finding_kind=OVERLAY_UNAUTHORIZED_PROMOTION_FINDING_CODE,
@@ -85,7 +85,7 @@ def probe_uk_overlay_authorization(
     statute_id = str(source_statute or replayed.statute_id or "")
     try:
         findings: Iterator[Finding] = (
-            iter_overlay_default_replay_authorized_false_violations(
+            iter_overlay_default_effect_execution_authorization_false_violations(
                 replayed,
                 authorizations=authorizations,
             )
@@ -132,7 +132,7 @@ def probe_uk_overlay_authorization(
                 "audit_blocking": bool(finding.blocking),
                 "finding_detail": find_detail,
                 "audit_rule_id": (
-                    OVERLAY_DEFAULT_REPLAY_AUTHORIZED_FALSE_AUDIT_RULE_ID
+                    OVERLAY_DEFAULT_EFFECT_EXECUTION_AUTHORIZATION_FALSE_AUDIT_RULE_ID
                 ),
                 "authorizations_supplied_count": 0,  # v0 — authorizations=() (FI pattern)
             },

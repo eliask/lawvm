@@ -50,7 +50,7 @@ def test_packet_uses_supplement_operation_evidence_without_replay_claims(tmp_pat
                         "effective_date": "2010-12-21",
                         "source_preview": "section 3 of the Superannuation Act 2010 is repealed",
                         "affecting_source_sha256": "abc123",
-                        "auth": "replay_authorized",
+                        "auth": "effect_execution_authorization",
                     }
                 ],
             }
@@ -295,7 +295,7 @@ def test_packet_preserves_source_fragment_boundary_metadata(tmp_path) -> None:
                             "proof_boundary": (
                                 "source_chain_review_fragment_not_replay_authorization"
                             ),
-                            "auth": "replay_authorized",
+                            "auth": "effect_execution_authorization",
                         }
                     ],
                 }

@@ -1,6 +1,6 @@
 """SurfaceLint type, lint-pass protocol, and a deterministic lint runner.
 
-Authoritative design: ``notes_internal/pro_on_fi_theory_grammar5.txt`` §D6.
+Authoritative design:  §D6.
 
 Lints are DERIVED graph-query results, not lens outputs. Core owns the
 ``SurfaceLint`` type and the query harness; Finland supplies the lint
@@ -11,7 +11,7 @@ observation, never a legal conclusion or replay authority. The type therefore
 defaults:
 
     legal_conclusion = False
-    replay_authorized = False
+    effect_execution_authorization = False
     surface_only      = True
 
 and every lint must carry ``forbidden_overclaims`` naming the conclusions it
@@ -51,7 +51,7 @@ class SurfaceLint:
     lint_status: Literal["active", "suppressed", "not_applicable"]
     surface_only: bool = True
     legal_conclusion: bool = False
-    replay_authorized: bool = False
+    effect_execution_authorization: bool = False
     forbidden_overclaims: tuple[str, ...] = ()
 
 
@@ -82,9 +82,9 @@ def _validate_lint(lint: SurfaceLint, *, origin: str) -> None:
             f"allowed={sorted(LINT_STATUSES)}"
         )
     # Firewall (§D6/§D7): a lint can never claim legal/replay authority.
-    if lint.replay_authorized:
+    if lint.effect_execution_authorization:
         raise SurfaceLintError(
-            f"{origin}: lint {lint.lint_id!r} has replay_authorized=True; "
+            f"{origin}: lint {lint.lint_id!r} has effect_execution_authorization=True; "
             f"surface lints can never authorize replay (§D7)"
         )
     if lint.legal_conclusion:

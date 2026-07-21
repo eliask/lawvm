@@ -102,7 +102,7 @@ def test_materialize_produces_conditional_ir_and_diff() -> None:
         _section4(), _branch(_op("insert")), statute_id="603/2006", provision_ref="section:4/subsection:5"
     )
     assert isinstance(mat, MaterializedProvision)
-    assert mat.replay_authorized is False
+    assert mat.effect_execution_authorization is False
     assert len(mat.conditional_ir.children) == 5
     assert mat.findings == ()
     assert len(mat.diff_lines) == 1
@@ -123,7 +123,7 @@ def test_ops_for_other_statutes_are_skipped() -> None:
     assert len(mat.conditional_ir.children) == 5
 
 
-def test_materialized_provision_is_never_replay_authorized() -> None:
+def test_materialized_provision_is_never_effect_execution_authorization() -> None:
     with pytest.raises(ValueError):
         MaterializedProvision(
             statute_id="603/2006",
@@ -132,7 +132,7 @@ def test_materialized_provision_is_never_replay_authorized() -> None:
             conditional_ir=_section4(),
             diff_lines=(),
             findings=(),
-            replay_authorized=True,  # forbidden
+            effect_execution_authorization=True,  # forbidden
         )
 
 
@@ -162,5 +162,5 @@ def test_slow_materialize_real_603_2006_section4() -> None:
     )
     assert len(mat.conditional_ir.children) == n_before + 1  # §4 gains one momentti
     assert mat.conditional_ir.children[-1].label == "5"
-    assert mat.replay_authorized is False
+    assert mat.effect_execution_authorization is False
     assert any("gains unit 5" in d for d in mat.diff_lines)

@@ -631,11 +631,11 @@ def _format_report(cr: Any, *, verbose: bool = False) -> str:
             blockers = _format_count_map(row.get("blocker_counts") or {})
             authorization = auth_by_kind.get(kind, {})
             auth_status = str(authorization.get("authorization_status") or "")
-            replay_authorized = bool(authorization.get("replay_authorized", False))
+            effect_execution_authorization = bool(authorization.get("effect_execution_authorization", False))
             lines.append(
                 f"  {kind}: {status} phase={phase} "
                 f"candidates={candidate_count} missing={missing_count} "
-                f"blockers={blockers} replay_authorized={replay_authorized} "
+                f"blockers={blockers} effect_execution_authorization={effect_execution_authorization} "
                 f"authorization={auth_status}"
             )
             required = row.get("next_promotion_requires") or ()
@@ -859,7 +859,7 @@ _STRICT_RUN_HEADER = [
     "proof_gate_other_frontier_count",
     "proof_gate_frontier_claim_closure_phase_gate_required_count",
     "proof_gate_frontier_claim_closure_phase_gate_authorized_count",
-    "proof_gate_frontier_claim_closure_replay_authorized_count",
+    "proof_gate_frontier_claim_closure_effect_execution_authorization_count",
     "proof_gate_source_completeness_missing_count",
     "proof_gate_source_unit_unresolved_count",
     "proof_gate_potential_operation_unresolved_count",
@@ -1079,9 +1079,9 @@ def _compile_one(args: tuple[int, str]) -> dict[str, Any]:
                 )
                 or 0
             ),
-            "proof_gate_frontier_claim_closure_replay_authorized_count": int(
+            "proof_gate_frontier_claim_closure_effect_execution_authorization_count": int(
                 proof_gate_summary.get(
-                    "frontier_claim_closure_replay_authorized_count"
+                    "frontier_claim_closure_effect_execution_authorization_count"
                 )
                 or 0
             ),
@@ -1198,7 +1198,7 @@ def _compile_one(args: tuple[int, str]) -> dict[str, Any]:
             "proof_gate_other_frontier_count": 0,
             "proof_gate_frontier_claim_closure_phase_gate_required_count": 0,
             "proof_gate_frontier_claim_closure_phase_gate_authorized_count": 0,
-            "proof_gate_frontier_claim_closure_replay_authorized_count": 0,
+            "proof_gate_frontier_claim_closure_effect_execution_authorization_count": 0,
             "proof_gate_source_completeness_missing_count": 0,
             "proof_gate_source_unit_unresolved_count": 0,
             "proof_gate_potential_operation_unresolved_count": 0,
@@ -1333,7 +1333,7 @@ def _save_strict_run(results: list[dict[str, Any]], label: str, timestamp: str) 
                     ),
                     int(
                         rec.get(
-                            "proof_gate_frontier_claim_closure_replay_authorized_count"
+                            "proof_gate_frontier_claim_closure_effect_execution_authorization_count"
                         )
                         or 0
                     ),
@@ -1565,7 +1565,7 @@ def _load_strict_run(label: str) -> list[dict[str, Any]] | None:
                 "proof_gate_other_frontier_count",
                 "proof_gate_frontier_claim_closure_phase_gate_required_count",
                 "proof_gate_frontier_claim_closure_phase_gate_authorized_count",
-                "proof_gate_frontier_claim_closure_replay_authorized_count",
+                "proof_gate_frontier_claim_closure_effect_execution_authorization_count",
                 "proof_gate_source_completeness_missing_count",
                 "proof_gate_source_unit_unresolved_count",
                 "proof_gate_potential_operation_unresolved_count",
@@ -1695,7 +1695,7 @@ def _show_corpus_summary(results: list[dict[str, Any]], label: str) -> None:
     total_source_completeness_missing = 0
     total_closure_phase_gate_required = 0
     total_closure_phase_gate_authorized = 0
-    total_closure_replay_authorized = 0
+    total_closure_effect_execution_authorization = 0
     total_source_unit_unresolved = 0
     total_potential_operation_unresolved = 0
     total_regex_unclassified_gaps = 0
@@ -1740,8 +1740,8 @@ def _show_corpus_summary(results: list[dict[str, Any]], label: str) -> None:
             )
             or 0
         )
-        total_closure_replay_authorized += int(
-            r.get("proof_gate_frontier_claim_closure_replay_authorized_count") or 0
+        total_closure_effect_execution_authorization += int(
+            r.get("proof_gate_frontier_claim_closure_effect_execution_authorization_count") or 0
         )
         total_source_unit_unresolved += int(
             r.get("proof_gate_source_unit_unresolved_count") or 0
@@ -2060,7 +2060,7 @@ def _show_corpus_summary(results: list[dict[str, Any]], label: str) -> None:
     print(f"       other frontiers        : {total_other_frontiers}")
     print(f"       closure phase gates required: {total_closure_phase_gate_required}")
     print(f"       closure phase gates authorized: {total_closure_phase_gate_authorized}")
-    print(f"       closure replay-authorized rows: {total_closure_replay_authorized}")
+    print(f"       closure replay-authorized rows: {total_closure_effect_execution_authorization}")
     print(f"       missing source-chain facts: {total_source_completeness_missing}")
     print(f"       unresolved source units: {total_source_unit_unresolved}")
     print(f"       unresolved potential ops: {total_potential_operation_unresolved}")

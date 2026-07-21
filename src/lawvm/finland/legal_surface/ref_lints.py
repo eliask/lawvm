@@ -10,7 +10,7 @@ edges produced by the H1 ``ReferenceLens``) and emits typed
 
 Authority discipline (§D6/§D7): every lint is a SOURCE-SURFACE static-analysis
 observation, NEVER a legal conclusion (``legal_conclusion=False``,
-``surface_only=True``, ``replay_authorized`` impossible) and every lint declares
+``surface_only=True``, ``effect_execution_authorization`` impossible) and every lint declares
 ``forbidden_overclaims`` — the legal readings it must never be mistaken for. A
 reference lint says "the source text contains a citation that did not resolve /
 is ambiguous / points at a repealed target" — it NEVER says "this reference is

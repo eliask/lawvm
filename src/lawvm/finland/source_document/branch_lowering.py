@@ -12,7 +12,7 @@ replay-authorized.
 
 The hard invariant (proposal.py's authority-laundering countermeasure, the
 review §9): the lowered ``LegalOperation`` carries an ``ExecutionAuthorization``
-with ``executable=False`` and ``replay_authorized=False`` and lands on a
+with ``executable=False`` and ``effect_execution_authorization=False`` and lands on a
 NON-ENACTED authority layer (``draft``). Only enactment flips that, through a
 different lane — never this projector. The branch/edge carriers themselves live
 on the ``proposal`` authority layer and model non-enacted ``would_amend`` edges
@@ -92,13 +92,13 @@ def _parse_provision_ref(target_provision_ref: str) -> LegalAddress:
 def _proposal_authorization() -> ExecutionAuthorization:
     """The firewall-waist proof stamped on every lowered proposal op.
 
-    ``executable=False`` + ``replay_authorized=False`` is the two-flag promotion
+    ``executable=False`` + ``effect_execution_authorization=False`` is the two-flag promotion
     denial: this op may be VIEWED (a "would change" projection) but never mutate
     the enacted timeline. Enactment authorizes replay through a different lane.
     """
     return ExecutionAuthorization(
         executable=False,
-        replay_authorized=False,
+        effect_execution_authorization=False,
         authorization_status=PROPOSAL_AUTHORIZATION_STATUS,
         authorization_rule_id=PROPOSAL_AUTHORIZATION_RULE_ID,
         owner_phase=PROPOSAL_OWNER_PHASE,

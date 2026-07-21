@@ -166,8 +166,8 @@ NZ_NON_RULE_LITERALS: FrozenSet[str] = frozenset(
 # `_ADAPTER_RULE_SPECS` import above (AGENTS §2.5 single-source-per-family).
 _EXTRA_NZ_RULE_SPECS: Dict[str, str] = {
     # --- Dry-run kernel: surface / authorization / readiness -----------------------------
-    "nz_dry_run_surface_not_replay_authorized": (
-        "A candidate op that is not ``replay_authorized`` may never be promoted; the "
+    "nz_dry_run_surface_not_effect_execution_authorization": (
+        "A candidate op that is not ``effect_execution_authorization`` may never be promoted; the "
         "dry-run surface carries it as an observation only, never as replay authority."
     ),
     "nz_dry_run_refused_preflight_not_ready_for_dry_run": (

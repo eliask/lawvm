@@ -32,7 +32,7 @@ Schema additions (Slice 3):
   claim_id:            string (nullable)
   validator_status:    string
   review_status:       string
-  replay_authorized:   bool
+  effect_execution_authorization:   bool
   emit_profile:        string
 """
 from __future__ import annotations
@@ -94,7 +94,7 @@ class FinlexRepealedByCandidateProjectionRow:
     promotion_status: FinlexRepealedByPromotionStatus = (
         FinlexRepealedByPromotionStatus.NOT_PROMOTED
     )
-    replay_authorized: bool = False
+    effect_execution_authorization: bool = False
 
     def __post_init__(self) -> None:
         """Keep the candidate-ledger waist typed; JSON lowering is explicit."""
@@ -206,7 +206,7 @@ class ReferenceSuccessorFrontierRow:
     reason_code: ReferenceSuccessorFrontierReasonCode = (
         ReferenceSuccessorFrontierReasonCode.MISSING_PROMOTED_SUCCESSOR_CLAIM
     )
-    replay_authorized: bool = False
+    effect_execution_authorization: bool = False
 
 
 # ---------------------------------------------------------------------------
@@ -237,7 +237,7 @@ def _attach_profile_metadata(table: Any, profile: ProfileTag) -> Any:
 # A deterministic row records WHERE a reference was extracted from; it carries NO
 # replay/review authority. So these columns must hold surface-truthful values that
 # do NOT claim a human verified the row or that replay is authorized:
-#   - replay_authorized = False   (no execution authority; the legal_surface_graph
+#   - effect_execution_authorization = False   (no execution authority; the legal_surface_graph
 #                                  plane already enforces this and RAISES on a True)
 #   - review_status     = PROPOSED   (machine-produced, NOT verified_manual)
 #   - validator_status  = UNVALIDATED (no span/entailment manual validation)
@@ -250,7 +250,7 @@ _DETERMINISTIC_ROW_EXTRAS = {
     "claim_id": None,
     "validator_status": ValidatorStatus.UNVALIDATED.value,
     "review_status": ReviewStatus.PROPOSED.value,
-    "replay_authorized": False,
+    "effect_execution_authorization": False,
     "deterministic_extraction": True,
 }
 
@@ -504,7 +504,7 @@ def promote_repealed_by_candidates_to_successor_edges(
         )
         matching_claim_indexes = claims_by_key.get(key, [])
         consumed_claim_indexes.update(matching_claim_indexes)
-        if candidate.replay_authorized:
+        if candidate.effect_execution_authorization:
             rejected.append(
                 RejectedRepealedByCandidatePromotion(
                     candidate=candidate,
@@ -514,7 +514,7 @@ def promote_repealed_by_candidates_to_successor_edges(
                     ),
                     reason=(
                         "Finlex repealedBy candidates must arrive as evidence "
-                        "with replay_authorized=false before promotion."
+                        "with effect_execution_authorization=false before promotion."
                     ),
                 )
             )
@@ -994,7 +994,7 @@ def _apply_null_slot_fills(
         row_copy["claim_id"] = claim.claim_id
         row_copy["validator_status"] = state.validator_status.value
         row_copy["review_status"] = state.review_status.value
-        row_copy["replay_authorized"] = decision.replay_authorized
+        row_copy["effect_execution_authorization"] = decision.effect_execution_authorization
         row_copy["emit_profile"] = profile.value
         updated[idx] = row_copy
 
@@ -1060,7 +1060,7 @@ def _repealed_by_candidate_row_to_dict(
         "rule_id": row.rule_id,
         "candidate_status": row.candidate_status.value,
         "promotion_status": row.promotion_status.value,
-        "replay_authorized": row.replay_authorized,
+        "effect_execution_authorization": row.effect_execution_authorization,
     }
 
 
@@ -1136,7 +1136,7 @@ def _reference_successor_frontier_row_to_dict(
             code.value for code in row.candidate_promotion_rejection_codes
         ],
         "reason_code": row.reason_code.value,
-        "replay_authorized": row.replay_authorized,
+        "effect_execution_authorization": row.effect_execution_authorization,
     }
 
 
@@ -1190,7 +1190,7 @@ def _fi_refs_arrow_schema(pa: Any) -> Any:
         pa.field("claim_id", pa.string()),
         pa.field("validator_status", pa.string()),
         pa.field("review_status", pa.string()),
-        pa.field("replay_authorized", pa.bool_()),
+        pa.field("effect_execution_authorization", pa.bool_()),
         # Surface fact: this row was produced by deterministic extraction
         # (carries NO replay/review authority — see _DETERMINISTIC_ROW_EXTRAS).
         pa.field("deterministic_extraction", pa.bool_()),
@@ -1239,7 +1239,7 @@ def _repealed_by_candidates_arrow_schema(pa: Any) -> Any:
         pa.field("rule_id", pa.string()),
         pa.field("candidate_status", pa.string()),
         pa.field("promotion_status", pa.string()),
-        pa.field("replay_authorized", pa.bool_()),
+        pa.field("effect_execution_authorization", pa.bool_()),
     ])
 
 
@@ -1768,7 +1768,7 @@ def export_fi_repealed_by_candidates(
     ``fi_repealed_by_candidates.parquet``. The rows are evidence-plane
     candidates only: they record Finlex metadata that may later support a
     promoted ``StatuteSuccessorEdge``, but this function never emits such an
-    edge and every row carries ``replay_authorized=false``.
+    edge and every row carries ``effect_execution_authorization=false``.
     """
     store = None
     try:

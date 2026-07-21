@@ -221,10 +221,10 @@ _CLAIM_ID = "lawvm.fi.legal_surface_graph.v1"
 
 def _firewall_holds(graph: LegalSurfaceGraph) -> bool:
     for node in graph.nodes.values():
-        if not node.surface_only or node.replay_authorized:
+        if not node.surface_only or node.effect_execution_authorization:
             return False
     for edge in graph.edges:
-        if not edge.surface_only or edge.replay_authorized:
+        if not edge.surface_only or edge.effect_execution_authorization:
             return False
     return True
 

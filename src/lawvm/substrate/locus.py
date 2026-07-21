@@ -536,7 +536,7 @@ def _overlay_body(
 
     Determinism firewall (design §22.2/§22.3): ``producer.determinism =
     external_generated`` and ``authority.surface_only = true`` /
-    ``replay_authorized = false`` — this overlay can NEVER mutate legal state.
+    ``effect_execution_authorization = false`` — this overlay can NEVER mutate legal state.
     Floats are forbidden in the canonical-JSON hashed body (§1.4), so each score
     is carried as its exact string rendering (the analytical value is preserved,
     the hash stays deterministic).
@@ -557,7 +557,7 @@ def _overlay_body(
         },
         "authority": {
             "surface_only": True,
-            "replay_authorized": False,
+            "effect_execution_authorization": False,
             "projection_not_source": True,
         },
         "locus_status": "informational",

@@ -97,10 +97,10 @@ def test_extract_conditional_branch_insert_op() -> None:
     )
     assert pkg.findings == ()
     assert pkg.authority_status is ProposalAuthorityStatus.CONSULTATION_DRAFT
-    assert pkg.replay_authorized is False
+    assert pkg.effect_execution_authorization is False
     assert len(pkg.branches) == 1  # a single-law bill is a 1-tuple
     branch = pkg.branches[0]
-    assert branch.replay_authorized is False
+    assert branch.effect_execution_authorization is False
     assert "VM045:00/2026 enacted" in branch.condition
     assert branch.commencement.startswith("Tämä laki tulee voimaan")
     assert len(branch.candidate_ops) == 1
@@ -159,10 +159,10 @@ def test_extract_conditional_branch_multi_law_two_branches() -> None:
         "fi:he:VM099:00/2026",
         reading_order_text=_HE_TWO_LAWS_READING_ORDER,
     )
-    assert pkg.replay_authorized is False
+    assert pkg.effect_execution_authorization is False
     assert len(pkg.branches) == 2  # one ConditionalBranch per lakiehdotus law
     b0, b1 = pkg.branches
-    assert b0.replay_authorized is False and b1.replay_authorized is False
+    assert b0.effect_execution_authorization is False and b1.effect_execution_authorization is False
     # Distinct per-law branch ids and distinct per-law targets.
     assert b0.branch_id != b1.branch_id
     assert {op.target_statute_id for op in b0.candidate_ops} == {"603/2006"}
@@ -288,14 +288,14 @@ def test_preamble_verb_scan_ignores_a_body_internal_amendment_word() -> None:
     assert op.incomplete_amendment is False
 
 
-def test_a_draft_branch_can_never_be_replay_authorized() -> None:
+def test_a_draft_branch_can_never_be_effect_execution_authorization() -> None:
     with pytest.raises(ValueError):
         ConditionalBranch(
             branch_id="fi:he:X:draft",
             condition="X enacted",
             candidate_ops=(),
             authority_status=ProposalAuthorityStatus.CONSULTATION_DRAFT,
-            replay_authorized=True,  # forbidden
+            effect_execution_authorization=True,  # forbidden
         )
 
 
@@ -318,7 +318,7 @@ def test_non_he_document_yields_no_ops_but_a_finding() -> None:
     )
     assert pkg.branches == ()  # a non-HE document is the empty branch tuple
     assert any("muistio" in f.lower() or "no johtolause" in f.lower() for f in pkg.findings)
-    assert pkg.replay_authorized is False
+    assert pkg.effect_execution_authorization is False
 
 
 # --------------------------------------------------------------------------- #
@@ -361,7 +361,7 @@ def test_live_vm045_pdf_to_conditional_branch() -> None:
     op = pkg.branches[0].candidate_ops[0]
     assert op.action == "insert"
     assert op.target_statute_id == "603/2006"
-    assert pkg.branches[0].replay_authorized is False
+    assert pkg.branches[0].effect_execution_authorization is False
     assert pkg.reasoning_root.attrs.get("role") == "esityot_reasoning"
 
 

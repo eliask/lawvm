@@ -58,7 +58,7 @@ def test_candidate_op_lowers_to_non_authorized_insert_operation() -> None:
     # executable — it may be viewed, never mutate the enacted timeline.
     auth = op.execution_authorization
     assert auth is not None
-    assert auth.replay_authorized is False
+    assert auth.effect_execution_authorization is False
     assert auth.executable is False
     assert auth.authorization_rule_id == PROPOSAL_AUTHORIZATION_RULE_ID
     assert auth.authorization_status == "proposal"
@@ -79,7 +79,7 @@ def test_empty_provision_ref_lowers_to_statute_root_address() -> None:
     assert op.action is StructuralAction.REPLACE
     assert op.target.path == ()
     assert op.execution_authorization is not None
-    assert op.execution_authorization.replay_authorized is False
+    assert op.execution_authorization.effect_execution_authorization is False
 
 
 def test_conditional_branch_lowers_to_draft_branch_and_would_amend_edge() -> None:

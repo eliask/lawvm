@@ -401,7 +401,7 @@ def test_repealed_by_candidates_are_evidence_not_successor_edges() -> None:
     assert row.rule_id == "fi.finlex.repealed_by_candidate"
     assert row.candidate_status is FinlexRepealedByCandidateStatus.CANDIDATE
     assert row.promotion_status is FinlexRepealedByPromotionStatus.NOT_PROMOTED
-    assert row.replay_authorized is False
+    assert row.effect_execution_authorization is False
 
 
 def test_repealed_by_candidate_statuses_are_typed() -> None:
@@ -461,7 +461,7 @@ def test_export_repealed_by_candidates_writes_separate_candidate_artifact(
             "rule_id": "fi.finlex.repealed_by_candidate",
             "candidate_status": "candidate",
             "promotion_status": "not_promoted",
-            "replay_authorized": False,
+            "effect_execution_authorization": False,
         }
     ]
     assert not (tmp_path / "fi_reference_successors.jsonl").exists()
@@ -580,7 +580,7 @@ def test_reference_successor_frontier_rows_account_for_unpromoted_candidate() ->
     assert row.reason_code is (
         ReferenceSuccessorFrontierReasonCode.MISSING_PROMOTED_SUCCESSOR_CLAIM
     )
-    assert row.replay_authorized is False
+    assert row.effect_execution_authorization is False
 
     accepted = StatuteSuccessorEdge(
         predecessor_work_id="1991/592",
@@ -1041,7 +1041,7 @@ def test_export_promoted_candidates_writes_missing_promotion_frontier(
         row["reason_code"]
         == ReferenceSuccessorFrontierReasonCode.MISSING_PROMOTED_SUCCESSOR_CLAIM.value
     )
-    assert row["replay_authorized"] is False
+    assert row["effect_execution_authorization"] is False
 
 
 def test_export_promoted_candidates_writes_unmatched_claim_receipts(

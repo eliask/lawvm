@@ -432,8 +432,8 @@ def test_semantic_xml_manual_frontier_claim_validates_but_composer_blocks_replay
         precedence_registry=PrecedenceRegistry(rules=(), source_path="<test>"),
     )
     assert decision.authorized is False
-    assert decision.replay_authorized is False
-    assert decision.reason_code == "rejected_replay_authorized_false"
+    assert decision.effect_execution_authorization is False
+    assert decision.reason_code == "rejected_effect_execution_authorization_false"
 
 
 def test_semantic_xml_manual_frontier_claim_requires_matching_phase_gate() -> None:
@@ -497,8 +497,8 @@ def test_semantic_xml_manual_frontier_claim_requires_matching_phase_gate() -> No
     )
 
     assert decision.authorized is True
-    assert decision.replay_authorized is True
-    assert decision.reason_code == "accepted_strict_attested_phase_replay_authorized"
+    assert decision.effect_execution_authorization is True
+    assert decision.reason_code == "accepted_strict_attested_phase_effect_execution_authorization"
 
 
 def test_semantic_xml_manual_frontier_claim_rejects_mismatched_phase_gate() -> None:
@@ -548,5 +548,5 @@ def test_semantic_xml_manual_frontier_claim_rejects_mismatched_phase_gate() -> N
     )
 
     assert decision.authorized is False
-    assert decision.replay_authorized is False
+    assert decision.effect_execution_authorization is False
     assert decision.reason_code == "rejected_phase_replay_gate_frontier_mismatch"

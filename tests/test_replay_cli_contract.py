@@ -498,7 +498,7 @@ def test_build_uk_replay_payload_shape() -> None:
     assert adjudication["op_id"] == "op-1"
     assert adjudication["owner_phase"] == "affecting_source_extraction"
     assert adjudication["authorization_status"] == "replay_adjudication_replay_bug"
-    assert adjudication["replay_authorized"] is False
+    assert adjudication["effect_execution_authorization"] is False
     assert adjudication["agreement_residual"]["family"] == "replay_bug"
     assert adjudication["agreement_residual"]["agreement_residual_status"] == "residual"
     assert adjudication["agreement_residual"]["owner_phase"] == (
@@ -573,7 +573,7 @@ def test_build_uk_replay_payload_shape() -> None:
     assert lowering_rejection["rule_id"] == "uk_effect_lowering_no_ops_rejected"
     assert lowering_rejection["effect_id"] == "eff-1"
     assert lowering_rejection["authorization_status"] == "lowering_compile_blocked"
-    assert lowering_rejection["replay_authorized"] is False
+    assert lowering_rejection["effect_execution_authorization"] is False
     assert lowering_rejection["required_proofs"] == ["canonical_operation_compilation"]
     assert (
         payload["compile_observations"]["lowering"]
@@ -646,7 +646,7 @@ def test_build_uk_replay_payload_keeps_recorded_manual_frontier_nonblocking() ->
     ]
     assert work_item["frontier_family"] == "uk_manual_frontier_heading_facet_candidate"
     assert work_item["executable"] is False
-    assert work_item["replay_authorized"] is False
+    assert work_item["effect_execution_authorization"] is False
     assert payload["replay_adjudication_bucket_counts"] == {}
     assert payload["replay_adjudication_agreement_residual_family_counts"] == {}
 
@@ -748,7 +748,7 @@ def test_uk_replay_enacted_only_json_threads_effect_count_parse_rejections(
     assert feed_rejection["rule_id"] == "uk_effect_feed_xml_parse_rejected"
     assert feed_rejection["feed_locator"] == "effects.xml"
     assert feed_rejection["authorization_status"] == "effect_feed_parse_compile_blocked"
-    assert feed_rejection["replay_authorized"] is False
+    assert feed_rejection["effect_execution_authorization"] is False
     assert (
         payload["compile_observations"]["effect_feed_parse"]
         == payload["compile_rejections"]["effect_feed_parse"]

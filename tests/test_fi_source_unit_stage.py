@@ -104,7 +104,7 @@ def test_evidence_carries_typed_source_witness_over_body_hash() -> None:
 def test_authority_is_neutral_firewall() -> None:
     stage = build_surface_bundle_staged(_XML, _STATUTE_ID)
     assert stage.authority.is_neutral
-    assert stage.authority.replay_authorized is False
+    assert stage.authority.effect_execution_authorization is False
     assert stage.findings == ()
 
 

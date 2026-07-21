@@ -993,8 +993,8 @@ _UK_RULE_SPECS: Dict[str, str] = {
         "A whole-target repeal qualified by an explicit savings-schedule reference is held at the manual frontier until a claim or future compiler owns the savings scope and affected-target boundary instead of applying an unconditional structural repeal.",
 
     # -- Overlay-authorization audit (D8, Tier B PR4) --------------------------
-    "overlay_default_replay_authorized_false":
-        "The D8 §2.10 deterministic firewall rule id for overlay-tagged IRNode carrying replay_authorized=True without a matching ExecutionAuthorization promotion event.",
+    "overlay_default_effect_execution_authorization_false":
+        "The D8 §2.10 deterministic firewall rule id for overlay-tagged IRNode carrying effect_execution_authorization=True without a matching ExecutionAuthorization promotion event.",
 
     # -- Apply receipt contract (§2.3 / §4 WriteReceipt divergence-naming) -----
     "uk_section_renumber_relabel":

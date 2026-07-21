@@ -1,11 +1,11 @@
-"""``lawvm.core.overlay_default_replay_authorized_false_audit`` — D8 audit.
+"""``lawvm.core.overlay_default_effect_execution_authorization_false_audit`` — D8 audit.
 
-Per :file:`notes_internal/audit_impl_D8.md`: AGENTS.md §2.10 declares that a
-surface/overlay node **defaults to** ``replay_authorized=False``. A node
+Per :file:: AGENTS.md §2.10 declares that a
+surface/overlay node **defaults to** ``effect_execution_authorization=False``. A node
 tagged as originating from the overlay plane may mutate legal state ONLY
 through a typed :class:`~lawvm.core.execution_authorization.ExecutionAuthorization`
 promotion event that carries its ``authorization_rule_id`` + required proofs.
-An overlay-tagged node that claims ``replay_authorized=True`` without such a
+An overlay-tagged node that claims ``effect_execution_authorization=True`` without such a
 promotion breaches the deterministic firewall (AGENTS.md §2.10), and this
 audit surfaces it as a typed ``OVERLAY.UNAUTHORIZED_PROMOTION`` finding.
 
@@ -21,7 +21,7 @@ WHAT THIS DOES **NOT** YET DO (honest scope):
     commit (parallel to D7's wire-then-promote discipline). Until that wire,
     this audit is `dead` (no production consumer) — its module-role baseline
     entry acknowledges it as ``test_only_live`` (covered by ``tests/test_
-    overlay_default_replay_authorized_false.py``). Promotion onto the production
+    overlay_default_effect_execution_authorization_false.py``). Promotion onto the production
     compile lane is the §2.9 fire-drill once the wire lands.
   * The overlay-tag predicate is a CLOSED set:
     :data:`_OVERLAY_TAG_PREDICATES`. A new frontend overlay tag must be added
@@ -41,12 +41,12 @@ from lawvm.core.ir import IRNode, IRStatute
 from lawvm.core.phase_result import Finding, OBLIGATION_ROLE
 
 
-OVERLAY_DEFAULT_REPLAY_AUTHORIZED_FALSE_AUDIT_RULE_ID = (
-    "overlay_default_replay_authorized_false"
+OVERLAY_DEFAULT_EFFECT_EXECUTION_AUTHORIZATION_FALSE_AUDIT_RULE_ID = (
+    "overlay_default_effect_execution_authorization_false"
 )
 OVERLAY_UNAUTHORIZED_PROMOTION_FINDING_CODE = "OVERLAY.UNAUTHORIZED_PROMOTION"
 _OVERLAY_AUDIT_STAGE = "compile-timelines"
-_OVERLAY_AUDIT_OWNER = "overlay_default_replay_authorized_false_audit"
+_OVERLAY_AUDIT_OWNER = "overlay_default_effect_execution_authorization_false_audit"
 
 # Closed set of overlay-tag predicates per audit_impl_D8 §2 / §9. A node is
 # overlay-tagged iff ANY of these attr-keys carries a non-empty value. A new
@@ -69,7 +69,7 @@ _OVERLAY_AUTHORITY_PLANE_OVERLAY_VALUE = "overlay"
 # promotion event. Treatment: if a node is overlay-tagged AND has this key set
 # to truthy AND no matching ExecutionAuthorization promotes it, the audit
 # fires.
-_REPLAY_AUTHORIZED_ATTR = "replay_authorized"
+_EFFECT_EXECUTION_AUTHORIZATION_ATTR = "effect_execution_authorization"
 
 
 def _is_overlay_tagged_node(node: IRNode) -> bool:
@@ -111,14 +111,14 @@ def _is_overlay_tagged_node(node: IRNode) -> bool:
     return False
 
 
-def _node_replay_authorized_attr(node: IRNode) -> bool:
-    """Return the value of the node's ``replay_authorized`` attr, if any.
+def _node_effect_execution_authorization_attr(node: IRNode) -> bool:
+    """Return the value of the node's ``effect_execution_authorization`` attr, if any.
 
     Strictly the node-side claim; the authoritative promotion is the
     :class:`ExecutionAuthorization` event. The audit fires when the
     node-side claim is truthy but no matching promotion exists.
     """
-    value = node.attrs.get(_REPLAY_AUTHORIZED_ATTR)
+    value = node.attrs.get(_EFFECT_EXECUTION_AUTHORIZATION_ATTR)
     if value is None:
         return False
     if isinstance(value, bool):
@@ -170,7 +170,7 @@ def _promotion_event_for_overlay_node(
     """Return the matching promotion event for ``node`` if any, else ``None``.
 
     Keys ``promotions`` by the deterministic overlay subject-id (above). A
-    promotion event authorises replay ONLY when its ``replay_authorized`` is
+    promotion event authorises replay ONLY when its ``effect_execution_authorization`` is
     True AND its ``executable`` is True (per the
     :class:`ExecutionAuthorization` two-flag authority waist).
     """
@@ -178,7 +178,7 @@ def _promotion_event_for_overlay_node(
     promotion = promotions.get(subject_id)
     if promotion is None:
         return None
-    if not (promotion.executable and promotion.replay_authorized):
+    if not (promotion.executable and promotion.effect_execution_authorization):
         return None
     return promotion
 
@@ -221,7 +221,7 @@ def _promotions_by_subject(
     return indexed
 
 
-def iter_overlay_default_replay_authorized_false_violations(
+def iter_overlay_default_effect_execution_authorization_false_violations(
     statute: IRStatute,
     *,
     authorizations: Iterable[ExecutionAuthorization],
@@ -231,17 +231,17 @@ def iter_overlay_default_replay_authorized_false_violations(
     A node breaches the audit iff:
       * it is overlay-tagged (per :data:`_OVERLAY_TAG_PREDICATES` / authority-
         plane override), AND
-      * it claims ``replay_authorized=True`` on its attrs (the node-side
+      * it claims ``effect_execution_authorization=True`` on its attrs (the node-side
         claim), AND
       * NO matching :class:`ExecutionAuthorization` promotion event exists
         in ``authorizations`` whose ``subject_id`` keys the node's overlay
         subject-id AND whose two-flag authority waist
-        (``executable=True``, ``replay_authorized=True``) is satisfied.
+        (``executable=True``, ``effect_execution_authorization=True``) is satisfied.
 
     The audit is conservative and §0-aligned: an overlay-tagged node WITHOUT
-    a node-side ``replay_authorized=True`` claim is COMPLIANT (the default
+    a node-side ``effect_execution_authorization=True`` claim is COMPLIANT (the default
     is False per AGENTS.md §2.10) and yields no finding. An overlay-tagged
-    node that carries ``replay_authorized=True`` plus a matching promotion
+    node that carries ``effect_execution_authorization=True`` plus a matching promotion
     event is COMPLIANT (the promotion ladder paid for the authority). Only
     the authority-without-promotion branch fires.
     """
@@ -250,7 +250,7 @@ def iter_overlay_default_replay_authorized_false_violations(
     for node in _iter_nodes(statute):
         if not _is_overlay_tagged_node(node):
             continue
-        if not _node_replay_authorized_attr(node):
+        if not _node_effect_execution_authorization_attr(node):
             # The default is False; a node that does NOT claim replay authority
             # is the compliant shape. Don't fire.
             continue
@@ -270,7 +270,7 @@ def _build_unauthorized_promotion_finding(
 ) -> Finding:
     kind_token = node.kind.value if hasattr(node.kind, "value") else str(node.kind)
     detail: dict[str, Any] = {
-        "rule_id": OVERLAY_DEFAULT_REPLAY_AUTHORIZED_FALSE_AUDIT_RULE_ID,
+        "rule_id": OVERLAY_DEFAULT_EFFECT_EXECUTION_AUTHORIZATION_FALSE_AUDIT_RULE_ID,
         "owner": _OVERLAY_AUDIT_OWNER,
         "node_label": str(node.label or ""),
         "node_kind": kind_token,
@@ -279,9 +279,9 @@ def _build_unauthorized_promotion_finding(
             str(node.attrs.get("overlay_kind") or "")
             or str(node.attrs.get("lawvm_temporal_overlay") or "")
         ),
-        "claimed_replay_authorized": True,
+        "claimed_effect_execution_authorization": True,
         "reason": (
-            "overlay-tagged IRNode carries replay_authorized=True but has no "
+            "overlay-tagged IRNode carries effect_execution_authorization=True but has no "
             "matching ExecutionAuthorization promotion event with rule_id and "
             "witness (AGENTS.md §2.10 deterministic firewall)"
         ),
@@ -303,7 +303,7 @@ def _format_node_path(node: IRNode) -> str:
     return f"<{kind_token}>"
 
 
-def build_overlay_default_replay_authorized_false_report(
+def build_overlay_default_effect_execution_authorization_false_report(
     statute: IRStatute,
     *,
     authorizations: Iterable[ExecutionAuthorization],
@@ -315,7 +315,7 @@ def build_overlay_default_replay_authorized_false_report(
     it describes what the audit found, it does NOT grant authority.
     """
     findings = tuple(
-        iter_overlay_default_replay_authorized_false_violations(
+        iter_overlay_default_effect_execution_authorization_false_violations(
             statute, authorizations=authorizations
         )
     )
@@ -325,10 +325,10 @@ def build_overlay_default_replay_authorized_false_report(
     unauthorized = len(findings)
     return EvidenceSurfaceReport(
         jurisdiction=jurisdiction,
-        report_kind="overlay_default_replay_authorized_false",
-        schema="lawvm.overlay_default_replay_authorized_false_audit.v0",
+        report_kind="overlay_default_effect_execution_authorization_false",
+        schema="lawvm.overlay_default_effect_execution_authorization_false_audit.v0",
         truth_claim=(
-            "Every overlay-tagged IRNode either carries replay_authorized=False "
+            "Every overlay-tagged IRNode either carries effect_execution_authorization=False "
             "(the §2.10 default) or is promoted to replay only through a typed "
             "ExecutionAuthorization with rule_id and witness."
         ),
@@ -344,12 +344,12 @@ def build_overlay_default_replay_authorized_false_report(
             "overlay_tagged_nodes_total": overlay_tagged_total,
             "unauthorized_promotions": unauthorized,
             "subject_id_scheme": "statute_id|source_unit|overlay_kind|node_kind|node_label",
-            "rule_id": OVERLAY_DEFAULT_REPLAY_AUTHORIZED_FALSE_AUDIT_RULE_ID,
+            "rule_id": OVERLAY_DEFAULT_EFFECT_EXECUTION_AUTHORIZATION_FALSE_AUDIT_RULE_ID,
         },
         rows=tuple(
             {
                 "kind": finding.kind,
-                "rule_id": OVERLAY_DEFAULT_REPLAY_AUTHORIZED_FALSE_AUDIT_RULE_ID,
+                "rule_id": OVERLAY_DEFAULT_EFFECT_EXECUTION_AUTHORIZATION_FALSE_AUDIT_RULE_ID,
                 "blocking": finding.blocking,
                 "node_label": finding.detail.get("node_label"),
                 "node_kind": finding.detail.get("node_kind"),
@@ -369,8 +369,8 @@ def build_overlay_default_replay_authorized_false_report(
 
 
 __all__ = [
-    "OVERLAY_DEFAULT_REPLAY_AUTHORIZED_FALSE_AUDIT_RULE_ID",
+    "OVERLAY_DEFAULT_EFFECT_EXECUTION_AUTHORIZATION_FALSE_AUDIT_RULE_ID",
     "OVERLAY_UNAUTHORIZED_PROMOTION_FINDING_CODE",
-    "build_overlay_default_replay_authorized_false_report",
-    "iter_overlay_default_replay_authorized_false_violations",
+    "build_overlay_default_effect_execution_authorization_false_report",
+    "iter_overlay_default_effect_execution_authorization_false_violations",
 ]

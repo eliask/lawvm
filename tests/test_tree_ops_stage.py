@@ -1,6 +1,6 @@
 """WAIST #3 — the structural-mutation surface returns ``StageResult[IRNode]``.
 
-These pin the conversion the structural waist makes (notes_internal/WAVE2_DESIGN.md
+These pin the conversion the structural waist makes (
 WAIST #3): the core tree ops gain ``*_staged`` wrappers over the existing
 ``*_witnessed`` variants that SURFACE the ``WriteReceipt`` footprint account as
 the canonical ``StageResult[IRNode]`` (Pro §2 stage contract). What is pinned:
@@ -13,7 +13,7 @@ the canonical ``StageResult[IRNode]`` (Pro §2 stage contract). What is pinned:
     (``WriteReceipt.divergence_explained is False``) maps to exactly one blocking
     ``unowned_violation`` residual; an explained / clean write maps to none.
 4.  Authority firewall — the core op surface is non-authoritative (Pro §8): the
-    staged result carries ``NEUTRAL_AUTHORITY`` (``replay_authorized is False``).
+    staged result carries ``NEUTRAL_AUTHORITY`` (``effect_execution_authorization is False``).
 5.  Evidence — a receipt ``source_anchor`` projects into a ``DigestWitness``.
 6.  Consumer fire-drill — the FI apply consumer (``_apply_container_op`` via
     ``_emit_container_insert_receipt``) RUNS the staged read on the live write
@@ -225,7 +225,7 @@ def test_staged_ops_are_non_authoritative() -> None:
         insert_sorted_staged(tree, [], _sec("2", "y")),
     ):
         assert staged.authority.is_neutral
-        assert staged.authority.replay_authorized is False
+        assert staged.authority.effect_execution_authorization is False
 
 
 # ---------------------------------------------------------------------------

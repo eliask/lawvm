@@ -404,7 +404,7 @@ class HeDraftProposal:
     source_manifestation_digest: str
     bill_text_roots: tuple[SourceDocumentNode, ...]
     authority_status: str = "consultation_draft"
-    replay_authorized: bool = False
+    effect_execution_authorization: bool = False
 
 
 def _walk_sd(node: SourceDocumentNode):
@@ -422,7 +422,7 @@ def extract_he_draft_proposal(root: SourceDocumentNode) -> HeDraftProposal:
     text that would become statute amendments.
 
     Returns subtrees suitable for lowering to ProposalPackage / candidate
-    ops (replay_authorized=False).
+    ops (effect_execution_authorization=False).
     """
     candidates: list[SourceDocumentNode] = []
     in_lakiehdotus = False

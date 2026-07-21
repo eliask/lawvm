@@ -332,7 +332,7 @@ def test_transposes_edge_is_not_conformance() -> None:
     assert payload["does_not_imply"] == "verified_conformance"
     assert payload["means"] == "act_declares_it_transposes_directive"
     # surface-only firewall (never replay authority).
-    assert trans[0].surface_only and not trans[0].replay_authorized
+    assert trans[0].surface_only and not trans[0].effect_execution_authorization
 
 
 def test_v2_export_is_deterministic() -> None:

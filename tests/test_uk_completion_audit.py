@@ -110,7 +110,7 @@ def test_completion_audit_blocks_item_safety_gaps(tmp_path) -> None:
     remaining = _write_remaining_report(
         tmp_path,
         summary={
-            "item_safety_gap_counts": {"replay_authorized_item": 1},
+            "item_safety_gap_counts": {"effect_execution_authorization_item": 1},
         },
     )
 
@@ -119,7 +119,7 @@ def test_completion_audit_blocks_item_safety_gaps(tmp_path) -> None:
     assert payload["summary"]["supported"] is False
     assert _gate(payload, "remaining_item_safety_gaps")["status"] == "fail"
     assert payload["summary"]["item_safety_gap_counts"] == {
-        "replay_authorized_item": 1
+        "effect_execution_authorization_item": 1
     }
 
 
@@ -130,7 +130,7 @@ def test_completion_audit_blocks_executable_remaining_items(tmp_path) -> None:
         summary={
             "item_authorization_status_counts": {
                 "non_executable_work_item": 2,
-                "replay_authorized": 1,
+                "effect_execution_authorization": 1,
             },
         },
     )
@@ -139,7 +139,7 @@ def test_completion_audit_blocks_executable_remaining_items(tmp_path) -> None:
 
     assert payload["summary"]["supported"] is False
     assert _gate(payload, "remaining_items_non_executable")["observed"] == {
-        "replay_authorized": 1
+        "effect_execution_authorization": 1
     }
 
 

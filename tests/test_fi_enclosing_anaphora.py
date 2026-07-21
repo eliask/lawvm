@@ -19,7 +19,7 @@ section; a momentti anaphor never reaches a sibling momentti).
       ``ENCLOSING_SCOPE_WHOLE_LAW`` diagnostic (too broad to be one target);
   (e) an anaphor whose enclosing provision has NO deontic core → NO edge, a typed
       ``NO_CORE_IN_ENCLOSING_PROVISION`` diagnostic;
-  (f) firewall: every emitted edge is surface_only / not replay_authorized;
+  (f) firewall: every emitted edge is surface_only / not effect_execution_authorization;
   (g) determinism: building the same statute twice yields identical edges +
       graph_id;
   (h) strict superset: the pre-existing intra-sentence condition/exception edges
@@ -236,7 +236,7 @@ def test_anaphor_with_no_core_in_provision_is_diagnostic() -> None:
     ), "expected a no-core-in-enclosing-provision diagnostic"
 
 
-# ── (f) firewall: every enclosing edge is surface_only / not replay_authorized ─
+# ── (f) firewall: every enclosing edge is surface_only / not effect_execution_authorization ─
 
 
 def test_enclosing_edges_are_surface_only() -> None:
@@ -253,7 +253,7 @@ def test_enclosing_edges_are_surface_only() -> None:
     assert enc
     for e in enc:
         assert e.surface_only is True
-        assert e.replay_authorized is False
+        assert e.effect_execution_authorization is False
         assert e.edge_kind in _NORM_KINDS
 
 

@@ -1,11 +1,11 @@
 """Phase-0 gate for the Legal Surface Graph core skeleton.
 
-Covers the test list from ``notes_internal/pro_on_fi_theory_grammar5.txt``
+Covers the test list
 Phase 0:
   (1) node_id stable under rerun
   (2) payload_hash changes when payload changes
   (3) edge endpoint validation (edge to a non-existent node -> error)
-  (4) no replay_authorized surface nodes (assembler refuses)
+  (4) no effect_execution_authorization surface nodes (assembler refuses)
   (5) deterministic graph_id under permuted lens output
 """
 from __future__ import annotations
@@ -191,10 +191,10 @@ def test_edge_between_existing_nodes_resolves() -> None:
     assert e.dst in g.nodes
 
 
-# ── (4) no replay_authorized surface nodes (assembler refuses) ───────────────
+# ── (4) no effect_execution_authorization surface nodes (assembler refuses) ───────────────
 
 
-def test_assembler_refuses_replay_authorized_node() -> None:
+def test_assembler_refuses_effect_execution_authorization_node() -> None:
     bad_node = SurfaceNode(
         node_id="n1",
         node_kind="reference_expr",
@@ -206,9 +206,9 @@ def test_assembler_refuses_replay_authorized_node() -> None:
         node_status="resolved",
         payload_hash="ph",
         payload={},
-        replay_authorized=True,
+        effect_execution_authorization=True,
     )
-    with pytest.raises(AuthorityFirewallError, match="replay_authorized=True"):
+    with pytest.raises(AuthorityFirewallError, match="effect_execution_authorization=True"):
         _enforce_node_firewall(bad_node)
 
 
@@ -230,7 +230,7 @@ def test_assembler_refuses_non_surface_only_node() -> None:
         _enforce_node_firewall(bad_node)
 
 
-def test_assembler_refuses_replay_authorized_edge() -> None:
+def test_assembler_refuses_effect_execution_authorization_edge() -> None:
     bad_edge = SurfaceEdge(
         edge_id="e1",
         edge_kind="refers_to",
@@ -240,9 +240,9 @@ def test_assembler_refuses_replay_authorized_edge() -> None:
         surface_edge_status="asserted",
         payload_hash="ph",
         payload={},
-        replay_authorized=True,
+        effect_execution_authorization=True,
     )
-    with pytest.raises(AuthorityFirewallError, match="replay_authorized=True"):
+    with pytest.raises(AuthorityFirewallError, match="effect_execution_authorization=True"):
         _enforce_edge_firewall(bad_edge)
 
 
@@ -250,7 +250,7 @@ def test_default_nodes_are_firewall_safe() -> None:
     g = _assemble((_lens_result((_ref_expr_seed(),)),))
     for node in g.nodes.values():
         assert node.surface_only is True
-        assert node.replay_authorized is False
+        assert node.effect_execution_authorization is False
 
 
 # ── (5) deterministic graph_id under permuted lens output ────────────────────

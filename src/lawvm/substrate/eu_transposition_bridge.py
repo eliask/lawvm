@@ -10,27 +10,27 @@ builds, where applicable, up to three ``lawvm.legal_relation_edge.v0`` bodies:
 1. ``source_claimed_transposition`` — the citing act CLAIMS (in its own text) to
    transpose the directive. The claim is source-given, so the edge is
    ``authority_plane=evidence`` + ``verification_level=source_asserted`` +
-   ``replay_authorized=false`` + ``status=resolved`` (the CLAIM itself is
+   ``effect_execution_authorization=false`` + ``status=resolved`` (the CLAIM itself is
    resolved/source-given — NOT the conformance). ``source_ref`` = the citing
    act; ``target_set`` = {directive CELEX} when bound, else the named-but-unbound
    directive surface with an honest non-resolved status.
 
 2. ``timeliness_fact`` — the directive's transposition DEADLINE (curated demo
    seed) vs. the citing act's commencement date. ``authority_plane=evidence`` +
-   ``verification_level=date_computable`` + ``replay_authorized=false``. Status
+   ``verification_level=date_computable`` + ``effect_execution_authorization=false``. Status
    ``resolved`` when both dates are known (the on-time/late verdict is a pure
    date comparison carried in ``effective_scope``); ``open`` when the deadline is
    unknown (an honest residual, NEVER a fabricated date).
 
 3. ``conformance_assessment`` — NEVER a positive edge. A single ``open``-status
    edge with ``authority_plane=overlay`` + ``verification_level=external_assessment``
-   + ``replay_authorized=false`` representing the ABSENCE of any conformance
+   + ``effect_execution_authorization=false`` representing the ABSENCE of any conformance
    assessment ("conformance not assessed"). It asserts no correct/incorrect
    transposition; it records that the doctrine was NOT adjudicated.
 
 All three combinations are matrix-legal (§25.3): evidence+source_asserted,
 evidence+date_computable, overlay+external_assessment, all with
-``replay_authorized=false``. Each body is asserted matrix-legal via
+``effect_execution_authorization=false``. Each body is asserted matrix-legal via
 :func:`edge_authority_violation` before it is returned (a guard, not a hope),
 exactly as the §14 reference bridge does.
 """
@@ -71,7 +71,7 @@ def _assert_legal(body: dict[str, JsonValue], label: str) -> dict[str, JsonValue
         f"eu_transposition_bridge produced a matrix-ILLEGAL {label} edge "
         f"(authority_plane={body['authority_plane']!r}, "
         f"verification_level={body['verification_level']!r}, "
-        f"replay_authorized={body['replay_authorized']!r}): {reason}"
+        f"effect_execution_authorization={body['effect_execution_authorization']!r}): {reason}"
     )
     return body
 
@@ -115,7 +115,7 @@ def claimed_transposition_edge(
         target_set_semantics=semantics,
         authority_plane=AuthorityPlane.EVIDENCE,
         verification_level=VerificationLevel.SOURCE_ASSERTED,
-        replay_authorized=False,
+        effect_execution_authorization=False,
         edge_status=edge_status,
         effective_scope={
             "branch_id": branch_id,
@@ -175,7 +175,7 @@ def timeliness_edge(
         target_set_semantics=TargetSetSemantics.SINGLE,
         authority_plane=AuthorityPlane.EVIDENCE,
         verification_level=VerificationLevel.DATE_COMPUTABLE,
-        replay_authorized=False,
+        effect_execution_authorization=False,
         edge_status=status,
         effective_scope=scope,
         corpus_version=corpus_version,
@@ -194,7 +194,7 @@ def conformance_not_assessed_edge(
     ABSENCE of a semantic judgment: ``status=open`` (no assessment exists),
     ``authority_plane=overlay`` + ``verification_level=external_assessment`` (a
     conformance assessment, if it ever existed, would be an external semantic
-    judgment — firewalled OFF the legal_state plane), ``replay_authorized=false``.
+    judgment — firewalled OFF the legal_state plane), ``effect_execution_authorization=false``.
     A consumer therefore cannot mistake the evidentiary edges for a doctrinal
     conclusion: conformance was explicitly NOT adjudicated.
     """
@@ -206,7 +206,7 @@ def conformance_not_assessed_edge(
         target_set_semantics=TargetSetSemantics.SINGLE,
         authority_plane=AuthorityPlane.OVERLAY,
         verification_level=VerificationLevel.EXTERNAL_ASSESSMENT,
-        replay_authorized=False,
+        effect_execution_authorization=False,
         edge_status=EdgeStatus.OPEN,
         effective_scope={
             "branch_id": branch_id,

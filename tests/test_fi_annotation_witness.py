@@ -434,8 +434,8 @@ def test_witness_nodes_and_compare_edges_hold_firewall() -> None:
     assert len(witnesses) == 3
     for n in witnesses:
         assert n.surface_only is True
-        assert n.replay_authorized is False
+        assert n.effect_execution_authorization is False
     for e in graph.edges:
         if e.edge_kind == "grammar_annotation_compared":
             assert e.surface_only is True
-            assert e.replay_authorized is False
+            assert e.effect_execution_authorization is False

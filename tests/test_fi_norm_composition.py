@@ -18,7 +18,7 @@ The edge is sourced from the construction's ``attached_core_index`` /
       pick;
   (d) a CANDIDATE qualifier (no deontic core in the sentence) emits NO asserted
       edge — recorded as a typed unattached diagnostic instead;
-  (e) firewall: every emitted edge is surface_only / not replay_authorized;
+  (e) firewall: every emitted edge is surface_only / not effect_execution_authorization;
   (f) determinism: building the same statute twice yields identical NORM edges +
       graph_id;
   (g) precision over proximity: the construction NORM edge count is <= the
@@ -206,7 +206,7 @@ def test_norm_edges_obey_the_firewall() -> None:
     assert edges, "expected NORM edges to exercise the firewall assertion"
     for edge in edges:
         assert edge.surface_only is True
-        assert edge.replay_authorized is False
+        assert edge.effect_execution_authorization is False
         assert edge.surface_edge_status in ("asserted", "ambiguous")
 
 
@@ -419,7 +419,7 @@ def test_cross_sentence_edges_obey_the_firewall() -> None:
     assert edges, "expected cross-sentence edges to exercise the firewall"
     for edge in edges:
         assert edge.surface_only is True
-        assert edge.replay_authorized is False
+        assert edge.effect_execution_authorization is False
         assert edge.surface_edge_status in ("asserted", "ambiguous")
 
 
@@ -635,7 +635,7 @@ def test_forest_structural_edges_obey_firewall_and_are_deterministic() -> None:
     assert fe, "expected forest-structural edges"
     for edge in fe:
         assert edge.surface_only is True
-        assert edge.replay_authorized is False
+        assert edge.effect_execution_authorization is False
         assert edge.surface_edge_status in ("asserted", "ambiguous")
     assert first.graph_id == second.graph_id
 

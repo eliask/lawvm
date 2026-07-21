@@ -8,7 +8,7 @@ classification. Both are computed from the merged catalog keys the adapter alrea
 so they can never drift out of coverage with the believed_spec catalog: every catalogued
 id gets a role and a falsifier by construction.
 
-S/P classification for UK (see ``notes_internal/FABLE_SPEC_RECONSTRUCTION.md`` §3.5):
+S/P classification for UK:
 
 * **P (compiler-survival policy)** — ids whose behaviour is about THIS compiler surviving
   its own coverage gaps or reconciling with the oracle, not about UK legislative
@@ -22,7 +22,7 @@ S/P classification for UK (see ``notes_internal/FABLE_SPEC_RECONSTRUCTION.md`` �
       ``*_rebound`` (oracle-alignment, editorial elision, and target-repair policies);
     - ``*_claim_validated|rejected*|withheld*`` and ``*_finding`` (the manual-claim
       gate machinery — a compiler mechanism for admitting human claims);
-    - ``overlay_default_replay_authorized_false`` (a firewall audit rule).
+    - ``overlay_default_effect_execution_authorization_false`` (a firewall audit rule).
 * **S (law-hypothesis)** — everything else: the ``uk_effect_*`` amendment-instruction
   grammar (substitution/insertion/omission/repeal-table/table/definition families),
   temporal semantics (``uk_effect_temporal_*``, ``uk_commencement_*``,
@@ -41,7 +41,7 @@ _UK_P_PREFIXES = (
     "uk_manual_compile_frontier_",
     "uk_replay_",
     "uk_oracle_",
-    "overlay_default_replay_authorized_false",
+    "overlay_default_effect_execution_authorization_false",
 )
 _UK_P_SUFFIXES = (
     "_unresolved",

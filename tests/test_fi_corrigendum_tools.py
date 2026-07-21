@@ -297,7 +297,7 @@ def test_build_manual_template_bundle_exports_frontier_surface(monkeypatch, tmp_
     frontier = bundle["frontier_work_items"][0]
     assert frontier["frontier_family"] == "fi_corrigendum_manual_override"
     assert frontier["executable"] is False
-    assert frontier["replay_authorized"] is False
+    assert frontier["effect_execution_authorization"] is False
     report = bundle["evidence_surface_report"]
     assert report["report_kind"] == "finland_corrigendum_manual_template"
     assert report["replay_claims"] is False
@@ -806,7 +806,7 @@ def test_build_overview_bundle_counts_statuses(monkeypatch, tmp_path: Path) -> N
         "source_completeness_status",
     }
     source_status = next(row for row in report["rows"] if row["surface"] == "source_completeness_status")
-    assert source_status["replay_authorized"] is False
+    assert source_status["effect_execution_authorization"] is False
 
 
 def test_build_source_manifest_records_groups_items_per_pdf(monkeypatch, tmp_path: Path) -> None:

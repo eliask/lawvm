@@ -7,7 +7,7 @@ asserts:
   * each node's source span slices back to the surface in raw_text,
   * statuses are in the closed NODE_STATUSES vocabulary,
   * the actor/modal recognizer's residual became a ``surface_residual`` node,
-  * the authority firewall holds (every node surface_only / not replay_authorized),
+  * the authority firewall holds (every node surface_only / not effect_execution_authorization),
   * no cross-lens edges were emitted (Phase 6 = nodes only).
 """
 from __future__ import annotations
@@ -138,7 +138,7 @@ def test_firewall_holds_no_edges() -> None:
     _bundle, graph = _build_graph()
     for node in graph.nodes.values():
         assert node.surface_only is True
-        assert node.replay_authorized is False
+        assert node.effect_execution_authorization is False
     # Phase 6 = nodes only: neither lens emits any edge.
     assert graph.edges == ()
 

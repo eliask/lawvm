@@ -322,7 +322,7 @@ def test_self_authorization_impossible():
     # The claim_id itself does not encode review status
     # (it's not even a field of ManualCompilationClaim)
     assert not hasattr(claim, "review_status")
-    assert not hasattr(claim, "replay_authorized")
+    assert not hasattr(claim, "effect_execution_authorization")
     assert not hasattr(claim, "admissibility_profile")
 
 

@@ -75,7 +75,7 @@ def test_retained_repeal_oracle_branch_is_high_confidence(tmp_path) -> None:
                     "deterministic_frontend_supported": 1
                 },
                 "manual_frontier_authorization_status_counts": {
-                    "replay_authorized": 1
+                    "effect_execution_authorization": 1
                 },
                 "manual_frontier_rule_counts": {
                     "uk_manual_frontier_deterministic_supported": 1
@@ -114,7 +114,7 @@ def test_retained_repeal_oracle_branch_is_high_confidence(tmp_path) -> None:
     assert rows[0].execution_witness.n_effects == 1
     assert rows[0].execution_witness.n_ops == 1
     assert rows[0].execution_witness.manual_frontier_authorization_status_counts == {
-        "replay_authorized": 1
+        "effect_execution_authorization": 1
     }
     assert rows[0].execution_witness.mutation_boundary_proof_rule_counts == {
         "mutation_boundary_path_set_proved": 1

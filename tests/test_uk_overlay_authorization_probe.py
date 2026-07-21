@@ -1,9 +1,9 @@
 """§2.9 production-lane guard-liveness for the UK overlay-authorization probe (D8).
 
-The audit (``lawvm.core.overlay_default_replay_authorized_false_audit.
-iter_overlay_default_replay_authorized_false_violations`` — registry row
+The audit (``lawvm.core.overlay_default_effect_execution_authorization_false_audit.
+iter_overlay_default_effect_execution_authorization_false_violations`` — registry row
 D8 / ``OVERLAY.UNAUTHORIZED_PROMOTION``, AGENTS.md §2.10 firewall: a
-surface/overlay node defaults to ``replay_authorized=False`` and may mutate
+surface/overlay node defaults to ``effect_execution_authorization=False`` and may mutate
 legal state only through a typed ExecutionAuthorization promotion event)
 is wired into core's compile_timelines at commit ``a6c067c8``, but the UK
 ``apply_ops`` fold does NOT call compile_timelines — so the audit was dead
@@ -42,7 +42,7 @@ _PROBE_ENV_FLAG = "LAWVM_UK_OVERLAY_AUTHORIZATION_PROBE"
 
 
 def _overlay_section(label: str = "1") -> IRNode:
-    """An overlay-tagged SECTION that ALSO carries ``replay_authorized=True``
+    """An overlay-tagged SECTION that ALSO carries ``effect_execution_authorization=True``
     on its attrs — the §2.10 audit fires ONLY for the authority-without-
     promotion branch (overlay-tagged alone is compliant by default per
     AGENTS.md §2.10 / the audit's docstring). Setting both attrs yields the
@@ -52,7 +52,7 @@ def _overlay_section(label: str = "1") -> IRNode:
         label=label,
         attrs={
             "overlay_kind": "substrate",
-            "replay_authorized": True,
+            "effect_execution_authorization": True,
         },
         children=(),
     )

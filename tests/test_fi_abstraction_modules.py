@@ -305,7 +305,7 @@ def test_pathology_failed_op_projector_emits_authorization_rows() -> None:
     rows = source_pathology_proof_surface_rows((pathology,), statute_id="1991/3")
     assert len(rows["source_pathology_execution_authorizations"]) == 1
     auth = source_pathology_execution_authorization(pathology)
-    assert auth.replay_authorized is False
+    assert auth.effect_execution_authorization is False
 
 
 def test_merge_event_carries_findings_not_logger_only() -> None:

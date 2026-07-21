@@ -228,7 +228,7 @@ def _source_pathology_report_row(projection: SourcePathologyProjection) -> dict[
         "row_id": data["pathology_id"],
         "subject_id": data["source_artifact_id"],
         "row_status": "blocking" if data["blocks_execution"] else "reported",
-        "replay_authorized": False,
+        "effect_execution_authorization": False,
         **data,
     }
 

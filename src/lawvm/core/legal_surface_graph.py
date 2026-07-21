@@ -6,15 +6,15 @@ term uses, temporal expressions, actor/modal frames, the entity handles they
 point at, and the residuals/lints derived from them. Parquet rows and viewer
 projections are *projections* of this graph — never parallel sources of truth.
 
-Authoritative design: ``notes_internal/pro_on_fi_theory_grammar5.txt``
+Authoritative design:
 (ChatGPT Pro ruling), §D1 (graph shape), §D7 (authority firewall), §D8
 (v0 type sketch).
 
 THE AUTHORITY FIREWALL (§D7) is structural, not prose:
 
     Every SurfaceNode/SurfaceEdge defaults ``surface_only=True`` and
-    ``replay_authorized=False``. No surface node or edge may ever carry
-    ``replay_authorized=True``; the assembler refuses to build one. A surface
+    ``effect_execution_authorization=False``. No surface node or edge may ever carry
+    ``effect_execution_authorization=True``; the assembler refuses to build one. A surface
     fact that becomes executable must LEAVE this graph and pass through a named
     authorization/proof object. The graph is never accepted by replay APIs.
 
@@ -400,8 +400,8 @@ class SurfaceDiagnostic:
 class SurfaceNode:
     """One surface-analysis node. Defaults to the firewall-safe configuration.
 
-    INVARIANT (§D7): ``replay_authorized`` MUST remain False. The assembler
-    refuses to build any node with ``replay_authorized=True``.
+    INVARIANT (§D7): ``effect_execution_authorization`` MUST remain False. The assembler
+    refuses to build any node with ``effect_execution_authorization=True``.
     """
 
     node_id: str
@@ -415,14 +415,14 @@ class SurfaceNode:
     payload_hash: str
     payload: Mapping[str, object]
     surface_only: bool = True
-    replay_authorized: bool = False
+    effect_execution_authorization: bool = False
 
 
 @dataclass(frozen=True, slots=True)
 class SurfaceEdge:
     """One surface-analysis edge between two graph nodes.
 
-    INVARIANT (§D7): ``replay_authorized`` MUST remain False.
+    INVARIANT (§D7): ``effect_execution_authorization`` MUST remain False.
     """
 
     edge_id: str
@@ -434,7 +434,7 @@ class SurfaceEdge:
     payload_hash: str
     payload: Mapping[str, object]
     surface_only: bool = True
-    replay_authorized: bool = False
+    effect_execution_authorization: bool = False
 
 
 @dataclass(frozen=True, slots=True)

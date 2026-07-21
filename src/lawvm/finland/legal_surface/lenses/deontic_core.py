@@ -33,7 +33,7 @@ SAFETY BOUNDARY: SURFACE FACTS ONLY. A node records the deontic SURFACE shape
 (``kind`` = obligation/permission/prohibition/power, ``polarity``, ``voice``,
 addressee/object spans), never a legal conclusion (no "duty"/"power" as law). The
 node defaults to the firewall-safe configuration (``surface_only=True`` /
-``replay_authorized=False``); it authorises NO replay.
+``effect_execution_authorization=False``); it authorises NO replay.
 
 Coordinate space: the parse runs PER SENTENCE in sentence-local coordinates; this
 lens re-derives the sentences via the SHARED clause-segmentation authority

@@ -75,10 +75,10 @@ def _build(sid: str):
 
 def _firewall_holds(graph) -> bool:
     for node in graph.nodes.values():
-        if not node.surface_only or node.replay_authorized:
+        if not node.surface_only or node.effect_execution_authorization:
             return False
     for edge in graph.edges:
-        if not edge.surface_only or edge.replay_authorized:
+        if not edge.surface_only or edge.effect_execution_authorization:
             return False
     return True
 

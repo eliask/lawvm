@@ -117,7 +117,7 @@ def test_minted_proof_names_the_amending_act() -> None:
     assert proof is not None
     assert isinstance(proof, ExecutionAuthorization)
     assert proof.authorization_rule_id == "eu_amending_act:32016R0466"
-    assert proof.replay_authorized is True
+    assert proof.effect_execution_authorization is True
     assert proof.detail["amending_act"] == "32016R0466"
     assert proof.detail["witness_rule_id"] == "EU_FMX4.WHOLE_SECTION_REPLACE"
 
@@ -144,8 +144,8 @@ def test_resolver_prefers_a_carried_proof() -> None:
     """A proof already minted onto the carrier wins over re-minting from source."""
     carried = ExecutionAuthorization(
         executable=True,
-        replay_authorized=True,
-        authorization_status="replay_authorized",
+        effect_execution_authorization=True,
+        authorization_status="effect_execution_authorization",
         authorization_rule_id="carried:rule",
         owner_phase="apply",
         strict_disposition="record",

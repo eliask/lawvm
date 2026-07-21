@@ -354,7 +354,7 @@ def test_manual_claim_authorization_report_is_not_replay_authority(tmp_path):
     assert data["rows"][0]["surface"] == "execution_authorization"
     assert data["rows"][0]["subject_id"] == assertion_id
     assert data["rows"][0]["row_status"] == "evidence_policy_satisfied_non_executable"
-    assert data["rows"][0]["replay_authorized"] is False
+    assert data["rows"][0]["effect_execution_authorization"] is False
     assert data["rows"][0]["required_proofs"] == ["phase_local_replay_authorization"]
     assert (
         "manual_claim_authorization_as_replay_authority"
@@ -409,7 +409,7 @@ def test_manual_claim_frontier_closure_report_matches_authorized_claim_without_r
             "safe_default": "do_not_use_reference_claim_as_replay_authority",
             "forbidden_shortcuts": ["manual_claim_as_replay_authorization"],
             "executable": False,
-            "replay_authorized": False,
+            "effect_execution_authorization": False,
             "authorization_status": "blocked_manual_claim_required",
         },
         assertion={
@@ -431,11 +431,11 @@ def test_manual_claim_frontier_closure_report_matches_authorized_claim_without_r
         "evidence_policy_satisfied_phase_gate_required": 1
     }
     assert data["summary"]["phase_gate_required_count"] == 1
-    assert data["summary"]["replay_authorized_count"] == 0
+    assert data["summary"]["effect_execution_authorization_count"] == 0
     assert data["rows"][0]["frontier_ref"] == "fi-frontier-inline-ref"
     assert data["rows"][0]["assertion_id"] == assertion_id
     assert data["rows"][0]["policy_authorized"] is True
-    assert data["rows"][0]["replay_authorized"] is False
+    assert data["rows"][0]["effect_execution_authorization"] is False
     assert proof_surface["rows"][0]["row_kind"] == "frontier_work_item_claim_closure"
     assert proof_surface["rows"][0]["proof_status"] == "evidence_policy_satisfied_phase_gate_required"
     assert proof_surface["rows"][0]["assertion_refs"] == [assertion_id]
@@ -503,7 +503,7 @@ def test_manual_claim_frontier_closure_report_forwards_phase_replay_gate(
             "safe_default": "do_not_use_reference_claim_as_replay_authority",
             "forbidden_shortcuts": ["manual_claim_as_replay_authorization"],
             "executable": False,
-            "replay_authorized": False,
+            "effect_execution_authorization": False,
             "authorization_status": "blocked_manual_claim_required",
         },
         assertion={
@@ -522,11 +522,11 @@ def test_manual_claim_frontier_closure_report_forwards_phase_replay_gate(
         "phase_replay_gate_authorized": 1
     }
     assert data["summary"]["phase_gate_authorized_count"] == 1
-    assert data["summary"]["replay_authorized_count"] == 1
+    assert data["summary"]["effect_execution_authorization_count"] == 1
     assert data["replay_claims"] is True
     assert data["rows"][0]["closure_status"] == "phase_replay_gate_authorized"
     assert data["rows"][0]["detail"]["phase_replay_gate_evaluation"] == {
-        "replay_authorized": True,
+        "effect_execution_authorization": True,
         "reason_code": "phase_replay_gate_authorized",
         "missing_proofs": [],
         "blocked_proofs": [],
@@ -629,7 +629,7 @@ def test_manual_claim_frontier_closure_report_accepts_typed_provenance_assertion
             "safe_default": "do_not_use_reference_claim_as_replay_authority",
             "forbidden_shortcuts": ["manual_claim_as_replay_authorization"],
             "executable": False,
-            "replay_authorized": False,
+            "effect_execution_authorization": False,
             "authorization_status": "blocked_manual_claim_required",
         },
         assertion=typed_assertion_read,
@@ -710,7 +710,7 @@ def test_manual_claim_frontier_closure_report_rejects_bare_string_assertion(
                 "safe_default": "do_not_use_reference_claim_as_replay_authority",
                 "forbidden_shortcuts": ["manual_claim_as_replay_authorization"],
                 "executable": False,
-                "replay_authorized": False,
+                "effect_execution_authorization": False,
                 "authorization_status": "blocked_manual_claim_required",
             },
             assertion="bare_string_assertion",  # ty: ignore[invalid-argument-type]

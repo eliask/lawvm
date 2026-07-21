@@ -6,7 +6,7 @@ carrying:
   * ``evidence`` — the content-addressed ``SourceWitness`` (sha256 over the
     ACTUAL bytes, never derived from ``sid``) — the un-severed witness;
   * ``authority`` — a ``SourceBundleAdmission`` from the conservative Farchive
-    policy, firewalled (``replay_authorized`` stays False).
+    policy, firewalled (``effect_execution_authorization`` stays False).
 
 The fire-drill proves the witness DIGEST reaches the certificate
 ``source_bundle_root`` (derived from the READ, not reconstructed from ``sid``),
@@ -76,7 +76,7 @@ def test_authority_is_firewalled_and_admission_carried(corpus: CorpusStore) -> N
     staged = corpus.read_source_staged(sid)
     assert staged is not None
     # Firewall: source footing is never replay authority.
-    assert staged.authority.replay_authorized is False
+    assert staged.authority.effect_execution_authorization is False
     admission = staged.authority.source_admission
     assert admission is not None
     assert admission.admitted is True

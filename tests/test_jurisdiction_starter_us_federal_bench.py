@@ -144,7 +144,7 @@ def test_evaluate_window_produces_the_witness_anchored_row() -> None:
     assert result.missing_source == 1
     # The dry-run gate stays closed throughout.
     assert result.report is not None
-    assert result.report.replay_authorized is False
+    assert result.report.effect_execution_authorization is False
 
 
 def test_empty_witness_delta_is_a_typed_skip_not_a_zero_evaluation() -> None:
@@ -188,13 +188,13 @@ def test_report_shape_is_stable_and_never_authorizes_replay() -> None:
     payload = report.to_jsonable()
     assert payload["jurisdiction"] == "us_federal"
     assert payload["report_kind"] == "dry_run_bench"
-    assert payload["replay_authorized"] is False
+    assert payload["effect_execution_authorization"] is False
     # Stable top-level keys for downstream consumers.
     assert set(payload) >= {
         "jurisdiction",
         "report_kind",
         "truth_claim",
-        "replay_authorized",
+        "effect_execution_authorization",
         "corpus",
         "aggregate",
         "windows",
@@ -514,7 +514,7 @@ def test_real_corpus_runs_and_produces_a_witness_anchored_aggregate() -> None:
         "deferred_op",
     } <= set(breakdown)
     # The gate stays shut: the report kind never authorizes replay.
-    assert report.to_jsonable()["replay_authorized"] is False
+    assert report.to_jsonable()["effect_execution_authorization"] is False
     # The parallel runner strips the heavy per-window report at the process
     # boundary (report=None) to bound memory; the serial path keeps it. When the
     # per-window report is present, assert the gate is shut on each one too — the
@@ -523,7 +523,7 @@ def test_real_corpus_runs_and_produces_a_witness_anchored_aggregate() -> None:
     # invariant the serial per-window check verifies here.
     for result in report.evaluated():
         if result.report is not None:
-            assert result.report.replay_authorized is False
+            assert result.report.effect_execution_authorization is False
 
 
 @pytest.mark.skipif(

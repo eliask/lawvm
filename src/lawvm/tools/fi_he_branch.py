@@ -162,7 +162,7 @@ def run_he_branch(
 def _render_text(result: HeBranchResult) -> str:
     pkg = result.package
     out: List[str] = []
-    out.append(f"HE {result.proposal_id}  (replay_authorized={pkg.replay_authorized})")
+    out.append(f"HE {result.proposal_id}  (effect_execution_authorization={pkg.effect_execution_authorization})")
     out.append(f"  branches: {len(pkg.branches)}   candidate ops: {sum(len(b.candidate_ops) for b in pkg.branches)}")
     for br in pkg.branches:
         out.append(f"  branch {br.branch_id}  ({br.condition})")
@@ -204,7 +204,7 @@ def main(args: argparse.Namespace) -> None:
         pkg = result.package
         payload = {
             "proposal_id": result.proposal_id,
-            "replay_authorized": pkg.replay_authorized,
+            "effect_execution_authorization": pkg.effect_execution_authorization,
             "branches": [
                 {
                     "branch_id": br.branch_id,

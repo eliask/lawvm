@@ -92,7 +92,7 @@ def test_adapter_maps_blocked_row_to_frontier_work_item_with_witnesses_options_a
     assert isinstance(item, FrontierWorkItem)
     # Contract: non-executable, never replay-authorized.
     assert item.executable is False
-    assert item.replay_authorized is False
+    assert item.effect_execution_authorization is False
     assert validate_frontier_work_item(item.to_dict()) == ()
 
     assert item.work_item_id == "nz-frontier-act_public_2020_1-nz-instruction-workqueue-1"
@@ -211,7 +211,7 @@ def test_review_row_from_real_surfaces_projects_a_frontier_item() -> None:
     assert len(items) == len(review_rows)
     for item in items:
         assert item.executable is False
-        assert item.replay_authorized is False
+        assert item.effect_execution_authorization is False
         assert validate_frontier_work_item(item.to_dict()) == ()
         assert item.detail["next_action"]
 

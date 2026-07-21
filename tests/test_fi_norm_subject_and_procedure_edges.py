@@ -97,7 +97,7 @@ def test_norm_has_subject_firewall() -> None:
     assert edges
     for edge in edges:
         assert edge.surface_only is True
-        assert edge.replay_authorized is False
+        assert edge.effect_execution_authorization is False
 
 
 def test_underspecified_addressee_is_a_diagnostic_not_an_edge() -> None:
@@ -142,7 +142,7 @@ def test_governed_by_procedure_joins_core_to_co_sentence_procedure() -> None:
         assert edge.payload.get("source") == "deontic_procedure_sentence_local"
         assert edge.surface_edge_status in ("candidate", "ambiguous")
         assert edge.surface_only is True
-        assert edge.replay_authorized is False
+        assert edge.effect_execution_authorization is False
 
 
 def test_governed_by_procedure_is_sentence_local() -> None:
@@ -218,7 +218,7 @@ def test_delegates_to_resolves_by_containment() -> None:
         cs = edge.payload["core_span"]
         fs = edge.payload["frame_span"]
         assert fs[0] <= cs[0] and cs[1] <= fs[1]
-        assert edge.surface_only is True and edge.replay_authorized is False
+        assert edge.surface_only is True and edge.effect_execution_authorization is False
 
 
 # ── determinism + invariants ─────────────────────────────────────────────────

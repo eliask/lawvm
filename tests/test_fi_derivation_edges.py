@@ -169,7 +169,7 @@ def test_textual_is_legal_state_and_byte_reproducible() -> None:
     (edge,) = edges.textual
     assert edge["relation_kind"] == RelationKind.VERIFIED_TEXTUAL_DERIVATION.value
     assert edge["authority_plane"] == AuthorityPlane.LEGAL_STATE.value
-    assert edge["replay_authorized"] is True
+    assert edge["effect_execution_authorization"] is True
     scope = _scope(edge)
     assert scope["derivation_kind"] == DerivationKind.TEXTUAL.value
     assert scope["replay_reproduces_target"] is True
@@ -191,7 +191,7 @@ def test_citation_is_surface_plane_never_legal_state() -> None:
     (edge,) = edges.citation
     assert edge["relation_kind"] == RelationKind.CITATION.value
     assert edge["authority_plane"] == AuthorityPlane.SURFACE.value
-    assert edge["replay_authorized"] is False
+    assert edge["effect_execution_authorization"] is False
     scope = _scope(edge)
     # A pointer says NOTHING about shared wording or lineage.
     dni = _str_list(scope["does_not_imply"])

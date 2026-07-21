@@ -124,7 +124,7 @@ def test_consistent_apply_is_evidence_never_authority() -> None:
     assert consistency.write_observed is True
     # Consistency evidence NEVER authorizes a mutation (authority containment S0).
     assert consistency.authorizes_mutation is False
-    assert "replay_authorized" not in consistency.to_row()
+    assert "effect_execution_authorization" not in consistency.to_row()
 
 
 def test_inconsistent_apply_records_the_failing_conjunct() -> None:
@@ -316,8 +316,8 @@ def test_verify_consumer_rejects_extra_capability_fields() -> None:
     for extra in (
         {"grants_execution_permit": True},
         {"permit_status": "valid"},
-        {"authority": {"replay_authorized": True}},
-        {"replay_authorized": True},
+        {"authority": {"effect_execution_authorization": True}},
+        {"effect_execution_authorization": True},
     ):
         with pytest.raises(BundleSelfCheckError, match="declared non-authority key set"):
             _verify_apply_outcome_consistency_clean([{**good_row, **extra}])

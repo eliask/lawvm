@@ -16,7 +16,7 @@ just removes a comment.
 
 Source Document IR (SDOC) is the architectural claim — attachments are one
 node family inside it, not a separate system. The invariants below are
-copied from ``notes_internal/REMAINING_WORK.md`` (the doc3 §invariants list)
+copied (the doc3 §invariants list)
 so they are *the contract the codebase is asked to obey*, not aspirational
 decoration. Each test names the SDOC-id it pins.
 
@@ -289,10 +289,10 @@ def test_sdoc_11_load_attachment_ir_does_not_reextract_when_canonical_exists() -
 
 def test_sdoc_12_overlay_node_defaults_to_unauthorized() -> None:
     """A node that represents an overlay/enrichment (LLM proposal, vision
-    output, human input) must NOT carry ``replay_authorized=True`` by default.
+    output, human input) must NOT carry ``effect_execution_authorization=True`` by default.
 
     Promotion is an EXPLICIT typed step (AGENTS.md §2.10 plane boundary).
-    The IRNode attrs are a FrozenDict — the absence of an ``replay_authorized``
+    The IRNode attrs are a FrozenDict — the absence of an ``effect_execution_authorization``
     attr means the node is treated as observation-only.
     """
     proposal = IRNode(
@@ -301,8 +301,8 @@ def test_sdoc_12_overlay_node_defaults_to_unauthorized() -> None:
         attrs={"provenance": "llm_proposal", "verification_status": "unverified"},
     )
     # Default: not authorized — explicit absence of the auth flag.
-    assert not proposal.attrs.get("replay_authorized", False), (
-        "overlay/enrichment node must default to replay_authorized=False; "
+    assert not proposal.attrs.get("effect_execution_authorization", False), (
+        "overlay/enrichment node must default to effect_execution_authorization=False; "
         "promotion requires an explicit ExecutionAuthorization carrier "
         "(AGENTS.md §2.10) not an attrs-flag set to True"
     )
@@ -319,7 +319,7 @@ def test_sdoc_12_overlay_node_with_verification_status_still_requires_explicit_p
     # The verification status has changed; replay authority has NOT.
     # A consumer MUST consult an explicit ExecutionAuthorization carrier
     # (§2.10) — not the attrs dict — to authorize mutation.
-    assert "replay_authorized" not in verified_proposal.attrs
+    assert "effect_execution_authorization" not in verified_proposal.attrs
 
 
 # ---------------------------------------------------------------------------

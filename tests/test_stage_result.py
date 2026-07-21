@@ -1,9 +1,9 @@
 """Tests for the canonical core stage-result types (Wave 0 FOUNDATION).
 
 Covers: construction, empty/identity defaults (total-accounting), the authority
-firewall default (``replay_authorized=False``), the coverage partition account,
+firewall default (``effect_execution_authorization=False``), the coverage partition account,
 and the PartitionResult-vs-FilterResult relationship. See
-``notes_internal/STAGERESULT_ENDGAME.md``.
+.
 """
 
 from __future__ import annotations
@@ -60,22 +60,22 @@ def test_empty_coverage_is_total_and_clean() -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_neutral_authority_is_not_replay_authorized() -> None:
+def test_neutral_authority_is_not_effect_execution_authorization() -> None:
     assert NEUTRAL_AUTHORITY.is_neutral is True
-    assert NEUTRAL_AUTHORITY.replay_authorized is False
-    assert AuthoritySurface().replay_authorized is False
+    assert NEUTRAL_AUTHORITY.effect_execution_authorization is False
+    assert AuthoritySurface().effect_execution_authorization is False
 
 
-def test_stage_result_default_authority_is_not_replay_authorized() -> None:
+def test_stage_result_default_authority_is_not_effect_execution_authorization() -> None:
     # The firewall in the DEFAULTS: a stage that attaches no authority is
     # non-authoritative without the author having to set anything.
-    assert StageResult(value=object()).authority.replay_authorized is False
+    assert StageResult(value=object()).authority.effect_execution_authorization is False
 
 
 def test_authority_surface_replay_authority_requires_explicit_grant() -> None:
     granting = ExecutionAuthorization(
         executable=True,
-        replay_authorized=True,
+        effect_execution_authorization=True,
         authorization_status="granted",
         authorization_rule_id="rule.x",
         owner_phase="apply",
@@ -84,12 +84,12 @@ def test_authority_surface_replay_authority_requires_explicit_grant() -> None:
         safe_default="record",
     )
     surface = AuthoritySurface(authorization=granting)
-    assert surface.replay_authorized is True
+    assert surface.effect_execution_authorization is True
     assert surface.is_neutral is False
 
     non_granting = ExecutionAuthorization(
         executable=False,
-        replay_authorized=False,
+        effect_execution_authorization=False,
         authorization_status="blocked",
         authorization_rule_id="rule.y",
         owner_phase="apply",
@@ -97,7 +97,7 @@ def test_authority_surface_replay_authority_requires_explicit_grant() -> None:
         required_proofs=("proof.a",),
         safe_default="block",
     )
-    assert AuthoritySurface(authorization=non_granting).replay_authorized is False
+    assert AuthoritySurface(authorization=non_granting).effect_execution_authorization is False
 
 
 def test_authority_surface_rejects_wrong_types() -> None:

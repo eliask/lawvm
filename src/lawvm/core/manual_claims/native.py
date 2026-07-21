@@ -300,7 +300,7 @@ def manual_claim_authorization_projection(
     strict_disposition: str = "",
     quirks_disposition: QuirksDisposition = QuirksDisposition.RECORD,
     validator_status: str = "",
-    replay_authorized_when_policy_satisfied: bool = False,
+    effect_execution_authorization_when_policy_satisfied: bool = False,
 ) -> ExecutionAuthorization:
     """Project graph-native manual-claim authorization into the shared shape.
 
@@ -318,7 +318,7 @@ def manual_claim_authorization_projection(
         strict_disposition=strict_disposition,
         quirks_disposition=quirks_disposition,
         validator_status=validator_status,
-        replay_authorized_when_policy_satisfied=replay_authorized_when_policy_satisfied,
+        effect_execution_authorization_when_policy_satisfied=effect_execution_authorization_when_policy_satisfied,
         forbidden_shortcuts=_MANUAL_CLAIM_AUTHORIZATION_FORBIDDEN_SHORTCUTS,
         detail={
             "manual_claim_authorization": {
@@ -337,7 +337,7 @@ def manual_claim_authorization_evidence_report(
     report_kind: str = "manual_claim_authorization",
     executable: bool = False,
     owner_phase: str = "manual_claim_graph_authorization",
-    replay_authorized_when_policy_satisfied: bool = False,
+    effect_execution_authorization_when_policy_satisfied: bool = False,
 ) -> EvidenceSurfaceReport:
     """Report graph-native manual-claim authorization without promoting replay.
 
@@ -353,7 +353,7 @@ def manual_claim_authorization_evidence_report(
             result,
             executable=executable,
             owner_phase=owner_phase,
-            replay_authorized_when_policy_satisfied=replay_authorized_when_policy_satisfied,
+            effect_execution_authorization_when_policy_satisfied=effect_execution_authorization_when_policy_satisfied,
         )
         for result in result_rows
     )

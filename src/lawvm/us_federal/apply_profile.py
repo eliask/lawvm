@@ -84,7 +84,7 @@ __all__ = [
 
 # Additive observe-mode finding: a US op whose edited char span escaped its
 # declared target span (or whose target could not be located). Non-blocking — the
-# US dry-run gate stays ``replay_authorized=False`` and the report is unchanged.
+# US dry-run gate stays ``effect_execution_authorization=False`` and the report is unchanged.
 US_CHAR_SPAN_BOUNDARY_FINDING = "APPLY.US_CHAR_SPAN_BOUNDARY_FINDING"
 # Block-mode companion (a strict profile promotes the escape to a barrier).
 US_CHAR_SPAN_BOUNDARY_VIOLATION = "APPLY.US_CHAR_SPAN_BOUNDARY_VIOLATION"
@@ -250,7 +250,7 @@ def _mint_us_execution_authorization(
     the authority is UNKNOWN: we return ``None`` and never fabricate a proof, so the
     EV-05 gate honestly witnesses that op as unauthorized.
 
-    The proof is replay-authorized (``executable``/``replay_authorized`` both
+    The proof is replay-authorized (``executable``/``effect_execution_authorization`` both
     ``True``) because the amending Public Law IS the apply authority for US's
     replay lane — US's apply is the instrument executing its own directed changes.
     This is the honest US footing, not a blanket pass: the gate still fires on
@@ -268,8 +268,8 @@ def _mint_us_execution_authorization(
             break
     return ExecutionAuthorization(
         executable=True,
-        replay_authorized=True,
-        authorization_status="replay_authorized",
+        effect_execution_authorization=True,
+        authorization_status="effect_execution_authorization",
         authorization_rule_id=rule_id,
         owner_phase="apply",
         strict_disposition="record",

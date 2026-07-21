@@ -1336,7 +1336,7 @@ FINDING_REGISTRY: Dict[str, FindingSpec] = {f.code: f for f in (
                 "tree minted replay authority with no typed ExecutionAuthorization promotion",
                 ("safety_invariant", "provenance"), role="violation"),
     # OV-01 (whole-tree closure): a replay-authorized overlay node with no promotion.
-    FindingSpec("OVERLAY.REPLAY_AUTHORIZED_WITHOUT_PROMOTION", "apply",
+    FindingSpec("OVERLAY.EFFECT_EXECUTION_AUTHORIZATION_WITHOUT_PROMOTION", "apply",
                 "violation", "hard_fail", "apply_tree_closure",
                 "whole-tree closure: an overlay-origin node is replay-authorized with no "
                 "typed promotion event + witness",
@@ -1804,17 +1804,17 @@ FINDING_REGISTRY: Dict[str, FindingSpec] = {f.code: f for f in (
                 "source-monotonicity, never INVALID (absent bytes => cannot "
                 "check, not a violation)",
                 ("provenance", "negative"), role="observation"),
-    # D8 OVERLAY.DEFAULT_REPLAY_AUTHORIZED_FALSE (audit_impl_D8): AGENTS.md §2.10
-    # declares a surface/overlay node defaults to replay_authorized=False; a node
+    # D8 OVERLAY.DEFAULT_EFFECT_EXECUTION_AUTHORIZATION_FALSE (audit_impl_D8): AGENTS.md §2.10
+    # declares a surface/overlay node defaults to effect_execution_authorization=False; a node
     # tagged as originating from the overlay plane may mutate legal state ONLY
     # through a typed ExecutionAuthorization promotion event. An overlay-tagged
-    # node carrying replay_authorized=True WITHOUT a matching promotion breaches
+    # node carrying effect_execution_authorization=True WITHOUT a matching promotion breaches
     # the deterministic firewall; this audit surfaces it as a blocking
     # obligation. The audit module is landed; wire into compile_timelines is
     # staged as follow-up (parallel to D7's wire-then-promote discipline).
     FindingSpec("OVERLAY.UNAUTHORIZED_PROMOTION", "compile-timelines",
-                "violation", "strict_fail", "overlay_default_replay_authorized_false_audit",
-                "an overlay-tagged IRNode carries replay_authorized=True but has no typed "
+                "violation", "strict_fail", "overlay_default_effect_execution_authorization_false_audit",
+                "an overlay-tagged IRNode carries effect_execution_authorization=True but has no typed "
                 "ExecutionAuthorization promotion event with rule_id and witness (AGENTS.md §2.10)",
                 ("safety_invariant", "provenance"), role="obligation"),
     # D11 EVID.AUTHORITY_SOURCE_EXCLUDES_OBSERVATION_KINDS (audit_impl_D11): the

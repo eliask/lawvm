@@ -511,7 +511,7 @@ def nz_frontier_work_item_from_workqueue_row(
         safe_default=_NZ_FRONTIER_SAFE_DEFAULT,
         forbidden_shortcuts=_NZ_FRONTIER_FORBIDDEN_SHORTCUTS,
         executable=False,
-        replay_authorized=False,
+        effect_execution_authorization=False,
         authorization_status="nz_frontier_work_item_non_executable",
         detail=detail,
     )

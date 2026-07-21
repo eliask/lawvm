@@ -326,7 +326,7 @@ class LegalOperation:
     # ``notes/CROSS_JURISDICTION_PARITY.md`` flags EV-05 needs ("a proof carrier
     # on core/ir.LegalOperation — a framework change"). It is read-as-witness:
     # the firewall two-flag promotion lives on ``ExecutionAuthorization`` itself
-    # (``executable``/``replay_authorized`` + ``forbidden_shortcuts``); core
+    # (``executable``/``effect_execution_authorization`` + ``forbidden_shortcuts``); core
     # never branches on this rider's contents beyond resolving its presence +
     # ``authorization_rule_id`` at the apply seam (§2.10 evidence-is-not-authority).
     execution_authorization: Optional["ExecutionAuthorization"] = None

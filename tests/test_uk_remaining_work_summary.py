@@ -200,7 +200,7 @@ def test_lane_filtered_items_are_non_executable_work_queue_rows(tmp_path) -> Non
     assert item["work_item_id"] == "uk-remaining:effect_source_footing_gap:uksi/2009/41"
     assert item["status"] == "non_executable_work_item"
     assert item["executable"] is False
-    assert item["replay_authorized"] is False
+    assert item["effect_execution_authorization"] is False
     assert item["lane_id"] == "effect_source_footing_gap"
     assert item["owner_phase"] == "effect_metadata_frontend"
     assert item["source_chain_frontier_reasons"] == ("effect_feed_pages_absent",)
@@ -210,7 +210,7 @@ def test_lane_filtered_items_are_non_executable_work_queue_rows(tmp_path) -> Non
     assert "effect_absence_as_replay_permission" in item["forbidden_shortcuts"]
     authorization = item["execution_authorization"]
     assert authorization["executable"] is False
-    assert authorization["replay_authorized"] is False
+    assert authorization["effect_execution_authorization"] is False
     assert authorization["authorization_status"] == "non_executable_work_item"
     assert (
         authorization["authorization_rule_id"]
@@ -227,7 +227,7 @@ def test_lane_filtered_items_are_non_executable_work_queue_rows(tmp_path) -> Non
     assert frontier["frontier_family"] == "effect_source_footing_gap"
     assert frontier["frontier_status"] == "effect_feed_absent_frontier"
     assert frontier["executable"] is False
-    assert frontier["replay_authorized"] is False
+    assert frontier["effect_execution_authorization"] is False
     assert frontier["authorization_status"] == "non_executable_work_item"
     assert frontier["required_proofs"] == ["source_identity"]
     assert frontier["source_witness"]["base"]["source_status"] == "available"
@@ -316,7 +316,7 @@ def test_manual_frontier_items_export_replay_neutral_evidence_counters(
 
     item = payload["items"][0]
     assert item["executable"] is False
-    assert item["replay_authorized"] is False
+    assert item["effect_execution_authorization"] is False
     assert item["manual_frontier_status_counts"] == {
         "manual_compile_candidate": 2,
         "source_insufficient": 1,
@@ -481,7 +481,7 @@ def test_item_export_summary_counts_safety_gaps() -> None:
             {
                 "lane_id": "manual_compilation_frontier",
                 "executable": True,
-                "replay_authorized": False,
+                "effect_execution_authorization": False,
                 "execution_authorization": {},
                 "frontier_work_item": {},
                 "candidate_set_coverage": {},
@@ -489,7 +489,7 @@ def test_item_export_summary_counts_safety_gaps() -> None:
             {
                 "lane_id": "effect_source_footing_gap",
                 "executable": False,
-                "replay_authorized": True,
+                "effect_execution_authorization": True,
                 "execution_authorization": {
                     "authorization_status": "unexpected_authorized"
                 },
@@ -509,7 +509,7 @@ def test_item_export_summary_counts_safety_gaps() -> None:
         "missing_candidate_set_coverage": 1,
         "missing_execution_authorization": 1,
         "missing_frontier_work_item": 1,
-        "replay_authorized_items": 1,
+        "effect_execution_authorization_items": 1,
     }
     assert summary["item_authorization_status_counts"] == {
         "": 1,
@@ -524,7 +524,7 @@ def test_item_export_summary_honors_lane_filter_for_coverage() -> None:
             {
                 "lane_id": "effect_source_footing_gap",
                 "executable": False,
-                "replay_authorized": False,
+                "effect_execution_authorization": False,
                 "execution_authorization": {
                     "authorization_status": "non_executable_work_item"
                 },

@@ -393,7 +393,7 @@ def finland_strict_report_candidate_set_execution_authorizations(
         )
         authorization = ExecutionAuthorization(
             executable=False,
-            replay_authorized=False,
+            effect_execution_authorization=False,
             authorization_status=(
                 "candidate_set_complete_not_replay_authority"
                 if complete
@@ -565,7 +565,7 @@ def finland_strict_report_candidate_set_frontier_work_items(
                 *profile["forbidden_shortcuts"],
             ),
             executable=False,
-            replay_authorized=False,
+            effect_execution_authorization=False,
             authorization_status=(
                 "candidate_set_incomplete_not_replay_authority"
                 if completeness_status != CANDIDATE_SET_COMPLETE
@@ -983,7 +983,6 @@ def _candidate_set_frontier_profile(candidate_set_kind: str) -> dict[str, Any]:
             "candidate_operation_family": "fi_sparse_slot_payload_resolution",
             "guidance_refs": (
                 "lawvm_fi_sparse_slot_phase_gate_review",
-                "notes_internal/FINLAND_XML_MANUAL_COMPILATION_FRONTIER_AUDIT_2026-06-07.md",
             ),
             "required_claim_kind": "fi.v1.SPARSE_SLOT_PAYLOAD_RESOLUTION",
             "required_validator_checks": (

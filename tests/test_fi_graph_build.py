@@ -46,10 +46,10 @@ def test_build_graph_firewall_holds() -> None:
     graph = build_legal_surface_graph(_XML, "123/2020")
     for node in graph.nodes.values():
         assert node.surface_only is True
-        assert node.replay_authorized is False
+        assert node.effect_execution_authorization is False
     for edge in graph.edges:
         assert edge.surface_only is True
-        assert edge.replay_authorized is False
+        assert edge.effect_execution_authorization is False
 
 
 def test_build_graph_deterministic_graph_id() -> None:

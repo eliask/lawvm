@@ -734,7 +734,7 @@ def test_uk_frontier_work_item_defaults_cover_grounding_corpus_families(
             "safe_default": "classify_without_replay",
             "required_proofs": ["mutation_boundary_proof"],
             "forbidden_shortcuts": ["agreement_as_execution_authorization"],
-            "replay_authorized": False,
+            "effect_execution_authorization": False,
             "executable": False,
             "source": {"text_preview": "source preview"},
             "affected_provisions": "s. 1",
@@ -744,7 +744,7 @@ def test_uk_frontier_work_item_defaults_cover_grounding_corpus_families(
     assert work_item.candidate_operation_family == operation_family
     assert work_item.required_validator_checks
     assert work_item.executable is False
-    assert work_item.replay_authorized is False
+    assert work_item.effect_execution_authorization is False
     work_item_payload = work_item.to_dict()
     assert work_item_payload["detail"]["execution_authorization"][
         "authorization_status"
@@ -813,7 +813,7 @@ def test_uk_frontier_candidate_set_coverage_matches_shared_projection() -> None:
             "safe_default": "classify_without_replay",
             "required_proofs": ["mutation_boundary_proof"],
             "forbidden_shortcuts": ["agreement_as_execution_authorization"],
-            "replay_authorized": False,
+            "effect_execution_authorization": False,
             "executable": False,
             "source": {"text_preview": "source preview"},
             "affected_provisions": "s. 1",
@@ -859,7 +859,7 @@ def test_uk_frontier_target_resolution_coverage_matches_shared_projection() -> N
             "safe_default": "classify_without_replay",
             "required_proofs": ["mutation_boundary_proof"],
             "forbidden_shortcuts": ["agreement_as_execution_authorization"],
-            "replay_authorized": False,
+            "effect_execution_authorization": False,
             "executable": False,
             "source": {"text_preview": "source preview"},
             "affected_provisions": "s. 1",
@@ -923,13 +923,13 @@ def test_uk_frontier_work_item_preserves_execution_authorization_packet(
             "safe_default": "block_until_validated_claim_authorizes_replay",
             "required_proofs": ["mutation_boundary_proof"],
             "forbidden_shortcuts": ["unvalidated_manual_claim_execution"],
-            "replay_authorized": False,
+            "effect_execution_authorization": False,
             "executable": False,
             "source": {"text_preview": "source preview"},
             "affected_provisions": "s. 1",
             "execution_authorization": {
                 "executable": False,
-                "replay_authorized": False,
+                "effect_execution_authorization": False,
                 "authorization_status": "manual_claim_required",
                 "authorization_rule_id": (
                     "uk_execution_authorization_manual_claim_required"
@@ -950,7 +950,7 @@ def test_uk_frontier_work_item_preserves_execution_authorization_packet(
     assert authorization["authorization_rule_id"] == (
         "uk_execution_authorization_manual_claim_required"
     )
-    assert authorization["replay_authorized"] is False
+    assert authorization["effect_execution_authorization"] is False
     assert work_item["detail"]["packet_completeness"]["has_authorization_rule_id"] is True
     assert work_item["detail"]["packet_completeness"][
         "valid_execution_authorization_contract"
@@ -972,7 +972,7 @@ def test_uk_frontier_work_item_marks_missing_target_candidates_unavailable() -> 
             "safe_default": "block_and_classify_before_replay",
             "required_proofs": ["target_identity", "mutation_boundary_proof"],
             "forbidden_shortcuts": ["target_guessing"],
-            "replay_authorized": False,
+            "effect_execution_authorization": False,
             "executable": False,
             "authorization_status": "manual_claim_required",
             "source": {"text_preview": "source preview"},
@@ -1014,7 +1014,7 @@ def test_uk_frontier_work_item_multi_enactment_records_source_membership_certifi
                 "mutation_boundary_proof",
             ],
             "forbidden_shortcuts": ["oracle_backed_mutation", "target_guessing"],
-            "replay_authorized": False,
+            "effect_execution_authorization": False,
             "executable": False,
             "source": {
                 "text_preview": (
@@ -1070,7 +1070,7 @@ def test_uk_frontier_work_item_multi_enactment_records_source_membership_certifi
         "mutation_boundary_proof": 1,
     }
     assert proof_certificate["proof_obligation_not_replay_authorization"] is True
-    assert work_item["replay_authorized"] is False
+    assert work_item["effect_execution_authorization"] is False
 
 
 def test_uk_frontier_work_item_multi_enactment_proves_grouped_section_membership() -> None:
@@ -1091,7 +1091,7 @@ def test_uk_frontier_work_item_multi_enactment_proves_grouped_section_membership
                 "mutation_boundary_proof",
             ],
             "forbidden_shortcuts": ["oracle_backed_mutation", "target_guessing"],
-            "replay_authorized": False,
+            "effect_execution_authorization": False,
             "executable": False,
             "source": {
                 "extended_text_preview": (
@@ -1115,7 +1115,7 @@ def test_uk_frontier_work_item_multi_enactment_proves_grouped_section_membership
     assert (
         certificate["source_membership_not_replay_authorization"] is True
     )
-    assert work_item["replay_authorized"] is False
+    assert work_item["effect_execution_authorization"] is False
 
 
 def test_uk_frontier_work_item_multi_enactment_proves_grouped_section_inherited_middle_membership() -> None:
@@ -1136,7 +1136,7 @@ def test_uk_frontier_work_item_multi_enactment_proves_grouped_section_inherited_
                 "mutation_boundary_proof",
             ],
             "forbidden_shortcuts": ["oracle_backed_mutation", "target_guessing"],
-            "replay_authorized": False,
+            "effect_execution_authorization": False,
             "executable": False,
             "source": {
                 "extended_text_preview": (
@@ -1156,7 +1156,7 @@ def test_uk_frontier_work_item_multi_enactment_proves_grouped_section_inherited_
     assert certificate["source_membership_status"] == (
         "proved_in_bounded_source_preview"
     )
-    assert work_item["replay_authorized"] is False
+    assert work_item["effect_execution_authorization"] is False
 
 
 def test_uk_frontier_work_item_multi_enactment_rejects_wrong_inherited_middle_membership() -> None:
@@ -1177,7 +1177,7 @@ def test_uk_frontier_work_item_multi_enactment_rejects_wrong_inherited_middle_me
                 "mutation_boundary_proof",
             ],
             "forbidden_shortcuts": ["oracle_backed_mutation", "target_guessing"],
-            "replay_authorized": False,
+            "effect_execution_authorization": False,
             "executable": False,
             "source": {
                 "extended_text_preview": (
@@ -1196,7 +1196,7 @@ def test_uk_frontier_work_item_multi_enactment_rejects_wrong_inherited_middle_me
     assert certificate["source_membership_status"] == (
         "unproved_from_bounded_source_preview"
     )
-    assert work_item["replay_authorized"] is False
+    assert work_item["effect_execution_authorization"] is False
 
 
 def test_uk_frontier_work_item_multi_enactment_proves_grouped_schedule_membership() -> None:
@@ -1217,7 +1217,7 @@ def test_uk_frontier_work_item_multi_enactment_proves_grouped_schedule_membershi
                 "mutation_boundary_proof",
             ],
             "forbidden_shortcuts": ["oracle_backed_mutation", "target_guessing"],
-            "replay_authorized": False,
+            "effect_execution_authorization": False,
             "executable": False,
             "source": {
                 "extended_text_preview": (
@@ -1241,7 +1241,7 @@ def test_uk_frontier_work_item_multi_enactment_proves_grouped_schedule_membershi
     assert (
         certificate["source_membership_not_replay_authorization"] is True
     )
-    assert work_item["replay_authorized"] is False
+    assert work_item["effect_execution_authorization"] is False
 
 
 def test_uk_frontier_work_item_multi_enactment_proves_plural_schedule_membership() -> None:
@@ -1262,7 +1262,7 @@ def test_uk_frontier_work_item_multi_enactment_proves_plural_schedule_membership
                 "mutation_boundary_proof",
             ],
             "forbidden_shortcuts": ["oracle_backed_mutation", "target_guessing"],
-            "replay_authorized": False,
+            "effect_execution_authorization": False,
             "executable": False,
             "source": {
                 "extended_text_preview": (
@@ -1282,7 +1282,7 @@ def test_uk_frontier_work_item_multi_enactment_proves_plural_schedule_membership
     assert certificate["source_membership_status"] == (
         "proved_in_bounded_source_preview"
     )
-    assert work_item["replay_authorized"] is False
+    assert work_item["effect_execution_authorization"] is False
 
 
 def test_uk_frontier_work_item_multi_enactment_keeps_source_feed_target_reconciliation_blocked() -> None:
@@ -1303,7 +1303,7 @@ def test_uk_frontier_work_item_multi_enactment_keeps_source_feed_target_reconcil
                 "mutation_boundary_proof",
             ],
             "forbidden_shortcuts": ["oracle_backed_mutation", "target_guessing"],
-            "replay_authorized": False,
+            "effect_execution_authorization": False,
             "executable": False,
             "source": {
                 "extended_text_preview": (
@@ -1335,7 +1335,7 @@ def test_uk_frontier_work_item_multi_enactment_keeps_source_feed_target_reconcil
         "target_candidate_set_completeness",
         "source_list_membership",
     ]
-    assert work_item["replay_authorized"] is False
+    assert work_item["effect_execution_authorization"] is False
 
 
 def test_uk_frontier_work_item_multi_enactment_keeps_unproved_membership_blocked() -> None:
@@ -1356,7 +1356,7 @@ def test_uk_frontier_work_item_multi_enactment_keeps_unproved_membership_blocked
                 "mutation_boundary_proof",
             ],
             "forbidden_shortcuts": ["oracle_backed_mutation", "target_guessing"],
-            "replay_authorized": False,
+            "effect_execution_authorization": False,
             "executable": False,
             "source": {
                 "text_preview": (
@@ -1383,7 +1383,7 @@ def test_uk_frontier_work_item_multi_enactment_keeps_unproved_membership_blocked
         "target_candidate_set_completeness"
     ]
     assert proof_certificate["blocker_counts"]["source_list_membership"] == 1
-    assert work_item["replay_authorized"] is False
+    assert work_item["effect_execution_authorization"] is False
 
 
 @pytest.mark.parametrize(
@@ -1427,7 +1427,7 @@ def test_uk_frontier_work_item_scoped_occurrence_records_exclusion_scope_certifi
                 "mutation_boundary_proof",
             ],
             "forbidden_shortcuts": ["oracle_backed_mutation", "target_guessing"],
-            "replay_authorized": False,
+            "effect_execution_authorization": False,
             "executable": False,
             "source": {"text_preview": source_text},
             "affected_provisions": "s. 10",
@@ -1469,7 +1469,7 @@ def test_uk_frontier_work_item_scoped_occurrence_records_exclusion_scope_certifi
         "mutation_boundary_proof": 1,
     }
     assert proof_certificate["proof_obligation_not_replay_authorization"] is True
-    assert work_item["replay_authorized"] is False
+    assert work_item["effect_execution_authorization"] is False
 
 
 def test_uk_frontier_work_item_scoped_occurrence_keeps_unproved_exclusion_blocked() -> None:
@@ -1490,7 +1490,7 @@ def test_uk_frontier_work_item_scoped_occurrence_keeps_unproved_exclusion_blocke
                 "mutation_boundary_proof",
             ],
             "forbidden_shortcuts": ["oracle_backed_mutation", "target_guessing"],
-            "replay_authorized": False,
+            "effect_execution_authorization": False,
             "executable": False,
             "source": {
                 "text_preview": 'For "Commission" substitute "Director General".'
@@ -1513,7 +1513,7 @@ def test_uk_frontier_work_item_scoped_occurrence_keeps_unproved_exclusion_blocke
         "target_candidate_set_completeness"
     ]
     assert proof_certificate["blocker_counts"]["source_exclusion_scope"] == 1
-    assert work_item["replay_authorized"] is False
+    assert work_item["effect_execution_authorization"] is False
 
 
 def test_uk_frontier_work_item_scoped_occurrence_prefers_source_fragment_for_exclusion_proof() -> None:
@@ -1535,7 +1535,7 @@ def test_uk_frontier_work_item_scoped_occurrence_prefers_source_fragment_for_exc
                 "mutation_boundary_proof",
             ],
             "forbidden_shortcuts": ["oracle_backed_mutation", "target_guessing"],
-            "replay_authorized": False,
+            "effect_execution_authorization": False,
             "executable": False,
             "affecting_source_witness": {
                 "source_status": "available",
@@ -1564,7 +1564,7 @@ def test_uk_frontier_work_item_scoped_occurrence_prefers_source_fragment_for_exc
     proof_certificate = work_item["detail"]["proof_obligation_coverage"]
     assert "source_exclusion_scope" in proof_certificate["proved_proofs"]
     assert "source_exclusion_scope" not in proof_certificate["blocker_counts"]
-    assert work_item["replay_authorized"] is False
+    assert work_item["effect_execution_authorization"] is False
 
 
 @pytest.mark.parametrize("rule_id", sorted(UK_CLAIM_TEMPLATE_RULE_IDS))
@@ -2004,7 +2004,7 @@ def test_uk_manual_compile_evidence_templates_widened_parser_frontiers(
     work_item = payload["frontier_work_item"]
     assert work_item["candidate_operation_family"] == "parser_or_extraction_gap"
     assert expected_check in work_item["required_validator_checks"]
-    assert work_item["replay_authorized"] is False
+    assert work_item["effect_execution_authorization"] is False
 
 
 def test_manual_frontier_diagnostic_records_claim_template_status() -> None:
@@ -2051,7 +2051,7 @@ def test_manual_frontier_diagnostic_records_claim_template_status() -> None:
     assert diagnostic["owner_phase"] == "affecting_source_extraction"
     assert diagnostic["suggested_claim_template_status"] == "available"
     assert diagnostic["executable"] is False
-    assert diagnostic["replay_authorized"] is False
+    assert diagnostic["effect_execution_authorization"] is False
     assert diagnostic["authorization_status"] == "manual_claim_required"
     assert (
         diagnostic["authorization_rule_id"]
@@ -2181,7 +2181,7 @@ def test_manual_frontier_diagnostic_extends_multi_enactment_source_list_witness(
     assert "FA 2003 Section 95(2)(b)" in source_witness["extended_text_preview"]
     assert certificate["completeness_status"] == "complete"
     assert certificate["candidate_ids"] == ["s. 95(2)(b)"]
-    assert work_item["replay_authorized"] is False
+    assert work_item["effect_execution_authorization"] is False
 
 
 def test_manual_frontier_out_of_scope_reclassifies_lowering_rejection() -> None:
@@ -4180,7 +4180,7 @@ def test_uk_effect_row_json_exposes_manual_compile_frontier() -> None:
     assert payload["execution_authorization"]["authorization_status"] == (
         "manual_claim_required"
     )
-    assert payload["execution_authorization"]["replay_authorized"] is False
+    assert payload["execution_authorization"]["effect_execution_authorization"] is False
     assert "mutation_boundary_proof" in payload["execution_authorization"][
         "required_proofs"
     ]
@@ -4223,7 +4223,7 @@ def test_uk_effect_row_json_exposes_manual_compile_frontier() -> None:
         payload["agreement_residual"]
     )
     assert payload["frontier_work_item"]["executable"] is False
-    assert payload["frontier_work_item"]["replay_authorized"] is False
+    assert payload["frontier_work_item"]["effect_execution_authorization"] is False
     assert payload["frontier_work_item"]["source_witness"]["source_sha256"] == (
         "affecting-sha"
     )
@@ -4402,7 +4402,7 @@ def test_single_uk_effect_report_includes_manual_claim_template() -> None:
         "manual_claim_required"
     )
     assert report["execution_authorization"]["owner_phase"] == "typed_elaboration"
-    assert report["execution_authorization"]["replay_authorized"] is False
+    assert report["execution_authorization"]["effect_execution_authorization"] is False
     assert report["frontier_work_item"]["frontier_family"] == (
         "uk_manual_frontier_heading_facet_candidate"
     )
@@ -4537,7 +4537,7 @@ def test_single_uk_effect_frontier_work_item_preserves_projection_detail() -> No
     assert report["execution_authorization"]["authorization_status"] == (
         "source_insufficient"
     )
-    assert report["execution_authorization"]["replay_authorized"] is False
+    assert report["execution_authorization"]["effect_execution_authorization"] is False
     assert report["frontier_work_item"]["candidate_operation_family"] == (
         "source_chain_text_patch"
     )
@@ -4742,7 +4742,7 @@ def test_uk_manual_compile_evidence_jsonl_rows_are_source_witnessed(tmp_path) ->
         "authority_mode": "effect_feed_inspection",
     }
     assert payload["authorization_status"] == "manual_claim_required"
-    assert payload["replay_authorized"] is False
+    assert payload["effect_execution_authorization"] is False
     assert "mutation_boundary_proof" in payload["required_proofs"]
     assert payload["frontier_work_item"]["work_item_id"] == payload["work_item_id"]
     assert payload["frontier_work_item"]["jurisdiction"] == "uk"
@@ -4786,7 +4786,7 @@ def test_uk_manual_compile_evidence_jsonl_rows_are_source_witnessed(tmp_path) ->
         payload["agreement_residual"]
     )
     assert payload["frontier_work_item"]["executable"] is False
-    assert payload["frontier_work_item"]["replay_authorized"] is False
+    assert payload["frontier_work_item"]["effect_execution_authorization"] is False
     assert payload["frontier_work_item"]["detail"]["claim_status"] == (
         "unresolved_work_item"
     )
@@ -6271,7 +6271,7 @@ def test_uk_manual_compile_evidence_jsonl_templates_schedule_note_claim() -> Non
     assert target_resolution["modeled_targets"] == [modeled_target]
     assert target_resolution["target_resolution_not_replay_authorization"] is True
     assert payload["frontier_work_item"]["executable"] is False
-    assert payload["frontier_work_item"]["replay_authorized"] is False
+    assert payload["frontier_work_item"]["effect_execution_authorization"] is False
 
 
 def test_uk_manual_compile_evidence_jsonl_templates_schedule_list_entry_claim() -> None:
@@ -10749,7 +10749,7 @@ def test_uk_effect_report_jsonable_records_single_effect_evidence() -> None:
     assert report["summary"]["lowering_observation_count"] == 1
     assert report["summary"]["lowering_rejection_count"] == 0
     assert report["summary"]["candidate"] is True
-    assert report["summary"]["authorization_status"] == "replay_authorized"
+    assert report["summary"]["authorization_status"] == "effect_execution_authorization"
     assert report["filtered_summary"] == report["summary"]
     assert report["rows"][0]["effect_id"] == "eff-1"
     assert report["rows"][0]["execution_authorization"] == report[

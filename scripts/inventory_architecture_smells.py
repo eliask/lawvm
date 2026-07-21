@@ -508,26 +508,26 @@ def scope_source_baseline_snapshot(repo_root: Path | None = None) -> dict[str, A
 #
 # PROJECTION plane invariant (LAWVM_AUDIT_INVARIANT_REGISTRY.md §7 / §3.E,
 # core/stage_result.py AuthoritySurface): a projection row is NON-AUTHORITATIVE by
-# construction. ``replay_authorized`` (the legal-state replay-authority field) may
+# construction. ``effect_execution_authorization`` (the legal-state replay-authority field) may
 # be granted ONLY by an explicit, granting ``ExecutionAuthorization`` carrier — it
 # may NEVER be author-set to True on any other row / dataclass / dict at projection
 # time. The fi_refs deterministic export was the canonical violation (it stamped
-# ``replay_authorized: True`` on every deterministic extraction row via
+# ``effect_execution_authorization: True`` on every deterministic extraction row via
 # ``_DETERMINISTIC_ROW_EXTRAS``; fixed in 2f7f30e6 to ``False`` + a positive
 # ``deterministic_extraction`` surface fact). This scan GENERALIZES that fix
-# tree-wide: it finds every site that author-sets ``replay_authorized`` to a TRUTHY
+# tree-wide: it finds every site that author-sets ``effect_execution_authorization`` to a TRUTHY
 # literal and classifies it as
 #   * ALLOWED   — the assignment is a keyword inside an ``ExecutionAuthorization(...)``
 #                 construction (the sole legitimate authority-grant carrier), or
-#   * VIOLATION — a truthy ``replay_authorized`` set ANYWHERE else (a dataclass
+#   * VIOLATION — a truthy ``effect_execution_authorization`` set ANYWHERE else (a dataclass
 #                 default, a dict literal, a kwarg to a non-ExecutionAuthorization
 #                 constructor) — an author-set authority on a projection row.
-# Comparisons (``replay_authorized == True``), reads, and ``False``/falsy literals
+# Comparisons (``effect_execution_authorization == True``), reads, and ``False``/falsy literals
 # are NOT flagged; only a truthy AUTHOR-SET is. The committed baseline is 0
 # violations (the firewall is type-enforced by the FrontierWorkItem validator + the
 # legal_surface_graph assembler today); the scan fences any NEW author-set truthy
-# ``replay_authorized`` crossing under ``src/lawvm`` so the firewall cannot regress.
-_REPLAY_AUTHORITY_FIELD = "replay_authorized"
+# ``effect_execution_authorization`` crossing under ``src/lawvm`` so the firewall cannot regress.
+_REPLAY_AUTHORITY_FIELD = "effect_execution_authorization"
 _AUTHORITY_GRANT_CARRIER = "ExecutionAuthorization"
 _PROJECTION_AUTHORITY_SCAN_ROOTS = ("src/lawvm",)
 
@@ -560,12 +560,12 @@ def _call_is_authority_grant_carrier(node: ast.Call) -> bool:
 
 
 def scan_file_projection_authority(rel_path: str, text: str) -> list[dict[str, Any]]:
-    """Find every author-set ``replay_authorized=<truthy>`` site in one file.
+    """Find every author-set ``effect_execution_authorization=<truthy>`` site in one file.
 
     Two author-set shapes are caught:
-      (1) a keyword ``replay_authorized=True`` in a CALL (constructor / factory);
-      (2) a dict entry ``"replay_authorized": True`` in a dict literal.
-    A class-body / module default ``replay_authorized: bool = True`` (AnnAssign /
+      (1) a keyword ``effect_execution_authorization=True`` in a CALL (constructor / factory);
+      (2) a dict entry ``"effect_execution_authorization": True`` in a dict literal.
+    A class-body / module default ``effect_execution_authorization: bool = True`` (AnnAssign /
     Assign to a truthy literal) is also caught (it author-sets the default).
 
     Each keyword (1) site is classified ALLOWED iff its enclosing call constructs
@@ -598,7 +598,7 @@ def scan_file_projection_authority(rel_path: str, text: str) -> list[dict[str, A
                     }
                 )
 
-    # (2) dict literal entry "replay_authorized": True.
+    # (2) dict literal entry "effect_execution_authorization": True.
     for node in ast.walk(tree):
         if not isinstance(node, ast.Dict):
             continue
@@ -616,7 +616,7 @@ def scan_file_projection_authority(rel_path: str, text: str) -> list[dict[str, A
                     }
                 )
 
-    # (3) class-body / module default: replay_authorized[: bool] = True.
+    # (3) class-body / module default: effect_execution_authorization[: bool] = True.
     for node in ast.walk(tree):
         if isinstance(node, ast.AnnAssign):
             target = node.target
@@ -654,7 +654,7 @@ def scan_projection_authority_ratchet(repo_root: Path | None = None) -> dict[str
     """Compute the author-set-replay-authority-at-projection ratchet state.
 
     Returns per-file VIOLATION counts (the monotone quantity, baseline 0), the
-    total, and every record. A violation is a truthy ``replay_authorized`` set
+    total, and every record. A violation is a truthy ``effect_execution_authorization`` set
     outside an ``ExecutionAuthorization`` grant carrier.
     """
     root = (repo_root or _DEFAULT_REPO_ROOT).resolve()
@@ -690,7 +690,7 @@ def projection_authority_baseline_snapshot(
     return {
         "_doc": (
             "Monotone author-set-replay-authority-at-projection ratchet baseline "
-            "(audit row PROJ-02). Counts truthy `replay_authorized` author-set "
+            "(audit row PROJ-02). Counts truthy `effect_execution_authorization` author-set "
             "OUTSIDE an ExecutionAuthorization grant carrier (a dict literal, a "
             "non-grant constructor kwarg, or a class/module default) — a projection "
             "row claiming legal-state replay authority it cannot hold. The firewall "

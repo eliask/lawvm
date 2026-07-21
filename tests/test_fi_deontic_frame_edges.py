@@ -17,7 +17,7 @@ lens already minted, SENTENCE-LOCAL and candidate-not-asserted:
       status "ambiguous", full candidate set in payload — never a silent pick;
   (d) a core with NO co-sentence frame → NO edge; a typed UnattachedCore
       diagnostic instead;
-  (e) firewall: every emitted edge is surface_only / not replay_authorized;
+  (e) firewall: every emitted edge is surface_only / not effect_execution_authorization;
   (f) determinism: building the same statute twice yields identical edges + graph_id;
   (g) sentence-local: every edge's core and frame co-occur in ONE sentence;
   (h) permission cores license NEITHER edge family;
@@ -180,7 +180,7 @@ def test_deontic_frame_edges_obey_the_firewall() -> None:
     assert edges, "expected deontic-frame edges to exercise the firewall assertion"
     for edge in edges:
         assert edge.surface_only is True
-        assert edge.replay_authorized is False
+        assert edge.effect_execution_authorization is False
         # delegates_to resolves by containment to "asserted"; the co-occurrence
         # cases stay "candidate"/"ambiguous". The firewall holds for all.
         assert edge.surface_edge_status in ("asserted", "candidate", "ambiguous")

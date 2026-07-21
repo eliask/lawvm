@@ -82,14 +82,14 @@ def test_anaphora_open_emits_expr_and_open_resolution_not_dropped() -> None:
 
 
 def test_anaphora_lens_firewall_surface_only() -> None:
-    # The lens emits only surface_fact nodes (never replay_authorized); confirm
+    # The lens emits only surface_fact nodes (never effect_execution_authorization); confirm
     # at the assembled-graph level via build_legal_surface_graph.
     graph = build_legal_surface_graph(_XML_RESOLVED, "123/2020")
     anaphora_nodes = [n for n in graph.nodes.values() if n.lens_id == LENS_ID]
     assert anaphora_nodes  # the lens produced nodes
     for node in anaphora_nodes:
         assert node.surface_only is True
-        assert node.replay_authorized is False
+        assert node.effect_execution_authorization is False
         assert node.authority_role == "surface_fact"
 
 

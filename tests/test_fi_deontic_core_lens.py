@@ -11,7 +11,7 @@ strangle), never replacing it.
   (b) the norm edge now attaches a condition to a deontic_core that has NO
       production actor_modal_frame node (the impersonal/unregistered-actor case);
   (c) firewall: every deontic_core node + every NORM edge is surface_only /
-      not replay_authorized;
+      not effect_execution_authorization;
   (d) graph-id / payload-hash invariants hold with the new node kind (stable
       across reruns; deterministic);
   (e) candidate-not-asserted is preserved (no core in sentence -> no edge);
@@ -119,10 +119,10 @@ def test_deontic_core_nodes_and_norm_edges_obey_firewall() -> None:
     assert cores
     for node in cores:
         assert node.surface_only is True
-        assert node.replay_authorized is False
+        assert node.effect_execution_authorization is False
     for edge in (e for e in graph.edges if e.edge_kind in _NORM_KINDS):
         assert edge.surface_only is True
-        assert edge.replay_authorized is False
+        assert edge.effect_execution_authorization is False
 
 
 # ── (d) graph-id / payload-hash invariants hold with the new node kind ────────

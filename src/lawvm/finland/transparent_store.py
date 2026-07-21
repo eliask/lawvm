@@ -250,7 +250,7 @@ class KnownMissingSourceRegistryInvalid(ValueError):
 # current behavior (every byte the store returns today comes from this lane) and
 # changes no acceptance decision. It is NOT replay authority: an admitted source
 # is footing only, never authorization to mutate legal state (the firewall stays
-# in AuthoritySurface.replay_authorized, which is False without an explicit
+# in AuthoritySurface.effect_execution_authorization, which is False without an explicit
 # ExecutionAuthorization). Tightening the admitted-lane set is a separate,
 # escalated source-acquisition-policy decision.
 _FI_FARCHIVE_SOURCE_LANE: str = "finlex_farchive_cache"
@@ -907,7 +907,7 @@ class TransparentCorpusStore(CorpusStore):
             rewire that makes the previously-severed witness flow out of the read;
           * ``authority`` — an :class:`AuthoritySurface` carrying the
             :class:`SourceBundleAdmission` from the conservative Farchive-cache
-            policy. ``replay_authorized`` stays False (footing, not authority).
+            policy. ``effect_execution_authorization`` stays False (footing, not authority).
 
         ``coverage`` is the identity empty certificate (a single-artifact read has
         nothing to partition) and there are no residuals/findings on success.

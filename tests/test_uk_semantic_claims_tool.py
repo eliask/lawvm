@@ -148,7 +148,7 @@ def test_validate_semantic_claim_accepts_schema_and_workqueue_provenance_only() 
     assert row["proposed_outcome_kind"] == "canonical_operations"
     assert row["validation_issues"] == []
     assert row["executable"] is False
-    assert row["replay_authorized"] is False
+    assert row["effect_execution_authorization"] is False
     assert row["authorization_status"] == "validated_non_executable_claim"
     assert (
         row["authorization_rule_id"]
@@ -185,7 +185,7 @@ def test_validate_semantic_claim_rejects_proving_claim_status() -> None:
     assert (
         "claim_status ' Validated ' cannot be claimed by this non-executable validator"
     ) in row["validation_issues"]
-    assert row["replay_authorized"] is False
+    assert row["effect_execution_authorization"] is False
 
 
 def test_uk_semantic_claims_validate_main_uses_physical_line_number(
@@ -259,7 +259,7 @@ def test_validate_semantic_claim_accepts_duplicate_identical_workqueue_id() -> N
     row = rows[0]
     assert row["validator_status"] == "validated_provenance_only"
     assert row["validation_issues"] == []
-    assert row["replay_authorized"] is False
+    assert row["effect_execution_authorization"] is False
 
 
 def test_validate_semantic_claim_accepts_duplicate_identical_workqueue_identity() -> None:
@@ -278,7 +278,7 @@ def test_validate_semantic_claim_accepts_duplicate_identical_workqueue_identity(
     row = rows[0]
     assert row["validator_status"] == "validated_provenance_only"
     assert row["validation_issues"] == []
-    assert row["replay_authorized"] is False
+    assert row["effect_execution_authorization"] is False
 
 
 def test_validate_semantic_claim_accepts_supplied_live_insert_parent() -> None:
@@ -300,7 +300,7 @@ def test_validate_semantic_claim_accepts_supplied_live_insert_parent() -> None:
         == "schema_workqueue_shape_live_targets_and_declared_obligations_non_executable"
     )
     assert row["validation_issues"] == []
-    assert row["replay_authorized"] is False
+    assert row["effect_execution_authorization"] is False
 
 
 def test_validate_semantic_claim_rejects_missing_live_target_index_statute() -> None:
@@ -315,7 +315,7 @@ def test_validate_semantic_claim_rejects_missing_live_target_index_statute() -> 
     assert "no live target index row matched statute_id 'ukpga/2000/1'" in row[
         "validation_issues"
     ]
-    assert row["replay_authorized"] is False
+    assert row["effect_execution_authorization"] is False
 
 
 def test_validate_semantic_claim_rejects_insert_with_absent_live_parent() -> None:
@@ -330,7 +330,7 @@ def test_validate_semantic_claim_rejects_insert_with_absent_live_parent() -> Non
         "canonical_operations[1].target parent 'section:1/table:1' is absent "
         "from supplied live target index for insert target 'section:1/table:1/row:2'"
     ) in row["validation_issues"]
-    assert row["replay_authorized"] is False
+    assert row["effect_execution_authorization"] is False
 
 
 def test_validate_semantic_claim_rejects_replace_with_absent_live_target() -> None:
@@ -354,7 +354,7 @@ def test_validate_semantic_claim_rejects_replace_with_absent_live_target() -> No
         "canonical_operations[1].target 'section:1/table:1/row:2' is absent "
         "from supplied live target index"
     ) in row["validation_issues"]
-    assert row["replay_authorized"] is False
+    assert row["effect_execution_authorization"] is False
 
 
 def test_validate_semantic_claim_accepts_declared_live_target_precondition() -> None:
@@ -399,7 +399,7 @@ def test_validate_semantic_claim_accepts_declared_live_target_precondition() -> 
         == "schema_workqueue_shape_live_target_preconditions_and_declared_obligations_non_executable"
     )
     assert row["validation_issues"] == []
-    assert row["replay_authorized"] is False
+    assert row["effect_execution_authorization"] is False
 
 
 def test_validate_semantic_claim_rejects_live_target_precondition_without_live_index() -> None:
@@ -424,7 +424,7 @@ def test_validate_semantic_claim_rejects_live_target_precondition_without_live_i
     ) in row["validation_issues"]
     assert row["live_state_checked"] is False
     assert row["live_state_preconditions_checked"] is False
-    assert row["replay_authorized"] is False
+    assert row["effect_execution_authorization"] is False
 
 
 def test_validate_semantic_claim_accepts_duplicate_identical_live_fingerprint() -> None:
@@ -458,7 +458,7 @@ def test_validate_semantic_claim_accepts_duplicate_identical_live_fingerprint() 
         == "validated_provenance_live_targets_and_preconditions_only"
     )
     assert row["validation_issues"] == []
-    assert row["replay_authorized"] is False
+    assert row["effect_execution_authorization"] is False
 
 
 def test_validate_semantic_claim_rejects_conflicting_live_fingerprint_index() -> None:
@@ -504,7 +504,7 @@ def test_validate_semantic_claim_rejects_conflicting_live_fingerprint_index() ->
         "live target index statute_id 'ukpga/2000/1' has conflicting "
         "target_fingerprints for path 'section:1/table:1' at line 17 and line 29"
     ) in row["validation_issues"]
-    assert row["replay_authorized"] is False
+    assert row["effect_execution_authorization"] is False
 
 
 def test_validate_semantic_claim_rejects_live_target_precondition_mismatch() -> None:
@@ -539,7 +539,7 @@ def test_validate_semantic_claim_rejects_live_target_precondition_mismatch() -> 
         "live_target_preconditions[1].subtree_sha256 mismatch for "
         "'section:1/table:1': claim='expected' live='actual'"
     ) in row["validation_issues"]
-    assert row["replay_authorized"] is False
+    assert row["effect_execution_authorization"] is False
 
 
 def test_validate_semantic_claim_rejects_duplicate_live_target_precondition_id() -> None:
@@ -584,7 +584,7 @@ def test_validate_semantic_claim_rejects_duplicate_live_target_precondition_id()
         "live_target_preconditions[2].precondition_id duplicates "
         "live_target_preconditions[1].precondition_id 'live-table-carrier'"
     ) in row["validation_issues"]
-    assert row["replay_authorized"] is False
+    assert row["effect_execution_authorization"] is False
 
 
 def test_validate_semantic_claim_rejects_workqueue_mismatch() -> None:
@@ -607,7 +607,7 @@ def test_validate_semantic_claim_rejects_workqueue_mismatch() -> None:
         "source_preview_sha256 mismatch" in issue
         for issue in row["validation_issues"]
     )
-    assert row["replay_authorized"] is False
+    assert row["effect_execution_authorization"] is False
 
 
 def test_validate_semantic_claim_rejects_conflicting_workqueue_id_rows() -> None:
@@ -630,7 +630,7 @@ def test_validate_semantic_claim_rejects_conflicting_workqueue_id_rows() -> None
         "at line 7 and line 11"
         in row["validation_issues"]
     )
-    assert row["replay_authorized"] is False
+    assert row["effect_execution_authorization"] is False
 
 
 def test_validate_semantic_claim_rejects_conflicting_workqueue_identity_rows() -> None:
@@ -655,7 +655,7 @@ def test_validate_semantic_claim_rejects_conflicting_workqueue_identity_rows() -
         "uk-manual-frontier-other at line 17"
         in row["validation_issues"]
     )
-    assert row["replay_authorized"] is False
+    assert row["effect_execution_authorization"] is False
 
 
 def test_validate_semantic_claim_rejects_missing_workqueue_provenance_field() -> None:
@@ -672,7 +672,7 @@ def test_validate_semantic_claim_rejects_missing_workqueue_provenance_field() ->
     assert "affecting_provisions is required by matched workqueue" in row[
         "validation_issues"
     ]
-    assert row["replay_authorized"] is False
+    assert row["effect_execution_authorization"] is False
 
 
 def test_validate_semantic_claim_rejects_claim_source_preview_hash_mismatch() -> None:
@@ -693,7 +693,7 @@ def test_validate_semantic_claim_rejects_claim_source_preview_hash_mismatch() ->
         )
         for issue in row["validation_issues"]
     )
-    assert row["replay_authorized"] is False
+    assert row["effect_execution_authorization"] is False
 
 
 @pytest.mark.parametrize(
@@ -707,9 +707,9 @@ def test_validate_semantic_claim_rejects_claim_source_preview_hash_mismatch() ->
         ),
         (
             "claim",
-            "replay_authorized",
+            "effect_execution_authorization",
             "true",
-            "claim.replay_authorized cannot be true in the non-executable validator",
+            "claim.effect_execution_authorization cannot be true in the non-executable validator",
         ),
         (
             "proposed_outcome",
@@ -719,9 +719,9 @@ def test_validate_semantic_claim_rejects_claim_source_preview_hash_mismatch() ->
         ),
         (
             "proposed_outcome",
-            "replay_authorized",
+            "effect_execution_authorization",
             True,
-            "proposed_outcome.replay_authorized cannot be true in the non-executable validator",
+            "proposed_outcome.effect_execution_authorization cannot be true in the non-executable validator",
         ),
     ],
 )
@@ -748,7 +748,7 @@ def test_validate_semantic_claim_rejects_authorization_assertions(
     assert row["validator_status"] == "rejected_schema"
     assert expected_issue in row["validation_issues"]
     assert row["executable"] is False
-    assert row["replay_authorized"] is False
+    assert row["effect_execution_authorization"] is False
 
 
 def test_validate_semantic_claim_rejects_workqueue_source_preview_hash_mismatch() -> None:
@@ -771,7 +771,7 @@ def test_validate_semantic_claim_rejects_workqueue_source_preview_hash_mismatch(
         )
         for issue in row["validation_issues"]
     )
-    assert row["replay_authorized"] is False
+    assert row["effect_execution_authorization"] is False
 
 
 def test_validate_semantic_claim_accepts_source_text_precondition() -> None:
@@ -802,7 +802,7 @@ def test_validate_semantic_claim_accepts_source_text_precondition() -> None:
         == "schema_workqueue_shape_source_text_preconditions_declared_obligations_non_executable"
     )
     assert row["validation_issues"] == []
-    assert row["replay_authorized"] is False
+    assert row["effect_execution_authorization"] is False
 
 
 def test_validate_semantic_claim_rejects_source_text_precondition_mismatch() -> None:
@@ -824,7 +824,7 @@ def test_validate_semantic_claim_rejects_source_text_precondition_mismatch() -> 
         "source_text_preconditions[1].contains 'entry relating to X' is absent "
         "from supplied source text"
     ) in row["validation_issues"]
-    assert row["replay_authorized"] is False
+    assert row["effect_execution_authorization"] is False
 
 
 def test_validate_semantic_claim_rejects_source_precondition_missing_from_workqueue_preview() -> None:
@@ -853,7 +853,7 @@ def test_validate_semantic_claim_rejects_source_precondition_missing_from_workqu
         "source_text_preconditions[1].contains 'entry relating to X' is absent "
         "from supplied source text indexes [2]"
     ) in row["validation_issues"]
-    assert row["replay_authorized"] is False
+    assert row["effect_execution_authorization"] is False
 
 
 def test_validate_semantic_claim_accepts_source_text_occurrence_count() -> None:
@@ -875,7 +875,7 @@ def test_validate_semantic_claim_accepts_source_text_occurrence_count() -> None:
     assert row["validator_status"] == "validated_provenance_and_source_text_only"
     assert row["source_text_preconditions_checked"] is True
     assert row["validation_issues"] == []
-    assert row["replay_authorized"] is False
+    assert row["effect_execution_authorization"] is False
 
 
 def test_validate_semantic_claim_rejects_source_text_occurrence_count_mismatch() -> None:
@@ -907,7 +907,7 @@ def test_validate_semantic_claim_rejects_source_text_occurrence_count_mismatch()
         'source_text_preconditions[1].max_occurrences 1 is below supplied source '
         'text counts [2] for \'"old"\''
     ) in row["validation_issues"]
-    assert row["replay_authorized"] is False
+    assert row["effect_execution_authorization"] is False
 
 
 def test_validate_semantic_claim_rejects_occurrence_count_if_any_source_preview_mismatches() -> None:
@@ -936,7 +936,7 @@ def test_validate_semantic_claim_rejects_occurrence_count_if_any_source_preview_
         'source_text_preconditions[1].max_occurrences 1 is below supplied source '
         'text counts [1, 2] for \'"old"\''
     ) in row["validation_issues"]
-    assert row["replay_authorized"] is False
+    assert row["effect_execution_authorization"] is False
 
 
 def test_validate_semantic_claim_rejects_invalid_source_text_occurrence_count() -> None:
@@ -957,7 +957,7 @@ def test_validate_semantic_claim_rejects_invalid_source_text_occurrence_count() 
     assert (
         "source_text_preconditions[1].occurrence_count must be a non-negative integer"
     ) in row["validation_issues"]
-    assert row["replay_authorized"] is False
+    assert row["effect_execution_authorization"] is False
 
 
 def test_validate_semantic_claim_accepts_source_text_precondition_order() -> None:
@@ -982,7 +982,7 @@ def test_validate_semantic_claim_accepts_source_text_precondition_order() -> Non
     assert row["validator_status"] == "validated_provenance_and_source_text_only"
     assert row["source_text_preconditions_checked"] is True
     assert row["validation_issues"] == []
-    assert row["replay_authorized"] is False
+    assert row["effect_execution_authorization"] is False
 
 
 def test_validate_semantic_claim_rejects_source_text_precondition_reversed_order() -> None:
@@ -1009,7 +1009,7 @@ def test_validate_semantic_claim_rejects_source_text_precondition_reversed_order
         "source_text_preconditions[2].after_precondition_ids after "
         "'source-anchor' is not satisfied by supplied source text indexes [1]"
     ) in row["validation_issues"]
-    assert row["replay_authorized"] is False
+    assert row["effect_execution_authorization"] is False
 
 
 def test_validate_semantic_claim_rejects_source_text_precondition_unknown_order_ref() -> None:
@@ -1032,7 +1032,7 @@ def test_validate_semantic_claim_rejects_source_text_precondition_unknown_order_
         "source_text_preconditions[1].after_precondition_ids references unknown "
         "source text precondition 'missing-anchor'"
     ) in row["validation_issues"]
-    assert row["replay_authorized"] is False
+    assert row["effect_execution_authorization"] is False
 
 
 def test_validate_semantic_claim_rejects_duplicate_source_text_order_refs() -> None:
@@ -1059,7 +1059,7 @@ def test_validate_semantic_claim_rejects_duplicate_source_text_order_refs() -> N
         "source_text_preconditions[2].after_precondition_ids[2] duplicates "
         "after_precondition_ids[1] 'source-anchor'"
     ) in row["validation_issues"]
-    assert row["replay_authorized"] is False
+    assert row["effect_execution_authorization"] is False
 
 
 def test_validate_semantic_claim_rejects_source_text_precondition_order_without_common_preview() -> None:
@@ -1088,7 +1088,7 @@ def test_validate_semantic_claim_rejects_source_text_precondition_order_without_
         "because 'insert the row' and 'entry relating to X' do not occur in the "
         "same supplied source text"
     ) in row["validation_issues"]
-    assert row["replay_authorized"] is False
+    assert row["effect_execution_authorization"] is False
 
 
 def test_validate_semantic_claim_rejects_ambiguous_source_text_precondition_order() -> None:
@@ -1122,7 +1122,7 @@ def test_validate_semantic_claim_rejects_ambiguous_source_text_precondition_orde
         "row' occurs 1 times and reference snippet 'entry relating to X' occurs "
         "2 times"
     ) in row["validation_issues"]
-    assert row["replay_authorized"] is False
+    assert row["effect_execution_authorization"] is False
 
 
 def test_validate_semantic_claim_rejects_duplicate_source_text_precondition_id() -> None:
@@ -1148,7 +1148,7 @@ def test_validate_semantic_claim_rejects_duplicate_source_text_precondition_id()
         "source_text_preconditions[2].precondition_id duplicates "
         "source_text_preconditions[1].precondition_id 'source-anchor'"
     ) in row["validation_issues"]
-    assert row["replay_authorized"] is False
+    assert row["effect_execution_authorization"] is False
 
 
 def test_validate_semantic_claim_accepts_operation_family_proof_refs() -> None:
@@ -1182,7 +1182,7 @@ def test_validate_semantic_claim_accepts_operation_family_proof_refs() -> None:
         == "schema_workqueue_shape_source_text_preconditions_operation_family_proofs_declared_obligations_non_executable"
     )
     assert row["validation_issues"] == []
-    assert row["replay_authorized"] is False
+    assert row["effect_execution_authorization"] is False
 
 
 def test_validate_semantic_claim_accepts_source_target_reconciliation_proof() -> None:
@@ -1276,7 +1276,7 @@ def test_validate_semantic_claim_accepts_source_target_reconciliation_proof() ->
         "source_target_reconciliation",
     ]
     assert row["validation_issues"] == []
-    assert row["replay_authorized"] is False
+    assert row["effect_execution_authorization"] is False
 
 
 def test_validate_semantic_claim_rejects_malformed_operation_family_proof_refs() -> None:
@@ -1324,7 +1324,7 @@ def test_validate_semantic_claim_rejects_malformed_operation_family_proof_refs()
         "operation_family_proofs[1].source_text_precondition_ids references unknown "
         "precondition 'missing-source-precondition'"
     ) in row["validation_issues"]
-    assert row["replay_authorized"] is False
+    assert row["effect_execution_authorization"] is False
 
 
 def test_validate_semantic_claim_rejects_case_variant_proof_passed_status() -> None:
@@ -1356,7 +1356,7 @@ def test_validate_semantic_claim_rejects_case_variant_proof_passed_status() -> N
         "operation_family_proofs[1].status ' Passed ' cannot be claimed by this "
         "non-executable validator"
     ) in row["validation_issues"]
-    assert row["replay_authorized"] is False
+    assert row["effect_execution_authorization"] is False
 
 
 def test_validate_semantic_claim_rejects_duplicate_operation_family_proof_refs() -> None:
@@ -1426,7 +1426,7 @@ def test_validate_semantic_claim_rejects_duplicate_operation_family_proof_refs()
         "operation_family_proofs[1].live_target_precondition_paths[2] duplicates "
         "live_target_precondition_paths[1] 'section:1/table:1'"
     ) in row["validation_issues"]
-    assert row["replay_authorized"] is False
+    assert row["effect_execution_authorization"] is False
 
 
 def test_validate_semantic_claim_rejects_duplicate_family_specific_proof_refs() -> None:
@@ -1468,7 +1468,7 @@ def test_validate_semantic_claim_rejects_duplicate_family_specific_proof_refs() 
         "operation_family_proofs[1].entry_ownership_ids[2] duplicates "
         "entry_ownership_ids[1] 'entry-carrier'"
     ) in row["validation_issues"]
-    assert row["replay_authorized"] is False
+    assert row["effect_execution_authorization"] is False
 
 
 def test_validate_semantic_claim_rejects_duplicate_validator_check_ids() -> None:
@@ -1515,7 +1515,7 @@ def test_validate_semantic_claim_rejects_duplicate_validator_check_ids() -> None
         "proposed_outcome.validator_checks[1].check_id "
         "'claim_identifies_exact_table_carrier'"
     ) in row["validation_issues"]
-    assert row["replay_authorized"] is False
+    assert row["effect_execution_authorization"] is False
 
 
 def test_validate_semantic_claim_accepts_table_insert_family_proof_semantic() -> None:
@@ -1575,7 +1575,7 @@ def test_validate_semantic_claim_accepts_table_insert_family_proof_semantic() ->
     ]
     assert row["operation_family_proof_families"] == ["table_surface_mutation"]
     assert row["validation_issues"] == []
-    assert row["replay_authorized"] is False
+    assert row["effect_execution_authorization"] is False
 
 
 def test_validate_semantic_claim_scopes_live_paths_to_referenced_precondition_ids() -> None:
@@ -1631,7 +1631,7 @@ def test_validate_semantic_claim_scopes_live_paths_to_referenced_precondition_id
         "operation 'manual-op-1' target parent 'section:1/table:2' is outside "
         "declared live carrier preconditions"
     ) in row["validation_issues"]
-    assert row["replay_authorized"] is False
+    assert row["effect_execution_authorization"] is False
 
 
 def test_validate_semantic_claim_rejects_duplicate_live_ids_in_operation_family_proof() -> None:
@@ -1677,7 +1677,7 @@ def test_validate_semantic_claim_rejects_duplicate_live_ids_in_operation_family_
         "live_target_preconditions[2].precondition_id duplicates "
         "live_target_preconditions[1].precondition_id 'live-table-carrier'"
     ) in row["validation_issues"]
-    assert row["replay_authorized"] is False
+    assert row["effect_execution_authorization"] is False
 
 
 def test_validate_semantic_claim_rejects_duplicate_live_ids_without_proof_or_index() -> None:
@@ -1705,7 +1705,7 @@ def test_validate_semantic_claim_rejects_duplicate_live_ids_without_proof_or_ind
         "live_target_preconditions[2].precondition_id duplicates "
         "live_target_preconditions[1].precondition_id 'live-table-carrier'"
     ) in row["validation_issues"]
-    assert row["replay_authorized"] is False
+    assert row["effect_execution_authorization"] is False
 
 
 def test_validate_semantic_claim_rejects_table_insert_family_proof_semantic_gap() -> None:
@@ -1747,7 +1747,7 @@ def test_validate_semantic_claim_rejects_table_insert_family_proof_semantic_gap(
         "operation 'manual-op-1' target parent 'section:1/table:1' is outside "
         "declared live carrier preconditions"
     ) in row["validation_issues"]
-    assert row["replay_authorized"] is False
+    assert row["effect_execution_authorization"] is False
 
 
 def test_validate_semantic_claim_accepts_text_rewrite_family_proof_semantic() -> None:
@@ -1814,7 +1814,7 @@ def test_validate_semantic_claim_accepts_text_rewrite_family_proof_semantic() ->
     )
     assert row["operation_family_proofs_checked"] is True
     assert row["validation_issues"] == []
-    assert row["replay_authorized"] is False
+    assert row["effect_execution_authorization"] is False
 
 
 def test_validate_semantic_claim_rejects_text_rewrite_family_proof_semantic_gap() -> None:
@@ -1876,7 +1876,7 @@ def test_validate_semantic_claim_rejects_text_rewrite_family_proof_semantic_gap(
         "operation 'manual-op-1' target 'section:1/table:1/row:2' is outside "
         "declared live target preconditions"
     ) in row["validation_issues"]
-    assert row["replay_authorized"] is False
+    assert row["effect_execution_authorization"] is False
 
 
 def test_validate_semantic_claim_accepts_sentence_scoped_insert_family_proof_semantic() -> None:
@@ -1948,7 +1948,7 @@ def test_validate_semantic_claim_accepts_sentence_scoped_insert_family_proof_sem
     )
     assert row["operation_family_proofs_checked"] is True
     assert row["validation_issues"] == []
-    assert row["replay_authorized"] is False
+    assert row["effect_execution_authorization"] is False
 
 
 def test_validate_semantic_claim_rejects_sentence_scoped_insert_family_proof_semantic_gap() -> None:
@@ -2011,7 +2011,7 @@ def test_validate_semantic_claim_rejects_sentence_scoped_insert_family_proof_sem
         "operation 'manual-op-1' target 'section:2' is outside declared live "
         "target preconditions"
     ) in row["validation_issues"]
-    assert row["replay_authorized"] is False
+    assert row["effect_execution_authorization"] is False
 
 
 def test_validate_semantic_claim_accepts_structural_insert_family_proof_semantic() -> None:
@@ -2077,7 +2077,7 @@ def test_validate_semantic_claim_accepts_structural_insert_family_proof_semantic
     )
     assert row["operation_family_proofs_checked"] is True
     assert row["validation_issues"] == []
-    assert row["replay_authorized"] is False
+    assert row["effect_execution_authorization"] is False
 
 
 def test_validate_semantic_claim_rejects_structural_insert_family_proof_semantic_gap() -> None:
@@ -2130,7 +2130,7 @@ def test_validate_semantic_claim_rejects_structural_insert_family_proof_semantic
         "operation 'manual-op-1' target parent 'section:1' is outside declared "
         "live parent preconditions"
     ) in row["validation_issues"]
-    assert row["replay_authorized"] is False
+    assert row["effect_execution_authorization"] is False
 
 
 def test_validate_semantic_claim_accepts_schedule_list_entry_family_proof_semantic() -> None:
@@ -2213,7 +2213,7 @@ def test_validate_semantic_claim_accepts_schedule_list_entry_family_proof_semant
     )
     assert row["operation_family_proofs_checked"] is True
     assert row["validation_issues"] == []
-    assert row["replay_authorized"] is False
+    assert row["effect_execution_authorization"] is False
 
 
 def test_validate_semantic_claim_rejects_schedule_list_entry_family_proof_semantic_gap() -> None:
@@ -2285,7 +2285,7 @@ def test_validate_semantic_claim_rejects_schedule_list_entry_family_proof_semant
         "operation 'manual-op-1' target 'schedule:2/entry:Y' is outside "
         "declared live schedule-entry preconditions"
     ) in row["validation_issues"]
-    assert row["replay_authorized"] is False
+    assert row["effect_execution_authorization"] is False
 
 
 def test_validate_semantic_claim_accepts_definition_entry_insert_family_proof_semantic() -> None:
@@ -2383,7 +2383,7 @@ def test_validate_semantic_claim_accepts_definition_entry_insert_family_proof_se
     )
     assert row["operation_family_proofs_checked"] is True
     assert row["validation_issues"] == []
-    assert row["replay_authorized"] is False
+    assert row["effect_execution_authorization"] is False
 
 
 def test_validate_semantic_claim_rejects_definition_entry_insert_family_proof_semantic_gap() -> None:
@@ -2460,7 +2460,7 @@ def test_validate_semantic_claim_rejects_definition_entry_insert_family_proof_se
         "operation 'manual-op-1' target 'section:2/definition:registered provider' "
         "is outside declared live definition-list preconditions"
     ) in row["validation_issues"]
-    assert row["replay_authorized"] is False
+    assert row["effect_execution_authorization"] is False
 
 
 def test_validate_semantic_claim_accepts_savings_qualified_omission_family_proof_semantic() -> None:
@@ -2547,7 +2547,7 @@ def test_validate_semantic_claim_accepts_savings_qualified_omission_family_proof
     )
     assert row["operation_family_proofs_checked"] is True
     assert row["validation_issues"] == []
-    assert row["replay_authorized"] is False
+    assert row["effect_execution_authorization"] is False
 
 
 def test_validate_semantic_claim_rejects_unscoped_savings_qualified_omission_proof_semantic() -> None:
@@ -2622,7 +2622,7 @@ def test_validate_semantic_claim_rejects_unscoped_savings_qualified_omission_pro
         "operation 'manual-op-1' target 'section:1' is outside declared live "
         "target preconditions"
     ) in row["validation_issues"]
-    assert row["replay_authorized"] is False
+    assert row["effect_execution_authorization"] is False
 
 
 def test_validate_semantic_claim_accepts_whole_act_listed_enactments_family_proof_semantic() -> None:
@@ -2720,7 +2720,7 @@ def test_validate_semantic_claim_accepts_whole_act_listed_enactments_family_proo
     )
     assert row["operation_family_proofs_checked"] is True
     assert row["validation_issues"] == []
-    assert row["replay_authorized"] is False
+    assert row["effect_execution_authorization"] is False
 
 
 def test_validate_semantic_claim_rejects_whole_act_listed_enactments_proof_semantic_gap() -> None:
@@ -2798,7 +2798,7 @@ def test_validate_semantic_claim_rejects_whole_act_listed_enactments_proof_seman
         "operation 'manual-op-1' target 'title:short' is an excluded title or "
         "short-title surface"
     ) in row["validation_issues"]
-    assert row["replay_authorized"] is False
+    assert row["effect_execution_authorization"] is False
 
 
 def test_validate_semantic_claim_accepts_whole_act_repeal_exception_family_proof_semantic() -> None:
@@ -2887,7 +2887,7 @@ def test_validate_semantic_claim_accepts_whole_act_repeal_exception_family_proof
     )
     assert row["operation_family_proofs_checked"] is True
     assert row["validation_issues"] == []
-    assert row["replay_authorized"] is False
+    assert row["effect_execution_authorization"] is False
 
 
 def test_validate_semantic_claim_rejects_whole_act_repeal_exception_proof_semantic_gap() -> None:
@@ -2950,7 +2950,7 @@ def test_validate_semantic_claim_rejects_whole_act_repeal_exception_proof_semant
         "operation 'manual-op-1' target 'section:99' is outside declared "
         "whole-Act repeal boundary"
     ) in row["validation_issues"]
-    assert row["replay_authorized"] is False
+    assert row["effect_execution_authorization"] is False
 
 
 def test_validate_semantic_claim_accepts_appropriate_place_family_proof_semantic() -> None:
@@ -3058,7 +3058,7 @@ def test_validate_semantic_claim_accepts_appropriate_place_family_proof_semantic
     )
     assert row["operation_family_proofs_checked"] is True
     assert row["validation_issues"] == []
-    assert row["replay_authorized"] is False
+    assert row["effect_execution_authorization"] is False
 
 
 def test_validate_semantic_claim_rejects_appropriate_place_unreferenced_anchor_live_path() -> None:
@@ -3147,7 +3147,7 @@ def test_validate_semantic_claim_rejects_appropriate_place_unreferenced_anchor_l
         "'section:1/subsection:1' outside proof live_target_precondition_ids or "
         "live_target_precondition_paths"
     ) in row["validation_issues"]
-    assert row["replay_authorized"] is False
+    assert row["effect_execution_authorization"] is False
 
 
 def test_validate_semantic_claim_accepts_appropriate_place_declared_ordering_rule() -> None:
@@ -3253,7 +3253,7 @@ def test_validate_semantic_claim_accepts_appropriate_place_declared_ordering_rul
     )
     assert row["operation_family_proofs_checked"] is True
     assert row["validation_issues"] == []
-    assert row["replay_authorized"] is False
+    assert row["effect_execution_authorization"] is False
 
 
 def test_validate_semantic_claim_rejects_appropriate_place_unlisted_ordering_rule() -> None:
@@ -3327,7 +3327,7 @@ def test_validate_semantic_claim_rejects_appropriate_place_unlisted_ordering_rul
         "ordering_rule_id 'claim_identifies_ordering_rule' must be listed in "
         "validator_check_ids"
     ) in row["validation_issues"]
-    assert row["replay_authorized"] is False
+    assert row["effect_execution_authorization"] is False
 
 
 def test_validate_semantic_claim_rejects_appropriate_place_family_proof_semantic_gap() -> None:
@@ -3400,7 +3400,7 @@ def test_validate_semantic_claim_rejects_appropriate_place_family_proof_semantic
         "operation 'manual-op-1' target parent 'section:2' is outside declared "
         "live parent preconditions"
     ) in row["validation_issues"]
-    assert row["replay_authorized"] is False
+    assert row["effect_execution_authorization"] is False
 
 
 def test_validate_semantic_claim_accepts_range_to_container_family_proof_semantic() -> None:
@@ -3504,7 +3504,7 @@ def test_validate_semantic_claim_accepts_range_to_container_family_proof_semanti
     )
     assert row["operation_family_proofs_checked"] is True
     assert row["validation_issues"] == []
-    assert row["replay_authorized"] is False
+    assert row["effect_execution_authorization"] is False
 
 
 def test_validate_semantic_claim_rejects_range_to_container_family_proof_semantic_gap() -> None:
@@ -3583,7 +3583,7 @@ def test_validate_semantic_claim_rejects_range_to_container_family_proof_semanti
         "operation 'manual-op-1' target 'part:3/chapter:1' is outside declared "
         "live container preconditions"
     ) in row["validation_issues"]
-    assert row["replay_authorized"] is False
+    assert row["effect_execution_authorization"] is False
 
 
 def test_validate_semantic_claim_accepts_table_repeal_or_omission_family_proof_semantic() -> None:
@@ -3680,7 +3680,7 @@ def test_validate_semantic_claim_accepts_table_repeal_or_omission_family_proof_s
     )
     assert row["operation_family_proofs_checked"] is True
     assert row["validation_issues"] == []
-    assert row["replay_authorized"] is False
+    assert row["effect_execution_authorization"] is False
 
 
 def test_validate_semantic_claim_rejects_table_repeal_or_omission_family_proof_semantic_gap() -> None:
@@ -3751,7 +3751,7 @@ def test_validate_semantic_claim_rejects_table_repeal_or_omission_family_proof_s
         "operation 'manual-op-1' target 'section:2/table:1/row:2' is outside "
         "declared live table preconditions"
     ) in row["validation_issues"]
-    assert row["replay_authorized"] is False
+    assert row["effect_execution_authorization"] is False
 
 
 def test_validate_semantic_claim_accepts_cross_container_renumber_family_proof_semantic() -> None:
@@ -3878,7 +3878,7 @@ def test_validate_semantic_claim_accepts_cross_container_renumber_family_proof_s
     )
     assert row["operation_family_proofs_checked"] is True
     assert row["validation_issues"] == []
-    assert row["replay_authorized"] is False
+    assert row["effect_execution_authorization"] is False
 
 
 def test_validate_semantic_claim_rejects_cross_container_renumber_unreferenced_destination_live_path() -> None:
@@ -4003,7 +4003,7 @@ def test_validate_semantic_claim_rejects_cross_container_renumber_unreferenced_d
         "'schedule:2' outside proof live_target_precondition_ids or "
         "live_target_precondition_paths"
     ) in row["validation_issues"]
-    assert row["replay_authorized"] is False
+    assert row["effect_execution_authorization"] is False
 
 
 def test_validate_semantic_claim_rejects_cross_container_renumber_family_proof_semantic_gap() -> None:
@@ -4094,7 +4094,7 @@ def test_validate_semantic_claim_rejects_cross_container_renumber_family_proof_s
         "operation 'manual-op-1' target 'schedule:23/paragraph:88' is outside "
         "declared source live preconditions"
     ) in row["validation_issues"]
-    assert row["replay_authorized"] is False
+    assert row["effect_execution_authorization"] is False
 
 
 def test_validate_semantic_claim_accepts_amendment_program_family_proof_semantic() -> None:
@@ -4195,7 +4195,7 @@ def test_validate_semantic_claim_accepts_amendment_program_family_proof_semantic
     )
     assert row["operation_family_proofs_checked"] is True
     assert row["validation_issues"] == []
-    assert row["replay_authorized"] is False
+    assert row["effect_execution_authorization"] is False
 
 
 def test_validate_semantic_claim_rejects_amendment_program_family_proof_semantic_gap() -> None:
@@ -4277,7 +4277,7 @@ def test_validate_semantic_claim_rejects_amendment_program_family_proof_semantic
         "'schedule:2/paragraph:2/subparagraph:a/item:iia' is outside declared "
         "live amendment-program preconditions"
     ) in row["validation_issues"]
-    assert row["replay_authorized"] is False
+    assert row["effect_execution_authorization"] is False
 
 
 def test_validate_semantic_claim_accepts_definition_child_text_tail_family_proof_semantic() -> None:
@@ -4405,7 +4405,7 @@ def test_validate_semantic_claim_accepts_definition_child_text_tail_family_proof
     )
     assert row["operation_family_proofs_checked"] is True
     assert row["validation_issues"] == []
-    assert row["replay_authorized"] is False
+    assert row["effect_execution_authorization"] is False
 
 
 def test_validate_semantic_claim_rejects_definition_child_text_tail_family_proof_semantic_gap() -> None:
@@ -4499,7 +4499,7 @@ def test_validate_semantic_claim_rejects_definition_child_text_tail_family_proof
         "'section:16/subsection:7/definition:NHS body in England/paragraph:d' "
         "is outside declared live definition preconditions"
     ) in row["validation_issues"]
-    assert row["replay_authorized"] is False
+    assert row["effect_execution_authorization"] is False
 
 
 def test_validate_semantic_claim_accepts_definition_child_structural_family_proof_semantic() -> None:
@@ -4627,7 +4627,7 @@ def test_validate_semantic_claim_accepts_definition_child_structural_family_proo
     )
     assert row["operation_family_proofs_checked"] is True
     assert row["validation_issues"] == []
-    assert row["replay_authorized"] is False
+    assert row["effect_execution_authorization"] is False
 
 
 def test_validate_semantic_claim_rejects_definition_child_structural_family_proof_semantic_gap() -> None:
@@ -4722,7 +4722,7 @@ def test_validate_semantic_claim_rejects_definition_child_structural_family_proo
         "'section:178/subsection:6/definition:relevant authority/paragraph:a' "
         "is outside declared live definition preconditions"
     ) in row["validation_issues"]
-    assert row["replay_authorized"] is False
+    assert row["effect_execution_authorization"] is False
 
 
 def test_validate_semantic_claim_accepts_definition_child_structural_insert_family_proof_semantic() -> None:
@@ -4834,7 +4834,7 @@ def test_validate_semantic_claim_accepts_definition_child_structural_insert_fami
     )
     assert row["operation_family_proofs_checked"] is True
     assert row["validation_issues"] == []
-    assert row["replay_authorized"] is False
+    assert row["effect_execution_authorization"] is False
 
 
 def test_validate_semantic_claim_rejects_definition_child_structural_insert_family_proof_semantic_gap() -> None:
@@ -4924,7 +4924,7 @@ def test_validate_semantic_claim_rejects_definition_child_structural_insert_fami
         "'section:6/definition:care provider' is outside declared live definition "
         "preconditions"
     ) in row["validation_issues"]
-    assert row["replay_authorized"] is False
+    assert row["effect_execution_authorization"] is False
 
 
 def test_validate_semantic_claim_accepts_mixed_body_heading_split_family_proof_semantic() -> None:
@@ -5030,7 +5030,7 @@ def test_validate_semantic_claim_accepts_mixed_body_heading_split_family_proof_s
     )
     assert row["operation_family_proofs_checked"] is True
     assert row["validation_issues"] == []
-    assert row["replay_authorized"] is False
+    assert row["effect_execution_authorization"] is False
 
 
 def test_validate_semantic_claim_rejects_mixed_body_heading_split_family_proof_semantic_gap() -> None:
@@ -5110,7 +5110,7 @@ def test_validate_semantic_claim_rejects_mixed_body_heading_split_family_proof_s
         "operation_family_proofs[1].mixed_body_heading_split_boundary_claim "
         "requires a 'heading_facet' operation"
     ) in row["validation_issues"]
-    assert row["replay_authorized"] is False
+    assert row["effect_execution_authorization"] is False
 
 
 def test_validate_semantic_claim_accepts_structural_child_range_family_proof_semantic() -> None:
@@ -5202,7 +5202,7 @@ def test_validate_semantic_claim_accepts_structural_child_range_family_proof_sem
     )
     assert row["operation_family_proofs_checked"] is True
     assert row["validation_issues"] == []
-    assert row["replay_authorized"] is False
+    assert row["effect_execution_authorization"] is False
 
 
 def test_validate_semantic_claim_rejects_structural_child_range_family_proof_semantic_gap() -> None:
@@ -5277,7 +5277,7 @@ def test_validate_semantic_claim_rejects_structural_child_range_family_proof_sem
         "operation 'manual-op-1' target 'section:2/subsection:2/paragraph:a' "
         "is outside declared live child-range preconditions"
     ) in row["validation_issues"]
-    assert row["replay_authorized"] is False
+    assert row["effect_execution_authorization"] is False
 
 
 def test_validate_semantic_claim_accepts_referent_qualified_family_proof_semantic() -> None:
@@ -5389,7 +5389,7 @@ def test_validate_semantic_claim_accepts_referent_qualified_family_proof_semanti
     )
     assert row["operation_family_proofs_checked"] is True
     assert row["validation_issues"] == []
-    assert row["replay_authorized"] is False
+    assert row["effect_execution_authorization"] is False
 
 
 def test_validate_semantic_claim_rejects_referent_qualified_family_proof_semantic_gap() -> None:
@@ -5472,7 +5472,7 @@ def test_validate_semantic_claim_rejects_referent_qualified_family_proof_semanti
         "operation 'manual-op-1' target 'section:5/subsection:4' is outside "
         "declared live text preconditions"
     ) in row["validation_issues"]
-    assert row["replay_authorized"] is False
+    assert row["effect_execution_authorization"] is False
 
 
 def test_validate_semantic_claim_accepts_source_carried_multi_subunit_family_proof_semantic() -> None:
@@ -5582,7 +5582,7 @@ def test_validate_semantic_claim_accepts_source_carried_multi_subunit_family_pro
     )
     assert row["operation_family_proofs_checked"] is True
     assert row["validation_issues"] == []
-    assert row["replay_authorized"] is False
+    assert row["effect_execution_authorization"] is False
 
 
 def test_validate_semantic_claim_rejects_source_carried_multi_subunit_family_proof_semantic_gap() -> None:
@@ -5659,7 +5659,7 @@ def test_validate_semantic_claim_rejects_source_carried_multi_subunit_family_pro
         "operation 'manual-op-1' target 'section:1/subsection:2/paragraph:a' "
         "is outside declared live child-unit preconditions"
     ) in row["validation_issues"]
-    assert row["replay_authorized"] is False
+    assert row["effect_execution_authorization"] is False
 
 
 def test_validate_semantic_claim_accepts_source_carried_child_tail_family_proof_semantic() -> None:
@@ -5770,7 +5770,7 @@ def test_validate_semantic_claim_accepts_source_carried_child_tail_family_proof_
     )
     assert row["operation_family_proofs_checked"] is True
     assert row["validation_issues"] == []
-    assert row["replay_authorized"] is False
+    assert row["effect_execution_authorization"] is False
 
 
 def test_validate_semantic_claim_rejects_source_carried_child_tail_family_proof_semantic_gap() -> None:
@@ -5850,7 +5850,7 @@ def test_validate_semantic_claim_rejects_source_carried_child_tail_family_proof_
         "operation 'manual-op-1' target 'section:1/subsection:2/paragraph:a#tail' "
         "is outside declared live child-tail preconditions"
     ) in row["validation_issues"]
-    assert row["replay_authorized"] is False
+    assert row["effect_execution_authorization"] is False
 
 
 def test_validate_semantic_claim_accepts_source_carried_structured_family_proof_semantic() -> None:
@@ -5952,7 +5952,7 @@ def test_validate_semantic_claim_accepts_source_carried_structured_family_proof_
     )
     assert row["operation_family_proofs_checked"] is True
     assert row["validation_issues"] == []
-    assert row["replay_authorized"] is False
+    assert row["effect_execution_authorization"] is False
 
 
 def test_validate_semantic_claim_rejects_source_carried_structured_family_proof_semantic_gap() -> None:
@@ -6024,7 +6024,7 @@ def test_validate_semantic_claim_rejects_source_carried_structured_family_proof_
         "operation 'manual-op-1' target 'section:1/subsection:3/paragraph:aa' "
         "is outside declared live structured child-target preconditions"
     ) in row["validation_issues"]
-    assert row["replay_authorized"] is False
+    assert row["effect_execution_authorization"] is False
 
 
 def test_validate_semantic_claim_accepts_source_carried_structured_tail_family_proof_semantic() -> None:
@@ -6132,7 +6132,7 @@ def test_validate_semantic_claim_accepts_source_carried_structured_tail_family_p
     )
     assert row["operation_family_proofs_checked"] is True
     assert row["validation_issues"] == []
-    assert row["replay_authorized"] is False
+    assert row["effect_execution_authorization"] is False
 
 
 def test_validate_semantic_claim_rejects_source_carried_structured_tail_family_proof_semantic_gap() -> None:
@@ -6210,7 +6210,7 @@ def test_validate_semantic_claim_rejects_source_carried_structured_tail_family_p
         "operation 'manual-op-1' target 'section:1/subsection:3/paragraph:aa' "
         "is outside declared live structured tail preconditions"
     ) in row["validation_issues"]
-    assert row["replay_authorized"] is False
+    assert row["effect_execution_authorization"] is False
 
 
 def test_validate_semantic_claim_rejects_missing_template_required_ownership() -> None:
@@ -6230,7 +6230,7 @@ def test_validate_semantic_claim_rejects_missing_template_required_ownership() -
     row = rows[0]
     assert row["validator_status"] == "rejected_workqueue_mismatch"
     assert "required_ownership missing: mutation_boundary" in row["validation_issues"]
-    assert row["replay_authorized"] is False
+    assert row["effect_execution_authorization"] is False
 
 
 def test_validate_semantic_claim_rejects_ownership_claim_without_status() -> None:
@@ -6254,7 +6254,7 @@ def test_validate_semantic_claim_rejects_ownership_claim_without_status() -> Non
         "ownership_claim source_named_table_surface status is required"
         in row["validation_issues"]
     )
-    assert row["replay_authorized"] is False
+    assert row["effect_execution_authorization"] is False
 
 
 def test_validate_semantic_claim_rejects_duplicate_ownership_claim_ids() -> None:
@@ -6285,7 +6285,7 @@ def test_validate_semantic_claim_rejects_duplicate_ownership_claim_ids() -> None
         "ownership_claims[2].ownership_id duplicates "
         "ownership_claims[1].ownership_id 'source_named_table_surface'"
     ) in row["validation_issues"]
-    assert row["replay_authorized"] is False
+    assert row["effect_execution_authorization"] is False
 
 
 def test_validate_semantic_claim_rejects_ownership_claimed_as_proved() -> None:
@@ -6312,7 +6312,7 @@ def test_validate_semantic_claim_rejects_ownership_claimed_as_proved() -> None:
         "ownership_claim source_named_table_surface status 'proved' cannot be "
         "claimed by this non-executable validator"
     ) in row["validation_issues"]
-    assert row["replay_authorized"] is False
+    assert row["effect_execution_authorization"] is False
 
 
 def test_validate_semantic_claim_rejects_case_variant_ownership_proved_status() -> None:
@@ -6339,7 +6339,7 @@ def test_validate_semantic_claim_rejects_case_variant_ownership_proved_status() 
         "ownership_claim source_named_table_surface status ' Proved ' cannot be "
         "claimed by this non-executable validator"
     ) in row["validation_issues"]
-    assert row["replay_authorized"] is False
+    assert row["effect_execution_authorization"] is False
 
 
 def test_validate_semantic_claim_rejects_missing_template_source_target_address() -> None:
@@ -6356,7 +6356,7 @@ def test_validate_semantic_claim_rejects_missing_template_source_target_address(
     assert "source_target_address is required by matched template" in row[
         "validation_issues"
     ]
-    assert row["replay_authorized"] is False
+    assert row["effect_execution_authorization"] is False
 
 
 def test_validate_semantic_claim_checks_template_destination_address() -> None:
@@ -6381,7 +6381,7 @@ def test_validate_semantic_claim_checks_template_destination_address() -> None:
     row = rows[0]
     assert row["validator_status"] == "validated_provenance_only"
     assert row["validation_issues"] == []
-    assert row["replay_authorized"] is False
+    assert row["effect_execution_authorization"] is False
 
 
 def test_validate_semantic_claim_accepts_operation_target_under_template_destination() -> None:
@@ -6414,7 +6414,7 @@ def test_validate_semantic_claim_accepts_operation_target_under_template_destina
     row = rows[0]
     assert row["validator_status"] == "validated_provenance_only"
     assert row["validation_issues"] == []
-    assert row["replay_authorized"] is False
+    assert row["effect_execution_authorization"] is False
 
 
 def test_validate_semantic_claim_rejects_operation_target_outside_template_carrier() -> None:
@@ -6442,7 +6442,7 @@ def test_validate_semantic_claim_rejects_operation_target_outside_template_carri
         "canonical_operations[1].target 'section:9/table:1/row:2' is outside "
         "matched template source_target_address/destination_address"
     ) in row["validation_issues"]
-    assert row["replay_authorized"] is False
+    assert row["effect_execution_authorization"] is False
 
 
 def test_validate_semantic_claim_rejects_template_destination_address_mismatch() -> None:
@@ -6470,7 +6470,7 @@ def test_validate_semantic_claim_rejects_template_destination_address_mismatch()
         "destination_address mismatch: "
         "claim='section:3/table:1' template='section:2/table:1'"
     ) in row["validation_issues"]
-    assert row["replay_authorized"] is False
+    assert row["effect_execution_authorization"] is False
 
 
 def test_validate_semantic_claim_rejects_missing_template_validator_checks() -> None:
@@ -6500,7 +6500,7 @@ def test_validate_semantic_claim_rejects_missing_template_validator_checks() -> 
         )
         for issue in row["validation_issues"]
     )
-    assert row["replay_authorized"] is False
+    assert row["effect_execution_authorization"] is False
 
 
 def test_validate_semantic_claim_rejects_duplicate_template_obligations() -> None:
@@ -6540,7 +6540,7 @@ def test_validate_semantic_claim_rejects_duplicate_template_obligations() -> Non
         "duplicates required_operation_family_proof_semantics[1] "
         "'table_surface_insert_anchor_and_live_carrier'"
     ) in row["validation_issues"]
-    assert row["replay_authorized"] is False
+    assert row["effect_execution_authorization"] is False
 
 
 def test_validate_semantic_claim_rejects_missing_template_required_proof_semantic() -> None:
@@ -6562,7 +6562,7 @@ def test_validate_semantic_claim_rejects_missing_template_required_proof_semanti
         "required_operation_family_proof_semantics missing: "
         "table_surface_insert_anchor_and_live_carrier"
     ) in row["validation_issues"]
-    assert row["replay_authorized"] is False
+    assert row["effect_execution_authorization"] is False
 
 
 def test_validate_semantic_claim_accepts_template_required_proof_semantic() -> None:
@@ -6643,7 +6643,7 @@ def test_validate_semantic_claim_accepts_template_required_proof_semantic() -> N
     )
     assert row["operation_family_proofs_checked"] is True
     assert row["validation_issues"] == []
-    assert row["replay_authorized"] is False
+    assert row["effect_execution_authorization"] is False
 
 
 def test_validate_semantic_claim_rejects_template_check_without_status() -> None:
@@ -6669,7 +6669,7 @@ def test_validate_semantic_claim_rejects_template_check_without_status() -> None
         "validator_check claim_identifies_exact_table_carrier status is required"
         in row["validation_issues"]
     )
-    assert row["replay_authorized"] is False
+    assert row["effect_execution_authorization"] is False
 
 
 def test_validate_semantic_claim_rejects_template_check_claimed_as_passed() -> None:
@@ -6698,7 +6698,7 @@ def test_validate_semantic_claim_rejects_template_check_claimed_as_passed() -> N
         "validator_check claim_identifies_exact_table_carrier status 'passed' "
         "cannot be claimed by this non-executable validator"
     ) in row["validation_issues"]
-    assert row["replay_authorized"] is False
+    assert row["effect_execution_authorization"] is False
 
 
 def test_validate_semantic_claim_rejects_case_variant_template_check_passed_status() -> None:
@@ -6727,7 +6727,7 @@ def test_validate_semantic_claim_rejects_case_variant_template_check_passed_stat
         "validator_check claim_identifies_exact_table_carrier status ' Verified ' "
         "cannot be claimed by this non-executable validator"
     ) in row["validation_issues"]
-    assert row["replay_authorized"] is False
+    assert row["effect_execution_authorization"] is False
 
 
 def test_validate_semantic_claim_rejects_schema_without_operations() -> None:
@@ -6742,7 +6742,7 @@ def test_validate_semantic_claim_rejects_schema_without_operations() -> None:
     assert "canonical_operations outcome requires operations" in row[
         "validation_issues"
     ]
-    assert row["replay_authorized"] is False
+    assert row["effect_execution_authorization"] is False
 
 
 @pytest.mark.parametrize(
@@ -6778,7 +6778,7 @@ def test_validate_semantic_claim_rejects_empty_non_operation_outcomes(
     row = rows[0]
     assert row["validator_status"] == "rejected_schema"
     assert expected_issue in row["validation_issues"]
-    assert row["replay_authorized"] is False
+    assert row["effect_execution_authorization"] is False
 
 
 def test_validate_semantic_claim_accepts_shaped_non_replayable_finding() -> None:
@@ -6797,7 +6797,7 @@ def test_validate_semantic_claim_accepts_shaped_non_replayable_finding() -> None
     row = rows[0]
     assert row["validator_status"] == "validated_provenance_only"
     assert row["proposed_outcome_kind"] == "non_replayable_finding"
-    assert row["replay_authorized"] is False
+    assert row["effect_execution_authorization"] is False
 
 
 def test_validate_semantic_claim_accepts_shaped_source_evidence_request() -> None:
@@ -6817,7 +6817,7 @@ def test_validate_semantic_claim_accepts_shaped_source_evidence_request() -> Non
     row = rows[0]
     assert row["validator_status"] == "validated_provenance_only"
     assert row["proposed_outcome_kind"] == "request_more_source_evidence"
-    assert row["replay_authorized"] is False
+    assert row["effect_execution_authorization"] is False
 
 
 def test_validate_semantic_claim_rejects_operation_without_boundary() -> None:
@@ -6841,7 +6841,7 @@ def test_validate_semantic_claim_rejects_operation_without_boundary() -> None:
         "canonical_operations[1].mutation_boundary is required"
         in row["validation_issues"]
     )
-    assert row["replay_authorized"] is False
+    assert row["effect_execution_authorization"] is False
 
 
 def test_validate_semantic_claim_rejects_operation_without_target() -> None:
@@ -6872,7 +6872,7 @@ def test_validate_semantic_claim_rejects_operation_without_target() -> None:
         "canonical_operations[1].action is not a canonical StructuralAction"
         in row["validation_issues"]
     )
-    assert row["replay_authorized"] is False
+    assert row["effect_execution_authorization"] is False
 
 
 def test_validate_semantic_claim_rejects_duplicate_operation_ids() -> None:
@@ -6891,7 +6891,7 @@ def test_validate_semantic_claim_rejects_duplicate_operation_ids() -> None:
         "canonical_operations[2].op_id duplicates earlier operation id 'manual-op-1'"
         in row["validation_issues"]
     )
-    assert row["replay_authorized"] is False
+    assert row["effect_execution_authorization"] is False
 
 
 def test_validate_semantic_claim_rejects_duplicate_operation_reference_lists() -> None:
@@ -6922,7 +6922,7 @@ def test_validate_semantic_claim_rejects_duplicate_operation_reference_lists() -
         "canonical_operations[1].removed_child_ids[2] duplicates "
         "removed_child_ids[1] 'item:a'"
     ) in row["validation_issues"]
-    assert row["replay_authorized"] is False
+    assert row["effect_execution_authorization"] is False
 
 
 def test_validate_semantic_claim_rejects_changed_path_outside_target_region() -> None:
@@ -6946,7 +6946,7 @@ def test_validate_semantic_claim_rejects_changed_path_outside_target_region() ->
         "canonical_operations[1].mutation_boundary.changed_paths contains "
         "'section:1/table:2/row:1' outside target_region or declared exception paths"
     ) in row["validation_issues"]
-    assert row["replay_authorized"] is False
+    assert row["effect_execution_authorization"] is False
 
 
 def test_validate_semantic_claim_rejects_duplicate_mutation_boundary_paths() -> None:
@@ -6983,7 +6983,7 @@ def test_validate_semantic_claim_rejects_duplicate_mutation_boundary_paths() -> 
         "canonical_operations[1].mutation_boundary.declared_recovery_paths[2] "
         "duplicates declared_recovery_paths[1] 'section:1/table:2'"
     ) in row["validation_issues"]
-    assert row["replay_authorized"] is False
+    assert row["effect_execution_authorization"] is False
 
 
 def test_validate_semantic_claim_accepts_declared_boundary_exception_path() -> None:
@@ -7006,7 +7006,7 @@ def test_validate_semantic_claim_accepts_declared_boundary_exception_path() -> N
     row = rows[0]
     assert row["validator_status"] == "validated_provenance_only"
     assert row["validation_issues"] == []
-    assert row["replay_authorized"] is False
+    assert row["effect_execution_authorization"] is False
 
 
 def test_validate_semantic_claim_rejects_declared_exception_without_reason() -> None:
@@ -7031,7 +7031,7 @@ def test_validate_semantic_claim_rejects_declared_exception_without_reason() -> 
         "canonical_operations[1].mutation_boundary.declared_recovery_paths requires "
         "recovery_rule_id, recovery_reason, or recovery_observation_id"
     ) in row["validation_issues"]
-    assert row["replay_authorized"] is False
+    assert row["effect_execution_authorization"] is False
 
 
 def test_uk_semantic_claims_validate_main_writes_jsonl_and_fails_on_rejected(
@@ -7076,7 +7076,7 @@ def test_uk_semantic_claims_validate_main_writes_jsonl_and_fails_on_rejected(
     assert payload["summary"]["accepted_count"] == 0
     assert payload["summary"]["rejected_count"] == 1
     assert payload["summary"]["input_error_count"] == 0
-    assert payload["summary"]["replay_authorized_count"] == 0
+    assert payload["summary"]["effect_execution_authorization_count"] == 0
     assert payload["summary"]["authorization_status_counts"] == {
         "claim_rejected_workqueue_mismatch": 1
     }
@@ -7097,7 +7097,7 @@ def test_uk_semantic_claims_validate_main_writes_jsonl_and_fails_on_rejected(
     assert payload["written_paths"] == [str(validation_path)]
     validation_row = json.loads(validation_path.read_text(encoding="utf-8"))
     assert validation_row["validator_status"] == "rejected_workqueue_mismatch"
-    assert validation_row["replay_authorized"] is False
+    assert validation_row["effect_execution_authorization"] is False
     assert validation_row["authorization_status"] == "claim_rejected_workqueue_mismatch"
 
 
