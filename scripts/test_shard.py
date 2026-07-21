@@ -289,6 +289,9 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         # `lawvm fi-he-branch`: farchive HE PDF → conditional branches (+ materialize).
         "test_fi_he_branch_cli.py",
         
+        # Pro step 4: LawVM's own independent R0/R1 receiver validation of a
+        
+        # existing internal_lawvm_handoff/v0 payload+account consumer above.
         
         # SourceValidationProjectionV2 (content + four structural dimensions) — the
         # XML→DF projection→policy→issued authorization envelope→content+structure
