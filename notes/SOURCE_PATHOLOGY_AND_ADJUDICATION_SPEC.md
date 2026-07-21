@@ -303,7 +303,7 @@ A finding should become a non-executable/manual-frontier row when:
 - the remaining issue is an editorial/oracle comparison artifact rather than
   enacted source law
 
-Such rows must state `executable=false` and `replay_authorized=false`.
+Such rows must state `executable=false` and `effect_execution_authorization=false`.
 They may include proposed canonical operations, but those operations are review
 scaffolds only until a deterministic validator accepts the required proof.
 

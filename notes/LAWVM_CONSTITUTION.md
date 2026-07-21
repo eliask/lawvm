@@ -156,7 +156,7 @@ The constitutional direction is that they converge toward one canonical, witness
 
 No lower layer may silently reinterpret or overwrite the meaning already established above it.
 
-This non-reinterpretation rule is enforced in types by the **authority firewall** of `LAWVM_PIPELINE_CONTRACT.md` §7: surface/evidence/projection/overlay objects default to `surface_only=True, replay_authorized=False`, and only an explicit `ExecutionAuthorization` (or satisfied replay gate) may confer legal-state authority.
+This non-reinterpretation rule is enforced in types by the **authority firewall** of `LAWVM_PIPELINE_CONTRACT.md` §7: surface/evidence/projection/overlay objects default to `surface_only=True, effect_execution_authorization=False`, and only an explicit `ExecutionAuthorization` (or satisfied replay gate) may confer legal-state authority.
 
 ### One compiler, two outputs
 

@@ -345,7 +345,7 @@ The rule is:
 - if the source/payload/live-state evidence does not justify one canonical
   operation, the compiler should emit a typed frontier row, not a best-effort
   replay operation
-- frontier rows must carry `executable=false` and `replay_authorized=false`
+- frontier rows must carry `executable=false` and `effect_execution_authorization=false`
   until a validator turns a manual or LLM compilation claim into canonical ops
 - the row must name the owning phase: source acquisition, payload extraction,
   typed elaboration, canonical compilation, replay, oracle comparison, or

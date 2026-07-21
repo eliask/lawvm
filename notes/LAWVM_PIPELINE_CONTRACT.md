@@ -1,4 +1,4 @@
-> **Status (2026-06-22):** Current. Kind: Normative (the canonical vocabulary owner for pipeline terms). Backlog measured against it lives in ARCHITECTURE_LEAK_LEDGER.md. Cross-refs verified (AGENTS.md §3.1 = 11-step verbs). NB: the fi_refs replay_authorized leak called out in §2/§7 was addressed by a later witnessed-fix; treat those '(LEAK)/(current violation)' parentheticals as ledger-tracked, possibly closed.
+> **Status (2026-06-22):** Current. Kind: Normative (the canonical vocabulary owner for pipeline terms). Backlog measured against it lives in ARCHITECTURE_LEAK_LEDGER.md. Cross-refs verified (AGENTS.md §3.1 = 11-step verbs). NB: the fi_refs effect_execution_authorization leak called out in §2/§7 was addressed by a later witnessed-fix; treat those '(LEAK)/(current violation)' parentheticals as ledger-tracked, possibly closed.
 
 # LAWVM_PIPELINE_CONTRACT.md
 
@@ -27,7 +27,7 @@ This splits into four sub-invariants. A violation of any is a defect, ranked by 
 
 1. **No silent drop.** Every input unit/token/candidate/op/row is accepted, rejected-with-reason, residualized, or marked benign.
 2. **No silent guess.** Any heuristic/positional/fallback decision emits a typed Finding or Residual carrying its rationale.
-3. **No silent authority promotion.** No stage sets/derives `replay_authorized=True` or mutates legal state except through a named ExecutionAuthorization / phase-local replay gate.
+3. **No silent authority promotion.** No stage sets/derives `effect_execution_authorization=True` or mutates legal state except through a named ExecutionAuthorization / phase-local replay gate.
 4. **No silent representation regression.** See §4.
 
 ## 2. The waist list (canonical input/output types)
@@ -44,7 +44,7 @@ Each waist MUST eventually return `StageResult[T] = {value, evidence, residuals,
 | apply_receipt | ApplyResolvedOpRequest (ResolvedOp) | ReplayState + WriteReceipt + ObservedWriteAudit + MutationAccountingResult | MutationBoundaryProof (TODAY: ~3 of N writes) | ExecutionAuthorization (TODAY: never checked) |
 | timeline_materialization | Timelines + MaterializationLineagePlan + base IRStatute | MaterializationResult (status, IRStatute, certificate) | MaterializationCertificate (TODAY discarded on FI raising path) | legal-state plane (no firewall type read) |
 | certificate | StageResult bundle (TODAY: sid `str` → engine replay internals) | lawvm.certificate.v0 envelope (8 named roots) | coverage_root (declared-only, doc-granularity) | derived-not-author-set; NOT checked (no checker v0) |
-| projection | LegalSurfaceGraph / SourceSyntaxGraph | rows + projection_root + projection_coverage + verifier_status (TODAY: `dict[str,Any]` rows) | UnionOwnershipResult (standalone, not attached) | surface_only — BUT fi_refs stamps replay_authorized=True (LEAK) |
+| projection | LegalSurfaceGraph / SourceSyntaxGraph | rows + projection_root + projection_coverage + verifier_status (TODAY: `dict[str,Any]` rows) | UnionOwnershipResult (standalone, not attached) | surface_only — BUT fi_refs stamps effect_execution_authorization=True (LEAK) |
 | overlay | ProvenanceAssertion / FetchedSource / surface `str` | AuthorizationResult/ExecutionAuthorization / MorphCandidate / RegistryResult | per-item status (no waist aggregate) | composer-derived only (best-disciplined waist) |
 
 ## 3. The six planes — one-line rule each
@@ -97,11 +97,11 @@ Enforcement: every code in `FINDING_REGISTRY` with `default_enforcement in {hard
 
 ## 7. Authority firewall (in types, not prose)
 
-- Surface nodes/edges default `surface_only=True, replay_authorized=False`; the assembler RAISES `AuthorityFirewallError` on any violation.
+- Surface nodes/edges default `surface_only=True, effect_execution_authorization=False`; the assembler RAISES `AuthorityFirewallError` on any violation.
 - Replay authorization is conferred ONLY by an `ExecutionAuthorization` (`executable=True` AND explicit opt-in) or a satisfied `PhaseLocalReplayGate`; `forbidden_shortcuts` strings ban evidence/admission/recovery/candidate-set promotion.
-- Manual claims NEVER author-set `replay_authorized=True`; the decision is composer-derived from state+profile+gate.
+- Manual claims NEVER author-set `effect_execution_authorization=True`; the decision is composer-derived from state+profile+gate.
 - `confidence` MUST NOT branch replay/legal-state control flow.
-- Projection rows MUST NOT carry author-set `replay_authorized=True` / review/validator-status minted at projection time from deterministic extraction (current fi_refs violation).
+- Projection rows MUST NOT carry author-set `effect_execution_authorization=True` / review/validator-status minted at projection time from deterministic extraction (current fi_refs violation).
 - LegalOperation / AmendmentOp SHOULD carry an authority surface (today the surface-vs-authorized distinction is positional/by-producer convention).
 
 ## 8. Identity discipline
@@ -177,7 +177,7 @@ The word `surface` is overloaded; never use it unqualified in normative prose. U
 `authority` has at least four distinct meanings. Avoid the bare word; use the qualified term:
 
 1. **phase_owner** — which artifact owns semantics inside one phase (phase authority).
-2. **replay_authorized** — whether an object may mutate legal state (replay/execution authority).
+2. **effect_execution_authorization** — whether an object may mutate legal state (replay/execution authority).
 3. **certificate_status** — whether a public claim is checkable under a dossier/checker (certificate/check authority).
 4. **legal authority** — what courts/official publishers decide; LawVM MUST NOT claim this.
 

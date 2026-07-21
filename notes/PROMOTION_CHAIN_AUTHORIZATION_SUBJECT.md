@@ -118,7 +118,7 @@ Required fields:
 - safe default and forbidden shortcuts;
 - evidence bundle/root used by the assessment.
 
-It has no `replay_authorized` boolean. Any serialization includes
+It has no `effect_execution_authorization` boolean. Any serialization includes
 `grants_execution_permit=false` as a fixed schema fact.
 
 ### 3.5 `DryRunTransitionProof`

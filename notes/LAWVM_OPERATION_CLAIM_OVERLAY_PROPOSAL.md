@@ -151,7 +151,7 @@ guarantees the overlay is not mistaken for a wire artifact.
 - No Corroborated / caller-risk authority in LawVM core (`test_no_local_corroboration_authority`
   stays green).
 - No visible-PDF (K-22A) resolution.
-- No execution authorization: `replay_authorized` is fixed false and construction rejects an attempt
+- No execution authorization: `effect_execution_authorization` is fixed false and construction rejects an attempt
   to relabel a claim true.
 
 ## 10. Corpus verification

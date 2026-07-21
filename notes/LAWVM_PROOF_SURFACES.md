@@ -32,7 +32,7 @@ Replay authority requires an explicit execution authorization that says:
 
 ```text
 executable=true
-replay_authorized=true
+effect_execution_authorization=true
 ```
 
 Every other row is evidence, work, proof, residual, or presentation.
@@ -205,7 +205,7 @@ It must state:
 
 ```text
 executable
-replay_authorized
+effect_execution_authorization
 authorization_status
 authorization_rule_id
 owner_phase
@@ -218,7 +218,7 @@ forbidden_shortcuts
 
 Rules:
 
-- `replay_authorized=true` requires `executable=true`.
+- `effect_execution_authorization=true` requires `executable=true`.
 - A non-authorized row must list required proofs.
 - Satisfied evidence policy is not automatically replay authority.
 - Candidate-only, diagnostic-only, source-pathology, recovery, temporal, and
@@ -242,7 +242,7 @@ from manual-claim data.
 
 Execution-authorization evidence reports may carry explicit authorization rows.
 The report envelope's `replay_claims` bit must be derived from row-level
-`replay_authorized=true`; evidence-policy success alone must still project as a
+`effect_execution_authorization=true`; evidence-policy success alone must still project as a
 non-authorizing row with required proofs.
 
 ---

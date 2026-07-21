@@ -140,7 +140,7 @@ This is an accounting closure rule, not a claim that future source languages con
 | G-PROJ-01 | Is a projection a source of truth? | No. It is reproducible from a committed dossier. Importing viewer/parquet/SQLite rows as legal state is forbidden. | DECIDED. |
 | G-PROJ-02 | What must a projection declare? | Schema id/version, source dossier/root, selection/profile, coverage, authority regime, and omitted/residual counts. | PROOF WORK. |
 | G-PROJ-03 | May projection cleanup change state? | No. Editorial rendering rules are typed and affect presentation only unless separately authorized as legal-state operations. | DECIDED. |
-| G-PROJ-04 | What is an overlay? | External/enrichment assertion linked to canonical identities, default `replay_authorized=false`, replaceable without changing deterministic output. | DECIDED. |
+| G-PROJ-04 | What is an overlay? | External/enrichment assertion linked to canonical identities, default `effect_execution_authorization=false`, replaceable without changing deterministic output. | DECIDED. |
 | G-PROJ-05 | Can an overlay be copied into core state? | Only through explicit promotion with proof; field copying or truthy flags are forbidden. | DECIDED. |
 | G-PROJ-06 | How are schema changes handled? | Versioned schema plus compatibility/migration declaration; public roots are registered by a monotone ratchet. | DECIDED. |
 | G-PROJ-07 | What is a CLI report? | An operator projection, not authority. It must label scope, denominator, skips, source horizon, and authority regime. | DECIDED. |

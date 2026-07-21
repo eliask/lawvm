@@ -119,7 +119,7 @@ toggle. Decision sites:
 FI typed arbiter that already exists: `recovery_authorization_registry.py`
 (`FinlandRecoveryAuthorizationRule`, with `strict_disposition`/`quirks_disposition` +
 `required_proofs`/`forbidden_shortcuts`/`validator_status`). Core typed arbiter:
-`execution_authorization.py` (`ExecutionAuthorization`, the `executable`/`replay_authorized`
+`execution_authorization.py` (`ExecutionAuthorization`, the `executable`/`effect_execution_authorization`
 two-flag promotion waist).
 
 ### 1e. The 3 normalize fallbacks

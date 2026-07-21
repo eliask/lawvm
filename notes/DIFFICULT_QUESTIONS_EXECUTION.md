@@ -19,7 +19,7 @@ Three concrete gaps were closed while doing the evaluation:
 
 1. `fi-he-source-authorize` makes both official-HE input policies production-live. It recomputes
    substrate manifestation identity, rejects unknown JSON shape, and emits only a
-   `replay_authorized=false` source-use report.
+   `effect_execution_authorization=false` source-use report.
 2. The stronger internal HE operation proof is now durable in a separate LawVM-owned operation
    overlay. Every native `ReferenceExact` yields exactly one no-payload-text, no-replay claim; the
 3. The architecture leak ledger was reconciled with landed code instead of continuing to present

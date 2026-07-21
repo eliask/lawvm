@@ -75,7 +75,7 @@ No new domain regex may enter core.
 | core | 42 | clean for regex | 1 leak (`tree_ops._FI_DEFINITION_INTRO_PHRASES`) + `selector.py` to fence |
 | johtolause | 95 | sound core, 3 piles | `surface_parse` regex-free (the model end-state); MOVE `clause_patterns` rows + `johtolause_supplements` + `api._TEXT_AMEND_RE`; `affected_statute` = the model (typed + morphology) |
 | references | 141 | good shape | bulk = stable citation/address lexers; MOVE `defined_terms`; EXTRACT eu embedded-repeal; cluster-wide WRAP gap |
-| legal_surface | 89 | **0 violations** | all `replay_authorized=False`; WRAP the 3 producers (`enclosing_anaphora`, `norm_composition`, `delegation_parse`) |
+| legal_surface | 89 | **0 violations** | all `effect_execution_authorization=False`; WRAP the 3 producers (`enclosing_anaphora`, `norm_composition`, `delegation_parse`) |
 | apply_ops | 95 | benign | label/display normalization; the 1 prose-scope site (`apply_runtime_support`) already wrapped |
 | semantic_dense | 389 | the real work | `scope`/`vts`/`citation_routing`/`metadata`-expiry/`kumotaan`-residual = violation core; delegation + kumotaan-whole-section already terminal |
 | finland_tail | 540 | mixed | `normalize`/`scope`/`supplements`/`vts`/`kumotaan` = MOVE core; rest lexical/display |

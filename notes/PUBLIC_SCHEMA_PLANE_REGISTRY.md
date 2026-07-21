@@ -66,7 +66,7 @@ transition carries already-authorized state; it does not itself grant future aut
 projection, surface, source, and overlay schemas use `never_replay_authority` unless the schema is
 the non-granting assessment type.
 
-`replay_authorized` booleans in legacy/report rows do not override the descriptor. Consumers branch
+`effect_execution_authorization` booleans in legacy/report rows do not override the descriptor. Consumers branch
 only on the typed permit contract.
 
 ### 2.3 Canonical source roots
@@ -176,7 +176,7 @@ owner: finland HE evidence frontend
 status: active
 ```
 
-Its fixed `replay_authorized=false` is defense in depth. The overlay-plane descriptor is the
+Its fixed `effect_execution_authorization=false` is defense in depth. The overlay-plane descriptor is the
 controlling interpretation.
 
 ### 4.2 `lawvm.fi_he_source_authorization_report.v1`
