@@ -292,6 +292,8 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         # Pro step 4: LawVM's own independent R0/R1 receiver validation of a
         
         # existing internal_lawvm_handoff/v0 payload+account consumer above.
+        # Pro step 5: derive a separately rooted, non-authorizing operation proposal
+        # set from the validated documentary package, with exact fact grounding.
         
         # SourceValidationProjectionV2 (content + four structural dimensions) — the
         # XML→DF projection→policy→issued authorization envelope→content+structure
