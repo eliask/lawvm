@@ -1642,7 +1642,6 @@ SOURCE_SHARD_PREFIXES: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("src/lawvm/eu/", ("eu",)),
     ("tests/eu/fixtures/", ("eu",)),
     ("src/lawvm/finland/", ("finland",)),
-    ("src/lawvm/integrations/", ("finland_sources", "core_discipline_gates")),
     # Neutral two-level PDF→IR ingest machinery (Track A move). Its tests did NOT
     # move (the finland compat shim keeps their imports working), so a change to
     # ingest source must trigger those tests — which live in BOTH the finland
