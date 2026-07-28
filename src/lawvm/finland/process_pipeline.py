@@ -60,7 +60,10 @@ from lawvm.finland.frontend_compile import (
     normalize_and_compile_ops,
 )
 from lawvm.finland.johtolause import parse_clause
-from lawvm.finland.johtolause.totality import PARSE_TOTALITY_SAMPLED
+from lawvm.finland.johtolause.totality import (
+    PARSE_TOTALITY_FULL,
+    PARSE_TOTALITY_SAMPLED,
+)
 from lawvm.finland.ops import AmendmentOp, ResolvedOp
 from lawvm.finland.process_acquisition import ProcessAcquisitionContext
 from lawvm.finland.process_apply_fold import normalize_process_apply_fold
@@ -801,12 +804,23 @@ def process_muutoslaki_resolved(
         ops = list(precompile_selection.ops)
         vts_ops_enrich_done = precompile_selection.vts_ops_enrich_done
 
+        # The ordinary compiler keeps its deterministic sampled telemetry policy.
+        # A requested candidate account for the pinned real pilot needs an
+        # occurrence-local totality result, however: a sampled-out check cannot
+        # support that account's omission claim.  FULL is the existing warn-only
+        # checker over the same canonical parser; it neither selects another
+        # parser nor changes replay semantics.
+        parse_totality_policy = (
+            PARSE_TOTALITY_FULL
+            if pilot_candidate_sink is not None and pilot_sink_requested
+            else PARSE_TOTALITY_SAMPLED
+        )
         canonical_parse_result = _run_process_stage(
             "fi.process.parse_operative_formula",
             lambda: parse_clause(
                 johto,
                 statute_id=amendment_id,
-                totality_policy=PARSE_TOTALITY_SAMPLED,
+                totality_policy=parse_totality_policy,
             ),
             process_findings=process_findings,
             parent_id=parent_id,

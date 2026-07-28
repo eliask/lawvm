@@ -18,8 +18,25 @@ from dataclasses import dataclass, field, replace
 from typing import ClassVar, TypeAlias, cast
 
 from lawvm.core.candidate_set_coverage import CANDIDATE_SET_PARTIAL, CandidateSetCoverage
+from lawvm.core.clause_ast import (
+    ClauseAST,
+    ClauseNode,
+    ItemShiftClause,
+    LabelAmend,
+    MetaClause,
+    NamedRowClause,
+    RefAmend,
+    ScopedBlock,
+    TextAmend,
+    VerbGroup,
+)
 from lawvm.core.filter_result import FilterResult
-from lawvm.core.ir import LegalOperation
+from lawvm.core.ir import LegalAddress, LegalOperation
+from lawvm.core.parse_witness import (
+    ParseWitness,
+    ResolutionWitness,
+    parse_witness_to_dict,
+)
 from lawvm.core.promotion_chain_carriers.candidate import CandidateClaim
 from lawvm.core.promotion_chain_carriers.candidate_set import CandidateRecord, CandidateSet
 from lawvm.core.promotion_chain_carriers.execution_subject import (
@@ -29,7 +46,12 @@ from lawvm.core.promotion_chain_carriers.execution_subject import (
     closed_scope_predicate_projection,
     elaborated_payload_commitment,
 )
-from lawvm.core.promotion_chain_carriers.hashing import JsonValue, content_address, detail_commitment
+from lawvm.core.promotion_chain_carriers.hashing import (
+    JsonValue,
+    content_address,
+    detail_commitment,
+    is_content_hash,
+)
 from lawvm.core.promotion_chain_carriers.source_set import SourceWitnessSet
 from lawvm.core.promotion_chain_carriers.types import (
     EffectiveTimeScope,
@@ -38,18 +60,26 @@ from lawvm.core.promotion_chain_carriers.types import (
 )
 from lawvm.core.provenance import OperationSource
 from lawvm.core.semantic_types import StructuralAction
-from lawvm.core.stage_result import StageResult
+from lawvm.core.stage_result import CoverageCertificate, StageResult
 from lawvm.finland.execution_subject_adapter import (
     extract_closed_executable_operation,
     project_closed_elaboration_bundle,
 )
+from lawvm.finland.execution_subject_reconcile import FiClaimActionFamily
 from lawvm.finland.effective_date_authority import FI_TYPED_ENTRY_INTO_FORCE_STEP
 from lawvm.finland.effective_date_authority import (
     FixedEntryIntoForceAuthority,
     project_fixed_entry_into_force_authority,
 )
 from lawvm.finland.johtolause.api import ClauseParseResult
-from lawvm.finland.johtolause.totality import ParseTotalityCoverageStatus
+from lawvm.finland.johtolause.totality import (
+    ParseTotalityCoverageRow,
+    ParseTotalityCoverageStatus,
+    ParseTotalityMode,
+    ParseTotalityPolicy,
+    ParseTotalityResidualKind,
+    ParseTotalityResidualRow,
+)
 from lawvm.finland.ops import ResolvedOp
 from lawvm.finland.pilot_text_occurrence import (
     FI_PILOT_AMENDING_WORK_ID,
@@ -60,15 +90,31 @@ from lawvm.finland.pilot_text_occurrence import (
 )
 from lawvm.finland.process_temporal_authority import AmendmentTemporalAuthority
 
-_ACCOUNT_DOMAIN = "lawvm.fi.pilot_candidate_account.v2"
-_CANDIDATE_ID_DOMAIN = "lawvm.fi.pilot_candidate_id.v2"
-_GENERATOR_DOMAIN = "lawvm.fi.pilot_candidate_generator.v2"
-_PARSER_OUTPUT_DOMAIN = "lawvm.fi.pilot_candidate_parser_output.v2"
+FI_PILOT_CANDIDATE_IDENTITY_SCHEMA_VERSION = "v3"
+
+_ACCOUNT_DOMAIN = (
+    f"lawvm.fi.pilot_candidate_account.{FI_PILOT_CANDIDATE_IDENTITY_SCHEMA_VERSION}"
+)
+_CANDIDATE_ID_DOMAIN = (
+    f"lawvm.fi.pilot_candidate_id.{FI_PILOT_CANDIDATE_IDENTITY_SCHEMA_VERSION}"
+)
+_CLAUSE_AST_PRECURSOR_DOMAIN = "lawvm.fi.pilot_clause_ast_precursor.v1"
+_CLAUSE_AST_POPULATION_DOMAIN = "lawvm.fi.pilot_clause_ast_leaf_population.v1"
+_GENERATOR_DOMAIN = (
+    f"lawvm.fi.pilot_candidate_generator.{FI_PILOT_CANDIDATE_IDENTITY_SCHEMA_VERSION}"
+)
+_PARSER_OUTPUT_DOMAIN = (
+    f"lawvm.fi.pilot_candidate_parser_output.{FI_PILOT_CANDIDATE_IDENTITY_SCHEMA_VERSION}"
+)
 _STAGE_OUTPUT_DOMAIN = "lawvm.fi.pilot_candidate_stage_output.v2"
 _SOURCE_POLICY_DOMAIN = "lawvm.fi.pilot_candidate_source_policy.v1"
 _RESIDUAL_DETAIL_DOMAIN = "lawvm.fi.pilot_candidate_residual_detail.v2"
 
-FI_PILOT_CANDIDATE_GENERATOR_RULE_ID = "fi_2000_1021_compiler_candidate_capture_v2"
+FI_PILOT_CANDIDATE_GENERATOR_RULE_ID = "fi_2000_1021_compiler_candidate_capture_v3"
+FI_PILOT_CANDIDATE_V3_IDENTITY_MIGRATION_POLICY = (
+    "v2_was_process_local_observation_only;"
+    "no_known_persisted_v2_artifact_population_exists_to_crosswalk"
+)
 FI_CANDIDATE_POPULATION_COMPLETENESS_UNPROVED = (
     "fi_candidate_population_completeness_unproved"
 )
@@ -86,12 +132,57 @@ class FiPilotCandidateAccountError(ValueError):
     """The pinned source/parser/compiler join is malformed or inconsistent."""
 
 
+_CLAUSE_AST_LEAF_TYPES = (
+    RefAmend,
+    LabelAmend,
+    TextAmend,
+    MetaClause,
+    ItemShiftClause,
+    NamedRowClause,
+)
+
+
+@dataclass(frozen=True, slots=True)
+class FiPilotClauseAstLeafRejection:
+    """One actual typed AST leaf withheld from the exact pilot account."""
+
+    node: ClauseNode
+    governing_verb: StructuralAction | None
+    enclosing_scope: LegalAddress | None
+    reason_code: str
+
+    authorizes_mutation: ClassVar[bool] = False
+    effect_execution_authorization: ClassVar[bool] = False
+
+    def __post_init__(self) -> None:
+        if type(self.node) not in _CLAUSE_AST_LEAF_TYPES:
+            raise TypeError("node must be an exact registered ClauseAST leaf")
+        if (
+            self.governing_verb is not None
+            and type(self.governing_verb) is not StructuralAction
+        ):
+            raise TypeError("governing_verb must be exactly StructuralAction or None")
+        if self.enclosing_scope is not None and type(self.enclosing_scope) is not LegalAddress:
+            raise TypeError("enclosing_scope must be exactly LegalAddress or None")
+        if (
+            type(self.reason_code) is not str
+            or not self.reason_code
+            or self.reason_code != self.reason_code.strip()
+        ):
+            raise ValueError("reason_code must be exact non-empty stripped text")
+
+
 @dataclass(frozen=True, slots=True)
 class FiPilotCandidateAccountRejection:
     code: str
     source_root: str
     message: str
     source_snippet: str = ""
+    evidence_root: str = ""
+    supplied_clause_ast: ClauseAST | None = None
+    rejected_ast_leaves: tuple[FiPilotClauseAstLeafRejection, ...] = ()
+    ast_structural_reasons: tuple[str, ...] = ()
+    prelowering_population: FiPilotPreloweringPopulation | None = None
 
     authorizes_mutation: ClassVar[bool] = False
     grants_execution_permit: ClassVar[bool] = False
@@ -105,6 +196,308 @@ class FiPilotCandidateAccountRejection:
                 raise ValueError(f"{field_name} must be exact non-empty stripped text")
         if type(self.source_snippet) is not str or len(self.source_snippet) > 400:
             raise ValueError("source_snippet must be bounded exact text")
+        if type(self.evidence_root) is not str:
+            raise TypeError("evidence_root must be exact text")
+        if self.evidence_root and not is_content_hash(self.evidence_root):
+            raise ValueError("evidence_root must be a content address when present")
+        if self.supplied_clause_ast is not None and type(self.supplied_clause_ast) is not ClauseAST:
+            raise TypeError("supplied_clause_ast must be exactly ClauseAST or None")
+        if type(self.rejected_ast_leaves) is not tuple or any(
+            type(row) is not FiPilotClauseAstLeafRejection
+            for row in self.rejected_ast_leaves
+        ):
+            raise TypeError(
+                "rejected_ast_leaves must be an exact tuple of typed leaf rejections"
+            )
+        if type(self.ast_structural_reasons) is not tuple or any(
+            type(reason) is not str or not reason or reason != reason.strip()
+            for reason in self.ast_structural_reasons
+        ):
+            raise TypeError(
+                "ast_structural_reasons must be exact non-empty stripped text"
+            )
+        if (
+            self.rejected_ast_leaves or self.ast_structural_reasons
+        ) and self.supplied_clause_ast is None:
+            raise ValueError(
+                "AST rejection accounting requires the actual supplied ClauseAST"
+            )
+        if (
+            self.prelowering_population is not None
+            and type(self.prelowering_population) is not FiPilotPreloweringPopulation
+        ):
+            raise TypeError(
+                "prelowering_population must be exactly "
+                "FiPilotPreloweringPopulation or None"
+            )
+        if self.prelowering_population is not None:
+            live_population_root = (
+                self.prelowering_population.recompute_population_root()
+            )
+            if self.prelowering_population.population_root != live_population_root:
+                raise ValueError(
+                    "prelowering_population cached identity must reconcile live"
+                )
+            if self.evidence_root != live_population_root:
+                raise ValueError(
+                    "evidence_root must bind the supplied prelowering_population"
+                )
+
+
+@dataclass(frozen=True, slots=True)
+class FiPilotClauseAstCandidate:
+    """One non-authorizing semantic leaf from the canonical FI ClauseAST."""
+
+    occurrence_account_root: str
+    occurrence_text_hash: str
+    parser_input_text_hash: str
+    verb_action: StructuralAction
+    node_action: StructuralAction
+    target_address: tuple[tuple[str, str], ...]
+    anchor_address: tuple[tuple[str, str], ...]
+    notes: tuple[str, ...]
+    is_exception: bool
+    source_tokens: tuple[int, int]
+    witness_rule_id: str
+    resolution_kind: str
+    resolution_detail: str
+    parse_witness: ParseWitness
+    precursor_id: str = field(init=False)
+
+    authorizes_mutation: ClassVar[bool] = False
+    grants_execution_permit: ClassVar[bool] = False
+    effect_execution_authorization: ClassVar[bool] = False
+    proves_source_to_ast_complete: ClassVar[bool] = False
+
+    def __post_init__(self) -> None:
+        if not is_content_hash(self.occurrence_account_root):
+            raise ValueError(
+                "occurrence_account_root must be a canonical content address"
+            )
+        for field_name in ("occurrence_text_hash", "parser_input_text_hash"):
+            if not is_content_hash(getattr(self, field_name)):
+                raise ValueError(f"{field_name} must be a canonical content address")
+        if type(self.verb_action) is not StructuralAction:
+            raise TypeError("verb_action must be exactly StructuralAction")
+        if type(self.node_action) is not StructuralAction:
+            raise TypeError("node_action must be exactly StructuralAction")
+        if self.verb_action is not self.node_action:
+            raise ValueError("ClauseAST verb and leaf action disagree")
+        for field_name in ("target_address", "anchor_address"):
+            address = getattr(self, field_name)
+            if type(address) is not tuple:
+                raise TypeError(f"{field_name} must be an exact tuple")
+            if field_name == "target_address" and not address:
+                raise ValueError("target_address must be non-empty")
+            if any(
+                type(row) is not tuple
+                or len(row) != 2
+                or any(
+                    type(part) is not str
+                    or not part
+                    or part != part.strip()
+                    for part in row
+                )
+                for row in address
+            ):
+                raise ValueError(
+                    f"{field_name} rows must be exact non-empty stripped text pairs"
+                )
+        if type(self.notes) is not tuple or any(type(note) is not str for note in self.notes):
+            raise TypeError("notes must be an exact tuple of text")
+        if type(self.is_exception) is not bool:
+            raise TypeError("is_exception must be exactly bool")
+        if (
+            type(self.source_tokens) is not tuple
+            or len(self.source_tokens) != 2
+            or any(type(value) is not int for value in self.source_tokens)
+        ):
+            raise TypeError("source_tokens must be an exact two-int tuple")
+        if type(self.parse_witness) is not ParseWitness:
+            raise TypeError("parse_witness must be exactly ParseWitness")
+        for field_name in ("witness_rule_id", "resolution_kind", "resolution_detail"):
+            if type(getattr(self, field_name)) is not str:
+                raise TypeError(f"{field_name} must be exact text")
+        if self.witness_rule_id != self.parse_witness.rule_id:
+            raise ValueError("ClauseAST witness rule differs from its typed parse witness")
+        if self.parse_witness.source_span != self.source_tokens:
+            raise ValueError("parse witness span disagrees with ClauseAST source tokens")
+        object.__setattr__(self, "precursor_id", self.recompute_precursor_id())
+
+    def _semantic_projection(self) -> dict[str, JsonValue]:
+        return {
+            "verb_action": self.verb_action.value,
+            "node_action": self.node_action.value,
+            "target_address": [[kind, label] for kind, label in self.target_address],
+            "anchor_address": [[kind, label] for kind, label in self.anchor_address],
+            "notes": list(self.notes),
+            "is_exception": self.is_exception,
+            "source_tokens": list(self.source_tokens),
+            "witness_rule_id": self.witness_rule_id,
+            "resolution_kind": self.resolution_kind,
+            "resolution_detail": self.resolution_detail,
+            "parse_witness": self._validated_parse_witness_projection(),
+        }
+
+    def _validated_parse_witness_projection(self) -> JsonValue:
+        """Validate the nested witness at the hash-bearing carrier boundary."""
+
+        try:
+            witness = self.parse_witness
+            if type(witness) is not ParseWitness:
+                raise ValueError("parse_witness must be exactly ParseWitness")
+            resolution = witness.resolution
+            if resolution is not None and type(resolution) is not ResolutionWitness:
+                raise ValueError(
+                    "parse_witness resolution must be exactly ResolutionWitness"
+                )
+            return cast(JsonValue, parse_witness_to_dict(witness))
+        except (AttributeError, TypeError, ValueError) as error:
+            raise ValueError(
+                "parse_witness must retain its complete typed nested structure"
+            ) from error
+
+    def recompute_precursor_id(self) -> str:
+        return content_address(
+            _CLAUSE_AST_PRECURSOR_DOMAIN,
+            {
+                "occurrence_account_root": self.occurrence_account_root,
+                "occurrence_text_hash": self.occurrence_text_hash,
+                "parser_input_text_hash": self.parser_input_text_hash,
+                "parser_input_transform": "strip_outer_whitespace_v1",
+                "semantic_leaf": self._semantic_projection(),
+            },
+        )
+
+    def to_canonical_dict(self) -> dict[str, JsonValue]:
+        return {
+            "precursor_id": self.recompute_precursor_id(),
+            "occurrence_account_root": self.occurrence_account_root,
+            "occurrence_text_hash": self.occurrence_text_hash,
+            "parser_input_text_hash": self.parser_input_text_hash,
+            "semantic_leaf": self._semantic_projection(),
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class FiPilotPreloweringPopulation:
+    """Closed account over this parse's ClauseAST semantic-leaf denominator."""
+
+    occurrence_account_root: str
+    occurrence_text_hash: str
+    parser_input_text_hash: str
+    candidates: tuple[FiPilotClauseAstCandidate, ...]
+    coverage: CoverageCertificate
+    verb_group_count: int
+    scoped_block_count: int
+    population_root: str = field(init=False)
+
+    authorizes_mutation: ClassVar[bool] = False
+    grants_execution_permit: ClassVar[bool] = False
+    effect_execution_authorization: ClassVar[bool] = False
+    proves_source_to_ast_complete: ClassVar[bool] = False
+
+    def __post_init__(self) -> None:
+        if not is_content_hash(self.occurrence_account_root):
+            raise ValueError(
+                "occurrence_account_root must be a canonical content address"
+            )
+        for field_name in ("occurrence_text_hash", "parser_input_text_hash"):
+            if not is_content_hash(getattr(self, field_name)):
+                raise ValueError(f"{field_name} must be a canonical content address")
+        if type(self.candidates) is not tuple or any(
+            type(candidate) is not FiPilotClauseAstCandidate
+            for candidate in self.candidates
+        ):
+            raise TypeError("candidates must be an exact tuple of ClauseAST candidates")
+        if type(self.coverage) is not CoverageCertificate:
+            raise TypeError("coverage must be exactly CoverageCertificate")
+        if self.coverage.unit != "clause_ast_leaf_nodes":
+            raise ValueError("coverage unit must name ClauseAST semantic leaves")
+        if (
+            not self.coverage.is_partition()
+            or self.coverage.total != len(self.candidates)
+        ):
+            raise ValueError("ClauseAST leaf coverage is not an exact partition")
+        for field_name in ("verb_group_count", "scoped_block_count"):
+            value = getattr(self, field_name)
+            if type(value) is not int or value < 0:
+                raise ValueError(f"{field_name} must be a non-negative exact int")
+        if any(
+            candidate.occurrence_account_root != self.occurrence_account_root
+            or candidate.occurrence_text_hash != self.occurrence_text_hash
+            or candidate.parser_input_text_hash != self.parser_input_text_hash
+            for candidate in self.candidates
+        ):
+            raise ValueError("ClauseAST candidate population has a foreign source binding")
+        object.__setattr__(self, "population_root", self.recompute_population_root())
+
+    def recompute_population_root(self) -> str:
+        precursor_ids = tuple(
+            candidate.recompute_precursor_id() for candidate in self.candidates
+        )
+        if any(
+            candidate.precursor_id != precursor_id
+            for candidate, precursor_id in zip(
+                self.candidates,
+                precursor_ids,
+                strict=True,
+            )
+        ):
+            raise FiPilotCandidateAccountError(
+                "ClauseAST precursor cached identity is stale"
+            )
+        if any(
+            candidate.occurrence_account_root != self.occurrence_account_root
+            or candidate.occurrence_text_hash != self.occurrence_text_hash
+            or candidate.parser_input_text_hash != self.parser_input_text_hash
+            for candidate in self.candidates
+        ):
+            raise FiPilotCandidateAccountError(
+                "ClauseAST precursor source binding is stale"
+            )
+        identity_counts: dict[str, int] = {}
+        for precursor_id in precursor_ids:
+            identity_counts[precursor_id] = identity_counts.get(precursor_id, 0) + 1
+        duplicate_row_count = sum(
+            count for count in identity_counts.values() if count > 1
+        )
+        expected_coverage = CoverageCertificate(
+            unit="clause_ast_leaf_nodes",
+            total=len(self.candidates),
+            owned=len(self.candidates) - duplicate_row_count,
+            violation=duplicate_row_count,
+            totality_claimed=True,
+        )
+        if self.coverage != expected_coverage:
+            raise FiPilotCandidateAccountError(
+                "ClauseAST leaf coverage disagrees with live row multiplicity"
+            )
+        return content_address(
+            _CLAUSE_AST_POPULATION_DOMAIN,
+            {
+                "rule_id": FI_PILOT_CANDIDATE_GENERATOR_RULE_ID,
+                "denominator": "ClauseAST semantic leaf nodes for this one parse",
+                "occurrence_account_root": self.occurrence_account_root,
+                "occurrence_text_hash": self.occurrence_text_hash,
+                "parser_input_text_hash": self.parser_input_text_hash,
+                "parser_input_transform": "strip_outer_whitespace_v1",
+                "verb_group_count": self.verb_group_count,
+                "scoped_block_count": self.scoped_block_count,
+                "coverage": {
+                    "unit": self.coverage.unit,
+                    "total": self.coverage.total,
+                    "owned": self.coverage.owned,
+                    "benign": self.coverage.benign,
+                    "residual": self.coverage.residual,
+                    "violation": self.coverage.violation,
+                    "totality_claimed": self.coverage.totality_claimed,
+                },
+                "candidates": [
+                    candidate.to_canonical_dict() for candidate in self.candidates
+                ],
+            },
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -112,6 +505,7 @@ class FiPilotCandidateAccount:
     """Hash-bound, non-authorizing first-link account for the real FI pilot."""
 
     occurrence_account_root: str
+    prelowering_population: FiPilotPreloweringPopulation
     parser_output_root: str
     canonical_stage_root: str
     source_witness_set: SourceWitnessSet
@@ -127,8 +521,19 @@ class FiPilotCandidateAccount:
     reliance_denominator_eligible: ClassVar[bool] = False
 
     def __post_init__(self) -> None:
+        if not is_content_hash(self.occurrence_account_root):
+            raise ValueError(
+                "occurrence_account_root must be a canonical content address"
+            )
+        for field_name in ("parser_output_root", "canonical_stage_root"):
+            if not is_content_hash(getattr(self, field_name)):
+                raise ValueError(f"{field_name} must be a canonical content address")
         if type(self.source_witness_set) is not SourceWitnessSet:
             raise TypeError("source_witness_set must be exactly SourceWitnessSet")
+        if type(self.prelowering_population) is not FiPilotPreloweringPopulation:
+            raise TypeError(
+                "prelowering_population must be exactly FiPilotPreloweringPopulation"
+            )
         if type(self.candidate_set) is not CandidateSet:
             raise TypeError("candidate_set must be exactly CandidateSet")
         if type(self.selected_claim) is not CandidateClaim:
@@ -138,6 +543,21 @@ class FiPilotCandidateAccount:
         object.__setattr__(self, "account_root", self.recompute_account_root())
 
     def recompute_account_root(self) -> str:
+        if (
+            self.prelowering_population.population_root
+            != self.prelowering_population.recompute_population_root()
+        ):
+            raise FiPilotCandidateAccountError(
+                "pre-lowering ClauseAST population cached identity is stale"
+            )
+        if self.prelowering_population.occurrence_account_root != self.occurrence_account_root:
+            raise FiPilotCandidateAccountError(
+                "pre-lowering ClauseAST population is bound to another occurrence"
+            )
+        if len(self.prelowering_population.candidates) != 1:
+            raise FiPilotCandidateAccountError(
+                "pilot account requires exactly one pre-lowering ClauseAST precursor"
+            )
         if self.source_witness_set.source_witness_set_id != self.source_witness_set.recompute_id():
             raise FiPilotCandidateAccountError("source witness set cached identity is stale")
         if self.candidate_set.candidate_set_hash != self.candidate_set.recompute_hash():
@@ -155,6 +575,14 @@ class FiPilotCandidateAccount:
         accepted = self.candidate_set.candidates.accepted_items
         if len(accepted) != 1 or accepted[0].candidate_id != self.selected_claim.candidate_id:
             raise FiPilotCandidateAccountError("selected candidate is not the sole accepted record")
+        precursor = self.prelowering_population.candidates[0]
+        if (
+            precursor.node_action is not StructuralAction.REPLACE
+            or precursor.target_address != accepted[0].target_address
+        ):
+            raise FiPilotCandidateAccountError(
+                "ClauseAST precursor does not match the selected downstream candidate"
+            )
         if (
             accepted[0].operation_materiality_commitment
             != self.selected_claim.operation_materiality_commitment
@@ -165,6 +593,9 @@ class FiPilotCandidateAccount:
             {
                 "rule_id": FI_PILOT_CANDIDATE_GENERATOR_RULE_ID,
                 "occurrence_account_root": self.occurrence_account_root,
+                "prelowering_population_root": (
+                    self.prelowering_population.recompute_population_root()
+                ),
                 "parser_output_root": self.parser_output_root,
                 "canonical_stage_root": self.canonical_stage_root,
                 "captured_candidate_id": accepted[0].candidate_id,
@@ -183,6 +614,9 @@ class FiPilotCandidateAccount:
             _ACCOUNT_DOMAIN,
             {
                 "occurrence_account_root": self.occurrence_account_root,
+                "prelowering_population_root": (
+                    self.prelowering_population.recompute_population_root()
+                ),
                 "parser_output_root": self.parser_output_root,
                 "canonical_stage_root": self.canonical_stage_root,
                 "source_witness_set_id": self.source_witness_set.recompute_id(),
@@ -215,18 +649,266 @@ def _rejection(
     message: str,
     source_root: str,
     snippet: str = "",
+    evidence_root: str = "",
+    supplied_clause_ast: ClauseAST | None = None,
+    rejected_ast_leaves: tuple[FiPilotClauseAstLeafRejection, ...] = (),
+    ast_structural_reasons: tuple[str, ...] = (),
+    prelowering_population: FiPilotPreloweringPopulation | None = None,
 ) -> FiPilotCandidateAccountRejection:
     return FiPilotCandidateAccountRejection(
         code=code,
         source_root=source_root or "source_unavailable",
         message=message,
         source_snippet=snippet[:400],
+        evidence_root=evidence_root,
+        supplied_clause_ast=supplied_clause_ast,
+        rejected_ast_leaves=rejected_ast_leaves,
+        ast_structural_reasons=ast_structural_reasons,
+        prelowering_population=prelowering_population,
     )
 
+
+def _parser_input_text_hash(parser_text: str) -> str:
+    return content_address("lawvm.fi.pilot_parser_input_text.v1", parser_text)
+
+
+def _prelowering_population(
+    occurrence: FiPilotOccurrenceScope,
+    parse_result: ClauseParseResult,
+) -> FiPilotPreloweringPopulation | FiPilotCandidateAccountRejection:
+    """Inventory the exact pilot AST without inventing a second AST schema."""
+
+    if type(parse_result) is not ClauseParseResult:
+        raise FiPilotCandidateAccountError(
+            "parse_result must be exactly ClauseParseResult"
+        )
+    ast = parse_result.clause_ast
+    if type(ast) is not ClauseAST:
+        raise FiPilotCandidateAccountError(
+            "parse result clause_ast must be exactly ClauseAST"
+        )
+    parser_text = occurrence.extraction.canonical_text.strip()
+    if ast.source_text != parser_text:
+        raise FiPilotCandidateAccountError(
+            "ClauseAST source text differs from the named stripped parser input"
+        )
+
+    parser_text_hash = _parser_input_text_hash(parser_text)
+    occurrence_root = occurrence.recompute_account_root()
+    candidates: list[FiPilotClauseAstCandidate] = []
+    rejected: list[FiPilotClauseAstLeafRejection] = []
+    structural_reasons: list[str] = []
+    scoped_block_count = 0
+
+    def reject_leaf(
+        node: ClauseNode,
+        *,
+        governing_verb: StructuralAction | None,
+        enclosing_scope: LegalAddress | None,
+        reason_code: str,
+    ) -> None:
+        rejected.append(
+            FiPilotClauseAstLeafRejection(
+                node=node,
+                governing_verb=governing_verb,
+                enclosing_scope=enclosing_scope,
+                reason_code=reason_code,
+            )
+        )
+
+    def visit(
+        node: object,
+        *,
+        governing_verb: StructuralAction | None,
+        enclosing_scope: LegalAddress | None = None,
+    ) -> None:
+        nonlocal scoped_block_count
+        if type(node) is ScopedBlock:
+            block = node
+            scoped_block_count += 1
+            structural_reasons.append(
+                "scoped_block_not_admitted_for_exact_pilot"
+            )
+            block_scope = block.scope
+            if type(block_scope) is not LegalAddress:
+                structural_reasons.append("malformed_scoped_block_scope")
+                block_scope = None
+            children = block.children
+            if type(children) is not tuple:
+                structural_reasons.append("malformed_scoped_block_children")
+            if isinstance(children, (tuple, list)):
+                for child in children:
+                    visit(
+                        child,
+                        governing_verb=governing_verb,
+                        enclosing_scope=block_scope,
+                    )
+            return
+        if type(node) not in _CLAUSE_AST_LEAF_TYPES:
+            structural_reasons.append(
+                "unregistered_clause_ast_leaf_runtime_type"
+            )
+            return
+
+        leaf = cast(ClauseNode, node)
+        reason_code = ""
+        if governing_verb is None:
+            reason_code = "invalid_group_verb"
+        elif type(node) is not RefAmend:
+            reason_code = "unsupported_semantic_leaf"
+        else:
+            ref = node
+            if (
+                type(ref.target) is not LegalAddress
+                or (
+                    ref.anchor is not None
+                    and type(ref.anchor) is not LegalAddress
+                )
+            ):
+                reason_code = "malformed_ref_amend_leaf"
+            elif enclosing_scope is not None:
+                reason_code = "scoped_block_not_admitted_for_exact_pilot"
+            elif governing_verb is not ref.action:
+                reason_code = "verb_leaf_action_disagreement"
+            elif ref.is_exception:
+                reason_code = "exception_semantics_not_carried_downstream"
+            elif (
+                ref.target.special is not None
+                or ref.target.ordinals
+                or ref.target.root is not None
+                or (
+                    ref.anchor is not None
+                    and (
+                        ref.anchor.special is not None
+                        or ref.anchor.ordinals
+                        or ref.anchor.root is not None
+                    )
+                )
+            ):
+                reason_code = "unrepresentable_pilot_address_shape"
+            elif (
+                type(ref.source_tokens) is not tuple
+                or type(ref.parse_witness) is not ParseWitness
+                or type(ref.witness_rule_id) is not str
+            ):
+                reason_code = "missing_closed_parse_witness"
+
+        if reason_code:
+            reject_leaf(
+                leaf,
+                governing_verb=governing_verb,
+                enclosing_scope=enclosing_scope,
+                reason_code=reason_code,
+            )
+            return
+
+        ref = cast(RefAmend, node)
+        try:
+            candidates.append(
+                FiPilotClauseAstCandidate(
+                    occurrence_account_root=occurrence_root,
+                    occurrence_text_hash=occurrence.extraction.canonical_text_hash,
+                    parser_input_text_hash=parser_text_hash,
+                    verb_action=cast(StructuralAction, governing_verb),
+                    node_action=ref.action,
+                    target_address=ref.target.path,
+                    anchor_address=(
+                        ref.anchor.path if ref.anchor is not None else ()
+                    ),
+                    notes=ref.notes,
+                    is_exception=ref.is_exception,
+                    source_tokens=cast(tuple[int, int], ref.source_tokens),
+                    witness_rule_id=cast(str, ref.witness_rule_id),
+                    resolution_kind=ref.resolution_kind or "",
+                    resolution_detail=ref.resolution_detail or "",
+                    parse_witness=cast(ParseWitness, ref.parse_witness),
+                )
+            )
+        except (TypeError, ValueError):
+            reject_leaf(
+                ref,
+                governing_verb=governing_verb,
+                enclosing_scope=enclosing_scope,
+                reason_code="malformed_ref_amend_leaf",
+            )
+
+    verb_groups = ast.verb_groups
+    if type(verb_groups) is not tuple:
+        structural_reasons.append("malformed_verb_group_population")
+    if isinstance(verb_groups, (tuple, list)):
+        for group in verb_groups:
+            if type(group) is not VerbGroup:
+                structural_reasons.append("non_verb_group_container")
+                continue
+            governing_verb = (
+                group.verb
+                if type(group.verb) is StructuralAction
+                else None
+            )
+            if governing_verb is None:
+                structural_reasons.append("invalid_group_verb")
+            nodes = group.nodes
+            if type(nodes) is not tuple:
+                structural_reasons.append("malformed_verb_group_nodes")
+            if isinstance(nodes, (tuple, list)):
+                for node in nodes:
+                    visit(node, governing_verb=governing_verb)
+    else:
+        structural_reasons.append("unwalkable_verb_group_population")
+
+    if rejected or structural_reasons:
+        reason_codes = tuple(
+            sorted(
+                {
+                    *(row.reason_code for row in rejected),
+                    *structural_reasons,
+                }
+            )
+        )
+        return _rejection(
+            "fi_pilot_clause_ast_population_rejected",
+            (
+                "ClauseAST leaf inventory contains rejected or malformed units; "
+                f"accepted={len(candidates)} rejected={len(rejected)} "
+                f"structural={len(structural_reasons)} "
+                f"reasons={','.join(reason_codes)}"
+            ),
+            occurrence.extraction.raw_xml_root,
+            parser_text,
+            supplied_clause_ast=ast,
+            rejected_ast_leaves=tuple(rejected),
+            ast_structural_reasons=tuple(structural_reasons),
+        )
+
+    identity_counts: dict[str, int] = {}
+    for candidate in candidates:
+        identity_counts[candidate.precursor_id] = (
+            identity_counts.get(candidate.precursor_id, 0) + 1
+        )
+    duplicate_row_count = sum(
+        count for count in identity_counts.values() if count > 1
+    )
+    coverage = CoverageCertificate(
+        unit="clause_ast_leaf_nodes",
+        total=len(candidates),
+        owned=len(candidates) - duplicate_row_count,
+        violation=duplicate_row_count,
+        totality_claimed=True,
+    )
+    return FiPilotPreloweringPopulation(
+        occurrence_account_root=occurrence_root,
+        occurrence_text_hash=occurrence.extraction.canonical_text_hash,
+        parser_input_text_hash=parser_text_hash,
+        candidates=tuple(candidates),
+        coverage=coverage,
+        verb_group_count=len(verb_groups),
+        scoped_block_count=scoped_block_count,
+    )
 
 def _parser_output_root(
     occurrence: FiPilotOccurrenceScope,
     parse_result: ClauseParseResult,
+    prelowering_population: FiPilotPreloweringPopulation,
 ) -> tuple[str, LegalOperation]:
     if type(parse_result) is not ClauseParseResult:
         raise FiPilotCandidateAccountError("parse_result must be exactly ClauseParseResult")
@@ -237,6 +919,7 @@ def _parser_output_root(
         raise FiPilotCandidateAccountError("pilot candidate account requires the grammar-owned lane")
     if parse_result.parse_error is not None:
         raise FiPilotCandidateAccountError("pilot parse result contains an internal parse error")
+    totality = _validate_parse_totality_account(parse_result, parser_text)
     if parse_result.residuals or parse_result.parse_totality_residuals:
         raise FiPilotCandidateAccountError("pilot parse result contains unowned parser residuals")
 
@@ -248,9 +931,6 @@ def _parser_output_root(
     operation = operations[0]
     if operation.action is not StructuralAction.REPLACE or operation.target.path != (("section", "2"),):
         raise FiPilotCandidateAccountError("pilot parser output is not REPLACE section:2")
-    totality = parse_result.parse_totality_coverage
-    if totality is None:
-        raise FiPilotCandidateAccountError("pilot parse result has no typed totality coverage")
     operation_projection = closed_legal_operation_projection(operation)
     return (
         content_address(
@@ -259,8 +939,9 @@ def _parser_output_root(
                 "occurrence_account_root": occurrence.recompute_account_root(),
                 "occurrence_text_hash": occurrence.extraction.canonical_text_hash,
                 "parser_input_rule_id": "fi_pilot_substitutions_strip_outer_whitespace_v1",
-                "parser_input_text_hash": content_address(
-                    "lawvm.fi.pilot_parser_input_text.v1", parser_text
+                "parser_input_text_hash": _parser_input_text_hash(parser_text),
+                "prelowering_population_root": (
+                    prelowering_population.recompute_population_root()
                 ),
                 "parser_lane": parse_result.parser_lane,
                 "operation_population": [operation_projection],
@@ -269,6 +950,123 @@ def _parser_output_root(
         ),
         operation,
     )
+
+
+def _validate_parse_totality_account(
+    parse_result: ClauseParseResult,
+    parser_text: str,
+) -> ParseTotalityCoverageRow:
+    """Bind the totality row to this parse's exact policy, text, and residual set."""
+
+    policy = parse_result.parse_totality_policy
+    if type(policy) is not ParseTotalityPolicy:
+        raise FiPilotCandidateAccountError(
+            "parse totality policy must be exactly ParseTotalityPolicy"
+        )
+    if (
+        type(policy.mode) is not ParseTotalityMode
+        or type(policy.sample_rate) is not int
+        or policy.sample_rate <= 0
+        or (
+            policy.mode is not ParseTotalityMode.SAMPLED
+            and policy.sample_rate != 1
+        )
+    ):
+        raise FiPilotCandidateAccountError("parse totality policy fields are malformed")
+    coverage = parse_result.parse_totality_coverage
+    if type(coverage) is not ParseTotalityCoverageRow:
+        raise FiPilotCandidateAccountError(
+            "pilot parse result has no exact typed totality coverage"
+        )
+    residuals = parse_result.parse_totality_residuals
+    if type(residuals) is not tuple or any(
+        type(residual) is not ParseTotalityResidualRow for residual in residuals
+    ):
+        raise FiPilotCandidateAccountError("parse totality residual population is malformed")
+
+    selection = policy.selection(parser_text)
+    expected_scalar_fields = {
+        "policy_key": policy.cache_key_fragment(),
+        "mode": policy.mode,
+        "source_hash": selection.source_hash,
+        "selected": selection.selected,
+        "sample_rate": policy.sample_rate,
+        "sample_bucket": selection.sample_bucket,
+        "residual_count": len(residuals),
+    }
+    for field_name, expected in expected_scalar_fields.items():
+        if getattr(coverage, field_name) != expected:
+            raise FiPilotCandidateAccountError(
+                f"parse totality coverage {field_name} does not bind its policy/text/residuals"
+            )
+    if (
+        type(coverage.mode) is not ParseTotalityMode
+        or type(coverage.coverage_status) is not ParseTotalityCoverageStatus
+        or type(coverage.policy_key) is not str
+        or type(coverage.source_hash) is not str
+        or type(coverage.selected) is not bool
+        or type(coverage.checked) is not bool
+        or type(coverage.sample_rate) is not int
+        or type(coverage.sample_bucket) is not int
+        or type(coverage.predicate_op_count) is not int
+        or coverage.predicate_op_count < 0
+        or type(coverage.residual_count) is not int
+        or coverage.residual_count < 0
+    ):
+        raise FiPilotCandidateAccountError("parse totality coverage fields are malformed")
+
+    for residual in residuals:
+        if (
+            type(residual.residual_kind) is not ParseTotalityResidualKind
+            or type(residual.reason_code) is not str
+            or not residual.reason_code
+            or type(residual.source_hash) is not str
+            or residual.source_hash != selection.source_hash
+            or type(residual.source_text) is not str
+            or type(residual.position_start) is not int
+            or type(residual.position_end) is not int
+            or type(residual.unmatched_labels) is not tuple
+            or any(type(label) is not str for label in residual.unmatched_labels)
+            or type(residual.error) is not str
+        ):
+            raise FiPilotCandidateAccountError(
+                "parse totality residual does not bind the selected source"
+            )
+
+    if not selection.selected:
+        expected_status = (
+            ParseTotalityCoverageStatus.OFF
+            if policy.mode is ParseTotalityMode.OFF
+            else ParseTotalityCoverageStatus.SAMPLED_OUT
+        )
+        if (
+            coverage.checked
+            or coverage.coverage_status is not expected_status
+            or residuals
+            or coverage.predicate_op_count != 0
+        ):
+            raise FiPilotCandidateAccountError(
+                "unselected parse totality coverage carries checked evidence"
+            )
+    else:
+        if not coverage.checked:
+            raise FiPilotCandidateAccountError(
+                "selected parse totality coverage is marked unchecked"
+            )
+        if not residuals:
+            expected_status = ParseTotalityCoverageStatus.CHECKED_CLEAN
+        elif all(
+            residual.residual_kind is ParseTotalityResidualKind.CHECK_ERROR
+            for residual in residuals
+        ):
+            expected_status = ParseTotalityCoverageStatus.CHECK_ERROR
+        else:
+            expected_status = ParseTotalityCoverageStatus.CHECKED_RESIDUALS
+        if coverage.coverage_status is not expected_status:
+            raise FiPilotCandidateAccountError(
+                "parse totality coverage status disagrees with its residual population"
+            )
+    return coverage
 
 
 def _stage_output(
@@ -478,12 +1276,49 @@ def build_fi_2000_1021_candidate_account(
             source_root,
             occurrence.extraction.canonical_text,
         )
+    prelowering_evidence_root = ""
+    prelowering_population_for_rejection: FiPilotPreloweringPopulation | None = None
     try:
         if not isinstance(canonical_stages, tuple):
             raise FiPilotCandidateAccountError("canonical_stages must be an exact tuple")
+        if type(parse_result) is not ClauseParseResult:
+            raise FiPilotCandidateAccountError(
+                "parse_result must be exactly ClauseParseResult"
+            )
+        prelowering_result = _prelowering_population(
+            occurrence,
+            parse_result,
+        )
+        if type(prelowering_result) is FiPilotCandidateAccountRejection:
+            return prelowering_result
+        prelowering_population = cast(
+            FiPilotPreloweringPopulation,
+            prelowering_result,
+        )
+        prelowering_evidence_root = (
+            prelowering_population.recompute_population_root()
+        )
+        prelowering_population_for_rejection = prelowering_population
+        if (
+            len(prelowering_population.candidates) != 1
+            or not prelowering_population.coverage.is_clean
+        ):
+            return _rejection(
+                "fi_pilot_clause_ast_population_rejected",
+                (
+                    "the exact pilot requires one unique owned ClauseAST leaf; "
+                    f"observed {len(prelowering_population.candidates)} leaves and "
+                    f"{prelowering_population.coverage.violation} violations"
+                ),
+                source_root,
+                occurrence.extraction.canonical_text,
+                prelowering_population.recompute_population_root(),
+                prelowering_population=prelowering_population,
+            )
         parser_root, parsed_operation = _parser_output_root(
             occurrence,
-            cast(ClauseParseResult, parse_result),
+            parse_result,
+            prelowering_population,
         )
         stage_root, rop, elaboration_bundle, resolved_operation = _stage_output(
             canonical_stages
@@ -517,6 +1352,12 @@ def build_fi_2000_1021_candidate_account(
             _CANDIDATE_ID_DOMAIN,
             {
                 "occurrence_account_root": occurrence_root,
+                "clause_ast_precursor_id": (
+                    prelowering_population.candidates[0].recompute_precursor_id()
+                ),
+                "prelowering_population_root": (
+                    prelowering_population.recompute_population_root()
+                ),
                 "legal_operation": closed_legal_operation_projection(resolved_operation),
                 "elaboration_bundle": elaboration_bundle,
                 "effective_time_scope": scope.to_canonical_dict(),
@@ -525,7 +1366,7 @@ def build_fi_2000_1021_candidate_account(
         )
         primary = CandidateRecord(
             candidate_id=candidate_id,
-            action_family="replace",
+            action_family=FiClaimActionFamily.REPLACE.value,
             target_address=(("section", "2"),),
             target_region=("section:2",),
             payload_materiality_kind=payload_kind,
@@ -577,7 +1418,7 @@ def build_fi_2000_1021_candidate_account(
                     f"{cast(AmendmentTemporalAuthority, temporal_authority).effective_step}",
                 )
             )
-        totality = cast(ClauseParseResult, parse_result).parse_totality_coverage
+        totality = parse_result.parse_totality_coverage
         if totality is None:
             raise FiPilotCandidateAccountError("parse totality carrier disappeared")
         if (
@@ -609,6 +1450,9 @@ def build_fi_2000_1021_candidate_account(
             {
                 "rule_id": FI_PILOT_CANDIDATE_GENERATOR_RULE_ID,
                 "occurrence_account_root": occurrence_root,
+                "prelowering_population_root": (
+                    prelowering_population.recompute_population_root()
+                ),
                 "parser_output_root": parser_root,
                 "canonical_stage_root": stage_root,
                 "captured_candidate_id": primary.candidate_id,
@@ -680,6 +1524,7 @@ def build_fi_2000_1021_candidate_account(
         )
         return FiPilotCandidateAccount(
             occurrence_account_root=occurrence_root,
+            prelowering_population=prelowering_population,
             parser_output_root=parser_root,
             canonical_stage_root=stage_root,
             source_witness_set=source_set,
@@ -696,12 +1541,16 @@ def build_fi_2000_1021_candidate_account(
             f"source/parser/compiler candidate join rejected: {str(exc)[:240]}",
             source_root,
             occurrence.extraction.canonical_text,
+            prelowering_evidence_root,
+            prelowering_population=prelowering_population_for_rejection,
         )
 
 
 __all__ = [
     "FI_CANDIDATE_POPULATION_COMPLETENESS_UNPROVED",
     "FI_PILOT_CANDIDATE_GENERATOR_RULE_ID",
+    "FI_PILOT_CANDIDATE_IDENTITY_SCHEMA_VERSION",
+    "FI_PILOT_CANDIDATE_V3_IDENTITY_MIGRATION_POLICY",
     "FI_PILOT_DEFAULT_ENACTED_BRANCH_RULE_ID",
     "FI_PILOT_EXECUTION_SUBJECT_COMPATIBILITY_UNPROVED",
     "FI_PILOT_PARSE_TOTALITY_UNCHECKED",
@@ -712,5 +1561,7 @@ __all__ = [
     "FiPilotCandidateAccountError",
     "FiPilotCandidateAccountRejection",
     "FiPilotCandidateAccountResult",
+    "FiPilotClauseAstCandidate",
+    "FiPilotPreloweringPopulation",
     "build_fi_2000_1021_candidate_account",
 ]
