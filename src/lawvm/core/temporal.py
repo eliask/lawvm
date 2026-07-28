@@ -38,6 +38,7 @@ See also
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from enum import StrEnum
 from typing import Any, Literal, Mapping, Optional
 
 from lawvm.core.frozen_values import freeze_mapping
@@ -369,12 +370,59 @@ class TemporalScope:
             raise ValueError("TemporalScope.include_future_descendants must be a boolean")
 
 
+@dataclass(frozen=True, slots=True)
+class TemporalOperationSelector:
+    """Exact operation identity selected by a cross-effect temporal rewrite."""
+
+    source_statute: str
+    operation_id: str
+    supersedes_group_id: str = ""
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.source_statute, str) or not self.source_statute.strip():
+            raise ValueError(
+                "TemporalOperationSelector.source_statute must be non-empty"
+            )
+        if not isinstance(self.operation_id, str) or not self.operation_id.strip():
+            raise ValueError(
+                "TemporalOperationSelector.operation_id must be non-empty"
+            )
+        if not isinstance(self.supersedes_group_id, str):
+            raise ValueError(
+                "TemporalOperationSelector.supersedes_group_id must be a string"
+            )
+
+
+TemporalEventKind = Literal[
+    "commence",
+    "expire",
+    "suspend",
+    "revive",
+    "set_applicability",
+]
+
+
+class TemporalEventBindingMode(StrEnum):
+    """How a temporal event is allowed to acquire execution scope.
+
+    A mode omitted by older producers is canonicalized once from carrier
+    shape during construction: an exact selector wins, otherwise a non-empty
+    group binds to operations in that group, and a carrier with neither is an
+    explicit scope-standalone event. Selection failure never changes this
+    mode.
+    """
+
+    EXACT_OPERATION = "exact_operation"
+    OPERATION_GROUP = "operation_group"
+    SCOPE_STANDALONE = "scope_standalone"
+
+
 @dataclass(frozen=True)
 class TemporalEvent:
     """Operational temporal carrier for executable timeline/PIT selection."""
 
     event_id: str
-    kind: Literal["commence", "expire", "suspend", "revive", "set_applicability"]
+    kind: TemporalEventKind
     scope: TemporalScope
     effective: str = ""
     expires: str = ""
@@ -382,6 +430,8 @@ class TemporalEvent:
     activation_rule: Optional[ActivationRule] = None
     group_id: Optional[str] = None
     derived_from_effect_intent: Optional[str] = None
+    target_operation: Optional[TemporalOperationSelector] = None
+    binding_mode: Optional[TemporalEventBindingMode] = None
 
     def __post_init__(self) -> None:
         if not self.event_id:
@@ -406,6 +456,53 @@ class TemporalEvent:
         ):
             raise ValueError(
                 "TemporalEvent.derived_from_effect_intent must be a string when provided"
+            )
+        if self.target_operation is not None and not isinstance(
+            self.target_operation,
+            TemporalOperationSelector,
+        ):
+            raise ValueError(
+                "TemporalEvent.target_operation must be a "
+                "TemporalOperationSelector when provided"
+            )
+        binding_mode = self.binding_mode
+        if binding_mode is None:
+            if self.target_operation is not None:
+                binding_mode = TemporalEventBindingMode.EXACT_OPERATION
+            elif self.group_id:
+                binding_mode = TemporalEventBindingMode.OPERATION_GROUP
+            else:
+                binding_mode = TemporalEventBindingMode.SCOPE_STANDALONE
+        elif not isinstance(binding_mode, TemporalEventBindingMode):
+            raise ValueError(
+                "TemporalEvent.binding_mode must be a "
+                "TemporalEventBindingMode when provided"
+            )
+        object.__setattr__(self, "binding_mode", binding_mode)
+        if (
+            binding_mode is TemporalEventBindingMode.EXACT_OPERATION
+            and self.target_operation is None
+        ):
+            raise ValueError(
+                "TemporalEvent exact_operation binding requires target_operation"
+            )
+        if binding_mode is TemporalEventBindingMode.OPERATION_GROUP:
+            if not self.group_id:
+                raise ValueError(
+                    "TemporalEvent operation_group binding requires non-empty group_id"
+                )
+            if self.target_operation is not None:
+                raise ValueError(
+                    "TemporalEvent operation_group binding cannot carry "
+                    "target_operation"
+                )
+        if (
+            binding_mode is TemporalEventBindingMode.SCOPE_STANDALONE
+            and self.target_operation is not None
+        ):
+            raise ValueError(
+                "TemporalEvent scope_standalone binding cannot carry "
+                "target_operation"
             )
 
     @property
@@ -442,6 +539,9 @@ __all__ = [
     "SUPERSEDED_STATUS",
     "TemporalStatus",
     "TemporalEvent",
+    "TemporalEventBindingMode",
+    "TemporalEventKind",
+    "TemporalOperationSelector",
     "TemporalScope",
     "derive_temporal_status",
     "project_temporal_status",

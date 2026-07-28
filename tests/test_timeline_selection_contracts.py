@@ -1,13 +1,42 @@
 from __future__ import annotations
 
+from dataclasses import replace
+from itertools import permutations
 from typing import Any, cast
 
 import pytest
 
-from lawvm.core.ir import IRNode, IRStatute, LegalAddress, ProvisionTimeline, ProvisionVersion
-from lawvm.core.semantic_types import IRNodeKind
-from lawvm.core.timeline import materialize_pit_ex
+from lawvm.core.branch_authority import BranchContext
+from lawvm.core.ir import (
+    IRNode,
+    IRStatute,
+    LegalAddress,
+    LegalOperation,
+    ProvisionTimeline,
+    ProvisionVersion,
+    ScopePredicate,
+)
+from lawvm.core.provenance import OperationSource
+from lawvm.core.semantic_types import IRNodeKind, StructuralAction
+from lawvm.core.temporal import (
+    PENDING_CONDITION_KIND,
+    ActivationRule,
+    TemporalEvent,
+    TemporalEventBindingMode,
+    TemporalEventKind,
+    TemporalOperationSelector,
+    TemporalScope,
+)
+from lawvm.core.timeline import compile_timelines_ex, materialize_pit_ex
 from lawvm.core.timeline_selection import VersionSelectionCoverage, VersionSelectionResult
+from lawvm.core.timeline_temporal_events import (
+    TemporalAuthorityField,
+    TemporalEventSelectionAccount,
+    TemporalOperationSelectionInput,
+    TemporalSourceStampAgreementDisposition,
+    TemporalSourceStampField,
+    build_temporal_event_selection_account,
+)
 
 
 def _address() -> LegalAddress:
@@ -130,3 +159,952 @@ def test_materialize_pit_validates_selection_query_once(monkeypatch: pytest.Monk
 
     assert result.materialization_status == "materialized"
     assert validate_calls == 1
+
+
+_TEMPORAL_TARGET_STATUTE = "test/temporal-selection"
+
+
+def _temporal_address(label: str) -> LegalAddress:
+    return LegalAddress(path=(("section", label),))
+
+
+def _temporal_base() -> IRStatute:
+    return IRStatute(
+        statute_id=_TEMPORAL_TARGET_STATUTE,
+        title="Temporal selection",
+        body=IRNode(kind=IRNodeKind.BODY),
+    )
+
+
+def _temporal_operation(
+    *,
+    op_id: str = "op-1",
+    label: str = "1",
+    sequence: int = 1,
+    group_id: str | None = "group-1",
+    source: OperationSource | None = None,
+) -> LegalOperation:
+    target = _temporal_address(label)
+    return LegalOperation(
+        op_id=op_id,
+        sequence=sequence,
+        action=StructuralAction.INSERT,
+        target=target,
+        payload=IRNode(
+            kind=IRNodeKind.SECTION,
+            label=label,
+            text=f"payload {op_id}",
+        ),
+        source=source or OperationSource(statute_id="2020/1"),
+        group_id=group_id,
+    )
+
+
+def _temporal_event(
+    *,
+    event_id: str,
+    kind: TemporalEventKind = "commence",
+    effective: str = "",
+    expires: str = "",
+    group_id: str | None = "group-1",
+    scope: TemporalScope | None = None,
+    source: OperationSource | None = None,
+    selector: TemporalOperationSelector | None = None,
+    activation_rule: ActivationRule | None = None,
+    binding_mode: TemporalEventBindingMode | None = None,
+) -> TemporalEvent:
+    return TemporalEvent(
+        event_id=event_id,
+        kind=kind,
+        scope=scope or TemporalScope(target_statute=_TEMPORAL_TARGET_STATUTE),
+        effective=effective,
+        expires=expires,
+        group_id=group_id,
+        source=source,
+        target_operation=selector,
+        activation_rule=activation_rule,
+        binding_mode=binding_mode,
+    )
+
+
+def _temporal_account(
+    ops: tuple[LegalOperation, ...],
+    events: tuple[TemporalEvent, ...],
+) -> TemporalEventSelectionAccount:
+    return build_temporal_event_selection_account(
+        tuple(
+            TemporalOperationSelectionInput(
+                operation=op,
+                touched_addresses=(
+                    (op.target, op.destination)
+                    if op.destination is not None
+                    else (op.target,)
+                ),
+            )
+            for op in ops
+        ),
+        events,
+        target_statute=_TEMPORAL_TARGET_STATUTE,
+    )
+
+
+def test_temporal_event_account_owns_resolution_and_source_stamp_comparison() -> None:
+    territory = ScopePredicate(
+        dimension="territory",
+        includes=frozenset({"AX"}),
+    )
+    op = _temporal_operation(
+        source=OperationSource(
+            statute_id="2020/1",
+            enacted="2019-12-01",
+            effective="2020-01-01",
+            expires="2022-01-01",
+        )
+    )
+    selector = TemporalOperationSelector(
+        source_statute="2020/1",
+        operation_id=op.op_id,
+        supersedes_group_id="group-1",
+    )
+    events = (
+        _temporal_event(event_id="group-commence", effective="2020-06-01"),
+        _temporal_event(
+            event_id="group-expiry",
+            kind="expire",
+            expires="2022-01-01",
+        ),
+        _temporal_event(
+            event_id="territory",
+            kind="set_applicability",
+            scope=TemporalScope(
+                target_statute=_TEMPORAL_TARGET_STATUTE,
+                predicates=(territory,),
+            ),
+        ),
+        _temporal_event(
+            event_id="exact-commence",
+            effective="2021-01-01",
+            group_id="cross-act",
+            source=OperationSource(statute_id="2021/2", enacted="2020-12-15"),
+            selector=selector,
+        ),
+    )
+
+    account = _temporal_account((op,), events)
+    row = account.operation_rows[0]
+
+    assert row.selected_event_ids == (
+        "exact-commence",
+        "group-expiry",
+        "territory",
+    )
+    assert row.resolution.effective == "2021-01-01"
+    assert row.resolution.expires == "2022-01-01"
+    assert row.resolution.applicability == (territory,)
+    assert row.resolution.has_contingent is False
+    assert row.operation_source_stamp is not None
+    assert isinstance(row.operation_source_stamp.branch_context, BranchContext)
+    assert row.selected_event_sources[0].source_stamp is not None
+    assert row.selected_event_sources[0].source_stamp.statute_id == "2021/2"
+    assert (
+        row.source_stamp_agreement.disposition
+        is TemporalSourceStampAgreementDisposition.MISMATCH
+    )
+    assert row.source_stamp_agreement.compared_fields == (
+        TemporalSourceStampField.EFFECTIVE,
+        TemporalSourceStampField.EXPIRES,
+    )
+    assert row.source_stamp_agreement.mismatched_fields == (
+        TemporalSourceStampField.EFFECTIVE,
+    )
+    assert account.claimed_event_ids == (
+        "exact-commence",
+        "group-commence",
+        "group-expiry",
+        "territory",
+    )
+    assert account.invalid_event_ids == ()
+    assert account.standalone_events == ()
+
+    compiled = compile_timelines_ex(
+        _temporal_base(),
+        [op],
+        base_date="2019-01-01",
+        temporal_events=events,
+    )
+    assert not compiled.issues
+    assert [
+        (version.effective, version.expires)
+        for version in compiled.timelines[op.target].versions
+    ] == [("2021-01-01", "2022-01-01")]
+
+
+def test_source_stamp_agreement_only_compares_selected_authority_families() -> None:
+    source = OperationSource(
+        statute_id="2020/1",
+        effective="2020-01-01",
+        expires="2022-01-01",
+    )
+    expiry = _temporal_account(
+        (_temporal_operation(source=source),),
+        (
+            _temporal_event(
+                event_id="expiry-only",
+                kind="expire",
+                expires="2022-01-01",
+            ),
+        ),
+    ).operation_rows[0].source_stamp_agreement
+    applicability = _temporal_account(
+        (_temporal_operation(source=source),),
+        (
+            _temporal_event(
+                event_id="applicability-only",
+                kind="set_applicability",
+            ),
+        ),
+    ).operation_rows[0].source_stamp_agreement
+
+    assert expiry.disposition is TemporalSourceStampAgreementDisposition.AGREES
+    assert expiry.compared_fields == (TemporalSourceStampField.EXPIRES,)
+    assert expiry.mismatched_fields == ()
+    assert (
+        applicability.disposition
+        is TemporalSourceStampAgreementDisposition.INSUFFICIENT
+    )
+    assert applicability.compared_fields == ()
+    assert applicability.mismatched_fields == ()
+
+
+def test_duplicate_temporal_event_identity_is_deterministically_accounted() -> None:
+    op = _temporal_operation()
+    events = (
+        _temporal_event(
+            event_id="duplicate",
+            effective="2020-01-01",
+            source=OperationSource(statute_id="source/Z"),
+        ),
+        _temporal_event(
+            event_id="duplicate",
+            kind="expire",
+            expires="2021-01-01",
+            source=OperationSource(statute_id="source/A"),
+        ),
+    )
+
+    forward = _temporal_account((op,), events)
+    reverse = _temporal_account((op,), tuple(reversed(events)))
+
+    assert forward.identity_diagnostics == reverse.identity_diagnostics
+    assert forward.unique_events == ()
+    assert forward.duplicate_event_ids == ("duplicate",)
+    assert forward.invalid_event_ids == ("duplicate",)
+    issue = forward.identity_diagnostics[0]
+    assert issue.kind == "temporal_event_id_duplicate"
+    assert issue.message == (
+        "compile_timelines: temporal event identity was not unique "
+        "(event_id='duplicate', count=2); "
+        "source_statutes=('source/A', 'source/Z'); "
+        "all events with that identity were withheld"
+    )
+    assert issue.witness_event_ids == ("duplicate", "duplicate")
+    assert issue.witness_source_statutes == ("source/A", "source/Z")
+    assert issue.witness_execution_dates == ("2020-01-01", "2021-01-01")
+    assert issue.to_jsonable_dict() == reverse.identity_diagnostics[
+        0
+    ].to_jsonable_dict()
+
+    compiled = compile_timelines_ex(
+        _temporal_base(),
+        [op],
+        base_date="2019-01-01",
+        temporal_events=events,
+    )
+    assert op.target not in compiled.timelines
+    assert issue in compiled.issues
+
+
+@pytest.mark.parametrize(
+    ("case", "expected_kind", "message_fragment"),
+    (
+        (
+            "unmatched",
+            "temporal_operation_selector_unmatched",
+            "matched 0 operations",
+        ),
+        (
+            "ambiguous",
+            "temporal_operation_selector_ambiguous",
+            "matched 2 operations",
+        ),
+        (
+            "scope",
+            "temporal_operation_selector_scope_mismatch",
+            "temporal scope excluded",
+        ),
+        (
+            "supersession",
+            "temporal_operation_selector_supersession_mismatch",
+            "claimed_group_id='other-group'",
+        ),
+    ),
+)
+def test_exact_temporal_selector_validation_diagnostics_are_parity_pinned(
+    case: str,
+    expected_kind: str,
+    message_fragment: str,
+) -> None:
+    if case == "unmatched":
+        ops: tuple[LegalOperation, ...] = ()
+        operation_id = "missing"
+    elif case == "ambiguous":
+        ops = (
+            _temporal_operation(op_id="duplicate", label="1", sequence=1),
+            _temporal_operation(op_id="duplicate", label="2", sequence=2),
+        )
+        operation_id = "duplicate"
+    else:
+        ops = (_temporal_operation(),)
+        operation_id = "op-1"
+    scope = (
+        TemporalScope(
+            target_statute=_TEMPORAL_TARGET_STATUTE,
+            exact_addresses=(_temporal_address("9"),),
+        )
+        if case == "scope"
+        else TemporalScope(target_statute=_TEMPORAL_TARGET_STATUTE)
+    )
+    event = _temporal_event(
+        event_id=f"invalid-{case}",
+        effective="2020-01-01",
+        group_id=None,
+        scope=scope,
+        selector=TemporalOperationSelector(
+            source_statute="2020/1",
+            operation_id=operation_id,
+            supersedes_group_id=(
+                "other-group" if case == "supersession" else ""
+            ),
+        ),
+    )
+
+    account = _temporal_account(ops, (event,))
+
+    assert account.selected_event_ids == ()
+    assert account.invalid_event_ids == (event.event_id,)
+    assert len(account.selection_diagnostics) == 1
+    issue = account.selection_diagnostics[0]
+    assert issue.kind == expected_kind
+    assert message_fragment in issue.message
+    compiled = compile_timelines_ex(
+        _temporal_base(),
+        list(ops),
+        base_date="2019-01-01",
+        temporal_events=(event,),
+    )
+    assert issue in compiled.issues
+    assert all(op.target not in compiled.timelines for op in ops)
+    if ops:
+        assert any(
+            compiled_issue.kind
+            == "commencement_op_without_temporal_authorization"
+            for compiled_issue in compiled.issues
+        )
+
+
+@pytest.mark.parametrize("exact_selector", (False, True))
+def test_temporal_same_kind_conflict_is_deterministic_and_never_standalone(
+    exact_selector: bool,
+) -> None:
+    op = _temporal_operation(group_id=None if exact_selector else "group-1")
+    selector = (
+        TemporalOperationSelector(
+            source_statute="2020/1",
+            operation_id=op.op_id,
+        )
+        if exact_selector
+        else None
+    )
+    events = (
+        _temporal_event(
+            event_id="z-event",
+            effective="2020-01-01",
+            group_id=None if exact_selector else "group-1",
+            selector=selector,
+        ),
+        _temporal_event(
+            event_id="a-event",
+            effective="2021-01-01",
+            group_id=None if exact_selector else "group-1",
+            selector=selector,
+        ),
+    )
+
+    forward = _temporal_account((op,), events)
+    reverse = _temporal_account((op,), tuple(reversed(events)))
+    row = forward.operation_rows[0]
+    issue = forward.selection_diagnostics[0]
+
+    assert forward.selection_diagnostics == reverse.selection_diagnostics
+    assert row.selected_event_ids == ()
+    assert row.claimed_event_ids == ("a-event", "z-event")
+    assert row.invalid_event_ids == ("a-event", "z-event")
+    assert row.superseded_event_ids == ()
+    assert row.conflicting_fields == (TemporalAuthorityField.EFFECTIVE,)
+    assert row.conflicting_kinds == ("commence",)
+    assert forward.standalone_events == ()
+    assert issue.kind == (
+        "temporal_operation_selector_conflict"
+        if exact_selector
+        else "temporal_group_event_conflict"
+    )
+    assert issue.witness_event_ids == ("a-event", "z-event")
+    assert issue.witness_execution_dates == (
+        "2020-01-01",
+        "2021-01-01",
+    )
+    assert "event_ids=('a-event', 'z-event')" in issue.message
+
+
+@pytest.mark.parametrize(
+    ("first_kind", "second_kind", "date_field", "authority_field"),
+    (
+        (
+            "commence",
+            "revive",
+            "effective",
+            TemporalAuthorityField.EFFECTIVE,
+        ),
+        (
+            "expire",
+            "suspend",
+            "expires",
+            TemporalAuthorityField.EXPIRES,
+        ),
+    ),
+)
+def test_cross_kind_temporal_authority_conflict_is_withheld(
+    first_kind: TemporalEventKind,
+    second_kind: TemporalEventKind,
+    date_field: str,
+    authority_field: TemporalAuthorityField,
+) -> None:
+    op = _temporal_operation()
+    account = _temporal_account(
+        (op,),
+        (
+            _temporal_event(
+                event_id="first",
+                kind=first_kind,
+                effective=(
+                    "2020-01-01" if date_field == "effective" else ""
+                ),
+                expires=(
+                    "2020-01-01" if date_field == "expires" else ""
+                ),
+            ),
+            _temporal_event(
+                event_id="second",
+                kind=second_kind,
+                effective=(
+                    "2021-01-01" if date_field == "effective" else ""
+                ),
+                expires=(
+                    "2021-01-01" if date_field == "expires" else ""
+                ),
+            ),
+        ),
+    )
+
+    row = account.operation_rows[0]
+    assert row.selected_event_ids == ()
+    assert row.invalid_event_ids == ("first", "second")
+    assert row.conflicting_fields == (authority_field,)
+    assert row.conflicting_kinds == tuple(
+        sorted((first_kind, second_kind))
+    )
+    assert account.invalid_event_ids == ()
+
+
+@pytest.mark.parametrize(
+    ("group_kind", "exact_kind", "date_field", "authority_field"),
+    (
+        (
+            "revive",
+            "commence",
+            "effective",
+            TemporalAuthorityField.EFFECTIVE,
+        ),
+        (
+            "suspend",
+            "expire",
+            "expires",
+            TemporalAuthorityField.EXPIRES,
+        ),
+    ),
+)
+def test_exact_supersession_displaces_grouped_authority_family(
+    group_kind: TemporalEventKind,
+    exact_kind: TemporalEventKind,
+    date_field: str,
+    authority_field: TemporalAuthorityField,
+) -> None:
+    op = _temporal_operation()
+    selector = TemporalOperationSelector(
+        source_statute="2020/1",
+        operation_id=op.op_id,
+        supersedes_group_id="group-1",
+    )
+    account = _temporal_account(
+        (op,),
+        (
+            _temporal_event(
+                event_id="grouped",
+                kind=group_kind,
+                effective=(
+                    "2020-01-01" if date_field == "effective" else ""
+                ),
+                expires=(
+                    "2020-01-01" if date_field == "expires" else ""
+                ),
+            ),
+            _temporal_event(
+                event_id="exact",
+                kind=exact_kind,
+                group_id="cross-act",
+                selector=selector,
+                effective=(
+                    "2021-01-01" if date_field == "effective" else ""
+                ),
+                expires=(
+                    "2021-01-01" if date_field == "expires" else ""
+                ),
+            ),
+        ),
+    )
+
+    row = account.operation_rows[0]
+    assert row.selected_event_ids == ("exact",)
+    assert row.invalid_event_ids == ()
+    assert row.superseded_event_ids == ("grouped",)
+    assert len(row.supersessions) == 1
+    assert row.supersessions[0].authority_field is authority_field
+    assert row.supersessions[0].exact_event_id == "exact"
+    assert row.supersessions[0].superseded_group_event_ids == ("grouped",)
+
+
+def test_group_conflict_disposition_is_per_operation() -> None:
+    first = _temporal_operation(op_id="first", label="1", sequence=1)
+    second = _temporal_operation(op_id="second", label="2", sequence=2)
+    broad = _temporal_event(event_id="broad", effective="2020-01-01")
+    first_only = _temporal_event(
+        event_id="first-only",
+        effective="2021-01-01",
+        scope=TemporalScope(
+            target_statute=_TEMPORAL_TARGET_STATUTE,
+            exact_addresses=(first.target,),
+        ),
+    )
+
+    account = _temporal_account((first, second), (broad, first_only))
+    rows = {row.operation.op_id: row for row in account.operation_rows}
+
+    assert rows["first"].selected_event_ids == ()
+    assert rows["first"].invalid_event_ids == ("broad", "first-only")
+    assert rows["second"].selected_event_ids == ("broad",)
+    assert rows["second"].invalid_event_ids == ()
+    assert account.selected_event_ids == ("broad",)
+    assert account.invalid_event_ids == ()
+
+
+def test_temporal_conflict_and_supersession_do_not_leak_group_events() -> None:
+    op = _temporal_operation()
+    conflicting = _temporal_account(
+        (op,),
+        (
+            _temporal_event(event_id="commence", effective="2019-01-01"),
+            _temporal_event(
+                event_id="expiry-a",
+                kind="expire",
+                expires="2020-01-01",
+            ),
+            _temporal_event(
+                event_id="expiry-b",
+                kind="expire",
+                expires="2021-01-01",
+            ),
+        ),
+    )
+    conflict_row = conflicting.operation_rows[0]
+    assert conflict_row.selected_event_ids == ("commence",)
+    assert conflict_row.resolution.effective == "2019-01-01"
+    assert conflict_row.resolution.expires == ""
+    assert conflicting.standalone_events == ()
+
+    selector = TemporalOperationSelector(
+        source_statute="2020/1",
+        operation_id=op.op_id,
+        supersedes_group_id="group-1",
+    )
+    superseded = _temporal_account(
+        (op,),
+        (
+            _temporal_event(event_id="commence", effective="2019-01-01"),
+            _temporal_event(
+                event_id="group-expiry",
+                kind="expire",
+                expires="2020-01-01",
+            ),
+            _temporal_event(
+                event_id="exact-expiry",
+                kind="expire",
+                expires="2021-01-01",
+                group_id=None,
+                selector=selector,
+            ),
+        ),
+    )
+    superseded_row = superseded.operation_rows[0]
+    assert superseded_row.selected_event_ids == ("commence", "exact-expiry")
+    assert superseded_row.resolution.expires == "2021-01-01"
+    assert superseded.standalone_events == ()
+
+
+def test_explicit_grouped_standalone_event_is_not_inferred_from_match_failure() -> None:
+    independent = _temporal_event(
+        event_id="independent-expiry",
+        kind="expire",
+        expires="2020-01-01",
+        group_id="unclaimed",
+        scope=TemporalScope(
+            target_statute=_TEMPORAL_TARGET_STATUTE,
+            exact_addresses=(_temporal_address("1"),),
+        ),
+        binding_mode=TemporalEventBindingMode.SCOPE_STANDALONE,
+    )
+    standalone = _temporal_account((), (independent,))
+    assert tuple(item.event_id for item in standalone.standalone_events) == (
+        "independent-expiry",
+    )
+
+    op = _temporal_operation()
+    invalid_exact = _temporal_event(
+        event_id="wrong-scope",
+        effective="2019-01-01",
+        group_id=None,
+        scope=TemporalScope(
+            target_statute=_TEMPORAL_TARGET_STATUTE,
+            exact_addresses=(_temporal_address("9"),),
+        ),
+        selector=TemporalOperationSelector(
+            source_statute="2020/1",
+            operation_id=op.op_id,
+            supersedes_group_id="group-1",
+        ),
+    )
+    account = _temporal_account(
+        (op,),
+        (
+            _temporal_event(event_id="group-default", effective="2020-01-01"),
+            invalid_exact,
+        ),
+    )
+    assert account.operation_rows[0].selected_event_ids == ("group-default",)
+    assert account.operation_rows[0].resolution.effective == "2020-01-01"
+    assert account.invalid_event_ids == ("wrong-scope",)
+    assert account.standalone_events == ()
+
+
+def test_unmatched_group_event_is_withheld_and_cannot_expire_all_state() -> None:
+    address = _temporal_address("1")
+    base = IRStatute(
+        statute_id=_TEMPORAL_TARGET_STATUTE,
+        title="Temporal selection",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(
+                    kind=IRNodeKind.SECTION,
+                    label="1",
+                    text="Must remain active.",
+                ),
+            ),
+        ),
+    )
+    event = _temporal_event(
+        event_id="typo-group-expiry",
+        kind="expire",
+        expires="2020-01-01",
+        group_id="missing-operation-group",
+    )
+
+    account = _temporal_account((), (event,))
+    assert account.standalone_events == ()
+    assert account.invalid_event_ids == ("typo-group-expiry",)
+    assert account.selection_diagnostics[0].kind == (
+        "temporal_group_event_unmatched"
+    )
+
+    compiled = compile_timelines_ex(
+        base,
+        [],
+        base_date="2019-01-01",
+        temporal_events=(event,),
+    )
+    assert [
+        (
+            version.effective,
+            version.expires,
+            version.content.text if version.content is not None else None,
+        )
+        for version in compiled.timelines[address].versions
+    ] == [("2019-01-01", "", "Must remain active.")]
+    assert any(
+        issue.kind == "temporal_group_event_unmatched"
+        for issue in compiled.issues
+    )
+
+
+def test_unsuperseded_exact_group_date_and_input_permutations_are_owned() -> None:
+    first = _temporal_operation(op_id="first", label="1", sequence=1)
+    second = _temporal_operation(op_id="second", label="2", sequence=2)
+    exact = _temporal_event(
+        event_id="exact-first",
+        effective="2019-06-01",
+        group_id=None,
+        selector=TemporalOperationSelector(
+            source_statute="2020/1",
+            operation_id="first",
+            supersedes_group_id="group-1",
+        ),
+    )
+    grouped = _temporal_event(event_id="group-default", effective="2020-01-01")
+
+    def signature(
+        ops: tuple[LegalOperation, ...],
+        events: tuple[TemporalEvent, ...],
+    ) -> tuple[tuple[str, tuple[str, ...], str], ...]:
+        account = _temporal_account(ops, events)
+        return tuple(
+            sorted(
+                (
+                    row.operation.op_id,
+                    row.selected_event_ids,
+                    row.resolution.effective,
+                )
+                for row in account.operation_rows
+            )
+        )
+
+    expected = (
+        ("first", ("exact-first",), "2019-06-01"),
+        ("second", ("group-default",), "2020-01-01"),
+    )
+    for op_order in permutations((first, second)):
+        for event_order in permutations((grouped, exact)):
+            assert signature(tuple(op_order), tuple(event_order)) == expected
+
+    unsuperseded = _temporal_account(
+        (first,),
+        (
+            grouped,
+            _temporal_event(
+                event_id="exact-without-supersession",
+                effective="2019-01-01",
+                group_id=None,
+                selector=TemporalOperationSelector(
+                    source_statute="2020/1",
+                    operation_id="first",
+                ),
+            ),
+        ),
+    )
+    assert unsuperseded.operation_rows[0].selected_event_ids == ()
+    assert unsuperseded.selection_diagnostics[0].kind == (
+        "temporal_operation_selector_conflict"
+    )
+
+
+def test_compatible_selected_event_order_and_applicability_are_canonical() -> None:
+    op = _temporal_operation()
+    first = ScopePredicate(
+        dimension="territory",
+        includes=frozenset({"AX"}),
+    )
+    second = ScopePredicate(
+        dimension="territory",
+        includes=frozenset({"FI"}),
+    )
+    events = (
+        _temporal_event(
+            event_id="z-applicability",
+            kind="set_applicability",
+            scope=TemporalScope(
+                target_statute=_TEMPORAL_TARGET_STATUTE,
+                predicates=(second,),
+            ),
+        ),
+        _temporal_event(
+            event_id="a-applicability",
+            kind="set_applicability",
+            scope=TemporalScope(
+                target_statute=_TEMPORAL_TARGET_STATUTE,
+                predicates=(first,),
+            ),
+        ),
+    )
+
+    signatures = {
+        (
+            account.operation_rows[0].selected_event_ids,
+            account.operation_rows[0].resolution.applicability,
+        )
+        for event_order in permutations(events)
+        for account in (_temporal_account((op,), tuple(event_order)),)
+    }
+
+    assert signatures == {
+        (
+            ("a-applicability", "z-applicability"),
+            (first, second),
+        )
+    }
+
+
+def test_account_proves_operation_input_coverage_and_selector_addressability() -> None:
+    first = _temporal_operation(op_id="duplicate", label="1", sequence=1)
+    second = _temporal_operation(op_id="duplicate", label="2", sequence=2)
+    unaddressable = _temporal_operation(
+        op_id="",
+        label="3",
+        sequence=3,
+        group_id=None,
+        source=OperationSource(statute_id=""),
+    )
+
+    account = _temporal_account((first, second, unaddressable), ())
+
+    assert len(account.operation_inputs) == 3
+    assert len(account.operation_rows) == 3
+    assert account.duplicate_operation_selector_keys == (
+        account.operation_rows[0].identity.selector_key,
+    )
+    assert account.unaddressable_operation_identities == (
+        account.operation_rows[2].identity,
+    )
+    assert tuple(
+        issue.kind for issue in account.identity_diagnostics
+    ) == (
+        "temporal_operation_identity_duplicate",
+        "temporal_operation_identity_unaddressable",
+    )
+    with pytest.raises(ValueError, match="exactly one row"):
+        replace(account, operation_rows=account.operation_rows[:-1])
+    compiled = compile_timelines_ex(
+        _temporal_base(),
+        [first, second, unaddressable],
+        base_date="2019-01-01",
+    )
+    assert {
+        issue.kind for issue in compiled.issues
+    }.issuperset(
+        {
+            "temporal_operation_identity_duplicate",
+            "temporal_operation_identity_unaddressable",
+        }
+    )
+
+
+def test_d7_consumes_destination_scoped_exact_selection_without_rematching() -> None:
+    source_address = _temporal_address("1")
+    destination = _temporal_address("2")
+    base = IRStatute(
+        statute_id=_TEMPORAL_TARGET_STATUTE,
+        title="Temporal selection",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(
+                    kind=IRNodeKind.SECTION,
+                    label="1",
+                    text="Moves to section 2.",
+                ),
+            ),
+        ),
+    )
+    op = LegalOperation(
+        op_id="renumber",
+        sequence=1,
+        action=StructuralAction.RENUMBER,
+        target=source_address,
+        destination=destination,
+        source=OperationSource(statute_id="2020/1"),
+        group_id="original-group",
+    )
+    event = _temporal_event(
+        event_id="destination-only",
+        effective="2020-01-01",
+        group_id="cross-act",
+        scope=TemporalScope(
+            target_statute=_TEMPORAL_TARGET_STATUTE,
+            exact_addresses=(destination,),
+        ),
+        selector=TemporalOperationSelector(
+            source_statute="2020/1",
+            operation_id="renumber",
+        ),
+    )
+
+    compiled = compile_timelines_ex(
+        base,
+        [op],
+        base_date="2019-01-01",
+        temporal_events=(event,),
+    )
+
+    assert destination in compiled.timelines
+    assert not any(
+        issue.kind == "commencement_op_without_temporal_authorization"
+        for issue in compiled.issues
+    )
+
+
+def test_contingent_temporal_status_and_source_mismatch_stay_typed() -> None:
+    op = _temporal_operation(
+        source=OperationSource(
+            statute_id="2020/1",
+            effective="2020-01-01",
+        )
+    )
+    event = _temporal_event(
+        event_id="pending",
+        activation_rule=ActivationRule(
+            kind=PENDING_CONDITION_KIND,
+            condition_ref="external-condition",
+        ),
+    )
+
+    account = _temporal_account((op,), (event,))
+    row = account.operation_rows[0]
+
+    assert row.resolution.matched is True
+    assert row.resolution.effective == ""
+    assert row.resolution.has_contingent is True
+    assert (
+        row.source_stamp_agreement.disposition
+        is TemporalSourceStampAgreementDisposition.MISMATCH
+    )
+    assert row.source_stamp_agreement.mismatched_fields == (
+        TemporalSourceStampField.EFFECTIVE,
+    )
+    compiled = compile_timelines_ex(
+        _temporal_base(),
+        [op],
+        base_date="2019-01-01",
+        temporal_events=(event,),
+    )
+    assert op.target not in compiled.timelines
+    assert any(
+        issue.kind == "skipped_contingent_unresolved"
+        for issue in compiled.issues
+    )

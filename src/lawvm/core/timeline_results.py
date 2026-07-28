@@ -191,6 +191,16 @@ TimelineIssueKind = Literal[
     "ambiguous_suffix_prefix",
     "temporal_authority_source_expires",
     "temporal_event_not_matched",
+    "temporal_event_id_duplicate",
+    "temporal_operation_identity_duplicate",
+    "temporal_operation_identity_unaddressable",
+    "temporal_group_event_conflict",
+    "temporal_group_event_unmatched",
+    "temporal_operation_selector_unmatched",
+    "temporal_operation_selector_ambiguous",
+    "temporal_operation_selector_conflict",
+    "temporal_operation_selector_scope_mismatch",
+    "temporal_operation_selector_supersession_mismatch",
     "unsupported_applicability_dimension",
     "skipped_contingent_unresolved",
     "excluded_authority_context",
@@ -293,6 +303,9 @@ class TimelineIssue:
     message: str
     address: Optional[LegalAddress] = None
     source_statute: str = ""
+    witness_event_ids: tuple[str, ...] = ()
+    witness_source_statutes: tuple[str, ...] = ()
+    witness_execution_dates: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         if self.kind not in _TIMELINE_ISSUE_KINDS:
@@ -303,6 +316,35 @@ class TimelineIssue:
             raise TypeError("TimelineIssue.address must be LegalAddress or None")
         if not isinstance(self.source_statute, str):
             raise TypeError("TimelineIssue.source_statute must be a string")
+        if any(not isinstance(value, str) for value in self.witness_event_ids):
+            raise TypeError("TimelineIssue.witness_event_ids must contain strings")
+        if any(
+            not isinstance(value, str) for value in self.witness_source_statutes
+        ):
+            raise TypeError(
+                "TimelineIssue.witness_source_statutes must contain strings"
+            )
+        if any(
+            not isinstance(value, str) for value in self.witness_execution_dates
+        ):
+            raise TypeError(
+                "TimelineIssue.witness_execution_dates must contain strings"
+            )
+        object.__setattr__(
+            self,
+            "witness_event_ids",
+            tuple(sorted(self.witness_event_ids)),
+        )
+        object.__setattr__(
+            self,
+            "witness_source_statutes",
+            tuple(sorted(set(self.witness_source_statutes))),
+        )
+        object.__setattr__(
+            self,
+            "witness_execution_dates",
+            tuple(sorted(set(self.witness_execution_dates))),
+        )
 
     @property
     def rule_id(self) -> str:
@@ -337,6 +379,9 @@ class TimelineIssue:
             "message": self.message,
             "address": _address_wire_path(self.address),
             "source_statute": self.source_statute,
+            "witness_event_ids": self.witness_event_ids,
+            "witness_source_statutes": self.witness_source_statutes,
+            "witness_execution_dates": self.witness_execution_dates,
             "blocking": self.blocking,
             "strict_disposition": self.strict_disposition,
             "quirks_disposition": self.quirks_disposition,

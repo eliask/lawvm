@@ -104,13 +104,14 @@ from lawvm.core.timeline_selection import (
     _validate_selection_query,
 )
 from lawvm.core.timeline_temporal_events import (
+    TemporalOperationSelectionInput,
     apply_standalone_temporal_event as _apply_standalone_temporal_event,
-    matching_temporal_events_for_op as _matching_temporal_events_for_op,
-    op_sort_date as _op_sort_date,
-    temporal_event_execution_date as _temporal_event_execution_date,
+    build_temporal_event_selection_account,
     temporal_overrides_for_op as _temporal_overrides_for_op,
 )
-from lawvm.core.commencement_totality_audit import assert_effect_totality
+from lawvm.core.commencement_totality_audit import (
+    assert_selected_effect_totality,
+)
 from lawvm.core.execution_authorization import ExecutionAuthorization
 from lawvm.core.overlay_default_effect_execution_authorization_false_audit import (
     iter_overlay_default_effect_execution_authorization_false_violations,
@@ -119,6 +120,7 @@ from lawvm.core.overlay_default_effect_execution_authorization_false_audit impor
 # Compatibility re-exports while timeline address helpers migrate out.
 _TIMELINE_ADDRESS_COMPAT_EXPORTS = (_iter_nodes_with_address,)
 _TIMELINE_LINEAGE_COMPAT_EXPORTS = (_current_address_from_migration_events, _lineage_address_chain_helper)
+_TIMELINE_TEMPORAL_COMPAT_EXPORTS = (_temporal_overrides_for_op,)
 _TIMELINE_CONSISTENCY_COMPAT_EXPORTS = (
     ConsistencyDivergence,
     ingest_consolidated,
@@ -199,6 +201,9 @@ def _record_timeline_issue(
     message: str,
     address: Optional[LegalAddress] = None,
     source_statute: str = "",
+    witness_event_ids: tuple[str, ...] = (),
+    witness_source_statutes: tuple[str, ...] = (),
+    witness_execution_dates: tuple[str, ...] = (),
     emit_warnings: bool = True,
 ) -> None:
     issue = TimelineIssue(
@@ -206,6 +211,9 @@ def _record_timeline_issue(
         message=message,
         address=address,
         source_statute=source_statute,
+        witness_event_ids=witness_event_ids,
+        witness_source_statutes=witness_source_statutes,
+        witness_execution_dates=witness_execution_dates,
     )
     if issue_sink is not None:
         issue_sink.append(issue)
@@ -596,7 +604,32 @@ def compile_timelines(
             source_statute=event.source.statute_id if event.source else "",
             emit_warnings=emit_warnings,
         )
-    temporal_events = tuple(executable_temporal_events)
+    temporal_selection_account = build_temporal_event_selection_account(
+        tuple(
+            TemporalOperationSelectionInput(
+                operation=op,
+                touched_addresses=_resolved_touched_addresses(op),
+            )
+            for op in executable_ops
+        ),
+        tuple(executable_temporal_events),
+        target_statute=base.statute_id,
+    )
+    has_executable_temporal_events = bool(
+        temporal_selection_account.unique_events
+    )
+    for diagnostic in temporal_selection_account.identity_diagnostics:
+        _record_timeline_issue(
+            issue_sink,
+            kind=diagnostic.kind,
+            message=diagnostic.message,
+            address=diagnostic.address,
+            source_statute=diagnostic.source_statute,
+            witness_event_ids=diagnostic.witness_event_ids,
+            witness_source_statutes=diagnostic.witness_source_statutes,
+            witness_execution_dates=diagnostic.witness_execution_dates,
+            emit_warnings=emit_warnings,
+        )
     # D7 / LS-23 COMMENCEMENT.EFFECT_TOTALITY (audit_impl_D7): assert every
     # executable op is temporally authorized (matching commence/revive event)
     # or carries an explicit pending/unresolved/manual-frontier classification
@@ -606,10 +639,13 @@ def compile_timelines(
     # that don't read PhaseResult.Observations still see the gap, plus the
     # Observations are forwarded to result.observations below (so a strict-
     # profile consumer can flip the finding to a strict barrier).
-    _commencement_findings = assert_effect_totality(
-        executable_ops,
-        temporal_events,
-        source_statute=base.statute_id,
+    _commencement_findings = tuple(
+        finding
+        for selection_row in temporal_selection_account.operation_rows
+        for finding in assert_selected_effect_totality(
+            selection_row,
+            source_statute=base.statute_id,
+        )
     )
     for _finding in _commencement_findings:
         _record_timeline_issue(
@@ -660,43 +696,17 @@ def compile_timelines(
             ),
             source_statute=_overlay_finding.source_statute,
         )
-    temporal_events_by_group_id: Dict[str, Tuple[TemporalEvent, ...]] = {}
-    if temporal_events:
-        grouped_events: Dict[str, List[TemporalEvent]] = {}
-        for event in temporal_events:
-            if event.group_id:
-                grouped_events.setdefault(event.group_id, []).append(event)
-        temporal_events_by_group_id = {group_id: tuple(events) for group_id, events in grouped_events.items()}
-
-    def _temporal_events_for_op(op: LegalOperation) -> Tuple[TemporalEvent, ...]:
-        if not op.group_id:
-            return ()
-        return temporal_events_by_group_id.get(op.group_id, ())
-
-    def _matching_temporal_events_for_compile(
-        op: LegalOperation,
-        touched_addresses: Tuple[LegalAddress, ...],
-    ) -> Tuple[TemporalEvent, ...]:
-        op_events = _temporal_events_for_op(op)
-        if not op_events:
-            return ()
-        return _matching_temporal_events_for_op(
-            op,
-            op_events,
-            target_statute=base.statute_id,
-            touched_addresses=touched_addresses,
-        )
-
-    def _temporal_overrides_for_compile(
-        op: LegalOperation,
-        touched_addresses: Tuple[LegalAddress, ...],
-    ):
-        op_events = _temporal_events_for_op(op)
-        return _temporal_overrides_for_op(
-            op,
-            op_events,
-            target_statute=base.statute_id,
-            touched_addresses=touched_addresses,
+    for diagnostic in temporal_selection_account.selection_diagnostics:
+        _record_timeline_issue(
+            issue_sink,
+            kind=diagnostic.kind,
+            message=diagnostic.message,
+            address=diagnostic.address,
+            source_statute=diagnostic.source_statute,
+            witness_event_ids=diagnostic.witness_event_ids,
+            witness_source_statutes=diagnostic.witness_source_statutes,
+            witness_execution_dates=diagnostic.witness_execution_dates,
+            emit_warnings=emit_warnings,
         )
 
     def _append_version(
@@ -713,45 +723,24 @@ def compile_timelines(
             )
         return new_timeline
 
-    matched_temporal_event_ids = {
-        event.event_id
-        for op in executable_ops
-        for event in _matching_temporal_events_for_compile(
-            op,
-            touched_addresses=_resolved_touched_addresses(op),
-        )
-    }
-    standalone_events: List[Tuple[str, TemporalEvent]] = sorted(
-        (
-            (_temporal_event_execution_date(event), event)
-            for event in temporal_events
-            if event.event_id not in matched_temporal_event_ids
-        ),
-        key=lambda pair: (pair[0], pair[1].event_id),
-    )
-    sorted_ops = sorted(
-        (
-            (
-                _op_sort_date(
-                    op,
-                    _temporal_events_for_op(op),
-                    target_statute=base.statute_id,
-                    touched_addresses=_resolved_touched_addresses(op),
-                ),
-                op,
-            )
-            for op in executable_ops
-        ),
-        key=lambda pair: (pair[0], pair[1].sequence),
+    standalone_events = temporal_selection_account.standalone_events
+    sorted_operation_rows = sorted(
+        temporal_selection_account.operation_rows,
+        key=lambda row: (row.resolution.effective, row.operation.sequence),
     )
     renumber_wave_source_snapshots: Dict[
         Tuple[str, str, str],
         Dict[LegalAddress, Optional[ProvisionVersion]],
     ] = {}
     standalone_index = 0
-    for op_date, op in sorted_ops:
-        while standalone_index < len(standalone_events) and standalone_events[standalone_index][0] <= op_date:
-            _, event = standalone_events[standalone_index]
+    for selection_row in sorted_operation_rows:
+        op = selection_row.operation
+        op_date = selection_row.resolution.effective
+        while (
+            standalone_index < len(standalone_events)
+            and standalone_events[standalone_index].execution_date <= op_date
+        ):
+            event = standalone_events[standalone_index].event
             _apply_standalone_temporal_event(
                 event,
                 timelines,
@@ -780,11 +769,7 @@ def compile_timelines(
             )
             continue
         target = _resolve_target(op.target)
-        touched_addresses = _resolved_touched_addresses(op)
-        temporal_overrides = _temporal_overrides_for_compile(
-            op,
-            touched_addresses=touched_addresses,
-        )
+        temporal_overrides = selection_row.resolution
         # Safety: contingent temporal events without a resolved effective date
         # must NOT be applied.  Falling back to enacted date would silently
         # apply unresolved deferred-commencement effects.
@@ -805,7 +790,11 @@ def compile_timelines(
             continue
         # Visibility: when temporal_events were provided and op carries a group_id
         # but no event matched, record the gap so migration remains trackable.
-        if temporal_events and op.group_id and not temporal_overrides.matched:
+        if (
+            has_executable_temporal_events
+            and op.group_id
+            and not temporal_overrides.matched
+        ):
             _src_id = op.source.statute_id if op.source else "?"
             _record_timeline_issue(
                 issue_sink,
@@ -822,7 +811,7 @@ def compile_timelines(
 
         if temporal_overrides.matched:
             effective = temporal_overrides.effective
-        elif temporal_events and op.group_id:
+        elif has_executable_temporal_events and op.group_id:
             effective = ""
         else:
             effective = ""
@@ -1083,7 +1072,7 @@ def compile_timelines(
         )
 
     while standalone_index < len(standalone_events):
-        _, event = standalone_events[standalone_index]
+        event = standalone_events[standalone_index].event
         _apply_standalone_temporal_event(
             event,
             timelines,

@@ -1,11 +1,11 @@
 """``lawvm.core.commencement_totality_audit`` — D7 ``COMMENCEMENT.EFFECT_TOTALITY``.
 
-Per :file:`notes_internal/audit_impl_D7.md` (LS-23 in
+Per :file: (LS-23 in
 :file:`notes/LAWVM_AUDIT_INVARIANT_REGISTRY.md`): every
 :class:`~lawvm.core.ir.LegalOperation` reaching compile-timelines must be
 *temporally authorized* — either commenced (a matching ``commence`` /
-``revive`` :class:`~lawvm.core.temporal.TemporalEvent` exists via ``group_id``
-and scope), *or* explicitly typed as pending / unresolved / manual-frontier,
+``revive`` :class:`~lawvm.core.temporal.TemporalEvent` exists via its typed
+operation binding and scope), *or* explicitly typed as pending / unresolved / manual-frontier,
 *or* both. The parity assertion
 ``ops == commenced + unresolved + pending`` is otherwise implicit; this audit
 makes it explicit and surfaces the residue as a typed
@@ -63,7 +63,10 @@ from lawvm.core.phase_result import Observation
 from lawvm.core.temporal import (
     TemporalEvent,
 )
-from lawvm.core.timeline_temporal_events import matching_temporal_events_for_op
+from lawvm.core.timeline_temporal_events import (
+    TemporalOperationSelectionRow,
+    matching_temporal_events_for_op,
+)
 
 
 # Public finding code, also registered in
@@ -99,10 +102,10 @@ _PENDING_LEGAL_STATUSES: frozenset[str] = frozenset({"pending_condition", "uncom
 
 def _op_is_commenced(
     op: LegalOperation,
-    events_by_group_id: dict[str, tuple[TemporalEvent, ...]],
+    temporal_events: Sequence[TemporalEvent],
     target_statute: str,
 ) -> bool:
-    """True iff a commence/revive TemporalEvent matches ``op`` via ``group_id`` + scope.
+    """True iff a supplied commence/revive event is selected for ``op``.
 
     Mirrors the matching logic that ``compile_timelines`` itself uses (via
     :func:`lawvm.core.timeline_temporal_events.matching_temporal_events_for_op`)
@@ -118,11 +121,9 @@ def _op_is_commenced(
     Surfactacing contingent-unfired a second time would be duplicate-accounting
     on a path the timeline already owns.
     """
-    if not op.group_id:
-        return False
     matching = matching_temporal_events_for_op(
         op,
-        events_by_group_id.get(op.group_id, ()),
+        tuple(temporal_events),
         target_statute=target_statute,
     )
     for event in matching:
@@ -250,8 +251,8 @@ def assert_effect_totality(
             was filtered out earlier is invisible here — that filter owns its
             receipt accounting per AGENTS.md §1.8.
         temporal_events: the executable TemporalEvent stream paired with
-            ``ops``. Events without ``group_id`` are ignored by
-            :func:`matching_temporal_events_for_op`.
+            ``ops``. The matcher honors each event's typed exact-operation,
+            operation-group, or scope-standalone binding.
         source_statute: the base statute id of the timeline under audit.
             Carried into the observation so a multi-statute bench run can
             route the finding back to its source statute.
@@ -272,16 +273,9 @@ def assert_effect_totality(
     never synthesizes an effective date, drops the op, or re-tags the op's
     classification.
     """
-    events_by_group_id: dict[str, tuple[TemporalEvent, ...]] = {}
-    for event in temporal_events:
-        if not event.group_id:
-            continue
-        events_by_group_id.setdefault(event.group_id, ())
-        events_by_group_id[event.group_id] = events_by_group_id[event.group_id] + (event,)
-
     findings: list[Observation] = []
     for op in ops:
-        if _op_is_commenced(op, events_by_group_id, source_statute):
+        if _op_is_commenced(op, temporal_events, source_statute):
             continue
         if _op_is_pending_or_unresolved(op, pending_classifier=pending_classifier):
             continue
@@ -289,7 +283,36 @@ def assert_effect_totality(
     return tuple(findings)
 
 
+def assert_selected_effect_totality(
+    selection: TemporalOperationSelectionRow,
+    *,
+    source_statute: str = "",
+    pending_classifier: Optional[Callable[[LegalOperation], bool]] = None,
+) -> tuple[Observation, ...]:
+    """Audit one operation using the selection account's authorized events.
+
+    Binding and scope have already been decided by the selection account,
+    including migration-aware touched addresses. This consumer therefore
+    inspects only the selected typed event kinds and never re-runs matching
+    against a lossier address view.
+    """
+
+    op = selection.operation
+    if any(
+        event.kind in {"commence", "revive"}
+        for event in selection.selected_events
+    ):
+        return ()
+    if _op_is_pending_or_unresolved(
+        op,
+        pending_classifier=pending_classifier,
+    ):
+        return ()
+    return (_build_observation(op, source_statute),)
+
+
 __all__ = [
     "COMMENCEMENT_OP_WITHOUT_TEMPORAL_AUTHORIZATION",
     "assert_effect_totality",
+    "assert_selected_effect_totality",
 ]
