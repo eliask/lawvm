@@ -3,8 +3,9 @@
 The account joins the already-owned source occurrence, the canonical
 ``ClauseParseResult``, the complete canonical-stage population, and the live
 amendment temporal authority.  It captures the one interpretation the real
-compiler actually produced and leaves population completeness unresolved.  It
-does not invent rival operations, does not feed replay, and grants no authority.
+compiler actually produced and closes only that bounded, declared
+``compiler_emitted_interpretations`` population.  It does not claim exhaustive
+legal interpretation, invent rival operations, feed replay, or grant authority.
 
 AGENTS.md §2.6a lifecycle: this is a narrow production seam over existing
 carriers.  Stop at ``SourceWitnessSet → CandidateSet → CandidateClaim``; retain
@@ -15,9 +16,13 @@ a qualified general candidate producer owns the same population.
 from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
+from enum import StrEnum
 from typing import ClassVar, TypeAlias, cast
 
-from lawvm.core.candidate_set_coverage import CANDIDATE_SET_PARTIAL, CandidateSetCoverage
+from lawvm.core.candidate_set_coverage import (
+    CANDIDATE_SET_COMPLETE,
+    CandidateSetCoverage,
+)
 from lawvm.core.clause_ast import (
     ClauseAST,
     ClauseNode,
@@ -73,6 +78,7 @@ from lawvm.finland.effective_date_authority import (
 )
 from lawvm.finland.johtolause.api import ClauseParseResult
 from lawvm.finland.johtolause.totality import (
+    PARSE_TOTALITY_FULL,
     ParseTotalityCoverageRow,
     ParseTotalityCoverageStatus,
     ParseTotalityMode,
@@ -91,10 +97,11 @@ from lawvm.finland.pilot_text_occurrence import (
 from lawvm.finland.process_temporal_authority import AmendmentTemporalAuthority
 
 FI_PILOT_CANDIDATE_IDENTITY_SCHEMA_VERSION = "v3"
-
-_ACCOUNT_DOMAIN = (
-    f"lawvm.fi.pilot_candidate_account.{FI_PILOT_CANDIDATE_IDENTITY_SCHEMA_VERSION}"
+FI_PILOT_V3_CANDIDATE_ID = (
+    "sha256:ce7ba7cb70e51876ec0e7b6c31d32efa1b3469d11f5c86ac0a79c9da87864508"
 )
+
+_ACCOUNT_DOMAIN = "lawvm.fi.pilot_candidate_account.v4"
 _CANDIDATE_ID_DOMAIN = (
     f"lawvm.fi.pilot_candidate_id.{FI_PILOT_CANDIDATE_IDENTITY_SCHEMA_VERSION}"
 )
@@ -109,14 +116,19 @@ _PARSER_OUTPUT_DOMAIN = (
 _STAGE_OUTPUT_DOMAIN = "lawvm.fi.pilot_candidate_stage_output.v2"
 _SOURCE_POLICY_DOMAIN = "lawvm.fi.pilot_candidate_source_policy.v1"
 _RESIDUAL_DETAIL_DOMAIN = "lawvm.fi.pilot_candidate_residual_detail.v2"
+_RESIDUAL_OWNERSHIP_DOMAIN = "lawvm.fi.pilot_candidate_residual_ownership.v1"
+_ACCOUNT_MIGRATION_DOMAIN = "lawvm.fi.pilot_candidate_account.migration.v4"
 
 FI_PILOT_CANDIDATE_GENERATOR_RULE_ID = "fi_2000_1021_compiler_candidate_capture_v3"
 FI_PILOT_CANDIDATE_V3_IDENTITY_MIGRATION_POLICY = (
     "v2_was_process_local_observation_only;"
     "no_known_persisted_v2_artifact_population_exists_to_crosswalk"
 )
-FI_CANDIDATE_POPULATION_COMPLETENESS_UNPROVED = (
-    "fi_candidate_population_completeness_unproved"
+FI_PILOT_ACCOUNT_V4_IDENTITY_MIGRATION_POLICY = (
+    "v3_account_candidate_set_and_claim_were_process_local_observation_only;"
+    "v4_closes_only_the_declared_compiler_emitted_population_and_rephases_later_residuals;"
+    "candidate_id_v3_semantics_are_unchanged;"
+    "no_known_persisted_v3_account_population_exists_to_crosswalk"
 )
 FI_PILOT_PARSE_TOTALITY_UNCHECKED = "fi_pilot_parse_totality_unchecked"
 FI_PILOT_SOURCE_COORDINATE_TRACE_INCOMPLETE = "fi_pilot_source_coordinate_trace_incomplete"
@@ -126,10 +138,178 @@ FI_PILOT_EXECUTION_SUBJECT_COMPATIBILITY_UNPROVED = (
 FI_PILOT_TEMPORAL_AUTHORITY_ESTIMATED = "fi_pilot_temporal_authority_estimated"
 FI_PILOT_DEFAULT_ENACTED_BRANCH_RULE_ID = "fi.promotion.default_enacted_branch.actual.v1"
 FI_PILOT_SOURCE_STAMP_JOIN_RULE_ID = "fi.pilot.parser_operation_source_stamp_join.v1"
+_CANDIDATE_COVERAGE_REASON = (
+    "the exact occurrence produced one grammar-owned ClauseAST leaf, "
+    "one parser operation, and one clean canonical-stage operation"
+)
+_CANDIDATE_FORBIDDEN_SHORTCUTS = (
+    "bounded_compiler_population_as_legal_interpretation_exhaustiveness",
+    "candidate_account_as_replay_authorization",
+    "filtered_token_span_as_exact_source_coordinate",
+    "official_oracle_overlap_as_candidate_authority",
+)
 
 
 class FiPilotCandidateAccountError(ValueError):
     """The pinned source/parser/compiler join is malformed or inconsistent."""
+
+
+class FiPilotParseTotalityIncomplete(FiPilotCandidateAccountError):
+    """The exact full parse-totality gate did not close."""
+
+
+class FiPilotTemporalAuthorityIncomplete(FiPilotCandidateAccountError):
+    """The exact source-qualified temporal gate did not close."""
+
+
+@dataclass(frozen=True, slots=True)
+class FiPilotAccountV4ZeroPopulationMigration:
+    """Typed v3→v4 identity event for the audited empty persisted population."""
+
+    candidate_id_before: str
+    candidate_id_after: str
+    prior_persisted_population_count: int = 0
+    crosswalk_rows: tuple[tuple[str, str], ...] = ()
+    migration_root: str = field(init=False)
+
+    authorizes_mutation: ClassVar[bool] = False
+    grants_execution_permit: ClassVar[bool] = False
+    effect_execution_authorization: ClassVar[bool] = False
+    candidate_identity_semantic_equivalence_checked: ClassVar[bool] = True
+
+    def __post_init__(self) -> None:
+        for field_name in ("candidate_id_before", "candidate_id_after"):
+            if not is_content_hash(getattr(self, field_name)):
+                raise ValueError(f"{field_name} must be a canonical content address")
+        if self.candidate_id_before != self.candidate_id_after:
+            raise FiPilotCandidateAccountError(
+                "v4 account migration changed the preserved v3 candidate identity"
+            )
+        if (
+            type(self.prior_persisted_population_count) is not int
+            or self.prior_persisted_population_count != 0
+            or type(self.crosswalk_rows) is not tuple
+            or self.crosswalk_rows
+        ):
+            raise FiPilotCandidateAccountError(
+                "zero-population migration cannot carry prior rows or crosswalks"
+            )
+        object.__setattr__(self, "migration_root", self.recompute_migration_root())
+
+    def recompute_migration_root(self) -> str:
+        for field_name in ("candidate_id_before", "candidate_id_after"):
+            if not is_content_hash(getattr(self, field_name)):
+                raise ValueError(
+                    f"{field_name} must be a canonical content address"
+                )
+        if self.candidate_id_before != self.candidate_id_after:
+            raise FiPilotCandidateAccountError(
+                "v4 account migration changed the preserved v3 candidate identity"
+            )
+        if (
+            type(self.prior_persisted_population_count) is not int
+            or self.prior_persisted_population_count != 0
+            or type(self.crosswalk_rows) is not tuple
+            or self.crosswalk_rows
+        ):
+            raise FiPilotCandidateAccountError(
+                "zero-population migration cannot carry prior rows or crosswalks"
+            )
+        return content_address(
+            _ACCOUNT_MIGRATION_DOMAIN,
+            {
+                "prior_account_schema": "v3",
+                "current_account_schema": "v4",
+                "affected_identity_kinds": [
+                    "fi_pilot_candidate_account",
+                    "candidate_set",
+                    "candidate_claim",
+                ],
+                "candidate_identity_schema": (
+                    FI_PILOT_CANDIDATE_IDENTITY_SCHEMA_VERSION
+                ),
+                "candidate_id_before": self.candidate_id_before,
+                "candidate_id_after": self.candidate_id_after,
+                "prior_persisted_population_count": (
+                    self.prior_persisted_population_count
+                ),
+                "crosswalk_rows": [
+                    list(row) for row in self.crosswalk_rows
+                ],
+                "migration_policy": (
+                    FI_PILOT_ACCOUNT_V4_IDENTITY_MIGRATION_POLICY
+                ),
+                "candidate_identity_semantic_equivalence_checked": True,
+                "authorizes_mutation": False,
+            },
+        )
+
+
+class FiPilotResidualOwnerPhase(StrEnum):
+    """The later proof phase that owns one non-candidate frontier."""
+
+    SOURCE_QUALIFICATION = "source_qualification"
+    EXECUTION_SUBJECT_PREPARATION = "execution_subject_preparation"
+
+
+@dataclass(frozen=True, slots=True)
+class FiPilotOwnedFrontierResidual:
+    """A preserved v3 residual rephased outside the closed CandidateSet."""
+
+    residual: PromotionResidual
+    owner_phase: FiPilotResidualOwnerPhase
+    ownership_root: str = field(init=False)
+
+    authorizes_mutation: ClassVar[bool] = False
+    grants_execution_permit: ClassVar[bool] = False
+    effect_execution_authorization: ClassVar[bool] = False
+
+    def __post_init__(self) -> None:
+        if type(self.residual) is not PromotionResidual:
+            raise TypeError("residual must be exactly PromotionResidual")
+        if type(self.owner_phase) is not FiPilotResidualOwnerPhase:
+            raise TypeError("owner_phase must be a registered FI pilot phase")
+        expected_phase = {
+            FI_PILOT_SOURCE_COORDINATE_TRACE_INCOMPLETE: (
+                FiPilotResidualOwnerPhase.SOURCE_QUALIFICATION
+            ),
+            FI_PILOT_EXECUTION_SUBJECT_COMPATIBILITY_UNPROVED: (
+                FiPilotResidualOwnerPhase.EXECUTION_SUBJECT_PREPARATION
+            ),
+        }.get(self.residual.code)
+        if expected_phase is None or self.owner_phase is not expected_phase:
+            raise FiPilotCandidateAccountError(
+                "frontier residual code is not bound to its registered owner phase"
+            )
+        if not self.residual.is_open_blocking:
+            raise FiPilotCandidateAccountError(
+                "rephased frontier residual must remain open and blocking"
+            )
+        if self.residual.residual_id != self.residual.recompute_id():
+            raise FiPilotCandidateAccountError(
+                "rephased frontier residual cached identity is stale"
+            )
+        object.__setattr__(
+            self,
+            "ownership_root",
+            self.recompute_ownership_root(),
+        )
+
+    def recompute_ownership_root(self) -> str:
+        return content_address(
+            _RESIDUAL_OWNERSHIP_DOMAIN,
+            {
+                "residual_id": self.residual.recompute_id(),
+                "residual_code": self.residual.code,
+                "owner_phase": self.owner_phase.value,
+                "migration_policy": (
+                    FI_PILOT_ACCOUNT_V4_IDENTITY_MIGRATION_POLICY
+                ),
+                "authorizes_mutation": False,
+                "grants_execution_permit": False,
+                "effect_execution_authorization": False,
+            },
+        )
 
 
 _CLAUSE_AST_LEAF_TYPES = (
@@ -504,6 +684,9 @@ class FiPilotPreloweringPopulation:
 class FiPilotCandidateAccount:
     """Hash-bound, non-authorizing first-link account for the real FI pilot."""
 
+    occurrence: FiPilotOccurrenceScope
+    parse_result: ClauseParseResult
+    canonical_stages: tuple[StageResult[list[ResolvedOp]], ...]
     occurrence_account_root: str
     prelowering_population: FiPilotPreloweringPopulation
     parser_output_root: str
@@ -512,15 +695,24 @@ class FiPilotCandidateAccount:
     candidate_set: CandidateSet
     selected_claim: CandidateClaim
     temporal_authority: AmendmentTemporalAuthority
+    frontier_residuals: tuple[FiPilotOwnedFrontierResidual, ...]
+    identity_migration: FiPilotAccountV4ZeroPopulationMigration
     account_root: str = field(init=False)
 
     authorizes_mutation: ClassVar[bool] = False
     grants_execution_permit: ClassVar[bool] = False
     effect_execution_authorization: ClassVar[bool] = False
-    proves_candidate_population_complete: ClassVar[bool] = False
+    proves_candidate_population_complete: ClassVar[bool] = True
+    proves_legal_interpretation_exhaustiveness: ClassVar[bool] = False
     reliance_denominator_eligible: ClassVar[bool] = False
 
     def __post_init__(self) -> None:
+        if type(self.occurrence) is not FiPilotOccurrenceScope:
+            raise TypeError("occurrence must be exactly FiPilotOccurrenceScope")
+        if type(self.parse_result) is not ClauseParseResult:
+            raise TypeError("parse_result must be exactly ClauseParseResult")
+        if type(self.canonical_stages) is not tuple:
+            raise TypeError("canonical_stages must be an exact tuple")
         if not is_content_hash(self.occurrence_account_root):
             raise ValueError(
                 "occurrence_account_root must be a canonical content address"
@@ -540,9 +732,71 @@ class FiPilotCandidateAccount:
             raise TypeError("selected_claim must be exactly CandidateClaim")
         if type(self.temporal_authority) is not AmendmentTemporalAuthority:
             raise TypeError("temporal_authority must be exactly AmendmentTemporalAuthority")
+        if type(self.frontier_residuals) is not tuple or any(
+            type(item) is not FiPilotOwnedFrontierResidual
+            for item in self.frontier_residuals
+        ):
+            raise TypeError(
+                "frontier_residuals must be an exact tuple of owned residuals"
+            )
+        if type(self.identity_migration) is not FiPilotAccountV4ZeroPopulationMigration:
+            raise TypeError(
+                "identity_migration must be the exact v4 zero-population record"
+            )
         object.__setattr__(self, "account_root", self.recompute_account_root())
 
     def recompute_account_root(self) -> str:
+        if (
+            not self.occurrence.supplied_occurrence_account_reconciled
+            or self.occurrence.recompute_account_root()
+            != self.occurrence_account_root
+        ):
+            raise FiPilotCandidateAccountError(
+                "account occurrence carrier is not exact and live-reconciled"
+            )
+        live_prelowering = _prelowering_population(
+            self.occurrence,
+            self.parse_result,
+        )
+        if type(live_prelowering) is not FiPilotPreloweringPopulation:
+            raise FiPilotCandidateAccountError(
+                "live parser input no longer produces the closed ClauseAST population"
+            )
+        if (
+            live_prelowering.recompute_population_root()
+            != self.prelowering_population.recompute_population_root()
+        ):
+            raise FiPilotCandidateAccountError(
+                "stored ClauseAST population differs from live parser reconstruction"
+            )
+        live_parser_root, parsed_operation = _parser_output_root(
+            self.occurrence,
+            self.parse_result,
+            live_prelowering,
+        )
+        if live_parser_root != self.parser_output_root:
+            raise FiPilotCandidateAccountError(
+                "parser output root differs from live typed reconstruction"
+            )
+        (
+            live_stage_root,
+            rop,
+            elaboration_bundle,
+            resolved_operation,
+        ) = _stage_output(self.canonical_stages)
+        if live_stage_root != self.canonical_stage_root:
+            raise FiPilotCandidateAccountError(
+                "canonical stage root differs from live typed reconstruction"
+            )
+        expected_candidate = _derive_candidate_record(
+            occurrence=self.occurrence,
+            prelowering_population=live_prelowering,
+            parsed_operation=parsed_operation,
+            rop=rop,
+            elaboration_bundle=elaboration_bundle,
+            resolved_operation=resolved_operation,
+            temporal_authority=self.temporal_authority,
+        )
         if (
             self.prelowering_population.population_root
             != self.prelowering_population.recompute_population_root()
@@ -560,8 +814,83 @@ class FiPilotCandidateAccount:
             )
         if self.source_witness_set.source_witness_set_id != self.source_witness_set.recompute_id():
             raise FiPilotCandidateAccountError("source witness set cached identity is stale")
+        expected_source_set = _source_witness_set(self.occurrence)
+        if (
+            self.source_witness_set.source_witness_set_id
+            != expected_source_set.source_witness_set_id
+        ):
+            raise FiPilotCandidateAccountError(
+                "source witness set differs from the occurrence-owned witness"
+            )
         if self.candidate_set.candidate_set_hash != self.candidate_set.recompute_hash():
             raise FiPilotCandidateAccountError("candidate set cached identity is stale")
+        if not self.candidate_set.recompute_mintability():
+            raise FiPilotCandidateAccountError(
+                "bounded compiler-emitted candidate population is not complete"
+            )
+        coverage = self.candidate_set.coverage
+        if (
+            self.candidate_set.construction_family
+            != "fi_whole_section_replace_interpretation"
+            or coverage.candidate_set_kind
+            != "compiler_emitted_interpretations"
+            or coverage.phase != "elaborate"
+            or coverage.rule_id != FI_PILOT_CANDIDATE_GENERATOR_RULE_ID
+            or coverage.reason != _CANDIDATE_COVERAGE_REASON
+            or coverage.completeness_status != CANDIDATE_SET_COMPLETE
+            or coverage.candidate_count != 1
+            or coverage.candidate_ids
+            != (self.selected_claim.candidate_id,)
+            or coverage.selected_candidate_ids
+            != (self.selected_claim.candidate_id,)
+            or coverage.missing_candidate_count != 0
+            or coverage.blocker_counts
+            or coverage.blocker_families
+            or not coverage.next_promotion_allowed
+            or coverage.next_promotion_requires
+            or self.candidate_set.scope_id
+            != self.occurrence.binding.occurrence.occurrence_id
+            or coverage.scope_id
+            != self.occurrence.binding.occurrence.occurrence_id
+        ):
+            raise FiPilotCandidateAccountError(
+                "candidate coverage differs from the exact bounded compiler population"
+            )
+        if self.candidate_set.residuals or self.candidate_set.all_residuals:
+            raise FiPilotCandidateAccountError(
+                "later proof residuals must not remain inside CandidateSet"
+            )
+        frontier_by_code = {
+            item.residual.code: item for item in self.frontier_residuals
+        }
+        if (
+            len(frontier_by_code) != len(self.frontier_residuals)
+            or set(frontier_by_code)
+            != {
+                FI_PILOT_SOURCE_COORDINATE_TRACE_INCOMPLETE,
+                FI_PILOT_EXECUTION_SUBJECT_COMPATIBILITY_UNPROVED,
+            }
+        ):
+            raise FiPilotCandidateAccountError(
+                "account frontier differs from the exact rephased residual set"
+            )
+        for item in self.frontier_residuals:
+            if item.ownership_root != item.recompute_ownership_root():
+                raise FiPilotCandidateAccountError(
+                    "frontier residual ownership identity is stale"
+                )
+        expected_frontier = _frontier_residuals(
+            self.occurrence_account_root,
+            rop,
+        )
+        if tuple(
+            sorted(item.recompute_ownership_root() for item in self.frontier_residuals)
+        ) != tuple(
+            sorted(item.recompute_ownership_root() for item in expected_frontier)
+        ):
+            raise FiPilotCandidateAccountError(
+                "rephased frontier residual identities differ from live derivation"
+            )
         if self.selected_claim.candidate_claim_id != self.selected_claim.recompute_id():
             raise FiPilotCandidateAccountError("selected claim cached identity is stale")
         if self.selected_claim.source_witness_set_id != self.source_witness_set.source_witness_set_id:
@@ -575,6 +904,24 @@ class FiPilotCandidateAccount:
         accepted = self.candidate_set.candidates.accepted_items
         if len(accepted) != 1 or accepted[0].candidate_id != self.selected_claim.candidate_id:
             raise FiPilotCandidateAccountError("selected candidate is not the sole accepted record")
+        if (
+            accepted[0].to_canonical_dict()
+            != expected_candidate.to_canonical_dict()
+        ):
+            raise FiPilotCandidateAccountError(
+                "selected candidate differs from live parser/stage derivation"
+            )
+        if (
+            self.identity_migration.migration_root
+            != self.identity_migration.recompute_migration_root()
+            or self.identity_migration.candidate_id_before
+            != expected_candidate.candidate_id
+            or self.identity_migration.candidate_id_after
+            != expected_candidate.candidate_id
+        ):
+            raise FiPilotCandidateAccountError(
+                "v4 identity migration does not preserve the live v3 candidate"
+            )
         precursor = self.prelowering_population.candidates[0]
         if (
             precursor.node_action is not StructuralAction.REPLACE
@@ -588,6 +935,26 @@ class FiPilotCandidateAccount:
             != self.selected_claim.operation_materiality_commitment
         ):
             raise FiPilotCandidateAccountError("selected record and claim materiality differ")
+        expected_frontier_ids = tuple(
+            sorted(item.residual.recompute_id() for item in self.frontier_residuals)
+        )
+        if self.selected_claim.residual_ids != expected_frontier_ids:
+            raise FiPilotCandidateAccountError(
+                "selected claim does not conserve the rephased frontier residuals"
+            )
+        if (
+            self.selected_claim.parser_lineage_id
+            != "finland.johtolause.parse_clause:grammar_owned"
+            or self.selected_claim.elaborator_lineage_id
+            != "finland.compile_group.elaborate_group"
+            or self.selected_claim.lowerer_lineage_id
+            != "finland.compile_group.lower_group"
+            or self.selected_claim.forbidden_shortcuts
+            != _CANDIDATE_FORBIDDEN_SHORTCUTS
+        ):
+            raise FiPilotCandidateAccountError(
+                "selected claim lineage or forbidden-shortcut contract is not exact"
+            )
         expected_generator_fingerprint = content_address(
             _GENERATOR_DOMAIN,
             {
@@ -625,9 +992,14 @@ class FiPilotCandidateAccount:
                 "temporal_authority": _temporal_authority_projection(
                     self.temporal_authority
                 ),
-                "residual_ids": [
-                    item.residual_id for item in self.candidate_set.recompute_all_residuals()
-                ],
+                "candidate_residual_ids": [],
+                "frontier_residual_ownership_roots": sorted(
+                    item.recompute_ownership_root()
+                    for item in self.frontier_residuals
+                ),
+                "identity_migration_root": (
+                    self.identity_migration.recompute_migration_root()
+                ),
             },
         )
 
@@ -920,8 +1292,14 @@ def _parser_output_root(
     if parse_result.parse_error is not None:
         raise FiPilotCandidateAccountError("pilot parse result contains an internal parse error")
     totality = _validate_parse_totality_account(parse_result, parser_text)
-    if parse_result.residuals or parse_result.parse_totality_residuals:
-        raise FiPilotCandidateAccountError("pilot parse result contains unowned parser residuals")
+    if parse_result.residuals:
+        raise FiPilotCandidateAccountError(
+            "pilot parse result contains unowned parser residuals"
+        )
+    if parse_result.parse_totality_residuals:
+        raise FiPilotParseTotalityIncomplete(
+            "pilot parse result contains parse-totality residuals"
+        )
 
     from lawvm.finland.johtolause import extract_legal_ops_from_parse_result
 
@@ -960,8 +1338,12 @@ def _validate_parse_totality_account(
 
     policy = parse_result.parse_totality_policy
     if type(policy) is not ParseTotalityPolicy:
-        raise FiPilotCandidateAccountError(
+        raise FiPilotParseTotalityIncomplete(
             "parse totality policy must be exactly ParseTotalityPolicy"
+        )
+    if policy != PARSE_TOTALITY_FULL:
+        raise FiPilotParseTotalityIncomplete(
+            "bounded candidate completeness requires PARSE_TOTALITY_FULL"
         )
     if (
         type(policy.mode) is not ParseTotalityMode
@@ -972,17 +1354,21 @@ def _validate_parse_totality_account(
             and policy.sample_rate != 1
         )
     ):
-        raise FiPilotCandidateAccountError("parse totality policy fields are malformed")
+        raise FiPilotParseTotalityIncomplete(
+            "parse totality policy fields are malformed"
+        )
     coverage = parse_result.parse_totality_coverage
     if type(coverage) is not ParseTotalityCoverageRow:
-        raise FiPilotCandidateAccountError(
+        raise FiPilotParseTotalityIncomplete(
             "pilot parse result has no exact typed totality coverage"
         )
     residuals = parse_result.parse_totality_residuals
     if type(residuals) is not tuple or any(
         type(residual) is not ParseTotalityResidualRow for residual in residuals
     ):
-        raise FiPilotCandidateAccountError("parse totality residual population is malformed")
+        raise FiPilotParseTotalityIncomplete(
+            "parse totality residual population is malformed"
+        )
 
     selection = policy.selection(parser_text)
     expected_scalar_fields = {
@@ -996,7 +1382,7 @@ def _validate_parse_totality_account(
     }
     for field_name, expected in expected_scalar_fields.items():
         if getattr(coverage, field_name) != expected:
-            raise FiPilotCandidateAccountError(
+            raise FiPilotParseTotalityIncomplete(
                 f"parse totality coverage {field_name} does not bind its policy/text/residuals"
             )
     if (
@@ -1013,7 +1399,9 @@ def _validate_parse_totality_account(
         or type(coverage.residual_count) is not int
         or coverage.residual_count < 0
     ):
-        raise FiPilotCandidateAccountError("parse totality coverage fields are malformed")
+        raise FiPilotParseTotalityIncomplete(
+            "parse totality coverage fields are malformed"
+        )
 
     for residual in residuals:
         if (
@@ -1029,7 +1417,7 @@ def _validate_parse_totality_account(
             or any(type(label) is not str for label in residual.unmatched_labels)
             or type(residual.error) is not str
         ):
-            raise FiPilotCandidateAccountError(
+            raise FiPilotParseTotalityIncomplete(
                 "parse totality residual does not bind the selected source"
             )
 
@@ -1045,12 +1433,12 @@ def _validate_parse_totality_account(
             or residuals
             or coverage.predicate_op_count != 0
         ):
-            raise FiPilotCandidateAccountError(
+            raise FiPilotParseTotalityIncomplete(
                 "unselected parse totality coverage carries checked evidence"
             )
     else:
         if not coverage.checked:
-            raise FiPilotCandidateAccountError(
+            raise FiPilotParseTotalityIncomplete(
                 "selected parse totality coverage is marked unchecked"
             )
         if not residuals:
@@ -1063,7 +1451,7 @@ def _validate_parse_totality_account(
         else:
             expected_status = ParseTotalityCoverageStatus.CHECKED_RESIDUALS
         if coverage.coverage_status is not expected_status:
-            raise FiPilotCandidateAccountError(
+            raise FiPilotParseTotalityIncomplete(
                 "parse totality coverage status disagrees with its residual population"
             )
     return coverage
@@ -1167,42 +1555,50 @@ def _effective_scope(
             "candidate account requires exact AmendmentTemporalAuthority"
         )
     if temporal.typed_contingent or temporal.effective_date is None:
-        raise FiPilotCandidateAccountError("pilot effective time is unresolved or contingent")
+        raise FiPilotTemporalAuthorityIncomplete(
+            "pilot effective time is unresolved or contingent"
+        )
     valid_from = temporal.effective_date.isoformat()
     valid_to = temporal.expiry_date.isoformat() if temporal.expiry_date is not None else ""
     if source.effective and source.effective != valid_from:
-        raise FiPilotCandidateAccountError("operation source effective date disagrees with authority")
+        raise FiPilotTemporalAuthorityIncomplete(
+            "operation source effective date disagrees with authority"
+        )
     if source.expires and source.expires != valid_to:
-        raise FiPilotCandidateAccountError("operation source expiry date disagrees with authority")
+        raise FiPilotTemporalAuthorityIncomplete(
+            "operation source expiry date disagrees with authority"
+        )
     if temporal.issue_date is not None and source.enacted:
         if source.enacted != temporal.issue_date.isoformat():
-            raise FiPilotCandidateAccountError("operation source enactment date disagrees with authority")
+            raise FiPilotTemporalAuthorityIncomplete(
+                "operation source enactment date disagrees with authority"
+            )
     fixed_authority = temporal.fixed_entry_into_force_authority
     if (
         temporal.effective_step == FI_TYPED_ENTRY_INTO_FORCE_STEP
         and fixed_authority is None
     ):
-        raise FiPilotCandidateAccountError(
+        raise FiPilotTemporalAuthorityIncomplete(
             "typed effective-date step lost its source authority carrier"
         )
     if (
         fixed_authority is not None
         and temporal.effective_step != FI_TYPED_ENTRY_INTO_FORCE_STEP
     ):
-        raise FiPilotCandidateAccountError(
+        raise FiPilotTemporalAuthorityIncomplete(
             "typed source authority carrier has a non-typed effective-date step"
         )
     if fixed_authority is not None:
         if fixed_authority.source_ref != source.statute_id:
-            raise FiPilotCandidateAccountError(
+            raise FiPilotTemporalAuthorityIncomplete(
                 "typed effective-date authority source disagrees with operation source"
             )
         if fixed_authority.effective_date != temporal.effective_date:
-            raise FiPilotCandidateAccountError(
+            raise FiPilotTemporalAuthorityIncomplete(
                 "typed source authority date disagrees with temporal authority"
             )
         if fixed_authority.activation_rule != temporal.primary_activation_rule:
-            raise FiPilotCandidateAccountError(
+            raise FiPilotTemporalAuthorityIncomplete(
                 "typed source activation rule disagrees with temporal authority"
             )
     temporal_projection = _temporal_authority_projection(temporal)
@@ -1254,6 +1650,100 @@ def _promotion_branch_id(source: OperationSource) -> str:
     )
 
 
+def _source_witness_set(occurrence: FiPilotOccurrenceScope) -> SourceWitnessSet:
+    return SourceWitnessSet(
+        records=(occurrence.source_witness_record,),
+        source_policy_fingerprint=content_address(
+            _SOURCE_POLICY_DOMAIN,
+            {
+                "policy_id": "fi.pilot.enacted_amendment_source.v1",
+                "required_source_role": "amendment",
+                "required_source_lane": FI_PILOT_SOURCE_LANE,
+                "target_work_id": FI_PILOT_TARGET_WORK_ID,
+            },
+        ),
+    )
+
+
+def _derive_candidate_record(
+    *,
+    occurrence: FiPilotOccurrenceScope,
+    prelowering_population: FiPilotPreloweringPopulation,
+    parsed_operation: LegalOperation,
+    rop: ResolvedOp,
+    elaboration_bundle: dict[str, JsonValue],
+    resolved_operation: LegalOperation,
+    temporal_authority: AmendmentTemporalAuthority,
+) -> CandidateRecord:
+    """Rebuild the sole bounded candidate from its live typed owners."""
+
+    if parsed_operation != _parser_owned_operation_projection(
+        resolved_operation
+    ):
+        raise FiPilotCandidateAccountError(
+            "canonical resolved operation changes parser-owned fields beyond "
+            "the declared id/payload/source elaboration"
+        )
+    if rop.resolved_source_statute != FI_PILOT_AMENDING_WORK_ID:
+        raise FiPilotCandidateAccountError(
+            "resolved operation has the wrong source statute"
+        )
+    source = resolved_operation.source
+    if type(source) is not OperationSource:
+        raise FiPilotCandidateAccountError(
+            "resolved LegalOperation has no exact OperationSource"
+        )
+    scope, temporal_projection = _effective_scope(
+        temporal_authority,
+        source,
+    )
+    payload_commitment = elaborated_payload_commitment(elaboration_bundle)
+    payload_kind_value = elaboration_bundle["payload_materiality_kind"]
+    if payload_kind_value != PayloadMaterialityKind.PAYLOAD.value:
+        raise FiPilotCandidateAccountError(
+            "pinned whole-section replacement does not carry payload materiality"
+        )
+    payload_kind = PayloadMaterialityKind(payload_kind_value)
+    extent_commitment = applicability_extent_commitment(
+        closed_scope_predicate_projection(resolved_operation.applicability)
+    )
+    candidate_id = content_address(
+        _CANDIDATE_ID_DOMAIN,
+        {
+            "occurrence_account_root": occurrence.recompute_account_root(),
+            "clause_ast_precursor_id": (
+                prelowering_population.candidates[0].recompute_precursor_id()
+            ),
+            "prelowering_population_root": (
+                prelowering_population.recompute_population_root()
+            ),
+            "legal_operation": closed_legal_operation_projection(
+                resolved_operation
+            ),
+            "elaboration_bundle": elaboration_bundle,
+            "effective_time_scope": scope.to_canonical_dict(),
+            "temporal_authority": temporal_projection,
+        },
+    )
+    if candidate_id != FI_PILOT_V3_CANDIDATE_ID:
+        raise FiPilotCandidateAccountError(
+            "live candidate identity differs from the pinned v3 semantic identity"
+        )
+    return CandidateRecord(
+        candidate_id=candidate_id,
+        action_family=FiClaimActionFamily.REPLACE.value,
+        target_address=(("section", "2"),),
+        target_region=("section:2",),
+        payload_materiality_kind=payload_kind,
+        payload_materiality_commitment=payload_commitment,
+        effective_time_scope=scope,
+        extent_commitment=extent_commitment,
+        branch_id=_promotion_branch_id(source),
+        authority_regime=source.authority_layer,
+        jurisdiction="fi",
+    )
+
+
 def _residual(code: str, occurrence_root: str, reason: str) -> PromotionResidual:
     return PromotionResidual(
         code=code,
@@ -1263,6 +1753,41 @@ def _residual(code: str, occurrence_root: str, reason: str) -> PromotionResidual
         detail_hash=detail_commitment(
             _RESIDUAL_DETAIL_DOMAIN,
             {"reason": reason, "source_statute": FI_PILOT_AMENDING_WORK_ID},
+        ),
+    )
+
+
+def _frontier_residuals(
+    occurrence_root: str,
+    rop: ResolvedOp,
+) -> tuple[FiPilotOwnedFrontierResidual, ...]:
+    compatibility_reason = "execution-subject compatibility has not been evaluated"
+    try:
+        extract_closed_executable_operation(rop)
+    except UnrepresentableSubjectError as exc:
+        compatibility_reason = f"{exc.code.value}: {str(exc)[:240]}"
+    else:
+        compatibility_reason = (
+            "closed projection exists, but claim/member reconciliation is not yet proved"
+        )
+    return (
+        FiPilotOwnedFrontierResidual(
+            residual=_residual(
+                FI_PILOT_SOURCE_COORDINATE_TRACE_INCOMPLETE,
+                occurrence_root,
+                "ParseWitness carries filtered-token coordinates, not an exact occurrence crosswalk",
+            ),
+            owner_phase=FiPilotResidualOwnerPhase.SOURCE_QUALIFICATION,
+        ),
+        FiPilotOwnedFrontierResidual(
+            residual=_residual(
+                FI_PILOT_EXECUTION_SUBJECT_COMPATIBILITY_UNPROVED,
+                occurrence_root,
+                compatibility_reason,
+            ),
+            owner_phase=(
+                FiPilotResidualOwnerPhase.EXECUTION_SUBJECT_PREPARATION
+            ),
         ),
     )
 
@@ -1341,104 +1866,38 @@ def build_fi_2000_1021_candidate_account(
         stage_root, rop, elaboration_bundle, resolved_operation = _stage_output(
             canonical_stages
         )
-        if parsed_operation != _parser_owned_operation_projection(
-            resolved_operation
-        ):
-            raise FiPilotCandidateAccountError(
-                "canonical resolved operation changes parser-owned fields beyond "
-                "the declared id/payload/source elaboration"
-            )
-        if rop.resolved_source_statute != FI_PILOT_AMENDING_WORK_ID:
-            raise FiPilotCandidateAccountError("resolved operation has the wrong source statute")
         source = resolved_operation.source
         if type(source) is not OperationSource:
             raise FiPilotCandidateAccountError("resolved LegalOperation has no exact OperationSource")
 
-        scope, temporal_projection = _effective_scope(
-            cast(AmendmentTemporalAuthority, temporal_authority),
-            source,
-        )
-        occurrence_root = occurrence.recompute_account_root()
-        payload_commitment = elaborated_payload_commitment(elaboration_bundle)
-        payload_kind_value = elaboration_bundle["payload_materiality_kind"]
-        if payload_kind_value != PayloadMaterialityKind.PAYLOAD.value:
-            raise FiPilotCandidateAccountError(
-                "pinned whole-section replacement does not carry payload materiality"
-            )
-        payload_kind = PayloadMaterialityKind(payload_kind_value)
-        extent_commitment = applicability_extent_commitment(
-            closed_scope_predicate_projection(resolved_operation.applicability)
-        )
-        candidate_id = content_address(
-            _CANDIDATE_ID_DOMAIN,
-            {
-                "occurrence_account_root": occurrence_root,
-                "clause_ast_precursor_id": (
-                    prelowering_population.candidates[0].recompute_precursor_id()
-                ),
-                "prelowering_population_root": (
-                    prelowering_population.recompute_population_root()
-                ),
-                "legal_operation": closed_legal_operation_projection(resolved_operation),
-                "elaboration_bundle": elaboration_bundle,
-                "effective_time_scope": scope.to_canonical_dict(),
-                "temporal_authority": temporal_projection,
-            },
-        )
-        primary = CandidateRecord(
-            candidate_id=candidate_id,
-            action_family=FiClaimActionFamily.REPLACE.value,
-            target_address=(("section", "2"),),
-            target_region=("section:2",),
-            payload_materiality_kind=payload_kind,
-            payload_materiality_commitment=payload_commitment,
-            effective_time_scope=scope,
-            extent_commitment=extent_commitment,
-            branch_id=_promotion_branch_id(source),
-            authority_regime=source.authority_layer,
-            jurisdiction="fi",
-        )
-
-        compatibility_reason = "execution-subject compatibility has not been evaluated"
-        try:
-            extract_closed_executable_operation(rop)
-        except UnrepresentableSubjectError as exc:
-            compatibility_reason = f"{exc.code.value}: {str(exc)[:240]}"
-        else:
-            compatibility_reason = (
-                "closed projection exists, but claim/member reconciliation is not yet proved"
-            )
-
-        residuals = [
-            _residual(
-                FI_CANDIDATE_POPULATION_COMPLETENESS_UNPROVED,
-                occurrence_root,
-                "the canonical compiler candidate is captured; no exhaustive legal interpretation proof exists",
-            ),
-            _residual(
-                FI_PILOT_SOURCE_COORDINATE_TRACE_INCOMPLETE,
-                occurrence_root,
-                "ParseWitness carries filtered-token coordinates, not an exact occurrence crosswalk",
-            ),
-            _residual(
-                FI_PILOT_EXECUTION_SUBJECT_COMPATIBILITY_UNPROVED,
-                occurrence_root,
-                compatibility_reason,
-            ),
-        ]
         if cast(AmendmentTemporalAuthority, temporal_authority).effective_step not in {
             "metadata",
             "separate_commencement_law",
             FI_TYPED_ENTRY_INTO_FORCE_STEP,
         }:
-            residuals.append(
-                _residual(
-                    FI_PILOT_TEMPORAL_AUTHORITY_ESTIMATED,
-                    occurrence_root,
-                    "effective time uses an unqualified derivation step: "
-                    f"{cast(AmendmentTemporalAuthority, temporal_authority).effective_step}",
-                )
+            raise FiPilotTemporalAuthorityIncomplete(
+                "effective time uses an unqualified derivation step: "
+                f"{cast(AmendmentTemporalAuthority, temporal_authority).effective_step}"
             )
+        _scope, temporal_projection = _effective_scope(
+            cast(AmendmentTemporalAuthority, temporal_authority),
+            source,
+        )
+        occurrence_root = occurrence.recompute_account_root()
+        primary = _derive_candidate_record(
+            occurrence=occurrence,
+            prelowering_population=prelowering_population,
+            parsed_operation=parsed_operation,
+            rop=rop,
+            elaboration_bundle=elaboration_bundle,
+            resolved_operation=resolved_operation,
+            temporal_authority=cast(
+                AmendmentTemporalAuthority,
+                temporal_authority,
+            ),
+        )
+
+        frontier_residuals = _frontier_residuals(occurrence_root, rop)
         totality = parse_result.parse_totality_coverage
         if totality is None:
             raise FiPilotCandidateAccountError("parse totality carrier disappeared")
@@ -1446,26 +1905,12 @@ def build_fi_2000_1021_candidate_account(
             totality.coverage_status is not ParseTotalityCoverageStatus.CHECKED_CLEAN
             or not totality.checked
         ):
-            residuals.append(
-                _residual(
-                    FI_PILOT_PARSE_TOTALITY_UNCHECKED,
-                    occurrence_root,
-                    "production parse totality policy did not independently check this occurrence",
-                )
+            raise FiPilotParseTotalityIncomplete(
+                "production parse totality policy did not independently check "
+                "this occurrence"
             )
 
-        source_set = SourceWitnessSet(
-            records=(occurrence.source_witness_record,),
-            source_policy_fingerprint=content_address(
-                _SOURCE_POLICY_DOMAIN,
-                {
-                    "policy_id": "fi.pilot.enacted_amendment_source.v1",
-                    "required_source_role": "amendment",
-                    "required_source_lane": FI_PILOT_SOURCE_LANE,
-                    "target_work_id": FI_PILOT_TARGET_WORK_ID,
-                },
-            ),
-        )
+        source_set = _source_witness_set(occurrence)
         generator_fingerprint = content_address(
             _GENERATOR_DOMAIN,
             {
@@ -1482,33 +1927,21 @@ def build_fi_2000_1021_candidate_account(
                 "temporal_authority": temporal_projection,
             },
         )
-        blocker_families = [
-            "candidate_population",
-            "execution_subject",
-            "source_coordinates",
-        ]
-        if any(item.code == FI_PILOT_TEMPORAL_AUTHORITY_ESTIMATED for item in residuals):
-            blocker_families.append("temporal_authority")
-        if any(item.code == FI_PILOT_PARSE_TOTALITY_UNCHECKED for item in residuals):
-            blocker_families.append("parse_totality")
         coverage = CandidateSetCoverage(
             scope_id=occurrence.binding.occurrence.occurrence_id,
             candidate_set_kind="compiler_emitted_interpretations",
             phase="elaborate",
             rule_id=FI_PILOT_CANDIDATE_GENERATOR_RULE_ID,
-            reason=(
-                "captured the sole canonical compiler interpretation for the exact occurrence; "
-                "legal interpretation-space exhaustiveness remains unproved"
-            ),
-            completeness_status=CANDIDATE_SET_PARTIAL,
+            reason=_CANDIDATE_COVERAGE_REASON,
+            completeness_status=CANDIDATE_SET_COMPLETE,
             candidate_count=1,
             candidate_ids=(primary.candidate_id,),
             missing_candidate_count=0,
             selected_candidate_ids=(primary.candidate_id,),
-            blocker_counts={item.code: 1 for item in residuals},
-            blocker_families=tuple(blocker_families),
-            next_promotion_allowed=False,
-            next_promotion_requires=tuple(item.code for item in residuals),
+            blocker_counts={},
+            blocker_families=(),
+            next_promotion_allowed=True,
+            next_promotion_requires=(),
         )
         candidate_set = CandidateSet(
             construction_family="fi_whole_section_replace_interpretation",
@@ -1516,7 +1949,7 @@ def build_fi_2000_1021_candidate_account(
             candidates=FilterResult(accepted_items=(primary,)),
             coverage=coverage,
             generator_fingerprint=generator_fingerprint,
-            residuals=tuple(residuals),
+            residuals=(),
         )
         claim = CandidateClaim(
             source_witness_set_id=source_set.source_witness_set_id,
@@ -1535,15 +1968,18 @@ def build_fi_2000_1021_candidate_account(
             parser_lineage_id="finland.johtolause.parse_clause:grammar_owned",
             elaborator_lineage_id="finland.compile_group.elaborate_group",
             lowerer_lineage_id="finland.compile_group.lower_group",
-            residual_ids=tuple(item.residual_id for item in candidate_set.all_residuals),
-            forbidden_shortcuts=(
-                "candidate_account_as_replay_authorization",
-                "canonical_parser_selection_as_population_completeness_proof",
-                "filtered_token_span_as_exact_source_coordinate",
-                "official_oracle_overlap_as_candidate_authority",
+            residual_ids=tuple(
+                sorted(
+                    item.residual.residual_id
+                    for item in frontier_residuals
+                )
             ),
+            forbidden_shortcuts=_CANDIDATE_FORBIDDEN_SHORTCUTS,
         )
         return FiPilotCandidateAccount(
+            occurrence=occurrence,
+            parse_result=parse_result,
+            canonical_stages=canonical_stages,
             occurrence_account_root=occurrence_root,
             prelowering_population=prelowering_population,
             parser_output_root=parser_root,
@@ -1555,6 +1991,29 @@ def build_fi_2000_1021_candidate_account(
                 AmendmentTemporalAuthority,
                 temporal_authority,
             ),
+            frontier_residuals=tuple(frontier_residuals),
+            identity_migration=FiPilotAccountV4ZeroPopulationMigration(
+                candidate_id_before=primary.candidate_id,
+                candidate_id_after=primary.candidate_id,
+            ),
+        )
+    except FiPilotParseTotalityIncomplete as exc:
+        return _rejection(
+            FI_PILOT_PARSE_TOTALITY_UNCHECKED,
+            f"source/parser/compiler candidate join rejected: {str(exc)[:240]}",
+            source_root,
+            occurrence.extraction.canonical_text,
+            prelowering_evidence_root,
+            prelowering_population=prelowering_population_for_rejection,
+        )
+    except FiPilotTemporalAuthorityIncomplete as exc:
+        return _rejection(
+            FI_PILOT_TEMPORAL_AUTHORITY_ESTIMATED,
+            f"source/parser/compiler candidate join rejected: {str(exc)[:240]}",
+            source_root,
+            occurrence.extraction.canonical_text,
+            prelowering_evidence_root,
+            prelowering_population=prelowering_population_for_rejection,
         )
     except (FiPilotCandidateAccountError, TypeError, ValueError) as exc:
         return _rejection(
@@ -1568,10 +2027,11 @@ def build_fi_2000_1021_candidate_account(
 
 
 __all__ = [
-    "FI_CANDIDATE_POPULATION_COMPLETENESS_UNPROVED",
     "FI_PILOT_CANDIDATE_GENERATOR_RULE_ID",
     "FI_PILOT_CANDIDATE_IDENTITY_SCHEMA_VERSION",
     "FI_PILOT_CANDIDATE_V3_IDENTITY_MIGRATION_POLICY",
+    "FI_PILOT_V3_CANDIDATE_ID",
+    "FI_PILOT_ACCOUNT_V4_IDENTITY_MIGRATION_POLICY",
     "FI_PILOT_DEFAULT_ENACTED_BRANCH_RULE_ID",
     "FI_PILOT_EXECUTION_SUBJECT_COMPATIBILITY_UNPROVED",
     "FI_PILOT_PARSE_TOTALITY_UNCHECKED",
@@ -1582,7 +2042,12 @@ __all__ = [
     "FiPilotCandidateAccountError",
     "FiPilotCandidateAccountRejection",
     "FiPilotCandidateAccountResult",
+    "FiPilotAccountV4ZeroPopulationMigration",
     "FiPilotClauseAstCandidate",
+    "FiPilotOwnedFrontierResidual",
     "FiPilotPreloweringPopulation",
+    "FiPilotParseTotalityIncomplete",
+    "FiPilotResidualOwnerPhase",
+    "FiPilotTemporalAuthorityIncomplete",
     "build_fi_2000_1021_candidate_account",
 ]

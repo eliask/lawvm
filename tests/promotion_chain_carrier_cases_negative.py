@@ -676,6 +676,34 @@ def test_valid_first_link_is_passive_and_minter_continues_to_verifier_boundary()
     assert _mint_rejection(dossier) is PermitMintRejectionCode.VERIFIER_ABSENT
 
 
+def test_first_link_rejects_dossier_omitting_claim_committed_residual() -> None:
+    *_, dossier = _promotion_fixture()
+    assert dossier.candidate_claim is not None
+    residual = PromotionResidual(
+        code="synthetic_open_frontier",
+        blocking=True,
+        subject_id=dossier.candidate_claim.candidate_claim_id,
+    )
+    claim = replace(
+        dossier.candidate_claim,
+        residual_ids=(residual.residual_id,),
+    )
+    complete = replace(
+        _replace_first_link(dossier, claim=claim),
+        residuals=(residual,),
+    )
+    assert validate_first_link_bindings(complete).valid
+
+    omitted = replace(complete, residuals=())
+    validation = validate_first_link_bindings(omitted)
+    assert not validation.valid
+    assert (
+        validation.rejection_code
+        is PermitMintRejectionCode.CARRIER_BINDING_MISMATCH
+    )
+    assert validation.carrier == "residuals"
+
+
 def test_incomplete_source_set_has_distinct_production_rejection() -> None:
     *_, dossier = _promotion_fixture()
     assert dossier.candidate_claim is not None

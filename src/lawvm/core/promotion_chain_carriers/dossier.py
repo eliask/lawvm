@@ -1376,6 +1376,20 @@ def _validate_first_link_bindings_unchecked(
             expected="true",
             actual="false",
         )
+    dossier_residual_ids = {
+        residual.recompute_id() for residual in dossier.residuals
+    }
+    omitted_claim_residuals = tuple(
+        sorted(set(claim.residual_ids) - dossier_residual_ids)
+    )
+    if omitted_claim_residuals:
+        return _first_link_rejection(
+            PermitMintRejectionCode.CARRIER_BINDING_MISMATCH,
+            "promotion dossier omits residuals committed by the candidate claim",
+            carrier="residuals",
+            expected=",".join(claim.residual_ids),
+            actual=",".join(sorted(dossier_residual_ids)),
+        )
     unverified_candidate_residuals = tuple(item for item in candidate_set.residuals if not item.is_open_blocking)
     if unverified_candidate_residuals:
         return _first_link_rejection(

@@ -1,21 +1,21 @@
 """FI-local D2 qualification for the pinned 2000/1021 vertical.
 
 This joins the real production candidate account to the exact closed-label
-account.  It closes only the machine-proved source-coordinate crosswalk.  It
-does not close candidate-population completeness: the available Ed25519 result
+account.  The candidate account already closes its bounded, declared
+``compiler_emitted_interpretations`` population; this seam closes only the
+machine-proved source-coordinate crosswalk.  The available Ed25519 result
 proves, at most, validity under a caller-supplied key and no independently
-ratified policy root exists yet.  The original population and
-execution-subject residual identities therefore remain open and are carried
-forward alongside a policy-admission blocker.
+ratified policy root exists yet.  The execution-subject residual identity
+therefore remains open alongside a policy-admission blocker.
 
 Scaffold lifecycle (AGENTS.md §2.6a): this is the one FI pilot qualification
 seam, not a generic adjudication framework.  Bank the exact source/candidate
-crosswalk and its falsifiers; stop before constructing a complete CandidateSet,
-promotion dossier, or execution permit.  Replace this module when a canonical
-promotion qualifier owns the same proof and explicit residual-resolution
-semantics.  An independently ratified policy root is a review/replacement
-trigger for the label-evidence link only; it cannot prove population
-completeness, close execution-subject compatibility, or permit promotion.
+crosswalk and its falsifiers; stop before policy admission, dry-run proof, or
+execution permit.  Replace this module when a canonical promotion qualifier
+owns the same proof and explicit residual-resolution semantics.  An
+independently ratified policy root is a review/replacement trigger for the
+label-evidence link only; it cannot prove legal-interpretation exhaustiveness,
+close execution-subject compatibility, or permit promotion.
 """
 
 from __future__ import annotations
@@ -34,13 +34,11 @@ from lawvm.finland.effective_date_authority import (
 )
 from lawvm.finland.execution_subject_reconcile import FiClaimActionFamily
 from lawvm.finland.pilot_candidate_account import (
-    FI_CANDIDATE_POPULATION_COMPLETENESS_UNPROVED,
     FI_PILOT_EXECUTION_SUBJECT_COMPATIBILITY_UNPROVED,
-    FI_PILOT_PARSE_TOTALITY_UNCHECKED,
     FI_PILOT_SOURCE_COORDINATE_TRACE_INCOMPLETE,
-    FI_PILOT_TEMPORAL_AUTHORITY_ESTIMATED,
     FiPilotCandidateAccount,
     FiPilotCandidateAccountRejection,
+    FiPilotResidualOwnerPhase,
 )
 from lawvm.finland.pilot_closed_label_account import (
     FiPilotClosedLabelAttestation,
@@ -54,7 +52,7 @@ from lawvm.finland.pilot_closed_label_account import (
 
 _RESOLUTION_DOMAIN = "lawvm.fi.pilot.candidate_population.resolution.v1"
 _BLOCKER_DOMAIN = "lawvm.fi.pilot.candidate_population.blocker.v1"
-_QUALIFICATION_DOMAIN = "lawvm.fi.pilot.candidate_population.qualification.v1"
+_QUALIFICATION_DOMAIN = "lawvm.fi.pilot.candidate_population.qualification.v2"
 _CROSSWALK_PROOF_DOMAIN = "lawvm.fi.pilot.source_candidate_crosswalk.v1"
 
 FI_PILOT_SOURCE_CROSSWALK_RULE_ID = (
@@ -65,6 +63,11 @@ FI_PILOT_POLICY_ADMISSION_UNPROVED = (
 )
 FI_PILOT_SIGNATURE_EVIDENCE_INCOMPLETE = (
     "fi_pilot_label_signature_evidence_incomplete"
+)
+FI_PILOT_QUALIFICATION_V2_IDENTITY_MIGRATION_POLICY = (
+    "v1_qualification_was_process_local_observation_only;"
+    "v2_binds_the_closed_bounded_candidate_population_and_rephased_frontier;"
+    "no_known_persisted_v1_qualification_population_exists_to_crosswalk"
 )
 
 
@@ -79,8 +82,8 @@ class FiPilotResidualResolutionStatus(StrEnum):
 
 
 class FiPilotCandidatePopulationQualificationStatus(StrEnum):
-    SOURCE_CROSSWALK_CLOSED_BLOCKERS_REMAIN = (
-        "source_crosswalk_closed_blockers_remain"
+    BOUNDED_POPULATION_AND_SOURCE_CROSSWALK_CLOSED_BLOCKERS_REMAIN = (
+        "bounded_population_and_source_crosswalk_closed_blockers_remain"
     )
 
 
@@ -137,20 +140,23 @@ class FiPilotResidualResolution:
         object.__setattr__(
             self,
             "resolution_root",
-            content_address(
-                _RESOLUTION_DOMAIN,
-                {
-                    "authority_plane": "evidence",
-                    "authorizes_mutation": False,
-                    "grants_execution_permit": False,
-                    "effect_execution_authorization": False,
-                    "original_residual_id": self.original_residual_id,
-                    "residual_code": self.residual_code,
-                    "resolution_status": self.resolution_status.value,
-                    "resolution_rule_id": self.resolution_rule_id,
-                    "proof_root": self.proof_root,
-                },
-            ),
+            self.recompute_resolution_root(),
+        )
+
+    def recompute_resolution_root(self) -> str:
+        return content_address(
+            _RESOLUTION_DOMAIN,
+            {
+                "authority_plane": "evidence",
+                "authorizes_mutation": False,
+                "grants_execution_permit": False,
+                "effect_execution_authorization": False,
+                "original_residual_id": self.original_residual_id,
+                "residual_code": self.residual_code,
+                "resolution_status": self.resolution_status.value,
+                "resolution_rule_id": self.resolution_rule_id,
+                "proof_root": self.proof_root,
+            },
         )
 
 
@@ -177,19 +183,22 @@ class FiPilotQualificationBlocker:
         object.__setattr__(
             self,
             "blocker_root",
-            content_address(
-                _BLOCKER_DOMAIN,
-                {
-                    "authority_plane": "evidence",
-                    "authorizes_mutation": False,
-                    "grants_execution_permit": False,
-                    "effect_execution_authorization": False,
-                    "blocker_code": self.blocker_code,
-                    "subject_root": self.subject_root,
-                    "reason": self.reason,
-                    "original_residual_id": self.original_residual_id,
-                },
-            ),
+            self.recompute_blocker_root(),
+        )
+
+    def recompute_blocker_root(self) -> str:
+        return content_address(
+            _BLOCKER_DOMAIN,
+            {
+                "authority_plane": "evidence",
+                "authorizes_mutation": False,
+                "grants_execution_permit": False,
+                "effect_execution_authorization": False,
+                "blocker_code": self.blocker_code,
+                "subject_root": self.subject_root,
+                "reason": self.reason,
+                "original_residual_id": self.original_residual_id,
+            },
         )
 
 
@@ -216,14 +225,15 @@ class FiPilotCandidatePopulationQualification:
     authorizes_mutation: ClassVar[bool] = False
     grants_execution_permit: ClassVar[bool] = False
     effect_execution_authorization: ClassVar[bool] = False
-    proves_candidate_population_complete: ClassVar[bool] = False
+    proves_candidate_population_complete: ClassVar[bool] = True
+    proves_legal_interpretation_exhaustiveness: ClassVar[bool] = False
     grants_policy_admission: ClassVar[bool] = False
     promotion_allowed: ClassVar[bool] = False
 
     def __post_init__(self) -> None:
         if (
             self.qualification_status
-            is not FiPilotCandidatePopulationQualificationStatus.SOURCE_CROSSWALK_CLOSED_BLOCKERS_REMAIN
+            is not FiPilotCandidatePopulationQualificationStatus.BOUNDED_POPULATION_AND_SOURCE_CROSSWALK_CLOSED_BLOCKERS_REMAIN
         ):
             raise FiPilotCandidatePopulationQualificationError(
                 "qualification_status is not the registered incomplete status"
@@ -320,9 +330,22 @@ class FiPilotCandidatePopulationQualification:
             raise FiPilotCandidatePopulationQualificationError(
                 "blockers must be an exact tuple of typed blockers"
             )
+        if (
+            self.residual_resolutions[0].resolution_root
+            != self.residual_resolutions[0].recompute_resolution_root()
+        ):
+            raise FiPilotCandidatePopulationQualificationError(
+                "source resolution cached identity is stale"
+            )
+        if any(
+            blocker.blocker_root != blocker.recompute_blocker_root()
+            for blocker in self.blockers
+        ):
+            raise FiPilotCandidatePopulationQualificationError(
+                "qualification blocker cached identity is stale"
+            )
         blocker_codes = tuple(blocker.blocker_code for blocker in self.blockers)
         required_codes = {
-            FI_CANDIDATE_POPULATION_COMPLETENESS_UNPROVED,
             FI_PILOT_EXECUTION_SUBJECT_COMPATIBILITY_UNPROVED,
             FI_PILOT_POLICY_ADMISSION_UNPROVED,
         }
@@ -343,22 +366,29 @@ class FiPilotCandidatePopulationQualification:
         blocker_by_code = {
             blocker.blocker_code: blocker for blocker in self.blockers
         }
-        candidate_residual_by_code = {
-            residual.code: residual
-            for residual in self.candidate_account.candidate_set.residuals
+        if (
+            not self.candidate_account.candidate_set.recompute_mintability()
+            or self.candidate_account.candidate_set.residuals
+            or self.candidate_account.candidate_set.all_residuals
+        ):
+            raise FiPilotCandidatePopulationQualificationError(
+                "qualification requires the closed bounded CandidateSet"
+            )
+        frontier_by_code = {
+            item.residual.code: item
+            for item in self.candidate_account.frontier_residuals
         }
         if (
-            len(candidate_residual_by_code)
-            != len(self.candidate_account.candidate_set.residuals)
-            or set(candidate_residual_by_code)
+            len(frontier_by_code)
+            != len(self.candidate_account.frontier_residuals)
+            or set(frontier_by_code)
             != {
-            FI_CANDIDATE_POPULATION_COMPLETENESS_UNPROVED,
-            FI_PILOT_SOURCE_COORDINATE_TRACE_INCOMPLETE,
-            FI_PILOT_EXECUTION_SUBJECT_COMPATIBILITY_UNPROVED,
+                FI_PILOT_SOURCE_COORDINATE_TRACE_INCOMPLETE,
+                FI_PILOT_EXECUTION_SUBJECT_COMPATIBILITY_UNPROVED,
             }
         ):
             raise FiPilotCandidatePopulationQualificationError(
-                "qualification candidate residual frontier is not exact"
+                "qualification rephased residual frontier is not exact"
             )
         accepted = self.candidate_account.candidate_set.candidates.accepted_items
         if (
@@ -372,12 +402,21 @@ class FiPilotCandidatePopulationQualification:
             )
         if (
             self.residual_resolutions[0].original_residual_id
-            != candidate_residual_by_code[
+            != frontier_by_code[
                 FI_PILOT_SOURCE_COORDINATE_TRACE_INCOMPLETE
-            ].residual_id
+            ].residual.residual_id
         ):
             raise FiPilotCandidatePopulationQualificationError(
-                "source resolution does not own the candidate source residual"
+                "source resolution does not own the rephased source residual"
+            )
+        if (
+            frontier_by_code[
+                FI_PILOT_SOURCE_COORDINATE_TRACE_INCOMPLETE
+            ].owner_phase
+            is not FiPilotResidualOwnerPhase.SOURCE_QUALIFICATION
+        ):
+            raise FiPilotCandidatePopulationQualificationError(
+                "source residual is not owned by source qualification"
             )
         if self.residual_resolutions[0].proof_root != _crosswalk_proof_root(
             self.candidate_account,
@@ -386,19 +425,22 @@ class FiPilotCandidatePopulationQualification:
             raise FiPilotCandidatePopulationQualificationError(
                 "source resolution proof root is not the exact account crosswalk"
             )
-        for residual_code in (
-            FI_CANDIDATE_POPULATION_COMPLETENESS_UNPROVED,
-            FI_PILOT_EXECUTION_SUBJECT_COMPATIBILITY_UNPROVED,
+        subject_frontier = frontier_by_code[
+            FI_PILOT_EXECUTION_SUBJECT_COMPATIBILITY_UNPROVED
+        ]
+        subject_blocker = blocker_by_code[
+            FI_PILOT_EXECUTION_SUBJECT_COMPATIBILITY_UNPROVED
+        ]
+        if (
+            subject_frontier.owner_phase
+            is not FiPilotResidualOwnerPhase.EXECUTION_SUBJECT_PREPARATION
+            or subject_blocker.subject_root != self.candidate_account_root
+            or subject_blocker.original_residual_id
+            != subject_frontier.residual.residual_id
         ):
-            blocker = blocker_by_code[residual_code]
-            if (
-                blocker.subject_root != self.candidate_account_root
-                or blocker.original_residual_id
-                != candidate_residual_by_code[residual_code].residual_id
-            ):
-                raise FiPilotCandidatePopulationQualificationError(
-                    f"{residual_code} must preserve its candidate residual identity"
-                )
+            raise FiPilotCandidatePopulationQualificationError(
+                "execution-subject blocker must preserve its rephased residual identity"
+            )
         for evidence_code in (
             FI_PILOT_POLICY_ADMISSION_UNPROVED,
             FI_PILOT_SIGNATURE_EVIDENCE_INCOMPLETE,
@@ -421,9 +463,13 @@ class FiPilotCandidatePopulationQualification:
                     "authorizes_mutation": False,
                     "grants_execution_permit": False,
                     "effect_execution_authorization": False,
-                    "proves_candidate_population_complete": False,
+                    "proves_candidate_population_complete": True,
+                    "proves_legal_interpretation_exhaustiveness": False,
                     "grants_policy_admission": False,
                     "promotion_allowed": False,
+                    "identity_migration_policy": (
+                        FI_PILOT_QUALIFICATION_V2_IDENTITY_MIGRATION_POLICY
+                    ),
                     "qualification_status": self.qualification_status.value,
                     "candidate_account_root": self.candidate_account_root,
                     "closed_label_account_root": self.closed_label_account_root,
@@ -436,11 +482,12 @@ class FiPilotCandidatePopulationQualification:
                         list(component) for component in self.target_address
                     ],
                     "residual_resolution_roots": [
-                        resolution.resolution_root
+                        resolution.recompute_resolution_root()
                         for resolution in self.residual_resolutions
                     ],
                     "blocker_roots": [
-                        blocker.blocker_root for blocker in self.blockers
+                        blocker.recompute_blocker_root()
+                        for blocker in self.blockers
                     ],
                 },
             ),
@@ -654,26 +701,27 @@ def qualify_fi_2000_1021_candidate_population(
                 "closed label target does not map one-to-one to the candidate"
             )
 
-        residuals = candidate_set.residuals
-        residual_by_code = {residual.code: residual for residual in residuals}
+        if (
+            not candidate_set.recompute_mintability()
+            or candidate_set.residuals
+            or candidate_set.all_residuals
+        ):
+            raise FiPilotCandidatePopulationQualificationError(
+                "candidate population is not the exact closed bounded population"
+            )
+        frontier_by_code = {
+            item.residual.code: item for item in candidate.frontier_residuals
+        }
         expected_codes = {
-            FI_CANDIDATE_POPULATION_COMPLETENESS_UNPROVED,
             FI_PILOT_SOURCE_COORDINATE_TRACE_INCOMPLETE,
             FI_PILOT_EXECUTION_SUBJECT_COMPATIBILITY_UNPROVED,
         }
         if (
-            len(residual_by_code) != len(residuals)
-            or set(residual_by_code) != expected_codes
-            or any(
-                code in residual_by_code
-                for code in (
-                    FI_PILOT_PARSE_TOTALITY_UNCHECKED,
-                    FI_PILOT_TEMPORAL_AUTHORITY_ESTIMATED,
-                )
-            )
+            len(frontier_by_code) != len(candidate.frontier_residuals)
+            or set(frontier_by_code) != expected_codes
         ):
             raise FiPilotCandidatePopulationQualificationError(
-                "candidate account residual population is not the exact clean machine frontier"
+                "candidate account rephased frontier is not exact"
             )
         if candidate.temporal_authority.effective_step not in {
             "metadata",
@@ -684,13 +732,20 @@ def qualify_fi_2000_1021_candidate_population(
                 "candidate temporal authority is not source-qualified"
             )
 
-        source_residual = residual_by_code[
+        source_frontier = frontier_by_code[
             FI_PILOT_SOURCE_COORDINATE_TRACE_INCOMPLETE
         ]
+        if (
+            source_frontier.owner_phase
+            is not FiPilotResidualOwnerPhase.SOURCE_QUALIFICATION
+        ):
+            raise FiPilotCandidatePopulationQualificationError(
+                "source residual has the wrong owner phase"
+            )
         proof_root = _crosswalk_proof_root(candidate, label)
         resolution = FiPilotResidualResolution(
-            original_residual_id=source_residual.residual_id,
-            residual_code=source_residual.code,
+            original_residual_id=source_frontier.residual.residual_id,
+            residual_code=source_frontier.residual.code,
             resolution_status=(
                 FiPilotResidualResolutionStatus.RESOLVED_BY_EXACT_SOURCE_CROSSWALK
             ),
@@ -698,26 +753,21 @@ def qualify_fi_2000_1021_candidate_population(
             proof_root=proof_root,
         )
 
-        population_residual = residual_by_code[
-            FI_CANDIDATE_POPULATION_COMPLETENESS_UNPROVED
-        ]
-        subject_residual = residual_by_code[
+        subject_frontier = frontier_by_code[
             FI_PILOT_EXECUTION_SUBJECT_COMPATIBILITY_UNPROVED
         ]
+        if (
+            subject_frontier.owner_phase
+            is not FiPilotResidualOwnerPhase.EXECUTION_SUBJECT_PREPARATION
+        ):
+            raise FiPilotCandidatePopulationQualificationError(
+                "execution-subject residual has the wrong owner phase"
+            )
         blockers = [
             FiPilotQualificationBlocker(
-                blocker_code=population_residual.code,
+                blocker_code=subject_frontier.residual.code,
                 subject_root=candidate.account_root,
-                original_residual_id=population_residual.residual_id,
-                reason=(
-                    "candidate population remains incomplete because exact "
-                    "label evidence cannot prove exhaustive legal interpretation"
-                ),
-            ),
-            FiPilotQualificationBlocker(
-                blocker_code=subject_residual.code,
-                subject_root=candidate.account_root,
-                original_residual_id=subject_residual.residual_id,
+                original_residual_id=subject_frontier.residual.residual_id,
                 reason=(
                     "execution-subject compatibility remains for the next "
                     "promotion link"
@@ -748,7 +798,7 @@ def qualify_fi_2000_1021_candidate_population(
             )
         return FiPilotCandidatePopulationQualification(
             qualification_status=(
-                FiPilotCandidatePopulationQualificationStatus.SOURCE_CROSSWALK_CLOSED_BLOCKERS_REMAIN
+                FiPilotCandidatePopulationQualificationStatus.BOUNDED_POPULATION_AND_SOURCE_CROSSWALK_CLOSED_BLOCKERS_REMAIN
             ),
             candidate_account_root=candidate.account_root,
             candidate_account=candidate,
@@ -777,6 +827,7 @@ def qualify_fi_2000_1021_candidate_population(
 
 __all__ = [
     "FI_PILOT_POLICY_ADMISSION_UNPROVED",
+    "FI_PILOT_QUALIFICATION_V2_IDENTITY_MIGRATION_POLICY",
     "FI_PILOT_SIGNATURE_EVIDENCE_INCOMPLETE",
     "FI_PILOT_SOURCE_CROSSWALK_RULE_ID",
     "FiPilotCandidatePopulationQualification",
