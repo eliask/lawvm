@@ -15,6 +15,15 @@ from typing import ClassVar, TypeAlias, cast
 from lawvm.core.filter_result import FilterResult
 from lawvm.core.ir import IRNode, LegalOperation
 from lawvm.core.ir_helpers import structural_subtree_hash
+from lawvm.core.mutation_accounting import mutation_event_outcome_family
+from lawvm.core.mutation_events import (
+    DeclaredMutationAllowance,
+    MutationEvent,
+    mutation_event_touched_paths,
+    validate_mutation_event_allowances,
+    validate_mutation_event_paths,
+)
+from lawvm.core.parse_witness import ParseWitness
 from lawvm.core.observed_write_audit import build_observed_write_audit
 from lawvm.core.promotion_chain_carriers.execution_subject import (
     ExecutionSubjectDescriptor,
@@ -121,6 +130,7 @@ class FiPromotionBatchIncompleteReason(StrEnum):
     MEMBER_TERMINAL_MISSING = "member_terminal_missing"
     TERMINAL_RESIDUAL_PRESENT = "terminal_residual_present"
     TERMINAL_AFTER_STATE_MISSING = "terminal_after_state_missing"
+    MUTATION_EVENT_EVIDENCE_MISSING = "mutation_event_evidence_missing"
 
 
 class FiPromotionBatchRejectionCode(StrEnum):
@@ -138,6 +148,9 @@ class FiPromotionBatchRejectionCode(StrEnum):
     NO_APPLY_STATE_CHANGED = "no_apply_state_changed"
     LANDED_EVIDENCE_MISSING = "landed_evidence_missing"
     LANDED_EVIDENCE_CONTRADICTION = "landed_evidence_contradiction"
+    MUTATION_EVENT_EVIDENCE_CONTRADICTION = (
+        "mutation_event_evidence_contradiction"
+    )
 
 
 class FiPromotionBatchExecutionStatus(StrEnum):
@@ -414,6 +427,122 @@ def _terminal_header(
         terminal.subject_leaf_hash,
         terminal.assessment.resolver_binding_account_leaf_hash,
     )
+
+
+def _validate_mutation_event(
+    event: MutationEvent,
+    *,
+    expected_operation_id: str,
+) -> str:
+    if type(event) is not MutationEvent:
+        return "mutation event has the wrong exact carrier type"
+    for field_name, value in (
+        ("op_id", event.op_id),
+        ("source_statute", event.source_statute),
+        ("action", event.action),
+        ("helper", event.helper),
+        ("outcome", event.outcome),
+        ("intrinsic_operation_id", event.intrinsic_operation_id),
+        ("failure_reason", event.failure_reason),
+        ("reason_code", event.reason_code),
+    ):
+        if type(value) is not str or value != value.strip() or value != nfc(value):
+            return f"MutationEvent.{field_name} is not canonical NFC text"
+    if event.op_id != expected_operation_id:
+        return "mutation event op_id disagrees with its execution-subject member"
+
+    def exact_path(value: object) -> bool:
+        return type(value) is tuple and all(
+            type(step) is tuple
+            and len(step) == 2
+            and type(step[0]) is str
+            and type(step[1]) is str
+            and bool(step[0].strip())
+            and step[0] == step[0].strip()
+            and step[1] == step[1].strip()
+            and step[0] == nfc(step[0])
+            and step[1] == nfc(step[1])
+            for step in value
+        )
+
+    path_lanes = (
+        event.consumed_paths,
+        event.created_paths,
+        event.removed_paths,
+        event.replaced_paths,
+        event.placeholder_created_paths,
+        event.placeholder_consumed_paths,
+    )
+    if any(
+        type(lane) is not tuple or any(not exact_path(path) for path in lane)
+        for lane in path_lanes
+    ):
+        return "mutation event path lane is not an exact tuple of typed tree paths"
+    if (
+        type(event.renumbered_paths) is not tuple
+        or any(
+            type(pair) is not tuple
+            or len(pair) != 2
+            or not exact_path(pair[0])
+            or not exact_path(pair[1])
+            for pair in event.renumbered_paths
+        )
+        or (
+            event.resolved_target_path is not None
+            and not exact_path(event.resolved_target_path)
+        )
+        or (event.parent_path is not None and not exact_path(event.parent_path))
+    ):
+        return "mutation event target, parent, or renumber path has invalid shape"
+    if (
+        type(event.declared_allowances) is not tuple
+        or any(
+            type(allowance) is not DeclaredMutationAllowance
+            or type(allowance.kind) is not str
+            or type(allowance.rule_id) is not str
+            or type(allowance.note) is not str
+            or any(
+                value != value.strip() or value != nfc(value)
+                for value in (
+                    allowance.kind,
+                    allowance.rule_id,
+                    allowance.note,
+                )
+            )
+            or type(allowance.paths) is not tuple
+            or any(not exact_path(path) for path in allowance.paths)
+            for allowance in event.declared_allowances
+        )
+        or type(event.used_fallback_tags) is not tuple
+        or any(
+            type(tag) is not str or tag != tag.strip() or tag != nfc(tag)
+            for tag in event.used_fallback_tags
+        )
+    ):
+        return "mutation event allowance or fallback lane has invalid shape"
+    if (
+        event.operation_parse_witness is not None
+        and type(event.operation_parse_witness) is not ParseWitness
+    ):
+        return "mutation event parse witness has the wrong exact carrier type"
+    try:
+        issues = (
+            *validate_mutation_event_paths(event),
+            *validate_mutation_event_allowances(event),
+        )
+        touched_paths = mutation_event_touched_paths(event)
+    except (AttributeError, RecursionError, TypeError, ValueError) as error:
+        return str(error).strip() or type(error).__name__
+    if issues:
+        return "; ".join(issues)
+    outcome_family = mutation_event_outcome_family(event.outcome)
+    if outcome_family == "unknown":
+        return "mutation event outcome is outside the registered accounting families"
+    if outcome_family == "applied" and not touched_paths:
+        return "applied mutation event carries no touched paths"
+    if outcome_family in {"failed", "skipped"} and touched_paths:
+        return "failed or skipped mutation event carries touched paths"
+    return ""
 
 
 def finalize_fi_promotion_apply_batch(
@@ -753,6 +882,7 @@ def finalize_fi_promotion_apply_batch(
     failure_count = 0
     projection_residual_count = 0
     landed_before_failure = False
+    mutation_event_missing_member_ordinals: set[int] = set()
     for sequence_ordinal in range(len(members)):
         terminal = terminal_by_sequence.get(sequence_ordinal)
         if terminal is None:
@@ -847,6 +977,30 @@ def finalize_fi_promotion_apply_batch(
             )
         evidence = occurrence.landed_write_evidence
         state_root_changed = after_root != occurrence.before_state.snapshot_root
+        has_touched_mutation_event = False
+        for event_index, event in enumerate(occurrence.mutation_events):
+            event_issue = _validate_mutation_event(
+                event,
+                expected_operation_id=member.operation_id,
+            )
+            if event_issue:
+                return _rejected(
+                    FiPromotionBatchRejectionCode.MUTATION_EVENT_EVIDENCE_CONTRADICTION,
+                    event_issue,
+                    path=(
+                        f"terminals[{sequence_ordinal}]"
+                        f".mutation_events[{event_index}]"
+                    ),
+                )
+            has_touched_mutation_event = (
+                has_touched_mutation_event
+                or bool(mutation_event_touched_paths(event))
+            )
+        if state_root_changed and not has_touched_mutation_event:
+            incomplete_reasons.add(
+                FiPromotionBatchIncompleteReason.MUTATION_EVENT_EVIDENCE_MISSING
+            )
+            mutation_event_missing_member_ordinals.add(member.member_ordinal)
         if state_root_changed and evidence is None:
             return _rejected(
                 FiPromotionBatchRejectionCode.LANDED_EVIDENCE_MISSING,
@@ -1033,6 +1187,8 @@ def finalize_fi_promotion_apply_batch(
             is FiPreApplyOccupancyAssessmentStatus.PREDICTED_INCOMPATIBLE
         ):
             violation_count += 1
+        elif occurrence.member_ordinal in mutation_event_missing_member_ordinals:
+            residual_count += 1
         elif (
             occurrence.projection_residuals
             or type(occurrence.assessment) is FiPreApplyOccupancyUnresolved
