@@ -2062,10 +2062,10 @@ def _two_member_landed_inputs():
     )
 
 
-def test_v2_preflight_clean_input_still_emits_only_disabled_rejection() -> None:
+def test_v2_preflight_rejects_zero_write_accepted_member_without_authorized_noop() -> None:
     result = _preflight()
     assert result.rejection.code is (
-        TransitionAccountPreflightRejectionCode.EXECUTION_SUBJECT_ADAPTER_RECONSTRUCTION_UNPROVEN
+        TransitionAccountPreflightRejectionCode.ACCEPTED_MEMBER_OUTCOME_UNOWNED
     )
     assert result.authorizes_mutation is False
     assert result.rejection.authorizes_mutation is False
@@ -3172,6 +3172,35 @@ def test_v2_preflight_accepts_multiple_receipts_spanning_one_boundary_frame() ->
     assert result.rejection.code is (
         TransitionAccountPreflightRejectionCode.EXECUTION_SUBJECT_ADAPTER_RECONSTRUCTION_UNPROVEN
     )
+
+
+def test_v2_preflight_does_not_let_one_members_receipt_own_another_member() -> None:
+    subject = _atomic_subject()
+    before, after = _landed_states("before", "after")
+    landed = _landed_frame(
+        subject,
+        before,
+        after,
+        member_ordinal=0,
+        receipt_ordinal=0,
+    )
+    first_boundary = _mutation_boundary_evidence(subject, before, after).frames[0]
+    second_boundary = _mutation_boundary_evidence(subject, after, after).frames[1]
+    result = _preflight(
+        before_state=before,
+        after_state=after,
+        execution_subject=subject,
+        occurrence_population=_occurrence_population(subject),
+        resolver_evidence=_resolver_evidence(subject),
+        landed_evidence=AccountLocalLandedEvidence(frames=(landed,)),
+        mutation_boundary_evidence=AccountLocalMutationBoundaryEvidence(
+            frames=(first_boundary, second_boundary)
+        ),
+    )
+    assert result.rejection.code is (
+        TransitionAccountPreflightRejectionCode.ACCEPTED_MEMBER_OUTCOME_UNOWNED
+    )
+    assert result.rejection.carrier_path == "accepted_items[1]"
 
 
 def test_v2_preflight_rejects_repeated_noncontiguous_member_receipt_run() -> None:

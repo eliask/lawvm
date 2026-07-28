@@ -2412,6 +2412,18 @@ def test_apply_batch_accepts_unchanged_terminal_without_mutation_event() -> None
     )
 
     assert type(result) is FiPromotionApplyBatchClosed
+    context, selection = _fi_transition_context(result.batch_before)
+    preflight = finalize_fi_promotion_transition_preflight(
+        execution_subject=subject,
+        transition_context=context,
+        selection=selection,
+        occurrence_population=population,
+        resolver_evidence=resolver_evidence,
+        closed_batch=result,
+    )
+    assert preflight.rejection.code is (
+        TransitionAccountPreflightRejectionCode.ACCEPTED_MEMBER_OUTCOME_UNOWNED
+    )
 
 
 def test_apply_batch_marks_touched_event_without_receipt_incomplete() -> None:

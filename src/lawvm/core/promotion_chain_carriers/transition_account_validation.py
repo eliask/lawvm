@@ -540,6 +540,7 @@ class TransitionAccountPreflightRejectionCode(StrEnum):
     ACCEPTED_ITEM_IDENTITY_STALE = "accepted_item_identity_stale"
     ACCEPTED_ITEM_POPULATION_MISMATCH = "accepted_item_population_mismatch"
     ACCEPTED_ITEM_MEMBER_MISMATCH = "accepted_item_member_mismatch"
+    ACCEPTED_MEMBER_OUTCOME_UNOWNED = "accepted_member_outcome_unowned"
     COVERAGE_SHAPE_INVALID = "coverage_shape_invalid"
     COVERAGE_POPULATION_MISMATCH = "coverage_population_mismatch"
     EXECUTION_SUBJECT_ADAPTER_RECONSTRUCTION_UNPROVEN = (
@@ -2839,6 +2840,14 @@ def preflight_transition_account_inputs(
                     "landed receipts do not span the exact mutation-boundary "
                     "frame for one execution-subject member",
                     carrier_path=f"mutation_boundary_evidence.frames[{index}]",
+                )
+        for index, accepted in enumerate(captured_accepted_items):
+            if accepted.subject_leaf_hash not in landed_by_member:
+                return _rejected(
+                    TransitionAccountPreflightRejectionCode.ACCEPTED_MEMBER_OUTCOME_UNOWNED,
+                    "accepted member has no independently audited landed receipt; "
+                    "this preflight does not yet admit or validate authorized no-ops",
+                    carrier_path=f"accepted_items[{index}]",
                 )
         if population.rejected:
             return _rejected(
