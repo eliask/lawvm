@@ -667,6 +667,7 @@ def _apply_deterministic_subsection_op(
             replay_history_ops=replay_history_ops,
             base_ir=base_ir,
             current_live_section=sec,
+            source_pathologies_out=source_pathologies_out,
         )
     if rebase_sec is not None:
         logger.debug("  %s → subsection dispatch rebased to non-temporary section snapshot", ctx_label)
@@ -735,6 +736,7 @@ def _apply_deterministic_subsection_op(
         ctx_label,
         source_pathologies_out,
         strict_profile=strict_profile,
+        migration_ledger=migration_ledger,
     )
     if result is not None:
         return result
@@ -786,6 +788,7 @@ def _apply_deterministic_subsection_op(
                 section_path=sec_path,
                 subsection_label=str(subsection_view.target_paragraph),
                 replay_history_ops=replay_history_ops,
+                source_pathologies_out=source_pathologies_out,
             )
         ),
     )

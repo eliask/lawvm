@@ -58,7 +58,7 @@ def test_resolve_replay_capture_sinks_preserves_caller_lists() -> None:
     assert sinks.failed_ops is failed_ops
 
 
-def test_resolve_replay_capture_sinks_keeps_lightweight_replay_uncaptured() -> None:
+def test_lightweight_replay_captures_only_internal_legal_operation_history() -> None:
     sinks = resolve_replay_capture_sinks(
         ReplayCaptureRequest(
             compiled_ops_out=None,
@@ -69,7 +69,10 @@ def test_resolve_replay_capture_sinks_keeps_lightweight_replay_uncaptured() -> N
     )
 
     assert sinks.compiled_ops is None
-    assert sinks.legal_operations is None
+    assert isinstance(
+        sinks.legal_operations,
+        ReplayLegalOperationCaptureList,
+    )
     assert sinks.failed_ops is None
 
 

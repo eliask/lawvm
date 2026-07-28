@@ -37,7 +37,9 @@ from lxml import etree
 
 
 from lawvm.core.ir import IRNode, LegalAddress, LegalOperation, StructuralAction
-from lawvm.core.compile_result import SourcePathology
+from lawvm.core.compile_result import SourcePathology, StrictProfile
+from lawvm.core.phase_result import Finding
+from lawvm.core.parse_witness import ParseWitness
 from lawvm.core.ir_helpers import irnode_to_text
 from lawvm.core.provenance import OperationSource
 from lawvm.core.semantic_types import IRNodeKind
@@ -67,11 +69,14 @@ from lawvm.finland.uncovered_kumotaan_recovery import (
     _apply_uncovered_kumotaan_typed,
 )
 from lawvm.finland.apply_runtime_support import (
+    _append_snapshot_child_origin_unresolved_pathology,
     _emit_section_snapshot,
     _build_subsection_slot_assignment,
     _expired_temporary_section_merge_base,
     _expired_temporary_section_merge_base_rebase_info,
     _expired_temporary_subsection_slot_can_be_consumed,
+    _has_exact_post_repeal_item_shift,
+    _prefer_live_fold_section_snapshot_for_descendant_scoped_group,
     _valid_target_path_hint,
     _valid_target_group_path_hint,
 )
@@ -114,6 +119,9 @@ from lawvm.finland.apply_ir_ops import (
     _relabel_paragraph_ir,
 )
 from lawvm.finland.frontend_compile import normalize_and_compile_ops
+from lawvm.finland.johtolause_supplements import (
+    _tag_explicit_item_shift_after_repeal_hints,
+)
 from lawvm.finland.strict_profile import default_finland_strict_profile
 from lawvm.finland.standalone_targets import (
     StandaloneSectionTarget,
@@ -128,6 +136,8 @@ from lawvm.finland.ops import (
     AmendmentOp,
     FailedOp,
     OpType,
+    POST_REPEAL_ITEM_SHIFT_RULE_ID,
+    PostRepealItemShiftEffect,
     ResolvedOp,
     ScopeConfidence,
     ScopeResolutionConfidence,
@@ -337,6 +347,89 @@ def _op(
         body_chapter_move_from=body_chapter_move_from,
         target_version_statute_id=target_version_statute_id,
     )
+
+
+def _item_shift_effect(
+    *,
+    source_items: tuple[str, ...] = ("e", "f"),
+    target_items: tuple[str, ...] = ("d", "e"),
+) -> PostRepealItemShiftEffect:
+    return PostRepealItemShiftEffect(
+        source_items=source_items,
+        target_items=target_items,
+        source_clause="jolloin kohdat e–f muuttuvat kohdiksi d–e",
+        source_span=(0, 44),
+        parse_witness=ParseWitness(
+            rule_id=POST_REPEAL_ITEM_SHIFT_RULE_ID,
+            source_span=(0, 6),
+        ),
+        rule_id=POST_REPEAL_ITEM_SHIFT_RULE_ID,
+    )
+
+
+@pytest.mark.parametrize(
+    ("source_items", "target_items", "rule_id"),
+    [
+        (("e", "g"), ("d", "f"), POST_REPEAL_ITEM_SHIFT_RULE_ID),
+        (("e", "e"), ("d", "d"), POST_REPEAL_ITEM_SHIFT_RULE_ID),
+        (("å",), ("z",), POST_REPEAL_ITEM_SHIFT_RULE_ID),
+        (("e",), ("d",), "fi.forged.item_shift"),
+    ],
+)
+def test_post_repeal_item_shift_effect_rejects_noncanonical_migration_claim(
+    source_items: tuple[str, ...],
+    target_items: tuple[str, ...],
+    rule_id: str,
+) -> None:
+    with pytest.raises(
+        ValueError,
+        match="FI_POST_REPEAL_ITEM_SHIFT_EFFECT_INVALID",
+    ):
+        PostRepealItemShiftEffect(
+            source_items=source_items,
+            target_items=target_items,
+            source_clause="jolloin kohdat muuttuvat",
+            source_span=(0, 24),
+            parse_witness=ParseWitness(
+                rule_id=POST_REPEAL_ITEM_SHIFT_RULE_ID,
+                source_span=(0, 3),
+            ),
+            rule_id=rule_id,
+        )
+
+
+@pytest.mark.parametrize(
+    ("source_items", "target_items", "source_span"),
+    [
+        (["e"], ("d",), (0, 24)),
+        (("e",), ["d"], (0, 24)),
+        (("E",), ("d",), (0, 24)),
+        ((" e",), ("d",), (0, 24)),
+        (("ef",), ("d",), (0, 24)),
+        (("e",), ("d",), [0, 24]),
+        (("e",), ("d",), (False, 24)),
+    ],
+)
+def test_post_repeal_item_shift_effect_rejects_noncanonical_runtime_shapes(
+    source_items: object,
+    target_items: object,
+    source_span: object,
+) -> None:
+    with pytest.raises(
+        ValueError,
+        match="FI_POST_REPEAL_ITEM_SHIFT_EFFECT_INVALID",
+    ):
+        PostRepealItemShiftEffect(
+            source_items=source_items,  # ty: ignore[invalid-argument-type]
+            target_items=target_items,  # ty: ignore[invalid-argument-type]
+            source_clause="jolloin kohdat muuttuvat",
+            source_span=source_span,  # ty: ignore[invalid-argument-type]
+            parse_witness=ParseWitness(
+                rule_id=POST_REPEAL_ITEM_SHIFT_RULE_ID,
+                source_span=(0, 3),
+            ),
+            rule_id=POST_REPEAL_ITEM_SHIFT_RULE_ID,
+        )
 
 
 def _modified(state: ReplayState, result: Optional[ReplayState]) -> ReplayState:
@@ -1752,6 +1845,272 @@ def test_build_subsection_slot_assignment_wrapper_exposes_typed_result() -> None
     assert got.has_op(op) is True
 
 
+def test_emit_section_snapshot_item_shift_uses_lowered_carrier_not_source_text() -> None:
+    unshifted_section = _sec(
+        "2",
+        _sub(
+            "1",
+            _para("c", "c text"),
+            _para("e", "e text"),
+            _para("f", "f text"),
+        ),
+        _sub(
+            "2",
+            _para("1", "one"),
+            _para("2", "two"),
+            _para("3", "three"),
+        ),
+    )
+
+    def _snapshot_labels(
+        *,
+        raw_text: str,
+        lowered_shift_label: str | None,
+    ) -> dict[str, list[str | None]]:
+        op = _op(
+            op_type=OpType.REPEAL,
+            target_section="2",
+            target_paragraph=1,
+            target_item="d",
+        )
+        unrelated_repeal = _op(
+            op_type=OpType.REPEAL,
+            target_section="2",
+            target_paragraph=2,
+            target_item="2",
+        )
+        if lowered_shift_label is not None:
+            assert lowered_shift_label == "d"
+            tagging = _tag_explicit_item_shift_after_repeal_hints(
+                [op, unrelated_repeal],
+                (
+                    "kumotaan 2 §:n 1 momentin d kohdan, jolloin kohdat e-h "
+                    "muuttuvat kohdiksi d-g"
+                ),
+            )
+            assert tagging.residuals == ()
+            assert [binding.candidate.op_id for binding in tagging.bindings] == [
+                op.op_id
+            ]
+            op, unrelated_repeal = tagging.ops
+        rop = ResolvedOp.from_amendment_op(
+            op,
+            muutos_ir=None,
+            cross_ir=None,
+            target_unit_kind="section",
+            target_norm="2",
+            target_chapter=None,
+            target_address=LegalAddress(
+                path=(("section", "2"), ("subsection", "1"), ("item", "d")),
+            ),
+            op_source=OperationSource(
+                statute_id="2020/1",
+                raw_text=raw_text,
+            ),
+        )
+        unrelated_rop = ResolvedOp.from_amendment_op(
+            unrelated_repeal,
+            muutos_ir=None,
+            cross_ir=None,
+            target_unit_kind="section",
+            target_norm="2",
+            target_chapter=None,
+            target_address=LegalAddress(
+                path=(("section", "2"), ("subsection", "2"), ("item", "2")),
+            ),
+            op_source=OperationSource(
+                statute_id="2020/1",
+                raw_text=raw_text,
+            ),
+        )
+        lo_ops: list[LegalOperation] = []
+        _emit_section_snapshot(
+            state=_make_state(_body(unshifted_section)),
+            target_unit_kind="section",
+            target_norm="2",
+            target_chapter=None,
+            target_part=None,
+            group_rops=[rop, unrelated_rop],
+            lo_ops_out=lo_ops,
+            amendment_id="2020/1",
+            source_title="item shift carrier test",
+            source_issue_date=_DATE,
+            source_effective_date=_DATE,
+        )
+        snapshot = next(op for op in lo_ops if op.op_id == "snapshot_section_2")
+        assert snapshot.payload is not None
+        return {
+            child.label or "": [
+                item.label
+                for item in child.children
+                if item.kind is IRNodeKind.PARAGRAPH
+            ]
+            for child in snapshot.payload.children
+            if child.kind is IRNodeKind.SUBSECTION
+        }
+
+    raw_clause = (
+        "kumotaan 2 §:n 1 momentin d kohta, jolloin kohdat e–f "
+        "muuttuvat kohdiksi d–e"
+    )
+    without_carrier = _snapshot_labels(raw_text=raw_clause, lowered_shift_label=None)
+    assert without_carrier == {
+        "1": ["c", "e", "f"],
+        "2": ["1", "2", "3"],
+    }
+    with_carrier = _snapshot_labels(raw_text="typed witness only", lowered_shift_label="d")
+    assert with_carrier == {
+        "1": ["c", "d", "e"],
+        "2": ["1", "2", "3"],
+    }
+
+    exact = _op(
+        op_type=OpType.REPEAL,
+        target_section="2",
+        target_paragraph=1,
+        target_item="d",
+    )
+    exact.post_repeal_item_shift_label = "d"
+    exact.post_repeal_item_shift_effect = _item_shift_effect()
+    exact_rop = ResolvedOp.from_amendment_op(
+        exact,
+        muutos_ir=None,
+        cross_ir=None,
+        target_unit_kind="section",
+        target_norm="2",
+        target_chapter=None,
+    )
+    unrelated = _op(
+        op_type=OpType.REPEAL,
+        target_section="2",
+        target_paragraph=2,
+        target_item="2",
+    )
+    unrelated.post_repeal_item_shift_label = "d"
+    unrelated.post_repeal_item_shift_effect = _item_shift_effect()
+    unrelated_rop = ResolvedOp.from_amendment_op(
+        unrelated,
+        muutos_ir=None,
+        cross_ir=None,
+        target_unit_kind="section",
+        target_norm="2",
+        target_chapter=None,
+    )
+    assert _has_exact_post_repeal_item_shift(exact_rop) is True
+    assert _has_exact_post_repeal_item_shift(unrelated_rop) is False
+
+    replace_with_marker = _op(
+        op_type=OpType.REPLACE,
+        target_section="2",
+        target_paragraph=1,
+        target_item="d",
+    )
+    replace_with_marker.post_repeal_item_shift_label = "d"
+    replace_with_marker.post_repeal_item_shift_effect = _item_shift_effect()
+    replace_rop = ResolvedOp.from_amendment_op(
+        replace_with_marker,
+        muutos_ir=None,
+        cross_ir=None,
+        target_unit_kind="section",
+        target_norm="2",
+        target_chapter=None,
+    )
+    assert _has_exact_post_repeal_item_shift(replace_rop) is False
+
+    for inexact in (
+        AmendmentOp(
+            op_id="inexact_item_shift_special",
+            op_type=OpType.REPEAL,
+            target_section="2",
+            target_unit_kind="section",
+            target_paragraph=1,
+            target_item="d",
+            target_special="johd",
+        ),
+        AmendmentOp(
+            op_id="inexact_item_shift_subitem",
+            op_type=OpType.REPEAL,
+            target_section="2",
+            target_unit_kind="section",
+            target_paragraph=1,
+            target_item="d",
+            target_subitem="1",
+        ),
+    ):
+        inexact.post_repeal_item_shift_label = "d"
+        inexact.post_repeal_item_shift_effect = _item_shift_effect()
+        inexact_rop = ResolvedOp.from_amendment_op(
+            inexact,
+            muutos_ir=None,
+            cross_ir=None,
+            target_unit_kind="section",
+            target_norm="2",
+            target_chapter=None,
+        )
+        assert _has_exact_post_repeal_item_shift(inexact_rop) is False
+
+    exact_rop.post_repeal_item_shift_label = cast(Any, 1)
+    assert _has_exact_post_repeal_item_shift(exact_rop) is False
+
+
+def test_live_fold_preference_ignores_item_shift_marker_on_non_repeal() -> None:
+    live = _sec(
+        "2",
+        _sub(
+            "1",
+            _para("a", "long live a text"),
+            _para("b", "long live b text"),
+            _para("c", "long live c text"),
+            _para("d", "long live d text"),
+        ),
+    )
+    complete_payload = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="2",
+        attrs={
+            "lawvm_tail_policy": "replace_if_target_scope_requires",
+            "lawvm_payload_completeness_kind": "complete",
+        },
+        children=(_sub("1", _para("d", "new d")),),
+    )
+    op = _op(
+        op_type=OpType.REPLACE,
+        target_section="2",
+        target_paragraph=1,
+        target_item="d",
+    )
+    op.post_repeal_item_shift_label = "d"
+    op.post_repeal_item_shift_effect = _item_shift_effect()
+    rop = ResolvedOp.from_amendment_op(
+        op,
+        muutos_ir=complete_payload,
+        cross_ir=None,
+        target_unit_kind="section",
+        target_norm="2",
+        target_chapter=None,
+        target_address=LegalAddress(
+            path=(("section", "2"), ("subsection", "1"), ("item", "d")),
+        ),
+    )
+
+    selected, selected_from_source = (
+        _prefer_live_fold_section_snapshot_for_descendant_scoped_group(
+            state=_make_state(_body(live)),
+            authorized_live_path=(("section", "2"),),
+            payload=complete_payload,
+            payload_from_muutos_ir=True,
+            group_rops=[rop],
+            target_unit_kind="section",
+            target_norm="2",
+            source_pathologies_out=[],
+            source_statute="2020/1",
+        )
+    )
+
+    assert selected is complete_payload
+    assert selected_from_source is True
+
+
 def test_emit_section_snapshot_preserves_base_address_for_removed_section_repeal() -> None:
     state = _make_state(
         _body(
@@ -1982,6 +2341,11 @@ def test_emit_section_snapshot_emits_subsection_snapshots_for_whole_section_payl
         target_norm="3",
         target_chapter=None,
         target_address=LegalAddress(path=(("section", "3"),)),
+        payload_completeness=PayloadCompletenessWitness(
+            kind="complete",
+            reasons=("whole_section_payload",),
+            tail_policy="replace_if_target_scope_requires",
+        ),
     )
 
     _emit_section_snapshot(
@@ -1999,19 +2363,8 @@ def test_emit_section_snapshot_emits_subsection_snapshots_for_whole_section_payl
         base_ir=_body(section),
     )
 
-    assert len(lo_ops) == 4
+    assert len(lo_ops) == 1
     assert lo_ops[0].target.path == (("section", "3"),)
-    assert [op.target.path for op in lo_ops[1:]] == [
-        (("section", "3"), ("subsection", "1")),
-        (("section", "3"), ("subsection", "2")),
-        (("section", "3"), ("subsection", "3")),
-    ]
-    assert [op.payload.label if op.payload is not None else None for op in lo_ops[1:]] == ["1", "2", "3"]
-    assert [op.action for op in lo_ops[1:]] == [
-        StructuralAction.REPLACE,
-        StructuralAction.REPLACE,
-        StructuralAction.REPLACE,
-    ]
 
 
 def test_emit_section_snapshot_preserves_live_fold_for_sparse_item_scoped_muutos_shell() -> None:
@@ -2102,6 +2455,11 @@ def test_emit_section_snapshot_inserts_new_subsection_addresses_not_in_base() ->
         target_norm="3",
         target_chapter=None,
         target_address=LegalAddress(path=(("section", "3"),)),
+        payload_completeness=PayloadCompletenessWitness(
+            kind="complete",
+            reasons=("whole_section_payload",),
+            tail_policy="replace_if_target_scope_requires",
+        ),
     )
 
     _emit_section_snapshot(
@@ -2119,11 +2477,7 @@ def test_emit_section_snapshot_inserts_new_subsection_addresses_not_in_base() ->
         base_ir=_body(base_section),
     )
 
-    assert [op.action for op in lo_ops[1:]] == [
-        StructuralAction.REPLACE,
-        StructuralAction.INSERT,
-        StructuralAction.INSERT,
-    ]
+    assert [op.action for op in lo_ops] == [StructuralAction.REPLACE]
 
 
 def test_emit_section_snapshot_uses_bound_sparse_insert_subsection_payload() -> None:
@@ -2532,6 +2886,11 @@ def test_emit_section_snapshot_skips_payload_child_that_same_group_explicitly_re
         target_norm="1",
         target_chapter=None,
         target_address=LegalAddress(path=(("section", "1"),)),
+        payload_completeness=PayloadCompletenessWitness(
+            kind="complete",
+            reasons=("whole_section_payload",),
+            tail_policy="replace_if_target_scope_requires",
+        ),
     )
 
     _emit_section_snapshot(
@@ -2553,9 +2912,8 @@ def test_emit_section_snapshot_skips_payload_child_that_same_group_explicitly_re
         op.action is StructuralAction.REPLACE and op.target.path == (("section", "1"),)
         for op in lo_ops
     )
-    assert any(
-        op.action is StructuralAction.REPLACE
-        and op.target.path == (("section", "1"), ("subsection", "1"))
+    assert not any(
+        op.target.path == (("section", "1"), ("subsection", "1"))
         for op in lo_ops
     )
     assert not any(
@@ -2627,6 +2985,10 @@ def test_emit_section_snapshot_keeps_replacement_section_child_after_old_child_r
             kind="complete",
             reasons=("synthetic_whole_section_replacement",),
             tail_policy="replace_if_target_scope_requires",
+        ),
+        op_source=OperationSource(
+            statute_id="1991/714",
+            raw_text="Lisätään uusi 21 § seuraavasti:",
         ),
     )
 
@@ -3250,6 +3612,11 @@ def test_emit_section_snapshot_reuses_replay_owned_subsection_lineage_without_ba
         target_norm="1",
         target_chapter="12",
         target_address=LegalAddress(path=(("chapter", "12"), ("section", "1"))),
+        payload_completeness=PayloadCompletenessWitness(
+            kind="complete",
+            reasons=("whole_section_payload",),
+            tail_policy="replace_if_target_scope_requires",
+        ),
     )
 
     _emit_section_snapshot(
@@ -3276,8 +3643,12 @@ def test_emit_section_snapshot_reuses_replay_owned_subsection_lineage_without_ba
     assert section_snapshot.target.path == (("chapter", "12"), ("section", "1"))
     assert section_snapshot.source is not None
     assert section_snapshot.source.statute_id == "2021/1242"
-    subsection_snapshot = next(op for op in lo_ops if op.op_id == "snapshot_subsection_1_from_section_1" and op.source is not None and op.source.statute_id == "2021/1242")
-    assert subsection_snapshot.action is StructuralAction.REPLACE
+    assert not any(
+        op.op_id == "snapshot_subsection_1_from_section_1"
+        and op.source is not None
+        and op.source.statute_id == "2021/1242"
+        for op in lo_ops
+    )
 
 
 def test_emit_section_snapshot_prefers_prior_scoped_timeline_path_over_global_homonym() -> None:
@@ -3392,6 +3763,10 @@ def test_emit_section_snapshot_prefers_complete_source_payload_over_stale_fold()
             reasons=("synthetic_complete_section",),
             tail_policy="replace_if_target_scope_requires",
         ),
+        op_source=OperationSource(
+            statute_id="2017/1143",
+            raw_text="Muutetaan 8 luvun 51 § kokonaan seuraavasti:",
+        ),
     )
 
     _emit_section_snapshot(
@@ -3414,6 +3789,364 @@ def test_emit_section_snapshot_prefers_complete_source_payload_over_stale_fold()
     rendered = irnode_to_text(section_snapshot.payload)
     assert "source-owned final tail" in rendered
     assert "vuokraindeksi" not in rendered
+
+
+def test_descendant_scope_live_fold_uses_authorized_path_with_section_homonyms() -> None:
+    wrong = _sec(
+        "2",
+        _sub("1", _content("WRONG HOMONYM " * 80)),
+    )
+    landed = _sec(
+        "2",
+        _sub("1", _content("RIGHT LANDED CHANGE")),
+        _sub("2", _content("RIGHT PRESERVED TAIL")),
+    )
+    state = _make_state(
+        _body(
+            IRNode(kind=IRNodeKind.CHAPTER, label="1", children=(wrong,)),
+            IRNode(kind=IRNodeKind.CHAPTER, label="2", children=(landed,)),
+        )
+    )
+    source_section = _sec("2", _sub("1", _content("RIGHT LANDED CHANGE")))
+    rop = ResolvedOp.from_amendment_op(
+        AmendmentOp(
+            op_id="replace_chapter_2_section_2_descendant",
+            op_type=OpType.REPLACE,
+            target_section="2",
+            target_unit_kind="section",
+            source_statute="2025/1",
+            source_issue_date=_DATE,
+        ),
+        muutos_ir=source_section,
+        cross_ir=None,
+        target_unit_kind="section",
+        target_norm="2",
+        target_chapter=None,
+        target_address=LegalAddress(path=(("section", "2"),)),
+        payload_completeness=PayloadCompletenessWitness(
+            kind="complete",
+            reasons=("synthetic_descendant_body_wrapper",),
+            tail_policy="replace_if_target_scope_requires",
+        ),
+        op_source=OperationSource(
+            statute_id="2025/1",
+            raw_text="Muutetaan 2 §:n 1 momentti seuraavasti:",
+        ),
+    )
+    descendant_rop = ResolvedOp.from_amendment_op(
+        AmendmentOp(
+            op_id="replace_chapter_2_section_2_subsection_1",
+            op_type=OpType.REPLACE,
+            target_section="2",
+            target_unit_kind="section",
+            target_paragraph=1,
+            source_statute="2025/1",
+            source_issue_date=_DATE,
+        ),
+        muutos_ir=_sub("1", _content("RIGHT LANDED CHANGE")),
+        cross_ir=None,
+        target_unit_kind="section",
+        target_norm="2",
+        target_chapter=None,
+        target_address=LegalAddress(
+            path=(("section", "2"), ("subsection", "1"))
+        ),
+        op_source=OperationSource(
+            statute_id="2025/1",
+            raw_text="Muutetaan 2 §:n 1 momentti seuraavasti:",
+        ),
+    )
+    lo_ops: list[LegalOperation] = []
+
+    _emit_section_snapshot(
+        state=state,
+        target_unit_kind="section",
+        target_norm="2",
+        target_chapter=None,
+        target_part=None,
+        group_rops=[rop, descendant_rop],
+        lo_ops_out=lo_ops,
+        amendment_id="2025/1",
+        source_title="Scoped homonym replace",
+        source_issue_date=_DATE,
+        source_effective_date=_DATE,
+        base_ir=state.ir,
+        path_hint=(("chapter", "2"), ("section", "2")),
+    )
+
+    snapshot = next(op for op in lo_ops if op.op_id == "snapshot_section_2")
+    assert snapshot.target.path == (("chapter", "2"), ("section", "2"))
+    assert snapshot.payload is not None
+    rendered = irnode_to_text(snapshot.payload)
+    assert "RIGHT LANDED CHANGE" in rendered
+    assert "RIGHT PRESERVED TAIL" in rendered
+    assert "WRONG HOMONYM" not in rendered
+
+
+def test_descendant_scope_live_fold_normalizes_roman_part_scope_before_rebase() -> None:
+    live_section = _sec(
+        "51",
+        _sub("1", _content("LANDED")),
+        _sub("2", _content("LIVE TAIL")),
+    )
+    state = _make_state(
+        _body(
+            IRNode(
+                kind=IRNodeKind.HCONTAINER,
+                label="",
+                children=(
+                    IRNode(
+                        kind=IRNodeKind.PART,
+                        label="II",
+                        children=(
+                            IRNode(
+                                kind=IRNodeKind.CHAPTER,
+                                label="5",
+                                children=(live_section,),
+                            ),
+                        ),
+                    ),
+                ),
+            )
+        )
+    )
+    source_section = _sec("51", _sub("1", _content("LANDED")))
+    whole = ResolvedOp.from_amendment_op(
+        AmendmentOp(
+            op_id="replace_part_2_chapter_5_section_51_descendant",
+            op_type=OpType.REPLACE,
+            target_section="51",
+            target_unit_kind="section",
+            target_chapter="5",
+            target_part="2",
+            source_statute="2020/2",
+            source_issue_date=_DATE,
+        ),
+        muutos_ir=source_section,
+        cross_ir=None,
+        target_unit_kind="section",
+        target_norm="51",
+        target_chapter="5",
+        target_address=LegalAddress(
+            path=(("part", "2"), ("chapter", "5"), ("section", "51"))
+        ),
+        payload_completeness=PayloadCompletenessWitness(
+            kind="complete",
+            reasons=("synthetic_descendant_body_wrapper",),
+            tail_policy="replace_if_target_scope_requires",
+        ),
+        op_source=OperationSource(
+            statute_id="2020/2",
+            raw_text="Muutetaan 51 §:n 1 momentti seuraavasti:",
+        ),
+    )
+    child = ResolvedOp.from_amendment_op(
+        AmendmentOp(
+            op_id="replace_part_2_chapter_5_section_51_subsection_1",
+            op_type=OpType.REPLACE,
+            target_section="51",
+            target_unit_kind="section",
+            target_chapter="5",
+            target_part="2",
+            target_paragraph=1,
+            source_statute="2020/2",
+            source_issue_date=_DATE,
+        ),
+        muutos_ir=_sub("1", _content("LANDED")),
+        cross_ir=None,
+        target_unit_kind="section",
+        target_norm="51",
+        target_chapter="5",
+        target_address=LegalAddress(
+            path=(
+                ("part", "2"),
+                ("chapter", "5"),
+                ("section", "51"),
+                ("subsection", "1"),
+            )
+        ),
+        op_source=OperationSource(
+            statute_id="2020/2",
+            raw_text="Muutetaan 51 §:n 1 momentti seuraavasti:",
+        ),
+    )
+    lo_ops: list[LegalOperation] = [
+        LegalOperation(
+            op_id="snapshot_section_51",
+            sequence=0,
+            action=StructuralAction.REPLACE,
+            target=LegalAddress(
+                path=(("part", "II"), ("chapter", "5"), ("section", "51"))
+            ),
+            payload=IRNode(
+                kind=IRNodeKind.SECTION,
+                label="51",
+                attrs={
+                    "lawvm_tail_policy": "replace_if_target_scope_requires",
+                    "lawvm_payload_completeness_kind": "complete",
+                },
+                children=(
+                    _sub("1", _content("OLD")),
+                    _sub("3", _content("STALE PRIOR")),
+                ),
+            ),
+            source=OperationSource(
+                statute_id="2019/1",
+                enacted="2019-01-01",
+                effective="2019-01-01",
+            ),
+        )
+    ]
+    group = whole.resolved_group_key_view
+    assert group.target_part == "2"
+
+    _emit_section_snapshot(
+        state=state,
+        target_unit_kind=group.unit_kind,
+        target_norm=group.target_norm,
+        target_chapter=group.target_chapter,
+        target_part=group.target_part,
+        group_rops=[whole, child],
+        lo_ops_out=lo_ops,
+        amendment_id="2020/2",
+        source_title="Roman-part descendant replace",
+        source_issue_date=_DATE,
+        source_effective_date=_DATE,
+        base_ir=state.ir,
+    )
+
+    snapshot = next(
+        op for op in reversed(lo_ops) if op.op_id == "snapshot_section_51"
+    )
+    assert snapshot.target.path == (
+        ("part", "II"),
+        ("chapter", "5"),
+        ("section", "51"),
+    )
+    assert snapshot.payload is not None
+    rendered = irnode_to_text(snapshot.payload)
+    assert "LANDED" in rendered
+    assert "LIVE TAIL" in rendered
+    assert "OLD" not in rendered
+    assert "STALE PRIOR" not in rendered
+
+
+@pytest.mark.parametrize(
+    (
+        "lowering_source_text",
+        "stale_source_text",
+        "expected_pathology_code",
+        "expected_reason",
+    ),
+    [
+        (
+            "",
+            "",
+            "DESCENDANT_SCOPE_AUTHORITY_UNAVAILABLE",
+            "source_text_unavailable",
+        ),
+        (
+            "",
+            "Muutetaan 51 § kokonaan seuraavasti:",
+            "DESCENDANT_SCOPE_AUTHORITY_UNAVAILABLE",
+            "scope_carrier_source_text_mismatch",
+        ),
+        (
+            "Muutetaan 51 §:n johdantokappale seuraavasti:",
+            "",
+            "UNRESOLVED_DESCENDANT_SCOPE_CUE",
+            "source_descendant_scope_cue_unresolved",
+        ),
+    ],
+)
+def test_emit_section_snapshot_preserves_fold_without_valid_descendant_scope_authority(
+    lowering_source_text: str,
+    stale_source_text: str,
+    expected_pathology_code: str,
+    expected_reason: str,
+) -> None:
+    stale_section = _sec(
+        "51",
+        _sub("1", _content("old 1")),
+        _sub("2", _content("live tail must survive")),
+    )
+    source_section = _sec("51", _sub("1", _content("new 1")))
+    state = _make_state(_body(IRNode(kind=IRNodeKind.CHAPTER, label="8", children=(stale_section,))))
+    lo_ops: list[LegalOperation] = []
+    pathologies: list[SourcePathology] = []
+    rop = ResolvedOp.from_amendment_op(
+        AmendmentOp(
+            op_id="replace_8_51_without_source_text",
+            op_type=OpType.REPLACE,
+            target_section="51",
+            target_unit_kind="section",
+            target_chapter="8",
+            source_statute="2017/1143",
+            source_issue_date=_DATE,
+        ),
+        muutos_ir=source_section,
+        cross_ir=None,
+        target_unit_kind="section",
+        target_norm="51",
+        target_chapter="8",
+        target_address=LegalAddress(path=(("chapter", "8"), ("section", "51"))),
+        payload_completeness=PayloadCompletenessWitness(
+            kind="complete",
+            reasons=("synthetic_complete_section",),
+            tail_policy="replace_if_target_scope_requires",
+        ),
+        op_source=(
+            OperationSource(
+                statute_id="2017/1143",
+                raw_text=lowering_source_text,
+            )
+            if lowering_source_text
+            else None
+        ),
+    )
+    if stale_source_text:
+        # Simulate a carrier that was valid when lowered but is stale against
+        # the exact OperationSource now presented to replay.
+        rop._op_source_override = OperationSource(
+            statute_id="",
+            raw_text=stale_source_text,
+        )
+
+    _emit_section_snapshot(
+        state=state,
+        target_unit_kind="section",
+        target_norm="51",
+        target_chapter="8",
+        target_part=None,
+        group_rops=[rop],
+        lo_ops_out=lo_ops,
+        amendment_id="2017/1143",
+        source_title="Replace with unavailable source text",
+        source_issue_date=_DATE,
+        source_effective_date=_DATE,
+        base_ir=state.ir,
+        source_pathologies_out=pathologies,
+    )
+
+    section_snapshot = next(op for op in lo_ops if op.op_id == "snapshot_section_51")
+    assert section_snapshot.payload is not None
+    rendered = irnode_to_text(section_snapshot.payload)
+    assert "live tail must survive" in rendered
+    assert [pathology.code for pathology in pathologies[:2]] == [
+        expected_pathology_code,
+        "DESTRUCTIVE_SHAPE_LOSS_RISK",
+    ]
+    assert {
+        pathology.code for pathology in pathologies[2:]
+    } == {"FI_SNAPSHOT_CHILD_ORIGIN_UNRESOLVED"}
+    assert pathologies[0].detail["diagnostic_reason"] == expected_reason
+    if expected_pathology_code == "DESCENDANT_SCOPE_AUTHORITY_UNAVAILABLE":
+        assert pathologies[0].detail["source_clause"] == stale_source_text
+    else:
+        assert pathologies[0].detail["unparsed_cue"] == lowering_source_text
+    assert pathologies[1].detail["recovery_kind"] == (
+        "section_snapshot_preserve_fold_for_unresolved_descendant_scope"
+    )
 
 
 def test_emit_section_snapshot_skips_same_source_children_after_heading_body_split() -> None:
@@ -3473,6 +4206,10 @@ def test_emit_section_snapshot_skips_same_source_children_after_heading_body_spl
             kind="complete",
             reasons=("heading_body_split_source_section",),
             tail_policy="replace_if_target_scope_requires",
+        ),
+        op_source=OperationSource(
+            statute_id="1994/328",
+            raw_text="Muutetaan 8 luvun 51 § kokonaan seuraavasti:",
         ),
     )
 
@@ -3542,6 +4279,10 @@ def test_emit_section_snapshot_repeals_subsections_absent_from_complete_section_
             kind="complete",
             reasons=("whole_section_payload",),
             tail_policy="replace_if_target_scope_requires",
+        ),
+        op_source=OperationSource(
+            statute_id="2018/936",
+            raw_text="Muutetaan 3 luvun 7 § kokonaan seuraavasti:",
         ),
     )
 
@@ -3622,7 +4363,9 @@ def test_emit_section_snapshot_sparse_whole_section_replace_does_not_repeal_abse
         and op.target.path == (("section", "7"), ("subsection", "2"))
         for op in lo_ops
     )
-    assert pathologies == []
+    assert {
+        pathology.code for pathology in pathologies
+    } == {"FI_SNAPSHOT_CHILD_ORIGIN_UNRESOLVED"}
 
 
 def test_emit_section_snapshot_temporary_complete_replace_does_not_repeal_base_only_subsections() -> None:
@@ -3659,6 +4402,7 @@ def test_emit_section_snapshot_temporary_complete_replace_does_not_repeal_base_o
             enacted="2003-12-17",
             effective="2004-01-01",
             expires="2006-01-01",
+            raw_text="Muutetaan 15 § väliaikaisesti seuraavasti:",
         ),
     )
 
@@ -3759,9 +4503,10 @@ def test_emit_section_snapshot_does_not_prune_complete_child_from_prior_sparse_c
         _DATE,
         base_ir=_body(base_section),
     )
-    sparse_child = next(op for op in lo_ops if op.op_id == "snapshot_subsection_1_from_section_1")
-    assert sparse_child.payload is not None
-    assert sparse_child.payload.attrs["lawvm_tail_policy"] == "preserve_unstated_tail"
+    assert not any(
+        op.op_id == "snapshot_subsection_1_from_section_1"
+        for op in lo_ops
+    )
 
     complete_rop = ResolvedOp.from_amendment_op(
         _op(op_type=OpType.REPLACE, target_section="1"),
@@ -3792,28 +4537,25 @@ def test_emit_section_snapshot_does_not_prune_complete_child_from_prior_sparse_c
         base_ir=_body(base_section),
     )
 
-    complete_child = [
-        op for op in lo_ops if op.op_id == "snapshot_subsection_1_from_section_1"
-    ][-1]
-    assert complete_child.payload is not None
-    assert [child.label for child in complete_child.payload.children if child.kind is IRNodeKind.PARAGRAPH] == [
-        "1",
-        "2",
-        "29",
-    ]
-    assert complete_child.payload.attrs["lawvm_tail_policy"] == "replace_if_target_scope_requires"
-    complete_paragraph_ops = {
-        op.target.path[-1][1]: op
+    complete_parent = [
+        op
         for op in lo_ops
-        if op.target.path[:2] == (("section", "1"), ("subsection", "1"))
-        and len(op.target.path) == 3
+        if op.op_id == "snapshot_section_1"
         and op.source is not None
         and op.source.statute_id == "2023/1117"
-    }
-    assert complete_paragraph_ops["1"].action is StructuralAction.REPLACE
-    assert complete_paragraph_ops["2"].action is StructuralAction.REPLACE
-    assert complete_paragraph_ops["29"].action is StructuralAction.REPLACE
-    assert not any(
+    ][-1]
+    assert complete_parent.payload is not None
+    complete_subsection = next(
+        child
+        for child in complete_parent.payload.children
+        if child.kind is IRNodeKind.SUBSECTION and child.label == "1"
+    )
+    assert [
+        child.label
+        for child in complete_subsection.children
+        if child.kind is IRNodeKind.PARAGRAPH
+    ] == ["1", "2", "29"]
+    assert any(
         op.action is StructuralAction.REPEAL
         and op.target.path == (("section", "1"), ("subsection", "1"), ("paragraph", "30"))
         for op in lo_ops
@@ -4014,15 +4756,14 @@ def test_emit_section_snapshot_drops_collapsed_moment_paragraphs_for_explicit_su
         for child in section_snapshot.payload.children
         if child.kind is IRNodeKind.SUBSECTION
     }
-    assert subsection_texts["1"] == "First logical moment."
+    assert subsection_texts["1"] == f"First logical moment. {old_second} {old_third}"
     assert subsection_texts["2"] == new_second
     assert subsection_texts["3"] == new_third
     rendered = irnode_to_text(section_snapshot.payload)
-    assert old_second not in rendered
-    assert old_third not in rendered
+    assert old_second in rendered
+    assert old_third in rendered
     assert any(
-        pathology.detail.get("recovery_kind")
-        == "section_snapshot_drop_carried_target_subsection_text"
+        pathology.code == "FI_SNAPSHOT_CHILD_ORIGIN_UNRESOLVED"
         for pathology in pathologies
     )
 
@@ -4044,6 +4785,7 @@ def test_emit_section_snapshot_drops_collapsed_content_prefix_for_explicit_subse
             _para("1", "sairauden vuoksi;"),
             _para("2", "ulkomaan oleskelun vuoksi."),
             _content(old_second),
+            _content(old_third),
             _content(old_third),
             IRNode(kind=IRNodeKind.WRAP_UP, text=old_fourth),
         ),
@@ -4087,13 +4829,15 @@ def test_emit_section_snapshot_drops_collapsed_content_prefix_for_explicit_subse
     section_snapshot = next(op for op in lo_ops if op.op_id == "snapshot_section_7")
     assert section_snapshot.payload is not None
     rendered = irnode_to_text(section_snapshot.payload)
-    assert rendered.count("Päätös keskeyttämisestä tehdään hakemuksesta.") == 1
+    assert rendered.count("Päätös keskeyttämisestä tehdään hakemuksesta.") == 3
     assert old_second in rendered
     assert old_fourth in rendered
-    assert rendered.index(new_third) < rendered.index(old_fourth)
     assert any(
-        pathology.detail.get("recovery_kind")
-        == "section_snapshot_drop_carried_target_subsection_text"
+        pathology.code == "FI_SNAPSHOT_CHILD_ORIGIN_UNRESOLVED"
+        for pathology in pathologies
+    )
+    assert any(
+        pathology.detail.get("candidate_count") == 2
         for pathology in pathologies
     )
 
@@ -4213,7 +4957,7 @@ def test_emit_section_snapshot_does_not_double_shift_rebased_subsection_replace(
     ]
 
 
-def test_expired_temporary_subsection_slot_can_be_consumed_skips_carried_snapshot() -> None:
+def test_expired_temporary_subsection_slot_preserves_unknown_snapshot_origin() -> None:
     section_path = (("chapter", "2"), ("section", "11"))
     subsection_path = section_path + (("subsection", "3"),)
     expired_text = "old temporary twenty percent text"
@@ -4266,15 +5010,266 @@ def test_expired_temporary_subsection_slot_can_be_consumed_skips_carried_snapsho
         ),
     )
 
-    assert _expired_temporary_subsection_slot_can_be_consumed(
+    pathologies: list[SourcePathology] = []
+    assert not _expired_temporary_subsection_slot_can_be_consumed(
         op=op,
         section_path=section_path,
         subsection_label="3",
         replay_history_ops=replay_history,
+        source_pathologies_out=pathologies,
+    )
+    assert [pathology.code for pathology in pathologies] == [
+        "FI_SNAPSHOT_CHILD_ORIGIN_UNRESOLVED"
+    ]
+    detail = pathologies[0].detail
+    assert detail["snapshot_source_statute"] == "2012/1006"
+    assert detail["target_path"] == (
+        ("chapter", "2"),
+        ("section", "11"),
+        ("subsection", "3"),
+    )
+    assert detail["prior_owner_source_statute"] == "2010/1172"
+    assert detail["prior_owner_expires"] == "2015-01-01"
+    assert detail["strict_disposition"] == "block"
+    assert detail["reason_code"] == "nonexpiring_snapshot_origin_unproved"
+    assert detail["consumer_rule_id"] == (
+        "fi.expired_temporary_subsection_slot.v1"
+    )
+    assert detail["consumer_op_ids"] == ("insert_11_3",)
+
+    from lawvm.finland.replay_evidence_projection import (
+        ReplayEvidenceProjectionRequest,
+        project_replay_evidence,
+    )
+
+    replay_findings: list[Finding] = []
+    project_replay_evidence(
+        ReplayEvidenceProjectionRequest(
+            parent_id="2000/1",
+            replay_findings=replay_findings,
+            source_pathologies=pathologies,
+            elaboration_observations=[],
+            sparse_slot_bindings=[],
+            sparse_leftovers=[],
+            regex_recognition_coverages=[],
+            commencement_expiry_overrides=[],
+            write_audits=[],
+            mutation_events=[],
+            restructure_plans=[],
+            source_pathologies_out=None,
+            replay_meta_out=None,
+            strict_profile=StrictProfile(name="snapshot-origin-strict-liveness"),
+            replay_print=lambda _message: None,
+        )
+    )
+    strict_findings = [
+        finding
+        for finding in replay_findings
+        if finding.kind == "APPLY.SOURCE_PATHOLOGY_DETECTED"
+    ]
+    assert len(strict_findings) == 1
+    assert strict_findings[0].blocking is True
+    assert strict_findings[0].detail["code"] == (
+        "FI_SNAPSHOT_CHILD_ORIGIN_UNRESOLVED"
     )
 
 
-def test_emit_section_snapshot_drops_shifted_expired_temporary_subsection() -> None:
+def test_expired_temporary_subsection_slot_accepts_wrapper_equivalent_path() -> None:
+    section_path = (
+        ("hcontainer", ""),
+        ("chapter", "7"),
+        ("section", "43"),
+    )
+    history_target = (
+        ("chapter", "7"),
+        ("section", "43"),
+        ("subsection", "5"),
+    )
+    op = AmendmentOp(
+        op_id="insert_43_5",
+        op_type=OpType.INSERT,
+        target_section="43",
+        target_chapter="7",
+        target_unit_kind="section",
+        target_paragraph=5,
+    )
+    op.lo = LegalOperation(
+        op_id=op.op_id,
+        sequence=0,
+        action=StructuralAction.INSERT,
+        target=LegalAddress(path=history_target),
+        source=OperationSource(
+            statute_id="2023/662",
+            effective="2024-01-01",
+        ),
+    )
+    history = [
+        LegalOperation(
+            op_id="exact_descendant_timeline_temp_43_5",
+            sequence=0,
+            action=StructuralAction.INSERT,
+            target=LegalAddress(path=history_target),
+            payload=_sub("5", _content("expired temporary text")),
+            source=OperationSource(
+                statute_id="2021/513",
+                effective="2021-07-01",
+                expires="2022-01-01",
+            ),
+        )
+    ]
+
+    assert _expired_temporary_subsection_slot_can_be_consumed(
+        op=op,
+        section_path=section_path,
+        subsection_label="5",
+        replay_history_ops=history,
+    )
+
+
+def test_expired_temporary_subsection_slot_accounts_for_missing_snapshot_source() -> None:
+    section_path = (("section", "11"),)
+    subsection_path = section_path + (("subsection", "3"),)
+    snapshot = LegalOperation(
+        op_id="snapshot_subsection_3_from_section_11",
+        sequence=0,
+        action=StructuralAction.REPLACE,
+        target=LegalAddress(path=subsection_path),
+        payload=_sub("3", _content("unknown-source snapshot")),
+        source=None,
+    )
+    op = AmendmentOp(
+        op_id="insert_11_3",
+        op_type=OpType.INSERT,
+        target_section="11",
+        target_unit_kind="section",
+        target_paragraph=3,
+    )
+    op.lo = LegalOperation(
+        op_id="insert_11_3",
+        sequence=0,
+        action=StructuralAction.INSERT,
+        target=LegalAddress(path=subsection_path),
+        source=OperationSource(
+            statute_id="2014/940",
+            effective="2015-01-01",
+        ),
+    )
+    pathologies: list[SourcePathology] = []
+
+    assert not _expired_temporary_subsection_slot_can_be_consumed(
+        op=op,
+        section_path=section_path,
+        subsection_label="3",
+        replay_history_ops=[snapshot],
+        source_pathologies_out=pathologies,
+    )
+    assert [pathology.code for pathology in pathologies] == [
+        "FI_SNAPSHOT_CHILD_ORIGIN_UNRESOLVED"
+    ]
+    assert pathologies[0].detail["snapshot_source_statute"] == ""
+    assert pathologies[0].detail["target_path"] == subsection_path
+    assert pathologies[0].detail["reason_code"] == "snapshot_source_missing"
+
+
+def test_snapshot_origin_receipt_dedupes_exact_child_but_not_distinct_unlabeled_children() -> None:
+    target_path = (("section", "11"), ("subsection", "3"))
+    snapshot = LegalOperation(
+        op_id="snapshot_subsection_3_from_section_11",
+        sequence=0,
+        action=StructuralAction.REPLACE,
+        target=LegalAddress(path=target_path),
+        payload=_sub("3", _content("snapshot body")),
+        source=OperationSource(statute_id="2012/1006", effective="2013-01-01"),
+    )
+    first = _content("first distinct body")
+    second = _content("second distinct body")
+    pathologies: list[SourcePathology] = []
+
+    for child in (first, first, second):
+        _append_snapshot_child_origin_unresolved_pathology(
+            source_pathologies_out=pathologies,
+            source_statute="2014/940",
+            target_path=target_path,
+            snapshot=snapshot,
+            prior_owner=None,
+            child_payload=child,
+            reason_code="test_child_candidate",
+            consumer_rule_id="fi.test_snapshot_origin.v1",
+            consumer_op_ids=("test-op",),
+        )
+
+    assert len(pathologies) == 2
+    discriminators = {
+        pathology.detail["child_discriminator"] for pathology in pathologies
+    }
+    assert len(discriminators) == 2
+    assert all(len(str(discriminator)) == 64 for discriminator in discriminators)
+    assert {
+        pathology.detail["candidate_count"] for pathology in pathologies
+    } == {1}
+
+    fallback_pathologies: list[SourcePathology] = []
+    for _ in range(2):
+        _append_snapshot_child_origin_unresolved_pathology(
+            source_pathologies_out=fallback_pathologies,
+            source_statute="2014/940",
+            target_path=target_path,
+            snapshot=snapshot,
+            prior_owner=None,
+            reason_code="test_snapshot_candidate",
+            consumer_rule_id="fi.test_snapshot_origin.v1",
+            consumer_op_ids=("test-op",),
+        )
+    assert len(fallback_pathologies) == 1
+
+
+def test_snapshot_origin_receipt_discriminator_includes_typed_attrs() -> None:
+    target_path = (("section", "11"), ("subsection", "3"))
+    snapshot = LegalOperation(
+        op_id="snapshot_subsection_3_from_section_11",
+        sequence=0,
+        action=StructuralAction.REPLACE,
+        target=LegalAddress(path=target_path),
+        payload=_sub("3", _content("snapshot body")),
+        source=OperationSource(statute_id="2012/1006", effective="2013-01-01"),
+    )
+    children = (
+        IRNode(
+            kind=IRNodeKind.CONTENT,
+            text="same visible body",
+            attrs={"ownership": ("prior", 1, True)},
+        ),
+        IRNode(
+            kind=IRNodeKind.CONTENT,
+            text="same visible body",
+            attrs={"ownership": ("current", 1, True)},
+        ),
+    )
+    pathologies: list[SourcePathology] = []
+
+    for child in children:
+        _append_snapshot_child_origin_unresolved_pathology(
+            source_pathologies_out=pathologies,
+            source_statute="2014/940",
+            target_path=target_path,
+            snapshot=snapshot,
+            prior_owner=None,
+            child_payload=child,
+            reason_code="typed_attr_identity_test",
+            consumer_rule_id="fi.test_snapshot_origin.v1",
+            consumer_op_ids=("test-op",),
+        )
+
+    assert len(pathologies) == 2
+    assert len(
+        {
+            pathology.detail["child_discriminator"]
+            for pathology in pathologies
+        }
+    ) == 2
+
+
+def test_emit_section_snapshot_preserves_shifted_child_with_unknown_origin() -> None:
     section_path = (("chapter", "2"), ("section", "11"))
     old_temp = _sub("3", _content("old temporary twenty percent text"))
     new_permanent = _sub("3", _content("new permanent disregard text"))
@@ -4283,6 +5278,12 @@ def test_emit_section_snapshot_drops_shifted_expired_temporary_subsection() -> N
         _sub("1", _content("sub 1")),
         _sub("2", _content("sub 2")),
         new_permanent,
+        IRNode(
+            kind=IRNodeKind.SUBSECTION,
+            label="4",
+            attrs={"lawvm_in_place_merge": "1"},
+            children=old_temp.children,
+        ),
         IRNode(
             kind=IRNodeKind.SUBSECTION,
             label="4",
@@ -4345,6 +5346,7 @@ def test_emit_section_snapshot_drops_shifted_expired_temporary_subsection() -> N
         ),
     )
 
+    pathologies: list[SourcePathology] = []
     _emit_section_snapshot(
         state=state,
         target_unit_kind="section",
@@ -4358,6 +5360,7 @@ def test_emit_section_snapshot_drops_shifted_expired_temporary_subsection() -> N
         source_issue_date=_DATE,
         source_effective_date=_DATE,
         base_ir=state.ir,
+        source_pathologies_out=pathologies,
     )
 
     section_snapshot = next(
@@ -4368,10 +5371,30 @@ def test_emit_section_snapshot_drops_shifted_expired_temporary_subsection() -> N
         "1",
         "2",
         "3",
+        "4",
+        "4",
     ]
     rendered = irnode_to_text(section_snapshot.payload)
     assert "new permanent disregard text" in rendered
-    assert "old temporary twenty percent text" not in rendered
+    assert "old temporary twenty percent text" in rendered
+    assert pathologies
+    assert {
+        pathology.code for pathology in pathologies
+    } == {"FI_SNAPSHOT_CHILD_ORIGIN_UNRESOLVED"}
+    carried_snapshot_receipt = next(
+        pathology
+        for pathology in pathologies
+        if pathology.detail["snapshot_source_statute"] == "2012/1006"
+    )
+    assert carried_snapshot_receipt.detail["prior_owner_source_statute"] == "2010/1172"
+    duplicate_receipt = next(
+        pathology
+        for pathology in pathologies
+        if pathology.detail["reason_code"]
+        == "carried_child_snapshot_row_omitted_unproved_origin"
+        and pathology.detail["child_label"] == "4"
+    )
+    assert duplicate_receipt.detail["candidate_count"] == 2
 
 
 def test_emit_section_snapshot_uses_insert_for_scoped_commencement_on_replay_owned_address() -> None:
@@ -4434,6 +5457,11 @@ def test_emit_section_snapshot_uses_insert_for_scoped_commencement_on_replay_own
         target_norm="1",
         target_chapter="12",
         target_address=LegalAddress(path=(("chapter", "12"), ("section", "1"))),
+        payload_completeness=PayloadCompletenessWitness(
+            kind="complete",
+            reasons=("whole_section_payload",),
+            tail_policy="replace_if_target_scope_requires",
+        ),
         op_source=OperationSource(
             statute_id="2021/1242",
             enacted="2021-01-01",
@@ -4462,12 +5490,12 @@ def test_emit_section_snapshot_uses_insert_for_scoped_commencement_on_replay_own
         if op.op_id == "snapshot_section_1" and op.source is not None and op.source.statute_id == "2021/1242"
     )
     assert section_snapshot.action is StructuralAction.INSERT
-    subsection_snapshot = next(
-        op
+    assert not any(
+        op.op_id == "snapshot_subsection_1_from_section_1"
+        and op.source is not None
+        and op.source.statute_id == "2021/1242"
         for op in lo_ops
-        if op.op_id == "snapshot_subsection_1_from_section_1" and op.source is not None and op.source.statute_id == "2021/1242"
     )
-    assert subsection_snapshot.action is StructuralAction.INSERT
 
 
 def test_emit_section_snapshot_does_not_repeal_prior_chapter_address_for_pure_insert() -> None:
@@ -5221,7 +6249,6 @@ def test_emit_section_snapshot_anchors_unscoped_subsection_insert_to_prior_timel
     new_ops = lo_ops[1:]
     assert [op.target.path for op in new_ops if "145f" in str(op.target.path)] == [
         (("part", "3a"), ("chapter", "16a"), ("section", "145f")),
-        (("part", "3a"), ("chapter", "16a"), ("section", "145f"), ("subsection", "1")),
         (("part", "3a"), ("chapter", "16a"), ("section", "145f"), ("subsection", "2")),
     ]
     assert not any(op.target.path == (("section", "145f"),) for op in new_ops)
@@ -7748,6 +8775,7 @@ class TestSameEffectiveContainerRepealShadow:
                 johto="Tällä lailla kumotaan 9 luku.",
                 amendment_id="2013/479",
                 op_source=op_source,
+                replay_history_ops=tuple(lo_ops),
             ),
             KumotaanRecoverySinks(
                 lo_ops_out=lo_ops,
@@ -12373,22 +13401,120 @@ class TestApplyItemRepeal:
                 _para("d", "d text"),
                 _para("e", "e text"),
                 _para("f", "f text"),
+                _para("i", "out of range i text"),
             ),
         )
         body = _body(sec)
         state = _make_state(body)
         sec_path = [("section", "2")]
         op = _op(op_type=OpType.REPEAL, target_section="2", target_paragraph=1, target_item="d")
+        op.lo = LegalOperation(
+            op_id=op.op_id,
+            sequence=0,
+            action=StructuralAction.REPEAL,
+            target=LegalAddress(
+                path=(
+                    ("section", "2"),
+                    ("subsection", "1"),
+                    ("item", "d"),
+                )
+            ),
+            source=OperationSource(
+                statute_id=op.source_statute,
+                effective=_DATE.isoformat(),
+            ),
+        )
         op.post_repeal_item_shift_label = "d"
+        op.post_repeal_item_shift_effect = _item_shift_effect()
         subsecs = [c for c in sec.children if c.kind == IRNodeKind.SUBSECTION]
 
-        result = _apply_item_repeal(state, op, sec_path, sec, subsecs, _FINLEX_ORACLE, "2 § 1 mom d k")
+        migration_ledger = MigrationLedger()
+        result = _apply_item_repeal(
+            state,
+            op,
+            sec_path,
+            sec,
+            subsecs,
+            _FINLEX_ORACLE,
+            "2 § 1 mom d k",
+            migration_ledger=migration_ledger,
+        )
 
         result = _modified(state, result)
         new_sec = next(c for c in result.ir.children if c.kind == IRNodeKind.SECTION)
         new_sub = next(c for c in new_sec.children if c.kind == IRNodeKind.SUBSECTION)
-        assert _paragraph_labels(new_sub) == ["c", "d", "e"]
+        assert _paragraph_labels(new_sub) == ["c", "d", "e", "i"]
+        assert "out of range i text" in irnode_to_text(new_sub)
         assert "d text" not in " ".join(c.text or "" for c in new_sub.children)
+        assert [
+            (event.from_address.path[-1], event.to_address.path[-1])
+            for event in migration_ledger.events
+        ] == [
+            (("paragraph", "e"), ("paragraph", "d")),
+            (("paragraph", "f"), ("paragraph", "e")),
+        ]
+        assert all(
+            event.witness == op.post_repeal_item_shift_effect
+            for event in migration_ledger.events
+        )
+
+    def test_inexact_subitem_shift_marker_cannot_relabel_at_item_mutation_seam(self):
+        sec = _sec(
+            "2",
+            _sub(
+                "1",
+                _para("c", "c text"),
+                _para("d", "d text"),
+                _para("e", "e text"),
+                _para("f", "f text"),
+            ),
+        )
+        state = _make_state(_body(sec))
+        op = AmendmentOp(
+            op_id="inexact_subitem_shift",
+            op_type=OpType.REPEAL,
+            target_section="2",
+            target_unit_kind="section",
+            target_paragraph=1,
+            target_item="d",
+            target_subitem="1",
+            source_statute="2020/1",
+            source_issue_date=_DATE,
+        )
+        op.post_repeal_item_shift_label = "d"
+        op.post_repeal_item_shift_effect = _item_shift_effect()
+
+        result = _apply_item_repeal(
+            state,
+            op,
+            [("section", "2")],
+            sec,
+            [
+                child
+                for child in sec.children
+                if child.kind is IRNodeKind.SUBSECTION
+            ],
+            _FINLEX_ORACLE,
+            "2 § 1 mom d kohdan 1 alakohta",
+        )
+
+        result = _modified(state, result)
+        new_sec = next(
+            child for child in result.ir.children if child.kind is IRNodeKind.SECTION
+        )
+        new_sub = next(
+            child
+            for child in new_sec.children
+            if child.kind is IRNodeKind.SUBSECTION
+        )
+        assert _paragraph_labels(new_sub) == ["c", "d", "e", "f"]
+        d_item = next(
+            child
+            for child in new_sub.children
+            if child.kind is IRNodeKind.PARAGRAPH and child.label == "d"
+        )
+        assert d_item.attrs["lawvm_repeal_placeholder"] == "1"
+        assert "d text" not in irnode_to_text(new_sub)
 
     def test_repeal_always_synthesizes_placeholder_in_finlex_oracle(self):
         """In official_consolidation mode, item repeal always keeps a placeholder — not
@@ -12611,6 +13737,103 @@ class TestApplyItemReplace:
         para2 = next(c for c in sub.children if c.kind == IRNodeKind.PARAGRAPH and c.label == "2")
         text = " ".join(c.text or "" for c in para2.children)
         assert "updated second item" in text
+
+    def test_numeric_missing_item_replace_recovery_is_strict_rejectable(self):
+        state, sec_path, sec = self._make_sec_with_items()
+        op = _op(
+            op_type=OpType.REPLACE,
+            target_section="1",
+            target_paragraph=1,
+            target_item="3",
+        )
+        amend_sub = _sub("1", _para("3", "new third item"))
+        muutos_ir = _sec("1", amend_sub)
+        subsecs = [
+            child
+            for child in sec.children
+            if child.kind is IRNodeKind.SUBSECTION
+        ]
+        pathologies: list[SourcePathology] = []
+
+        recovered = _apply_item_replace(
+            state,
+            op,
+            sec_path,
+            sec,
+            subsecs,
+            amend_sub,
+            muutos_ir,
+            "1 § 1 mom 3 k",
+            source_pathologies_out=pathologies,
+        )
+        recovered = _modified(state, recovered)
+
+        recovered_section = next(
+            child
+            for child in recovered.ir.children
+            if child.kind is IRNodeKind.SECTION
+        )
+        recovered_subsection = next(
+            child
+            for child in recovered_section.children
+            if child.kind is IRNodeKind.SUBSECTION
+        )
+        assert [
+            child.label
+            for child in recovered_subsection.children
+            if child.kind is IRNodeKind.PARAGRAPH
+        ] == ["1", "2", "3"]
+        assert [pathology.detail["recovery_kind"] for pathology in pathologies] == [
+            "numeric_item_replace_as_insert"
+        ]
+
+        strict_pathologies: list[SourcePathology] = []
+        blocked = _apply_item_replace(
+            state,
+            op,
+            sec_path,
+            sec,
+            subsecs,
+            amend_sub,
+            muutos_ir,
+            "1 § 1 mom 3 k",
+            source_pathologies_out=strict_pathologies,
+            strict_profile=default_finland_strict_profile(),
+        )
+        assert blocked is None
+        assert [
+            pathology.detail["recovery_kind"]
+            for pathology in strict_pathologies
+        ] == ["numeric_item_replace_as_insert"]
+
+        occupied = _sec(
+            "1",
+            _sub(
+                "1",
+                _para("1", "first item"),
+                _para("2", "second item"),
+                _para("3", "old third item"),
+            ),
+        )
+        occupied_state = _make_state(_body(occupied))
+        ordinary_pathologies: list[SourcePathology] = []
+        ordinary = _apply_item_replace(
+            occupied_state,
+            op,
+            sec_path,
+            occupied,
+            [
+                child
+                for child in occupied.children
+                if child.kind is IRNodeKind.SUBSECTION
+            ],
+            amend_sub,
+            muutos_ir,
+            "1 § 1 mom 3 k",
+            source_pathologies_out=ordinary_pathologies,
+        )
+        assert ordinary is not None
+        assert ordinary_pathologies == []
 
     def test_replace_item_relabels_unlabelled_payload_with_visible_num(self):
         numbered_item_1 = IRNode(
@@ -16185,13 +17408,26 @@ def _make_rop(
 ) -> ResolvedOp:
     """Build a minimal ResolvedOp carrying a typed intent."""
     path_parts: tuple[tuple[str, str], ...] = ()
-    if op.target_cols.target_chapter:
-        path_parts = path_parts + (("chapter", str(op.target_cols.target_chapter)),)
-    path_parts = path_parts + (("section", str(op.target_cols.target_section or "")),)
-    if op.target_cols.target_paragraph is not None:
-        path_parts = path_parts + (("subsection", str(op.target_cols.target_paragraph)),)
-    if op.target_cols.target_item is not None:
-        path_parts = path_parts + (("item", str(op.target_cols.target_item)),)
+    target_kind = op.target_cols.target_unit_kind
+    target_label = str(op.target_cols.target_section or "")
+    if target_kind == "part":
+        path_parts = (("part", target_label),)
+    elif target_kind == "chapter":
+        if op.target_cols.target_part:
+            path_parts = (("part", str(op.target_cols.target_part)),)
+        path_parts = path_parts + (("chapter", target_label),)
+    else:
+        if op.target_cols.target_part:
+            path_parts = path_parts + (("part", str(op.target_cols.target_part)),)
+        if op.target_cols.target_chapter:
+            path_parts = path_parts + (("chapter", str(op.target_cols.target_chapter)),)
+        path_parts = path_parts + (("section", target_label),)
+        if op.target_cols.target_paragraph is not None:
+            path_parts = path_parts + (
+                ("subsection", str(op.target_cols.target_paragraph)),
+            )
+        if op.target_cols.target_item is not None:
+            path_parts = path_parts + (("item", str(op.target_cols.target_item)),)
 
     rop = ResolvedOp.from_amendment_op(
         op,
@@ -20498,3 +21734,1245 @@ def test_apply_section_insert_missing_scoped_parent_is_witnessed() -> None:
     assert [p.code for p in pathologies] == ["SECTION_INSERT_SCOPED_PARENT_ABSENT"]
     assert pathologies[0].detail["target_part"] == "3a"
     assert pathologies[0].detail["target_chapter"] == "16a"
+
+
+def _atomic_subsection_relabel_rop(
+    *,
+    parent_path: tuple[tuple[str, str], ...],
+    source_label: str,
+    destination_label: str,
+    amendment_id: str = "2023/1173",
+    effective: str = "2023-12-29",
+) -> ResolvedOp:
+    from lawvm.core.canonical_intent import (
+        CoverageMode,
+        ExecutionContract,
+        IntentKind,
+        NodeTarget,
+        Relabel,
+    )
+
+    source_address = LegalAddress(
+        path=parent_path + (("subsection", source_label),)
+    )
+    destination_address = LegalAddress(
+        path=parent_path + (("subsection", destination_label),)
+    )
+    op_id = f"wave_{source_label}_to_{destination_label}_{parent_path[-1][1]}"
+    lo = LegalOperation(
+        op_id=op_id,
+        sequence=0,
+        action=StructuralAction.RENUMBER,
+        target=source_address,
+        destination=destination_address,
+        source=OperationSource(
+            statute_id=amendment_id,
+            effective=effective,
+        ),
+    )
+    section_label = next(
+        label for kind, label in reversed(parent_path) if kind == "section"
+    )
+    chapter_label = next(
+        (
+            label
+            for kind, label in reversed(parent_path)
+            if kind == "chapter"
+        ),
+        None,
+    )
+    op = dc_replace(
+        _op(
+            op_type=OpType.RENUMBER,
+            target_section=section_label,
+            target_chapter=chapter_label,
+            target_paragraph=int(source_label),
+        ),
+        op_id=op_id,
+        source_statute=amendment_id,
+        lo=lo,
+    )
+    rop = ResolvedOp.from_amendment_op(
+        op,
+        muutos_ir=None,
+        cross_ir=None,
+        target_unit_kind="section",
+        target_norm=section_label,
+        target_chapter=chapter_label,
+        target_address=source_address,
+        destination_address=destination_address,
+    )
+    rop.intent = Relabel(
+        kind=IntentKind.RELABEL,
+        source=NodeTarget(address=source_address),
+        destination=NodeTarget(address=destination_address),
+        contract=ExecutionContract(
+            occupancy=_compat_upsert_policy(),
+            coverage=CoverageMode.EXACT,
+        ),
+    )
+    return rop
+
+
+def _atomic_subsection_insert_rop(
+    *,
+    parent_path: tuple[tuple[str, str], ...],
+    label: str,
+    amendment_id: str = "2023/1173",
+    effective: str = "2023-12-29",
+) -> ResolvedOp:
+    from lawvm.core.canonical_intent import (
+        ExecutionContract,
+        Insert,
+        InsertOrder,
+        IntentKind,
+        NodeTarget,
+        OccupancyPolicy,
+    )
+
+    target = LegalAddress(path=parent_path + (("subsection", label),))
+    op_id = f"wave_insert_{label}_{parent_path[-1][1]}"
+    payload = _sub(label, _content(f"new subsection {label}"))
+    lo = LegalOperation(
+        op_id=op_id,
+        sequence=0,
+        action=StructuralAction.INSERT,
+        target=target,
+        payload=payload,
+        source=OperationSource(
+            statute_id=amendment_id,
+            effective=effective,
+        ),
+    )
+    section_label = next(
+        value for kind, value in reversed(parent_path) if kind == "section"
+    )
+    chapter_label = next(
+        (
+            value
+            for kind, value in reversed(parent_path)
+            if kind == "chapter"
+        ),
+        None,
+    )
+    op = dc_replace(
+        _op(
+            op_type=OpType.INSERT,
+            target_section=section_label,
+            target_chapter=chapter_label,
+            target_paragraph=int(label),
+        ),
+        op_id=op_id,
+        source_statute=amendment_id,
+        lo=lo,
+    )
+    source_payload = _sec(section_label, payload)
+    slot_map = SubsectionSlotMap()
+    slot_map.assign(op, payload)
+    slot_assignment = SubsectionSlotAssignmentResult(
+        subsec_map=slot_map,
+        sparse_slot_bindings=(),
+        used_subs=(0,),
+        unassigned_payload_slots=(),
+    )
+    rop = ResolvedOp.from_amendment_op(
+        op,
+        muutos_ir=source_payload,
+        cross_ir=None,
+        target_unit_kind="section",
+        target_norm=section_label,
+        target_chapter=chapter_label,
+        target_address=target,
+        slot_assignment=slot_assignment,
+    )
+    rop.intent = Insert(
+        kind=IntentKind.INSERT,
+        target=NodeTarget(address=target),
+        payload=cast(Any, source_payload),
+        contract=ExecutionContract(
+            occupancy=OccupancyPolicy.fresh_insert(),
+            insert_order=InsertOrder.SORTED_FAMILY,
+        ),
+    )
+    return rop
+
+
+def _atomic_subsection_replace_rop(
+    *,
+    parent_path: tuple[tuple[str, str], ...],
+    target_label: str,
+    amendment_id: str = "2023/1173",
+    effective: str = "2023-12-29",
+    recognizer_id: RecognizerId = (
+        RecognizerId.REBASE_DUPLICATE_TARGET_SHIFTED_REPLACE
+    ),
+) -> ResolvedOp:
+    target = LegalAddress(
+        path=parent_path + (("subsection", target_label),)
+    )
+    op_id = f"wave_replace_{target_label}_{parent_path[-1][1]}"
+    payload = _sub(target_label, _content("changed shifted subsection"))
+    lo = LegalOperation(
+        op_id=op_id,
+        sequence=0,
+        action=StructuralAction.REPLACE,
+        target=target,
+        payload=payload,
+        source=OperationSource(
+            statute_id=amendment_id,
+            effective=effective,
+        ),
+    )
+    section_label = next(
+        value for kind, value in reversed(parent_path) if kind == "section"
+    )
+    chapter_label = next(
+        (
+            value
+            for kind, value in reversed(parent_path)
+            if kind == "chapter"
+        ),
+        None,
+    )
+    op = dc_replace(
+        _op(
+            op_type=OpType.REPLACE,
+            target_section=section_label,
+            target_chapter=chapter_label,
+            target_paragraph=int(target_label),
+        ),
+        op_id=op_id,
+        source_statute=amendment_id,
+        lo=lo,
+        target_guessing_provenance_tags=(
+            recognizer_id.value,
+        ),
+    )
+    source_payload = _sec(section_label, payload)
+    slot_map = SubsectionSlotMap()
+    slot_map.assign(op, payload)
+    slot_assignment = SubsectionSlotAssignmentResult(
+        subsec_map=slot_map,
+        sparse_slot_bindings=(),
+        used_subs=(0,),
+        unassigned_payload_slots=(),
+    )
+    return ResolvedOp.from_amendment_op(
+        op,
+        muutos_ir=source_payload,
+        cross_ir=None,
+        target_unit_kind="section",
+        target_norm=section_label,
+        target_chapter=chapter_label,
+        target_address=target,
+        slot_assignment=slot_assignment,
+    )
+
+
+def test_exact_expired_terminal_slot_allows_expiry_equality_but_not_later_expiry() -> None:
+    from lawvm.finland.apply_runtime_support import (
+        ExactExpiredSubsectionSlotStatus,
+        assess_exact_expired_temporary_subsection_slot,
+    )
+
+    parent_path = (("chapter", "1"), ("section", "3"))
+    live = _sub("6", _content("temporary terminal"))
+    incoming = _atomic_subsection_relabel_rop(
+        parent_path=parent_path,
+        source_label="5",
+        destination_label="6",
+        effective="2023-12-29",
+    )
+
+    def assessment(expires: str):
+        history = [
+            LegalOperation(
+                op_id=f"temporary_6_{expires}",
+                sequence=0,
+                action=StructuralAction.INSERT,
+                target=LegalAddress(
+                    path=parent_path + (("subsection", "6"),)
+                ),
+                payload=live,
+                source=OperationSource(
+                    statute_id="2021/520",
+                    effective="2021-06-29",
+                    expires=expires,
+                ),
+            )
+        ]
+        return assess_exact_expired_temporary_subsection_slot(
+            op=incoming,
+            section_path=parent_path,
+            subsection_label="6",
+            live_destination=live,
+            replay_history_ops=history,
+        )
+
+    equal = assessment("2023-12-29")
+    later = assessment("2023-12-30")
+    ambiguous_history = [
+        LegalOperation(
+            op_id=f"temporary_6_duplicate_{index}",
+            sequence=index,
+            action=StructuralAction.INSERT,
+            target=LegalAddress(
+                path=parent_path + (("subsection", "6"),)
+            ),
+            payload=live,
+            source=OperationSource(
+                statute_id=f"2021/{520 + index}",
+                effective="2021-06-29",
+                expires="2023-12-29",
+            ),
+        )
+        for index in range(2)
+    ]
+    ambiguous = assess_exact_expired_temporary_subsection_slot(
+        op=incoming,
+        section_path=parent_path,
+        subsection_label="6",
+        live_destination=live,
+        replay_history_ops=ambiguous_history,
+    )
+
+    assert (
+        equal.assessment_status
+        is ExactExpiredSubsectionSlotStatus.PROVED
+    )
+    assert equal.proof is not None
+    assert equal.proof.owner_expires == "2023-12-29"
+    assert (
+        later.assessment_status
+        is ExactExpiredSubsectionSlotStatus.OWNER_NOT_EXPIRED
+    )
+    assert later.proof is None
+    assert (
+        ambiguous.assessment_status
+        is ExactExpiredSubsectionSlotStatus.OWNER_AMBIGUOUS
+    )
+    assert ambiguous.proof is None
+
+
+def test_atomic_subsection_wave_preflight_rejects_ambiguity_and_cycle() -> None:
+    from lawvm.finland.relabel_identity import (
+        AtomicSubsectionWaveFailureCode,
+        plan_atomic_subsection_relabel_waves,
+    )
+
+    parent_path = (("chapter", "1"), ("section", "3"))
+    state = _make_state(
+        _body(
+            IRNode(
+                kind=IRNodeKind.CHAPTER,
+                label="1",
+                children=(
+                    _sec(
+                        "3",
+                        _sub("3", _content("three")),
+                        _sub("4", _content("four")),
+                        _sub("5", _content("five")),
+                    ),
+                ),
+            )
+        )
+    )
+    insert = _atomic_subsection_insert_rop(
+        parent_path=parent_path,
+        label="3",
+    )
+    ambiguous = plan_atomic_subsection_relabel_waves(
+        [
+            _atomic_subsection_relabel_rop(
+                parent_path=parent_path,
+                source_label="3",
+                destination_label="4",
+            ),
+            _atomic_subsection_relabel_rop(
+                parent_path=parent_path,
+                source_label="5",
+                destination_label="4",
+            ),
+            insert,
+        ],
+        amendment_id="2023/1173",
+        state=state,
+        replay_history_ops=[],
+    )
+    cyclic = plan_atomic_subsection_relabel_waves(
+        [
+            _atomic_subsection_relabel_rop(
+                parent_path=parent_path,
+                source_label="3",
+                destination_label="4",
+            ),
+            _atomic_subsection_relabel_rop(
+                parent_path=parent_path,
+                source_label="4",
+                destination_label="3",
+            ),
+            insert,
+        ],
+        amendment_id="2023/1173",
+        state=state,
+        replay_history_ops=[],
+    )
+    temporal_mismatch = plan_atomic_subsection_relabel_waves(
+        [
+            _atomic_subsection_relabel_rop(
+                parent_path=parent_path,
+                source_label="3",
+                destination_label="4",
+            ),
+            _atomic_subsection_relabel_rop(
+                parent_path=parent_path,
+                source_label="4",
+                destination_label="5",
+            ),
+            _atomic_subsection_insert_rop(
+                parent_path=parent_path,
+                label="3",
+                effective="2023-12-30",
+            ),
+        ],
+        amendment_id="2023/1173",
+        state=state,
+        replay_history_ops=[],
+    )
+    foreign_amendment = plan_atomic_subsection_relabel_waves(
+        [
+            _atomic_subsection_relabel_rop(
+                parent_path=parent_path,
+                source_label="3",
+                destination_label="4",
+                amendment_id="2023/999",
+            ),
+            _atomic_subsection_relabel_rop(
+                parent_path=parent_path,
+                source_label="4",
+                destination_label="5",
+                amendment_id="2023/999",
+            ),
+            _atomic_subsection_insert_rop(
+                parent_path=parent_path,
+                label="3",
+                amendment_id="2023/999",
+            ),
+        ],
+        amendment_id="2023/1173",
+        state=state,
+        replay_history_ops=[],
+    )
+
+    assert [block.failure_code for block in ambiguous.blocks] == [
+        AtomicSubsectionWaveFailureCode.SOURCE_OR_DESTINATION_AMBIGUOUS
+    ]
+    assert [block.failure_code for block in cyclic.blocks] == [
+        AtomicSubsectionWaveFailureCode.CYCLE_OR_BRANCH
+    ]
+    assert [block.failure_code for block in temporal_mismatch.blocks] == [
+        AtomicSubsectionWaveFailureCode.TEMPORAL_IDENTITY_MISMATCH
+    ]
+    assert [block.failure_code for block in foreign_amendment.blocks] == [
+        AtomicSubsectionWaveFailureCode.TEMPORAL_IDENTITY_MISMATCH
+    ]
+    assert not ambiguous.authorizations
+    assert not cyclic.authorizations
+    assert not temporal_mismatch.authorizations
+    assert not foreign_amendment.authorizations
+
+
+def test_atomic_subsection_wave_does_not_join_unrelated_parent() -> None:
+    from lawvm.finland.relabel_identity import (
+        plan_atomic_subsection_relabel_waves,
+    )
+
+    first_parent = (("chapter", "1"), ("section", "3"))
+    other_parent = (("chapter", "2"), ("section", "3"))
+    state = _make_state(
+        _body(
+            IRNode(
+                kind=IRNodeKind.CHAPTER,
+                label="1",
+                children=(
+                    _sec(
+                        "3",
+                        _sub("3", _content("three")),
+                        _sub("4", _content("four")),
+                    ),
+                ),
+            ),
+            IRNode(
+                kind=IRNodeKind.CHAPTER,
+                label="2",
+                children=(
+                    _sec(
+                        "3",
+                        _sub("7", _content("seven")),
+                    ),
+                ),
+            ),
+        )
+    )
+    first_ops = [
+        _atomic_subsection_relabel_rop(
+            parent_path=first_parent,
+            source_label="3",
+            destination_label="4",
+        ),
+        _atomic_subsection_relabel_rop(
+            parent_path=first_parent,
+            source_label="4",
+            destination_label="5",
+        ),
+        _atomic_subsection_insert_rop(
+            parent_path=first_parent,
+            label="3",
+        ),
+    ]
+    unrelated = _atomic_subsection_relabel_rop(
+        parent_path=other_parent,
+        source_label="7",
+        destination_label="8",
+    )
+    plan = plan_atomic_subsection_relabel_waves(
+        [*first_ops, unrelated],
+        amendment_id="2023/1173",
+        state=state,
+        replay_history_ops=[],
+    )
+
+    assert not plan.blocks
+    assert {
+        authorization.op_id for authorization in plan.authorizations
+    } == {first_ops[0].op_id, first_ops[1].op_id}
+    assert plan.authorization_for(unrelated.op_id or "") is None
+
+
+def test_atomic_subsection_wave_rebased_source_replace_requires_typed_destination() -> None:
+    from lawvm.finland.relabel_identity import (
+        AtomicSubsectionWaveFailureCode,
+        plan_atomic_subsection_relabel_waves,
+    )
+
+    parent_path = (("chapter", "1"), ("section", "4"))
+    state = _make_state(
+        _body(
+            IRNode(
+                kind=IRNodeKind.CHAPTER,
+                label="1",
+                children=(
+                    _sec(
+                        "4",
+                        _sub("2", _content("old two")),
+                        _sub("3", _content("old three")),
+                    ),
+                ),
+            )
+        )
+    )
+    move_two = _atomic_subsection_relabel_rop(
+        parent_path=parent_path,
+        source_label="2",
+        destination_label="3",
+    )
+    move_three = _atomic_subsection_relabel_rop(
+        parent_path=parent_path,
+        source_label="3",
+        destination_label="4",
+    )
+    insert_two = _atomic_subsection_insert_rop(
+        parent_path=parent_path,
+        label="2",
+    )
+    replace_four = _atomic_subsection_replace_rop(
+        parent_path=parent_path,
+        target_label="4",
+        recognizer_id=RecognizerId.REBASE_REPLACED_RENUMBER_SOURCE,
+    )
+
+    accepted = plan_atomic_subsection_relabel_waves(
+        [move_two, replace_four, insert_two, move_three],
+        amendment_id="2023/1173",
+        state=state,
+        replay_history_ops=[],
+    )
+
+    assert not accepted.blocks
+    assert [rop.op_id for rop in accepted.ordered_ops] == [
+        move_three.op_id,
+        move_two.op_id,
+        insert_two.op_id,
+        replace_four.op_id,
+    ]
+    assert {
+        authorization.op_id for authorization in accepted.authorizations
+    } == {move_two.op_id, move_three.op_id}
+
+    replace_four_with_wrong_witness = _atomic_subsection_replace_rop(
+        parent_path=parent_path,
+        target_label="4",
+    )
+    wrong_witness = plan_atomic_subsection_relabel_waves(
+        [
+            move_two,
+            move_three,
+            insert_two,
+            replace_four_with_wrong_witness,
+        ],
+        amendment_id="2023/1173",
+        state=state,
+        replay_history_ops=[],
+    )
+
+    assert not wrong_witness.authorizations
+    assert [block.failure_code for block in wrong_witness.blocks] == [
+        AtomicSubsectionWaveFailureCode.POST_WAVE_WRITE_AMBIGUOUS
+    ]
+
+    replace_vacated_head = _atomic_subsection_replace_rop(
+        parent_path=parent_path,
+        target_label="2",
+        recognizer_id=RecognizerId.REBASE_REPLACED_RENUMBER_SOURCE,
+    )
+    rejected = plan_atomic_subsection_relabel_waves(
+        [move_two, move_three, insert_two, replace_vacated_head],
+        amendment_id="2023/1173",
+        state=state,
+        replay_history_ops=[],
+    )
+
+    assert not rejected.authorizations
+    assert [block.failure_code for block in rejected.blocks] == [
+        AtomicSubsectionWaveFailureCode.POST_WAVE_WRITE_AMBIGUOUS
+    ]
+    assert rejected.blocks[0].member_op_ids == (
+        move_two.op_id,
+        move_three.op_id,
+        insert_two.op_id,
+        replace_vacated_head.op_id,
+    )
+
+
+def test_atomic_subsection_wave_live_terminal_blocks_full_production_path() -> None:
+    from lawvm.finland.apply_ops_boundary import ApplyOpsRequest, ApplyOpsSinks
+    from lawvm.finland.apply_ops_executor import _apply_ops_to_tree_typed
+    from lawvm.finland.source_model import AmendmentSourceModel
+
+    parent_path = (("chapter", "1"), ("section", "3"))
+    live_terminal = _sub("6", _content("live permanent terminal"))
+    initial_ir = _body(
+        IRNode(
+            kind=IRNodeKind.CHAPTER,
+            label="1",
+            children=(
+                _sec(
+                    "3",
+                    _sub("3", _content("old three")),
+                    _sub("4", _content("old four")),
+                    _sub("5", _content("old five")),
+                    live_terminal,
+                ),
+            ),
+        )
+    )
+    state = _make_state(initial_ir)
+    resolved = [
+        _atomic_subsection_relabel_rop(
+            parent_path=parent_path,
+            source_label="5",
+            destination_label="6",
+        ),
+        _atomic_subsection_relabel_rop(
+            parent_path=parent_path,
+            source_label="4",
+            destination_label="5",
+        ),
+        _atomic_subsection_insert_rop(
+            parent_path=parent_path,
+            label="3",
+        ),
+        _atomic_subsection_relabel_rop(
+            parent_path=parent_path,
+            source_label="3",
+            destination_label="4",
+        ),
+    ]
+    replay_history = [
+        LegalOperation(
+            op_id="permanent_terminal_6",
+            sequence=0,
+            action=StructuralAction.INSERT,
+            target=LegalAddress(
+                path=parent_path + (("subsection", "6"),)
+            ),
+            payload=live_terminal,
+            source=OperationSource(
+                statute_id="2021/520",
+                effective="2021-06-29",
+            ),
+        )
+    ]
+    failures: list[FailedOp] = []
+    findings: list[Finding] = []
+    mutation_events: list[ApplyMutationEvent] = []
+    migration_ledger = MigrationLedger()
+    result = _apply_ops_to_tree_typed(
+        ApplyOpsRequest(
+            state=state,
+            ctx=_ctx(initial_ir),
+            resolved=resolved,
+            ops=[rop.op for rop in resolved],
+            source_model=AmendmentSourceModel.from_tree(
+                etree.fromstring(b"<body/>")
+            ),
+            johto="lisätään uusi 3 momentti, jolloin 3–5 momentti siirtyvät",
+            amendment_id="2023/1173",
+            source_title="Synthetic amendment",
+            amendment_issue_date=dt.date(2023, 12, 28),
+            amendment_effective_date=dt.date(2023, 12, 29),
+            amendment_expiry_date=None,
+            replay_mode="legal_pit",
+            strict_profile=None,
+            vts_ops_enrich_done=True,
+        ),
+        ApplyOpsSinks(
+            lo_ops_out=[],
+            failed_ops_out=failures,
+            source_pathologies_out=[],
+            mutation_events_out=mutation_events,
+            migration_ledger=migration_ledger,
+            findings_out=findings,
+        ),
+    )
+
+    assert result.ir == initial_ir
+    assert not migration_ledger.events
+    assert {failure.reason_code for failure in failures} == {
+        (
+            "fi.atomic_subsection_relabel_wave.v1."
+            "terminal_destination_not_expired"
+        )
+    }
+    assert {failure.description for failure in failures} == {
+        rop.description() for rop in resolved
+    }
+    blockers = [
+        finding
+        for finding in findings
+        if finding.kind
+        == "APPLY.ATOMIC_SUBSECTION_RELABEL_WAVE_BLOCKED"
+    ]
+    assert len(blockers) == len(resolved)
+    assert all(finding.blocking for finding in blockers)
+    assert {
+        event.op_id
+        for event in mutation_events
+        if event.helper
+        == "fi.atomic_subsection_relabel_wave_preflight"
+    } == {rop.op_id for rop in resolved}
+
+
+def test_atomic_subsection_wave_unbound_insert_blocks_before_any_write() -> None:
+    from lawvm.finland.apply_ops_boundary import ApplyOpsRequest, ApplyOpsSinks
+    from lawvm.finland.apply_ops_executor import _apply_ops_to_tree_typed
+    from lawvm.finland.source_model import AmendmentSourceModel
+
+    parent_path = (("chapter", "1"), ("section", "3"))
+    initial_ir = _body(
+        IRNode(
+            kind=IRNodeKind.CHAPTER,
+            label="1",
+            children=(
+                _sec(
+                    "3",
+                    _sub("3", _content("old three")),
+                    _sub("4", _content("old four")),
+                ),
+            ),
+        )
+    )
+    insert = _atomic_subsection_insert_rop(
+        parent_path=parent_path,
+        label="3",
+    )
+    insert.amend_sub_ir = None
+    insert.slot_assignment = None
+    resolved = [
+        _atomic_subsection_relabel_rop(
+            parent_path=parent_path,
+            source_label="3",
+            destination_label="4",
+        ),
+        insert,
+        _atomic_subsection_relabel_rop(
+            parent_path=parent_path,
+            source_label="4",
+            destination_label="5",
+        ),
+    ]
+    failures: list[FailedOp] = []
+    findings: list[Finding] = []
+    mutation_events: list[ApplyMutationEvent] = []
+    migration_ledger = MigrationLedger()
+    result = _apply_ops_to_tree_typed(
+        ApplyOpsRequest(
+            state=_make_state(initial_ir),
+            ctx=_ctx(initial_ir),
+            resolved=resolved,
+            ops=[rop.op for rop in resolved],
+            source_model=AmendmentSourceModel.from_tree(
+                etree.fromstring(b"<body/>")
+            ),
+            johto="lisätään uusi 3 momentti, jolloin 3–4 momentti siirtyvät",
+            amendment_id="2023/1173",
+            source_title="Synthetic amendment",
+            amendment_issue_date=dt.date(2023, 12, 28),
+            amendment_effective_date=dt.date(2023, 12, 29),
+            amendment_expiry_date=None,
+            replay_mode="legal_pit",
+            strict_profile=None,
+            vts_ops_enrich_done=True,
+        ),
+        ApplyOpsSinks(
+            lo_ops_out=[],
+            failed_ops_out=failures,
+            source_pathologies_out=[],
+            mutation_events_out=mutation_events,
+            migration_ledger=migration_ledger,
+            findings_out=findings,
+        ),
+    )
+
+    assert result.ir == initial_ir
+    assert not migration_ledger.events
+    assert {failure.reason_code for failure in failures} == {
+        (
+            "fi.atomic_subsection_relabel_wave.v1."
+            "vacated_source_insert_payload_unproved"
+        )
+    }
+    assert {failure.description for failure in failures} == {
+        rop.description() for rop in resolved
+    }
+    assert {
+        event.op_id
+        for event in mutation_events
+        if event.helper
+        == "fi.atomic_subsection_relabel_wave_preflight"
+    } == {rop.op_id for rop in resolved}
+    assert len(
+        [
+            finding
+            for finding in findings
+            if finding.kind
+            == "APPLY.ATOMIC_SUBSECTION_RELABEL_WAVE_BLOCKED"
+        ]
+    ) == len(resolved)
+
+    replacement = _atomic_subsection_replace_rop(
+        parent_path=parent_path,
+        target_label="4",
+    )
+    replacement.amend_sub_ir = None
+    replacement.slot_assignment = None
+    replacement_wave = [
+        _atomic_subsection_relabel_rop(
+            parent_path=parent_path,
+            source_label="3",
+            destination_label="4",
+        ),
+        _atomic_subsection_insert_rop(
+            parent_path=parent_path,
+            label="3",
+        ),
+        replacement,
+        _atomic_subsection_relabel_rop(
+            parent_path=parent_path,
+            source_label="4",
+            destination_label="5",
+        ),
+    ]
+    replacement_failures: list[FailedOp] = []
+    replacement_findings: list[Finding] = []
+    replacement_events: list[ApplyMutationEvent] = []
+    replacement_migrations = MigrationLedger()
+    replacement_result = _apply_ops_to_tree_typed(
+        ApplyOpsRequest(
+            state=_make_state(initial_ir),
+            ctx=_ctx(initial_ir),
+            resolved=replacement_wave,
+            ops=[rop.op for rop in replacement_wave],
+            source_model=AmendmentSourceModel.from_tree(
+                etree.fromstring(b"<body/>")
+            ),
+            johto="lisätään uusi 3 momentti, jolloin 3–4 momentti siirtyvät",
+            amendment_id="2023/1173",
+            source_title="Synthetic amendment",
+            amendment_issue_date=dt.date(2023, 12, 28),
+            amendment_effective_date=dt.date(2023, 12, 29),
+            amendment_expiry_date=None,
+            replay_mode="legal_pit",
+            strict_profile=None,
+            vts_ops_enrich_done=True,
+        ),
+        ApplyOpsSinks(
+            lo_ops_out=[],
+            failed_ops_out=replacement_failures,
+            source_pathologies_out=[],
+            mutation_events_out=replacement_events,
+            migration_ledger=replacement_migrations,
+            findings_out=replacement_findings,
+        ),
+    )
+
+    assert replacement_result.ir == initial_ir
+    assert not replacement_migrations.events
+    assert {failure.reason_code for failure in replacement_failures} == {
+        (
+            "fi.atomic_subsection_relabel_wave.v1."
+            "post_wave_replace_payload_unproved"
+        )
+    }
+    assert {failure.description for failure in replacement_failures} == {
+        rop.description() for rop in replacement_wave
+    }
+    assert {
+        event.op_id
+        for event in replacement_events
+        if event.helper
+        == "fi.atomic_subsection_relabel_wave_preflight"
+    } == {rop.op_id for rop in replacement_wave}
+    assert len(
+        [
+            finding
+            for finding in replacement_findings
+            if finding.kind
+            == "APPLY.ATOMIC_SUBSECTION_RELABEL_WAVE_BLOCKED"
+        ]
+    ) == len(replacement_wave)
+
+
+def test_atomic_subsection_wave_resolved_binding_mismatch_blocks_full_path() -> None:
+    from lawvm.finland.apply_ops_boundary import ApplyOpsRequest, ApplyOpsSinks
+    from lawvm.finland.apply_ops_executor import _apply_ops_to_tree_typed
+    from lawvm.finland.source_model import AmendmentSourceModel
+
+    parent_path = (("chapter", "1"), ("section", "3"))
+    hijack_parent = (("chapter", "2"), ("section", "3"))
+    initial_ir = _body(
+        IRNode(
+            kind=IRNodeKind.CHAPTER,
+            label="1",
+            children=(
+                _sec(
+                    "3",
+                    _sub("3", _content("chapter one three")),
+                    _sub("4", _content("chapter one four")),
+                ),
+            ),
+        ),
+        IRNode(
+            kind=IRNodeKind.CHAPTER,
+            label="2",
+            children=(
+                _sec(
+                    "3",
+                    _sub("3", _content("chapter two three")),
+                    _sub("4", _content("chapter two four")),
+                ),
+            ),
+        ),
+    )
+    hijacked = _atomic_subsection_relabel_rop(
+        parent_path=parent_path,
+        source_label="3",
+        destination_label="4",
+    )
+    hijacked._target_address_override = LegalAddress(
+        path=hijack_parent + (("subsection", "3"),)
+    )
+    hijacked._destination_address_override = LegalAddress(
+        path=hijack_parent + (("subsection", "4"),)
+    )
+    resolved = [
+        hijacked,
+        _atomic_subsection_insert_rop(
+            parent_path=parent_path,
+            label="3",
+        ),
+        _atomic_subsection_relabel_rop(
+            parent_path=parent_path,
+            source_label="4",
+            destination_label="5",
+        ),
+    ]
+    failures: list[FailedOp] = []
+    findings: list[Finding] = []
+    mutation_events: list[ApplyMutationEvent] = []
+    migration_ledger = MigrationLedger()
+    result = _apply_ops_to_tree_typed(
+        ApplyOpsRequest(
+            state=_make_state(initial_ir),
+            ctx=_ctx(initial_ir),
+            resolved=resolved,
+            ops=[rop.op for rop in resolved],
+            source_model=AmendmentSourceModel.from_tree(
+                etree.fromstring(b"<body/>")
+            ),
+            johto="lisätään uusi 3 momentti, jolloin 3–4 momentti siirtyvät",
+            amendment_id="2023/1173",
+            source_title="Synthetic amendment",
+            amendment_issue_date=dt.date(2023, 12, 28),
+            amendment_effective_date=dt.date(2023, 12, 29),
+            amendment_expiry_date=None,
+            replay_mode="legal_pit",
+            strict_profile=None,
+            vts_ops_enrich_done=True,
+        ),
+        ApplyOpsSinks(
+            lo_ops_out=[],
+            failed_ops_out=failures,
+            source_pathologies_out=[],
+            mutation_events_out=mutation_events,
+            migration_ledger=migration_ledger,
+            findings_out=findings,
+        ),
+    )
+
+    assert result.ir == initial_ir
+    assert not migration_ledger.events
+    assert {failure.reason_code for failure in failures} == {
+        (
+            "fi.atomic_subsection_relabel_wave.v1."
+            "resolved_binding_mismatch"
+        )
+    }
+    assert {failure.description for failure in failures} == {
+        rop.description() for rop in resolved
+    }
+    assert {
+        event.op_id
+        for event in mutation_events
+        if event.helper
+        == "fi.atomic_subsection_relabel_wave_preflight"
+    } == {rop.op_id for rop in resolved}
+    blockers = [
+        finding
+        for finding in findings
+        if finding.kind
+        == "APPLY.ATOMIC_SUBSECTION_RELABEL_WAVE_BLOCKED"
+    ]
+    assert len(blockers) == len(resolved)
+    assert all(finding.blocking for finding in blockers)
+
+
+def test_atomic_subsection_wave_emits_one_mutation_and_migration_per_relabel() -> None:
+    from lawvm.finland.apply_ops_boundary import ApplyOpsRequest, ApplyOpsSinks
+    from lawvm.finland.apply_ops_executor import _apply_ops_to_tree_typed
+    from lawvm.finland.source_model import AmendmentSourceModel
+
+    parent_path = (("chapter", "1"), ("section", "3"))
+    expired_terminal = _sub("6", _content("expired temporary terminal"))
+    initial_ir = _body(
+        IRNode(
+            kind=IRNodeKind.CHAPTER,
+            label="1",
+            children=(
+                _sec(
+                    "3",
+                    _sub("3", _content("old three")),
+                    _sub("4", _content("old four")),
+                    _sub("5", _content("old five")),
+                    expired_terminal,
+                ),
+            ),
+        )
+    )
+    state = _make_state(initial_ir)
+    resolved = [
+        _atomic_subsection_relabel_rop(
+            parent_path=parent_path,
+            source_label="5",
+            destination_label="6",
+        ),
+        _atomic_subsection_relabel_rop(
+            parent_path=parent_path,
+            source_label="4",
+            destination_label="5",
+        ),
+        _atomic_subsection_insert_rop(
+            parent_path=parent_path,
+            label="3",
+        ),
+        _atomic_subsection_relabel_rop(
+            parent_path=parent_path,
+            source_label="3",
+            destination_label="4",
+        ),
+    ]
+    for rop in resolved:
+        rop._source_statute_override = None
+    expired_owner = LegalOperation(
+        op_id="expired_terminal_6",
+        sequence=0,
+        action=StructuralAction.INSERT,
+        target=LegalAddress(
+            path=parent_path + (("subsection", "6"),)
+        ),
+        payload=expired_terminal,
+        source=OperationSource(
+            statute_id="2021/520",
+            effective="2021-06-29",
+            expires="2023-12-29",
+        ),
+    )
+    replay_history = [expired_owner]
+    failures: list[FailedOp] = []
+    findings: list[Finding] = []
+    mutation_events: list[ApplyMutationEvent] = []
+    migration_ledger = MigrationLedger()
+    request = ApplyOpsRequest(
+        state=state,
+        ctx=_ctx(initial_ir),
+        resolved=resolved,
+        ops=[rop.op for rop in resolved],
+        source_model=AmendmentSourceModel.from_tree(
+            etree.fromstring(b"<body/>")
+        ),
+        johto="lisätään uusi 3 momentti, jolloin 3–5 momentti siirtyvät",
+        amendment_id="2023/1173",
+        source_title="Synthetic amendment",
+        amendment_issue_date=dt.date(2023, 12, 28),
+        amendment_effective_date=dt.date(2023, 12, 29),
+        amendment_expiry_date=None,
+        replay_mode="legal_pit",
+        strict_profile=None,
+        vts_ops_enrich_done=True,
+        replay_history_ops=replay_history,
+    )
+    result = _apply_ops_to_tree_typed(
+        request,
+        ApplyOpsSinks(
+            lo_ops_out=[],
+            failed_ops_out=failures,
+            source_pathologies_out=[],
+            mutation_events_out=mutation_events,
+            migration_ledger=migration_ledger,
+            findings_out=findings,
+        ),
+    )
+
+    section = result.find_section("3", "1")
+    assert section is not None
+    subsections = [
+        child
+        for child in section.children
+        if child.kind is IRNodeKind.SUBSECTION
+    ]
+    assert [child.label for child in subsections] == ["3", "4", "5", "6"]
+    assert [
+        " ".join(irnode_to_text(child).split())
+        for child in subsections
+    ] == [
+        "new subsection 3",
+        "old three",
+        "old four",
+        "old five",
+    ]
+    assert not failures
+
+    relabel_ops = [rop for rop in resolved if rop.is_renumber_action]
+    applied_relabel_events = [
+        event
+        for event in mutation_events
+        if (
+            event.op_id in {rop.op_id for rop in relabel_ops}
+            and event.outcome == "applied"
+        )
+    ]
+    assert {
+        event.op_id: sum(
+            peer.op_id == event.op_id
+            for peer in applied_relabel_events
+        )
+        for event in applied_relabel_events
+    } == {rop.op_id: 1 for rop in relabel_ops}
+    expected_migrations = {
+        (
+            parent_path + (("subsection", source),),
+            parent_path + (("subsection", destination),),
+        )
+        for source, destination in (("3", "4"), ("4", "5"), ("5", "6"))
+    }
+    assert {
+        (event.renumbered_paths[0][0], event.renumbered_paths[0][1])
+        for event in applied_relabel_events
+    } == expected_migrations
+    assert {
+        (event.from_address.path, event.to_address.path)
+        for event in migration_ledger.events
+    } == expected_migrations
+    assert {
+        event.source_statute for event in migration_ledger.events
+    } == {"2023/1173"}
+    assert len(migration_ledger.events) == len(relabel_ops)
+
+    terminal_events = [
+        event
+        for event in applied_relabel_events
+        if event.renumbered_paths
+        == (
+            (
+                parent_path + (("subsection", "5"),),
+                parent_path + (("subsection", "6"),),
+            ),
+        )
+    ]
+    assert len(terminal_events) == 1
+    assert terminal_events[0].removed_paths == (
+        parent_path + (("subsection", "6"),),
+    )
+    terminal_findings = [
+        finding
+        for finding in findings
+        if finding.kind
+        == "APPLY.ATOMIC_SUBSECTION_RELABEL_EXPIRED_TERMINAL_CONSUMED"
+    ]
+    assert len(terminal_findings) == 1
+
+    receipts_without_mutation_sink = []
+    audits_without_mutation_sink = []
+    migrations_without_mutation_sink = MigrationLedger()
+    result_without_mutation_sink = _apply_ops_to_tree_typed(
+        dc_replace(request, state=_make_state(initial_ir)),
+        ApplyOpsSinks(
+            lo_ops_out=[],
+            failed_ops_out=[],
+            source_pathologies_out=[],
+            mutation_events_out=None,
+            migration_ledger=migrations_without_mutation_sink,
+            findings_out=[],
+            write_receipts_out=receipts_without_mutation_sink,
+            write_audits_out=audits_without_mutation_sink,
+        ),
+    )
+    assert result_without_mutation_sink.ir == result.ir
+    terminal_receipts = [
+        receipt
+        for receipt in receipts_without_mutation_sink
+        if (
+            "subsection_relabel_expired_temporary_destination_consume"
+            in receipt.recovery_rule_ids
+        )
+    ]
+    assert len(terminal_receipts) == 1
+    assert terminal_receipts[0].removed_paths == (
+        parent_path + (("subsection", "6"),),
+    )
+    assert terminal_receipts[0].renumbered_paths == (
+        (
+            parent_path + (("subsection", "5"),),
+            parent_path + (("subsection", "6"),),
+        ),
+    )

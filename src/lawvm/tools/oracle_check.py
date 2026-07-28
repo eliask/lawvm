@@ -659,7 +659,7 @@ def _section_key_segments(key: str) -> dict[str, str]:
 _BLAME_LINEAGE_LO_WITNESS_RULE_IDS = frozenset(
     {
         "fi.restructure.relabel_section_snapshot",
-        "fi.replay.fold_timeline_backfill",
+        "fi.replay.fold_timeline_authority_audit",
     }
 )
 

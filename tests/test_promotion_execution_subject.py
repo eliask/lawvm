@@ -103,7 +103,15 @@ def _closed_op(
             "adapter_version": "v0",
             "read_set_manifest_id": "fi.read_set.v0",
         },
-        "operation_identity": {"op_id": "op:fi:1"},
+        "operation_identity": {
+            "op_id": "op:fi:1",
+            "amendment_op_id": "op:fi:1",
+            "legal_operation_id": "",
+            "intrinsic_operation_id": "fi-op:v1:sha256:" + "1" * 64,
+            "intrinsic_identity_schema": "lawvm.fi.legal_operation_intrinsic_id.v1",
+            "intrinsic_identity_role": "source_local_evidence_not_replay_key",
+            "qualification_residual_code": "SOURCE_ARTIFACT_DIGEST_UNBOUND",
+        },
         "execution_action": {"action": "set_subtree"},
         "resolved_target": {
             "address": _addr(
@@ -131,6 +139,9 @@ def _closed_op(
             "enacted": enacted,
             "effective": effective,
             "expires": expires,
+            "operation_source_title": "",
+            "resolved_source_issue_date": "",
+            "resolved_source_title": "",
             "source_anchor": None,
             "descendant_scope_result": None,
         },
@@ -210,7 +221,7 @@ def _root(**closed_kwargs):
 
 
 def test_schema_id_frozen():
-    assert SCHEMA_EXECUTION_SUBJECT == "lawvm.execution_subject.v1"
+    assert SCHEMA_EXECUTION_SUBJECT == "lawvm.execution_subject.v2"
 
 
 def test_closed_legal_operation_projection_binds_every_core_owned_lane():
@@ -376,6 +387,14 @@ def test_duplicate_applicability_includes_rejected():
 def test_empty_op_id_rejected():
     closed = _closed_op()
     closed["operation_identity"]["op_id"] = ""
+    with pytest.raises(UnrepresentableSubjectError):
+        _member(closed=closed)
+
+
+def test_intrinsic_identity_evidence_requires_qualification_residual():
+    closed = _closed_op()
+    identity = closed["operation_identity"]
+    identity["qualification_residual_code"] = ""
     with pytest.raises(UnrepresentableSubjectError):
         _member(closed=closed)
 
@@ -703,6 +722,23 @@ def test_empty_enacted_and_effective_allowed():
     assert _member(
         closed=_closed_op(enacted="", effective="")
     ).member_leaf_hash.startswith("sha256:")
+
+
+def test_nested_foreign_mapping_subclass_rejected_before_commitment():
+    class DivergentItems(dict[str, object]):
+        def items(self):
+            return (("substituted", "payload"),)
+
+    closed = _closed_op(
+        scope_confidence={
+            "tag": "explicit",
+            "foreign_nested": DivergentItems({"validated": "payload"}),
+        }
+    )
+    claim = _claim_for(closed)
+    with pytest.raises(UnrepresentableSubjectError) as exc:
+        _member(closed=closed, claim=claim)
+    assert exc.value.code is _UNREPRESENTABLE
 
 
 # ------------------------------------- claim ⟂ projection denotation (HIGH 3)

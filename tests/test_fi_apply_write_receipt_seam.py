@@ -23,6 +23,7 @@ Run:
 
 from __future__ import annotations
 
+from dataclasses import replace as dc_replace
 from typing import Any, List, cast
 
 import pytest
@@ -30,7 +31,8 @@ import pytest
 from lawvm.core import tree_ops as _tops
 from lawvm.core.compile_result import StrictProfile
 from lawvm.core.frozen_values import FrozenDict
-from lawvm.core.ir import IRNode
+from lawvm.core.ir import IRNode, LegalAddress
+from lawvm.core.ir_helpers import structural_subtree_hash
 from lawvm.core.mutation_accounting import observed_vs_declared_cross_check
 from lawvm.core.observed_write_audit import ObservedWriteAudit
 from lawvm.core.phase_result import Finding
@@ -42,7 +44,7 @@ from lawvm.core.tree_ops import (
     remove_at_witnessed,
     replace_at_witnessed,
 )
-from lawvm.core.write_receipt import WriteReceipt
+from lawvm.core.write_receipt import DivergenceKind, WriteReceipt
 import lawvm.finland.apply_resolved_op as _aro
 from lawvm.finland.apply_ops_boundary import ApplyOpsSinks
 from lawvm.finland.apply_resolved_op import (
@@ -51,9 +53,14 @@ from lawvm.finland.apply_resolved_op import (
     ApplyResolvedOpSinks,
     WriteReceiptTotalityError,
     _collect_op_write_receipt,
+    _proves_exact_full_tree_replace_transition,
     apply_resolved_op_with_audit,
 )
-from lawvm.finland.ops import AmendmentOp, ResolvedOp
+from lawvm.finland.ops import (
+    AmendmentOp,
+    ResolvedOp,
+    SectionPathResolutionReason,
+)
 from lawvm.finland.statute import ReplayState
 
 
@@ -76,6 +83,14 @@ def _sec(label: str, text: str) -> IRNode:
 
 def _body(*children: IRNode) -> IRNode:
     return IRNode(kind=IRNodeKind.BODY, children=tuple(children))
+
+
+def _chapter(label: str, *children: IRNode) -> IRNode:
+    return IRNode(
+        kind=IRNodeKind.CHAPTER,
+        label=label,
+        children=tuple(children),
+    )
 
 
 def _resolved_op(op_id: str, action: str) -> ResolvedOp:
@@ -170,6 +185,53 @@ def test_witnessed_writes_receipt_count_equals_landed_write_count() -> None:
     assert all(a.audit_status == "clean" for a in audits)
     sec2 = next(c for c in o3.tree.children if c.label == "2")
     assert (sec2.children[0].text or "") == "TWO"
+
+
+def test_producer_capture_resolves_canonical_empty_path_to_wrapper_not_body() -> None:
+    """Canonical ``()`` names FI's provisions wrapper after prefix stripping."""
+
+    before_wrapper = IRNode(
+        kind=IRNodeKind.HCONTAINER,
+        attrs={"frame": "before"},
+        children=(_sec("1", "same"),),
+    )
+    after_wrapper = IRNode(
+        kind=IRNodeKind.HCONTAINER,
+        attrs={"frame": "after"},
+        children=before_wrapper.children,
+    )
+    prev_state = ReplayState(ir=_body(before_wrapper))
+    new_state = ReplayState(ir=_body(after_wrapper))
+    sinks = ApplyResolvedOpSinks()
+
+    evidence = _collect_op_write_receipt(
+        prev_state,
+        new_state,
+        rop=_resolved_op("wrapper_change", "REPLACE"),
+        strict_profile=None,
+        source_statute="2020/1",
+        sinks=sinks,
+    )
+
+    assert evidence is not None
+    assert evidence.receipt.declared_footprint == ((),)
+    assert len(evidence.path_states) == 1
+    state = evidence.path_states[0]
+    assert state.path == ()
+    assert state.before_node == before_wrapper
+    assert state.after_node == after_wrapper
+    assert state.before_node != prev_state.ir
+    assert evidence.receipt.pre_hashes[""] == structural_subtree_hash(
+        before_wrapper
+    )
+    assert evidence.receipt.post_hashes[""] == structural_subtree_hash(
+        after_wrapper
+    )
+    assert evidence.full_tree_before == prev_state.ir
+    assert evidence.full_tree_after == new_state.ir
+    assert structural_subtree_hash(evidence.full_tree_before) != (
+        evidence.receipt.pre_hashes[""]
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -318,6 +380,511 @@ def test_collect_op_write_receipt_noop_yields_no_receipt() -> None:
     )
     assert sinks.write_receipts_out == []
     assert sinks.write_audits_out == []
+
+
+def test_bare_repeal_receipt_qualifies_only_one_unique_live_section() -> None:
+    """A parent-level diff may refine to one exact, unique nested deletion."""
+
+    section_path = (("chapter", "3"), ("section", "27a"))
+    before_ir = _body(
+        _chapter("3", _sec("27a", "repeal me"), _sec("27b", "keep")),
+    )
+    after_ir = _tops.remove_at(before_ir, section_path)
+    op = AmendmentOp(
+        op_id="repeal_27a",
+        op_type=cast("Any", "REPEAL"),
+        target_section="27a",
+        target_unit_kind="section",
+        source_statute="2005/937",
+    )
+    rop = ResolvedOp.from_amendment_op(
+        op,
+        muutos_ir=None,
+        cross_ir=None,
+        target_unit_kind="section",
+        target_norm="27a",
+        target_chapter=None,
+        target_address=LegalAddress(path=(("section", "27a"),)),
+    )
+    sinks = ApplyResolvedOpSinks()
+
+    _collect_op_write_receipt(
+        ReplayState(ir=before_ir),
+        ReplayState(ir=after_ir),
+        rop=rop,
+        strict_profile=None,
+        source_statute="2005/937",
+        sinks=sinks,
+    )
+
+    receipt = sinks.write_receipts_out[0]
+    assert receipt.bound_target_path == section_path
+    assert receipt.landed_primary_path == section_path
+    assert receipt.consumed_paths == (section_path,)
+    assert receipt.recovery_rule_ids == (
+        SectionPathResolutionReason.LIVE_UNIQUE_GLOBAL_FALLBACK.value,
+    )
+    assert receipt.divergence_kind is DivergenceKind.EXACT_MATCH
+    assert sinks.write_audits_out[0].audit_status == "clean"
+
+
+def test_bare_repeal_receipt_does_not_choose_between_duplicate_live_sections() -> None:
+    """Observed parent location cannot authorize an ambiguous bare target."""
+
+    removed_path = (("chapter", "3"), ("section", "27a"))
+    before_ir = _body(
+        _chapter("3", _sec("27a", "first")),
+        _chapter("4", _sec("27a", "second")),
+    )
+    after_ir = _tops.remove_at(before_ir, removed_path)
+    op = AmendmentOp(
+        op_id="ambiguous_repeal_27a",
+        op_type=cast("Any", "REPEAL"),
+        target_section="27a",
+        target_unit_kind="section",
+        source_statute="2099/1",
+    )
+    rop = ResolvedOp.from_amendment_op(
+        op,
+        muutos_ir=None,
+        cross_ir=None,
+        target_unit_kind="section",
+        target_norm="27a",
+        target_chapter=None,
+        target_address=LegalAddress(path=(("section", "27a"),)),
+    )
+    sinks = ApplyResolvedOpSinks()
+
+    _collect_op_write_receipt(
+        ReplayState(ir=before_ir),
+        ReplayState(ir=after_ir),
+        rop=rop,
+        strict_profile=None,
+        source_statute="2099/1",
+        sinks=sinks,
+    )
+
+    receipt = sinks.write_receipts_out[0]
+    assert receipt.bound_target_path == (("section", "27a"),)
+    assert receipt.landed_primary_path == (("chapter", "3"),)
+    assert receipt.recovery_rule_ids == ()
+    assert receipt.divergence_kind is DivergenceKind.UNEXPLAINED_DIVERGENCE
+
+
+def test_whole_chapter_repeal_receipt_refines_root_diff_to_exact_container() -> None:
+    """Deleting one named chapter is an exact repeal, not a root replacement."""
+
+    chapter_path = (("chapter", "2a"),)
+    before_ir = _body(
+        _chapter("1", _sec("1", "keep")),
+        _chapter("2a", _sec("6b", "remove"), _sec("6c", "remove")),
+    )
+    after_ir = _tops.remove_at(before_ir, chapter_path)
+    op = AmendmentOp(
+        op_id="repeal_chapter_2a",
+        op_type=cast("Any", "REPEAL"),
+        target_section="2a",
+        target_unit_kind="chapter",
+        source_statute="2022/1386",
+    )
+    rop = ResolvedOp.from_amendment_op(
+        op,
+        muutos_ir=None,
+        cross_ir=None,
+        target_unit_kind="chapter",
+        target_norm="2a",
+        target_chapter=None,
+        target_address=LegalAddress(path=chapter_path),
+    )
+    sinks = ApplyResolvedOpSinks()
+
+    _collect_op_write_receipt(
+        ReplayState(ir=before_ir),
+        ReplayState(ir=after_ir),
+        rop=rop,
+        strict_profile=None,
+        source_statute="2022/1386",
+        sinks=sinks,
+    )
+
+    receipt = sinks.write_receipts_out[0]
+    assert receipt.bound_target_path == chapter_path
+    assert receipt.landed_primary_path == chapter_path
+    assert receipt.consumed_paths == (chapter_path,)
+    assert receipt.recovery_rule_ids == ()
+    assert receipt.divergence_kind is DivergenceKind.EXACT_MATCH
+    assert sinks.write_audits_out[0].audit_status == "clean"
+
+
+def _chapter_insert_rop(payload: IRNode) -> ResolvedOp:
+    op = AmendmentOp(
+        op_id="insert_chapter_8",
+        op_type=cast("Any", "INSERT"),
+        target_section="8",
+        target_unit_kind="chapter",
+        source_statute="1990/811",
+    )
+    return ResolvedOp.from_amendment_op(
+        op,
+        muutos_ir=payload,
+        cross_ir=None,
+        target_unit_kind="chapter",
+        target_norm="8",
+        target_chapter=None,
+        target_address=LegalAddress(path=(("chapter", "8"),)),
+    )
+
+
+def test_whole_chapter_insert_refines_wrapper_diff_to_exact_container() -> None:
+    """One absent→live chapter and no other wrapper delta is an exact insert."""
+
+    target = (("chapter", "8"),)
+    payload = _chapter("8", _sec("1", "new chapter"))
+    before_wrapper = IRNode(
+        kind=IRNodeKind.HCONTAINER,
+        attrs={"frame": "unchanged"},
+        children=(_chapter("9", _sec("1", "keep")),),
+    )
+    after_wrapper = _tops.insert_sorted(before_wrapper, (), payload)
+    sinks = ApplyResolvedOpSinks()
+
+    evidence = _collect_op_write_receipt(
+        ReplayState(ir=_body(before_wrapper)),
+        ReplayState(ir=_body(after_wrapper)),
+        rop=_chapter_insert_rop(payload),
+        strict_profile=None,
+        source_statute="1990/811",
+        sinks=sinks,
+    )
+
+    assert evidence is not None
+    assert evidence.exact_target_state is not None
+    assert evidence.exact_target_state.path == target
+    assert evidence.exact_target_state.before_node is None
+    assert evidence.exact_target_state.after_node == payload
+    assert evidence.receipt.bound_target_path == target
+    assert evidence.receipt.landed_primary_path == target
+    assert evidence.receipt.created_paths == (target,)
+    assert evidence.receipt.replaced_paths == ()
+    assert evidence.receipt.consumed_paths == ()
+    assert evidence.receipt.divergence_kind is DivergenceKind.EXACT_MATCH
+    assert evidence.audit.audit_status == "clean"
+
+
+@pytest.mark.parametrize("hostile", ["sibling_delta", "occupied", "duplicate"])
+def test_whole_chapter_insert_refinement_rejects_non_single_delta(
+    hostile: str,
+) -> None:
+    target = (("chapter", "8"),)
+    payload = _chapter("8", _sec("1", "new chapter"))
+    keep = _chapter("9", _sec("1", "keep"))
+    before_children = (
+        (payload, keep) if hostile == "occupied" else (keep,)
+    )
+    after_children = {
+        "sibling_delta": (
+            payload,
+            _chapter("9", _sec("1", "changed sibling")),
+        ),
+        "occupied": (
+            _chapter("8", _sec("1", "replacement")),
+            keep,
+        ),
+        "duplicate": (payload, payload, keep),
+    }[hostile]
+    before_wrapper = IRNode(
+        kind=IRNodeKind.HCONTAINER,
+        attrs={"frame": "unchanged"},
+        children=before_children,
+    )
+    after_wrapper = dc_replace(
+        before_wrapper,
+        children=after_children,
+    )
+    sinks = ApplyResolvedOpSinks()
+
+    evidence = _collect_op_write_receipt(
+        ReplayState(ir=_body(before_wrapper)),
+        ReplayState(ir=_body(after_wrapper)),
+        rop=_chapter_insert_rop(payload),
+        strict_profile=None,
+        source_statute="1990/811",
+        sinks=sinks,
+    )
+
+    assert evidence is not None
+    assert not (
+        evidence.receipt.bound_target_path == target
+        and evidence.receipt.landed_primary_path == target
+        and evidence.receipt.created_paths == (target,)
+        and evidence.receipt.replaced_paths == ()
+        and evidence.receipt.consumed_paths == ()
+    )
+
+
+def test_whole_chapter_insert_rejects_root_wrapper_address_collision() -> None:
+    """Equal-address body and wrapper nodes leave the compartment unresolved."""
+
+    target = (("chapter", "8"),)
+    root_copy = _chapter("8", _sec("1", "same structural value"))
+    payload = _chapter("8", _sec("1", "same structural value"))
+    keep = _chapter("9", _sec("1", "keep"))
+    before_wrapper = IRNode(
+        kind=IRNodeKind.HCONTAINER,
+        children=(keep,),
+    )
+    after_wrapper = dc_replace(
+        before_wrapper,
+        children=(payload, keep),
+    )
+    sinks = ApplyResolvedOpSinks()
+
+    evidence = _collect_op_write_receipt(
+        ReplayState(ir=_body(root_copy, before_wrapper)),
+        ReplayState(ir=_body(root_copy, after_wrapper)),
+        rop=_chapter_insert_rop(payload),
+        strict_profile=None,
+        source_statute="1990/811",
+        sinks=sinks,
+    )
+
+    assert evidence is not None
+    assert not (
+        evidence.receipt.bound_target_path == target
+        and evidence.receipt.landed_primary_path == target
+        and evidence.receipt.created_paths == (target,)
+    )
+
+
+def test_duplicate_chapter_identity_withholds_exact_replace_authority() -> None:
+    """The production receipt seam bottoms out before ambiguous siblings."""
+
+    target = (("chapter", "8"),)
+    first = _chapter("8", _sec("1", "first"))
+    prior_second = _chapter("8", _sec("1", "prior second"))
+    changed_second = _chapter("8", _sec("1", "changed second"))
+    before_wrapper = IRNode(
+        kind=IRNodeKind.HCONTAINER,
+        children=(first, prior_second),
+    )
+    after_wrapper = dc_replace(
+        before_wrapper,
+        children=(first, changed_second),
+    )
+    op = AmendmentOp(
+        op_id="replace_ambiguous_chapter_8",
+        op_type=cast("Any", "REPLACE"),
+        target_section="8",
+        target_unit_kind="chapter",
+        source_statute="2099/8",
+    )
+    rop = ResolvedOp.from_amendment_op(
+        op,
+        muutos_ir=changed_second,
+        cross_ir=None,
+        target_unit_kind="chapter",
+        target_norm="8",
+        target_chapter=None,
+        target_address=LegalAddress(path=target),
+    )
+    sinks = ApplyResolvedOpSinks()
+
+    evidence = _collect_op_write_receipt(
+        ReplayState(ir=_body(before_wrapper)),
+        ReplayState(ir=_body(after_wrapper)),
+        rop=rop,
+        strict_profile=None,
+        source_statute="2099/8",
+        sinks=sinks,
+    )
+
+    assert evidence is not None
+    assert evidence.receipt.landed_primary_path == ()
+    assert evidence.receipt.replaced_paths != (target,)
+    assert evidence.audit.observed_changed_paths == ((),)
+
+
+def test_full_tree_replace_proof_rejects_every_non_target_delta() -> None:
+    target = (("section", "9"), ("subsection", "1"))
+    before_target = IRNode(
+        kind=IRNodeKind.SUBSECTION,
+        label="1",
+        children=(_content("before"),),
+    )
+    after_target = dc_replace(
+        before_target,
+        children=(_content("after"),),
+    )
+    sibling = IRNode(
+        kind=IRNodeKind.SUBSECTION,
+        label="2",
+        children=(_content("same sibling"),),
+    )
+    before_section = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="9",
+        attrs={"ancestor": "same"},
+        children=(before_target, sibling),
+    )
+    after_section = dc_replace(
+        before_section,
+        children=(after_target, sibling),
+    )
+    outside = _chapter("10", _sec("1", "same outside"))
+    before_wrapper = IRNode(
+        kind=IRNodeKind.HCONTAINER,
+        children=(before_section, outside),
+    )
+    after_wrapper = dc_replace(
+        before_wrapper,
+        children=(after_section, outside),
+    )
+    before = _body(before_wrapper)
+    after = _body(after_wrapper)
+
+    assert _proves_exact_full_tree_replace_transition(
+        before,
+        after,
+        target_path=target,
+    )
+
+    changed_sibling = dc_replace(
+        sibling,
+        children=(_content("changed sibling"),),
+    )
+    changed_outside = _chapter("10", _sec("1", "changed outside"))
+    hostile_after_sections = (
+        dc_replace(
+            after_section,
+            children=(after_target, changed_sibling),
+        ),
+        dc_replace(after_section, attrs={"ancestor": "changed"}),
+    )
+    for hostile_section in hostile_after_sections:
+        hostile_wrapper = dc_replace(
+            after_wrapper,
+            children=(hostile_section, outside),
+        )
+        assert not _proves_exact_full_tree_replace_transition(
+            before,
+            _body(hostile_wrapper),
+            target_path=target,
+        )
+    assert not _proves_exact_full_tree_replace_transition(
+        before,
+        _body(
+            dc_replace(
+                after_wrapper,
+                children=(after_section, changed_outside),
+            )
+        ),
+        target_path=target,
+    )
+
+    duplicate_wrapper = dc_replace(
+        after_wrapper,
+        children=(after_section, after_section, outside),
+    )
+    assert not _proves_exact_full_tree_replace_transition(
+        before,
+        _body(duplicate_wrapper),
+        target_path=target,
+    )
+
+    assert not _proves_exact_full_tree_replace_transition(
+        _body(before_section, before_wrapper),
+        _body(before_section, after_wrapper),
+        target_path=target,
+    )
+
+
+def test_root_coarse_diff_refines_only_proved_exact_subsection_repeal() -> None:
+    """A root-level diff carrier may be narrowed only by the full-tree proof."""
+
+    target = (("section", "9"), ("subsection", "1"))
+    removed = IRNode(
+        kind=IRNodeKind.SUBSECTION,
+        label="1",
+        children=(_content("remove"),),
+    )
+    sibling = IRNode(
+        kind=IRNodeKind.SUBSECTION,
+        label="2",
+        children=(_content("keep"),),
+    )
+    before_section = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="9",
+        children=(removed, sibling),
+    )
+    after_section = dc_replace(before_section, children=(sibling,))
+    before = _body(before_section)
+    after = _body(after_section)
+    op = AmendmentOp(
+        op_id="repeal_section_9_subsection_1",
+        op_type=cast("Any", "REPEAL"),
+        target_section="9",
+        target_paragraph=1,
+        target_unit_kind="section",
+        source_statute="2099/9",
+    )
+    rop = ResolvedOp.from_amendment_op(
+        op,
+        muutos_ir=None,
+        cross_ir=None,
+        target_unit_kind="section",
+        target_norm="9",
+        target_chapter=None,
+        target_address=LegalAddress(path=target),
+    )
+    sinks = ApplyResolvedOpSinks()
+
+    evidence = _collect_op_write_receipt(
+        ReplayState(ir=before),
+        ReplayState(ir=after),
+        rop=rop,
+        strict_profile=None,
+        source_statute="2099/9",
+        sinks=sinks,
+        observed_paths=((),),
+    )
+
+    assert evidence is not None
+    assert evidence.receipt.bound_target_path == target
+    assert evidence.receipt.landed_primary_path == target
+    assert evidence.receipt.consumed_paths == (target,)
+    assert evidence.receipt.divergence_kind is DivergenceKind.EXACT_MATCH
+    assert evidence.exact_target_state is not None
+    assert evidence.exact_target_state.path == target
+    assert evidence.exact_target_state.before_node == removed
+    assert evidence.exact_target_state.after_node is None
+
+    hostile_after = _body(
+        dc_replace(
+            after_section,
+            children=(
+                dc_replace(
+                    sibling,
+                    children=(_content("changed sibling"),),
+                ),
+            ),
+        )
+    )
+    hostile_sinks = ApplyResolvedOpSinks()
+    hostile_evidence = _collect_op_write_receipt(
+        ReplayState(ir=before),
+        ReplayState(ir=hostile_after),
+        rop=rop,
+        strict_profile=None,
+        source_statute="2099/9",
+        sinks=hostile_sinks,
+        observed_paths=((),),
+    )
+
+    assert hostile_evidence is not None
+    assert hostile_evidence.receipt.landed_primary_path == ()
+    assert hostile_evidence.receipt.consumed_paths != (target,)
+    assert hostile_evidence.receipt.divergence_kind is DivergenceKind.PREFIX_OF_LANDED
 
 
 # ---------------------------------------------------------------------------

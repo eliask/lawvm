@@ -162,7 +162,15 @@ def _closed_op() -> dict:
             "adapter_version": "v0",
             "read_set_manifest_id": "fi.read_set.v0",
         },
-        "operation_identity": {"op_id": "op:fi:1"},
+        "operation_identity": {
+            "op_id": "op:fi:1",
+            "amendment_op_id": "op:fi:1",
+            "legal_operation_id": "",
+            "intrinsic_operation_id": "fi-op:v1:sha256:" + "1" * 64,
+            "intrinsic_identity_schema": "lawvm.fi.legal_operation_intrinsic_id.v1",
+            "intrinsic_identity_role": "source_local_evidence_not_replay_key",
+            "qualification_residual_code": "SOURCE_ARTIFACT_DIGEST_UNBOUND",
+        },
         "execution_action": {"action": "set_subtree"},
         "resolved_target": {
             "address": {
@@ -199,6 +207,9 @@ def _closed_op() -> dict:
             "enacted": "2020-01-01",
             "effective": "2020-02-01",
             "expires": None,
+            "operation_source_title": "",
+            "resolved_source_issue_date": "",
+            "resolved_source_title": "",
             "source_anchor": None,
             "descendant_scope_result": None,
         },

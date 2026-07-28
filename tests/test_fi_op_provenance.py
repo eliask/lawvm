@@ -155,6 +155,14 @@ def test_recognizer_id_values_match_existing_literals() -> None:
         RecognizerId.JOLLOIN_MOMENT_RENUMBER_SUPPLEMENT.value == "jolloin_moment_renumber_supplement"
     )
     assert (
+        RecognizerId.NAMED_TABLE_ROW_SINGLE_RECOVERY.value
+        == "named_table_row_single_recovery"
+    )
+    assert (
+        RecognizerId.NAMED_TABLE_ROW_MIXED_RECOVERY.value
+        == "named_table_row_mixed_recovery"
+    )
+    assert (
         RecognizerId.UNIQUE_ITEM_LABEL_SUBSECTION_FALLBACK.value
         == "unique_item_label_subsection_fallback"
     )
@@ -237,9 +245,11 @@ def test_recognizer_id_namespace_is_exhaustive_over_serialized_tag_bags() -> Non
         "repeal_reenact_normalized",
         "numbered_table_target",
         "item_and_moment_target_supplement",
-        "mixed_explicit_target_supplement",
-        "sparse_osalta_row_omission_repeal",
-        "fi.historical_top_level_kohta_as_subsection",
+            "mixed_explicit_target_supplement",
+            "sparse_osalta_row_omission_repeal",
+            "named_table_row_single_recovery",
+            "named_table_row_mixed_recovery",
+            "fi.historical_top_level_kohta_as_subsection",
         # target_guessing_provenance_tags serialized + write-site set.
         "unique_item_label_subsection_fallback",
         "normalize_item_like_target",

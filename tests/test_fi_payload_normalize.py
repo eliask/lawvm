@@ -3007,6 +3007,48 @@ def test_normalize_group_payload_rewrites_named_row_repeals_with_genitive_candid
     ]
 
 
+def test_named_row_repeal_missing_concrete_child_is_rejected_before_apply() -> None:
+    live_sec = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="1",
+        children=(
+            IRNode(kind=IRNodeKind.NUM, text="1 §"),
+            IRNode(
+                kind=IRNodeKind.SUBSECTION,
+                label="1",
+                children=(
+                    IRNode(
+                        kind=IRNodeKind.PARAGRAPH,
+                        label="1",
+                        children=(
+                            IRNode(
+                                kind=IRNodeKind.CONTENT,
+                                text="Iisalmen käräjäoikeus",
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+        ),
+    )
+    ctx = _mock_ctx("section", "1", live_node=live_sec)
+    op = AmendmentOp(
+        op_type=OpType.REPEAL,
+        target_kind=TargetKind.SECTION,
+        target_section="1",
+        source_statute="test/unresolved-row",
+        named_row_targets=("nonexistent",),
+    )
+
+    got = elaborate_payload_against_live(ctx, [op], None, set())
+
+    assert got.group_ops == ()
+    assert len(got.rejected_ops) == 1
+    assert got.rejected_ops[0].reason_code == "UNRESOLVED_NAMED_ROW_REPEAL"
+    assert got.rejected_ops[0].target_section == "1"
+    assert "nonexistent" in str(got.rejected_ops[0].as_detail())
+
+
 def _province_table_row(header: str, *cells: str) -> IRNode:
     return IRNode(
         kind=IRNodeKind.ROW,

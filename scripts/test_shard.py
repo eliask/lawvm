@@ -469,7 +469,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_fi_sec39_misparenting.py",
     ),
     "finland_replay_products_support": (
-        "test_fi_replay_fold_timeline_backfill.py",
+        "test_fi_replay_fold_timeline_audit.py",
         "test_fi_replay_pipeline.py",
         "test_fi_process_temporal_postprocessing.py",
         "test_fi_replay_revision.py",
@@ -491,6 +491,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_fi_uncovered_target_resolve.py",
         "test_fi_apply_intent_facade.py",
         "test_fi_apply_resolved_op.py",
+        "test_fi_renumber_destination_payload_recovery.py",
         "test_fi_promotion_occupancy.py",
         "test_fi_apply_authority_stage.py",
         "test_fi_apply_loop_state.py",

@@ -79,7 +79,7 @@ def test_timeline_invariants_env_sets_replay_meta_flag(monkeypatch) -> None:
         replay_fold_state = type("S", (), {"ir": IRNode(kind=IRNodeKind.BODY)})()
         timelines = None
         materialization_spec = None
-        fold_timeline_backfills = ()
+        fold_timeline_authority_residuals = ()
 
     monkeypatch.setattr(assembly_mod, "build_replay_products", lambda **_kw: _FakeProducts())
 

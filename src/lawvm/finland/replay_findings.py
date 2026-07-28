@@ -269,60 +269,29 @@ def _serialize_observed_write_audit(audit: ObservedWriteAudit) -> dict[str, obje
     return asdict(audit)
 
 
-def timeline_version_dedupe_finding(
+def fold_timeline_authority_residual_finding(
     *,
     source_statute: str,
     address: str,
     effective: str,
-    enacted: str,
-    variant_kind: str,
+    reason_code: str,
     witness_rule_id: str,
-    removed_count: int,
 ) -> Finding:
-    """Build the observation emitted when owned timeline dedupe collapses ledger rows."""
+    """Build the obligation emitted for a fold/timeline authority disagreement."""
     return Finding(
-        kind="REPLAY.TIMELINE_VERSION_DEDUPE",
-        role="observation",
+        kind="REPLAY.FOLD_TIMELINE_AUTHORITY_RESIDUAL",
+        role="obligation",
         stage="replay",
-        blocking=False,
+        blocking=True,
         source_statute=source_statute,
         detail={
             "message": (
-                "Same-source timeline bucket carried competing version rows; "
-                "an owned dedupe rule collapsed redundant ledger entries "
-                "before PIT materialization."
+                "Replay fold and source-authorized timelines disagree; the "
+                "fold was not used to mint or replace legal-state authority."
             ),
             "address": address,
             "effective": effective,
-            "enacted": enacted,
-            "variant_kind": variant_kind,
-            "witness_rule_id": witness_rule_id,
-            "removed_count": removed_count,
-        },
-    )
-
-
-def fold_timeline_backfill_finding(
-    *,
-    source_statute: str,
-    address: str,
-    effective: str,
-    witness_rule_id: str,
-) -> Finding:
-    """Build the observation emitted when fold-owned content is grafted into timelines."""
-    return Finding(
-        kind="REPLAY.FOLD_TIMELINE_BACKFILL",
-        role="observation",
-        stage="replay",
-        blocking=False,
-        source_statute=source_statute,
-        detail={
-            "message": (
-                "Replay fold carried a section without timeline authority; "
-                "a fold-owned snapshot was grafted before PIT materialization."
-            ),
-            "address": address,
-            "effective": effective,
+            "reason_code": reason_code,
             "witness_rule_id": witness_rule_id,
         },
     )

@@ -16,15 +16,20 @@ from lawvm.core.write_receipt import WriteReceipt
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.core.statute_validity import expires_on_from_valid_until
 from lawvm.finland.amendment_chapter_precreate import (
+    ChapterMembershipMigration,
     ChapterRef,
 )
 from lawvm.finland.apply_events import ApplyMutationEvent
+from lawvm.finland.apply_loop_state import PrimaryTimelineOwnership
 from lawvm.finland.apply_resolved_op import (
     ApplyResolvedOpRequest,
     ApplyResolvedOpSinks,
     apply_resolved_op_with_audit,
 )
 from lawvm.finland.apply_runtime_support import _emit_section_snapshot
+from lawvm.finland.replay_history_emission import (
+    emit_granular_subsection_timeline_ops,
+)
 from lawvm.finland.future_repeal import RepealTargetRef
 from lawvm.finland.uncovered_body_recovery import (
     UncoveredBodyRecoveryRequest,
@@ -35,8 +40,11 @@ from lawvm.finland.uncovered_recovery_findings import (
     _strict_rejected_uncovered_body_finding,
 )
 from lawvm.finland.uncovered_chapter_scaffold import (
+    UncoveredChapterMigratedSectionSnapshotDraft,
     UncoveredChapterScaffoldDraft,
+    build_uncovered_chapter_migrated_section_snapshot_lo,
     build_uncovered_chapter_scaffold_lo,
+    uncovered_chapter_migrated_section_snapshot_failure_reason,
 )
 from lawvm.finland.uncovered_kumotaan_recovery import (
     KumotaanRecoveryRequest,
@@ -55,6 +63,9 @@ from lawvm.finland.restructure_plan_replay import (
     build_chapter_part_move_timeline_ops as _build_chapter_part_move_timeline_ops,
     chapter_part_move_label_reuse_guard_finding as _chapter_part_move_label_reuse_guard_finding,
     execute_restructure_plan_with_evidence as _execute_restructure_plan_with_evidence,
+)
+from lawvm.finland.source_pathology import (
+    build_timeline_export_authority_unresolved_pathology,
 )
 from lawvm.finland.standalone_targets import StandaloneSectionTarget
 from lawvm.finland.source_model import AmendmentSourceModel
@@ -84,11 +95,14 @@ class ApplySupplementalRecoveryRequest:
     base_ir: IRNode
     pre_real_chapter_refs: tuple[ChapterRef, ...]
     pre_pseudo_chapter_refs: tuple[ChapterRef, ...]
+    pre_chapter_membership_migrations: tuple[ChapterMembershipMigration, ...]
     ch_to_part_before: Dict[str, str]
     parts_before: Set[str]
     executed_restructure_plan_ids: Set[str]
     standalone_section_targets: frozenset[StandaloneSectionTarget]
     migration_ledger: Optional[MigrationLedger]
+    primary_timeline_ownership: tuple[PrimaryTimelineOwnership, ...] = ()
+    replay_history_ops: tuple[LegalOperation, ...] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -137,6 +151,10 @@ def _operation_source_for_uncovered_recovery(
             if request.amendment_expiry_date
             else ""
         ),
+        # The uncovered-body recovery is still lowering the same operative
+        # formula. Carry that exact witness so the canonical scope parser can
+        # distinguish a descendant-scoped body wrapper from a whole-section op.
+        raw_text=request.johto,
     )
 
 
@@ -148,7 +166,9 @@ def _emit_chapter_scaffold_ops(
     source: OperationSource,
     amendment_id: str,
     lo_ops_out: List[LegalOperation],
+    source_pathologies_out: Optional[List[SourcePathology]],
     log_label: str,
+    chapter_membership_migrations: tuple[ChapterMembershipMigration, ...] = (),
 ) -> None:
     for chapter_ref in chapter_refs:
         part_label = chapter_ref.part_label
@@ -183,6 +203,60 @@ def _emit_chapter_scaffold_ops(
                 )
             )
         )
+        for migration in chapter_membership_migrations:
+            destination = migration.to_legal_path
+            if (
+                len(destination) != len(ch_tl_path) + 1
+                or destination[: len(ch_tl_path)] != ch_tl_path
+                or destination[-1][0] != "section"
+            ):
+                continue
+            migrated_section = _tops.resolve(state.ir, migration.to_path)
+            op_id = (
+                "uncov_chapter_migrated_section_snapshot_"
+                f"{chapter_label}_{destination[-1][1]}"
+            )
+            if migrated_section is None:
+                if source_pathologies_out is not None:
+                    source_pathologies_out.append(
+                        build_timeline_export_authority_unresolved_pathology(
+                            source_statute=source.statute_id or amendment_id,
+                            target_path=destination,
+                            op_id=op_id,
+                            reason_code=(
+                                "chapter_membership_migration_destination_absent"
+                            ),
+                            source_clause=source.raw_text,
+                        )
+                    )
+                continue
+            draft = UncoveredChapterMigratedSectionSnapshotDraft(
+                migration=migration,
+                payload=migrated_section,
+                source=source,
+                amendment_id=amendment_id,
+            )
+            failure_reason = (
+                uncovered_chapter_migrated_section_snapshot_failure_reason(draft)
+            )
+            if failure_reason is not None:
+                if source_pathologies_out is not None:
+                    source_pathologies_out.append(
+                        build_timeline_export_authority_unresolved_pathology(
+                            source_statute=source.statute_id or amendment_id,
+                            target_path=destination,
+                            op_id=op_id,
+                            reason_code=(
+                                "chapter_membership_migration_snapshot_"
+                                f"{failure_reason}"
+                            ),
+                            source_clause=source.raw_text,
+                        )
+                    )
+                continue
+            lo_ops_out.append(
+                build_uncovered_chapter_migrated_section_snapshot_lo(draft)
+            )
         logger.debug(
             "  [%s] %s %s/%s (path=%s)",
             amendment_id,
@@ -239,7 +313,11 @@ def run_apply_supplemental_recovery(
                     source=uncov_src,
                     amendment_id=request.amendment_id,
                     lo_ops_out=lo_ops_out,
+                    source_pathologies_out=sinks.source_pathologies_out,
                     log_label="uncovered chapter LO INSERT",
+                    chapter_membership_migrations=(
+                        request.pre_chapter_membership_migrations
+                    ),
                 )
             if (
                 lo_ops_out is not None
@@ -253,6 +331,7 @@ def run_apply_supplemental_recovery(
                     source=uncov_src,
                     amendment_id=request.amendment_id,
                     lo_ops_out=lo_ops_out,
+                    source_pathologies_out=sinks.source_pathologies_out,
                     log_label="pseudo-chapter LO INSERT",
                 )
 
@@ -329,6 +408,7 @@ def run_apply_supplemental_recovery(
                     strict_profile=request.strict_profile,
                     error_prefix="uncovered rop",
                     force_apply_pass=True,
+                    replay_history_ops=request.replay_history_ops,
                 ),
                 ApplyResolvedOpSinks(
                     write_receipts_out=(
@@ -356,22 +436,38 @@ def run_apply_supplemental_recovery(
                 continue
             if lo_ops_out is not None:
                 snapshot_group = rop.resolved_group_key_view
-                _emit_section_snapshot(
+                if not emit_granular_subsection_timeline_ops(
                     state,
-                    snapshot_group.unit_kind,
-                    snapshot_group.target_norm,
-                    snapshot_group.target_chapter,
-                    snapshot_group.target_part,
                     [rop],
                     lo_ops_out,
                     request.amendment_id,
                     request.source_title,
                     request.amendment_issue_date,
                     request.amendment_effective_date,
-                    base_ir=request.base_ir,
-                    migration_ledger=request.migration_ledger,
-                    standalone_section_targets=request.standalone_section_targets,
-                )
+                    source_pathologies_out=sinks.source_pathologies_out,
+                ):
+                    _emit_section_snapshot(
+                        state,
+                        snapshot_group.unit_kind,
+                        snapshot_group.target_norm,
+                        snapshot_group.target_chapter,
+                        snapshot_group.target_part,
+                        [rop],
+                        lo_ops_out,
+                        request.amendment_id,
+                        request.source_title,
+                        request.amendment_issue_date,
+                        request.amendment_effective_date,
+                        base_ir=request.base_ir,
+                        migration_ledger=request.migration_ledger,
+                        standalone_section_targets=request.standalone_section_targets,
+                        source_pathologies_out=sinks.source_pathologies_out,
+                        replay_history_ops=(
+                            list(request.replay_history_ops)
+                            if request.replay_history_ops is not None
+                            else None
+                        ),
+                    )
             if rop.is_replace_action:
                 replaced_labels.append(rop.target_norm)
             else:
@@ -401,6 +497,11 @@ def run_apply_supplemental_recovery(
                 johto=request.johto,
                 amendment_id=request.amendment_id,
                 op_source=uncov_src,
+                primary_timeline_ownership=(
+                    request.primary_timeline_ownership
+                ),
+                strict_profile=request.strict_profile,
+                replay_history_ops=request.replay_history_ops,
             ),
             KumotaanRecoverySinks(
                 lo_ops_out=lo_ops_out,

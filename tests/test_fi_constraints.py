@@ -1125,32 +1125,15 @@ def _make_governance(failed_ops, findings_out, process_findings=None):
 
 def test_failed_governance_rejects_public_lo_projection_input() -> None:
     """Mixed public rows cannot enter the production governance boundary."""
-    from lawvm.finland.migration_ledger import MigrationLedger
+    from dataclasses import fields
+
     from lawvm.finland.process_failed_op_governance import (
         ProcessFailedOpGovernance,
     )
 
-    candidate = _subsection_snapshot_lo(
-        statute_id="2020/1",
-        section="76",
-        subsection="1",
-        payload=_section_with_item("76", "1", "4a"),
-    )
-
-    with pytest.raises(
-        TypeError,
-        match="unexpected keyword argument 'lo_ops'",
-    ):
-        ProcessFailedOpGovernance(
-            amendment_id="2020/1",
-            failed_ops=[],
-            process_findings=[],
-            source_pathologies=[],
-            migration_ledger=MigrationLedger(),
-            migration_ledger_initial_len=0,
-            record_finding=lambda **_kwargs: None,
-            lo_ops=(candidate,),  # type: ignore[call-arg]
-        )
+    assert "lo_ops" not in {
+        field.name for field in fields(ProcessFailedOpGovernance)
+    }
 
 
 def test_failed_governance_retains_failure_and_occupancy_without_admission() -> None:

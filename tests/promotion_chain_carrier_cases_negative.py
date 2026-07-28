@@ -16,23 +16,23 @@ from lawvm.core.promotion_chain import (
     PermitConsumptionSemantics,
     PayloadMaterialityKind,
     PromotionResidual,
+    CandidateRecord,
+    CandidateSet,
+    SourceWitnessSet,
     mint_execution_permit,
+    validate_first_link_bindings,
 )
-from lawvm.core.filter_result import FilterResult, PendingItem, RejectedItem
-from lawvm.core.quirks_disposition import QuirksDisposition
-from lawvm.substrate.source import Availability, LogicalKind, SourceRole
 from lawvm.core.promotion_chain_carriers import (
     AdjudicationDecision,
     AuthorizationAssessment,
     CandidateClaim,
-    CandidateRecord,
-    CandidateSet,
     DryRunTransitionProof,
     EffectiveTimeScope,
     PromotionDossier,
-    SourceWitnessSet,
-    validate_first_link_bindings,
 )
+from lawvm.core.filter_result import FilterResult, PendingItem, RejectedItem
+from lawvm.core.quirks_disposition import QuirksDisposition
+from lawvm.substrate.source import Availability, LogicalKind, SourceRole
 from tests.promotion_chain_carrier_cases_core import (
     _FIRST_LINK_FINGERPRINT,
     _hash,

@@ -170,7 +170,15 @@ _REQUIRED_CLOSED_OP_GROUPS: dict[str, tuple[str, ...]] = {
     # Pins the adapter grammar that produced the frontend-local subrecords, tying
     # the subject to a versioned read-set (the adapter validates their full fields).
     "projection_schema": ("adapter_id", "adapter_version", "read_set_manifest_id"),
-    "operation_identity": ("op_id",),
+    "operation_identity": (
+        "op_id",
+        "amendment_op_id",
+        "legal_operation_id",
+        "intrinsic_operation_id",
+        "intrinsic_identity_schema",
+        "intrinsic_identity_role",
+        "qualification_residual_code",
+    ),
     "execution_action": ("action",),
     "resolved_target": ("address", "target_unit_kind", "effective_special_mode"),
     "resolved_relocation": ("destination_address", "move_destination"),
@@ -198,6 +206,9 @@ _REQUIRED_CLOSED_OP_GROUPS: dict[str, tuple[str, ...]] = {
         "enacted",
         "effective",
         "expires",
+        "operation_source_title",
+        "resolved_source_issue_date",
+        "resolved_source_title",
         "source_anchor",
         "descendant_scope_result",
     ),
@@ -436,8 +447,8 @@ def applicability_extent_commitment(applicability: JsonValue) -> str:
 
 
 def _as_mapping(value: JsonValue, where: str) -> dict[str, JsonValue]:
-    if not isinstance(value, dict):
-        raise _reject(_UNREPRESENTABLE, f"{where} must be a mapping")
+    if type(value) is not dict:
+        raise _reject(_UNREPRESENTABLE, f"{where} must be an exact plain mapping")
     return cast("dict[str, JsonValue]", value)
 
 
@@ -452,8 +463,8 @@ def _require_exact_keys(mapping: dict[str, JsonValue], keys: frozenset[str], whe
 
 
 def _require_str(value: JsonValue, where: str) -> str:
-    if not isinstance(value, str):
-        raise _reject(_UNREPRESENTABLE, f"{where} must be a string")
+    if type(value) is not str:
+        raise _reject(_UNREPRESENTABLE, f"{where} must be an exact string")
     return value
 
 
@@ -465,14 +476,44 @@ def _require_nonempty_str(value: JsonValue, where: str) -> str:
 
 
 def _require_opt_str(value: JsonValue, where: str) -> None:
-    if value is not None and not isinstance(value, str):
-        raise _reject(_UNREPRESENTABLE, f"{where} must be a string or null")
+    if value is not None and type(value) is not str:
+        raise _reject(_UNREPRESENTABLE, f"{where} must be an exact string or null")
 
 
 def _require_int(value: JsonValue, where: str) -> int:
-    if not isinstance(value, int) or isinstance(value, bool):
-        raise _reject(_UNREPRESENTABLE, f"{where} must be an integer")
+    if type(value) is not int:
+        raise _reject(_UNREPRESENTABLE, f"{where} must be an exact integer")
     return value
+
+
+def _validate_exact_json_tree(value: JsonValue, where: str = "closed_executable_operation") -> None:
+    """Reject foreign container/scalar subclasses before validating or hashing.
+
+    Validation and canonical serialization must observe the same immutable-shape
+    semantics.  A ``dict``/``list`` subclass can expose one view through iteration
+    and another through ``items()`` or the JSON encoder, creating a validation-to-
+    commitment substitution window.  The closed projection grammar is deliberately
+    plain JSON, so exact builtins are the complete admitted population.
+    """
+
+    value_type = type(value)
+    if value is None or value_type in (str, int, bool):
+        return
+    if value_type is list:
+        for index, inner in enumerate(cast("list[JsonValue]", value)):
+            _validate_exact_json_tree(inner, f"{where}[{index}]")
+        return
+    if value_type is dict:
+        mapping = cast("dict[object, JsonValue]", value)
+        for key, inner in mapping.items():
+            if type(key) is not str:
+                raise _reject(_UNREPRESENTABLE, f"{where} carries a non-exact-string key")
+            _validate_exact_json_tree(inner, f"{where}.{key}")
+        return
+    raise _reject(
+        _UNREPRESENTABLE,
+        f"{where} carries non-plain JSON value {value_type.__name__}",
+    )
 
 
 def _validate_source_anchor(value: JsonValue) -> None:
@@ -505,36 +546,34 @@ def _validate_address(value: JsonValue, where: str, *, nullable: bool) -> None:
     mapping = _as_mapping(value, where)
     _require_exact_keys(mapping, _ADDRESS_KEYS, where)
     path = mapping["path"]
-    if not isinstance(path, list) or not path:
-        raise _reject(_UNREPRESENTABLE, f"{where}.path must be a non-empty list")
+    if type(path) is not list or not path:
+        raise _reject(_UNREPRESENTABLE, f"{where}.path must be an exact non-empty list")
     for index, element in enumerate(path):
         if (
-            not isinstance(element, list)
+            type(element) is not list
             or len(element) != 2
-            or not isinstance(element[0], str)
-            or not isinstance(element[1], str)
+            or type(element[0]) is not str
+            or type(element[1]) is not str
             or not element[0]
         ):
             raise _reject(_UNREPRESENTABLE, f"{where}.path[{index}] must be a [kind, label] pair")
     # ``special`` is a ``FacetKind.value`` or null (never an arbitrary string).
     special = mapping["special"]
-    if special is not None and (not isinstance(special, str) or special not in _FACET_VALUES):
+    if special is not None and (type(special) is not str or special not in _FACET_VALUES):
         raise _reject(_UNREPRESENTABLE, f"{where}.special must be null or a FacetKind value")
     # Exact ``LegalAddress`` ordinal semantics (ir.py): sparse (index, ordinal) pairs
     # with index in range, 1-based ordinal value, unique indices.
     ordinals = mapping["ordinals"]
-    if not isinstance(ordinals, list):
-        raise _reject(_UNREPRESENTABLE, f"{where}.ordinals must be a list")
+    if type(ordinals) is not list:
+        raise _reject(_UNREPRESENTABLE, f"{where}.ordinals must be an exact list")
     depth = len(path)
     seen_indices: set[int] = set()
     for index, pair in enumerate(ordinals):
         if (
-            not isinstance(pair, list)
+            type(pair) is not list
             or len(pair) != 2
-            or not isinstance(pair[0], int)
-            or isinstance(pair[0], bool)
-            or not isinstance(pair[1], int)
-            or isinstance(pair[1], bool)
+            or type(pair[0]) is not int
+            or type(pair[1]) is not int
         ):
             raise _reject(_UNREPRESENTABLE, f"{where}.ordinals[{index}] must be an [int, int] pair")
         path_index, ordinal_value = pair[0], pair[1]
@@ -550,7 +589,7 @@ def _validate_address(value: JsonValue, where: str, *, nullable: bool) -> None:
         seen_indices.add(path_index)
     # ``root`` is null (body) or a non-empty compartment name (never "").
     root = mapping["root"]
-    if root is not None and (not isinstance(root, str) or not root):
+    if root is not None and (type(root) is not str or not root):
         raise _reject(_UNREPRESENTABLE, f"{where}.root must be null or a non-empty compartment name")
 
 
@@ -565,15 +604,15 @@ def _validate_ir(value: JsonValue, where: str) -> None:
     _require_str(mapping["text"], f"{where}.text")
     _as_mapping(mapping["attrs"], f"{where}.attrs")
     children = mapping["children"]
-    if not isinstance(children, list):
-        raise _reject(_UNREPRESENTABLE, f"{where}.children must be a list")
+    if type(children) is not list:
+        raise _reject(_UNREPRESENTABLE, f"{where}.children must be an exact list")
     for index, child in enumerate(cast("list[JsonValue]", children)):
         _validate_ir(child, f"{where}.children[{index}]")
 
 
 def _validate_applicability(value: JsonValue) -> None:
-    if not isinstance(value, list):
-        raise _reject(_UNREPRESENTABLE, "applicability must be a list")
+    if type(value) is not list:
+        raise _reject(_UNREPRESENTABLE, "applicability must be an exact list")
     for index, predicate in enumerate(cast("list[JsonValue]", value)):
         where = f"applicability[{index}]"
         mapping = _as_mapping(predicate, where)
@@ -584,8 +623,8 @@ def _validate_applicability(value: JsonValue) -> None:
         includes = mapping["includes"]
         # `ScopePredicate.__post_init__` drops empty members and stores a set, so the
         # typed projection is a sorted list of non-empty unique strings.
-        if not isinstance(includes, list) or any(
-            not isinstance(item, str) or not item for item in includes
+        if type(includes) is not list or any(
+            type(item) is not str or not item for item in includes
         ):
             raise _reject(_UNREPRESENTABLE, f"{where}.includes must be a list of non-empty strings")
         if list(includes) != sorted(set(includes)):
@@ -595,8 +634,15 @@ def _validate_applicability(value: JsonValue) -> None:
 
 
 def _validate_closed_operation(projection: JsonValue) -> dict[str, JsonValue]:
-    """Validate the full v1 grammar of the closed executable projection (§1.1)."""
+    """Validate the full v2 grammar of the closed executable projection (§1.1)."""
 
+    try:
+        _validate_exact_json_tree(projection)
+    except RecursionError as exc:
+        raise _reject(
+            _UNREPRESENTABLE,
+            "closed_executable_operation contains a cyclic or excessively deep JSON tree",
+        ) from exc
     mapping = _as_mapping(projection, "closed_executable_operation")
     expected_top = set(_REQUIRED_CLOSED_OP_GROUPS) | set(_REQUIRED_CLOSED_OP_SCALARS)
     actual_top = set(mapping)
@@ -623,6 +669,22 @@ def _validate_closed_operation(projection: JsonValue) -> dict[str, JsonValue]:
     # Generic-typed lanes owned fully here (non-empty where the runner reads a value).
     _require_nonempty_str(
         _as_mapping(mapping["operation_identity"], "operation_identity")["op_id"], "op_id"
+    )
+    identity = _as_mapping(mapping["operation_identity"], "operation_identity")
+    _require_nonempty_str(identity["amendment_op_id"], "amendment_op_id")
+    _require_str(identity["legal_operation_id"], "legal_operation_id")
+    _require_nonempty_str(
+        identity["intrinsic_operation_id"], "intrinsic_operation_id"
+    )
+    _require_nonempty_str(
+        identity["intrinsic_identity_schema"], "intrinsic_identity_schema"
+    )
+    _require_nonempty_str(
+        identity["intrinsic_identity_role"], "intrinsic_identity_role"
+    )
+    _require_nonempty_str(
+        identity["qualification_residual_code"],
+        "qualification_residual_code",
     )
     _require_nonempty_str(
         _as_mapping(mapping["execution_action"], "execution_action")["action"], "action"
@@ -672,8 +734,11 @@ def _validate_closed_operation(projection: JsonValue) -> dict[str, JsonValue]:
     for ir_key in ("primary_ir", "cross_ir", "assigned_subsection_ir", "selected_slot_ir"):
         _validate_ir(bundle[ir_key], f"elaboration_bundle.{ir_key}")
     sparse = bundle["sparse_slot_bindings"]
-    if not isinstance(sparse, list):
-        raise _reject(_UNREPRESENTABLE, "elaboration_bundle.sparse_slot_bindings must be a list")
+    if type(sparse) is not list:
+        raise _reject(
+            _UNREPRESENTABLE,
+            "elaboration_bundle.sparse_slot_bindings must be an exact list",
+        )
     for index, binding in enumerate(cast("list[JsonValue]", sparse)):
         _as_mapping(binding, f"elaboration_bundle.sparse_slot_bindings[{index}]")
     if bundle["payload_completeness"] is not None:
@@ -687,6 +752,18 @@ def _validate_closed_operation(projection: JsonValue) -> dict[str, JsonValue]:
     _require_str(slice_["enacted"], "source_execution_slice.enacted")
     _require_str(slice_["effective"], "source_execution_slice.effective")
     _require_opt_str(slice_["expires"], "source_execution_slice.expires")
+    _require_str(
+        slice_["operation_source_title"],
+        "source_execution_slice.operation_source_title",
+    )
+    _require_str(
+        slice_["resolved_source_issue_date"],
+        "source_execution_slice.resolved_source_issue_date",
+    )
+    _require_str(
+        slice_["resolved_source_title"],
+        "source_execution_slice.resolved_source_title",
+    )
     _validate_source_anchor(slice_["source_anchor"])
     if slice_["descendant_scope_result"] is not None:
         _as_mapping(slice_["descendant_scope_result"], "source_execution_slice.descendant_scope_result")
@@ -696,8 +773,7 @@ def _validate_closed_operation(projection: JsonValue) -> dict[str, JsonValue]:
     if mapping["scope_confidence"] is not None:
         _as_mapping(mapping["scope_confidence"], "scope_confidence")
     provenance = _as_mapping(mapping["execution_provenance"], "execution_provenance")
-    if not isinstance(provenance.get("variant"), str):
-        raise _reject(_UNREPRESENTABLE, "execution_provenance.variant must be a string")
+    _require_str(provenance.get("variant"), "execution_provenance.variant")
     _validate_applicability(mapping["applicability"])
 
     # Every value must be canonical JSON (no float / set / bytes / arbitrary object).

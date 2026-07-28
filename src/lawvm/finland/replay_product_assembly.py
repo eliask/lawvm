@@ -11,6 +11,7 @@ from lawvm.core.effect_lifecycle import (
     append_unique_effect_relations,
 )
 from lawvm.core.phase_result import Finding
+from lawvm.core.timeline_results import timeline_issues_to_findings
 from lawvm.core.xml_parse import parse_corpus_xml
 from lawvm.finland.metadata import _chapter_expiry_from_base
 from lawvm.finland.effect_lifecycle_projection import (
@@ -168,6 +169,9 @@ def assemble_replay_products(request: ReplayProductAssemblyRequest) -> ReplayPro
         effect_lifecycle_events=tuple(request.signals.effect_lifecycle_events),
         expires_as_of=horizon.expires_as_of,
         oracle_reflected_section_versions=oracle_reflected_section_versions,
+    )
+    request.signals.findings.extend(
+        timeline_issues_to_findings(products.materialization_issues)
     )
     products = _normalize_product_trees(products)
     products = _apply_law_level_patches_if_needed(products, request)

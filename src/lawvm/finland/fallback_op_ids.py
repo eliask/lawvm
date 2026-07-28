@@ -1,12 +1,107 @@
-"""Deterministic IDs for admitted Finland fallback ops and tool-side wrappers."""
+"""Finland-local operation identity.
+
+This module owns both deterministic IDs for admitted fallback operations and
+the already-public ``lawvm.fi.legal_operation_intrinsic_id.v1`` evidence
+algorithm.  Intrinsic v1 is not replay authority or a corpus-wide canonical
+join key: it has no explicit source-artifact digest.
+"""
 
 from __future__ import annotations
 
 import hashlib
+import json
 from dataclasses import replace as dc_replace
 from typing import List
 
+from lawvm.core.ir import LegalAddress, LegalOperation
+from lawvm.core.semantic_types import StructuralAction
 from lawvm.finland.ops import AmendmentOp
+
+FI_INTRINSIC_OPERATION_ID_SCHEMA_V1 = (
+    "lawvm.fi.legal_operation_intrinsic_id.v1"
+)
+
+
+def _address_identity(address: LegalAddress | None) -> object:
+    if address is None:
+        return None
+    return {
+        "path": address.path,
+        "special": str(address.special) if address.special is not None else "",
+        "ordinals": address.ordinals,
+        "root": address.root,
+    }
+
+
+def intrinsic_operation_id_v1(
+    lo: LegalOperation | None,
+    *,
+    source_statute: str,
+) -> str:
+    """Return FI's v1 source-local semantic op identity, or empty if unprovable."""
+    if lo is None or lo.parse_witness is None:
+        return ""
+    witness = lo.parse_witness
+    if witness.source_span is None:
+        return ""
+    resolution = witness.resolution
+    text_patch = lo.text_patch
+    identity_payload = {
+        "schema": FI_INTRINSIC_OPERATION_ID_SCHEMA_V1,
+        "source_statute": source_statute,
+        "parse_witness": {
+            "rule_id": witness.rule_id,
+            "source_span": witness.source_span,
+            "resolution": None
+            if resolution is None
+            else {
+                "resolver_rule_id": resolution.resolver_rule_id,
+                "antecedent_span": resolution.antecedent_span,
+                "context": (
+                    dict(resolution.context)
+                    if resolution.context is not None
+                    else None
+                ),
+            },
+        },
+        "action": lo.action.value,
+        "target": _address_identity(lo.target),
+        "anchor": _address_identity(lo.anchor),
+        "destination": _address_identity(lo.destination),
+        "move_destination": _address_identity(lo.move_destination),
+        "payload": (
+            lo.payload.to_jsonable_dict() if lo.payload is not None else None
+        ),
+        "text_patch": None
+        if text_patch is None
+        else {
+            "kind": text_patch.kind.value,
+            "match_text": text_patch.selector.match_text,
+            "occurrence": text_patch.selector.occurrence,
+            "end_occurrence": text_patch.selector.end_occurrence,
+            "end_match_text": text_patch.selector.end_match_text,
+            "occurrence_mode": text_patch.selector.occurrence_mode,
+            "replacement": text_patch.replacement,
+        },
+        "applicability": tuple(
+            {
+                "dimension": predicate.dimension,
+                "includes": tuple(sorted(predicate.includes)),
+            }
+            for predicate in lo.applicability
+        ),
+        "group_id": lo.group_id or "",
+        "raw_text": lo.raw_text,
+    }
+    digest = hashlib.sha256(
+        json.dumps(
+            identity_payload,
+            ensure_ascii=False,
+            sort_keys=True,
+            separators=(",", ":"),
+        ).encode("utf-8")
+    ).hexdigest()
+    return f"fi-op:v1:sha256:{digest}"
 
 
 def mint_fallback_op_id(scope_id: str, op: AmendmentOp, *, prefix: str = "fi") -> str:
@@ -24,6 +119,32 @@ def mint_fallback_op_id(scope_id: str, op: AmendmentOp, *, prefix: str = "fi") -
     )
     digest = hashlib.sha1(signature.encode("utf-8")).hexdigest()[:12]
     return f"{prefix}:{scope_id}:{digest}"
+
+
+def mint_addressed_recovery_op_id(
+    *,
+    scope_id: str,
+    action: StructuralAction,
+    target: LegalAddress,
+    construction: str,
+) -> str:
+    """Mint a stable recovery identity from its full typed legal address."""
+
+    identity_payload = {
+        "scope_id": scope_id,
+        "action": action.value,
+        "target": _address_identity(target),
+        "construction": construction,
+    }
+    digest = hashlib.sha256(
+        json.dumps(
+            identity_payload,
+            ensure_ascii=False,
+            sort_keys=True,
+            separators=(",", ":"),
+        ).encode("utf-8")
+    ).hexdigest()[:20]
+    return f"fi-recovery:{scope_id}:{digest}"
 
 
 def stamp_fallback_op_ids(ops: List[AmendmentOp], scope_id: str, *, prefix: str = "fi") -> List[AmendmentOp]:

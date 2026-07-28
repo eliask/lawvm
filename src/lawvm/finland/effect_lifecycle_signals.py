@@ -7,6 +7,7 @@ from typing import Iterable, Literal
 
 from lawvm.core.execution_authorization import ExecutionAuthorization
 from lawvm.core.ir import LegalAddress
+from lawvm.core.promotion_chain_carriers.hashing import JsonValue
 from lawvm.finland.effective_date_authority import (
     FI_CROSS_ACT_COMMENCEMENT_CHANGE_RULE_ID,
     CrossActCommencementChange,
@@ -147,8 +148,8 @@ class EffectLifecycleOverrideScope:
             return self.addresses[0]
         return None
 
-    def to_meta(self) -> dict[str, object]:
-        row: dict[str, object] = {
+    def to_meta(self) -> dict[str, JsonValue]:
+        row: dict[str, JsonValue] = {
             "scope_kind": self.kind,
             "scope_key": self.key,
         }
@@ -200,7 +201,7 @@ class CrossActCommencementCandidate:
     def rule_id(self) -> str:
         return self.change.rule_id
 
-    def to_meta_row(self) -> dict[str, object]:
+    def to_meta_row(self) -> dict[str, JsonValue]:
         change = self.change
         anchor = change.source_anchor
         operative_anchor = change.operative_source_anchor
@@ -511,7 +512,7 @@ class CrossActCommencementProofFacts:
                 "cross-act proof exact-target rows must belong to target effects"
             )
 
-    def to_meta_row(self) -> dict[str, object]:
+    def to_meta_row(self) -> dict[str, JsonValue]:
         return {
             "canonical_operation_count": self.canonical_operation_count,
             "canonical_stage_count": self.canonical_stage_count,
@@ -743,7 +744,7 @@ class CrossActCommencementDisposition:
     def accepted(self) -> bool:
         return self.reason_code == "accepted"
 
-    def to_meta_row(self) -> dict[str, object]:
+    def to_meta_row(self) -> dict[str, JsonValue]:
         return {
             "disposition_reason": self.reason_code,
             "candidate": self.candidate.to_meta_row(),
@@ -916,7 +917,7 @@ class EffectLifecycleOverride:
             cross_act_disposition=disposition,
         )
 
-    def to_meta_row(self) -> dict[str, object]:
+    def to_meta_row(self) -> dict[str, JsonValue]:
         row = {
             "source_statute": self.source_statute,
             "target_statute": self.target_statute,
@@ -1069,8 +1070,8 @@ class EffectRelationSignal:
             target_resolution=target_resolution,
         )
 
-    def to_meta_row(self) -> dict[str, object]:
-        row: dict[str, object] = {
+    def to_meta_row(self) -> dict[str, JsonValue]:
+        row: dict[str, JsonValue] = {
             "signal_kind": self.signal_kind,
             "relation_kind": self.relation_kind,
             "source_statute": self.source_statute,

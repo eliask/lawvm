@@ -2,56 +2,77 @@ from __future__ import annotations
 
 import datetime as dt
 
-from lawvm.core.ir import LegalAddress, LegalOperation, OperationSource
-from lawvm.core.semantic_types import StructuralAction
+from lawvm.core.ir import IRNode, LegalAddress
+from lawvm.core.semantic_types import IRNodeKind
 from lawvm.finland.process_temporal_postprocessing import (
-    _kumotaan_labels_by_effective_date,
-    _rewrite_delayed_kumotaan_injected_ops,
+    KumotaanScopeConfidence,
+    KumotaanTargetStatus,
+    _build_kumotaan_target_candidate_account,
+    _chapter_section_map_for_addresses,
 )
+from lawvm.finland.statute import ReplayState
 
 
-def _repeal_op(section: str, effective: str) -> LegalOperation:
-    return LegalOperation(
-        op_id=f"repeal-{section}",
-        sequence=1,
-        action=StructuralAction.REPEAL,
-        target=LegalAddress(path=(("section", section),)),
-        source=OperationSource(statute_id="2025/212", effective=effective),
-        group_id="finland-johto:2025/212",
+def _chapter_section(chapter: str, section: str) -> IRNode:
+    return IRNode(
+        kind=IRNodeKind.CHAPTER,
+        label=chapter,
+        children=(
+            IRNode(
+                kind=IRNodeKind.SECTION,
+                label=section,
+            ),
+        ),
     )
 
 
-def test_kumotaan_lifecycle_groups_follow_rewritten_repeal_effective_dates() -> None:
-    groups = _kumotaan_labels_by_effective_date(
-        [
-            _repeal_op("5a", "2026-01-01"),
-            _repeal_op("9", "2025-07-01"),
-        ],
+def test_kumotaan_target_account_uses_declared_amendment_date() -> None:
+    state = ReplayState(
+        ir=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                _chapter_section("1", "5a"),
+                _chapter_section("2", "9"),
+            ),
+        )
+    )
+
+    account = _build_kumotaan_target_candidate_account(
         labels=["5a", "9"],
+        chapter_section_map={"1": {"5a"}, "2": {"9"}},
+        state=state,
         amendment_id="2025/212",
         default_effective_date=dt.date(2025, 7, 1),
+        primary_ownership=(),
     )
 
-    assert groups == {
-        dt.date(2025, 7, 1): ["9"],
-        dt.date(2026, 1, 1): ["5a"],
+    assert tuple(
+        candidate.target_status for candidate in account.candidates
+    ) == (
+        KumotaanTargetStatus.UNIQUE,
+        KumotaanTargetStatus.UNIQUE,
+    )
+    assert all(
+        candidate.scope_confidence
+        is KumotaanScopeConfidence.EXPLICIT_SOURCE
+        for candidate in account.candidates
+    )
+    assert {
+        candidate.effective_date for candidate in account.candidates
+    } == {dt.date(2025, 7, 1)}
+
+
+def test_kumotaan_address_projection_preserves_exact_chapter_scope() -> None:
+    addresses = (
+        LegalAddress(
+            path=(("chapter", "1"), ("section", "5a"))
+        ),
+        LegalAddress(
+            path=(("chapter", "2"), ("section", "5a"))
+        ),
+    )
+
+    assert _chapter_section_map_for_addresses(addresses) == {
+        "1": {"5a"},
+        "2": {"5a"},
     }
-
-
-def test_delayed_kumotaan_group_rewrites_late_injected_repeal_ops() -> None:
-    op = _repeal_op("5a", "2025-07-01")
-    ops = [op]
-
-    _rewrite_delayed_kumotaan_injected_ops(
-        ops,
-        amendment_id="2025/212",
-        default_effective_date=dt.date(2025, 7, 1),
-        expiry_groups={dt.date(2026, 1, 1): ["5a"]},
-        base_ir=None,
-        group_id_prefix="finland-johto:2025/212:kumotaan_commencement",
-        chapter_section_map=None,
-    )
-
-    assert ops[0].source is not None
-    assert ops[0].source.effective == "2026-01-01"
-    assert ops[0].group_id == "finland-johto:2025/212:kumotaan_commencement:2026-01-01"

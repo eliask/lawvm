@@ -49,6 +49,7 @@ def _pv(
     effective: str,
     *,
     enacted: str = "",
+    operation_sequence: int = 0,
     expires: str = "",
     variant_kind: Literal["permanent", "temporary"] = "permanent",
     text: str = "content",
@@ -65,6 +66,7 @@ def _pv(
         variant_kind=variant_kind,
         content=content,
         source=source,
+        operation_sequence=operation_sequence,
     )
 
 
@@ -199,6 +201,72 @@ def test_same_effective_different_enacted_is_clean() -> None:
     }
     violations = check_no_overlapping_permanent_versions(timelines)
     assert violations == []
+
+
+def test_same_moment_distinct_operation_sequence_is_ordered_not_ambiguous() -> None:
+    """Explicit source-program order resolves repeal-then-insert at one moment."""
+    addr = _addr(("section", "3a"))
+    source = OperationSource(statute_id="2020/100", enacted="2020-01-01")
+    timelines = {
+        addr: _tl(
+            addr,
+            [
+                _pv(
+                    "2020-01-01",
+                    enacted="2020-01-01",
+                    operation_sequence=1,
+                    text="",
+                    source=source,
+                ),
+                _pv(
+                    "2020-01-01",
+                    enacted="2020-01-01",
+                    operation_sequence=2,
+                    text="later insert",
+                    source=source,
+                ),
+            ],
+        ),
+    }
+
+    assert check_no_overlapping_permanent_versions(timelines) == []
+
+
+def test_operation_sequence_does_not_order_different_source_statutes() -> None:
+    """Sequence is local to one source program, not precedence across acts."""
+    addr = _addr(("section", "3b"))
+    timelines = {
+        addr: _tl(
+            addr,
+            [
+                _pv(
+                    "2020-01-01",
+                    enacted="2020-01-01",
+                    operation_sequence=9,
+                    text="first act",
+                    source=OperationSource(
+                        statute_id="2020/100",
+                        enacted="2020-01-01",
+                    ),
+                ),
+                _pv(
+                    "2020-01-01",
+                    enacted="2020-01-01",
+                    operation_sequence=1,
+                    text="second act",
+                    source=OperationSource(
+                        statute_id="2020/101",
+                        enacted="2020-01-01",
+                    ),
+                ),
+            ],
+        ),
+    }
+
+    violations = check_no_overlapping_permanent_versions(timelines)
+
+    assert len(violations) == 1
+    assert "ambiguous precedence" in violations[0]
 
 
 # ---------------------------------------------------------------------------

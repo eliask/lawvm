@@ -177,6 +177,14 @@ class RecognizerId(Enum):
     SPARSE_OSALTA_ROW_OMISSION_REPEAL = "sparse_osalta_row_omission_repeal"
     """Sparse `osalta` row-omission repeal supplement (johtolause_supplements)."""
 
+    NAMED_TABLE_ROW_SINGLE_RECOVERY = "named_table_row_single_recovery"
+    """Single-clause named-table-row executable recovery
+    (johtolause_supplements)."""
+
+    NAMED_TABLE_ROW_MIXED_RECOVERY = "named_table_row_mixed_recovery"
+    """Mixed repeal/replace named-table-row executable recovery
+    (johtolause_supplements)."""
+
     HISTORICAL_TOP_LEVEL_KOHTA_AS_SUBSECTION = "fi.historical_top_level_kohta_as_subsection"
     """Historical top-level kohta retargeted as subsection (frontend_compile);
     the witness rule id doubles as the extraction-bag tag."""
@@ -465,6 +473,8 @@ _BODY_RECOGNIZERS: frozenset[RecognizerId] = frozenset(
         RecognizerId.BODY_ROOT_REPLACE,
         RecognizerId.UNCOVERED_BODY,
         RecognizerId.EXTRACTION_FALLBACK_HEURISTIC,
+        RecognizerId.NAMED_TABLE_ROW_SINGLE_RECOVERY,
+        RecognizerId.NAMED_TABLE_ROW_MIXED_RECOVERY,
     }
 )
 _PAYLOAD_RECOGNIZERS: frozenset[RecognizerId] = frozenset(
@@ -567,6 +577,8 @@ _RECOGNIZER_BAG: dict[RecognizerId, ProvenanceBag] = {
     RecognizerId.ITEM_AND_MOMENT_TARGET_SUPPLEMENT: ProvenanceBag.EXTRACTION,
     RecognizerId.MIXED_EXPLICIT_TARGET_SUPPLEMENT: ProvenanceBag.EXTRACTION,
     RecognizerId.SPARSE_OSALTA_ROW_OMISSION_REPEAL: ProvenanceBag.EXTRACTION,
+    RecognizerId.NAMED_TABLE_ROW_SINGLE_RECOVERY: ProvenanceBag.EXTRACTION,
+    RecognizerId.NAMED_TABLE_ROW_MIXED_RECOVERY: ProvenanceBag.EXTRACTION,
     RecognizerId.HISTORICAL_TOP_LEVEL_KOHTA_AS_SUBSECTION: ProvenanceBag.EXTRACTION,
     # target_guessing_provenance_tags.
     RecognizerId.UNIQUE_ITEM_LABEL_SUBSECTION_FALLBACK: ProvenanceBag.TARGET_GUESSING,

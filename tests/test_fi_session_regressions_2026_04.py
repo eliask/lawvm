@@ -2385,7 +2385,7 @@ def test_1990_650_2003_127_chapter_11a_does_not_absorb_voimaantulo_section() -> 
     assert replay.materialized_state.find_section("60", "11a") is None
     assert all(
         record.address != "chapter:11a/section:60"
-        for record in replay.products.fold_timeline_backfills
+        for record in replay.products.fold_timeline_authority_residuals
     )
 
 
@@ -2420,7 +2420,7 @@ def test_2014_527_2026_178_section_225_binds_item_payload_to_scoped_subsection()
     assert "rikkoo otsoniasetuksen 4 tai 5 artiklan" not in item_7_text
     assert all(
         record.address != "chapter:20/section:225"
-        for record in replay.products.fold_timeline_backfills
+        for record in replay.products.fold_timeline_authority_residuals
     )
     assert any(
         row.source_statute == "2026/178"
@@ -2430,7 +2430,7 @@ def test_2014_527_2026_178_section_225_binds_item_payload_to_scoped_subsection()
 
 
 def test_2009_862_2018_936_chaptered_section_snapshot_backfills_active_timeline() -> None:
-    """A complete section snapshot must not block fold backfill when the active timeline is stale."""
+    """A same-wave move binds its complete section snapshot at the destination."""
     replay = call_replay_xml(
         replay_xml,
         request=ReplayXmlRequest(
@@ -2449,9 +2449,9 @@ def test_2009_862_2018_936_chaptered_section_snapshot_backfills_active_timeline(
     )
 
     assert heading == "Asema ja toiminta-ajatus"
-    assert any(
-        record.address == "chapter:1/section:1"
-        for record in replay.products.fold_timeline_backfills
+    assert all(
+        record.address != "chapter:1/section:1"
+        for record in replay.products.fold_timeline_authority_residuals
     )
 
 
@@ -2481,7 +2481,7 @@ def test_2000_1106_2004_1265_sparse_section_snapshot_keeps_live_subitems() -> No
     assert subitem_labels == ["a", "b", "c", "d", "e", "f", "g", "h", "i"]
     assert any(
         record.address == "section:1"
-        for record in replay.products.fold_timeline_backfills
+        for record in replay.products.fold_timeline_authority_residuals
     )
 
 
@@ -2511,7 +2511,7 @@ def test_2022_1267_2025_1280_item_intro_backfill_preserves_subitems() -> None:
     assert subitem_labels == ["a", "b", "c"]
     assert any(
         record.address == "chapter:1/section:2"
-        for record in replay.products.fold_timeline_backfills
+        for record in replay.products.fold_timeline_authority_residuals
     )
 
 

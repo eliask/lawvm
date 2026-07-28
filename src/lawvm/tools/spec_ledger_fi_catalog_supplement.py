@@ -61,6 +61,15 @@ _FI_RULE_SPECS_SUPPLEMENT: Dict[str, str] = {
         "whose label is consumed by a later explicitly scoped section replacement "
         "rather than promoted as independent replay authority."
     ),
+    "fi.named_table_row_single_recovery.v1": (
+        "A single named court or regional row clause recovers action-local row targets "
+        "for its explicitly witnessed section; unmatched named-row repeals remain "
+        "non-executable."
+    ),
+    "fi.named_table_row_mixed_recovery.v1": (
+        "A mixed repeal-and-replace named court-row clause binds each action to its own "
+        "witnessed section and row targets without crossing another section reference."
+    ),
     # --- pure-kumotaan repeal reconstruction (kumotaan_replay.py) ---
     "fi.recovery.pure_kumotaan_repeal": (
         "Pure-kumotaan repeal injection reconstructs a whole-section/container REPEAL "
@@ -316,6 +325,15 @@ _FI_RULE_SPECS_SUPPLEMENT: Dict[str, str] = {
         "A mixed clause supplement recovers item and subsection targets skipped by the "
         "primary johtolause parse while preserving their source scope."
     ),
+    "fi.item_shift_extra_repeal_supplement.v1": (
+        "An item-shift clause's exact trailing-moment repeal is lowered from the "
+        "canonical parser witness with its source span and target granularity intact."
+    ),
+    "fi.recovery.uncovered_chapter_migrated_section_snapshot": (
+        "An uncovered chapter scaffold exports a complete exact-section replacement "
+        "only at a destination proved by one same-source, same-effective typed chapter "
+        "membership migration whose payload label matches that destination."
+    ),
     "fi.mixed_explicit_target_supplement.v1": (
         "A mixed explicit-target clause supplement recovers omitted sibling targets "
         "from the same operative clause with a visible recovery rule."
@@ -328,23 +346,9 @@ _FI_RULE_SPECS_SUPPLEMENT: Dict[str, str] = {
         "A sparse 'osalta' table-row omission is lowered as an owned repeal of the "
         "specified row target."
     ),
-    "fi.timeline.absent_content_shadow_collapse": (
-        "Timeline materialization collapses absent-content shadows from the same source "
-        "only when the content absence is explicit and witnessed."
-    ),
-    "fi.timeline.same_source_semantic_version_dedupe": (
-        "Timeline materialization deduplicates semantically equivalent same-source "
-        "versions without hiding competing legal content."
-    ),
-    "fi.timeline.restructure_relabel_snapshot_shadow_collapse": (
-        "Timeline materialization drops restructure-relabel snapshots from a "
-        "same-source version group when at least one real-payload version of the "
-        "same provision survives; the snapshot is an editing shadow, not competing "
-        "legal content."
-    ),
-    "fi.timeline.restructure_relabel_shell_shadow_collapse": (
-        "Timeline materialization collapses an empty restructure-relabel shell shadow "
-        "only when same-source relabel evidence owns the legal content elsewhere."
+    "fi.timeline.landed_migration_event.v1": (
+        "A landed renumber operation exports timeline authority only when one exact "
+        "typed migration event proves its source and destination addresses."
     ),
     "fi_flat_body_replace_scope_from_bracketing_live_siblings": (
         "A flat-body whole-section replacement infers its chapter from live sibling "

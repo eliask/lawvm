@@ -15,6 +15,8 @@ from lawvm.core.promotion_chain import (
     AssessmentStatus,
     AuthorizationAssessment,
     CandidateClaim,
+    CandidateRecord,
+    CandidateSet,
     CanonicalJsonError,
     DependencyHead,
     DeterminismStatus,
@@ -29,17 +31,13 @@ from lawvm.core.promotion_chain import (
     PromotionDossier,
     PromotionResidual,
     ProofCheckStatus,
+    SourceWitnessRecord,
+    SourceWitnessSet,
     canonical_json_bytes,
     canonical_json_hash,
     content_address,
     is_content_hash,
     mint_execution_permit,
-)
-from lawvm.core.promotion_chain_carriers import (
-    CandidateRecord,
-    CandidateSet,
-    SourceWitnessRecord,
-    SourceWitnessSet,
 )
 from lawvm.core.source_lane import SourceLaneAttempt, SourceLaneSelectionEvidence
 from lawvm.substrate.source import (

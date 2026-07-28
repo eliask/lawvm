@@ -29,6 +29,7 @@ from lawvm.core.effect_lifecycle import (
     EffectRef,
     EffectRelation,
     append_unique_effect_lifecycle_events,
+    append_unique_effect_refs,
     append_unique_effect_relations,
 )
 from lawvm.core.compile_result import SourcePathology
@@ -219,9 +220,11 @@ class ProcessResultBuilder:
                     Finding(
                         kind=str(observation.get("kind", "")),
                         role=role,
-                        stage="process_muutoslaki",
+                        stage=str(observation.get("stage") or "process_muutoslaki"),
                         detail=dict(observation),
-                        source_statute=str(observation.get("source_statute", self.amendment_id)),
+                        source_statute=(
+                            str(observation.get("source_statute") or self.amendment_id)
+                        ),
                         blocking=blocking,
                     )
                 )
@@ -273,25 +276,28 @@ class ProcessResultBuilder:
     def _append_effect_lifecycle_projection(self) -> None:
         """Project process-level relation notes that do not require canonical ops.
 
-        Effective-date commencement overrides are projected in
-        ``process_pipeline`` after canonical operations for the amendment exist.
-        Projecting those rows here would bind them to generic pre-canonical
-        source effects and can turn repeal effects into executable commencement
-        events. Expiry/repeal override rows remain safe here and preserve the
-        replay-time side channel even before canonical operation projection.
+        Effective-date commencement overrides are projected only after the
+        relevant canonical operations exist. Route-rejected exact cross-act
+        candidates therefore wait for final replay-product assembly, where
+        prior operations are available. Expiry/repeal rows remain safe here.
         """
         non_commencement_overrides = tuple(
             row
             for row in self.buffers.commencement_expiry_override_notes
             if not row.effective
         )
-        _source_effects, relations, lifecycle_events = build_finland_effect_lifecycle(
+        source_effects, relations, lifecycle_events = build_finland_effect_lifecycle(
             target_statute=self.target_statute,
             canonical_ops=(),
             temporal_events=(),
             lifecycle_overrides=non_commencement_overrides,
             relation_signals=tuple(self.buffers.effect_relation_signals),
             known_source_effects=tuple(self.buffers.source_effects),
+        )
+        append_unique_effect_refs(
+            self.buffers.source_effects,
+            source_effects,
+            subject="process effect lifecycle projection",
         )
         append_unique_effect_relations(
             self.buffers.effect_relations,

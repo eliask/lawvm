@@ -73,6 +73,10 @@ from lawvm.core.timeline_materialization import materialize_body
 from lawvm.core.timeline_addresses import STRUCTURAL_RENUMBER_SNAPSHOT_ATTR, _address_prefix_matches
 from lawvm.core.timeline_addresses import _retarget_version_content
 from lawvm.core.timeline_lineage import (
+    _migration_transition_is_materialized_at_exact_addresses,
+    LineageBranchAmbiguityError,
+    NonMonotoneLineageChainError,
+    UndatedLineageBoundaryError,
     classify_materialization_lineage_bridge,
     choose_materialization_lineage_decision,
     classify_scope_migrations,
@@ -82,7 +86,12 @@ from lawvm.core.timeline_lineage import (
     rekey_timelines_with_migration_events,
 )
 from lawvm.core.provenance import MigrationEvent
-from lawvm.core.temporal import ActivationRule, TemporalEvent, TemporalScope
+from lawvm.core.temporal import (
+    ActivationRule,
+    TemporalEvent,
+    TemporalOperationSelector,
+    TemporalScope,
+)
 from lawvm.finland.replay_products import _rekey_timelines_with_migration_events
 
 
@@ -1217,6 +1226,53 @@ def test_materialize_pit_records_same_source_equal_rank_selection_conflict() -> 
     assert issues[0].rule_id == "timeline.equal_rank_same_source_selection_conflict"
 
 
+def test_materialize_pit_does_not_report_ordered_same_source_candidates_as_equal_rank() -> None:
+    base = IRStatute(
+        statute_id="test/ordered-same-moment-selection",
+        title="Ordered same-moment selection",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(IRNode(kind=IRNodeKind.SECTION, label="1", text="Base text"),),
+        ),
+    )
+    addr = LegalAddress(path=(("section", "1"),))
+    same_source = OperationSource(
+        statute_id="2020/10",
+        enacted="2020-01-01",
+        effective="2020-01-01",
+    )
+    timelines = {
+        addr: ProvisionTimeline(
+            address=addr,
+            versions=[
+                ProvisionVersion(
+                    effective="2020-01-01",
+                    enacted="2020-01-01",
+                    content=None,
+                    source=same_source,
+                    operation_sequence=1,
+                ),
+                ProvisionVersion(
+                    effective="2020-01-01",
+                    enacted="2020-01-01",
+                    content=IRNode(kind=IRNodeKind.SECTION, label="1", text="Inserted text"),
+                    source=same_source,
+                    operation_sequence=2,
+                ),
+            ],
+        )
+    }
+
+    result = materialize_pit_ex(timelines, "2021-01-01", base=base)
+
+    assert result.statute.body.children[0].text == "Inserted text"
+    assert [
+        issue
+        for issue in result.issues
+        if issue.kind == "equal_rank_same_source_selection_conflict"
+    ] == []
+
+
 def test_materialize_pit_does_not_record_equal_rank_conflict_for_exact_duplicate() -> None:
     base = IRStatute(
         statute_id="test/equal-rank-exact-duplicate",
@@ -1852,6 +1908,110 @@ def test_materialize_pit_unowned_chapter_snapshot_does_not_mask_live_section_chi
     assert "stale chapter child text" not in irnode_to_text(section)
 
 
+def test_same_source_same_effective_child_overlay_is_not_silently_masked() -> None:
+    """A compatible child row remains evidence-bearing beside its parent row."""
+
+    base = IRStatute(
+        statute_id="test/same-wave-child-overlay",
+        title="Same-wave child overlay",
+        body=IRNode(kind=IRNodeKind.BODY, children=()),
+    )
+    section_addr = LegalAddress(path=(("section", "1"),))
+    content_addr = LegalAddress(
+        path=(
+            ("section", "1"),
+            ("subsection", "1"),
+            ("content", ""),
+        )
+    )
+    source = OperationSource(
+        statute_id="2020/1",
+        effective="2020-01-01",
+        enacted="2020-01-01",
+    )
+    parent = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="1",
+        attrs={
+            "lawvm_tail_policy": "replace_if_target_scope_requires",
+            "lawvm_payload_completeness_kind": "complete",
+        },
+        children=(
+            IRNode(
+                kind=IRNodeKind.SUBSECTION,
+                label="1",
+                children=(
+                    IRNode(kind=IRNodeKind.CONTENT, text="intermediate parent"),
+                ),
+            ),
+        ),
+    )
+    child = IRNode(kind=IRNodeKind.CONTENT, text="later exact child")
+    timelines = {
+        section_addr: ProvisionTimeline(
+            address=section_addr,
+            versions=(
+                ProvisionVersion(
+                    effective="2020-01-01",
+                    enacted="2020-01-01",
+                    content=parent,
+                    source=source,
+                    operation_sequence=1,
+                ),
+            ),
+        ),
+        content_addr: ProvisionTimeline(
+            address=content_addr,
+            versions=(
+                ProvisionVersion(
+                    effective="2020-01-01",
+                    enacted="2020-01-01",
+                    content=child,
+                    source=source,
+                    operation_sequence=2,
+                ),
+            ),
+        ),
+    }
+
+    materialized = materialize_pit(
+        timelines,
+        "2020-01-01",
+        base=base,
+    )
+
+    assert irnode_to_text(materialized.body) == "later exact child"
+
+    parent_later = {
+        section_addr: ProvisionTimeline(
+            address=section_addr,
+            versions=(
+                dc_replace(
+                    timelines[section_addr].versions[0],
+                    operation_sequence=2,
+                ),
+            ),
+        ),
+        content_addr: ProvisionTimeline(
+            address=content_addr,
+            versions=(
+                dc_replace(
+                    timelines[content_addr].versions[0],
+                    operation_sequence=1,
+                ),
+            ),
+        ),
+    }
+    materialized_parent_later = materialize_pit(
+        parent_later,
+        "2020-01-01",
+        base=base,
+    )
+    assert irnode_to_text(materialized_parent_later.body) == (
+        "intermediate parent"
+    )
+
+
 def test_materialize_pit_keeps_deep_chapter_descendant_absent_from_later_part_payload() -> None:
     base = IRStatute(
         statute_id="test/part-child-preservation",
@@ -2243,6 +2403,99 @@ def test_provision_lineage_uses_migration_events_for_current_address_resolution(
     assert lineage == [version]
 
 
+def test_compile_timelines_binds_exact_replace_to_same_wave_migration_destination() -> None:
+    source_address = LegalAddress(path=(("section", "1"),))
+    destination_address = LegalAddress(
+        path=(("chapter", "1"), ("section", "1"))
+    )
+    base = IRStatute(
+        statute_id="test/same-wave-migration-destination",
+        title="Same-wave migration destination",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(
+                    kind=IRNodeKind.SECTION,
+                    label="1",
+                    text="old source text",
+                ),
+            ),
+        ),
+    )
+    source = OperationSource(
+        statute_id="2018/936",
+        enacted="2018-12-31",
+        effective="2019-01-01",
+    )
+    op = LegalOperation(
+        op_id="snapshot_section_1",
+        sequence=1,
+        action=StructuralAction.REPLACE,
+        target=destination_address,
+        payload=IRNode(
+            kind=IRNodeKind.SECTION,
+            label="1",
+            text="same-wave destination text",
+        ),
+        source=source,
+        group_id="g:same-wave-destination",
+    )
+    temporal_event = TemporalEvent(
+        event_id="ev:same-wave-destination",
+        group_id="g:same-wave-destination",
+        kind="commence",
+        effective="2019-01-01",
+        activation_rule=ActivationRule(
+            kind="fixed_date",
+            effective_date="2019-01-01",
+        ),
+        scope=TemporalScope(target_statute=base.statute_id),
+    )
+    migration_event = MigrationEvent(
+        event_id="mig:same-wave-destination",
+        kind="move",
+        from_address=source_address,
+        to_address=destination_address,
+        effective="2019-01-01",
+        source_statute="2018/936",
+    )
+    issues: list[TimelineIssue] = []
+
+    timelines = compile_timelines(
+        base,
+        [op],
+        base_date="2000-01-01",
+        temporal_events=(temporal_event,),
+        issue_sink=issues,
+        migration_events=(migration_event,),
+    )
+
+    destination_versions = timelines[destination_address].versions
+    assert destination_versions[-1].content is not None
+    assert destination_versions[-1].content.text == "same-wave destination text"
+    binding_issue = next(
+        issue
+        for issue in issues
+        if issue.kind == "same_wave_migration_destination_bound"
+    )
+    assert binding_issue.rule_id == "timeline.same_wave_migration_destination_bound"
+    assert binding_issue.blocking is False
+
+    unproved_issues: list[TimelineIssue] = []
+    unproved = compile_timelines(
+        base,
+        [op],
+        base_date="2000-01-01",
+        temporal_events=(temporal_event,),
+        issue_sink=unproved_issues,
+    )
+    assert destination_address not in unproved
+    assert any(
+        issue.kind == "missing_replace_target" and issue.blocking
+        for issue in unproved_issues
+    )
+
+
 def test_provision_lineage_concatenates_versions_across_migration_chain() -> None:
     old_addr = LegalAddress(path=(("section", "1"),))
     mid_addr = LegalAddress(path=(("section", "1a"),))
@@ -2324,6 +2577,235 @@ def test_provision_lineage_concatenates_migration_chain_history() -> None:
         migration_events=(migration_event,),
     )
     assert lineage == [old_version, new_version]
+
+
+def test_provision_lineage_clips_occupied_destination_to_migration_segment() -> None:
+    source_addr = LegalAddress(path=(("section", "1"),))
+    destination_addr = LegalAddress(path=(("section", "2"),))
+    source = OperationSource(statute_id="2020/1")
+    event = MigrationEvent(
+        event_id="mig:test:lineage-segment",
+        kind="renumber",
+        from_address=source_addr,
+        to_address=destination_addr,
+        effective="2020-02-01",
+        source_statute="2020/1",
+    )
+    source_history = ProvisionVersion(
+        effective="2018-01-01",
+        enacted="2017-12-01",
+        content=IRNode(
+            kind=IRNodeKind.SECTION,
+            label="1",
+            text="continuing source history",
+        ),
+        source=OperationSource(statute_id="2017/1"),
+    )
+    source_tombstone = ProvisionVersion(
+        effective="2020-02-01",
+        enacted="2020-01-15",
+        content=None,
+        source=source,
+        operation_sequence=7,
+    )
+    unrelated_source_rebirth = ProvisionVersion(
+        effective="2020-02-01",
+        enacted="2020-01-15",
+        content=IRNode(
+            kind=IRNodeKind.SECTION,
+            label="1",
+            text="new native occupant",
+        ),
+        source=OperationSource(statute_id="2020/2"),
+        operation_sequence=8,
+    )
+    unrelated_destination_history = ProvisionVersion(
+        effective="2010-01-01",
+        enacted="2009-12-01",
+        content=IRNode(
+            kind=IRNodeKind.SECTION,
+            label="2",
+            text="unrelated destination occupant",
+        ),
+        source=OperationSource(statute_id="2009/1"),
+    )
+    moved_destination = ProvisionVersion(
+        effective="2020-02-01",
+        enacted="2020-01-15",
+        content=IRNode(
+            kind=IRNodeKind.SECTION,
+            label="2",
+            text="continuing moved state",
+            attrs={STRUCTURAL_RENUMBER_SNAPSHOT_ATTR: "1"},
+        ),
+        source=source,
+        operation_sequence=7,
+    )
+    future_destination = ProvisionVersion(
+        effective="2022-01-01",
+        enacted="2021-12-01",
+        content=IRNode(
+            kind=IRNodeKind.SECTION,
+            label="2",
+            text="future amendment",
+        ),
+        source=OperationSource(statute_id="2021/1"),
+    )
+    timelines = {
+        source_addr: ProvisionTimeline(
+            address=source_addr,
+            versions=(
+                source_history,
+                source_tombstone,
+                unrelated_source_rebirth,
+            ),
+        ),
+        destination_addr: ProvisionTimeline(
+            address=destination_addr,
+            versions=(
+                unrelated_destination_history,
+                moved_destination,
+                future_destination,
+            ),
+        ),
+    }
+
+    lineage = provision_lineage(
+        timelines,
+        source_addr,
+        migration_events=(event,),
+        as_of_date="2021-12-31",
+    )
+
+    assert lineage == [
+        source_history,
+        source_tombstone,
+        moved_destination,
+    ]
+
+
+def test_provision_lineage_as_of_filters_unmigrated_future_versions() -> None:
+    address = LegalAddress(path=(("section", "1"),))
+    current = ProvisionVersion(
+        effective="2020-01-01",
+        content=IRNode(kind=IRNodeKind.SECTION, label="1", text="current"),
+    )
+    future = ProvisionVersion(
+        effective="2022-01-01",
+        content=IRNode(kind=IRNodeKind.SECTION, label="1", text="future"),
+    )
+
+    lineage = provision_lineage(
+        {
+            address: ProvisionTimeline(
+                address=address,
+                versions=(current, future),
+            )
+        },
+        address,
+        as_of_date="2021-01-01",
+    )
+
+    assert lineage == [current]
+
+
+def test_provision_lineage_keeps_zero_width_intermediate_wave_evidence() -> None:
+    first_addr = LegalAddress(path=(("section", "1"),))
+    middle_addr = LegalAddress(path=(("section", "2"),))
+    final_addr = LegalAddress(path=(("section", "3"),))
+    first = MigrationEvent(
+        event_id="mig:test:1-to-2",
+        kind="renumber",
+        from_address=first_addr,
+        to_address=middle_addr,
+        effective="2020-01-01",
+    )
+    second = MigrationEvent(
+        event_id="mig:test:2-to-3",
+        kind="renumber",
+        from_address=middle_addr,
+        to_address=final_addr,
+        effective="2020-01-01",
+    )
+    arrival = ProvisionVersion(
+        effective="2020-01-01",
+        content=IRNode(kind=IRNodeKind.SECTION, label="2", text="arrival"),
+    )
+    departure = ProvisionVersion(
+        effective="2020-01-01",
+        content=None,
+    )
+
+    timelines = {
+        middle_addr: ProvisionTimeline(
+            address=middle_addr,
+            versions=(arrival, departure),
+        )
+    }
+    assert provision_lineage(
+        timelines,
+        first_addr,
+        migration_events=(second, first),
+    ) == [arrival, departure]
+    assert provision_lineage(
+        timelines,
+        first_addr,
+        migration_events=(first, second),
+    ) == [arrival, departure]
+
+
+def test_provision_lineage_rejects_unclipppable_migration_chains() -> None:
+    first_addr = LegalAddress(path=(("section", "1"),))
+    middle_addr = LegalAddress(path=(("section", "2"),))
+    final_addr = LegalAddress(path=(("section", "3"),))
+    undated = MigrationEvent(
+        event_id="mig:test:undated",
+        kind="renumber",
+        from_address=first_addr,
+        to_address=middle_addr,
+    )
+    with pytest.raises(UndatedLineageBoundaryError):
+        provision_lineage(
+            {},
+            first_addr,
+            migration_events=(undated,),
+        )
+
+    later_first = MigrationEvent(
+        event_id="mig:test:later-first",
+        kind="renumber",
+        from_address=first_addr,
+        to_address=middle_addr,
+        effective="2021-01-01",
+    )
+    earlier_second = MigrationEvent(
+        event_id="mig:test:earlier-second",
+        kind="renumber",
+        from_address=middle_addr,
+        to_address=final_addr,
+        effective="2020-01-01",
+    )
+    with pytest.raises(NonMonotoneLineageChainError):
+        provision_lineage(
+            {},
+            first_addr,
+            migration_events=(earlier_second, later_first),
+        )
+
+    branch = MigrationEvent(
+        event_id="mig:test:branch",
+        kind="renumber",
+        from_address=first_addr,
+        to_address=final_addr,
+        effective="2020-01-01",
+    )
+    with pytest.raises(LineageBranchAmbiguityError):
+        provision_lineage(
+            {},
+            first_addr,
+            migration_events=(later_first, branch),
+            as_of_date="2022-01-01",
+        )
 
 
 def test_provision_lineage_is_order_independent_for_migration_waves() -> None:
@@ -2500,6 +2982,108 @@ def test_classify_scope_migrations_reports_occupied_destination_collision() -> N
     assert classification.destination_occupancy_collision is True
 
 
+def test_classify_scope_migrations_accepts_same_wave_destination_authority() -> None:
+    source_addr = LegalAddress(path=(("section", "5"),))
+    destination_addr = LegalAddress(
+        path=(("chapter", "2"), ("section", "5"))
+    )
+    source = OperationSource(
+        statute_id="2001/1",
+        enacted="2001-01-01",
+        effective="2001-01-01",
+    )
+    migration_event = MigrationEvent(
+        event_id="mig:test:move:5->2/5:same-wave",
+        kind="move",
+        from_address=source_addr,
+        to_address=destination_addr,
+        effective="2001-01-01",
+        source_statute="2001/1",
+    )
+    timelines = {
+        source_addr: ProvisionTimeline(address=source_addr, versions=[]),
+        destination_addr: ProvisionTimeline(
+            address=destination_addr,
+            versions=[
+                ProvisionVersion(
+                    effective="2001-01-01",
+                    enacted="2001-01-01",
+                    content=IRNode(
+                        kind=IRNodeKind.SECTION,
+                        label="5",
+                        text="same-wave destination state",
+                    ),
+                    source=source,
+                )
+            ],
+        ),
+    }
+
+    classification = classify_scope_migrations(
+        timelines,
+        (migration_event,),
+        as_of_date="2002-01-01",
+        address_prefix_matches=_address_prefix_matches,
+    )
+
+    assert classification.active_scope_changing is True
+    assert classification.noncolliding is True
+    assert classification.destination_occupancy_collision is False
+
+
+def test_same_wave_destination_row_does_not_hide_prior_occupant() -> None:
+    source_addr = LegalAddress(path=(("section", "5"),))
+    destination_addr = LegalAddress(
+        path=(("chapter", "2"), ("section", "5"))
+    )
+    migration_event = MigrationEvent(
+        event_id="mig:test:move:5->2/5:occupied-before-wave",
+        kind="move",
+        from_address=source_addr,
+        to_address=destination_addr,
+        effective="2001-01-01",
+        source_statute="2001/1",
+    )
+    timelines = {
+        source_addr: ProvisionTimeline(address=source_addr, versions=[]),
+        destination_addr: ProvisionTimeline(
+            address=destination_addr,
+            versions=(
+                ProvisionVersion(
+                    effective="1999-01-01",
+                    enacted="1998-12-01",
+                    content=IRNode(
+                        kind=IRNodeKind.SECTION,
+                        label="5",
+                        text="prior native occupant",
+                    ),
+                    source=OperationSource(statute_id="1998/1"),
+                ),
+                ProvisionVersion(
+                    effective="2001-01-01",
+                    enacted="2001-01-01",
+                    content=IRNode(
+                        kind=IRNodeKind.SECTION,
+                        label="5",
+                        text="same-wave destination state",
+                    ),
+                    source=OperationSource(statute_id="2001/1"),
+                ),
+            ),
+        ),
+    }
+
+    classification = classify_scope_migrations(
+        timelines,
+        (migration_event,),
+        as_of_date="2002-01-01",
+        address_prefix_matches=_address_prefix_matches,
+    )
+
+    assert classification.noncolliding is False
+    assert classification.destination_occupancy_collision is True
+
+
 def test_has_only_leaf_stable_scope_renumbers_accepts_prefix_renumber_with_same_leaf() -> None:
     source_addr = LegalAddress(path=(("chapter", "1"), ("section", "5")))
     timelines = {
@@ -2568,6 +3152,51 @@ def test_classify_materialization_lineage_bridge_reports_native_rebirth_and_scop
     assert classification.active_scope_changing is True
     assert classification.noncolliding_scope_migrations is False
     assert classification.destination_occupancy_collision is True
+
+
+def test_outgoing_tombstone_is_not_a_native_rebirth() -> None:
+    source_addr = LegalAddress(path=(("section", "5"),))
+    destination_addr = LegalAddress(path=(("section", "6"),))
+    timelines = {
+        source_addr: ProvisionTimeline(
+            address=source_addr,
+            versions=(
+                ProvisionVersion(
+                    effective="1999-01-01",
+                    enacted="1998-12-01",
+                    content=IRNode(
+                        kind=IRNodeKind.SECTION,
+                        label="5",
+                        text="outgoing lineage",
+                    ),
+                    source=OperationSource(statute_id="1998/1"),
+                ),
+                ProvisionVersion(
+                    effective="2001-01-01",
+                    enacted="2000-12-01",
+                    content=None,
+                    source=OperationSource(statute_id="2000/1"),
+                ),
+            ),
+        ),
+    }
+    event = MigrationEvent(
+        event_id="mig:test:5-to-6",
+        kind="renumber",
+        from_address=source_addr,
+        to_address=destination_addr,
+        effective="2001-01-01",
+        source_statute="2000/1",
+    )
+
+    classification = classify_materialization_lineage_bridge(
+        timelines,
+        (event,),
+        as_of_date="2002-01-01",
+        address_prefix_matches=_address_prefix_matches,
+    )
+
+    assert classification.native_rebirth_after_renumber is False
 
 
 def test_current_address_with_prefix_migrations_uses_pre_act_wave_frame() -> None:
@@ -2689,6 +3318,219 @@ def test_rekey_timelines_with_migration_events_retargets_root_content_in_core() 
     assert migrated is not None
     assert migrated.label == "159"
     assert migrated.children[0].text == "159 §"
+
+
+def test_rekey_keeps_exact_compiled_transition_and_projects_descendants() -> None:
+    source_addr = LegalAddress(
+        path=(("section", "3"), ("subsection", "3"))
+    )
+    destination_addr = LegalAddress(
+        path=(("section", "3"), ("subsection", "4"))
+    )
+    source_child_addr = LegalAddress(
+        path=source_addr.path + (("paragraph", "1"),)
+    )
+    destination_child_addr = LegalAddress(
+        path=destination_addr.path + (("paragraph", "1"),)
+    )
+    source = OperationSource(
+        statute_id="2011/118",
+        enacted="2011-02-11",
+        effective="2011-03-01",
+    )
+    timelines = {
+        source_addr: ProvisionTimeline(
+            address=source_addr,
+            versions=(
+                ProvisionVersion(
+                    effective="2004-01-01",
+                    enacted="2003-12-30",
+                    content=IRNode(
+                        kind=IRNodeKind.SUBSECTION,
+                        label="3",
+                        text="moved native history",
+                    ),
+                    source=OperationSource(statute_id="2003/1274"),
+                ),
+                ProvisionVersion(
+                    effective="2011-03-01",
+                    enacted="2011-02-11",
+                    content=None,
+                    source=source,
+                    operation_sequence=1,
+                ),
+            ),
+        ),
+        destination_addr: ProvisionTimeline(
+            address=destination_addr,
+            versions=(
+                ProvisionVersion(
+                    effective="1994-01-01",
+                    enacted="1993-12-01",
+                    content=IRNode(
+                        kind=IRNodeKind.SUBSECTION,
+                        label="4",
+                        text="occupied native history",
+                    ),
+                    source=OperationSource(statute_id="1993/1"),
+                ),
+                ProvisionVersion(
+                    effective="2011-03-01",
+                    enacted="2011-02-11",
+                    content=IRNode(
+                        kind=IRNodeKind.SUBSECTION,
+                        label="4",
+                        text="moved state",
+                        attrs={STRUCTURAL_RENUMBER_SNAPSHOT_ATTR: "1"},
+                    ),
+                    source=source,
+                    operation_sequence=1,
+                ),
+            ),
+        ),
+        source_child_addr: ProvisionTimeline(
+            address=source_child_addr,
+            versions=(
+                ProvisionVersion(
+                    effective="2004-01-01",
+                    enacted="2003-12-30",
+                    content=IRNode(
+                        kind=IRNodeKind.PARAGRAPH,
+                        label="1",
+                        text="descendant history",
+                    ),
+                    source=OperationSource(statute_id="2003/1274"),
+                ),
+            ),
+        ),
+    }
+    event = MigrationEvent(
+        event_id="mig:test:subsection3-to-4",
+        kind="renumber",
+        from_address=source_addr,
+        to_address=destination_addr,
+        effective="2011-03-01",
+        source_statute="2011/118",
+    )
+
+    rekeyed = rekey_timelines_with_migration_events(
+        timelines,
+        (event,),
+        as_of_date="2020-01-01",
+        current_address_with_prefix_migrations_fn=(
+            lambda address, events, as_of_date: (
+                current_address_with_prefix_migrations_from_events(
+                    address,
+                    events,
+                    as_of_date=as_of_date,
+                )
+            )
+        ),
+        address_prefix_matches=_address_prefix_matches,
+    )
+
+    assert _migration_transition_is_materialized_at_exact_addresses(
+        timelines,
+        event,
+    )
+    assert [version.content is None for version in rekeyed[source_addr].versions] == [
+        False,
+        True,
+    ]
+    assert [
+        irnode_to_text(version.content)
+        for version in rekeyed[destination_addr].versions
+        if version.content is not None
+    ] == ["occupied native history", "moved state"]
+    assert source_child_addr not in rekeyed
+    destination_child_content = (
+        rekeyed[destination_child_addr].versions[0].content
+    )
+    assert destination_child_content is not None
+    assert irnode_to_text(destination_child_content) == "descendant history"
+
+
+def test_materialized_transition_requires_unique_matching_sequence_and_enacted() -> None:
+    source_addr = LegalAddress(path=(("section", "1"),))
+    destination_addr = LegalAddress(path=(("section", "2"),))
+    source = OperationSource(statute_id="2020/1")
+    event = MigrationEvent(
+        event_id="mig:test:1-to-2",
+        kind="renumber",
+        from_address=source_addr,
+        to_address=destination_addr,
+        effective="2020-02-01",
+        source_statute="2020/1",
+    )
+    source_timeline = ProvisionTimeline(
+        address=source_addr,
+        versions=(
+            ProvisionVersion(
+                effective="2020-02-01",
+                enacted="2020-01-15",
+                content=None,
+                source=source,
+                operation_sequence=7,
+            ),
+        ),
+    )
+    destination_version = ProvisionVersion(
+        effective="2020-02-01",
+        enacted="2020-01-16",
+        content=IRNode(
+            kind=IRNodeKind.SECTION,
+            label="2",
+            attrs={STRUCTURAL_RENUMBER_SNAPSHOT_ATTR: "1"},
+        ),
+        source=source,
+        operation_sequence=7,
+    )
+
+    assert not _migration_transition_is_materialized_at_exact_addresses(
+        {
+            source_addr: source_timeline,
+            destination_addr: ProvisionTimeline(
+                address=destination_addr,
+                versions=(destination_version,),
+            ),
+        },
+        event,
+    )
+    assert not _migration_transition_is_materialized_at_exact_addresses(
+        {
+            source_addr: source_timeline,
+            destination_addr: ProvisionTimeline(
+                address=destination_addr,
+                versions=(
+                    dc_replace(
+                        destination_version,
+                        enacted="2020-01-15",
+                        operation_sequence=8,
+                    ),
+                ),
+            ),
+        },
+        event,
+    )
+    assert not _migration_transition_is_materialized_at_exact_addresses(
+        {
+            source_addr: dc_replace(
+                source_timeline,
+                versions=tuple(source_timeline.versions)
+                + (source_timeline.versions[0],),
+            ),
+            destination_addr: ProvisionTimeline(
+                address=destination_addr,
+                versions=(
+                    dc_replace(
+                        destination_version,
+                        enacted="2020-01-15",
+                    ),
+                ),
+            ),
+        },
+        event,
+    )
 
 
 def test_rekey_timelines_splits_undated_renumber_with_same_source_timeline_witness() -> None:
@@ -4681,6 +5523,11 @@ def test_generic_preamble_sec1_repeal_uses_oracle_cutoff_without_detached_horizo
     master = pinned_replay("1990/1247", mode="official_consolidation")
     secs = _extract_sections_ir(master.ir)
 
+    assert _find_node_by_label(
+        master.ir,
+        IRNodeKind.CHAPTER,
+        "2a",
+    ) is None
     assert sorted(secs) == ["2", "3", "4", "5", "7", "8", "9"]
 
 
@@ -4880,8 +5727,8 @@ def test_mixed_muutetaan_tail_supplement_recovers_1988_718_base_section_updates(
     assert "31 päivään joulukuuta 1996" in text
 
 
-def test_mixed_muutetaan_tail_supplement_recovers_1978_501_section_list_and_moments() -> None:
-    """The 1993/1307 source typo ``16 aja 18 §`` must not drop explicit targets."""
+def test_canonical_parser_recovers_1978_501_section_list_and_moments() -> None:
+    """The canonical parser owns the 1993/1307 ``16 aja 18 §`` transport repair."""
     master = replay_xml_for_test("1978/501", mode="official_consolidation", quiet=True)
 
     sec16a = master.find_section("16a")
@@ -4895,6 +5742,21 @@ def test_mixed_muutetaan_tail_supplement_recovers_1978_501_section_list_and_mome
     sec19_text = irnode_to_text(sec19)
     assert "vuosikertomus, tilinpäätös, tilintarkastajien lausunto" in sec19_text
     assert "toiminnastaan muitakin tietoja" in sec19_text
+
+    subsection_19_1 = next(
+        timeline
+        for address, timeline in (master.timelines or {}).items()
+        if str(address) == "section:19/subsection:1"
+    )
+    canonical_rows = [
+        version
+        for version in subsection_19_1.versions
+        if version.source is not None
+        and version.source.statute_id == "1993/1307"
+    ]
+    assert len(canonical_rows) == 1
+    assert canonical_rows[0].operation_sequence > 0
+    assert "16 aja 18 §" in canonical_rows[0].source.raw_text
 
 
 def test_archaic_a_separator_recovers_1966_332_update_for_1956_463() -> None:
@@ -4953,9 +5815,15 @@ def test_1982_710_omaishoidon_tuki_law_repeals_27abc_sections(replay_1982_710_le
     """Standalone omaishoidon tuki law should repeal SHL 27 a-c via voimaantulo."""
     master = replay_1982_710_legal_pit
     for label in ("27a", "27b", "27c"):
-        sec = master.find_section(label)
-        assert sec is not None
-        assert sec.attrs.get("lawvm_repeal_placeholder") == "1"
+        assert master.find_section(label) is None
+        address = LegalAddress(
+            path=(("chapter", "3"), ("section", label))
+        )
+        timeline = (master.timelines or {}).get(address)
+        assert timeline is not None
+        selected = select_active_version(timeline, "2025-01-01")
+        assert selected is not None
+        assert selected.content is None
 
 
 def test_1982_710_section_17_does_not_duplicate_second_moment_after_2005_938(replay_1982_710_legal_pit) -> None:
@@ -4975,7 +5843,8 @@ def test_1982_710_section_6_keeps_2006_1329_first_moment_after_temporary_expiry(
     Chapter 2 was repealed by 2022/588 (eff 2023-01-01) so section 6 no longer
     appears in the PIT body.  The test verifies the timeline properties directly:
 
-    - subsection 1 has a permanent version from 2006/1329 (eff 2007-01-01)
+    - subsection 1's exact timeline has a permanent version from
+      2006/1329 (eff 2007-01-01)
     - at 2009-01-01 (after the 2003/155 temp overlay expired 2008-07-31) the
       subsection 1 active version carries the 2006/1329 text
     - the temporary section body (2003/155, which contained "Sen estämättä...")
@@ -4985,16 +5854,24 @@ def test_1982_710_section_6_keeps_2006_1329_first_moment_after_temporary_expiry(
 
     timelines = master.timelines or {}
 
-    # Subsection 1 must have the durable 2006/1329 replacement
-    addr_sub1 = LegalAddress(path=(("chapter", "2"), ("section", "6"), ("subsection", "1")))
+    # Exact-descendant export now owns the subsection row directly; it must not
+    # manufacture a parent-section snapshot or retain the old content-facet
+    # compatibility address.
+    addr_sub1 = LegalAddress(
+        path=(
+            ("chapter", "2"),
+            ("section", "6"),
+            ("subsection", "1"),
+        )
+    )
     tl_sub1 = timelines.get(addr_sub1)
-    assert tl_sub1 is not None, "timeline for chapter:2/section:6/subsection:1 must exist"
+    assert tl_sub1 is not None
 
     sources = [v.source.statute_id for v in tl_sub1.versions if v.source]
     assert "2006/1329" in sources, "2006/1329 must have produced a version of 6 § 1 mom"
 
     # After the temporary overlay (2003/155, expires 2008-07-31) has lapsed,
-    # subsection 1 must carry the 2006/1329 text
+    # subsection 1's exact row must carry the 2006/1329 text.
     active_sub1 = select_active_version(tl_sub1, "2009-01-01")
     assert active_sub1 is not None
     assert active_sub1.content is not None
@@ -5296,13 +6173,17 @@ def test_embedded_paragraph_number_in_base_source_is_preserved_for_2007_508() ->
 
 
 def test_mixed_subsection_insert_replace_chains_keep_pre_shift_targeting() -> None:
-    """Mixed insert+replace chains must still target the pre-shift moment."""
+    """The 2000/486 insert+renumber wave keeps its changed former subsection 3."""
     master = pinned_replay("1969/327", mode="official_consolidation")
     sec = _extract_sections_ir(master.ir)["4"]
-    text = irnode_to_text(sec)
+    subsection_text = {
+        child.label: irnode_to_text(child)
+        for child in sec.children
+        if child.kind is IRNodeKind.SUBSECTION
+    }
 
-    assert "Torjunta-aineeksi tarkoitettua ainetta" in text
-    assert "kuultava 4 e §:n nojalla" in text
+    assert "Torjunta-aineeksi tarkoitettua ainetta" in subsection_text["3"]
+    assert "kuultava 4 e §:n nojalla" in subsection_text["4"]
 
 
 def test_shift_retargeted_mixed_subsection_insert_replace_chains_can_apply_ascending() -> None:
@@ -8975,3 +9856,779 @@ def test_renumber_lineage_is_deterministic_under_event_permutation(
         migration_events=shuffled_events,
         as_of_date="2030-12-31",
     ) == [version]
+
+
+def test_exact_temporal_operation_selector_retimes_only_one_group_member() -> None:
+    """A lifecycle rewrite selects one operation, never its same-group siblings."""
+
+    base = IRStatute(
+        statute_id="test/cross-effect-commencement",
+        title="Cross-effect commencement",
+        body=IRNode(kind=IRNodeKind.BODY),
+    )
+    item_22 = LegalAddress(
+        path=(
+            ("section", "6"),
+            ("subsection", "1"),
+            ("item", "22"),
+        )
+    )
+    item_23 = LegalAddress(
+        path=(
+            ("section", "6"),
+            ("subsection", "1"),
+            ("item", "23"),
+        )
+    )
+    ops = [
+        LegalOperation(
+            op_id="exact_item_22",
+            sequence=1,
+            action=StructuralAction.INSERT,
+            target=item_22,
+            payload=IRNode(kind=IRNodeKind.ITEM, label="22", text="twenty two"),
+            source=OperationSource(statute_id="2018/414", enacted="2018-05-18"),
+            group_id="finland-johto:2018/414",
+        ),
+        LegalOperation(
+            op_id="exact_item_23",
+            sequence=2,
+            action=StructuralAction.INSERT,
+            target=item_23,
+            payload=IRNode(kind=IRNodeKind.ITEM, label="23", text="twenty three"),
+            source=OperationSource(statute_id="2018/414", enacted="2018-05-18"),
+            group_id="finland-johto:2018/414",
+        ),
+    ]
+    events = (
+        TemporalEvent(
+            event_id="2018/414:default",
+            kind="commence",
+            scope=TemporalScope(target_statute=base.statute_id),
+            effective="2019-01-01",
+            group_id="finland-johto:2018/414",
+        ),
+        TemporalEvent(
+            event_id="2018/826:item22",
+            kind="commence",
+            scope=TemporalScope(
+                target_statute=base.statute_id,
+                exact_addresses=(item_22,),
+            ),
+            effective="2018-11-01",
+            source=OperationSource(
+                statute_id="2018/826",
+                enacted="2018-10-19",
+                raw_text="22 kohta tulee voimaan 1 päivänä marraskuuta 2018",
+            ),
+            group_id="fi-effect-relation:2018/826:2018/414",
+            target_operation=TemporalOperationSelector(
+                source_statute="2018/414",
+                operation_id="exact_item_22",
+                supersedes_group_id="finland-johto:2018/414",
+            ),
+        ),
+    )
+
+    result = compile_timelines_ex(
+        base,
+        ops,
+        base_date="2018-01-01",
+        temporal_events=events,
+    )
+
+    assert [version.effective for version in result.timelines[item_22].versions] == [
+        "2018-11-01"
+    ]
+    assert [version.effective for version in result.timelines[item_23].versions] == [
+        "2019-01-01"
+    ]
+    assert select_active_version(result.timelines[item_22], "2018-11-15") is not None
+    assert select_active_version(result.timelines[item_23], "2018-11-15") is None
+    assert not {
+        "temporal_operation_selector_unmatched",
+        "temporal_operation_selector_ambiguous",
+    }.intersection(issue.kind for issue in result.issues)
+
+
+def test_unmatched_temporal_operation_selector_is_withheld_not_standalone() -> None:
+    base = IRStatute(
+        statute_id="test/cross-effect-unmatched",
+        title="Cross-effect unmatched",
+        body=IRNode(kind=IRNodeKind.BODY),
+    )
+    target = LegalAddress(path=(("section", "6"),))
+    event = TemporalEvent(
+        event_id="2018/826:missing-effect",
+        kind="commence",
+        scope=TemporalScope(
+            target_statute=base.statute_id,
+            exact_addresses=(target,),
+        ),
+        effective="2018-11-01",
+        target_operation=TemporalOperationSelector(
+            source_statute="2018/414",
+            operation_id="missing-op",
+        ),
+    )
+
+    result = compile_timelines_ex(
+        base,
+        [],
+        base_date="2018-01-01",
+        temporal_events=(event,),
+    )
+
+    assert target not in result.timelines
+    assert [issue.kind for issue in result.issues] == [
+        "temporal_operation_selector_unmatched"
+    ]
+
+
+def test_ambiguous_temporal_operation_selector_withholds_all_matching_ops() -> None:
+    base = IRStatute(
+        statute_id="test/cross-effect-ambiguous",
+        title="Cross-effect ambiguous",
+        body=IRNode(kind=IRNodeKind.BODY),
+    )
+    first = LegalAddress(path=(("section", "1"),))
+    second = LegalAddress(path=(("section", "2"),))
+    ops = [
+        LegalOperation(
+            op_id="duplicated-op",
+            sequence=sequence,
+            action=StructuralAction.INSERT,
+            target=target,
+            group_id="shared-production-group",
+            payload=IRNode(
+                kind=IRNodeKind.SECTION,
+                label=target.path[-1][1],
+                text=f"payload {sequence}",
+            ),
+            source=OperationSource(statute_id="2018/414"),
+        )
+        for sequence, target in enumerate((first, second), start=1)
+    ]
+    event = TemporalEvent(
+        event_id="2018/826:ambiguous-effect",
+        kind="commence",
+        scope=TemporalScope(target_statute=base.statute_id),
+        effective="2018-11-01",
+        group_id="shared-production-group",
+        target_operation=TemporalOperationSelector(
+            source_statute="2018/414",
+            operation_id="duplicated-op",
+        ),
+    )
+
+    result = compile_timelines_ex(
+        base,
+        ops,
+        base_date="2018-01-01",
+        temporal_events=(event,),
+    )
+
+    assert first not in result.timelines
+    assert second not in result.timelines
+    assert any(
+        issue.kind == "temporal_operation_selector_ambiguous"
+        for issue in result.issues
+    )
+
+
+def test_conflicting_exact_temporal_operation_selectors_withhold_all_claims() -> None:
+    base = IRStatute(
+        statute_id="test/cross-effect-conflict",
+        title="Cross-effect conflict",
+        body=IRNode(kind=IRNodeKind.BODY),
+    )
+    target = LegalAddress(path=(("section", "1"),))
+    op = LegalOperation(
+        op_id="one-op",
+        sequence=1,
+        action=StructuralAction.INSERT,
+        target=target,
+        payload=IRNode(
+            kind=IRNodeKind.SECTION,
+            label="1",
+            text="payload",
+        ),
+        source=OperationSource(statute_id="2018/414"),
+    )
+    selector = TemporalOperationSelector(
+        source_statute="2018/414",
+        operation_id="one-op",
+    )
+    events = (
+        TemporalEvent(
+            event_id="2018/826:first-date",
+            kind="commence",
+            scope=TemporalScope(target_statute=base.statute_id),
+            effective="2018-11-01",
+            target_operation=selector,
+        ),
+        TemporalEvent(
+            event_id="2018/826:second-date",
+            kind="commence",
+            scope=TemporalScope(target_statute=base.statute_id),
+            effective="2018-12-01",
+            target_operation=selector,
+        ),
+    )
+
+    result = compile_timelines_ex(
+        base,
+        [op],
+        base_date="2018-01-01",
+        temporal_events=events,
+    )
+
+    assert target not in result.timelines
+    assert any(
+        issue.kind == "temporal_operation_selector_conflict"
+        for issue in result.issues
+    )
+
+
+def test_exact_temporal_selector_requires_explicit_group_supersession() -> None:
+    base = IRStatute(
+        statute_id="test/cross-effect-group-precedence",
+        title="Cross-effect group precedence",
+        body=IRNode(kind=IRNodeKind.BODY),
+    )
+    target = LegalAddress(path=(("section", "1"),))
+    op = LegalOperation(
+        op_id="one-op",
+        sequence=1,
+        action=StructuralAction.INSERT,
+        target=target,
+        group_id="default-group",
+        payload=IRNode(
+            kind=IRNodeKind.SECTION,
+            label="1",
+            text="payload",
+        ),
+        source=OperationSource(statute_id="2018/414"),
+    )
+    events = (
+        TemporalEvent(
+            event_id="2018/414:default",
+            kind="commence",
+            scope=TemporalScope(target_statute=base.statute_id),
+            effective="2019-01-01",
+            group_id="default-group",
+        ),
+        TemporalEvent(
+            event_id="2018/826:unwitnessed-precedence",
+            kind="commence",
+            scope=TemporalScope(target_statute=base.statute_id),
+            effective="2018-11-01",
+            target_operation=TemporalOperationSelector(
+                source_statute="2018/414",
+                operation_id="one-op",
+            ),
+        ),
+    )
+
+    result = compile_timelines_ex(
+        base,
+        [op],
+        base_date="2018-01-01",
+        temporal_events=events,
+    )
+
+    assert target not in result.timelines
+    assert any(
+        issue.kind == "temporal_operation_selector_conflict"
+        for issue in result.issues
+    )
+
+
+def test_conflicting_group_temporal_events_withhold_the_operation() -> None:
+    base = IRStatute(
+        statute_id="test/group-event-conflict",
+        title="Group event conflict",
+        body=IRNode(kind=IRNodeKind.BODY),
+    )
+    target = LegalAddress(path=(("section", "1"),))
+    op = LegalOperation(
+        op_id="one-op",
+        sequence=1,
+        action=StructuralAction.INSERT,
+        target=target,
+        group_id="conflicted-group",
+        payload=IRNode(kind=IRNodeKind.SECTION, label="1", text="payload"),
+        source=OperationSource(statute_id="2020/1"),
+    )
+    events = (
+        TemporalEvent(
+            event_id="2020/1:first-date",
+            kind="commence",
+            scope=TemporalScope(target_statute=base.statute_id),
+            effective="2020-01-01",
+            group_id="conflicted-group",
+        ),
+        TemporalEvent(
+            event_id="2020/1:second-date",
+            kind="commence",
+            scope=TemporalScope(target_statute=base.statute_id),
+            effective="2021-01-01",
+            group_id="conflicted-group",
+        ),
+    )
+
+    result = compile_timelines_ex(
+        base,
+        [op],
+        base_date="2018-01-01",
+        temporal_events=events,
+    )
+
+    assert target not in result.timelines
+    assert any(
+        issue.kind == "temporal_group_event_conflict"
+        for issue in result.issues
+    )
+
+
+def test_temporal_conflict_issue_is_deterministic_under_event_permutation() -> None:
+    base = IRStatute(
+        statute_id="test/temporal-conflict-permutation",
+        title="Temporal conflict permutation",
+        body=IRNode(kind=IRNodeKind.BODY),
+    )
+    target = LegalAddress(path=(("section", "1"),))
+    op = LegalOperation(
+        op_id="one-op",
+        sequence=1,
+        action=StructuralAction.INSERT,
+        target=target,
+        group_id="conflicted-group",
+        payload=IRNode(kind=IRNodeKind.SECTION, label="1", text="payload"),
+        source=OperationSource(statute_id="2020/1"),
+    )
+    events = (
+        TemporalEvent(
+            event_id="z-event",
+            kind="commence",
+            scope=TemporalScope(target_statute=base.statute_id),
+            effective="2020-01-01",
+            group_id="conflicted-group",
+        ),
+        TemporalEvent(
+            event_id="a-event",
+            kind="commence",
+            scope=TemporalScope(target_statute=base.statute_id),
+            effective="2021-01-01",
+            group_id="conflicted-group",
+        ),
+    )
+
+    forward = compile_timelines_ex(
+        base,
+        [op],
+        base_date="2018-01-01",
+        temporal_events=events,
+    )
+    reverse = compile_timelines_ex(
+        base,
+        [op],
+        base_date="2018-01-01",
+        temporal_events=tuple(reversed(events)),
+    )
+
+    forward_issue = next(
+        issue
+        for issue in forward.issues
+        if issue.kind == "temporal_group_event_conflict"
+    )
+    reverse_issue = next(
+        issue
+        for issue in reverse.issues
+        if issue.kind == "temporal_group_event_conflict"
+    )
+    assert forward_issue == reverse_issue
+    assert forward_issue.to_jsonable_dict() == reverse_issue.to_jsonable_dict()
+    assert forward_issue.witness_event_ids == ("a-event", "z-event")
+    assert forward_issue.witness_execution_dates == (
+        "2020-01-01",
+        "2021-01-01",
+    )
+    assert "event_ids=('a-event', 'z-event')" in forward_issue.message
+
+
+def test_conflicting_group_expiries_never_reenter_as_standalone_events() -> None:
+    base = IRStatute(
+        statute_id="test/group-expiry-conflict",
+        title="Group expiry conflict",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(IRNode(kind=IRNodeKind.SECTION, label="1", text="base"),),
+        ),
+    )
+    target = LegalAddress(path=(("section", "1"),))
+    op = LegalOperation(
+        op_id="replace-section-1",
+        sequence=1,
+        action=StructuralAction.REPLACE,
+        target=target,
+        group_id="conflicted-group",
+        payload=IRNode(kind=IRNodeKind.SECTION, label="1", text="updated"),
+        source=OperationSource(statute_id="2020/1"),
+    )
+    events = (
+        TemporalEvent(
+            event_id="2020/1:commence",
+            kind="commence",
+            scope=TemporalScope(target_statute=base.statute_id),
+            effective="2019-01-01",
+            group_id="conflicted-group",
+        ),
+        TemporalEvent(
+            event_id="2020/1:first-expiry",
+            kind="expire",
+            scope=TemporalScope(target_statute=base.statute_id),
+            expires="2020-01-01",
+            group_id="conflicted-group",
+        ),
+        TemporalEvent(
+            event_id="2020/1:second-expiry",
+            kind="expire",
+            scope=TemporalScope(target_statute=base.statute_id),
+            expires="2021-01-01",
+            group_id="conflicted-group",
+        ),
+    )
+
+    result = compile_timelines_ex(
+        base,
+        [op],
+        base_date="2018-01-01",
+        temporal_events=events,
+    )
+
+    assert any(
+        issue.kind == "temporal_group_event_conflict"
+        for issue in result.issues
+    )
+    assert [
+        (version.effective, version.expires)
+        for version in result.timelines[target].versions
+    ] == [
+        ("2018-01-01", ""),
+        ("2019-01-01", ""),
+    ]
+
+
+def test_superseded_group_expiry_never_executes_as_standalone() -> None:
+    base = IRStatute(
+        statute_id="test/group-expiry-superseded",
+        title="Group expiry superseded",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(IRNode(kind=IRNodeKind.SECTION, label="1", text="base"),),
+        ),
+    )
+    target = LegalAddress(path=(("section", "1"),))
+    op = LegalOperation(
+        op_id="replace-section-1",
+        sequence=1,
+        action=StructuralAction.REPLACE,
+        target=target,
+        group_id="default-group",
+        payload=IRNode(kind=IRNodeKind.SECTION, label="1", text="updated"),
+        source=OperationSource(statute_id="2020/1"),
+    )
+    events = (
+        TemporalEvent(
+            event_id="2020/1:commence",
+            kind="commence",
+            scope=TemporalScope(target_statute=base.statute_id),
+            effective="2019-01-01",
+            group_id="default-group",
+        ),
+        TemporalEvent(
+            event_id="2020/1:default-expiry",
+            kind="expire",
+            scope=TemporalScope(target_statute=base.statute_id),
+            expires="2020-01-01",
+            group_id="default-group",
+        ),
+        TemporalEvent(
+            event_id="2021/1:exact-expiry",
+            kind="expire",
+            scope=TemporalScope(target_statute=base.statute_id),
+            expires="2021-01-01",
+            target_operation=TemporalOperationSelector(
+                source_statute="2020/1",
+                operation_id="replace-section-1",
+                supersedes_group_id="default-group",
+            ),
+        ),
+    )
+
+    result = compile_timelines_ex(
+        base,
+        [op],
+        base_date="2018-01-01",
+        temporal_events=events,
+    )
+
+    assert not result.issues
+    assert [
+        (version.effective, version.expires)
+        for version in result.timelines[target].versions
+    ] == [
+        ("2018-01-01", ""),
+        ("2019-01-01", "2021-01-01"),
+    ]
+
+
+def test_unclaimed_grouped_expiry_still_executes_as_standalone() -> None:
+    base = IRStatute(
+        statute_id="test/grouped-standalone-expiry",
+        title="Grouped standalone expiry",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(IRNode(kind=IRNodeKind.SECTION, label="1", text="base"),),
+        ),
+    )
+    target = LegalAddress(path=(("section", "1"),))
+    event = TemporalEvent(
+        event_id="relation-backed-expiry",
+        kind="expire",
+        scope=TemporalScope(
+            target_statute=base.statute_id,
+            exact_addresses=(target,),
+        ),
+        expires="2020-01-01",
+        group_id="effect-relation:independent",
+    )
+
+    result = compile_timelines_ex(
+        base,
+        [],
+        base_date="2018-01-01",
+        temporal_events=(event,),
+    )
+
+    assert not result.issues
+    assert [
+        (version.effective, version.expires)
+        for version in result.timelines[target].versions
+    ] == [("2018-01-01", "2020-01-01")]
+
+
+def test_exact_temporal_selector_rejects_false_group_supersession_claim() -> None:
+    base = IRStatute(
+        statute_id="test/cross-effect-group-mismatch",
+        title="Cross-effect group mismatch",
+        body=IRNode(kind=IRNodeKind.BODY),
+    )
+    target = LegalAddress(path=(("section", "1"),))
+    op = LegalOperation(
+        op_id="one-op",
+        sequence=1,
+        action=StructuralAction.INSERT,
+        target=target,
+        group_id="actual-group",
+        payload=IRNode(
+            kind=IRNodeKind.SECTION,
+            label="1",
+            text="payload",
+        ),
+        source=OperationSource(statute_id="2018/414"),
+    )
+    event = TemporalEvent(
+        event_id="2018/826:false-supersession",
+        kind="commence",
+        scope=TemporalScope(target_statute=base.statute_id),
+        effective="2018-11-01",
+        target_operation=TemporalOperationSelector(
+            source_statute="2018/414",
+            operation_id="one-op",
+            supersedes_group_id="different-group",
+        ),
+    )
+
+    result = compile_timelines_ex(
+        base,
+        [op],
+        base_date="2018-01-01",
+        temporal_events=(event,),
+    )
+
+    assert target not in result.timelines
+    assert any(
+        issue.kind == "temporal_operation_selector_supersession_mismatch"
+        for issue in result.issues
+    )
+
+
+def test_out_of_scope_exact_selector_does_not_suppress_group_commencement() -> None:
+    base = IRStatute(
+        statute_id="test/cross-effect-scope-mismatch",
+        title="Cross-effect scope mismatch",
+        body=IRNode(kind=IRNodeKind.BODY),
+    )
+    target = LegalAddress(path=(("section", "1"),))
+    other = LegalAddress(path=(("section", "2"),))
+    op = LegalOperation(
+        op_id="one-op",
+        sequence=1,
+        action=StructuralAction.INSERT,
+        target=target,
+        group_id="default-group",
+        payload=IRNode(kind=IRNodeKind.SECTION, label="1", text="payload"),
+        source=OperationSource(statute_id="2018/414"),
+    )
+    events = (
+        TemporalEvent(
+            event_id="2018/414:default",
+            kind="commence",
+            scope=TemporalScope(target_statute=base.statute_id),
+            effective="2019-01-01",
+            group_id="default-group",
+        ),
+        TemporalEvent(
+            event_id="2018/826:wrong-scope",
+            kind="commence",
+            scope=TemporalScope(
+                target_statute=base.statute_id,
+                exact_addresses=(other,),
+            ),
+            effective="2018-11-01",
+            target_operation=TemporalOperationSelector(
+                source_statute="2018/414",
+                operation_id="one-op",
+                supersedes_group_id="default-group",
+            ),
+        ),
+    )
+
+    result = compile_timelines_ex(
+        base,
+        [op],
+        base_date="2018-01-01",
+        temporal_events=events,
+    )
+
+    assert [version.effective for version in result.timelines[target].versions] == [
+        "2019-01-01"
+    ]
+    assert any(
+        issue.kind == "temporal_operation_selector_scope_mismatch"
+        for issue in result.issues
+    )
+
+
+def test_duplicate_temporal_event_identity_withholds_every_duplicate() -> None:
+    base = IRStatute(
+        statute_id="test/cross-effect-duplicate-event",
+        title="Cross-effect duplicate event",
+        body=IRNode(kind=IRNodeKind.BODY),
+    )
+    target = LegalAddress(path=(("section", "1"),))
+    other = LegalAddress(path=(("section", "2"),))
+    op = LegalOperation(
+        op_id="one-op",
+        sequence=1,
+        action=StructuralAction.INSERT,
+        target=target,
+        payload=IRNode(kind=IRNodeKind.SECTION, label="1", text="payload"),
+        source=OperationSource(statute_id="2018/414"),
+    )
+    selector = TemporalOperationSelector(
+        source_statute="2018/414",
+        operation_id="one-op",
+    )
+    events = (
+        TemporalEvent(
+            event_id="2018/826:duplicate",
+            kind="commence",
+            scope=TemporalScope(
+                target_statute=base.statute_id,
+                exact_addresses=(other,),
+            ),
+            effective="2018-11-01",
+            target_operation=selector,
+        ),
+        TemporalEvent(
+            event_id="2018/826:duplicate",
+            kind="commence",
+            scope=TemporalScope(
+                target_statute=base.statute_id,
+                exact_addresses=(target,),
+            ),
+            effective="2018-11-01",
+            target_operation=selector,
+        ),
+    )
+
+    result = compile_timelines_ex(
+        base,
+        [op],
+        base_date="2018-01-01",
+        temporal_events=events,
+    )
+
+    assert target not in result.timelines
+    assert any(
+        issue.kind == "temporal_event_id_duplicate"
+        for issue in result.issues
+    )
+
+
+def test_duplicate_temporal_event_issue_is_deterministic_under_permutation() -> None:
+    base = IRStatute(
+        statute_id="test/duplicate-event-permutation",
+        title="Duplicate event permutation",
+        body=IRNode(kind=IRNodeKind.BODY),
+    )
+    duplicate_id = "duplicate-event"
+    events = (
+        TemporalEvent(
+            event_id=duplicate_id,
+            kind="commence",
+            scope=TemporalScope(target_statute=base.statute_id),
+            effective="2020-01-01",
+            source=OperationSource(statute_id="source/Z"),
+        ),
+        TemporalEvent(
+            event_id=duplicate_id,
+            kind="expire",
+            scope=TemporalScope(target_statute=base.statute_id),
+            expires="2021-01-01",
+            source=OperationSource(statute_id="source/A"),
+        ),
+    )
+
+    forward = compile_timelines_ex(
+        base,
+        [],
+        base_date="2018-01-01",
+        temporal_events=events,
+    )
+    reverse = compile_timelines_ex(
+        base,
+        [],
+        base_date="2018-01-01",
+        temporal_events=tuple(reversed(events)),
+    )
+
+    forward_issue = next(
+        issue
+        for issue in forward.issues
+        if issue.kind == "temporal_event_id_duplicate"
+    )
+    reverse_issue = next(
+        issue
+        for issue in reverse.issues
+        if issue.kind == "temporal_event_id_duplicate"
+    )
+    assert forward_issue == reverse_issue
+    assert forward_issue.to_jsonable_dict() == reverse_issue.to_jsonable_dict()
+    assert forward_issue.source_statute == ""
+    assert forward_issue.witness_event_ids == (duplicate_id, duplicate_id)
+    assert forward_issue.witness_source_statutes == ("source/A", "source/Z")
+    assert "source_statutes=('source/A', 'source/Z')" in forward_issue.message

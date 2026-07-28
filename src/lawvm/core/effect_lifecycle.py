@@ -15,7 +15,12 @@ from lawvm.core.frozen_values import freeze_mapping
 from lawvm.core.ir import LegalAddress
 from lawvm.core.provenance import OperationSource
 from lawvm.core.statute_validity import expires_on_from_valid_until
-from lawvm.core.temporal import ActivationRule, TemporalEvent, TemporalScope
+from lawvm.core.temporal import (
+    ActivationRule,
+    TemporalEvent,
+    TemporalOperationSelector,
+    TemporalScope,
+)
 
 
 EffectRelationKind = Literal[
@@ -848,13 +853,22 @@ def temporal_event_ref_wire(event: Optional[TemporalEvent]) -> Optional[dict[str
 
     if event is None:
         return None
-    return {
+    payload: dict[str, object] = {
         "event_id": event.event_id,
         "kind": event.kind,
         "effective": event.effective,
         "expires": event.expires,
         "group_id": event.group_id,
     }
+    if event.target_operation is not None:
+        payload["target_operation"] = {
+            "source_statute": event.target_operation.source_statute,
+            "operation_id": event.target_operation.operation_id,
+            "supersedes_group_id": (
+                event.target_operation.supersedes_group_id
+            ),
+        }
+    return payload
 
 
 def effect_lifecycle_event_wire(
@@ -946,6 +960,19 @@ def lower_lifecycle_event_to_temporal_event(
         exact_addresses=(event.effect.target_address,) if event.effect.target_address is not None else (),
     )
     if event.kind in {"commence_effect", "change_effect_commencement"}:
+        target_operation = None
+        if event.kind == "change_effect_commencement":
+            source_provision = event.effect.source_provision
+            if source_provision is None or not source_provision.span_id:
+                raise ValueError(
+                    "change_effect_commencement requires an operation-backed "
+                    "target effect with a non-empty source_provision.span_id"
+                )
+            target_operation = TemporalOperationSelector(
+                source_statute=event.effect.source_instrument.instrument_id,
+                operation_id=source_provision.span_id,
+                supersedes_group_id=event.effect.projection_group_id,
+            )
         return TemporalEvent(
             event_id=f"{event.lifecycle_event_id}:temporal",
             kind="commence",
@@ -958,6 +985,7 @@ def lower_lifecycle_event_to_temporal_event(
                 else ActivationRule(kind="immediate", raw_text=source_text)
             ),
             group_id=group_id,
+            target_operation=target_operation,
         )
     if event.kind in {"expire_effect", "change_effect_expiry", "repeal_effect"}:
         expires = event.expires or event.effective

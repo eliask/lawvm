@@ -27,6 +27,7 @@ from lawvm.core.ir import IRNode, LegalAddress, OperationSource, TextPatchSpec
 from lawvm.core.ir import LegalOperation as _LegalOperation
 from lawvm.core.compile_result import StrictProfile
 from lawvm.core.phase_result import Finding
+from lawvm.core.parse_witness import ParseWitness
 from lawvm.core.scope_confidence import ScopeConfidence as _CoreScopeConfidenceProtocol
 from lawvm.core.semantic_types import (
     FacetKind,
@@ -64,6 +65,7 @@ if TYPE_CHECKING:
     from lawvm.core.canonical_intent import CanonicalIntent
     from lawvm.core.temporal import ActivationRule
     from lawvm.finland.payload_normalize import PayloadCompletenessWitness, SubsectionSlotAssignmentResult
+    from lawvm.finland.scope import SourceDescendantScopeResult
 
 # ---------------------------------------------------------------------------
 # Type aliases
@@ -950,6 +952,97 @@ def classify_legal_operation_conversion_skip(
     return None
 
 
+POST_REPEAL_ITEM_SHIFT_RULE_ID = "fi.item_shift_clause_binding.v1"
+
+
+@dataclass(frozen=True, slots=True)
+class PostRepealItemShiftEffect:
+    """Parser-validated FI item migrations following one exact item repeal."""
+
+    source_items: tuple[str, ...]
+    target_items: tuple[str, ...]
+    source_clause: str
+    source_span: tuple[int, int]
+    parse_witness: ParseWitness
+    rule_id: str
+
+    def __post_init__(self) -> None:
+        if (
+            type(self.source_items) is not tuple
+            or type(self.target_items) is not tuple
+            or any(type(item) is not str for item in self.source_items)
+            or any(type(item) is not str for item in self.target_items)
+            or type(self.source_span) is not tuple
+            or len(self.source_span) != 2
+            or any(type(offset) is not int for offset in self.source_span)
+            or not self.source_items
+            or len(self.source_items) != len(self.target_items)
+            or self.source_span[0] < 0
+            or self.source_span[1] <= self.source_span[0]
+            or type(self.source_clause) is not str
+            or not self.source_clause.strip()
+            or type(self.parse_witness) is not ParseWitness
+            or self.parse_witness.rule_id != POST_REPEAL_ITEM_SHIFT_RULE_ID
+            or self.rule_id != POST_REPEAL_ITEM_SHIFT_RULE_ID
+        ):
+            raise ValueError(
+                "FI_POST_REPEAL_ITEM_SHIFT_EFFECT_INVALID: incomplete witness"
+            )
+        normalized_sources = tuple(item.strip().lower() for item in self.source_items)
+        normalized_targets = tuple(item.strip().lower() for item in self.target_items)
+        if (
+            self.source_items != normalized_sources
+            or self.target_items != normalized_targets
+        ):
+            raise ValueError(
+                "FI_POST_REPEAL_ITEM_SHIFT_EFFECT_INVALID: "
+                "migration labels must already be canonical lowercase ASCII"
+            )
+        if (
+            len(set(normalized_sources)) != len(normalized_sources)
+            or len(set(normalized_targets)) != len(normalized_targets)
+        ):
+            raise ValueError(
+                "FI_POST_REPEAL_ITEM_SHIFT_EFFECT_INVALID: duplicate migration label"
+            )
+        for source_norm, target_norm in zip(
+            normalized_sources, normalized_targets, strict=True
+        ):
+            if (
+                len(source_norm) != 1
+                or len(target_norm) != 1
+                or source_norm not in "abcdefghijklmnopqrstuvwxyz"
+                or target_norm not in "abcdefghijklmnopqrstuvwxyz"
+                or ord(source_norm) - 1 != ord(target_norm)
+            ):
+                raise ValueError(
+                    "FI_POST_REPEAL_ITEM_SHIFT_EFFECT_INVALID: "
+                    "each source item must migrate to its preceding letter"
+                )
+        source_ordinals = tuple(ord(item) for item in normalized_sources)
+        target_ordinals = tuple(ord(item) for item in normalized_targets)
+        if (
+            source_ordinals
+            != tuple(
+                range(
+                    source_ordinals[0],
+                    source_ordinals[0] + len(source_ordinals),
+                )
+            )
+            or target_ordinals
+            != tuple(
+                range(
+                    target_ordinals[0],
+                    target_ordinals[0] + len(target_ordinals),
+                )
+            )
+        ):
+            raise ValueError(
+                "FI_POST_REPEAL_ITEM_SHIFT_EFFECT_INVALID: "
+                "migration labels must be contiguous and ascending"
+            )
+
+
 @dataclass(init=False)
 class AmendmentOp:
     """Compiled amendment operation for the Finland replay engine.
@@ -992,6 +1085,7 @@ class AmendmentOp:
     source_title: str = ""
     target_version_statute_id: Optional[str] = None
     post_repeal_item_shift_label: Optional[str] = None
+    post_repeal_item_shift_effect: PostRepealItemShiftEffect | None = None
     body_chapter_move_from: Optional[str] = None
     lo: Optional[_LegalOperation] = None
     # Temporal classification — set when johtolause contains "väliaikaisesti"
@@ -1145,6 +1239,7 @@ class AmendmentOp:
         source_title: str = "",
         target_version_statute_id: Optional[str] = None,
         post_repeal_item_shift_label: Optional[str] = None,
+        post_repeal_item_shift_effect: PostRepealItemShiftEffect | None = None,
         body_chapter_move_from: Optional[str] = None,
         lo: Optional[_LegalOperation] = None,
         is_temporary: bool = False,
@@ -1232,6 +1327,7 @@ class AmendmentOp:
         self.source_title = source_title
         self.target_version_statute_id = target_version_statute_id
         self.post_repeal_item_shift_label = post_repeal_item_shift_label
+        self.post_repeal_item_shift_effect = post_repeal_item_shift_effect
         self.body_chapter_move_from = body_chapter_move_from
         self.lo = lo
         self.is_temporary = is_temporary
@@ -1446,12 +1542,20 @@ class AmendmentOp:
         sections = _expand_section_range(raw_section) if target_unit_kind == "section" else [raw_section]
         for s_idx, sec in enumerate(sections):
             op_suffix = f"_{s_idx}" if len(sections) > 1 else ""
+            canonical_op_id = f"{base_id}{op_suffix}"
             all_ops.append(
                 cls(
-                    op_id=f"{base_id}{op_suffix}",
+                    op_id=canonical_op_id,
                     op_type=op_type,
                     move_clause_target_unit_kind=move_clause_target_unit_kind,
-                    lo=_lo_with_path_update(lo, target=target, **{path_key: sec}),
+                    lo=dc_replace(
+                        _lo_with_path_update(
+                            lo,
+                            target=target,
+                            **{path_key: sec},
+                        ),
+                        op_id=canonical_op_id,
+                    ),
                     witness_rule_id=lo.witness_rule_id,
                 )
             )
@@ -1605,6 +1709,7 @@ class ResolvedOp:
     move_clause_target_chapter: Optional[str] = None
     move_clause_target_part: Optional[str] = None
     post_repeal_item_shift_label: Optional[str] = None
+    post_repeal_item_shift_effect: PostRepealItemShiftEffect | None = None
     body_chapter_move_from: Optional[str] = None
     named_row_targets: tuple[str, ...] = ()
     numbered_table_targets: tuple[str, ...] = ()
@@ -1627,6 +1732,9 @@ class ResolvedOp:
     target_version_statute_id: Optional[str] = None
     slot_assignment: "SubsectionSlotAssignmentResult | None" = None
     payload_completeness: "PayloadCompletenessWitness | None" = None
+    # Grammar-owned source-scope fact bound during FI lowering. Apply and later
+    # projections consume this carrier; they never re-scan OperationSource.raw_text.
+    _source_descendant_scope_result: "SourceDescendantScopeResult | None" = None
     # Canonical three-axis typed intent (Step 1 of canonical intent migration).
     # Optional during migration — None means "use legacy fields for dispatch".
     # See canonical_intent.py and PRO_RESPONSE_CANONICAL_OP_INTENT_TAXONOMY.md.
@@ -1778,6 +1886,20 @@ class ResolvedOp:
         destination_address: Optional[LegalAddress] = None,
     ) -> "ResolvedOp":
         """Build the late-waist Finland op from one compatibility-shell op."""
+        # The lowering factory is the sole binding site for this grammar-owned
+        # fact. Callers cannot inject a convenient result: it is parsed from the
+        # exact OperationSource that the resulting ResolvedOp will carry.
+        from lawvm.finland.scope import (
+            normalize_section_host_address,
+            source_descendant_scope_not_applicable,
+            source_names_descendant_scope_below_section,
+        )
+
+        bound_source = (
+            op_source
+            if op_source is not None
+            else (op.lo.source if op.lo is not None else None)
+        )
         bound_amend_sub_ir = None
         if slot_assignment is not None:
             bound_amend_sub_ir = slot_assignment.resolve_apply_subsection_ir_for_binding(
@@ -1814,6 +1936,21 @@ class ResolvedOp:
             )
         ):
             resolved_target_address = LegalAddress(path=resolved_target_address.path, special=None)
+        if resolved_target_address is None:
+            raise ValueError(
+                "ResolvedOp lowering cannot bind descendant scope without a target address"
+            )
+        source_descendant_scope_result = (
+            source_names_descendant_scope_below_section(
+                bound_source,
+                resolved_target_address,
+            )
+            if normalize_section_host_address(resolved_target_address) is not None
+            else source_descendant_scope_not_applicable(
+                bound_source,
+                resolved_target_address,
+            )
+        )
         resolved_destination_address = (
             destination_address
             if destination_address is not None
@@ -1843,6 +1980,7 @@ class ResolvedOp:
             move_clause_target_chapter=op.target_cols.target_chapter,
             move_clause_target_part=op.target_cols.target_part,
             post_repeal_item_shift_label=op.post_repeal_item_shift_label,
+            post_repeal_item_shift_effect=op.post_repeal_item_shift_effect,
             body_chapter_move_from=op.body_chapter_move_from,
             named_row_targets=op.named_row_targets,
             numbered_table_targets=op.numbered_table_targets,
@@ -1868,6 +2006,7 @@ class ResolvedOp:
             target_version_statute_id=op.target_version_statute_id,
             slot_assignment=slot_assignment,
             payload_completeness=payload_completeness,
+            _source_descendant_scope_result=source_descendant_scope_result,
             _stamped_recognizers=op._stamped_recognizers,
         )
         rop.intent = _build_canonical_intent(rop)
@@ -2118,6 +2257,12 @@ class ResolvedOp:
     @property
     def resolved_post_repeal_item_shift_label(self) -> str | None:
         return self.post_repeal_item_shift_label
+
+    @property
+    def resolved_post_repeal_item_shift_effect(
+        self,
+    ) -> PostRepealItemShiftEffect | None:
+        return self.post_repeal_item_shift_effect
 
     @property
     def resolved_group_key(self) -> tuple[TargetUnitKind, str, Optional[str], Optional[str]]:

@@ -131,15 +131,27 @@ def test_generator_surfaces_a_totality_gap_drill():
     assert not result.is_fully_discharged
 
 
-def test_generator_surfaces_a_guard_liveness_gap_drill():
+def test_generator_surfaces_a_guard_liveness_gap_drill(
+    monkeypatch: pytest.MonkeyPatch,
+):
     """A claim whose enforcement finding_code is a RECORDED_DEAD guard is a gap.
 
     Embodies "no authority by proximity": a public claim may not rest on a guard
-    that can never fire. Uses a real dead-guard code from the fire-drill registry.
+    that can never fire. The production debt registry may legitimately be empty,
+    so this drill installs a test-local dead guard rather than requiring debt.
     """
-    from lawvm.core.fire_drill_registry import RECORDED_DEAD
+    from lawvm.core.fire_drill_registry import GuardLivenessDebtEntry, RECORDED_DEAD
 
-    dead_code = sorted(RECORDED_DEAD)[0]  # a real recorded-dead guard
+    dead_code = "TEST.RECORDED_DEAD_GUARD"
+    monkeypatch.setitem(
+        RECORDED_DEAD,
+        dead_code,
+        GuardLivenessDebtEntry(
+            owner="tests.test_invariant_generator",
+            reason="test-local witness for the guard-liveness obligation",
+            deletion_condition="removed automatically by monkeypatch teardown",
+        ),
+    )
     claim = ClaimSpec(
         claim_id="lawvm.test.rests_on_dead_guard.v1",
         public_sentence="A claim enforced by a guard.",

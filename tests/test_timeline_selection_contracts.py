@@ -28,6 +28,7 @@ from lawvm.core.temporal import (
     TemporalScope,
 )
 from lawvm.core.timeline import compile_timelines_ex, materialize_pit_ex
+from lawvm.core.timeline_results import TimelineIssue, timeline_issue_to_finding
 from lawvm.core.timeline_selection import VersionSelectionCoverage, VersionSelectionResult
 from lawvm.core.timeline_temporal_events import (
     TemporalAuthorityField,
@@ -113,6 +114,20 @@ def test_version_selection_result_rejects_ambiguous_without_scope_dimensions() -
 def test_version_selection_result_rejects_absent_with_version() -> None:
     with pytest.raises(ValueError, match="non-selected"):
         VersionSelectionResult(selection_status="absent", version=_version())
+
+
+def test_same_wave_migration_binding_has_its_own_nonblocking_finding() -> None:
+    issue = TimelineIssue(
+        kind="same_wave_migration_destination_bound",
+        message="Bound by exact same-wave migration witness.",
+    )
+
+    finding = timeline_issue_to_finding(issue)
+
+    assert issue.blocking is False
+    assert finding.kind == "TIME.SAME_WAVE_MIGRATION_DESTINATION_BOUND"
+    assert finding.role == "observation"
+    assert finding.blocking is False
 
 
 def test_materialize_pit_validates_selection_query_once(monkeypatch: pytest.MonkeyPatch) -> None:

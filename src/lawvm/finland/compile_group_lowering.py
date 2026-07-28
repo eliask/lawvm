@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace as dc_replace
 from typing import Any, Optional, cast
 
 from lawvm.core.elaboration_context import ReplayLookups, TargetContext, snapshot_target_context
-from lawvm.core.ir import LegalAddress
+from lawvm.core.ir import IRNode, LegalAddress
+from lawvm.core.payload_elaboration import PayloadCompletenessWitness
 from lawvm.core.phase_result import PhaseBuilder, PhaseResult
+from lawvm.core.semantic_types import IRNodeKind
 from lawvm.finland.constraints import DEBUG
 from lawvm.finland.elaborated_group import ElaboratedGroup
 from lawvm.finland.group_ops import (
@@ -16,7 +18,7 @@ from lawvm.finland.group_ops import (
     stabilize_insert_order,
 )
 from lawvm.finland.helpers import _norm_num_token
-from lawvm.finland.ops import ResolvedOp
+from lawvm.finland.ops import AmendmentOp, OpType, ResolvedOp
 from lawvm.finland.statute import ReplayState
 
 
@@ -83,6 +85,85 @@ class LowerGroupSinks:
     compiled_ops_out: Optional[list[dict[str, object]]] = None
 
 
+def _bind_complete_whole_unit_payload(
+    op: AmendmentOp,
+    *,
+    group_ops: tuple[AmendmentOp, ...],
+    muutos_ir: IRNode | None,
+    payload_completeness: PayloadCompletenessWitness | None,
+    target_unit_kind: str,
+    target_norm: str,
+    target_live_node: IRNode | None,
+) -> AmendmentOp:
+    """Put an elaboration-owned exact whole-unit payload on the canonical LO.
+
+    The johtolause parser owns action/target/source but normally has no body
+    payload.  FI group elaboration is the first waist that owns both.  Bind
+    them only for a singleton, explicitly whole section/chapter/part write
+    whose source payload is certified complete; descendant or shared-container
+    groups remain payloadless rather than borrowing their wrapper.
+    """
+
+    lo = op.lo
+    cols = op.target_cols
+    expected_kind = {
+        "section": IRNodeKind.SECTION,
+        "chapter": IRNodeKind.CHAPTER,
+        "part": IRNodeKind.PART,
+    }.get(target_unit_kind)
+    if (
+        lo is None
+        or len(group_ops) != 1
+        or group_ops[0] is not op
+        or expected_kind is None
+        or cols.target_unit_kind != target_unit_kind
+        or op.op_type not in {OpType.REPLACE, OpType.INSERT}
+        or cols.target_paragraph is not None
+        or bool(cols.target_item)
+        or bool(cols.target_subitem)
+        or bool(cols.target_special)
+        or muutos_ir is None
+        or muutos_ir.kind is not expected_kind
+        or _norm_num_token(muutos_ir.label or "") != _norm_num_token(target_norm)
+        or payload_completeness is None
+        or payload_completeness.kind != "complete"
+        or payload_completeness.tail_policy
+        != "replace_if_target_scope_requires"
+        or (lo.payload is not None and lo.payload != muutos_ir)
+    ):
+        return op
+    canonical_payload = muutos_ir
+    exact_occupied_section_replace = (
+        target_unit_kind == "section"
+        and op.op_type is OpType.REPLACE
+        and target_live_node is not None
+        and target_live_node.kind is IRNodeKind.SECTION
+        and _norm_num_token(target_live_node.label or "")
+        == _norm_num_token(target_norm)
+    )
+    if exact_occupied_section_replace:
+        expected_markers = {
+            "lawvm_tail_policy": payload_completeness.tail_policy,
+            "lawvm_payload_completeness_kind": payload_completeness.kind,
+        }
+        has_conflicting_marker = any(
+            key in muutos_ir.attrs and muutos_ir.attrs[key] != value
+            for key, value in expected_markers.items()
+        )
+        if has_conflicting_marker:
+            return dc_replace(
+                op,
+                lo=dc_replace(lo, payload=muutos_ir),
+            )
+        attrs = dict(muutos_ir.attrs)
+        attrs.update(expected_markers)
+        canonical_payload = dc_replace(muutos_ir, attrs=attrs)
+    return dc_replace(
+        op,
+        lo=dc_replace(lo, payload=canonical_payload),
+    )
+
+
 def lower_group(
     request: LowerGroupRequest,
     sinks: Optional[LowerGroupSinks] = None,
@@ -117,6 +198,15 @@ def lower_group(
 
     resolved: list[ResolvedOp] = []
     for op in sorted_ops:
+        op = _bind_complete_whole_unit_payload(
+            op,
+            group_ops=tuple(sorted_ops),
+            muutos_ir=muutos_ir,
+            payload_completeness=elaborated.payload_completeness,
+            target_unit_kind=target_ctx.target_unit_kind,
+            target_norm=remapped_target_norm,
+            target_live_node=target_ctx.live_node,
+        )
         resolved_target_chapter = op.target_cols.target_chapter if op.target_cols.target_chapter is not None else target_chapter
         target_address = op.lo.target if op.lo is not None else None
         destination_address = (op.lo.destination if op.lo is not None else None) or (

@@ -344,6 +344,10 @@ class TestReplayDimension:
                 "snapshot must record where it came from + how to refresh it "
                 "(tests/data/replay_coverage_snapshot.json)."
             )
+        snapshot = json.loads(
+            Path("tests/data/replay_coverage_snapshot.json").read_text(encoding="utf-8")
+        )
+        assert prov["module_count"] == len(snapshot["coverage"])
 
     def test_replay_exercised_is_none_outside_finland(self) -> None:
         """Replay scope is the FI pipeline; non-Finland modules are N/A (None),

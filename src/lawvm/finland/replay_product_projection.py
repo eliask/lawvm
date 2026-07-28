@@ -21,8 +21,7 @@ from lawvm.finland.replay_findings import (
     _replay_product_invariant_finding,
     cited_version_snapshot_drop_finding,
     editorial_repeal_notice_substring_finding,
-    fold_timeline_backfill_finding,
-    timeline_version_dedupe_finding,
+    fold_timeline_authority_residual_finding,
 )
 from lawvm.finland.replay_timeline_diagnostics import project_timeline_invariant_findings
 from lawvm.finland.replay_products import ReplayProducts
@@ -54,62 +53,29 @@ class ReplayProductProjectionRequest:
 def project_replay_products(request: ReplayProductProjectionRequest) -> ReplayProducts:
     """Validate replay products, dedup materialized IR, and project diagnostics."""
     products = request.products
-    if products.fold_timeline_backfills:
-        seen_backfills = {
+    if products.fold_timeline_authority_residuals:
+        seen_residuals = {
             (
                 finding.kind,
                 str(finding.detail.get("address") or ""),
             )
             for finding in request.replay_findings
-            if finding.kind == "REPLAY.FOLD_TIMELINE_BACKFILL"
+            if finding.kind == "REPLAY.FOLD_TIMELINE_AUTHORITY_RESIDUAL"
         }
-        for record in products.fold_timeline_backfills:
-            key = ("REPLAY.FOLD_TIMELINE_BACKFILL", record.address)
-            if key in seen_backfills:
+        for record in products.fold_timeline_authority_residuals:
+            key = ("REPLAY.FOLD_TIMELINE_AUTHORITY_RESIDUAL", record.address)
+            if key in seen_residuals:
                 continue
             request.replay_findings.append(
-                fold_timeline_backfill_finding(
+                fold_timeline_authority_residual_finding(
                     source_statute=record.source_statute,
                     address=record.address,
                     effective=record.effective,
+                    reason_code=record.reason_code,
                     witness_rule_id=record.witness_rule_id,
                 )
             )
-            seen_backfills.add(key)
-    if products.timeline_version_dedupes:
-        seen_dedupes = {
-            (
-                finding.kind,
-                str(finding.detail.get("address") or ""),
-                str(finding.detail.get("witness_rule_id") or ""),
-                str(finding.detail.get("effective") or ""),
-                str(finding.detail.get("enacted") or ""),
-            )
-            for finding in request.replay_findings
-            if finding.kind == "REPLAY.TIMELINE_VERSION_DEDUPE"
-        }
-        for record in products.timeline_version_dedupes:
-            key = (
-                "REPLAY.TIMELINE_VERSION_DEDUPE",
-                record.address,
-                record.witness_rule_id,
-                record.effective,
-                record.enacted,
-            )
-            if key in seen_dedupes:
-                continue
-            request.replay_findings.append(
-                timeline_version_dedupe_finding(
-                    source_statute=record.source_statute,
-                    address=record.address,
-                    effective=record.effective,
-                    enacted=record.enacted,
-                    variant_kind=record.variant_kind,
-                    witness_rule_id=record.witness_rule_id,
-                    removed_count=record.removed_count,
-                )
-            )
-            seen_dedupes.add(key)
+            seen_residuals.add(key)
     if products.editorial_repeal_notice_substring_witnesses:
         seen_editorial = {
             (

@@ -28,19 +28,24 @@ from lawvm.core.ir_helpers import irnode_to_text
 from lawvm.core.tree_ops import check_invariants
 from lawvm.core.ir import LegalOperation
 from lawvm.core.provenance import MigrationEvent
-from lawvm.core.temporal import TemporalEvent, TemporalScope
+from lawvm.core.temporal import (
+    TemporalEvent,
+    TemporalOperationSelector,
+    TemporalScope,
+)
 from lawvm.finland.apply import apply_op
 from lawvm.finland.frontend_compile import normalize_and_compile_ops
 from lawvm.finland.compile_amendment import compile_amendment_ops
 from lawvm.finland.consolidated_artifacts import ConsolidatedArtifactSelector
 from lawvm.finland.corpus import get_corpus
 from lawvm.finland.metadata import get_johtolause
-from lawvm.finland.kumotaan import _extract_kumotaan_subsection_refs
+from lawvm.finland.kumotaan import (
+    KumotaanSubsectionTarget,
+    _extract_kumotaan_subsection_targets,
+)
 from lawvm.finland.kumotaan_replay import (
-    FI_RECOVERY_PURE_KUMOTAAN_ITEM_REPEAL_RULE_ID,
     FI_RECOVERY_PURE_KUMOTAAN_SUBSECTION_REPEAL_RULE_ID,
     _inject_pure_kumotaan_subsection_repeal_ops,
-    _live_suffix_section_labels_for_numeric_kumotaan_ranges,
 )
 from tests.corpus_pin_helpers import replay_xml_for_test
 from lawvm.core.timeline import compile_timelines
@@ -51,9 +56,7 @@ from lawvm.core.timeline_results import MaterializationLineagePlan
 from lawvm.tools.section_keys import extract_ir_sections
 from lawvm.finland.replay_products import ReplayProducts
 from lawvm.finland.replay_products import FinlandLineageBridgeClassification
-from lawvm.finland.replay_products import _FI_SOURCELESS_BASE_MERGE_CLEANUP_RULE
 from lawvm.finland.replay_products import _MATERIALIZE_AS_ABSENT_UNDER_DETACHED_HORIZON_ATTR
-from lawvm.finland.replay_products import _cleanup_sourceless_base_merge_conflicts
 from lawvm.finland.replay_products import _reconcile_materialized_fold_hcontainer_sections
 from lawvm.finland.replay_products import _restore_replay_fold_repeal_placeholders
 from lawvm.finland.replay_products import _rekey_timelines_with_migration_events
@@ -919,14 +922,153 @@ def test_2019_1239_permanent_subsection_replace_rebases_over_active_temporary_pa
 
 
 def test_2014_1444_subsection_group_rebase_drops_expired_temporary_child() -> None:
-    replay = replay_xml_for_test("2014/1444", mode="official_consolidation", quiet=True)
+    migration_events: list[MigrationEvent] = []
+    replay = replay_xml_for_test(
+        "2014/1444",
+        mode="official_consolidation",
+        quiet=True,
+        migration_ledger=migration_events,
+    )
 
     section = replay.materialized_state.find_section("3", "1")
 
     assert section is not None
+    subsections = [
+        child
+        for child in section.children
+        if child.kind is IRNodeKind.SUBSECTION
+    ]
+    assert [child.label for child in subsections] == [
+        "1",
+        "2",
+        "3",
+        "4",
+        "5",
+        "6",
+    ]
+    subsection_text = {
+        child.label: " ".join(irnode_to_text(child).split())
+        for child in subsections
+    }
+    assert "Digitaalinen Eurooppa -ohjelman" in subsection_text["3"]
+    assert "18 alakohdan" in subsection_text["4"]
+    assert "komission aikaisempaan päätökseen perustuva" in subsection_text["5"]
+    assert (
+        "rahoitushakemuksen jättämisen jälkeen"
+        in subsection_text["6"]
+    )
     text = " ".join(irnode_to_text(section).split())
     assert "Rahoitusta voidaan myöntää vain toimintaan, joka tapahtuu rahoitushakemuksen jättämisen jälkeen." in text
     assert "Edellä 1 §:n 6 momentissa tarkoitettua rahoitusta voidaan myöntää" not in text
+    target_prefix = (("chapter", "1"), ("section", "3"))
+    target_migrations = [
+        event
+        for event in migration_events
+        if (
+            event.source_statute == "2023/1173"
+            and event.from_address.path[:-1] == target_prefix
+            and event.to_address.path[:-1] == target_prefix
+        )
+    ]
+    assert {
+        (
+            event.from_address.path[-1],
+            event.to_address.path[-1],
+            event.effective,
+        )
+        for event in target_migrations
+    } == {
+        (("subsection", "3"), ("subsection", "4"), "2023-12-29"),
+        (("subsection", "4"), ("subsection", "5"), "2023-12-29"),
+        (("subsection", "5"), ("subsection", "6"), "2023-12-29"),
+    }
+    assert len(target_migrations) == 3
+    target_op_ids = {"op_0", "op_1", "op_2"}
+    assert not [
+        finding
+        for finding in replay.findings
+        if (
+            finding.source_statute == "2023/1173"
+            and finding.detail.get("op_id") in target_op_ids
+            and (
+                "RELABEL_SKIPPED" in finding.kind
+                or finding.kind
+                == "APPLY.ATOMIC_SUBSECTION_RELABEL_WAVE_BLOCKED"
+            )
+        )
+    ]
+    terminal_receipts = [
+        receipt
+        for receipt in replay.write_receipts
+        if (
+            "subsection_relabel_expired_temporary_destination_consume"
+            in receipt.recovery_rule_ids
+        )
+    ]
+    assert len(terminal_receipts) == 1
+    terminal_receipt = terminal_receipts[0]
+    assert terminal_receipt.op_id == "op_2"
+    assert terminal_receipt.removed_paths == (
+        target_prefix + (("subsection", "6"),),
+    )
+    assert terminal_receipt.renumbered_paths == (
+        (
+            target_prefix + (("subsection", "5"),),
+            target_prefix + (("subsection", "6"),),
+        ),
+    )
+    rebased_replace_path = target_prefix + (("subsection", "4"),)
+    rebased_replace_receipts = [
+        receipt
+        for receipt in replay.write_receipts
+        if (
+            "subsection_replace_standalone_tail_append"
+            in receipt.recovery_rule_ids
+            and receipt.bound_target_path == rebased_replace_path
+        )
+    ]
+    assert len(rebased_replace_receipts) == 1
+    assert rebased_replace_receipts[0].landed_primary_path == (
+        rebased_replace_path
+    )
+    assert rebased_replace_receipts[0].replaced_paths == (
+        rebased_replace_path,
+    )
+
+
+def test_2014_1444_atomic_subsection_wave_is_live_in_lightweight_replay() -> None:
+    replay = replay_xml_for_test(
+        "2014/1444",
+        mode="official_consolidation",
+        quiet=True,
+        build_full_products=False,
+    )
+
+    section = replay.replay_fold_state.find_section("3", "1")
+
+    assert section is not None
+    subsections = [
+        child
+        for child in section.children
+        if child.kind is IRNodeKind.SUBSECTION
+    ]
+    assert [child.label for child in subsections] == [
+        "1",
+        "2",
+        "3",
+        "4",
+        "5",
+        "6",
+    ]
+    assert "Digitaalinen Eurooppa -ohjelman" in irnode_to_text(
+        subsections[2]
+    )
+    assert not [
+        finding
+        for finding in replay.findings
+        if finding.kind
+        == "APPLY.ATOMIC_SUBSECTION_RELABEL_WAVE_BLOCKED"
+    ]
 
 
 def test_replay_xml_2016_258_section_3_matches_oracle_version_anchor() -> None:
@@ -952,12 +1094,14 @@ def test_replay_xml_2016_258_section_3_matches_oracle_version_anchor() -> None:
 
 
 def test_replay_xml_2016_769_keeps_replacements_after_same_wave_chapter_migration() -> None:
+    lo_ops: list[LegalOperation] = []
     replay = pinned_replay(
         "2016/769",
         oracle_version="20180012",
         mode="official_consolidation",
         quiet=True,
         build_full_products=True,
+        lo_ops_out=lo_ops,
     )
     sections = extract_ir_sections(replay.materialized_state.ir)
 
@@ -968,6 +1112,24 @@ def test_replay_xml_2016_769_keeps_replacements_after_same_wave_chapter_migratio
     assert "7 §:ssä tarkoitettuja veroja koskevat tiedot" not in section_14
     assert "eikä 34 §:stä muuta johdu" in section_16
     assert "4 §:ssä tarkoitettuja veroja" in section_16
+    migrated_snapshots = {
+        str(op.target): op
+        for op in lo_ops
+        if op.witness_rule_id
+        == "fi.recovery.uncovered_chapter_migrated_section_snapshot"
+    }
+    assert set(migrated_snapshots) == {
+        "chapter:2a/section:14",
+        "chapter:2a/section:15",
+        "chapter:2a/section:16",
+    }
+    assert all(
+        op.payload is not None
+        and op.payload.attrs.get("lawvm_tail_policy")
+        == "replace_if_target_scope_requires"
+        and op.payload.attrs.get("lawvm_payload_completeness_kind") == "complete"
+        for op in migrated_snapshots.values()
+    )
 
 
 def test_replay_xml_2022_213_keeps_future_repeal_at_oracle_cutoff() -> None:
@@ -1131,7 +1293,7 @@ def test_replay_xml_1996_931_temporary_whole_section_insert_snapshots_source_pay
 
 
 def test_replay_xml_2011_806_pure_kumotaan_subsection_keeps_chapter_scope() -> None:
-    """2025/1104 repeals 8 luvun 21 §:n 3 momentti, not chapter 3's §21."""
+    """2025/1104 repeals 8 luvun 21 §:n 3 momentti, not chapter 7's §21."""
     lo_ops: list[LegalOperation] = []
     replay = replay_xml_for_test(
         "2011/806",
@@ -1141,25 +1303,37 @@ def test_replay_xml_2011_806_pure_kumotaan_subsection_keeps_chapter_scope() -> N
         as_of="2026-01-01",
     )
 
-    pure_ops = [
+    repeal_ops = [
         op
         for op in lo_ops
         if op.source is not None
         and op.source.statute_id == "2025/1104"
-        and op.op_id.startswith("pure_subsec_repeal_21_3_")
+        and op.target
+        == LegalAddress(
+            path=(
+                ("chapter", "8"),
+                ("section", "21"),
+                ("subsection", "3"),
+            )
+        )
     ]
-    assert len(pure_ops) == 1
-    assert pure_ops[0].target == LegalAddress(path=(("chapter", "8"), ("section", "21"), ("subsection", "3")))
-    assert pure_ops[0].payload is not None
-    assert pure_ops[0].payload.attrs.get("lawvm_repeal_placeholder") == "1"
+    assert len(repeal_ops) == 1
+    assert repeal_ops[0].action is StructuralAction.REPEAL
+    assert repeal_ops[0].payload is None
+    assert repeal_ops[0].parse_witness is not None
 
-    chapter_3_section_21 = replay.materialized_state.find_section("21", "3")
-    assert chapter_3_section_21 is not None
-    chapter_3_subsection_3 = next(
-        child for child in chapter_3_section_21.children if child.kind is IRNodeKind.SUBSECTION and child.label == "3"
+    chapter_7_section_21 = replay.materialized_state.find_section("21", "7")
+    assert chapter_7_section_21 is not None
+    chapter_7_subsection_3 = next(
+        child for child in chapter_7_section_21.children if child.kind is IRNodeKind.SUBSECTION and child.label == "3"
     )
-    assert chapter_3_subsection_3.attrs.get("lawvm_repeal_placeholder") is None
-    assert replay.materialized_state.find_section("21", "8") is not None
+    assert chapter_7_subsection_3.attrs.get("lawvm_repeal_placeholder") is None
+    chapter_8_section_21 = replay.materialized_state.find_section("21", "8")
+    assert chapter_8_section_21 is not None
+    assert not any(
+        child.kind is IRNodeKind.SUBSECTION and child.label == "3"
+        for child in chapter_8_section_21.children
+    )
 
 
 def test_replay_xml_2007_1175_pure_kumotaan_item_repeals_item_four() -> None:
@@ -1173,17 +1347,24 @@ def test_replay_xml_2007_1175_pure_kumotaan_item_repeals_item_four() -> None:
         lo_ops_out=lo_ops,
     )
 
-    pure_ops = [
+    repeal_ops = [
         op
         for op in lo_ops
         if op.source is not None
         and op.source.statute_id == "2009/664"
-        and op.witness_rule_id == FI_RECOVERY_PURE_KUMOTAAN_ITEM_REPEAL_RULE_ID
+        and op.target
+        == LegalAddress(
+            path=(
+                ("section", "2"),
+                ("subsection", "1"),
+                ("paragraph", "4"),
+            )
+        )
     ]
-    assert len(pure_ops) == 1
-    assert pure_ops[0].target == LegalAddress(path=(("section", "2"), ("subsection", "1"), ("item", "4")))
-    assert pure_ops[0].payload is not None
-    assert pure_ops[0].payload.attrs.get("lawvm_repeal_placeholder") == "1"
+    assert len(repeal_ops) == 1
+    assert repeal_ops[0].action is StructuralAction.REPEAL
+    assert repeal_ops[0].payload is None
+    assert repeal_ops[0].parse_witness is not None
 
     cutoff_section = cutoff_replay.materialized_state.find_section("2")
     assert cutoff_section is not None
@@ -1193,20 +1374,20 @@ def test_replay_xml_2007_1175_pure_kumotaan_item_repeals_item_four() -> None:
     effective_replay = pinned_replay(
         "2007/1175",
         oracle_version="20090664",
-        mode="official_consolidation",
+        mode="legal_pit",
         quiet=True,
         as_of="2009-09-01",
     )
     section = effective_replay.materialized_state.find_section("2")
     assert section is not None
     subsection = next(child for child in section.children if child.kind is IRNodeKind.SUBSECTION and child.label == "1")
-    item4 = next(
-        child
+    assert not any(
+        child.kind is IRNodeKind.PARAGRAPH and child.label == "4"
         for child in subsection.children
-        if child.kind is IRNodeKind.PARAGRAPH and child.label == "4"
     )
-    assert item4.attrs.get("lawvm_repeal_placeholder") == "1"
-    assert "aikataulun mukainen yhteysalusliikenne" not in " ".join(irnode_to_text(item4).split())
+    assert "aikataulun mukainen yhteysalusliikenne" not in " ".join(
+        irnode_to_text(subsection).split()
+    )
 
 
 @pytest.mark.slow
@@ -1271,7 +1452,12 @@ def test_pure_kumotaan_subsection_injection_skips_unscoped_duplicate_sections() 
         lo_ops,
         amendment_id="2025/1104",
         source_title="",
-        kumotaan_subsection_map={"21": ["3"]},
+        kumotaan_subsection_targets=(
+            KumotaanSubsectionTarget(
+                section_label="21",
+                subsection_labels=("3",),
+            ),
+        ),
         amendment_effective_date=dt.date(2025, 12, 15),
         state=ReplayState(ir=body),
         source_raw_text="kumotaan 21 §:n 3 momentti",
@@ -1287,6 +1473,68 @@ def test_pure_kumotaan_subsection_injection_skips_unscoped_duplicate_sections() 
     assert {address.path for address in skipped.candidate_paths} == {
         (("chapter", "3"), ("section", "21")),
         (("chapter", "8"), ("section", "21")),
+    }
+
+
+def test_pure_kumotaan_subsection_injection_preserves_exact_chapter_scope() -> None:
+    body = IRNode(
+        kind=IRNodeKind.BODY,
+        children=tuple(
+            IRNode(
+                kind=IRNodeKind.CHAPTER,
+                label=chapter,
+                children=(
+                    IRNode(
+                        kind=IRNodeKind.SECTION,
+                        label="5",
+                        children=(
+                            IRNode(kind=IRNodeKind.SUBSECTION, label="1"),
+                            IRNode(kind=IRNodeKind.SUBSECTION, label="2"),
+                        ),
+                    ),
+                ),
+            )
+            for chapter in ("1", "2")
+        ),
+    )
+
+    lo_ops: list[LegalOperation] = []
+    result = _inject_pure_kumotaan_subsection_repeal_ops(
+        lo_ops,
+        amendment_id="2026/1",
+        source_title="",
+        kumotaan_subsection_targets=(
+            KumotaanSubsectionTarget(
+                chapter_label="1",
+                section_label="5",
+                subsection_labels=("1",),
+            ),
+            KumotaanSubsectionTarget(
+                chapter_label="2",
+                section_label="5",
+                subsection_labels=("2",),
+            ),
+        ),
+        amendment_effective_date=dt.date(2026, 1, 1),
+        state=ReplayState(ir=body),
+        source_raw_text=(
+            "kumotaan 1 luvun 5 §:n 1 momentti ja "
+            "2 luvun 5 §:n 2 momentti"
+        ),
+    )
+
+    assert result.injected_count == 2
+    assert {op.target.path for op in lo_ops} == {
+        (
+            ("chapter", "1"),
+            ("section", "5"),
+            ("subsection", "1"),
+        ),
+        (
+            ("chapter", "2"),
+            ("section", "5"),
+            ("subsection", "2"),
+        ),
     }
 
 
@@ -1330,7 +1578,12 @@ def test_pure_kumotaan_subsection_injection_skips_label_reused_by_same_group_sna
         lo_ops,
         amendment_id="1991/1081",
         source_title="",
-        kumotaan_subsection_map={"32": ["3"]},
+        kumotaan_subsection_targets=(
+            KumotaanSubsectionTarget(
+                section_label="32",
+                subsection_labels=("3",),
+            ),
+        ),
         amendment_effective_date=dt.date(1991, 9, 1),
         state=ReplayState(ir=body),
         source_raw_text=(
@@ -1343,7 +1596,7 @@ def test_pure_kumotaan_subsection_injection_skips_label_reused_by_same_group_sna
     assert [op.op_id for op in lo_ops] == ["snapshot_section_32"]
 
 
-def test_pure_kumotaan_subsection_injection_overrides_stale_snapshot_carry() -> None:
+def test_pure_kumotaan_subsection_injection_withholds_unowned_snapshot_carry() -> None:
     section_path = (("chapter", "7"), ("section", "36"))
     lo_ops: list[LegalOperation] = [
         LegalOperation(
@@ -1386,32 +1639,45 @@ def test_pure_kumotaan_subsection_injection_overrides_stale_snapshot_carry() -> 
         lo_ops,
         amendment_id="2008/617",
         source_title="",
-        kumotaan_subsection_map={"36": ["2"]},
+        kumotaan_subsection_targets=(
+            KumotaanSubsectionTarget(
+                section_label="36",
+                subsection_labels=("2",),
+            ),
+        ),
         amendment_effective_date=dt.date(2008, 10, 6),
         state=ReplayState(ir=body),
         source_raw_text="kumotaan 36 §:n 2 momentti, muutetaan 36 §:n 1 momentti seuraavasti:",
     )
 
-    assert result.injected_count == 1
-    injected = lo_ops[-1]
-    assert injected.op_id == "pure_subsec_repeal_36_2_2008/617"
-    assert injected.target == LegalAddress(path=section_path + (("subsection", "2"),))
-    assert injected.witness_rule_id == FI_RECOVERY_PURE_KUMOTAAN_SUBSECTION_REPEAL_RULE_ID
-    assert injected.payload is not None
-    assert injected.payload.attrs.get("lawvm_repeal_placeholder") == "1"
+    assert result.injected_count == 0
+    assert [op.op_id for op in lo_ops] == ["snapshot_section_36"]
+    assert len(result.skipped_targets) == 1
+    assert result.skipped_targets[0].reason == (
+        "snapshot_carried_subsection_without_typed_repeal_or_migration_owner"
+    )
 
 
-def test_extract_kumotaan_subsection_refs_normalizes_split_momentti_unit() -> None:
+def test_extract_kumotaan_subsection_targets_normalizes_split_momentti_unit() -> None:
     johto = (
         "kumotaan työttömyysturvalain (602/84) 16 §:n 6 mo- mentti, "
         "26 §:n 3 momentti ja 48 §:n 4 momentti, muutetaan 12 §"
     )
 
-    assert _extract_kumotaan_subsection_refs(johto) == {
-        "16": ["6"],
-        "26": ["3"],
-        "48": ["4"],
-    }
+    assert _extract_kumotaan_subsection_targets(johto) == (
+        KumotaanSubsectionTarget(
+            section_label="16",
+            subsection_labels=("6",),
+        ),
+        KumotaanSubsectionTarget(
+            section_label="26",
+            subsection_labels=("3",),
+        ),
+        KumotaanSubsectionTarget(
+            section_label="48",
+            subsection_labels=("4",),
+        ),
+    )
 
 
 def test_replay_xml_1984_602_pure_kumotaan_split_momentti_repeals_section_16_subsection_6() -> None:
@@ -1888,13 +2154,17 @@ def test_replay_xml_1991_1707_delays_scoped_2006_application_date() -> None:
     assert "97 prosenttia yleisesti verovelvollisen merenkulkijan" in text
     assert "1 päivän tammikuuta 2007 ja 31 päivän joulukuuta 2009 väliseltä ajalta" not in text
 
-    retimed_2006_targets = {
-        str(op.target): op.source.effective
+    retimed_2006_ops = [
+        op
         for op in lo_ops
-        if op.source is not None and op.source.statute_id == "2006/1322"
-    }
-    assert retimed_2006_targets["section:4"] == "2007-01-01"
-    assert retimed_2006_targets["section:4/subsection:2"] == "2007-01-01"
+        if op.source is not None
+        and op.source.statute_id == "2006/1322"
+        and op.source.effective == "2007-01-01"
+    ]
+    assert [
+        (str(op.target), op.action)
+        for op in retimed_2006_ops
+    ] == [("section:4/subsection:2", StructuralAction.REPLACE)]
 
 
 def test_replay_xml_2011_1552_composes_pending_amendment_children() -> None:
@@ -3119,76 +3389,6 @@ def test_replay_xml_1972_66_repeals_live_suffix_section_in_numeric_range() -> No
     assert "4 luvun otsikko 27-39 §" in selected.source.raw_text
 
 
-class _RangeExpansionState:
-    def __init__(self, ir: IRNode) -> None:
-        self.ir = ir
-
-    def find_chapter(self, chapter: str | None) -> IRNode | None:
-        if chapter is None:
-            return None
-        for child in self.ir.children:
-            if child.kind is IRNodeKind.CHAPTER and str(child.label).lower() == chapter.lower():
-                return child
-        return None
-
-
-def _chapter(label: str, section_labels: list[str]) -> IRNode:
-    return IRNode(
-        kind=IRNodeKind.CHAPTER,
-        label=label,
-        text="",
-        attrs={},
-        children=tuple(
-            IRNode(kind=IRNodeKind.SECTION, label=section, text="", attrs={}, children=()) for section in section_labels
-        ),
-    )
-
-
-def test_kumotaan_numeric_range_suffix_expansion_stays_in_resolved_chapter_scope() -> None:
-    state = _RangeExpansionState(
-        IRNode(
-            kind=IRNodeKind.HCONTAINER,
-            label="",
-            text="",
-            attrs={},
-            children=(
-                _chapter("9", ["67", "68", "69", "70"]),
-                _chapter("9a", ["70a", "70c", "70e"]),
-                _chapter("9b", ["70f", "70j"]),
-            ),
-        )
-    )
-
-    labels = _live_suffix_section_labels_for_numeric_kumotaan_ranges(
-        "kumotaan 61 §:n 2 momentti, 63 §:n 3 momentti sekä 64 ja 67-70 §, muutetaan 26 §",
-        state=state,  # type: ignore
-    )
-
-    assert labels == {}
-
-
-def test_kumotaan_numeric_range_suffix_expansion_preserves_explicit_chapter_case() -> None:
-    state = _RangeExpansionState(
-        IRNode(
-            kind=IRNodeKind.HCONTAINER,
-            label="",
-            text="",
-            attrs={},
-            children=(
-                _chapter("4", ["27", "27a", "28", "39"]),
-                _chapter("5", ["27b"]),
-            ),
-        )
-    )
-
-    labels = _live_suffix_section_labels_for_numeric_kumotaan_ranges(
-        "kumotaan 4 luvun otsikko 27-39 §, muutetaan 1 §",
-        state=state,  # type: ignore
-    )
-
-    assert labels == {"4": {"27a"}}
-
-
 def test_replay_xml_1967_550_kumotaan_numeric_range_does_not_repeal_later_chapter_suffix_sections() -> None:
     replay = pinned_replay("1967/550", mode="official_consolidation", quiet=True)
 
@@ -3305,91 +3505,6 @@ def test_replay_products_validate_cleanly_for_2004_1287_deep_materialization() -
     assert violations == []
 
 
-def test_cleanup_sourceless_base_merge_conflicts_keeps_base_and_stronger_later_lineage() -> None:
-    versions = [
-        ProvisionVersion(
-            effective="0000-00-00",
-            enacted="0000-00-00",
-            content=IRNode(kind=IRNodeKind.SECTION, label="5", text="5 § Otsikko"),
-            source=None,
-        ),
-        ProvisionVersion(
-            effective="0000-00-00",
-            enacted="0000-00-00",
-            content=IRNode(kind=IRNodeKind.SECTION, label="5", text="5 § Otsikko"),
-            source=OperationSource(statute_id="2001/1", effective="2001-01-01"),
-        ),
-        ProvisionVersion(
-            effective="0000-00-00",
-            enacted="0000-00-00",
-            content=IRNode(
-                kind=IRNodeKind.SECTION,
-                label="5",
-                text="5 § Otsikko lisäys Tässä laissa tarkoitetaan jotain enemmän.",
-            ),
-            source=OperationSource(statute_id="2002/1", effective="2002-01-01"),
-        ),
-    ]
-
-    cleaned = _cleanup_sourceless_base_merge_conflicts(versions)
-
-    assert _FI_SOURCELESS_BASE_MERGE_CLEANUP_RULE == "fi_sourceless_base_merge_cleanup_v1"
-    assert len(cleaned) == 2
-    assert cleaned[0].source is None
-    assert cleaned[1].source is not None
-    assert cleaned[1].source.statute_id == "2002/1"
-
-
-def test_cleanup_sourceless_base_merge_conflicts_preserves_later_tombstone() -> None:
-    tombstone_source = OperationSource(statute_id="2016/773", effective="2017-01-01")
-    versions = [
-        ProvisionVersion(
-            effective="0000-00-00",
-            enacted="1993-12-30",
-            content=IRNode(kind=IRNodeKind.SECTION, label="218", text="218 § Base text"),
-            source=None,
-        ),
-        ProvisionVersion(
-            effective="2013-12-01",
-            enacted="2013-11-08",
-            content=IRNode(kind=IRNodeKind.SECTION, label="218", text="218 § Later text"),
-            source=OperationSource(statute_id="2013/785", effective="2013-12-01"),
-        ),
-        ProvisionVersion(
-            effective="2017-01-01",
-            enacted="2016-09-09",
-            content=None,
-            source=tombstone_source,
-        ),
-    ]
-
-    cleaned = _cleanup_sourceless_base_merge_conflicts(versions)
-
-    assert cleaned[-1].content is None
-    assert cleaned[-1].source == tombstone_source
-
-
-def test_cleanup_sourceless_base_merge_conflicts_is_noop_without_sourceless_base() -> None:
-    versions = [
-        ProvisionVersion(
-            effective="2001-01-01",
-            enacted="2001-01-01",
-            content=IRNode(kind=IRNodeKind.SECTION, label="5", text="5 § Otsikko"),
-            source=OperationSource(statute_id="2001/1", effective="2001-01-01"),
-        ),
-        ProvisionVersion(
-            effective="2002-01-01",
-            enacted="2002-01-01",
-            content=IRNode(kind=IRNodeKind.SECTION, label="5", text="5 § Otsikko Tässä laissa tarkoitetaan."),
-            source=OperationSource(statute_id="2002/1", effective="2002-01-01"),
-        ),
-    ]
-
-    cleaned = _cleanup_sourceless_base_merge_conflicts(versions)
-
-    assert cleaned == versions
-
-
 @pytest.mark.slow
 def test_replay_xml_surfaces_migration_events_for_renumbered_statute() -> None:
     replay = pinned_replay(
@@ -3419,10 +3534,12 @@ def test_replay_xml_can_skip_full_products_for_fast_bench() -> None:
     assert replay.materialization_spec is None
 
 
-def test_fold_timeline_backfill_materializes_restructure_renumbered_sections() -> None:
-    """Fold-owned sections must survive PIT when only payload-less RENUMBER LOs exist."""
+def test_fold_timeline_audit_preserves_typed_renumber_and_rejects_fold_only_section() -> None:
+    """Typed renumber authority survives while an unowned fold sibling is residual."""
     from lawvm.core.provenance import MigrationEvent
-    from lawvm.finland.replay_fold_timeline_backfill import FI_REPLAY_FOLD_TIMELINE_BACKFILL_RULE_ID
+    from lawvm.finland.replay_fold_timeline_audit import (
+        FI_REPLAY_FOLD_TIMELINE_AUTHORITY_AUDIT_RULE_ID,
+    )
 
     def _section(label: str, heading: str) -> IRNode:
         return IRNode(
@@ -3522,6 +3639,26 @@ def test_fold_timeline_backfill_materializes_restructure_renumbered_sections() -
             effective="2021-02-01",
             source_statute="2020/1256",
         ),
+        MigrationEvent(
+            event_id="mig:section1-section209",
+            kind="renumber",
+            from_address=LegalAddress(
+                path=(
+                    ("part", "5"),
+                    ("chapter", "4"),
+                    ("section", "1"),
+                )
+            ),
+            to_address=LegalAddress(
+                path=(
+                    ("part", "5"),
+                    ("chapter", "4"),
+                    ("section", "209"),
+                )
+            ),
+            effective="2021-02-01",
+            source_statute="2020/1256",
+        ),
     )
     products = build_replay_products(
         ctx=ctx,
@@ -3529,31 +3666,45 @@ def test_fold_timeline_backfill_materializes_restructure_renumbered_sections() -
         replay_fold_state=ReplayState(ir=fold_body),
         lo_ops_out=lo_ops,
         migration_events=migration_events,
+        temporal_events=(
+            TemporalEvent(
+                event_id="commence:2020/1256:restructure",
+                kind="commence",
+                scope=TemporalScope(
+                    target_statute="synthetic/fold-backfill",
+                ),
+                effective="2021-02-01",
+                group_id="finland-restructure:2020/1256",
+            ),
+        ),
     )
     addr_209 = LegalAddress(path=(("part", "5"), ("chapter", "25"), ("section", "209")))
     addr_210 = LegalAddress(path=(("part", "5"), ("chapter", "25"), ("section", "210")))
 
     assert products.timelines is not None
     assert addr_209 in products.timelines
-    assert addr_210 in products.timelines
+    assert addr_210 not in products.timelines
     assert products.materialized_state.find_section("209", "25", "5") is not None
-    assert products.materialized_state.find_section("210", "25", "5") is not None
-    assert any(record.address == str(addr_209) for record in products.fold_timeline_backfills)
+    assert products.materialized_state.find_section("210", "25", "5") is None
+    residual_reasons = {
+        record.address: record.reason_code
+        for record in products.fold_timeline_authority_residuals
+    }
+    assert residual_reasons[str(addr_209)] == (
+        "stale_migration_timeline_disagrees_with_fold"
+    )
+    assert residual_reasons[str(addr_210)] == (
+        "fold_section_lacks_timeline_authority"
+    )
     assert all(
-        record.witness_rule_id == FI_REPLAY_FOLD_TIMELINE_BACKFILL_RULE_ID
-        for record in products.fold_timeline_backfills
+        record.witness_rule_id
+        == FI_REPLAY_FOLD_TIMELINE_AUTHORITY_AUDIT_RULE_ID
+        for record in products.fold_timeline_authority_residuals
     )
 
 
-def test_fold_timeline_backfill_distinguishes_same_label_sections_across_chapters() -> None:
-    """Same section label in different chapters must each get a distinct backfill op.
-
-    Finnish chaptered statutes repeat section labels (``1 §`` exists in every
-    chapter). A bare-label op_id collides the two distinct sections, so the
-    ``existing_op_ids`` dedup drops the second and its fold-owned content
-    silently vanishes from PIT. The op_id must be keyed by the full address.
-    """
-    from lawvm.finland.replay_fold_timeline_backfill import _fold_backfill_op_id
+def test_fold_timeline_audit_distinguishes_same_labels_by_full_address() -> None:
+    """Same section label in different chapters produces two exact residuals."""
 
     def _section(label: str, heading: str) -> IRNode:
         return IRNode(
@@ -3598,19 +3749,6 @@ def test_fold_timeline_backfill_distinguishes_same_label_sections_across_chapter
     addr_ch1 = LegalAddress(path=(("chapter", "1"), ("section", "1")))
     addr_ch2 = LegalAddress(path=(("chapter", "2"), ("section", "1")))
 
-    # The OLD bare-label op_id collides the two distinct sections; the NEW
-    # address-keyed op_id distinguishes them.
-    old_op_id_ch1 = f"snapshot_section_{'1'}_fold_timeline_backfill"
-    old_op_id_ch2 = f"snapshot_section_{'1'}_fold_timeline_backfill"
-    assert old_op_id_ch1 == old_op_id_ch2  # collision the dedup acted on
-    new_op_id_ch1 = _fold_backfill_op_id(addr_ch1)
-    new_op_id_ch2 = _fold_backfill_op_id(addr_ch2)
-    assert new_op_id_ch1 != new_op_id_ch2
-    assert new_op_id_ch1.startswith("snapshot_section_")
-    assert new_op_id_ch2.startswith("snapshot_section_")
-    # Deterministic / stable.
-    assert _fold_backfill_op_id(addr_ch1) == new_op_id_ch1
-
     ctx = StatuteContext(
         id="synthetic/fold-backfill-collision",
         title="Synthetic fold backfill collision",
@@ -3625,21 +3763,23 @@ def test_fold_timeline_backfill_distinguishes_same_label_sections_across_chapter
         lo_ops_out=[],
     )
 
-    # Both same-label sections survive PIT materialization with distinct
-    # timelines and distinct backfill records.
+    # Neither fold-only section acquires a timeline; both remain distinct
+    # address-qualified authority residuals.
     assert products.timelines is not None
-    assert addr_ch1 in products.timelines
-    assert addr_ch2 in products.timelines
-    assert products.materialized_state.find_section("1", "1") is not None
-    assert products.materialized_state.find_section("1", "2") is not None
-    backfilled_addresses = {record.address for record in products.fold_timeline_backfills}
-    assert str(addr_ch1) in backfilled_addresses
-    assert str(addr_ch2) in backfilled_addresses
+    assert addr_ch1 not in products.timelines
+    assert addr_ch2 not in products.timelines
+    assert products.materialized_state.find_section("1", "1") is None
+    assert products.materialized_state.find_section("1", "2") is None
+    residual_addresses = {
+        record.address
+        for record in products.fold_timeline_authority_residuals
+    }
+    assert residual_addresses == {str(addr_ch1), str(addr_ch2)}
 
 
-def test_fold_timeline_backfill_reuses_preview_timelines_when_no_backfills(monkeypatch) -> None:
+def test_fold_timeline_audit_reuses_preview_when_no_residuals(monkeypatch) -> None:
     import lawvm.core.timeline as timeline_mod
-    import lawvm.finland.replay_fold_timeline_backfill as backfill_mod
+    import lawvm.finland.replay_fold_timeline_audit as backfill_mod
 
     base_body = IRNode(
         kind=IRNodeKind.BODY,
@@ -3676,8 +3816,64 @@ def test_fold_timeline_backfill_reuses_preview_timelines_when_no_backfills(monke
     )
 
     assert compile_calls == 1
-    assert products.fold_timeline_backfills == ()
+    assert products.fold_timeline_authority_residuals == ()
     assert products.materialized_state.find_section("1") is not None
+
+
+def test_timeline_preview_cache_keys_full_temporal_event_semantics() -> None:
+    base_body = IRNode(kind=IRNodeKind.BODY)
+    ctx = StatuteContext(
+        id="synthetic/temporal-preview-cache",
+        title="Synthetic temporal preview cache",
+        base_ir=base_body,
+        base_xml_bytes=b"<body/>",
+    )
+    target = LegalAddress(path=(("section", "1"),))
+    op = LegalOperation(
+        op_id="insert-section-1",
+        sequence=1,
+        action=StructuralAction.INSERT,
+        target=target,
+        group_id="amendment-group",
+        payload=IRNode(
+            kind=IRNodeKind.SECTION,
+            label="1",
+            children=(IRNode(kind=IRNodeKind.CONTENT, text="inserted"),),
+        ),
+        source=OperationSource(statute_id="2020/1"),
+    )
+    cache: dict[object, object] = {}
+
+    def build(effective: str):
+        return build_replay_products(
+            ctx=ctx,
+            statute_id=ctx.id,
+            replay_fold_state=ReplayState(ir=base_body),
+            lo_ops_out=[op],
+            temporal_events=(
+                TemporalEvent(
+                    event_id="commence:2020/1",
+                    kind="commence",
+                    scope=TemporalScope(target_statute=ctx.id),
+                    effective=effective,
+                    group_id="amendment-group",
+                ),
+            ),
+            fold_backfill_preview_cache=cache,
+        )
+
+    first = build("2020-01-01")
+    second = build("2021-01-01")
+
+    assert first.timelines is not None
+    assert second.timelines is not None
+    assert [version.effective for version in first.timelines[target].versions] == [
+        "2020-01-01"
+    ]
+    assert [version.effective for version in second.timelines[target].versions] == [
+        "2021-01-01"
+    ]
+    assert second.temporal_events[0].effective == "2021-01-01"
 
 
 def test_build_replay_products_reuses_static_lo_preparation_cache(monkeypatch) -> None:
@@ -3862,7 +4058,7 @@ def test_replay_xml_2017_320_materializes_part_5_chapter_25_sections() -> None:
     # 209-215 family before 2020/1256 moves chapter 4 into chapter 25. Fold backfill
     # must not be the graft that materializes ch25/209.
     assert not any(
-        finding.kind == "REPLAY.FOLD_TIMELINE_BACKFILL"
+        finding.kind == "REPLAY.FOLD_TIMELINE_AUTHORITY_RESIDUAL"
         and "part:5/chapter:25/section:209" in str(finding.detail.get("address") or "")
         for finding in replay.findings
     )
@@ -4777,10 +4973,10 @@ def test_replay_xml_recycle_rename_kumotaan_muutetaan_preserves_new_section_2010
     sekä" from the mis-printed "kumotaan 43 ja 44 §"). After applying the
     retry-overlay, §44 survives via muutetaan alone — no recycle guard fires.
 
-    Regression for the bug where _rewrite_kumotaan_snapshot_replaces_to_repeal
-    incorrectly converted the new §44 to a REPEAL, leaving it absent from
-    the materialized product. The pure-repeal clause reconstruction for §43
-    must also fire as a typed finding (alt-repo assertion).
+    Regression for the bug where a raw-text snapshot rewrite converted the new
+    §44 to a REPEAL, leaving it absent from the materialized product. The typed
+    primary §43 repeal owns replay directly; no reconstructed fallback finding
+    may be emitted for that already-owned target.
     """
     replay = pinned_replay("2010/128", mode="official_consolidation", quiet=True)
     assert replay.materialized_state.find_section("43") is None, "§43 should be repealed"
@@ -4804,7 +5000,7 @@ def test_replay_xml_recycle_rename_kumotaan_muutetaan_preserves_new_section_2010
         and finding.source_statute == "2019/1330"
         and finding.detail.get("target_norm") == "43"
     ]
-    assert pure_repeal_findings
+    assert not pure_repeal_findings
 
 
 def test_replay_xml_later_inserted_whole_section_repeal_respects_oracle_horizon(
@@ -7223,6 +7419,60 @@ def test_build_replay_products_requires_caller_to_lower_temporal_events() -> Non
     assert products.temporal_events[0].source.title == "Caller lowers effect intents"
     assert products.temporal_events[0].source.enacted == "2009-01-01"
     assert products.temporal_events[0].source.effective == "2010-01-01"
+
+
+def test_build_replay_products_routes_timeline_compile_issues_into_stage() -> None:
+    """The dossier stage must not certify clean when timeline compile blocked."""
+    body = IRNode(
+        kind=IRNodeKind.BODY,
+        children=(IRNode(kind=IRNodeKind.SECTION, label="1", text="Base"),),
+    )
+    ctx = StatuteContext(
+        id="test/timeline-stage-compile-issue",
+        title="Timeline stage compile issue",
+        base_ir=body,
+        base_xml_bytes=b"<body/>",
+    )
+    products = build_replay_products(
+        ctx=ctx,
+        statute_id=ctx.id,
+        replay_fold_state=ReplayState(ir=copy.deepcopy(body)),
+        lo_ops_out=[],
+        temporal_events=(
+            TemporalEvent(
+                event_id="unmatched-exact-selector",
+                kind="commence",
+                effective="2020-01-01",
+                scope=TemporalScope(target_statute=ctx.id),
+                target_operation=TemporalOperationSelector(
+                    source_statute="2020/1",
+                    operation_id="missing-op",
+                ),
+            ),
+        ),
+        as_of="2021-01-01",
+    )
+
+    compile_issues = tuple(
+        issue
+        for issue in products.materialization_issues
+        if issue.kind == "temporal_operation_selector_unmatched"
+    )
+    assert len(compile_issues) == 1
+    assert products.materialization_stage is not None
+    stage = products.materialization_stage
+    assert stage.coverage.violation >= 1
+    assert any(
+        residual.blocking
+        and residual.reason == "timeline.temporal_operation_selector_unmatched"
+        for residual in stage.residuals
+    )
+    assert any(
+        finding.kind == "TIME.TIMELINE_EXECUTION_ISSUE"
+        and finding.detail["rule_id"]
+        == "timeline.temporal_operation_selector_unmatched"
+        for finding in stage.findings
+    )
 
 
 def test_build_replay_products_can_enforce_strict_johto_temporal_for_mismatch() -> None:

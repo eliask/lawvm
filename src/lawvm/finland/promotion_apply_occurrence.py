@@ -17,7 +17,8 @@ from lawvm.core.observed_write_audit import ObservedWriteAudit
 from lawvm.core.phase_result import Finding
 from lawvm.core.promotion_chain_carriers.hashing import is_content_hash
 from lawvm.core.promotion_chain_carriers.state_snapshot import ImmutableIRStateSnapshot
-from lawvm.core.ir import LegalAddress
+from lawvm.core.ir import IRNode, LegalAddress
+from lawvm.core.mutation_boundary import TreePath
 from lawvm.core.provenance import MigrationEvent
 from lawvm.core.write_receipt import WriteReceipt
 from lawvm.finland.promotion_occupancy import (
@@ -42,6 +43,35 @@ class FiPromotionApplyExceptionPhase(StrEnum):
     PRE_RETURN = "pre_return"
     POST_WRITE_AUDIT = "post_write_audit"
     OCCURRENCE_CAPTURE = "occurrence_capture"
+
+
+class FiMutationBoundaryDisposition(StrEnum):
+    CLEAR = "clear"
+    VIOLATION = "violation"
+
+
+@dataclass(frozen=True, slots=True)
+class FiMutationBoundaryAccount:
+    """Detached result of the independent observed-vs-declared cross-check."""
+
+    disposition: FiMutationBoundaryDisposition
+    diagnostic_code: str = ""
+    out_of_scope_paths: tuple[TreePath, ...] = ()
+
+    def __post_init__(self) -> None:
+        if type(self.disposition) is not FiMutationBoundaryDisposition:
+            raise TypeError(
+                "disposition must be exactly FiMutationBoundaryDisposition"
+            )
+        if type(self.diagnostic_code) is not str:
+            raise TypeError("diagnostic_code must be a string")
+        if self.disposition is FiMutationBoundaryDisposition.CLEAR:
+            if self.diagnostic_code or self.out_of_scope_paths:
+                raise ValueError("clear mutation-boundary account has no detail")
+        elif not self.diagnostic_code or not self.out_of_scope_paths:
+            raise ValueError(
+                "violation mutation-boundary account requires code and paths"
+            )
 
 
 class FiMigrationWitnessDisposition(StrEnum):
@@ -237,19 +267,51 @@ class FiPromotionApplyAudit:
 
 
 @dataclass(frozen=True, slots=True)
+class FiLandedPathState:
+    """Attrs-complete values captured in the receipt producer's exact frame."""
+
+    path: TreePath
+    before_node: IRNode | None
+    after_node: IRNode | None
+
+
+@dataclass(frozen=True, slots=True)
 class FiLandedWriteEvidence:
     """The exact op-level receipt/audit pair returned by one apply invocation."""
 
     receipt: WriteReceipt
     audit: ObservedWriteAudit
+    boundary_account: FiMutationBoundaryAccount
+    path_states: tuple[FiLandedPathState, ...]
+    exact_target_state: FiLandedPathState | None = None
+    full_tree_before: IRNode | None = None
+    full_tree_after: IRNode | None = None
 
     def __post_init__(self) -> None:
         if type(self.receipt) is not WriteReceipt:
             raise TypeError("receipt must be exactly WriteReceipt")
         if type(self.audit) is not ObservedWriteAudit:
             raise TypeError("audit must be exactly ObservedWriteAudit")
+        if type(self.boundary_account) is not FiMutationBoundaryAccount:
+            raise TypeError(
+                "boundary_account must be exactly FiMutationBoundaryAccount"
+            )
+        if (self.full_tree_before is None) != (
+            self.full_tree_after is None
+        ):
+            raise ValueError(
+                "full-tree before/after evidence must travel together"
+            )
         if self.receipt.op_id != self.audit.op_id:
             raise ValueError("landed receipt and audit must carry the same op_id")
+        paths = tuple(state.path for state in self.path_states)
+        if (
+            paths != self.receipt.declared_footprint
+            or len(paths) != len(set(paths))
+        ):
+            raise ValueError(
+                "landed path states must exactly partition the receipt footprint"
+            )
 
 
 @dataclass(frozen=True, slots=True)
@@ -538,6 +600,7 @@ __all__ = [
     "FiOccurrenceProjectionResidual",
     "FiOccurrenceProjectionSource",
     "FiFailedApplyRecord",
+    "FiLandedPathState",
     "FiLandedWriteEvidence",
     "FiPromotionApplyAudit",
     "FiPromotionApplyExceptionPhase",

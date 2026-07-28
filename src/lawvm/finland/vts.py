@@ -15,6 +15,9 @@ from typing import List, Literal, Optional, Set, TYPE_CHECKING
 import lxml.etree as etree
 
 from lawvm.core.filter_result import FilterResult
+from lawvm.core.ir import LegalAddress, LegalOperation, OperationSource
+from lawvm.core.parse_witness import ParseWitness
+from lawvm.core.semantic_types import StructuralAction
 from lawvm.core.stage_result import PartitionResult, Residual
 from lawvm.core.xml_parse import parse_corpus_xml
 from lawvm.finland.ops import AmendmentOp, OpType
@@ -1018,6 +1021,41 @@ def extract_voimaantulo_repeals_partition(
                         witness_rule_id=FI_VTS_VOIMAANTULO_REPEAL_RULE_ID,
                     )
                 )
+
+    for sequence, op in enumerate(ops):
+        cols = op.target_cols
+        path: list[tuple[str, str]] = []
+        if cols.target_part:
+            path.append(("part", cols.target_part))
+        if cols.target_chapter:
+            path.append(("chapter", cols.target_chapter))
+        if cols.target_unit_kind == "chapter":
+            if not path:
+                path.append(("chapter", cols.target_section))
+        elif cols.target_unit_kind == "part":
+            if not path:
+                path.append(("part", cols.target_section))
+        else:
+            path.append(("section", cols.target_section))
+            if cols.target_paragraph is not None:
+                path.append(("subsection", str(cols.target_paragraph)))
+            if cols.target_item is not None:
+                path.append(("item", str(cols.target_item)))
+        op.lo = LegalOperation(
+            op_id=op.op_id,
+            sequence=sequence,
+            action=StructuralAction.REPEAL,
+            target=LegalAddress(path=tuple(path)),
+            source=OperationSource(
+                statute_id=parent_id,
+                title=parent_title,
+                raw_text=fragment,
+            ),
+            witness_rule_id=FI_VTS_VOIMAANTULO_REPEAL_RULE_ID,
+            parse_witness=ParseWitness(
+                rule_id=FI_VTS_VOIMAANTULO_REPEAL_RULE_ID,
+            ),
+        )
 
     return _vts_partition(ops, skipped_targets, source_diagnostics)
 

@@ -181,6 +181,8 @@ class StructuralTransformOp:
     destination: Optional[str] = None
     payload_claim_ids: tuple[str, ...] = ()
     notes: tuple[str, ...] = ()
+    op_id: str = ""
+    sequence: int = 0
 
     def to_dict(self) -> dict[str, object]:
         return {
@@ -189,6 +191,8 @@ class StructuralTransformOp:
             "destination": self.destination,
             "payload_claim_ids": list(self.payload_claim_ids),
             "notes": list(self.notes),
+            "op_id": self.op_id,
+            "sequence": self.sequence,
         }
 
 
@@ -332,6 +336,8 @@ def build_restructure_plan(
 
     for op in ops:
         op_type = op.op_type
+        source_op_id = op.op_id or (op.lo.op_id if op.lo is not None else "")
+        source_sequence = op.lo.sequence if op.lo is not None else 0
         target_unit_kind = op.target_cols.target_unit_kind
         target_section = _normalize_label("section", str(op.target_cols.target_section or ""))
         target_chapter = _normalize_label("chapter", str(op.target_cols.target_chapter or ""))
@@ -391,6 +397,8 @@ def build_restructure_plan(
                     target=target_addr,
                     destination=destination_addr,
                     notes=("from_amendment_op",),
+                    op_id=source_op_id,
+                    sequence=source_sequence,
                 )
                 if op_out not in seen_transform_ops:
                     seen_transform_ops.add(op_out)
@@ -415,6 +423,8 @@ def build_restructure_plan(
                         target=target_addr,
                         payload_claim_ids=subtree_ids,
                         notes=(note,),
+                        op_id=source_op_id,
+                        sequence=source_sequence,
                     )
                     if op_out not in seen_transform_ops:
                         seen_transform_ops.add(op_out)
@@ -424,6 +434,8 @@ def build_restructure_plan(
                         kind=TransformOpKind.INSERT_SUBTREE,
                         target=f"part:{_normalize_label('part', target_section)}",
                         notes=("part_insert_subtree",),
+                        op_id=source_op_id,
+                        sequence=source_sequence,
                     )
                     if op_out not in seen_transform_ops:
                         seen_transform_ops.add(op_out)
@@ -446,6 +458,8 @@ def build_restructure_plan(
                         kind=TransformOpKind.REPLACE_LEAF,
                         target=target_addr,
                         notes=("section_insert",),
+                        op_id=source_op_id,
+                        sequence=source_sequence,
                     )
                     if op_out not in seen_transform_ops:
                         seen_transform_ops.add(op_out)
@@ -461,6 +475,8 @@ def build_restructure_plan(
                             else f"chapter:{target_section}"
                         ),
                         notes=("chapter_replace",),
+                        op_id=source_op_id,
+                        sequence=source_sequence,
                     )
                     if op_out not in seen_transform_ops:
                         seen_transform_ops.add(op_out)
@@ -483,6 +499,8 @@ def build_restructure_plan(
                         kind=TransformOpKind.REPLACE_LEAF,
                         target=target_addr,
                         notes=("section_replace",),
+                        op_id=source_op_id,
+                        sequence=source_sequence,
                     )
                     if op_out not in seen_transform_ops:
                         seen_transform_ops.add(op_out)
@@ -498,6 +516,8 @@ def build_restructure_plan(
                             else f"chapter:{target_section}"
                         ),
                         notes=("chapter_repeal",),
+                        op_id=source_op_id,
+                        sequence=source_sequence,
                     )
                     if op_out not in seen_transform_ops:
                         seen_transform_ops.add(op_out)
@@ -520,6 +540,8 @@ def build_restructure_plan(
                         kind=TransformOpKind.REPEAL_NODE,
                         target=target_addr,
                         notes=("section_repeal",),
+                        op_id=source_op_id,
+                        sequence=source_sequence,
                     )
                     if op_out not in seen_transform_ops:
                         seen_transform_ops.add(op_out)

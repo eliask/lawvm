@@ -159,6 +159,88 @@ class KumotaanItemTarget:
     chapter_label: str | None = None
 
 
+@dataclass(frozen=True, slots=True)
+class KumotaanSubsectionTarget:
+    """Typed subsection-level target with its parsed chapter scope."""
+
+    section_label: str
+    subsection_labels: tuple[str, ...]
+    chapter_label: str | None = None
+
+
+def _extract_kumotaan_subsection_targets(
+    johto: str,
+) -> tuple[KumotaanSubsectionTarget, ...]:
+    """Extract scoped subsection targets through the shared reference parser."""
+
+    text = johto.lower()
+    kumotaan_match = re.search(
+        r"kumotaan\b(.*?)(?:muutetaan|lisätään|seuraavasti|"
+        r"sekä\s+muutetaan|sekä\s+lisätään|$)",
+        text,
+        re.DOTALL,
+    )
+    if not kumotaan_match:
+        return ()
+    kumotaan_text = _strip_source_provenance_tail(
+        kumotaan_match.group(1)
+    )
+    kumotaan_text = re.sub(
+        r"\bmo\s*-\s*mentti\b",
+        "momentti",
+        kumotaan_text,
+    )
+    statute_refs = re.findall(r"\d+/\d{2,4}", kumotaan_text)
+    if len(set(statute_refs)) > 1:
+        return ()
+
+    labels_by_scope: dict[
+        tuple[str | None, str], list[str]
+    ] = {}
+    for offset, ch in enumerate(kumotaan_text):
+        if not ch.isdigit():
+            continue
+        if offset > 0 and kumotaan_text[offset - 1].isalnum():
+            continue
+        parsed = parse_body_provision_tail_spanned(
+            _deglue_run(kumotaan_text[offset:])
+        )
+        if not parsed.targets:
+            continue
+        consumed = parsed.consumed_text.strip()
+        if not consumed or "§" not in consumed:
+            continue
+        for target in parsed.targets:
+            if (
+                not target.section_label
+                or target.subsection_num is None
+                or target.item_label is not None
+            ):
+                continue
+            key = (
+                target.chapter.lower() if target.chapter else None,
+                target.section_label.lower(),
+            )
+            label = str(target.subsection_num)
+            labels_by_scope.setdefault(key, [])
+            if label not in labels_by_scope[key]:
+                labels_by_scope[key].append(label)
+    scoped_sections = {
+        section
+        for (chapter, section) in labels_by_scope
+        if chapter is not None
+    }
+    return tuple(
+        KumotaanSubsectionTarget(
+            section_label=section,
+            subsection_labels=tuple(labels),
+            chapter_label=chapter,
+        )
+        for (chapter, section), labels in labels_by_scope.items()
+        if chapter is not None or section not in scoped_sections
+    )
+
+
 def _freeze_chapter_section_map(
     mapping: Dict[Optional[str], List[str]],
 ) -> tuple[tuple[str | None, tuple[str, ...]], ...]:
@@ -492,96 +574,6 @@ def _extract_sections_from_block_tuple(block_text: str) -> tuple[str, ...]:
     anchor scopes the block to whole-section (not ``§:n``-qualified) sites.
     """
     return tuple(_grammar_whole_section_labels(block_text))
-
-
-def _extract_kumotaan_subsection_refs(johto: str) -> Dict[str, List[str]]:
-    """Extract subsection-level repeal refs from kumotaan clauses.
-
-    Handles the pattern "N §:n M momentti" and "N §:n M–P momentti" and
-    "N §:n M ja P momentti" where specific subsection numbers are repealed
-    without replacing the whole section.
-
-    Example: 'kumotaan ... (324/1959) 9 §:n 2–5 momentti'
-    Returns: {'9': ['2', '3', '4', '5']}
-
-    Example: 'kumotaan ... 26 §:n 2 ja 3 momentti'
-    Returns: {'26': ['2', '3']}
-
-    Deliberately skips deeper-level refs like "§:n M momentin N kohta" to
-    avoid false positives on item-level repeals (those are handled by the PEG
-    parser).
-
-    Multi-statute kumotaan clauses (referencing more than one parent statute)
-    are skipped because subsection numbers could belong to different parents.
-    """
-    text = johto.lower()
-    # lawvm-regex: owning_parser clause-boundary segmenter for the kumotaan sub-clause
-    kumotaan_match = re.search(
-        r'kumotaan\b(.*?)(?:muutetaan|lisätään|seuraavasti|sekä\s+muutetaan|sekä\s+lisätään|$)',
-        text, re.DOTALL
-    )
-    if not kumotaan_match:
-        return {}
-
-    full_body = kumotaan_match.group(1)
-    kumotaan_text = _strip_source_provenance_tail(full_body)
-    # Historical Finlex XML can preserve line-break hyphenation inside the unit
-    # word itself: ``mo- mentti``. Normalize only that provision-unit artifact
-    # before recognizing typed subsection targets.
-    # lawvm-regex: owning_parser source-hyphenation normalizer for the momentti unit token
-    kumotaan_text = re.sub(r'\bmo\s*-\s*mentti\b', 'momentti', kumotaan_text)
-
-    # lawvm-regex: prefilter multi-statute GUARD; counts distinct statute ids, not a producer
-    statute_refs = re.findall(r'\d+/\d{2,4}', kumotaan_text)
-    if len(set(statute_refs)) > 1:
-        return {}
-
-    result: Dict[str, List[str]] = {}
-
-    def _expand_subsection_list(raw: str) -> List[str]:
-        """Expand a subsection list like '2–5' or '2 ja 3' into label list."""
-        labels: List[str] = []
-        # Split on ja/sekä/comma separators
-        for part in re.split(r'\s*(?:,|ja|sekä)\s*', raw.strip()):
-            part = part.strip()
-            if not part:
-                continue
-            # Check for en-dash or em-dash range
-            range_m = re.fullmatch(r'(\d+)\s*[–—―\-]\s*(\d+)', part)
-            if range_m:
-                start_n = int(range_m.group(1))
-                end_n = int(range_m.group(2))
-                if 0 < start_n <= end_n <= 30:
-                    labels.extend(str(n) for n in range(start_n, end_n + 1))
-            else:
-                norm = part.strip()
-                if re.fullmatch(r'\d+', norm):
-                    labels.append(norm)
-        return labels
-
-    # Pattern: "N §:n M–P momentti" or "N §:n M momentti" or "N §:n M ja P momentti"
-    # Skip "N §:n M momentin K kohta" (deeper level — has 'momentin' + number after)
-    # The section number is \d+\s*[a-z]? (possibly lettered like "12 a")
-    # lawvm-regex: owning_parser momentti-level repeal recognizer (`N §:n M momentti` sub-provision the whole-section anchor excludes)
-    for m in re.finditer(
-        r'(\d+(?:\s*[a-z])?)\s*§:n\s+'
-        r'([\d\s,–—―\-]+'                   # subsection list (numbers/ranges/commas/ja/sekä)
-        r'(?:\s*(?:ja|sekä)\s*[\d\s,–—―\-]+)*)'  # continuations with ja/sekä
-        r'\s*momentti(?!\s*n\b)',            # "momentti" NOT followed by "n" (momentin = genitive → deeper)
-        kumotaan_text,
-        re.I,
-    ):
-        sec_label = re.sub(r'\s+', '', m.group(1)).lower()
-        sub_raw = m.group(2)
-        sub_labels = _expand_subsection_list(sub_raw)
-        if sec_label and sub_labels:
-            if sec_label not in result:
-                result[sec_label] = []
-            for lbl in sub_labels:
-                if lbl not in result[sec_label]:
-                    result[sec_label].append(lbl)
-
-    return result
 
 
 def _extract_kumotaan_item_refs(johto: str) -> tuple[KumotaanItemTarget, ...]:

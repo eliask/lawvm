@@ -6,11 +6,12 @@ boundary is still ``ApplyOpsRequest``/``ApplyOpsSinks``; ``grafter.py`` re-expor
 """
 from __future__ import annotations
 
+import datetime as dt
 from dataclasses import replace as dc_replace
 from typing import TYPE_CHECKING
 
 from lawvm.core import tree_ops as _tops
-from lawvm.core.ir import LegalAddress
+from lawvm.core.ir import LegalAddress, OperationSource
 from lawvm.core.phase_result import Finding
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.finland.amendment_chapter_precreate import (
@@ -20,24 +21,36 @@ from lawvm.finland.apply_group_replay import (
     ApplyGroupSnapshotRequest as _ApplyGroupSnapshotRequest,
     ApplyGroupSnapshotSinks as _ApplyGroupSnapshotSinks,
     RefreshGroupPathHintRequest as _RefreshGroupPathHintRequest,
+    SameEffectiveTargetPartition,
     emit_apply_group_snapshot_if_allowed as _emit_apply_group_snapshot_if_allowed,
     refresh_group_path_hint as _refresh_group_path_hint,
 )
-from lawvm.finland.apply_loop_state import ApplyGroupState
+from lawvm.finland.apply_loop_state import (
+    AmendmentOpIdPopulationAccount,
+    ApplyGroupState,
+    PrimaryTimelineOwnership,
+)
 from lawvm.finland.apply_ops_boundary import ApplyOpsRequest, ApplyOpsSinks
 from lawvm.finland.apply_resolved_op import (
     ApplyResolvedOpRequest,
     ApplyResolvedOpSinks,
     apply_resolved_op_with_audit,
 )
-from lawvm.finland.apply_runtime_support import _resolved_destination_path_for_rop
+from lawvm.finland.apply_runtime_support import (
+    _resolved_destination_path_for_rop,
+)
 from lawvm.finland.apply_supplemental_recovery import (
     ApplySupplementalRecoveryRequest,
     ApplySupplementalRecoverySinks,
     run_apply_supplemental_recovery,
 )
 from lawvm.finland.relabel_identity import (
+    plan_atomic_subsection_relabel_waves as _plan_atomic_subsection_relabel_waves,
     stabilize_same_parent_relabel_order as _stabilize_same_parent_relabel_order,
+)
+from lawvm.finland.promotion_apply_occurrence import (
+    FiMutationBoundaryAccount,
+    FiMutationBoundaryDisposition,
 )
 from lawvm.finland.restructure_plan import (
     OwnedRelabelSignature,
@@ -64,6 +77,82 @@ if TYPE_CHECKING:
 
 
 _SAME_WAVE_SHIFTED_SUBSECTION_REPEAL_RULE_ID = "same_wave_shifted_subsection_repeal_target"
+_SAME_SLOT_CONFLICT_RULE_ID = (
+    "fi.timeline.same_effective_target_precedence_unproved"
+)
+_SAME_SLOT_BENIGN_DUPLICATE_RULE_ID = (
+    "fi.timeline.same_effective_target_benign_duplicate"
+)
+
+
+def _record_same_effective_target_partition(
+    partition: SameEffectiveTargetPartition,
+    *,
+    findings_out: list[Finding] | None,
+    amendment_id: str,
+) -> None:
+    """Project persisted non-accepted same-slot dispositions as findings."""
+
+    if not partition.conflicts and not partition.benign_duplicates:
+        return
+    if findings_out is None:
+        return
+    for conflict in partition.conflicts:
+        findings_out.append(
+            Finding(
+                kind="TIMELINE.SAME_EFFECTIVE_TARGET_CONFLICT",
+                role="obligation",
+                stage="replay_apply",
+                source_statute=amendment_id,
+                blocking=True,
+                detail={
+                    "rule_id": _SAME_SLOT_CONFLICT_RULE_ID,
+                    "message": (
+                        "Incompatible timeline rows share one target and "
+                        "effective date without a proved precedence rule."
+                    ),
+                    "effective": conflict.effective,
+                    "authority_layer": conflict.authority_layer,
+                    "legal_status": conflict.legal_status,
+                    "branch_id": conflict.branch_id,
+                    "scenario_id": conflict.scenario_id,
+                    "conflict_reason": conflict.reason_code,
+                    "target": str(
+                        LegalAddress(path=conflict.target_path)
+                    ),
+                    "op_ids": tuple(row.op_id for row in conflict.rows),
+                },
+            )
+        )
+    for duplicate in partition.benign_duplicates:
+        findings_out.append(
+            Finding(
+                kind="TIMELINE.SAME_EFFECTIVE_TARGET_BENIGN_DUPLICATE",
+                role="observation",
+                stage="replay_apply",
+                source_statute=amendment_id,
+                blocking=False,
+                detail={
+                    "rule_id": _SAME_SLOT_BENIGN_DUPLICATE_RULE_ID,
+                    "message": (
+                        "Semantically identical timeline rows shared one "
+                        "slot; one stable row was retained with identity links."
+                    ),
+                    "effective": duplicate.effective,
+                    "authority_layer": duplicate.authority_layer,
+                    "legal_status": duplicate.legal_status,
+                    "branch_id": duplicate.branch_id,
+                    "scenario_id": duplicate.scenario_id,
+                    "target": str(
+                        LegalAddress(path=duplicate.target_path)
+                    ),
+                    "retained_op_id": duplicate.retained.op_id,
+                    "duplicate_op_ids": tuple(
+                        row.op_id for row in duplicate.duplicates
+                    ),
+                },
+            )
+        )
 
 
 def _replace_is_owned_by_restructure_destination_payload(
@@ -245,7 +334,7 @@ def _apply_ops_to_tree_typed(
     strict_profile = request.strict_profile
     _vts_ops_enrich_done = request.vts_ops_enrich_done
     future_repeals = request.future_repeals
-
+    replay_history_ops = request.replay_history_ops
     compiled_ops_out = sinks.compiled_ops_out
     lo_ops_out = sinks.lo_ops_out
     failed_ops_out = sinks.failed_ops_out
@@ -256,6 +345,15 @@ def _apply_ops_to_tree_typed(
     observations_out = sinks.observations_out
     findings_out = sinks.findings_out
     observed_touch_results_out = sinks.observed_touch_results_out
+    primary_timeline_ownership_out = (
+        sinks.primary_timeline_ownership_out
+    )
+    amendment_op_id_accounts_out = (
+        sinks.amendment_op_id_accounts_out
+    )
+    same_effective_target_partitions_out = (
+        sinks.same_effective_target_partitions_out
+    )
     # write_receipts_out / write_audits_out are non-Optional on ApplyOpsSinks,
     # but legacy callers may still pass an explicit None; coerce to a concrete
     # accumulator so the apply path ALWAYS collects a conservation receipt per
@@ -279,6 +377,32 @@ def _apply_ops_to_tree_typed(
     # the stale child shell around.
     _standalone_section_targets = _build_standalone_section_targets(ops)
     base_ir = ctx.base_ir
+
+    # Temporal identity is part of atomic-wave membership and terminal expiry
+    # proof, so fill it once before any pre-loop scheduling rather than lazily
+    # inside the mutation fold.
+    resolved = [
+        _with_amendment_temporal_source(
+            rop,
+            amendment_id=amendment_id,
+            source_title=source_title,
+            amendment_issue_date=amendment_issue_date,
+            amendment_effective_date=amendment_effective_date,
+        )
+        for rop in resolved
+    ]
+    grp.amendment_op_id_account = (
+        AmendmentOpIdPopulationAccount.from_resolved(resolved)
+    )
+    amendment_op_id_accounts_out.append(
+        grp.amendment_op_id_account
+    )
+    amendment_primary_ownership = (
+        PrimaryTimelineOwnership.from_resolved(resolved)
+    )
+    primary_timeline_ownership_out.extend(
+        amendment_primary_ownership
+    )
 
     # Stabilize same-parent RELABEL order: reverse forward chains so consumers
     # run before producers. Prevents both chapter chains like "10→11 then 11→12"
@@ -388,6 +512,14 @@ def _apply_ops_to_tree_typed(
                     )
                 )
 
+    _atomic_subsection_wave_plan = _plan_atomic_subsection_relabel_waves(
+        resolved,
+        amendment_id=amendment_id,
+        state=state,
+        replay_history_ops=list(replay_history_ops or ()),
+    )
+    resolved = list(_atomic_subsection_wave_plan.ordered_ops)
+
     # Snapshot chapter-to-part mapping before the main apply loop.
     # Used after the loop to detect chapters that moved to a genuinely NEW part,
     # so we can emit tombstone+insert LO ops that keep the materialized PIT
@@ -409,10 +541,8 @@ def _apply_ops_to_tree_typed(
     for rop in resolved:
         group_key = rop.resolved_group_key_view
         if grp.is_group_boundary(group_key):
-            # Emit snapshot for previous group (if any). A failed apply in the
-            # group is a replay barrier: its payload must not be promoted into
-            # timeline/materialized state by the snapshot lane.
-            _emit_apply_group_snapshot_if_allowed(
+            # Account the previous group's typed member evidence.
+            partition = _emit_apply_group_snapshot_if_allowed(
                 _ApplyGroupSnapshotRequest(
                     state=state,
                     group=grp,
@@ -420,18 +550,35 @@ def _apply_ops_to_tree_typed(
                     source_title=source_title,
                     amendment_issue_date=amendment_issue_date,
                     amendment_effective_date=amendment_effective_date,
-                    base_ir=base_ir,
                     migration_ledger=migration_ledger,
-                    standalone_section_targets=_standalone_section_targets,
                 ),
                 _ApplyGroupSnapshotSinks(
                     lo_ops_out=lo_ops_out,
-                    source_pathologies_out=source_pathologies_out,
+                    source_pathologies_out=(
+                        source_pathologies_out
+                        if lo_ops_out is not None
+                        else None
+                    ),
+                    same_effective_target_partitions_out=(
+                        same_effective_target_partitions_out
+                    ),
                 ),
+            )
+            _record_same_effective_target_partition(
+                partition,
+                findings_out=findings_out,
+                amendment_id=amendment_id,
             )
             grp.start_group(group_key)
         # Apply. One typed disposition per op records whether it was applied,
         # whether the apply failed, or whether no apply pass was required.
+        _receipt_cursor = len(write_receipts_out)
+        _audit_cursor = len(write_audits_out)
+        _migration_cursor = (
+            len(migration_ledger.events)
+            if migration_ledger is not None
+            else 0
+        )
         _apply_result = apply_resolved_op_with_audit(
             ApplyResolvedOpRequest(
                 state=state,
@@ -443,6 +590,19 @@ def _apply_ops_to_tree_typed(
                 standalone_section_targets=_standalone_section_targets,
                 migration_ledger=migration_ledger,
                 strict_profile=strict_profile,
+                atomic_subsection_wave_authorization=(
+                    _atomic_subsection_wave_plan.authorization_for(
+                        rop.op_id or ""
+                    )
+                ),
+                atomic_subsection_wave_block=(
+                    _atomic_subsection_wave_plan.block_for(rop.op_id or "")
+                ),
+                replay_history_ops=(
+                    tuple(replay_history_ops)
+                    if replay_history_ops is not None
+                    else None
+                ),
             ),
             ApplyResolvedOpSinks(
                 write_receipts_out=write_receipts_out,
@@ -455,12 +615,35 @@ def _apply_ops_to_tree_typed(
                 observed_touch_results_out=observed_touch_results_out,
             ),
         )
+        _new_receipts = write_receipts_out[_receipt_cursor:]
+        _new_write_audits = write_audits_out[_audit_cursor:]
+        _landed_evidence = _apply_result.landed_evidence
+        if _landed_evidence is None and (
+            _new_receipts or _new_write_audits
+        ):
+            raise RuntimeError(
+                "FI_APPLY_RESULT_UNEXPECTED_LANDED_EVIDENCE_SINK_GROWTH"
+            )
+        if _landed_evidence is not None and (
+            _new_receipts != [_landed_evidence.receipt]
+            or _new_write_audits != [_landed_evidence.audit]
+        ):
+            raise RuntimeError(
+                "FI_APPLY_RESULT_LANDED_EVIDENCE_SINK_MISMATCH"
+            )
+        _new_migration_events = (
+            tuple(migration_ledger.events[_migration_cursor:])
+            if migration_ledger is not None
+            else ()
+        )
+        if _apply_result.migration_events != _new_migration_events:
+            raise RuntimeError(
+                "FI_APPLY_RESULT_MIGRATION_EVENT_SLICE_MISMATCH"
+            )
         state = _apply_result.state
         _disposition = _apply_result.disposition
         if observations_out is not None:
             observations_out.append(_apply_result.audit.to_observation())
-        if _disposition == "APPLY_FAILED":
-            grp.mark_failed_apply()
         if _disposition != "NO_APPLY_PASS":
             rop_group = rop.resolved_group_key_view
             grp.set_path_hint(
@@ -477,10 +660,53 @@ def _apply_ops_to_tree_typed(
                     )
                 )
             )
-        grp.append_rop(rop, disposition=_disposition)
+        grp.append_rop(
+            rop,
+            disposition=_disposition,
+            boundary_account=(
+                _landed_evidence.boundary_account
+                if _landed_evidence is not None
+                else FiMutationBoundaryAccount(
+                    FiMutationBoundaryDisposition.CLEAR
+                )
+            ),
+            write_receipt=(
+                _landed_evidence.receipt
+                if _landed_evidence is not None
+                else None
+            ),
+            write_audit=(
+                _landed_evidence.audit
+                if _landed_evidence is not None
+                else None
+            ),
+            path_states=(
+                _landed_evidence.path_states
+                if _landed_evidence is not None
+                else ()
+            ),
+            exact_target_state=(
+                _landed_evidence.exact_target_state
+                if _landed_evidence is not None
+                else None
+            ),
+            migration_events=(
+                _apply_result.migration_events
+            ),
+            full_tree_before=(
+                _landed_evidence.full_tree_before
+                if _landed_evidence is not None
+                else None
+            ),
+            full_tree_after=(
+                _landed_evidence.full_tree_after
+                if _landed_evidence is not None
+                else None
+            ),
+        )
 
     # Emit snapshot for the last group
-    _emit_apply_group_snapshot_if_allowed(
+    partition = _emit_apply_group_snapshot_if_allowed(
         _ApplyGroupSnapshotRequest(
             state=state,
             group=grp,
@@ -488,14 +714,24 @@ def _apply_ops_to_tree_typed(
             source_title=source_title,
             amendment_issue_date=amendment_issue_date,
             amendment_effective_date=amendment_effective_date,
-            base_ir=base_ir,
             migration_ledger=migration_ledger,
-            standalone_section_targets=_standalone_section_targets,
         ),
         _ApplyGroupSnapshotSinks(
             lo_ops_out=lo_ops_out,
-            source_pathologies_out=source_pathologies_out,
+            source_pathologies_out=(
+                source_pathologies_out
+                if lo_ops_out is not None
+                else None
+            ),
+            same_effective_target_partitions_out=(
+                same_effective_target_partitions_out
+            ),
         ),
+    )
+    _record_same_effective_target_partition(
+        partition,
+        findings_out=findings_out,
+        amendment_id=amendment_id,
     )
 
     supplemental_result = run_apply_supplemental_recovery(
@@ -517,11 +753,20 @@ def _apply_ops_to_tree_typed(
             base_ir=base_ir,
             pre_real_chapter_refs=_pre_real_chapter_refs,
             pre_pseudo_chapter_refs=_pre_pseudo_chapter_refs,
+            pre_chapter_membership_migrations=(
+                _precreate_chapters.membership_migrations
+            ),
             ch_to_part_before=_ch_to_part_before,
             parts_before=_parts_before,
             executed_restructure_plan_ids=executed_restructure_plan_ids,
             standalone_section_targets=_standalone_section_targets,
             migration_ledger=migration_ledger,
+            primary_timeline_ownership=amendment_primary_ownership,
+            replay_history_ops=(
+                tuple(replay_history_ops)
+                if replay_history_ops is not None
+                else None
+            ),
         ),
         ApplySupplementalRecoverySinks(
             compiled_ops_out=compiled_ops_out,
@@ -540,3 +785,84 @@ def _apply_ops_to_tree_typed(
     state = supplemental_result.state
 
     return state
+
+
+def _with_amendment_temporal_source(
+    rop: ResolvedOp,
+    *,
+    amendment_id: str,
+    source_title: str,
+    amendment_issue_date: dt.date | None,
+    amendment_effective_date: dt.date | None,
+) -> ResolvedOp:
+    """Fill missing source dates before mutation and migration recording."""
+
+    enacted = amendment_issue_date.isoformat() if amendment_issue_date else ""
+    effective = (
+        amendment_effective_date.isoformat()
+        if amendment_effective_date
+        else ""
+    )
+    activation_effective = (
+        rop.temporal_activation.effective_date
+        if rop.temporal_activation is not None
+        else ""
+    )
+    original_source = rop.resolved_op_source
+    source = original_source
+    template_source = rop.op.lo.source if rop.op.lo is not None else None
+    if source is None:
+        source = template_source or OperationSource(
+            statute_id=amendment_id,
+            title=source_title,
+        )
+    source = dc_replace(
+        source,
+        statute_id=(
+            source.statute_id
+            or (template_source.statute_id if template_source is not None else "")
+            or amendment_id
+        ),
+        title=(
+            source.title
+            or (template_source.title if template_source is not None else "")
+            or source_title
+        ),
+        enacted=(
+            source.enacted
+            or (template_source.enacted if template_source is not None else "")
+            or enacted
+        ),
+        effective=(
+            source.effective
+            or (template_source.effective if template_source is not None else "")
+            or activation_effective
+            or effective
+        ),
+    )
+    canonical_op = rop.op
+    source_carriers_agreed_before_fill = (
+        original_source is None
+        or template_source is None
+        or original_source == template_source
+    )
+    if (
+        canonical_op.lo is not None
+        and source_carriers_agreed_before_fill
+        and canonical_op.lo.source != source
+    ):
+        canonical_op = dc_replace(
+            canonical_op,
+            lo=dc_replace(canonical_op.lo, source=source),
+        )
+    if (
+        source == original_source
+        and canonical_op is rop.op
+    ):
+        return rop
+    return dc_replace(
+        rop,
+        op=canonical_op,
+        _op_source_override=source,
+        _source_statute_override=source.statute_id,
+    )

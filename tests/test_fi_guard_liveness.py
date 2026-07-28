@@ -1308,6 +1308,7 @@ def _route_rejection_findings(
     route_reason: str,
     route_target_amendment_id: str = "",
     johto: str = "",
+    source_model: AmendmentSourceModel | None = None,
 ) -> list[Finding]:
     """Drive Finland's production route-rejection handler and collect findings."""
     from lxml import etree
@@ -1334,7 +1335,11 @@ def _route_rejection_findings(
         parent_title="Guard Liveness Parent",
         source_title="Guard Liveness Amendment",
         johto=johto,
-        source_model=AmendmentSourceModel.from_tree(etree.Element("Laki")),
+        source_model=(
+            source_model
+            if source_model is not None
+            else AmendmentSourceModel.from_tree(etree.Element("Laki"))
+        ),
         route_reason=route_reason,
         route_target_amendment_id=route_target_amendment_id,
         strict_profile=None,
@@ -1365,6 +1370,41 @@ def drill_pending_amendment_effect_unresolved_route_rejection_barrier() -> None:
     assert any(f.kind == "APPLY.PENDING_AMENDMENT_EFFECT_UNRESOLVED" for f in findings)
     barrier_codes = _verdict_barrier_codes_from_findings(findings=findings)
     assert "APPLY.PENDING_AMENDMENT_EFFECT_UNRESOLVED" in barrier_codes
+
+
+def drill_pending_amendment_cross_act_target_mismatch_barrier() -> None:
+    """Cross-act target disagreement fires through route rejection."""
+
+    source_bytes = get_corpus_store().read_source("2018/826")
+    assert source_bytes is not None
+    source_model = AmendmentSourceModel.from_tree(
+        etree.fromstring(source_bytes),
+        source_ref="2018/826",
+        source_bytes=source_bytes,
+    )
+    findings = _route_rejection_findings(
+        route_reason="pending_amendment_of_parent_skip",
+        route_target_amendment_id="2017/999",
+        source_model=source_model,
+    )
+
+    mismatch = tuple(
+        finding
+        for finding in findings
+        if finding.kind
+        == "APPLY.PENDING_AMENDMENT_CROSS_ACT_TARGET_MISMATCH"
+    )
+    assert len(mismatch) == 1
+    assert mismatch[0].blocking is True
+    assert mismatch[0].detail["qualified_target_statute"] == "2018/414"
+    assert mismatch[0].detail["route_target_amendment_id"] == "2017/999"
+    barrier_codes = _verdict_barrier_codes_from_findings(
+        findings=findings
+    )
+    assert (
+        "APPLY.PENDING_AMENDMENT_CROSS_ACT_TARGET_MISMATCH"
+        in barrier_codes
+    )
 
 
 def drill_meta_repeal_effect_unresolved_route_rejection_barrier() -> None:
@@ -4132,189 +4172,290 @@ def drill_overlay_promotion_witness_incomplete_tree_closure() -> None:
     )
 
 
-# ---------------------------------------------------------------------------
-# Promotion-chain integrity drills (CHAIN-/PROMOTE- families, §0)
-#
-# These gates ride the EXISTING EV-05 execution-authorization graph as read-only
-# checks (they do NOT modify the production apply mutation path — sibling sessions
-# own it). The drills drive the real production-emit-site gate functions in
-# ``finland.apply_promotion_chain`` into their firing state, the same way the
-# EV-06 drill drives ``gate_unknown_attestation_policy`` directly. Each drill
-# exercises the genuine guard, so a silently-disconnected guard goes red, and each
-# pins the NAMED, bounded residual carried on the finding detail (the parts the
-# apply-path carriers do not materialize yet).
-# ---------------------------------------------------------------------------
+def drill_timeline_execution_issue_replay_products_stage() -> None:
+    """TIME.TIMELINE_EXECUTION_ISSUE reaches assembly, FI facade, and certificate."""
+    from contextlib import ExitStack
+    from unittest.mock import patch
 
-
-def drill_authorization_identity_mismatch_promotion_chain() -> None:
-    """PROMOTE.AUTHORIZATION_IDENTITY_MISMATCH fires from the scope-match gate (PROMOTE-02).
-
-    Production-emit site: ``gate_authorization_scope_match``. The checkable
-    invariant today is rule_id<->op_id binding: an authorization minted for op A
-    reused to gate op B is smuggled authority. The apply-path authorization is
-    minted with ``rule_id = op_id`` for the SAME op (matches by construction,
-    0-delta); the drill forges a mismatched authorization to exercise the gate.
-    The deeper identity binding (input_node_ids/policy_id/candidate_set_hash) is
-    the named residual carried on the finding detail.
-    """
-    from lawvm.core.execution_authorization import ExecutionAuthorization
-    from lawvm.core.ir import LegalAddress
-    from lawvm.finland.apply_promotion_chain import gate_authorization_scope_match
-
-    rop = _closure_rop(
-        op_id="op_promote02_B",
-        target_address=LegalAddress(path=(("section", "1"),)),
+    from lawvm.core.temporal import (
+        TemporalEvent,
+        TemporalOperationSelector,
+        TemporalScope,
     )
-    smuggled = ExecutionAuthorization(
-        executable=True,
-        effect_execution_authorization=True,
-        authorization_status="apply_op_authorized",
-        authorization_rule_id="op_promote02_A",  # minted for a DIFFERENT op
-        owner_phase="apply",
-        strict_disposition="record",
-        safe_default="block_until_apply_op_authorization_rule_is_resolved",
-        forbidden_shortcuts=("landed_write_existence_as_execution_authorization",),
+    from lawvm.finland import replay_product_assembly as assembly_module
+    from lawvm.finland._compile import compile_fi_facade_from_replay
+    from lawvm.finland.replay_capture import ReplayCaptureSinks
+    from lawvm.finland.replay_pipeline import ReplaySignalBuffers
+    from lawvm.finland.replay_product_assembly import (
+        ReplayProductAssemblyRequest,
+        assemble_replay_products,
     )
-    findings: list[Finding] = []
-    gate_authorization_scope_match(
-        authorization=smuggled,
-        rop=rop,
-        is_strict=True,
-        source_statute="12/2015",
-        findings_out=findings,
+    from lawvm.finland.statute import ReplayResult
+    from lawvm.tools.certificate_bundle import (
+        BundleSelfCheckError,
+        _require_clean_materialization_stage,
     )
-    hits = [
-        f
-        for f in findings
-        if f.kind == "PROMOTE.AUTHORIZATION_IDENTITY_MISMATCH" and f.blocking
+
+    body = IRNode(
+        kind=IRNodeKind.BODY,
+        children=(IRNode(kind=IRNodeKind.SECTION, label="1", text="Base"),),
+    )
+    ctx = StatuteContext(
+        id="guard-liveness/timeline-execution-issue",
+        title="Timeline execution issue",
+        base_ir=body,
+        base_xml_bytes=b"<body/>",
+    )
+    plan = ReplayPlan(
+        parent_id=ctx.id,
+        replay_mode="legal_pit",
+        replay_profile=SimpleNamespace(normalize_replay_text=False),
+        ctx=ctx,
+        initial_state=ReplayState(ir=body),
+        amendment_records=[],
+        amendment_ids=[],
+        cutoff_date=None,
+        oracle_version_amendment_id="",
+        oracle_suspect="",
+    )
+    signals = ReplaySignalBuffers.empty()
+    signals.temporal_events.append(
+        TemporalEvent(
+            event_id="guard-liveness-unmatched-selector",
+            kind="commence",
+            effective="2020-01-01",
+            scope=TemporalScope(target_statute=ctx.id),
+            target_operation=TemporalOperationSelector(
+                source_statute="2020/1",
+                operation_id="missing-op",
+            ),
+        )
+    )
+    capture_sinks = ReplayCaptureSinks(
+        compiled_ops=[],
+        legal_operations=[],
+        failed_ops=[],
+    )
+    request = ReplayProductAssemblyRequest(
+        parent_id=ctx.id,
+        mode="legal_pit",
+        as_of="2021-01-01",
+        profile=SimpleNamespace(synthesize_repeal_placeholders=False),
+        plan=plan,
+        corpus=object(),
+        oracle_selector=None,
+        replay_fold_state=plan.initial_state,
+        capture_sinks=capture_sinks,
+        signals=signals,
+        build_full_products=True,
+        strict_johto_temporal=True,
+        replay_meta_out={},
+        replay_print=lambda _message: None,
+        debug_enabled=False,
+        debug_log=lambda _label, _value: None,
+    )
+    with ExitStack() as stack:
+        for name in (
+            "get_consolidated_oracle_absent_repeal_target_versions",
+            "get_consolidated_oracle_reflected_section_original_versions",
+            "get_consolidated_oracle_single_future_repeal_overlay_versions",
+        ):
+            stack.enter_context(patch.object(assembly_module, name, return_value=set()))
+        products = assemble_replay_products(request)
+
+    assert any(
+        issue.kind == "temporal_operation_selector_unmatched"
+        for issue in products.materialization_issues
+    )
+    assembly_findings = [
+        finding
+        for finding in signals.findings
+        if finding.kind == "TIME.TIMELINE_EXECUTION_ISSUE"
     ]
-    assert hits, (
-        "an authorization minted for a different op did not surface "
-        "PROMOTE.AUTHORIZATION_IDENTITY_MISMATCH from the scope-match gate"
+    assert assembly_findings
+    replay_result = ReplayResult(
+        ctx=ctx,
+        products=products,
+        findings=tuple(signals.findings),
     )
-    assert hits[0].detail["bound_rule_id"] == "op_promote02_A"
-    assert hits[0].detail["derived_rule_id"] == "op_promote02_B"
-    assert hits[0].detail["unbound_identity_components"]  # named residual present
-    # Negative (clean): a correctly-bound authorization does not fire.
-    aligned = ExecutionAuthorization(
-        executable=True,
-        effect_execution_authorization=True,
-        authorization_status="apply_op_authorized",
-        authorization_rule_id="op_promote02_B",
-        owner_phase="apply",
-        strict_disposition="record",
-        safe_default="block_until_apply_op_authorization_rule_is_resolved",
-        forbidden_shortcuts=("landed_write_existence_as_execution_authorization",),
+    facade = compile_fi_facade_from_replay(
+        parent_id=ctx.id,
+        replay_result=replay_result,
+        replay_mode="legal_pit",
+        compiled_ops=[],
+        replay_meta={},
+        canonical_ops=[],
+        failed_ops=[],
     )
-    clean: list[Finding] = []
-    gate_authorization_scope_match(
-        authorization=aligned, rop=rop, is_strict=True,
-        source_statute="12/2015", findings_out=clean,
-    )
-    assert not clean, "scope-match gate fired on a correctly-bound authorization"
-
-
-def drill_promotion_chain_incomplete_promotion_chain() -> None:
-    """CHAIN.PROMOTION_CHAIN_INCOMPLETE fires from the chain-links gate (CHAIN-01)."""
-    from lawvm.core.promotion_chain import PromotionChainLinks
-    from lawvm.finland.apply_promotion_chain import gate_promotion_chain_links
-
-    # A materialized execution-authorization link is absent → incomplete.
-    links = PromotionChainLinks(
-        source_witness=True,
-        candidate_claim=True,
-        execution_authorization=False,
-        dry_run_proof=True,
-        agreement_row=True,
-    )
-    findings: list[Finding] = []
-    gate_promotion_chain_links(
-        links=links, rop=None, is_strict=True,
-        source_statute="12/2015", findings_out=findings,
-    )
-    hits = [
-        f for f in findings if f.kind == "CHAIN.PROMOTION_CHAIN_INCOMPLETE" and f.blocking
+    facade_findings = [
+        finding
+        for finding in facade.finding_ledger
+        if finding.kind == "TIME.TIMELINE_EXECUTION_ISSUE"
     ]
-    assert hits, "a missing materialized link did not block (CHAIN-01)"
-    assert "execution_authorization" in hits[0].detail["missing_links"]
-    # Negative (clean): a complete chain does not fire CHAIN-01.
-    complete = PromotionChainLinks(
-        source_witness=True, candidate_claim=True, execution_authorization=True,
-        dry_run_proof=True, agreement_row=True,
-    )
-    clean: list[Finding] = []
-    gate_promotion_chain_links(
-        links=complete, rop=None, is_strict=True,
-        source_statute="12/2015", findings_out=clean,
-    )
-    assert not [
-        f for f in clean if f.kind == "CHAIN.PROMOTION_CHAIN_INCOMPLETE"
-    ], "completeness gate fired on a complete chain"
+    assert facade_findings
+    assert facade.verdict is not None
+    assert "TIME.TIMELINE_EXECUTION_ISSUE" in facade.verdict.barrier_codes
+
+    stage = products.materialization_stage
+    assert stage is not None
+    assert stage.coverage.violation > 0
+    assert stage.has_blocking_residual
+    with pytest.raises(BundleSelfCheckError):
+        _require_clean_materialization_stage(stage)
 
 
-def drill_authority_by_accumulation_promotion_chain() -> None:
-    """CHAIN.AUTHORITY_BY_ACCUMULATION fires from the chain-links gate (CHAIN-02)."""
-    from lawvm.core.promotion_chain import PromotionChainLinks
-    from lawvm.finland.apply_promotion_chain import gate_promotion_chain_links
-
-    # execution-authorization present with an absent candidate-claim predecessor:
-    # authority reached by accumulation, not by climbing.
-    links = PromotionChainLinks(
-        source_witness=True,
-        candidate_claim=False,
-        execution_authorization=True,
-        dry_run_proof=True,
-        agreement_row=True,
+def drill_atomic_subsection_relabel_wave_blocked_apply_lane() -> None:
+    """Atomic-wave preflight denial reaches the real per-op apply emitter."""
+    from lawvm.core.provenance import OperationSource
+    from lawvm.finland.apply_resolved_op import (
+        ApplyResolvedOpRequest,
+        ApplyResolvedOpSinks,
+        apply_resolved_op_with_audit,
     )
+    from lawvm.finland.ops import ResolvedOp
+    from lawvm.finland.relabel_identity import (
+        AtomicSubsectionWaveBlock,
+        AtomicSubsectionWaveFailureCode,
+    )
+
+    target = LegalAddress(
+        path=(
+            ("chapter", "1"),
+            ("section", "3"),
+            ("subsection", "3"),
+        )
+    )
+    destination = LegalAddress(
+        path=(
+            ("chapter", "1"),
+            ("section", "3"),
+            ("subsection", "4"),
+        )
+    )
+    legal_op = LegalOperation(
+        op_id="guard-atomic-wave-member",
+        sequence=0,
+        action=StructuralAction.RENUMBER,
+        target=target,
+        destination=destination,
+        source=OperationSource(
+            statute_id="2023/1173",
+            effective="2023-12-29",
+            raw_text="jolloin 3 momentti siirtyy 4 momentiksi",
+        ),
+    )
+    compatibility_op = AmendmentOp(
+        op_id=legal_op.op_id,
+        op_type=OpType.RENUMBER,
+        target_section="3",
+        target_paragraph=3,
+        source_statute="2023/1173",
+        lo=legal_op,
+    )
+    rop = ResolvedOp.from_amendment_op(
+        compatibility_op,
+        muutos_ir=None,
+        cross_ir=None,
+        target_unit_kind="section",
+        target_norm="3",
+        target_chapter="1",
+        target_address=target,
+        destination_address=destination,
+    )
+    body = IRNode(kind=IRNodeKind.BODY)
     findings: list[Finding] = []
-    gate_promotion_chain_links(
-        links=links, rop=None, is_strict=True,
-        source_statute="12/2015", findings_out=findings,
+    result = apply_resolved_op_with_audit(
+        ApplyResolvedOpRequest(
+            state=ReplayState(ir=body),
+            ctx=StatuteContext(
+                id="guard-liveness/atomic-wave",
+                title="Atomic wave",
+                base_ir=body,
+                base_xml_bytes=b"<body/>",
+            ),
+            rop=rop,
+            amendment_id="2023/1173",
+            replay_mode="legal_pit",
+            atomic_subsection_wave_block=AtomicSubsectionWaveBlock(
+                wave_id="guard-wave",
+                parent_path=target.path[:-1],
+                member_op_ids=(legal_op.op_id,),
+                failure_code=(
+                    AtomicSubsectionWaveFailureCode.EXACT_PARENT_MISSING
+                ),
+                reason="exact parent missing",
+            ),
+        ),
+        ApplyResolvedOpSinks(findings_out=findings),
     )
-    hits = [
-        f for f in findings if f.kind == "CHAIN.AUTHORITY_BY_ACCUMULATION" and f.blocking
+
+    assert result.state.ir == body
+    assert result.disposition == "APPLY_FAILED"
+    emitted = [
+        finding
+        for finding in findings
+        if finding.kind == "APPLY.ATOMIC_SUBSECTION_RELABEL_WAVE_BLOCKED"
     ]
-    assert hits, "a link reached without its predecessor did not block (CHAIN-02)"
-    assert "execution_authorization" in hits[0].detail["accumulation_links"]
+    assert len(emitted) == 1
+    assert emitted[0].blocking
+    assert (
+        "APPLY.ATOMIC_SUBSECTION_RELABEL_WAVE_BLOCKED"
+        in _verdict_barrier_codes_from_findings(findings=emitted)
+    )
 
 
-def drill_stale_downstream_after_retraction_promotion_chain() -> None:
-    """PROMOTE.STALE_DOWNSTREAM_AFTER_RETRACTION fires from the down-chain gate (PROMOTE-01)."""
-    from lawvm.finland.apply_promotion_chain import gate_downchain_retraction
+def drill_fold_timeline_authority_residual_product_projection() -> None:
+    """Fold-only state remains residual evidence through product projection."""
+    from lawvm.finland.replay_product_projection import (
+        ReplayProductProjectionRequest,
+        project_replay_products,
+    )
+    from lawvm.finland.replay_products import build_replay_products
 
+    base = IRNode(kind=IRNodeKind.BODY)
+    fold = IRNode(
+        kind=IRNodeKind.BODY,
+        children=(IRNode(kind=IRNodeKind.SECTION, label="1", text="fold only"),),
+    )
+    ctx = StatuteContext(
+        id="guard-liveness/fold-timeline-residual",
+        title="Fold timeline residual",
+        base_ir=base,
+        base_xml_bytes=b"<body/>",
+    )
+    products = build_replay_products(
+        ctx=ctx,
+        statute_id=ctx.id,
+        replay_fold_state=ReplayState(ir=fold),
+        lo_ops_out=[],
+        as_of="2021-01-01",
+    )
+    assert products.fold_timeline_authority_residuals
     findings: list[Finding] = []
-    gate_downchain_retraction(
-        retracted_link="execution_authorization",
-        downstream_links=("dry_run_proof", "agreement_row"),
-        reopened_links=frozenset({"dry_run_proof"}),  # agreement_row left standing
-        is_strict=True,
-        source_statute="12/2015",
-        op_id="op_promote01",
-        findings_out=findings,
+    project_replay_products(
+        ReplayProductProjectionRequest(
+            ctx=ctx,
+            products=products,
+            parent_id=ctx.id,
+            replay_findings=findings,
+            replay_meta_out={},
+            replay_print=lambda _message: None,
+            debug_enabled=False,
+            debug_log=lambda _label, _value: None,
+        )
     )
-    hits = [
-        f
-        for f in findings
-        if f.kind == "PROMOTE.STALE_DOWNSTREAM_AFTER_RETRACTION" and f.blocking
+
+    emitted = [
+        finding
+        for finding in findings
+        if finding.kind == "REPLAY.FOLD_TIMELINE_AUTHORITY_RESIDUAL"
     ]
-    assert hits, (
-        "a downstream link standing on a retracted predecessor did not block "
-        "(PROMOTE-01)"
+    assert emitted
+    assert all(finding.blocking for finding in emitted)
+    assert (
+        "REPLAY.FOLD_TIMELINE_AUTHORITY_RESIDUAL"
+        in _verdict_barrier_codes_from_findings(findings=emitted)
     )
-    assert "agreement_row" in hits[0].detail["stale_downstream"]
-    assert hits[0].detail["multi_hop_residual"]  # named sub-chain residual present
-    # Negative (clean): all downstream links reopened does not fire.
-    clean: list[Finding] = []
-    gate_downchain_retraction(
-        retracted_link="execution_authorization",
-        downstream_links=("dry_run_proof", "agreement_row"),
-        reopened_links=frozenset({"dry_run_proof", "agreement_row"}),
-        is_strict=True,
-        source_statute="12/2015",
-        op_id="op_promote01_clean",
-        findings_out=clean,
-    )
-    assert not clean, "retraction gate fired despite all downstream links reopened"
 
 
 # ---------------------------------------------------------------------------
@@ -4329,8 +4470,14 @@ FIRE_DRILLS: Dict[str, Callable[[], None]] = {
     "APPLY.EFFECT_LIFECYCLE_TARGET_UNRESOLVED": drill_effect_lifecycle_target_unresolved_apply_lane,
     "APPLY.FAILED_OPERATION": drill_failed_operation_apply_lane,
     "APPLY.META_REPEAL_EFFECT_UNRESOLVED": drill_meta_repeal_effect_unresolved_route_rejection_barrier,
+    "APPLY.PENDING_AMENDMENT_CROSS_ACT_TARGET_MISMATCH": (
+        drill_pending_amendment_cross_act_target_mismatch_barrier
+    ),
     "APPLY.PENDING_AMENDMENT_EFFECT_UNRESOLVED": drill_pending_amendment_effect_unresolved_route_rejection_barrier,
     "APPLY.SOURCE_PATHOLOGY_DETECTED": drill_source_pathology_detected_apply_lane,
+    "APPLY.ATOMIC_SUBSECTION_RELABEL_WAVE_BLOCKED": (
+        drill_atomic_subsection_relabel_wave_blocked_apply_lane
+    ),
     "ELAB.LEADING_SUBSECTION_HEADING_PAYLOAD": drill_leading_subsection_heading_payload_elaboration,
     "ELAB.FOLD_SINGLE_INSERT_SUBSECTION_LIST_TAIL": drill_fold_single_insert_subsection_list_tail_payload_elaboration,
     "ELAB.FOLD_MULTI_TARGET_SUBSECTION_LIST_WRAPUPS": drill_fold_multi_target_subsection_list_wrapups_payload_elaboration,
@@ -4376,17 +4523,18 @@ FIRE_DRILLS: Dict[str, Callable[[], None]] = {
     "TIME.ENTRY_INTO_FORCE_LEGACY_COMPATIBILITY_DEFERRED": (
         drill_entry_into_force_legacy_compatibility_deferred
     ),
+    "TIME.TIMELINE_EXECUTION_ISSUE": (
+        drill_timeline_execution_issue_replay_products_stage
+    ),
+    "REPLAY.FOLD_TIMELINE_AUTHORITY_RESIDUAL": (
+        drill_fold_timeline_authority_residual_product_projection
+    ),
     # Wave-2 apply-authority closure (blocking arms).
     "APPLY.GRANULARITY_ESCALATION_AT_OP": drill_granularity_escalation_at_op_apply_lane,
     "EVID.UNKNOWN_ATTESTATION_POLICY": drill_unknown_attestation_policy_at_op_apply_lane,
     "FW.SURFACE_NODE_REPLAY_AUTHORITY_UNWITNESSED": drill_surface_node_replay_authority_unwitnessed_tree_closure,
     "OVERLAY.EFFECT_EXECUTION_AUTHORIZATION_WITHOUT_PROMOTION": drill_overlay_effect_execution_authorization_without_promotion_tree_closure,
     "OVERLAY.PROMOTION_WITNESS_INCOMPLETE": drill_overlay_promotion_witness_incomplete_tree_closure,
-    # Promotion-chain integrity wave (CHAIN-/PROMOTE- families, §0).
-    "PROMOTE.AUTHORIZATION_IDENTITY_MISMATCH": drill_authorization_identity_mismatch_promotion_chain,
-    "CHAIN.PROMOTION_CHAIN_INCOMPLETE": drill_promotion_chain_incomplete_promotion_chain,
-    "CHAIN.AUTHORITY_BY_ACCUMULATION": drill_authority_by_accumulation_promotion_chain,
-    "PROMOTE.STALE_DOWNSTREAM_AFTER_RETRACTION": drill_stale_downstream_after_retraction_promotion_chain,
     # D7 / LS-23 COMMENCEMENT.EFFECT_TOTALITY — drives the production
     # compile_timelines lane to surface COMMENCEMENT.OP_WITHOUT_TEMPORAL_
     # AUTHORIZATION for an op with no commence/revive event and no pending
@@ -5359,15 +5507,6 @@ NO_FIRE_DRILL_YET: Dict[str, GuardLivenessDebtEntry] = {
         "NO_FIRE_DRILL_YET to FIRE_DRILLS",
         last_reviewed="2026-06-20",
     ),
-    "TIME.TIMELINE_EXECUTION_ISSUE": GuardLivenessDebtEntry(
-        owner="lawvm.core.timeline_results",
-        reason="timeline barrier; needs fixture",
-        deletion_condition="a production fire-drill drives TIME.TIMELINE_EXECUTION_ISSUE from its live emit site "
-        "(lawvm.core.timeline_results) into its guarded state and asserts it reaches its consumer "
-        "surface (PhaseResult finding ledger / verdict barrier code), then move it from "
-        "NO_FIRE_DRILL_YET to FIRE_DRILLS",
-        last_reviewed="2026-06-20",
-    ),
     "TIME.TRIGGER_COVERAGE_INCOMPLETE": GuardLivenessDebtEntry(
         owner="lawvm.finland.process_compile_signals",
         reason="timeline barrier; needs fixture",
@@ -5673,6 +5812,9 @@ _PRODUCTION_BUILDER_CALLS = (
     "normalize_and_compile_ops",
     "build_group_surface",
     "build_finland_effect_lifecycle",
+    "assemble_replay_products(",
+    "apply_resolved_op_with_audit(",
+    "project_replay_products(",
     "compile_amendment_ops",
     "elaborate_group",
     "elaborate_payload_against_live",
@@ -5706,15 +5848,6 @@ _PRODUCTION_BUILDER_CALLS = (
     # Wave-2 apply-authority closure: the EV-06 gate is the production
     # attestation-policy validator called from _gate_execution_authorization_at_op.
     "gate_unknown_attestation_policy",
-    # Promotion-chain integrity wave (CHAIN-/PROMOTE- families, §0): the
-    # production-emit-site gate functions in finland.apply_promotion_chain. They
-    # ride the existing EV-05 authorization graph as read-only checks (the
-    # production apply MUTATION path is owned by sibling sessions and is not
-    # modified); the drill drives each genuine gate, the same shape as the EV-06
-    # gate above.
-    "gate_authorization_scope_match",
-    "gate_promotion_chain_links",
-    "gate_downchain_retraction",
     # F REPLAY.NONDETERMINISM: ``compute_fingerprint`` is the production
     # replay-twice fingerprint producer (pinned_replay -> replay_xml ->
     # materialize over a frozen corpus triple) that the F audit
@@ -6065,34 +6198,6 @@ def test_recorded_dead_entries_are_real_hard_or_strict_codes() -> None:
             f"RECORDED_DEAD[{code!r}] has an empty deletion_condition (owned deadness "
             "must carry an exit plan, not be a permanent silent whitelist)"
         )
-
-
-def test_recorded_dead_guards_have_no_production_call_site() -> None:
-    """Owned deadness must stay honest: recorded-dead gates have no production caller.
-
-    Each RECORDED_DEAD code's gate function lives in finland/apply_promotion_chain.py
-    and must have NO call site outside that module (and outside tests). The moment a
-    production caller is wired, the code becomes reachable and must move to a
-    live_drill — this test fails until it does, so the deadness cannot rot into a
-    silent false claim.
-    """
-    import pathlib
-
-    src_root = pathlib.Path(__file__).resolve().parent.parent / "src" / "lawvm"
-    gate_callers = ("gate_authorization_scope_match", "gate_promotion_chain_links", "gate_downchain_retraction")
-    offenders: list[str] = []
-    for path in src_root.rglob("*.py"):
-        if path.name == "apply_promotion_chain.py":
-            continue
-        text = path.read_text(encoding="utf-8", errors="ignore")
-        for gate in gate_callers:
-            # A call site is "<gate>(" — the import-less invocation form.
-            if f"{gate}(" in text:
-                offenders.append(f"{path}: {gate}")
-    assert not offenders, (
-        "recorded-dead promotion-chain gate now has a production call site; move "
-        f"the corresponding RECORDED_DEAD code to a live_drill: {offenders}"
-    )
 
 
 # ---------------------------------------------------------------------------

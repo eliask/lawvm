@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import datetime as dt
 from dataclasses import dataclass, field
-from typing import Dict, List, Literal, Optional, Set
+from typing import TYPE_CHECKING, Dict, List, Literal, Optional, Set
 
 from lawvm.core.compile_result import SourcePathology, StrictProfile
 from lawvm.core.ir import LegalOperation
@@ -13,12 +13,19 @@ from lawvm.core.observed_write_audit import ObservedWriteAudit
 from lawvm.core.phase_result import Finding
 from lawvm.core.write_receipt import WriteReceipt
 from lawvm.finland.apply_events import ApplyMutationEvent
+from lawvm.finland.apply_loop_state import (
+    AmendmentOpIdPopulationAccount,
+    PrimaryTimelineOwnership,
+)
 from lawvm.finland.future_repeal import RepealTargetRef
 from lawvm.finland.migration_ledger import MigrationLedger
 from lawvm.finland.ops import AmendmentOp, FailedOp, ResolvedOp
 from lawvm.finland.restructure_plan import StructuralTransformPlan
 from lawvm.finland.source_model import AmendmentSourceModel
 from lawvm.finland.statute import ReplayState, StatuteContext
+
+if TYPE_CHECKING:
+    from lawvm.finland.apply_group_replay import SameEffectiveTargetPartition
 
 
 @dataclass(frozen=True, slots=True)
@@ -43,6 +50,8 @@ class ApplyOpsRequest:
     strict_profile: Optional[StrictProfile]
     vts_ops_enrich_done: bool
     future_repeals: Optional[Set[RepealTargetRef]] = None
+    source_pathologies: tuple[SourcePathology, ...] = ()
+    replay_history_ops: Optional[List[LegalOperation]] = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -68,3 +77,12 @@ class ApplyOpsSinks:
     observations_out: Optional[List[Dict[str, object]]] = None
     findings_out: Optional[List[Finding]] = None
     observed_touch_results_out: Optional[List[MutationAccountingResult]] = None
+    primary_timeline_ownership_out: List[PrimaryTimelineOwnership] = field(
+        default_factory=list
+    )
+    same_effective_target_partitions_out: List[
+        "SameEffectiveTargetPartition"
+    ] = field(default_factory=list)
+    amendment_op_id_accounts_out: List[
+        AmendmentOpIdPopulationAccount
+    ] = field(default_factory=list)

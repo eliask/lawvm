@@ -115,7 +115,12 @@ class ProcessFrontendNormalizationContext:
             effect_relations=tuple(effect_relations),
             effect_lifecycle_events=tuple(lifecycle_events),
             elaboration_observations=tuple(
-                dict(finding.detail)
+                {
+                    **dict(finding.detail),
+                    "kind": finding.kind,
+                    "stage": finding.stage,
+                    "source_statute": finding.source_statute or self.amendment_id,
+                }
                 for finding in findings
                 if finding.role == "observation"
             ),

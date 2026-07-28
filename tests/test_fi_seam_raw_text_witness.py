@@ -162,7 +162,9 @@ def test_pure_kumotaan_item_repeal_injection_is_witnessed() -> None:
     assert len(lo_ops) == 1
     injected_op = lo_ops[0]
     assert injected_op.action is StructuralAction.REPLACE
-    assert injected_op.target == LegalAddress(path=(("section", "2"), ("subsection", "1"), ("item", "4")))
+    assert injected_op.target == LegalAddress(
+        path=(("section", "2"), ("subsection", "1"), ("paragraph", "4"))
+    )
     assert injected_op.payload is not None
     assert injected_op.payload.attrs.get("lawvm_repeal_placeholder") == "1"
     assert injected_op.witness_rule_id == FI_RECOVERY_PURE_KUMOTAAN_ITEM_REPEAL_RULE_ID
@@ -219,8 +221,8 @@ def test_pure_kumotaan_item_repeal_injection_skips_ambiguous_subsection_scope() 
     skipped = result.skipped_targets[0]
     assert skipped.reason == "ambiguous_item_label_without_subsection_scope"
     assert {address.path for address in skipped.candidate_paths} == {
-        (("section", "2"), ("subsection", "1"), ("item", "4")),
-        (("section", "2"), ("subsection", "2"), ("item", "4")),
+        (("section", "2"), ("subsection", "1"), ("paragraph", "4")),
+        (("section", "2"), ("subsection", "2"), ("paragraph", "4")),
     }
 
 

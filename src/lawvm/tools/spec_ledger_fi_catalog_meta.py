@@ -6,7 +6,7 @@ Kept in a separate import-light module (stdlib typing only), mirroring
 sidecars passed to ``build_ledger``, leaving the believed_spec catalogs untouched. This
 is READ-ONLY / ADDITIVE — no replay/apply behaviour changes.
 
-Two annotations per catalogued FI rule id (see ``notes_internal/FABLE_SPEC_RECONSTRUCTION.md``):
+Two annotations per catalogued FI rule id:
 
 * ``_FI_RULE_ROLES``: ``"S"`` (a hypothesis ABOUT FINNISH AMENDMENT LAW — the drafting
   language's semantics; belongs in the published spec) vs ``"P"`` (a policy of THIS
@@ -57,7 +57,7 @@ _FI_RULE_ROLES: Dict[str, RuleRole] = {
     "fi.restructure.relabel_migration_ledger_lookup": "P",
     "fi.restructure.relabel_structural_label_alias_lookup": "P",
     "fi.process.post_apply_label_dedup": "P",
-    "fi.replay.fold_timeline_backfill": "P",
+    "fi.replay.fold_timeline_authority_audit": "P",
     "fi.elaboration.named_row_province_table_merge": "S",
     # --- supplement: fallback-extraction lane (all compiler-survival) ---
     "fi.fallback_extraction_recovery": "P",
@@ -67,6 +67,8 @@ _FI_RULE_ROLES: Dict[str, RuleRole] = {
     "fi.title_fallback": "P",
     "fi_recodification_vacated_insert_scope": "P",
     "fi_duplicate_section_scope_from_source_heading": "P",
+    "fi.named_table_row_single_recovery.v1": "P",
+    "fi.named_table_row_mixed_recovery.v1": "P",
     # --- supplement: pure-kumotaan repeal reconstruction (recovery) ---
     "fi.recovery.pure_kumotaan_repeal": "P",
     "fi.recovery.pure_kumotaan_subsection_repeal": "P",
@@ -149,14 +151,12 @@ _FI_RULE_ROLES: Dict[str, RuleRole] = {
     "fi_live_stem_scope_overridden_by_corroborated_source_body": "P",
     "fi.act_wide_body_section_replace": "P",
     "fi.item_and_moment_target_supplement.v1": "P",
+    "fi.item_shift_extra_repeal_supplement.v1": "P",
     "fi.mixed_explicit_target_supplement.v1": "P",
     "fi.numbered_table_target.v1": "S",
     "fi.sparse_osalta_row_omission_repeal.v1": "S",
-    # --- supplement: timeline materialization shadows (compiler-survival) ---
-    "fi.timeline.absent_content_shadow_collapse": "P",
-    "fi.timeline.same_source_semantic_version_dedupe": "P",
-    "fi.timeline.restructure_relabel_snapshot_shadow_collapse": "P",
-    "fi.timeline.restructure_relabel_shell_shadow_collapse": "P",
+    "fi.timeline.landed_migration_event.v1": "P",
+    "fi.recovery.uncovered_chapter_migrated_section_snapshot": "P",
     # --- supplement: flat-body / letter-suffix scope inference (compiler-survival) ---
     "fi_flat_body_replace_scope_from_bracketing_live_siblings": "P",
     "fi_letter_suffix_insert_scope_from_stem_host": "P",
@@ -198,9 +198,17 @@ _FI_RULE_FALSIFIERS: Dict[str, str] = {
     "fi.restructure.relabel_migration_ledger_lookup": "A rate of oracle triples where the migration-lineage resolution retargeted a relabel to the wrong provision, exceeding tolerance.",
     "fi.restructure.relabel_structural_label_alias_lookup": "A rate of oracle triples where the label-alias equivalence matched a node that is not the drafter's target, exceeding tolerance.",
     "fi.process.post_apply_label_dedup": "An oracle triple where the dedup backstop removed a sibling that is genuinely distinct legal content in the consolidated text.",
-    "fi.replay.fold_timeline_backfill": "An oracle triple where fold-backfill grafted a section snapshot onto a timeline address the consolidated text does not carry.",
+    "fi.replay.fold_timeline_authority_audit": "A fold/timeline disagreement reported as a blocking authority residual without changing legal state.",
     "fi.elaboration.named_row_province_table_merge": "An oracle triple where the province-table merge replaced province blocks the amendment did not claim, or failed to merge a claimed block.",
     "fi.fallback_extraction_recovery": "A rate of oracle triples where a Heuristic-#29 fallback op contradicts the consolidated text (target-guessing wrong) exceeding tolerance.",
+    "fi.named_table_row_single_recovery.v1": (
+        "An oracle triple where a recovered single named-row claim mutates a "
+        "different action span, section, or row than its source clause."
+    ),
+    "fi.named_table_row_mixed_recovery.v1": (
+        "An oracle triple where a recovered mixed named-row claim collapses "
+        "distinct action targets or crosses a clause/section boundary."
+    ),
     "fi.body_root_replace_fallback": "A rate of oracle triples where the whole-section REPLACE minted from body text contradicts the consolidated section, exceeding tolerance.",
     "fi.enacting_formula_body_replace_fallback": "A rate of oracle triples where the enacting-formula REPLACE fallback contradicts the consolidated text, exceeding tolerance.",
     "fi.enacting_formula_body_insert_fallback": "A rate of oracle triples where the enacting-formula INSERT fallback inserts a section absent from the consolidated text, exceeding tolerance.",
@@ -274,13 +282,12 @@ _FI_RULE_FALSIFIERS: Dict[str, str] = {
     "fi_live_stem_scope_overridden_by_corroborated_source_body": "An oracle triple where the source-body-corroborated chapter differs from the consolidated placement (the live-stem chapter was right).",
     "fi.act_wide_body_section_replace": "A rate of oracle triples where the act-wide body section op contradicts the consolidated section, exceeding tolerance.",
     "fi.item_and_moment_target_supplement.v1": "A rate of oracle triples where a recovered item/subsection target contradicts the consolidated text, exceeding tolerance.",
+    "fi.item_shift_extra_repeal_supplement.v1": "A source clause where the supplement emits a trailing-moment repeal outside the canonical item-shift parser's exact witnessed span or target.",
     "fi.mixed_explicit_target_supplement.v1": "A rate of oracle triples where a recovered sibling target from a mixed clause contradicts the consolidated text, exceeding tolerance.",
     "fi.numbered_table_target.v1": "An oracle triple where a numbered table row parsed as an op target contradicts the consolidated table content.",
     "fi.sparse_osalta_row_omission_repeal.v1": "An oracle triple where the 'osalta' row-omission repeal removed a row still present in the consolidated table.",
-    "fi.timeline.absent_content_shadow_collapse": "An oracle triple where the collapsed absent-content shadow was in fact live legal content in the consolidated text.",
-    "fi.timeline.same_source_semantic_version_dedupe": "An oracle triple where the deduped same-source versions carried competing legal content the consolidated text distinguishes.",
-    "fi.timeline.restructure_relabel_snapshot_shadow_collapse": "An oracle triple where the dropped relabel snapshot was the only carrier of a provision the consolidated text shows.",
-    "fi.timeline.restructure_relabel_shell_shadow_collapse": "An oracle triple where the collapsed relabel shell owned legal content absent elsewhere in the consolidated text.",
+    "fi.timeline.landed_migration_event.v1": "A landed migration timeline row whose source, effective date, source address, or destination address differs from its unique typed migration-event witness.",
+    "fi.recovery.uncovered_chapter_migrated_section_snapshot": "A recovered section snapshot whose destination, payload label, source statute, or effective date is not proved by its typed chapter-membership migration.",
     "fi_flat_body_replace_scope_from_bracketing_live_siblings": "An oracle triple where the chapter inferred from bracketing siblings differs from the consolidated placement of the replaced section.",
     "fi_letter_suffix_insert_scope_from_stem_host": "An oracle triple where the stem-host chapter inherited by the letter-suffix insert differs from the consolidated placement.",
     "fi_same_amendment_stem_scope_for_letter_suffix_insert": "An oracle triple where the same-amendment stem chapter differs from the consolidated placement of the letter-suffix insert.",

@@ -9,8 +9,11 @@ surface stable.
 from __future__ import annotations
 
 import datetime as dt
+import hashlib
 import re
-from dataclasses import dataclass
+from collections.abc import Mapping
+from dataclasses import dataclass, replace as dc_replace
+from enum import StrEnum
 from functools import lru_cache
 from typing import TYPE_CHECKING, List, Optional, cast
 
@@ -23,30 +26,45 @@ from lawvm.core import tree_ops as _tops
 from lawvm.core.tree_ops import LabelIndex, Path, default_label_sort_key, normalized_label_key
 
 from lawvm.core.payload_surface import TargetUnitKind
+from lawvm.core.phase_result import Finding
 from lawvm.core.timeline_materialization import SPARSE_PARENT_OVERLAY_POLICY
 from lawvm.finland.apply_ir_ops import _build_repeal_placeholder_from_label_ir
 from lawvm.finland.apply_ir_ops import _relabel_subsection_ir
 from lawvm.finland.apply_ir_ops import _shift_lettered_item_labels_after_repeal
 from lawvm.finland.apply_payload_ops import _find_amend_paragraph
 from lawvm.finland.helpers import _norm_num_token
-from lawvm.finland.johtolause.clause_surface import parse_item_shift_clauses
 from lawvm.finland.labels import leaf_label_identity_key
 from lawvm.finland.scope import (
+    SourceDescendantScopeDisposition,
     SourceDescendantScopeResult,
     _unique_section_chapter,
+    _source_descendant_scope_text_hash,
     infer_letter_suffix_section_chapter_from_stem_host,
-    source_names_descendant_scope_below_section,
+    normalize_section_host_address,
+    source_descendant_scope_result_is_well_formed,
 )
 from lawvm.finland.op_provenance import RecognizerId, has_recognizer
-from lawvm.finland.ops import AmendmentOp, ResolvedOp, ResolvedTargetScopeView, temporary_signal_for_op
+from lawvm.finland.ops import (
+    AmendmentOp,
+    PostRepealItemShiftEffect,
+    ResolvedOp,
+    ResolvedTargetScopeView,
+    temporary_signal_for_op,
+)
 from lawvm.finland.replay_capture import ReplayLegalOperationCaptureList
 from lawvm.finland.standalone_targets import StandaloneSectionTargetsInput
 from lawvm.finland.source_normalize import normalize_source_ir
 from lawvm.finland.source_normalization_kinds import HEADING_BODY_SUBSECTION_SPLIT_RULE_ATTR
 from lawvm.finland.source_pathology import (
     build_container_replace_target_absent_pathology,
+    build_descendant_scope_authority_unavailable_pathology,
     build_destructive_shape_loss_risk_pathology,
+    build_snapshot_child_origin_unresolved_pathology,
     build_unresolved_descendant_scope_cue_pathology,
+)
+
+FI_CONTAINER_CHILD_SNAPSHOT_OWNED_BY_RENUMBER_RULE_ID = (
+    "fi.container_child_snapshot.omission_shell_owned_by_renumber"
 )
 
 if TYPE_CHECKING:
@@ -64,6 +82,212 @@ class _PendingSubsectionSnapshotPayload:
     has_item_target: bool
     item_norm: str
     target_already_rebased: bool
+
+
+@dataclass(frozen=True, slots=True)
+class _UnresolvedSnapshotChildCandidate:
+    target_path: Path
+    child_payload: IRNode
+    snapshot: _LegalOperation | None
+    prior_owner: _LegalOperation | None
+    candidate_count: int = 1
+
+
+@dataclass(frozen=True, slots=True)
+class _ExpiredSubsectionOwner:
+    payload: IRNode
+    operation: _LegalOperation
+
+
+class ExactExpiredSubsectionSlotStatus(StrEnum):
+    """Typed outcome of the exact terminal-slot history proof."""
+
+    PROVED = "proved"
+    HISTORY_UNAVAILABLE = "history_unavailable"
+    INCOMING_TEMPORARY = "incoming_temporary"
+    INCOMING_EFFECTIVE_MISSING = "incoming_effective_missing"
+    LIVE_SLOT_MISMATCH = "live_slot_mismatch"
+    OWNER_ABSENT = "owner_absent"
+    OWNER_AMBIGUOUS = "owner_ambiguous"
+    OWNER_SOURCE_MISSING = "owner_source_missing"
+    OWNER_SOURCE_STATUTE_MISSING = "owner_source_statute_missing"
+    OWNER_EFFECTIVE_MISSING = "owner_effective_missing"
+    OWNER_ACTION_UNSUPPORTED = "owner_action_unsupported"
+    OWNER_NONEXPIRING = "owner_nonexpiring"
+    OWNER_NOT_EXPIRED = "owner_not_expired"
+    OWNER_PAYLOAD_MISSING = "owner_payload_missing"
+    OWNER_PAYLOAD_MISMATCH = "owner_payload_mismatch"
+
+
+@dataclass(frozen=True, slots=True)
+class ExactExpiredSubsectionSlotProof:
+    """Proof that one occupied subsection destination is an expired exact slot."""
+
+    target_path: Path
+    owner_op_id: str
+    owner_source_statute: str
+    owner_effective: str
+    owner_expires: str
+    incoming_effective: str
+    owner_payload_hash: str
+
+
+@dataclass(frozen=True, slots=True)
+class ExactExpiredSubsectionSlotAssessment:
+    """Total preflight result; a denial never disappears as a bare ``False``."""
+
+    assessment_status: ExactExpiredSubsectionSlotStatus
+    proof: ExactExpiredSubsectionSlotProof | None = None
+
+    def __post_init__(self) -> None:
+        if (
+            self.assessment_status
+            is ExactExpiredSubsectionSlotStatus.PROVED
+        ) != (
+            self.proof is not None
+        ):
+            raise ValueError(
+                "exact expired-subsection assessment proof/status mismatch"
+            )
+
+
+@dataclass(frozen=True, slots=True)
+class _ExpiredSubsectionConsumer:
+    target_norm: str
+    owner: _ExpiredSubsectionOwner
+    consumer_op_ids: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class _PriorPermanentSectionSnapshotResolution:
+    payload: IRNode | None
+    unresolved_snapshot: _LegalOperation | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class _ContainerChildSnapshotAuthority:
+    """Typed authority decision for one container-derived section candidate."""
+
+    pathology_code: str
+    owner_op_ids: tuple[str, ...]
+
+
+def _snapshot_child_evidence_hash(node: IRNode | None) -> str:
+    """Hash the complete IR witness, including ownership/lifecycle attributes."""
+
+    digest = hashlib.sha256()
+
+    def _feed_bytes(encoded: bytes) -> None:
+        digest.update(len(encoded).to_bytes(8, "big"))
+        digest.update(encoded)
+
+    def _feed(value: str) -> None:
+        _feed_bytes(value.encode("utf-8"))
+
+    def _canonical_attr_bytes(value: object) -> bytes:
+        if value is None:
+            return b"n"
+        if isinstance(value, bool):
+            return b"b1" if value else b"b0"
+        if isinstance(value, str):
+            encoded = value.encode("utf-8")
+            return b"s" + len(encoded).to_bytes(8, "big") + encoded
+        if isinstance(value, int):
+            encoded = str(value).encode("ascii")
+            return b"i" + len(encoded).to_bytes(8, "big") + encoded
+        if isinstance(value, float):
+            encoded = value.hex().encode("ascii")
+            return b"f" + len(encoded).to_bytes(8, "big") + encoded
+        if isinstance(value, bytes):
+            return b"y" + len(value).to_bytes(8, "big") + value
+        if isinstance(value, tuple):
+            parts = [_canonical_attr_bytes(item) for item in value]
+            return b"t" + b"".join(
+                len(part).to_bytes(8, "big") + part for part in parts
+            )
+        if isinstance(value, list):
+            parts = [_canonical_attr_bytes(item) for item in value]
+            return b"l" + b"".join(
+                len(part).to_bytes(8, "big") + part for part in parts
+            )
+        if isinstance(value, (set, frozenset)):
+            parts = sorted(_canonical_attr_bytes(item) for item in value)
+            return b"e" + b"".join(
+                len(part).to_bytes(8, "big") + part for part in parts
+            )
+        if isinstance(value, Mapping):
+            parts: list[bytes] = []
+            for key, item in value.items():
+                if not isinstance(key, str):
+                    raise TypeError(
+                        "FI_SNAPSHOT_CHILD_EVIDENCE_ATTR_KEY_UNSUPPORTED: "
+                        f"expected str, got {type(key).__name__}"
+                    )
+                key_bytes = _canonical_attr_bytes(key)
+                value_bytes = _canonical_attr_bytes(item)
+                parts.append(
+                    len(key_bytes).to_bytes(8, "big")
+                    + key_bytes
+                    + len(value_bytes).to_bytes(8, "big")
+                    + value_bytes
+                )
+            return b"m" + b"".join(sorted(parts))
+        raise TypeError(
+            "FI_SNAPSHOT_CHILD_EVIDENCE_ATTR_UNSUPPORTED: "
+            f"{type(value).__name__}"
+        )
+
+    def _visit(current: IRNode | None) -> None:
+        if current is None:
+            _feed("<none>")
+            return
+        _feed(current.kind.value)
+        _feed(current.label or "")
+        _feed(current.text or "")
+        _feed(str(len(current.attrs)))
+        for key, value in sorted(current.attrs.items()):
+            _feed(key)
+            _feed_bytes(_canonical_attr_bytes(value))
+        _feed(str(len(current.children)))
+        for child in current.children:
+            _visit(child)
+
+    _visit(node)
+    return digest.hexdigest()
+
+
+def _record_unresolved_snapshot_child_candidate(
+    candidates: dict[
+        tuple[Path, str, str, str],
+        _UnresolvedSnapshotChildCandidate,
+    ],
+    *,
+    target_path: Path,
+    child_payload: IRNode,
+    snapshot: _LegalOperation | None,
+    prior_owner: _LegalOperation | None,
+) -> None:
+    """Count equal intrinsic child candidates within one production traversal."""
+
+    key = (
+        tuple(target_path),
+        child_payload.kind.value,
+        child_payload.label or "",
+        _snapshot_child_evidence_hash(child_payload),
+    )
+    existing = candidates.get(key)
+    if existing is None:
+        candidates[key] = _UnresolvedSnapshotChildCandidate(
+            target_path=tuple(target_path),
+            child_payload=child_payload,
+            snapshot=snapshot,
+            prior_owner=prior_owner,
+        )
+        return
+    candidates[key] = dc_replace(
+        existing,
+        candidate_count=existing.candidate_count + 1,
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -137,18 +361,125 @@ def _normalize_snapshot_item_label(label: str | None) -> str:
     return normalized_label_key(label or "")
 
 
-def _section_source_names_descendant_scope(rop: "ResolvedOp", target_norm: str) -> SourceDescendantScopeResult:
-    """Return whether the parsed source formula names descendant scope below a section.
+def _has_exact_post_repeal_item_shift(rop: ResolvedOp) -> bool:
+    """Return whether this exact repeal op owns the typed item-shift effect."""
 
-    Routes through scope.py, the canonical owner of the
-    ``N §:n ... moment/kohta/alakohta`` descendant-scope grammar, instead of a
-    duplicate inline ``raw_text`` regex (AGENTS.md §1.12 reach-back). Returns the
-    typed result so the caller witnesses the unparsed-cue residual rather than
-    swallowing it as a silent ``False``.
-    """
+    return _is_exact_post_repeal_item_shift_authority(
+        action=rop.resolved_action_type,
+        target_unit_kind=rop.target_unit_kind,
+        target_subsection=rop.resolved_target_subsection_label,
+        target_item=rop.resolved_target_item_label,
+        target_subitem=rop.resolved_target_subitem_label,
+        target_special=rop.resolved_target_special,
+        shift_label=rop.resolved_post_repeal_item_shift_label,
+        shift_effect=rop.resolved_post_repeal_item_shift_effect,
+    )
+
+
+def _is_exact_post_repeal_item_shift_authority(
+    *,
+    action: str,
+    target_unit_kind: TargetUnitKind,
+    target_subsection: int | str | None,
+    target_item: str | None,
+    target_subitem: str | None,
+    target_special: str | None,
+    shift_label: str | None,
+    shift_effect: PostRepealItemShiftEffect | None,
+) -> bool:
+    """Authorize the parser-owned FI item shift at every replay consumer."""
+
+    if (
+        action != "REPEAL"
+        or target_unit_kind != "section"
+        or target_subsection is None
+        or target_subitem is not None
+        or target_special is not None
+        or shift_effect is None
+    ):
+        return False
+    shift_value = shift_label
+    item_value = target_item
+    if type(shift_value) is not str or type(item_value) is not str:
+        return False
+    shift_label = shift_value.strip()
+    item_label = item_value.strip()
+    return bool(
+        shift_label
+        and item_label
+        and normalized_label_key(item_label) == normalized_label_key(shift_label)
+        and normalized_label_key(item_label)
+        == normalized_label_key(shift_effect.target_items[0])
+    )
+
+
+class DescendantScopeCarrierFailure(StrEnum):
+    """Exact reason a lowering-owned descendant-scope carrier was rejected."""
+
+    MISSING = "scope_carrier_missing"
+    MALFORMED = "scope_carrier_malformed"
+    TARGET_MISMATCH = "scope_carrier_target_mismatch"
+    SOURCE_STATUTE_MISMATCH = "scope_carrier_source_statute_mismatch"
+    SOURCE_TEXT_MISMATCH = "scope_carrier_source_text_mismatch"
+
+
+@dataclass(frozen=True, slots=True)
+class DescendantScopeCarrierValidation:
+    """Apply-side integrity result; it validates identity, never source meaning."""
+
+    result: SourceDescendantScopeResult | None
+    failure: DescendantScopeCarrierFailure | None
+
+    def __post_init__(self) -> None:
+        if (self.result is None) == (self.failure is None):
+            raise ValueError("descendant-scope validation must carry exactly one outcome")
+
+
+def _validate_section_source_descendant_scope(
+    rop: "ResolvedOp", target_norm: str
+) -> DescendantScopeCarrierValidation:
+    """Return the exact source/target-bound scope fact, never re-parsed meaning."""
+    if _norm_num_token(rop.target_norm) != _norm_num_token(target_norm):
+        return DescendantScopeCarrierValidation(
+            result=None,
+            failure=DescendantScopeCarrierFailure.TARGET_MISMATCH,
+        )
+    result = rop._source_descendant_scope_result
+    if result is None:
+        return DescendantScopeCarrierValidation(
+            result=None,
+            failure=DescendantScopeCarrierFailure.MISSING,
+        )
+    if type(result) is not SourceDescendantScopeResult:
+        return DescendantScopeCarrierValidation(
+            result=None,
+            failure=DescendantScopeCarrierFailure.MALFORMED,
+        )
+    if not source_descendant_scope_result_is_well_formed(result):
+        return DescendantScopeCarrierValidation(
+            result=None,
+            failure=DescendantScopeCarrierFailure.MALFORMED,
+        )
     source = rop.resolved_op_source
-    raw_text = source.raw_text if source is not None else ""
-    return source_names_descendant_scope_below_section(raw_text, target_norm)
+    source_statute = source.statute_id if source is not None else ""
+    source_text = source.raw_text if source is not None else ""
+    target_host = normalize_section_host_address(rop.resolved_target_address)
+    if target_host is None or result.target_address != target_host:
+        return DescendantScopeCarrierValidation(
+            result=None,
+            failure=DescendantScopeCarrierFailure.TARGET_MISMATCH,
+        )
+    if result.source_statute != source_statute:
+        return DescendantScopeCarrierValidation(
+            result=None,
+            failure=DescendantScopeCarrierFailure.SOURCE_STATUTE_MISMATCH,
+        )
+    if result.source_text_hash != _source_descendant_scope_text_hash(source_text):
+        return DescendantScopeCarrierValidation(
+            result=None,
+            failure=DescendantScopeCarrierFailure.SOURCE_TEXT_MISMATCH,
+        )
+    return DescendantScopeCarrierValidation(result=result, failure=None)
 
 
 def _legacy_target_section_for_scope(scope: "ResolvedTargetScopeView", unit_kind: TargetUnitKind) -> str:
@@ -625,12 +956,77 @@ def _add_section_snapshots_to_index(
 ) -> None:
     for i in range(start, stop):
         lo = replay_history_ops[i]
-        if not lo.op_id.startswith("snapshot_section_"):
-            continue
-        if lo.payload is None or lo.payload.kind is not IRNodeKind.SECTION:
+        if not _is_committed_exact_whole_section_history_row(lo):
             continue
         ident = _section_snapshot_identity(lo.target.path)
         idx.setdefault(ident, []).append(i)
+
+
+def _is_committed_exact_whole_section_history_row(
+    operation: _LegalOperation,
+) -> bool:
+    """Recognize a typed exact section-state row without ID conventions."""
+
+    target = operation.target
+    payload = operation.payload
+    source = operation.source
+    if (
+        operation.action
+        not in {StructuralAction.INSERT, StructuralAction.REPLACE}
+        or target.special is not None
+        or target.root is not None
+        or target.ordinals
+        or not target.path
+        or target.path[-1][0] != "section"
+        or payload is None
+        or payload.kind is not IRNodeKind.SECTION
+        or not _has_valid_committed_history_source(source)
+    ):
+        return False
+    if (
+        payload.label is None
+        or normalized_label_key(payload.label)
+        != normalized_label_key(target.path[-1][1])
+    ):
+        return False
+    return True
+
+
+def _has_valid_committed_history_source(
+    source: OperationSource | None,
+) -> bool:
+    if source is None or not source.statute_id or not source.effective:
+        return False
+    try:
+        dt.date.fromisoformat(source.effective)
+    except ValueError:
+        return False
+    return True
+
+
+def _is_committed_exact_subsection_history_row(
+    operation: _LegalOperation,
+) -> bool:
+    """Recognize a typed exact subsection-state row without ID conventions."""
+
+    target = operation.target
+    payload = operation.payload
+    source = operation.source
+    return bool(
+        operation.action
+        in {StructuralAction.INSERT, StructuralAction.REPLACE}
+        and target.special is None
+        and target.root is None
+        and not target.ordinals
+        and target.path
+        and target.path[-1][0] == "subsection"
+        and payload is not None
+        and payload.kind is IRNodeKind.SUBSECTION
+        and payload.label is not None
+        and normalized_label_key(payload.label)
+        == normalized_label_key(target.path[-1][1])
+        and _has_valid_committed_history_source(source)
+    )
 
 
 def _prior_non_temporary_section_snapshot_payload(
@@ -640,30 +1036,44 @@ def _prior_non_temporary_section_snapshot_payload(
     current_effective: str,
     base_ir: IRNode | None,
     section_node_cache: dict[Path, IRNode | None] | None = None,
-) -> IRNode | None:
-    """Return the permanent section payload that predates an expired temp snapshot."""
+) -> _PriorPermanentSectionSnapshotResolution:
+    """Resolve the permanent payload before an expired temporary snapshot."""
     if replay_history_ops is None or not current_effective:
-        return None
+        return _PriorPermanentSectionSnapshotResolution(payload=None)
 
     target_identity = _section_snapshot_identity(section_path)
     matches = _snapshot_section_los_for_identity(replay_history_ops, target_identity)
     if not matches:
-        return None
+        return _PriorPermanentSectionSnapshotResolution(payload=None)
 
     latest_snapshot = matches[-1]
 
     if latest_snapshot.source is None:
-        return None
+        return _PriorPermanentSectionSnapshotResolution(
+            payload=None,
+            unresolved_snapshot=latest_snapshot,
+        )
     latest_expires = latest_snapshot.source.expires or ""
     if not latest_expires or current_effective < latest_expires:
-        return None
+        return _PriorPermanentSectionSnapshotResolution(payload=None)
 
     # Walk backwards from second-to-last looking for a non-temporary snapshot
     for lo in reversed(matches[:-1]):
-        if lo.source is None or not (lo.source.expires or ""):
-            return lo.payload
+        if lo.source is None:
+            return _PriorPermanentSectionSnapshotResolution(
+                payload=None,
+                unresolved_snapshot=lo,
+            )
+        if not (lo.source.expires or ""):
+            return _PriorPermanentSectionSnapshotResolution(payload=lo.payload)
 
-    return _section_node_from_base_ir(base_ir, section_path, section_node_cache)
+    return _PriorPermanentSectionSnapshotResolution(
+        payload=_section_node_from_base_ir(
+            base_ir,
+            section_path,
+            section_node_cache,
+        )
+    )
 
 
 def _latest_section_snapshot_payload(
@@ -697,6 +1107,7 @@ def _expired_temporary_section_merge_base(
     replay_history_ops: List[_LegalOperation] | None,
     base_ir: IRNode | None,
     current_live_section: IRNode | None = None,
+    source_pathologies_out: Optional[list["SourcePathology"]] = None,
 ) -> IRNode | None:
     """Return a safer structural merge base for expired temporary section state.
 
@@ -713,6 +1124,28 @@ def _expired_temporary_section_merge_base(
     current_effective = (
         (source.effective if source is not None else "") or (source.enacted if source is not None else "") or ""
     )
+
+    def _prior_payload() -> IRNode | None:
+        resolution = _prior_non_temporary_section_snapshot_payload(
+            section_path=section_path,
+            replay_history_ops=replay_history_ops,
+            current_effective=current_effective,
+            base_ir=base_ir,
+        )
+        if resolution.unresolved_snapshot is not None:
+            op_id = op.op.op_id if isinstance(op, ResolvedOp) else op.op_id
+            _append_snapshot_child_origin_unresolved_pathology(
+                source_pathologies_out=source_pathologies_out,
+                source_statute=source.statute_id if source is not None else "",
+                target_path=section_path,
+                snapshot=resolution.unresolved_snapshot,
+                prior_owner=None,
+                reason_code="prior_section_snapshot_source_missing",
+                consumer_rule_id="fi.expired_temporary_section_merge_base.v1",
+                consumer_op_ids=(op_id,) if op_id else (),
+            )
+        return resolution.payload
+
     latest_snapshot = _latest_section_snapshot_payload(
         section_path=section_path,
         replay_history_ops=replay_history_ops,
@@ -722,12 +1155,7 @@ def _expired_temporary_section_merge_base(
         if latest_expires and current_effective >= latest_expires:
             if current_live_section is not None and latest_snapshot.payload != current_live_section:
                 return current_live_section
-            return _prior_non_temporary_section_snapshot_payload(
-                section_path=section_path,
-                replay_history_ops=replay_history_ops,
-                current_effective=current_effective,
-                base_ir=base_ir,
-            )
+            return _prior_payload()
         if current_live_section is not None and latest_snapshot.payload != current_live_section:
             previous_snapshot = _previous_section_snapshot_payload(
                 section_path=section_path,
@@ -742,12 +1170,7 @@ def _expired_temporary_section_merge_base(
                     # must not be overwritten.
                     if current_live_section == previous_snapshot.payload:
                         return latest_snapshot.payload
-    return _prior_non_temporary_section_snapshot_payload(
-        section_path=section_path,
-        replay_history_ops=replay_history_ops,
-        current_effective=current_effective,
-        base_ir=base_ir,
-    )
+    return _prior_payload()
 
 
 def _expired_temporary_section_merge_base_rebase_info(
@@ -793,6 +1216,7 @@ def _expired_temporary_subsection_slot_can_be_consumed(
     section_path: Path,
     subsection_label: str,
     replay_history_ops: List[_LegalOperation] | None,
+    source_pathologies_out: Optional[list["SourcePathology"]] = None,
 ) -> bool:
     """Return whether a permanent INSERT may replace an expired temp slot.
 
@@ -811,18 +1235,12 @@ def _expired_temporary_subsection_slot_can_be_consumed(
     if not current_effective:
         return False
     subsection_norm = _norm_num_token(subsection_label)
-    target_path = tuple(section_path) + (("subsection", subsection_label),)
+    consumer_op_ids = (
+        op.op.op_id if isinstance(op, ResolvedOp) else op.op_id,
+    )
 
-    def _is_carried_snapshot_without_source_text(lo: _LegalOperation) -> bool:
-        if not lo.op_id.startswith("snapshot_subsection_"):
-            return False
-        if lo.payload is None or lo.source is None:
-            return False
-        payload_text = " ".join(irnode_to_text(lo.payload).split())
-        source_text = " ".join(str(lo.source.raw_text or "").split())
-        return bool(payload_text) and payload_text not in source_text
-
-    for lo in reversed(replay_history_ops):
+    for history_index in range(len(replay_history_ops) - 1, -1, -1):
+        lo = replay_history_ops[history_index]
         if lo.target.special is not None:
             continue
         if not lo.target.path or lo.target.path[-1][0] != "subsection":
@@ -832,17 +1250,302 @@ def _expired_temporary_subsection_slot_can_be_consumed(
         if _section_snapshot_identity(lo.target.path[:-1]) != _section_snapshot_identity(section_path):
             continue
         if lo.source is None:
+            prior_owner = next(
+                (
+                    prior
+                    for prior in reversed(replay_history_ops[:history_index])
+                    if prior.target.special is None
+                    and prior.target.path == lo.target.path
+                ),
+                None,
+            )
+            _append_snapshot_child_origin_unresolved_pathology(
+                source_pathologies_out=source_pathologies_out,
+                source_statute=source.statute_id if source is not None else "",
+                target_path=lo.target.path,
+                snapshot=lo,
+                prior_owner=prior_owner,
+                reason_code="snapshot_source_missing",
+                consumer_rule_id="fi.expired_temporary_subsection_slot.v1",
+                consumer_op_ids=consumer_op_ids,
+            )
             return False
         lo_effective = lo.source.effective or lo.source.enacted or ""
         if lo_effective and lo_effective > current_effective:
             continue
         latest_expires = lo.source.expires or ""
-        if not latest_expires and _is_carried_snapshot_without_source_text(lo):
-            continue
         if not latest_expires:
+            prior_owner = next(
+                (
+                    prior
+                    for prior in reversed(replay_history_ops[:history_index])
+                    if prior.target.special is None
+                    and prior.target.path == lo.target.path
+                    and prior.source is not None
+                ),
+                None,
+            )
+            if _is_committed_exact_subsection_history_row(lo):
+                _append_snapshot_child_origin_unresolved_pathology(
+                    source_pathologies_out=source_pathologies_out,
+                    source_statute=source.statute_id if source is not None else "",
+                    target_path=lo.target.path,
+                    snapshot=lo,
+                    prior_owner=prior_owner,
+                    reason_code="nonexpiring_snapshot_origin_unproved",
+                    consumer_rule_id="fi.expired_temporary_subsection_slot.v1",
+                    consumer_op_ids=consumer_op_ids,
+                )
             return False
-        return current_effective >= latest_expires and lo.target.path == target_path
+        # Section identity and normalized subsection label were proved above.
+        # The live IR path may include the structural hcontainer wrapper while
+        # replay-history addresses deliberately omit it; raw tuple equality
+        # would therefore reject the same exact legal slot.
+        return current_effective >= latest_expires
     return False
+
+
+def assess_exact_expired_temporary_subsection_slot(
+    *,
+    op: ResolvedOp,
+    section_path: Path,
+    subsection_label: str,
+    live_destination: IRNode,
+    replay_history_ops: List[_LegalOperation] | None,
+) -> ExactExpiredSubsectionSlotAssessment:
+    """Prove an occupied terminal relabel destination from typed replay history.
+
+    This is deliberately narrower than the existing INSERT-slot policy above:
+    the latest applicable exact descendant owner must carry an expiring source,
+    its expiry must be at or before the incoming effective date, and its complete
+    typed payload must equal the live destination node.  The caller may remove
+    the destination only when the returned assessment carries a proof.
+    """
+    if replay_history_ops is None:
+        return ExactExpiredSubsectionSlotAssessment(
+            ExactExpiredSubsectionSlotStatus.HISTORY_UNAVAILABLE
+        )
+    if temporary_signal_for_op(op):
+        return ExactExpiredSubsectionSlotAssessment(
+            ExactExpiredSubsectionSlotStatus.INCOMING_TEMPORARY
+        )
+    source = _op_source_for_merge_base(op)
+    incoming_effective = (
+        (source.effective if source is not None else "")
+        or (source.enacted if source is not None else "")
+        or ""
+    )
+    if not incoming_effective:
+        return ExactExpiredSubsectionSlotAssessment(
+            ExactExpiredSubsectionSlotStatus.INCOMING_EFFECTIVE_MISSING
+        )
+    subsection_norm = _norm_num_token(subsection_label)
+    if (
+        live_destination.kind is not IRNodeKind.SUBSECTION
+        or _norm_num_token(live_destination.label or "") != subsection_norm
+    ):
+        return ExactExpiredSubsectionSlotAssessment(
+            ExactExpiredSubsectionSlotStatus.LIVE_SLOT_MISMATCH
+        )
+
+    applicable_owners: list[_LegalOperation] = []
+    for lo in replay_history_ops:
+        if lo.target.special is not None:
+            continue
+        if not lo.target.path or lo.target.path[-1][0] != "subsection":
+            continue
+        if _norm_num_token(lo.target.path[-1][1]) != subsection_norm:
+            continue
+        if (
+            _section_snapshot_identity(lo.target.path[:-1])
+            != _section_snapshot_identity(section_path)
+        ):
+            continue
+        if lo.source is None:
+            return ExactExpiredSubsectionSlotAssessment(
+                ExactExpiredSubsectionSlotStatus.OWNER_SOURCE_MISSING
+            )
+        owner_effective = lo.source.effective or lo.source.enacted or ""
+        if not owner_effective:
+            return ExactExpiredSubsectionSlotAssessment(
+                ExactExpiredSubsectionSlotStatus.OWNER_EFFECTIVE_MISSING
+            )
+        if owner_effective > incoming_effective:
+            continue
+        applicable_owners.append(lo)
+
+    if not applicable_owners:
+        return ExactExpiredSubsectionSlotAssessment(
+            ExactExpiredSubsectionSlotStatus.OWNER_ABSENT
+        )
+    latest_effective = max(
+        (lo.source.effective or lo.source.enacted)
+        for lo in applicable_owners
+        if lo.source is not None
+    )
+    latest_owners = tuple(
+        lo
+        for lo in applicable_owners
+        if (
+            lo.source is not None
+            and (lo.source.effective or lo.source.enacted)
+            == latest_effective
+        )
+    )
+    if len(latest_owners) != 1:
+        return ExactExpiredSubsectionSlotAssessment(
+            ExactExpiredSubsectionSlotStatus.OWNER_AMBIGUOUS
+        )
+    lo = latest_owners[0]
+    if lo.source is None:
+        raise RuntimeError(
+            "FI_EXACT_EXPIRED_SUBSECTION_OWNER_SOURCE_VALIDATION_LOST"
+        )
+    if not lo.source.statute_id:
+        return ExactExpiredSubsectionSlotAssessment(
+            ExactExpiredSubsectionSlotStatus.OWNER_SOURCE_STATUTE_MISSING
+        )
+    if lo.action not in {
+        StructuralAction.INSERT,
+        StructuralAction.REPLACE,
+    }:
+        return ExactExpiredSubsectionSlotAssessment(
+            ExactExpiredSubsectionSlotStatus.OWNER_ACTION_UNSUPPORTED
+        )
+    owner_expires = lo.source.expires or ""
+    if not owner_expires:
+        return ExactExpiredSubsectionSlotAssessment(
+            ExactExpiredSubsectionSlotStatus.OWNER_NONEXPIRING
+        )
+    if incoming_effective < owner_expires:
+        return ExactExpiredSubsectionSlotAssessment(
+            ExactExpiredSubsectionSlotStatus.OWNER_NOT_EXPIRED
+        )
+    if lo.payload is None:
+        return ExactExpiredSubsectionSlotAssessment(
+            ExactExpiredSubsectionSlotStatus.OWNER_PAYLOAD_MISSING
+        )
+    if lo.payload != live_destination:
+        return ExactExpiredSubsectionSlotAssessment(
+            ExactExpiredSubsectionSlotStatus.OWNER_PAYLOAD_MISMATCH
+        )
+    return ExactExpiredSubsectionSlotAssessment(
+        ExactExpiredSubsectionSlotStatus.PROVED,
+        ExactExpiredSubsectionSlotProof(
+            target_path=tuple(section_path)
+            + (("subsection", subsection_norm),),
+            owner_op_id=lo.op_id,
+            owner_source_statute=lo.source.statute_id,
+            owner_effective=latest_effective,
+            owner_expires=owner_expires,
+            incoming_effective=incoming_effective,
+            owner_payload_hash=_snapshot_child_evidence_hash(lo.payload),
+        ),
+    )
+
+
+def exact_expired_subsection_proof_matches_live_destination(
+    proof: ExactExpiredSubsectionSlotProof,
+    live_destination: IRNode,
+) -> bool:
+    """Validate that an execution-time destination is the preflight witness."""
+    return (
+        live_destination.kind is IRNodeKind.SUBSECTION
+        and _snapshot_child_evidence_hash(live_destination)
+        == proof.owner_payload_hash
+    )
+
+
+def _append_snapshot_child_origin_unresolved_pathology(
+    *,
+    source_pathologies_out: Optional[list["SourcePathology"]],
+    source_statute: str,
+    target_path: Path,
+    snapshot: _LegalOperation,
+    prior_owner: _LegalOperation | None,
+    child_payload: IRNode | None = None,
+    reason_code: str,
+    consumer_rule_id: str,
+    consumer_op_ids: tuple[str, ...],
+    candidate_count: int = 1,
+) -> None:
+    """Append one exact-witness unresolved-origin receipt per snapshot child."""
+
+    if source_pathologies_out is None:
+        return
+    effective_child = child_payload or snapshot.payload
+    effective_child_kind = (
+        effective_child.kind.value if effective_child is not None else ""
+    )
+    effective_child_label = (
+        effective_child.label or "" if effective_child is not None else ""
+    )
+    child_discriminator = _snapshot_child_evidence_hash(effective_child)
+    snapshot_source_statute = (
+        snapshot.source.statute_id if snapshot.source is not None else ""
+    )
+    snapshot_key = (
+        snapshot.op_id,
+        snapshot_source_statute,
+        tuple(target_path),
+        effective_child_kind,
+        effective_child_label,
+        child_discriminator,
+        reason_code,
+        consumer_rule_id,
+        consumer_op_ids,
+    )
+    if any(
+        pathology.code == "FI_SNAPSHOT_CHILD_ORIGIN_UNRESOLVED"
+        and (
+            str(pathology.detail.get("snapshot_op_id") or ""),
+            str(pathology.detail.get("snapshot_source_statute") or ""),
+            tuple(
+                (str(step[0]), str(step[1]))
+                for step in pathology.detail.get("target_path", ())
+                if isinstance(step, (list, tuple)) and len(step) == 2
+            ),
+            str(pathology.detail.get("child_kind") or ""),
+            str(pathology.detail.get("child_label") or ""),
+            str(pathology.detail.get("child_discriminator") or ""),
+            str(pathology.detail.get("reason_code") or ""),
+            str(pathology.detail.get("consumer_rule_id") or ""),
+            tuple(str(value) for value in pathology.detail.get("consumer_op_ids", ())),
+        )
+        == snapshot_key
+        for pathology in source_pathologies_out
+    ):
+        return
+    pathology = build_snapshot_child_origin_unresolved_pathology(
+            source_statute=source_statute,
+            target_path=tuple(target_path),
+            snapshot_op_id=snapshot.op_id,
+            snapshot_source_statute=snapshot_source_statute,
+            snapshot_effective=(
+                snapshot.source.effective or snapshot.source.enacted or ""
+                if snapshot.source is not None
+                else ""
+            ),
+            child_kind=effective_child_kind,
+            child_label=effective_child_label,
+            child_discriminator=child_discriminator,
+            reason_code=reason_code,
+            consumer_rule_id=consumer_rule_id,
+            consumer_op_ids=consumer_op_ids,
+            candidate_count=candidate_count,
+            prior_owner_op_id=prior_owner.op_id if prior_owner is not None else "",
+            prior_owner_source_statute=(
+                prior_owner.source.statute_id
+                if prior_owner is not None and prior_owner.source is not None
+                else ""
+            ),
+            prior_owner_expires=(
+                prior_owner.source.expires or ""
+                if prior_owner is not None and prior_owner.source is not None
+                else ""
+            ),
+        )
+    source_pathologies_out.append(pathology)
 
 
 def _resolved_destination_path_for_rop(rop: ResolvedOp) -> Optional[Path]:
@@ -1319,21 +2022,19 @@ def _section_payload_is_missing_descendant_insert(payload: IRNode, group_rops: l
 def _prefer_live_fold_section_snapshot_for_descendant_scoped_group(
     *,
     state: "ReplayState",
-    resolved_path: Optional[Path],
+    authorized_live_path: Optional[Path],
     payload: Optional[IRNode],
     payload_from_muutos_ir: bool,
     group_rops: list[ResolvedOp],
     target_unit_kind: TargetUnitKind,
     target_norm: str,
-    target_chapter: Optional[str],
-    target_part: Optional[str],
     source_pathologies_out: Optional[list["SourcePathology"]],
     source_statute: str,
 ) -> tuple[Optional[IRNode], bool]:
     """Keep the dense replay fold when item/subsection ops own the mutation."""
     if (
         payload is None
-        or resolved_path is None
+        or authorized_live_path is None
         or target_unit_kind != "section"
         or not _group_has_descendant_scoped_snapshot_mutations(group_rops)
     ):
@@ -1341,19 +2042,14 @@ def _prefer_live_fold_section_snapshot_for_descendant_scoped_group(
     if payload.attrs.get("lawvm_consumed_subsection_targets"):
         return payload, payload_from_muutos_ir
 
-    live_path = state.find_section_path(_norm_num_token(target_norm), target_chapter, target_part)
-    if live_path is None:
-        return payload, payload_from_muutos_ir
-    live_payload = _tops.resolve(state.ir, live_path)
+    live_payload = _tops.resolve(state.ir, authorized_live_path)
     if live_payload is None or live_payload.kind is not IRNodeKind.SECTION:
         return payload, payload_from_muutos_ir
 
     live_len = _normalized_snapshot_text_len(live_payload)
     payload_len = _normalized_snapshot_text_len(payload)
-    has_post_repeal_item_shift = any(rop.resolved_post_repeal_item_shift_label for rop in group_rops) or any(
-        "muuttuvat kohdiksi"
-        in str(rop.resolved_op_source.raw_text if rop.resolved_op_source is not None else "").lower()
-        for rop in group_rops
+    has_post_repeal_item_shift = any(
+        _has_exact_post_repeal_item_shift(rop) for rop in group_rops
     )
     complete_owner_should_win = (
         _snapshot_payload_is_complete_owner(payload)
@@ -1378,6 +2074,73 @@ def _prefer_live_fold_section_snapshot_for_descendant_scoped_group(
     return live_payload, False
 
 
+def _container_child_snapshot_authority(
+    *,
+    target_path: Path,
+    source_statute: str,
+    source_pathologies: tuple["SourcePathology", ...],
+    replay_history_ops: list[_LegalOperation],
+) -> _ContainerChildSnapshotAuthority | None:
+    """Classify an already-typed omission shell without re-reading its IR surface.
+
+    The payload-surface phase owns the shell classification. This late boundary
+    only checks whether that exact destination already has a same-source
+    canonical RENUMBER owner. A matching pathology is never executable snapshot
+    authority: with an owner it is carried context; without one it remains the
+    existing blocking source-pathology residual.
+    """
+
+    by_kind = {
+        kind: _norm_num_token(label)
+        for kind, label in target_path
+    }
+    destination_section = by_kind.get("section", "")
+    if not destination_section:
+        return None
+
+    matching_pathology = next(
+        (
+            pathology
+            for pathology in source_pathologies
+            if pathology.code == "RECODIFICATION_OMISSION_ONLY_SECTION_SHELL"
+            and pathology.source_statute == source_statute
+            and _norm_num_token(
+                str(pathology.detail.get("destination_target_norm") or "")
+            )
+            == destination_section
+            and (
+                not str(pathology.detail.get("target_chapter") or "")
+                or _norm_num_token(
+                    str(pathology.detail.get("target_chapter") or "")
+                )
+                == by_kind.get("chapter", "")
+            )
+            and (
+                not str(pathology.detail.get("target_part") or "")
+                or _norm_num_token(str(pathology.detail.get("target_part") or ""))
+                == by_kind.get("part", "")
+            )
+        ),
+        None,
+    )
+    if matching_pathology is None:
+        return None
+
+    destination = LegalAddress(path=target_path)
+    owner_op_ids = tuple(
+        op.op_id
+        for op in replay_history_ops
+        if op.action is StructuralAction.RENUMBER
+        and op.destination == destination
+        and op.source is not None
+        and op.source.statute_id == source_statute
+    )
+    return _ContainerChildSnapshotAuthority(
+        pathology_code=matching_pathology.code,
+        owner_op_ids=owner_op_ids,
+    )
+
+
 def _emit_section_snapshot(
     state: "ReplayState",
     target_unit_kind: TargetUnitKind,
@@ -1395,12 +2158,110 @@ def _emit_section_snapshot(
     migration_ledger: Optional["MigrationLedger"] = None,
     standalone_section_targets: StandaloneSectionTargetsInput = None,
     source_pathologies_out: Optional[List["SourcePathology"]] = None,
+    source_pathologies: tuple["SourcePathology", ...] = (),
+    findings_out: Optional[List[Finding]] = None,
+    replay_history_ops: Optional[List[_LegalOperation]] = None,
 ) -> None:
-    """Emit a section/chapter-level snapshot to lo_ops_out after ops are applied."""
+    """Emit a snapshot using the caller's direct replay-history ledger."""
+    candidate_ops_out = lo_ops_out
+    if replay_history_ops is not None:
+        lo_ops_out = replay_history_ops
     action: StructuralAction = StructuralAction.REPLACE
     normalized_target_norm = _norm_num_token(target_norm)
 
     op_source = _snapshot_op_source(group_rops, amendment_id, source_title, source_issue_date, source_effective_date)
+    group_consumer_op_ids = tuple(
+        sorted({rop.op.op_id for rop in group_rops if rop.op.op_id})
+    )
+
+    def _account_unresolved_section_snapshot_source(
+        *,
+        target_path: Path,
+        snapshot: _LegalOperation,
+        reason_code: str,
+        consumer_rule_id: str,
+    ) -> None:
+        _append_snapshot_child_origin_unresolved_pathology(
+            source_pathologies_out=source_pathologies_out,
+            source_statute=op_source.statute_id,
+            target_path=target_path,
+            snapshot=snapshot,
+            prior_owner=None,
+            reason_code=reason_code,
+            consumer_rule_id=consumer_rule_id,
+            consumer_op_ids=group_consumer_op_ids,
+        )
+
+    def _account_unresolved_snapshot_candidate(
+        *,
+        target_path: Path,
+        child_payload: IRNode,
+        snapshot: _LegalOperation | None,
+        prior_owner: _LegalOperation | None,
+        reason_code: str,
+        consumer_rule_id: str,
+        candidate_count: int = 1,
+    ) -> None:
+        if snapshot is not None:
+            _append_snapshot_child_origin_unresolved_pathology(
+                source_pathologies_out=source_pathologies_out,
+                source_statute=op_source.statute_id,
+                target_path=target_path,
+                snapshot=snapshot,
+                prior_owner=prior_owner,
+                child_payload=child_payload,
+                reason_code=reason_code,
+                consumer_rule_id=consumer_rule_id,
+                consumer_op_ids=group_consumer_op_ids,
+                candidate_count=candidate_count,
+            )
+            return
+        if source_pathologies_out is None:
+            return
+        pathology = build_snapshot_child_origin_unresolved_pathology(
+            source_statute=op_source.statute_id,
+            target_path=target_path,
+            snapshot_op_id=f"pending_snapshot_section_{target_norm}",
+            snapshot_source_statute=op_source.statute_id,
+            snapshot_effective=op_source.effective or op_source.enacted or "",
+            child_kind=child_payload.kind.value,
+            child_label=child_payload.label or "",
+            child_discriminator=_snapshot_child_evidence_hash(child_payload),
+            reason_code=reason_code,
+            consumer_rule_id=consumer_rule_id,
+            consumer_op_ids=group_consumer_op_ids,
+            candidate_count=candidate_count,
+            prior_owner_op_id=prior_owner.op_id if prior_owner is not None else "",
+            prior_owner_source_statute=(
+                prior_owner.source.statute_id
+                if prior_owner is not None and prior_owner.source is not None
+                else ""
+            ),
+            prior_owner_expires=(
+                prior_owner.source.expires or ""
+                if prior_owner is not None and prior_owner.source is not None
+                else ""
+            ),
+        )
+        pathology_key = (
+            pathology.target_label,
+            pathology.detail["child_discriminator"],
+            pathology.detail["reason_code"],
+            pathology.detail["consumer_op_ids"],
+        )
+        if any(
+            (
+                existing.target_label,
+                existing.detail.get("child_discriminator"),
+                existing.detail.get("reason_code"),
+                existing.detail.get("consumer_op_ids"),
+            )
+            == pathology_key
+            for existing in source_pathologies_out
+        ):
+            return
+        source_pathologies_out.append(pathology)
+
     base_provision_index = _base_provision_index_for_replay_history(lo_ops_out, base_ir)
     base_section_node_cache = _base_node_cache_for_replay_history(
         lo_ops_out,
@@ -1463,6 +2324,7 @@ def _emit_section_snapshot(
     resolved_path: Optional[Path] = None
     payload: Optional[IRNode] = None
     payload_from_muutos_ir = False
+    complete_payload_is_live_fold = False
 
     def _use_root_address_for_pseudo_chapter_section() -> bool:
         if target_unit_kind != "section" or not target_chapter or migration_ledger is not None:
@@ -1533,6 +2395,77 @@ def _emit_section_snapshot(
             return None
         return _tops._as_path(raw_path)
 
+    def _unique_authorized_live_section_path() -> Optional[Path]:
+        """Resolve the exact live tree path without dropping typed scope.
+
+        Timeline addresses may omit publisher wrappers such as ``hcontainer``.
+        Select from the provision index only when the target's carried
+        chapter/part scope leaves exactly one live section candidate.
+        """
+
+        label_norm = normalized_label_key(normalized_target_norm)
+        matches = [
+            _tops._as_path(path)
+            for path in state.provision_index.get(("section", label_norm), ())
+            if _tops.resolve(state.ir, _tops._as_path(path)) is not None
+        ]
+        chapter_scopes = {
+            _norm_num_token(label)
+            for candidate in group_rops
+            if (address := candidate.resolved_target_address) is not None
+            for kind, label in address.path
+            if kind == "chapter"
+        }
+        part_scopes = {
+            _norm_num_token(label)
+            for candidate in group_rops
+            if (address := candidate.resolved_target_address) is not None
+            for kind, label in address.path
+            if kind == "part"
+        }
+        if target_chapter:
+            chapter_scopes.add(_norm_num_token(target_chapter))
+        if target_part:
+            part_scopes.add(_norm_num_token(target_part))
+        if resolved_path is not None:
+            chapter_scopes.update(
+                _norm_num_token(label)
+                for kind, label in resolved_path
+                if kind == "chapter"
+            )
+            part_scopes.update(
+                _norm_num_token(label)
+                for kind, label in resolved_path
+                if kind == "part"
+            )
+        if len(chapter_scopes) > 1 or len(part_scopes) > 1:
+            return None
+        chapter_scope = next(iter(chapter_scopes), None)
+        part_scope = next(iter(part_scopes), None)
+        scoped = [
+            path
+            for path in matches
+            if (
+                chapter_scope is None
+                or chapter_scope
+                in {
+                    _norm_num_token(label)
+                    for kind, label in path
+                    if kind == "chapter"
+                }
+            )
+            and (
+                part_scope is None
+                or part_scope
+                in {
+                    _norm_num_token(label)
+                    for kind, label in path
+                    if kind == "part"
+                }
+            )
+        ]
+        return scoped[0] if len(scoped) == 1 else None
+
     def _group_payload_kind() -> Optional[str]:
         return target_unit_kind if target_unit_kind in {"section", "chapter", "part"} else None
 
@@ -1564,10 +2497,12 @@ def _emit_section_snapshot(
         stronger witness: it owns the section child surface and should be the
         timeline snapshot payload.
         """
+        nonlocal complete_payload_is_live_fold
         if target_unit_kind != "section" or _whole_target_repeal():
             return None
         candidates: list[IRNode] = []
         descendant_scoped_candidates = 0
+        preserve_fold_recovery_kind: RecoveryKind | None = None
 
         def _latest_exact_target_op_before_effective(target_path: Path) -> _LegalOperation | None:
             for prior in reversed(lo_ops_out):
@@ -1631,39 +2566,122 @@ def _emit_section_snapshot(
                 continue
             if str(completeness.tail_policy or "").strip() != "replace_if_target_scope_requires":
                 continue
-            descendant_scope = _section_source_names_descendant_scope(rop, normalized_target_norm)
-            if descendant_scope.matched:
+            descendant_scope_validation = _validate_section_source_descendant_scope(
+                rop,
+                normalized_target_norm,
+            )
+            descendant_scope = descendant_scope_validation.result
+            if descendant_scope is None:
+                # Missing typed ownership may not authorize a whole-section
+                # snapshot that could erase descendant state. Preserve the fold.
                 descendant_scoped_candidates += 1
-            elif descendant_scope.unparsed_cue is not None and source_pathologies_out is not None:
-                # The source named a section-genitive descendant-scope cue that did
-                # not resolve to this target. Witness it instead of swallowing the
-                # silent negative (does not change the snapshot drop decision).
-                source_pathologies_out.append(
-                    build_unresolved_descendant_scope_cue_pathology(
-                        source_statute=op_source.statute_id,
-                        target_section=target_norm,
-                        target_chapter=target_chapter or "",
-                        unparsed_cue=descendant_scope.unparsed_cue,
-                    )
+                preserve_fold_recovery_kind = (
+                    RecoveryKind.SECTION_SNAPSHOT_PRESERVE_FOLD_FOR_UNRESOLVED_DESCENDANT_SCOPE
                 )
+                if source_pathologies_out is not None:
+                    failure = descendant_scope_validation.failure
+                    if failure is None:
+                        raise RuntimeError(
+                            "failed descendant-scope validation lacks a typed reason"
+                        )
+                    source_pathologies_out.append(
+                        build_descendant_scope_authority_unavailable_pathology(
+                            source_statute=op_source.statute_id,
+                            target_section=target_norm,
+                            target_chapter=target_chapter or "",
+                            diagnostic_reason=failure.value,
+                            source_clause=op_source.raw_text,
+                        )
+                    )
+            elif descendant_scope.matched:
+                descendant_scoped_candidates += 1
+                preserve_fold_recovery_kind = (
+                    RecoveryKind.SECTION_SNAPSHOT_PRESERVE_FOLD_FOR_DESCENDANT_SCOPED_SOURCE
+                )
+            elif (
+                descendant_scope.disposition
+                is SourceDescendantScopeDisposition.SOURCE_UNAVAILABLE
+            ):
+                # Absence of source text is not a proved clean negative. Preserve
+                # existing descendants and emit a residual that makes no cue claim.
+                descendant_scoped_candidates += 1
+                preserve_fold_recovery_kind = (
+                    RecoveryKind.SECTION_SNAPSHOT_PRESERVE_FOLD_FOR_UNRESOLVED_DESCENDANT_SCOPE
+                )
+                if source_pathologies_out is not None:
+                    source_pathologies_out.append(
+                        build_descendant_scope_authority_unavailable_pathology(
+                            source_statute=op_source.statute_id,
+                            target_section=target_norm,
+                            target_chapter=target_chapter or "",
+                            diagnostic_reason="source_text_unavailable",
+                        )
+                    )
+            elif (
+                descendant_scope.disposition
+                is SourceDescendantScopeDisposition.UNRESOLVED_CUE
+            ):
+                # An unparsed construction is uncertainty, never permission to
+                # replace the whole descendant surface.
+                descendant_scoped_candidates += 1
+                preserve_fold_recovery_kind = (
+                    RecoveryKind.SECTION_SNAPSHOT_PRESERVE_FOLD_FOR_UNRESOLVED_DESCENDANT_SCOPE
+                )
+                if source_pathologies_out is not None:
+                    unparsed_cue = descendant_scope.unparsed_cue
+                    if unparsed_cue is None:
+                        raise RuntimeError(
+                            "unresolved descendant-scope result lacks its source cue"
+                        )
+                    source_pathologies_out.append(
+                        build_unresolved_descendant_scope_cue_pathology(
+                            source_statute=op_source.statute_id,
+                            target_section=target_norm,
+                            target_chapter=target_chapter or "",
+                            unparsed_cue=unparsed_cue,
+                        )
+                    )
             candidates.append(_stamp_exact_section_snapshot_payload(source_payload))
         if len(candidates) == 1 and descendant_scoped_candidates == 1:
+            if preserve_fold_recovery_kind is None:
+                raise RuntimeError(
+                    "descendant-scoped snapshot preservation lacks a typed recovery kind"
+                )
+            # Prefer the already-authorized path selected above. Some uncovered
+            # recovery calls have only an empty snapshot path at this point; in
+            # that case use the exact typed target address already carried by
+            # the sole operation. Never re-resolve by a bare label.
+            live_path = tuple(resolved_path) if resolved_path else None
+            live_node = _tops.resolve(state.ir, live_path) if live_path is not None else None
+            if live_node is None or live_node.kind is not IRNodeKind.SECTION:
+                indexed_path = _unique_authorized_live_section_path()
+                indexed_node = (
+                    _tops.resolve(state.ir, indexed_path)
+                    if indexed_path is not None
+                    else None
+                )
+                if indexed_node is not None and indexed_node.kind is IRNodeKind.SECTION:
+                    live_path = indexed_path
+                    live_node = indexed_node
             if source_pathologies_out is not None:
-                live_child_count = 0
-                live_path = state.find_section_path(normalized_target_norm, target_chapter, target_part)
-                live_node = _tops.resolve(state.ir, live_path) if live_path is not None else None
-                if live_node is not None:
-                    live_child_count = len(live_node.children)
+                live_child_count = len(live_node.children) if live_node is not None else 0
                 source_pathologies_out.append(
                     build_destructive_shape_loss_risk_pathology(
                         source_statute=op_source.statute_id,
                         target_unit_kind="section",
                         target_label=f"{target_norm} §",
-                        recovery_kind=RecoveryKind.SECTION_SNAPSHOT_PRESERVE_FOLD_FOR_DESCENDANT_SCOPED_SOURCE,
+                        recovery_kind=preserve_fold_recovery_kind,
                         live_sibling_count=live_child_count,
                         payload_sibling_count=len(candidates[0].children),
                     )
                 )
+            if live_node is not None and live_node.kind is IRNodeKind.SECTION:
+                # The fold is already post-apply. Preserve that result directly;
+                # routing it through the ordinary snapshot rebase would restore
+                # an older exact-parent snapshot and silently undo the landed
+                # descendant writes (real witness: 2018/1069 via 2025/1024 §6).
+                complete_payload_is_live_fold = True
+                return live_node
             return None
         return candidates[0] if len(candidates) == 1 else None
 
@@ -1879,19 +2897,35 @@ def _emit_section_snapshot(
         )
         if latest is None or latest.payload is None or latest.payload.kind is not IRNodeKind.SECTION:
             return None
+        if latest.source is None:
+            _account_unresolved_section_snapshot_source(
+                target_path=section_path,
+                snapshot=latest,
+                reason_code="latest_section_snapshot_source_missing",
+                consumer_rule_id="fi.section_snapshot_exact_parent_rebase.v1",
+            )
+            return None
         latest_payload = latest.payload
-        latest_expires = latest.source.expires if latest.source is not None else ""
+        latest_expires = latest.source.expires or ""
         temporary_parent_snapshot = bool(latest_expires)
         if latest_expires and op_source.effective and op_source.effective >= latest_expires:
-            prior_payload = _prior_non_temporary_section_snapshot_payload(
+            prior_resolution = _prior_non_temporary_section_snapshot_payload(
                 section_path=section_path,
                 replay_history_ops=lo_ops_out,
                 current_effective=op_source.effective,
                 base_ir=base_ir,
                 section_node_cache=base_section_node_cache,
             )
-            if prior_payload is not None:
-                latest_payload = prior_payload
+            if prior_resolution.unresolved_snapshot is not None:
+                _account_unresolved_section_snapshot_source(
+                    target_path=section_path,
+                    snapshot=prior_resolution.unresolved_snapshot,
+                    reason_code="prior_section_snapshot_source_missing",
+                    consumer_rule_id="fi.section_snapshot_exact_parent_rebase.v1",
+                )
+                return None
+            if prior_resolution.payload is not None:
+                latest_payload = prior_resolution.payload
                 temporary_parent_snapshot = True
         if (
             latest_payload.attrs.get("lawvm_tail_policy") != "replace_if_target_scope_requires"
@@ -2076,21 +3110,15 @@ def _emit_section_snapshot(
     def _expired_temporary_subsection_payload(
         section_path: Path,
         subsection_label: str,
-    ) -> IRNode | None:
+        *,
+        consumer_op_ids: tuple[str, ...],
+    ) -> _ExpiredSubsectionOwner | None:
         subsection_norm = _norm_num_token(subsection_label)
         if not op_source.effective:
             return None
 
-        def _is_carried_snapshot_without_source_text(lo: _LegalOperation) -> bool:
-            if not lo.op_id.startswith("snapshot_subsection_"):
-                return False
-            if lo.payload is None or lo.source is None:
-                return False
-            payload_text = " ".join(irnode_to_text(lo.payload).split())
-            source_text = " ".join(str(lo.source.raw_text or "").split())
-            return bool(payload_text) and payload_text not in source_text
-
-        for lo in reversed(lo_ops_out):
+        for history_index in range(len(lo_ops_out) - 1, -1, -1):
+            lo = lo_ops_out[history_index]
             if lo.target.special is not None:
                 continue
             if not lo.target.path or lo.target.path[-1][0] != "subsection":
@@ -2100,25 +3128,69 @@ def _emit_section_snapshot(
             if _norm_num_token(lo.target.path[-1][1]) != subsection_norm:
                 continue
             if lo.source is None:
+                prior_owner = next(
+                    (
+                        prior
+                        for prior in reversed(lo_ops_out[:history_index])
+                        if prior.target.special is None
+                        and prior.target.path == lo.target.path
+                    ),
+                    None,
+                )
+                _append_snapshot_child_origin_unresolved_pathology(
+                    source_pathologies_out=source_pathologies_out,
+                    source_statute=op_source.statute_id,
+                    target_path=lo.target.path,
+                    snapshot=lo,
+                    prior_owner=prior_owner,
+                    reason_code="snapshot_source_missing",
+                    consumer_rule_id="fi.section_snapshot_shifted_expiry_cleanup.v1",
+                    consumer_op_ids=consumer_op_ids,
+                )
                 return None
             lo_effective = lo.source.effective or lo.source.enacted or ""
             if lo_effective and lo_effective > op_source.effective:
                 continue
             latest_expires = lo.source.expires or ""
             if latest_expires and op_source.effective >= latest_expires:
-                return lo.payload if lo.payload is not None and lo.payload.kind is IRNodeKind.SUBSECTION else None
-            if not latest_expires and _is_carried_snapshot_without_source_text(lo):
-                continue
+                return (
+                    _ExpiredSubsectionOwner(payload=lo.payload, operation=lo)
+                    if lo.payload is not None
+                    and lo.payload.kind is IRNodeKind.SUBSECTION
+                    else None
+                )
+            if not latest_expires:
+                prior_owner = next(
+                    (
+                        prior
+                        for prior in reversed(lo_ops_out[:history_index])
+                        if prior.target.special is None
+                        and prior.target.path == lo.target.path
+                        and prior.source is not None
+                    ),
+                    None,
+                )
+                if _is_committed_exact_subsection_history_row(lo):
+                    _append_snapshot_child_origin_unresolved_pathology(
+                        source_pathologies_out=source_pathologies_out,
+                        source_statute=op_source.statute_id,
+                        target_path=lo.target.path,
+                        snapshot=lo,
+                        prior_owner=prior_owner,
+                        reason_code="nonexpiring_snapshot_origin_unproved",
+                        consumer_rule_id="fi.section_snapshot_shifted_expiry_cleanup.v1",
+                        consumer_op_ids=consumer_op_ids,
+                    )
             return None
         return None
 
-    def _drop_shifted_expired_temporary_subsection_payload(
+    def _account_shifted_expired_temporary_subsection_candidates(
         section_path: Path,
         section_payload: IRNode,
-    ) -> IRNode | None:
+    ) -> None:
         if section_payload.kind is not IRNodeKind.SECTION:
-            return None
-        expired_payloads: list[tuple[str, IRNode]] = []
+            return
+        expired_consumers: list[_ExpiredSubsectionConsumer] = []
         for rop in group_rops:
             if not rop.is_insert_action or not _snapshot_targets_subsection_only(rop):
                 continue
@@ -2130,58 +3202,81 @@ def _emit_section_snapshot(
                 section_path=section_path,
                 subsection_label=target_label,
                 replay_history_ops=lo_ops_out,
+                source_pathologies_out=source_pathologies_out,
             ):
                 continue
-            expired_payload = _expired_temporary_subsection_payload(section_path, target_label)
-            if expired_payload is not None:
-                expired_payloads.append((_norm_num_token(target_label), expired_payload))
-        if not expired_payloads:
-            return None
+            consumer_op_ids = (rop.op.op_id,) if rop.op.op_id else ()
+            expired_owner = _expired_temporary_subsection_payload(
+                section_path,
+                target_label,
+                consumer_op_ids=consumer_op_ids,
+            )
+            if expired_owner is not None:
+                expired_consumers.append(
+                    _ExpiredSubsectionConsumer(
+                        target_norm=_norm_num_token(target_label),
+                        owner=expired_owner,
+                        consumer_op_ids=consumer_op_ids,
+                    )
+                )
+        if not expired_consumers:
+            return
 
         def _norm_text(node: IRNode) -> str:
             return " ".join(irnode_to_text(node).split())
 
         expired_text_by_target = {
-            target_norm: _norm_text(expired_payload) for target_norm, expired_payload in expired_payloads
+            consumer.target_norm: _norm_text(consumer.owner.payload)
+            for consumer in expired_consumers
         }
-        new_children: list[IRNode] = []
-        removed = 0
+        unresolved_by_consumer: dict[
+            tuple[str, ...],
+            dict[
+                tuple[Path, str, str, str],
+                _UnresolvedSnapshotChildCandidate,
+            ],
+        ] = {}
         for child in section_payload.children:
             if child.kind is IRNodeKind.SUBSECTION and child.label:
                 child_norm = _norm_num_token(child.label)
                 child_text = _norm_text(child)
-                if any(
-                    child_norm != target_norm and child_text and child_text == expired_text
-                    for target_norm, expired_text in expired_text_by_target.items()
-                ):
-                    removed += 1
-                    continue
-            new_children.append(child)
-        if removed == 0:
-            return None
-
-        if source_pathologies_out is not None:
-            source_pathologies_out.append(
-                build_destructive_shape_loss_risk_pathology(
+                for consumer in expired_consumers:
+                    expired_text = expired_text_by_target[consumer.target_norm]
+                    if (
+                        child_norm == consumer.target_norm
+                        or not child_text
+                        or child_text != expired_text
+                    ):
+                        continue
+                    child_path = tuple(section_path) + (
+                        ("subsection", child.label),
+                    )
+                    candidates = unresolved_by_consumer.setdefault(
+                        consumer.consumer_op_ids,
+                        {},
+                    )
+                    _record_unresolved_snapshot_child_candidate(
+                        candidates,
+                        target_path=child_path,
+                        child_payload=child,
+                        snapshot=consumer.owner.operation,
+                        prior_owner=None,
+                    )
+        for consumer_op_ids, candidates in unresolved_by_consumer.items():
+            for candidate in candidates.values():
+                assert candidate.snapshot is not None
+                _append_snapshot_child_origin_unresolved_pathology(
+                    source_pathologies_out=source_pathologies_out,
                     source_statute=op_source.statute_id,
-                    target_unit_kind="section",
-                    target_label=target_norm,
-                    recovery_kind=RecoveryKind.SECTION_SNAPSHOT_DROP_SHIFTED_EXPIRED_TEMPORARY_SUBSECTION,
-                    live_sibling_count=len(
-                        [child for child in section_payload.children if child.kind is IRNodeKind.SUBSECTION]
-                    ),
-                    payload_sibling_count=len([child for child in new_children if child.kind is IRNodeKind.SUBSECTION]),
+                    target_path=candidate.target_path,
+                    snapshot=candidate.snapshot,
+                    prior_owner=candidate.prior_owner,
+                    child_payload=candidate.child_payload,
+                    reason_code="shifted_expired_sibling_origin_unproved",
+                    consumer_rule_id="fi.section_snapshot_shifted_expiry_cleanup.v1",
+                    consumer_op_ids=consumer_op_ids,
+                    candidate_count=candidate.candidate_count,
                 )
-            )
-
-        return IRNode(
-            kind=section_payload.kind,
-            label=section_payload.label,
-            text=section_payload.text,
-            attrs=dict(section_payload.attrs),
-            children=tuple(new_children),
-        )
-
     def _drop_expired_temporary_subsection_children(
         section_path: Path,
         section_payload: IRNode,
@@ -2268,73 +3363,63 @@ def _emit_section_snapshot(
             children=tuple(new_children),
         )
 
-    def _drop_absent_carried_snapshot_subsections(
+    def _account_absent_carried_snapshot_subsections(
         section_path: Path,
         section_payload: IRNode,
-    ) -> IRNode | None:
-        """Drop carried subsection fragments absent from the latest section snapshot."""
+    ) -> None:
+        """Account for carried subsection fragments absent from the latest snapshot."""
         if section_payload.kind is not IRNodeKind.SECTION:
-            return None
+            return
         latest = _latest_section_snapshot_payload(
             section_path=section_path,
             replay_history_ops=lo_ops_out,
         )
         if latest is None or latest.payload is None or latest.payload.kind is not IRNodeKind.SECTION:
-            return None
+            return
         latest_labels = {
             _norm_num_token(child.label)
             for child in latest.payload.children
             if child.kind is IRNodeKind.SUBSECTION and child.label
         }
         if not latest_labels:
-            return None
-        source_text = " ".join(str(op_source.raw_text or "").split())
-
-        def _norm_text(node: IRNode) -> str:
-            return " ".join(irnode_to_text(node).split())
-
-        new_children: list[IRNode] = []
-        removed = 0
+            return
+        unresolved_candidates: dict[
+            tuple[Path, str, str, str],
+            _UnresolvedSnapshotChildCandidate,
+        ] = {}
         for child in section_payload.children:
             if child.kind is IRNodeKind.SUBSECTION and child.label:
                 child_norm = _norm_num_token(child.label)
-                child_text = _norm_text(child)
                 if (
                     child_norm not in latest_labels
                     and child.attrs.get("lawvm_in_place_merge") == "1"
-                    and child_text
-                    and child_text not in source_text
                 ):
-                    removed += 1
-                    continue
-            new_children.append(child)
-        if removed == 0:
-            return None
-        if source_pathologies_out is not None:
-            source_pathologies_out.append(
-                build_destructive_shape_loss_risk_pathology(
-                    source_statute=op_source.statute_id,
-                    target_unit_kind="section",
-                    target_label=target_norm,
-                    recovery_kind=RecoveryKind.SECTION_SNAPSHOT_DROP_ABSENT_CARRIED_SUBSECTION,
-                    live_sibling_count=len(
-                        [child for child in section_payload.children if child.kind is IRNodeKind.SUBSECTION]
-                    ),
-                    payload_sibling_count=len([child for child in new_children if child.kind is IRNodeKind.SUBSECTION]),
-                )
+                    child_path = tuple(section_path) + (("subsection", child.label),)
+                    prior_owner = _latest_target_op_for_path(lo_ops_out, child_path)
+                    _record_unresolved_snapshot_child_candidate(
+                        unresolved_candidates,
+                        target_path=child_path,
+                        child_payload=child,
+                        snapshot=latest,
+                        prior_owner=prior_owner,
+                    )
+        for candidate in unresolved_candidates.values():
+            _append_snapshot_child_origin_unresolved_pathology(
+                source_pathologies_out=source_pathologies_out,
+                source_statute=op_source.statute_id,
+                target_path=candidate.target_path,
+                snapshot=latest,
+                prior_owner=candidate.prior_owner,
+                child_payload=candidate.child_payload,
+                reason_code="absent_in_place_merge_child_origin_unproved",
+                consumer_rule_id="fi.section_snapshot_absent_child_scan.v1",
+                consumer_op_ids=group_consumer_op_ids,
+                candidate_count=candidate.candidate_count,
             )
-        return IRNode(
-            kind=section_payload.kind,
-            label=section_payload.label,
-            text=section_payload.text,
-            attrs=dict(section_payload.attrs),
-            children=tuple(new_children),
-        )
-
     def _latest_snapshot_for_path(target_path: Path) -> _LegalOperation | None:
         return _latest_target_op_for_path(lo_ops_out, target_path)
 
-    def _drop_expired_temporary_paragraph_children(
+    def _account_unresolved_temporary_paragraph_children(
         child_path: Path,
         subsection_payload: IRNode,
         *,
@@ -2365,6 +3450,17 @@ def _emit_section_snapshot(
         if latest is None or latest.payload is None or latest.payload.kind is not IRNodeKind.SUBSECTION:
             return None
         if latest.source is None:
+            _append_snapshot_child_origin_unresolved_pathology(
+                source_pathologies_out=source_pathologies_out,
+                source_statute=op_source.statute_id,
+                target_path=child_path,
+                snapshot=latest,
+                prior_owner=None,
+                child_payload=subsection_payload,
+                reason_code="latest_snapshot_source_missing",
+                consumer_rule_id="fi.temporary_paragraph_origin_scan.v1",
+                consumer_op_ids=group_consumer_op_ids,
+            )
             return None
         latest_expires = latest.source.expires or ""
         if op_source.effective and latest_expires and op_source.effective < latest_expires:
@@ -2389,6 +3485,17 @@ def _emit_section_snapshot(
             if prior.target.special is not None or prior.target.path != child_path:
                 continue
             if prior.source is None:
+                _append_snapshot_child_origin_unresolved_pathology(
+                    source_pathologies_out=source_pathologies_out,
+                    source_statute=op_source.statute_id,
+                    target_path=child_path,
+                    snapshot=latest,
+                    prior_owner=prior,
+                    child_payload=subsection_payload,
+                    reason_code="prior_snapshot_source_missing",
+                    consumer_rule_id="fi.temporary_paragraph_origin_scan.v1",
+                    consumer_op_ids=group_consumer_op_ids,
+                )
                 break
             if prior.source.expires:
                 if (
@@ -2410,18 +3517,22 @@ def _emit_section_snapshot(
             for child in (prior_payload.children if prior_payload is not None else ())
             if child.kind is IRNodeKind.PARAGRAPH and _norm_paragraph_body_text(child)
         }
-        prior_paragraphs_by_label = {
-            leaf_label_identity_key(child.label): child
-            for child in (prior_payload.children if prior_payload is not None else ())
-            if child.kind is IRNodeKind.PARAGRAPH and child.label
-        }
         expired_paragraph_texts = {
             _norm_paragraph_body_text(child)
             for payload in expired_overlay_payloads
             for child in payload.children
             if child.kind is IRNodeKind.PARAGRAPH and _norm_paragraph_body_text(child)
         } - prior_paragraph_texts
-        source_text = " ".join(str(op_source.raw_text or "").split())
+        prior_owner_op = next(
+            (
+                prior
+                for prior in reversed(lo_ops_out)
+                if prior is not latest
+                and prior.target.special is None
+                and prior.target.path == child_path
+            ),
+            None,
+        )
         if not latest_expires:
             complete_owner = _snapshot_payload_is_complete_owner(latest.payload)
             if not complete_owner and not expired_paragraph_texts:
@@ -2433,87 +3544,70 @@ def _emit_section_snapshot(
             }
             if not latest_labels:
                 return None
-            new_children: list[IRNode] = []
-            removed = 0
+            unresolved_candidates: dict[
+                tuple[Path, str, str, str],
+                _UnresolvedSnapshotChildCandidate,
+            ] = {}
             for child in subsection_payload.children:
                 if child.kind is IRNodeKind.PARAGRAPH and child.label:
                     if leaf_label_identity_key(child.label) in preserve_labels:
-                        new_children.append(child)
                         continue
                     child_text = _norm_paragraph_body_text(child)
                     expired_overlay_child = child_text in expired_paragraph_texts
                     if (
                         leaf_label_identity_key(child.label) not in latest_labels
                         and child_text
-                        and child_text not in source_text
                         and (complete_owner or expired_overlay_child)
                     ):
-                        removed += 1
-                        continue
-                new_children.append(child)
-            if removed == 0:
-                return None
-            if source_pathologies_out is not None:
-                source_pathologies_out.append(
-                    build_destructive_shape_loss_risk_pathology(
-                        source_statute=op_source.statute_id,
-                        target_unit_kind="section",
-                        target_label=target_norm,
-                        recovery_kind=RecoveryKind.SUBSECTION_SNAPSHOT_DROP_ABSENT_CARRIED_PARAGRAPH,
-                        live_sibling_count=len(
-                            [child for child in subsection_payload.children if child.kind is IRNodeKind.PARAGRAPH]
-                        ),
-                        payload_sibling_count=len(
-                            [child for child in new_children if child.kind is IRNodeKind.PARAGRAPH]
-                        ),
-                    )
+                        _record_unresolved_snapshot_child_candidate(
+                            unresolved_candidates,
+                            target_path=child_path,
+                            child_payload=child,
+                            snapshot=latest,
+                            prior_owner=prior_owner_op,
+                        )
+            for candidate in unresolved_candidates.values():
+                _append_snapshot_child_origin_unresolved_pathology(
+                    source_pathologies_out=source_pathologies_out,
+                    source_statute=op_source.statute_id,
+                    target_path=candidate.target_path,
+                    snapshot=latest,
+                    prior_owner=candidate.prior_owner,
+                    child_payload=candidate.child_payload,
+                    reason_code="absent_paragraph_origin_unproved",
+                    consumer_rule_id="fi.temporary_paragraph_origin_scan.v1",
+                    consumer_op_ids=group_consumer_op_ids,
+                    candidate_count=candidate.candidate_count,
                 )
-            return IRNode(
-                kind=subsection_payload.kind,
-                label=subsection_payload.label,
-                text=subsection_payload.text,
-                attrs=dict(subsection_payload.attrs),
-                children=tuple(new_children),
-            )
+            return None
         if not expired_paragraph_texts:
             return None
-        new_children: list[IRNode] = []
-        removed = 0
+        unresolved_candidates = {}
         for child in subsection_payload.children:
             if child.kind is IRNodeKind.PARAGRAPH:
                 child_text = _norm_paragraph_body_text(child)
-                if child_text in expired_paragraph_texts and child_text not in source_text:
-                    if child.label:
-                        prior_child = prior_paragraphs_by_label.get(leaf_label_identity_key(child.label))
-                        if prior_child is not None:
-                            new_children.append(prior_child)
-                            removed += 1
-                            continue
-                    removed += 1
-                    continue
-            new_children.append(child)
-        if removed == 0:
-            return None
-        if source_pathologies_out is not None:
-            source_pathologies_out.append(
-                build_destructive_shape_loss_risk_pathology(
-                    source_statute=op_source.statute_id,
-                    target_unit_kind="section",
-                    target_label=target_norm,
-                    recovery_kind=RecoveryKind.SUBSECTION_SNAPSHOT_DROP_EXPIRED_TEMPORARY_PARAGRAPH,
-                    live_sibling_count=len(
-                        [child for child in subsection_payload.children if child.kind is IRNodeKind.PARAGRAPH]
-                    ),
-                    payload_sibling_count=len([child for child in new_children if child.kind is IRNodeKind.PARAGRAPH]),
-                )
+                if child_text in expired_paragraph_texts:
+                    _record_unresolved_snapshot_child_candidate(
+                        unresolved_candidates,
+                        target_path=child_path,
+                        child_payload=child,
+                        snapshot=latest,
+                        prior_owner=prior_owner_op,
+                    )
+        for candidate in unresolved_candidates.values():
+            _append_snapshot_child_origin_unresolved_pathology(
+                source_pathologies_out=source_pathologies_out,
+                source_statute=op_source.statute_id,
+                target_path=candidate.target_path,
+                snapshot=latest,
+                prior_owner=candidate.prior_owner,
+                child_payload=candidate.child_payload,
+                reason_code="expired_paragraph_origin_unproved",
+                consumer_rule_id="fi.temporary_paragraph_origin_scan.v1",
+                consumer_op_ids=group_consumer_op_ids,
+                candidate_count=candidate.candidate_count,
             )
-        return IRNode(
-            kind=subsection_payload.kind,
-            label=subsection_payload.label,
-            text=subsection_payload.text,
-            attrs=dict(subsection_payload.attrs),
-            children=tuple(new_children),
-        )
+        return None
 
     def _explicitly_targeted_paragraph_labels_by_subsection() -> dict[str, set[str]]:
         labels: dict[str, set[str]] = {}
@@ -2524,20 +3618,18 @@ def _emit_section_snapshot(
                 labels.setdefault(_norm_num_token(subsection_label), set()).add(leaf_label_identity_key(item_label))
         return labels
 
-    def _sanitize_section_subsection_payloads(
+    def _account_section_subsection_payload_origins(
         section_path: Path,
         section_payload: IRNode,
-    ) -> IRNode | None:
+    ) -> None:
         if section_payload.kind is not IRNodeKind.SECTION:
-            return None
+            return
         preserve_labels_by_subsection = _explicitly_targeted_paragraph_labels_by_subsection()
-        changed = False
-        new_children: list[IRNode] = []
         for child in section_payload.children:
             if child.kind is IRNodeKind.SUBSECTION and child.label:
                 child_path = section_path + (("subsection", child.label),)
                 child_norm_label = _norm_num_token(child.label)
-                sanitized = _drop_expired_temporary_paragraph_children(
+                _account_unresolved_temporary_paragraph_children(
                     child_path,
                     child,
                     preserve_paragraph_labels=preserve_labels_by_subsection.get(
@@ -2545,28 +3637,15 @@ def _emit_section_snapshot(
                         set(),
                     ),
                 )
-                if sanitized is not None:
-                    child = sanitized
-                    changed = True
-            new_children.append(child)
-        if not changed:
-            return None
-        return IRNode(
-            kind=section_payload.kind,
-            label=section_payload.label,
-            text=section_payload.text,
-            attrs=dict(section_payload.attrs),
-            children=tuple(new_children),
-        )
 
-    def _drop_carried_target_subsection_text_from_siblings(
+    def _account_carried_target_subsection_text_in_siblings(
         section_path: Path,
         section_payload: IRNode,
         *,
         include_content_prefix: bool = True,
-    ) -> IRNode | None:
+    ) -> None:
         if section_payload.kind is not IRNodeKind.SECTION:
-            return None
+            return
 
         def _norm_text(node: IRNode) -> str:
             return " ".join(irnode_to_text(node).split())
@@ -2601,12 +3680,9 @@ def _emit_section_snapshot(
             return True
 
         if section_payload.attrs.get("lawvm_consumed_subsection_targets"):
-            return None
+            return
 
-        source_text = " ".join(str(op_source.raw_text or "").split())
         target_prefixes_by_label: dict[str, set[str]] = {}
-        target_replacement_children_by_label: dict[str, tuple[IRNode, ...]] = {}
-        target_replacement_text_by_label: dict[str, str] = {}
         target_texts_by_label: dict[str, set[str]] = {}
         target_token_signatures_by_label: dict[str, set[tuple[str, ...]]] = {}
         protected_subsection_labels: set[str] = set()
@@ -2632,8 +3708,6 @@ def _emit_section_snapshot(
             target_text = _norm_text(amend_sub)
             target_key = _norm_num_token(target_label)
             target_texts_by_label.setdefault(target_key, set()).add(target_text)
-            target_replacement_children_by_label[target_key] = tuple(amend_sub.children)
-            target_replacement_text_by_label[target_key] = target_text
             prefix = _signature_prefix(target_text)
             if not prefix:
                 token_signature = _leading_token_signature(target_text)
@@ -2646,25 +3720,24 @@ def _emit_section_snapshot(
                     set(),
                 ).add(token_signature)
         if not target_prefixes_by_label and not target_token_signatures_by_label and not target_texts_by_label:
-            return None
+            return
 
-        changed = False
-        new_section_children: list[IRNode] = []
-        removed = 0
-        consumed_target_labels: set[str] = set()
+        latest_snapshot = _latest_section_snapshot_payload(
+            section_path=section_path,
+            replay_history_ops=lo_ops_out,
+        )
         target_labels = (
             set(target_prefixes_by_label) | set(target_token_signatures_by_label) | set(target_texts_by_label)
         )
+        unresolved_candidates: dict[
+            tuple[Path, str, str, str],
+            _UnresolvedSnapshotChildCandidate,
+        ] = {}
         for subsection in section_payload.children:
             if subsection.kind is not IRNodeKind.SUBSECTION or not subsection.label:
-                new_section_children.append(subsection)
                 continue
             subsection_key = _norm_num_token(subsection.label)
-            if subsection_key in consumed_target_labels:
-                changed = True
-                continue
             if subsection_key in target_labels or subsection_key in protected_subsection_labels:
-                new_section_children.append(subsection)
                 continue
             target_prefixes = {prefix for prefixes in target_prefixes_by_label.values() for prefix in prefixes}
             target_token_signatures = {
@@ -2673,12 +3746,9 @@ def _emit_section_snapshot(
                 for token_signature in token_signatures
             }
 
-            new_subsection_children: list[IRNode] = []
-            subsection_changed = False
             for child in subsection.children:
                 child_text = _norm_text(child)
                 if any(child_text in texts for texts in target_texts_by_label.values()):
-                    new_subsection_children.append(child)
                     continue
                 carried_child_kind = child.kind in {
                     IRNodeKind.CONTENT,
@@ -2701,59 +3771,34 @@ def _emit_section_snapshot(
                     )
                     or (carried_child_kind and _leading_token_signature(child_text) in target_token_signatures)
                 )
-                if carried_target_text and child_text and (child_text not in source_text or strict_target_prefix):
-                    removed += 1
-                    changed = True
-                    subsection_changed = True
-                    if strict_target_prefix and child.kind in {IRNodeKind.CONTENT, IRNodeKind.WRAP_UP}:
-                        consumed_label = sorted(strict_prefix_labels)[0]
-                        replacement_children = target_replacement_children_by_label.get(consumed_label, ())
-                        if not replacement_children:
-                            replacement_text = target_replacement_text_by_label.get(consumed_label, "")
-                            replacement_children = (IRNode(kind=IRNodeKind.CONTENT, text=replacement_text),)
-                        new_subsection_children.extend(replacement_children)
-                        consumed_target_labels.add(consumed_label)
-                    continue
-                new_subsection_children.append(child)
-            if not subsection_changed:
-                new_section_children.append(subsection)
-                continue
-            new_section_children.append(
-                IRNode(
-                    kind=subsection.kind,
-                    label=subsection.label,
-                    text=subsection.text,
-                    attrs=dict(subsection.attrs),
-                    children=tuple(new_subsection_children),
-                )
+                if carried_target_text and child_text:
+                    subsection_path = tuple(section_path) + (
+                        ("subsection", subsection.label),
+                    )
+                    _record_unresolved_snapshot_child_candidate(
+                        unresolved_candidates,
+                        target_path=subsection_path,
+                        child_payload=child,
+                        snapshot=latest_snapshot,
+                        prior_owner=_latest_target_op_for_path(
+                            lo_ops_out,
+                            subsection_path,
+                        ),
+                    )
+        for candidate in unresolved_candidates.values():
+            _account_unresolved_snapshot_candidate(
+                target_path=candidate.target_path,
+                child_payload=candidate.child_payload,
+                snapshot=candidate.snapshot,
+                prior_owner=candidate.prior_owner,
+                reason_code=(
+                    "carried_target_similarity_origin_unproved"
+                    if candidate.snapshot is not None
+                    else "pending_snapshot_child_origin_unproved"
+                ),
+                consumer_rule_id="fi.carried_target_sibling_scan.v1",
+                candidate_count=candidate.candidate_count,
             )
-
-        if not changed:
-            return None
-        if source_pathologies_out is not None:
-            source_pathologies_out.append(
-                build_destructive_shape_loss_risk_pathology(
-                    source_statute=op_source.statute_id,
-                    target_unit_kind="section",
-                    target_label=target_norm,
-                    recovery_kind=RecoveryKind.SECTION_SNAPSHOT_DROP_CARRIED_TARGET_SUBSECTION_TEXT,
-                    live_sibling_count=len(
-                        [child for child in section_payload.children if child.kind is IRNodeKind.SUBSECTION]
-                    ),
-                    payload_sibling_count=removed,
-                )
-            )
-        attrs = dict(section_payload.attrs)
-        if consumed_target_labels:
-            attrs["lawvm_consumed_subsection_targets"] = ",".join(sorted(consumed_target_labels))
-        return IRNode(
-            kind=section_payload.kind,
-            label=section_payload.label,
-            text=section_payload.text,
-            attrs=attrs,
-            children=tuple(new_section_children),
-        )
-
     def _relabel_subsection_payload(subsection: IRNode, label: str) -> IRNode:
         if subsection.label == label:
             return subsection
@@ -2798,6 +3843,28 @@ def _emit_section_snapshot(
         if not section_group_rops:
             return None
 
+        def _account_same_target_payload_conflict(
+            target_label: str,
+            first: IRNode,
+            second: IRNode,
+        ) -> None:
+            child_path = section_path + (("subsection", target_label),)
+            prior_owner = _latest_target_op_for_path(lo_ops_out, child_path)
+            latest_parent = _latest_section_snapshot_payload(
+                section_path=section_path,
+                replay_history_ops=lo_ops_out,
+            )
+            for candidate in (first, second):
+                _account_unresolved_snapshot_candidate(
+                    target_path=child_path,
+                    child_payload=candidate,
+                    snapshot=prior_owner or latest_parent,
+                    prior_owner=prior_owner,
+                    reason_code="same_target_structural_payload_conflict",
+                    consumer_rule_id="fi.explicit_subsection_group_payload.v1",
+                    candidate_count=2,
+                )
+
         subsection_payloads: dict[str, IRNode] = {}
         pending_subsection_payloads: list[_PendingSubsectionSnapshotPayload] = []
         repealed_item_labels_by_subsection: dict[str, set[str]] = {}
@@ -2833,7 +3900,12 @@ def _emit_section_snapshot(
                 if amend_sub is not None and amend_sub.kind is IRNodeKind.SUBSECTION:
                     relabelled = _relabel_subsection_payload(amend_sub, destination_label)
                     existing = subsection_payloads.get(destination_label)
-                    if existing is not None and irnode_to_text(existing) != irnode_to_text(relabelled):
+                    if existing is not None and existing != relabelled:
+                        _account_same_target_payload_conflict(
+                            destination_label,
+                            existing,
+                            relabelled,
+                        )
                         return None
                     subsection_payloads[destination_label] = relabelled
                     whole_subsection_targets.add(destination_label)
@@ -2886,7 +3958,7 @@ def _emit_section_snapshot(
                     None,
                 )
                 if scoped_amend_sub is not None and (
-                    amend_sub is None or irnode_to_text(scoped_amend_sub) != irnode_to_text(amend_sub)
+                    amend_sub is None or scoped_amend_sub != amend_sub
                 ):
                     if source_pathologies_out is not None:
                         source_pathologies_out.append(
@@ -2941,7 +4013,12 @@ def _emit_section_snapshot(
                 effective_norm = renumber_destinations.get(pending_payload.target_norm, pending_payload.target_norm)
             relabelled = _relabel_subsection_payload(relabelled, effective_norm)
             existing = subsection_payloads.get(effective_norm)
-            if existing is not None and irnode_to_text(existing) != irnode_to_text(relabelled):
+            if existing is not None and existing != relabelled:
+                _account_same_target_payload_conflict(
+                    effective_norm,
+                    existing,
+                    relabelled,
+                )
                 return None
             subsection_payloads[effective_norm] = relabelled
             if not pending_payload.has_item_target:
@@ -2975,7 +4052,7 @@ def _emit_section_snapshot(
             and not repealed_item_labels_by_subsection
             and all(
                 label in current_by_label
-                and irnode_to_text(current_by_label[label]) == irnode_to_text(subsection_payload)
+                and current_by_label[label] == subsection_payload
                 for label, subsection_payload in subsection_payloads.items()
             )
         ):
@@ -3021,7 +4098,7 @@ def _emit_section_snapshot(
                 latest_child = latest_children.get(label)
                 if latest_child is None:
                     return False
-                if irnode_to_text(live_child) == irnode_to_text(latest_child):
+                if live_child == latest_child:
                     continue
                 if _labeled_descendant_addresses(live_child) - _labeled_descendant_addresses(latest_child):
                     return False
@@ -3042,22 +4119,44 @@ def _emit_section_snapshot(
                 if not child_expires or current_effective < child_expires:
                     continue
                 live_child = live_children.get(child_label)
-                if live_child is not None and irnode_to_text(live_child) != irnode_to_text(latest_child):
+                if live_child is not None and live_child != latest_child:
                     return True
             return False
 
         if latest is not None and latest.payload is not None and latest.payload.kind is IRNodeKind.SECTION:
-            latest_expires = latest.source.expires if latest.source is not None else ""
+            if latest.source is None:
+                _account_unresolved_section_snapshot_source(
+                    target_path=section_path,
+                    snapshot=latest,
+                    reason_code="latest_section_snapshot_source_missing",
+                    consumer_rule_id="fi.section_snapshot_explicit_group_rebase.v1",
+                )
+                return None
+            latest_expires = latest.source.expires or ""
             if latest_expires and op_source.effective and op_source.effective >= latest_expires:
-                prior_payload = _prior_non_temporary_section_snapshot_payload(
+                prior_resolution = _prior_non_temporary_section_snapshot_payload(
                     section_path=section_path,
                     replay_history_ops=lo_ops_out,
                     current_effective=op_source.effective,
                     base_ir=base_ir,
                     section_node_cache=base_section_node_cache,
                 )
-                base_section = prior_payload if prior_payload is not None else latest.payload
-                rebased_from_expired_temporary_snapshot = prior_payload is not None
+                if prior_resolution.unresolved_snapshot is not None:
+                    _account_unresolved_section_snapshot_source(
+                        target_path=section_path,
+                        snapshot=prior_resolution.unresolved_snapshot,
+                        reason_code="prior_section_snapshot_source_missing",
+                        consumer_rule_id="fi.section_snapshot_explicit_group_rebase.v1",
+                    )
+                    return None
+                base_section = (
+                    prior_resolution.payload
+                    if prior_resolution.payload is not None
+                    else latest.payload
+                )
+                rebased_from_expired_temporary_snapshot = (
+                    prior_resolution.payload is not None
+                )
             else:
                 base_section = latest.payload
             if single_sparse_whole_subsection_replace and latest_expires == "" and section_payload != latest.payload:
@@ -3117,21 +4216,21 @@ def _emit_section_snapshot(
                 if current_item is None:
                     return False
                 payload_subitems = {
-                    _normalize_snapshot_item_label(child.label): irnode_to_text(child)
+                    _normalize_snapshot_item_label(child.label): child
                     for child in payload_item.children
                     if child.kind is IRNodeKind.SUBPARAGRAPH and child.label
                 }
                 if not payload_subitems:
-                    if irnode_to_text(payload_item) != irnode_to_text(current_item):
+                    if payload_item != current_item:
                         return False
                     continue
                 current_subitems = {
-                    _normalize_snapshot_item_label(child.label): irnode_to_text(child)
+                    _normalize_snapshot_item_label(child.label): child
                     for child in current_item.children
                     if child.kind is IRNodeKind.SUBPARAGRAPH and child.label
                 }
-                for subitem_label, payload_text in payload_subitems.items():
-                    if current_subitems.get(subitem_label) != payload_text:
+                for subitem_label, payload_subitem in payload_subitems.items():
+                    if current_subitems.get(subitem_label) != payload_subitem:
                         return False
             return True
 
@@ -3280,7 +4379,11 @@ def _emit_section_snapshot(
         )
         if single_sparse_whole_subsection_replace and rebased_from_expired_temporary_snapshot:
             merged_section = _stamp_exact_section_snapshot_payload(merged_section)
-        return _drop_shifted_expired_temporary_subsection_payload(section_path, merged_section) or merged_section
+        _account_shifted_expired_temporary_subsection_candidates(
+            section_path,
+            merged_section,
+        )
+        return merged_section
 
     def _whole_target_renumber_without_payload() -> bool:
         if payload is not None:
@@ -3916,7 +5019,7 @@ def _emit_section_snapshot(
         )
         if should_emit_move_repeal:
             assert prior_path is not None
-            lo_ops_out.append(
+            candidate_ops_out.append(
                 _LegalOperation(
                     op_id=f"snapshot_move_repeal_{target_norm}",
                     sequence=0,
@@ -4012,7 +5115,7 @@ def _emit_section_snapshot(
                     )
                 )
         payload = complete_source_section_payload
-        payload_from_muutos_ir = True
+        payload_from_muutos_ir = not complete_payload_is_live_fold
     elif (
         action is StructuralAction.REPLACE
         and resolved_path is not None
@@ -4023,23 +5126,21 @@ def _emit_section_snapshot(
         rebased_payload = _rebase_section_payload_on_latest_exact_snapshot(tuple(resolved_path), payload)
         if rebased_payload is not None:
             payload = rebased_payload
-        pruned_payload = _drop_shifted_expired_temporary_subsection_payload(tuple(resolved_path), payload)
-        if pruned_payload is not None:
-            payload = pruned_payload
+        _account_shifted_expired_temporary_subsection_candidates(
+            tuple(resolved_path),
+            payload,
+        )
         expired_child_pruned_payload = _drop_expired_temporary_subsection_children(tuple(resolved_path), payload)
         if expired_child_pruned_payload is not None:
             payload = expired_child_pruned_payload
-        carried_pruned_payload = _drop_absent_carried_snapshot_subsections(tuple(resolved_path), payload)
-        if carried_pruned_payload is not None:
-            payload = carried_pruned_payload
-        sanitized_payload = _sanitize_section_subsection_payloads(tuple(resolved_path), payload)
-        if sanitized_payload is not None:
-            payload = sanitized_payload
-        carried_target_pruned_payload = _drop_carried_target_subsection_text_from_siblings(
+        _account_absent_carried_snapshot_subsections(
+            tuple(resolved_path),
+            payload,
+        )
+        _account_section_subsection_payload_origins(tuple(resolved_path), payload)
+        _account_carried_target_subsection_text_in_siblings(
             tuple(resolved_path), payload
         )
-        if carried_target_pruned_payload is not None:
-            payload = carried_target_pruned_payload
         explicit_group_payload = _explicit_subsection_group_snapshot_payload(tuple(resolved_path), payload)
         if explicit_group_payload is not None:
             payload = explicit_group_payload
@@ -4062,14 +5163,12 @@ def _emit_section_snapshot(
         payload = _stamp_exact_section_snapshot_payload(payload)
     payload, payload_from_muutos_ir = _prefer_live_fold_section_snapshot_for_descendant_scoped_group(
         state=state,
-        resolved_path=tuple(resolved_path) if resolved_path is not None else None,
+        authorized_live_path=_unique_authorized_live_section_path(),
         payload=payload,
         payload_from_muutos_ir=payload_from_muutos_ir,
         group_rops=group_rops,
         target_unit_kind=target_unit_kind,
         target_norm=target_norm,
-        target_chapter=target_chapter,
-        target_part=target_part,
         source_pathologies_out=source_pathologies_out,
         source_statute=op_source.statute_id,
     )
@@ -4080,13 +5179,11 @@ def _emit_section_snapshot(
         and payload is not None
         and payload.kind is IRNodeKind.SECTION
     ):
-        carried_target_pruned_payload = _drop_carried_target_subsection_text_from_siblings(
+        _account_carried_target_subsection_text_in_siblings(
             tuple(resolved_path),
             payload,
             include_content_prefix=False,
         )
-        if carried_target_pruned_payload is not None:
-            payload = carried_target_pruned_payload
     if (
         action in {StructuralAction.REPLACE, StructuralAction.INSERT}
         and resolved_path is not None
@@ -4094,9 +5191,10 @@ def _emit_section_snapshot(
         and payload is not None
         and payload.kind is IRNodeKind.SECTION
     ):
-        pruned_payload = _drop_shifted_expired_temporary_subsection_payload(tuple(resolved_path), payload)
-        if pruned_payload is not None:
-            payload = pruned_payload
+        _account_shifted_expired_temporary_subsection_candidates(
+            tuple(resolved_path),
+            payload,
+        )
 
     def _source_repealed_subsection_labels_for_snapshot() -> set[str]:
         return {
@@ -4276,8 +5374,12 @@ def _emit_section_snapshot(
         if restored_payload is not None:
             payload = restored_payload
     if payload is not None and target_unit_kind == "section" and payload.kind is IRNodeKind.SECTION:
-        source_text = op_source.raw_text or ""
-        if "muuttuvat kohdiksi" in source_text.lower():
+        typed_item_shift_rops = [
+            candidate
+            for candidate in group_rops
+            if _has_exact_post_repeal_item_shift(candidate)
+        ]
+        if typed_item_shift_rops:
             shifted_children: list[IRNode] = []
             shifted = False
             for child in payload.children:
@@ -4286,16 +5388,14 @@ def _emit_section_snapshot(
                     continue
                 next_child = child
                 child_label = _norm_num_token(child.label)
-                for clause in parse_item_shift_clauses(source_text):
-                    if _norm_num_token(clause.target_section) != normalized_target_norm:
+                for shift_op in typed_item_shift_rops:
+                    if _norm_num_token(shift_op.target_norm) != normalized_target_norm:
                         continue
-                    if str(clause.target_paragraph) != child_label:
-                        continue
-                    if not clause.target_items:
+                    if _norm_num_token(shift_op.resolved_target_subsection_label or "") != child_label:
                         continue
                     next_child = _shift_lettered_item_labels_after_repeal(
                         next_child,
-                        clause.target_items[0],
+                        shift_op.resolved_post_repeal_item_shift_label or "",
                     )
                 shifted = shifted or next_child is not child
                 shifted_children.append(next_child)
@@ -4386,33 +5486,42 @@ def _emit_section_snapshot(
         and has_empty_unowned_subsection_shell
         and has_preceding_unowned_subsection_sibling
         and has_trailing_empty_unowned_subsection_shell
+        and resolved_path is not None
     ):
-        payload = IRNode(
-            kind=payload.kind,
-            label=payload.label,
-            text=payload.text,
-            attrs=dict(payload.attrs),
-            children=tuple(
-                child
-                for child in payload.children
-                if (
-                    child.kind is not IRNodeKind.SUBSECTION
-                    or not child.label
-                    or _norm_num_token(child.label) in sparse_scoped_labels
-                )
-            ),
+        section_path = tuple(resolved_path)
+        latest_snapshot = _latest_section_snapshot_payload(
+            section_path=section_path,
+            replay_history_ops=lo_ops_out,
         )
-        attrs = dict(payload.attrs)
-        attrs.setdefault("lawvm_tail_policy", "preserve_unstated_tail")
-        attrs.setdefault("lawvm_payload_completeness_kind", "sparse_certified")
-        attrs["lawvm_materialization_policy"] = SPARSE_PARENT_OVERLAY_POLICY
-        payload = IRNode(
-            kind=payload.kind,
-            label=payload.label,
-            text=payload.text,
-            attrs=attrs,
-            children=payload.children,
-        )
+        candidates: dict[
+            tuple[Path, str, str, str],
+            _UnresolvedSnapshotChildCandidate,
+        ] = {}
+        for child in payload.children:
+            if (
+                child.kind is not IRNodeKind.SUBSECTION
+                or not child.label
+                or _norm_num_token(child.label) in sparse_scoped_labels
+            ):
+                continue
+            child_path = section_path + (("subsection", child.label),)
+            _record_unresolved_snapshot_child_candidate(
+                candidates,
+                target_path=child_path,
+                child_payload=child,
+                snapshot=latest_snapshot,
+                prior_owner=_latest_target_op_for_path(lo_ops_out, child_path),
+            )
+        for candidate in candidates.values():
+            _account_unresolved_snapshot_candidate(
+                target_path=candidate.target_path,
+                child_payload=candidate.child_payload,
+                snapshot=candidate.snapshot,
+                prior_owner=candidate.prior_owner,
+                reason_code="sparse_shell_surface_authority_unproved",
+                consumer_rule_id="fi.section_snapshot_sparse_shell_surface_scan.v1",
+                candidate_count=candidate.candidate_count,
+            )
     if payload is not None and target_unit_kind == "section" and payload.kind is IRNodeKind.SECTION:
         scoped_item_payloads_by_subsection: dict[str, dict[str, IRNode]] = {}
         for rop in group_rops:
@@ -4497,17 +5606,16 @@ def _emit_section_snapshot(
                     attrs=dict(payload.attrs),
                     children=tuple(rebound_children),
                 )
-    lo_ops_out.append(
-        _LegalOperation(
-            op_id=_snapshot_op_id(target_unit_kind, target_norm),
-            sequence=0,
-            action=action,
-            target=LegalAddress(path=tuple(resolved_path)),
-            payload=payload,
-            source=op_source,
-            group_id=f"finland-johto:{amendment_id or 'unknown'}",
-        )
+    emitted_parent_snapshot = _LegalOperation(
+        op_id=_snapshot_op_id(target_unit_kind, target_norm),
+        sequence=0,
+        action=action,
+        target=LegalAddress(path=tuple(resolved_path)),
+        payload=payload,
+        source=op_source,
+        group_id=f"finland-johto:{amendment_id or 'unknown'}",
     )
+    candidate_ops_out.append(emitted_parent_snapshot)
 
     moved_from_chapter = _moved_from_chapter()
     if (
@@ -4536,7 +5644,7 @@ def _emit_section_snapshot(
             # tombstone. Build the source-chapter address directly so the move
             # still leaves a tombstone instead of an orphan copy.
             old_path = (("chapter", moved_from_chapter), ("section", normalized_target_norm))
-        lo_ops_out.append(
+        candidate_ops_out.append(
             _LegalOperation(
                 op_id=f"snapshot_repeal_old_section_{normalized_target_norm}_from_{moved_from_chapter}",
                 sequence=0,
@@ -4558,14 +5666,12 @@ def _emit_section_snapshot(
         carried_repealed_subsection_labels = _carried_repealed_subsection_labels_for_snapshot()
         explicitly_repealed_paragraph_labels_by_subsection: dict[str, set[str]] = {}
         explicitly_targeted_paragraph_labels_by_subsection = _explicitly_targeted_paragraph_labels_by_subsection()
-        source_text_lower = str(op_source.raw_text or "").lower()
-        has_post_repeal_item_shift = "muuttuvat kohdiksi" in source_text_lower
         for rop in group_rops:
             subsection_label = str(rop.resolved_target_subsection_label or "").strip()
             item_label = str(rop.resolved_target_item_label or "").strip()
             if not rop.is_repeal_action:
                 continue
-            if has_post_repeal_item_shift:
+            if _has_exact_post_repeal_item_shift(rop):
                 continue
             if not subsection_label or not item_label:
                 continue
@@ -4585,6 +5691,7 @@ def _emit_section_snapshot(
             for rop in group_rops
             if _snapshot_targets_subsection_only(rop) and _snapshot_subsection_target_label(rop)
         }
+        parent_owns_child_surface = _snapshot_payload_is_complete_owner(payload)
         prior_paragraph_labels_by_path = _prior_paragraph_labels_for_subsection_paths(
             child_paths={
                 section_path + (("subsection", child.label),)
@@ -4740,6 +5847,10 @@ def _emit_section_snapshot(
                 children=tuple(children),
             )
 
+        unresolved_child_source_candidates: dict[
+            tuple[Path, str, str, str],
+            _UnresolvedSnapshotChildCandidate,
+        ] = {}
         for child in payload.children:
             if child.kind is not IRNodeKind.SUBSECTION or not child.label:
                 continue
@@ -4752,6 +5863,15 @@ def _emit_section_snapshot(
                 and child.attrs.get("lawvm_repeal_placeholder") != "1"
                 and not irnode_to_text(child).strip()
             ):
+                child_path = section_path + (("subsection", child.label),)
+                prior_child_snapshot = _latest_snapshot_for_path(child_path)
+                _record_unresolved_snapshot_child_candidate(
+                    unresolved_child_source_candidates,
+                    target_path=child_path,
+                    child_payload=child,
+                    snapshot=prior_child_snapshot or emitted_parent_snapshot,
+                    prior_owner=prior_child_snapshot,
+                )
                 continue
             child_path = section_path + (("subsection", child.label),)
             assert child.label is not None
@@ -4761,21 +5881,31 @@ def _emit_section_snapshot(
                 and child.attrs.get("lawvm_repeal_placeholder") != "1"
                 and _latest_prior_exact_target_is_repeal_placeholder(child_path)
             ):
-                continue
-            child_payload = (
-                _drop_expired_temporary_paragraph_children(
-                    child_path,
-                    child,
-                    preserve_paragraph_labels=explicitly_targeted_paragraph_labels_by_subsection.get(
-                        child_norm_label,
-                        set(),
-                    ),
+                prior_child_snapshot = _latest_snapshot_for_path(child_path)
+                _record_unresolved_snapshot_child_candidate(
+                    unresolved_child_source_candidates,
+                    target_path=child_path,
+                    child_payload=child,
+                    snapshot=prior_child_snapshot or emitted_parent_snapshot,
+                    prior_owner=prior_child_snapshot,
                 )
-                or child
+                continue
+            _account_unresolved_temporary_paragraph_children(
+                child_path,
+                child,
+                preserve_paragraph_labels=explicitly_targeted_paragraph_labels_by_subsection.get(
+                    child_norm_label,
+                    set(),
+                ),
             )
+            child_payload = child
             child_payload = _bind_scoped_item_payloads(child_payload, child_norm_label)
             child_payload_is_native_complete_owner = _snapshot_payload_is_complete_owner(child_payload)
             child_payload = _inherit_parent_snapshot_ownership_attrs(child_payload, payload)
+            child_owned_by_current_source = (
+                parent_owns_child_surface
+                or child_norm_label in current_group_subsection_targets
+            )
             child_source = op_source
             prior_paragraph_labels: set[str] = set()
             latest_prior_child_preserves_unstated_tail = False
@@ -4797,8 +5927,20 @@ def _emit_section_snapshot(
                     and latest_prior_child_snapshot.payload.attrs.get("lawvm_tail_policy")
                     == "preserve_unstated_tail"
                 )
+            if not child_owned_by_current_source:
+                prior_child_snapshot = _latest_snapshot_for_path(child_path)
+                _record_unresolved_snapshot_child_candidate(
+                    unresolved_child_source_candidates,
+                    target_path=child_path,
+                    child_payload=child_payload,
+                    snapshot=prior_child_snapshot or emitted_parent_snapshot,
+                    prior_owner=prior_child_snapshot,
+                )
+                continue
             for rop in group_rops:
-                rop_subsection = _norm_num_token(_snapshot_subsection_target_label(rop))
+                rop_subsection = _norm_num_token(
+                    _snapshot_subsection_target_label(rop)
+                )
                 if rop_subsection != child_norm_label:
                     continue
                 rop_source = rop.resolved_op_source
@@ -4819,7 +5961,7 @@ def _emit_section_snapshot(
                 )
                 or child_norm_label in _renumber_destination_subsection_labels_for_snapshot()
             )
-            lo_ops_out.append(
+            candidate_ops_out.append(
                 _LegalOperation(
                     op_id=_section_child_snapshot_op_id(
                         child.label,
@@ -4837,7 +5979,10 @@ def _emit_section_snapshot(
                     group_id=f"finland-johto:{amendment_id or 'unknown'}",
                 )
             )
-            if _snapshot_payload_is_complete_owner(child_payload):
+            if (
+                child_owned_by_current_source
+                and _snapshot_payload_is_complete_owner(child_payload)
+            ):
                 payload_paragraphs = [
                     grandchild
                     for grandchild in child_payload.children
@@ -4857,7 +6002,7 @@ def _emit_section_snapshot(
                         paragraph_label = _normalize_snapshot_item_label(paragraph.label)
                         if paragraph_label in explicitly_repealed_paragraph_labels:
                             continue
-                        lo_ops_out.append(
+                        candidate_ops_out.append(
                             _LegalOperation(
                                 op_id=(
                                     "snapshot_paragraph_"
@@ -4871,7 +6016,7 @@ def _emit_section_snapshot(
                                 ),
                                 target=LegalAddress(path=child_path + (("paragraph", paragraph.label),)),
                                 payload=paragraph,
-                                source=op_source,
+                                source=child_source,
                                 group_id=f"finland-johto:{amendment_id or 'unknown'}",
                             )
                         )
@@ -4899,7 +6044,7 @@ def _emit_section_snapshot(
                         repealable_prior_paragraph_labels - payload_paragraph_labels,
                         key=default_label_sort_key,
                     ):
-                        lo_ops_out.append(
+                        candidate_ops_out.append(
                             _LegalOperation(
                                 op_id=(
                                     "snapshot_repeal_paragraph_"
@@ -4909,10 +6054,20 @@ def _emit_section_snapshot(
                                 action=StructuralAction.REPEAL,
                                 target=LegalAddress(path=child_path + (("paragraph", paragraph_label),)),
                                 payload=None,
-                                source=op_source,
+                                source=child_source,
                                 group_id=f"finland-johto:{amendment_id or 'unknown'}",
                             )
                         )
+        for candidate in unresolved_child_source_candidates.values():
+            _account_unresolved_snapshot_candidate(
+                target_path=candidate.target_path,
+                child_payload=candidate.child_payload,
+                snapshot=candidate.snapshot,
+                prior_owner=candidate.prior_owner,
+                reason_code="carried_child_snapshot_row_omitted_unproved_origin",
+                consumer_rule_id="fi.section_child_snapshot_source_binding.v1",
+                candidate_count=candidate.candidate_count,
+            )
         missing_repealed_subsections: list[str] = []
         for rop in group_rops:
             if not rop.is_repeal_action or not rop.targets_subsection_only():
@@ -4938,7 +6093,7 @@ def _emit_section_snapshot(
             if child_label not in missing_repealed_subsections:
                 missing_repealed_subsections.append(child_label)
         for target_label in missing_repealed_subsections:
-            lo_ops_out.append(
+            candidate_ops_out.append(
                 _LegalOperation(
                     op_id=f"snapshot_repeal_subsection_{target_label}_from_section_{target_norm}",
                     sequence=0,
@@ -5018,19 +6173,70 @@ def _emit_section_snapshot(
                         ):
                             continue
                 sec_path = container_path + (("section", child.label),)
-                child_payload = (
-                    _prior_non_temporary_section_snapshot_payload(
-                        section_path=sec_path,
-                        replay_history_ops=lo_ops_out,
-                        current_effective=op_source.effective or op_source.enacted or "",
-                        base_ir=base_ir,
-                        section_node_cache=base_section_node_cache,
-                    )
-                    or child
+                snapshot_authority = _container_child_snapshot_authority(
+                    target_path=sec_path,
+                    source_statute=op_source.statute_id,
+                    source_pathologies=source_pathologies,
+                    replay_history_ops=lo_ops_out,
                 )
+                if snapshot_authority is not None:
+                    if snapshot_authority.owner_op_ids and findings_out is not None:
+                        findings_out.append(
+                            Finding(
+                                kind=(
+                                    "APPLY.CONTAINER_CHILD_SNAPSHOT_OWNED_BY_RENUMBER"
+                                ),
+                                role="observation",
+                                stage="apply_op",
+                                blocking=False,
+                                source_statute=op_source.statute_id,
+                                detail={
+                                    "message": (
+                                        "Omission-only container child was not "
+                                        "emitted as an exact section snapshot "
+                                        "because a same-source canonical RENUMBER "
+                                        "owns its destination."
+                                    ),
+                                    "reason_code": (
+                                        "omission_shell_owned_by_exact_renumber"
+                                    ),
+                                    "witness_rule_id": (
+                                        FI_CONTAINER_CHILD_SNAPSHOT_OWNED_BY_RENUMBER_RULE_ID
+                                    ),
+                                    "target": str(LegalAddress(path=sec_path)),
+                                    "candidate_op_id": (
+                                        _container_child_snapshot_op_id(
+                                            child.label,
+                                            parent_unit_kind=target_unit_kind,
+                                            parent_norm=target_norm,
+                                        )
+                                    ),
+                                    "owner_op_ids": snapshot_authority.owner_op_ids,
+                                    "source_pathology_code": (
+                                        snapshot_authority.pathology_code
+                                    ),
+                                },
+                            )
+                        )
+                    continue
+                prior_resolution = _prior_non_temporary_section_snapshot_payload(
+                    section_path=sec_path,
+                    replay_history_ops=lo_ops_out,
+                    current_effective=op_source.effective or op_source.enacted or "",
+                    base_ir=base_ir,
+                    section_node_cache=base_section_node_cache,
+                )
+                if prior_resolution.unresolved_snapshot is not None:
+                    _account_unresolved_section_snapshot_source(
+                        target_path=sec_path,
+                        snapshot=prior_resolution.unresolved_snapshot,
+                        reason_code="prior_section_snapshot_source_missing",
+                        consumer_rule_id="fi.container_child_snapshot_rebase.v1",
+                    )
+                child_payload = prior_resolution.payload or child
                 if action is StructuralAction.REPLACE:
                     child_payload = _stamp_exact_section_snapshot_payload(child_payload)
-                lo_ops_out.append(
+                candidate_ops_out.append(
                     _LegalOperation(
                         op_id=_container_child_snapshot_op_id(
                             child.label,
@@ -5101,7 +6307,7 @@ def _emit_section_snapshot(
             for child_norm, child_path in prior_child_paths.items():
                 if child_norm in effective_child_labels:
                     continue
-                lo_ops_out.append(
+                candidate_ops_out.append(
                     _LegalOperation(
                         op_id=(
                             f"snapshot_repeal_missing_{direct_child_kind.value}_"

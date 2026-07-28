@@ -25,6 +25,7 @@ from lawvm.core.occupancy import (
     OccupancyTransition,
 )
 from lawvm.core.phase_result import Finding
+from lawvm.core.parse_witness import ParseWitness
 from lawvm.core.provenance import MigrationEvent
 from lawvm.core.promotion_chain_carriers.candidate import CandidateClaim
 from lawvm.core.promotion_chain_carriers.execution_subject import (
@@ -130,6 +131,15 @@ def _base_rop(
         action=action,
         target=target,
         payload=payload,
+        source=OperationSource(
+            statute_id="1234/2020",
+            enacted="2020-01-01",
+            effective="2020-02-01",
+        ),
+        parse_witness=ParseWitness(
+            rule_id="fi.section_ref",
+            source_span=(0, 1),
+        ),
     )
     op = AmendmentOp(
         op_id=op_id,
@@ -138,21 +148,15 @@ def _base_rop(
         source_statute="1234/2020",
     )
     op.lo = lo
-    rop = ResolvedOp(
-        op=op,
+    rop = ResolvedOp.from_amendment_op(
+        op,
         muutos_ir=payload,
         cross_ir=None,
-        amend_sub_ir=None,
-        target_norm="1",
         target_unit_kind="section",
-        op_id=op_id,
+        target_norm="1",
+        target_chapter=None,
+        target_address=target,
     )
-    rop._op_type_seed = op_type
-    rop._target_address_override = target
-    rop._op_source_override = OperationSource(
-        statute_id="1234/2020", enacted="2020-01-01", effective="2020-02-01"
-    )
-    rop._source_statute_override = "1234/2020"
     rop._provenance = Parsed(grammar_rule_id="R1")
     return rop
 
@@ -477,6 +481,7 @@ def test_bounded_insert_without_history_preserves_known_window_evidence() -> Non
     rop = _insert_rop()
     rop._op_source_override = OperationSource(
         statute_id="1234/2020",
+        enacted="2020-01-01",
         effective="2020-02-01",
         expires="2020-06-01",
     )
@@ -555,6 +560,7 @@ def test_unresolved_carrier_rejects_crossed_reason_rule_and_evidence() -> None:
     rop = _insert_rop()
     rop._op_source_override = OperationSource(
         statute_id="1234/2020",
+        enacted="2020-01-01",
         effective="2020-02-01",
         expires="2020-06-01",
     )

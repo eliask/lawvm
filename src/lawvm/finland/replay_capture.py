@@ -146,14 +146,19 @@ def resolve_replay_capture_sinks(request: ReplayCaptureRequest) -> ReplayCapture
     """Return concrete capture lists needed by the replay/product pipeline.
 
     Full product construction needs compiled ops, legal operations, and failed
-    ops even when the caller did not request those side channels. In lightweight
-    replay mode we preserve the caller's omission and avoid creating hidden
-    capture lists.
+    ops even when the caller did not request those side channels. Legal
+    operations are also the canonical replay-history waist consumed by later
+    amendments, so their internal capture is unconditional; lightweight mode
+    still omits the optional compiled/failed projections.
     """
     if not request.build_full_products:
         return ReplayCaptureSinks(
             compiled_ops=request.compiled_ops_out,
-            legal_operations=request.lo_ops_out,
+            legal_operations=(
+                request.lo_ops_out
+                if request.lo_ops_out is not None
+                else ReplayLegalOperationCaptureList()
+            ),
             failed_ops=request.failed_ops_out,
         )
     return ReplayCaptureSinks(

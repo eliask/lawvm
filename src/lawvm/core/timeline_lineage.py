@@ -6,11 +6,14 @@ from dataclasses import dataclass, replace as dc_replace
 from functools import lru_cache
 from typing import Callable, Mapping, Protocol
 
-from lawvm.core.ir import LegalAddress, ProvisionTimeline, ProvisionVersion
+from lawvm.core.ir import IRNode, LegalAddress, ProvisionTimeline, ProvisionVersion
 from lawvm.core.mutation_boundary import TreePath
 from lawvm.core.provenance import MigrationEvent, migration_event_sort_key
 from lawvm.core.semantic_types import FacetKind
-from lawvm.core.timeline_addresses import _retarget_version_content
+from lawvm.core.timeline_addresses import (
+    STRUCTURAL_RENUMBER_SNAPSHOT_ATTR,
+    _retarget_version_content,
+)
 from lawvm.core.timeline_results import (
     MaterializationLineageDecision,
     MaterializationLineagePlan,
@@ -157,6 +160,15 @@ class LineageSegment:
             raise ValueError("LineageSegment.event must be a MigrationEvent or None")
 
 
+@dataclass(frozen=True, slots=True)
+class _LineageOccupancyWindow:
+    """One address-local interval occupied by a continuing provision."""
+
+    address: LegalAddress
+    incoming_event: MigrationEvent | None
+    outgoing_event: MigrationEvent | None
+
+
 # Blocking finding code this build-time guard raises under (registered in
 # ``core/observation_registry.py`` as a ``violation``/``hard_fail``). Referenced
 # here at the emit site so the registry/producer-consistency guard can find a
@@ -184,6 +196,24 @@ class LineageCycleError(ValueError):
             f"{LINEAGE_CYCLE_FINDING_CODE}: migration/lineage segments form a cycle "
             f"(an eId migrates into its own ancestry): {rendered}"
         )
+
+
+class UndatedLineageBoundaryError(ValueError):
+    """A lineage query cannot clip an address segment at an undated event."""
+
+    diagnostic_id = "LINEAGE.UNDATED_SEGMENT_BOUNDARY"
+
+
+class NonMonotoneLineageChainError(ValueError):
+    """A resolved lineage chain moves backwards in effective time."""
+
+    diagnostic_id = "LINEAGE.NON_MONOTONE_EFFECTIVE_CHAIN"
+
+
+class LineageBranchAmbiguityError(ValueError):
+    """One exact lineage address has multiple active successor addresses."""
+
+    diagnostic_id = "LINEAGE.BRANCH_AMBIGUITY"
 
 
 @dataclass(frozen=True, slots=True)
@@ -426,7 +456,11 @@ def has_native_rebirth_after_renumber(
         if event_boundary is None:
             continue
         has_before = any(version.effective < event_boundary.effective for version in timeline.versions)
-        has_after = any(version.effective >= event_boundary.effective for version in timeline.versions)
+        has_after = any(
+            version.effective >= event_boundary.effective
+            and version.content is not None
+            for version in timeline.versions
+        )
         if has_before and has_after:
             return True
     return False
@@ -649,6 +683,30 @@ def classify_scope_migrations(
     noncolliding = allowed_kinds
     destination_occupancy_collision = False
 
+    def _destination_is_owned_by_same_wave(
+        destination: LegalAddress,
+        event: MigrationEvent,
+    ) -> bool:
+        """Return whether the event owns a destination with no prior occupant."""
+
+        if not event.source_statute or not event.effective:
+            return False
+        destination_timeline = timelines.get(destination)
+        if destination_timeline is None:
+            return False
+        same_wave_owner = any(
+            version.source is not None
+            and version.source.statute_id == event.source_statute
+            and version.effective == event.effective
+            for version in destination_timeline.versions
+        )
+        occupied_before_effective = any(
+            version.content is not None
+            and version.effective < event.effective
+            for version in destination_timeline.versions
+        )
+        return same_wave_owner and not occupied_before_effective
+
     for address in relevant_addresses:
         migrated_address = current_address_from_migration_events(
             address,
@@ -660,7 +718,27 @@ def classify_scope_migrations(
             noncolliding = False
         if migrated_address in seen_migrated_addresses:
             noncolliding = False
-        if migrated_address in timelines and migrated_address not in relevant_set:
+        matching_events = tuple(
+            event
+            for event in active_scope_events
+            if address_prefix_matches(address, event.from_address)
+            and current_address_from_migration_events(
+                address,
+                (event,),
+                as_of_date=as_of_date,
+                address_prefix_matches=address_prefix_matches,
+            )
+            == migrated_address
+        )
+        same_wave_destination_authority = any(
+            _destination_is_owned_by_same_wave(migrated_address, event)
+            for event in matching_events
+        )
+        if (
+            migrated_address in timelines
+            and migrated_address not in relevant_set
+            and not same_wave_destination_authority
+        ):
             destination_occupancy_collision = True
             noncolliding = False
         seen_migrated_addresses.add(migrated_address)
@@ -818,6 +896,55 @@ def current_address_with_prefix_migrations_from_event_signatures(
     return current
 
 
+def _migration_transition_is_materialized_at_exact_addresses(
+    timelines: Mapping[LegalAddress, ProvisionTimeline],
+    event: MigrationEvent,
+) -> bool:
+    """Return whether exact timeline rows already represent this migration.
+
+    A core structural RENUMBER can emit both halves of its transition: a
+    same-source tombstone at the exact old address and a typed structural
+    snapshot at the exact new address. In that case the migration event remains
+    lineage evidence, but projecting the old address bucket again would
+    retroactively move pre-effective history into an occupied destination.
+    """
+
+    if event.kind != "renumber" or not event.effective or not event.source_statute:
+        return False
+    source_timeline = timelines.get(event.from_address)
+    destination_timeline = timelines.get(event.to_address)
+    if source_timeline is None or destination_timeline is None:
+        return False
+
+    source_rows = tuple(
+        version
+        for version in source_timeline.versions
+        if version.effective == event.effective
+        and version.content is None
+        and version.source is not None
+        and version.source.statute_id == event.source_statute
+    )
+    if len(source_rows) != 1:
+        return False
+    destination_rows = tuple(
+        version
+        for version in destination_timeline.versions
+        if version.effective == event.effective
+        and isinstance(version.content, IRNode)
+        and version.content.attrs.get(STRUCTURAL_RENUMBER_SNAPSHOT_ATTR) == "1"
+        and version.source is not None
+        and version.source.statute_id == event.source_statute
+    )
+    if len(destination_rows) != 1:
+        return False
+    source_row = source_rows[0]
+    destination_row = destination_rows[0]
+    return (
+        source_row.operation_sequence == destination_row.operation_sequence
+        and source_row.enacted == destination_row.enacted
+    )
+
+
 def rekey_timelines_with_migration_events(
     timelines: Mapping[LegalAddress, ProvisionTimeline],
     migration_events: tuple[MigrationEvent, ...],
@@ -844,6 +971,14 @@ def rekey_timelines_with_migration_events(
     if not migration_events:
         return dict(timelines)
     migration_event_signatures = prefix_migration_event_signatures(migration_events)
+    materialized_exact_transition_signatures = frozenset(
+        _migration_event_signature(event)
+        for event in migration_events
+        if _migration_transition_is_materialized_at_exact_addresses(
+            timelines,
+            event,
+        )
+    )
     renumber_events = tuple(
         event for event in migration_events if event.kind == "renumber"
     )
@@ -1063,6 +1198,25 @@ def rekey_timelines_with_migration_events(
     for address, timeline in timelines.items():
         split_buckets = _split_versions_at_native_renumber_boundary(address, list(timeline.versions))
         for bucket in split_buckets:
+            projection_events = tuple(
+                event
+                for event in migration_events
+                if not (
+                    bucket.address == event.from_address
+                    and _migration_event_signature(event)
+                    in materialized_exact_transition_signatures
+                )
+            )
+            projection_event_signatures = tuple(
+                event_signature
+                for event_signature in migration_event_signatures
+                if not (
+                    bucket.address.path == event_signature.from_path
+                    and bucket.address.special == event_signature.from_special
+                    and event_signature
+                    in materialized_exact_transition_signatures
+                )
+            )
             migrated_address = (
                 _current_address_after_prefix_migrations(
                     bucket.address,
@@ -1077,8 +1231,8 @@ def rekey_timelines_with_migration_events(
                 if bucket.force_native
                 else _current_address_after_prefix_migrations(
                     bucket.address,
-                    migration_events,
-                    migration_event_signatures,
+                    projection_events,
+                    projection_event_signatures,
                 )
             )
             entries.append(
@@ -1242,26 +1396,127 @@ def provision_lineage(
     *,
     migration_events: tuple[MigrationEvent, ...] = (),
     as_of_date: str = "",
-    lineage_address_chain_fn: Callable[..., tuple[LegalAddress, ...]],
+    lineage_segments_fn: Callable[..., tuple[LineageSegment, ...]],
 ) -> list[ProvisionVersion]:
-    """Return the complete version history of a provision, oldest first."""
+    """Return address-segment-clipped version history, oldest first."""
+
+    def _through_as_of(version: ProvisionVersion) -> bool:
+        return not as_of_date or version.effective <= as_of_date
+
+    def _belongs_to_window(
+        version: ProvisionVersion,
+        window: _LineageOccupancyWindow,
+    ) -> bool:
+        if not _through_as_of(version):
+            return False
+        incoming = window.incoming_event
+        outgoing = window.outgoing_event
+        if (
+            incoming is not None
+            and outgoing is not None
+            and incoming.effective
+            and incoming.effective == outgoing.effective
+        ):
+            return version.effective == incoming.effective
+        if (
+            incoming is not None
+            and incoming.effective
+            and version.effective < incoming.effective
+        ):
+            return False
+        if outgoing is None or not outgoing.effective:
+            return True
+        if version.effective < outgoing.effective:
+            return True
+        if version.effective > outgoing.effective:
+            return False
+        return (
+            version.content is None
+        )
+
     if migration_events:
-        lineage_addresses = lineage_address_chain_fn(
+        segments = lineage_segments_fn(
             address,
             migration_events,
             as_of_date=as_of_date,
         )
-        versions: list[ProvisionVersion] = []
+        transitions = tuple(
+            segment
+            for segment in segments
+            if segment.event is not None
+        )
+        transition_events = tuple(
+            segment.event
+            for segment in transitions
+            if segment.event is not None
+        )
+        if any(not event.effective for event in transition_events):
+            raise UndatedLineageBoundaryError(
+                f"{UndatedLineageBoundaryError.diagnostic_id}: provision lineage "
+                "cannot clip an undated migration boundary"
+            )
+        transition_dates = tuple(event.effective for event in transition_events)
+        if any(
+            later < earlier
+            for earlier, later in zip(
+                transition_dates,
+                transition_dates[1:],
+                strict=False,
+            )
+        ):
+            raise NonMonotoneLineageChainError(
+                f"{NonMonotoneLineageChainError.diagnostic_id}: provision lineage "
+                "migration boundaries regress in effective time"
+            )
+        lineage_addresses = tuple(segment.to_address for segment in segments)
+        active_events = tuple(
+            event
+            for event in migration_events
+            if not as_of_date
+            or not event.effective
+            or event.effective <= as_of_date
+        )
         for lineage_address in lineage_addresses:
-            tl = timelines.get(lineage_address)
+            exact_successors = {
+                event.to_address
+                for event in active_events
+                if event.from_address == lineage_address
+            }
+            if len(exact_successors) > 1:
+                raise LineageBranchAmbiguityError(
+                    f"{LineageBranchAmbiguityError.diagnostic_id}: provision lineage "
+                    "has multiple exact successor addresses "
+                    f"for {lineage_address}"
+                )
+        windows = tuple(
+            _LineageOccupancyWindow(
+                address=lineage_address,
+                incoming_event=(
+                    transitions[index - 1].event if index > 0 else None
+                ),
+                outgoing_event=(
+                    transitions[index].event
+                    if index < len(transitions)
+                    else None
+                ),
+            )
+            for index, lineage_address in enumerate(lineage_addresses)
+        )
+        versions: list[ProvisionVersion] = []
+        for window in windows:
+            tl = timelines.get(window.address)
             if tl is None:
                 continue
-            versions.extend(tl.versions)
+            versions.extend(
+                version
+                for version in tl.versions
+                if _belongs_to_window(version, window)
+            )
         return versions
     tl = timelines.get(address)
     if tl is None:
         return []
-    return list(tl.versions)
+    return [version for version in tl.versions if _through_as_of(version)]
 
 
 def diff_statute(

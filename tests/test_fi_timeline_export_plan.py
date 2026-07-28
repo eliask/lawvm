@@ -1,14 +1,98 @@
 from __future__ import annotations
 
-from lawvm.core.ir import IRNode, LegalAddress
+import datetime as dt
+from dataclasses import dataclass, replace as dc_replace
+
+import pytest
+
+from tests.corpus_pin_helpers import pinned_replay
+
+import lawvm.finland.apply_group_replay as apply_group_replay
+from lawvm.core.compile_result import SourcePathology
+from lawvm.core.elaboration_context import TargetContext, TargetUnitKind
+from lawvm.core.execution_authorization import ExecutionAuthorization
+from lawvm.core.ir import IRNode, LegalAddress, LegalOperation, OperationSource
+from lawvm.core.ir_helpers import structural_subtree_hash
+from lawvm.core.write_receipt import DivergenceKind, receipt_address_string
+from lawvm.core.parse_witness import ParseWitness
+from lawvm.core.observed_write_audit import ObservedWriteAudit
 from lawvm.core.payload_elaboration import PayloadCompletenessWitness
-from lawvm.core.semantic_types import IRNodeKind
-from lawvm.finland.ops import OpType, AmendmentOp, ResolvedOp
+from lawvm.core.provenance import MigrationEvent
+from lawvm.core.recovery_kind import RecoveryKind
+from lawvm.core.semantic_types import FacetKind, IRNodeKind, StructuralAction
+from lawvm.core.write_receipt import WriteReceipt
+from lawvm.finland.ops import (
+    AmendmentOp,
+    OpType,
+    ResolvedOp,
+    SectionPathResolutionReason,
+)
+from lawvm.finland.payload_normalize import (
+    SubsectionSlotAssignmentResult,
+    SubsectionSlotMap,
+)
+from lawvm.finland.apply_group_replay import (
+    ApplyGroupSnapshotRequest,
+    ApplyGroupSnapshotSinks,
+    emit_apply_group_snapshot_if_allowed,
+)
+from lawvm.finland.apply_ops_executor import _with_amendment_temporal_source
+from lawvm.finland.apply_ir_ops import _relabel_paragraph_ir
+from lawvm.finland.apply_loop_state import (
+    AmendmentOpIdPopulationAccount,
+    AppliedGroupMemberEvidence,
+    AppliedPathState,
+    ApplyGroupState,
+    PrimaryTimelineOwnership,
+)
+from lawvm.finland.process_temporal_postprocessing import (
+    KumotaanTargetStatus,
+    _build_kumotaan_target_candidate_account,
+)
+from lawvm.finland.promotion_apply_occurrence import (
+    FiMutationBoundaryAccount,
+    FiMutationBoundaryDisposition,
+)
+from lawvm.finland.replay_history_emission import (
+    emit_landed_exact_timeline_ops,
+    emit_landed_migration_timeline_ops,
+    emit_landed_recovery_timeline_ops,
+)
+from lawvm.finland.migration_ledger import MigrationLedger
+from lawvm.finland.compile_group_lowering import LowerGroupRequest, lower_group
+from lawvm.finland.elaborated_group import ElaboratedGroup
+from lawvm.finland.kumotaan_replay import (
+    _inject_pure_kumotaan_repeal_ops,
+    _primary_repeal_owns_candidate,
+)
+from lawvm.finland.statute import ReplayState
+from lawvm.finland.source_pathology import (
+    build_timeline_export_authority_unresolved_pathology,
+)
 from lawvm.finland.timeline_export_plan import (
-    ParentSnapshotProof,
     TimelineExportMode,
     classify_timeline_export_plan,
 )
+
+_CLEAR_BOUNDARY = FiMutationBoundaryAccount(
+    FiMutationBoundaryDisposition.CLEAR
+)
+_VIOLATION_BOUNDARY = FiMutationBoundaryAccount(
+    FiMutationBoundaryDisposition.VIOLATION,
+    diagnostic_code="REPLAY_UNDECLARED_TREE_TOUCH",
+    out_of_scope_paths=((("section", "unrelated"),),),
+)
+
+
+def test_timeline_export_pathology_preserves_chapter_scope() -> None:
+    pathology = build_timeline_export_authority_unresolved_pathology(
+        source_statute="2099/1",
+        target_path=(("chapter", "8"),),
+        op_id="chapter-op",
+        reason_code="test_gap",
+    )
+    assert pathology.target_unit_kind == "chapter"
+    assert pathology.target_label == "chapter:8"
 
 
 def _content(text: str) -> IRNode:
@@ -29,6 +113,2942 @@ def _subsection(label: str, *children: IRNode) -> IRNode:
 
 def _section(label: str, *children: IRNode) -> IRNode:
     return IRNode(kind=IRNodeKind.SECTION, label=label, children=children)
+
+
+def _body(*children: IRNode) -> IRNode:
+    return IRNode(kind=IRNodeKind.BODY, children=children)
+
+
+def _clean_exact_write_evidence(
+    rop: ResolvedOp,
+    target_path: tuple[tuple[str, str], ...],
+) -> AppliedGroupMemberEvidence:
+    if rop.op.lo is None:
+        action = {
+            "REPLACE": StructuralAction.REPLACE,
+            "INSERT": StructuralAction.INSERT,
+            "REPEAL": StructuralAction.REPEAL,
+        }[rop.resolved_action_type]
+        rop.op.lo = LegalOperation(
+            op_id=rop.op_id or "",
+            sequence=0,
+            action=action,
+            target=LegalAddress(path=target_path),
+            source=rop.resolved_op_source,
+            parse_witness=ParseWitness(rule_id="fi.test.exact_apply_seam"),
+            witness_rule_id="fi.test.exact_apply_seam",
+        )
+    payload = rop.resolved_amend_sub_ir()
+    created_paths: tuple[tuple[tuple[str, str], ...], ...] = ()
+    replaced_paths: tuple[tuple[tuple[str, str], ...], ...] = ()
+    consumed_paths: tuple[tuple[tuple[str, str], ...], ...] = ()
+    if rop.resolved_action_type == "INSERT":
+        before_node = None
+        after_node = payload
+        created_paths = (target_path,)
+    elif rop.resolved_action_type == "REPLACE":
+        before_node = (
+            _subsection(target_path[-1][1], _content("prior value"))
+            if target_path[-1][0] == "subsection"
+            else _item(target_path[-1][1], "prior value")
+        )
+        after_node = payload
+        replaced_paths = (target_path,)
+    else:
+        before_node = (
+            _subsection(target_path[-1][1], _content("prior value"))
+            if target_path[-1][0] == "subsection"
+            else _item(target_path[-1][1], "prior value")
+        )
+        after_node = None
+        consumed_paths = (target_path,)
+    receipt = WriteReceipt(
+        op_id=rop.op_id or "",
+        helper="test_exact_apply_seam",
+        action=rop.resolved_action_type.lower(),
+        bound_target_path=target_path,
+        landed_primary_path=target_path,
+        created_paths=created_paths,
+        replaced_paths=replaced_paths,
+        consumed_paths=consumed_paths,
+        pre_hashes={
+            receipt_address_string(target_path):
+                structural_subtree_hash(before_node)
+        },
+        post_hashes={
+            receipt_address_string(target_path):
+                structural_subtree_hash(after_node)
+        },
+        divergence_kind=DivergenceKind.EXACT_MATCH,
+    )
+    audit = ObservedWriteAudit(
+        op_id=receipt.op_id,
+        observed_changed_paths=(target_path,),
+        receipt_declared_paths=(target_path,),
+        undeclared_paths=(),
+        unobserved_declared_paths=(),
+        audit_status="clean",
+    )
+    return AppliedGroupMemberEvidence(
+        rop=rop,
+        disposition="APPLIED",
+        boundary_account=_CLEAR_BOUNDARY,
+        write_receipt=receipt,
+        write_audit=audit,
+        path_states=(
+            AppliedPathState(
+                path=target_path,
+                before_node=before_node,
+                after_node=after_node,
+            ),
+        ),
+    )
+
+
+def _landed_section_insert_fixture(
+    label: str,
+    *,
+    op_id: str,
+    resolved_label: str | None = None,
+    is_temporary: bool = False,
+) -> tuple[ResolvedOp, AppliedGroupMemberEvidence]:
+    path = (("section", label),)
+    payload = _section(label, _subsection("1", _content(f"section {label}")))
+    source = OperationSource(
+        statute_id="2099/1",
+        effective="2099-01-01",
+        expires="2100-01-01" if is_temporary else "",
+        raw_text=f"lisätään uusi {label} §",
+    )
+    op = AmendmentOp(
+        op_id=op_id,
+        op_type=OpType.INSERT,
+        target_unit_kind="section",
+        target_section=resolved_label or label,
+        source_statute="2099/1",
+        is_temporary=is_temporary,
+    )
+    op.lo = LegalOperation(
+        op_id=op_id,
+        sequence=0,
+        action=StructuralAction.INSERT,
+        target=LegalAddress(path=path),
+        payload=payload,
+        source=source,
+        parse_witness=ParseWitness(rule_id="fi.test.landed_exact"),
+        witness_rule_id="fi.test.landed_exact",
+    )
+    rop = ResolvedOp.from_amendment_op(
+        op,
+        muutos_ir=payload,
+        cross_ir=None,
+        target_unit_kind="section",
+        target_norm=resolved_label or label,
+        target_chapter=None,
+        target_address=LegalAddress(
+            path=(("section", resolved_label or label),)
+        ),
+        op_source=source,
+    )
+    receipt = WriteReceipt(
+        op_id=op_id,
+        helper="test_landed_exact",
+        action="insert",
+        bound_target_path=path,
+        landed_primary_path=path,
+        created_paths=(path,),
+        pre_hashes={receipt_address_string(path): ""},
+        post_hashes={
+            receipt_address_string(path): structural_subtree_hash(payload)
+        },
+        divergence_kind=DivergenceKind.EXACT_MATCH,
+    )
+    audit = ObservedWriteAudit(
+        op_id=op_id,
+        observed_changed_paths=(path,),
+        receipt_declared_paths=(path,),
+        undeclared_paths=(),
+        unobserved_declared_paths=(),
+        audit_status="clean",
+    )
+    return rop, AppliedGroupMemberEvidence(
+        rop=rop,
+        disposition="APPLIED",
+        boundary_account=_CLEAR_BOUNDARY,
+        write_receipt=receipt,
+        write_audit=audit,
+        path_states=(AppliedPathState(path, None, payload),),
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class _BootstrapSectionFixture:
+    rop: ResolvedOp
+    evidence: AppliedGroupMemberEvidence
+    parent_path: tuple[tuple[str, str], ...]
+    target_path: tuple[tuple[str, str], ...]
+    payload: IRNode
+
+
+def _bootstrap_section_fixture() -> _BootstrapSectionFixture:
+    parent_path = (("chapter", "12"),)
+    target_path = (*parent_path, ("section", "1"))
+    payload = _section("1", _content("new exact section"))
+    sibling = _section("2", _content("unchanged sibling"))
+    before_parent = IRNode(
+        kind=IRNodeKind.CHAPTER,
+        label="12",
+        attrs={"owner": "source-frame"},
+        children=(sibling,),
+    )
+    after_parent = dc_replace(
+        before_parent,
+        children=(payload, sibling),
+    )
+    source = OperationSource(
+        statute_id="2099/12",
+        effective="2099-12-01",
+        raw_text="muutetaan 12 luvun 1 §",
+    )
+    op = AmendmentOp(
+        op_id="bootstrap-section-1",
+        op_type=OpType.REPLACE,
+        target_unit_kind="section",
+        target_section="1",
+        target_chapter="12",
+        source_statute=source.statute_id,
+    )
+    op.lo = LegalOperation(
+        op_id=op.op_id,
+        sequence=3,
+        action=StructuralAction.REPLACE,
+        target=LegalAddress(path=target_path),
+        payload=payload,
+        source=source,
+        parse_witness=ParseWitness(rule_id="fi.test.bootstrap_section"),
+        witness_rule_id="fi.test.bootstrap_section",
+    )
+    completeness = PayloadCompletenessWitness(
+        kind="complete",
+        reasons=("no_sparse_or_fragmentary_signals",),
+        tail_policy="replace_if_target_scope_requires",
+    )
+    rop = ResolvedOp.from_amendment_op(
+        op,
+        muutos_ir=payload,
+        cross_ir=None,
+        target_unit_kind="section",
+        target_norm="1",
+        target_chapter="12",
+        target_address=LegalAddress(path=target_path),
+        payload_completeness=completeness,
+        op_source=source,
+    )
+    rule = RecoveryKind.SECTION_REPLACE_BOOTSTRAP_GAP_ESTABLISH.value
+    receipt = WriteReceipt(
+        op_id=op.op_id,
+        helper="fi.test.bootstrap_section",
+        action="replace",
+        bound_target_path=target_path,
+        landed_primary_path=parent_path,
+        replaced_paths=(parent_path,),
+        recovery_rule_ids=(rule,),
+        pre_hashes={
+            receipt_address_string(parent_path):
+                structural_subtree_hash(before_parent)
+        },
+        post_hashes={
+            receipt_address_string(parent_path):
+                structural_subtree_hash(after_parent)
+        },
+        divergence_kind=DivergenceKind.EXPLAINED_BY_RULE,
+    )
+    audit = ObservedWriteAudit(
+        op_id=op.op_id,
+        observed_changed_paths=(parent_path,),
+        receipt_declared_paths=(parent_path,),
+        undeclared_paths=(),
+        unobserved_declared_paths=(),
+        audit_status="clean",
+    )
+    return _BootstrapSectionFixture(
+        rop=rop,
+        evidence=AppliedGroupMemberEvidence(
+            rop=rop,
+            disposition="APPLIED",
+            boundary_account=_CLEAR_BOUNDARY,
+            write_receipt=receipt,
+            write_audit=audit,
+            path_states=(
+                AppliedPathState(parent_path, before_parent, after_parent),
+            ),
+            exact_target_state=AppliedPathState(
+                target_path,
+                None,
+                payload,
+            ),
+            apply_sequence=3,
+        ),
+        parent_path=parent_path,
+        target_path=target_path,
+        payload=payload,
+    )
+
+
+def _bootstrap_with_parent_transition(
+    fixture: _BootstrapSectionFixture,
+    *,
+    before_parent: IRNode,
+    after_parent: IRNode,
+    before_target: IRNode | None,
+    after_target: IRNode | None,
+) -> AppliedGroupMemberEvidence:
+    receipt = fixture.evidence.write_receipt
+    assert receipt is not None
+    return dc_replace(
+        fixture.evidence,
+        write_receipt=dc_replace(
+            receipt,
+            pre_hashes={
+                receipt_address_string(fixture.parent_path):
+                    structural_subtree_hash(before_parent)
+            },
+            post_hashes={
+                receipt_address_string(fixture.parent_path):
+                    structural_subtree_hash(after_parent)
+            },
+        ),
+        path_states=(
+            AppliedPathState(
+                fixture.parent_path,
+                before_parent,
+                after_parent,
+            ),
+        ),
+        exact_target_state=AppliedPathState(
+            fixture.target_path,
+            before_target,
+            after_target,
+        ),
+    )
+
+
+def _emit_bootstrap_fixture(
+    fixture: _BootstrapSectionFixture,
+    evidence: AppliedGroupMemberEvidence | None = None,
+) -> tuple[list[LegalOperation], list[SourcePathology]]:
+    rows: list[LegalOperation] = []
+    pathologies: list[SourcePathology] = []
+    emit_landed_recovery_timeline_ops(
+        [fixture.rop],
+        (fixture.evidence if evidence is None else evidence,),
+        rows,
+        "2099/12",
+        "Bootstrap exact section",
+        None,
+        dt.date(2099, 12, 1),
+        pathologies,
+        path_hint=fixture.target_path,
+    )
+    return rows, pathologies
+
+
+def test_bootstrap_section_projection_requires_independent_exact_parent_proof() -> None:
+    fixture = _bootstrap_section_fixture()
+    rows, pathologies = _emit_bootstrap_fixture(fixture)
+    assert pathologies == []
+    assert len(rows) == 1
+    assert rows[0].action is StructuralAction.INSERT
+    assert rows[0].target.path == fixture.target_path
+    assert rows[0].payload == fixture.payload
+    assert rows[0].witness_rule_id == (
+        RecoveryKind.SECTION_REPLACE_BOOTSTRAP_GAP_ESTABLISH.value
+    )
+    assert rows[0].execution_authorization is None
+
+    parent = fixture.evidence.path_states[0]
+    assert parent.before_node is not None
+    assert parent.after_node is not None
+    sibling = parent.before_node.children[0]
+    occupied = _section("1", _content("occupied old section"))
+    occupied_before = dc_replace(
+        parent.before_node,
+        children=(occupied, sibling),
+    )
+    occupied_after = dc_replace(
+        parent.after_node,
+        children=(fixture.payload, sibling),
+    )
+    changed_sibling = _section("2", _content("illicit sibling change"))
+    sibling_changed_after = dc_replace(
+        parent.after_node,
+        children=(fixture.payload, changed_sibling),
+    )
+    duplicate_after = dc_replace(
+        parent.after_node,
+        children=(fixture.payload, fixture.payload, sibling),
+    )
+    cases = (
+        (
+            _bootstrap_with_parent_transition(
+                fixture,
+                before_parent=occupied_before,
+                after_parent=occupied_after,
+                before_target=occupied,
+                after_target=fixture.payload,
+            ),
+            "landed_bootstrap_exact_target_occupancy_invalid",
+        ),
+        (
+            dc_replace(
+                fixture.evidence,
+                exact_target_state=AppliedPathState(
+                    fixture.target_path,
+                    None,
+                    _section("1", _content("forged payload")),
+                ),
+            ),
+            "landed_bootstrap_landed_write_exact_target_state_mismatch",
+        ),
+        (
+            _bootstrap_with_parent_transition(
+                fixture,
+                before_parent=parent.before_node,
+                after_parent=sibling_changed_after,
+                before_target=None,
+                after_target=fixture.payload,
+            ),
+            "landed_bootstrap_parent_reconstruction_mismatch",
+        ),
+        (
+            _bootstrap_with_parent_transition(
+                fixture,
+                before_parent=parent.before_node,
+                after_parent=duplicate_after,
+                before_target=None,
+                after_target=fixture.payload,
+            ),
+            "landed_bootstrap_landed_write_exact_target_state_mismatch",
+        ),
+        (
+            fixture.evidence,
+            "landed_bootstrap_complete_payload_witness_missing",
+        ),
+    )
+    for evidence, expected_reason in cases:
+        case_fixture = fixture
+        if expected_reason == "landed_bootstrap_complete_payload_witness_missing":
+            rop = dc_replace(fixture.rop, payload_completeness=None)
+            case_fixture = dc_replace(
+                fixture,
+                rop=rop,
+                evidence=dc_replace(evidence, rop=rop),
+            )
+            evidence = case_fixture.evidence
+        blocked, blocked_pathologies = _emit_bootstrap_fixture(
+            case_fixture,
+            evidence,
+        )
+        assert blocked == []
+        assert [p.detail["reason_code"] for p in blocked_pathologies] == [
+            expected_reason
+        ]
+
+
+def test_landed_exact_export_is_identity_target_state_total_and_ordered() -> None:
+    first_rop, first = _landed_section_insert_fixture("5 a", op_id="insert-5a")
+    second_rop, second = _landed_section_insert_fixture("5 b", op_id="insert-5b")
+    first = dc_replace(first, apply_sequence=1)
+    second = dc_replace(second, apply_sequence=2)
+    emitted: list[LegalOperation] = []
+
+    assert emit_landed_exact_timeline_ops(
+        [first_rop],
+        (first,),
+        emitted,
+        "2099/1",
+        "Amendment",
+        None,
+        dt.date(2099, 1, 1),
+        [],
+    )
+    assert emit_landed_exact_timeline_ops(
+        [second_rop],
+        (second,),
+        emitted,
+        "2099/1",
+        "Amendment",
+        None,
+        dt.date(2099, 1, 1),
+        [],
+    )
+
+    assert [op.sequence for op in emitted] == [1, 2]
+    assert [op.target.path for op in emitted] == [
+        (("section", "5 a"),),
+        (("section", "5 b"),),
+    ]
+    assert emitted[0].payload == first.path_states[0].after_node
+
+
+def test_receipt_directed_temporary_whole_section_uses_captured_state_only() -> None:
+    rop, evidence = _landed_section_insert_fixture(
+        "5 c",
+        op_id="temporary-insert-5c",
+        is_temporary=True,
+    )
+    landed = evidence.path_states[0].after_node
+    assert landed is not None
+    contradictory_current = _section("5 c", _content("later fold value"))
+
+    def _emit(
+        evidence_rows: list[AppliedGroupMemberEvidence],
+    ) -> tuple[list[LegalOperation], list[SourcePathology]]:
+        rows: list[LegalOperation] = []
+        pathologies: list[SourcePathology] = []
+        emit_apply_group_snapshot_if_allowed(
+            ApplyGroupSnapshotRequest(
+                state=ReplayState(ir=_body(contradictory_current)),
+                group=ApplyGroupState(
+                    prev_group_key=rop.resolved_group_key_view,
+                    group_rops=[rop],
+                    group_path_hint=(("section", "5 c"),),
+                    member_evidence=evidence_rows,
+                ),
+                amendment_id="2099/1",
+                source_title="Temporary whole section",
+                amendment_issue_date=None,
+                amendment_effective_date=dt.date(2099, 1, 1),
+                migration_ledger=None,
+            ),
+            ApplyGroupSnapshotSinks(
+                lo_ops_out=rows,
+                source_pathologies_out=pathologies,
+            ),
+        )
+        return rows, pathologies
+
+    rows, pathologies = _emit([evidence])
+    assert pathologies == []
+    assert len(rows) == 1
+    assert rows[0].payload == landed
+    assert rows[0].payload != contradictory_current
+    assert rows[0].source is not None
+    assert rows[0].source.expires == "2100-01-01"
+
+    missing_rows, missing_pathologies = _emit([])
+    assert missing_rows == []
+    assert [item.detail["reason_code"] for item in missing_pathologies] == [
+        "timeline_export_member_unaccounted"
+    ]
+
+
+def test_landed_exact_rejects_canonical_operation_donor_mismatch() -> None:
+    rop, evidence = _landed_section_insert_fixture(
+        "5 d",
+        op_id="insert-5d",
+    )
+    template = rop.op.lo
+    assert template is not None
+    assert template.source is not None
+    cases = (
+        (
+            dc_replace(template, op_id="donor-op"),
+            "landed_exact_canonical_operation_op_id_mismatch",
+        ),
+        (
+            dc_replace(template, action=StructuralAction.REPLACE),
+            "landed_exact_canonical_operation_action_mismatch",
+        ),
+        (
+            dc_replace(template, payload=_section("5 d", _content("forged"))),
+            "landed_exact_payload_not_canonical_source",
+        ),
+        (
+            dc_replace(
+                template,
+                source=dc_replace(
+                    template.source,
+                    effective="2099-01-02",
+                ),
+            ),
+            "landed_exact_canonical_operation_source_identity_mismatch",
+        ),
+        (
+            dc_replace(
+                template,
+                source=dc_replace(
+                    template.source,
+                    branch_id="hostile-branch",
+                    scenario_id="hostile-scenario",
+                ),
+            ),
+            "landed_exact_canonical_operation_source_identity_mismatch",
+        ),
+    )
+
+    for donor, expected_reason in cases:
+        donor_op = dc_replace(rop.op, lo=donor)
+        donor_rop = dc_replace(rop, op=donor_op)
+        donor_evidence = dc_replace(evidence, rop=donor_rop)
+        rows: list[LegalOperation] = []
+        pathologies: list[SourcePathology] = []
+
+        emit_landed_exact_timeline_ops(
+            [donor_rop],
+            (donor_evidence,),
+            rows,
+            "2099/1",
+            "Amendment",
+            None,
+            dt.date(2099, 1, 1),
+            pathologies,
+        )
+
+        assert rows == []
+        assert [item.detail["reason_code"] for item in pathologies] == [
+            expected_reason
+        ]
+
+
+def test_apply_group_withholds_unowned_nonmigration_riders_and_events() -> None:
+    rop, evidence = _landed_section_insert_fixture(
+        "5 e",
+        op_id="insert-5e",
+    )
+    template = rop.op.lo
+    assert template is not None
+    path = (("section", "5 e"),)
+    event = MigrationEvent(
+        event_id="hostile-nonmigration-event",
+        kind="move",
+        from_address=LegalAddress(path=path),
+        to_address=LegalAddress(path=(("section", "99"),)),
+    )
+    cases = (
+        (
+            dc_replace(
+                rop,
+                op=dc_replace(
+                    rop.op,
+                    lo=dc_replace(
+                        template,
+                        move_destination=LegalAddress(
+                            path=(("section", "99"),)
+                        ),
+                    ),
+                ),
+            ),
+            evidence,
+            "landed_exact_canonical_operation_unowned_semantic_rider",
+        ),
+        (
+            rop,
+            dc_replace(evidence, migration_events=(event,)),
+            "landed_exact_unowned_migration_events",
+        ),
+    )
+
+    for hostile_rop, hostile_evidence, expected_reason in cases:
+        hostile_evidence = dc_replace(
+            hostile_evidence,
+            rop=hostile_rop,
+        )
+        rows: list[LegalOperation] = []
+        pathologies: list[SourcePathology] = []
+        after_node = evidence.path_states[0].after_node
+        assert after_node is not None
+        emit_apply_group_snapshot_if_allowed(
+            ApplyGroupSnapshotRequest(
+                state=ReplayState(ir=_body(after_node)),
+                group=ApplyGroupState(
+                    prev_group_key=hostile_rop.resolved_group_key_view,
+                    group_rops=[hostile_rop],
+                    group_path_hint=path,
+                    member_evidence=[hostile_evidence],
+                ),
+                amendment_id="2099/1",
+                source_title="Hostile nonmigration carrier",
+                amendment_issue_date=None,
+                amendment_effective_date=dt.date(2099, 1, 1),
+                migration_ledger=None,
+            ),
+            ApplyGroupSnapshotSinks(
+                lo_ops_out=rows,
+                source_pathologies_out=pathologies,
+            ),
+        )
+
+        assert rows == []
+        assert [item.detail["reason_code"] for item in pathologies] == [
+            expected_reason
+        ]
+
+
+def test_landed_exact_repeal_never_derives_action_from_placeholder_attr() -> None:
+    path = (("section", "9"),)
+    before = _section("9", _content("live"))
+    after = IRNode(
+        kind=before.kind,
+        label=before.label,
+        text=before.text,
+        attrs={"lawvm_repeal_placeholder": "1"},
+        children=before.children,
+    )
+    assert structural_subtree_hash(before) == structural_subtree_hash(after)
+    source = OperationSource(
+        statute_id="2099/9",
+        effective="2099-09-01",
+        raw_text="kumotaan 9 §",
+    )
+    op = AmendmentOp(
+        op_id="repeal-9",
+        op_type=OpType.REPEAL,
+        target_unit_kind="section",
+        target_section="9",
+        source_statute=source.statute_id,
+    )
+    op.lo = LegalOperation(
+        op_id=op.op_id,
+        sequence=1,
+        action=StructuralAction.REPEAL,
+        target=LegalAddress(path=path),
+        source=source,
+        parse_witness=ParseWitness(rule_id="fi.test.repeal"),
+        witness_rule_id="fi.test.repeal",
+    )
+    rop = ResolvedOp.from_amendment_op(
+        op,
+        muutos_ir=None,
+        cross_ir=None,
+        target_unit_kind="section",
+        target_norm="9",
+        target_chapter=None,
+        target_address=LegalAddress(path=path),
+        op_source=source,
+    )
+    receipt = WriteReceipt(
+        op_id=op.op_id,
+        helper="test_attrs_blind_repeal",
+        action="repeal",
+        bound_target_path=path,
+        landed_primary_path=path,
+        consumed_paths=(path,),
+        pre_hashes={
+            receipt_address_string(path): structural_subtree_hash(before)
+        },
+        post_hashes={
+            receipt_address_string(path): structural_subtree_hash(after)
+        },
+    )
+    audit = ObservedWriteAudit(
+        op_id=op.op_id,
+        observed_changed_paths=(path,),
+        receipt_declared_paths=(path,),
+        undeclared_paths=(),
+        unobserved_declared_paths=(),
+        audit_status="clean",
+    )
+    evidence = AppliedGroupMemberEvidence(
+        rop=rop,
+        disposition="APPLIED",
+        boundary_account=_CLEAR_BOUNDARY,
+        write_receipt=receipt,
+        write_audit=audit,
+        path_states=(AppliedPathState(path, before, after),),
+    )
+    rows: list[LegalOperation] = []
+    pathologies: list[SourcePathology] = []
+
+    emit_landed_exact_timeline_ops(
+        [rop],
+        (evidence,),
+        rows,
+        source.statute_id,
+        "Amendment",
+        None,
+        dt.date(2099, 9, 1),
+        pathologies,
+    )
+
+    assert rows == []
+    assert [item.detail["reason_code"] for item in pathologies] == [
+        "landed_exact_landed_write_category_occupancy_mismatch"
+    ]
+
+
+def test_landed_exact_export_rejects_forged_or_incomplete_proof() -> None:
+    rop, evidence = _landed_section_insert_fixture("5 a", op_id="insert-5a")
+    assert evidence.write_receipt is not None
+    assert evidence.write_audit is not None
+    extra_path = (("section", "unrelated"),)
+    cases = (
+        dc_replace(
+            evidence,
+            boundary_account=_VIOLATION_BOUNDARY,
+        ),
+        dc_replace(
+            evidence,
+            write_receipt=dc_replace(
+                evidence.write_receipt,
+                divergence_kind=None,
+            ),
+        ),
+        dc_replace(
+            evidence,
+            write_receipt=dc_replace(
+                evidence.write_receipt,
+                divergence_kind=DivergenceKind.PREFIX_OF_LANDED,
+            ),
+        ),
+        dc_replace(
+            evidence,
+            write_receipt=dc_replace(evidence.write_receipt, op_id="forged"),
+        ),
+        dc_replace(
+            evidence,
+            write_audit=dc_replace(evidence.write_audit, op_id="forged"),
+        ),
+        dc_replace(
+            evidence,
+            write_receipt=dc_replace(evidence.write_receipt, action="repeal"),
+        ),
+        dc_replace(
+            evidence,
+            write_receipt=dc_replace(
+                evidence.write_receipt,
+                created_paths=(),
+                replaced_paths=evidence.write_receipt.created_paths,
+            ),
+        ),
+        dc_replace(
+            evidence,
+            write_receipt=dc_replace(
+                evidence.write_receipt,
+                created_paths=(
+                    *evidence.write_receipt.created_paths,
+                    *evidence.write_receipt.created_paths,
+                ),
+            ),
+        ),
+        dc_replace(
+            evidence,
+            write_audit=dc_replace(
+                evidence.write_audit,
+                observed_changed_paths=(extra_path,),
+            ),
+        ),
+        dc_replace(
+            evidence,
+            write_audit=dc_replace(
+                evidence.write_audit,
+                observed_changed_paths=(),
+                unobserved_declared_paths=(
+                    evidence.write_receipt.created_paths
+                ),
+            ),
+        ),
+        dc_replace(
+            evidence,
+            path_states=(
+                *evidence.path_states,
+                AppliedPathState(extra_path, None, _section("unrelated")),
+            ),
+        ),
+    )
+
+    reasons = []
+    for case in cases:
+        emitted: list[LegalOperation] = []
+        pathologies = []
+        assert emit_landed_exact_timeline_ops(
+            [rop],
+            (case,),
+            emitted,
+            "2099/1",
+            "Amendment",
+            None,
+            dt.date(2099, 1, 1),
+            pathologies,
+        )
+        assert emitted == []
+        reasons.append(pathologies[0].detail["reason_code"])
+
+    wrong_target_rop, wrong_target = _landed_section_insert_fixture(
+        "5 a",
+        op_id="insert-wrong-target",
+        resolved_label="5 b",
+    )
+    emitted = []
+    pathologies = []
+    assert emit_landed_exact_timeline_ops(
+        [wrong_target_rop],
+        (wrong_target,),
+        emitted,
+        "2099/1",
+        "Amendment",
+        None,
+        dt.date(2099, 1, 1),
+        pathologies,
+    )
+    assert emitted == []
+    reasons.append(pathologies[0].detail["reason_code"])
+
+    assert reasons == [
+        "landed_exact_landed_mutation_boundary_violation",
+        "landed_exact_landed_write_divergence_carrier_inconsistent",
+        "landed_exact_landed_write_divergence_carrier_inconsistent",
+        "landed_exact_write_identity_mismatch",
+        "landed_exact_write_identity_mismatch",
+        "landed_exact_receipt_action_mismatch",
+        "landed_exact_landed_write_category_occupancy_mismatch",
+        "landed_exact_landed_write_category_multiplicity_invalid",
+        "landed_exact_landed_write_audit_account_invalid",
+        "landed_exact_landed_write_audit_account_invalid",
+        "landed_exact_landed_write_path_state_account_invalid",
+        "landed_exact_resolved_target_mismatch",
+    ]
+
+
+def test_landed_exact_export_totalizes_missing_and_failed_peers() -> None:
+    first_rop, first = _landed_section_insert_fixture("5 a", op_id="insert-5a")
+    missing_rop, _ = _landed_section_insert_fixture("5 b", op_id="insert-5b")
+    failed_rop, _ = _landed_section_insert_fixture("5 c", op_id="insert-5c")
+    failed = AppliedGroupMemberEvidence(
+        rop=failed_rop,
+        disposition="APPLY_FAILED",
+        boundary_account=_CLEAR_BOUNDARY,
+        write_receipt=None,
+        write_audit=None,
+    )
+    emitted: list[LegalOperation] = []
+    pathologies = []
+
+    assert emit_landed_exact_timeline_ops(
+        [first_rop, missing_rop, failed_rop],
+        (first, failed),
+        emitted,
+        "2099/1",
+        "Amendment",
+        None,
+        dt.date(2099, 1, 1),
+        pathologies,
+    )
+
+    assert [op.op_id for op in emitted] == [
+        "landed_exact_timeline_insert-5a"
+    ]
+    assert {
+        (item.detail["op_id"], item.detail["reason_code"])
+        for item in pathologies
+    } == {
+        (
+            "insert-5b",
+            "landed_exact_member_evidence_missing_or_ambiguous",
+        ),
+        ("insert-5c", "landed_exact_member_write_proof_missing"),
+    }
+
+
+def test_landed_recovery_export_rejects_unregistered_named_rule() -> None:
+    target = (("section", "12"), ("subsection", "4"))
+    landed = (("section", "12"),)
+    before = _section("12")
+    after = _section(
+        "12",
+        _subsection("4", _content("new fourth")),
+        _subsection("5", _content("carried former fourth")),
+    )
+    source = OperationSource(
+        statute_id="2099/2",
+        raw_text="muutetaan 12 §:n 4 momentti",
+    )
+    op = AmendmentOp(
+        op_id="recover-tail",
+        op_type=OpType.REPLACE,
+        target_unit_kind="section",
+        target_section="12",
+        target_paragraph=4,
+        source_statute="2099/2",
+    )
+    op.lo = LegalOperation(
+        op_id=op.op_id,
+        sequence=0,
+        action=StructuralAction.REPLACE,
+        target=LegalAddress(path=target),
+        source=source,
+        parse_witness=ParseWitness(rule_id="fi.test.recovery"),
+        witness_rule_id="fi.test.recovery",
+    )
+    rop = ResolvedOp.from_amendment_op(
+        op,
+        muutos_ir=_section("12", _subsection("4", _content("new fourth"))),
+        cross_ir=None,
+        target_unit_kind="section",
+        target_norm="12",
+        target_chapter=None,
+        target_address=LegalAddress(path=target),
+        op_source=source,
+    )
+    rule = RecoveryKind.SUBSECTION_REPLACE_PREDECESSOR_TAIL_EXTRACT_INSERT.value
+    receipt = WriteReceipt(
+        op_id=op.op_id,
+        helper="test_landed_recovery",
+        action="replace",
+        bound_target_path=target,
+        landed_primary_path=landed,
+        replaced_paths=(landed,),
+        recovery_rule_ids=(rule,),
+        pre_hashes={
+            receipt_address_string(landed): structural_subtree_hash(before)
+        },
+        post_hashes={
+            receipt_address_string(landed): structural_subtree_hash(after)
+        },
+        divergence_kind=DivergenceKind.EXPLAINED_BY_RULE,
+    )
+    audit = ObservedWriteAudit(
+        op_id=op.op_id,
+        observed_changed_paths=(landed,),
+        receipt_declared_paths=(landed,),
+        undeclared_paths=(),
+        unobserved_declared_paths=(),
+        audit_status="clean",
+    )
+    evidence = AppliedGroupMemberEvidence(
+        rop=rop,
+        disposition="APPLIED",
+        boundary_account=_CLEAR_BOUNDARY,
+        write_receipt=receipt,
+        write_audit=audit,
+        path_states=(AppliedPathState(landed, before, after),),
+    )
+    emitted: list[LegalOperation] = []
+    pathologies: list[SourcePathology] = []
+
+    assert emit_landed_recovery_timeline_ops(
+        [rop],
+        (evidence,),
+        emitted,
+        "2099/2",
+        "Amendment",
+        None,
+        None,
+        pathologies,
+    )
+    assert emitted == []
+    assert [item.detail["reason_code"] for item in pathologies] == [
+        "landed_recovery_rule_not_projectable"
+    ]
+
+    recovery_rop, recovery_evidence = _landed_section_insert_fixture(
+        "12 b",
+        op_id="recovered-section-12b",
+    )
+    assert recovery_evidence.write_receipt is not None
+    assert recovery_evidence.write_audit is not None
+    recovery_rule = RecoveryKind.SECTION_INSERT_SAME_LABEL_REPLACE.value
+    recovery_evidence = dc_replace(
+        recovery_evidence,
+        write_receipt=dc_replace(
+            recovery_evidence.write_receipt,
+            recovery_rule_ids=(recovery_rule,),
+            divergence_kind=DivergenceKind.EXPLAINED_BY_RULE,
+        ),
+        write_audit=dc_replace(
+            recovery_evidence.write_audit,
+            matched_rule_ids=(recovery_rule,),
+            audit_status="qualified",
+        ),
+    )
+    recovery_path = (("section", "12 b"),)
+    event = MigrationEvent(
+        event_id="hostile-recovery-event",
+        kind="move",
+        from_address=LegalAddress(path=recovery_path),
+        to_address=LegalAddress(path=(("section", "99"),)),
+    )
+    event_rows: list[LegalOperation] = []
+    event_pathologies: list[SourcePathology] = []
+    recovery_after_node = recovery_evidence.path_states[0].after_node
+    assert recovery_after_node is not None
+    emit_apply_group_snapshot_if_allowed(
+        ApplyGroupSnapshotRequest(
+            state=ReplayState(ir=_body(recovery_after_node)),
+            group=ApplyGroupState(
+                prev_group_key=recovery_rop.resolved_group_key_view,
+                group_rops=[recovery_rop],
+                group_path_hint=recovery_path,
+                member_evidence=[
+                    dc_replace(
+                        recovery_evidence,
+                        migration_events=(event,),
+                    )
+                ],
+            ),
+            amendment_id="2099/2",
+            source_title="Recovery with hostile event",
+            amendment_issue_date=None,
+            amendment_effective_date=None,
+            migration_ledger=None,
+        ),
+        ApplyGroupSnapshotSinks(
+            lo_ops_out=event_rows,
+            source_pathologies_out=event_pathologies,
+        ),
+    )
+    assert event_rows == []
+    assert [
+        item.detail["reason_code"] for item in event_pathologies
+    ] == ["landed_recovery_unowned_migration_events"]
+
+    forged_action = dc_replace(
+        evidence,
+        write_receipt=dc_replace(receipt, action="repeal"),
+    )
+    forged_rows: list[LegalOperation] = []
+    forged_pathologies = []
+    assert emit_landed_recovery_timeline_ops(
+        [rop],
+        (forged_action,),
+        forged_rows,
+        "2099/2",
+        "Amendment",
+        None,
+        None,
+        forged_pathologies,
+    )
+    assert forged_rows == []
+    assert forged_pathologies[0].detail["reason_code"] == (
+        "landed_recovery_receipt_action_mismatch"
+    )
+
+    contradictory = dc_replace(
+        evidence,
+        write_receipt=dc_replace(
+            receipt,
+            divergence_kind=DivergenceKind.EXACT_MATCH,
+        ),
+    )
+    contradictory_pathologies: list[SourcePathology] = []
+    assert emit_landed_recovery_timeline_ops(
+        [rop],
+        (contradictory,),
+        [],
+        "2099/2",
+        "Amendment",
+        None,
+        None,
+        contradictory_pathologies,
+    )
+    assert [p.detail["reason_code"] for p in contradictory_pathologies] == [
+        "landed_recovery_landed_write_divergence_carrier_inconsistent"
+    ]
+
+    unnamed = dc_replace(
+        evidence,
+        write_receipt=dc_replace(receipt, recovery_rule_ids=()),
+    )
+    assert not emit_landed_recovery_timeline_ops(
+        [rop],
+        (unnamed,),
+        [],
+        "2099/2",
+        "Amendment",
+        None,
+        None,
+        [],
+    )
+
+
+def test_landed_recovery_export_preserves_exact_repeal_action() -> None:
+    target = (("chapter", "3"), ("section", "27a"))
+    before = _section("27a", _subsection("1", _content("old text")))
+    source = OperationSource(
+        statute_id="2005/937",
+        effective="2006-01-01",
+        raw_text="kumotaan 27 a §",
+    )
+    op = AmendmentOp(
+        op_id="vts-repeal-27a",
+        op_type=OpType.REPEAL,
+        target_unit_kind="section",
+        target_section="27a",
+        source_statute="2005/937",
+    )
+    op.lo = LegalOperation(
+        op_id=op.op_id,
+        sequence=0,
+        action=StructuralAction.REPEAL,
+        target=LegalAddress(path=(("section", "27a"),)),
+        source=source,
+        parse_witness=ParseWitness(rule_id="fi.test.vts_repeal"),
+        witness_rule_id="fi.test.vts_repeal",
+    )
+    rop = ResolvedOp.from_amendment_op(
+        op,
+        muutos_ir=None,
+        cross_ir=None,
+        target_unit_kind="section",
+        target_norm="27a",
+        target_chapter=None,
+        target_address=LegalAddress(path=(("section", "27a"),)),
+        op_source=source,
+    )
+    rule = SectionPathResolutionReason.LIVE_UNIQUE_GLOBAL_FALLBACK.value
+    receipt = WriteReceipt(
+        op_id=op.op_id,
+        helper="test_landed_recovery_repeal",
+        action="repeal",
+        bound_target_path=target,
+        landed_primary_path=target,
+        consumed_paths=(target,),
+        recovery_rule_ids=(rule,),
+        pre_hashes={
+            receipt_address_string(target): structural_subtree_hash(before)
+        },
+        post_hashes={receipt_address_string(target): ""},
+        divergence_kind=DivergenceKind.EXACT_MATCH,
+    )
+    audit = ObservedWriteAudit(
+        op_id=op.op_id,
+        observed_changed_paths=(target,),
+        receipt_declared_paths=(target,),
+        undeclared_paths=(),
+        unobserved_declared_paths=(),
+        audit_status="clean",
+    )
+    evidence = AppliedGroupMemberEvidence(
+        rop=rop,
+        disposition="APPLIED",
+        boundary_account=_CLEAR_BOUNDARY,
+        write_receipt=receipt,
+        write_audit=audit,
+        path_states=(AppliedPathState(target, before, None),),
+    )
+    emitted: list[LegalOperation] = []
+
+    assert emit_landed_recovery_timeline_ops(
+        [rop],
+        (evidence,),
+        emitted,
+        "2005/937",
+        "Amendment",
+        None,
+        dt.date(2006, 1, 1),
+        [],
+    ) == frozenset({op.op_id})
+    assert len(emitted) == 1
+    assert emitted[0].action is StructuralAction.REPEAL
+    assert emitted[0].target.path == target
+    assert emitted[0].payload is None
+    assert emitted[0].witness_rule_id == rule
+
+    invalid_evidence = dc_replace(
+        evidence,
+        path_states=(AppliedPathState(target, before, before),),
+    )
+    invalid_rows: list[LegalOperation] = []
+    pathologies = []
+    assert emit_landed_recovery_timeline_ops(
+        [rop],
+        (invalid_evidence,),
+        invalid_rows,
+        "2005/937",
+        "Amendment",
+        None,
+        dt.date(2006, 1, 1),
+        pathologies,
+    )
+    assert invalid_rows == []
+    assert pathologies[0].detail["reason_code"] == (
+        "landed_recovery_landed_write_post_hash_mismatch"
+    )
+
+
+def _renumber_fixture(
+    source_path: tuple[tuple[str, str], ...],
+    destination_path: tuple[tuple[str, str], ...],
+) -> ResolvedOp:
+    source = OperationSource(
+        statute_id="2099/3",
+        effective="2099-03-01",
+        raw_text="5 momentti siirtyy 6 momentiksi",
+    )
+    op = AmendmentOp(
+        op_id="renumber-5-to-6",
+        op_type=OpType.RENUMBER,
+        target_unit_kind="section",
+        target_section="11",
+        target_paragraph=5,
+        source_statute="2099/3",
+    )
+    op.lo = LegalOperation(
+        op_id=op.op_id,
+        sequence=0,
+        action=StructuralAction.RENUMBER,
+        target=LegalAddress(path=source_path),
+        destination=LegalAddress(path=destination_path),
+        source=source,
+        parse_witness=ParseWitness(rule_id="fi.test.renumber"),
+        witness_rule_id="fi.test.renumber",
+    )
+    return ResolvedOp.from_amendment_op(
+        op,
+        muutos_ir=None,
+        cross_ir=None,
+        target_unit_kind="section",
+        target_norm="11",
+        target_chapter="15",
+        target_address=LegalAddress(path=source_path),
+        destination_address=LegalAddress(path=destination_path),
+        op_source=source,
+    )
+
+
+def _clean_renumber_write_evidence(
+    rop: ResolvedOp,
+    event: MigrationEvent,
+    *,
+    apply_sequence: int = 7,
+) -> AppliedGroupMemberEvidence:
+    source_path = tuple(event.from_address.path)
+    destination_path = tuple(event.to_address.path)
+    source_node = _subsection(
+        source_path[-1][1],
+        _content("migrated value"),
+    )
+    destination_node = _subsection(
+        destination_path[-1][1],
+        _content("migrated value"),
+    )
+    rule_id = "fi.test.exact_renumber"
+    receipt = WriteReceipt(
+        op_id=rop.op_id or "",
+        helper="test_exact_renumber",
+        action="renumber",
+        bound_target_path=source_path,
+        landed_primary_path=destination_path,
+        renumbered_paths=((source_path, destination_path),),
+        migration_rule_ids=(rule_id,),
+        pre_hashes={
+            receipt_address_string(source_path):
+                structural_subtree_hash(source_node),
+            receipt_address_string(destination_path):
+                structural_subtree_hash(None),
+        },
+        post_hashes={
+            receipt_address_string(source_path):
+                structural_subtree_hash(None),
+            receipt_address_string(destination_path):
+                structural_subtree_hash(destination_node),
+        },
+        divergence_kind=DivergenceKind.EXPLAINED_BY_RULE,
+    )
+    audit = ObservedWriteAudit(
+        op_id=receipt.op_id,
+        observed_changed_paths=(source_path, destination_path),
+        receipt_declared_paths=(source_path, destination_path),
+        undeclared_paths=(),
+        unobserved_declared_paths=(),
+        matched_rule_ids=(rule_id,),
+        audit_status="qualified",
+    )
+    return AppliedGroupMemberEvidence(
+        rop=rop,
+        disposition="APPLIED",
+        boundary_account=_CLEAR_BOUNDARY,
+        write_receipt=receipt,
+        write_audit=audit,
+        path_states=(
+            AppliedPathState(source_path, source_node, None),
+            AppliedPathState(
+                destination_path,
+                None,
+                destination_node,
+            ),
+        ),
+        migration_events=(event,),
+        apply_sequence=apply_sequence,
+    )
+
+
+def test_landed_migration_export_requires_one_exact_typed_event() -> None:
+    source_path = (
+        ("part", "4"),
+        ("chapter", "15"),
+        ("section", "11"),
+        ("subsection", "5"),
+    )
+    destination_path = (*source_path[:-1], ("subsection", "6"))
+    rop = _renumber_fixture(source_path, destination_path)
+    assert rop.op.lo is not None
+    ledger = MigrationLedger()
+    event = ledger.record_renumber(
+        LegalAddress(path=source_path),
+        LegalAddress(path=destination_path),
+        effective="2099-03-01",
+        source_statute="2099/3",
+    )
+    apply_evidence = (_clean_renumber_write_evidence(rop, event),)
+    emitted = [
+        LegalOperation(
+            op_id="existing",
+            sequence=100,
+            action=StructuralAction.REPLACE,
+            target=LegalAddress(path=(("section", "1"),)),
+        )
+    ]
+    pathologies = []
+
+    assert emit_landed_migration_timeline_ops(
+        [rop],
+        apply_evidence,
+        emitted,
+        "2099/3",
+        "Amendment",
+        None,
+        None,
+        path_hint=source_path[:-1],
+        migration_ledger=ledger,
+        source_pathologies_out=pathologies,
+    ) == frozenset({"renumber-5-to-6"})
+    assert emitted[-1].sequence == 7
+    assert emitted[-1].target.path == source_path
+    assert emitted[-1].destination == LegalAddress(path=destination_path)
+    assert emitted[-1].execution_authorization is None
+    assert pathologies == []
+
+    forged_path = (("section", "999"),)
+    landed_receipt = apply_evidence[0].write_receipt
+    assert landed_receipt is not None
+    forged_receipt = dc_replace(
+        landed_receipt,
+        op_id="forged-other-op",
+        action="replace",
+        bound_target_path=forged_path,
+        landed_primary_path=forged_path,
+        renumbered_paths=(),
+        migration_rule_ids=(),
+        replaced_paths=(forged_path,),
+        pre_hashes={
+            receipt_address_string(forged_path):
+                structural_subtree_hash(_section("999"))
+        },
+        post_hashes={
+            receipt_address_string(forged_path):
+                structural_subtree_hash(_section("999"))
+        },
+        divergence_kind=DivergenceKind.EXACT_MATCH,
+    )
+    forged_audit = ObservedWriteAudit(
+        op_id="forged-other-op",
+        observed_changed_paths=(forged_path,),
+        receipt_declared_paths=(forged_path,),
+        undeclared_paths=(),
+        unobserved_declared_paths=(),
+        audit_status="clean",
+    )
+    forged_rows: list[LegalOperation] = []
+    forged_pathologies: list[SourcePathology] = []
+    emit_landed_migration_timeline_ops(
+        [rop],
+        (
+            dc_replace(
+                apply_evidence[0],
+                write_receipt=forged_receipt,
+                write_audit=forged_audit,
+                path_states=(
+                    AppliedPathState(
+                        forged_path,
+                        _section("999"),
+                        _section("999"),
+                    ),
+                ),
+            ),
+        ),
+        forged_rows,
+        "2099/3",
+        "Amendment",
+        None,
+        None,
+        path_hint=source_path[:-1],
+        migration_ledger=ledger,
+        source_pathologies_out=forged_pathologies,
+    )
+    assert forged_rows == []
+    assert [item.detail["reason_code"] for item in forged_pathologies] == [
+        "landed_migration_write_identity_mismatch"
+    ]
+
+    event_only_rows: list[LegalOperation] = []
+    event_only_pathologies: list[SourcePathology] = []
+    emit_landed_migration_timeline_ops(
+        [rop],
+        (
+            dc_replace(
+                apply_evidence[0],
+                write_receipt=None,
+                write_audit=None,
+                path_states=(),
+                exact_target_state=None,
+            ),
+        ),
+        event_only_rows,
+        "2099/3",
+        "Amendment",
+        None,
+        None,
+        path_hint=source_path[:-1],
+        migration_ledger=ledger,
+        source_pathologies_out=event_only_pathologies,
+    )
+    assert event_only_rows == []
+    assert [
+        item.detail["reason_code"]
+        for item in event_only_pathologies
+    ] == ["landed_migration_write_proof_missing"]
+
+    for hostile_evidence, expected_reason in (
+        (
+            dc_replace(
+                apply_evidence[0],
+                write_receipt=forged_receipt,
+                write_audit=forged_audit,
+                path_states=(
+                    AppliedPathState(
+                        forged_path,
+                        _section("999"),
+                        _section("999"),
+                    ),
+                ),
+            ),
+            "landed_migration_write_identity_mismatch",
+        ),
+        (
+            dc_replace(
+                apply_evidence[0],
+                write_receipt=None,
+                write_audit=None,
+                path_states=(),
+                exact_target_state=None,
+            ),
+            "landed_migration_write_proof_missing",
+        ),
+    ):
+        group = ApplyGroupState(
+            prev_group_key=rop.resolved_group_key_view,
+            group_rops=[rop],
+            group_path_hint=source_path[:-1],
+            member_evidence=[hostile_evidence],
+        )
+        assert classify_timeline_export_plan(
+            group.group_rops,
+            target_unit_kind=rop.resolved_group_key_view.unit_kind,
+        ).mode is TimelineExportMode.RECEIPT_DIRECTED_OPS
+        production_rows: list[LegalOperation] = []
+        production_pathologies: list[SourcePathology] = []
+        emit_apply_group_snapshot_if_allowed(
+            ApplyGroupSnapshotRequest(
+                state=ReplayState(ir=_body()),
+                group=group,
+                amendment_id="2099/3",
+                source_title="Amendment",
+                amendment_issue_date=None,
+                amendment_effective_date=None,
+                migration_ledger=ledger,
+            ),
+            ApplyGroupSnapshotSinks(
+                lo_ops_out=production_rows,
+                source_pathologies_out=production_pathologies,
+            ),
+        )
+        assert production_rows == []
+        assert expected_reason in {
+            str(pathology.detail["reason_code"])
+            for pathology in production_pathologies
+        }
+
+    hostile_template = dc_replace(
+        rop.op.lo,
+        move_destination=LegalAddress(path=(("section", "decoy"),)),
+    )
+    hostile_rop = dc_replace(
+        rop,
+        op=dc_replace(rop.op, lo=hostile_template),
+    )
+    hostile_rows: list[LegalOperation] = []
+    hostile_pathologies: list[SourcePathology] = []
+    emit_landed_migration_timeline_ops(
+        [hostile_rop],
+        (
+            dc_replace(
+                apply_evidence[0],
+                rop=hostile_rop,
+            ),
+        ),
+        hostile_rows,
+        "2099/3",
+        "Amendment",
+        None,
+        None,
+        path_hint=source_path[:-1],
+        migration_ledger=ledger,
+        source_pathologies_out=hostile_pathologies,
+    )
+    assert hostile_rows == []
+    assert [item.detail["reason_code"] for item in hostile_pathologies] == [
+        "landed_migration_canonical_operation_unowned_semantic_rider"
+    ]
+
+    missing_rows: list[LegalOperation] = []
+    missing_pathologies = []
+    assert emit_landed_migration_timeline_ops(
+        [rop],
+        (dc_replace(apply_evidence[0], migration_events=()),),
+        missing_rows,
+        "2099/3",
+        "Amendment",
+        None,
+        None,
+        path_hint=source_path[:-1],
+        migration_ledger=MigrationLedger(),
+        source_pathologies_out=missing_pathologies,
+    )
+    assert missing_rows == []
+    assert missing_pathologies[0].detail["reason_code"] == (
+        "landed_migration_event_slice_not_single"
+    )
+
+    extra_event = ledger.record_renumber(
+        LegalAddress(path=(("section", "99"),)),
+        LegalAddress(path=(("section", "100"),)),
+        effective="2099-03-01",
+        source_statute="2099/3",
+    )
+    extra_rows: list[LegalOperation] = []
+    extra_pathologies: list[SourcePathology] = []
+    emit_landed_migration_timeline_ops(
+        [rop],
+        (
+            dc_replace(
+                apply_evidence[0],
+                migration_events=(event, extra_event),
+            ),
+        ),
+        extra_rows,
+        "2099/3",
+        "Amendment",
+        None,
+        None,
+        path_hint=source_path[:-1],
+        migration_ledger=ledger,
+        source_pathologies_out=extra_pathologies,
+    )
+    assert extra_rows == []
+    assert [item.detail["reason_code"] for item in extra_pathologies] == [
+        "landed_migration_event_slice_not_single"
+    ]
+
+    violation_rows: list[LegalOperation] = []
+    violation_pathologies: list[SourcePathology] = []
+    emit_landed_migration_timeline_ops(
+        [rop],
+        (
+            dc_replace(
+                apply_evidence[0],
+                boundary_account=_VIOLATION_BOUNDARY,
+            ),
+        ),
+        violation_rows,
+        "2099/3",
+        "Amendment",
+        None,
+        None,
+        path_hint=source_path[:-1],
+        migration_ledger=ledger,
+        source_pathologies_out=violation_pathologies,
+    )
+    assert violation_rows == []
+    assert [item.detail["reason_code"] for item in violation_pathologies] == [
+        "landed_migration_landed_mutation_boundary_violation"
+    ]
+
+    wrong_effective_ledger = MigrationLedger()
+    wrong_effective_event = wrong_effective_ledger.record_renumber(
+        LegalAddress(path=source_path),
+        LegalAddress(path=destination_path),
+        effective="2099-03-02",
+        source_statute="2099/3",
+    )
+    wrong_effective_rows: list[LegalOperation] = []
+    wrong_effective_pathologies: list[SourcePathology] = []
+    emit_landed_migration_timeline_ops(
+        [rop],
+        (
+            dc_replace(
+                apply_evidence[0],
+                migration_events=(wrong_effective_event,),
+            ),
+        ),
+        wrong_effective_rows,
+        "2099/3",
+        "Amendment",
+        None,
+        None,
+        path_hint=source_path[:-1],
+        migration_ledger=wrong_effective_ledger,
+        source_pathologies_out=wrong_effective_pathologies,
+    )
+    assert wrong_effective_rows == []
+    assert [
+        row.detail["reason_code"] for row in wrong_effective_pathologies
+    ] == ["landed_migration_event_missing"]
+
+    resolved_source = rop.resolved_op_source
+    assert resolved_source is not None
+    blank_source = dc_replace(resolved_source, effective="")
+    assert rop.op.lo is not None
+    blank_template = dc_replace(rop.op.lo, source=blank_source)
+    blank_rop = dc_replace(
+        rop,
+        op=dc_replace(rop.op, lo=blank_template),
+        _op_source_override=blank_source,
+    )
+    blank_rows: list[LegalOperation] = []
+    blank_pathologies: list[SourcePathology] = []
+    emit_landed_migration_timeline_ops(
+        [blank_rop],
+        (dc_replace(apply_evidence[0], rop=blank_rop),),
+        blank_rows,
+        "2099/3",
+        "Amendment",
+        None,
+        None,
+        path_hint=source_path[:-1],
+        migration_ledger=ledger,
+        source_pathologies_out=blank_pathologies,
+    )
+    assert blank_rows == []
+    assert [
+        row.detail["reason_code"] for row in blank_pathologies
+    ] == ["landed_migration_event_missing"]
+
+    failed_rows: list[LegalOperation] = []
+    failed_pathologies: list[SourcePathology] = []
+    emit_landed_migration_timeline_ops(
+        [rop],
+        (
+            dc_replace(
+                apply_evidence[0],
+                disposition="APPLY_FAILED",
+                boundary_account=_CLEAR_BOUNDARY,
+            ),
+        ),
+        failed_rows,
+        "2099/3",
+        "Amendment",
+        None,
+        None,
+        path_hint=source_path[:-1],
+        migration_ledger=ledger,
+        source_pathologies_out=failed_pathologies,
+    )
+    assert failed_rows == []
+    assert [
+        row.detail["reason_code"] for row in failed_pathologies
+    ] == ["landed_migration_apply_not_applied"]
+
+    wrong_destination_ledger = MigrationLedger()
+    wrong_event = wrong_destination_ledger.record_renumber(
+        LegalAddress(path=source_path),
+        LegalAddress(
+            path=(*source_path[:-1], ("subsection", "7"))
+        ),
+        effective="2099-03-01",
+        source_statute="2099/3",
+    )
+    wrong_rows: list[LegalOperation] = []
+    wrong_pathologies: list[SourcePathology] = []
+    emit_landed_migration_timeline_ops(
+        [rop],
+        (
+            dc_replace(
+                apply_evidence[0],
+                migration_events=(wrong_event,),
+            ),
+        ),
+        wrong_rows,
+        "2099/3",
+        "Amendment",
+        None,
+        None,
+        path_hint=source_path[:-1],
+        migration_ledger=wrong_destination_ledger,
+        source_pathologies_out=wrong_pathologies,
+    )
+    assert wrong_rows == []
+    assert [
+        row.detail["reason_code"] for row in wrong_pathologies
+    ] == ["landed_migration_destination_mismatch"]
+
+
+def test_migration_global_preseed_cannot_substitute_for_per_op_event() -> None:
+    source_path = (("section", "11"), ("subsection", "5"))
+    destination_path = (("section", "11"), ("subsection", "6"))
+    rop = _renumber_fixture(source_path, destination_path)
+    ledger = MigrationLedger()
+    ledger.record_renumber(
+        LegalAddress(path=source_path),
+        LegalAddress(path=destination_path),
+        effective="2099-03-01",
+        source_statute="2099/3",
+    )
+    evidence = AppliedGroupMemberEvidence(
+        rop=rop,
+        disposition="APPLIED",
+        boundary_account=_CLEAR_BOUNDARY,
+        write_receipt=None,
+        write_audit=None,
+        migration_events=(),
+        apply_sequence=1,
+    )
+    rows: list[LegalOperation] = []
+    pathologies: list[SourcePathology] = []
+
+    emit_apply_group_snapshot_if_allowed(
+        ApplyGroupSnapshotRequest(
+            state=ReplayState(ir=_body()),
+            group=ApplyGroupState(
+                prev_group_key=rop.resolved_group_key_view,
+                group_rops=[rop],
+                group_path_hint=(("section", "11"),),
+                member_evidence=[evidence],
+            ),
+            amendment_id="2099/3",
+            source_title="Renumber",
+            amendment_issue_date=None,
+            amendment_effective_date=dt.date(2099, 3, 1),
+            migration_ledger=ledger,
+        ),
+        ApplyGroupSnapshotSinks(
+            lo_ops_out=rows,
+            source_pathologies_out=pathologies,
+        ),
+    )
+
+    assert rows == []
+    assert [item.detail["reason_code"] for item in pathologies] == [
+        "landed_migration_event_slice_not_single"
+    ]
+
+
+def test_migration_destination_identity_pathology_preserves_full_address() -> None:
+    source_path = (("section", "11"), ("subsection", "5"))
+    destination_path = (("section", "11"), ("subsection", "6"))
+    rop = _renumber_fixture(source_path, destination_path)
+    hostile_destination = LegalAddress(
+        path=destination_path,
+        special=FacetKind.HEADING,
+        ordinals=((1, 2),),
+        root="supplements",
+    )
+    hostile_rop = dc_replace(
+        rop,
+        _destination_address_override=hostile_destination,
+    )
+    evidence = AppliedGroupMemberEvidence(
+        rop=hostile_rop,
+        disposition="APPLIED",
+        boundary_account=_CLEAR_BOUNDARY,
+        write_receipt=None,
+        write_audit=None,
+    )
+    rows: list[LegalOperation] = []
+    pathologies: list[SourcePathology] = []
+
+    emit_apply_group_snapshot_if_allowed(
+        ApplyGroupSnapshotRequest(
+            state=ReplayState(ir=_body()),
+            group=ApplyGroupState(
+                prev_group_key=hostile_rop.resolved_group_key_view,
+                group_rops=[hostile_rop],
+                group_path_hint=(("section", "11"),),
+                member_evidence=[evidence],
+            ),
+            amendment_id="2099/3",
+            source_title="Renumber",
+            amendment_issue_date=None,
+            amendment_effective_date=dt.date(2099, 3, 1),
+            migration_ledger=MigrationLedger(),
+        ),
+        ApplyGroupSnapshotSinks(
+            lo_ops_out=rows,
+            source_pathologies_out=pathologies,
+        ),
+    )
+
+    assert rows == []
+    assert [item.detail["reason_code"] for item in pathologies] == [
+        "timeline_export_address_identity_unsupported"
+    ]
+    detail = pathologies[0].detail["destination_address"]
+    assert detail is not None
+    assert detail["path"] == destination_path
+    assert detail["special"] == FacetKind.HEADING.value
+    assert detail["ordinals"] == ((1, 2),)
+    assert detail["root"] == "supplements"
+
+
+def test_mixed_recovery_lane_totalizes_missing_peer() -> None:
+    recovered_rop, recovered = _landed_section_insert_fixture(
+        "12",
+        op_id="recovered",
+    )
+    missing_rop, _ = _landed_section_insert_fixture("12", op_id="missing")
+    assert recovered.write_receipt is not None
+    recovered = dc_replace(
+        recovered,
+        write_receipt=dc_replace(
+            recovered.write_receipt,
+            recovery_rule_ids=(RecoveryKind.SECTION_INSERT_SAME_LABEL_REPLACE.value,),
+        ),
+    )
+    live = recovered.path_states[0].after_node
+    assert live is not None
+    emitted: list[LegalOperation] = []
+    pathologies = []
+
+    emit_apply_group_snapshot_if_allowed(
+        ApplyGroupSnapshotRequest(
+            state=ReplayState(ir=_body(live)),
+            group=ApplyGroupState(
+                prev_group_key=recovered_rop.resolved_group_key_view,
+                group_rops=[recovered_rop, missing_rop],
+                group_path_hint=(("section", "12"),),
+                member_evidence=[recovered],
+            ),
+            amendment_id="2099/1",
+            source_title="Amendment",
+            amendment_issue_date=None,
+            amendment_effective_date=None,
+            migration_ledger=None,
+        ),
+        ApplyGroupSnapshotSinks(
+            lo_ops_out=emitted,
+            source_pathologies_out=pathologies,
+        ),
+    )
+
+    assert [op.op_id for op in emitted] == [
+        "landed_recovery_timeline_recovered"
+    ]
+    assert {
+        (item.detail["op_id"], item.detail["reason_code"])
+        for item in pathologies
+    } == {("missing", "timeline_export_member_unaccounted")}
+
+
+def test_apply_group_withholds_item_insert_suffix_without_typed_substep_precedence() -> None:
+    section_path = (("section", "6"),)
+    target = (
+        *section_path,
+        ("subsection", "1"),
+        ("paragraph", "2"),
+    )
+    resolved_target = (
+        *section_path,
+        ("subsection", "1"),
+        ("item", "2"),
+    )
+    destination = (
+        *section_path,
+        ("subsection", "1"),
+        ("paragraph", "3"),
+    )
+    first = _relabel_paragraph_ir(_item("1", "first"), "1")
+    old_second = _relabel_paragraph_ir(
+        _item("2", "old second"),
+        "2",
+    )
+    source_item = _relabel_paragraph_ir(
+        _item("2", "inserted second"),
+        "2",
+    )
+    inserted = source_item
+    moved = _relabel_paragraph_ir(old_second, "3")
+    before_section = _section(
+        "6",
+        _subsection("1", first, old_second),
+    )
+    after_section = _section(
+        "6",
+        _subsection("1", first, inserted, moved),
+    )
+    source_subsection = _subsection(
+        "1",
+        source_item,
+    )
+    source = OperationSource(
+        statute_id="2099/6",
+        effective="2099-06-01",
+        raw_text="lisätään 6 §:n 1 momenttiin uusi 2 kohta",
+    )
+    op = AmendmentOp(
+        op_id="insert-item-2-with-suffix",
+        op_type=OpType.INSERT,
+        target_unit_kind="section",
+        target_section="6",
+        target_paragraph=1,
+        target_item="2",
+        source_statute=source.statute_id,
+    )
+    source_authorization = ExecutionAuthorization(
+        executable=True,
+        effect_execution_authorization=True,
+        authorization_status="effect_execution_authorization",
+        authorization_rule_id="fi.test.item_insert_suffix.source",
+        owner_phase="canonical_op_compilation",
+        strict_disposition="record",
+        safe_default="execute_lowered_operations",
+    )
+    op.lo = LegalOperation(
+        op_id=op.op_id,
+        sequence=7,
+        action=StructuralAction.INSERT,
+        target=LegalAddress(path=resolved_target),
+        source=source,
+        parse_witness=ParseWitness(
+            rule_id="fi.test.item_insert_suffix"
+        ),
+        witness_rule_id="fi.test.item_insert_suffix",
+        execution_authorization=source_authorization,
+    )
+    slots = SubsectionSlotMap()
+    slots.assign(op, source_subsection)
+    rop = ResolvedOp.from_amendment_op(
+        op,
+        muutos_ir=_section("6", source_subsection),
+        cross_ir=None,
+        target_unit_kind="section",
+        target_norm="6",
+        target_chapter=None,
+        target_address=LegalAddress(path=resolved_target),
+        slot_assignment=SubsectionSlotAssignmentResult(
+            subsec_map=slots,
+            sparse_slot_bindings=(),
+            used_subs=(0,),
+            unassigned_payload_slots=(),
+        ),
+        op_source=source,
+    )
+    rule = RecoveryKind.ITEM_INSERT_SUFFIX_RENUMBER.value
+    receipt = WriteReceipt(
+        op_id=op.op_id,
+        helper="test_item_insert_suffix",
+        action="insert",
+        bound_target_path=target,
+        landed_primary_path=target,
+        created_paths=(target,),
+        renumbered_paths=((target, destination),),
+        recovery_rule_ids=(rule,),
+        migration_rule_ids=(rule,),
+        pre_hashes={
+            receipt_address_string(target):
+                structural_subtree_hash(old_second),
+            receipt_address_string(destination): "",
+        },
+        post_hashes={
+            receipt_address_string(target):
+                structural_subtree_hash(inserted),
+            receipt_address_string(destination):
+                structural_subtree_hash(moved),
+        },
+        divergence_kind=DivergenceKind.EXACT_MATCH,
+    )
+    audit = ObservedWriteAudit(
+        op_id=op.op_id,
+        observed_changed_paths=(target, destination),
+        receipt_declared_paths=(target, destination),
+        undeclared_paths=(),
+        unobserved_declared_paths=(),
+        matched_rule_ids=(rule,),
+        audit_status="qualified",
+    )
+    evidence = AppliedGroupMemberEvidence(
+        rop=rop,
+        disposition="APPLIED",
+        boundary_account=_CLEAR_BOUNDARY,
+        write_receipt=receipt,
+        write_audit=audit,
+        path_states=(
+            AppliedPathState(target, old_second, inserted),
+            AppliedPathState(destination, None, moved),
+        ),
+        exact_target_state=AppliedPathState(
+            target,
+            old_second,
+            inserted,
+        ),
+        apply_sequence=7,
+    )
+    emitted: list[LegalOperation] = []
+    pathologies: list[SourcePathology] = []
+
+    emit_apply_group_snapshot_if_allowed(
+        ApplyGroupSnapshotRequest(
+            state=ReplayState(ir=_body(after_section)),
+            group=ApplyGroupState(
+                prev_group_key=rop.resolved_group_key_view,
+                group_rops=[rop],
+                group_path_hint=section_path,
+                member_evidence=[evidence],
+            ),
+            amendment_id=source.statute_id,
+            source_title="Item suffix insertion",
+            amendment_issue_date=None,
+            amendment_effective_date=dt.date(2099, 6, 1),
+            migration_ledger=None,
+        ),
+        ApplyGroupSnapshotSinks(
+            lo_ops_out=emitted,
+            source_pathologies_out=pathologies,
+        ),
+    )
+
+    assert emitted == []
+    assert [item.detail["reason_code"] for item in pathologies] == [
+        "exact_composite_substep_precedence_unowned"
+    ]
+
+    # Producer evidence ordering must not accidentally manufacture composite
+    # replay precedence.  The same complete proof in reverse path-state order
+    # remains typed non-emission.
+    reordered_rows: list[LegalOperation] = []
+    reordered_pathologies: list[SourcePathology] = []
+    emit_apply_group_snapshot_if_allowed(
+        ApplyGroupSnapshotRequest(
+            state=ReplayState(ir=_body(after_section)),
+            group=ApplyGroupState(
+                prev_group_key=rop.resolved_group_key_view,
+                group_rops=[rop],
+                group_path_hint=section_path,
+                member_evidence=[
+                    dc_replace(evidence, path_states=tuple(reversed(evidence.path_states)))
+                ],
+            ),
+            amendment_id=source.statute_id,
+            source_title="Item suffix insertion",
+            amendment_issue_date=None,
+            amendment_effective_date=dt.date(2099, 6, 1),
+            migration_ledger=None,
+        ),
+        ApplyGroupSnapshotSinks(
+            lo_ops_out=reordered_rows,
+            source_pathologies_out=reordered_pathologies,
+        ),
+    )
+    assert reordered_rows == []
+    assert [item.detail["reason_code"] for item in reordered_pathologies] == [
+        "exact_composite_substep_precedence_unowned"
+    ]
+
+    forged_insert = _item("2", "forged inserted value")
+    target_key = receipt_address_string(target)
+    forged_receipt = dc_replace(
+        receipt,
+        post_hashes={
+            **dict(receipt.post_hashes),
+            target_key: structural_subtree_hash(forged_insert),
+        },
+    )
+    forged_target_state = AppliedPathState(
+        target,
+        old_second,
+        forged_insert,
+    )
+    forged_evidence = dc_replace(
+        evidence,
+        write_receipt=forged_receipt,
+        path_states=(
+            forged_target_state,
+            evidence.path_states[1],
+        ),
+        exact_target_state=forged_target_state,
+    )
+    forged_rows: list[LegalOperation] = []
+    forged_pathologies: list[SourcePathology] = []
+
+    emit_apply_group_snapshot_if_allowed(
+        ApplyGroupSnapshotRequest(
+            state=ReplayState(ir=_body(after_section)),
+            group=ApplyGroupState(
+                prev_group_key=rop.resolved_group_key_view,
+                group_rops=[rop],
+                group_path_hint=section_path,
+                member_evidence=[forged_evidence],
+            ),
+            amendment_id=source.statute_id,
+            source_title="Item suffix insertion",
+            amendment_issue_date=None,
+            amendment_effective_date=dt.date(2099, 6, 1),
+            migration_ledger=None,
+        ),
+        ApplyGroupSnapshotSinks(
+            lo_ops_out=forged_rows,
+            source_pathologies_out=forged_pathologies,
+        ),
+    )
+
+    assert forged_rows == []
+    assert [item.detail["reason_code"] for item in forged_pathologies] == [
+        "exact_composite_substep_precedence_unowned"
+    ]
+
+
+def test_apply_group_projects_numeric_replace_as_insert_without_mutating_intent() -> None:
+    section_path = (("section", "6"),)
+    target = (
+        *section_path,
+        ("subsection", "1"),
+        ("paragraph", "2"),
+    )
+    resolved_target = (
+        *section_path,
+        ("subsection", "1"),
+        ("item", "2"),
+    )
+    first = _relabel_paragraph_ir(_item("1", "first"), "1")
+    inserted = _relabel_paragraph_ir(
+        _item("2", "new second"),
+        "2",
+    )
+    before_section = _section("6", _subsection("1", first))
+    after_section = _section(
+        "6",
+        _subsection("1", first, inserted),
+    )
+    source_subsection = _subsection(
+        "1",
+        _item("2", "new second"),
+    )
+    source = OperationSource(
+        statute_id="2099/7",
+        effective="2099-07-01",
+        raw_text="muutetaan 6 §:n 1 momentin 2 kohta",
+    )
+    op = AmendmentOp(
+        op_id="replace-missing-item-2",
+        op_type=OpType.REPLACE,
+        target_unit_kind="section",
+        target_section="6",
+        target_paragraph=1,
+        target_item="2",
+        source_statute=source.statute_id,
+    )
+    op.lo = LegalOperation(
+        op_id=op.op_id,
+        sequence=5,
+        action=StructuralAction.REPLACE,
+        target=LegalAddress(path=resolved_target),
+        source=source,
+        parse_witness=ParseWitness(
+            rule_id="fi.test.numeric_replace_as_insert"
+        ),
+        witness_rule_id="fi.test.numeric_replace_as_insert",
+    )
+    slots = SubsectionSlotMap()
+    slots.assign(op, source_subsection)
+    rop = ResolvedOp.from_amendment_op(
+        op,
+        muutos_ir=_section("6", source_subsection),
+        cross_ir=None,
+        target_unit_kind="section",
+        target_norm="6",
+        target_chapter=None,
+        target_address=LegalAddress(path=resolved_target),
+        slot_assignment=SubsectionSlotAssignmentResult(
+            subsec_map=slots,
+            sparse_slot_bindings=(),
+            used_subs=(0,),
+            unassigned_payload_slots=(),
+        ),
+        op_source=source,
+    )
+    rule = RecoveryKind.NUMERIC_ITEM_REPLACE_AS_INSERT.value
+    receipt = WriteReceipt(
+        op_id=op.op_id,
+        helper="test_numeric_replace_as_insert",
+        action="replace",
+        bound_target_path=target,
+        landed_primary_path=target,
+        created_paths=(target,),
+        recovery_rule_ids=(rule,),
+        pre_hashes={receipt_address_string(target): ""},
+        post_hashes={
+            receipt_address_string(target):
+                structural_subtree_hash(inserted)
+        },
+        divergence_kind=DivergenceKind.EXACT_MATCH,
+    )
+    audit = ObservedWriteAudit(
+        op_id=op.op_id,
+        observed_changed_paths=(target,),
+        receipt_declared_paths=(target,),
+        undeclared_paths=(),
+        unobserved_declared_paths=(),
+        matched_rule_ids=(rule,),
+        audit_status="qualified",
+    )
+    evidence = AppliedGroupMemberEvidence(
+        rop=rop,
+        disposition="APPLIED",
+        boundary_account=_CLEAR_BOUNDARY,
+        write_receipt=receipt,
+        write_audit=audit,
+        path_states=(AppliedPathState(target, None, inserted),),
+        exact_target_state=AppliedPathState(
+            target,
+            None,
+            inserted,
+        ),
+        apply_sequence=5,
+    )
+
+    def _emit(
+        member: AppliedGroupMemberEvidence,
+    ) -> tuple[list[LegalOperation], list[SourcePathology]]:
+        emitted: list[LegalOperation] = []
+        pathologies: list[SourcePathology] = []
+        emit_apply_group_snapshot_if_allowed(
+            ApplyGroupSnapshotRequest(
+                state=ReplayState(ir=_body(after_section)),
+                group=ApplyGroupState(
+                    prev_group_key=rop.resolved_group_key_view,
+                    group_rops=[rop],
+                    group_path_hint=section_path,
+                    member_evidence=[member],
+                ),
+                amendment_id=source.statute_id,
+                source_title="Numeric replace-as-insert",
+                amendment_issue_date=None,
+                amendment_effective_date=dt.date(2099, 7, 1),
+                migration_ledger=None,
+            ),
+            ApplyGroupSnapshotSinks(
+                lo_ops_out=emitted,
+                source_pathologies_out=pathologies,
+            ),
+        )
+        return emitted, pathologies
+
+    emitted, pathologies = _emit(evidence)
+
+    assert len(emitted) == 1
+    assert rop.resolved_action_type == "REPLACE"
+    assert receipt.action == "replace"
+    assert emitted[0].action is StructuralAction.INSERT
+    assert emitted[0].target.path == target
+    assert emitted[0].payload == inserted
+    assert emitted[0].witness_rule_id == rule
+    assert emitted[0].execution_authorization is None
+    assert pathologies == []
+
+    blocked, blocked_pathologies = _emit(
+        dc_replace(
+            evidence,
+            path_states=(
+                AppliedPathState(target, _item("2", "occupied"), inserted),
+            ),
+            exact_target_state=AppliedPathState(
+                target,
+                _item("2", "occupied"),
+                inserted,
+            ),
+        )
+    )
+    assert blocked == []
+    assert [
+        pathology.detail["reason_code"]
+        for pathology in blocked_pathologies
+    ] == ["exact_landed_write_pre_hash_mismatch"]
+
+
+def test_real_numeric_replace_as_insert_witnesses_are_fully_exported() -> None:
+    operations: list[LegalOperation] = []
+    pathologies: list[SourcePathology] = []
+
+    pinned_replay(
+        "2010/1207",
+        mode="legal_pit",
+        stop_before="2018/404",
+        quiet=True,
+        lo_ops_out=operations,
+        source_pathologies_out=pathologies,
+    )
+
+    rule = RecoveryKind.NUMERIC_ITEM_REPLACE_AS_INSERT.value
+    recovered = [
+        operation
+        for operation in operations
+        if operation.witness_rule_id == rule
+    ]
+    assert [
+        (
+            operation.source.statute_id if operation.source else "",
+            operation.action,
+            operation.target.path[-1],
+        )
+        for operation in recovered
+    ] == [
+        (
+            "2015/485",
+            StructuralAction.INSERT,
+            ("paragraph", "15"),
+        ),
+        (
+            "2016/1413",
+            StructuralAction.INSERT,
+            ("paragraph", "19"),
+        ),
+    ]
+    assert all(
+        operation.execution_authorization is None
+        for operation in recovered
+    )
+    assert not any(
+        pathology.code == "FI_TIMELINE_EXPORT_AUTHORITY_UNRESOLVED"
+        and pathology.source_statute == "2016/1413"
+        and pathology.detail.get("op_id") == "op_0"
+        for pathology in pathologies
+    )
+
+
+def test_real_1990_811_primary_repeals_export_without_raw_recovery() -> None:
+    operations: list[LegalOperation] = []
+    pathologies: list[SourcePathology] = []
+
+    pinned_replay(
+        "1978/38",
+        mode="legal_pit",
+        stop_before="1994/16",
+        quiet=True,
+        lo_ops_out=operations,
+        source_pathologies_out=pathologies,
+    )
+
+    amendment_rows = [
+        operation
+        for operation in operations
+        if operation.source is not None
+        and operation.source.statute_id == "1990/811"
+    ]
+    assert not any(
+        row.op_id.startswith("pure_repeal_")
+        for row in amendment_rows
+    )
+    assert not any(
+        row.action is StructuralAction.INSERT
+        and row.target.path == (("chapter", "8"),)
+        for row in amendment_rows
+    )
+    exact_repeal_targets = {
+        (("chapter", "2"), ("section", "11")),
+        (("chapter", "6"), ("section", "11")),
+        (("chapter", "7"), ("section", "25")),
+    }
+    exact_repeals = [
+        row
+        for row in amendment_rows
+        if row.target.path in exact_repeal_targets
+    ]
+    assert {row.target.path for row in exact_repeals} == (
+        exact_repeal_targets
+    )
+    assert all(
+        row.action is StructuralAction.REPEAL
+        and row.payload is None
+        and row.parse_witness is not None
+        and row.source is not None
+        and not row.source.expires
+        for row in exact_repeals
+    )
+    unresolved_primary_ids = {
+        pathology.detail.get("op_id")
+        for pathology in pathologies
+        if pathology.code == "FI_TIMELINE_EXPORT_AUTHORITY_UNRESOLVED"
+        and pathology.source_statute == "1990/811"
+    }
+    assert {"op_1", "op_2", "op_3"}.isdisjoint(
+        unresolved_primary_ids
+    )
+    assert any(
+        pathology.code == "FI_TIMELINE_EXPORT_AUTHORITY_UNRESOLVED"
+        and pathology.source_statute == "1990/811"
+        and pathology.detail.get("op_id") == "op_4"
+        and pathology.detail.get("reason_code")
+        == "landed_exact_payload_not_canonical_source"
+        for pathology in pathologies
+    )
+
+
+def test_real_2021_1242_bootstrap_emits_exact_chapter_12_section_1() -> None:
+    operations: list[LegalOperation] = []
+    pathologies: list[SourcePathology] = []
+
+    pinned_replay(
+        "1978/38",
+        mode="legal_pit",
+        quiet=True,
+        lo_ops_out=operations,
+        source_pathologies_out=pathologies,
+    )
+
+    rows = [
+        operation
+        for operation in operations
+        if operation.source is not None
+        and operation.source.statute_id == "2021/1242"
+        and operation.target.path
+        == (("chapter", "12"), ("section", "1"))
+    ]
+    assert len(rows) == 1
+    assert rows[0].action is StructuralAction.INSERT
+    assert rows[0].payload is not None
+    assert rows[0].payload.kind is IRNodeKind.SECTION
+    assert rows[0].payload.label == "1"
+    assert rows[0].execution_authorization is None
+    assert not any(
+        pathology.code == "FI_TIMELINE_EXPORT_AUTHORITY_UNRESOLVED"
+        and pathology.source_statute == "2021/1242"
+        and pathology.detail.get("op_id") == "op_25"
+        for pathology in pathologies
+    )
+
+
+def test_amendment_wide_duplicate_id_withholds_every_group() -> None:
+    first_rop, first_evidence = _landed_section_insert_fixture(
+        "31",
+        op_id="duplicate-across-groups",
+    )
+    second_rop, second_evidence = _landed_section_insert_fixture(
+        "32",
+        op_id="duplicate-across-groups",
+    )
+    account = AmendmentOpIdPopulationAccount.from_resolved(
+        [first_rop, second_rop]
+    )
+    assert not account.valid
+    rows: list[LegalOperation] = []
+    pathologies: list[SourcePathology] = []
+
+    for rop, evidence in (
+        (first_rop, first_evidence),
+        (second_rop, second_evidence),
+    ):
+        after_node = evidence.path_states[0].after_node
+        target_address = rop.resolved_target_address
+        assert after_node is not None
+        assert target_address is not None
+        emit_apply_group_snapshot_if_allowed(
+            ApplyGroupSnapshotRequest(
+                state=ReplayState(ir=_body(after_node)),
+                group=ApplyGroupState(
+                    prev_group_key=rop.resolved_group_key_view,
+                    group_rops=[rop],
+                    group_path_hint=tuple(target_address.path),
+                    member_evidence=[evidence],
+                    amendment_op_id_account=account,
+                ),
+                amendment_id="2099/1",
+                source_title="Duplicate identity",
+                amendment_issue_date=None,
+                amendment_effective_date=dt.date(2099, 1, 1),
+                migration_ledger=None,
+            ),
+            ApplyGroupSnapshotSinks(
+                lo_ops_out=rows,
+                source_pathologies_out=pathologies,
+            ),
+        )
+
+    assert rows == []
+    assert [
+        pathology.detail["reason_code"] for pathology in pathologies
+    ] == [
+        "timeline_export_amendment_op_id_duplicate",
+        "timeline_export_amendment_op_id_duplicate",
+    ]
+
+
+def test_amendment_wide_blank_id_withholds_group() -> None:
+    rop, evidence = _landed_section_insert_fixture("33", op_id="")
+    account = AmendmentOpIdPopulationAccount.from_resolved([rop])
+    assert account.blank_positions == (0,)
+    rows: list[LegalOperation] = []
+    pathologies: list[SourcePathology] = []
+    after_node = evidence.path_states[0].after_node
+    target_address = rop.resolved_target_address
+    assert after_node is not None
+    assert target_address is not None
+
+    emit_apply_group_snapshot_if_allowed(
+        ApplyGroupSnapshotRequest(
+            state=ReplayState(ir=_body(after_node)),
+            group=ApplyGroupState(
+                prev_group_key=rop.resolved_group_key_view,
+                group_rops=[rop],
+                group_path_hint=tuple(target_address.path),
+                member_evidence=[evidence],
+                amendment_op_id_account=account,
+            ),
+            amendment_id="2099/1",
+            source_title="Blank identity",
+            amendment_issue_date=None,
+            amendment_effective_date=dt.date(2099, 1, 1),
+            migration_ledger=None,
+        ),
+        ApplyGroupSnapshotSinks(
+            lo_ops_out=rows,
+            source_pathologies_out=pathologies,
+        ),
+    )
+
+    assert rows == []
+    assert [pathology.detail["reason_code"] for pathology in pathologies] == [
+        "timeline_export_amendment_op_id_blank"
+    ]
+
+
+def test_primary_repeal_ownership_blocks_raw_kumotaan_reach_back() -> None:
+    target = LegalAddress(
+        path=(("chapter", "2"), ("section", "11"))
+    )
+    state = ReplayState(
+        ir=_body(
+            IRNode(
+                kind=IRNodeKind.CHAPTER,
+                label="2",
+                children=(_section("11", _content("live")),),
+            )
+        )
+    )
+    rows: list[LegalOperation] = []
+
+    result = _inject_pure_kumotaan_repeal_ops(
+        rows,
+        amendment_id="2099/11",
+        source_title="Raw fallback attempt",
+        amendment_issue_date=None,
+        kumotaan_labels=["11"],
+        chap_map_sets={"2": {"11"}},
+        amendment_effective_date=dt.date(2099, 1, 1),
+        state=state,
+        source_raw_text="kumotaan 2 luvun 11 §",
+        primary_accounted_repeal_targets=(target,),
+    )
+
+    assert rows == []
+    assert result.injected == ()
+
+
+def test_primary_repeal_address_aliases_preserve_item_labels_and_wrappers() -> None:
+    section = (("section", "5"), ("subsection", "1"))
+    assert _primary_repeal_owns_candidate(
+        LegalAddress(path=(*section, ("paragraph", "i"))),
+        (LegalAddress(path=(*section, ("item", "i"))),),
+    )
+    assert not _primary_repeal_owns_candidate(
+        LegalAddress(path=(*section, ("paragraph", "i"))),
+        (LegalAddress(path=(*section, ("item", "1"))),),
+    )
+    assert _primary_repeal_owns_candidate(
+        LegalAddress(
+            path=(
+                *section,
+                ("paragraph", "a"),
+                ("subparagraph", "i"),
+            )
+        ),
+        (
+            LegalAddress(
+                path=(
+                    *section,
+                    ("item", "a"),
+                    ("subitem", "i"),
+                )
+            ),
+        ),
+    )
+    assert not _primary_repeal_owns_candidate(
+        LegalAddress(
+            path=(
+                ("hcontainer", "schedule-a"),
+                *section,
+                ("paragraph", "i"),
+            )
+        ),
+        (LegalAddress(path=(*section, ("item", "i"))),),
+    )
+
+
+def test_kumotaan_candidate_account_is_exact_scoped_and_uses_declared_date() -> None:
+    state = ReplayState(
+        ir=_body(
+            IRNode(
+                kind=IRNodeKind.CHAPTER,
+                label="1",
+                children=(_section("5", _content("one")),),
+            ),
+            IRNode(
+                kind=IRNodeKind.CHAPTER,
+                label="2",
+                children=(_section("5", _content("two")),),
+            ),
+        )
+    )
+    ch1 = LegalAddress(
+        path=(("chapter", "1"), ("section", "5"))
+    )
+    ch2 = LegalAddress(
+        path=(("chapter", "2"), ("section", "5"))
+    )
+    account = _build_kumotaan_target_candidate_account(
+        labels=["5"],
+        chapter_section_map={"1": {"5"}, "2": {"5"}},
+        state=state,
+        amendment_id="2099/5",
+        default_effective_date=dt.date(2099, 1, 1),
+        primary_ownership=(),
+    )
+    expected = {
+        (candidate.accepted_address, candidate.effective_date)
+        for candidate in account.accepted
+    }
+    assert expected == {
+        (ch1, dt.date(2099, 1, 1)),
+        (ch2, dt.date(2099, 1, 1)),
+    }
+    ambiguous = _build_kumotaan_target_candidate_account(
+        labels=["5"],
+        chapter_section_map=None,
+        state=state,
+        amendment_id="2099/5",
+        default_effective_date=dt.date(2099, 1, 1),
+        primary_ownership=(
+            PrimaryTimelineOwnership(
+                op_id="owner-ch2",
+                action=OpType.REPEAL,
+                target=ch2,
+            ),
+        ),
+    )
+    assert len(ambiguous.candidates) == 1
+    assert (
+        ambiguous.candidates[0].target_status
+        is KumotaanTargetStatus.AMBIGUOUS
+    )
+    assert ambiguous.candidates[0].candidate_addresses == (ch1, ch2)
+
+    exact_scoped = _build_kumotaan_target_candidate_account(
+        labels=["5"],
+        chapter_section_map={"1": {"5"}},
+        state=state,
+        amendment_id="2099/5",
+        default_effective_date=dt.date(2099, 1, 1),
+        primary_ownership=(),
+    )
+    assert exact_scoped.candidates[0].target_status is (
+        KumotaanTargetStatus.UNIQUE
+    )
+    assert exact_scoped.candidates[0].effective_date == (
+        dt.date(2099, 1, 1)
+    )
+
+
+@pytest.mark.parametrize(
+    ("owners", "identity_account", "expected_reasons"),
+    (
+        (
+            (
+                PrimaryTimelineOwnership(
+                    op_id=None,
+                    action=OpType.REPEAL,
+                    target=LegalAddress(path=(("section", "5"),)),
+                ),
+            ),
+            AmendmentOpIdPopulationAccount(
+                op_ids=("",),
+                blank_positions=(0,),
+            ),
+            {
+                "amendment_op_id_population_contains_blank",
+                "owner_op_id_blank",
+            },
+        ),
+        (
+            (
+                PrimaryTimelineOwnership(
+                    op_id="",
+                    action=OpType.REPEAL,
+                    target=LegalAddress(path=(("section", "5"),)),
+                ),
+            ),
+            AmendmentOpIdPopulationAccount(
+                op_ids=("",),
+                blank_positions=(0,),
+            ),
+            {
+                "amendment_op_id_population_contains_blank",
+                "owner_op_id_blank",
+            },
+        ),
+        (
+            tuple(
+                PrimaryTimelineOwnership(
+                    op_id="duplicate-owner",
+                    action=OpType.REPEAL,
+                    target=LegalAddress(path=(("section", "5"),)),
+                )
+                for _ in range(2)
+            ),
+            AmendmentOpIdPopulationAccount(
+                op_ids=("duplicate-owner", "duplicate-owner"),
+                duplicate_ids=(("duplicate-owner", (0, 1)),),
+            ),
+            {
+                "amendment_op_id_population_contains_duplicate",
+                "owner_op_id_duplicate",
+            },
+        ),
+        (
+            (
+                PrimaryTimelineOwnership(
+                    op_id="valid-owner",
+                    action=OpType.REPEAL,
+                    target=LegalAddress(path=(("section", "5"),)),
+                ),
+            ),
+            AmendmentOpIdPopulationAccount(
+                op_ids=("valid-owner", "duplicate-elsewhere", "duplicate-elsewhere"),
+                duplicate_ids=(("duplicate-elsewhere", (1, 2)),),
+            ),
+            {"amendment_op_id_population_contains_duplicate"},
+        ),
+    ),
+)
+def test_kumotaan_owned_candidate_requires_amendment_wide_identity_proof(
+    owners: tuple[PrimaryTimelineOwnership, ...],
+    identity_account: AmendmentOpIdPopulationAccount,
+    expected_reasons: set[str],
+) -> None:
+    account = _build_kumotaan_target_candidate_account(
+        labels=["5"],
+        chapter_section_map=None,
+        state=ReplayState(ir=_body(_section("5", _content("live")))),
+        amendment_id="2099/5",
+        default_effective_date=dt.date(2099, 1, 1),
+        primary_ownership=owners,
+        amendment_op_id_account=identity_account,
+    )
+
+    assert account.accepted == ()
+    assert len(account.candidates) == 1
+    candidate = account.candidates[0]
+    assert candidate.target_status is (
+        KumotaanTargetStatus.OWNERSHIP_IDENTITY_UNRESOLVED
+    )
+    assert set(candidate.identity_reason_codes) == expected_reasons
+    assert candidate.accepted_address == LegalAddress(
+        path=(("section", "5"),)
+    )
+
+
+def test_kumotaan_owned_candidate_accepts_unique_nonblank_identity() -> None:
+    target = LegalAddress(path=(("section", "5"),))
+    account = _build_kumotaan_target_candidate_account(
+        labels=["5"],
+        chapter_section_map=None,
+        state=ReplayState(ir=_body(_section("5", _content("live")))),
+        amendment_id="2099/5",
+        default_effective_date=dt.date(2099, 1, 1),
+        primary_ownership=(
+            PrimaryTimelineOwnership(
+                op_id="valid-owner",
+                action=OpType.REPEAL,
+                target=target,
+            ),
+        ),
+        amendment_op_id_account=AmendmentOpIdPopulationAccount(
+            op_ids=("valid-owner",),
+        ),
+    )
+
+    assert account.accepted == ()
+    assert (
+        account.candidates[0].target_status
+        is KumotaanTargetStatus.OWNED
+    )
+    assert account.candidates[0].owner_op_ids == ("valid-owner",)
+
+
+def test_primary_timeline_ownership_uses_resolved_action_not_mutable_shell() -> None:
+    op = AmendmentOp(
+        op_id="canonical-repeal",
+        op_type=OpType.REPEAL,
+        target_unit_kind="section",
+        target_section="5",
+    )
+    resolved = ResolvedOp.from_amendment_op(
+        op,
+        muutos_ir=None,
+        cross_ir=None,
+        target_unit_kind="section",
+        target_norm="5",
+        target_chapter=None,
+        target_address=LegalAddress(path=(("section", "5"),)),
+    )
+    op.op_type = OpType.REPLACE
+
+    ownership = PrimaryTimelineOwnership.from_resolved([resolved])
+
+    assert ownership[0].action is OpType.REPEAL
+    assert resolved.op.op_type is OpType.REPLACE
+
+
+def test_real_sparse_omission_merge_refines_coarse_diff_to_exact_receipt(
+    monkeypatch,
+) -> None:
+    captured: list[AppliedGroupMemberEvidence] = []
+    original = apply_group_replay.emit_granular_subsection_timeline_ops
+
+    def _capture(*args, **kwargs):
+        if args[3] == "1998/1225":
+            captured.extend(kwargs.get("apply_evidence", ()))
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(
+        apply_group_replay,
+        "emit_granular_subsection_timeline_ops",
+        _capture,
+    )
+    pinned_replay(
+        "1996/1200",
+        mode="official_consolidation",
+        quiet=True,
+    )
+
+    assert len(captured) == 1
+    receipt = captured[0].write_receipt
+    assert receipt is not None
+    target = (("section", "9"), ("subsection", "1"))
+    assert receipt.bound_target_path == target
+    assert receipt.landed_primary_path == target
+    assert receipt.replaced_paths == (target,)
+    assert receipt.created_paths == ()
+    assert receipt.consumed_paths == ()
+    assert captured[0].exact_target_state is not None
+    assert captured[0].exact_target_state.path == target
 
 
 def test_timeline_export_plan_prefers_exact_descendant_for_fragmentary_item_group() -> None:
@@ -60,12 +3080,338 @@ def test_timeline_export_plan_prefers_exact_descendant_for_fragmentary_item_grou
     plan = classify_timeline_export_plan([rop], target_unit_kind="section")
 
     assert plan.mode is TimelineExportMode.EXACT_DESCENDANT_OPS
-    assert plan.parent_snapshot_proof is ParentSnapshotProof.NONE
-    assert not plan.authorizes_parent_snapshot
     assert plan.exact_descendant_targets == ("section:2/subsection:1/item:13",)
 
 
-def test_timeline_export_plan_authorizes_parent_snapshot_for_complete_whole_section() -> None:
+def test_apply_source_does_not_invent_effective_date_from_issue_date() -> None:
+    op = AmendmentOp(
+        op_id="undated-item",
+        op_type=OpType.REPEAL,
+        target_unit_kind="section",
+        target_section="2",
+        target_paragraph=1,
+        target_item="d",
+    )
+    rop = ResolvedOp.from_amendment_op(
+        op,
+        muutos_ir=None,
+        cross_ir=None,
+        target_unit_kind="section",
+        target_norm="2",
+        target_chapter=None,
+        target_address=LegalAddress(
+            path=(("section", "2"), ("subsection", "1"), ("item", "d"))
+        ),
+        op_source=OperationSource(
+            statute_id="2099/1",
+            enacted="2099-01-01",
+            effective="",
+        ),
+    )
+
+    enriched = _with_amendment_temporal_source(
+        rop,
+        amendment_id="2099/1",
+        source_title="Undated amendment",
+        amendment_issue_date=dt.date(2099, 1, 1),
+        amendment_effective_date=None,
+    )
+
+    assert enriched.resolved_op_source is not None
+    assert enriched.resolved_op_source.enacted == "2099-01-01"
+    assert enriched.resolved_op_source.effective == ""
+
+
+def test_apply_source_fill_updates_matching_canonical_operation_source() -> None:
+    source = OperationSource(statute_id="2099/2")
+    op = AmendmentOp(
+        op_id="fill-source",
+        op_type=OpType.REPEAL,
+        target_unit_kind="section",
+        target_section="2",
+        source_statute=source.statute_id,
+    )
+    op.lo = LegalOperation(
+        op_id=op.op_id,
+        sequence=0,
+        action=StructuralAction.REPEAL,
+        target=LegalAddress(path=(("section", "2"),)),
+        source=source,
+        parse_witness=ParseWitness(rule_id="fi.test.source_fill"),
+        witness_rule_id="fi.test.source_fill",
+    )
+    rop = ResolvedOp.from_amendment_op(
+        op,
+        muutos_ir=None,
+        cross_ir=None,
+        target_unit_kind="section",
+        target_norm="2",
+        target_chapter=None,
+        target_address=op.lo.target,
+        op_source=source,
+    )
+
+    enriched = _with_amendment_temporal_source(
+        rop,
+        amendment_id="2099/2",
+        source_title="Filled title",
+        amendment_issue_date=dt.date(2099, 2, 1),
+        amendment_effective_date=dt.date(2099, 3, 1),
+    )
+
+    assert enriched.resolved_op_source is not None
+    assert enriched.op.lo is not None
+    assert enriched.op.lo.source == enriched.resolved_op_source
+    assert enriched.resolved_op_source.title == "Filled title"
+    assert enriched.resolved_op_source.enacted == "2099-02-01"
+    assert enriched.resolved_op_source.effective == "2099-03-01"
+
+
+def test_apply_source_fill_does_not_erase_preexisting_source_conflict() -> None:
+    resolved_source = OperationSource(
+        statute_id="2099/2",
+        effective="2099-03-01",
+        branch_id="resolved",
+    )
+    template_source = dc_replace(
+        resolved_source,
+        effective="2099-03-02",
+        branch_id="template",
+    )
+    op = AmendmentOp(
+        op_id="conflicting-source",
+        op_type=OpType.REPEAL,
+        target_unit_kind="section",
+        target_section="2",
+        source_statute=resolved_source.statute_id,
+    )
+    op.lo = LegalOperation(
+        op_id=op.op_id,
+        sequence=0,
+        action=StructuralAction.REPEAL,
+        target=LegalAddress(path=(("section", "2"),)),
+        source=template_source,
+        parse_witness=ParseWitness(rule_id="fi.test.source_conflict"),
+        witness_rule_id="fi.test.source_conflict",
+    )
+    rop = ResolvedOp.from_amendment_op(
+        op,
+        muutos_ir=None,
+        cross_ir=None,
+        target_unit_kind="section",
+        target_norm="2",
+        target_chapter=None,
+        target_address=op.lo.target,
+        op_source=resolved_source,
+    )
+
+    enriched = _with_amendment_temporal_source(
+        rop,
+        amendment_id="2099/2",
+        source_title="Filled title",
+        amendment_issue_date=None,
+        amendment_effective_date=None,
+    )
+
+    assert enriched.resolved_op_source is not None
+    assert enriched.op.lo is not None
+    assert enriched.op.lo.source == template_source
+    assert enriched.op.lo.source != enriched.resolved_op_source
+
+
+def _lowering_whole_unit_op(
+    unit_kind: TargetUnitKind,
+    label: str,
+    *,
+    op_id: str = "whole-unit",
+    paragraph: int | None = None,
+) -> AmendmentOp:
+    source = OperationSource(statute_id="2099/4")
+    op = AmendmentOp(
+        op_id=op_id,
+        op_type=OpType.REPLACE,
+        target_unit_kind=unit_kind,
+        target_section=label,
+        target_paragraph=paragraph,
+        source_statute=source.statute_id,
+    )
+    path = ((unit_kind, label),)
+    if paragraph is not None:
+        path += (("subsection", str(paragraph)),)
+    op.lo = LegalOperation(
+        op_id=op_id,
+        sequence=0,
+        action=StructuralAction.REPLACE,
+        target=LegalAddress(path=path),
+        source=source,
+        parse_witness=ParseWitness(rule_id="fi.test.whole_unit_lowering"),
+        witness_rule_id="fi.test.whole_unit_lowering",
+    )
+    return op
+
+
+def _lower_whole_unit_fixture(
+    op: AmendmentOp,
+    payload: IRNode,
+    completeness: PayloadCompletenessWitness,
+    *,
+    group_ops: tuple[AmendmentOp, ...] | None = None,
+    live_node: IRNode | None = None,
+):
+    unit_kind = op.target_cols.target_unit_kind
+    target = op.target_cols.target_section
+    return lower_group(
+        LowerGroupRequest(
+            target_ctx=TargetContext(
+                target_unit_kind=unit_kind,
+                target_norm=target,
+                target_chapter=None,
+                node_path=(
+                    ((unit_kind, target),)
+                    if live_node is not None
+                    else None
+                ),
+                parent_path=None,
+                live_node=live_node,
+                parent_node=None,
+                sibling_labels=(),
+                subsection_slots=(),
+            ),
+            elaborated=ElaboratedGroup(
+                muutos_ir=payload,
+                cross_ir=None,
+                group_ops=group_ops or (op,),
+                remapped_target_norm=target,
+                slot_assignment=None,
+                source_pathologies=(),
+                payload_completeness=completeness,
+            ),
+        )
+    ).output
+
+
+def test_lower_group_binds_only_singleton_complete_whole_unit_payloads() -> None:
+    complete = PayloadCompletenessWitness(
+        kind="complete",
+        reasons=("no_sparse_or_fragmentary_signals",),
+        tail_policy="replace_if_target_scope_requires",
+    )
+    kind_by_unit: dict[TargetUnitKind, IRNodeKind] = {
+        "section": IRNodeKind.SECTION,
+        "chapter": IRNodeKind.CHAPTER,
+        "part": IRNodeKind.PART,
+    }
+    for unit_kind, node_kind in kind_by_unit.items():
+        op = _lowering_whole_unit_op(unit_kind, "4")
+        payload = IRNode(kind=node_kind, label="4")
+        lowered = _lower_whole_unit_fixture(
+            op,
+            payload,
+            complete,
+            live_node=payload,
+        )
+        assert len(lowered) == 1
+        assert lowered[0].op.lo is not None
+        expected_payload = payload
+        if unit_kind == "section":
+            expected_payload = dc_replace(
+                payload,
+                attrs={
+                    "lawvm_tail_policy": "replace_if_target_scope_requires",
+                    "lawvm_payload_completeness_kind": "complete",
+                },
+            )
+        assert lowered[0].op.lo.payload == expected_payload
+
+    absent_section = _lowering_whole_unit_op("section", "4")
+    absent_payload = IRNode(kind=IRNodeKind.SECTION, label="4")
+    absent_lowered = _lower_whole_unit_fixture(
+        absent_section,
+        absent_payload,
+        complete,
+    )
+    assert len(absent_lowered) == 1
+    assert absent_lowered[0].op.lo is not None
+    assert absent_lowered[0].op.lo.payload == absent_payload
+
+    hostile_payload = dc_replace(
+        absent_payload,
+        attrs={"lawvm_tail_policy": "preserve_unstated_tail"},
+    )
+    hostile_lowered = _lower_whole_unit_fixture(
+        _lowering_whole_unit_op("section", "4"),
+        hostile_payload,
+        complete,
+        live_node=absent_payload,
+    )
+    assert len(hostile_lowered) == 1
+    assert hostile_lowered[0].op.lo is not None
+    assert hostile_lowered[0].op.lo.payload == hostile_payload
+
+    base = _lowering_whole_unit_op("section", "4")
+    section_payload = _section("4", _content("payload"))
+    companion = _lowering_whole_unit_op(
+        "section",
+        "4",
+        op_id="companion",
+    )
+    fragmentary = dc_replace(complete, kind="fragmentary")
+    descendant = _lowering_whole_unit_op(
+        "section",
+        "4",
+        paragraph=1,
+    )
+    prebound = _lowering_whole_unit_op(
+        "section",
+        "4",
+        op_id="prebound-conflict",
+    )
+    assert prebound.lo is not None
+    prebound.lo = dc_replace(
+        prebound.lo,
+        payload=_section("4", _content("different canonical payload")),
+    )
+    negative_rows = (
+        _lower_whole_unit_fixture(
+            base,
+            section_payload,
+            complete,
+            group_ops=(base, companion),
+        ),
+        _lower_whole_unit_fixture(base, section_payload, fragmentary),
+        _lower_whole_unit_fixture(descendant, section_payload, complete),
+        _lower_whole_unit_fixture(
+            base,
+            IRNode(kind=IRNodeKind.CHAPTER, label="4"),
+            complete,
+        ),
+        _lower_whole_unit_fixture(
+            base,
+            _section("5", _content("wrong label")),
+            complete,
+        ),
+    )
+    for rows in negative_rows:
+        assert rows
+        assert all(
+            row.op.lo is not None and row.op.lo.payload is None
+            for row in rows
+        )
+    prebound_rows = _lower_whole_unit_fixture(
+        prebound,
+        section_payload,
+        complete,
+    )
+    assert prebound_rows
+    assert all(
+        row.op.lo is not None
+        and row.op.lo.payload
+        == _section("4", _content("different canonical payload"))
+        for row in prebound_rows
+    )
+
+
+def test_timeline_export_plan_does_not_treat_payload_completeness_as_authority() -> None:
     op = AmendmentOp(
         op_id="replace-section-20",
         op_type=OpType.REPLACE,
@@ -89,12 +3435,13 @@ def test_timeline_export_plan_authorizes_parent_snapshot_for_complete_whole_sect
 
     plan = classify_timeline_export_plan([rop], target_unit_kind="section")
 
-    assert plan.mode is TimelineExportMode.PARENT_SNAPSHOT_WITH_CHILD_SNAPSHOTS
-    assert plan.parent_snapshot_proof is ParentSnapshotProof.COMPLETE_WHOLE_UNIT_SOURCE_PAYLOAD
-    assert plan.authorizes_parent_snapshot
+    assert plan.mode is TimelineExportMode.RECEIPT_DIRECTED_OPS
+    assert plan.reasons == (
+        "requires_landed_receipt_audit_and_path_state",
+    )
 
 
-def test_timeline_export_plan_keeps_temporary_group_in_compat_lane() -> None:
+def test_timeline_export_plan_does_not_parent_snapshot_complete_temporary_section() -> None:
     op = AmendmentOp(
         op_id="temporary-section-5",
         op_type=OpType.REPLACE,
@@ -119,5 +3466,1584 @@ def test_timeline_export_plan_keeps_temporary_group_in_compat_lane() -> None:
 
     plan = classify_timeline_export_plan([rop], target_unit_kind="section")
 
-    assert plan.mode is TimelineExportMode.TEMPORARY_OVERLAY_COMPAT
-    assert plan.parent_snapshot_proof is ParentSnapshotProof.TEMPORARY_OVERLAY_PARENT
+    assert plan.mode is TimelineExportMode.RECEIPT_DIRECTED_OPS
+    assert plan.reasons == (
+        "requires_landed_receipt_audit_and_path_state",
+    )
+
+
+def test_timeline_export_plan_keeps_temporary_subsection_at_exact_target() -> None:
+    op = AmendmentOp(
+        op_id="temporary-section-5-subsection-2",
+        op_type=OpType.INSERT,
+        target_unit_kind="section",
+        target_section="5",
+        target_paragraph=2,
+        is_temporary=True,
+    )
+    rop = ResolvedOp.from_amendment_op(
+        op,
+        muutos_ir=_section("5", _subsection("2", _content("temporary text"))),
+        cross_ir=None,
+        target_unit_kind="section",
+        target_norm="5",
+        target_chapter=None,
+        target_address=LegalAddress(
+            path=(("section", "5"), ("subsection", "2"))
+        ),
+    )
+
+    plan = classify_timeline_export_plan([rop], target_unit_kind="section")
+
+    assert plan.mode is TimelineExportMode.EXACT_DESCENDANT_OPS
+    assert plan.exact_descendant_targets == ("section:5/subsection:2",)
+
+
+def test_apply_group_exports_temporary_subsection_without_parent_snapshot() -> None:
+    base_ir = _body(_section("5", _subsection("1", _content("stable sibling"))))
+    live_ir = _body(
+        _section(
+            "5",
+            _subsection("1", _content("stable sibling")),
+            _subsection("2", _content("temporary text")),
+        )
+    )
+    source = OperationSource(
+        statute_id="2010/1172",
+        effective="2011-01-01",
+        expires="2015-01-01",
+        raw_text="lisätään 5 §:ään väliaikaisesti uusi 2 momentti",
+    )
+    op = AmendmentOp(
+        op_id="temporary-section-5-subsection-2",
+        op_type=OpType.INSERT,
+        target_unit_kind="section",
+        target_section="5",
+        target_paragraph=2,
+        source_statute="2010/1172",
+        is_temporary=True,
+    )
+    parse_witness = ParseWitness(rule_id="fi.test.temporary_subsection")
+    op.lo = LegalOperation(
+        op_id=op.op_id,
+        sequence=7,
+        action=StructuralAction.INSERT,
+        target=LegalAddress(
+            path=(("section", "5"), ("subsection", "2"))
+        ),
+        source=source,
+        witness_rule_id="fi.test.temporary_subsection",
+        parse_witness=parse_witness,
+        raw_text="lisätään 5 §:ään väliaikaisesti uusi 2 momentti",
+    )
+    assigned_subsection = _subsection("2", _content("temporary text"))
+    slot_map = SubsectionSlotMap()
+    slot_map.assign(op, assigned_subsection)
+    rop = ResolvedOp.from_amendment_op(
+        op,
+        muutos_ir=_section("5", assigned_subsection),
+        cross_ir=None,
+        target_unit_kind="section",
+        target_norm="5",
+        target_chapter=None,
+        target_address=LegalAddress(
+            path=(("section", "5"), ("subsection", "2"))
+        ),
+        slot_assignment=SubsectionSlotAssignmentResult(
+            subsec_map=slot_map,
+            sparse_slot_bindings=(),
+            used_subs=(0,),
+            unassigned_payload_slots=(),
+        ),
+        op_source=source,
+    )
+    group = ApplyGroupState(
+        prev_group_key=rop.resolved_group_key_view,
+        group_rops=[rop],
+        group_path_hint=(("section", "5"),),
+        member_evidence=[
+            _clean_exact_write_evidence(
+                rop,
+                (("section", "5"), ("subsection", "2")),
+            )
+        ],
+    )
+    emitted: list[LegalOperation] = []
+
+    emit_apply_group_snapshot_if_allowed(
+        ApplyGroupSnapshotRequest(
+            state=ReplayState(ir=live_ir),
+            group=group,
+            amendment_id="2010/1172",
+            source_title="Temporary subsection",
+            amendment_issue_date=None,
+            amendment_effective_date=None,
+            migration_ledger=None,
+        ),
+        ApplyGroupSnapshotSinks(
+            lo_ops_out=emitted,
+            source_pathologies_out=[],
+        ),
+    )
+
+    assert len(emitted) == 1
+    assert emitted[0].op_id == (
+        "exact_descendant_timeline_temporary-section-5-subsection-2"
+    )
+    assert emitted[0].target.path == (
+        ("section", "5"),
+        ("subsection", "2"),
+    )
+    assert emitted[0].source is not None
+    assert emitted[0].source.expires == "2015-01-01"
+    assert emitted[0].parse_witness is parse_witness
+    assert emitted[0].witness_rule_id == "fi.test.temporary_subsection"
+    assert emitted[0].raw_text == (
+        "lisätään 5 §:ään väliaikaisesti uusi 2 momentti"
+    )
+    assert all(op.target.path != (("section", "5"),) for op in emitted)
+
+
+def test_apply_group_stages_same_slot_rows_without_local_precedence() -> None:
+    target_path = (("section", "5"), ("subsection", "1"))
+    source = OperationSource(
+        statute_id="2099/5",
+        effective="2099-05-01",
+        raw_text="two incompatible replacements name the same subsection",
+    )
+
+    def _replacement(
+        op_id: str,
+        text: str,
+        *,
+        expires: str = "",
+        branch_id: str = "",
+    ) -> tuple[ResolvedOp, AppliedGroupMemberEvidence]:
+        payload = _subsection("1", _content(text))
+        row_source = dc_replace(
+            source,
+            expires=expires,
+            branch_id=branch_id,
+        )
+        op = AmendmentOp(
+            op_id=op_id,
+            op_type=OpType.REPLACE,
+            target_unit_kind="section",
+            target_section="5",
+            target_paragraph=1,
+            source_statute="2099/5",
+        )
+        op.lo = LegalOperation(
+            op_id=op_id,
+            sequence=0,
+            action=StructuralAction.REPLACE,
+            target=LegalAddress(path=target_path),
+            payload=payload,
+            source=row_source,
+            parse_witness=ParseWitness(
+                rule_id="fi.test.same_effective_conflict"
+            ),
+            witness_rule_id="fi.test.same_effective_conflict",
+        )
+        slots = SubsectionSlotMap()
+        slots.assign(op, payload)
+        rop = ResolvedOp.from_amendment_op(
+            op,
+            muutos_ir=_section("5", payload),
+            cross_ir=None,
+            target_unit_kind="section",
+            target_norm="5",
+            target_chapter=None,
+            target_address=LegalAddress(path=target_path),
+            slot_assignment=SubsectionSlotAssignmentResult(
+                subsec_map=slots,
+                sparse_slot_bindings=(),
+                used_subs=(0,),
+                unassigned_payload_slots=(),
+            ),
+            op_source=row_source,
+        )
+        return rop, _clean_exact_write_evidence(
+            rop,
+            target_path,
+        )
+
+    first = _replacement("same-slot-a", "first payload")
+    second = _replacement("same-slot-b", "second payload")
+    pathology_orders: list[tuple[str, ...]] = []
+    for ordered in ((first, second), (second, first)):
+        rows: list[LegalOperation] = []
+        pathologies: list[SourcePathology] = []
+        rops = [item[0] for item in ordered]
+        evidence = [item[1] for item in ordered]
+        emit_apply_group_snapshot_if_allowed(
+            ApplyGroupSnapshotRequest(
+                state=ReplayState(
+                    ir=_body(
+                        _section(
+                            "5",
+                            _subsection(
+                                "1",
+                                _content("second payload"),
+                            ),
+                        )
+                    )
+                ),
+                group=ApplyGroupState(
+                    prev_group_key=rops[0].resolved_group_key_view,
+                    group_rops=rops,
+                    group_path_hint=(("section", "5"),),
+                    member_evidence=evidence,
+                ),
+                amendment_id="2099/5",
+                source_title="Conflicting replacements",
+                amendment_issue_date=None,
+                amendment_effective_date=dt.date(2099, 5, 1),
+                migration_ledger=None,
+            ),
+            ApplyGroupSnapshotSinks(
+                lo_ops_out=rows,
+                source_pathologies_out=pathologies,
+            ),
+        )
+
+        assert {
+            row.op_id for row in rows
+        } == {
+            "exact_descendant_timeline_same-slot-a",
+            "exact_descendant_timeline_same-slot-b",
+        }
+        assert pathologies == []
+        pathology_orders.append(
+            tuple(
+                str(item.detail["op_id"])
+                for item in pathologies
+            )
+        )
+    assert pathology_orders == [(), ()]
+
+    with pytest.raises(
+        RuntimeError,
+        match="FI_TIMELINE_EXPORT_SINK_PAIR_REQUIRED",
+    ):
+        emit_apply_group_snapshot_if_allowed(
+            ApplyGroupSnapshotRequest(
+                state=ReplayState(ir=_body()),
+                group=ApplyGroupState(
+                    prev_group_key=first[0].resolved_group_key_view,
+                    group_rops=[first[0], second[0]],
+                    group_path_hint=(("section", "5"),),
+                    member_evidence=[first[1], second[1]],
+                ),
+                amendment_id="2099/5",
+                source_title="Conflicting replacements",
+                amendment_issue_date=None,
+                amendment_effective_date=dt.date(2099, 5, 1),
+                migration_ledger=None,
+            ),
+            ApplyGroupSnapshotSinks(lo_ops_out=[]),
+        )
+
+    duplicate_a = _replacement("same-slot-duplicate-a", "same payload")
+    duplicate_b = _replacement("same-slot-duplicate-b", "same payload")
+    duplicate_rows: list[LegalOperation] = []
+    durable_duplicate_accounts = []
+    duplicate_partition = emit_apply_group_snapshot_if_allowed(
+        ApplyGroupSnapshotRequest(
+            state=ReplayState(
+                ir=_body(
+                    _section(
+                        "5",
+                        _subsection("1", _content("same payload")),
+                    )
+                )
+            ),
+            group=ApplyGroupState(
+                prev_group_key=duplicate_a[0].resolved_group_key_view,
+                group_rops=[duplicate_b[0], duplicate_a[0]],
+                group_path_hint=(("section", "5"),),
+                member_evidence=[duplicate_b[1], duplicate_a[1]],
+            ),
+            amendment_id="2099/5",
+            source_title="Equivalent replacements",
+            amendment_issue_date=None,
+            amendment_effective_date=dt.date(2099, 5, 1),
+            migration_ledger=None,
+        ),
+        ApplyGroupSnapshotSinks(
+            lo_ops_out=duplicate_rows,
+            source_pathologies_out=[],
+            same_effective_target_partitions_out=(
+                durable_duplicate_accounts
+            ),
+        ),
+    )
+    assert len(duplicate_rows) == 2
+    assert duplicate_partition.benign_duplicates == ()
+    assert duplicate_partition.conflicts == ()
+    assert duplicate_partition.accepted == tuple(duplicate_rows)
+    assert durable_duplicate_accounts == []
+
+    permanent = _replacement("same-slot-permanent", "same payload")
+    bounded = _replacement(
+        "same-slot-bounded",
+        "same payload",
+        expires="2100-01-01",
+    )
+    temporal_rows: list[LegalOperation] = []
+    temporal_accounts = []
+    temporal_partition = emit_apply_group_snapshot_if_allowed(
+        ApplyGroupSnapshotRequest(
+            state=ReplayState(
+                ir=_body(
+                    _section(
+                        "5",
+                        _subsection("1", _content("same payload")),
+                    )
+                )
+            ),
+            group=ApplyGroupState(
+                prev_group_key=permanent[0].resolved_group_key_view,
+                group_rops=[permanent[0], bounded[0]],
+                group_path_hint=(("section", "5"),),
+                member_evidence=[permanent[1], bounded[1]],
+            ),
+            amendment_id="2099/5",
+            source_title="Different temporal bounds",
+            amendment_issue_date=None,
+            amendment_effective_date=dt.date(2099, 5, 1),
+            migration_ledger=None,
+        ),
+        ApplyGroupSnapshotSinks(
+            lo_ops_out=temporal_rows,
+            source_pathologies_out=[],
+            same_effective_target_partitions_out=temporal_accounts,
+        ),
+    )
+    assert len(temporal_rows) == 2
+    assert temporal_partition.conflicts == ()
+    assert temporal_partition.benign_duplicates == ()
+    assert temporal_partition.accepted == tuple(temporal_rows)
+    assert temporal_accounts == []
+
+    enacted = _replacement("same-slot-enacted", "same payload")
+    scenario = _replacement(
+        "same-slot-scenario",
+        "same payload",
+        branch_id="scenario-a",
+    )
+    branch_rows: list[LegalOperation] = []
+    branch_pathologies: list[SourcePathology] = []
+    branch_partition = emit_apply_group_snapshot_if_allowed(
+        ApplyGroupSnapshotRequest(
+            state=ReplayState(
+                ir=_body(
+                    _section(
+                        "5",
+                        _subsection("1", _content("same payload")),
+                    )
+                )
+            ),
+            group=ApplyGroupState(
+                prev_group_key=enacted[0].resolved_group_key_view,
+                group_rops=[enacted[0], scenario[0]],
+                group_path_hint=(("section", "5"),),
+                member_evidence=[enacted[1], scenario[1]],
+            ),
+            amendment_id="2099/5",
+            source_title="Different authority branches",
+            amendment_issue_date=None,
+            amendment_effective_date=dt.date(2099, 5, 1),
+            migration_ledger=None,
+        ),
+        ApplyGroupSnapshotSinks(
+            lo_ops_out=branch_rows,
+            source_pathologies_out=branch_pathologies,
+        ),
+    )
+    assert len(branch_rows) == 2
+    assert branch_partition.conflicts == ()
+    assert branch_partition.benign_duplicates == ()
+
+
+def test_apply_group_exports_expired_slot_recovery_only_at_exact_subsection() -> None:
+    parent_path = (("section", "43"),)
+    target_path = (*parent_path, ("subsection", "5"))
+    expired = _subsection("5", _content("expired temporary text"))
+    replacement = _subsection("5", _content("new permanent text"))
+    before_section = _section("43", expired)
+    after_section = _section("43", replacement)
+    source = OperationSource(
+        statute_id="2023/662",
+        effective="2023-10-01",
+        expires="2030-01-01",
+        raw_text="lisätään 43 §:ään uusi 5 momentti",
+    )
+    op = AmendmentOp(
+        op_id="insert-expired-slot-5",
+        op_type=OpType.INSERT,
+        target_unit_kind="section",
+        target_section="43",
+        target_paragraph=5,
+        source_statute="2023/662",
+    )
+    op.lo = LegalOperation(
+        op_id=op.op_id,
+        sequence=3,
+        action=StructuralAction.INSERT,
+        target=LegalAddress(path=target_path),
+        source=source,
+        parse_witness=ParseWitness(rule_id="fi.test.expired_slot"),
+        witness_rule_id="fi.test.expired_slot",
+    )
+    slots = SubsectionSlotMap()
+    slots.assign(op, replacement)
+    rop = ResolvedOp.from_amendment_op(
+        op,
+        muutos_ir=_section("43", replacement),
+        cross_ir=None,
+        target_unit_kind="section",
+        target_norm="43",
+        target_chapter="7",
+        target_address=LegalAddress(path=target_path),
+        slot_assignment=SubsectionSlotAssignmentResult(
+            subsec_map=slots,
+            sparse_slot_bindings=(),
+            used_subs=(0,),
+            unassigned_payload_slots=(),
+        ),
+        op_source=source,
+    )
+    rule = RecoveryKind.SUBSECTION_INSERT_EXPIRED_TEMPORARY_SLOT_REPLACE.value
+    receipt = WriteReceipt(
+        op_id=op.op_id,
+        helper="test_expired_slot_recovery",
+        action="insert",
+        bound_target_path=target_path,
+        landed_primary_path=parent_path,
+        replaced_paths=(parent_path,),
+        recovery_rule_ids=(rule,),
+        pre_hashes={
+            receipt_address_string(parent_path):
+                structural_subtree_hash(before_section)
+        },
+        post_hashes={
+            receipt_address_string(parent_path):
+                structural_subtree_hash(after_section)
+        },
+        divergence_kind=DivergenceKind.EXPLAINED_BY_RULE,
+    )
+    audit = ObservedWriteAudit(
+        op_id=op.op_id,
+        observed_changed_paths=(parent_path,),
+        receipt_declared_paths=(parent_path,),
+        undeclared_paths=(),
+        unobserved_declared_paths=(),
+        audit_status="clean",
+    )
+    evidence = AppliedGroupMemberEvidence(
+        rop=rop,
+        disposition="APPLIED",
+        boundary_account=_CLEAR_BOUNDARY,
+        write_receipt=receipt,
+        write_audit=audit,
+        path_states=(
+            AppliedPathState(parent_path, before_section, after_section),
+        ),
+        exact_target_state=AppliedPathState(target_path, expired, replacement),
+        apply_sequence=3,
+    )
+    emitted: list[LegalOperation] = []
+    pathologies = []
+
+    emit_apply_group_snapshot_if_allowed(
+        ApplyGroupSnapshotRequest(
+            state=ReplayState(ir=_body(after_section)),
+            group=ApplyGroupState(
+                prev_group_key=rop.resolved_group_key_view,
+                group_rops=[rop],
+                group_path_hint=parent_path,
+                member_evidence=[evidence],
+            ),
+            amendment_id="2023/662",
+            source_title="Expired slot replacement",
+            amendment_issue_date=None,
+            amendment_effective_date=dt.date(2023, 10, 1),
+            migration_ledger=None,
+        ),
+        ApplyGroupSnapshotSinks(
+            lo_ops_out=emitted,
+            source_pathologies_out=pathologies,
+        ),
+    )
+
+    assert len(emitted) == 1
+    assert emitted[0].op_id == "exact_descendant_timeline_insert-expired-slot-5"
+    assert emitted[0].action is StructuralAction.INSERT
+    assert emitted[0].target.path == target_path
+    assert emitted[0].payload == replacement
+    assert emitted[0].source == source
+    assert emitted[0].witness_rule_id == rule
+    assert emitted[0].execution_authorization is None
+    assert all(row.target.path != parent_path for row in emitted)
+    assert pathologies == []
+
+    forged_replacement = dc_replace(
+        replacement,
+        attrs={"lawvm_repeal_placeholder": "1"},
+    )
+    assert (
+        structural_subtree_hash(forged_replacement)
+        == structural_subtree_hash(replacement)
+    )
+    forged_after_section = _section("43", forged_replacement)
+    forged_evidence = dc_replace(
+        evidence,
+        path_states=(
+            AppliedPathState(
+                parent_path,
+                before_section,
+                forged_after_section,
+            ),
+        ),
+        exact_target_state=AppliedPathState(
+            target_path,
+            expired,
+            forged_replacement,
+        ),
+    )
+    forged_rows: list[LegalOperation] = []
+    forged_pathologies: list[SourcePathology] = []
+    emit_apply_group_snapshot_if_allowed(
+        ApplyGroupSnapshotRequest(
+            state=ReplayState(ir=_body(forged_after_section)),
+            group=ApplyGroupState(
+                prev_group_key=rop.resolved_group_key_view,
+                group_rops=[rop],
+                group_path_hint=parent_path,
+                member_evidence=[forged_evidence],
+            ),
+            amendment_id="2023/662",
+            source_title="Expired slot replacement",
+            amendment_issue_date=None,
+            amendment_effective_date=dt.date(2023, 10, 1),
+            migration_ledger=None,
+        ),
+        ApplyGroupSnapshotSinks(
+            lo_ops_out=forged_rows,
+            source_pathologies_out=forged_pathologies,
+        ),
+    )
+    assert forged_rows == []
+    assert [item.detail["reason_code"] for item in forged_pathologies] == [
+        "exact_recovery_semantic_attrs_unproved"
+    ]
+
+    blocked_rows: list[LegalOperation] = []
+    blocked_pathologies = []
+    renumber_evidence = dc_replace(
+        evidence,
+        write_receipt=dc_replace(
+            receipt,
+            recovery_rule_ids=(RecoveryKind.SUBSECTION_INSERT_RENUMBER.value,),
+        ),
+    )
+    emit_apply_group_snapshot_if_allowed(
+        ApplyGroupSnapshotRequest(
+            state=ReplayState(ir=_body(after_section)),
+            group=ApplyGroupState(
+                prev_group_key=rop.resolved_group_key_view,
+                group_rops=[rop],
+                group_path_hint=parent_path,
+                member_evidence=[renumber_evidence],
+            ),
+            amendment_id="2023/662",
+            source_title="Unaccounted renumber recovery",
+            amendment_issue_date=None,
+            amendment_effective_date=dt.date(2023, 10, 1),
+            migration_ledger=None,
+        ),
+        ApplyGroupSnapshotSinks(
+            lo_ops_out=blocked_rows,
+            source_pathologies_out=blocked_pathologies,
+        ),
+    )
+
+    assert blocked_rows == []
+    assert [item.detail["reason_code"] for item in blocked_pathologies] == [
+        "exact_recovery_rule_not_exact_projectable"
+    ]
+
+
+def test_apply_group_exports_standalone_tail_recovery_from_exact_landed_state() -> None:
+    parent_path = (("section", "19"),)
+    target_path = (*parent_path, ("subsection", "1"))
+    before_subsection = _subsection(
+        "1",
+        _content("Old first sentence. Preserved standalone tail."),
+    )
+    source_subsection = _subsection("1", _content("New first sentence."))
+    landed_subsection = _subsection(
+        "1",
+        _content("New first sentence. Preserved standalone tail."),
+    )
+    before_section = _section("19", before_subsection)
+    after_section = _section("19", landed_subsection)
+    source = OperationSource(
+        statute_id="1993/1307",
+        effective="1994-01-01",
+        raw_text="muutetaan 19 §:n 1 momentti",
+    )
+    op = AmendmentOp(
+        op_id="replace-19-1-with-tail",
+        op_type=OpType.REPLACE,
+        target_unit_kind="section",
+        target_section="19",
+        target_paragraph=1,
+        source_statute="1993/1307",
+    )
+    op.lo = LegalOperation(
+        op_id=op.op_id,
+        sequence=4,
+        action=StructuralAction.REPLACE,
+        target=LegalAddress(path=target_path),
+        source=source,
+        parse_witness=ParseWitness(rule_id="fi.test.standalone_tail"),
+        witness_rule_id="fi.test.standalone_tail",
+    )
+    slots = SubsectionSlotMap()
+    slots.assign(op, source_subsection)
+    rop = ResolvedOp.from_amendment_op(
+        op,
+        muutos_ir=_section("19", source_subsection),
+        cross_ir=None,
+        target_unit_kind="section",
+        target_norm="19",
+        target_chapter=None,
+        target_address=LegalAddress(path=target_path),
+        slot_assignment=SubsectionSlotAssignmentResult(
+            subsec_map=slots,
+            sparse_slot_bindings=(),
+            used_subs=(0,),
+            unassigned_payload_slots=(),
+        ),
+        op_source=source,
+    )
+    rule = RecoveryKind.SUBSECTION_REPLACE_STANDALONE_TAIL_APPEND.value
+    receipt = WriteReceipt(
+        op_id=op.op_id,
+        helper="test_standalone_tail_recovery",
+        action="replace",
+        bound_target_path=target_path,
+        landed_primary_path=parent_path,
+        replaced_paths=(parent_path,),
+        recovery_rule_ids=(rule,),
+        pre_hashes={
+            receipt_address_string(parent_path):
+                structural_subtree_hash(before_section)
+        },
+        post_hashes={
+            receipt_address_string(parent_path):
+                structural_subtree_hash(after_section)
+        },
+        divergence_kind=DivergenceKind.EXPLAINED_BY_RULE,
+    )
+    audit = ObservedWriteAudit(
+        op_id=op.op_id,
+        observed_changed_paths=(parent_path,),
+        receipt_declared_paths=(parent_path,),
+        undeclared_paths=(),
+        unobserved_declared_paths=(),
+        audit_status="clean",
+    )
+    evidence = AppliedGroupMemberEvidence(
+        rop=rop,
+        disposition="APPLIED",
+        boundary_account=_CLEAR_BOUNDARY,
+        write_receipt=receipt,
+        write_audit=audit,
+        path_states=(
+            AppliedPathState(parent_path, before_section, after_section),
+        ),
+        exact_target_state=AppliedPathState(
+            target_path,
+            before_subsection,
+            landed_subsection,
+        ),
+        apply_sequence=4,
+    )
+
+    def _emit(
+        member: AppliedGroupMemberEvidence,
+    ) -> tuple[list[LegalOperation], list[SourcePathology]]:
+        emitted: list[LegalOperation] = []
+        pathologies: list[SourcePathology] = []
+        emit_apply_group_snapshot_if_allowed(
+            ApplyGroupSnapshotRequest(
+                state=ReplayState(ir=_body(after_section)),
+                group=ApplyGroupState(
+                    prev_group_key=rop.resolved_group_key_view,
+                    group_rops=[rop],
+                    group_path_hint=parent_path,
+                    member_evidence=[member],
+                ),
+                amendment_id="1993/1307",
+                source_title="Standalone tail recovery",
+                amendment_issue_date=None,
+                amendment_effective_date=dt.date(1994, 1, 1),
+                migration_ledger=None,
+            ),
+            ApplyGroupSnapshotSinks(
+                lo_ops_out=emitted,
+                source_pathologies_out=pathologies,
+            ),
+        )
+        return emitted, pathologies
+
+    emitted, pathologies = _emit(evidence)
+
+    assert emitted == []
+    assert [item.detail["reason_code"] for item in pathologies] == [
+        "exact_standalone_tail_attrs_complete_proof_missing"
+    ]
+
+    blocked_rows, blocked_pathologies = _emit(
+        dc_replace(evidence, exact_target_state=None)
+    )
+    assert blocked_rows == []
+    assert [
+        item.detail["reason_code"] for item in blocked_pathologies
+    ] == ["exact_recovery_target_state_missing"]
+
+
+def test_exact_descendant_group_withholds_valid_peer_when_one_payload_is_missing() -> None:
+    base_ir = _body(_section("5", _subsection("1"), _subsection("2")))
+    valid = AmendmentOp(
+        op_id="replace-subsection-1",
+        op_type=OpType.REPLACE,
+        target_unit_kind="section",
+        target_section="5",
+        target_paragraph=1,
+        source_statute="2020/1",
+    )
+    missing = AmendmentOp(
+        op_id="replace-subsection-2",
+        op_type=OpType.REPLACE,
+        target_unit_kind="section",
+        target_section="5",
+        target_paragraph=2,
+        source_statute="2020/1",
+    )
+    assigned = _subsection("1", _content("valid payload"))
+    slots = SubsectionSlotMap()
+    slots.assign(valid, assigned)
+    assignment = SubsectionSlotAssignmentResult(
+        subsec_map=slots,
+        sparse_slot_bindings=(),
+        used_subs=(0,),
+        unassigned_payload_slots=("2",),
+    )
+    source = OperationSource(
+        statute_id="2020/1",
+        effective="2020-01-01",
+        raw_text="muutetaan 5 §:n 1 ja 2 momentti",
+    )
+    rops = [
+        ResolvedOp.from_amendment_op(
+            op,
+            muutos_ir=_section("5", assigned),
+            cross_ir=None,
+            target_unit_kind="section",
+            target_norm="5",
+            target_chapter=None,
+            target_address=LegalAddress(
+                path=(
+                    ("section", "5"),
+                    ("subsection", str(op.target_cols.target_paragraph)),
+                )
+            ),
+            slot_assignment=assignment,
+            op_source=source,
+        )
+        for op in (valid, missing)
+    ]
+    emitted: list[LegalOperation] = []
+    pathologies = []
+    emit_apply_group_snapshot_if_allowed(
+        ApplyGroupSnapshotRequest(
+            state=ReplayState(ir=base_ir),
+            group=ApplyGroupState(
+                prev_group_key=rops[0].resolved_group_key_view,
+                group_rops=rops,
+                group_path_hint=(("section", "5"),),
+                member_evidence=[
+                    _clean_exact_write_evidence(
+                        rop,
+                        (
+                            ("section", "5"),
+                            (
+                                "subsection",
+                                str(rop.resolved_target_subsection_label),
+                            ),
+                        ),
+                    )
+                    for rop in rops
+                ],
+            ),
+            amendment_id="2020/1",
+            source_title="Atomic exact group",
+            amendment_issue_date=None,
+            amendment_effective_date=None,
+            migration_ledger=None,
+        ),
+        ApplyGroupSnapshotSinks(
+            lo_ops_out=emitted,
+            source_pathologies_out=pathologies,
+        ),
+    )
+
+    assert [op.op_id for op in emitted] == [
+        "exact_descendant_timeline_replace-subsection-1"
+    ]
+    assert {
+        (pathology.detail["op_id"], pathology.detail["reason_code"])
+        for pathology in pathologies
+    } == {
+        (
+            "replace-subsection-2",
+            "exact_landed_write_category_occupancy_mismatch",
+        )
+    }
+
+
+def test_exact_item_export_does_not_take_payload_from_wrong_subsection() -> None:
+    base_ir = _body(
+        _section(
+            "5",
+            _subsection("1", _item("a", "live a")),
+            _subsection("2", _item("x", "wrong subsection x")),
+        )
+    )
+    op = AmendmentOp(
+        op_id="replace-item-x-in-subsection-1",
+        op_type=OpType.REPLACE,
+        target_unit_kind="section",
+        target_section="5",
+        target_paragraph=1,
+        target_item="x",
+        source_statute="2020/2",
+    )
+    assigned = _subsection("1", _item("a", "assigned but not x"))
+    slots = SubsectionSlotMap()
+    slots.assign(op, assigned)
+    rop = ResolvedOp.from_amendment_op(
+        op,
+        muutos_ir=_section(
+            "5",
+            assigned,
+            _subsection("2", _item("x", "must not be borrowed")),
+        ),
+        cross_ir=None,
+        target_unit_kind="section",
+        target_norm="5",
+        target_chapter=None,
+        target_address=LegalAddress(
+            path=(
+                ("section", "5"),
+                ("subsection", "1"),
+                ("item", "x"),
+            )
+        ),
+        slot_assignment=SubsectionSlotAssignmentResult(
+            subsec_map=slots,
+            sparse_slot_bindings=(),
+            used_subs=(0,),
+            unassigned_payload_slots=("2",),
+        ),
+        op_source=OperationSource(
+            statute_id="2020/2",
+            raw_text="muutetaan 5 §:n 1 momentin x kohta",
+        ),
+    )
+    emitted: list[LegalOperation] = []
+    pathologies = []
+    emit_apply_group_snapshot_if_allowed(
+        ApplyGroupSnapshotRequest(
+            state=ReplayState(ir=base_ir),
+            group=ApplyGroupState(
+                prev_group_key=rop.resolved_group_key_view,
+                group_rops=[rop],
+                group_path_hint=(("section", "5"),),
+                member_evidence=[
+                    _clean_exact_write_evidence(
+                        rop,
+                        (
+                            ("section", "5"),
+                            ("subsection", "1"),
+                            ("paragraph", "x"),
+                        ),
+                    )
+                ],
+            ),
+            amendment_id="2020/2",
+            source_title="Wrong subsection payload",
+            amendment_issue_date=None,
+            amendment_effective_date=None,
+            migration_ledger=None,
+        ),
+        ApplyGroupSnapshotSinks(
+            lo_ops_out=emitted,
+            source_pathologies_out=pathologies,
+        ),
+    )
+
+    assert emitted == []
+    assert len(pathologies) == 1
+    assert pathologies[0].detail["reason_code"] == "exact_item_payload_missing"
+
+
+@dataclass(frozen=True, slots=True)
+class _SparseMergeProjectionFixture:
+    rop: ResolvedOp
+    evidence: AppliedGroupMemberEvidence
+    target_path: tuple[tuple[str, str], ...]
+
+
+def _numbered_item(
+    label: str,
+    text: str,
+    *,
+    eid: str | None = None,
+) -> IRNode:
+    return IRNode(
+        kind=IRNodeKind.PARAGRAPH,
+        label=label,
+        attrs={} if eid is None else {"eId": eid},
+        children=(
+            IRNode(kind=IRNodeKind.NUM, text=f"{label})"),
+            _content(text),
+        ),
+    )
+
+
+def _sparse_source_slot(
+    slot_label: str,
+    slot_ordinal: str,
+    row_label: str,
+    row_text: str,
+) -> IRNode:
+    return IRNode(
+        kind=IRNodeKind.SUBSECTION,
+        label=slot_label,
+        attrs={"original_sparse_subsection_label": slot_ordinal},
+        children=(_content(f"{row_label}) {row_text}"),),
+    )
+
+
+def _sparse_projection_source_ir(
+    *,
+    second_row_label: str = "4",
+    extra_child: IRNode | None = None,
+) -> IRNode:
+    children = [
+        IRNode(kind=IRNodeKind.NUM, text="5 §"),
+        IRNode(kind=IRNodeKind.HEADING, text="Sparse list"),
+        IRNode(kind=IRNodeKind.OMISSION, attrs={"name": "omission"}),
+        _sparse_source_slot("2", "1", "2", "new two"),
+        IRNode(kind=IRNodeKind.OMISSION, attrs={"name": "omission"}),
+        _sparse_source_slot("4", "2", second_row_label, "new suffix"),
+    ]
+    if extra_child is not None:
+        children.append(extra_child)
+    children.append(
+        IRNode(kind=IRNodeKind.OMISSION, attrs={"name": "omission"})
+    )
+    return _section("5", *children)
+
+
+def _sparse_merge_projection_fixture() -> _SparseMergeProjectionFixture:
+    target_path = (("section", "5"), ("subsection", "1"))
+    intro = IRNode(
+        kind=IRNodeKind.INTRO,
+        text="preserved intro",
+        attrs={"eId": "sec_5__subsec_1__intro"},
+    )
+    live_one = _numbered_item(
+        "1",
+        "live one",
+        eid="sec_5__subsec_1__para_1",
+    )
+    live_two = _numbered_item(
+        "2",
+        "old two",
+        eid="sec_5__subsec_1__para_2",
+    )
+    live_three = _numbered_item(
+        "3",
+        "preserved three",
+        eid="sec_5__subsec_1__para_3",
+    )
+    before = IRNode(
+        kind=IRNodeKind.SUBSECTION,
+        label="1",
+        attrs={"eId": "sec_5__subsec_1"},
+        children=(intro, live_one, live_two, live_three),
+    )
+    source_ir = _sparse_projection_source_ir()
+    source_two = _numbered_item("2", "new two")
+    source_four = _numbered_item("4", "new suffix")
+    after = IRNode(
+        kind=IRNodeKind.SUBSECTION,
+        label="1",
+        attrs=before.attrs,
+        children=(intro, live_one, source_two, live_three, source_four),
+    )
+    source = OperationSource(
+        statute_id="2098/4",
+        effective="2099-01-01",
+        raw_text="muutetaan 5 §:n 1 momentti",
+    )
+    op = AmendmentOp(
+        op_id="sparse-subsection-merge",
+        op_type=OpType.REPLACE,
+        target_unit_kind="section",
+        target_section="5",
+        target_paragraph=1,
+        source_statute=source.statute_id,
+    )
+    op.lo = LegalOperation(
+        op_id=op.op_id,
+        sequence=7,
+        action=StructuralAction.REPLACE,
+        target=LegalAddress(path=target_path),
+        source=source,
+        parse_witness=ParseWitness(rule_id="fi.test.sparse_source_rows"),
+        witness_rule_id="fi.test.sparse_source_rows",
+    )
+    slots = SubsectionSlotMap()
+    assigned = source_ir.children[3]
+    slots.assign(op, assigned)
+    rop = ResolvedOp.from_amendment_op(
+        op,
+        muutos_ir=source_ir,
+        cross_ir=None,
+        target_unit_kind="section",
+        target_norm="5",
+        target_chapter=None,
+        target_address=LegalAddress(path=target_path),
+        slot_assignment=SubsectionSlotAssignmentResult(
+            subsec_map=slots,
+            sparse_slot_bindings=(),
+            used_subs=(0,),
+            unassigned_payload_slots=("2:4",),
+        ),
+        op_source=source,
+    )
+    rule = (
+        RecoveryKind.SUBSECTION_REPLACE_SPARSE_OMISSION_ITEM_MERGE.value
+    )
+    target_key = receipt_address_string(target_path)
+    receipt = WriteReceipt(
+        op_id=op.op_id,
+        helper="fi.test.sparse_subsection_merge",
+        action="replace",
+        bound_target_path=target_path,
+        landed_primary_path=target_path,
+        replaced_paths=(target_path,),
+        recovery_rule_ids=(rule,),
+        pre_hashes={target_key: structural_subtree_hash(before)},
+        post_hashes={target_key: structural_subtree_hash(after)},
+        divergence_kind=DivergenceKind.EXACT_MATCH,
+    )
+    audit = ObservedWriteAudit(
+        op_id=op.op_id,
+        observed_changed_paths=(target_path,),
+        receipt_declared_paths=(target_path,),
+        undeclared_paths=(),
+        unobserved_declared_paths=(),
+        audit_status="clean",
+    )
+    target_state = AppliedPathState(target_path, before, after)
+    return _SparseMergeProjectionFixture(
+        rop=rop,
+        evidence=AppliedGroupMemberEvidence(
+            rop=rop,
+            disposition="APPLIED",
+            boundary_account=_CLEAR_BOUNDARY,
+            write_receipt=receipt,
+            write_audit=audit,
+            path_states=(target_state,),
+            exact_target_state=target_state,
+            apply_sequence=7,
+        ),
+        target_path=target_path,
+    )
+
+
+def _sparse_fixture_with_source(
+    fixture: _SparseMergeProjectionFixture,
+    source_ir: IRNode,
+) -> _SparseMergeProjectionFixture:
+    rop = dc_replace(fixture.rop, muutos_ir=source_ir)
+    return dc_replace(
+        fixture,
+        rop=rop,
+        evidence=dc_replace(fixture.evidence, rop=rop),
+    )
+
+
+def _sparse_fixture_with_address(
+    fixture: _SparseMergeProjectionFixture,
+    address: LegalAddress,
+) -> _SparseMergeProjectionFixture:
+    rop = dc_replace(
+        fixture.rop,
+        _target_address_override=address,
+    )
+    return dc_replace(
+        fixture,
+        rop=rop,
+        evidence=dc_replace(fixture.evidence, rop=rop),
+    )
+
+
+def _emit_sparse_projection_fixture(
+    fixture: _SparseMergeProjectionFixture,
+    *,
+    current_subsection: IRNode | None = None,
+    evidence_rows: tuple[AppliedGroupMemberEvidence, ...] | None = None,
+    group_rops: tuple[ResolvedOp, ...] | None = None,
+) -> tuple[list[LegalOperation], list[SourcePathology]]:
+    target_state = fixture.evidence.exact_target_state
+    assert target_state is not None
+    assert target_state.before_node is not None
+    assert target_state.after_node is not None
+    before_ir = _body(_section("5", target_state.before_node))
+    after_ir = _body(
+        _section(
+            "5",
+            (
+                target_state.after_node
+                if current_subsection is None
+                else current_subsection
+            ),
+        )
+    )
+    emitted: list[LegalOperation] = []
+    pathologies: list[SourcePathology] = []
+    emit_apply_group_snapshot_if_allowed(
+        ApplyGroupSnapshotRequest(
+            state=ReplayState(ir=after_ir),
+            group=ApplyGroupState(
+                prev_group_key=fixture.rop.resolved_group_key_view,
+                group_rops=list(
+                    (fixture.rop,)
+                    if group_rops is None
+                    else group_rops
+                ),
+                group_path_hint=(("section", "5"),),
+                member_evidence=list(
+                    (fixture.evidence,)
+                    if evidence_rows is None
+                    else evidence_rows
+                ),
+            ),
+            amendment_id="2098/4",
+            source_title="Sparse source rows",
+            amendment_issue_date=None,
+            amendment_effective_date=dt.date(2099, 1, 1),
+            migration_ledger=None,
+        ),
+        ApplyGroupSnapshotSinks(
+            lo_ops_out=emitted,
+            source_pathologies_out=pathologies,
+        ),
+    )
+    return emitted, pathologies
+
+
+def _assert_sparse_projection_blocked(
+    fixture: _SparseMergeProjectionFixture,
+    reason_code: str,
+) -> None:
+    emitted, pathologies = _emit_sparse_projection_fixture(fixture)
+    assert emitted == []
+    assert [row.detail["reason_code"] for row in pathologies] == [reason_code]
+
+
+def test_sparse_omission_merge_projects_only_the_proved_landed_subsection() -> None:
+    fixture = _sparse_merge_projection_fixture()
+    target_state = fixture.evidence.exact_target_state
+    assert target_state is not None
+
+    emitted, pathologies = _emit_sparse_projection_fixture(fixture)
+
+    assert pathologies == []
+    assert len(emitted) == 1
+    assert emitted[0].op_id == (
+        "exact_descendant_timeline_sparse-subsection-merge"
+    )
+    assert emitted[0].action is StructuralAction.REPLACE
+    assert emitted[0].target.path == fixture.target_path
+    assert emitted[0].payload == target_state.after_node
+    assert emitted[0].witness_rule_id == (
+        RecoveryKind.SUBSECTION_REPLACE_SPARSE_OMISSION_ITEM_MERGE.value
+    )
+    assert emitted[0].execution_authorization is None
+
+
+def test_sparse_slot_context_attr_is_benign_metadata_only() -> None:
+    fixture = _sparse_merge_projection_fixture()
+    source = fixture.rop.muutos_ir
+    assert source is not None
+    changed_children = tuple(
+        (
+            dc_replace(
+                child,
+                attrs={"original_sparse_subsection_label": "not-an-ordinal"},
+            )
+            if child.kind is IRNodeKind.SUBSECTION
+            else child
+        )
+        for child in source.children
+    )
+    changed_source = dc_replace(source, children=changed_children)
+
+    original_rows, original_pathologies = _emit_sparse_projection_fixture(
+        fixture
+    )
+    changed_rows, changed_pathologies = _emit_sparse_projection_fixture(
+        _sparse_fixture_with_source(fixture, changed_source)
+    )
+
+    assert original_pathologies == []
+    assert changed_pathologies == []
+    assert len(original_rows) == len(changed_rows) == 1
+    assert changed_rows[0].payload == original_rows[0].payload
+    assert changed_rows[0].action is original_rows[0].action
+
+
+def test_exact_descendant_rejects_address_identity_it_cannot_project() -> None:
+    fixture = _sparse_merge_projection_fixture()
+    hostile_addresses = (
+        (
+            "table_facet",
+            LegalAddress(
+                path=fixture.target_path,
+                special=FacetKind.TABLE,
+            ),
+        ),
+        (
+            "typed_heading_facet",
+            LegalAddress(
+                path=fixture.target_path,
+                special=FacetKind.HEADING,
+            ),
+        ),
+        (
+            "ordinal",
+            LegalAddress(
+                path=fixture.target_path,
+                ordinals=((1, 1),),
+            ),
+        ),
+        (
+            "root",
+            LegalAddress(
+                path=fixture.target_path,
+                root="supplements",
+            ),
+        ),
+    )
+
+    for case, address in hostile_addresses:
+        emitted, pathologies = _emit_sparse_projection_fixture(
+            _sparse_fixture_with_address(fixture, address)
+        )
+
+        assert emitted == []
+        assert [
+            row.detail["reason_code"] for row in pathologies
+        ] == ["timeline_export_address_identity_unsupported"]
+        detail = pathologies[0].detail["target_address"]
+        assert detail is not None
+        assert detail["path"] == fixture.target_path
+        if case == "table_facet":
+            assert detail["special"] == FacetKind.TABLE.value
+        elif case == "typed_heading_facet":
+            assert detail["special"] == FacetKind.HEADING.value
+        elif case == "ordinal":
+            assert detail["ordinals"] == ((1, 1),)
+        else:
+            assert detail["root"] == "supplements"
+
+
+def test_sparse_projection_uses_qualified_exact_state_not_current_fold() -> None:
+    fixture = _sparse_merge_projection_fixture()
+    target_state = fixture.evidence.exact_target_state
+    assert target_state is not None
+    contradictory_current = _subsection(
+        "1",
+        _content("contradictory current fold state"),
+    )
+
+    emitted, pathologies = _emit_sparse_projection_fixture(
+        fixture,
+        current_subsection=contradictory_current,
+    )
+
+    assert pathologies == []
+    assert len(emitted) == 1
+    assert emitted[0].payload == target_state.after_node
+    assert emitted[0].payload != contradictory_current
+
+
+def test_sparse_projection_missing_or_ambiguous_qualification_never_falls_back() -> None:
+    fixture = _sparse_merge_projection_fixture()
+
+    for evidence_rows in (
+        (),
+        (fixture.evidence, fixture.evidence),
+    ):
+        emitted, pathologies = _emit_sparse_projection_fixture(
+            fixture,
+            evidence_rows=evidence_rows,
+        )
+
+        assert emitted == []
+        assert [
+            row.detail["reason_code"] for row in pathologies
+        ] == ["exact_landed_write_evidence_missing_or_ambiguous"]
+
+
+def test_timeline_group_duplicate_member_ids_block_the_whole_group() -> None:
+    fixture = _sparse_merge_projection_fixture()
+
+    emitted, pathologies = _emit_sparse_projection_fixture(
+        fixture,
+        evidence_rows=(fixture.evidence, fixture.evidence),
+        group_rops=(fixture.rop, fixture.rop),
+    )
+
+    assert emitted == []
+    assert len(pathologies) == 2
+    assert [
+        row.detail["reason_code"] for row in pathologies
+    ] == [
+        "timeline_export_member_op_id_duplicate",
+        "timeline_export_member_op_id_duplicate",
+    ]
+
+
+def test_timeline_group_blank_member_id_blocks_the_whole_group() -> None:
+    fixture = _sparse_merge_projection_fixture()
+    blank_rop = dc_replace(fixture.rop, op_id="")
+    blank_fixture = dc_replace(
+        fixture,
+        rop=blank_rop,
+        evidence=dc_replace(fixture.evidence, rop=blank_rop),
+    )
+
+    emitted, pathologies = _emit_sparse_projection_fixture(blank_fixture)
+
+    assert emitted == []
+    assert [
+        row.detail["reason_code"] for row in pathologies
+    ] == ["timeline_export_member_op_id_blank"]
+
+
+def test_sparse_omission_merge_projection_rejects_unaccounted_source_child() -> None:
+    fixture = _sparse_fixture_with_source(
+        _sparse_merge_projection_fixture(),
+        _sparse_projection_source_ir(extra_child=_content("unaccounted")),
+    )
+
+    _assert_sparse_projection_blocked(
+        fixture,
+        "exact_sparse_omission_item_merge_source_child_unaccounted",
+    )
+
+
+def test_sparse_omission_merge_projection_rejects_unaccounted_source_descendants() -> None:
+    fixture = _sparse_merge_projection_fixture()
+    source_ir = fixture.rop.muutos_ir
+    assert source_ir is not None
+    heading = source_ir.children[1]
+    hostile_heading = dc_replace(
+        heading,
+        children=(_content("hidden heading child"),),
+    )
+    _assert_sparse_projection_blocked(
+        _sparse_fixture_with_source(
+            fixture,
+            dc_replace(
+                source_ir,
+                children=(
+                    source_ir.children[0],
+                    hostile_heading,
+                    *source_ir.children[2:],
+                ),
+            ),
+        ),
+        "exact_sparse_omission_item_merge_context_descendant_unaccounted",
+    )
+
+    source_slot = source_ir.children[3]
+    hostile_content = dc_replace(
+        source_slot.children[0],
+        children=(_content("hidden row child"),),
+    )
+    _assert_sparse_projection_blocked(
+        _sparse_fixture_with_source(
+            fixture,
+            dc_replace(
+                source_ir,
+                children=(
+                    *source_ir.children[:3],
+                    dc_replace(source_slot, children=(hostile_content,)),
+                    *source_ir.children[4:],
+                ),
+            ),
+        ),
+        "exact_sparse_omission_item_merge_source_row_descendant_unaccounted",
+    )
+
+
+def test_sparse_omission_merge_projection_rejects_duplicate_source_row() -> None:
+    fixture = _sparse_fixture_with_source(
+        _sparse_merge_projection_fixture(),
+        _sparse_projection_source_ir(second_row_label="2"),
+    )
+
+    _assert_sparse_projection_blocked(
+        fixture,
+        "exact_sparse_omission_item_merge_source_row_order_invalid",
+    )
+
+
+def test_sparse_omission_merge_projection_rejects_out_of_order_source_row() -> None:
+    fixture = _sparse_fixture_with_source(
+        _sparse_merge_projection_fixture(),
+        _sparse_projection_source_ir(second_row_label="1"),
+    )
+
+    _assert_sparse_projection_blocked(
+        fixture,
+        "exact_sparse_omission_item_merge_source_row_order_invalid",
+    )
+
+
+def test_sparse_omission_merge_projection_rejects_noncontiguous_append() -> None:
+    fixture = _sparse_fixture_with_source(
+        _sparse_merge_projection_fixture(),
+        _sparse_projection_source_ir(second_row_label="5"),
+    )
+
+    _assert_sparse_projection_blocked(
+        fixture,
+        "exact_sparse_omission_item_merge_append_not_contiguous_suffix",
+    )
+
+
+def test_sparse_omission_merge_projection_rejects_changed_unmentioned_state() -> None:
+    fixture = _sparse_merge_projection_fixture()
+    target_state = fixture.evidence.exact_target_state
+    assert target_state is not None
+    assert target_state.before_node is not None
+    assert target_state.after_node is not None
+    hostile_after = dc_replace(
+        target_state.after_node,
+        children=(
+            dc_replace(
+                target_state.after_node.children[0],
+                text="changed unmentioned intro",
+            ),
+            *target_state.after_node.children[1:],
+        ),
+    )
+    hostile_state = AppliedPathState(
+        fixture.target_path,
+        target_state.before_node,
+        hostile_after,
+    )
+    receipt = fixture.evidence.write_receipt
+    assert receipt is not None
+    target_key = receipt_address_string(fixture.target_path)
+    hostile_evidence = dc_replace(
+        fixture.evidence,
+        write_receipt=dc_replace(
+            receipt,
+            post_hashes={target_key: structural_subtree_hash(hostile_after)},
+        ),
+        path_states=(hostile_state,),
+        exact_target_state=hostile_state,
+    )
+
+    _assert_sparse_projection_blocked(
+        dc_replace(fixture, evidence=hostile_evidence),
+        "exact_sparse_omission_item_merge_landed_ir_mismatch",
+    )
+
+
+def test_sparse_omission_merge_projection_rejects_post_hash_mismatch() -> None:
+    fixture = _sparse_merge_projection_fixture()
+    receipt = fixture.evidence.write_receipt
+    assert receipt is not None
+    target_key = receipt_address_string(fixture.target_path)
+
+    _assert_sparse_projection_blocked(
+        dc_replace(
+            fixture,
+            evidence=dc_replace(
+                fixture.evidence,
+                write_receipt=dc_replace(
+                    receipt,
+                    post_hashes={target_key: "0" * 64},
+                ),
+            ),
+        ),
+        "exact_landed_write_post_hash_mismatch",
+    )
+
+
+def test_sparse_omission_merge_projection_rejects_other_write_footprint() -> None:
+    fixture = _sparse_merge_projection_fixture()
+    receipt = fixture.evidence.write_receipt
+    assert receipt is not None
+
+    _assert_sparse_projection_blocked(
+        dc_replace(
+            fixture,
+            evidence=dc_replace(
+                fixture.evidence,
+                write_receipt=dc_replace(
+                    receipt,
+                    created_paths=(fixture.target_path,),
+                ),
+            ),
+        ),
+        "exact_landed_write_category_account_invalid",
+    )
+
+
+def test_sparse_omission_merge_projection_rejects_nonexact_audit() -> None:
+    fixture = _sparse_merge_projection_fixture()
+    audit = fixture.evidence.write_audit
+    assert audit is not None
+
+    _assert_sparse_projection_blocked(
+        dc_replace(
+            fixture,
+            evidence=dc_replace(
+                fixture.evidence,
+                write_audit=dc_replace(
+                    audit,
+                    matched_rule_ids=(
+                        RecoveryKind
+                        .SUBSECTION_REPLACE_SPARSE_OMISSION_ITEM_MERGE.value,
+                    ),
+                ),
+            ),
+        ),
+        "exact_landed_write_audit_rule_account_invalid",
+    )

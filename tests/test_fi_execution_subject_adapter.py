@@ -3,13 +3,15 @@
 `extract_closed_executable_operation(rop)` projects one fully-elaborated `ResolvedOp`
 into the closed mapping the FROZEN neutral `ExecutionSubjectDescriptor` binds. These
 tests prove (a) a plain-node Replace projection is ACCEPTED by the neutral carrier
-end-to-end (so the adapter's grammar matches the frozen v1 contract), and (b) the
+end-to-end (so the adapter's grammar matches the frozen v2 contract), and (b) the
 adapter FAILS CLOSED with EXECUTION_SUBJECT_UNPROJECTED_RUNNER_INPUT when a required
 runner read is absent — an incomplete op yields no subject, never a degraded one.
 """
 
 from __future__ import annotations
 
+import datetime as dt
+from dataclasses import replace as dc_replace
 from typing import Any, cast
 
 import pytest
@@ -22,6 +24,7 @@ from lawvm.core.canonical_intent import (
     Replace,
 )
 from lawvm.core.ir import IRNode, LegalAddress, LegalOperation, OperationSource
+from lawvm.core.parse_witness import ParseWitness
 from lawvm.core.promotion_chain_carriers import (
     CandidateClaim,
     EffectiveTimeScope,
@@ -35,6 +38,8 @@ from lawvm.core.promotion_chain_carriers import (
 )
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction
 from lawvm.finland.execution_subject_adapter import (
+    FI_EXECUTION_SUBJECT_ADAPTER_VERSION,
+    FI_EXECUTION_SUBJECT_READ_SET_MANIFEST_ID,
     extract_closed_executable_operation,
     project_closed_elaboration_bundle,
 )
@@ -58,6 +63,10 @@ def _replace_rop(*, with_intent=True, with_lo=True, with_source=True, with_prove
             action=StructuralAction.REPLACE,
             target=address,
             payload=payload,
+            parse_witness=ParseWitness(
+                rule_id="fi.section_ref",
+                source_span=(0, 1),
+            ),
         )
         if with_lo
         else None
@@ -92,6 +101,12 @@ def _replace_rop(*, with_intent=True, with_lo=True, with_source=True, with_prove
             statute_id="1234/2020", enacted="2020-01-01", effective="2020-02-01"
         )
         rop._source_statute_override = "1234/2020"
+    from lawvm.finland.scope import source_names_descendant_scope_below_section
+
+    rop._source_descendant_scope_result = source_names_descendant_scope_below_section(
+        rop.resolved_op_source,
+        address,
+    )
     rop._provenance = Parsed(grammar_rule_id="R1") if with_provenance else None
     return rop, address, payload
 
@@ -142,7 +157,23 @@ def test_projection_shape_and_key_fields():
     rop, _address, _payload = _replace_rop()
     closed = extract_closed_executable_operation(rop)
     assert _d(closed["projection_schema"])["adapter_id"] == "fi.execution_subject_adapter"
-    assert _d(closed["operation_identity"])["op_id"] == "op:fi:1"
+    assert FI_EXECUTION_SUBJECT_ADAPTER_VERSION == "v4"
+    assert FI_EXECUTION_SUBJECT_READ_SET_MANIFEST_ID == "fi.execution_subject_read_set.v3"
+    assert _d(closed["projection_schema"])["adapter_version"] == "v4"
+    assert _d(closed["projection_schema"])["read_set_manifest_id"] == (
+        "fi.execution_subject_read_set.v3"
+    )
+    identity = _d(closed["operation_identity"])
+    assert identity["op_id"] == "op:fi:1"
+    assert identity["amendment_op_id"] == "op:fi:1"
+    assert identity["legal_operation_id"] == "op:fi:1"
+    assert identity["intrinsic_operation_id"].startswith("fi-op:v1:sha256:")
+    assert identity["intrinsic_identity_role"] == (
+        "source_local_evidence_not_replay_or_public_join_key"
+    )
+    assert identity["qualification_residual_code"] == (
+        "FI_INTRINSIC_OPERATION_V1_SOURCE_ARTIFACT_DIGEST_UNBOUND"
+    )
     # The EFFECTIVE resolved action (OpType), not the lossy lo.action compat shell.
     assert _d(closed["execution_action"])["action"] == "REPLACE"
     routing = _d(closed["routing_intent"])
@@ -152,6 +183,68 @@ def test_projection_shape_and_key_fields():
     assert _d(_d(closed["resolved_target"])["address"])["path"] == [["section", "1"]]
     assert _d(closed["elaboration_bundle"])["payload_materiality_kind"] == "payload"
     assert _d(closed["execution_provenance"])["variant"] == "parsed"
+    assert _d(_d(closed["source_execution_slice"])["descendant_scope_result"])[
+        "disposition"
+    ] == "source_unavailable"
+
+
+def test_blank_nested_legacy_id_is_dual_carried_without_positional_stamping():
+    rop, _address, _payload = _replace_rop()
+    lo = rop.op.lo
+    assert lo is not None
+    object.__setattr__(lo, "op_id", "")
+
+    closed = extract_closed_executable_operation(rop)
+    identity = _d(closed["operation_identity"])
+
+    assert identity["op_id"] == "op:fi:1"
+    assert identity["amendment_op_id"] == "op:fi:1"
+    assert identity["legal_operation_id"] == ""
+    assert identity["intrinsic_operation_id"].startswith("fi-op:v1:sha256:")
+    assert identity["intrinsic_identity_schema"] == (
+        "lawvm.fi.legal_operation_intrinsic_id.v1"
+    )
+    assert identity["intrinsic_identity_role"] == (
+        "source_local_evidence_not_replay_or_public_join_key"
+    )
+    assert identity["qualification_residual_code"] == (
+        "FI_INTRINSIC_OPERATION_V1_SOURCE_ARTIFACT_DIGEST_UNBOUND"
+    )
+
+
+def test_same_legacy_id_with_distinct_v1_ids_stays_unqualified_evidence():
+    first, _address, _payload = _replace_rop()
+    second, _address, _payload = _replace_rop()
+    first_lo = first.op.lo
+    second_lo = second.op.lo
+    assert first_lo is not None and second_lo is not None
+    object.__setattr__(first_lo, "op_id", "")
+    object.__setattr__(second_lo, "op_id", "")
+    object.__setattr__(
+        second_lo,
+        "parse_witness",
+        ParseWitness(rule_id="fi.section_ref", source_span=(1, 2)),
+    )
+
+    first_identity = _d(
+        extract_closed_executable_operation(first)["operation_identity"]
+    )
+    second_identity = _d(
+        extract_closed_executable_operation(second)["operation_identity"]
+    )
+
+    assert first_identity["op_id"] == second_identity["op_id"] == "op:fi:1"
+    assert (
+        first_identity["intrinsic_operation_id"]
+        != second_identity["intrinsic_operation_id"]
+    )
+    for identity in (first_identity, second_identity):
+        assert identity["intrinsic_identity_role"] == (
+            "source_local_evidence_not_replay_or_public_join_key"
+        )
+        assert identity["qualification_residual_code"] == (
+            "FI_INTRINSIC_OPERATION_V1_SOURCE_ARTIFACT_DIGEST_UNBOUND"
+        )
 
 
 def test_deterministic_projection():
@@ -162,16 +255,19 @@ def test_deterministic_projection():
 
 def test_candidate_elaboration_projection_accepts_exact_empty_slot_assignment():
     rop, _, payload = _replace_rop()
+    absent = extract_closed_executable_operation(rop)
     rop.slot_assignment = SubsectionSlotAssignmentResult(
         subsec_map=SubsectionSlotMap(),
         sparse_slot_bindings=(),
         used_subs=(),
         unassigned_payload_slots=(),
     )
-    bundle = project_closed_elaboration_bundle(rop)
+    projected = extract_closed_executable_operation(rop)
+    bundle = _d(projected["elaboration_bundle"])
     assert _d(bundle)["primary_ir"] == payload.to_jsonable_dict()
     assert _d(bundle)["selected_slot_ir"] is None
     assert _d(bundle)["sparse_slot_bindings"] == []
+    assert projected == absent
 
 
 def test_candidate_elaboration_projection_rejects_live_slot_binding():
@@ -186,6 +282,102 @@ def test_candidate_elaboration_projection_rejects_live_slot_binding():
     )
     with pytest.raises(UnrepresentableSubjectError) as exc:
         project_closed_elaboration_bundle(rop)
+    assert exc.value.code is _UNPROJECTED
+
+
+def test_candidate_elaboration_projection_rejects_stable_only_slot_binding():
+    rop, _, payload = _replace_rop()
+    slot_map = SubsectionSlotMap(
+        by_stable_op_id={"different-op": payload},
+    )
+    assert len(slot_map) == 0
+    rop.slot_assignment = SubsectionSlotAssignmentResult(
+        subsec_map=slot_map,
+        sparse_slot_bindings=(),
+        used_subs=(),
+        unassigned_payload_slots=(),
+    )
+    with pytest.raises(UnrepresentableSubjectError) as exc:
+        extract_closed_executable_operation(rop)
+    assert exc.value.code is _UNPROJECTED
+
+
+@pytest.mark.parametrize("shadow_owner", ["assignment", "map"])
+def test_candidate_elaboration_projection_rejects_exact_empty_predicate_shadow(
+    shadow_owner: str,
+) -> None:
+    rop, _, payload = _replace_rop()
+    slot_map = SubsectionSlotMap(by_stable_op_id={"different-op": payload})
+    assignment = SubsectionSlotAssignmentResult(
+        subsec_map=slot_map,
+        sparse_slot_bindings=(),
+        used_subs=(),
+        unassigned_payload_slots=(),
+    )
+    if shadow_owner == "assignment":
+        object.__setattr__(assignment, "is_exactly_empty", lambda: True)
+    else:
+        cast("Any", slot_map).is_exactly_empty = lambda: True
+    rop.slot_assignment = assignment
+    with pytest.raises(UnrepresentableSubjectError) as exc:
+        extract_closed_executable_operation(rop)
+    assert exc.value.code is _UNPROJECTED
+
+
+@pytest.mark.parametrize("shadow_owner", ["assignment", "map"])
+def test_candidate_elaboration_projection_rejects_runner_method_shadow(
+    shadow_owner: str,
+) -> None:
+    rop, _, payload = _replace_rop()
+    slot_map = SubsectionSlotMap()
+    assignment = SubsectionSlotAssignmentResult(
+        subsec_map=slot_map,
+        sparse_slot_bindings=(),
+        used_subs=(),
+        unassigned_payload_slots=(),
+    )
+    if shadow_owner == "assignment":
+        object.__setattr__(
+            assignment,
+            "has_owned_bound_payload_for_stable_op_id",
+            lambda _op_id: True,
+        )
+    else:
+        cast("Any", slot_map).for_stable_op_id = lambda _op_id: payload
+    rop.slot_assignment = assignment
+    with pytest.raises(UnrepresentableSubjectError) as exc:
+        extract_closed_executable_operation(rop)
+    assert exc.value.code is _UNPROJECTED
+
+
+@pytest.mark.parametrize("owner_name", ["assignment", "map"])
+def test_candidate_elaboration_projection_typed_rejects_rehash_bomb_instance_key(
+    owner_name: str,
+) -> None:
+    class RehashBomb:
+        def __init__(self) -> None:
+            self.calls = 0
+
+        def __hash__(self) -> int:
+            self.calls += 1
+            if self.calls > 1:
+                raise RuntimeError("hostile second hash")
+            return 937_451
+
+    rop, _, _ = _replace_rop()
+    slot_map = SubsectionSlotMap()
+    assignment = SubsectionSlotAssignmentResult(
+        subsec_map=slot_map,
+        sparse_slot_bindings=(),
+        used_subs=(),
+        unassigned_payload_slots=(),
+    )
+    owner = assignment if owner_name == "assignment" else slot_map
+    state = object.__getattribute__(owner, "__dict__")
+    state[RehashBomb()] = True
+    rop.slot_assignment = assignment
+    with pytest.raises(UnrepresentableSubjectError) as exc:
+        extract_closed_executable_operation(rop)
     assert exc.value.code is _UNPROJECTED
 
 
@@ -243,6 +435,570 @@ def test_nonempty_raw_text_fails_closed():
     assert exc.value.code is _UNPROJECTED
 
 
+@pytest.mark.parametrize(
+    ("enacted", "effective"),
+    [
+        ("", "2020-02-01"),
+        ("2020-01-01", ""),
+    ],
+)
+def test_incomplete_source_timing_fails_closed_before_apply_fallback(
+    enacted: str,
+    effective: str,
+) -> None:
+    rop, _, _ = _replace_rop()
+    source = rop.resolved_op_source
+    assert source is not None
+    rop._op_source_override = dc_replace(
+        source,
+        enacted=enacted,
+        effective=effective,
+    )
+    with pytest.raises(UnrepresentableSubjectError) as exc:
+        extract_closed_executable_operation(rop)
+    assert exc.value.code is _UNPROJECTED
+
+
+def test_missing_lowering_owned_descendant_scope_result_fails_closed() -> None:
+    rop, _, _ = _replace_rop()
+    rop._source_descendant_scope_result = None
+    with pytest.raises(UnrepresentableSubjectError) as exc:
+        extract_closed_executable_operation(rop)
+    assert exc.value.code is _UNPROJECTED
+
+
+def test_lowering_factory_carries_descendant_scope_without_late_reparse(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    source = OperationSource(
+        statute_id="1234/2020",
+        raw_text="Muutetaan 1 §:n 2 momentti seuraavasti:",
+    )
+    target = LegalAddress(path=(("section", "1"),))
+    payload = IRNode(kind=IRNodeKind.SECTION, label="1", text="new")
+    lo = LegalOperation(
+        op_id="op:scope:1",
+        sequence=0,
+        action=StructuralAction.REPLACE,
+        target=target,
+        payload=payload,
+        source=source,
+    )
+    op = AmendmentOp.from_lo(lo, 0)[0]
+    rop = ResolvedOp.from_amendment_op(
+        op,
+        muutos_ir=payload,
+        cross_ir=None,
+        target_unit_kind="section",
+        target_norm="1",
+        target_chapter=None,
+    )
+    carried = rop._source_descendant_scope_result
+    assert carried is not None and carried.matched is True
+
+    monkeypatch.setattr(
+        "lawvm.finland.scope.source_names_descendant_scope_below_section",
+        lambda _text, _label: pytest.fail("apply re-parsed raw source text"),
+    )
+    from lawvm.finland.apply_runtime_support import (
+        _validate_section_source_descendant_scope,
+    )
+
+    validation = _validate_section_source_descendant_scope(rop, "1")
+    assert validation.result is carried
+    assert validation.failure is None
+
+    # The typed fact is not reusable after its source witness changes.
+    rop._op_source_override = OperationSource(
+        statute_id="1234/2020",
+        raw_text="Muutetaan 1 § kokonaan seuraavasti:",
+    )
+    validation = _validate_section_source_descendant_scope(rop, "1")
+    assert validation.result is None
+    assert validation.failure is not None
+    assert validation.failure.value == "scope_carrier_source_text_mismatch"
+
+
+def test_lowering_factory_binds_exact_homonym_section_hosts_from_real_formula() -> None:
+    from lawvm.finland.johtolause import extract_legal_ops
+    from lawvm.finland.scope import SourceDescendantScopeDisposition
+
+    source_text = (
+        "muutetaan oikeudenkäymiskaaren 2 luvun 1 §:n 8 momentti, "
+        "sellaisena kuin se on 6 päivänä kesäkuuta 1952 annetussa laissa "
+        "(238/52), ja 6 luvun 1 §, sellaisena kuin se on 27 päivänä "
+        "huhtikuuta 1868 annetussa asetuksessa, näin kuuluviksi:"
+    )
+    source = OperationSource(statute_id="1968/184", raw_text=source_text)
+    los = extract_legal_ops(source_text)
+    assert [lo.target for lo in los] == [
+        LegalAddress(
+            path=(("chapter", "2"), ("section", "1"), ("subsection", "8"))
+        ),
+        LegalAddress(path=(("chapter", "6"), ("section", "1"))),
+    ]
+
+    carried = []
+    for index, lo in enumerate(los):
+        op = AmendmentOp.from_lo(lo, index)[0]
+        rop = ResolvedOp.from_amendment_op(
+            op,
+            muutos_ir=IRNode(kind=IRNodeKind.SECTION, label="1", text="new"),
+            cross_ir=None,
+            target_unit_kind="section",
+            target_norm="1",
+            target_chapter=dict(lo.target.path).get("chapter"),
+            op_source=source,
+        )
+        assert rop._source_descendant_scope_result is not None
+        carried.append(rop._source_descendant_scope_result)
+
+    assert [result.target_address for result in carried] == [
+        LegalAddress(path=(("chapter", "2"), ("section", "1"))),
+        LegalAddress(path=(("chapter", "6"), ("section", "1"))),
+    ]
+    assert [result.disposition for result in carried] == [
+        SourceDescendantScopeDisposition.MATCHED,
+        SourceDescendantScopeDisposition.CLEAN_NEGATIVE,
+    ]
+
+
+def test_lowering_factory_marks_nonsection_descendant_scope_not_applicable() -> None:
+    from lawvm.finland.scope import SourceDescendantScopeDisposition
+
+    target = LegalAddress(path=(("chapter", "2"),))
+    lo = LegalOperation(
+        op_id="op:scope:chapter",
+        sequence=0,
+        action=StructuralAction.REPLACE,
+        target=target,
+        payload=IRNode(kind=IRNodeKind.CHAPTER, label="2", text="new"),
+        source=OperationSource(
+            statute_id="1234/2020",
+            raw_text="Muutetaan 2 luku seuraavasti:",
+        ),
+    )
+    op = AmendmentOp.from_lo(lo, 0)[0]
+    rop = ResolvedOp.from_amendment_op(
+        op,
+        muutos_ir=lo.payload,
+        cross_ir=None,
+        target_unit_kind="chapter",
+        target_norm="2",
+        target_chapter="2",
+    )
+    carried = rop._source_descendant_scope_result
+    assert carried is not None
+    assert carried.disposition is SourceDescendantScopeDisposition.NOT_APPLICABLE
+    assert carried.target_address == target
+
+
+@pytest.mark.parametrize(
+    ("first", "second"),
+    [
+        (
+            LegalAddress(path=(("section", "1"),), root="supplements"),
+            LegalAddress(path=(("section", "1"),), root="schedules"),
+        ),
+        (
+            LegalAddress(path=(("section", "1"),), ordinals=((0, 1),)),
+            LegalAddress(path=(("section", "1"),), ordinals=((0, 2),)),
+        ),
+        (
+            LegalAddress(
+                path=(("hcontainer", ""), ("section", "1")),
+                ordinals=((0, 1),),
+            ),
+            LegalAddress(
+                path=(("hcontainer", ""), ("section", "1")),
+                ordinals=((0, 2),),
+            ),
+        ),
+    ],
+)
+def test_closed_adapter_rejects_scope_carrier_reuse_across_rich_addresses(
+    first: LegalAddress,
+    second: LegalAddress,
+) -> None:
+    def build(address: LegalAddress, index: int) -> ResolvedOp:
+        source = OperationSource(
+            statute_id="1234/2020",
+            enacted="2020-01-01",
+            effective="2020-02-01",
+        )
+        lo = LegalOperation(
+            op_id=f"op:scope:rich:{index}",
+            sequence=index,
+            action=StructuralAction.REPLACE,
+            target=address,
+            payload=IRNode(kind=IRNodeKind.SECTION, label="1", text="new"),
+            source=source,
+            parse_witness=ParseWitness(
+                rule_id="fi.section_ref",
+                source_span=(index, index + 1),
+            ),
+        )
+        op = AmendmentOp(
+            op_id=lo.op_id,
+            op_type=OpType.REPLACE,
+            target_section="1",
+            target_unit_kind="section",
+            source_statute=source.statute_id,
+        )
+        op.lo = lo
+        rop = ResolvedOp.from_amendment_op(
+            op,
+            muutos_ir=lo.payload,
+            cross_ir=None,
+            target_unit_kind="section",
+            target_norm="1",
+            target_chapter=None,
+            target_address=address,
+            op_source=source,
+        )
+        assert rop.resolved_target_address == address
+        rop._source_statute_override = "1234/2020"
+        return rop
+
+    owner = build(first, 1)
+    other = build(second, 2)
+    other._source_descendant_scope_result = owner._source_descendant_scope_result
+
+    with pytest.raises(
+        UnrepresentableSubjectError,
+        match="does not bind the ResolvedOp section-host address",
+    ):
+        extract_closed_executable_operation(other)
+
+
+def test_descendant_scope_parser_preserves_unavailable_and_unparsed_cues() -> None:
+    from lawvm.finland.scope import (
+        SourceDescendantScopeDisposition,
+        SourceDescendantScopeResult,
+        source_names_descendant_scope_below_section,
+    )
+
+    def section_address(
+        label: str, *, chapter: str | None = None
+    ) -> LegalAddress:
+        prefix = (("chapter", chapter),) if chapter is not None else ()
+        return LegalAddress(path=prefix + (("section", label),))
+
+    unavailable = source_names_descendant_scope_below_section(
+        OperationSource(statute_id="1234/2020", raw_text=" \n\t "),
+        section_address("1"),
+    )
+    assert unavailable.disposition is SourceDescendantScopeDisposition.SOURCE_UNAVAILABLE
+
+    publisher_wrapped = source_names_descendant_scope_below_section(
+        OperationSource(
+            statute_id="1234/2020",
+            raw_text="Muutetaan IV osan 52 §:n 2 momentti seuraavasti:",
+        ),
+        LegalAddress(
+            path=(
+                ("hcontainer", ""),
+                ("part", "4"),
+                ("section", "52"),
+            )
+        ),
+    )
+    assert (
+        publisher_wrapped.disposition
+        is SourceDescendantScopeDisposition.MATCHED
+    )
+    assert publisher_wrapped.target_address.path == (
+        ("hcontainer", ""),
+        ("part", "4"),
+        ("section", "52"),
+    )
+    for unresolved_wrapper_address in (
+        LegalAddress(
+            path=(("hcontainer", "named"), ("section", "52"))
+        ),
+        LegalAddress(
+            path=(
+                ("hcontainer", ""),
+                ("hcontainer", ""),
+                ("section", "52"),
+            )
+        ),
+        LegalAddress(
+            path=(
+                ("part", "4"),
+                ("hcontainer", ""),
+                ("section", "52"),
+            )
+        ),
+    ):
+        unresolved_wrapper = source_names_descendant_scope_below_section(
+            OperationSource(
+                statute_id="1234/2020",
+                raw_text="Muutetaan 52 §:n 2 momentti seuraavasti:",
+            ),
+            unresolved_wrapper_address,
+        )
+        assert (
+            unresolved_wrapper.disposition
+            is SourceDescendantScopeDisposition.UNRESOLVED_CUE
+        )
+
+    unresolved = source_names_descendant_scope_below_section(
+        OperationSource(
+            statute_id="1234/2020",
+            raw_text="Muutetaan 1 §:n johdantokappale seuraavasti:",
+        ),
+        section_address("1"),
+    )
+    assert unresolved.disposition is SourceDescendantScopeDisposition.UNRESOLVED_CUE
+    assert unresolved.unparsed_cue is not None
+
+    mixed_formula = OperationSource(
+        statute_id="1103/1998",
+        raw_text=(
+            "Muutetaan 13 ja 15 § sekä 16 §:n 1 momentti seuraavasti:"
+        ),
+    )
+    whole_section = source_names_descendant_scope_below_section(
+        mixed_formula,
+        section_address("15"),
+    )
+    descendant_section = source_names_descendant_scope_below_section(
+        mixed_formula,
+        section_address("16"),
+    )
+    assert (
+        whole_section.disposition
+        is SourceDescendantScopeDisposition.CLEAN_NEGATIVE
+    )
+    assert (
+        descendant_section.disposition
+        is SourceDescendantScopeDisposition.MATCHED
+    )
+
+    scoped_homonyms = OperationSource(
+        statute_id="1968/184",
+        raw_text=(
+            "muutetaan 2 luvun 1 §:n 8 momentti ja "
+            "6 luvun 1 § seuraavasti"
+        ),
+    )
+    scoped_descendant = source_names_descendant_scope_below_section(
+        scoped_homonyms,
+        section_address("1", chapter="2"),
+    )
+    scoped_whole = source_names_descendant_scope_below_section(
+        scoped_homonyms,
+        section_address("1", chapter="6"),
+    )
+    assert (
+        scoped_descendant.disposition
+        is SourceDescendantScopeDisposition.MATCHED
+    )
+    assert (
+        scoped_whole.disposition
+        is SourceDescendantScopeDisposition.CLEAN_NEGATIVE
+    )
+
+    spaced_suffix = source_names_descendant_scope_below_section(
+        OperationSource(
+            statute_id="1234/2020",
+            raw_text="Muutetaan 15 a §:n 1 momentti seuraavasti:",
+        ),
+        section_address("15a"),
+    )
+    spaced_suffix_facet = source_names_descendant_scope_below_section(
+        OperationSource(
+            statute_id="1234/2020",
+            raw_text="Muutetaan 15 a §:n johdantokappale seuraavasti:",
+        ),
+        section_address("15a"),
+    )
+    assert (
+        spaced_suffix.disposition
+        is SourceDescendantScopeDisposition.MATCHED
+    )
+    assert (
+        spaced_suffix_facet.disposition
+        is SourceDescendantScopeDisposition.UNRESOLVED_CUE
+    )
+
+    shared_sign = OperationSource(
+        statute_id="1234/2020",
+        raw_text=(
+            "muutetaan 5 ja 6 §:n numero 7 ja 8:ksi ja "
+            "mainittujen pykälien 1 momentti"
+        ),
+    )
+    for target in ("5", "6"):
+        result = source_names_descendant_scope_below_section(
+            shared_sign,
+            section_address(target),
+        )
+        assert result.disposition is SourceDescendantScopeDisposition.UNRESOLVED_CUE
+
+    missed_scoped_descendant = OperationSource(
+        statute_id="1234/2020",
+        raw_text=(
+            "muutetaan 2 luvun 1 §:n 8 momentti ja "
+            "6 luvun 1 §:n mainitun 2 momentti näin kuuluviksi"
+        ),
+    )
+    missed = source_names_descendant_scope_below_section(
+        missed_scoped_descendant,
+        section_address("1", chapter="6"),
+    )
+    assert missed.disposition is SourceDescendantScopeDisposition.UNRESOLVED_CUE
+    colliding_label_miss = source_names_descendant_scope_below_section(
+        OperationSource(
+            statute_id="1234/2020",
+            raw_text=(
+                "muutetaan 2 luvun 1 §:n 8 momentti ja "
+                "6 luvun 1 §:n mainitun 1 momentti näin kuuluviksi"
+            ),
+        ),
+        section_address("1", chapter="6"),
+    )
+    assert (
+        colliding_label_miss.disposition
+        is SourceDescendantScopeDisposition.UNRESOLVED_CUE
+    )
+    annotation_hidden_descendant = source_names_descendant_scope_below_section(
+        OperationSource(
+            statute_id="1234/2020",
+            raw_text=(
+                "muutetaan 1 § sekä mainitun 1 §:n 2 momentti seuraavasti"
+            ),
+        ),
+        section_address("1"),
+    )
+    assert (
+        annotation_hidden_descendant.disposition
+        is SourceDescendantScopeDisposition.UNRESOLVED_CUE
+    )
+    assert annotation_hidden_descendant.unparsed_cue is not None
+    for statute_id, formula, target in (
+        (
+            "1970/762",
+            "muutetaan lain (270/60) 4 §:n 2 momenttinäin kuuluvaksi:",
+            section_address("4"),
+        ),
+        (
+            "1974/530",
+            "muutetaan rakennuslain (370/58) 141 §:n I momentti näin kuuluvaksi:",
+            section_address("141"),
+        ),
+        (
+            "1979/46",
+            "muutetaan asetuksen 3 §: n 3 kohtanäin kuuluvaksi:",
+            section_address("3"),
+        ),
+    ):
+        historical_transport = source_names_descendant_scope_below_section(
+            OperationSource(statute_id=statute_id, raw_text=formula),
+            target,
+        )
+        assert (
+            historical_transport.disposition
+            is SourceDescendantScopeDisposition.MATCHED
+        )
+
+    named_row = source_names_descendant_scope_below_section(
+        OperationSource(
+            statute_id="2003/252",
+            raw_text=(
+                "muutetaan 20 päivänä joulukuuta 1988 annetun "
+                "ammattitautiasetuksen (1347/1988) 3 §:n kemiallisten "
+                "tekijöiden 22, 23, 28, 30 ja 33 kohta sekä biologisten "
+                "tekijöiden 1 ja 3 kohta, seuraavasti:"
+            ),
+        ),
+        section_address("3"),
+    )
+    assert (
+        named_row.disposition
+        is SourceDescendantScopeDisposition.UNRESOLVED_CUE
+    )
+
+    for formula, targets in (
+        ("muutetaan 43 §:n näin kuuluvaksi", ("43",)),
+        ("muutetaan 7, 9 ja 14 §:n näin kuuluviksi", ("7", "9", "14")),
+    ):
+        for target in targets:
+            whole_genitive = source_names_descendant_scope_below_section(
+                OperationSource(
+                    statute_id="1234/2020",
+                    raw_text=formula,
+                ),
+                section_address(target),
+            )
+            assert (
+                whole_genitive.disposition
+                is SourceDescendantScopeDisposition.CLEAN_NEGATIVE
+            )
+
+    legacy_fallback = source_names_descendant_scope_below_section(
+        OperationSource(
+            statute_id="1234/2020",
+            raw_text=(
+                "lisätään asetukseen uusi 35 a § lukuun 5, "
+                "104 a § lukuun 6 ja 133 b § lukuun 7 seuraavasti"
+            ),
+        ),
+        section_address("35a"),
+    )
+    assert (
+        legacy_fallback.disposition
+        is SourceDescendantScopeDisposition.UNRESOLVED_CUE
+    )
+
+    # The public result shape alone cannot mint a parser-authenticated negative.
+    with pytest.raises(TypeError):
+        cast("Any", SourceDescendantScopeResult)(
+            disposition=SourceDescendantScopeDisposition.CLEAN_NEGATIVE,
+            target_address=section_address("1"),
+            source_statute="1234/2020",
+            source_text_hash="sha256:" + "0" * 64,
+        )
+
+    from dataclasses import replace
+
+    with pytest.raises(TypeError):
+        replace(
+            cast("Any", unavailable),
+            disposition=SourceDescendantScopeDisposition.CLEAN_NEGATIVE,
+        )
+    address_tamper = source_names_descendant_scope_below_section(
+        OperationSource(statute_id="1234/2020", raw_text=" "),
+        section_address("1"),
+    )
+    object.__setattr__(
+        address_tamper,
+        "_target_address",
+        LegalAddress(path=(("section", "1"),), root="supplements"),
+    )
+    from lawvm.finland.scope import source_descendant_scope_result_is_well_formed
+
+    assert source_descendant_scope_result_is_well_formed(address_tamper) is False
+    ordinal_tamper = source_names_descendant_scope_below_section(
+        OperationSource(statute_id="1234/2020", raw_text=" "),
+        section_address("1"),
+    )
+    object.__setattr__(
+        ordinal_tamper,
+        "_target_address",
+        LegalAddress(path=(("section", "1"),), ordinals=((0, 2),)),
+    )
+    assert source_descendant_scope_result_is_well_formed(ordinal_tamper) is False
+    object.__setattr__(
+        unavailable,
+        "_disposition",
+        SourceDescendantScopeDisposition.CLEAN_NEGATIVE,
+    )
+
+    assert source_descendant_scope_result_is_well_formed(unavailable) is False
+
+
 def test_is_temporary_rider_fails_closed():
     # sol HIGH 3: a populated tree/timeline rider blocks (default-valued != inert).
     rop, _, _ = _replace_rop()
@@ -288,10 +1044,35 @@ def test_target_norm_mismatch_fails_closed():
     assert exc.value.code is _UNPROJECTED
 
 
-def test_source_title_override_fails_closed():
-    # sol HIGH 3: _source_title_override changes repeal placeholder tree text, unprojected.
+def test_source_metadata_runner_views_are_projected_separately():
     rop, _, _ = _replace_rop()
-    rop._source_title_override = "Laki jostakin"
+    rop._source_issue_date_override = dt.date(2020, 1, 2)
+    rop._source_title_override = "Resolved amendment title"
+    source = rop._op_source_override
+    assert source is not None
+    rop._op_source_override = dc_replace(
+        source,
+        title="Operation-source title",
+    )
+    closed = extract_closed_executable_operation(rop)
+    source_slice = _d(closed["source_execution_slice"])
+    assert source_slice["operation_source_title"] == "Operation-source title"
+    assert source_slice["resolved_source_issue_date"] == "2020-01-02"
+    assert source_slice["resolved_source_title"] == "Resolved amendment title"
+
+
+def test_malformed_source_metadata_runner_views_fail_closed():
+    rop, _, _ = _replace_rop()
+    rop._source_issue_date_override = cast("Any", dt.datetime(2020, 1, 2))
+    rop._source_title_override = cast("Any", 3)
+    with pytest.raises(UnrepresentableSubjectError) as exc:
+        extract_closed_executable_operation(rop)
+    assert exc.value.code is _UNPROJECTED
+
+
+def test_falsey_malformed_source_title_override_fails_closed():
+    rop, _, _ = _replace_rop()
+    rop._source_title_override = cast("Any", 0)
     with pytest.raises(UnrepresentableSubjectError) as exc:
         extract_closed_executable_operation(rop)
     assert exc.value.code is _UNPROJECTED

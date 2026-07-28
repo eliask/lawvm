@@ -163,6 +163,7 @@ class VersionSelectionTie:
     address: LegalAddress
     effective: str
     enacted: str
+    operation_sequence: int
     source_statute: str
     variant_kind: str
     candidate_count: int
@@ -175,6 +176,7 @@ class _VersionSelectionConflictKey:
     variant_kind: str
     effective: str
     enacted: str
+    operation_sequence: int
     source_statute: str
 
 
@@ -222,17 +224,39 @@ def eligible(
 
 
 def pick_latest(versions: list[ProvisionVersion]) -> Optional[ProvisionVersion]:
-    """Pick the latest version by (effective, enacted, substantive-bias, index)."""
+    """Pick latest by dates, source-local operation order, then tie policy."""
     if not versions:
         return None
     if len(versions) == 1:
         return versions[0]
 
+    latest_date = max((version.effective, version.enacted) for version in versions)
+    latest_date_versions = [
+        version
+        for version in versions
+        if (version.effective, version.enacted) == latest_date
+    ]
+    max_sequence_by_source: dict[str, int] = {}
+    for version in latest_date_versions:
+        source_statute = version.source.statute_id if version.source is not None else ""
+        max_sequence_by_source[source_statute] = max(
+            max_sequence_by_source.get(source_statute, -1),
+            version.operation_sequence,
+        )
+    ordered_candidates = [
+        version
+        for version in latest_date_versions
+        if version.operation_sequence
+        == max_sequence_by_source[
+            version.source.statute_id if version.source is not None else ""
+        ]
+    ]
+
     same_source_late_placeholder_ties: set[tuple[str, str, str]] = set()
     indexed: list[tuple[int, ProvisionVersion, bool, tuple[str, str, str]]] = []
     max_placeholder_index_by_key: dict[tuple[str, str, str], int] = {}
     min_substantive_index_by_key: dict[tuple[str, str, str], int] = {}
-    for idx, version in enumerate(versions):
+    for idx, version in enumerate(ordered_candidates):
         source_statute = version.source.statute_id if version.source is not None else ""
         key = (version.effective, version.enacted, source_statute)
         is_placeholder = content_is_repeal_placeholder(version.content)
@@ -332,6 +356,7 @@ def equal_rank_same_source_conflicts_prevalidated(
             variant_kind=version.variant_kind,
             effective=version.effective,
             enacted=version.enacted,
+            operation_sequence=version.operation_sequence,
             source_statute=source_statute,
         )
         duplicate_group = duplicate_groups.get(key)
@@ -363,6 +388,7 @@ def equal_rank_same_source_conflicts_prevalidated(
                 address=timeline.address,
                 effective=key.effective,
                 enacted=key.enacted,
+                operation_sequence=key.operation_sequence,
                 source_statute=key.source_statute,
                 variant_kind=key.variant_kind,
                 candidate_count=len(versions),

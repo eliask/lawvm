@@ -12,11 +12,13 @@ from __future__ import annotations
 import datetime as dt
 from collections.abc import Set as AbstractSet
 from dataclasses import dataclass
+from enum import Enum
 from typing import TYPE_CHECKING, Callable, Dict, List, Optional, Set
 
 from lawvm.core.temporal import ActivationRule, TemporalEvent, TemporalScope
 from lawvm.core.ir import IRNode, LegalAddress, OperationSource
 from lawvm.core.ir import LegalOperation as _LegalOperation
+from lawvm.core.compile_result import StrictProfile
 from lawvm.core.phase_result import Finding
 from lawvm.core.semantic_types import StructuralAction
 from lawvm.core.tree_ops import normalized_label_key
@@ -24,22 +26,27 @@ from lawvm.finland.johtolause import extract_law_level_text_patch_los as _extrac
 from lawvm.finland.kumotaan import (
     _extract_kumotaan_chapter_section_map,
     _extract_kumotaan_item_refs,
-    _extract_kumotaan_subsection_refs,
+    _extract_kumotaan_subsection_targets,
     kumotaan_recycle_guard_result,
 )
 from lawvm.finland.kumotaan_replay import (
+    AuthorizedPureKumotaanSectionTarget,
     PureKumotaanInjectedRepeal,
+    _inject_authorized_pure_kumotaan_repeal_ops,
     _inject_pure_kumotaan_item_repeal_ops,
-    _inject_pure_kumotaan_repeal_ops,
     _inject_pure_kumotaan_subsection_repeal_ops,
-    _live_suffix_section_labels_for_numeric_kumotaan_ranges,
-    _rewrite_kumotaan_snapshot_replaces_to_repeal,
+    _primary_repeal_owns_candidate,
 )
+from lawvm.finland.ops import OpType
+from lawvm.finland.apply_loop_state import (
+    AmendmentOpIdPopulationAccount,
+    PrimaryTimelineOwnership,
+)
+from lawvm.finland.scoped_section_resolver import section_paths_for_label
 from lawvm.finland.effect_lifecycle_signals import (
     EffectLifecycleOverride,
     EffectLifecycleOverrideScope,
 )
-from lawvm.finland.helpers import _parse_iso_date
 from lawvm.finland.source_model import AmendmentSourceModel
 from lawvm.finland.temporal_rewrites import (
     _rewrite_compiled_op_activation_rule_effective,
@@ -86,6 +93,11 @@ class ProcessTemporalPostprocessContext:
     record_finding: RecordProcessFinding
     replay_print: ReplayPrint
     section_expiry_overrides: tuple[TemporarySectionExpiryOverride, ...] = ()
+    primary_timeline_ownership: tuple[PrimaryTimelineOwnership, ...] = ()
+    amendment_op_id_account: AmendmentOpIdPopulationAccount = (
+        AmendmentOpIdPopulationAccount()
+    )
+    strict_profile: StrictProfile | None = None
 
     def run(self) -> None:
         self.collect_law_level_text_patches()
@@ -424,10 +436,62 @@ class ProcessTemporalPostprocessContext:
     def apply_kumotaan_replay_product_rewrites(self) -> None:
         if self.lo_ops_out is None or self.amendment_effective_date is None:
             return
+        primary_repeal_targets = tuple(
+            ownership.target
+            for ownership in self.primary_timeline_ownership
+            if ownership.action is OpType.REPEAL
+            and ownership.target is not None
+        )
 
         recycle_guard = kumotaan_recycle_guard_result(self.johto)
         kumotaan_labels = list(recycle_guard.filtered_labels)
         kumotaan_chap_map = _extract_kumotaan_chapter_section_map(self.johto)
+        typed_subsection_targets = (
+            _extract_kumotaan_subsection_targets(self.johto)
+        )
+        typed_item_targets = _extract_kumotaan_item_refs(self.johto)
+        descendant_scopes = {
+            (
+                (
+                    normalized_label_key(target.chapter_label)
+                    if target.chapter_label is not None
+                    else None
+                ),
+                normalized_label_key(target.section_label),
+            )
+            for target in (*typed_subsection_targets, *typed_item_targets)
+        }
+        if descendant_scopes:
+            kumotaan_chap_map = {
+                chapter: [
+                    section
+                    for section in sections
+                    if (
+                        (
+                            normalized_label_key(chapter)
+                            if chapter is not None
+                            else None
+                        ),
+                        normalized_label_key(section),
+                    )
+                    not in descendant_scopes
+                ]
+                for chapter, sections in kumotaan_chap_map.items()
+            }
+            remaining_whole_labels = {
+                normalized_label_key(section)
+                for sections in kumotaan_chap_map.values()
+                for section in sections
+            }
+            descendant_labels = {
+                section for _chapter, section in descendant_scopes
+            }
+            kumotaan_labels = [
+                label
+                for label in kumotaan_labels
+                if normalized_label_key(label)
+                not in descendant_labels - remaining_whole_labels
+            ]
         if recycle_guard.fired:
             self.replay_print(
                 f"  [{self.amendment_id}] kumotaan_muutetaan_recycle_guard: "
@@ -450,40 +514,155 @@ class ProcessTemporalPostprocessContext:
         if kumotaan_chap_map and any(k is not None for k in kumotaan_chap_map):
             chap_map_sets = {k: {s.lower() for s in sections} for k, sections in kumotaan_chap_map.items()}
 
-        range_suffix_sections = _live_suffix_section_labels_for_numeric_kumotaan_ranges(
-            self.johto,
-            state=self.state,
-        )
-        if range_suffix_sections:
-            known_labels = {label.lower() for label in kumotaan_labels}
-            for chapter, labels in range_suffix_sections.items():
-                for label in sorted(labels):
-                    if label not in known_labels:
-                        kumotaan_labels.append(label)
-                        known_labels.add(label)
-                if chap_map_sets is not None:
-                    chap_map_sets.setdefault(chapter, set()).update(labels)
-
-        kumotaan_expiry_groups = _kumotaan_labels_by_effective_date(
-            self.lo_ops_out,
+        target_account = _build_kumotaan_target_candidate_account(
             labels=kumotaan_labels,
+            chapter_section_map=chap_map_sets,
+            state=self.state,
             amendment_id=self.amendment_id,
             default_effective_date=self.amendment_effective_date,
+            primary_ownership=self.primary_timeline_ownership,
+            amendment_op_id_account=self.amendment_op_id_account,
         )
-        for expiry_date, labels in sorted(kumotaan_expiry_groups.items()):
-            self.commencement_expiry_override_notes.append(
-                EffectLifecycleOverride(
-                    source_statute=self.amendment_id,
-                    target_statute=self.amendment_id,
-                    scope=_kumotaan_override_scope(
-                        labels,
-                        _filter_chapter_section_map(chap_map_sets, labels),
+        for candidate in target_account.candidates:
+            if (
+                candidate.target_status is KumotaanTargetStatus.UNIQUE
+                and candidate.scope_confidence
+                is KumotaanScopeConfidence.INFERRED_FROM_LIVE_UNIQUE
+            ):
+                self.record_finding(
+                    kind=(
+                        "APPLY.KUMOTAAN_LIVE_UNIQUE_SCOPE_STRICT_REJECTED"
+                        if self.strict_profile is not None
+                        else "APPLY.KUMOTAAN_LIVE_UNIQUE_SCOPE"
                     ),
-                    expiry=expiry_date.isoformat(),
-                    context="repeal_clause",
+                    message=(
+                        "An unscoped kumotaan section selector resolved "
+                        "through one live section-label match."
+                    ),
+                    source_statute=self.amendment_id,
+                    detail={
+                        "rule_id": (
+                            "fi.kumotaan.scope.inferred_from_live_unique"
+                        ),
+                        "message": (
+                            "An unscoped kumotaan section selector resolved "
+                            "through one live section-label match."
+                        ),
+                        "scope_confidence": (
+                            candidate.scope_confidence.value
+                        ),
+                        "target_section": candidate.label,
+                        "candidate_paths": tuple(
+                            str(address)
+                            for address in candidate.candidate_addresses
+                        ),
+                    },
+                    role=(
+                        "obligation"
+                        if self.strict_profile is not None
+                        else "observation"
+                    ),
+                    blocking=self.strict_profile is not None,
                 )
+            if candidate.target_status in {
+                KumotaanTargetStatus.UNIQUE,
+                KumotaanTargetStatus.OWNED,
+            }:
+                continue
+            identity_unresolved = (
+                candidate.target_status
+                is KumotaanTargetStatus.OWNERSHIP_IDENTITY_UNRESOLVED
             )
-        for expiry_date, labels in sorted(kumotaan_expiry_groups.items()):
+            self.record_finding(
+                kind="APPLY.UNCOVERED_BODY_RECOVERY_SKIPPED",
+                message=(
+                    "Kumotaan section postprocessing withheld an "
+                    "unresolved exact target."
+                ),
+                source_statute=self.amendment_id,
+                detail={
+                    "message": (
+                        "Kumotaan section postprocessing withheld an "
+                        "unresolved exact target."
+                    ),
+                    "reason": (
+                        f"kumotaan_target_{candidate.target_status.value}"
+                    ),
+                    "target_section": candidate.label,
+                    "target_chapter": candidate.chapter,
+                    "candidate_paths": tuple(
+                        str(address)
+                        for address in candidate.candidate_addresses
+                    ),
+                    "owner_op_ids": candidate.owner_op_ids,
+                    "identity_reason_codes": (
+                        candidate.identity_reason_codes
+                    ),
+                    "amendment_op_id_blank_positions": (
+                        candidate.amendment_op_id_account.blank_positions
+                        if candidate.amendment_op_id_account is not None
+                        else ()
+                    ),
+                    "amendment_op_id_duplicate_ids": (
+                        candidate.amendment_op_id_account.duplicate_ids
+                        if candidate.amendment_op_id_account is not None
+                        else ()
+                    ),
+                },
+                role=(
+                    "obligation"
+                    if identity_unresolved
+                    else "observation"
+                ),
+                blocking=identity_unresolved,
+            )
+        accepted_targets = tuple(
+            candidate
+            for candidate in target_account.accepted
+            if not (
+                self.strict_profile is not None
+                and candidate.scope_confidence
+                is KumotaanScopeConfidence.INFERRED_FROM_LIVE_UNIQUE
+            )
+        )
+        accepted_addresses = tuple(
+            candidate.accepted_address
+            for candidate in accepted_targets
+            if candidate.accepted_address is not None
+        )
+        chap_map_sets = _chapter_section_map_for_addresses(
+            accepted_addresses
+        )
+        kumotaan_labels = list(
+            dict.fromkeys(candidate.label for candidate in accepted_targets)
+        )
+        kumotaan_expiry_groups: dict[
+            dt.date, tuple[LegalAddress, ...]
+        ] = {}
+        for candidate in accepted_targets:
+            if (
+                candidate.accepted_address is None
+                or candidate.effective_date is None
+            ):
+                raise RuntimeError(
+                    "FI_KUMOTAAN_ACCEPTED_TARGET_VALIDATION_LOST"
+                )
+            kumotaan_expiry_groups.setdefault(
+                candidate.effective_date,
+                (),
+            )
+            kumotaan_expiry_groups[candidate.effective_date] += (
+                candidate.accepted_address,
+            )
+        for expiry_date, addresses in sorted(
+            kumotaan_expiry_groups.items()
+        ):
+            scoped_map = _chapter_section_map_for_addresses(addresses)
+            labels = [
+                label
+                for sections in scoped_map.values()
+                for label in sections
+            ]
             label_set = set(labels)
             if not _rewrite_lo_op_source_expiry(
                 self.lo_ops_out,
@@ -492,66 +671,80 @@ class ProcessTemporalPostprocessContext:
                 expiry_date,
                 parent_statute_id=self.parent_id,
                 replay_mode=self.replay_mode,
-                chapter_section_map=_filter_chapter_section_map(chap_map_sets, labels),
+                chapter_section_map=scoped_map,
                 expiry_convention="exclusive_cutoff",
+                exact_addresses=addresses,
             ):
                 continue
+            self.commencement_expiry_override_notes.append(
+                EffectLifecycleOverride(
+                    source_statute=self.amendment_id,
+                    target_statute=self.amendment_id,
+                    scope=EffectLifecycleOverrideScope.exact_addresses(
+                        addresses,
+                    ),
+                    expiry=expiry_date.isoformat(),
+                    context="repeal_clause",
+                )
+            )
             scope = sorted(label_set)
             self.replay_print(
                 f"  [{self.amendment_id}] kumotaan_section_expiry_override: "
                 f"{self.amendment_id} {scope} -> {expiry_date.isoformat()}"
             )
-        if kumotaan_expiry_groups:
-            _rewrite_kumotaan_snapshot_replaces_to_repeal(
-                self.lo_ops_out,
-                target_source_statute=self.amendment_id,
-                section_labels={label.lower() for label in kumotaan_labels},
-                chapter_section_map=chap_map_sets,
-                source_raw_text=self.johto,
-            )
-
         if kumotaan_labels:
-            pure_result = _inject_pure_kumotaan_repeal_ops(
+            exact_pure_targets = tuple(
+                AuthorizedPureKumotaanSectionTarget(
+                    address=candidate.accepted_address,
+                    label=candidate.label,
+                    effective_date=candidate.effective_date,
+                )
+                for candidate in accepted_targets
+                if candidate.accepted_address is not None
+                and candidate.effective_date is not None
+            )
+            pure_result = _inject_authorized_pure_kumotaan_repeal_ops(
                 self.lo_ops_out,
                 amendment_id=self.amendment_id,
                 source_title=self.source_title,
                 amendment_issue_date=self.amendment_issue_date,
-                kumotaan_labels=kumotaan_labels,
-                chap_map_sets=chap_map_sets,
-                amendment_effective_date=self.amendment_effective_date,
-                state=self.state,
+                targets=exact_pure_targets,
                 source_raw_text=self.johto,
             )
-            _rewrite_delayed_kumotaan_injected_ops(
-                self.lo_ops_out,
-                amendment_id=self.amendment_id,
-                default_effective_date=self.amendment_effective_date,
-                expiry_groups=kumotaan_expiry_groups,
-                base_ir=self.base_ir,
-                group_id_prefix=f"finland-johto:{self.amendment_id}:kumotaan_commencement",
-                chapter_section_map=chap_map_sets,
-            )
+            for skipped in pure_result.skipped_targets:
+                self.record_finding(
+                    kind="APPLY.UNCOVERED_BODY_RECOVERY_SKIPPED",
+                    message=(
+                        "Pure kumotaan section injection skipped an "
+                        "unresolved target."
+                    ),
+                    source_statute=self.amendment_id,
+                    detail={
+                        "message": (
+                            "Pure kumotaan section injection skipped an "
+                            "unresolved target."
+                        ),
+                        **skipped.finding_detail(),
+                    },
+                    role="observation",
+                    blocking=False,
+                )
             self._emit_pure_kumotaan_injection_findings(pure_result.injected)
             pure_count = pure_result.injected_count
             if pure_count:
                 self.replay_print(f"  [{self.amendment_id}] pure_kumotaan_repeal_injected: {pure_count} section(s)")
 
-        johto_for_subprovision = self.johto
-        if not _extract_kumotaan_subsection_refs(self.johto) and not _extract_kumotaan_item_refs(self.johto):
-            body_repeal = self.source_model.operative_body_repeal_candidate()
-            if body_repeal:
-                johto_for_subprovision = self.johto + " " + body_repeal
-        subsection_map = _extract_kumotaan_subsection_refs(johto_for_subprovision)
-        if subsection_map:
+        if typed_subsection_targets:
             pure_subsection_result = _inject_pure_kumotaan_subsection_repeal_ops(
                 self.lo_ops_out,
                 amendment_id=self.amendment_id,
                 source_title=self.source_title,
-                kumotaan_subsection_map=subsection_map,
+                kumotaan_subsection_targets=typed_subsection_targets,
                 amendment_effective_date=self.amendment_effective_date,
                 amendment_issue_date=self.amendment_issue_date,
                 state=self.state,
-                source_raw_text=johto_for_subprovision,
+                source_raw_text=self.johto,
+                primary_accounted_repeal_targets=primary_repeal_targets,
             )
             for skipped in pure_subsection_result.skipped_targets:
                 self.record_finding(
@@ -573,17 +766,17 @@ class ProcessTemporalPostprocessContext:
                     f"{pure_subsection_count} subsection(s)"
                 )
 
-        item_targets = _extract_kumotaan_item_refs(johto_for_subprovision)
-        if item_targets:
+        if typed_item_targets:
             pure_item_result = _inject_pure_kumotaan_item_repeal_ops(
                 self.lo_ops_out,
                 amendment_id=self.amendment_id,
                 source_title=self.source_title,
-                kumotaan_item_targets=item_targets,
+                kumotaan_item_targets=typed_item_targets,
                 amendment_effective_date=self.amendment_effective_date,
                 amendment_issue_date=self.amendment_issue_date,
                 state=self.state,
-                source_raw_text=johto_for_subprovision,
+                source_raw_text=self.johto,
+                primary_accounted_repeal_targets=primary_repeal_targets,
             )
             for skipped in pure_item_result.skipped_targets:
                 self.record_finding(
@@ -962,91 +1155,273 @@ def _temporal_occupancy_reconciliation_findings(
     return tuple(notes)
 
 
-def _kumotaan_labels_by_effective_date(
-    lo_ops_out: Optional[List[_LegalOperation]],
+@dataclass(frozen=True, slots=True)
+class KumotaanTargetCandidate:
+    """One parsed whole-section repeal selector resolved before mutation."""
+
+    chapter: str | None
+    label: str
+    candidate_addresses: tuple[LegalAddress, ...]
+    target_status: "KumotaanTargetStatus"
+    scope_confidence: "KumotaanScopeConfidence"
+    accepted_address: LegalAddress | None = None
+    effective_date: dt.date | None = None
+    owner_op_ids: tuple[str | None, ...] = ()
+    identity_reason_codes: tuple[str, ...] = ()
+    amendment_op_id_account: (
+        AmendmentOpIdPopulationAccount | None
+    ) = None
+
+    def __post_init__(self) -> None:
+        if self.target_status is KumotaanTargetStatus.UNIQUE and (
+            self.accepted_address is None or self.effective_date is None
+        ):
+            raise ValueError(
+                "unique kumotaan target requires exact address and date"
+            )
+        if self.target_status is KumotaanTargetStatus.OWNED and (
+            self.accepted_address is None
+            or not self.owner_op_ids
+            or self.identity_reason_codes
+            or any(
+                not isinstance(op_id, str) or not op_id.strip()
+                for op_id in self.owner_op_ids
+            )
+            or len(set(self.owner_op_ids)) != len(self.owner_op_ids)
+        ):
+            raise ValueError(
+                "owned kumotaan target requires exact, unique owner identity"
+            )
+        if (
+            self.target_status
+            is KumotaanTargetStatus.OWNERSHIP_IDENTITY_UNRESOLVED
+            and (
+                self.accepted_address is None
+                or not self.owner_op_ids
+                or not self.identity_reason_codes
+                or self.amendment_op_id_account is None
+            )
+        ):
+            raise ValueError(
+                "unresolved kumotaan ownership requires address, raw owner "
+                "identity evidence, and reason codes"
+            )
+
+
+class KumotaanTargetStatus(Enum):
+    UNIQUE = "unique"
+    AMBIGUOUS = "ambiguous"
+    MISSING = "missing"
+    OWNED = "owned"
+    OWNERSHIP_IDENTITY_UNRESOLVED = (
+        "ownership_identity_unresolved"
+    )
+    TEMPORAL_CONFLICT = "temporal_conflict"
+
+
+class KumotaanScopeConfidence(Enum):
+    EXPLICIT_SOURCE = "explicit_source"
+    INFERRED_FROM_LIVE_UNIQUE = "inferred_from_live_unique"
+
+
+@dataclass(frozen=True, slots=True)
+class KumotaanTargetCandidateAccount:
+    """Total exact-address account consumed by every section postprocess."""
+
+    candidates: tuple[KumotaanTargetCandidate, ...]
+
+    @property
+    def accepted(self) -> tuple[KumotaanTargetCandidate, ...]:
+        return tuple(
+            candidate
+            for candidate in self.candidates
+            if candidate.target_status is KumotaanTargetStatus.UNIQUE
+            and candidate.accepted_address is not None
+            and candidate.effective_date is not None
+        )
+
+
+def _section_root_address(
+    address: LegalAddress,
+) -> LegalAddress | None:
+    path: list[tuple[str, str]] = []
+    for kind, label in address.path:
+        if not label:
+            continue
+        path.append((kind, normalized_label_key(label)))
+        if kind == "section":
+            return LegalAddress(path=tuple(path))
+    return None
+
+
+def _build_kumotaan_target_candidate_account(
     *,
     labels: list[str],
-    amendment_id: str,
-    default_effective_date: dt.date,
-) -> dict[dt.date, list[str]]:
-    groups: dict[dt.date, list[str]] = {}
-    for label in sorted(set(labels)):
-        expiry_date = _kumotaan_label_effective_date(
-            lo_ops_out,
-            label=label,
-            amendment_id=amendment_id,
-            default_effective_date=default_effective_date,
-        )
-        groups.setdefault(expiry_date, []).append(label)
-    return groups
-
-
-def _kumotaan_label_effective_date(
-    lo_ops_out: Optional[List[_LegalOperation]],
-    *,
-    label: str,
-    amendment_id: str,
-    default_effective_date: dt.date,
-) -> dt.date:
-    if lo_ops_out is None:
-        return default_effective_date
-    label_norm = label.lower()
-    for lo in lo_ops_out:
-        src = lo.source
-        if src is None or src.statute_id != amendment_id:
-            continue
-        section = next((value for kind, value in lo.target.path if kind == "section"), "")
-        if section.lower() != label_norm or not src.effective:
-            continue
-        effective_date = _parse_iso_date(src.effective)
-        if effective_date is None:
-            continue
-        if effective_date > default_effective_date:
-            return effective_date
-    return default_effective_date
-
-
-def _filter_chapter_section_map(
     chapter_section_map: Optional[Dict[Optional[str], Set[str]]],
-    labels: list[str],
-) -> Optional[Dict[Optional[str], Set[str]]]:
-    if not chapter_section_map:
-        return None
-    label_set = {label.lower() for label in labels}
-    filtered: Dict[Optional[str], Set[str]] = {}
-    for chapter, sections in chapter_section_map.items():
-        scoped = {section for section in sections if section.lower() in label_set}
-        if scoped:
-            filtered[chapter] = scoped
-    return filtered or None
-
-
-def _rewrite_delayed_kumotaan_injected_ops(
-    lo_ops_out: Optional[List[_LegalOperation]],
-    *,
+    state: ReplayState,
     amendment_id: str,
     default_effective_date: dt.date,
-    expiry_groups: dict[dt.date, list[str]],
-    base_ir: Optional[IRNode],
-    group_id_prefix: str,
-    chapter_section_map: Optional[Dict[Optional[str], Set[str]]],
-) -> None:
-    for effective_date, labels in expiry_groups.items():
-        if effective_date <= default_effective_date:
+    primary_ownership: tuple[PrimaryTimelineOwnership, ...],
+    amendment_op_id_account: AmendmentOpIdPopulationAccount | None = None,
+) -> KumotaanTargetCandidateAccount:
+    identity_account = (
+        amendment_op_id_account
+        if amendment_op_id_account is not None
+        else AmendmentOpIdPopulationAccount()
+    )
+    selectors: list[tuple[str | None, str]] = []
+    mapped_labels: set[str] = set()
+    if chapter_section_map:
+        for chapter, sections in chapter_section_map.items():
+            for label in sorted(sections):
+                normalized = normalized_label_key(label)
+                selectors.append((chapter, normalized))
+                mapped_labels.add(normalized)
+    for label in labels:
+        normalized = normalized_label_key(label)
+        if normalized not in mapped_labels:
+            selectors.append((None, normalized))
+
+    rows: list[KumotaanTargetCandidate] = []
+    seen: set[tuple[str | None, str]] = set()
+    for chapter, label in selectors:
+        scope_confidence = (
+            KumotaanScopeConfidence.EXPLICIT_SOURCE
+            if chapter is not None
+            else KumotaanScopeConfidence.INFERRED_FROM_LIVE_UNIQUE
+        )
+        key = (
+            normalized_label_key(chapter) if chapter else None,
+            label,
+        )
+        if key in seen:
             continue
-        scoped_map = _filter_chapter_section_map(chapter_section_map, labels)
-        if scoped_map is None:
-            scoped_map = {None: {label.lower() for label in labels}}
-        _rewrite_lo_op_source_effective(
-            lo_ops_out,
-            amendment_id,
-            effective_date,
-            chapter_section_map=scoped_map,
-            base_ir=base_ir,
+        seen.add(key)
+        live_addresses = tuple(
+            dict.fromkeys(
+                LegalAddress(
+                    path=tuple(
+                        (kind, value)
+                        for kind, value in path
+                        if value
+                    )
+                )
+                for path in section_paths_for_label(
+                    state.provision_index,
+                    label,
+                )
+                if state.resolve(path) is not None
+                and (
+                    chapter is None
+                    or any(
+                        kind == "chapter"
+                        and normalized_label_key(value)
+                        == normalized_label_key(chapter)
+                        for kind, value in path
+                    )
+                )
+            )
         )
-        _rewrite_lo_op_group_id(
-            lo_ops_out,
-            amendment_id,
-            f"{group_id_prefix}:{effective_date.isoformat()}",
-            chapter_section_map=scoped_map,
+        if len(live_addresses) != 1:
+            rows.append(
+                KumotaanTargetCandidate(
+                    chapter=chapter,
+                    label=label,
+                    candidate_addresses=live_addresses,
+                    scope_confidence=scope_confidence,
+                    target_status=(
+                        KumotaanTargetStatus.AMBIGUOUS
+                        if live_addresses
+                        else KumotaanTargetStatus.MISSING
+                    ),
+                )
+            )
+            continue
+        accepted = live_addresses[0]
+        owner_op_ids = tuple(
+            owner.op_id
+            for owner in primary_ownership
+            if owner.action is OpType.REPEAL
+            and owner.target is not None
+            and _primary_repeal_owns_candidate(
+                accepted,
+                (owner.target,),
+            )
         )
+        if owner_op_ids:
+            identity_reasons: list[str] = []
+            if identity_account.blank_positions:
+                identity_reasons.append(
+                    "amendment_op_id_population_contains_blank"
+                )
+            if identity_account.duplicate_ids:
+                identity_reasons.append(
+                    "amendment_op_id_population_contains_duplicate"
+                )
+            if any(
+                not isinstance(op_id, str) or not op_id.strip()
+                for op_id in owner_op_ids
+            ):
+                identity_reasons.append("owner_op_id_blank")
+            nonblank_owner_ids = tuple(
+                op_id
+                for op_id in owner_op_ids
+                if isinstance(op_id, str) and op_id.strip()
+            )
+            if len(set(nonblank_owner_ids)) != len(
+                nonblank_owner_ids
+            ):
+                identity_reasons.append("owner_op_id_duplicate")
+            rows.append(
+                KumotaanTargetCandidate(
+                    chapter=chapter,
+                    label=label,
+                    candidate_addresses=live_addresses,
+                    scope_confidence=scope_confidence,
+                    target_status=(
+                        KumotaanTargetStatus
+                        .OWNERSHIP_IDENTITY_UNRESOLVED
+                        if identity_reasons
+                        else KumotaanTargetStatus.OWNED
+                    ),
+                    accepted_address=accepted,
+                    owner_op_ids=owner_op_ids,
+                    identity_reason_codes=tuple(identity_reasons),
+                    amendment_op_id_account=(
+                        identity_account
+                        if identity_reasons
+                        else None
+                    ),
+                )
+            )
+            continue
+        rows.append(
+            KumotaanTargetCandidate(
+                chapter=chapter,
+                label=label,
+                candidate_addresses=live_addresses,
+                scope_confidence=scope_confidence,
+                target_status=KumotaanTargetStatus.UNIQUE,
+                accepted_address=accepted,
+                effective_date=default_effective_date,
+            )
+        )
+    return KumotaanTargetCandidateAccount(candidates=tuple(rows))
+
+
+def _chapter_section_map_for_addresses(
+    addresses: tuple[LegalAddress, ...],
+) -> Dict[Optional[str], Set[str]]:
+    scoped: Dict[Optional[str], Set[str]] = {}
+    for address in addresses:
+        chapter = next(
+            (label for kind, label in address.path if kind == "chapter"),
+            None,
+        )
+        section = next(
+            (label for kind, label in address.path if kind == "section"),
+            None,
+        )
+        if section is not None:
+            scoped.setdefault(chapter, set()).add(section)
+    return scoped

@@ -2819,6 +2819,7 @@ def _apply_whole_section_op(
             replay_history_ops=replay_history_ops,
             base_ir=base_ir,
             current_live_section=live_sec,
+            source_pathologies_out=source_pathologies_out,
         )
         if merge_base_sec is not None:
             logger.debug("  %s → section merge rebased to non-temporary snapshot", ctx_label)
@@ -3065,9 +3066,9 @@ def _apply_whole_section_op(
             rop=rop,
             view=view,
             suppress_live_heading_carry=(
-                _source_claims_preceding_cross_heading(rop, _ts)
-                and _cross_heading_conflicts_with_live_heading(cross_ir, live_merge_sec)
+                _cross_heading_conflicts_with_live_heading(cross_ir, live_merge_sec)
                 and _cross_heading_overlaps_payload_opening(cross_ir, muutos_ir)
+                and _source_claims_preceding_cross_heading(rop, _ts)
             ),
         )
         new_ir = _tops.replace_at(state.ir, sec_path, muutos_ir)
@@ -3821,6 +3822,7 @@ def _apply_whole_section_op(
                         replay_history_ops=replay_history_ops,
                         base_ir=base_ir,
                         current_live_section=existing_node,
+                        source_pathologies_out=source_pathologies_out,
                     )
                     if merge_base_sec is not None:
                         logger.debug("  %s → section insert omission merge rebased to non-temporary snapshot", ctx_label)

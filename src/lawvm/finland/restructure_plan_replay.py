@@ -25,6 +25,7 @@ from lawvm.finland.restructure_plan import (
     TransformOpKind,
     _RelabelLookupCache,
     _find_path_by_suffix,
+    _parse_address,
     _resolve_live_section_snapshot_path,
     _resolve_section_node_at_live_path,
     _strip_hcontainer_from_path,
@@ -44,6 +45,9 @@ logger = logging.getLogger(__name__)
 FI_RESTRUCTURE_RENUMBER_TIMELINE_RULE_ID = "fi.restructure.renumber_timeline"
 FI_RESTRUCTURE_RELABEL_SECTION_SNAPSHOT_RULE_ID = (
     "fi.restructure.relabel_section_snapshot"
+)
+FI_RESTRUCTURE_RELABEL_SNAPSHOT_OWNED_BY_RENUMBER_RULE_ID = (
+    "fi.restructure.relabel_snapshot_owned_by_renumber"
 )
 FI_RESTRUCTURE_RELABEL_SECTION_SNAPSHOT_ATTR = "lawvm_restructure_relabel_section_snapshot"
 FI_RESTRUCTURE_CHAPTER_PART_MOVE_TIMELINE_RULE_ID = (
@@ -330,6 +334,7 @@ def emit_restructure_plan_renumber_legal_operations(
     source_title: str,
     amendment_issue_date: Optional[dt.date],
     amendment_effective_date: Optional[dt.date],
+    executed_ops: Iterable[ExecutedOp] = (),
 ) -> int:
     """Emit explicit RENUMBER LOs for restructure-plan migration events.
 
@@ -346,6 +351,22 @@ def emit_restructure_plan_renumber_legal_operations(
         amendment_issue_date=amendment_issue_date,
         amendment_effective_date=amendment_effective_date,
     )
+    executed_relabels = tuple(
+        executed.op
+        for executed in executed_ops
+        if executed.op.kind is TransformOpKind.RELABEL
+    )
+
+    def _has_suffix(
+        path: tuple[tuple[str, str], ...],
+        suffix: tuple[tuple[str, str], ...],
+    ) -> bool:
+        return (
+            bool(suffix)
+            and len(path) >= len(suffix)
+            and path[-len(suffix) :] == suffix
+        )
+
     emitted = 0
     for index, event in enumerate(migration_events, start=1):
         if event.kind != "renumber":
@@ -359,10 +380,27 @@ def emit_restructure_plan_renumber_legal_operations(
             effective=event.effective or source_effective,
             raw_text="",
         )
+        source_candidates = tuple(
+            op
+            for op in executed_relabels
+            if _has_suffix(
+                event.from_address.path,
+                tuple(_parse_address(op.target)),
+            )
+            and _has_suffix(
+                event.to_address.path,
+                tuple(_parse_address(op.destination or "")),
+            )
+        )
+        source_op = source_candidates[0] if len(source_candidates) == 1 else None
         lo_ops_out.append(
             LegalOperation(
-                op_id=f"restructure_renumber_{amendment_id}_{index}",
-                sequence=0,
+                op_id=(
+                    source_op.op_id
+                    if source_op is not None and source_op.op_id
+                    else f"restructure_renumber_{amendment_id}_{index}"
+                ),
+                sequence=source_op.sequence if source_op is not None else 0,
                 action=StructuralAction.RENUMBER,
                 target=event.from_address,
                 destination=event.to_address,
@@ -385,6 +423,7 @@ def emit_restructure_plan_section_snapshot_legal_operations(
     amendment_issue_date: Optional[dt.date],
     amendment_effective_date: Optional[dt.date],
     source_model: AmendmentSourceModel | None = None,
+    findings_out: Optional[list[Finding]] = None,
 ) -> int:
     """Emit payload snapshots for successful section relabels at their live paths.
 
@@ -415,6 +454,14 @@ def emit_restructure_plan_section_snapshot_legal_operations(
         and op.source is not None
         and op.source.statute_id == amendment_id
     }
+    canonical_renumber_destinations = {
+        op.destination
+        for op in lo_ops_out
+        if op.action is StructuralAction.RENUMBER
+        and op.destination is not None
+        and op.source is not None
+        and op.source.statute_id == amendment_id
+    }
     lookup_cache = _RelabelLookupCache()
     emitted = 0
     for exec_op in executed_ops:
@@ -435,6 +482,32 @@ def emit_restructure_plan_section_snapshot_legal_operations(
         address = LegalAddress(path=live_path)
         if address in existing_payload_targets:
             continue
+        if address in canonical_renumber_destinations:
+            if findings_out is not None:
+                findings_out.append(
+                    Finding(
+                        kind="APPLY.RELABEL_SKIP",
+                        role="observation",
+                        stage="restructure_plan",
+                        blocking=False,
+                        source_statute=amendment_id,
+                        detail={
+                            "message": (
+                                "Relabel bridge snapshot was not emitted because "
+                                "the same-wave canonical RENUMBER already owns its "
+                                "exact live destination."
+                            ),
+                            "reason_code": (
+                                "exact_live_destination_owned_by_canonical_renumber"
+                            ),
+                            "witness_rule_id": (
+                                FI_RESTRUCTURE_RELABEL_SNAPSHOT_OWNED_BY_RENUMBER_RULE_ID
+                            ),
+                            "target": str(address),
+                        },
+                    )
+                )
+            continue
         section_label = live_path[-1][1]
         op_id = f"snapshot_section_{section_label}_restructure_{amendment_id}"
         if op_id in existing_op_ids:
@@ -449,7 +522,7 @@ def emit_restructure_plan_section_snapshot_legal_operations(
         lo_ops_out.append(
             LegalOperation(
                 op_id=op_id,
-                sequence=0,
+                sequence=exec_op.op.sequence,
                 action=StructuralAction.INSERT,
                 target=address,
                 payload=_stamp_exact_section_snapshot_payload(
@@ -531,6 +604,7 @@ def execute_restructure_plan_with_evidence(
                 source_title=request.source_title,
                 amendment_issue_date=request.amendment_issue_date,
                 amendment_effective_date=request.amendment_effective_date,
+                executed_ops=exec_ops,
             )
         emit_restructure_plan_section_snapshot_legal_operations(
             lo_ops_out=sinks.lo_ops_out,
@@ -541,6 +615,7 @@ def execute_restructure_plan_with_evidence(
             amendment_issue_date=request.amendment_issue_date,
             amendment_effective_date=request.amendment_effective_date,
             source_model=request.source_model,
+            findings_out=sinks.findings_out,
         )
         replay_print(
             f"  [{request.amendment_id}] {request.log_label} executed: "

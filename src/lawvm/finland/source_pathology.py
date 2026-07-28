@@ -3,13 +3,211 @@
 from __future__ import annotations
 
 from lawvm.core.compile_result import SourcePathology
+from lawvm.core.ir import LegalAddress
 from lawvm.core.payload_surface import TargetUnitKind
 from lawvm.core.recovery_kind import RecoveryKind
 from lawvm.core.quirks_disposition import QuirksDisposition
 
 
+FI_RENUMBER_DESTINATION_PAYLOAD_SOURCE_ABSENT_CODE = (
+    "FI_RENUMBER_DESTINATION_PAYLOAD_SOURCE_ABSENT"
+)
+FI_RENUMBER_DESTINATION_PAYLOAD_ABSENT_SOURCE_RULE_ID = (
+    "fi.renumber_destination_payload_absent_source.v1"
+)
+
+
 def _target_label(target_section: str, target_chapter: str = "") -> str:
     return f"{target_chapter} luku {target_section} §".strip() if target_chapter else f"{target_section} §"
+
+
+def build_snapshot_child_origin_unresolved_pathology(
+    *,
+    source_statute: str,
+    target_path: tuple[tuple[str, str], ...],
+    snapshot_op_id: str,
+    snapshot_source_statute: str,
+    snapshot_effective: str,
+    child_kind: str,
+    child_label: str,
+    child_discriminator: str,
+    reason_code: str,
+    consumer_rule_id: str,
+    consumer_op_ids: tuple[str, ...],
+    candidate_count: int = 1,
+    prior_owner_op_id: str,
+    prior_owner_source_statute: str,
+    prior_owner_expires: str,
+) -> SourcePathology:
+    """Record that snapshot-child origin is unknown at a destructive consumer."""
+
+    target_label = "/".join(f"{kind}:{label}" for kind, label in target_path)
+    return SourcePathology.from_scope(
+        code="FI_SNAPSHOT_CHILD_ORIGIN_UNRESOLVED",
+        message=(
+            "Replay preserved a snapshot child because no typed lineage proof "
+            "authorizes treating it as carried from an exact prior owner."
+        ),
+        source_statute=source_statute,
+        target_unit_kind="section",
+        target_label=target_label,
+        detail={
+            "rule_id": "fi.snapshot_child_origin_unresolved.v1",
+            "target_path": [list(step) for step in target_path],
+            "snapshot_op_id": snapshot_op_id,
+            "snapshot_source_statute": snapshot_source_statute,
+            "snapshot_effective": snapshot_effective,
+            "child_kind": child_kind,
+            "child_label": child_label,
+            "child_discriminator": child_discriminator,
+            "reason_code": reason_code,
+            "consumer_rule_id": consumer_rule_id,
+            "consumer_op_ids": list(consumer_op_ids),
+            "candidate_count": candidate_count,
+            "prior_owner_op_id": prior_owner_op_id,
+            "prior_owner_source_statute": prior_owner_source_statute,
+            "prior_owner_expires": prior_owner_expires,
+            "strict_disposition": "block",
+        },
+    )
+
+
+def build_timeline_export_authority_unresolved_pathology(
+    *,
+    source_statute: str,
+    target_path: tuple[tuple[str, str], ...],
+    op_id: str,
+    reason_code: str,
+    source_clause: str = "",
+    target_address: LegalAddress | None = None,
+    destination_address: LegalAddress | None = None,
+) -> SourcePathology:
+    """Record that no validated timeline export can represent one typed op."""
+
+    target_unit_kind = next(
+        (
+            kind
+            for kind, _label in reversed(target_path)
+            if kind in {"section", "chapter", "part"}
+        ),
+        "section",
+    )
+    return SourcePathology.from_scope(
+        code="FI_TIMELINE_EXPORT_AUTHORITY_UNRESOLVED",
+        message=(
+            "Replay withheld a derived timeline row because the typed operation "
+            "did not prove an exact export target, payload, or source."
+        ),
+        source_statute=source_statute,
+        target_unit_kind=target_unit_kind,
+        target_label="/".join(f"{kind}:{label}" for kind, label in target_path),
+        detail={
+            "rule_id": "fi.timeline_export_authority_unresolved.v1",
+            "target_path": [list(step) for step in target_path],
+            "target_address": _timeline_address_detail(target_address),
+            "destination_address": _timeline_address_detail(
+                destination_address
+            ),
+            "op_id": op_id,
+            "reason_code": reason_code,
+            "source_clause": source_clause[:400],
+            "strict_disposition": "block",
+        },
+    )
+
+
+def _timeline_address_detail(
+    address: LegalAddress | None,
+) -> dict[str, object] | None:
+    """Project every identity-bearing address component for review."""
+
+    if address is None:
+        return None
+    return {
+        "rendered": str(address),
+        "path": [list(step) for step in address.path],
+        "special": (
+            address.special.value if address.special is not None else None
+        ),
+        "root": address.root,
+        "ordinals": [list(ordinal) for ordinal in address.ordinals],
+    }
+
+
+def build_item_shift_migration_unresolved_pathology(
+    *,
+    source_statute: str,
+    target_section: str,
+    target_subsection: str,
+    target_item: str,
+    missing_source_items: tuple[str, ...],
+    source_clause: str,
+) -> SourcePathology:
+    """Record that an exact parsed FI item migration cannot apply atomically."""
+
+    return SourcePathology.from_scope(
+        code="FI_ITEM_SHIFT_MIGRATION_UNRESOLVED",
+        message=(
+            "Replay withheld an item repeal-and-renumber effect because one or "
+            "more parser-proved source item addresses were not uniquely live."
+        ),
+        source_statute=source_statute,
+        target_unit_kind="section",
+        target_label=(
+            f"{target_section} § {target_subsection} mom {target_item} kohta"
+        ),
+        detail={
+            "rule_id": "fi.item_shift_migration_unresolved.v1",
+            "target_section": target_section,
+            "target_subsection": target_subsection,
+            "target_item": target_item,
+            "missing_source_items": list(missing_source_items),
+            "source_clause": source_clause[:400],
+            "strict_disposition": "block",
+        },
+    )
+
+
+def build_renumber_destination_payload_source_absent_pathology(
+    *,
+    source_statute: str,
+    op_id: str,
+    source_path: tuple[tuple[str, str], ...],
+    destination_path: tuple[tuple[str, str], ...],
+    payload_slot_label: str,
+    source_clause: str = "",
+) -> SourcePathology:
+    """Own a payload-backed renumber whose declared live source is absent."""
+
+    return SourcePathology.from_scope(
+        # Literal is deliberate: the production-producer ratchet statically
+        # inventories exact pathology constructors, not imported aliases.
+        code="FI_RENUMBER_DESTINATION_PAYLOAD_SOURCE_ABSENT",
+        message=(
+            "The source-proved renumber destination has an exact amendment "
+            "payload binding, but the declared source subsection is absent from "
+            "the live replay tree. Quirks replay may materialize the bound "
+            "destination payload; strict replay withholds that recovery while "
+            "preserving the declared migration as lineage evidence."
+        ),
+        source_statute=source_statute,
+        target_unit_kind="section",
+        target_label="/".join(
+            f"{kind}:{label}" for kind, label in destination_path
+        ),
+        detail={
+            "rule_id": FI_RENUMBER_DESTINATION_PAYLOAD_ABSENT_SOURCE_RULE_ID,
+            "rule_family": "historical_tolerance",
+            "op_id": op_id,
+            "source_path": [list(step) for step in source_path],
+            "destination_path": [list(step) for step in destination_path],
+            "payload_binding_kind": "ELAB.RENUMBER_DESTINATION_PAYLOAD_SLOT",
+            "payload_slot_label": payload_slot_label,
+            "lineage_status": "declared_source_absent_from_live_tree",
+            "source_clause": source_clause[:400],
+            "strict_disposition": "block",
+        },
+    )
 
 
 def build_partial_whole_section_payload_pathology(
@@ -920,5 +1118,40 @@ def build_unresolved_descendant_scope_cue_pathology(
             "target_section": target_section,
             "unparsed_cue": unparsed_cue,
             "diagnostic_reason": "source_descendant_scope_cue_unresolved",
+        },
+    )
+
+
+def build_descendant_scope_authority_unavailable_pathology(
+    *,
+    source_statute: str,
+    target_section: str,
+    target_chapter: str = "",
+    diagnostic_reason: str,
+    source_clause: str = "",
+) -> SourcePathology:
+    """Witness why no typed descendant-scope conclusion can authorize replay.
+
+    Unlike ``UNRESOLVED_DESCENDANT_SCOPE_CUE``, this record does not assert that
+    the source contains any particular cue. It owns absent, missing, malformed,
+    or source-stale lowering evidence while replay takes the conservative
+    preserve-fold branch.
+    """
+
+    clause = source_clause[:400]
+    return SourcePathology.from_scope(
+        code="DESCENDANT_SCOPE_AUTHORITY_UNAVAILABLE",
+        message=(
+            "No source-bound typed descendant-scope conclusion is available for "
+            "the whole-section snapshot; replay preserved the live fold."
+        ),
+        source_statute=source_statute,
+        target_unit_kind="section",
+        target_label=_target_label(target_section, target_chapter),
+        detail={
+            "target_chapter": target_chapter,
+            "target_section": target_section,
+            "diagnostic_reason": diagnostic_reason,
+            "source_clause": clause,
         },
     )

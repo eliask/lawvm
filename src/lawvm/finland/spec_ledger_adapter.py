@@ -72,7 +72,7 @@ _FI_RULE_SPECS: Dict[str, str] = {
     "fi.restructure.relabel_migration_ledger_lookup": "A later restructure-plan relabel may resolve amendment-frame addresses through prior same-statute migration lineage (as_of_date, not content-lineage not_before) instead of failing with target_not_found.",
     "fi.restructure.relabel_structural_label_alias_lookup": "A restructure-plan relabel may resolve live tree nodes whose display label differs from the amendment-frame token when Finland structural-label normalization proves equivalence (for example part IIa vs part 2a).",
     "fi.process.post_apply_label_dedup": "After a restructure-heavy amendment apply loop, transient same-kind+label siblings are removed with the global replay-fold dedup backstop before the next amendment consumes the state.",
-    "fi.replay.fold_timeline_backfill": "Before PIT materialization, replay products graft fold-owned section snapshots onto timeline addresses that only received payload-less renumber/move authority during restructure waves.",
+    "fi.replay.fold_timeline_authority_audit": "Replay products report fold/timeline disagreement as a blocking residual; replay-fold state never mints PIT authority.",
     "fi.elaboration.named_row_province_table_merge": "Named regional table replaces merge only the claimed province blocks from a sparse amendment table into the live province layout instead of replacing the whole section.",
 }
 

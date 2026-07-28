@@ -36,6 +36,7 @@ from lawvm.core.canonical_intent import (
     Repeal,
 )
 from lawvm.core.ir import IRNode, LegalAddress, LegalOperation, OperationSource, ScopePredicate
+from lawvm.core.parse_witness import ParseWitness
 from lawvm.core.semantic_types import FacetKind, IRNodeKind, StructuralAction
 from lawvm.finland.execution_subject_adapter import extract_closed_executable_operation
 from lawvm.finland.execution_subject_reconcile import (
@@ -71,6 +72,10 @@ def _base_rop(*, op_type: OpType, action: StructuralAction, muutos_ir, target: L
         action=action,
         target=target,
         payload=muutos_ir,
+        parse_witness=ParseWitness(
+            rule_id="fi.section_ref",
+            source_span=(0, 1),
+        ),
     )
     op = AmendmentOp(
         op_id="op:fi:1",
@@ -95,6 +100,12 @@ def _base_rop(*, op_type: OpType, action: StructuralAction, muutos_ir, target: L
     )
     rop._source_statute_override = "1234/2020"
     rop._provenance = Parsed(grammar_rule_id="R1")
+    from lawvm.finland.scope import source_names_descendant_scope_below_section
+
+    rop._source_descendant_scope_result = source_names_descendant_scope_below_section(
+        rop.resolved_op_source,
+        target,
+    )
     return rop
 
 
@@ -527,7 +538,7 @@ def test_out_of_range_ordinal_projection_blocks_typed():
     object.__setattr__(bad, "ordinals", ((9, 1),))  # index 9 out of range for a depth-1 path
     _corrupt_matched_target(rop, bad)
     _expect_unrepresentable(
-        rop, ExecutionSubjectRejectionCode.EXECUTION_SUBJECT_UNREPRESENTABLE_PROJECTION
+        rop, ExecutionSubjectRejectionCode.EXECUTION_SUBJECT_UNPROJECTED_RUNNER_INPUT
     )
 
 
@@ -539,7 +550,7 @@ def test_zero_ordinal_value_projection_blocks_typed():
     object.__setattr__(bad, "ordinals", ((0, 0),))  # ordinal value must be 1-based
     _corrupt_matched_target(rop, bad)
     _expect_unrepresentable(
-        rop, ExecutionSubjectRejectionCode.EXECUTION_SUBJECT_UNREPRESENTABLE_PROJECTION
+        rop, ExecutionSubjectRejectionCode.EXECUTION_SUBJECT_UNPROJECTED_RUNNER_INPUT
     )
 
 
@@ -551,7 +562,7 @@ def test_blank_root_projection_blocks_typed():
     object.__setattr__(bad, "root", "")  # a present root must be a non-empty compartment name
     _corrupt_matched_target(rop, bad)
     _expect_unrepresentable(
-        rop, ExecutionSubjectRejectionCode.EXECUTION_SUBJECT_UNREPRESENTABLE_PROJECTION
+        rop, ExecutionSubjectRejectionCode.EXECUTION_SUBJECT_UNPROJECTED_RUNNER_INPUT
     )
 
 
@@ -566,6 +577,12 @@ def test_valid_ordinal_is_rich_and_unrepresentable_not_accepted():
     bad = LegalAddress(path=(("section", "1"),))
     object.__setattr__(bad, "ordinals", ((0, 1),))  # valid: index 0 in range, value 1-based
     _corrupt_matched_target(rop, bad)
+    from lawvm.finland.scope import source_names_descendant_scope_below_section
+
+    rop._source_descendant_scope_result = source_names_descendant_scope_below_section(
+        rop.resolved_op_source,
+        bad,
+    )
     _expect_unrepresentable(
         rop, ExecutionSubjectRejectionCode.CANDIDATE_TARGET_ADDRESS_UNREPRESENTABLE
     )
@@ -983,13 +1000,12 @@ def test_cyclic_payload_completeness_detail_blocks_typed():
     _expect_unprojected(rop)
 
 
-def test_malformed_descendant_scope_result_blocks_typed(monkeypatch):
+def test_malformed_carried_descendant_scope_result_blocks_typed():
     from types import SimpleNamespace
 
     rop = _replace_rop()
-    monkeypatch.setattr(
-        "lawvm.finland.execution_subject_adapter.source_names_descendant_scope_below_section",
-        lambda text, section_label: SimpleNamespace(matched="not-bool", unparsed_cue=7),
+    rop._source_descendant_scope_result = cast(
+        "Any", SimpleNamespace(matched="not-bool", unparsed_cue=7)
     )
     _expect_unprojected(rop)
 
@@ -1122,17 +1138,28 @@ def test_source_anchor_subclass_blocks_typed():
     _expect_unprojected(rop)
 
 
-def test_descendant_result_subclass_blocks_typed(monkeypatch):
-    from lawvm.finland.scope import SourceDescendantScopeResult
+def test_carried_descendant_result_subclass_blocks_typed():
+    from lawvm.finland.scope import (
+        SourceDescendantScopeResult,
+        source_names_descendant_scope_below_section,
+    )
 
     class _SubResult(SourceDescendantScopeResult):
         pass
 
     rop = _replace_rop()
-    monkeypatch.setattr(
-        "lawvm.finland.execution_subject_adapter.source_names_descendant_scope_below_section",
-        lambda text, section_label: _SubResult(matched=True),
+    carried = source_names_descendant_scope_below_section(
+        rop.resolved_op_source,
+        cast("LegalAddress", rop.resolved_target_address),
     )
+    forged_subclass = object.__new__(_SubResult)
+    object.__setattr__(forged_subclass, "_disposition", carried.disposition)
+    object.__setattr__(forged_subclass, "_target_address", carried.target_address)
+    object.__setattr__(forged_subclass, "_source_statute", carried.source_statute)
+    object.__setattr__(forged_subclass, "_source_text_hash", carried.source_text_hash)
+    object.__setattr__(forged_subclass, "_cue_text", carried.cue_text)
+    object.__setattr__(forged_subclass, "_parser_auth_tag", carried._parser_auth_tag)
+    rop._source_descendant_scope_result = forged_subclass
     _expect_unprojected(rop)
 
 

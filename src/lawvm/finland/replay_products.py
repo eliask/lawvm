@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from collections import Counter
+import hashlib
 import re
 from dataclasses import dataclass, replace as dc_replace
 from functools import lru_cache
@@ -18,7 +19,7 @@ from lawvm.core.effect_lifecycle import (
 from lawvm.core.identity_ledger import IdentityLedger
 from lawvm.core.provenance import MigrationEvent
 from lawvm.core.ir import IRNode, IRStatute, LegalAddress
-from lawvm.core.ir_helpers import irnode_content_hash, irnode_to_text
+from lawvm.core.ir_helpers import irnode_to_text
 from lawvm.core.ir import LegalOperation
 from lawvm.core.ir import ProvisionTimeline
 from lawvm.core.ir import ProvisionVersion
@@ -34,6 +35,7 @@ from lawvm.core.timeline_lineage import (
     assert_acyclic as _assert_lineage_acyclic,
     classify_materialization_lineage_bridge,
     choose_materialization_lineage_decision,
+    prefix_migration_event_signatures,
     rekey_timelines_with_migration_events as _core_rekey_timelines_with_migration_events,
 )
 from lawvm.core.filter_result import FilterResult, RejectedItem
@@ -74,14 +76,14 @@ from lawvm.finland.tree_invariant_allowances import (
     is_base_authored_final_provisions_section_violation,
     is_terminal_fi_commencement_section_violation,
 )
-from lawvm.finland.temporal_rewrites import reconcile_temporal_event_expiry_with_op_sources
 
 if TYPE_CHECKING:
     from lawvm.core.stage_result import StageResult
     from lawvm.core.write_receipt import WriteReceipt
     from lawvm.finland.apply_replay_authorization import ApplyOutcomeConsistency
-    from lawvm.finland.replay_fold_timeline_backfill import FoldTimelineBackfillRecord
-    from lawvm.finland.timeline_version_dedupe import TimelineVersionDedupeRecord
+    from lawvm.finland.replay_fold_timeline_audit import (
+        FoldTimelineAuthorityResidual,
+    )
     from lawvm.finland.statute import ReplayState, StatuteContext
 
 
@@ -95,15 +97,37 @@ _FI_LINEAGE_REASON_NATIVE_REBIRTH = "native_rebirth_after_renumber"
 _FI_LINEAGE_REASON_LEAF_STABLE_SCOPE_RENUMBER = "leaf_stable_scope_renumber"
 _FI_LINEAGE_REASON_DESTINATION_OCCUPANCY = "destination_occupancy_collision"
 _FI_LINEAGE_REASON_SCOPE_CHANGING_FALLBACK = "scope_changing_migration_fallback"
-_FI_SOURCELESS_BASE_MERGE_CLEANUP_RULE = "fi_sourceless_base_merge_cleanup_v1"
 _FI_LABEL_TRAILING_DECORATION_RE = re.compile(r"[^a-zA-Z0-9äöå]+$")
-_TIMELINE_SECTION_MARK_SPACING_RE = re.compile(r"^(\d+[a-z]?)\s*§")
 _MATERIALIZE_AS_ABSENT_UNDER_DETACHED_HORIZON_ATTR = (
     "lawvm_materialize_as_absent_under_detached_horizon"
 )
 _MATERIALIZE_AS_ABSENT_UNDER_DETACHED_HORIZON_TAG = (
     "lawvm:materialize_as_absent_under_detached_horizon"
 )
+
+
+def _timeline_preview_input_digest(
+    base_ir: IRStatute,
+    lo_ops: Sequence[LegalOperation],
+    temporal_events: Sequence[TemporalEvent],
+) -> str:
+    """Return a complete process-local cache discriminator for timeline inputs.
+
+    This digest is cache identity only, never legal identity or authority.
+    Dataclass ``repr`` covers every current field, including exact IR attrs and
+    frontend-owned typed riders; length framing prevents concatenation
+    ambiguity. A representation change may cause a safe cache miss, while any
+    semantic input change must invalidate the preview.
+    """
+
+    digest = hashlib.sha256()
+    for value in (base_ir, *lo_ops, *temporal_events):
+        encoded = repr(value).encode("utf-8")
+        digest.update(len(encoded).to_bytes(8, "big"))
+        digest.update(encoded)
+    return digest.hexdigest()
+
+
 # Witness rule id for the residual substring path in
 # ``_restore_replay_fold_repeal_placeholders``: an editorial repeal notice is
 # recognised by a case-insensitive "kumottu" scan of materialized text because
@@ -170,8 +194,9 @@ class ReplayProducts:
     effect_lifecycle_events: tuple[EffectLifecycleEvent, ...] = ()
     materialization_spec: Optional[MaterializationSpec] = None
     source_adjudication: Optional[SourceAdjudication] = None
-    fold_timeline_backfills: tuple["FoldTimelineBackfillRecord", ...] = ()
-    timeline_version_dedupes: tuple["TimelineVersionDedupeRecord", ...] = ()
+    fold_timeline_authority_residuals: tuple[
+        "FoldTimelineAuthorityResidual", ...
+    ] = ()
     editorial_repeal_notice_substring_witnesses: tuple[
         "EditorialRepealNoticeSubstringWitness", ...
     ] = ()
@@ -2035,106 +2060,7 @@ def _rekey_timelines_with_migration_events(
             address,
             root_num_text_fn=_fi_root_num_text,
         ),
-        merge_bucket_cleanup_fn=_cleanup_sourceless_base_merge_conflicts,
     )
-
-
-def _cleanup_sourceless_base_merge_conflicts(
-    versions: list[ProvisionVersion],
-) -> list[ProvisionVersion]:
-    """Prune replay-bucket collisions between base snapshots and newer lineage.
-
-    This is a temporary Finland-local cleanup policy. Some rekeyed buckets can
-    contain a source-less base snapshot plus later lineage versions that are
-    not semantically additive. Until core owns a better non-textual rule for
-    that identity/materialization family, Finland keeps the base snapshot and
-    only the later versions that clearly extend beyond the base wording span.
-
-    The rule name is stable on purpose:
-    `_FI_SOURCELESS_BASE_MERGE_CLEANUP_RULE`.
-    """
-    if not any(existing_version.source is None for existing_version in versions):
-        return versions
-
-    def _title_prefix_len(node: IRNode | None) -> int:
-        if node is None:
-            return 0
-        text = irnode_to_text(node)
-        prefix = text.split(" Tässä", 1)[0]
-        return len(prefix)
-
-    base_title_lengths = [
-        _title_prefix_len(existing_version.content)
-        for existing_version in versions
-        if existing_version.source is None and existing_version.content is not None
-    ]
-    if not base_title_lengths:
-        return versions
-    base_effective = max(
-        existing_version.effective
-        for existing_version in versions
-        if existing_version.source is None
-    )
-    base_title_len = max(base_title_lengths)
-    cleaned = [
-        existing_version
-        for existing_version in versions
-        if existing_version.source is None
-        or (
-            existing_version.content is None
-            and existing_version.effective > base_effective
-        )
-        or (
-            existing_version.content is not None
-            and (
-                existing_version.effective > base_effective
-                or _title_prefix_len(existing_version.content) > base_title_len
-            )
-        )
-    ]
-    return _dedupe_same_source_semantic_versions(cleaned)
-
-
-def _timeline_version_semantic_text_key(node: IRNode | None) -> str:
-    if node is None:
-        return ""
-    text = " ".join(irnode_to_text(node).split())
-    return _TIMELINE_SECTION_MARK_SPACING_RE.sub(r"\1 §", text)
-
-
-def _dedupe_same_source_semantic_versions(
-    versions: list[ProvisionVersion],
-) -> list[ProvisionVersion]:
-    """Collapse same-source timeline duplicates created by lineage projection.
-
-    A whole-container replacement can emit a child snapshot while a migration
-    event for the same source/effective date retargets the old child lineage to
-    that same address. If the resulting texts are semantically identical, keep
-    one version so PIT selection has a single source-backed state transition.
-    """
-    deduped: list[ProvisionVersion] = []
-    index_by_key: dict[tuple[object, ...], int] = {}
-    for version in versions:
-        source_id = version.source.statute_id if version.source is not None else ""
-        if not source_id or version.content is None:
-            deduped.append(version)
-            continue
-        key = (
-            source_id,
-            version.effective,
-            version.enacted,
-            version.expires,
-            version.variant_kind,
-            tuple(version.applicability),
-            _timeline_version_semantic_text_key(version.content),
-        )
-        existing_index = index_by_key.get(key)
-        if existing_index is None:
-            index_by_key[key] = len(deduped)
-            deduped.append(version)
-            continue
-        deduped[existing_index] = version
-    return deduped
 
 
 def _classify_finland_lineage_bridge(
@@ -2190,108 +2116,6 @@ def _select_pit_lineage_inputs(
         destination_occupancy_reason=_FI_LINEAGE_REASON_DESTINATION_OCCUPANCY,
         scope_changing_fallback_reason=_FI_LINEAGE_REASON_SCOPE_CHANGING_FALLBACK,
     )
-
-
-def _day_after_iso_for_backfill(effective: str) -> str:
-    from datetime import date, timedelta
-
-    try:
-        return (date.fromisoformat(effective) + timedelta(days=1)).isoformat()
-    except ValueError:
-        return effective
-
-
-def _active_temporary_expiry_for_backfill_insert(
-    timelines: dict["LegalAddress", ProvisionTimeline],
-    target: "LegalAddress",
-    effective: str,
-) -> str:
-    """Mirror compile_timelines' temporary-expiry inheritance for backfill inserts."""
-    from lawvm.core.timeline import select_active_version, select_background_version
-
-    timeline = timelines.get(target)
-    if timeline is not None:
-        previous = select_active_version(timeline, effective)
-        if previous is not None:
-            if previous.expires and previous.expires > _day_after_iso_for_backfill(effective):
-                background = select_background_version(
-                    timeline,
-                    effective,
-                    query_type="governing",
-                    territory=None,
-                )
-                if background is None:
-                    return previous.expires
-            return ""
-
-    current = LegalAddress(path=target.path[:-1])
-    while current.path:
-        timeline = timelines.get(current)
-        if timeline is not None:
-            previous = select_active_version(timeline, effective)
-            if previous is not None and previous.expires and previous.expires > effective:
-                return previous.expires
-        current = LegalAddress(path=current.path[:-1])
-    return ""
-
-
-def _with_fold_backfill_versions(
-    raw_timelines: dict["LegalAddress", ProvisionTimeline],
-    backfill_ops: tuple[LegalOperation, ...],
-) -> dict["LegalAddress", ProvisionTimeline]:
-    """Return timelines with replay-fold backfill insert ops projected directly.
-
-    The fold-backfill operation family is deliberately narrow: exact-section
-    INSERTs with an already-stamped payload and an OperationSource effective date.
-    Recompiling the entire statute operation stream for every transition date
-    just to append those versions is equivalent but very expensive.
-    """
-    if not backfill_ops:
-        return raw_timelines
-
-    timelines = dict(raw_timelines)
-    copied: set[LegalAddress] = set()
-    for op in backfill_ops:
-        if op.payload is None or op.source is None:
-            continue
-        effective = op.source.effective
-        if not effective:
-            continue
-        target = op.target
-        timeline = timelines.get(target)
-        if timeline is None:
-            timeline = ProvisionTimeline(address=target)
-            timelines[target] = timeline
-            copied.add(target)
-        elif target not in copied:
-            timeline = ProvisionTimeline(address=timeline.address, versions=list(timeline.versions))
-            timelines[target] = timeline
-            copied.add(target)
-
-        expires = op.source.expires or _active_temporary_expiry_for_backfill_insert(
-            raw_timelines,
-            target,
-            effective,
-        )
-        appended_version = ProvisionVersion(
-            effective=effective,
-            enacted=op.source.enacted,
-            expires=expires,
-            variant_kind="temporary" if expires else "permanent",
-            content=op.payload,
-            source=op.source,
-            applicability=list(op.applicability),
-            content_hash=irnode_content_hash(op.payload),
-        )
-        timelines[target] = dc_replace(timeline, versions=(*timeline.versions, appended_version))
-
-    for address in copied:
-        tl = timelines[address]
-        timelines[address] = dc_replace(
-            tl,
-            versions=tuple(sorted(tl.versions, key=lambda version: (version.effective, version.enacted))),
-        )
-    return timelines
 
 
 def build_replay_products(
@@ -2446,13 +2270,6 @@ def build_replay_products(
             resolved_temporal_events,
             synthesized_temporal_events,
         )
-    reconciled_temporal_events = list(resolved_temporal_events)
-    reconcile_temporal_event_expiry_with_op_sources(
-        reconciled_temporal_events,
-        lo_ops,
-        target_statute=base_ir.statute_id,
-    )
-    resolved_temporal_events = tuple(reconciled_temporal_events)
     # Extract the base statute's issue date (FRBR dateIssued / signature date) so
     # that compile_timelines can set the correct `enacted` date on base provisions.
     # This fixes --query-type in_force for pre-enactment as_of dates: the
@@ -2465,31 +2282,57 @@ def build_replay_products(
         statute_id=statute_id,
         cache=fold_backfill_preview_cache,
     )
-    from lawvm.finland.replay_fold_timeline_backfill import append_fold_timeline_backfill_ops
+    from lawvm.finland.replay_fold_timeline_audit import (
+        audit_fold_timeline_authority,
+    )
 
     preview_raw_timelines = fold_backfill_preview_raw_timelines
+    preview_timeline_issues: tuple[TimelineIssue, ...] = ()
     if preview_raw_timelines is None and fold_backfill_preview_cache is not None:
         cache_key = (
             "fold_backfill_preview_raw_timelines",
             statute_id,
             _base_enacted_date,
-            len(lo_ops),
-            len(resolved_temporal_events),
+            _timeline_preview_input_digest(
+                base_ir,
+                lo_ops,
+                resolved_temporal_events,
+            ),
+            prefix_migration_event_signatures(migration_events),
         )
         cached = fold_backfill_preview_cache.get(cache_key)
+        cached_issues = fold_backfill_preview_cache.get((*cache_key, "issues"))
         if isinstance(cached, dict):
-            preview_raw_timelines = cast(dict[LegalAddress, ProvisionTimeline], cached)
+            preview_raw_timelines = cast(
+                dict[LegalAddress, ProvisionTimeline],
+                cached,
+            )
+            if isinstance(cached_issues, tuple) and all(
+                isinstance(issue, TimelineIssue)
+                for issue in cached_issues
+            ):
+                preview_timeline_issues = cast(
+                    tuple[TimelineIssue, ...],
+                    cached_issues,
+                )
         else:
+            issue_sink: list[TimelineIssue] = []
             preview_raw_timelines = compile_timelines(
                 base_ir,
                 lo_ops,
                 base_enacted_date=_base_enacted_date,
                 label_norm=fi_label_norm,
                 temporal_events=resolved_temporal_events,
+                migration_events=migration_events,
+                issue_sink=issue_sink,
             )
+            preview_timeline_issues = tuple(issue_sink)
             fold_backfill_preview_cache[cache_key] = preview_raw_timelines
+            fold_backfill_preview_cache[(*cache_key, "issues")] = (
+                preview_timeline_issues
+            )
 
-    fold_timeline_backfills = append_fold_timeline_backfill_ops(
+    fold_timeline_authority = audit_fold_timeline_authority(
         lo_ops=lo_ops,
         replay_fold_ir=replay_fold_state.ir,
         base_ir=ctx.base_ir,
@@ -2500,54 +2343,12 @@ def build_replay_products(
         temporal_events=resolved_temporal_events,
         base_enacted_date=_base_enacted_date,
         preview_raw_timelines=preview_raw_timelines,
+        preview_timeline_issues=preview_timeline_issues,
         preview_rekeyed_timelines_cache=fold_backfill_preview_cache,
     )
-    if fold_timeline_backfills.records:
-        backfill_temporal_events = _cached_temporal_events_from_lo_ops(
-            lo_ops,
-            target_statute=base_ir.statute_id,
-            covered_commence_group_ids=covered_commence_group_ids,
-            covered_expiry_signatures=covered_expiry_signatures,
-            cache=fold_backfill_preview_cache,
-            cache_key_seed=static_temporal_event_cache_key,
-        )
-        if backfill_temporal_events:
-            resolved_temporal_events = _merge_temporal_events(
-                resolved_temporal_events,
-                backfill_temporal_events,
-            )
     _assert_finland_timeline_safe_ops(lo_ops)
-    if fold_timeline_backfills.records:
-        raw_timelines = _with_fold_backfill_versions(
-            fold_timeline_backfills.raw_timelines,
-            fold_timeline_backfills.backfill_ops,
-        )
-        timelines = _rekey_timelines_with_migration_events(
-            raw_timelines,
-            migration_events,
-            as_of=as_of,
-        )
-    else:
-        raw_timelines = fold_timeline_backfills.raw_timelines
-        timelines = fold_timeline_backfills.rekeyed_timelines
-    from lawvm.finland.timeline_version_dedupe import (
-        SemanticTextKeyCache,
-        dedupe_finland_timelines,
-    )
-
-    semantic_text_cache: SemanticTextKeyCache | None = None
-    if fold_backfill_preview_cache is not None:
-        cache_key = ("timeline_version_dedupe_semantic_text", statute_id)
-        cached = fold_backfill_preview_cache.get(cache_key)
-        if isinstance(cached, dict):
-            semantic_text_cache = cast(SemanticTextKeyCache, cached)
-        else:
-            semantic_text_cache = {}
-            fold_backfill_preview_cache[cache_key] = semantic_text_cache
-    timelines, timeline_version_dedupes = dedupe_finland_timelines(
-        timelines,
-        semantic_text_cache=semantic_text_cache,
-    )
+    raw_timelines = fold_timeline_authority.raw_timelines
+    timelines = fold_timeline_authority.rekeyed_timelines
     bridge_classification = _classify_finland_lineage_bridge(
         raw_timelines,
         migration_events,
@@ -2579,7 +2380,10 @@ def build_replay_products(
     # canonical typed carrier so the certificate dossier can ROUTE it (instead of
     # the plain path discarding everything but the statute). Built from the SAME
     # MaterializationResult — no re-materialization, byte-identical value path.
-    materialization_stage = materialization_result_to_stage_account(materialization_result)
+    materialization_stage = materialization_result_to_stage_account(
+        materialization_result,
+        compilation_issues=fold_timeline_authority.timeline_issues,
+    )
     if materialization_result.materialization_status == "degraded_missing_scope":
         # Preserve the historical materialize_pit() contract: missing PIT scope is
         # a hard error, not a silently degraded materialization. The explicit
@@ -2635,14 +2439,16 @@ def build_replay_products(
         source_effects=source_effects,
         effect_relations=effect_relations,
         effect_lifecycle_events=effect_lifecycle_events,
-        fold_timeline_backfills=fold_timeline_backfills.records,
-        timeline_version_dedupes=timeline_version_dedupes,
+        fold_timeline_authority_residuals=fold_timeline_authority.residuals,
         editorial_repeal_notice_substring_witnesses=tuple(
             editorial_repeal_notice_substring_witnesses
         ),
         dropped_cited_version_snapshots=cited_version_snapshot_drops,
         cited_version_parse_residuals=cited_version_parse_residuals,
-        materialization_issues=materialization_result.issues,
+        materialization_issues=(
+            *fold_timeline_authority.timeline_issues,
+            *materialization_result.issues,
+        ),
         materialization_coverage=materialization_result.certificate,
         tombstones=materialization_result.tombstones,
         materialization_stage=materialization_stage,

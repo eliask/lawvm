@@ -28,13 +28,20 @@ Clause-waist parsers consolidated here from clause_waist.py.
 
 from __future__ import annotations
 
+import hashlib
 import re
 from dataclasses import dataclass, replace as dc_replace
 from collections.abc import Sequence
-from typing import List, Tuple
+from typing import List
 
-from lawvm.core.ir import LegalAddress, LegalOperation
+from lawvm.core.frontend_phase_surface import (
+    FrontendDiagnostic,
+    frontend_diagnostic_findings,
+)
+from lawvm.core.ir import LegalAddress, LegalOperation, OperationSource
+from lawvm.core.payload_surface import TargetUnitKind
 from lawvm.core.phase_result import Finding
+from lawvm.core.parse_witness import ParseWitness
 from lawvm.core.tree_ops import normalized_label_key
 from lawvm.core.clause_ast import ItemShiftClause, NamedRowClause
 from lawvm.core.semantic_types import StructuralAction
@@ -42,18 +49,26 @@ from lawvm.finland.johtolause.clause_patterns import (
     parse_named_table_row_mixed_clauses,
     parse_named_table_row_single_clauses,
 )
+from lawvm.finland.johtolause.api import prepare_clause_parser_evidence
+from lawvm.finland.op_provenance import RecognizerId, has_recognizer
 from lawvm.finland.johtolause.clause_surface import (
     parse_item_shift_after_repeal_clauses,
     parse_item_shift_clauses,
 )
-from lawvm.finland.johtolause.lexer import tokenize
+from lawvm.finland.johtolause.lexer import tokenize, witness_char_span
 from lawvm.finland.johtolause.scan import apply_annotations_with_jolloin_pairs
 from lawvm.finland.helpers import _norm_num_token
 from lawvm.finland.johto_scope_mentions import (
     collect_johto_numbered_table_targets,
     expand_johto_section_label_range,
 )
-from lawvm.finland.ops import AmendmentOp, OpType, _lo_with_path_update
+from lawvm.finland.ops import (
+    AmendmentOp,
+    OpType,
+    POST_REPEAL_ITEM_SHIFT_RULE_ID,
+    PostRepealItemShiftEffect,
+    _lo_with_path_update,
+)
 from lawvm.finland.target_selector_facades import fi_section_target, replace_target
 from lawvm.core.quirks_disposition import QuirksDisposition
 
@@ -66,7 +81,22 @@ _ITEM_AND_MOMENT_TARGET_TAG = "item_and_moment_target_supplement"
 _MIXED_EXPLICIT_TARGET_RULE_ID = "fi.mixed_explicit_target_supplement.v1"
 _MIXED_EXPLICIT_TARGET_TAG = "mixed_explicit_target_supplement"
 _JOLLOIN_MOMENT_RENUMBER_SUPPLEMENT_TAG = "jolloin_moment_renumber_supplement"
+_ITEM_SHIFT_BINDING_RULE_ID = POST_REPEAL_ITEM_SHIFT_RULE_ID
+_ITEM_SHIFT_EXTRA_REPEAL_RULE_ID = "fi.item_shift_extra_repeal_supplement.v1"
+_ITEM_SHIFT_UNBOUND_REASON_CODE = "item_shift_clause_has_no_matching_repeal"
+_ITEM_SHIFT_AMBIGUOUS_REASON_CODE = "item_shift_clause_has_ambiguous_matching_repeals"
+_ITEM_SHIFT_INEXACT_REASON_CODE = "item_shift_clause_matching_repeal_has_inexact_granularity"
+_ITEM_SHIFT_CONFLICT_REASON_CODE = "item_shift_clause_binding_conflict"
+_ITEM_SHIFT_DUPLICATE_REASON_CODE = "item_shift_clause_duplicate_claim_deduplicated"
 _EXPLICIT_CHAPTER_SCOPE_TAG = "chapter_scope_from_explicit_chunk"
+_NAMED_TABLE_ROW_SINGLE_RECOVERY_RULE_ID = (
+    "fi.named_table_row_single_recovery.v1"
+)
+_NAMED_TABLE_ROW_SINGLE_RECOVERY_TAG = "named_table_row_single_recovery"
+_NAMED_TABLE_ROW_MIXED_RECOVERY_RULE_ID = (
+    "fi.named_table_row_mixed_recovery.v1"
+)
+_NAMED_TABLE_ROW_MIXED_RECOVERY_TAG = "named_table_row_mixed_recovery"
 _SECTION_LABEL_PATTERN = r"\d{1,4}(?:[a-zäöå]|\s[a-zäöå])?"
 _CHAPTER_LABEL_PATTERN = _SECTION_LABEL_PATTERN
 _OPTIONAL_CHAPTER_SECTION_PREFIX = rf"(?:(?P<chapter>{_CHAPTER_LABEL_PATTERN})\s{{1,10}}luvun\s{{1,20}})?"
@@ -122,15 +152,14 @@ _BARE_REPLACE_SECTION_RE = re.compile(
 )
 _BARE_SECTION_LIST_RE = re.compile(
     r"(?:(?<=^)|(?<=[,;]))\s{0,20}"
-    r"(?P<run>(?:\d{1,4}\s{0,3}[a-zäöå]?\s*[–—―-]\s*\d{1,4}\s{0,3}[a-zäöå]?|\d{1,4}\s{0,3}[a-zäöå]?)(?:\s{0,20}(?:,|ja|sekä)\s{0,20}(?:\d{1,4}\s{0,3}[a-zäöå]?\s*[–—―-]\s*\d{1,4}\s{0,3}[a-zäöå]?|\d{1,4}\s{0,3}[a-zäöå]?)){1,40})"
+    r"(?P<run>(?:\d{1,4}\s{0,3}[a-zäöå]?\s*[–—―-]\s*\d{1,4}\s{0,3}[a-zäöå]?|\d{1,4}\s{0,3}[a-zäöå]?)(?:\s{0,20}(?:,|\bja\b|\bsekä\b)\s{0,20}(?:\d{1,4}\s{0,3}[a-zäöå]?\s*[–—―-]\s*\d{1,4}\s{0,3}[a-zäöå]?|\d{1,4}\s{0,3}[a-zäöå]?)){1,40})"
     r"\s{0,10}§(?!\s{0,10}:)(?!\s{0,10}n\b)(?!\s{0,20}\d{1,3}\s+moment)",
     flags=re.I,
 )
-_GLUED_ALPHA_JA_RE = re.compile(
-    r"\b(?P<num>\d{1,4})\s{0,3}(?P<suffix>[a-zäöå])ja\s+(?P<next>\d{1,4})\b",
+_SECTION_LIST_SPLIT_RE = re.compile(
+    r"\s*(?:,|\bja\b|\bsekä\b)\s*",
     flags=re.I,
 )
-_SECTION_LIST_SPLIT_RE = re.compile(r"\s*(?:,|ja|sekä)\s*", flags=re.I)
 _SECTION_RANGE_RE = re.compile(
     r"(?P<start>\d{1,4}\s{0,3}[a-zäöå]?)\s*[–—―-]\s*(?P<end>\d{1,4}\s{0,3}[a-zäöå]?)",
     flags=re.I,
@@ -245,7 +274,6 @@ def _parse_named_row_clauses(johto: str) -> List[NamedRowClause]:
 
     mixed = parse_named_table_row_mixed_clauses(johto)
     for clause in mixed:
-        sec_norm = clause.section
         repeal_rows = clause.repeal_rows.targets
         replace_rows = clause.replace_rows.targets
         if repeal_rows:
@@ -253,7 +281,7 @@ def _parse_named_row_clauses(johto: str) -> List[NamedRowClause]:
                 NamedRowClause(
                     action=StructuralAction.REPEAL,
                     named_targets=tuple(repeal_rows),
-                    target_section=sec_norm,
+                    target_section=clause.repeal_section,
                 )
             )
         if replace_rows:
@@ -261,7 +289,7 @@ def _parse_named_row_clauses(johto: str) -> List[NamedRowClause]:
                 NamedRowClause(
                     action=StructuralAction.REPLACE,
                     named_targets=tuple(replace_rows),
-                    target_section=sec_norm,
+                    target_section=clause.replace_section,
                 )
             )
 
@@ -279,81 +307,564 @@ def _parse_named_row_clauses(johto: str) -> List[NamedRowClause]:
     return clauses
 
 
-def _parse_item_shift_with_extra_repeal(johto: str) -> List[Tuple[ItemShiftClause, AmendmentOp]]:
+@dataclass(frozen=True, slots=True)
+class ItemShiftExtraRepealBinding:
+    """One parser-owned trailing-moment repeal and its exact operation candidate."""
+
+    clause: ItemShiftClause
+    operation: AmendmentOp
+    extra_repeal_target_paragraph: int
+    source_clause: str
+    source_span: tuple[int, int]
+    rule_id: str = _ITEM_SHIFT_EXTRA_REPEAL_RULE_ID
+
+
+def _parse_item_shift_with_extra_repeal(
+    johto: str,
+    *,
+    scope_id: str,
+) -> tuple[ItemShiftExtraRepealBinding, ...]:
     """Parse item-shift clauses that also carry a trailing ``ja N momentin`` repeal.
 
-    Returns pairs of (ItemShiftClause, synthesized REPEAL AmendmentOp).
+    The canonical parser owns both the semantic clause and its exact source
+    witness.  This bridge only lowers its typed trailing-repeal result; it does
+    not rescan raw prose.
     """
-    results: List[Tuple[ItemShiftClause, AmendmentOp]] = []
-    for idx, match in enumerate(parse_item_shift_after_repeal_clauses(johto)):
+    results: list[ItemShiftExtraRepealBinding] = []
+    parser_evidence = prepare_clause_parser_evidence(johto)
+    for match in parse_item_shift_after_repeal_clauses(
+        parser_evidence.parser_text
+    ):
         clause = match.clause
-        extra_op = AmendmentOp(
-            op_id=f"explicit_repeal_after_item_shift_{idx}",
-            op_type=OpType.REPEAL,
-            **fi_section_target(
-                clause.target_section or "",
-                subsection=match.extra_repeal_target_paragraph,
-            ),
-            post_repeal_item_shift_label=clause.target_items[0].lower() if clause.target_items else None,
+        span = match.source_span
+        if span is None:
+            raise ValueError(
+                "canonical item-shift trailing-repeal clause lacks its exact source span"
+            )
+        target_section = clause.target_section or ""
+        if not target_section:
+            raise ValueError(
+                "canonical item-shift trailing-repeal clause lacks its target section"
+            )
+        token_indices = tuple(
+            index
+            for index, token in enumerate(parser_evidence.parser_tokens)
+            if token.char_end > span[0] and token.char_start < span[1]
         )
-        results.append((clause, extra_op))
-    return results
+        if not token_indices:
+            raise ValueError(
+                "canonical item-shift trailing-repeal clause lacks token-span evidence"
+            )
+        token_span = (token_indices[0], token_indices[-1] + 1)
+        discriminator = hashlib.sha256(
+            f"{scope_id}:{span[0]}:{span[1]}:{match.source_clause}".encode("utf-8")
+        ).hexdigest()[:16]
+        op_id = f"explicit_repeal_after_item_shift_{discriminator}"
+        extra_repeal_target_paragraph = match.extra_repeal_target_paragraph
+        if extra_repeal_target_paragraph is None:
+            raise ValueError(
+                "canonical item-shift trailing-repeal projection lacks its paragraph"
+            )
+        extra_lo = LegalOperation(
+            op_id=op_id,
+            sequence=span[0],
+            action=StructuralAction.REPEAL,
+            target=LegalAddress(
+                path=(
+                    ("section", target_section),
+                    ("subsection", str(extra_repeal_target_paragraph)),
+                )
+            ),
+            witness_rule_id=_ITEM_SHIFT_EXTRA_REPEAL_RULE_ID,
+            parse_witness=ParseWitness(
+                rule_id=_ITEM_SHIFT_EXTRA_REPEAL_RULE_ID,
+                source_span=token_span,
+            ),
+            raw_text=match.source_clause,
+        )
+        extra_op = AmendmentOp(
+            op_id=op_id,
+            op_type=OpType.REPEAL,
+            lo=extra_lo,
+            extraction_provenance_tags=(_ITEM_AND_MOMENT_TARGET_TAG,),
+            witness_rule_id=_ITEM_SHIFT_EXTRA_REPEAL_RULE_ID,
+        )
+        results.append(
+            ItemShiftExtraRepealBinding(
+                clause=clause,
+                operation=extra_op,
+                extra_repeal_target_paragraph=extra_repeal_target_paragraph,
+                source_clause=match.source_clause,
+                source_span=span,
+            )
+        )
+    return tuple(results)
+
+
+@dataclass(frozen=True, slots=True)
+class ItemShiftClauseBinding:
+    """One canonical item-shift clause bound to its exact repeal operation."""
+
+    clause: ItemShiftClause
+    candidate: "ItemShiftBindingCandidate"
+    source_clause: str
+    source_span: tuple[int, int]
+    rule_id: str = _ITEM_SHIFT_BINDING_RULE_ID
+
+
+@dataclass(frozen=True, slots=True)
+class ItemShiftBindingCandidate:
+    """One exact repeal operation considered for an item-shift binding."""
+
+    op_id: str
+    target_unit_kind: TargetUnitKind
+    target_part: str
+    target_chapter: str
+    target_section: str
+    target_paragraph: int | None
+    target_item: str
+    target_subitem: str
+    target_special: str
+
+
+@dataclass(frozen=True, slots=True)
+class ItemShiftTaggingResidual:
+    """A parsed or parse-declined item-shift candidate that authorized no op."""
+
+    clause: ItemShiftClause | None
+    reason_code: str
+    source_clause: str
+    source_span: tuple[int, int]
+    candidates: tuple[ItemShiftBindingCandidate, ...] = ()
+    rule_id: str = _ITEM_SHIFT_BINDING_RULE_ID
+
+
+@dataclass(frozen=True, slots=True)
+class ItemShiftTaggingResult:
+    """Total account of canonical item-shift clauses considered for tagging."""
+
+    ops: tuple[AmendmentOp, ...]
+    bindings: tuple[ItemShiftClauseBinding, ...]
+    residuals: tuple[ItemShiftTaggingResidual, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class _PendingItemShiftClaim:
+    """One parsed shift claim awaiting conflict-free binding to an op."""
+
+    op_position: int
+    clause: ItemShiftClause
+    candidate: ItemShiftBindingCandidate
+    source_clause: str
+    source_span: tuple[int, int]
+    effect: PostRepealItemShiftEffect
+
+
+def _item_shift_clause_binding_finding(
+    binding: ItemShiftClauseBinding,
+    *,
+    amendment_id: str,
+) -> Finding:
+    """Project one accepted marker binding onto the governed evidence ledger."""
+
+    candidate = binding.candidate
+    diagnostic = FrontendDiagnostic(
+        diagnostic_id="fi-item-shift-clause-binding-authorized",
+        jurisdiction="fi",
+        frontend="finland.normalize_and_compile_ops",
+        phase="elaborate",
+        severity="info",
+        rule_id=binding.rule_id,
+        message=(
+            "A canonical typed item-shift clause bound exactly one item-level "
+            "REPEAL op and authorized only its post-repeal item-shift rider."
+        ),
+        blocking=False,
+        strict_disposition="record",
+        quirks_disposition=QuirksDisposition.RECORD,
+        safe_default=(
+            "apply_only_the_exact_bound_item_shift_rider_and_keep_the_downstream_"
+            "execution_authorization_gate"
+        ),
+        forbidden_shortcuts=(
+            "finding_as_execution_authorization",
+            "raw_source_clause_as_replay_instruction",
+            "broaden_binding_beyond_exact_repeal_target",
+        ),
+        detail={
+            "binding_kind": "post_repeal_item_shift",
+            "authorized_effect": "post_repeal_item_shift_label",
+            "execution_authorization_minted": False,
+            "op_id": candidate.op_id,
+            "target_unit_kind": candidate.target_unit_kind,
+            "target_part": candidate.target_part,
+            "target_chapter": candidate.target_chapter,
+            "target_section": candidate.target_section,
+            "target_paragraph": candidate.target_paragraph,
+            "target_item": candidate.target_item,
+            "target_subitem": candidate.target_subitem,
+            "target_special": candidate.target_special,
+            "source_items": binding.clause.source_items,
+            "target_items": binding.clause.target_items,
+            "source_clause": binding.source_clause,
+            "source_span": binding.source_span,
+        },
+    )
+    projected = frontend_diagnostic_findings((diagnostic,))[0]
+    return dc_replace(projected, source_statute=amendment_id)
+
+
+def _item_shift_extra_repeal_binding_finding(
+    binding: ItemShiftExtraRepealBinding,
+    *,
+    amendment_id: str,
+    synthesized: bool,
+    bound_op_ids: tuple[str, ...],
+) -> Finding:
+    """Project one exact trailing-repeal binding onto the governed evidence ledger."""
+
+    op = binding.operation
+    disposition = (
+        "synthesized_operation"
+        if synthesized
+        else "already_present_exact_operation"
+    )
+    diagnostic = FrontendDiagnostic(
+        diagnostic_id="fi-item-shift-extra-repeal-binding-authorized",
+        jurisdiction="fi",
+        frontend="finland.normalize_and_compile_ops",
+        phase="elaborate",
+        severity="info",
+        rule_id=binding.rule_id,
+        message=(
+            "A canonical typed item-shift clause supplied an exact trailing-moment "
+            "REPEAL target; the frontend either retained an exact existing op or "
+            "synthesized only that operation."
+        ),
+        blocking=False,
+        strict_disposition="record",
+        quirks_disposition=QuirksDisposition.RECORD,
+        safe_default=(
+            "retain_only_the_exact_typed_trailing_repeal_and_keep_the_downstream_"
+            "execution_authorization_gate"
+        ),
+        forbidden_shortcuts=(
+            "finding_as_execution_authorization",
+            "raw_source_clause_as_replay_instruction",
+            "synthesize_any_unparsed_trailing_target",
+        ),
+        detail={
+            "binding_kind": "trailing_moment_repeal",
+            "supplement_disposition": disposition,
+            "synthesized": synthesized,
+            "authorized_effect": "repeal_subsection",
+            "execution_authorization_minted": False,
+            "op_ids": bound_op_ids,
+            "op_type": op.op_type,
+            "target_unit_kind": op.target_cols.target_unit_kind,
+            "target_part": op.target_cols.target_part or "",
+            "target_chapter": op.target_cols.target_chapter or "",
+            "target_section": op.target_cols.target_section,
+            "target_paragraph": binding.extra_repeal_target_paragraph,
+            "source_clause": binding.source_clause,
+            "source_span": binding.source_span,
+        },
+    )
+    projected = frontend_diagnostic_findings((diagnostic,))[0]
+    return dc_replace(projected, source_statute=amendment_id)
 
 
 def _tag_explicit_item_shift_after_repeal_hints(
     ops: List[AmendmentOp],
     johto: str,
-) -> List[AmendmentOp]:
+    *,
+    amendment_id: str = "",
+    findings_out: list[Finding] | None = None,
+) -> ItemShiftTaggingResult:
     """Attach narrow post-repeal item-renumber hints from explicit jolloin clauses.
 
     Delegates to the canonical ``clause_surface.parse_item_shift_clauses`` for
-    parsing; only performs the typed post-repeal item-shift tagging side-effect.
+    parsing; every recognized clause is either bound to an exact repeal op or
+    returned as a typed residual.
     """
-    clauses = parse_item_shift_clauses(johto)
-    if not clauses:
-        return ops
+    parser_evidence = prepare_clause_parser_evidence(johto)
+    parsed = parse_item_shift_clauses(parser_evidence.parser_text)
+    if not parsed.clauses and not parsed.residuals:
+        return ItemShiftTaggingResult(
+            ops=tuple(ops),
+            bindings=(),
+            residuals=(),
+        )
 
     tagged_ops = list(ops)
-    for clause in clauses:
+    bindings: list[ItemShiftClauseBinding] = []
+    pending_claims: list[_PendingItemShiftClaim] = []
+    residuals: list[ItemShiftTaggingResidual] = [
+        ItemShiftTaggingResidual(
+            clause=None,
+            reason_code=declined.reason_code,
+            source_clause=declined.source_clause,
+            source_span=declined.source_span,
+        )
+        for declined in parsed.residuals
+    ]
+    for parsed_clause in parsed.clauses:
+        clause = parsed_clause.clause
         if not clause.source_items or not clause.target_items:
+            residuals.append(
+                ItemShiftTaggingResidual(
+                    clause=clause,
+                    reason_code=_ITEM_SHIFT_UNBOUND_REASON_CODE,
+                    source_clause=parsed_clause.source_clause,
+                    source_span=parsed_clause.source_span,
+                )
+            )
             continue
         repealed = clause.target_items[0]
-        for op in tagged_ops:
+        coarse_candidate_pairs = tuple(
+            (
+                position,
+                op,
+                ItemShiftBindingCandidate(
+                    op_id=op.op_id,
+                    target_unit_kind=op.target_cols.target_unit_kind,
+                    target_part=op.target_cols.target_part or "",
+                    target_chapter=op.target_cols.target_chapter or "",
+                    target_section=op.target_cols.target_section,
+                    target_paragraph=op.target_cols.target_paragraph,
+                    target_item=op.target_cols.target_item or "",
+                    target_subitem=op.target_cols.target_subitem or "",
+                    target_special=op.target_cols.target_special or "",
+                ),
+            )
+            for position, op in enumerate(tagged_ops)
             if (
                 op.op_type == OpType.REPEAL
                 and op.target_cols.target_section == clause.target_section
                 and op.target_cols.target_paragraph == clause.target_paragraph
                 and normalized_label_key(op.target_cols.target_item or "") == repealed
-            ):
-                op.post_repeal_item_shift_label = repealed
-    return tagged_ops
+            )
+        )
+        candidate_pairs = tuple(
+            (position, op, candidate)
+            for position, op, candidate in coarse_candidate_pairs
+            if candidate.target_unit_kind == "section"
+            and candidate.target_paragraph is not None
+            and bool(candidate.target_item)
+            and not candidate.target_subitem
+            and not candidate.target_special
+        )
+        candidates = tuple(
+            candidate for _position, _op, candidate in candidate_pairs
+        )
+        if len(candidate_pairs) == 1:
+            position, _op, candidate = candidate_pairs[0]
+            token_indices = tuple(
+                index
+                for index, token in enumerate(parser_evidence.parser_tokens)
+                if token.char_end > parsed_clause.source_span[0]
+                and token.char_start < parsed_clause.source_span[1]
+            )
+            if not token_indices:
+                residuals.append(
+                    ItemShiftTaggingResidual(
+                        clause=clause,
+                        reason_code="item_shift_clause_token_witness_missing",
+                        source_clause=parsed_clause.source_clause,
+                        source_span=parsed_clause.source_span,
+                        candidates=(candidate,),
+                    )
+                )
+                continue
+            pending_claims.append(
+                _PendingItemShiftClaim(
+                    op_position=position,
+                    clause=clause,
+                    candidate=candidate,
+                    source_clause=parsed_clause.source_clause,
+                    source_span=parsed_clause.source_span,
+                    effect=PostRepealItemShiftEffect(
+                        source_items=tuple(clause.source_items),
+                        target_items=tuple(clause.target_items),
+                        source_clause=parsed_clause.source_clause,
+                        source_span=parsed_clause.source_span,
+                        parse_witness=ParseWitness(
+                            rule_id=_ITEM_SHIFT_BINDING_RULE_ID,
+                            source_span=(
+                                token_indices[0],
+                                token_indices[-1] + 1,
+                            ),
+                        ),
+                        rule_id=_ITEM_SHIFT_BINDING_RULE_ID,
+                    ),
+                )
+            )
+        else:
+            inexact_candidates = tuple(
+                candidate
+                for _position, _op, candidate in coarse_candidate_pairs
+                if candidate not in candidates
+            )
+            residuals.append(
+                ItemShiftTaggingResidual(
+                    clause=clause,
+                    reason_code=(
+                        _ITEM_SHIFT_UNBOUND_REASON_CODE
+                        if not coarse_candidate_pairs
+                        else _ITEM_SHIFT_INEXACT_REASON_CODE
+                        if inexact_candidates and not candidates
+                        else _ITEM_SHIFT_AMBIGUOUS_REASON_CODE
+                    ),
+                    source_clause=parsed_clause.source_clause,
+                    source_span=parsed_clause.source_span,
+                    candidates=candidates or inexact_candidates,
+                )
+            )
+
+    claims_by_position: dict[int, list[_PendingItemShiftClaim]] = {}
+    for claim in pending_claims:
+        claims_by_position.setdefault(claim.op_position, []).append(claim)
+    for position, claims in claims_by_position.items():
+        op = tagged_ops[position]
+        existing = op.post_repeal_item_shift_effect
+        canonical = claims[0]
+        canonical_semantics = (
+            canonical.effect.source_items,
+            canonical.effect.target_items,
+        )
+        claims_agree = all(
+            (
+                claim.effect.source_items,
+                claim.effect.target_items,
+            )
+            == canonical_semantics
+            for claim in claims
+        )
+        existing_agrees = existing is None or (
+            existing.source_items,
+            existing.target_items,
+        ) == canonical_semantics
+        if not claims_agree or not existing_agrees:
+            residuals.extend(
+                ItemShiftTaggingResidual(
+                    clause=claim.clause,
+                    reason_code=_ITEM_SHIFT_CONFLICT_REASON_CODE,
+                    source_clause=claim.source_clause,
+                    source_span=claim.source_span,
+                    candidates=(claim.candidate,),
+                )
+                for claim in claims
+            )
+            continue
+        if existing is not None:
+            op.post_repeal_item_shift_label = canonical.clause.target_items[0]
+            residuals.extend(
+                ItemShiftTaggingResidual(
+                    clause=claim.clause,
+                    reason_code=_ITEM_SHIFT_DUPLICATE_REASON_CODE,
+                    source_clause=claim.source_clause,
+                    source_span=claim.source_span,
+                    candidates=(claim.candidate,),
+                )
+                for claim in claims
+            )
+            continue
+
+        op.post_repeal_item_shift_label = canonical.clause.target_items[0]
+        op.post_repeal_item_shift_effect = canonical.effect
+        # Preserve the owning repeal parser witness. The item-shift rule is
+        # composable evidence, not a replacement parser or recovery stamp.
+        if not op.witness_rule_id:
+            op.witness_rule_id = _ITEM_SHIFT_BINDING_RULE_ID
+        if op.lo is not None:
+            op.lo = dc_replace(op.lo, raw_text=canonical.source_clause)
+        binding = ItemShiftClauseBinding(
+            clause=canonical.clause,
+            candidate=canonical.candidate,
+            source_clause=canonical.source_clause,
+            source_span=canonical.source_span,
+        )
+        bindings.append(binding)
+        if findings_out is not None:
+            findings_out.append(
+                _item_shift_clause_binding_finding(
+                    binding,
+                    amendment_id=amendment_id,
+                )
+            )
+        residuals.extend(
+            ItemShiftTaggingResidual(
+                clause=claim.clause,
+                reason_code=_ITEM_SHIFT_DUPLICATE_REASON_CODE,
+                source_clause=claim.source_clause,
+                source_span=claim.source_span,
+                candidates=(claim.candidate,),
+            )
+            for claim in claims[1:]
+        )
+    return ItemShiftTaggingResult(
+        ops=tuple(tagged_ops),
+        bindings=tuple(bindings),
+        residuals=tuple(residuals),
+    )
 
 
 def _supplement_missing_repeals_after_item_shift_clause(
     ops: List[AmendmentOp],
     johto: str,
+    *,
+    scope_id: str,
+    findings_out: list[Finding] | None = None,
 ) -> List[AmendmentOp]:
     """Recover coordinated repeal targets that PEG drops after a jolloin side-effect clause.
 
     Delegates to ``_parse_item_shift_with_extra_repeal`` for parsing; only
     appends the synthesized REPEAL op when not already present.
     """
-    results = _parse_item_shift_with_extra_repeal(johto)
+    results = _parse_item_shift_with_extra_repeal(johto, scope_id=scope_id)
     if not results:
         return ops
 
     supplemented = list(ops)
-    for _clause, extra_op in results:
-        already_present = any(
-            op.op_type == OpType.REPEAL
-            and op.target_cols.target_section == extra_op.target_cols.target_section
-            and op.target_cols.target_paragraph == extra_op.target_cols.target_paragraph
-            and not op.target_cols.target_item
+    for binding in results:
+        extra_op = binding.operation
+        already_present = tuple(
+            op
             for op in supplemented
+            if (
+                op.op_type == OpType.REPEAL
+                and op.target_cols.target_unit_kind == "section"
+                and op.target_cols.target_part == extra_op.target_cols.target_part
+                and op.target_cols.target_chapter == extra_op.target_cols.target_chapter
+                and op.target_cols.target_section == extra_op.target_cols.target_section
+                and op.target_cols.target_paragraph
+                == extra_op.target_cols.target_paragraph
+                and not op.target_cols.target_item
+                and not op.target_cols.target_subitem
+                and not op.target_cols.target_special
+            )
         )
         if already_present:
+            if findings_out is not None:
+                findings_out.append(
+                    _item_shift_extra_repeal_binding_finding(
+                        binding,
+                        amendment_id=scope_id,
+                        synthesized=False,
+                        bound_op_ids=tuple(op.op_id for op in already_present),
+                    )
+                )
             continue
         supplemented.append(extra_op)
+        if findings_out is not None:
+            findings_out.append(
+                _item_shift_extra_repeal_binding_finding(
+                    binding,
+                    amendment_id=scope_id,
+                    synthesized=True,
+                    bound_op_ids=(extra_op.op_id,),
+                )
+            )
     return supplemented
 
 
@@ -531,66 +1042,129 @@ def _supplement_named_table_row_mixed_clause_ops(
 ) -> List[AmendmentOp]:
     """Recover mixed repeal+replace row-table clauses that PEG flattens.
 
-    Delegates to ``_parse_named_row_clauses`` for parsing; only performs the
-    typed row-target tagging and supplement side-effects.
+    Consumes the canonical mixed carrier directly so each action retains its
+    own target section and source span.
     """
-    clauses = _parse_named_row_clauses(johto)
+    parser_evidence = prepare_clause_parser_evidence(johto)
+    clauses = parse_named_table_row_mixed_clauses(
+        parser_evidence.parser_text
+    )
     if not clauses:
         return ops
 
     supplemented = list(ops)
-    for idx, clause in enumerate(clauses):
-        if clause.action is StructuralAction.REPLACE:
-            continue
-        sec_norm = clause.target_section
-        repeal_rows = clause.named_targets
 
+    def _op_source_span(op: AmendmentOp) -> tuple[int, int] | None:
+        witness = op.lo.parse_witness if op.lo is not None else None
+        if witness is None:
+            return None
+        return witness_char_span(witness, parser_evidence.parser_tokens)
+
+    def _in_action_span(
+        op: AmendmentOp,
+        *,
+        start: int,
+        end: int,
+    ) -> bool:
+        span = _op_source_span(op)
+        return span is not None and start <= span[0] < end
+
+    def _with_mixed_rows(
+        op: AmendmentOp,
+        rows: tuple[str, ...],
+    ) -> AmendmentOp:
+        return dc_replace(
+            op,
+            named_row_targets=tuple(
+                dict.fromkeys((*op.named_row_targets, *rows))
+            ),
+            extraction_provenance_tags=tuple(
+                dict.fromkeys(
+                    (
+                        *op.extraction_provenance_tags,
+                        _NAMED_TABLE_ROW_MIXED_RECOVERY_TAG,
+                    )
+                )
+            ),
+            witness_rule_id=(
+                op.witness_rule_id
+                or _NAMED_TABLE_ROW_MIXED_RECOVERY_RULE_ID
+            ),
+        )
+
+    for idx, clause in enumerate(clauses):
         tagged_repeal = False
         for pos, op in enumerate(supplemented):
             if (
                 op.op_type == OpType.REPEAL
-                and op.target_cols.target_section == sec_norm
+                and op.target_cols.target_section
+                == clause.repeal_section
                 and op.target_cols.target_unit_kind == "section"
                 and op.target_cols.target_paragraph is None
                 and op.target_cols.target_item is None
                 and not op.target_cols.target_special
-            ):
-                supplemented[pos] = dc_replace(
+                and _in_action_span(
                     op,
-                    named_row_targets=tuple(repeal_rows),
+                    start=clause.source_start,
+                    end=clause.replace_source_start,
+                )
+            ):
+                supplemented[pos] = _with_mixed_rows(
+                    op,
+                    clause.repeal_rows.targets,
                 )
                 tagged_repeal = True
                 break
         if not tagged_repeal:
             continue
 
-        has_replace = any(
-            op.op_type == OpType.REPLACE
-            and op.target_cols.target_section == sec_norm
-            and op.target_cols.target_unit_kind == "section"
-            and op.target_cols.target_paragraph is None
-            and op.target_cols.target_item is None
-            and not op.target_cols.target_special
-            for op in supplemented
-        )
-        if has_replace:
+        tagged_replace = False
+        for pos, op in enumerate(supplemented):
+            if (
+                op.op_type == OpType.REPLACE
+                and op.target_cols.target_section
+                == clause.replace_section
+                and op.target_cols.target_unit_kind == "section"
+                and op.target_cols.target_paragraph is None
+                and op.target_cols.target_item is None
+                and not op.target_cols.target_special
+                and _in_action_span(
+                    op,
+                    start=clause.replace_source_start,
+                    end=clause.source_end,
+                )
+            ):
+                supplemented[pos] = _with_mixed_rows(
+                    op,
+                    clause.replace_rows.targets,
+                )
+                tagged_replace = True
+                break
+        if tagged_replace:
             continue
 
-        replace_clause = next(
-            (c for c in clauses if c.action is StructuralAction.REPLACE and c.target_section == sec_norm),
-            None,
+        recovered = AmendmentOp(
+            op_id=f"named_table_row_replace_{idx}",
+            op_type=OpType.REPLACE,
+            **fi_section_target(clause.replace_section),
+            named_row_targets=tuple(clause.replace_rows.targets),
+            extraction_provenance_tags=(
+                _NAMED_TABLE_ROW_MIXED_RECOVERY_TAG,
+            ),
+            witness_rule_id=_NAMED_TABLE_ROW_MIXED_RECOVERY_RULE_ID,
         )
-        if replace_clause is None:
-            continue
-        replace_rows = replace_clause.named_targets
-
-        supplemented.append(
-            AmendmentOp(
-                op_id=f"named_table_row_replace_{idx}",
-                op_type=OpType.REPLACE,
-                **fi_section_target(sec_norm or ""),
-                named_row_targets=tuple(replace_rows),
-            )
+        insert_at = len(supplemented)
+        for pos, existing in enumerate(supplemented):
+            span = _op_source_span(existing)
+            if (
+                span is not None
+                and span[0] > clause.replace_source_start
+            ):
+                insert_at = pos
+                break
+        supplemented.insert(
+            insert_at,
+            recovered,
         )
     return supplemented
 
@@ -598,48 +1172,158 @@ def _supplement_named_table_row_mixed_clause_ops(
 def _tag_named_table_row_single_clause_ops(
     ops: List[AmendmentOp],
     johto: str,
+    *,
+    amendment_id: str = "",
+    findings_out: list[Finding] | None = None,
 ) -> List[AmendmentOp]:
     """Tag broad single-row table clauses so normalization can resolve them.
 
     Delegates to ``_parse_named_row_clauses`` for parsing; only performs the
     typed row-target tagging side-effect.
     """
-    clauses = _parse_named_row_clauses(johto)
+    parser_evidence = prepare_clause_parser_evidence(johto)
+    clauses = sorted(
+        parse_named_table_row_single_clauses(parser_evidence.parser_text),
+        key=lambda clause: clause.source_start,
+    )
     if not clauses:
         return ops
 
     supplemented = list(ops)
+
+    def _source_char_span(op: AmendmentOp) -> tuple[int, int] | None:
+        witness = op.lo.parse_witness if op.lo is not None else None
+        if witness is None:
+            return None
+        return witness_char_span(witness, parser_evidence.parser_tokens)
+
+    def _source_char_start(op: AmendmentOp) -> int | None:
+        char_span = _source_char_span(op)
+        return char_span[0] if char_span is not None else None
+
+    def _belongs_to_clause(
+        op: AmendmentOp,
+        clause_source_start: int,
+        clause_source_end: int,
+    ) -> bool:
+        if has_recognizer(
+            op.provenance,
+            RecognizerId.NAMED_TABLE_ROW_SINGLE_RECOVERY,
+        ):
+            return True
+        char_span = _source_char_span(op)
+        return (
+            char_span is not None
+            and clause_source_start <= char_span[0] < clause_source_end
+        )
+
     for idx, clause in enumerate(clauses):
+        action = StructuralAction(clause.action)
         tagged = False
         for pos, op in enumerate(supplemented):
             if (
-                op.op_type.lower() == clause.action.value
-                and op.target_cols.target_section == clause.target_section
+                op.op_type.lower() == action.value
+                and op.target_cols.target_section == clause.section
                 and op.target_cols.target_unit_kind == "section"
                 and op.target_cols.target_paragraph is None
                 and op.target_cols.target_item is None
                 and not op.target_cols.target_special
+                and _belongs_to_clause(
+                    op,
+                    clause.source_start,
+                    clause.source_end,
+                )
             ):
-                if tuple(op.named_row_targets) == tuple(clause.named_targets):
+                if tuple(op.named_row_targets) == tuple(clause.rows.targets):
+                    supplemented[pos] = dc_replace(
+                        op,
+                        extraction_provenance_tags=tuple(
+                            dict.fromkeys(
+                                (
+                                    *op.extraction_provenance_tags,
+                                    _NAMED_TABLE_ROW_SINGLE_RECOVERY_TAG,
+                                )
+                            )
+                        ),
+                        witness_rule_id=(
+                            op.witness_rule_id
+                            or _NAMED_TABLE_ROW_SINGLE_RECOVERY_RULE_ID
+                        ),
+                    )
                     tagged = True
                     break
-                merged = list(clause.named_targets)
+                merged = tuple(
+                    dict.fromkeys(
+                        (*op.named_row_targets, *clause.rows.targets)
+                    )
+                )
                 supplemented[pos] = dc_replace(
                     op,
-                    named_row_targets=tuple(merged),
+                    named_row_targets=merged,
+                    extraction_provenance_tags=tuple(
+                        dict.fromkeys(
+                            (
+                                *op.extraction_provenance_tags,
+                                _NAMED_TABLE_ROW_SINGLE_RECOVERY_TAG,
+                            )
+                        )
+                    ),
+                    witness_rule_id=(
+                        op.witness_rule_id
+                        or _NAMED_TABLE_ROW_SINGLE_RECOVERY_RULE_ID
+                    ),
                 )
                 tagged = True
                 break
-        if tagged or clause.action is not StructuralAction.REPLACE:
+        if tagged:
             continue
-        supplemented.append(
-            AmendmentOp(
-                op_id=f"named_table_row_single_replace_{idx}",
-                op_type=OpType.REPLACE,
-                **fi_section_target(clause.target_section or ""),
-                named_row_targets=tuple(clause.named_targets),
-            )
+        if action is StructuralAction.REPEAL:
+            if findings_out is not None:
+                findings_out.append(
+                    Finding(
+                        kind="ELAB.REJECTED_OPERATION",
+                        role="observation",
+                        stage="frontend_extraction",
+                        source_statute=amendment_id,
+                        blocking=False,
+                        detail={
+                            "reason_code": (
+                                "ELAB.UNSUPPORTED_NAMED_REGIONAL_ROW_REPEAL"
+                            ),
+                            "rule_id": (
+                                _NAMED_TABLE_ROW_SINGLE_RECOVERY_RULE_ID
+                            ),
+                            "target_section": clause.section,
+                            "named_row_targets": clause.rows.targets,
+                            "clause_text": clause.raw_text[:400],
+                            "strict_disposition": "block",
+                            "quirks_disposition": (
+                                QuirksDisposition.RECORD_UNSUPPORTED
+                            ),
+                        },
+                    )
+                )
+            continue
+        recovered_op_type = (
+            OpType.REPLACE
+            if action is StructuralAction.REPLACE
+            else OpType.REPEAL
         )
+        recovered = AmendmentOp(
+            op_id=f"named_table_row_single_{action.value}_{idx}",
+            op_type=recovered_op_type,
+            **fi_section_target(clause.section or ""),
+            named_row_targets=tuple(clause.rows.targets),
+            extraction_provenance_tags=(_NAMED_TABLE_ROW_SINGLE_RECOVERY_TAG,),
+            witness_rule_id=_NAMED_TABLE_ROW_SINGLE_RECOVERY_RULE_ID,
+        )
+        insert_at = len(supplemented)
+        for pos, existing in enumerate(supplemented):
+            existing_start = _source_char_start(existing)
+            if existing_start is not None and existing_start > clause.source_start:
+                insert_at = pos
+                break
+        supplemented.insert(insert_at, recovered)
     return supplemented
 
 
@@ -925,18 +1609,9 @@ def _parse_bare_section_replace_clauses(johto: str) -> tuple[BareSectionReplaceC
 
 
 def _parse_bare_section_list_run(run: str) -> tuple[str, ...]:
-    """Expand a terminal-section-sign list such as ``6-9, 11 ja 12 §``.
-
-    Historical source typo ``16 aja 18 §`` means ``16 a ja 18 §``.  The
-    correction is scoped to a number+letter list immediately before a terminal
-    section sign; it does not rewrite the source text globally.
-    """
-    normalized = _GLUED_ALPHA_JA_RE.sub(
-        lambda m: f"{m.group('num')} {m.group('suffix')} ja {m.group('next')}",
-        run or "",
-    )
+    """Expand a terminal-section-sign list such as ``6-9, 11 ja 12 §``."""
     labels: list[str] = []
-    for raw_part in _SECTION_LIST_SPLIT_RE.split(normalized):
+    for raw_part in _SECTION_LIST_SPLIT_RE.split(run or ""):
         part = raw_part.strip()
         if not part:
             continue
@@ -1289,15 +1964,28 @@ def _supplement_sparse_osalta_row_omission_repeals(
         )
         if duplicate:
             continue
-        supplemented.append(
-            AmendmentOp(
-                op_id=f"sparse_osalta_row_omission_repeal_{idx}",
-                op_type=OpType.REPEAL,
-                **fi_section_target(clause.section),
-                named_row_targets=(clause.row_target,),
-                extraction_provenance_tags=(_SPARSE_OSALTA_ROW_OMISSION_TAG,),
-                witness_rule_id=_SPARSE_OSALTA_ROW_OMISSION_RULE_ID,
-            )
+        supplemented_op = AmendmentOp(
+            op_id=f"sparse_osalta_row_omission_repeal_{idx}",
+            op_type=OpType.REPEAL,
+            **fi_section_target(clause.section),
+            named_row_targets=(clause.row_target,),
+            extraction_provenance_tags=(_SPARSE_OSALTA_ROW_OMISSION_TAG,),
+            witness_rule_id=_SPARSE_OSALTA_ROW_OMISSION_RULE_ID,
         )
+        supplemented_op.lo = LegalOperation(
+            op_id=supplemented_op.op_id,
+            sequence=idx,
+            action=StructuralAction.REPEAL,
+            target=LegalAddress(path=(("section", clause.section),)),
+            source=OperationSource(
+                statute_id=amendment_id,
+                raw_text=clause.raw_text,
+            ),
+            witness_rule_id=_SPARSE_OSALTA_ROW_OMISSION_RULE_ID,
+            parse_witness=ParseWitness(
+                rule_id=_SPARSE_OSALTA_ROW_OMISSION_RULE_ID,
+            ),
+        )
+        supplemented.append(supplemented_op)
         findings.append(_sparse_osalta_recovery_finding(clause, amendment_id=amendment_id))
     return supplemented, tuple(findings)

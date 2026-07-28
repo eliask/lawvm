@@ -3,10 +3,35 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from enum import StrEnum
+from typing import TYPE_CHECKING
 
-from lawvm.core.canonical_intent import Relabel
+from lawvm.core.canonical_intent import (
+    Insert,
+    NodeTarget,
+    Relabel,
+    Replace,
+)
+from lawvm.core import tree_ops as _tops
+from lawvm.core.ir import IRNode, LegalAddress
+from lawvm.core.semantic_types import IRNodeKind
 from lawvm.core.tree_ops import Path
+from lawvm.finland.apply_runtime_support import (
+    ExactExpiredSubsectionSlotProof,
+    ExactExpiredSubsectionSlotStatus,
+    assess_exact_expired_temporary_subsection_slot,
+)
+from lawvm.finland.op_provenance import RecognizerId, has_recognizer
 from lawvm.finland.ops import ResolvedOp
+
+if TYPE_CHECKING:
+    from lawvm.core.ir import LegalOperation
+    from lawvm.finland.statute import ReplayState
+
+
+FI_ATOMIC_SUBSECTION_RELABEL_WAVE_RULE_ID = (
+    "fi.atomic_subsection_relabel_wave.v1"
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -15,6 +40,95 @@ class RelabelParentKey:
 
     unit_kind: str
     parent_path: Path
+
+
+class AtomicSubsectionWaveFailureCode(StrEnum):
+    """Closed reasons an otherwise-candidate subsection wave is withheld."""
+
+    DUPLICATE_OR_BLANK_OP_ID = "duplicate_or_blank_op_id"
+    RESOLVED_BINDING_MISMATCH = "resolved_binding_mismatch"
+    SOURCE_OR_DESTINATION_AMBIGUOUS = "source_or_destination_ambiguous"
+    CYCLE_OR_BRANCH = "cycle_or_branch"
+    TEMPORAL_IDENTITY_MISMATCH = "temporal_identity_mismatch"
+    EXACT_PARENT_MISSING = "exact_parent_missing"
+    SOURCE_SLOT_MISSING_OR_AMBIGUOUS = "source_slot_missing_or_ambiguous"
+    VACATED_SOURCE_INSERT_MISSING_OR_AMBIGUOUS = (
+        "vacated_source_insert_missing_or_ambiguous"
+    )
+    VACATED_SOURCE_INSERT_PAYLOAD_UNPROVED = (
+        "vacated_source_insert_payload_unproved"
+    )
+    POST_WAVE_WRITE_AMBIGUOUS = "post_wave_write_ambiguous"
+    POST_WAVE_REPLACE_PAYLOAD_UNPROVED = (
+        "post_wave_replace_payload_unproved"
+    )
+    UNACCOUNTED_SLOT_WRITE = "unaccounted_slot_write"
+    TERMINAL_DESTINATION_AMBIGUOUS = "terminal_destination_ambiguous"
+    TERMINAL_DESTINATION_NOT_EXPIRED = "terminal_destination_not_expired"
+
+
+@dataclass(frozen=True, slots=True)
+class AtomicSubsectionWaveBlock:
+    """All-or-nothing denial shared by every operation in one candidate wave."""
+
+    wave_id: str
+    parent_path: Path
+    member_op_ids: tuple[str, ...]
+    failure_code: AtomicSubsectionWaveFailureCode
+    reason: str
+
+
+@dataclass(frozen=True, slots=True)
+class AtomicSubsectionRelabelAuthorization:
+    """Preflight authority for one relabel member of a proved atomic wave."""
+
+    wave_id: str
+    op_id: str
+    source_path: Path
+    destination_path: Path
+    terminal_expired_slot_proof: ExactExpiredSubsectionSlotProof | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class AtomicSubsectionWavePlan:
+    """Scheduled operations plus typed authorization/denial receipts."""
+
+    ordered_ops: tuple[ResolvedOp, ...]
+    authorizations: tuple[AtomicSubsectionRelabelAuthorization, ...] = ()
+    blocks: tuple[AtomicSubsectionWaveBlock, ...] = ()
+
+    def authorization_for(
+        self,
+        op_id: str,
+    ) -> AtomicSubsectionRelabelAuthorization | None:
+        matches = tuple(
+            authorization
+            for authorization in self.authorizations
+            if authorization.op_id == op_id
+        )
+        if len(matches) > 1:
+            raise RuntimeError(
+                "FI_ATOMIC_SUBSECTION_RELABEL_AUTHORIZATION_AMBIGUOUS"
+            )
+        return matches[0] if matches else None
+
+    def block_for(self, op_id: str) -> AtomicSubsectionWaveBlock | None:
+        matches = tuple(
+            block for block in self.blocks if op_id in block.member_op_ids
+        )
+        if len(matches) > 1:
+            raise RuntimeError("FI_ATOMIC_SUBSECTION_RELABEL_BLOCK_AMBIGUOUS")
+        return matches[0] if matches else None
+
+
+@dataclass(frozen=True, slots=True)
+class _SubsectionRelabelEdge:
+    index: int
+    rop: ResolvedOp
+    parent_path: Path
+    source_label: str
+    destination_label: str
+    resolved_binding_matches_intent: bool
 
 
 def stabilize_same_parent_relabel_order(resolved: list[ResolvedOp]) -> list[ResolvedOp]:
@@ -122,6 +236,608 @@ def stabilize_same_parent_relabel_order(resolved: list[ResolvedOp]) -> list[Reso
         for pos_in_list, rel_idx in zip(relabel_positions, topo_order, strict=True):
             result[pos_in_list] = relabel_ops[rel_idx]
     return result
+
+
+def _subsection_relabel_edge(
+    index: int,
+    rop: ResolvedOp,
+) -> _SubsectionRelabelEdge | None:
+    if not rop.is_renumber_action:
+        return None
+    intent = rop.intent
+    if not isinstance(intent, Relabel) or intent.destination is None:
+        return None
+    source_path = intent.source.address.path
+    destination_path = intent.destination.address.path
+    if (
+        not source_path
+        or not destination_path
+        or source_path[-1][0] != "subsection"
+        or destination_path[-1][0] != "subsection"
+        or source_path[:-1] != destination_path[:-1]
+    ):
+        return None
+    return _SubsectionRelabelEdge(
+        index=index,
+        rop=rop,
+        parent_path=source_path[:-1],
+        source_label=source_path[-1][1],
+        destination_label=destination_path[-1][1],
+        resolved_binding_matches_intent=(
+            rop.resolved_target_address == intent.source.address
+            and _resolved_destination_matches_intent(
+                rop.resolved_destination_address,
+                intent.destination.address,
+            )
+        ),
+    )
+
+
+def _resolved_destination_matches_intent(
+    resolved: LegalAddress | None,
+    intended: LegalAddress,
+) -> bool:
+    """Accept only the intended destination or its scope-less exact suffix."""
+    if resolved is None:
+        return False
+    if (
+        resolved.special != intended.special
+        or resolved.ordinals != intended.ordinals
+        or resolved.root != intended.root
+        or not resolved.path
+        or len(resolved.path) > len(intended.path)
+    ):
+        return False
+    return intended.path[-len(resolved.path) :] == resolved.path
+
+
+def _exact_subsection_target(
+    rop: ResolvedOp,
+) -> tuple[Path, str] | None:
+    address = rop.resolved_target_address
+    if (
+        address is None
+        or address.special is not None
+        or not address.path
+        or address.path[-1][0] != "subsection"
+    ):
+        return None
+    return address.path[:-1], address.path[-1][1]
+
+
+def _intent_subsection_target(
+    rop: ResolvedOp,
+) -> tuple[Path, str] | None:
+    intent = rop.intent
+    if (
+        not isinstance(intent, (Insert, Replace))
+        or not isinstance(intent.target, NodeTarget)
+    ):
+        return None
+    address = intent.target.address
+    if (
+        address.special is not None
+        or not address.path
+        or address.path[-1][0] != "subsection"
+    ):
+        return None
+    return address.path[:-1], address.path[-1][1]
+
+
+def _post_write_resolved_binding_matches_intent(
+    rop: ResolvedOp,
+) -> bool:
+    intent = rop.intent
+    return (
+        isinstance(intent, (Insert, Replace))
+        and isinstance(intent.target, NodeTarget)
+        and rop.resolved_target_address == intent.target.address
+    )
+
+
+def _has_typed_post_wave_replace_role(
+    rop: ResolvedOp,
+    *,
+    parent_path: Path,
+    first_destination: str,
+    forward_destinations: frozenset[str],
+) -> bool:
+    """Prove that one REPLACE belongs after the relabel chain.
+
+    The duplicate-target repair is tied to the first destination vacated from
+    the inserted head.  The changed-renumber-source repair instead follows the
+    typed edge whose source was replaced, so its exact target may be any
+    destination in the proved forward chain.  Provenance alone never admits a
+    write to the head or another unrelated slot.
+    """
+    target = _exact_subsection_target(rop)
+    if (
+        not rop.is_replace_action
+        or target is None
+        or target[0] != parent_path
+    ):
+        return False
+    target_label = target[1]
+    return (
+        target_label == first_destination
+        and has_recognizer(
+            rop.provenance,
+            RecognizerId.REBASE_DUPLICATE_TARGET_SHIFTED_REPLACE,
+        )
+    ) or (
+        target_label in forward_destinations
+        and has_recognizer(
+            rop.provenance,
+            RecognizerId.REBASE_REPLACED_RENUMBER_SOURCE,
+        )
+    )
+
+
+def _resolve_exact_parent(
+    state: "ReplayState",
+    parent_path: Path,
+) -> tuple[Path, IRNode] | None:
+    candidates = (
+        tuple(parent_path),
+        (("hcontainer", ""),) + tuple(parent_path),
+    )
+    matches = tuple(
+        (candidate, node)
+        for candidate in candidates
+        if (node := _tops.resolve(state.ir, candidate)) is not None
+    )
+    unique = tuple(
+        (path, node)
+        for index, (path, node) in enumerate(matches)
+        if all(node is not prior_node for _prior_path, prior_node in matches[:index])
+    )
+    if len(unique) != 1 or unique[0][1].kind is not IRNodeKind.SECTION:
+        return None
+    return unique[0]
+
+
+def _connected_edge_components(
+    edges: tuple[_SubsectionRelabelEdge, ...],
+) -> tuple[tuple[_SubsectionRelabelEdge, ...], ...]:
+    pending = list(edges)
+    components: list[tuple[_SubsectionRelabelEdge, ...]] = []
+    while pending:
+        component = [pending.pop(0)]
+        labels = {
+            component[0].source_label,
+            component[0].destination_label,
+        }
+        changed = True
+        while changed:
+            changed = False
+            for edge in tuple(pending):
+                if (
+                    edge.source_label in labels
+                    or edge.destination_label in labels
+                ):
+                    pending.remove(edge)
+                    component.append(edge)
+                    labels.update(
+                        (edge.source_label, edge.destination_label)
+                    )
+                    changed = True
+        components.append(tuple(component))
+    return tuple(components)
+
+
+def _wave_identity(
+    *,
+    source_statute: str,
+    effective: str,
+    parent_path: Path,
+    edges: tuple[_SubsectionRelabelEdge, ...],
+) -> str:
+    path_text = "/".join(f"{kind}:{label}" for kind, label in parent_path)
+    edge_text = ",".join(
+        f"{edge.source_label}->{edge.destination_label}"
+        for edge in sorted(
+            edges,
+            key=lambda candidate: (
+                candidate.source_label,
+                candidate.destination_label,
+            ),
+        )
+    )
+    return (
+        f"{FI_ATOMIC_SUBSECTION_RELABEL_WAVE_RULE_ID}:"
+        f"{source_statute}:{effective}:{path_text}:{edge_text}"
+    )
+
+
+def plan_atomic_subsection_relabel_waves(
+    resolved: list[ResolvedOp],
+    *,
+    amendment_id: str,
+    state: "ReplayState",
+    replay_history_ops: list["LegalOperation"] | None,
+) -> AtomicSubsectionWavePlan:
+    """Preflight and schedule exact same-parent subsection relabel waves.
+
+    A candidate is a connected chain of at least two typed subsection
+    ``Relabel`` operations plus exactly one same-source INSERT into the vacated
+    head slot.  The chain is scheduled destination-vacating-first, followed by
+    the INSERT and then at most one typed chain-destination REPLACE.  An
+    occupied terminal destination is admitted only through the exact typed
+    replay-history proof.  Every candidate failure blocks all operations
+    touching the wave slots.
+    """
+    edges_by_parent: dict[Path, list[_SubsectionRelabelEdge]] = {}
+    global_op_id_counts: dict[str, int] = {}
+    for index, rop in enumerate(resolved):
+        op_id = rop.op_id or ""
+        global_op_id_counts[op_id] = (
+            global_op_id_counts.get(op_id, 0) + 1
+        )
+        edge = _subsection_relabel_edge(index, rop)
+        if edge is not None:
+            edges_by_parent.setdefault(edge.parent_path, []).append(edge)
+
+    result = list(resolved)
+    authorizations: list[AtomicSubsectionRelabelAuthorization] = []
+    blocks: list[AtomicSubsectionWaveBlock] = []
+
+    for parent_path, parent_edges_list in edges_by_parent.items():
+        for edges in _connected_edge_components(tuple(parent_edges_list)):
+            if len(edges) < 2:
+                continue
+            labels = frozenset(
+                label
+                for edge in edges
+                for label in (edge.source_label, edge.destination_label)
+            )
+            touching_by_index = {
+                edge.index: edge.rop for edge in edges
+            }
+            touching_by_index.update(
+                {
+                    index: rop
+                    for index, rop in enumerate(resolved)
+                    if (
+                        (
+                            target := _exact_subsection_target(rop)
+                        )
+                        is not None
+                        and target[0] == parent_path
+                        and target[1] in labels
+                    )
+                    or (
+                        (
+                            intent_target :=
+                            _intent_subsection_target(rop)
+                        )
+                        is not None
+                        and intent_target[0] == parent_path
+                        and intent_target[1] in labels
+                    )
+                }
+            )
+            touching = tuple(
+                sorted(touching_by_index.items())
+            )
+            member_ids = tuple(
+                dict.fromkeys(rop.op_id or "" for _index, rop in touching)
+            )
+            temporal_identities = tuple(
+                (
+                    source.statute_id,
+                    source.effective or source.enacted,
+                )
+                if (source := rop.resolved_op_source) is not None
+                else ("", "")
+                for _index, rop in touching
+            )
+            source_statute, effective = (
+                temporal_identities[0] if temporal_identities else ("", "")
+            )
+            wave_id = _wave_identity(
+                source_statute=source_statute,
+                effective=effective,
+                parent_path=parent_path,
+                edges=edges,
+            )
+
+            def _block(
+                failure_code: AtomicSubsectionWaveFailureCode,
+                reason: str,
+                *,
+                _wave_id: str = wave_id,
+                _parent_path: Path = parent_path,
+                _member_ids: tuple[str, ...] = member_ids,
+            ) -> None:
+                blocks.append(
+                    AtomicSubsectionWaveBlock(
+                        wave_id=_wave_id,
+                        parent_path=_parent_path,
+                        member_op_ids=_member_ids,
+                        failure_code=failure_code,
+                        reason=reason,
+                    )
+                )
+
+            if (
+                not member_ids
+                or "" in member_ids
+                or len(member_ids) != len(touching)
+                or any(
+                    global_op_id_counts[op_id] != 1
+                    for op_id in member_ids
+                )
+            ):
+                _block(
+                    AtomicSubsectionWaveFailureCode.DUPLICATE_OR_BLANK_OP_ID,
+                    "candidate wave operations do not have unique stable op ids",
+                )
+                continue
+            if any(
+                not edge.resolved_binding_matches_intent
+                for edge in edges
+            ) or any(
+                (
+                    rop.is_insert_action or rop.is_replace_action
+                )
+                and (
+                    intent_target := _intent_subsection_target(rop)
+                )
+                is not None
+                and intent_target[0] == parent_path
+                and intent_target[1] in labels
+                and not _post_write_resolved_binding_matches_intent(rop)
+                for _index, rop in touching
+            ):
+                _block(
+                    AtomicSubsectionWaveFailureCode
+                    .RESOLVED_BINDING_MISMATCH,
+                    "relabel intent source/destination disagrees with its exact resolved binding",
+                )
+                continue
+
+            sources = [edge.source_label for edge in edges]
+            destinations = [edge.destination_label for edge in edges]
+            if (
+                len(set(sources)) != len(sources)
+                or len(set(destinations)) != len(destinations)
+            ):
+                _block(
+                    AtomicSubsectionWaveFailureCode.SOURCE_OR_DESTINATION_AMBIGUOUS,
+                    "candidate relabel sources or destinations are not unique",
+                )
+                continue
+            heads = set(sources) - set(destinations)
+            terminals = set(destinations) - set(sources)
+            if len(heads) != 1 or len(terminals) != 1:
+                _block(
+                    AtomicSubsectionWaveFailureCode.CYCLE_OR_BRANCH,
+                    "candidate relabel graph is cyclic or does not have one head and terminal",
+                )
+                continue
+            head = next(iter(heads))
+            terminal = next(iter(terminals))
+            edge_from_source = {
+                edge.source_label: edge for edge in edges
+            }
+            forward: list[_SubsectionRelabelEdge] = []
+            cursor = head
+            visited: set[str] = set()
+            while cursor in edge_from_source and cursor not in visited:
+                visited.add(cursor)
+                edge = edge_from_source[cursor]
+                forward.append(edge)
+                cursor = edge.destination_label
+            if (
+                cursor != terminal
+                or len(forward) != len(edges)
+                or len(labels) != len(edges) + 1
+            ):
+                _block(
+                    AtomicSubsectionWaveFailureCode.CYCLE_OR_BRANCH,
+                    "candidate relabel graph is not one complete acyclic chain",
+                )
+                continue
+
+            if (
+                not temporal_identities
+                or len(set(temporal_identities)) != 1
+                or not source_statute
+                or source_statute != amendment_id
+                or not effective
+            ):
+                _block(
+                    AtomicSubsectionWaveFailureCode.TEMPORAL_IDENTITY_MISMATCH,
+                    "wave members do not share one non-empty source statute and effective date",
+                )
+                continue
+
+            parent_resolution = _resolve_exact_parent(state, parent_path)
+            if parent_resolution is None:
+                _block(
+                    AtomicSubsectionWaveFailureCode.EXACT_PARENT_MISSING,
+                    "candidate wave exact subsection parent does not resolve uniquely",
+                )
+                continue
+            physical_parent_path, parent_node = parent_resolution
+            subsection_children = tuple(
+                child
+                for child in parent_node.children
+                if child.kind is IRNodeKind.SUBSECTION
+            )
+            source_counts = {
+                label: sum(child.label == label for child in subsection_children)
+                for label in sources
+            }
+            if any(count != 1 for count in source_counts.values()):
+                _block(
+                    AtomicSubsectionWaveFailureCode.SOURCE_SLOT_MISSING_OR_AMBIGUOUS,
+                    "one or more wave source slots are absent or duplicate in the exact parent",
+                )
+                continue
+
+            inserts = tuple(
+                (index, rop)
+                for index, rop in touching
+                if rop.is_insert_action
+                and _exact_subsection_target(rop) == (parent_path, head)
+            )
+            if len(inserts) != 1:
+                _block(
+                    AtomicSubsectionWaveFailureCode.VACATED_SOURCE_INSERT_MISSING_OR_AMBIGUOUS,
+                    "candidate wave must have exactly one INSERT into its vacated source slot",
+                )
+                continue
+            insert_rop = inserts[0][1]
+            insert_payload = insert_rop.resolved_amend_sub_ir()
+            if (
+                not insert_rop.replay_requires_apply_pass
+                or not isinstance(insert_rop.intent, Insert)
+                or insert_rop.intent.target.address
+                != insert_rop.resolved_target_address
+                or insert_payload is None
+                or insert_payload.kind is not IRNodeKind.SUBSECTION
+            ):
+                _block(
+                    AtomicSubsectionWaveFailureCode
+                    .VACATED_SOURCE_INSERT_PAYLOAD_UNPROVED,
+                    "vacated-slot INSERT lacks one typed assigned subsection payload",
+                )
+                continue
+
+            first_destination = forward[0].destination_label
+            forward_destinations = frozenset(
+                edge.destination_label for edge in forward
+            )
+            replacements = tuple(
+                (index, rop)
+                for index, rop in touching
+                if rop.is_replace_action
+            )
+            typed_replacements = tuple(
+                item
+                for item in replacements
+                if _has_typed_post_wave_replace_role(
+                    item[1],
+                    parent_path=parent_path,
+                    first_destination=first_destination,
+                    forward_destinations=forward_destinations,
+                )
+            )
+            if len(replacements) > 1 or len(typed_replacements) != len(replacements):
+                _block(
+                    AtomicSubsectionWaveFailureCode.POST_WAVE_WRITE_AMBIGUOUS,
+                    "post-wave REPLACE is ambiguous or lacks a typed chain-destination rebase witness",
+                )
+                continue
+            if typed_replacements:
+                replacement_rop = typed_replacements[0][1]
+                replacement_payload = replacement_rop.resolved_amend_sub_ir()
+                if (
+                    not replacement_rop.replay_requires_apply_pass
+                    or not isinstance(replacement_rop.intent, Replace)
+                    or not isinstance(
+                        replacement_rop.intent.target,
+                        NodeTarget,
+                    )
+                    or replacement_rop.intent.target.address
+                    != replacement_rop.resolved_target_address
+                    or replacement_payload is None
+                    or replacement_payload.kind
+                    is not IRNodeKind.SUBSECTION
+                ):
+                    _block(
+                        AtomicSubsectionWaveFailureCode
+                        .POST_WAVE_REPLACE_PAYLOAD_UNPROVED,
+                        "typed post-wave REPLACE lacks one assigned subsection payload",
+                    )
+                    continue
+
+            selected_indices = {
+                *(edge.index for edge in edges),
+                *(index for index, _rop in inserts),
+                *(index for index, _rop in typed_replacements),
+            }
+            unaccounted = tuple(
+                (index, rop)
+                for index, rop in touching
+                if index not in selected_indices
+            )
+            if unaccounted:
+                _block(
+                    AtomicSubsectionWaveFailureCode.UNACCOUNTED_SLOT_WRITE,
+                    "another operation touches a wave slot without a typed wave role",
+                )
+                continue
+
+            terminal_nodes = tuple(
+                child
+                for child in subsection_children
+                if child.label == terminal
+            )
+            if len(terminal_nodes) > 1:
+                _block(
+                    AtomicSubsectionWaveFailureCode.TERMINAL_DESTINATION_AMBIGUOUS,
+                    "terminal wave destination is duplicate in the exact parent",
+                )
+                continue
+            terminal_proof: ExactExpiredSubsectionSlotProof | None = None
+            if terminal_nodes:
+                assessment = assess_exact_expired_temporary_subsection_slot(
+                    op=forward[-1].rop,
+                    section_path=physical_parent_path,
+                    subsection_label=terminal,
+                    live_destination=terminal_nodes[0],
+                    replay_history_ops=replay_history_ops,
+                )
+                if (
+                    assessment.assessment_status
+                    is not ExactExpiredSubsectionSlotStatus.PROVED
+                ):
+                    _block(
+                        AtomicSubsectionWaveFailureCode.TERMINAL_DESTINATION_NOT_EXPIRED,
+                        "terminal destination occupancy lacks exact expired-slot proof: "
+                        f"{assessment.assessment_status.value}",
+                    )
+                    continue
+                terminal_proof = assessment.proof
+
+            vacate_order = tuple(reversed(forward))
+            post_writes = tuple(rop for _index, rop in inserts) + tuple(
+                rop for _index, rop in typed_replacements
+            )
+            scheduled = tuple(edge.rop for edge in vacate_order) + post_writes
+            positions = sorted(selected_indices)
+            if len(positions) != len(scheduled):
+                raise RuntimeError(
+                    "FI_ATOMIC_SUBSECTION_RELABEL_SCHEDULE_CARDINALITY_MISMATCH"
+                )
+            for position, rop in zip(positions, scheduled, strict=True):
+                result[position] = rop
+
+            for edge in edges:
+                proof = (
+                    terminal_proof
+                    if edge.destination_label == terminal
+                    else None
+                )
+                authorizations.append(
+                    AtomicSubsectionRelabelAuthorization(
+                        wave_id=wave_id,
+                        op_id=edge.rop.op_id or "",
+                        source_path=physical_parent_path
+                        + (("subsection", edge.source_label),),
+                        destination_path=physical_parent_path
+                        + (("subsection", edge.destination_label),),
+                        terminal_expired_slot_proof=proof,
+                    )
+                )
+
+    return AtomicSubsectionWavePlan(
+        ordered_ops=tuple(result),
+        authorizations=tuple(authorizations),
+        blocks=tuple(blocks),
+    )
 
 
 def stabilize_chapter_relabel_order(resolved: list[ResolvedOp]) -> list[ResolvedOp]:

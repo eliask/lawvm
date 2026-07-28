@@ -28,6 +28,7 @@ from lawvm.core.effect_lifecycle import (
 )
 from lawvm.core.ir import (
     IRNode,
+    IRStatute,
     LegalAddress,
     LegalOperation,
     OperationSource,
@@ -35,6 +36,7 @@ from lawvm.core.ir import (
     TextSelector,
     StructuralAction,
 )
+from lawvm.core.stage_result import StageResult
 from lawvm.core.ir_helpers import irnode_to_text
 from lawvm.core.phase_result import Finding
 from lawvm.core.temporal import (
@@ -402,6 +404,7 @@ def _replay_result_stub(
     source_effects: tuple[EffectRef, ...] = (),
     effect_relations: tuple[EffectRelation, ...] = (),
     effect_lifecycle_events: tuple[EffectLifecycleEvent, ...] = (),
+    validated_timeline_products: bool = True,
 ) -> ReplayResult:
     body = IRNode(kind=IRNodeKind.BODY)
     ctx = StatuteContext(
@@ -413,13 +416,24 @@ def _replay_result_stub(
     products = ReplayProducts(
         replay_fold_state=ReplayState(ir=body),
         materialized_state=ReplayState(ir=body),
-        timelines=None,
         temporal_events=temporal_events,
         migration_events=cast(tuple[Any, ...], migration_events),
         source_adjudication=source_adjudication,
         source_effects=source_effects,
         effect_relations=effect_relations,
         effect_lifecycle_events=effect_lifecycle_events,
+        timelines={} if validated_timeline_products else None,
+        materialization_stage=(
+            StageResult(
+                value=IRStatute(
+                    statute_id=ctx.id,
+                    title=ctx.title,
+                    body=body,
+                )
+            )
+            if validated_timeline_products
+            else None
+        ),
     )
     return ReplayResult(
         ctx=ctx,
@@ -476,7 +490,7 @@ def replay_compile_inputs_2002_1090_legal_pit() -> _ReplayCompileInputs:
         lo_ops_out=canonical_ops,
         failed_ops_out=failed_ops,
         strict_profile=None,
-        build_full_products=False,
+        build_full_products=True,
     )
     return _ReplayCompileInputs(
         parent_id="2002/1090",
@@ -1336,6 +1350,36 @@ def test_compile_fi_facade_from_replay_matches_compile_contract(monkeypatch) -> 
     assert not hasattr(facade, "source_completeness_flags")
     assert not hasattr(facade, "strict_fail_reasons")
     assert not hasattr(facade, "source_completeness")
+
+
+def test_compile_fi_facade_rejects_unvalidated_light_replay_products() -> None:
+    unmatched = TemporalEvent(
+        event_id="light-unmatched-selector",
+        kind="commence",
+        effective="2020-01-01",
+        scope=TemporalScope(target_statute="2009/953"),
+        target_operation=TemporalOperationSelector(
+            source_statute="2020/1",
+            operation_id="missing-op",
+        ),
+    )
+
+    with pytest.raises(
+        RuntimeError,
+        match="FI_FACADE_REQUIRES_VALIDATED_TIMELINE_PRODUCTS",
+    ):
+        compile_fi_facade_from_replay(
+            parent_id="2009/953",
+            replay_result=_replay_result_stub(
+                temporal_events=(unmatched,),
+                validated_timeline_products=False,
+            ),
+            replay_mode="legal_pit",
+            compiled_ops=[],
+            replay_meta={},
+            canonical_ops=[],
+            failed_ops=[],
+        )
 
 
 def test_compile_fi_facade_rejects_conflicting_duplicate_effect_ids(monkeypatch) -> None:
@@ -3385,6 +3429,21 @@ def test_replay_xml_2013_1201_carries_renumbered_section_12_moments() -> None:
     assert "5" in subsections
     assert "Kansaneläkelaitos pyytää edellä 2 ja 3 momentissa mainitut tiedot" in subsections["4"]
     assert "Kirjallinen vastaus on toimitettava pyynnön vastaanottamista seuraavien" in subsections["5"]
+    absent_source_findings = [
+        finding
+        for finding in replay.findings
+        if finding.source_statute == "2023/346"
+        and finding.detail.get("code")
+        == "FI_RENUMBER_DESTINATION_PAYLOAD_SOURCE_ABSENT"
+    ]
+    assert {
+        str(finding.detail.get("payload_slot_label") or "")
+        for finding in absent_source_findings
+    } == {"4", "5"}
+    assert {
+        str(finding.detail.get("rule_id") or "")
+        for finding in absent_source_findings
+    } == {"fi.renumber_destination_payload_absent_source.v1"}
 
 
 def test_replay_xml_1983_361_moves_current_section_21_to_chapter_7_section_50() -> None:

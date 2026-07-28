@@ -8,7 +8,6 @@ kumotaan target has been established.
 from __future__ import annotations
 
 import datetime as dt
-import re
 from collections.abc import Mapping
 from dataclasses import dataclass, replace as dc_replace
 from typing import TYPE_CHECKING, Dict, List, Optional, Set, Tuple
@@ -16,8 +15,13 @@ from typing import TYPE_CHECKING, Dict, List, Optional, Set, Tuple
 from lawvm.core.ir import IRNode, LegalAddress, OperationSource
 from lawvm.core.ir import LegalOperation as _LegalOperation
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction
-from lawvm.finland.kumotaan import KumotaanItemTarget
+from lawvm.core.tree_ops import normalized_label_key
+from lawvm.finland.kumotaan import (
+    KumotaanItemTarget,
+    KumotaanSubsectionTarget,
+)
 from lawvm.finland.helpers import _norm_num_token
+from lawvm.finland.fallback_op_ids import mint_addressed_recovery_op_id
 from lawvm.finland.scoped_section_resolver import section_paths_for_label
 
 if TYPE_CHECKING:
@@ -59,14 +63,117 @@ class PureKumotaanInjectedRepeal:
 
 
 @dataclass(frozen=True, slots=True)
+class PureKumotaanSectionSkippedTarget:
+    """Visible witness for an unresolvable whole-section raw repeal."""
+
+    rule_id: str
+    reason: str
+    section_label: str
+    candidate_paths: tuple[LegalAddress, ...] = ()
+
+    def finding_detail(self) -> Mapping[str, object]:
+        return {
+            "rule_id": self.rule_id,
+            "reason": self.reason,
+            "target_section": self.section_label,
+            "candidate_paths": tuple(
+                str(path) for path in self.candidate_paths
+            ),
+        }
+
+
+@dataclass(frozen=True, slots=True)
 class PureKumotaanInjectionResult:
     """Typed result for pure-kumotaan whole-section/container repeal injection."""
 
     injected: tuple[PureKumotaanInjectedRepeal, ...] = ()
+    skipped_targets: tuple[PureKumotaanSectionSkippedTarget, ...] = ()
 
     @property
     def injected_count(self) -> int:
         return len(self.injected)
+
+
+@dataclass(frozen=True, slots=True)
+class AuthorizedPureKumotaanSectionTarget:
+    """Exact whole-section repeal admitted by the candidate account."""
+
+    address: LegalAddress
+    label: str
+    effective_date: dt.date
+
+
+def _inject_authorized_pure_kumotaan_repeal_ops(
+    lo_ops_out: List[_LegalOperation],
+    *,
+    amendment_id: str,
+    source_title: str,
+    amendment_issue_date: Optional[dt.date],
+    targets: tuple[AuthorizedPureKumotaanSectionTarget, ...],
+    source_raw_text: str,
+) -> PureKumotaanInjectionResult:
+    """Inject only exact targets already authorized by the candidate account."""
+
+    covered = {
+        _section_path_from_target(lo.target, target.label)
+        for lo in lo_ops_out
+        for target in targets
+        if lo.source is not None
+        and lo.source.statute_id == amendment_id
+        and lo.action is StructuralAction.REPEAL
+    }
+    injected: list[PureKumotaanInjectedRepeal] = []
+    for target in targets:
+        target_path = tuple(target.address.path)
+        if target_path in covered:
+            continue
+        enacted = (
+            amendment_issue_date.isoformat()
+            if amendment_issue_date is not None
+            else target.effective_date.isoformat()
+        )
+        source = OperationSource(
+            statute_id=amendment_id,
+            title=source_title,
+            enacted=enacted,
+            effective=target.effective_date.isoformat(),
+            raw_text=source_raw_text.strip(),
+        )
+        op_id = mint_addressed_recovery_op_id(
+            scope_id=amendment_id,
+            action=StructuralAction.REPEAL,
+            target=target.address,
+            construction=FI_RECOVERY_PURE_KUMOTAAN_REPEAL_RULE_ID,
+        )
+        lo_ops_out.append(
+            _LegalOperation(
+                op_id=op_id,
+                sequence=0,
+                action=StructuralAction.REPEAL,
+                target=target.address,
+                source=source,
+                group_id=f"finland-johto:{amendment_id}",
+                witness_rule_id=FI_RECOVERY_PURE_KUMOTAAN_REPEAL_RULE_ID,
+            )
+        )
+        chapter = next(
+            (
+                label
+                for kind, label in target.address.path
+                if kind == "chapter"
+            ),
+            "",
+        )
+        injected.append(
+            PureKumotaanInjectedRepeal(
+                rule_id=FI_RECOVERY_PURE_KUMOTAAN_REPEAL_RULE_ID,
+                op_id=op_id,
+                target_unit_kind="section",
+                target_norm=target.label,
+                target_chapter=chapter,
+            )
+        )
+    return PureKumotaanInjectionResult(injected=tuple(injected))
 
 
 @dataclass(frozen=True, slots=True)
@@ -156,6 +263,7 @@ def _rewrite_kumotaan_snapshot_replaces_to_repeal(
     section_labels: Set[str],
     chapter_section_map: Optional[Dict[Optional[str], Set[str]]] = None,
     source_raw_text: str = "",
+    exact_target_addresses: tuple[LegalAddress, ...] = (),
 ) -> bool:
     """Turn zero-day section snapshots from whole-section kumotaan clauses into repeals.
 
@@ -177,7 +285,25 @@ def _rewrite_kumotaan_snapshot_replaces_to_repeal(
         return False
 
     eligible_indices: list[int] = []
-    blocked_labels: set[str] = set()
+    blocked_paths: set[tuple[tuple[str, str], ...]] = set()
+    exact_paths = {
+        tuple(
+            (kind, label)
+            for kind, label in address.path
+            if label
+        )
+        for address in exact_target_addresses
+    }
+
+    def _section_root_path(lo: _LegalOperation) -> tuple[tuple[str, str], ...]:
+        path: list[tuple[str, str]] = []
+        for kind, label in _scoped_target(lo).path:
+            if not label:
+                continue
+            path.append((kind, label))
+            if kind == "section":
+                break
+        return tuple(path)
 
     def _section_label(lo: _LegalOperation) -> str:
         return next((v for k, v in reversed(lo.target.path) if k == "section"), "").lower()
@@ -216,6 +342,9 @@ def _rewrite_kumotaan_snapshot_replaces_to_repeal(
         sec_label = _section_label(lo)
         if not sec_label or sec_label not in section_labels:
             continue
+        scoped_path = _section_root_path(lo)
+        if exact_paths and scoped_path not in exact_paths:
+            continue
         is_snapshot = lo.op_id.startswith("snapshot_")
         if is_snapshot and lo.target.path:
             # Derived child snapshots are part of the same whole-section
@@ -223,10 +352,10 @@ def _rewrite_kumotaan_snapshot_replaces_to_repeal(
             # section snapshot into a durable repeal/tombstone.
             continue
         if not lo.op_id.startswith("snapshot_section_"):
-            blocked_labels.add(sec_label)
+            blocked_paths.add(scoped_path)
             continue
         if not lo.target.path or lo.target.path[-1][0] != "section":
-            blocked_labels.add(sec_label)
+            blocked_paths.add(scoped_path)
             continue
 
     updated = False
@@ -235,7 +364,12 @@ def _rewrite_kumotaan_snapshot_replaces_to_repeal(
         if src is None or src.statute_id != target_source_statute:
             continue
         sec_label = _section_label(lo)
-        if not sec_label or sec_label not in section_labels or sec_label in blocked_labels:
+        if not sec_label or sec_label not in section_labels:
+            continue
+        scoped_path = _section_root_path(lo)
+        if scoped_path in blocked_paths:
+            continue
+        if exact_paths and scoped_path not in exact_paths:
             continue
         if not lo.op_id.startswith("snapshot_section_"):
             continue
@@ -291,6 +425,9 @@ def _rewrite_kumotaan_snapshot_replaces_to_repeal(
         sec_label = _section_label(lo)
         if not sec_label or sec_label not in section_labels:
             continue
+        scoped_path = _section_root_path(lo)
+        if exact_paths and scoped_path not in exact_paths:
+            continue
         if lo.action is not StructuralAction.REPEAL:
             continue
         if not src.expires:
@@ -309,6 +446,41 @@ def _rewrite_kumotaan_snapshot_replaces_to_repeal(
     return updated
 
 
+def _primary_repeal_owns_candidate(
+    candidate: LegalAddress,
+    owners: tuple[LegalAddress, ...],
+) -> bool:
+    """Block raw reach-back only at the same full typed legal address."""
+
+    def _normalized(
+        address: LegalAddress,
+    ) -> tuple[tuple[str, str], ...]:
+        path: list[tuple[str, str]] = []
+        for kind, label in address.path:
+            if not label:
+                continue
+            normalized_kind = {
+                "item": "paragraph",
+                "subitem": "subparagraph",
+            }.get(kind, kind)
+            normalized_label = (
+                normalized_label_key(label)
+                if normalized_kind in {"paragraph", "subparagraph"}
+                else _norm_num_token(label)
+            )
+            path.append((normalized_kind, normalized_label))
+        return tuple(path)
+
+    candidate_path = _normalized(candidate)
+    for owner in owners:
+        if owner.special is not None or owner.root is not None or owner.ordinals:
+            continue
+        owner_path = _normalized(owner)
+        if owner_path and candidate_path == owner_path:
+            return True
+    return False
+
+
 def _inject_pure_kumotaan_repeal_ops(
     lo_ops_out: List[_LegalOperation],
     *,
@@ -320,6 +492,7 @@ def _inject_pure_kumotaan_repeal_ops(
     amendment_effective_date: dt.date,
     state: ReplayState,
     source_raw_text: str,
+    primary_accounted_repeal_targets: tuple[LegalAddress, ...] = (),
 ) -> PureKumotaanInjectionResult:
     """Inject REPEAL lo_ops for pure-kumotaan sections that have no existing lo_ops.
 
@@ -379,6 +552,7 @@ def _inject_pure_kumotaan_repeal_ops(
     )
 
     injected: list[PureKumotaanInjectedRepeal] = []
+    skipped: list[PureKumotaanSectionSkippedTarget] = []
     for label in kumotaan_labels:
         label_lower = label.lower()
 
@@ -400,6 +574,43 @@ def _inject_pure_kumotaan_repeal_ops(
             target_chapters = [None]
 
         for chap in target_chapters:
+            live_paths = tuple(
+                _non_empty_path(path)
+                for path in section_paths_for_label(
+                    state.provision_index,
+                    label,
+                )
+                if state.resolve(path) is not None
+                and (
+                    chap is None
+                    or any(
+                        kind == "chapter"
+                        and _norm_num_token(path_label)
+                        == _norm_num_token(chap)
+                        for kind, path_label in path
+                    )
+                )
+            )
+            unique_live_paths = tuple(dict.fromkeys(live_paths))
+            if len(unique_live_paths) != 1:
+                skipped.append(
+                    PureKumotaanSectionSkippedTarget(
+                        rule_id=(
+                            FI_RECOVERY_PURE_KUMOTAAN_REPEAL_RULE_ID
+                        ),
+                        reason=(
+                            "ambiguous_duplicate_section_label_without_source_scope"
+                            if unique_live_paths
+                            else "missing_section_target"
+                        ),
+                        section_label=label_lower,
+                        candidate_paths=tuple(
+                            LegalAddress(path=path)
+                            for path in unique_live_paths
+                        ),
+                    )
+                )
+                continue
             # Chapter-aware coverage check: skip only if there's already an op
             # from this amendment targeting THIS (chapter, section) address.
             # Original behaviour: no witness append — the cover-check at this
@@ -456,10 +667,6 @@ def _inject_pure_kumotaan_repeal_ops(
                 continue
 
             # Constraint: section must exist in the parent state.
-            sec_path = state.find_section_path(label, chap)
-            if sec_path is None:
-                continue
-
             # Target the resolved section path verbatim.  ``sec_path`` already
             # carries any enclosing part scope (e.g. ``part:4/chapter:15/
             # section:26``); rebuilding a bare ``(chapter, section)`` address
@@ -470,11 +677,13 @@ def _inject_pure_kumotaan_repeal_ops(
             # address matches the timeline address space, which only keys nodes
             # with a non-empty label — the same convention the sibling
             # subsection-repeal injection uses.
-            target_path: Tuple[Tuple[str, str], ...] = tuple(
-                (str(step_kind), str(step_label))
-                for step_kind, step_label in sec_path
-                if str(step_label)
-            )
+            target_path = unique_live_paths[0]
+            target_address = LegalAddress(path=target_path)
+            if _primary_repeal_owns_candidate(
+                target_address,
+                primary_accounted_repeal_targets,
+            ):
+                continue
 
             op_id = (
                 f"pure_repeal_ch{chap}_{label}_{amendment_id}"
@@ -486,7 +695,7 @@ def _inject_pure_kumotaan_repeal_ops(
                     op_id=op_id,
                     sequence=0,
                     action=StructuralAction.REPEAL,
-                    target=LegalAddress(path=target_path),
+                    target=target_address,
                     source=repeal_src,
                     group_id=f"finland-johto:{amendment_id}",
                     witness_rule_id=FI_RECOVERY_PURE_KUMOTAAN_REPEAL_RULE_ID,
@@ -502,108 +711,10 @@ def _inject_pure_kumotaan_repeal_ops(
                 )
             )
 
-    return PureKumotaanInjectionResult(injected=tuple(injected))
-
-
-def _live_suffix_section_labels_for_numeric_kumotaan_ranges(
-    johto: str,
-    *,
-    state: ReplayState,
-) -> Dict[Optional[str], Set[str]]:
-    """Return live letter-suffix sections covered by scoped numeric repeal ranges.
-
-    A bare numeric range may only absorb letter-suffix sections inside the same
-    resolved structural scope.  Without this guard, an unqualified ``67-70 §``
-    range can expire unrelated ``70a``/``70f`` sections in later chapters.
-    """
-    text = johto.lower()
-    # lawvm-regex: owning_parser clause-boundary segmenter (same family as kumotaan.py); op injection itself is witnessed (PureKumotaanInjected* + witness_rule_id)
-    kumotaan_match = re.search(
-        r"kumotaan\b(.*?)(?:muutetaan|lisätään|seuraavasti|sekä\s+muutetaan|sekä\s+lisätään|$)",
-        text,
-        re.DOTALL,
+    return PureKumotaanInjectionResult(
+        injected=tuple(injected),
+        skipped_targets=tuple(skipped),
     )
-    if not kumotaan_match:
-        return {}
-
-    kumotaan_text = kumotaan_match.group(1)
-    # lawvm-regex: owning_parser chapter-marker lexer for scoped numeric-range live-suffix expansion
-    markers = list(re.finditer(r"(\d+(?:\s*[a-z])?)\s+luvun\b", kumotaan_text))
-    blocks: list[tuple[Optional[str], str]] = []
-    if markers and markers[0].start() > 0:
-        blocks.append((None, kumotaan_text[:markers[0].start()]))
-    if markers:
-        for idx, marker in enumerate(markers):
-            chapter = re.sub(r"\s+", "", marker.group(1).strip())
-            start = marker.end()
-            end = markers[idx + 1].start() if idx + 1 < len(markers) else len(kumotaan_text)
-            blocks.append((chapter, kumotaan_text[start:end]))
-    else:
-        blocks.append((None, kumotaan_text))
-
-    def _section_labels(node: IRNode) -> list[str]:
-        labels: list[str] = []
-
-        def _walk(cur: IRNode) -> None:
-            if cur.kind is IRNodeKind.SECTION and cur.label:
-                labels.append(str(cur.label).lower())
-                return
-            for child in cur.children:
-                _walk(child)
-
-        _walk(node)
-        return labels
-
-    def _chapter_roots(root: IRNode) -> list[tuple[str, IRNode]]:
-        roots: list[tuple[str, IRNode]] = []
-
-        def _walk(cur: IRNode) -> None:
-            if cur.kind is IRNodeKind.CHAPTER and cur.label:
-                roots.append((str(cur.label).lower(), cur))
-                return
-            for child in cur.children:
-                _walk(child)
-
-        _walk(root)
-        return roots
-
-    chapter_roots = _chapter_roots(state.ir)
-
-    def _scope_for_range(chapter: Optional[str], start: int, end: int) -> tuple[Optional[str], Optional[IRNode]]:
-        if chapter is not None:
-            return chapter, state.find_chapter(chapter)
-        numeric_labels = {str(label) for label in range(start, end + 1)}
-        containing_chapters: list[tuple[str, IRNode]] = []
-        for chapter_label, chapter_root in chapter_roots:
-            labels = set(_section_labels(chapter_root))
-            if labels.intersection(numeric_labels):
-                containing_chapters.append((chapter_label, chapter_root))
-        if not containing_chapters:
-            return None, state.ir
-        if len(containing_chapters) == 1:
-            return containing_chapters[0]
-        return None, None
-
-    additions: Dict[Optional[str], Set[str]] = {}
-    for chapter, block in blocks:
-        ranges = [
-            (int(match.group(1)), int(match.group(2)))
-            # lawvm-regex: owning_parser whole-section numeric-range site for the live letter-suffix absorption guard
-            for match in re.finditer(r"\b(\d+)\s*[–—―\-]\s*(\d+)\s*§(?!:)", block)
-            if int(match.group(1)) <= int(match.group(2))
-        ]
-        for start, end in ranges:
-            scoped_chapter, live_root = _scope_for_range(chapter, start, end)
-            if live_root is None:
-                continue
-            for label in _section_labels(live_root):
-                label_match = re.fullmatch(r"(\d+)[a-zäöå]+", label, flags=re.I)
-                if label_match is None:
-                    continue
-                base = int(label_match.group(1))
-                if start <= base <= end:
-                    additions.setdefault(scoped_chapter, set()).add(label)
-    return additions
 
 
 def _non_empty_path(path: Tuple[Tuple[str, str], ...]) -> tuple[tuple[str, str], ...]:
@@ -645,79 +756,26 @@ def _subsection_path_from_target(target: LegalAddress) -> tuple[tuple[str, str],
     return None
 
 
-def _unique_source_scoped_section_path(
-    lo_ops_out: list[_LegalOperation],
-    *,
-    amendment_id: str,
-    section_label: str,
-    state: ReplayState,
-) -> tuple[tuple[str, str], ...] | None:
-    paths: list[tuple[tuple[str, str], ...]] = []
-    seen: set[tuple[tuple[str, str], ...]] = set()
-    for lo in lo_ops_out:
-        src = lo.source
-        if src is None or src.statute_id != amendment_id:
-            continue
-        section_path = _section_path_from_target(lo.target, section_label)
-        if section_path is None:
-            continue
-        chapter_label = next(
-            (label for kind, label in reversed(section_path) if kind == "chapter"),
-            None,
-        )
-        part_label = next(
-            (label for kind, label in reversed(section_path) if kind == "part"),
-            None,
-        )
-        if state.find_section(section_label, chapter_label, part_label) is None:
-            continue
-        if section_path in seen:
-            continue
-        seen.add(section_path)
-        paths.append(section_path)
-    if len(paths) == 1:
-        return paths[0]
-    return None
-
-
 def _resolve_pure_kumotaan_subsection_section(
     *,
-    lo_ops_out: list[_LegalOperation],
-    amendment_id: str,
     section_label: str,
-    sub_labels: list[str],
+    sub_labels: tuple[str, ...],
     state: ReplayState,
+    chapter_label: str | None,
 ) -> tuple[_ResolvedKumotaanSubsectionSection | None, PureKumotaanSubsectionSkippedTarget | None]:
-    source_scoped_path = _unique_source_scoped_section_path(
-        lo_ops_out,
-        amendment_id=amendment_id,
-        section_label=section_label,
-        state=state,
-    )
-    if source_scoped_path is not None:
-        chapter_label = next(
-            (label for kind, label in reversed(source_scoped_path) if kind == "chapter"),
-            None,
-        )
-        part_label = next(
-            (label for kind, label in reversed(source_scoped_path) if kind == "part"),
-            None,
-        )
-        section_node = state.find_section(section_label, chapter_label, part_label)
-        if section_node is not None:
-            return (
-                _ResolvedKumotaanSubsectionSection(
-                    section_path=source_scoped_path,
-                    section_node=section_node,
-                    source_scoped=True,
-                ),
-                None,
-            )
-
     live_paths = tuple(
         (_non_empty_path(path), path)
         for path in section_paths_for_label(state.provision_index, section_label)
         if state.resolve(path) is not None
+        and (
+            chapter_label is None
+            or any(
+                kind == "chapter"
+                and _norm_num_token(label)
+                == _norm_num_token(chapter_label)
+                for kind, label in path
+            )
+        )
     )
     unique_live_paths = tuple(
         dict.fromkeys(address_path for address_path, _node_path in live_paths)
@@ -744,7 +802,7 @@ def _resolve_pure_kumotaan_subsection_section(
                 _ResolvedKumotaanSubsectionSection(
                     section_path=address_path,
                     section_node=section_node,
-                    source_scoped=False,
+                    source_scoped=chapter_label is not None,
                 ),
                 None,
             )
@@ -756,11 +814,12 @@ def _inject_pure_kumotaan_subsection_repeal_ops(
     *,
     amendment_id: str,
     source_title: str,
-    kumotaan_subsection_map: dict[str, list[str]],
+    kumotaan_subsection_targets: tuple[KumotaanSubsectionTarget, ...],
     amendment_effective_date: dt.date,
     amendment_issue_date: Optional[dt.date] = None,
     state: ReplayState,
     source_raw_text: str = "",
+    primary_accounted_repeal_targets: tuple[LegalAddress, ...] = (),
 ) -> PureKumotaanSubsectionInjectionResult:
     """Inject REPLACE (repeal-placeholder) lo_ops for pure-kumotaan subsection ranges.
 
@@ -777,7 +836,7 @@ def _inject_pure_kumotaan_subsection_repeal_ops(
 
     Returns typed injection/skipped-target evidence.
     """
-    if not kumotaan_subsection_map:
+    if not kumotaan_subsection_targets:
         return PureKumotaanSubsectionInjectionResult(injected_count=0)
 
     # Build exact subsection addresses already covered by any non-snapshot
@@ -802,49 +861,42 @@ def _inject_pure_kumotaan_subsection_repeal_ops(
         if sub_path is not None:
             covered.add(sub_path)
 
-    def _same_group_snapshot_carries_renumber_destination(
-        section_path: tuple[tuple[str, str], ...],
-        sub_label: str,
+    def _typed_same_group_renumber_destination(
+        target_path: tuple[tuple[str, str], ...],
     ) -> bool:
-        sub_norm = _norm_num_token(sub_label)
-        if not sub_norm:
-            return False
-        cleaned_source = re.sub(r"\s+", " ", source_raw_text or "").lower()
-        if "jolloin" not in cleaned_source or "siirty" not in cleaned_source:
-            return False
-        # lawvm-regex: owning_parser same-amendment `jolloin ... momentti siirtyy`
-        # destination guard; only prevents placeholder injection when the
-        # carried snapshot subsection is expressly the renumber destination.
-        # lawvm-regex: owning_parser same-amendment jolloin-renumber destination guard
-        if re.search(
-            r"\bjolloin\b.{0,240}?\b(?:nykyinen|muutettu)\b.{0,80}?"
-            r"\d+\s+momentti\s+siirty\w*\s+"
-            + re.escape(sub_norm)
-            + r"\s+momentiksi\b",
-            cleaned_source,
-            flags=re.I,
-        ) is None:
-            return False
         for lo in lo_ops_out:
             src = lo.source
             if src is None or src.statute_id != amendment_id:
                 continue
-            if not lo.op_id.startswith("snapshot_section_"):
-                continue
-            if lo.target.path != section_path:
-                continue
-            payload = lo.payload
-            if payload is None or payload.kind is not IRNodeKind.SECTION:
-                continue
-            for child in payload.children:
-                if child.kind is not IRNodeKind.SUBSECTION or not child.label:
-                    continue
-                if _norm_num_token(child.label) != sub_norm:
-                    continue
-                if child.attrs.get("lawvm_repeal_placeholder") == "1":
-                    continue
+            if (
+                lo.action is StructuralAction.RENUMBER
+                and lo.destination is not None
+                and tuple(lo.destination.path) == target_path
+            ):
                 return True
         return False
+
+    def _snapshot_carries_unowned_subsection(
+        section_path: tuple[tuple[str, str], ...],
+        subsection_label: str,
+    ) -> bool:
+        subsection_norm = _norm_num_token(subsection_label)
+        return any(
+            lo.source is not None
+            and lo.source.statute_id == amendment_id
+            and lo.op_id.startswith("snapshot_section_")
+            and tuple(lo.target.path) == section_path
+            and lo.payload is not None
+            and lo.payload.kind is IRNodeKind.SECTION
+            and any(
+                child.kind is IRNodeKind.SUBSECTION
+                and child.label
+                and _norm_num_token(child.label) == subsection_norm
+                and child.attrs.get("lawvm_repeal_placeholder") != "1"
+                for child in lo.payload.children
+            )
+            for lo in lo_ops_out
+        )
 
     effective_iso = amendment_effective_date.isoformat()
     enacted_iso = amendment_issue_date.isoformat() if amendment_issue_date else effective_iso
@@ -858,13 +910,14 @@ def _inject_pure_kumotaan_subsection_repeal_ops(
     injected = 0
     injected_records: list[PureKumotaanInjectedRepeal] = []
     skipped: list[PureKumotaanSubsectionSkippedTarget] = []
-    for sec_label, sub_labels in kumotaan_subsection_map.items():
+    for target in kumotaan_subsection_targets:
+        sec_label = target.section_label
+        sub_labels = target.subsection_labels
         resolved, skip = _resolve_pure_kumotaan_subsection_section(
-            lo_ops_out=lo_ops_out,
-            amendment_id=amendment_id,
             section_label=sec_label,
             sub_labels=sub_labels,
             state=state,
+            chapter_label=target.chapter_label,
         )
         if skip is not None:
             skipped.append(skip)
@@ -876,7 +929,34 @@ def _inject_pure_kumotaan_subsection_repeal_ops(
             target_path = resolved.section_path + (("subsection", sub_label),)
             if target_path in covered:
                 continue
-            if _same_group_snapshot_carries_renumber_destination(resolved.section_path, sub_label):
+            if _primary_repeal_owns_candidate(
+                LegalAddress(path=target_path),
+                primary_accounted_repeal_targets,
+            ):
+                continue
+            if _typed_same_group_renumber_destination(target_path):
+                continue
+            if _snapshot_carries_unowned_subsection(
+                resolved.section_path,
+                sub_label,
+            ):
+                skipped.append(
+                    PureKumotaanSubsectionSkippedTarget(
+                        rule_id=(
+                            "fi_pure_kumotaan_subsection_snapshot_"
+                            "context_requires_typed_owner"
+                        ),
+                        reason=(
+                            "snapshot_carried_subsection_without_typed_"
+                            "repeal_or_migration_owner"
+                        ),
+                        section_label=sec_label,
+                        subsection_labels=(sub_label,),
+                        candidate_paths=(
+                            LegalAddress(path=target_path),
+                        ),
+                    )
+                )
                 continue
             # Check that the subsection exists in the current IR.
             sub_exists = any(
@@ -932,6 +1012,7 @@ def _inject_pure_kumotaan_subsection_repeal_ops(
 
 
 def _item_path_from_target(target: LegalAddress) -> tuple[tuple[str, str], ...] | None:
+    """Project semantic item and IR paragraph addresses to one IR identity."""
     path: list[tuple[str, str]] = []
     saw_section = False
     saw_subsection = False
@@ -940,13 +1021,14 @@ def _item_path_from_target(target: LegalAddress) -> tuple[tuple[str, str], ...] 
         label_text = str(label)
         if not label_text:
             continue
+        if kind_text in {"item", "paragraph"} and saw_section and saw_subsection:
+            path.append(("paragraph", label_text))
+            return tuple(path)
         path.append((kind_text, label_text))
         if kind_text == "section":
             saw_section = True
         if kind_text == "subsection":
             saw_subsection = True
-        if kind_text == "item":
-            return tuple(path) if saw_section and saw_subsection else None
     return None
 
 
@@ -974,11 +1056,12 @@ def _resolve_pure_kumotaan_item_target(
         section_path = _non_empty_path(raw_path)
     else:
         resolved, skipped_subsection = _resolve_pure_kumotaan_subsection_section(
-            lo_ops_out=lo_ops_out,
-            amendment_id=amendment_id,
             section_label=target.section_label,
-            sub_labels=[target.subsection_label or target.item_label],
+            sub_labels=(
+                target.subsection_label or target.item_label,
+            ),
             state=state,
+            chapter_label=None,
         )
         if skipped_subsection is not None:
             return (
@@ -997,7 +1080,7 @@ def _resolve_pure_kumotaan_item_target(
         section_path = resolved.section_path
         section_node = resolved.section_node
 
-    item_norm = _norm_num_token(target.item_label)
+    item_norm = normalized_label_key(target.item_label)
     if not item_norm:
         return None, None
 
@@ -1027,7 +1110,7 @@ def _resolve_pure_kumotaan_item_target(
         if not any(
             child.kind is IRNodeKind.PARAGRAPH
             and child.label
-            and _norm_num_token(child.label) == item_norm
+            and normalized_label_key(child.label) == item_norm
             for child in subsection.children
         ):
             return (
@@ -1040,7 +1123,10 @@ def _resolve_pure_kumotaan_item_target(
                     item_label=target.item_label,
                 ),
             )
-        item_path = section_path + (("subsection", sub_norm), ("item", item_norm))
+        item_path = section_path + (
+            ("subsection", sub_norm),
+            ("paragraph", item_norm),
+        )
         return (
             _ResolvedKumotaanItemTarget(
                 item_path=item_path,
@@ -1060,10 +1146,16 @@ def _resolve_pure_kumotaan_item_target(
         if any(
             child.kind is IRNodeKind.PARAGRAPH
             and child.label
-            and _norm_num_token(child.label) == item_norm
+            and normalized_label_key(child.label) == item_norm
             for child in subsection.children
         ):
-            candidates.append((sub_norm, section_path + (("subsection", sub_norm), ("item", item_norm))))
+            candidates.append(
+                (
+                    sub_norm,
+                    section_path
+                    + (("subsection", sub_norm), ("paragraph", item_norm)),
+                )
+            )
 
     if len(candidates) == 1:
         sub_norm, item_path = candidates[0]
@@ -1107,6 +1199,7 @@ def _inject_pure_kumotaan_item_repeal_ops(
     amendment_issue_date: Optional[dt.date] = None,
     state: ReplayState,
     source_raw_text: str = "",
+    primary_accounted_repeal_targets: tuple[LegalAddress, ...] = (),
 ) -> PureKumotaanItemInjectionResult:
     """Inject REPLACE repeal-placeholder lo_ops for pure item-level kumotaan clauses."""
     if not kumotaan_item_targets:
@@ -1147,6 +1240,11 @@ def _inject_pure_kumotaan_item_repeal_ops(
             skipped.append(skip)
             continue
         if resolved is None or resolved.item_path in covered:
+            continue
+        if _primary_repeal_owns_candidate(
+            LegalAddress(path=resolved.item_path),
+            primary_accounted_repeal_targets,
+        ):
             continue
 
         op_id = (

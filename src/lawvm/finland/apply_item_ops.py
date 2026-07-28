@@ -16,18 +16,24 @@ from typing import TYPE_CHECKING, Dict, List, Optional, Sequence, Set
 from lawvm.core.compile_result import SourcePathology
 from lawvm.core.recovery_kind import RecoveryKind
 from lawvm.core.compile_result import StrictProfile
-from lawvm.core.ir import IRNode
+from lawvm.core.ir import IRNode, LegalAddress
 from lawvm.core.ir_helpers import irnode_to_text
 from lawvm.core.elaboration_context import TargetUnitKind
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.core import tree_ops as _tops
 from lawvm.core.tree_ops import normalized_label_key
 from lawvm.finland.op_provenance import OpProvenance, RecognizerId, has_recognizer
-from lawvm.finland.ops import AmendmentOp, ReplayProfile, ResolvedOp
+from lawvm.finland.ops import (
+    AmendmentOp,
+    PostRepealItemShiftEffect,
+    ReplayProfile,
+    ResolvedOp,
+)
 from lawvm.finland.helpers import _is_omission_ir, _norm_num_token, _previous_item_token
 from lawvm.finland.source_pathology import (
     build_destructive_shape_loss_risk_pathology,
     build_item_target_anchor_absent_pathology,
+    build_item_shift_migration_unresolved_pathology,
     build_item_target_positional_rebind_pathology,
     build_item_target_structure_absent_pathology,
     build_item_target_slot_occupied_pathology,
@@ -38,7 +44,6 @@ from lawvm.finland.apply_ir_ops import (
     _relabel_paragraph_ir,
     _relabel_subsection_ir,
     _rebuild_section_with_subsections_ir,
-    _shift_lettered_item_labels_after_repeal,
     _insert_item_with_suffix_renumber_ir,
 )
 from lawvm.finland.apply_payload_ops import (
@@ -48,6 +53,7 @@ from lawvm.finland.apply_payload_ops import (
     _sanitize_shared_tail_item_replace_paragraph_ir,
 )
 from lawvm.finland.apply_runtime_support import (
+    _is_exact_post_repeal_item_shift_authority,
     _legacy_target_section_for_scope,
     _legacy_target_special_for_scope,
     _with_preserved_provision_index,
@@ -62,6 +68,7 @@ from lawvm.finland.merge import (
 )
 
 if TYPE_CHECKING:
+    from lawvm.finland.migration_ledger import MigrationLedger
     from lawvm.finland.statute import ReplayState
 
 logger = logging.getLogger(__name__)
@@ -165,12 +172,15 @@ def _find_sparse_compound_subitem_payload(
 class _ItemApplyView:
     op_type: str
     source_statute: str
+    source_effective: str
     target_unit_kind: TargetUnitKind
     target_section: str
     target_paragraph: int | None
     target_item: str | None
+    target_subitem: str | None
     target_special: str | None
     post_repeal_item_shift_label: str | None
+    post_repeal_item_shift_effect: PostRepealItemShiftEffect | None
     target_guessing_provenance_tags: tuple[str, ...] = ()
     provenance: OpProvenance | None = None
 
@@ -185,28 +195,45 @@ def _item_apply_view_for_op(op: AmendmentOp | ResolvedOp) -> _ItemApplyView:
     if isinstance(op, ResolvedOp):
         scope = op.resolved_target_scope_view
         source_statute = op.resolved_source_statute
+        source = op.resolved_op_source
+        source_effective = (
+            source.effective or source.enacted if source is not None else ""
+        )
         op_type = op.resolved_action_type
         target_section = _legacy_target_section_for_scope(scope, op.target_unit_kind)
         target_paragraph = scope.target_paragraph
         target_item = scope.target_item
+        target_subitem = scope.target_subitem
         target_special = _legacy_target_special_for_scope(scope, op.effective_target_special)
     else:
         source_statute = op.source_statute or ""
+        source = op.lo.source if op.lo is not None else None
+        source_effective = (
+            source.effective or source.enacted if source is not None else ""
+        )
         op_type = op.op_type
         target_section = op.target_cols.target_section or ""
         target_paragraph = op.target_cols.target_paragraph
         target_item = op.target_cols.target_item
+        target_subitem = op.target_cols.target_subitem
         target_special = op.target_cols.target_special
     return _ItemApplyView(
         op_type=op_type,
         source_statute=source_statute,
+        source_effective=source_effective,
         target_unit_kind=op.target_unit_kind if isinstance(op, ResolvedOp) else op.target_cols.target_unit_kind,
         target_section=target_section,
         target_paragraph=target_paragraph,
         target_item=target_item,
+        target_subitem=target_subitem,
         target_special=target_special,
         post_repeal_item_shift_label=(
             op.resolved_post_repeal_item_shift_label if isinstance(op, ResolvedOp) else op.post_repeal_item_shift_label
+        ),
+        post_repeal_item_shift_effect=(
+            op.resolved_post_repeal_item_shift_effect
+            if isinstance(op, ResolvedOp)
+            else op.post_repeal_item_shift_effect
         ),
         target_guessing_provenance_tags=op.target_guessing_provenance_tags,
         provenance=op.provenance,
@@ -799,6 +826,7 @@ def _apply_item_repeal(
     ctx_label: str,
     source_pathologies_out: Optional[List[SourcePathology]] = None,
     strict_profile: Optional[StrictProfile] = None,
+    migration_ledger: "MigrationLedger | None" = None,
 ) -> Optional["ReplayState"]:
     """REPEAL an item (kohta) within a subsection. Returns updated state or None if not applicable."""
     sec_path = _tops._as_path(sec_path)
@@ -807,8 +835,16 @@ def _apply_item_repeal(
         return None
     n = _resolve_item_subsection_index(subsecs, view.target_paragraph)
     item_norm = re.sub(r"[)\s.]", "", view.target_item).strip().lower()
-    explicit_shift_label = str(view.post_repeal_item_shift_label or "").strip().lower() or None
-    explicit_post_repeal_shift = explicit_shift_label == item_norm
+    explicit_post_repeal_shift = _is_exact_post_repeal_item_shift_authority(
+        action=view.op_type,
+        target_unit_kind=view.target_unit_kind,
+        target_subsection=view.target_paragraph,
+        target_item=view.target_item,
+        target_subitem=view.target_subitem,
+        target_special=view.target_special,
+        shift_label=view.post_repeal_item_shift_label,
+        shift_effect=view.post_repeal_item_shift_effect,
+    )
     if 0 <= n < len(subsecs):
         if view.target_special != "johd":
             intro_list_blocked = False
@@ -835,6 +871,50 @@ def _apply_item_repeal(
         paras = [c for c in sub.children if c.kind == IRNodeKind.PARAGRAPH]
         para_idx = next((i for i, p in enumerate(paras) if p.label and normalized_label_key(p.label) == item_norm), None)
         if para_idx is not None:
+            if explicit_post_repeal_shift:
+                shift_effect = view.post_repeal_item_shift_effect
+                if shift_effect is None:
+                    raise RuntimeError(
+                        "exact item-shift authority lost its typed effect"
+                    )
+                if migration_ledger is None:
+                    raise RuntimeError(
+                        "FI_POST_REPEAL_ITEM_SHIFT_MIGRATION_LEDGER_REQUIRED"
+                    )
+                effective = view.source_effective
+                if not effective:
+                    raise RuntimeError(
+                        "FI_POST_REPEAL_ITEM_SHIFT_EFFECTIVE_DATE_REQUIRED"
+                    )
+                live_label_counts = {
+                    normalized_label_key(source): sum(
+                        1
+                        for paragraph in paras
+                        if normalized_label_key(paragraph.label or "")
+                        == normalized_label_key(source)
+                    )
+                    for source in shift_effect.source_items
+                }
+                unresolved_sources = tuple(
+                    source
+                    for source, count in live_label_counts.items()
+                    if count != 1
+                )
+                if unresolved_sources:
+                    if source_pathologies_out is not None:
+                        source_pathologies_out.append(
+                            build_item_shift_migration_unresolved_pathology(
+                                source_statute=view.source_statute,
+                                target_section=view.target_section,
+                                target_subsection=str(
+                                    view.target_paragraph or ""
+                                ),
+                                target_item=view.target_item or "",
+                                missing_source_items=unresolved_sources,
+                                source_clause=shift_effect.source_clause,
+                            )
+                        )
+                    return None
             # Always synthesize a placeholder when the profile requests it.
             # Repeal and visibility are separate questions: the placeholder
             # retains the address and label so later amendments can resolve
@@ -862,10 +942,72 @@ def _apply_item_repeal(
             else:
                 new_sub = _tops.remove_nth(sub, "paragraph", para_idx)
                 if explicit_post_repeal_shift:
-                    new_sub = _shift_lettered_item_labels_after_repeal(new_sub, item_norm)
+                    shift_effect = view.post_repeal_item_shift_effect
+                    if shift_effect is None:
+                        raise RuntimeError(
+                            "exact item-shift authority lost its typed effect"
+                        )
+                    migration_by_source = {
+                        normalized_label_key(source): target
+                        for source, target in zip(
+                            shift_effect.source_items,
+                            shift_effect.target_items,
+                            strict=True,
+                        )
+                    }
+                    new_sub = _tops._with_children(
+                        new_sub,
+                        [
+                            (
+                                _relabel_paragraph_ir(
+                                    child,
+                                    migration_by_source[
+                                        normalized_label_key(child.label or "")
+                                    ],
+                                )
+                                if child.kind is IRNodeKind.PARAGRAPH
+                                and normalized_label_key(child.label or "")
+                                in migration_by_source
+                                else child
+                            )
+                            for child in new_sub.children
+                        ],
+                    )
             new_sec = _tops.replace_nth(sec, "subsection", n, new_sub)
             logger.debug("  %s → kohta repeal", ctx_label)
-            return _with_preserved_provision_index(state, _tops.replace_at(state.ir, sec_path, new_sec))
+            result = _with_preserved_provision_index(
+                state,
+                _tops.replace_at(state.ir, sec_path, new_sec),
+            )
+            if explicit_post_repeal_shift and migration_ledger is not None:
+                shift_effect = view.post_repeal_item_shift_effect
+                if shift_effect is None:
+                    raise RuntimeError(
+                        "exact item-shift authority lost its typed effect"
+                    )
+                subsection_label = normalized_label_key(sub.label or "")
+                effective = view.source_effective
+                for source_item, target_item in zip(
+                    shift_effect.source_items,
+                    shift_effect.target_items,
+                    strict=True,
+                ):
+                    source_path = tuple(sec_path) + (
+                        ("subsection", subsection_label),
+                        ("paragraph", source_item),
+                    )
+                    target_path = tuple(sec_path) + (
+                        ("subsection", subsection_label),
+                        ("paragraph", target_item),
+                    )
+                    migration_ledger.record_renumber(
+                        LegalAddress(path=source_path),
+                        LegalAddress(path=target_path),
+                        effective=effective,
+                        source_statute=view.source_statute,
+                        witness=shift_effect,
+                    )
+            return result
         # The subsection was resolved but the targeted item label is absent from
         # its live paragraphs. The repeal is structurally a no-op, but it must
         # not vanish from the account: witness the absent anchor as a typed

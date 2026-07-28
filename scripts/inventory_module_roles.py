@@ -401,11 +401,19 @@ def load_replay_coverage(
     )
     data = json.loads(path.read_text(encoding="utf-8"))
     coverage = data.get("coverage", {})
+    provenance = data.get("provenance", {})
+    declared_module_count = provenance.get("module_count")
+    if declared_module_count != len(coverage):
+        raise ValueError(
+            "replay-coverage snapshot provenance.module_count "
+            f"{declared_module_count!r} != coverage row count {len(coverage)}; "
+            "restore the source artifact rows or perform the documented heavy refresh"
+        )
     exec_by_module = {
         mod: int(rec.get("exec", 0)) for mod, rec in coverage.items()
     }
     return {
-        "provenance": data.get("provenance", {}),
+        "provenance": provenance,
         "exec_by_module": exec_by_module,
     }
 

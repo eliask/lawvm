@@ -4708,9 +4708,19 @@ def normalize_and_compile_ops(
             parent_id=parent_id,
             parse_totality_policy=resolved_parse_totality_policy,
         )
-        ops = _supplement_missing_repeals_after_item_shift_clause(ops, johto)
+        ops = _supplement_missing_repeals_after_item_shift_clause(
+            ops,
+            johto,
+            scope_id=amendment_id,
+            findings_out=frontend_findings_out,
+        )
         ops = _supplement_named_table_row_mixed_clause_ops(ops, johto)
-        ops = _tag_named_table_row_single_clause_ops(ops, johto)
+        ops = _tag_named_table_row_single_clause_ops(
+            ops,
+            johto,
+            amendment_id=amendment_id,
+            findings_out=frontend_findings_out,
+        )
         ops = _tag_numbered_table_target_clause_ops(ops, johto)
         ops = _supplement_item_and_moment_clause_ops(ops, johto)
         ops = _supplement_mixed_explicit_clause_ops(ops, johto)
@@ -4797,7 +4807,89 @@ def normalize_and_compile_ops(
     frontend_findings_out.extend(historical_kohta_findings)
     ops = _retime_ops_from_cited_version_effective_dates(ops)
     ops = _dedupe_fallback_ops_ir(ops)
-    ops = _tag_explicit_item_shift_after_repeal_hints(ops, johto)
+    item_shift_tagging = _tag_explicit_item_shift_after_repeal_hints(
+        ops,
+        johto,
+        amendment_id=amendment_id,
+        findings_out=frontend_findings_out,
+    )
+    ops = list(item_shift_tagging.ops)
+    for residual in item_shift_tagging.residuals:
+        clause = residual.clause
+        clause_description = (
+            (
+                "item shift "
+                f"{clause.target_section or ''} § {clause.target_paragraph or ''} mom "
+                f"{','.join(clause.source_items)}→{','.join(clause.target_items)}"
+            )
+            if clause is not None
+            else "declined item-shift source clause"
+        )
+        failed = FailedOp.from_scope(
+            amendment_id=amendment_id,
+            description=clause_description,
+            reason=(
+                "canonical item-shift clause did not authorize exactly one REPEAL op; "
+                "resolve the parser decline or ambiguous/unbound lowering candidates"
+            ),
+            target_section=clause.target_section or "" if clause is not None else "",
+            target_unit_kind="section",
+            target_subsection=(
+                str(clause.target_paragraph)
+                if clause is not None and clause.target_paragraph is not None
+                else None
+            ),
+            target_item=(
+                clause.target_items[0]
+                if clause is not None and clause.target_items
+                else None
+            ),
+        )
+        detail = {
+            **failed.as_detail(),
+            "message": failed.reason,
+            "rule_id": residual.rule_id,
+            "reason_code": residual.reason_code,
+            "source_clause": residual.source_clause,
+            "source_span": list(residual.source_span),
+            "source_items": list(clause.source_items) if clause is not None else [],
+            "target_items": list(clause.target_items) if clause is not None else [],
+            "candidate_repeals": [
+                {
+                    "op_id": candidate.op_id,
+                    "target_unit_kind": candidate.target_unit_kind,
+                    "target_part": candidate.target_part,
+                    "target_chapter": candidate.target_chapter,
+                    "target_section": candidate.target_section,
+                    "target_paragraph": candidate.target_paragraph,
+                    "target_item": candidate.target_item,
+                    "target_subitem": candidate.target_subitem,
+                    "target_special": candidate.target_special,
+                }
+                for candidate in residual.candidates
+            ],
+        }
+        frontend_findings_out.append(
+            Finding(
+                kind="ELAB.REJECTED_OPERATION",
+                role="observation",
+                stage="frontend_compile",
+                detail=detail,
+                source_statute=amendment_id,
+                blocking=False,
+            )
+        )
+        if strict_profile is not None:
+            frontend_findings_out.append(
+                Finding(
+                    kind="ELAB.STRICT_REJECTED_OPERATION",
+                    role="obligation",
+                    stage="frontend_compile",
+                    detail=detail,
+                    source_statute=amendment_id,
+                    blocking=True,
+                )
+            )
     ops, rejected_overbroad_section_repeals = _reject_overbroad_section_repeals_for_deep_targets(
         ops,
         johto=johto,

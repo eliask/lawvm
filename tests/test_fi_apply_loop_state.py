@@ -9,9 +9,22 @@ from __future__ import annotations
 
 import pytest
 
-from lawvm.finland.apply_loop_state import ApplyGroupState, ApplyOpAudit
+from lawvm.core.ir import LegalAddress
+from lawvm.finland.apply_loop_state import (
+    ApplyGroupState,
+    ApplyOpAudit,
+    PrimaryTimelineOwnership,
+)
 from lawvm.finland.ops import OpType, AmendmentOp, ResolvedGroupKeyView, ResolvedOp
+from lawvm.finland.promotion_apply_occurrence import (
+    FiMutationBoundaryAccount,
+    FiMutationBoundaryDisposition,
+)
 from lawvm.finland.target_kind import TargetKind
+
+_CLEAR_BOUNDARY = FiMutationBoundaryAccount(
+    FiMutationBoundaryDisposition.CLEAR
+)
 
 
 def _rop(label: str) -> ResolvedOp:
@@ -57,37 +70,39 @@ def test_fresh_state_opens_a_boundary_for_any_key() -> None:
 def test_start_group_resets_per_group_accumulators() -> None:
     grp = ApplyGroupState()
     grp.start_group(_key("1"))
-    grp.append_rop(_rop("a"), disposition="APPLIED")
-    grp.mark_failed_apply()
+    grp.append_rop(
+        _rop("a"),
+        disposition="APPLIED",
+        boundary_account=_CLEAR_BOUNDARY,
+    )
     grp.set_path_hint(((("section", "1")),))
-    # New boundary resets ops/hint/failure, retains audit trail.
+    # New boundary resets ops/hint and retains the audit trail.
     assert grp.is_group_boundary(_key("2")) is True
     grp.start_group(_key("2"))
     assert grp.group_rops == []
     assert grp.group_path_hint is None
-    assert grp.group_had_failed_apply is False
     # Same key is no longer a boundary.
     assert grp.is_group_boundary(_key("2")) is False
-
-
-def test_failed_apply_is_a_sticky_group_barrier() -> None:
-    grp = ApplyGroupState()
-    grp.start_group(_key("1"))
-    assert grp.group_had_failed_apply is False
-    grp.mark_failed_apply()
-    assert grp.group_had_failed_apply is True
-    # Appending more ops does not clear the barrier.
-    grp.append_rop(_rop("b"), disposition="APPLIED")
-    assert grp.group_had_failed_apply is True
-
 
 def test_append_rop_records_one_audit_per_op() -> None:
     grp = ApplyGroupState()
     grp.start_group(_key("1"))
-    grp.append_rop(_rop("a"), disposition="APPLIED")
-    grp.append_rop(_rop("b"), disposition="NO_APPLY_PASS")
+    grp.append_rop(
+        _rop("a"),
+        disposition="APPLIED",
+        boundary_account=_CLEAR_BOUNDARY,
+    )
+    grp.append_rop(
+        _rop("b"),
+        disposition="NO_APPLY_PASS",
+        boundary_account=_CLEAR_BOUNDARY,
+    )
     grp.start_group(_key("2"))  # boundary does NOT discard the audit log
-    grp.append_rop(_rop("c"), disposition="APPLY_FAILED")
+    grp.append_rop(
+        _rop("c"),
+        disposition="APPLY_FAILED",
+        boundary_account=_CLEAR_BOUNDARY,
+    )
     assert [a.op_id for a in grp.audits] == ["a", "b", "c"]
     assert [a.disposition for a in grp.audits] == ["APPLIED", "NO_APPLY_PASS", "APPLY_FAILED"]
     # The audit description mirrors the op's own description() at append time.
@@ -104,3 +119,32 @@ def test_set_path_hint_updates_live_slot() -> None:
     assert grp.group_path_hint == hint
     grp.set_path_hint(None)
     assert grp.group_path_hint is None
+
+
+def test_primary_ownership_closes_over_full_resolved_population() -> None:
+    op = AmendmentOp(
+        op_type=OpType.REPEAL,
+        target_kind=TargetKind.SECTION,
+        target_section="11",
+        op_id="withheld-primary",
+    )
+    target = LegalAddress(
+        path=(("chapter", "2"), ("section", "11"))
+    )
+    rop = ResolvedOp.from_amendment_op(
+        op,
+        muutos_ir=None,
+        cross_ir=None,
+        target_unit_kind="section",
+        target_norm="11",
+        target_chapter="2",
+        target_address=target,
+    )
+
+    assert PrimaryTimelineOwnership.from_resolved([rop]) == (
+        PrimaryTimelineOwnership(
+            op_id="withheld-primary",
+            action=OpType.REPEAL,
+            target=target,
+        ),
+    )

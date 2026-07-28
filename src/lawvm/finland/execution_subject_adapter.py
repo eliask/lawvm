@@ -2,7 +2,7 @@
 `closed_executable_operation` mapping the `ExecutionSubjectDescriptor` binds.
 
 This is step 3.2b-i of the promotion-spine consolidation. The neutral carrier
-(`lawvm.core.promotion_chain_carriers.execution_subject`) is a FROZEN v1 contract
+(`lawvm.core.promotion_chain_carriers.execution_subject`) is a FROZEN v2 contract
 (sol 2026-07-16, six adversarial passes); it validates the generic-typed lanes it
 owns and delegates the FI-local subrecord grammar to the adapter named in the
 projection's `projection_schema` tag — this module. `ResolvedOp` and every
@@ -11,9 +11,9 @@ mapping crosses.
 
 SCOPE (3.2b-i): `extract_closed_executable_operation(rop)` — the self-contained
 projection of one `ResolvedOp` into the closed mapping, plus the FI subrecord
-projectors and a versioned read-set manifest. It is READ-ONLY over `rop` (and the
-canonical descendant-scope grammar owner); it does NOT touch the apply/replay
-waist. It FAILS CLOSED (typed `EXECUTION_SUBJECT_UNPROJECTED_RUNNER_INPUT`) when a
+projectors and a versioned read-set manifest. It is READ-ONLY over `rop`; it does
+not touch the apply/replay waist or re-parse raw source text. It FAILS CLOSED
+(typed `EXECUTION_SUBJECT_UNPROJECTED_RUNNER_INPUT`) when a
 required runner read is absent/unprojectable, so an incomplete op can never yield a
 silently-degraded subject.
 
@@ -40,6 +40,7 @@ possession of it is evidence, never authority.
 from __future__ import annotations
 
 import dataclasses as _dc
+import datetime as dt
 import sys
 from typing import TYPE_CHECKING, cast
 
@@ -87,12 +88,18 @@ from lawvm.finland.ops import (
     ScopeResolutionSource,
     SectionPathResolutionReason,
 )
+from lawvm.finland.fallback_op_ids import (
+    FI_INTRINSIC_OPERATION_ID_SCHEMA_V1,
+    intrinsic_operation_id_v1,
+)
 from lawvm.finland.payload_normalize import SubsectionSlotAssignmentResult
 from lawvm.finland.scope import (
+    SourceDescendantScopeDisposition,
     SourceDescendantScopeResult,
-    source_names_descendant_scope_below_section,
+    _source_descendant_scope_text_hash,
+    normalize_section_host_address,
+    source_descendant_scope_result_is_well_formed,
 )
-
 if TYPE_CHECKING:
     from lawvm.core.canonical_intent import CanonicalIntent
 
@@ -113,14 +120,26 @@ _STRUCTURAL_ACTION_TO_OPTYPE: dict[StructuralAction, OpType] = {
 
 # The pinned projection-schema identity the neutral carrier records so a consumer
 # can tie the FI-local subrecords to THIS adapter grammar + read-set (sol req #1).
+# v3 (was v2): the source execution slice now owns both the OperationSource
+# title and the resolved issue-date/title runner views.  The latter are distinct
+# late-waist reads and are projected separately so a divergence cannot hide
+# behind their common source origin.
+# v2 (was v1): the descendant-scope read is now a source/target-bound closed
+# disposition rather than an unbound boolean; the read-set manifest changes too.
 # v1 (was v0): the `scope_confidence.confidence` projection KEY was renamed to
 # `scope_resolution_confidence` (sol V2-rework-5 MED 3 — the bare `confidence` key is
 # control-relevant, driving FI `is_explicit` resolution, not §11.8 diagnostic metadata),
 # and the FI subrecord carriers are now typed-total before projection (sol HIGH 1/2). The
 # READ SET (which ResolvedOp fields are read) is unchanged, so the read-set manifest id holds.
 FI_EXECUTION_SUBJECT_ADAPTER_ID = "fi.execution_subject_adapter"
-FI_EXECUTION_SUBJECT_ADAPTER_VERSION = "v1"
-FI_EXECUTION_SUBJECT_READ_SET_MANIFEST_ID = "fi.execution_subject_read_set.v0"
+FI_EXECUTION_SUBJECT_ADAPTER_VERSION = "v4"
+FI_EXECUTION_SUBJECT_READ_SET_MANIFEST_ID = "fi.execution_subject_read_set.v3"
+_FI_INTRINSIC_OPERATION_ID_ROLE = (
+    "source_local_evidence_not_replay_or_public_join_key"
+)
+_FI_OPERATION_ID_QUALIFICATION_RESIDUAL = (
+    "FI_INTRINSIC_OPERATION_V1_SOURCE_ARTIFACT_DIGEST_UNBOUND"
+)
 
 _UNPROJECTED = ExecutionSubjectRejectionCode.EXECUTION_SUBJECT_UNPROJECTED_RUNNER_INPUT
 
@@ -237,37 +256,97 @@ def _project_source_slice(rop: ResolvedOp) -> dict[str, JsonValue]:
     enacted = ""
     effective = ""
     expires = ""
+    operation_source_title = ""
     if source is not None:
         enacted = source.enacted
         effective = source.effective
         expires = source.expires
+        operation_source_title = source.title
         if source.source_anchor is not None:
             source_anchor = source.source_anchor.as_jsonable()
-    descendant = source_names_descendant_scope_below_section(
-        source.raw_text if source is not None else "", rop.target_norm
-    )
-    # Prove the typed descendant-scope carrier + its two field types before projection (sol
-    # V2-rework-7 MED 4): the neutral gate only checks it is a mapping, so a malformed but
-    # canonical-JSON-safe result (`matched` non-bool, `unparsed_cue` non-str) would otherwise be
-    # accepted, and a missing attribute would raw-crash `.matched`/`.unparsed_cue` below.
+    resolved_source_issue_date = rop.resolved_source_issue_date
+    resolved_source_title = rop.resolved_source_title
+    descendant = rop._source_descendant_scope_result
+    if descendant is None:
+        raise _block("ResolvedOp has no lowering-owned descendant-scope result")
     if type(descendant) is not SourceDescendantScopeResult:
         raise _block(
-            f"descendant scope result is not a SourceDescendantScopeResult: {type(descendant).__name__}"
+            "ResolvedOp._source_descendant_scope_result is not exactly "
+            "SourceDescendantScopeResult"
         )
-    if not isinstance(descendant.matched, bool):
-        raise _block("SourceDescendantScopeResult.matched is not a bool")
-    if descendant.unparsed_cue is not None and not isinstance(descendant.unparsed_cue, str):
-        raise _block("SourceDescendantScopeResult.unparsed_cue is neither None nor a str")
+    if descendant is not None:
+        if not source_descendant_scope_result_is_well_formed(descendant):
+            raise _block("SourceDescendantScopeResult is not a closed well-formed result")
+        if type(descendant.disposition) is not SourceDescendantScopeDisposition:
+            raise _block(
+                "SourceDescendantScopeResult.disposition is not exactly "
+                "SourceDescendantScopeDisposition"
+            )
+        if descendant.cue_text is not None and type(descendant.cue_text) is not str:
+            raise _block("SourceDescendantScopeResult.cue_text is neither None nor a str")
+        resolved_address = rop.resolved_target_address
+        expected_address = (
+            resolved_address
+            if descendant.disposition
+            is SourceDescendantScopeDisposition.NOT_APPLICABLE
+            else normalize_section_host_address(resolved_address)
+        )
+        if (
+            type(expected_address) is not LegalAddress
+            or descendant.target_address != expected_address
+        ):
+            raise _block(
+                "SourceDescendantScopeResult.target_address does not bind the "
+                "ResolvedOp section-host address"
+            )
+        bound_statute = source.statute_id if source is not None else ""
+        bound_text = source.raw_text if source is not None else ""
+        if (
+            type(descendant.source_statute) is not str
+            or descendant.source_statute != bound_statute
+        ):
+            raise _block(
+                "SourceDescendantScopeResult.source_statute does not bind the "
+                "ResolvedOp OperationSource"
+            )
+        if (
+            type(descendant.source_text_hash) is not str
+            or descendant.source_text_hash != _source_descendant_scope_text_hash(bound_text)
+        ):
+            raise _block(
+                "SourceDescendantScopeResult.source_text_hash does not bind the "
+                "ResolvedOp OperationSource.raw_text"
+            )
     return {
         "source_statute": source_statute,
         "enacted": enacted,
         "effective": effective,
         "expires": expires,
+        "operation_source_title": operation_source_title,
+        "resolved_source_issue_date": (
+            resolved_source_issue_date.isoformat()
+            if resolved_source_issue_date is not None
+            else ""
+        ),
+        "resolved_source_title": resolved_source_title,
         "source_anchor": source_anchor,
-        "descendant_scope_result": {
-            "matched": descendant.matched,
-            "unparsed_cue": descendant.unparsed_cue,
-        },
+        "descendant_scope_result": (
+            None
+            if descendant is None
+            else {
+                "disposition": descendant.disposition.value,
+                "cue_text": descendant.cue_text,
+                "source_statute": descendant.source_statute,
+                "source_text_hash": descendant.source_text_hash,
+                "target_address": {
+                    "path": [list(pair) for pair in descendant.target_address.path],
+                    "ordinals": [
+                        list(pair) for pair in descendant.target_address.ordinals
+                    ],
+                    "root": descendant.target_address.root,
+                },
+            }
+        ),
     }
 
 
@@ -286,7 +365,7 @@ def project_closed_elaboration_bundle(rop: ResolvedOp) -> dict[str, JsonValue]:
 
     This is the single payload projector used by both the full execution-subject
     adapter and pre-authorization candidate evidence.  A non-empty slot assignment
-    still fails closed: its admissibility semantics are not part of the v1 bundle.
+    still fails closed: its admissibility semantics are not part of the v2 bundle.
     An exact empty assignment is evidence-equivalent to no selected slot for this
     payload projection, but does not make the enclosing operation executable.
     """
@@ -300,27 +379,13 @@ def project_closed_elaboration_bundle(rop: ResolvedOp) -> dict[str, JsonValue]:
 
     assignment = rop.slot_assignment
     if assignment is not None:
-        if type(assignment) is not SubsectionSlotAssignmentResult:
-            raise _block(
-                "ResolvedOp.slot_assignment is not exactly SubsectionSlotAssignmentResult"
-            )
-        has_current_binding = assignment.resolve_apply_subsection_ir_for_binding(
-            rop.op_id,
-            rop.op,
-        ) is not None
         if (
-            has_current_binding
-            or assignment.sparse_slot_bindings
-            or assignment.used_subs
-            or assignment.unassigned_payload_slots
-            or assignment.binding_certificates
-            or assignment.binding_observations
-            or assignment.binding_admissibility_by_op_id
-            or assignment.fallback_order_mismatches
+            type(assignment) is not SubsectionSlotAssignmentResult
+            or not SubsectionSlotAssignmentResult.is_exactly_empty(assignment)
         ):
             raise _block(
-                "ResolvedOp.slot_assignment carries payload-selection semantics not "
-                "representable by the v1 elaboration bundle"
+                "ResolvedOp.slot_assignment is not the exact semantics-empty canonical "
+                "carrier; payload-selection/audit state is unprojectable"
             )
 
     return {
@@ -367,6 +432,7 @@ _RESOLVED_OP_DISPOSITIONS: dict[str, str] = {
     "move_clause_target_chapter": _BLOCKED,
     "move_clause_target_part": _BLOCKED,
     "post_repeal_item_shift_label": _BLOCKED,
+    "post_repeal_item_shift_effect": _BLOCKED,
     "body_chapter_move_from": _BLOCKED,
     "named_row_targets": _BLOCKED,
     "numbered_table_targets": _BLOCKED,
@@ -382,22 +448,23 @@ _RESOLVED_OP_DISPOSITIONS: dict[str, str] = {
     "_target_address_override": _PROJECTED,  # -> resolved_target_address
     "_destination_address_override": _PROJECTED,  # -> resolved_destination_address
     "_source_statute_override": _PROJECTED,  # -> source_statute
-    "_source_issue_date_override": _BLOCKED,  # changes repeal placeholder tree text
-    "_source_title_override": _BLOCKED,  # changes repeal placeholder tree text
+    "_source_issue_date_override": _PROJECTED,
+    "_source_title_override": _PROJECTED,
     "target_version_statute_id": _BLOCKED,
-    "slot_assignment": _BLOCKED,  # frozen carrier bundle has no admissibility slot
+    "slot_assignment": _PROJECTED,  # exact-empty canonicalizes to the bundle's empty lanes
     "payload_completeness": _PROJECTED,
+    "_source_descendant_scope_result": _PROJECTED,
     "intent": _PROJECTED,
     "_provenance": _PROJECTED,  # -> execution_provenance
     "_stamped_recognizers": _DERIVED,
     "_from_fallback": _DERIVED,
 }
 
-# OperationSource lanes: these five are projected in the source slice; ``raw_text`` is the
-# H1 raw-text lane (blocked when non-empty). Every OTHER field alters emitted tree/timeline
+# OperationSource lanes: these six are projected in the source slice; ``raw_text`` is a
+# blocked raw-text lane. Every OTHER field alters emitted tree/timeline
 # provenance and must be at its dataclass default, else fail closed.
 _SOURCE_PROJECTED = frozenset(
-    {"statute_id", "enacted", "effective", "expires", "source_anchor"}
+    {"statute_id", "enacted", "effective", "expires", "title", "source_anchor"}
 )
 
 
@@ -867,13 +934,40 @@ def _enforce_typed_carriers(rop: ResolvedOp, lo: LegalOperation) -> None:
         # which `_enforce_v0_read_set` gates by TRUTHINESS (sol V2-rework-7 MED 4): a corrupted
         # falsey `raw_text=0` would otherwise pass the truthy gate and be fed to the descendant
         # recognizer as look-alike absence. Prove exact `str` before any truthiness/recognition.
-        for field_name in ("statute_id", "enacted", "effective", "expires", "raw_text"):
-            if not isinstance(getattr(source, field_name), str):
+        for field_name in (
+            "statute_id",
+            "enacted",
+            "effective",
+            "expires",
+            "title",
+            "raw_text",
+        ):
+            if type(getattr(source, field_name)) is not str:
                 raise _block(
                     f"OperationSource.{field_name} is not a str: "
                     f"{type(getattr(source, field_name)).__name__}"
                 )
         _require_source_anchor(source.source_anchor)
+    stored_source_issue_date = rop._source_issue_date_override
+    if (
+        stored_source_issue_date is not None
+        and type(stored_source_issue_date) is not dt.date
+    ):
+        raise _block(
+            "ResolvedOp._source_issue_date_override is neither None nor exactly date"
+        )
+    stored_source_title = rop._source_title_override
+    if stored_source_title is not None and type(stored_source_title) is not str:
+        raise _block(
+            "ResolvedOp._source_title_override is neither None nor exactly str"
+        )
+    source_issue_date = rop.resolved_source_issue_date
+    if source_issue_date is not None and type(source_issue_date) is not dt.date:
+        raise _block(
+            "ResolvedOp.resolved_source_issue_date is neither None nor exactly date"
+        )
+    if type(rop.resolved_source_title) is not str:
+        raise _block("ResolvedOp.resolved_source_title is not exactly str")
     # FI scope-confidence subrecord: prove the STORED carrier BEFORE the runtime normalizer
     # reads `.resolved_chapter` (else a corrupted stored field raw-crashes in normalization),
     # then prove the derived carrier the projector actually emits.
@@ -902,7 +996,7 @@ def _enforce_typed_carriers(rop: ResolvedOp, lo: LegalOperation) -> None:
 
 
 def _enforce_v0_read_set(rop: ResolvedOp) -> None:
-    """Fail closed on any populated runner read this v0 cannot faithfully project.
+    """Fail closed on any populated runner read this adapter cannot faithfully project.
 
     Makes the adapter a TOTAL, sound projector over its accepted domain: an op either
     gets a faithful closed projection or a typed block — never a silently-degraded
@@ -915,10 +1009,10 @@ def _enforce_v0_read_set(rop: ResolvedOp) -> None:
     if type(rop) is not ResolvedOp:
         raise _block(f"ResolvedOp is not exactly the canonical ResolvedOp: {type(rop).__name__}")
     # BLOCKED riders — must be at their EXACT canonical dataclass default via a TYPE-AWARE predicate,
-    # not Python `==` (sol V2-rework-8 HIGH 1): `0 == False`, `True == 1`, and a `__eq__`-lying object
-    # `== None` all forge absence, but the projection assumes exact absence (`slot_assignment is
-    # None`) and apply branches on `is not None`. `_is_canonical_default` uses identity for
-    # None/bool and exact-type-plus-equality otherwise.
+    # not Python `==` (sol V2-rework-8 HIGH 1): `0 == False`, `True == 1`, and a
+    # `__eq__`-lying object `== None` all forge absence. Projected non-default
+    # lanes (including the separately totalized exact-empty slot carrier) are
+    # validated by their owner projectors below.
     rop_fields = {field.name: field for field in _dc.fields(rop)}
     for name, disposition in _RESOLVED_OP_DISPOSITIONS.items():
         if disposition != _BLOCKED:
@@ -988,7 +1082,14 @@ def _enforce_v0_read_set(rop: ResolvedOp) -> None:
             raise _block("LegalOperation.move_destination is populated; unvalidated move decoy")
         if not isinstance(lo.op_id, str):
             raise _block(f"LegalOperation.op_id is not a str: {type(lo.op_id).__name__}")
-        if lo.op_id != rop.op_id:
+        # The live FI bridge still carries a blank legacy LegalOperation id for
+        # parser-owned operations.  Preserve that exact runner read and carry
+        # the existing source-local intrinsic-v1 evidence alongside it.  This
+        # adapter does not claim an old→new crosswalk: v1 lacks the source
+        # artifact digest and a population-total collision proof.  A non-empty
+        # divergent legacy id remains a hard mismatch; copying the positional
+        # id inward would be an unstated identity migration.
+        if lo.op_id and lo.op_id != rop.op_id:
             raise _block(f"LegalOperation.op_id {lo.op_id!r} != ResolvedOp.op_id {rop.op_id!r}")
         if lo.target != rop.resolved_target_address:
             raise _block("LegalOperation.target diverges from the resolved target address")
@@ -1027,6 +1128,12 @@ def _enforce_v0_read_set(rop: ResolvedOp) -> None:
         raise _block(
             f"OperationSource.statute_id {source.statute_id!r} != resolved_source_statute "
             f"{rop.resolved_source_statute!r}; divergent timeline source identity"
+        )
+    if not source.enacted or not source.effective:
+        raise _block(
+            "OperationSource enacted/effective dates are incomplete; snapshot emission "
+            "would consult apply-request fallback dates that this execution subject "
+            "does not bind"
         )
     for field in _dc.fields(source):
         if field.name in _SOURCE_PROJECTED or field.name == "raw_text":
@@ -1083,16 +1190,37 @@ def extract_closed_executable_operation(rop: ResolvedOp) -> dict[str, JsonValue]
     # projector runs, so a corrupted-but-declared carrier fails closed typed rather than
     # raising raw or projecting a foreign same-value enum (sol V2-rework-5 HIGH 1/2).
     _enforce_typed_carriers(rop, lo)
-    # Fail closed on any populated runner read v0 cannot faithfully project (raw-text
-    # lanes, unsupported tree/timeline riders, slot-binding admissibility). After this,
-    # slot_assignment is None, so selected_slot_ir is None for every accepted op.
+    # Fail closed on any populated runner read this adapter cannot faithfully
+    # project (raw-text lanes, unsupported tree/timeline riders, slot-binding
+    # semantics). An exact semantics-empty slot carrier canonicalizes to the
+    # bundle's empty lanes; every other present carrier is rejected.
     _enforce_v0_read_set(rop)
 
     resolved_destination = rop.resolved_destination_address
 
+    intrinsic_operation_id = intrinsic_operation_id_v1(
+        lo,
+        source_statute=rop.resolved_source_statute,
+    )
+    if not intrinsic_operation_id:
+        raise _block(
+            "LegalOperation has no provable FI intrinsic operation id; "
+            "parse witness/span is incomplete"
+        )
+
     return {
         "projection_schema": _projection_schema(),
-        "operation_identity": {"op_id": rop.op_id},
+        "operation_identity": {
+            "op_id": rop.op_id,
+            "amendment_op_id": rop.op.op_id,
+            "legal_operation_id": lo.op_id,
+            "intrinsic_operation_id": intrinsic_operation_id,
+            "intrinsic_identity_schema": FI_INTRINSIC_OPERATION_ID_SCHEMA_V1,
+            "intrinsic_identity_role": _FI_INTRINSIC_OPERATION_ID_ROLE,
+            "qualification_residual_code": (
+                _FI_OPERATION_ID_QUALIFICATION_RESIDUAL
+            ),
+        },
         # The EFFECTIVE FI runner action (resolved_action_type), not the lossy
         # compatibility-shell lo.action which folds HEADING_REPLACE/META/TEXT_PATCH into
         # REPLACE (sol 3.2b-i HIGH 2). Typed action<->intent<->claim reconciliation is 3.2b-ii.

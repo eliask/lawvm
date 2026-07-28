@@ -1,9 +1,21 @@
 from __future__ import annotations
 
-from lawvm.core.ir import IRNode, LegalAddress, ProvisionTimeline, ProvisionVersion
+from lawvm.core.ir import (
+    IRNode,
+    LegalAddress,
+    LegalOperation,
+    OperationSource,
+    ProvisionTimeline,
+    ProvisionVersion,
+)
 from lawvm.core.provenance import MigrationEvent
-from lawvm.core.semantic_types import IRNodeKind
-from lawvm.finland import replay_fold_timeline_backfill as backfill
+from lawvm.core.semantic_types import IRNodeKind, StructuralAction
+from lawvm.core.temporal import (
+    TemporalEvent,
+    TemporalOperationSelector,
+    TemporalScope,
+)
+from lawvm.finland import replay_fold_timeline_audit as backfill
 
 
 def test_fold_backfill_reuses_preview_for_same_active_migration_set(monkeypatch) -> None:
@@ -14,8 +26,8 @@ def test_fold_backfill_reuses_preview_for_same_active_migration_set(monkeypatch)
     def fake_preview(**kwargs):
         nonlocal calls
         calls += 1
-        return backfill.FoldTimelineBackfillResult(
-            records=(),
+        return backfill.FoldTimelineAuthorityAudit(
+            residuals=(),
             raw_timelines=raw_timelines,
             rekeyed_timelines={},
         )
@@ -44,7 +56,7 @@ def test_fold_backfill_reuses_preview_for_same_active_migration_set(monkeypatch)
     )
 
     for as_of in ("2001-01-01", "2002-01-01"):
-        result = backfill.append_fold_timeline_backfill_ops(
+        result = backfill.audit_fold_timeline_authority(
             lo_ops=[],
             replay_fold_ir=replay_fold_ir,
             base_ir=IRNode(kind=IRNodeKind.BODY),
@@ -54,12 +66,14 @@ def test_fold_backfill_reuses_preview_for_same_active_migration_set(monkeypatch)
             preview_raw_timelines=raw_timelines,
             preview_rekeyed_timelines_cache=cache,
         )
-        assert len(result.backfill_ops) == 1
+        assert len(result.residuals) == 1
 
     assert calls == 1
 
 
-def test_fold_backfill_repairs_stale_migrated_timeline_authority(monkeypatch) -> None:
+def test_fold_audit_reports_stale_migrated_timeline_without_mutating_it(
+    monkeypatch,
+) -> None:
     raw_timelines = {}
     stale_address = LegalAddress(
         path=(("chapter", "2a"), ("section", "14")),
@@ -69,8 +83,8 @@ def test_fold_backfill_repairs_stale_migrated_timeline_authority(monkeypatch) ->
         return IRNode(kind=IRNodeKind.SECTION, label="14", text=text)
 
     def fake_preview(**kwargs):
-        return backfill.FoldTimelineBackfillResult(
-            records=(),
+        return backfill.FoldTimelineAuthorityAudit(
+            residuals=(),
             raw_timelines=raw_timelines,
             rekeyed_timelines={
                 stale_address: ProvisionTimeline(
@@ -108,7 +122,7 @@ def test_fold_backfill_repairs_stale_migrated_timeline_authority(monkeypatch) ->
         ),
     )
 
-    result = backfill.append_fold_timeline_backfill_ops(
+    result = backfill.audit_fold_timeline_authority(
         lo_ops=[],
         replay_fold_ir=replay_fold_ir,
         base_ir=IRNode(kind=IRNodeKind.BODY),
@@ -118,11 +132,66 @@ def test_fold_backfill_repairs_stale_migrated_timeline_authority(monkeypatch) ->
         preview_raw_timelines=raw_timelines,
     )
 
-    assert [record.address for record in result.records] == [
+    assert [record.address for record in result.residuals] == [
         "chapter:2a/section:14"
     ]
-    assert len(result.backfill_ops) == 1
-    backfill_op = result.backfill_ops[0]
-    assert backfill_op.source is not None
-    assert backfill_op.source.statute_id == "2017/52"
-    assert backfill_op.source.effective == "2017-11-01"
+    assert result.residuals[0].source_statute == "2017/52"
+    assert result.residuals[0].effective == "2017-11-01"
+    assert (
+        result.residuals[0].reason_code
+        == "stale_migration_timeline_disagrees_with_fold"
+    )
+    assert result.rekeyed_timelines[stale_address].versions[0].content == section(
+        "stale base text"
+    )
+
+
+def test_fold_audit_quarantines_same_group_ambiguous_exact_selector() -> None:
+    addresses = (
+        LegalAddress(path=(("section", "1"),)),
+        LegalAddress(path=(("section", "2"),)),
+    )
+    ops = [
+        LegalOperation(
+            op_id="duplicated-op",
+            sequence=sequence,
+            action=StructuralAction.INSERT,
+            target=address,
+            group_id="shared-production-group",
+            payload=IRNode(
+                kind=IRNodeKind.SECTION,
+                label=address.path[-1][1],
+                text=f"payload {sequence}",
+            ),
+            source=OperationSource(statute_id="2018/414"),
+        )
+        for sequence, address in enumerate(addresses, start=1)
+    ]
+    event = TemporalEvent(
+        event_id="2018/826:ambiguous-effect",
+        kind="commence",
+        scope=TemporalScope(target_statute="test/selector-audit"),
+        effective="2018-11-01",
+        group_id="shared-production-group",
+        target_operation=TemporalOperationSelector(
+            source_statute="2018/414",
+            operation_id="duplicated-op",
+            supersedes_group_id="shared-production-group",
+        ),
+    )
+
+    result = backfill.audit_fold_timeline_authority(
+        lo_ops=ops,
+        replay_fold_ir=IRNode(kind=IRNodeKind.BODY),
+        base_ir=IRNode(kind=IRNodeKind.BODY),
+        base_statute_id="test/selector-audit",
+        migration_events=(),
+        as_of="2020-01-01",
+        temporal_events=(event,),
+    )
+
+    assert any(
+        issue.kind == "temporal_operation_selector_ambiguous"
+        for issue in result.timeline_issues
+    )
+    assert all(address not in result.raw_timelines for address in addresses)

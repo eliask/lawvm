@@ -149,7 +149,9 @@ def replay_xml(
                 build_full_products=build_full_products,
             )
         )
-        signals = ReplaySignalBuffers.empty()
+        signals = ReplaySignalBuffers.from_legacy_sinks(
+            migration_events_out=replay_call.migration_ledger,
+        )
         seed_replay_base_evidence_signals(
             ReplayBaseEvidenceSeedRequest(parent_id=parent_id, ctx=plan.ctx),
             signals=signals,
@@ -207,26 +209,6 @@ def replay_xml(
                 base_final_provisions_labels=base_final_provisions_labels,
             )
         )
-        project_replay_evidence(
-            ReplayEvidenceProjectionRequest(
-                parent_id=parent_id,
-                replay_findings=signals.findings,
-                source_pathologies=signals.source_pathologies,
-                elaboration_observations=signals.elaboration_observations,
-                sparse_slot_bindings=signals.sparse_slot_bindings,
-                sparse_leftovers=signals.sparse_leftovers,
-                regex_recognition_coverages=signals.regex_recognition_coverages,
-                commencement_expiry_overrides=signals.commencement_expiry_overrides,
-                write_audits=signals.write_audits,
-                mutation_events=signals.mutation_events,
-                restructure_plans=signals.restructure_plans,
-                source_pathologies_out=source_pathologies_out,
-                replay_meta_out=replay_meta_out,
-                strict_profile=strict_profile,
-                replay_print=_replay_print,
-                mutation_invariant_reports=signals.mutation_invariant_reports,
-            )
-        )
         products = assemble_replay_products(
             ReplayProductAssemblyRequest(
                 parent_id=parent_id,
@@ -246,6 +228,30 @@ def replay_xml(
                 debug_enabled=logger.isEnabledFor(logging.DEBUG),
                 debug_log=logger.debug,
                 quiet=quiet,
+            )
+        )
+        # Evidence projection is the final replay-stage accounting seam. Product
+        # assembly can emit typed timeline, lifecycle-authorization, and product
+        # invariant findings, so projecting earlier would omit those final
+        # dispositions from the monotone dossier.
+        project_replay_evidence(
+            ReplayEvidenceProjectionRequest(
+                parent_id=parent_id,
+                replay_findings=signals.findings,
+                source_pathologies=signals.source_pathologies,
+                elaboration_observations=signals.elaboration_observations,
+                sparse_slot_bindings=signals.sparse_slot_bindings,
+                sparse_leftovers=signals.sparse_leftovers,
+                regex_recognition_coverages=signals.regex_recognition_coverages,
+                commencement_expiry_overrides=signals.commencement_expiry_overrides,
+                write_audits=signals.write_audits,
+                mutation_events=signals.mutation_events,
+                restructure_plans=signals.restructure_plans,
+                source_pathologies_out=source_pathologies_out,
+                replay_meta_out=replay_meta_out,
+                strict_profile=strict_profile,
+                replay_print=_replay_print,
+                mutation_invariant_reports=signals.mutation_invariant_reports,
             )
         )
         findings = drop_materialized_payload_realization_false_positives(

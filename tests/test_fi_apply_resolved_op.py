@@ -1,9 +1,19 @@
 from __future__ import annotations
 
+from dataclasses import replace as dc_replace
 from typing import Any, cast
 
 import pytest
 
+from lawvm.core.canonical_intent import (
+    CoverageMode,
+    ExecutionContract,
+    IntentKind,
+    NodeTarget,
+    OccupancyPolicy,
+    Relabel,
+    Replace,
+)
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.finland.apply_resolved_op import (
     APPLY_RESOLVED_OP_AUDIT_KIND,
@@ -13,9 +23,15 @@ from lawvm.finland.apply_resolved_op import (
     apply_resolved_op_with_audit,
 )
 from lawvm.finland.ops import OpType, AmendmentOp, ResolvedOp
+from lawvm.finland.migration_ledger import MigrationLedger
+from lawvm.finland.payload_normalize import (
+    SubsectionSlotAssignmentResult,
+    SubsectionSlotMap,
+)
 from lawvm.finland.statute import ReplayState, StatuteContext
 from lawvm.finland.target_kind import TargetKind
-from lawvm.core.ir import IRNode
+from lawvm.core.ir import IRNode, LegalAddress, LegalOperation, OperationSource
+from lawvm.core.semantic_types import StructuralAction
 
 
 def _state() -> ReplayState:
@@ -60,6 +76,275 @@ def _request(state: ReplayState, rop: ResolvedOp) -> ApplyResolvedOpRequest:
         amendment_id="12/2015",
         replay_mode="official_consolidation",
     )
+
+
+def _empty_slot_assignment() -> SubsectionSlotAssignmentResult:
+    return SubsectionSlotAssignmentResult(
+        subsec_map=SubsectionSlotMap(),
+        sparse_slot_bindings=(),
+        used_subs=(),
+        unassigned_payload_slots=(),
+    )
+
+
+def test_required_renumber_no_write_is_apply_failed_not_no_apply_pass() -> None:
+    state = _state()
+    rop = _rop(op_type="RENUMBER")
+    source = LegalAddress(path=(("section", "1"),))
+    destination = LegalAddress(path=(("section", "2"),))
+    rop._target_address_override = source
+    rop._destination_address_override = destination
+    rop._op_source_override = OperationSource(
+        statute_id="12/2015",
+        effective="2015-01-01",
+    )
+    rop._source_statute_override = "12/2015"
+    rop.intent = Relabel(
+        kind=IntentKind.RELABEL,
+        source=NodeTarget(source),
+        destination=NodeTarget(destination),
+        contract=ExecutionContract(
+            occupancy=OccupancyPolicy.same_slot_replace(),
+            coverage=CoverageMode.EXACT,
+        ),
+    )
+    failures = []
+    result = apply_resolved_op_with_audit(
+        _request(state, rop),
+        ApplyResolvedOpSinks(
+            lo_ops_out=[],
+            failed_ops_out=failures,
+            source_pathologies_out=[],
+            mutation_events_out=[],
+            findings_out=[],
+            observed_touch_results_out=[],
+        ),
+    )
+
+    assert result.state is state
+    assert result.disposition == "APPLY_FAILED"
+    assert [failure.reason_code for failure in failures] == [
+        "required_renumber_no_write"
+    ]
+
+
+def test_same_slot_renumber_fails_before_mutation_or_migration() -> None:
+    state = ReplayState(
+        IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(
+                    kind=IRNodeKind.SECTION,
+                    label="1",
+                    children=(
+                        IRNode(kind=IRNodeKind.CONTENT, text="unchanged"),
+                    ),
+                ),
+            ),
+        )
+    )
+    rop = _rop(op_type="RENUMBER")
+    address = LegalAddress(path=(("section", "1"),))
+    rop._target_address_override = address
+    rop._destination_address_override = address
+    rop._op_source_override = OperationSource(
+        statute_id="12/2015",
+        effective="2015-01-01",
+    )
+    rop._source_statute_override = "12/2015"
+    rop.intent = Relabel(
+        kind=IntentKind.RELABEL,
+        source=NodeTarget(address),
+        destination=NodeTarget(address),
+        contract=ExecutionContract(
+            occupancy=OccupancyPolicy.same_slot_replace(),
+            coverage=CoverageMode.EXACT,
+        ),
+    )
+    failures = []
+    mutation_events = []
+    receipts = []
+    migration_ledger = MigrationLedger()
+
+    result = apply_resolved_op_with_audit(
+        dc_replace(
+            _request(state, rop),
+            migration_ledger=migration_ledger,
+        ),
+        ApplyResolvedOpSinks(
+            lo_ops_out=[],
+            failed_ops_out=failures,
+            mutation_events_out=mutation_events,
+            findings_out=[],
+            observed_touch_results_out=[],
+            write_receipts_out=receipts,
+        ),
+    )
+
+    assert result.state is state
+    assert result.disposition == "APPLY_FAILED"
+    assert [failure.reason_code for failure in failures] == [
+        "required_renumber_no_write"
+    ]
+    assert not receipts
+    assert not migration_ledger.events
+    assert [
+        (event.outcome, event.reason_code)
+        for event in mutation_events
+    ] == [("failed", "required_renumber_no_write")]
+
+
+def _slot_equivalence_rop(kind: str, *, exact_empty: bool) -> ResolvedOp:
+    source = OperationSource(
+        statute_id="1234/2020",
+        enacted="2020-01-01",
+        effective="2020-02-01",
+    )
+    if kind == "section_replace":
+        address = LegalAddress(path=(("section", "1"),))
+        payload = IRNode(
+            kind=IRNodeKind.SECTION,
+            label="1",
+            children=(IRNode(kind=IRNodeKind.CONTENT, text="new"),),
+        )
+        lo = LegalOperation(
+            op_id="op:fi:1",
+            sequence=0,
+            action=StructuralAction.REPLACE,
+            target=address,
+            payload=payload,
+            source=source,
+        )
+        op = AmendmentOp(
+            op_id=lo.op_id,
+            op_type=OpType.REPLACE,
+            target_section="1",
+            target_unit_kind="section",
+            source_statute=source.statute_id,
+            lo=lo,
+        )
+        rop = ResolvedOp(
+            op=op,
+            muutos_ir=payload,
+            cross_ir=None,
+            amend_sub_ir=None,
+            target_norm="1",
+            target_unit_kind="section",
+            op_id=lo.op_id,
+        )
+        rop.intent = Replace(
+            kind=IntentKind.REPLACE,
+            target=NodeTarget(address),
+            payload=cast("Any", payload),
+            contract=ExecutionContract(
+                occupancy=OccupancyPolicy.same_slot_replace()
+            ),
+        )
+        rop._target_address_override = address
+        rop._op_source_override = source
+        rop._source_statute_override = source.statute_id
+        rop.slot_assignment = _empty_slot_assignment() if exact_empty else None
+        return rop
+
+    address = LegalAddress(path=(("section", "1"), ("subsection", "1")))
+    lo = LegalOperation(
+        op_id="op:sub:1",
+        sequence=0,
+        action=StructuralAction.REPEAL,
+        target=address,
+        source=source,
+    )
+    op = AmendmentOp(
+        op_id=lo.op_id,
+        op_type=OpType.REPEAL,
+        target_section="1",
+        target_paragraph=1,
+        target_unit_kind="section",
+        source_statute=source.statute_id,
+        lo=lo,
+    )
+    return ResolvedOp.from_amendment_op(
+        op,
+        muutos_ir=None,
+        cross_ir=None,
+        target_unit_kind="section",
+        target_norm="1",
+        target_chapter=None,
+        target_address=address,
+        slot_assignment=_empty_slot_assignment() if exact_empty else None,
+    )
+
+
+@pytest.mark.parametrize("kind", ["section_replace", "subsection_repeal"])
+def test_exact_empty_slot_assignment_is_apply_product_equivalent_to_absence(
+    kind: str,
+) -> None:
+    def run(exact_empty: bool):
+        if kind == "section_replace":
+            initial = IRNode(
+                kind=IRNodeKind.BODY,
+                children=(
+                    IRNode(
+                        kind=IRNodeKind.SECTION,
+                        label="1",
+                        children=(IRNode(kind=IRNodeKind.CONTENT, text="old"),),
+                    ),
+                ),
+            )
+        else:
+            initial = IRNode(
+                kind=IRNodeKind.BODY,
+                children=(
+                    IRNode(
+                        kind=IRNodeKind.SECTION,
+                        label="1",
+                        children=(
+                            IRNode(
+                                kind=IRNodeKind.SUBSECTION,
+                                label="1",
+                                children=(
+                                    IRNode(kind=IRNodeKind.CONTENT, text="old"),
+                                ),
+                            ),
+                            IRNode(kind=IRNodeKind.SUBSECTION, label="2"),
+                        ),
+                    ),
+                ),
+            )
+        state = ReplayState(ir=initial)
+        ledger = MigrationLedger()
+        sinks = ApplyResolvedOpSinks(
+            lo_ops_out=[],
+            failed_ops_out=[],
+            source_pathologies_out=[],
+            mutation_events_out=[],
+            findings_out=[],
+            observed_touch_results_out=[],
+        )
+        result = apply_resolved_op_with_audit(
+            ApplyResolvedOpRequest(
+                state=state,
+                ctx=_ctx(state),
+                rop=_slot_equivalence_rop(kind, exact_empty=exact_empty),
+                amendment_id="1234/2020",
+                replay_mode="official_consolidation",
+                migration_ledger=ledger,
+            ),
+            sinks,
+        )
+        return result, sinks, ledger.events
+
+    absent_result, absent_sinks, absent_migrations = run(False)
+    empty_result, empty_sinks, empty_migrations = run(True)
+    assert absent_result.disposition == "APPLIED"
+    assert absent_sinks.write_receipts_out
+    assert absent_sinks.write_audits_out
+    assert absent_sinks.mutation_events_out
+    assert empty_result.state.ir == absent_result.state.ir
+    assert empty_result.disposition == absent_result.disposition
+    assert empty_result.audit == absent_result.audit
+    assert empty_sinks == absent_sinks
+    assert empty_migrations == absent_migrations
 
 
 def test_apply_resolved_op_audit_records_no_apply_pass() -> None:

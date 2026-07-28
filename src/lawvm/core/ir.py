@@ -422,6 +422,7 @@ class ProvisionVersion:
     variant_kind: Literal["permanent", "temporary"] = "permanent"
     content: Optional["IRNode"] = None
     source: Optional[OperationSource] = None
+    operation_sequence: int = 0
     # ``Sequence[ScopePredicate]`` (the read-only covariant protocol) rather
     # than ``List[...]`` — matches the ``ProvisionTimeline.versions`` precedent
     # (iter2 H5): declared read-only at the type level, runtime-coerced to a
@@ -437,6 +438,8 @@ class ProvisionVersion:
             raise ValueError("ProvisionVersion.variant_kind must be one of 'permanent' or 'temporary'")
         if self.expires and self.effective > self.expires:
             raise ValueError(f"ProvisionVersion expires ({self.expires}) before effective ({self.effective})")
+        if self.operation_sequence < 0:
+            raise ValueError("ProvisionVersion.operation_sequence must be non-negative")
         object.__setattr__(self, "applicability", tuple(self.applicability))
 
 @dataclass(frozen=True, slots=True)

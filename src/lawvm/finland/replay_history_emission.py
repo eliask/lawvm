@@ -3,25 +3,504 @@
 from __future__ import annotations
 
 import datetime as dt
-from dataclasses import replace
+from dataclasses import dataclass, replace as dc_replace
 from typing import TYPE_CHECKING
 
-from lawvm.core import tree_ops as _tops
-from lawvm.core.ir import IRNode, LegalAddress
+from lawvm.core.ir import IRNode, LegalAddress, OperationSource
+from lawvm.core.ir_helpers import structural_subtree_hash
+from lawvm.core.observed_write_audit import ObservedWriteAudit
+from lawvm.core.provenance import MigrationEvent
+from lawvm.core.recovery_kind import RecoveryKind, coerce_recovery_kind
+from lawvm.core.write_receipt import (
+    DivergenceKind,
+    WriteReceipt,
+    _paths_consistent_under_prefix,
+    receipt_address_string,
+)
 from lawvm.core.ir import LegalOperation as _LegalOperation
-from lawvm.core.semantic_types import StructuralAction
-from lawvm.finland.source_pathology import build_temporary_section_rebase_pathology
-from lawvm.finland.apply_ir_ops import _relabel_subsection_ir
+from lawvm.core.semantic_types import FacetKind, IRNodeKind, StructuralAction
+from lawvm.core.tree_ops import normalized_label_key
+from lawvm.finland.apply_loop_state import (
+    AppliedGroupMemberEvidence,
+    AppliedPathState,
+)
+from lawvm.finland.apply_resolved_op import (
+    _proves_exact_full_tree_transition,
+)
+from lawvm.finland.promotion_apply_occurrence import (
+    FiMutationBoundaryDisposition,
+)
+from lawvm.finland.apply_ir_ops import (
+    _relabel_paragraph_ir,
+    _relabel_subsection_ir,
+)
+from lawvm.finland.apply_payload_ops import _find_amend_paragraph
+from lawvm.finland._receipt_path_norm import (
+    _normalize_receipt_path_for_comparison,
+)
 from lawvm.finland.apply_runtime_support import (
-    _base_provision_index_for_replay_history,
     _snapshot_op_source,
     _valid_target_group_path_hint,
 )
-from lawvm.finland.ops import ResolvedOp
+from lawvm.finland.ops import (
+    ResolvedOp,
+    SectionPathResolutionReason,
+)
+from lawvm.finland.source_pathology import (
+    build_timeline_export_authority_unresolved_pathology,
+)
+from lawvm.finland.sparse_omission_recovery_projection import (
+    sparse_omission_item_merge_projection_failure_reason,
+)
+from lawvm.finland.timeline_export_plan import resolve_exact_descendant_target
 
 if TYPE_CHECKING:
     from lawvm.core.compile_result import SourcePathology
+    from lawvm.finland.migration_ledger import MigrationLedger
     from lawvm.finland.statute import ReplayState
+
+
+@dataclass(frozen=True, slots=True)
+class _TimelineExportFailure:
+    op_id: str
+    target_path: tuple[tuple[str, str], ...]
+    source: OperationSource
+    reason_code: str
+
+
+def _mutation_boundary_failure_reason(
+    evidence: AppliedGroupMemberEvidence,
+) -> str | None:
+    if (
+        evidence.boundary_account.disposition
+        is FiMutationBoundaryDisposition.CLEAR
+    ):
+        return None
+    return "landed_mutation_boundary_violation"
+
+
+def _typed_divergence_failure_reason(receipt: WriteReceipt) -> str | None:
+    """Require the producer-owned divergence carrier to match its path relation."""
+
+    bound = receipt.bound_target_path
+    landed = receipt.landed_primary_path
+    if bound is None or landed is None:
+        return "landed_write_divergence_paths_missing"
+    expected = (
+        DivergenceKind.EXACT_MATCH
+        if bound == landed
+        else (
+            DivergenceKind.EXPLAINED_BY_RULE
+            if receipt.named_rule_ids
+            else None
+        )
+    )
+    if expected is None or receipt.divergence_kind is not expected:
+        return "landed_write_divergence_carrier_inconsistent"
+    return None
+
+
+def _landed_state_hash_account_failure_reason(
+    receipt: WriteReceipt,
+    evidence: AppliedGroupMemberEvidence,
+) -> str | None:
+    """Bind every captured path state to the producer receipt hash account."""
+
+    paths = receipt.declared_footprint
+    states = evidence.path_states
+    if (
+        len(states) != len(paths)
+        or len({state.path for state in states}) != len(states)
+        or {state.path for state in states} != set(paths)
+    ):
+        return "landed_write_path_state_account_invalid"
+    expected_keys = {receipt_address_string(path) for path in paths}
+    if set(receipt.pre_hashes) != expected_keys:
+        return "landed_write_pre_hash_account_invalid"
+    if set(receipt.post_hashes) != expected_keys:
+        return "landed_write_post_hash_account_invalid"
+    for state in states:
+        key = receipt_address_string(state.path)
+        if (
+            receipt.pre_hashes[key]
+            != structural_subtree_hash(state.before_node)
+        ):
+            return "landed_write_pre_hash_mismatch"
+        if (
+            receipt.post_hashes[key]
+            != structural_subtree_hash(state.after_node)
+        ):
+            return "landed_write_post_hash_mismatch"
+    exact = evidence.exact_target_state
+    if exact is not None:
+        matching = tuple(
+            state for state in states if state.path == exact.path
+        )
+        if matching:
+            if len(matching) != 1 or matching[0] != exact:
+                return "landed_write_exact_target_state_mismatch"
+        elif not _exact_target_matches_unique_covering_state(exact, states):
+            return "landed_write_exact_target_state_mismatch"
+    category_reason = _landed_write_category_failure_reason(
+        receipt,
+        evidence,
+    )
+    if category_reason is not None:
+        return category_reason
+    return None
+
+
+def _landed_write_category_failure_reason(
+    receipt: WriteReceipt,
+    evidence: AppliedGroupMemberEvidence,
+) -> str | None:
+    """Bind mutation categories to the attrs-complete occupancy transition."""
+
+    raw_categories = (
+        receipt.created_paths,
+        receipt.replaced_paths,
+        receipt.removed_paths,
+        receipt.consumed_paths,
+        receipt.placeholder_created_paths,
+        receipt.placeholder_consumed_paths,
+    )
+    if (
+        any(len(paths) != len(set(paths)) for paths in raw_categories)
+        or len(receipt.renumbered_paths)
+        != len(set(receipt.renumbered_paths))
+    ):
+        return "landed_write_category_multiplicity_invalid"
+    if receipt.renumbered_paths:
+        # Renumber waves have multi-leg occupancy semantics owned by their
+        # dedicated exact hash-chain validators.
+        return None
+    categories = tuple(set(paths) for paths in raw_categories[:4])
+    if receipt.placeholder_created_paths:
+        placeholder_paths = receipt.placeholder_created_paths
+        if (
+            receipt.placeholder_consumed_paths
+            or any(categories)
+            or len(placeholder_paths) != 1
+            or len(evidence.path_states) != 1
+            or evidence.path_states[0].path != placeholder_paths[0]
+            or evidence.path_states[0].before_node is None
+            or evidence.path_states[0].after_node is None
+        ):
+            return "landed_write_placeholder_category_account_invalid"
+        return None
+    if (
+        receipt.placeholder_consumed_paths
+        or sum(len(paths) for paths in categories)
+        != len(set().union(*categories))
+    ):
+        return "landed_write_category_account_invalid"
+    for state in evidence.path_states:
+        memberships = tuple(state.path in paths for paths in categories)
+        expected = (
+            (True, False, False, False)
+            if state.before_node is None and state.after_node is not None
+            else (
+                (False, True, False, False)
+                if state.before_node is not None
+                and state.after_node is not None
+                else (
+                    memberships
+                    if (
+                        state.before_node is not None
+                        and state.after_node is None
+                        and memberships
+                        in {
+                            (False, False, True, False),
+                            (False, False, False, True),
+                        }
+                    )
+                    else ()
+                )
+            )
+        )
+        if not expected or memberships != expected:
+            return "landed_write_category_occupancy_mismatch"
+    return None
+
+
+def _landed_audit_account_failure_reason(
+    receipt: WriteReceipt,
+    audit: ObservedWriteAudit,
+    *,
+    authorized_rule_ids: frozenset[str],
+) -> str | None:
+    if (
+        audit.audit_status == "violation"
+        or audit.receipt_declared_paths != receipt.declared_footprint
+        or audit.observed_changed_paths != receipt.declared_footprint
+        or audit.undeclared_paths
+        or audit.unobserved_declared_paths
+    ):
+        return "landed_write_audit_account_invalid"
+    if audit.audit_status == "clean":
+        return (
+            "landed_write_audit_rule_account_invalid"
+            if audit.matched_rule_ids
+            else None
+        )
+    if audit.audit_status == "qualified":
+        return (
+            None
+            if set(audit.matched_rule_ids) == set(authorized_rule_ids)
+            and bool(authorized_rule_ids)
+            else "landed_write_audit_rule_account_invalid"
+        )
+    return "landed_write_audit_status_invalid"
+
+
+def _exact_target_matches_unique_covering_state(
+    exact: AppliedPathState,
+    states: tuple[AppliedPathState, ...],
+) -> bool:
+    """Bind a nested exact capture to its one coarse producer snapshot."""
+
+    covering = tuple(
+        state
+        for state in states
+        if len(state.path) < len(exact.path)
+        and exact.path[: len(state.path)] == state.path
+    )
+    if len(covering) != 1:
+        return False
+    parent = covering[0]
+    suffix = exact.path[len(parent.path) :]
+    before_resolved, before = _resolve_unique_relative_ir(
+        parent.before_node,
+        suffix,
+    )
+    after_resolved, after = _resolve_unique_relative_ir(
+        parent.after_node,
+        suffix,
+    )
+    return (
+        before_resolved
+        and after_resolved
+        and before == exact.before_node
+        and after == exact.after_node
+    )
+
+
+def _resolve_unique_relative_ir(
+    root: IRNode | None,
+    relative_path: tuple[tuple[str, str], ...],
+) -> tuple[bool, IRNode | None]:
+    if root is None:
+        return True, None
+    current = root
+    kind_aliases = {
+        "item": IRNodeKind.PARAGRAPH,
+        "paragraph": IRNodeKind.PARAGRAPH,
+        "subsection": IRNodeKind.SUBSECTION,
+        "section": IRNodeKind.SECTION,
+        "chapter": IRNodeKind.CHAPTER,
+        "part": IRNodeKind.PART,
+    }
+    for kind, label in relative_path:
+        expected_kind = kind_aliases.get(kind)
+        if expected_kind is None:
+            return False, None
+        matches = tuple(
+            child
+            for child in current.children
+            if child.kind is expected_kind
+            and normalized_label_key(child.label)
+            == normalized_label_key(label)
+        )
+        if not matches:
+            return True, None
+        if len(matches) != 1:
+            return False, None
+        current = matches[0]
+    return True, current
+
+
+LANDED_MIGRATION_RULE_ID = "fi.timeline.landed_migration_event.v1"
+_EXACT_LANDING_RECOVERY_RULES = frozenset(
+    {
+        "subsection_insert_repeal_placeholder_replace",
+        "subsection_replace_omission_merge_fallback",
+        "subsection_replace_sparse_omission_item_merge",
+        "subsection_replace_standalone_tail_append",
+        "section_insert_chapter_merge_absorb",
+        RecoveryKind.SECTION_INSERT_SAME_LABEL_REPLACE.value,
+        SectionPathResolutionReason.LIVE_UNIQUE_GLOBAL_FALLBACK.value,
+    }
+)
+_EXACT_DESCENDANT_RECOVERY_KINDS: frozenset[RecoveryKind] = frozenset(
+    {
+        RecoveryKind.ITEM_INSERT_SUFFIX_RENUMBER,
+        RecoveryKind.NUMERIC_ITEM_REPLACE_AS_INSERT,
+        RecoveryKind.SUBSECTION_INSERT_EXPIRED_TEMPORARY_SLOT_REPLACE,
+        RecoveryKind.SUBSECTION_REPLACE_OMISSION_MERGE_FALLBACK,
+        RecoveryKind.SUBSECTION_REPLACE_SPARSE_OMISSION_ITEM_MERGE,
+        RecoveryKind.SUBSECTION_REPLACE_STANDALONE_TAIL_APPEND,
+    }
+)
+
+
+def _path_has_suffix(
+    whole: tuple[tuple[str, str], ...],
+    suffix: tuple[tuple[str, str], ...],
+) -> bool:
+    return bool(suffix) and len(whole) >= len(suffix) and (
+        whole[-len(suffix) :] == suffix
+    )
+
+
+def _scoped_path_matches(
+    candidate: tuple[tuple[str, str], ...],
+    resolved: tuple[tuple[str, str], ...],
+    *,
+    path_hint: tuple[tuple[str, str], ...] | None,
+) -> bool:
+    """Reconcile an unscoped canonical target only inside its validated group."""
+
+    candidate = _normalize_receipt_path_for_comparison(candidate)
+    resolved = _normalize_receipt_path_for_comparison(resolved)
+    if candidate == resolved:
+        return True
+    if not candidate or not resolved or not path_hint:
+        return False
+    group_path = _normalize_receipt_path_for_comparison(path_hint)
+    return (
+        bool(group_path)
+        and (
+            candidate[: len(group_path)] == group_path
+            or group_path[: len(candidate)] == candidate
+        )
+        and _path_has_suffix(candidate, resolved)
+    )
+
+
+def _qualify_resolved_path_with_group(
+    resolved: tuple[tuple[str, str], ...],
+    path_hint: tuple[tuple[str, str], ...] | None,
+) -> tuple[tuple[str, str], ...]:
+    """Attach only the validated group's leading scope to a child target."""
+
+    if not resolved or not path_hint or len(resolved) < 2:
+        return resolved
+    group_path = _normalize_receipt_path_for_comparison(path_hint)
+    resolved_parent = resolved[:-1]
+    if _path_has_suffix(group_path, resolved_parent):
+        return group_path + (resolved[-1],)
+    return resolved
+
+
+def _timeline_source_for_rop(
+    rop: ResolvedOp,
+    group_source: OperationSource,
+) -> OperationSource:
+    """Fill missing per-op publication dates from the normalized group source."""
+
+    source = rop.resolved_op_source
+    if source is None:
+        return group_source
+    return dc_replace(
+        source,
+        statute_id=source.statute_id or group_source.statute_id,
+        title=source.title or group_source.title,
+        enacted=source.enacted or group_source.enacted,
+        effective=source.effective or group_source.effective,
+    )
+
+
+def _canonical_lo_binding_failure_reason(
+    rop: ResolvedOp,
+    *,
+    expected_target_path: tuple[tuple[str, str], ...],
+    source: OperationSource,
+    expected_amendment_id: str,
+    path_hint: tuple[tuple[str, str], ...] | None,
+    expected_destination: LegalAddress | None = None,
+) -> str | None:
+    """Bind the reused canonical operation to resolved target and source."""
+
+    template = rop.op.lo
+    if template is None:
+        return "canonical_operation_missing"
+    if template.op_id != (rop.op_id or ""):
+        return "canonical_operation_op_id_mismatch"
+    expected_action = {
+        "INSERT": StructuralAction.INSERT,
+        "REPLACE": StructuralAction.REPLACE,
+        "REPEAL": StructuralAction.REPEAL,
+        "RENUMBER": StructuralAction.RENUMBER,
+    }.get(str(rop.resolved_action_type))
+    if expected_action is None or template.action is not expected_action:
+        return "canonical_operation_action_mismatch"
+    target = template.target
+    if (
+        target.special is not None
+        or target.root is not None
+        or target.ordinals
+    ):
+        return "canonical_operation_target_identity_unsupported"
+    template_target_path = _normalize_receipt_path_for_comparison(
+        tuple(target.path)
+    )
+    if not _scoped_path_matches(
+        expected_target_path,
+        template_target_path,
+        path_hint=path_hint,
+    ):
+        return "canonical_operation_target_identity_mismatch"
+
+    resolved_source = rop.resolved_op_source
+    template_source = template.source
+    if resolved_source is None or template_source is None:
+        return "canonical_operation_source_identity_missing"
+    if (
+        not resolved_source.statute_id
+        or resolved_source.statute_id != expected_amendment_id
+        or template_source != resolved_source
+    ):
+        return "canonical_operation_source_identity_mismatch"
+    expected_emitted_source = dc_replace(
+        resolved_source,
+        title=resolved_source.title or source.title,
+        enacted=resolved_source.enacted or source.enacted,
+        effective=resolved_source.effective or source.effective,
+    )
+    if source != expected_emitted_source:
+        return "canonical_operation_source_fill_mismatch"
+
+    if expected_destination is None and (
+        template.destination is not None
+        or template.move_destination is not None
+        or template.text_patch is not None
+    ):
+        return "canonical_operation_unowned_semantic_rider"
+    if expected_destination is not None:
+        if (
+            template.move_destination is not None
+            or template.text_patch is not None
+        ):
+            return "canonical_operation_unowned_semantic_rider"
+        template_destination = template.destination
+        if template_destination is None:
+            return "canonical_operation_destination_missing"
+        if (
+            template_destination.special is not None
+            or template_destination.root is not None
+            or template_destination.ordinals
+        ):
+            return "canonical_operation_destination_identity_unsupported"
+        if (
+            _normalize_receipt_path_for_comparison(
+                tuple(template_destination.path)
+            )
+            != _normalize_receipt_path_for_comparison(
+                tuple(expected_destination.path)
+            )
+        ):
+            return "canonical_operation_destination_identity_mismatch"
+    return None
 
 
 def _granular_subsection_target_label(rop: ResolvedOp) -> str:
@@ -32,23 +511,6 @@ def _granular_subsection_target_label(rop: ResolvedOp) -> str:
     return str(paragraph) if paragraph is not None else ""
 
 
-def _granular_targets_subsection_only(rop: ResolvedOp) -> bool:
-    address = rop.resolved_target_address
-    if address is not None and address.path and address.path[-1][0] == "subsection":
-        return (
-            address.special is None
-            and rop.effective_target_item_label is None
-            and rop.effective_target_special is None
-        )
-    if rop.effective_target_paragraph is None:
-        return False
-    if rop.effective_target_item_label is not None or rop.effective_target_special is not None:
-        return False
-    if address is not None and address.path:
-        return address.special is None and address.path[-1][0] == "section"
-    return True
-
-
 def emit_granular_subsection_timeline_ops(
     state: "ReplayState",
     group_rops: list[ResolvedOp],
@@ -57,50 +519,33 @@ def emit_granular_subsection_timeline_ops(
     source_title: str,
     amendment_issue_date: dt.date | None,
     amendment_effective_date: dt.date | None,
-    base_ir: IRNode | None,
+    apply_evidence: tuple[AppliedGroupMemberEvidence, ...] = (),
     path_hint: tuple[tuple[str, str], ...] | None = None,
     source_pathologies_out: list["SourcePathology"] | None = None,
 ) -> bool:
-    """Emit subsection-addressed timeline ops for eligible pure moment-level groups.
+    """Own pure descendant groups with exact rows or a typed non-emission.
 
-    This only fires when the normal section-snapshot export would otherwise
-    inherit a live temporary section expiry from an earlier snapshot. Without
-    that guard, subsection-only export can lose older stable sibling moments
-    that currently still depend on section snapshots.
+    ``True`` means this exact-descendant lane owned the group. It may have
+    emitted no rows when validation failed; callers must never replace that
+    failure with a composite parent snapshot.
     """
     if not group_rops:
-        return False
-    if len(group_rops) != 1:
         return False
 
     first = group_rops[0]
     first_group = first.resolved_group_key_view
     if first_group.unit_kind != "section":
         return False
-    base_provision_index = _base_provision_index_for_replay_history(lo_ops_out, base_ir)
-    if (
-        base_ir is None
-        or _tops.find(
-            base_ir,
-            "section",
-            first_group.target_norm,
-            label_index=base_provision_index,
-        )
-        is None
-    ):
-        return False
 
     for rop in group_rops:
         if (
             rop.resolved_group_key_view.unit_kind != "section"
-            or not _granular_targets_subsection_only(rop)
-            or not rop.is_replace_action
+            or resolve_exact_descendant_target(rop) is None
+            or rop.resolved_action_type not in {"REPLACE", "INSERT", "REPEAL"}
         ):
             return False
-        if not rop.has_assigned_subsection_payload():
-            return False
 
-    op_source = _snapshot_op_source(
+    group_source = _snapshot_op_source(
         group_rops,
         amendment_id,
         source_title,
@@ -122,90 +567,1644 @@ def emit_granular_subsection_timeline_ops(
             first_group.target_part,
         )
     if sec_path is None:
-        return False
+        if source_pathologies_out is not None:
+            source_pathologies_out.extend(
+                build_timeline_export_authority_unresolved_pathology(
+                    source_statute=(
+                        _timeline_source_for_rop(rop, group_source)
+                    ).statute_id,
+                    target_path=(),
+                    op_id=rop.op.op_id,
+                    reason_code="exact_section_path_unresolved",
+                    source_clause=(
+                        _timeline_source_for_rop(rop, group_source)
+                    ).raw_text,
+                )
+                for rop in group_rops
+            )
+        return True
 
     tl_sec_path = tuple((k, v) for k, v in sec_path if v)
     if not tl_sec_path:
-        return False
-    if op_source.expires:
-        return False
+        if source_pathologies_out is not None:
+            source_pathologies_out.extend(
+                build_timeline_export_authority_unresolved_pathology(
+                    source_statute=(
+                        _timeline_source_for_rop(rop, group_source)
+                    ).statute_id,
+                    target_path=(),
+                    op_id=rop.op.op_id,
+                    reason_code="exact_section_path_empty",
+                    source_clause=(
+                        _timeline_source_for_rop(rop, group_source)
+                    ).raw_text,
+                )
+                for rop in group_rops
+            )
+        return True
 
-    effective_iso = amendment_effective_date.isoformat() if amendment_effective_date else ""
-    prior_section_version = None
-    for lo in reversed(lo_ops_out):
-        if lo.target.path == tl_sec_path:
-            prior_section_version = lo
-            break
-    if prior_section_version is None:
-        return False
-    prior_expires = (prior_section_version.source.expires if prior_section_version.source else "") or ""
-    if not prior_expires or (effective_iso and prior_expires <= effective_iso):
-        return False
+    rows: list[_LegalOperation] = []
+    failures: list[_TimelineExportFailure] = []
+    action_by_name = {
+        "REPLACE": StructuralAction.REPLACE,
+        "INSERT": StructuralAction.INSERT,
+        "REPEAL": StructuralAction.REPEAL,
+    }
 
-    prior_payload = prior_section_version.payload
-    if prior_payload is None or prior_payload.kind.value != "section":
-        return False
-
-    replacement_payloads: list[tuple[str, IRNode]] = []
-    for seq, rop in enumerate(group_rops, start=1):
-        amend_sub = rop.resolved_amend_sub_ir()
-        assert amend_sub is not None
-        target_label = _granular_subsection_target_label(rop)
-        assert target_label
-        payload = amend_sub if amend_sub.label == target_label else _relabel_subsection_ir(amend_sub, target_label)
-        replacement_payloads.append((target_label, payload))
-
-    bridge_children: list[IRNode] = []
-    remaining = {target_label: payload for target_label, payload in replacement_payloads}
-    for child in prior_payload.children:
-        if child.kind.value == "subsection" and child.label in remaining:
-            bridge_children.append(remaining.pop(child.label))
-            continue
-        bridge_children.append(child)
-    if remaining:
-        return False
-
-    bridge_payload = IRNode(
-        kind=prior_payload.kind,
-        label=prior_payload.label,
-        text=prior_payload.text,
-        attrs=dict(prior_payload.attrs),
-        children=tuple(bridge_children),
-    )
-    bridge_source = replace(op_source, expires=prior_expires)
-    lo_ops_out.append(
-        _LegalOperation(
-            op_id=f"snapshot_section_{first_group.target_norm}_temporary_parent_bridge_{amendment_id}",
-            sequence=0,
-            action=StructuralAction.REPLACE,
-            target=LegalAddress(path=tl_sec_path),
-            payload=bridge_payload,
-            source=bridge_source,
+    def _row_from_rop(
+        rop: ResolvedOp,
+        *,
+        op_id: str,
+        sequence: int,
+        action: StructuralAction,
+        target: LegalAddress,
+        payload: IRNode | None,
+        source: OperationSource,
+    ) -> _LegalOperation:
+        template = rop.op.lo
+        if template is None:
+            raise RuntimeError(
+                "FI_TIMELINE_EXPORT_CANONICAL_TEMPLATE_VALIDATION_LOST"
+            )
+        return dc_replace(
+            template,
+            op_id=op_id,
+            sequence=sequence,
+            action=action,
+            target=target,
+            payload=payload,
+            anchor=None,
+            destination=None,
+            source=source,
             group_id=f"finland-johto:{amendment_id}",
-        )
-    )
-    if source_pathologies_out is not None:
-        source_pathologies_out.append(
-            build_temporary_section_rebase_pathology(
-                source_statute=op_source.statute_id,
-                target_section=first_group.target_norm,
-                target_chapter=first_group.target_chapter or "",
-                rebase_context="granular_subsection_timeline_parent_bridge",
-                rebase_kind="active_temporary_parent_bridge",
-                latest_snapshot_expires=prior_expires,
-            )
+            witness_rule_id=template.witness_rule_id,
+            execution_authorization=template.execution_authorization,
+            parse_witness=template.parse_witness,
         )
 
-    for seq, (target_label, payload) in enumerate(replacement_payloads, start=1):
-        lo_ops_out.append(
-            _LegalOperation(
-                op_id=f"subsection_{amendment_id}_{first_group.target_norm}_{target_label}_{seq}",
-                sequence=seq,
-                action=StructuralAction.REPLACE,
-                target=LegalAddress(path=tl_sec_path + (("subsection", target_label),)),
-                payload=payload,
-                source=op_source,
-                group_id=f"finland-johto:{amendment_id}",
+    for rop in group_rops:
+        exact_target = resolve_exact_descendant_target(rop)
+        if exact_target is None:
+            raise RuntimeError(
+                "FI_TIMELINE_EXPORT_PLAN_PARITY: validated exact group lost its target"
+            )
+        descendant_kind = exact_target.kind
+        subsection_label = exact_target.subsection_label
+        item_label = exact_target.item_label
+        target_path = tl_sec_path + (("subsection", subsection_label),)
+        if descendant_kind == "item":
+            # FI's semantic ``item`` target is stored as an IR PARAGRAPH node.
+            # Timeline addresses follow the IR node kind explicitly.
+            target_path += (("paragraph", item_label),)
+        source = _timeline_source_for_rop(rop, group_source)
+        matching_evidence = tuple(
+            evidence for evidence in apply_evidence if evidence.rop is rop
+        )
+        evidence_reason = _exact_export_evidence_failure_reason(
+            rop,
+            target_path=target_path,
+            matching_evidence=matching_evidence,
+            source=source,
+            amendment_id=amendment_id,
+            path_hint=path_hint,
+        )
+        if evidence_reason is not None:
+            failures.append(
+                _TimelineExportFailure(
+                    op_id=rop.op.op_id,
+                    target_path=target_path,
+                    source=source,
+                    reason_code=evidence_reason,
+                )
+            )
+            continue
+        if (
+            not subsection_label
+            or (descendant_kind == "item" and not item_label)
+            or not source.statute_id
+        ):
+            failures.append(
+                _TimelineExportFailure(
+                    op_id=rop.op.op_id,
+                    target_path=target_path,
+                    source=source,
+                    reason_code=(
+                        "exact_subsection_label_missing"
+                        if not subsection_label
+                        else "exact_item_label_missing"
+                        if descendant_kind == "item" and not item_label
+                        else "exact_operation_source_missing"
+                    ),
+                )
+            )
+            continue
+        amend_sub = rop.resolved_amend_sub_ir()
+        payload = None
+        if not rop.is_repeal_action:
+            if descendant_kind == "subsection":
+                payload = amend_sub
+            else:
+                payload = _find_amend_paragraph(
+                    item_label,
+                    amend_sub,
+                    None,
+                )
+            if payload is None:
+                failures.append(
+                    _TimelineExportFailure(
+                        op_id=rop.op.op_id,
+                        target_path=target_path,
+                        source=source,
+                        reason_code=f"exact_{descendant_kind}_payload_missing",
+                    )
+                )
+                continue
+            if (
+                descendant_kind == "subsection"
+                and payload.label != subsection_label
+            ):
+                payload = _relabel_subsection_ir(payload, subsection_label)
+        evidence = matching_evidence[0]
+        receipt = evidence.write_receipt
+        if receipt is None:
+            raise RuntimeError(
+                "FI_TIMELINE_EXPORT_PLAN_PARITY: validated evidence lost receipt"
+            )
+        target_state = _exact_target_state(evidence, target_path)
+        if target_state is None:
+            failures.append(
+                _TimelineExportFailure(
+                    op_id=rop.op.op_id,
+                    target_path=target_path,
+                    source=source,
+                    reason_code="exact_landed_target_state_missing",
+                )
+            )
+            continue
+        is_recovery = bool(receipt.recovery_rule_ids)
+        if not rop.is_repeal_action:
+            if is_recovery:
+                payload = target_state.after_node
+                if payload is None:
+                    failures.append(
+                        _TimelineExportFailure(
+                            op_id=rop.op.op_id,
+                            target_path=target_path,
+                            source=source,
+                            reason_code="exact_recovery_post_state_absent",
+                        )
+                    )
+                    continue
+            elif payload != target_state.after_node:
+                failures.append(
+                    _TimelineExportFailure(
+                        op_id=rop.op.op_id,
+                        target_path=target_path,
+                        source=source,
+                        reason_code="exact_export_payload_not_landed_value",
+                    )
+                )
+                continue
+        elif not _receipt_proves_exact_repeal_landing(
+            receipt,
+            target_state,
+            target_path,
+        ):
+            failures.append(
+                _TimelineExportFailure(
+                    op_id=rop.op.op_id,
+                    target_path=target_path,
+                    source=source,
+                    reason_code="exact_repeal_landing_account_mismatch",
+                )
+            )
+            continue
+        exact_row = _row_from_rop(
+            rop,
+            op_id=f"exact_descendant_timeline_{rop.op.op_id}",
+            sequence=evidence.apply_sequence,
+            action=(
+                StructuralAction.INSERT
+                if (
+                    receipt.recovery_rule_ids
+                    == (
+                        RecoveryKind
+                        .NUMERIC_ITEM_REPLACE_AS_INSERT.value,
+                    )
+                )
+                else action_by_name[rop.resolved_action_type]
+            ),
+            target=LegalAddress(path=target_path),
+            payload=payload,
+            source=source,
+        )
+        if receipt.recovery_rule_ids:
+            exact_row = dc_replace(
+                exact_row,
+                witness_rule_id=receipt.recovery_rule_ids[0],
+                execution_authorization=None,
+            )
+        rows.append(exact_row)
+
+    if failures:
+        if source_pathologies_out is not None:
+            source_pathologies_out.extend(
+                build_timeline_export_authority_unresolved_pathology(
+                    source_statute=failure.source.statute_id,
+                    target_path=failure.target_path,
+                    op_id=failure.op_id,
+                    reason_code=failure.reason_code,
+                    source_clause=failure.source.raw_text,
+                )
+                for failure in failures
+            )
+    lo_ops_out.extend(rows)
+    return True
+
+
+def emit_landed_recovery_timeline_ops(
+    group_rops: list[ResolvedOp],
+    apply_evidence: tuple[AppliedGroupMemberEvidence, ...],
+    lo_ops_out: list[_LegalOperation],
+    amendment_id: str,
+    source_title: str,
+    amendment_issue_date: dt.date | None,
+    amendment_effective_date: dt.date | None,
+    source_pathologies_out: list["SourcePathology"] | None = None,
+    *,
+    path_hint: tuple[tuple[str, str], ...] | None = None,
+) -> frozenset[str]:
+    """Emit a covering snapshot or exact repeal from a proved recovery receipt."""
+
+    group_source = _snapshot_op_source(
+        group_rops,
+        amendment_id,
+        source_title,
+        amendment_issue_date,
+        amendment_effective_date,
+    )
+    owned: set[str] = set()
+    for group_sequence, rop in enumerate(group_rops, start=1):
+        matching = tuple(
+            evidence for evidence in apply_evidence if evidence.rop is rop
+        )
+        if not _is_landed_recovery_projection_candidate(matching):
+            continue
+        owned.add(rop.op_id or "")
+        evidence = matching[0]
+        receipt = evidence.write_receipt
+        audit = evidence.write_audit
+        source = _timeline_source_for_rop(rop, group_source)
+        resolved_address = rop.resolved_target_address
+        resolved_path = (
+            _normalize_receipt_path_for_comparison(
+                tuple(resolved_address.path)
+            )
+            if resolved_address is not None and resolved_address.path
+            else ()
+        )
+        scoped_resolved_path = _qualify_resolved_path_with_group(
+            resolved_path,
+            path_hint,
+        )
+        bootstrap_rule = RecoveryKind.SECTION_REPLACE_BOOTSTRAP_GAP_ESTABLISH.value
+        if (
+            receipt is not None
+            and receipt.recovery_rule_ids == (bootstrap_rule,)
+        ):
+            bootstrap_reason = _section_replace_bootstrap_projection_failure_reason(
+                rop,
+                evidence=evidence,
+                receipt=receipt,
+                audit=audit,
+                resolved_path=resolved_path,
+                source=source,
+                amendment_id=amendment_id,
+                path_hint=path_hint,
+            )
+            if bootstrap_reason is not None:
+                if source_pathologies_out is not None:
+                    source_pathologies_out.append(
+                        build_timeline_export_authority_unresolved_pathology(
+                            source_statute=source.statute_id,
+                            target_path=resolved_path,
+                            op_id=rop.op_id or "",
+                            reason_code=bootstrap_reason,
+                            source_clause=source.raw_text,
+                        )
+                    )
+                continue
+            template = rop.op.lo
+            exact_state = evidence.exact_target_state
+            if (
+                template is None
+                or exact_state is None
+                or exact_state.after_node is None
+            ):
+                raise RuntimeError(
+                    "FI_SECTION_REPLACE_BOOTSTRAP_EXPORT_VALIDATION_LOST"
+                )
+            lo_ops_out.append(
+                dc_replace(
+                    template,
+                    op_id=f"landed_recovery_timeline_{rop.op_id or group_sequence}",
+                    sequence=evidence.apply_sequence,
+                    action=StructuralAction.INSERT,
+                    target=LegalAddress(path=resolved_path),
+                    payload=exact_state.after_node,
+                    anchor=None,
+                    destination=None,
+                    source=source,
+                    group_id=f"finland-johto:{amendment_id}",
+                    witness_rule_id=bootstrap_rule,
+                    execution_authorization=None,
+                )
+            )
+            continue
+        boundary_reason = _mutation_boundary_failure_reason(evidence)
+        reason = (
+            f"landed_recovery_{boundary_reason}"
+            if boundary_reason is not None
+            else None
+        )
+        if receipt is None or audit is None:
+            reason = "landed_recovery_write_proof_missing"
+            target_path = ()
+        else:
+            target_path = receipt.landed_primary_path or ()
+            if evidence.disposition != "APPLIED":
+                reason = "landed_recovery_apply_not_applied"
+            elif evidence.migration_events:
+                reason = "landed_recovery_unowned_migration_events"
+            elif (
+                receipt.op_id != (rop.op_id or "")
+                or audit.op_id != receipt.op_id
+            ):
+                reason = "landed_recovery_write_identity_mismatch"
+            elif receipt.action != str(rop.resolved_action_type).lower():
+                reason = "landed_recovery_receipt_action_mismatch"
+            elif (
+                not target_path
+                or receipt.bound_target_path is None
+                or not receipt.declared_footprint
+                or target_path not in receipt.declared_footprint
+                or len(receipt.recovery_rule_ids) != 1
+                or receipt.migration_rule_ids
+                or receipt.fallback_rule_ids
+            ):
+                reason = "landed_recovery_receipt_shape_invalid"
+            elif (
+                divergence_reason := _typed_divergence_failure_reason(receipt)
+            ) is not None:
+                reason = f"landed_recovery_{divergence_reason}"
+            elif (
+                receipt.recovery_rule_ids[0]
+                not in _EXACT_LANDING_RECOVERY_RULES
+            ):
+                reason = "landed_recovery_rule_not_projectable"
+            elif audit.audit_status not in {"clean", "qualified"}:
+                reason = "landed_recovery_audit_not_authorized"
+            elif (
+                audit.receipt_declared_paths != receipt.declared_footprint
+                or audit.undeclared_paths
+                or audit.unobserved_declared_paths
+                or (
+                    audit.audit_status == "clean"
+                    and audit.observed_changed_paths
+                    != receipt.declared_footprint
+                )
+            ):
+                reason = "landed_recovery_audit_account_mismatch"
+            elif (
+                audit.audit_status == "qualified"
+                and set(audit.matched_rule_ids)
+                != set(receipt.recovery_rule_ids)
+            ):
+                reason = "landed_recovery_audit_rule_mismatch"
+            elif rop.op.lo is None or rop.op.lo.parse_witness is None:
+                reason = "landed_recovery_parse_witness_missing"
+            elif (
+                not resolved_path
+                or receipt.bound_target_path is None
+                or not (
+                    _scoped_path_matches(
+                        receipt.bound_target_path,
+                        resolved_path,
+                        path_hint=path_hint,
+                    )
+                    or (
+                        receipt.recovery_rule_ids
+                        == (
+                            SectionPathResolutionReason
+                            .LIVE_UNIQUE_GLOBAL_FALLBACK.value,
+                        )
+                        and _path_has_suffix(
+                            receipt.bound_target_path,
+                            resolved_path,
+                        )
+                    )
+                )
+            ):
+                reason = "landed_recovery_bound_target_mismatch"
+            elif path_hint and not (
+                _scoped_path_matches(
+                    target_path,
+                    _normalize_receipt_path_for_comparison(path_hint),
+                    path_hint=path_hint,
+                )
+                or _normalize_receipt_path_for_comparison(target_path)[
+                    : len(_normalize_receipt_path_for_comparison(path_hint))
+                ]
+                == _normalize_receipt_path_for_comparison(path_hint)
+            ):
+                reason = "landed_recovery_landed_path_outside_group"
+            elif (
+                len(evidence.path_states)
+                != len(receipt.declared_footprint)
+                or {state.path for state in evidence.path_states}
+                != set(receipt.declared_footprint)
+            ):
+                reason = "landed_recovery_path_state_account_incomplete"
+            if reason is None:
+                binding_reason = _canonical_lo_binding_failure_reason(
+                    rop,
+                    expected_target_path=resolved_path,
+                    source=source,
+                    expected_amendment_id=amendment_id,
+                    path_hint=path_hint,
+                )
+                if binding_reason is not None:
+                    reason = f"landed_recovery_{binding_reason}"
+            if reason is None:
+                state_hash_reason = (
+                    _landed_state_hash_account_failure_reason(
+                        receipt,
+                        evidence,
+                    )
+                )
+                if state_hash_reason is not None:
+                    reason = f"landed_recovery_{state_hash_reason}"
+            if reason is None:
+                audit_reason = _landed_audit_account_failure_reason(
+                    receipt,
+                    audit,
+                    authorized_rule_ids=frozenset(
+                        (
+                            *receipt.recovery_rule_ids,
+                            *receipt.migration_rule_ids,
+                        )
+                    ),
+                )
+                if audit_reason is not None:
+                    reason = f"landed_recovery_{audit_reason}"
+        path_states = tuple(
+            _unique_path_state(evidence, path)
+            for path in (
+                receipt.declared_footprint if receipt is not None else ()
             )
         )
-    return True
+        if reason is None and any(state is None for state in path_states):
+            reason = "landed_recovery_target_state_missing"
+        is_repeal = rop.resolved_action_type == "REPEAL"
+        if (
+            reason is None
+            and any(
+                state is not None
+                and state.after_node is not None
+                and _has_unproved_semantic_projection_attrs(
+                    state.after_node
+                )
+                for state in path_states
+            )
+        ):
+            reason = "landed_recovery_semantic_attrs_unproved"
+        if (
+            reason is None
+            and not is_repeal
+            and (
+                rop.op.lo is None
+                or len(path_states) != 1
+                or path_states[0] is None
+                or rop.op.lo.payload != path_states[0].after_node
+            )
+        ):
+            reason = "landed_recovery_payload_not_canonical_source"
+        if reason is None and is_repeal and len(path_states) != 1:
+            reason = "landed_recovery_repeal_requires_one_exact_path"
+        if reason is None:
+            for path_state in path_states:
+                if path_state is None:
+                    raise RuntimeError(
+                        "FI_LANDED_RECOVERY_PATH_STATE_VALIDATION_LOST"
+                    )
+                if is_repeal and (
+                    path_state.before_node is None
+                    or path_state.after_node is not None
+                    or receipt is None
+                    or receipt.consumed_paths != (path_state.path,)
+                    or receipt.created_paths
+                    or receipt.replaced_paths
+                    or receipt.removed_paths
+                ):
+                    reason = "landed_recovery_repeal_occupancy_account_invalid"
+                    break
+                if not is_repeal and path_state.after_node is None:
+                    reason = "landed_recovery_after_state_missing"
+                    break
+                if (
+                    scoped_resolved_path
+                    and path_state.path[: len(scoped_resolved_path)]
+                    != scoped_resolved_path
+                    and not (
+                        target_path
+                        and scoped_resolved_path[: len(target_path)]
+                        == target_path
+                        and path_state.path[: len(target_path)]
+                        == target_path
+                    )
+                    and not _scoped_path_matches(
+                        path_state.path,
+                        resolved_path,
+                        path_hint=path_hint,
+                    )
+                    and not (
+                        receipt is not None
+                        and receipt.recovery_rule_ids
+                        == (
+                            SectionPathResolutionReason
+                            .LIVE_UNIQUE_GLOBAL_FALLBACK.value,
+                        )
+                        and _path_has_suffix(path_state.path, resolved_path)
+                    )
+                ):
+                    reason = "landed_recovery_footprint_outside_bound_target"
+                    break
+        if reason is not None:
+            if source_pathologies_out is not None:
+                source_pathologies_out.append(
+                    build_timeline_export_authority_unresolved_pathology(
+                        source_statute=source.statute_id,
+                        target_path=target_path,
+                        op_id=rop.op_id or "",
+                        reason_code=reason,
+                        source_clause=source.raw_text,
+                    )
+                )
+            continue
+        if (
+            receipt is None
+            or rop.op.lo is None
+        ):
+            raise RuntimeError("FI_LANDED_RECOVERY_EXPORT_VALIDATION_LOST")
+        for path_index, path_state in enumerate(path_states, start=1):
+            if (
+                path_state is None
+                or (
+                    rop.resolved_action_type != "REPEAL"
+                    and path_state.after_node is None
+                )
+            ):
+                raise RuntimeError(
+                    "FI_LANDED_RECOVERY_ROW_VALIDATION_LOST"
+                )
+            action = (
+                StructuralAction.REPEAL
+                if rop.resolved_action_type == "REPEAL"
+                else (
+                    StructuralAction.INSERT
+                    if path_state.before_node is None
+                    else StructuralAction.REPLACE
+                )
+            )
+            lo_ops_out.append(
+                dc_replace(
+                    rop.op.lo,
+                    op_id=(
+                        f"landed_recovery_timeline_"
+                        f"{rop.op_id or group_sequence}_{path_index}"
+                        if len(path_states) > 1
+                        else (
+                            f"landed_recovery_timeline_"
+                            f"{rop.op_id or group_sequence}"
+                        )
+                    ),
+                    sequence=evidence.apply_sequence,
+                    action=action,
+                    target=LegalAddress(path=path_state.path),
+                    payload=(
+                        None
+                        if action is StructuralAction.REPEAL
+                        else path_state.after_node
+                    ),
+                    anchor=None,
+                    destination=None,
+                    source=source,
+                    group_id=f"finland-johto:{amendment_id}",
+                    witness_rule_id=receipt.recovery_rule_ids[0],
+                    execution_authorization=None,
+                )
+            )
+    return frozenset(owned)
+
+
+def _migration_landed_proof_failure_reason(
+    evidence: AppliedGroupMemberEvidence,
+    event: MigrationEvent,
+    *,
+    op_id: str,
+) -> str | None:
+    receipt = evidence.write_receipt
+    audit = evidence.write_audit
+    if receipt is None or audit is None:
+        return "landed_migration_write_proof_missing"
+    if receipt.op_id != op_id or audit.op_id != op_id:
+        return "landed_migration_write_identity_mismatch"
+    if receipt.action != "renumber":
+        return "landed_migration_write_action_mismatch"
+    if (
+        receipt.recovery_rule_ids
+        or receipt.fallback_rule_ids
+        or not receipt.migration_rule_ids
+    ):
+        return "landed_migration_rule_account_invalid"
+    event_from_path = _normalize_receipt_path_for_comparison(
+        tuple(event.from_address.path)
+    )
+    event_to_path = _normalize_receipt_path_for_comparison(
+        tuple(event.to_address.path)
+    )
+    if (
+        receipt.bound_target_path != event_from_path
+        or receipt.landed_primary_path != event_to_path
+        or receipt.renumbered_paths
+        != ((event_from_path, event_to_path),)
+    ):
+        return "landed_migration_write_path_account_mismatch"
+    divergence_reason = _typed_divergence_failure_reason(receipt)
+    if divergence_reason is not None:
+        return f"landed_migration_{divergence_reason}"
+    state_reason = _landed_state_hash_account_failure_reason(
+        receipt,
+        evidence,
+    )
+    if state_reason is not None:
+        return f"landed_migration_{state_reason}"
+    audit_reason = _landed_audit_account_failure_reason(
+        receipt,
+        audit,
+        authorized_rule_ids=frozenset(
+            receipt.migration_rule_ids
+        ),
+    )
+    return (
+        f"landed_migration_{audit_reason}"
+        if audit_reason is not None
+        else None
+    )
+
+
+def emit_landed_migration_timeline_ops(
+    group_rops: list[ResolvedOp],
+    apply_evidence: tuple[AppliedGroupMemberEvidence, ...],
+    lo_ops_out: list[_LegalOperation],
+    amendment_id: str,
+    source_title: str,
+    amendment_issue_date: dt.date | None,
+    amendment_effective_date: dt.date | None,
+    *,
+    path_hint: tuple[tuple[str, str], ...] | None,
+    migration_ledger: "MigrationLedger | None" = None,
+    source_pathologies_out: list["SourcePathology"] | None = None,
+) -> frozenset[str]:
+    """Project only canonical renumbers proved by one matching migration event."""
+
+    owned: set[str] = set()
+    group_source = _snapshot_op_source(
+        group_rops,
+        amendment_id,
+        source_title,
+        amendment_issue_date,
+        amendment_effective_date,
+    )
+    for rop in group_rops:
+        if not rop.is_renumber_action:
+            continue
+        op_id = rop.op_id or ""
+        owned.add(op_id)
+        matching_evidence = tuple(
+            evidence for evidence in apply_evidence if evidence.rop is rop
+        )
+        source = _timeline_source_for_rop(rop, group_source)
+        resolved = rop.resolved_target_address
+        destination = rop.resolved_destination_address
+        resolved_path = (
+            _normalize_receipt_path_for_comparison(tuple(resolved.path))
+            if resolved is not None
+            else ()
+        )
+        reason = None
+        matches = ()
+        if migration_ledger is None:
+            reason = "landed_migration_ledger_missing"
+        elif len(matching_evidence) != 1:
+            reason = "landed_migration_apply_evidence_missing_or_ambiguous"
+        elif (
+            boundary_reason := _mutation_boundary_failure_reason(
+                matching_evidence[0]
+            )
+        ) is not None:
+            reason = f"landed_migration_{boundary_reason}"
+        elif matching_evidence[0].disposition != "APPLIED":
+            reason = "landed_migration_apply_not_applied"
+        elif len(matching_evidence[0].migration_events) != 1:
+            reason = "landed_migration_event_slice_not_single"
+        elif not resolved_path:
+            reason = "landed_migration_source_target_missing"
+        elif destination is None or not destination.path:
+            reason = "landed_migration_destination_missing"
+        elif (
+            resolved is None
+            or resolved.root is not None
+            or resolved.ordinals
+            or destination.root is not None
+            or destination.ordinals
+        ):
+            reason = "landed_migration_address_identity_unsupported"
+        elif rop.op.lo is None or rop.op.lo.parse_witness is None:
+            reason = "landed_migration_parse_witness_missing"
+        else:
+            source_matches = tuple(
+                event
+                for event in matching_evidence[0].migration_events
+                if event.kind == "renumber"
+                and event.source_statute == amendment_id
+                and event.source_statute == source.statute_id
+                and event.from_address == resolved
+                and bool(source.effective)
+                and event.effective == source.effective
+            )
+            if not source_matches:
+                reason = "landed_migration_event_missing"
+            elif len(source_matches) != 1:
+                reason = "landed_migration_event_ambiguous"
+            elif source_matches[0].to_address != destination:
+                reason = "landed_migration_destination_mismatch"
+            elif sum(
+                event.event_id == source_matches[0].event_id
+                and event.kind == source_matches[0].kind
+                and event.from_address == source_matches[0].from_address
+                and event.to_address == source_matches[0].to_address
+                and event.effective == source_matches[0].effective
+                and event.source_statute == source_matches[0].source_statute
+                for event in migration_ledger.events
+            ) != 1:
+                reason = "landed_migration_global_ledger_crosscheck_failed"
+            else:
+                matches = source_matches
+            if reason is None:
+                reason = _migration_landed_proof_failure_reason(
+                    matching_evidence[0],
+                    source_matches[0],
+                    op_id=op_id,
+                )
+            if reason is None:
+                binding_reason = _canonical_lo_binding_failure_reason(
+                    rop,
+                    expected_target_path=resolved_path,
+                    source=source,
+                    expected_amendment_id=amendment_id,
+                    path_hint=path_hint,
+                    expected_destination=destination,
+                )
+                if binding_reason is not None:
+                    reason = f"landed_migration_{binding_reason}"
+            if reason is None and len(matches) != 1:
+                reason = (
+                    "landed_migration_event_missing"
+                    if not matches
+                    else "landed_migration_event_ambiguous"
+                )
+        if reason is not None:
+            if source_pathologies_out is not None:
+                source_pathologies_out.append(
+                    build_timeline_export_authority_unresolved_pathology(
+                        source_statute=source.statute_id,
+                        target_path=resolved_path,
+                        op_id=op_id,
+                        reason_code=reason,
+                        source_clause=source.raw_text,
+                    )
+                )
+            continue
+        event = next(iter(matches), None)
+        if event is None:
+            raise RuntimeError("FI_LANDED_MIGRATION_EVENT_VALIDATION_LOST")
+        if rop.op.lo is None:
+            raise RuntimeError("FI_LANDED_MIGRATION_VALIDATION_LOST")
+        lo_ops_out.append(
+            dc_replace(
+                rop.op.lo,
+                op_id=f"landed_migration_timeline_{op_id}",
+                sequence=matching_evidence[0].apply_sequence,
+                action=StructuralAction.RENUMBER,
+                target=event.from_address,
+                payload=None,
+                anchor=None,
+                destination=event.to_address,
+                move_destination=None,
+                text_patch=None,
+                source=source,
+                group_id=f"finland-johto:{amendment_id}",
+                witness_rule_id=LANDED_MIGRATION_RULE_ID,
+                provenance_tags=tuple(
+                    dict.fromkeys(
+                        (*rop.op.lo.provenance_tags, LANDED_MIGRATION_RULE_ID)
+                    )
+                ),
+                execution_authorization=None,
+            )
+        )
+    return frozenset(owned)
+
+
+def _is_landed_recovery_projection_candidate(
+    matching_evidence: tuple[AppliedGroupMemberEvidence, ...],
+) -> bool:
+    return (
+        len(matching_evidence) == 1
+        and matching_evidence[0].write_receipt is not None
+        and bool(matching_evidence[0].write_receipt.recovery_rule_ids)
+    )
+
+
+def _section_replace_bootstrap_projection_failure_reason(
+    rop: ResolvedOp,
+    *,
+    evidence: AppliedGroupMemberEvidence,
+    receipt: WriteReceipt,
+    audit: ObservedWriteAudit | None,
+    resolved_path: tuple[tuple[str, str], ...],
+    source: OperationSource,
+    amendment_id: str,
+    path_hint: tuple[tuple[str, str], ...] | None,
+) -> str | None:
+    """Prove one absent exact section was the coarse parent write's only delta."""
+
+    rule = RecoveryKind.SECTION_REPLACE_BOOTSTRAP_GAP_ESTABLISH.value
+    template = rop.op.lo
+    completeness = rop.payload_completeness
+    parent_path = resolved_path[:-1]
+    covering_path = receipt.landed_primary_path
+    covering_is_ancestor = (
+        covering_path is not None
+        and len(covering_path) < len(resolved_path)
+        and resolved_path[: len(covering_path)] == covering_path
+    )
+    if (
+        evidence.disposition != "APPLIED"
+        or audit is None
+        or template is None
+        or template.parse_witness is None
+    ):
+        return "landed_bootstrap_write_proof_missing"
+    boundary_reason = _mutation_boundary_failure_reason(evidence)
+    if boundary_reason is not None:
+        return f"landed_bootstrap_{boundary_reason}"
+    if (
+        rop.resolved_action_type != "REPLACE"
+        or not resolved_path
+        or resolved_path[-1][0] != "section"
+        or not parent_path
+    ):
+        return "landed_bootstrap_exact_section_target_invalid"
+    if (
+        completeness is None
+        or completeness.kind != "complete"
+        or completeness.tail_policy != "replace_if_target_scope_requires"
+    ):
+        return "landed_bootstrap_complete_payload_witness_missing"
+    binding_reason = _canonical_lo_binding_failure_reason(
+        rop,
+        expected_target_path=resolved_path,
+        source=source,
+        expected_amendment_id=amendment_id,
+        path_hint=path_hint,
+    )
+    if binding_reason is not None:
+        return f"landed_bootstrap_{binding_reason}"
+    if (
+        receipt.op_id != (rop.op_id or "")
+        or audit.op_id != receipt.op_id
+        or receipt.action != "replace"
+    ):
+        return "landed_bootstrap_write_identity_or_action_mismatch"
+    if (
+        receipt.bound_target_path != resolved_path
+        or not covering_is_ancestor
+        or receipt.declared_footprint != (covering_path,)
+        or receipt.created_paths
+        or receipt.replaced_paths != (covering_path,)
+        or receipt.removed_paths
+        or receipt.consumed_paths
+        or receipt.renumbered_paths
+        or receipt.placeholder_created_paths
+        or receipt.placeholder_consumed_paths
+        or receipt.recovery_rule_ids != (rule,)
+        or receipt.fallback_rule_ids
+        or receipt.migration_rule_ids
+        or evidence.migration_events
+        or receipt.divergence_kind is not DivergenceKind.EXPLAINED_BY_RULE
+    ):
+        return "landed_bootstrap_parent_receipt_account_invalid"
+    state_reason = _landed_state_hash_account_failure_reason(receipt, evidence)
+    if state_reason is not None:
+        return f"landed_bootstrap_{state_reason}"
+    audit_reason = _landed_audit_account_failure_reason(
+        receipt,
+        audit,
+        authorized_rule_ids=frozenset({rule}),
+    )
+    if audit_reason is not None:
+        return f"landed_bootstrap_{audit_reason}"
+    if audit.audit_status != "clean" or audit.matched_rule_ids:
+        return "landed_bootstrap_parent_audit_not_clean"
+    if len(evidence.path_states) != 1:
+        return "landed_bootstrap_parent_state_account_invalid"
+    parent_state = evidence.path_states[0]
+    exact_state = evidence.exact_target_state
+    if (
+        parent_state.path != covering_path
+        or parent_state.before_node is None
+        or parent_state.after_node is None
+        or exact_state is None
+        or exact_state.path != resolved_path
+    ):
+        return "landed_bootstrap_exact_target_state_missing"
+    if exact_state.before_node is not None or exact_state.after_node is None:
+        return "landed_bootstrap_exact_target_occupancy_invalid"
+    if (
+        template.payload is None
+        or template.payload != exact_state.after_node
+        or _has_unproved_semantic_projection_attrs(exact_state.after_node)
+    ):
+        return "landed_bootstrap_payload_not_canonical_source"
+    if covering_path != parent_path:
+        if (
+            evidence.full_tree_before is None
+            or evidence.full_tree_after is None
+        ):
+            return "landed_bootstrap_full_tree_state_missing"
+        if not _proves_exact_full_tree_transition(
+            evidence.full_tree_before,
+            evidence.full_tree_after,
+            target_path=resolved_path,
+            action="INSERT",
+        ):
+            return "landed_bootstrap_full_tree_delta_not_exact"
+        return None
+    matching_after_indices = tuple(
+        index
+        for index, child in enumerate(parent_state.after_node.children)
+        if child.kind is IRNodeKind.SECTION
+        and normalized_label_key(child.label)
+        == normalized_label_key(resolved_path[-1][1])
+    )
+    if len(matching_after_indices) != 1:
+        return "landed_bootstrap_exact_target_multiplicity_invalid"
+    target_index = matching_after_indices[0]
+    if parent_state.after_node.children[target_index] != exact_state.after_node:
+        return "landed_bootstrap_payload_not_canonical_source"
+    parent_after_target_removed = dc_replace(
+        parent_state.after_node,
+        children=(
+            parent_state.after_node.children[:target_index]
+            + parent_state.after_node.children[target_index + 1 :]
+        ),
+    )
+    if parent_after_target_removed != parent_state.before_node:
+        return "landed_bootstrap_parent_reconstruction_mismatch"
+    return None
+
+
+def emit_landed_exact_timeline_ops(
+    group_rops: list[ResolvedOp],
+    apply_evidence: tuple[AppliedGroupMemberEvidence, ...],
+    lo_ops_out: list[_LegalOperation],
+    amendment_id: str,
+    source_title: str,
+    amendment_issue_date: dt.date | None,
+    amendment_effective_date: dt.date | None,
+    source_pathologies_out: list["SourcePathology"] | None = None,
+    *,
+    path_hint: tuple[tuple[str, str], ...] | None = None,
+    skip_op_ids: frozenset[str] = frozenset(),
+) -> frozenset[str]:
+    """Project exact landed writes whose receipt path is their whole mutation."""
+
+    if not group_rops:
+        return frozenset()
+    group_source = _snapshot_op_source(
+        group_rops,
+        amendment_id,
+        source_title,
+        amendment_issue_date,
+        amendment_effective_date,
+    )
+    rows: list[_LegalOperation] = []
+    failures: list[_TimelineExportFailure] = []
+    action_by_name = {
+        "REPLACE": StructuralAction.REPLACE,
+        "INSERT": StructuralAction.INSERT,
+        "REPEAL": StructuralAction.REPEAL,
+    }
+    evidence_by_rop = {
+        id(rop): tuple(
+            evidence for evidence in apply_evidence if evidence.rop is rop
+        )
+        for rop in group_rops
+    }
+    lane_applicable = any(
+        (rop.op_id or "") not in skip_op_ids
+        and
+        len(matching) == 1
+        and matching[0].write_receipt is not None
+        and matching[0].write_audit is not None
+        and not matching[0].write_receipt.recovery_rule_ids
+        for rop, matching in (
+            (rop, evidence_by_rop[id(rop)]) for rop in group_rops
+        )
+    )
+    if not lane_applicable:
+        return frozenset()
+    owned: set[str] = set()
+    for group_sequence, rop in enumerate(group_rops, start=1):
+        op_id = rop.op_id or ""
+        if op_id in skip_op_ids:
+            continue
+        owned.add(op_id)
+        matching = evidence_by_rop[id(rop)]
+        source = _timeline_source_for_rop(rop, group_source)
+        address = rop.resolved_target_address
+        resolved_path = (
+            _normalize_receipt_path_for_comparison(tuple(address.path))
+            if address is not None and address.path
+            else ()
+        )
+        if _is_landed_recovery_projection_candidate(matching):
+            continue
+        if len(matching) != 1:
+            failures.append(
+                _TimelineExportFailure(
+                    op_id=rop.op_id or "",
+                    target_path=resolved_path,
+                    source=source,
+                    reason_code=(
+                        "landed_exact_member_evidence_missing_or_ambiguous"
+                    ),
+                )
+            )
+            continue
+        evidence = matching[0]
+        receipt = evidence.write_receipt
+        audit = evidence.write_audit
+        if receipt is None or audit is None:
+            failures.append(
+                _TimelineExportFailure(
+                    op_id=rop.op_id or "",
+                    target_path=resolved_path,
+                    source=source,
+                    reason_code="landed_exact_member_write_proof_missing",
+                )
+            )
+            continue
+        target_path = receipt.bound_target_path or resolved_path
+        boundary_reason = _mutation_boundary_failure_reason(evidence)
+        reason = (
+            f"landed_exact_{boundary_reason}"
+            if boundary_reason is not None
+            else None
+        )
+        if evidence.disposition != "APPLIED":
+            reason = f"landed_exact_disposition_{evidence.disposition.lower()}"
+        elif evidence.migration_events:
+            reason = "landed_exact_unowned_migration_events"
+        elif receipt.op_id != (rop.op_id or "") or audit.op_id != receipt.op_id:
+            reason = "landed_exact_write_identity_mismatch"
+        elif receipt.action != str(rop.resolved_action_type).lower():
+            reason = "landed_exact_receipt_action_mismatch"
+        else:
+            binding_reason = _canonical_lo_binding_failure_reason(
+                rop,
+                expected_target_path=target_path,
+                source=source,
+                expected_amendment_id=amendment_id,
+                path_hint=path_hint,
+            )
+            if binding_reason is not None:
+                reason = f"landed_exact_{binding_reason}"
+        if reason is None:
+            state_hash_reason = _landed_state_hash_account_failure_reason(
+                receipt,
+                evidence,
+            )
+            if state_hash_reason is not None:
+                reason = f"landed_exact_{state_hash_reason}"
+        if reason is None:
+            audit_reason = _landed_audit_account_failure_reason(
+                receipt,
+                audit,
+                authorized_rule_ids=frozenset(),
+            )
+            if audit_reason is not None:
+                reason = f"landed_exact_{audit_reason}"
+        if reason is None and not _scoped_path_matches(
+            target_path,
+            resolved_path,
+            path_hint=path_hint,
+        ):
+            reason = "landed_exact_resolved_target_mismatch"
+        elif reason is None and (
+            not target_path
+            or receipt.bound_target_path != target_path
+            or receipt.landed_primary_path != target_path
+        ):
+            reason = "landed_exact_target_mismatch"
+        elif reason is None and receipt.declared_footprint != (target_path,):
+            reason = "landed_exact_footprint_not_single_target"
+        elif reason is None and (
+            len(evidence.path_states) != 1
+            or evidence.path_states[0].path != target_path
+        ):
+            reason = "landed_exact_path_state_account_incomplete"
+        elif reason is None and audit.audit_status != "clean":
+            reason = "landed_exact_audit_not_clean"
+        elif reason is None and (
+            audit.receipt_declared_paths != receipt.declared_footprint
+            or audit.observed_changed_paths != receipt.declared_footprint
+            or audit.undeclared_paths
+            or audit.unobserved_declared_paths
+            or audit.matched_rule_ids
+        ):
+            reason = "landed_exact_audit_account_mismatch"
+        elif (
+            reason is None
+            and (
+                divergence_reason := _typed_divergence_failure_reason(receipt)
+            )
+            is not None
+        ):
+            reason = f"landed_exact_{divergence_reason}"
+        elif reason is None and receipt.named_rule_ids:
+            reason = "landed_exact_named_recovery_or_migration"
+        elif (
+            reason is None
+            and (rop.op.lo is None or rop.op.lo.parse_witness is None)
+        ):
+            reason = "landed_exact_canonical_operation_parse_witness_missing"
+        path_state = _unique_path_state(evidence, target_path)
+        if reason is None and path_state is None:
+            reason = "landed_exact_target_state_missing"
+        action = action_by_name.get(rop.resolved_action_type)
+        if reason is None and action is None:
+            reason = "landed_exact_action_unsupported"
+        heading_facet_insert = (
+            action is StructuralAction.INSERT
+            and address is not None
+            and address.special is FacetKind.HEADING
+            and path_state is not None
+            and path_state.before_node is not None
+            and path_state.after_node is not None
+        )
+        if reason is None and path_state is not None:
+            if action is StructuralAction.INSERT and (
+                path_state.before_node is not None
+                or path_state.after_node is None
+            ) and not heading_facet_insert:
+                reason = "landed_exact_insert_occupancy_mismatch"
+            elif action is StructuralAction.REPLACE and (
+                path_state.before_node is None
+                or path_state.after_node is None
+            ):
+                reason = "landed_exact_replace_occupancy_mismatch"
+            elif (
+                action is StructuralAction.REPEAL
+                and not _receipt_proves_exact_repeal_landing(
+                    receipt,
+                    path_state,
+                    target_path,
+                )
+            ):
+                reason = "landed_exact_repeal_occupancy_mismatch"
+            elif (
+                action in {
+                    StructuralAction.INSERT,
+                    StructuralAction.REPLACE,
+                }
+                and rop.op.lo is not None
+                and rop.op.lo.payload != path_state.after_node
+            ):
+                reason = "landed_exact_payload_not_canonical_source"
+        if reason is not None:
+            failures.append(
+                _TimelineExportFailure(
+                    op_id=rop.op_id or "",
+                    target_path=target_path,
+                    source=source,
+                    reason_code=reason,
+                )
+            )
+            continue
+        if path_state is None or action is None or rop.op.lo is None:
+            raise RuntimeError("FI_LANDED_EXACT_EXPORT_VALIDATION_LOST")
+        rows.append(
+            dc_replace(
+                rop.op.lo,
+                op_id=(
+                    f"landed_exact_timeline_"
+                    f"{rop.op_id or group_sequence}"
+                ),
+                sequence=evidence.apply_sequence,
+                action=(
+                    StructuralAction.REPLACE
+                    if heading_facet_insert
+                    else action
+                ),
+                target=LegalAddress(path=target_path),
+                payload=(
+                    path_state.after_node
+                    if action in {
+                        StructuralAction.INSERT,
+                        StructuralAction.REPLACE,
+                    }
+                    else None
+                ),
+                anchor=None,
+                destination=None,
+                source=source,
+                group_id=f"finland-johto:{amendment_id}",
+                witness_rule_id=rop.op.lo.witness_rule_id,
+                execution_authorization=rop.op.lo.execution_authorization,
+            )
+        )
+    if source_pathologies_out is not None:
+        source_pathologies_out.extend(
+            build_timeline_export_authority_unresolved_pathology(
+                source_statute=failure.source.statute_id,
+                target_path=failure.target_path,
+                op_id=failure.op_id,
+                reason_code=failure.reason_code,
+                source_clause=failure.source.raw_text,
+            )
+            for failure in failures
+        )
+    lo_ops_out.extend(rows)
+    return frozenset(owned)
+
+
+def _exact_export_evidence_failure_reason(
+    rop: ResolvedOp,
+    *,
+    target_path: tuple[tuple[str, str], ...],
+    matching_evidence: tuple[AppliedGroupMemberEvidence, ...],
+    source: OperationSource,
+    amendment_id: str,
+    path_hint: tuple[tuple[str, str], ...] | None,
+) -> str | None:
+    """Authorize exact projection only from the one landed write's proof."""
+
+    if len(matching_evidence) != 1:
+        return "exact_landed_write_evidence_missing_or_ambiguous"
+    evidence = matching_evidence[0]
+    boundary_reason = _mutation_boundary_failure_reason(evidence)
+    if boundary_reason is not None:
+        return f"exact_{boundary_reason}"
+    if evidence.disposition != "APPLIED":
+        return f"exact_apply_disposition_{evidence.disposition.lower()}"
+    if evidence.migration_events:
+        return "exact_landed_write_unowned_migration_events"
+    receipt = evidence.write_receipt
+    audit = evidence.write_audit
+    if receipt is None or audit is None:
+        return "exact_landed_write_receipt_missing"
+    template = rop.op.lo
+    if template is None or template.parse_witness is None:
+        return "exact_canonical_operation_parse_witness_missing"
+    if receipt.op_id != (rop.op_id or "") or audit.op_id != receipt.op_id:
+        return "exact_landed_write_identity_mismatch"
+    if receipt.action != str(rop.resolved_action_type).lower():
+        return "exact_landed_write_action_mismatch"
+    divergence_reason = _typed_divergence_failure_reason(receipt)
+    if divergence_reason is not None:
+        return f"exact_{divergence_reason}"
+    binding_reason = _canonical_lo_binding_failure_reason(
+        rop,
+        expected_target_path=target_path,
+        source=source,
+        expected_amendment_id=amendment_id,
+        path_hint=path_hint,
+    )
+    if binding_reason is not None:
+        return f"exact_{binding_reason}"
+    if (
+        len(evidence.path_states) != len(receipt.declared_footprint)
+        or {state.path for state in evidence.path_states}
+        != set(receipt.declared_footprint)
+    ):
+        return "exact_landed_path_state_account_incomplete"
+    state_hash_reason = _landed_state_hash_account_failure_reason(
+        receipt,
+        evidence,
+    )
+    if state_hash_reason is not None:
+        return f"exact_{state_hash_reason}"
+    audit_reason = _landed_audit_account_failure_reason(
+        receipt,
+        audit,
+        authorized_rule_ids=frozenset(
+            (
+                *receipt.recovery_rule_ids,
+                *receipt.migration_rule_ids,
+            )
+        ),
+    )
+    if audit_reason is not None:
+        return f"exact_{audit_reason}"
+    if receipt.fallback_rule_ids:
+        return "exact_landed_write_used_fallback"
+
+    recovery_rules = receipt.recovery_rule_ids
+    if recovery_rules:
+        recovery_kind = (
+            coerce_recovery_kind(recovery_rules[0])
+            if len(recovery_rules) == 1
+            else None
+        )
+        if (
+            recovery_kind is None
+            or recovery_kind not in _EXACT_DESCENDANT_RECOVERY_KINDS
+        ):
+            return "exact_recovery_rule_not_exact_projectable"
+        if recovery_kind is RecoveryKind.ITEM_INSERT_SUFFIX_RENUMBER:
+            return "exact_composite_substep_precedence_unowned"
+        if receipt.bound_target_path != target_path:
+            return "exact_recovery_bound_target_mismatch"
+        if receipt.landed_primary_path is None or not receipt.declared_footprint:
+            return "exact_recovery_landed_footprint_missing"
+        if any(
+            not _paths_equal_or_prefix_consistent(path, target_path)
+            for path in (
+                receipt.landed_primary_path,
+                *receipt.declared_footprint,
+            )
+        ):
+            return "exact_recovery_footprint_outside_target_chain"
+        if receipt.migration_rule_ids or receipt.renumbered_paths:
+            return "exact_recovery_migration_unaccounted"
+        if (
+            audit.receipt_declared_paths != receipt.declared_footprint
+            or audit.undeclared_paths
+            or audit.unobserved_declared_paths
+        ):
+            return "exact_recovery_audit_account_mismatch"
+        if audit.audit_status == "qualified":
+            expected_audit_rules = set(
+                (
+                    *recovery_rules,
+                    *receipt.migration_rule_ids,
+                )
+            )
+            if set(audit.matched_rule_ids) != expected_audit_rules:
+                return "exact_recovery_audit_rule_mismatch"
+        exact_target_state = evidence.exact_target_state
+        if exact_target_state is None or exact_target_state.path != target_path:
+            return "exact_recovery_target_state_missing"
+        semantic_reason = (
+            sparse_omission_item_merge_projection_failure_reason(
+                rop,
+                evidence,
+                target_path=target_path,
+            )
+            if recovery_kind
+            is RecoveryKind.SUBSECTION_REPLACE_SPARSE_OMISSION_ITEM_MERGE
+            else _exact_recovery_semantic_failure_reason(
+                rop,
+                recovery_kind=recovery_kind,
+                target_state=exact_target_state,
+            )
+        )
+        if semantic_reason is not None:
+            return semantic_reason
+    elif (
+        receipt.bound_target_path != target_path
+        or receipt.landed_primary_path != target_path
+    ):
+        return "exact_landed_write_target_mismatch"
+
+    shift_effect = rop.resolved_post_repeal_item_shift_effect
+    if shift_effect is not None:
+        return "exact_composite_substep_precedence_unowned"
+    if receipt.migration_rule_ids:
+        return "exact_landed_write_unowned_migration"
+    if receipt.renumbered_paths:
+        return "exact_landed_write_renumber_footprint_mismatch"
+    if not recovery_rules and any(
+        path != target_path for path in receipt.declared_footprint
+    ):
+        return "exact_landed_write_footprint_widened"
+    if (
+        not recovery_rules
+        and audit.audit_status == "qualified"
+        and set(audit.matched_rule_ids) != set(receipt.migration_rule_ids)
+    ):
+        return "exact_landed_write_audit_rule_mismatch"
+    return None
+
+
+def _exact_recovery_semantic_failure_reason(
+    rop: ResolvedOp,
+    *,
+    recovery_kind: RecoveryKind,
+    target_state: AppliedPathState,
+) -> str | None:
+    """Require the typed source claim needed by each exact recovery family."""
+
+    if (
+        target_state.after_node is not None
+        and _has_unproved_semantic_projection_attrs(
+            target_state.after_node
+        )
+    ):
+        return "exact_recovery_semantic_attrs_unproved"
+    if recovery_kind is RecoveryKind.NUMERIC_ITEM_REPLACE_AS_INSERT:
+        if (
+            not rop.is_replace_action
+            or target_state.before_node is not None
+            or target_state.after_node is None
+            or not target_state.path
+            or target_state.path[-1][0] != "paragraph"
+        ):
+            return "exact_numeric_replace_as_insert_transition_invalid"
+        target_label = target_state.path[-1][1]
+        source_payload = _find_amend_paragraph(
+            target_label,
+            rop.resolved_amend_sub_ir(),
+            None,
+        )
+        if source_payload is None:
+            return "exact_numeric_replace_as_insert_payload_missing"
+        expected_numbered = _relabel_paragraph_ir(
+            source_payload,
+            target_label,
+        )
+        expected_implicit = _relabel_paragraph_ir(
+            source_payload,
+            target_label,
+            preserve_implicit_numbering=True,
+        )
+        if (
+            target_state.after_node != expected_numbered
+            and target_state.after_node != expected_implicit
+        ):
+            return "exact_numeric_replace_as_insert_payload_mismatch"
+        return None
+    if recovery_kind is RecoveryKind.ITEM_INSERT_SUFFIX_RENUMBER:
+        if (
+            not rop.is_insert_action
+            or target_state.before_node is None
+            or target_state.after_node is None
+            or not target_state.path
+            or target_state.path[-1][0] != "paragraph"
+        ):
+            return "exact_item_insert_suffix_transition_invalid"
+        target_label = target_state.path[-1][1]
+        source_payload = _find_amend_paragraph(
+            target_label,
+            rop.resolved_amend_sub_ir(),
+            None,
+        )
+        if source_payload is None:
+            return "exact_item_insert_suffix_payload_missing"
+        expected_numbered = _relabel_paragraph_ir(
+            source_payload,
+            target_label,
+        )
+        expected_implicit = _relabel_paragraph_ir(
+            source_payload,
+            target_label,
+            preserve_implicit_numbering=True,
+        )
+        if (
+            target_state.after_node != expected_numbered
+            and target_state.after_node != expected_implicit
+        ):
+            return "exact_item_insert_suffix_payload_mismatch"
+        return None
+    if (
+        recovery_kind
+        is RecoveryKind.SUBSECTION_INSERT_EXPIRED_TEMPORARY_SLOT_REPLACE
+    ):
+        if (
+            not rop.is_insert_action
+            or target_state.before_node is None
+            or target_state.after_node is None
+        ):
+            return "exact_expired_slot_recovery_transition_invalid"
+        expected = rop.resolved_amend_sub_ir()
+        if expected is None:
+            return "exact_expired_slot_recovery_payload_missing"
+        expected = _relabel_subsection_ir(
+            expected,
+            target_state.path[-1][1],
+        )
+        if target_state.after_node != expected:
+            return "exact_expired_slot_recovery_payload_mismatch"
+        return None
+    if recovery_kind is RecoveryKind.SUBSECTION_REPLACE_STANDALONE_TAIL_APPEND:
+        if (
+            not rop.is_replace_action
+            or target_state.before_node is None
+            or target_state.after_node is None
+        ):
+            return "exact_standalone_tail_recovery_proof_missing"
+        return "exact_standalone_tail_attrs_complete_proof_missing"
+    if (
+        recovery_kind
+        is RecoveryKind.SUBSECTION_REPLACE_OMISSION_MERGE_FALLBACK
+    ):
+        if (
+            not rop.is_replace_action
+            or target_state.before_node is None
+            or target_state.after_node is None
+        ):
+            return "exact_omission_merge_recovery_transition_invalid"
+        return "exact_omission_merge_attrs_complete_proof_missing"
+    return "exact_recovery_rule_not_exact_projectable"
+
+
+def _has_unproved_semantic_projection_attrs(node: IRNode) -> bool:
+    if any(str(key).startswith("lawvm_") for key in node.attrs):
+        return True
+    if (
+        node.kind is IRNodeKind.HCONTAINER
+        and node.attrs.get("name") is not None
+    ):
+        return True
+    return any(
+        _has_unproved_semantic_projection_attrs(child)
+        for child in node.children
+    )
+
+
+def _paths_equal_or_prefix_consistent(
+    first: tuple[tuple[str, str], ...],
+    second: tuple[tuple[str, str], ...],
+) -> bool:
+    first = _normalize_receipt_path_for_comparison(first)
+    second = _normalize_receipt_path_for_comparison(second)
+    return first == second or _paths_consistent_under_prefix(first, second)
+
+
+def _unique_path_state(
+    evidence: AppliedGroupMemberEvidence,
+    path: tuple[tuple[str, str], ...],
+) -> AppliedPathState | None:
+    matches = tuple(state for state in evidence.path_states if state.path == path)
+    return matches[0] if len(matches) == 1 else None
+
+
+def _exact_target_state(
+    evidence: AppliedGroupMemberEvidence,
+    path: tuple[tuple[str, str], ...],
+) -> AppliedPathState | None:
+    explicit = evidence.exact_target_state
+    if explicit is not None and explicit.path == path:
+        return explicit
+    return _unique_path_state(evidence, path)
+
+
+def _receipt_proves_exact_repeal_landing(
+    receipt: WriteReceipt,
+    state: AppliedPathState,
+    target_path: tuple[tuple[str, str], ...],
+) -> bool:
+    """Validate absence or an apply-only placeholder from the typed receipt."""
+
+    if state.before_node is None:
+        return False
+    if state.after_node is None:
+        return (
+            receipt.consumed_paths == (target_path,)
+            and not receipt.placeholder_created_paths
+        )
+    return (
+        not receipt.consumed_paths
+        and not receipt.created_paths
+        and not receipt.replaced_paths
+        and not receipt.removed_paths
+        and not receipt.placeholder_consumed_paths
+        and not receipt.renumbered_paths
+        and not receipt.recovery_rule_ids
+        and not receipt.migration_rule_ids
+        and not receipt.fallback_rule_ids
+        and receipt.placeholder_created_paths == (target_path,)
+    )

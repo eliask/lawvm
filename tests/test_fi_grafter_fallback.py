@@ -13,6 +13,7 @@ from lxml import etree
 
 from lawvm.core.ir import IRNode, LegalAddress, LegalOperation, OperationSource, StructuralAction
 from lawvm.core.ir_helpers import irnode_to_text
+from lawvm.core.tree_ops import normalized_label_key
 from lawvm.core.compile_result import SourcePathology
 from lawvm.core.compile_result import StrictProfile
 from lawvm.core.temporal import TemporalEvent, TemporalScope
@@ -28,6 +29,7 @@ from lawvm.core.payload_elaboration import PayloadCompletenessWitness
 from lawvm.core.semantic_types import FacetKind, IRNodeKind
 from lawvm.finland.op_provenance import (
     ProvenanceBag,
+    Recovered,
     RecognizerId,
     has_recognizer,
     serialized_provenance_bag,
@@ -36,6 +38,7 @@ from lawvm.finland.op_provenance import (
 from lawvm.finland.target_kind import TargetKind
 from lawvm.finland.apply_events import ApplyMutationEvent
 from lawvm.core.phase_result import Finding, PhaseResult
+from lawvm.core.parse_witness import ParseWitness
 from lawvm.corpus_store import CorpusStore
 from lawvm.finland.helpers import _fi_label_postprocessor
 from lawvm.finland.johtolause.api import parse_clause, derive_features
@@ -48,6 +51,7 @@ from lawvm.finland.kumotaan import (
 )
 from lawvm.finland.amendment_chapter_precreate import _pre_create_amendment_chapters
 from lawvm.finland.apply_ops_executor import _apply_ops_to_tree_typed
+from lawvm.finland.apply_loop_state import PrimaryTimelineOwnership
 from lawvm.finland.apply_payload_ops import (
     _find_amend_paragraph,
     _has_single_intro_numbered_item_list_ir,
@@ -108,7 +112,15 @@ from lawvm.finland.normalize import (
     parse_ops_fallback_heuristic,
     parse_ops_fallback_heuristic_with_coverage,
 )
-from lawvm.finland.ops import OpType, AmendmentOp, FailedOp, ResolvedOp, _build_canonical_intent
+from lawvm.finland.ops import (
+    AmendmentOp,
+    FailedOp,
+    OpType,
+    POST_REPEAL_ITEM_SHIFT_RULE_ID,
+    PostRepealItemShiftEffect,
+    ResolvedOp,
+    _build_canonical_intent,
+)
 from lawvm.finland.ops import move_unit_kind_from_destination
 from lawvm.finland.ops import _lo_with_path_update
 from lawvm.finland.ops import get_replay_profile
@@ -1008,7 +1020,7 @@ def test_apply_ops_to_tree_records_resolved_op_apply_audit(monkeypatch: pytest.M
                 "target_paragraph": "",
                 "target_item": "",
                 "target_special": "",
-                "disposition": "APPLIED",
+                "disposition": "NO_APPLY_PASS",
             },
         }
     ]
@@ -6098,15 +6110,32 @@ def test_replay_xml_1901_15_001_section_4a_collapses_absorbed_second_moment_and_
 
     lo_ops: list[LegalOperation] = []
     pinned_replay("1901/15-001", mode="legal_pit", stop_before="1984/139", quiet=True, lo_ops_out=lo_ops)
-    snapshot = next(
+    parent_row = next(
         op
         for op in lo_ops
         if op.source is not None
         and op.source.statute_id == "1975/351"
-        and op.op_id == "snapshot_section_4a"
+        and op.target.path == (("section", "4a"),)
     )
-    assert snapshot.payload is not None
-    assert snapshot.payload.attrs["lawvm_tail_policy"] == "replace_if_target_scope_requires"
+    child_row = next(
+        op
+        for op in lo_ops
+        if op.source is not None
+        and op.source.statute_id == "1975/351"
+        and op.target.path
+        == (("section", "4a"), ("subsection", "4"), ("content", ""))
+    )
+    assert parent_row.payload is not None
+    assert (
+        parent_row.payload.attrs["lawvm_tail_policy"]
+        == "replace_if_target_scope_requires"
+    )
+    assert child_row.sequence > parent_row.sequence
+    assert all(
+        op.op_id != "snapshot_section_4a"
+        for op in lo_ops
+        if op.source is not None and op.source.statute_id == "1975/351"
+    )
 
 
 def test_chapter_chunks_accept_grouped_luku_form() -> None:
@@ -6886,7 +6915,7 @@ def test_apply_ops_to_tree_does_not_use_unique_global_snapshot_hint_for_scoped_s
         False,
     )
 
-    assert seen["path_hint"] is None
+    assert seen == {}
 
 
 def test_apply_ops_to_tree_uses_cross_chapter_global_fallback_for_root_level_section(monkeypatch) -> None:
@@ -6972,10 +7001,7 @@ def test_apply_ops_to_tree_uses_cross_chapter_global_fallback_for_root_level_sec
         False,
     )
 
-    # The section lives at root level — hint should point to its actual path, not None
-    path_hint = cast(tuple[tuple[str, str], ...], seen.get("path_hint"))
-    assert path_hint is not None
-    assert path_hint[-1] == ("section", "45b")
+    assert seen == {}
 
 
 def test_find_muutos_ir_relabels_requested_letter_suffix_insert_section() -> None:
@@ -7565,6 +7591,94 @@ def test_apply_uncovered_kumotaan_typed_records_missing_section_skip_finding() -
     )
 
 
+def test_apply_uncovered_kumotaan_strict_live_unique_guard_precedes_mutation() -> None:
+    section = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="9",
+        children=(IRNode(kind=IRNodeKind.CONTENT, text="still live"),),
+    )
+    ir = IRNode(kind=IRNodeKind.BODY, children=(section,))
+    state = _replay_state(ir)
+    findings: list[Finding] = []
+    rows: list[LegalOperation] = []
+
+    result = _apply_uncovered_kumotaan_typed(
+        KumotaanRecoveryRequest(
+            state=state,
+            ctx=_statute_context(ir),
+            ops=[],
+            johto="Tällä lailla kumotaan 9 §.",
+            amendment_id="2099/57",
+            strict_profile=StrictProfile(name="kumotaan-live-unique"),
+        ),
+        KumotaanRecoverySinks(
+            lo_ops_out=rows,
+            findings_out=findings,
+        ),
+    )
+
+    assert result.state.ir == state.ir
+    assert rows == []
+    assert any(
+        finding.kind
+        == "APPLY.KUMOTAAN_LIVE_UNIQUE_SCOPE_STRICT_REJECTED"
+        and finding.role == "obligation"
+        and finding.blocking
+        and finding.detail.get("candidate_paths") == ("section:9",)
+        for finding in findings
+    )
+
+
+def test_apply_uncovered_kumotaan_invalid_source_date_is_blocking_before_mutation() -> None:
+    section = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="9",
+        children=(IRNode(kind=IRNodeKind.CONTENT, text="still live"),),
+    )
+    ir = IRNode(
+        kind=IRNodeKind.BODY,
+        children=(
+            IRNode(
+                kind=IRNodeKind.CHAPTER,
+                label="1",
+                children=(section,),
+            ),
+        ),
+    )
+    state = _replay_state(ir)
+    findings: list[Finding] = []
+    rows: list[LegalOperation] = []
+
+    result = _apply_uncovered_kumotaan_typed(
+        KumotaanRecoveryRequest(
+            state=state,
+            ctx=_statute_context(ir),
+            ops=[],
+            johto="Tällä lailla kumotaan lain 1 luvun 9 §.",
+            amendment_id="2099/58",
+            op_source=OperationSource(
+                statute_id="2099/58",
+                enacted="not-an-iso-date",
+                effective="2099-01-01",
+            ),
+        ),
+        KumotaanRecoverySinks(
+            lo_ops_out=rows,
+            findings_out=findings,
+        ),
+    )
+
+    assert result.state.ir == state.ir
+    assert rows == []
+    assert any(
+        finding.kind == "APPLY.KUMOTAAN_SOURCE_DATE_INVALID"
+        and finding.role == "obligation"
+        and finding.blocking
+        and finding.detail.get("offending_enacted") == "not-an-iso-date"
+        for finding in findings
+    )
+
+
 def test_process_muutoslaki_applies_cross_statute_vts_repeal_without_payload_ir() -> None:
     corpus = get_corpus()
     orig = corpus.read_source("1986/506")
@@ -7924,6 +8038,100 @@ def test_apply_uncovered_kumotaan_records_missing_section_skip_finding() -> None
         and f.detail.get("target_section") == "9"
         for f in findings
     )
+
+
+def test_uncovered_kumotaan_requires_exact_scope_and_mints_unique_ids() -> None:
+    chapter_1 = IRNode(
+        kind=IRNodeKind.CHAPTER,
+        label="1",
+        children=(
+            IRNode(
+                kind=IRNodeKind.SECTION,
+                label="5",
+                children=(IRNode(kind=IRNodeKind.CONTENT, text="one"),),
+            ),
+        ),
+    )
+    chapter_2 = IRNode(
+        kind=IRNodeKind.CHAPTER,
+        label="2",
+        children=(
+            IRNode(
+                kind=IRNodeKind.SECTION,
+                label="5",
+                children=(IRNode(kind=IRNodeKind.CONTENT, text="two"),),
+            ),
+        ),
+    )
+    ir = IRNode(kind=IRNodeKind.BODY, children=(chapter_1, chapter_2))
+    state = _replay_state(ir)
+    ctx = _statute_context(IRNode(kind=IRNodeKind.BODY))
+    ambiguous_findings: list[Finding] = []
+    ambiguous_rows: list[LegalOperation] = []
+
+    ambiguous = _apply_uncovered_kumotaan_typed(
+        KumotaanRecoveryRequest(
+            state=state,
+            ctx=ctx,
+            ops=[],
+            johto="Tällä lailla kumotaan 5 §.",
+            amendment_id="2099/55",
+            primary_timeline_ownership=(
+                PrimaryTimelineOwnership(
+                    op_id="owner-ch2",
+                    action=OpType.REPLACE,
+                    target=LegalAddress(
+                        path=(("chapter", "2"), ("section", "5"))
+                    ),
+                ),
+            ),
+        ),
+        KumotaanRecoverySinks(
+            lo_ops_out=ambiguous_rows,
+            findings_out=ambiguous_findings,
+        ),
+    )
+    assert ambiguous.state.ir == state.ir
+    assert ambiguous_rows == []
+    assert any(
+        finding.detail.get("reason")
+        == "kumotaan_ambiguous_unscoped_section_target"
+        for finding in ambiguous_findings
+    )
+
+    rows: list[LegalOperation] = []
+    findings: list[Finding] = []
+    explicit = _apply_uncovered_kumotaan_typed(
+        KumotaanRecoveryRequest(
+            state=state,
+            ctx=ctx,
+            ops=[],
+            johto=(
+                "Tällä lailla kumotaan 1 luvun 5 § ja "
+                "2 luvun 5 §."
+            ),
+            amendment_id="2099/56",
+        ),
+        KumotaanRecoverySinks(
+            lo_ops_out=rows,
+            findings_out=findings,
+        ),
+    )
+    assert explicit.state.find_section("5", "1") is None
+    assert explicit.state.find_section("5", "2") is None
+    assert {row.target.path for row in rows} == {
+        (("chapter", "1"), ("section", "5")),
+        (("chapter", "2"), ("section", "5")),
+    }
+    assert len({row.op_id for row in rows}) == 2
+    assert all(row.op_id.startswith("fi-recovery:2099/56:") for row in rows)
+    assert len(
+        [
+            finding
+            for finding in findings
+            if finding.kind == "APPLY.UNCOVERED_BODY_RECOVERY"
+        ]
+    ) == 2
 
 
 def test_fallback_recovers_shifted_subsection_insert_and_retargeted_replace() -> None:
@@ -13412,14 +13620,14 @@ def test_strict_replay_emits_explicit_source_pathology_rejection_for_1994_1472()
         for row in rejected
     }
     assert {
-            "DESTRUCTIVE_SHAPE_LOSS_RISK",
-            "MALFORMED_BROAD_REPLACE_BODY",
-            "PARTIAL_WHOLE_SECTION_PAYLOAD",
-            # A section-genitive descendant-scope cue that does not resolve to the
-            # target is now witnessed (was a silent ``return False``); additive
-            # observability only — the replay/drop decisions are unchanged.
-            "UNRESOLVED_DESCENDANT_SCOPE_CUE",
-        } <= rejected_codes
+        "DESTRUCTIVE_SHAPE_LOSS_RISK",
+        "MALFORMED_BROAD_REPLACE_BODY",
+        "PARTIAL_WHOLE_SECTION_PAYLOAD",
+    } <= rejected_codes
+    # The canonical parser now accounts mixed formulas target by target:
+    # 1995/901's whole §3 is clean while §§2 and 6 carry descendant edits.
+    # The former clause-wide cue predicate falsely marked §3 unresolved.
+    assert "UNRESOLVED_DESCENDANT_SCOPE_CUE" not in rejected_codes
     assert {
         "fi_entry_into_force_multi_paragraph_legacy_family_deferred",
         "fi_entry_into_force_unrecognized_clause_legacy_family_deferred",
@@ -13717,6 +13925,10 @@ def test_replay_xml_materializes_1962_420_section_22_once_as_commencement_sectio
 
 
 def test_tag_explicit_item_shift_after_repeal_hints_marks_matching_repeal_op() -> None:
+    johto = (
+        "kumotaan 2 §:n 1 momentin d kohdan, jolloin kohdat e-h muuttuvat "
+        "kohdiksi d-g ja muutetaan 2 §:n 1 momentin c kohdan"
+    )
     ops = [
         AmendmentOp(
             op_id="repeal_d",
@@ -13735,17 +13947,373 @@ def test_tag_explicit_item_shift_after_repeal_hints_marks_matching_repeal_op() -
             target_item="c",
         ),
     ]
+    findings: list[Finding] = []
 
     got = _tag_explicit_item_shift_after_repeal_hints(
         ops,
-        "kumotaan 2 §:n 1 momentin d kohdan, jolloin kohdat e-h muuttuvat kohdiksi d-g ja muutetaan 2 §:n 1 momentin c kohdan",
+        johto,
+        amendment_id="2099/1",
+        findings_out=findings,
     )
 
-    assert got[0].post_repeal_item_shift_label == "d"
-    assert got[1].post_repeal_item_shift_label is None
+    assert got.ops[0].post_repeal_item_shift_label == "d"
+    assert got.ops[1].post_repeal_item_shift_label is None
+    assert [binding.candidate.op_id for binding in got.bindings] == ["repeal_d"]
+    binding = got.bindings[0]
+    assert binding.rule_id == "fi.item_shift_clause_binding.v1"
+    assert johto[slice(*binding.source_span)] == binding.source_clause
+    assert "muuttuvat kohdiksi" in binding.source_clause
+    assert got.residuals == ()
+    assert got.ops[0].witness_rule_id == "fi.item_shift_clause_binding.v1"
+    assert len(findings) == 1
+    assert (
+        findings[0].detail["diagnostic_id"]
+        == "fi-item-shift-clause-binding-authorized"
+    )
+    assert findings[0].source_statute == "2099/1"
+    detail = findings[0].detail["diagnostic_detail"]
+    assert detail["op_id"] == "repeal_d"
+    assert detail["source_clause"] == binding.source_clause
+    assert tuple(detail["source_span"]) == binding.source_span
+    assert detail["execution_authorization_minted"] is False
+
+
+def test_tag_explicit_item_shift_binds_actual_candidate_despite_duplicate_op_id() -> None:
+    unrelated = AmendmentOp(
+        op_id="duplicate",
+        op_type=OpType.REPEAL,
+        target_section="9",
+        target_kind=TargetKind.SECTION,
+        target_paragraph=1,
+        target_item="d",
+    )
+    matching = AmendmentOp(
+        op_id="duplicate",
+        op_type=OpType.REPEAL,
+        target_section="2",
+        target_kind=TargetKind.SECTION,
+        target_paragraph=1,
+        target_item="d",
+        witness_rule_id="fi.original_repeal_parser.v1",
+    )
+
+    got = _tag_explicit_item_shift_after_repeal_hints(
+        [unrelated, matching],
+        "kumotaan 2 §:n 1 momentin d kohdan, jolloin kohdat e-h muuttuvat kohdiksi d-g",
+    )
+
+    assert got.residuals == ()
+    assert len(got.bindings) == 1
+    assert got.ops[0].post_repeal_item_shift_label is None
+    assert got.ops[1].post_repeal_item_shift_label == "d"
+    assert got.ops[1].witness_rule_id == "fi.original_repeal_parser.v1"
+    assert got.bindings[0].rule_id == "fi.item_shift_clause_binding.v1"
+
+
+def test_tag_explicit_item_shift_rejects_conflicting_preexisting_effect() -> None:
+    op = AmendmentOp(
+        op_id="repeal_d",
+        op_type=OpType.REPEAL,
+        target_section="2",
+        target_kind=TargetKind.SECTION,
+        target_paragraph=1,
+        target_item="d",
+    )
+    preexisting = PostRepealItemShiftEffect(
+        source_items=("f",),
+        target_items=("e",),
+        source_clause="preexisting typed claim",
+        source_span=(0, 23),
+        parse_witness=ParseWitness(
+            rule_id=POST_REPEAL_ITEM_SHIFT_RULE_ID,
+            source_span=(0, 3),
+        ),
+        rule_id=POST_REPEAL_ITEM_SHIFT_RULE_ID,
+    )
+    op.post_repeal_item_shift_effect = preexisting
+
+    got = _tag_explicit_item_shift_after_repeal_hints(
+        [op],
+        "kumotaan 2 §:n 1 momentin d kohdan, jolloin kohdat e-h muuttuvat kohdiksi d-g",
+    )
+
+    assert got.bindings == ()
+    assert len(got.residuals) == 1
+    assert got.residuals[0].reason_code == "item_shift_clause_binding_conflict"
+    assert op.post_repeal_item_shift_effect is preexisting
+    assert op.post_repeal_item_shift_label is None
+
+
+def test_tag_explicit_item_shift_deduplicates_repeated_semantic_claim() -> None:
+    op = AmendmentOp(
+        op_id="repeal_d",
+        op_type=OpType.REPEAL,
+        target_section="2",
+        target_kind=TargetKind.SECTION,
+        target_paragraph=1,
+        target_item="d",
+    )
+    clause = (
+        "kumotaan 2 §:n 1 momentin d kohdan, jolloin kohdat e-h muuttuvat "
+        "kohdiksi d-g"
+    )
+
+    got = _tag_explicit_item_shift_after_repeal_hints(
+        [op],
+        f"{clause}; {clause}",
+    )
+
+    assert len(got.bindings) == 1
+    assert [residual.reason_code for residual in got.residuals] == [
+        "item_shift_clause_duplicate_claim_deduplicated"
+    ]
+    assert op.post_repeal_item_shift_effect is not None
+    assert op.post_repeal_item_shift_effect.source_items == ("e", "f", "g", "h")
+
+
+def test_tag_explicit_item_shift_rejects_two_conflicting_parsed_claims() -> None:
+    op = AmendmentOp(
+        op_id="repeal_d",
+        op_type=OpType.REPEAL,
+        target_section="2",
+        target_kind=TargetKind.SECTION,
+        target_paragraph=1,
+        target_item="d",
+    )
+    johto = (
+        "kumotaan 2 §:n 1 momentin d kohdan, jolloin kohdat e-h muuttuvat "
+        "kohdiksi d-g; kumotaan 2 §:n 1 momentin d kohdan, jolloin kohdat "
+        "e-g muuttuvat kohdiksi d-f"
+    )
+
+    got = _tag_explicit_item_shift_after_repeal_hints([op], johto)
+
+    assert got.bindings == ()
+    assert [residual.reason_code for residual in got.residuals] == [
+        "item_shift_clause_binding_conflict",
+        "item_shift_clause_binding_conflict",
+    ]
+    assert op.post_repeal_item_shift_effect is None
+    assert op.post_repeal_item_shift_label is None
+
+
+@pytest.mark.parametrize(
+    ("target_special", "target_subitem"),
+    [("johd", None), (None, "1")],
+)
+def test_tag_explicit_item_shift_rejects_inexact_repeal_granularity(
+    target_special: str | None,
+    target_subitem: str | None,
+) -> None:
+    inexact = AmendmentOp(
+        op_id="inexact",
+        op_type=OpType.REPEAL,
+        target_section="2",
+        target_kind=TargetKind.SECTION,
+        target_paragraph=1,
+        target_item="d",
+        target_subitem=target_subitem,
+        target_special=target_special,
+    )
+
+    got = _tag_explicit_item_shift_after_repeal_hints(
+        [inexact],
+        "kumotaan 2 §:n 1 momentin d kohdan, jolloin kohdat e-h muuttuvat kohdiksi d-g",
+    )
+
+    assert got.bindings == ()
+    assert inexact.post_repeal_item_shift_label is None
+    assert len(got.residuals) == 1
+    residual = got.residuals[0]
+    assert (
+        residual.reason_code
+        == "item_shift_clause_matching_repeal_has_inexact_granularity"
+    )
+    assert residual.candidates[0].target_special == (target_special or "")
+    assert residual.candidates[0].target_subitem == (target_subitem or "")
+
+
+def test_tag_explicit_item_shift_accounts_for_unbound_recognized_clause() -> None:
+    result = _tag_explicit_item_shift_after_repeal_hints(
+        [
+            AmendmentOp(
+                op_id="replace_c",
+                op_type=OpType.REPLACE,
+                target_section="2",
+                target_kind=TargetKind.SECTION,
+                target_paragraph=1,
+                target_item="c",
+            )
+        ],
+        "kumotaan 2 §:n 1 momentin d kohdan, jolloin kohdat e-h muuttuvat kohdiksi d-g",
+    )
+
+    assert result.bindings == ()
+    assert len(result.residuals) == 1
+    assert len(result.bindings) + len(result.residuals) == 1
+    residual = result.residuals[0]
+    assert residual.reason_code == "item_shift_clause_has_no_matching_repeal"
+    assert residual.rule_id == "fi.item_shift_clause_binding.v1"
+    assert residual.clause is not None
+    assert residual.clause.target_section == "2"
+    assert residual.clause.target_paragraph == 1
+    assert residual.clause.target_items == ("d", "e", "f", "g")
+    assert "muuttuvat kohdiksi" in residual.source_clause
+
+
+def test_normalize_compile_strict_rejects_unbound_item_shift_clause(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from lawvm.finland import frontend_compile as frontend_compile_module
+    from lawvm.finland.strict_profile import FINLAND_INGESTION_V1
+
+    original_dedupe = frontend_compile_module._dedupe_fallback_ops_ir
+
+    def remove_matching_repeal(ops):
+        deduped = original_dedupe(ops)
+        return [
+            op
+            for op in deduped
+            if not (
+                op.op_type == OpType.REPEAL
+                and op.target_cols.target_section == "2"
+                and op.target_cols.target_paragraph == 1
+                and op.target_cols.target_item == "d"
+            )
+        ]
+
+    monkeypatch.setattr(
+        frontend_compile_module,
+        "_dedupe_fallback_ops_ir",
+        remove_matching_repeal,
+    )
+    johto = (
+        "kumotaan 2 §:n 1 momentin d kohdan, jolloin kohdat e-h muuttuvat "
+        "kohdiksi d-g ja muutetaan 2 §:n 1 momentin c kohta"
+    )
+
+    result = frontend_compile_module.normalize_and_compile_ops(
+        johto=johto,
+        muutos_tree=etree.fromstring("<root/>"),
+        master=ReplayState(ir=IRNode(kind=IRNodeKind.BODY, children=())),
+        amendment_id="2099/1",
+        source_title="item shift total-accounting witness",
+        used_preamble_body_fallback=False,
+        parent_id="2000/1",
+        strict_profile=FINLAND_INGESTION_V1,
+    )
+
+    residual_findings = [
+        finding
+        for finding in result.findings()
+        if finding.detail.get("reason_code")
+        == "item_shift_clause_has_no_matching_repeal"
+    ]
+    assert [(finding.kind, finding.blocking) for finding in residual_findings] == [
+        ("ELAB.REJECTED_OPERATION", False),
+        ("ELAB.STRICT_REJECTED_OPERATION", True),
+    ]
+    assert all(
+        finding.detail.get("rule_id") == "fi.item_shift_clause_binding.v1"
+        for finding in residual_findings
+    )
+    assert all(
+        "muuttuvat kohdiksi" in str(finding.detail.get("source_clause") or "")
+        for finding in residual_findings
+    )
+    assert not [
+        finding
+        for finding in result.findings()
+        if finding.detail.get("diagnostic_id")
+        == "fi-item-shift-clause-binding-authorized"
+    ]
+
+
+def test_normalize_compile_projects_successful_item_shift_binding_evidence() -> None:
+    from lawvm.finland import frontend_compile as frontend_compile_module
+
+    johto = (
+        "kumotaan 2 §:n 1 momentin d kohdan, jolloin kohdat e-h muuttuvat "
+        "kohdiksi d-g ja 2 momentin, muutetaan 2 §:n 1 momentin c kohta"
+    )
+
+    result = frontend_compile_module.normalize_and_compile_ops(
+        johto=johto,
+        muutos_tree=etree.fromstring("<root/>"),
+        master=ReplayState(ir=IRNode(kind=IRNodeKind.BODY, children=())),
+        amendment_id="2099/3",
+        source_title="successful item shift binding witness",
+        used_preamble_body_fallback=False,
+        parent_id="2000/1",
+    )
+
+    bound = [
+        op
+        for op in result.output
+        if op.op_type == OpType.REPEAL
+        and op.target_cols.target_section == "2"
+        and op.target_cols.target_paragraph == 1
+        and op.target_cols.target_item == "d"
+        and op.post_repeal_item_shift_label == "d"
+    ]
+    assert len(bound) == 1
+    assert bound[0].lo is not None
+    assert "muuttuvat kohdiksi" in bound[0].lo.raw_text
+    findings = [
+        finding
+        for finding in result.findings()
+        if finding.detail.get("diagnostic_id")
+        == "fi-item-shift-clause-binding-authorized"
+    ]
+    assert len(findings) == 1
+    finding = findings[0]
+    assert finding.kind == "PARSE.FRONTEND_DIAGNOSTIC"
+    assert finding.role == "observation"
+    assert finding.blocking is False
+    assert finding.source_statute == "2099/3"
+    assert finding.detail["rule_id"] == "fi.item_shift_clause_binding.v1"
+    detail = finding.detail["diagnostic_detail"]
+    start, end = detail["source_span"]
+    assert johto[start:end] == detail["source_clause"]
+    assert detail["op_id"] == bound[0].op_id
+    assert detail["target_section"] == "2"
+    assert detail["target_paragraph"] == 1
+    assert detail["target_item"] == "d"
+    assert detail["execution_authorization_minted"] is False
+    extra_ops = [
+        op
+        for op in result.output
+        if op.op_type == OpType.REPEAL
+        and op.target_cols.target_section == "2"
+        and op.target_cols.target_paragraph == 2
+        and not op.target_cols.target_item
+        and not op.target_cols.target_subitem
+        and not op.target_cols.target_special
+    ]
+    assert extra_ops
+    extra_findings = [
+        finding
+        for finding in result.findings()
+        if finding.detail.get("diagnostic_id")
+        == "fi-item-shift-extra-repeal-binding-authorized"
+    ]
+    assert len(extra_findings) == 1
+    extra_detail = extra_findings[0].detail["diagnostic_detail"]
+    extra_start, extra_end = extra_detail["source_span"]
+    assert johto[extra_start:extra_end] == extra_detail["source_clause"]
+    assert set(extra_detail["op_ids"]) <= {op.op_id for op in extra_ops}
+    assert extra_detail["supplement_disposition"] in {
+        "already_present_exact_operation",
+        "synthesized_operation",
+    }
+    assert extra_detail["target_paragraph"] == 2
 
 
 def test_supplement_missing_repeals_after_item_shift_clause_adds_lost_moment_repeal() -> None:
+    johto = (
+        "kumotaan 2 §:n 1 momentin d kohdan, jolloin kohdat e-h muuttuvat "
+        "kohdiksi d-g ja 2 momentin, muutetaan 2 §:n 1 momentin c kohdan"
+    )
     ops = [
         AmendmentOp(
             op_id="repeal_d",
@@ -13764,16 +14332,102 @@ def test_supplement_missing_repeals_after_item_shift_clause_adds_lost_moment_rep
             target_item="c",
         ),
     ]
+    findings: list[Finding] = []
 
     got = _supplement_missing_repeals_after_item_shift_clause(
         ops,
-        "kumotaan 2 §:n 1 momentin d kohdan, jolloin kohdat e-h muuttuvat kohdiksi d-g ja 2 momentin, muutetaan 2 §:n 1 momentin c kohdan",
+        johto,
+        scope_id="2099/1",
+        findings_out=findings,
     )
 
-    assert ("REPEAL", "2", 2, None, "d") in {
+    assert ("REPEAL", "2", 2, None, None) in {
         (op.op_type, op.target_cols.target_section, op.target_cols.target_paragraph, op.target_cols.target_item, op.post_repeal_item_shift_label)
         for op in got
     }
+    synthesized = next(
+        op
+        for op in got
+        if op.op_type == OpType.REPEAL
+        and op.target_cols.target_paragraph == 2
+    )
+    assert synthesized.op_id.startswith("explicit_repeal_after_item_shift_")
+    assert not synthesized.op_id.endswith("_0")
+    assert synthesized.witness_rule_id == "fi.item_shift_extra_repeal_supplement.v1"
+    assert synthesized.lo is not None
+    assert "ja 2 momentin, muutetaan" in synthesized.lo.raw_text
+    assert isinstance(synthesized.provenance, Recovered)
+    assert (
+        RecognizerId.ITEM_AND_MOMENT_TARGET_SUPPLEMENT
+        in synthesized.provenance.recognizer_ids
+    )
+    assert len(findings) == 1
+    finding = findings[0]
+    assert (
+        finding.detail["diagnostic_id"]
+        == "fi-item-shift-extra-repeal-binding-authorized"
+    )
+    assert finding.source_statute == "2099/1"
+    assert (
+        finding.detail["rule_id"]
+        == "fi.item_shift_extra_repeal_supplement.v1"
+    )
+    detail = finding.detail["diagnostic_detail"]
+    start, end = detail["source_span"]
+    assert johto[start:end] == detail["source_clause"]
+    assert detail["source_clause"] == synthesized.lo.raw_text
+    assert tuple(detail["op_ids"]) == (synthesized.op_id,)
+    assert detail["supplement_disposition"] == "synthesized_operation"
+    assert detail["synthesized"] is True
+    assert detail["target_paragraph"] == 2
+    assert detail["execution_authorization_minted"] is False
+
+
+def test_supplement_item_shift_declined_extra_repeal_mints_no_op_or_evidence() -> None:
+    findings: list[Finding] = []
+
+    got = _supplement_missing_repeals_after_item_shift_clause(
+        [],
+        (
+            "kumotaan 2 §:n 1 momentin d kohdan, jolloin kohdat e-h muuttuvat "
+            "kohdiksi d-g sekä 2 momentin, muutetaan"
+        ),
+        scope_id="2099/declined",
+        findings_out=findings,
+    )
+
+    assert got == []
+    assert findings == []
+
+
+def test_supplement_item_shift_extra_repeal_ignores_inexact_existing_facet() -> None:
+    inexact = AmendmentOp(
+        op_id="facet_repeal",
+        op_type=OpType.REPEAL,
+        target_section="2",
+        target_kind=TargetKind.SECTION,
+        target_paragraph=2,
+        target_special="johd",
+    )
+
+    got = _supplement_missing_repeals_after_item_shift_clause(
+        [inexact],
+        "kumotaan 2 §:n 1 momentin d kohdan, jolloin kohdat e-h muuttuvat kohdiksi d-g ja 2 momentin, muutetaan",
+        scope_id="2099/2",
+    )
+
+    paragraph_two = [
+        op
+        for op in got
+        if op.op_type == OpType.REPEAL
+        and op.target_cols.target_section == "2"
+        and op.target_cols.target_paragraph == 2
+    ]
+    assert len(paragraph_two) == 2
+    exact = next(op for op in paragraph_two if not op.target_cols.target_special)
+    assert exact.target_cols.target_item is None
+    assert exact.target_cols.target_subitem is None
+    assert exact.post_repeal_item_shift_label is None
 
 
 def test_johtolause_supplements_item_shift_delegates_to_canonical_clause_surface() -> None:
@@ -13807,75 +14461,262 @@ def test_johtolause_supplements_item_shift_delegates_to_canonical_clause_surface
     ]
     # The supplement tagger threads its parse through the canonical recognizer.
     canonical = _clause_surface.parse_item_shift_clauses(johto)
-    assert canonical, "canonical parser must recognize the sample item-shift clause"
+    assert canonical.clauses, "canonical parser must recognize the sample item-shift clause"
+    assert canonical.residuals == ()
     tagged = _tag_explicit_item_shift_after_repeal_hints(ops, johto)
-    assert tagged[0].post_repeal_item_shift_label == "d"
+    assert tagged.ops[0].post_repeal_item_shift_label == "d"
+    assert tagged.residuals == ()
+
+
+def test_normalize_compile_strict_rejects_ambiguous_item_shift_without_tagging(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from lawvm.finland import frontend_compile as frontend_compile_module
+    from lawvm.finland.strict_profile import FINLAND_INGESTION_V1
+
+    original_dedupe = frontend_compile_module._dedupe_fallback_ops_ir
+
+    def add_normalized_equivalent_repeal(ops):
+        deduped = original_dedupe(ops)
+        exact = next(
+            op
+            for op in deduped
+            if op.op_type == OpType.REPEAL
+            and op.target_cols.target_section == "2"
+            and op.target_cols.target_paragraph == 1
+            and op.target_cols.target_item == "d"
+        )
+        duplicate = AmendmentOp(
+            op_id=f"{exact.op_id}_normalized_duplicate",
+            op_type=OpType.REPEAL,
+            target_kind=exact.target_kind,
+            target_section=exact.target_cols.target_section,
+            target_chapter=exact.target_cols.target_chapter,
+            target_paragraph=exact.target_cols.target_paragraph,
+            target_item="d)",
+        )
+        return [*deduped, duplicate]
+
+    monkeypatch.setattr(
+        frontend_compile_module,
+        "_dedupe_fallback_ops_ir",
+        add_normalized_equivalent_repeal,
+    )
+    johto = (
+        "kumotaan 2 §:n 1 momentin d kohdan, jolloin kohdat e-h muuttuvat "
+        "kohdiksi d-g"
+    )
+
+    result = frontend_compile_module.normalize_and_compile_ops(
+        johto=johto,
+        muutos_tree=etree.fromstring("<root/>"),
+        master=ReplayState(ir=IRNode(kind=IRNodeKind.BODY, children=())),
+        amendment_id="2099/2",
+        source_title="ambiguous item shift witness",
+        used_preamble_body_fallback=False,
+        parent_id="2000/1",
+        strict_profile=FINLAND_INGESTION_V1,
+    )
+
+    candidates = [
+        op
+        for op in result.output
+        if op.op_type == OpType.REPEAL
+        and op.target_cols.target_section == "2"
+        and op.target_cols.target_paragraph == 1
+        and normalized_label_key(op.target_cols.target_item or "") == "d"
+    ]
+    assert len(candidates) == 2
+    assert all(op.post_repeal_item_shift_label is None for op in candidates)
+    findings = [
+        finding
+        for finding in result.findings()
+        if finding.detail.get("reason_code")
+        == "item_shift_clause_has_ambiguous_matching_repeals"
+    ]
+    assert [(finding.kind, finding.blocking) for finding in findings] == [
+        ("ELAB.REJECTED_OPERATION", False),
+        ("ELAB.STRICT_REJECTED_OPERATION", True),
+    ]
+    assert {
+        candidate["target_item"]
+        for candidate in findings[0].detail["candidate_repeals"]
+    } == {"d", "d)"}
 
 
 def test_supplement_named_table_row_mixed_clause_ops_adds_missing_replace_and_tags_rows() -> None:
+    johto = (
+        "kumotaan käräjäoikeuksien kanslioiden ja istuntopaikkojen sijainnista annetun "
+        "päätöksen 1 §:n Iitin ja Juvan käräjäoikeuksia koskevat kohdat sekä muutetaan "
+        "Kouvolan ja Mikkelin käräjäoikeuksia koskevat kohdat seuraavasti:"
+    )
+    legal_ops = extract_johtolause_legal_ops(johto)
     ops = [
-        AmendmentOp(
-            op_id="op0",
-            op_type=OpType.REPEAL,
-            target_section="1",
-            target_kind=TargetKind.SECTION,
-        )
+        op
+        for index, legal_op in enumerate(legal_ops)
+        for op in AmendmentOp.from_lo(legal_op, index)
     ]
 
-    got = _supplement_named_table_row_mixed_clause_ops(
-        ops,
-        (
-            "kumotaan käräjäoikeuksien kanslioiden ja istuntopaikkojen sijainnista annetun "
-            "päätöksen 1 §:n Iitin ja Juvan käräjäoikeuksia koskevat kohdat sekä muutetaan "
-            "Kouvolan ja Mikkelin käräjäoikeuksia koskevat kohdat seuraavasti:"
-        ),
-    )
+    got = _supplement_named_table_row_mixed_clause_ops(ops, johto)
 
     assert [(op.op_type, op.target_cols.target_section) for op in got] == [("REPEAL", "1"), ("REPLACE", "1")]
     assert got[0].named_row_targets == ("iitin", "juvan")
     assert got[1].named_row_targets == ("kouvolan", "mikkelin")
+    assert all(isinstance(op.provenance, Recovered) for op in got)
+    assert all(
+        RecognizerId.NAMED_TABLE_ROW_MIXED_RECOVERY
+        in op.provenance.recognizer_ids
+        for op in got
+        if isinstance(op.provenance, Recovered)
+    )
 
 
 def test_supplement_named_table_row_mixed_clause_ops_handles_osalta_wording() -> None:
+    johto = (
+        "kumota käräjäoikeuksien kanslioiden ja istuntopaikkojen sijainnista annetun päätöksen "
+        "1 §:n Pirkanmaan käräjäoikeuden osalta ja muuttaa 1 §:n Tampereen käräjäoikeuden osalta seuraavasti:"
+    )
+    legal_ops = extract_johtolause_legal_ops(johto)
     ops = [
-        AmendmentOp(
-            op_id="op0",
-            op_type=OpType.REPEAL,
-            target_section="1",
-            target_kind=TargetKind.SECTION,
-        )
+        op
+        for index, legal_op in enumerate(legal_ops)
+        for op in AmendmentOp.from_lo(legal_op, index)
     ]
 
-    got = _supplement_named_table_row_mixed_clause_ops(
-        ops,
-        (
-            "kumota käräjäoikeuksien kanslioiden ja istuntopaikkojen sijainnista annetun päätöksen "
-            "1 §:n Pirkanmaan käräjäoikeuden osalta ja muuttaa 1 §:n Tampereen käräjäoikeuden osalta seuraavasti:"
-        ),
-    )
+    got = _supplement_named_table_row_mixed_clause_ops(ops, johto)
 
     assert [(op.op_type, op.target_cols.target_section) for op in got] == [("REPEAL", "1"), ("REPLACE", "1")]
     assert got[0].named_row_targets == ("pirkanmaan",)
     assert got[1].named_row_targets == ("tampereen",)
 
 
-def test_tag_named_table_row_single_clause_ops_tags_single_replace_clause() -> None:
+def test_supplement_named_table_row_mixed_clause_ops_keeps_distinct_action_sections() -> None:
+    johto = (
+        "kumotaan 1 §:n Pirkanmaan käräjäoikeuden osalta ja "
+        "muutetaan 2 §:n Tampereen käräjäoikeuden osalta seuraavasti:"
+    )
+    legal_ops = extract_johtolause_legal_ops(johto)
     ops = [
-        AmendmentOp(
-            op_id="op0",
-            op_type=OpType.REPLACE,
-            target_section="1",
-            target_kind=TargetKind.SECTION,
-        )
+        op
+        for index, legal_op in enumerate(legal_ops)
+        for op in AmendmentOp.from_lo(legal_op, index)
+    ]
+
+    got = _supplement_named_table_row_mixed_clause_ops(ops, johto)
+
+    assert [
+        (op.op_type, op.target_cols.target_section)
+        for op in got
+    ] == [("REPEAL", "1"), ("REPLACE", "2")]
+    assert got[0].named_row_targets == ("pirkanmaan",)
+    assert got[1].named_row_targets == ("tampereen",)
+
+
+def test_supplement_named_table_row_mixed_clause_ops_uses_action_local_witnesses() -> None:
+    johto = (
+        "kumotaan 1 § ja kumotaan 1 §:n Pirkanmaan "
+        "käräjäoikeuden osalta ja muutetaan 1 §:n Tampereen "
+        "käräjäoikeuden osalta seuraavasti:"
+    )
+    legal_ops = extract_johtolause_legal_ops(johto)
+    ops = [
+        op
+        for index, legal_op in enumerate(legal_ops)
+        for op in AmendmentOp.from_lo(legal_op, index)
+    ]
+
+    got = _supplement_named_table_row_mixed_clause_ops(ops, johto)
+
+    assert len(got) == 3
+    assert not got[0].named_row_targets
+    assert got[1].named_row_targets == ("pirkanmaan",)
+    assert got[2].named_row_targets == ("tampereen",)
+
+
+def test_supplement_named_table_row_mixed_clause_ops_keeps_repeated_claims_local() -> None:
+    johto = (
+        "kumotaan 1 §:n Iitin käräjäoikeutta koskeva kohta sekä "
+        "muutetaan Kouvolan käräjäoikeutta koskeva kohta ja "
+        "kumotaan 1 §:n Juvan käräjäoikeutta koskeva kohta sekä "
+        "muutetaan Mikkelin käräjäoikeutta koskeva kohta seuraavasti:"
+    )
+    legal_ops = extract_johtolause_legal_ops(johto)
+    ops = [
+        op
+        for index, legal_op in enumerate(legal_ops)
+        for op in AmendmentOp.from_lo(legal_op, index)
+    ]
+
+    got = _supplement_named_table_row_mixed_clause_ops(ops, johto)
+
+    assert [
+        (op.op_type, op.named_row_targets)
+        for op in got
+    ] == [
+        ("REPEAL", ("iitin",)),
+        ("REPLACE", ("kouvolan",)),
+        ("REPEAL", ("juvan",)),
+        ("REPLACE", ("mikkelin",)),
+    ]
+    assert all(op.named_row_targets for op in got)
+
+
+def test_supplement_named_table_row_mixed_clause_ops_does_not_cross_section() -> None:
+    johto = (
+        "kumotaan 1 §:n Iisalmen käräjäoikeutta koskeva kohta ja "
+        "kumotaan 2 §:n Juvan käräjäoikeuksia koskevat kohdat sekä "
+        "muutetaan Kouvolan ja Mikkelin käräjäoikeuksia koskevat "
+        "kohdat seuraavasti:"
+    )
+    legal_ops = extract_johtolause_legal_ops(johto)
+    ops = [
+        op
+        for index, legal_op in enumerate(legal_ops)
+        for op in AmendmentOp.from_lo(legal_op, index)
+    ]
+
+    got = _supplement_named_table_row_mixed_clause_ops(ops, johto)
+
+    assert [
+        (op.op_type, op.target_cols.target_section)
+        for op in got
+    ] == [("REPEAL", "1"), ("REPEAL", "2"), ("REPLACE", "2")]
+    assert not got[0].named_row_targets
+    assert got[1].named_row_targets == ("juvan",)
+    assert got[2].named_row_targets == ("kouvolan", "mikkelin")
+    assert all(isinstance(op.provenance, Recovered) for op in got[1:])
+    assert all(
+        RecognizerId.NAMED_TABLE_ROW_MIXED_RECOVERY
+        in op.provenance.recognizer_ids
+        for op in got[1:]
+        if isinstance(op.provenance, Recovered)
+    )
+
+
+def test_tag_named_table_row_single_clause_ops_tags_single_replace_clause() -> None:
+    johto = (
+        "muutetaan päätöksen 1 §:n Iisalmen käräjäoikeutta "
+        "koskevan kohdan seuraavasti:"
+    )
+    legal_ops = extract_johtolause_legal_ops(johto)
+    ops = [
+        op
+        for index, legal_op in enumerate(legal_ops)
+        for op in AmendmentOp.from_lo(legal_op, index)
     ]
 
     got = _tag_named_table_row_single_clause_ops(
         ops,
-        "muutetaan päätöksen 1 §:n Iisalmen käräjäoikeutta koskevan kohdan seuraavasti:",
+        johto,
     )
 
     assert [(op.op_type, op.target_cols.target_section) for op in got] == [("REPLACE", "1")]
     assert got[0].named_row_targets == ("iisalmen",)
+    assert isinstance(got[0].provenance, Recovered)
+    assert (
+        RecognizerId.NAMED_TABLE_ROW_SINGLE_RECOVERY
+        in got[0].provenance.recognizer_ids
+    )
 
 
 def test_supplement_item_and_moment_clause_ops_recovers_item_targets() -> None:
@@ -14006,7 +14847,7 @@ def test_supplement_mixed_explicit_clause_ops_recovers_skipped_targets() -> None
     assert {op.extraction_provenance_tags for op in recovered} == {("mixed_explicit_target_supplement",)}
 
 
-def test_supplement_mixed_explicit_clause_ops_recovers_terminal_section_list_and_moments() -> None:
+def test_mixed_explicit_supplement_does_not_rederive_aja_transport_repair() -> None:
     ops = [
         AmendmentOp(
             op_id="replace_18",
@@ -14040,13 +14881,6 @@ def test_supplement_mixed_explicit_clause_ops_recovers_terminal_section_list_and
         ("REPLACE", "19", 1),
         ("REPLACE", "20", 1),
         ("REPLACE", "21", 1),
-        ("REPLACE", "6", None),
-        ("REPLACE", "7", None),
-        ("REPLACE", "8", None),
-        ("REPLACE", "9", None),
-        ("REPLACE", "11", None),
-        ("REPLACE", "12", None),
-        ("REPLACE", "16a", None),
     ]
     recovered = got[2:]
     assert {op.witness_rule_id for op in recovered} == {"fi.mixed_explicit_target_supplement.v1"}
@@ -14302,27 +15136,26 @@ def test_supplement_sparse_osalta_row_omission_repeals_owns_action_recovery() ->
 
 
 def test_tag_named_table_row_single_clause_ops_recovers_regional_table_sections() -> None:
+    johto = (
+        "muutetaan 20 päivänä syyskuuta 1991 annetun metsäveroasetuksen "
+        "(1208/91) 13 §:n Uudenmaan, Turun ja Porin, Hämeen, Kymen, "
+        "Mikkelin, Kuopion, Pohjois-Karjalan, Vaasan, Keski-Suomen ja "
+        "Oulun lääniä koskevat kohdat, 14 §:n Uudenmaan, Turun ja Porin, "
+        "Hämeen ja Keski-Suomen lääniä koskevat kohdat ja 15 §,"
+    )
+    legal_ops = extract_johtolause_legal_ops(johto)
     ops = [
-        AmendmentOp(
-            op_id="op0",
-            op_type=OpType.REPLACE,
-            target_section="13",
-            target_kind=TargetKind.SECTION,
-        )
+        op
+        for index, legal_op in enumerate(legal_ops)
+        for op in AmendmentOp.from_lo(legal_op, index)
     ]
 
-    got = _tag_named_table_row_single_clause_ops(
-        ops,
-        (
-            "muutetaan 20 päivänä syyskuuta 1991 annetun metsäveroasetuksen "
-            "(1208/91) 13 §:n Uudenmaan, Turun ja Porin, Hämeen, Kymen, "
-            "Mikkelin, Kuopion, Pohjois-Karjalan, Vaasan, Keski-Suomen ja "
-            "Oulun lääniä koskevat kohdat, 14 §:n Uudenmaan, Turun ja Porin, "
-            "Hämeen ja Keski-Suomen lääniä koskevat kohdat ja 15 §,"
-        ),
-    )
+    got = _tag_named_table_row_single_clause_ops(ops, johto)
 
-    assert [(op.op_type, op.target_cols.target_section) for op in got] == [("REPLACE", "13"), ("REPLACE", "14")]
+    assert [
+        (op.op_type, op.target_cols.target_section)
+        for op in got
+    ] == [("REPLACE", "13"), ("REPLACE", "14"), ("REPLACE", "15")]
     assert got[0].named_row_targets == (
         "uudenmaan",
         "turun ja porin",
@@ -14343,9 +15176,288 @@ def test_tag_named_table_row_single_clause_ops_recovers_regional_table_sections(
     )
 
 
+def test_tag_named_table_row_single_clause_ops_merges_by_source_order() -> None:
+    johto = (
+        "muutetaan 13 §:n Uudenmaan lääniä koskevat kohdat, "
+        "14 §:n Hämeen lääniä koskevat kohdat ja 15 § seuraavasti:"
+    )
+    legal_ops = extract_johtolause_legal_ops(johto)
+    ops = [
+        op
+        for index, legal_op in enumerate(legal_ops)
+        for op in AmendmentOp.from_lo(legal_op, index)
+    ]
+
+    got = _tag_named_table_row_single_clause_ops(ops, johto)
+
+    assert [op.target_cols.target_section for op in got] == [
+        "13",
+        "14",
+        "15",
+    ]
+    assert all(
+        op.witness_rule_id == "fi.named_table_row_single_recovery.v1"
+        and "named_table_row_single_recovery" in op.extraction_provenance_tags
+        for op in got[:2]
+    )
+    assert all(
+        isinstance(op.provenance, Recovered)
+        and RecognizerId.NAMED_TABLE_ROW_SINGLE_RECOVERY
+        in op.provenance.recognizer_ids
+        for op in got[:2]
+    )
+
+
+def test_tag_named_table_row_single_clause_ops_uses_canonical_normalized_tape() -> None:
+    johto = (
+        "muutetaan13 §:n Uudenmaan lääniä koskevat kohdat "
+        "ja muutetaan15 § seuraavasti:"
+    )
+    legal_ops = extract_johtolause_legal_ops(johto)
+    ops = [
+        op
+        for index, legal_op in enumerate(legal_ops)
+        for op in AmendmentOp.from_lo(legal_op, index)
+    ]
+
+    got = _tag_named_table_row_single_clause_ops(ops, johto)
+
+    assert [op.target_cols.target_section for op in got] == ["13", "15"]
+    assert got[0].witness_rule_id == "fi.named_table_row_single_recovery.v1"
+    assert (
+        "named_table_row_single_recovery"
+        in got[0].extraction_provenance_tags
+    )
+    assert isinstance(got[0].provenance, Recovered)
+    assert (
+        RecognizerId.NAMED_TABLE_ROW_SINGLE_RECOVERY
+        in got[0].provenance.recognizer_ids
+    )
+
+
+def test_tag_named_table_row_single_clause_ops_shares_lexer_normalized_coordinates() -> None:
+    normalized_prefix = ("Lain 9 §:'n nojalla " * 80) + ("x" * 400) + " "
+    johto = normalized_prefix + (
+        "muutetaan13 §:n Uudenmaan lääniä koskevat kohdat "
+        "ja muutetaan15 § seuraavasti:"
+    )
+    legal_ops = extract_johtolause_legal_ops(johto)
+    ops = [
+        op
+        for index, legal_op in enumerate(legal_ops)
+        for op in AmendmentOp.from_lo(legal_op, index)
+    ]
+
+    got = _tag_named_table_row_single_clause_ops(ops, johto)
+
+    assert [op.target_cols.target_section for op in got] == ["13", "15"]
+
+
+def test_tag_named_table_row_single_clause_ops_unions_same_section_claims() -> None:
+    johto = (
+        "muutetaan 1 §:n Iisalmen käräjäoikeutta koskevan kohdan, "
+        "muutetaan 1 §:n Kuopion käräjäoikeutta koskevan kohdan "
+        "ja muutetaan 2 § seuraavasti:"
+    )
+    legal_ops = extract_johtolause_legal_ops(johto)
+    ops = [
+        op
+        for index, legal_op in enumerate(legal_ops)
+        for op in AmendmentOp.from_lo(legal_op, index)
+    ]
+
+    got = _tag_named_table_row_single_clause_ops(ops, johto)
+
+    assert [op.target_cols.target_section for op in got] == ["1", "2"]
+    assert got[0].named_row_targets == ("iisalmen", "kuopion")
+    assert isinstance(got[0].provenance, Recovered)
+
+
+def test_tag_named_table_row_single_clause_ops_orders_across_recognizer_families() -> None:
+    johto = (
+        "muutetaan 13 §:n Uudenmaan lääniä koskevat kohdat, "
+        + ("täytesana " * 24)
+        + "muutetaan 14 §:n Iisalmen käräjäoikeutta koskevan kohdan "
+        "ja muutetaan 15 § seuraavasti:"
+    )
+    legal_ops = extract_johtolause_legal_ops(johto)
+    ops = [
+        op
+        for index, legal_op in enumerate(legal_ops)
+        for op in AmendmentOp.from_lo(legal_op, index)
+    ]
+
+    got = _tag_named_table_row_single_clause_ops(ops, johto)
+
+    assert [op.target_cols.target_section for op in got] == ["13", "14", "15"]
+
+
+def test_tag_named_table_row_single_clause_ops_rejects_cross_section_row_capture() -> None:
+    johto = (
+        "muutetaan 13 §:n Uudenmaan lääniä koskevat kohdat, "
+        "14 §:n Iisalmen käräjäoikeutta koskevan kohdan "
+        "ja 15 § seuraavasti:"
+    )
+    legal_ops = extract_johtolause_legal_ops(johto)
+    ops = [
+        op
+        for index, legal_op in enumerate(legal_ops)
+        for op in AmendmentOp.from_lo(legal_op, index)
+    ]
+
+    got = _tag_named_table_row_single_clause_ops(ops, johto)
+
+    section_13 = next(
+        op for op in got if op.target_cols.target_section == "13"
+    )
+    assert section_13.named_row_targets == ("uudenmaan",)
+    assert all(
+        "uudenmaan lääniä koskevat kohdat" not in op.named_row_targets
+        for op in got
+    )
+
+
+def test_tag_named_table_row_single_clause_ops_rejects_regional_cross_section_capture() -> None:
+    johto = (
+        "muutetaan 1 §:n Iisalmen käräjäoikeutta koskevan kohdan, "
+        "2 §:n Uudenmaan lääniä koskevat kohdat "
+        "ja 3 § seuraavasti:"
+    )
+    legal_ops = extract_johtolause_legal_ops(johto)
+    ops = [
+        op
+        for index, legal_op in enumerate(legal_ops)
+        for op in AmendmentOp.from_lo(legal_op, index)
+    ]
+
+    got = _tag_named_table_row_single_clause_ops(ops, johto)
+
+    named_rows_by_section = {
+        op.target_cols.target_section: op.named_row_targets
+        for op in got
+        if op.named_row_targets
+    }
+    assert named_rows_by_section == {
+        "1": ("iisalmen",),
+        "2": ("uudenmaan",),
+    }
+    assert all(
+        "iisalmen käräjäoikeutta koskevan kohdan" not in op.named_row_targets
+        for op in got
+    )
+
+
+def test_tag_named_table_row_single_clause_ops_does_not_convert_regional_repeal() -> None:
+    johto = (
+        "kumotaan 13 §:n Uudenmaan lääniä koskevat kohdat "
+        "ja muutetaan 15 § seuraavasti:"
+    )
+    legal_ops = extract_johtolause_legal_ops(johto)
+    ops = [
+        op
+        for index, legal_op in enumerate(legal_ops)
+        for op in AmendmentOp.from_lo(legal_op, index)
+    ]
+
+    findings: list[Finding] = []
+    got = _tag_named_table_row_single_clause_ops(
+        ops,
+        johto,
+        amendment_id="test/mixed-repeal",
+        findings_out=findings,
+    )
+
+    assert [
+        (op.op_type, op.target_cols.target_section)
+        for op in got
+    ] == [("REPLACE", "15")]
+    assert len(findings) == 1
+    assert (
+        findings[0].detail["reason_code"]
+        == "ELAB.UNSUPPORTED_NAMED_REGIONAL_ROW_REPEAL"
+    )
+    assert findings[0].detail["clause_text"]
+
+
+def test_tag_named_table_row_single_clause_ops_preserves_pure_regional_repeal() -> None:
+    johto = (
+        "kumotaan 13 §:n Uudenmaan lääniä koskevat kohdat seuraavasti:"
+    )
+    legal_ops = extract_johtolause_legal_ops(johto)
+    ops = [
+        op
+        for index, legal_op in enumerate(legal_ops)
+        for op in AmendmentOp.from_lo(legal_op, index)
+    ]
+
+    findings: list[Finding] = []
+    got = _tag_named_table_row_single_clause_ops(
+        ops,
+        johto,
+        amendment_id="test/pure-repeal",
+        findings_out=findings,
+    )
+
+    assert got == []
+    assert len(findings) == 1
+    assert findings[0].source_statute == "test/pure-repeal"
+    assert findings[0].detail["target_section"] == "13"
+    assert findings[0].detail["named_row_targets"] == ("uudenmaan",)
+
+
+def test_tag_named_table_row_single_clause_ops_does_not_hijack_earlier_same_label() -> None:
+    johto = (
+        "muutetaan 1 § ja muutetaan päätöksen 1 §:n Iisalmen "
+        "käräjäoikeutta koskevan kohdan seuraavasti:"
+    )
+    legal_ops = extract_johtolause_legal_ops(johto)
+    ops = [
+        op
+        for index, legal_op in enumerate(legal_ops)
+        for op in AmendmentOp.from_lo(legal_op, index)
+    ]
+
+    got = _tag_named_table_row_single_clause_ops(ops, johto)
+
+    section_1_ops = [
+        op for op in got if op.target_cols.target_section == "1"
+    ]
+    assert len(section_1_ops) == 2
+    assert not section_1_ops[0].named_row_targets
+    assert section_1_ops[1].named_row_targets == ("iisalmen",)
+    assert isinstance(section_1_ops[1].provenance, Recovered)
+
+
+def test_tag_named_table_row_single_clause_ops_does_not_inherit_across_period() -> None:
+    johto = (
+        "muutetaan 1 §. Asetuksen 13 §:n Uudenmaan lääniä koskevat kohdat "
+        "ja muutetaan 15 § seuraavasti:"
+    )
+    legal_ops = extract_johtolause_legal_ops(johto)
+    ops = [
+        op
+        for index, legal_op in enumerate(legal_ops)
+        for op in AmendmentOp.from_lo(legal_op, index)
+    ]
+
+    got = _tag_named_table_row_single_clause_ops(ops, johto)
+
+    assert all(op.target_cols.target_section != "13" for op in got)
+
+
 def test_replay_xml_1997_660_renumbers_lettered_items_after_explicit_repeal_shift() -> None:
     compiled_ops = []
-    master = pinned_replay("1997/660", mode="legal_pit", compiled_ops_out=compiled_ops)
+    timeline_ops = []
+    migration_events = []
+    source_pathologies = []
+    master = pinned_replay(
+        "1997/660",
+        mode="legal_pit",
+        compiled_ops_out=compiled_ops,
+        lo_ops_out=timeline_ops,
+        migration_ledger=migration_events,
+        source_pathologies_out=source_pathologies,
+    )
     sec = master.find_section("2")
     text = irnode_to_text(sec)
 
@@ -14353,6 +15465,92 @@ def test_replay_xml_1997_660_renumbers_lettered_items_after_explicit_repeal_shif
     assert "e) säiliöllä" not in text
     assert "g) lyhenteellä rn" in text
     assert "h) lyhenteellä rn" not in text
+    migrations = [
+        op
+        for op in timeline_ops
+        if op.op_id.startswith("exact_item_migration_op_0_")
+    ]
+    assert any(
+        op.op_id.startswith(
+            "exact_descendant_timeline_explicit_repeal_after_item_shift_"
+        )
+        and op.action is StructuralAction.REPEAL
+        and op.target.path == (("section", "2"), ("subsection", "2"))
+        for op in timeline_ops
+    )
+    assert not any(
+        pathology.code == "FI_TIMELINE_EXPORT_AUTHORITY_UNRESOLVED"
+        and pathology.source_statute == "1998/846"
+        for pathology in source_pathologies
+    )
+    assert [
+        (op.target.path[-1], op.destination.path[-1] if op.destination else None)
+        for op in migrations
+    ] == [
+        (("paragraph", "e"), ("paragraph", "d")),
+        (("paragraph", "f"), ("paragraph", "e")),
+        (("paragraph", "g"), ("paragraph", "f")),
+        (("paragraph", "h"), ("paragraph", "g")),
+    ]
+    assert all(
+        op.source is not None and op.source.statute_id == "1998/846"
+        for op in migrations
+    )
+    assert all(
+        op.witness_rule_id == POST_REPEAL_ITEM_SHIFT_RULE_ID
+        and op.raw_text
+        and op.parse_witness is not None
+        and op.execution_authorization is None
+        for op in migrations
+    )
+    assert [
+        (
+            event.effective,
+            event.from_address.path[-1],
+            event.to_address.path[-1],
+        )
+        for event in migration_events
+        if event.source_statute == "1998/846"
+    ] == [
+        ("1999-01-01", ("paragraph", "e"), ("paragraph", "d")),
+        ("1999-01-01", ("paragraph", "f"), ("paragraph", "e")),
+        ("1999-01-01", ("paragraph", "g"), ("paragraph", "f")),
+        ("1999-01-01", ("paragraph", "h"), ("paragraph", "g")),
+    ]
+    shift_receipts = [
+        receipt
+        for receipt in master.write_receipts
+        if POST_REPEAL_ITEM_SHIFT_RULE_ID in receipt.migration_rule_ids
+    ]
+    assert len(shift_receipts) == 1
+    shift_receipt = shift_receipts[0]
+    assert shift_receipt.bound_target_path == (
+        ("section", "2"),
+        ("subsection", "1"),
+        ("paragraph", "d"),
+    )
+    assert shift_receipt.consumed_paths == (
+        (
+            ("section", "2"),
+            ("subsection", "1"),
+            ("paragraph", "d"),
+        ),
+    )
+    assert [
+        (source[-1], destination[-1])
+        for source, destination in shift_receipt.renumbered_paths
+    ] == [
+        (("paragraph", "e"), ("paragraph", "d")),
+        (("paragraph", "f"), ("paragraph", "e")),
+        (("paragraph", "g"), ("paragraph", "f")),
+        (("paragraph", "h"), ("paragraph", "g")),
+    ]
+    assert shift_receipt.replaced_paths == ()
+    assert not any(
+        op.op_id.startswith("pure_item_repeal_") and op.source is not None
+        and op.source.statute_id == "1998/846"
+        for op in timeline_ops
+    )
     assert (
         "repeal",
         "2",
@@ -15103,7 +16301,7 @@ def test_replay_xml_2014_834_voimaantulo_only_amendment_keeps_section_7a() -> No
     assert sections is not None, "Section 7a must be present in official_consolidation replay"
 
 
-def test_rewrite_lo_op_source_effective_uses_insert_for_scoped_replay_owned_snapshot() -> None:
+def test_rewrite_lo_op_source_effective_preserves_action_for_scoped_snapshot() -> None:
     base_ir = IRNode(
         kind=IRNodeKind.BODY,
         children=(
@@ -15196,8 +16394,8 @@ def test_rewrite_lo_op_source_effective_uses_insert_for_scoped_replay_owned_snap
     assert subsection_snapshot.source is not None
     assert section_snapshot.source.effective == "1995-05-01"
     assert subsection_snapshot.source.effective == "1995-05-01"
-    assert section_snapshot.action is StructuralAction.INSERT
-    assert subsection_snapshot.action is StructuralAction.INSERT
+    assert section_snapshot.action is StructuralAction.REPLACE
+    assert subsection_snapshot.action is StructuralAction.REPLACE
 
 
 def test_rewrite_lo_op_source_effective_keeps_replace_for_base_owned_snapshot() -> None:
@@ -17664,6 +18862,11 @@ def test_build_amendment_bundle_2012_980_2022_604_applies_johtolause_corrigendum
 def test_emit_restructure_plan_renumber_legal_operations_emits_explicit_renumber_lo() -> None:
     from lawvm.core.ir import LegalAddress
     from lawvm.core.provenance import MigrationEvent
+    from lawvm.finland.restructure_plan import (
+        ExecutedOp,
+        StructuralTransformOp,
+        TransformOpKind,
+    )
     from lawvm.finland.restructure_plan_replay import (
         FI_RESTRUCTURE_RENUMBER_TIMELINE_RULE_ID,
         emit_restructure_plan_renumber_legal_operations,
@@ -17686,6 +18889,18 @@ def test_emit_restructure_plan_renumber_legal_operations_emits_explicit_renumber
         source_title="Test",
         amendment_issue_date=dt.date(1994, 3, 30),
         amendment_effective_date=dt.date(1994, 7, 1),
+        executed_ops=(
+            ExecutedOp(
+                op=StructuralTransformOp(
+                    kind=TransformOpKind.RELABEL,
+                    target="section:73",
+                    destination="chapter:7/section:61",
+                    op_id="source_renumber_73_to_61",
+                    sequence=17,
+                ),
+                success=True,
+            ),
+        ),
     )
 
     assert emitted == 1
@@ -17693,6 +18908,8 @@ def test_emit_restructure_plan_renumber_legal_operations_emits_explicit_renumber
     assert lo_ops[0].action is StructuralAction.RENUMBER
     assert lo_ops[0].target == LegalAddress(path=(("section", "73"),))
     assert lo_ops[0].destination == LegalAddress(path=(("chapter", "7"), ("section", "61")))
+    assert lo_ops[0].op_id == "source_renumber_73_to_61"
+    assert lo_ops[0].sequence == 17
     assert lo_ops[0].witness_rule_id == FI_RESTRUCTURE_RENUMBER_TIMELINE_RULE_ID
 
 
@@ -17762,6 +18979,145 @@ def test_emit_restructure_plan_section_snapshot_uses_live_applied_path() -> None
     )
     assert lo_ops[0].payload is not None
     assert lo_ops[0].witness_rule_id == FI_RESTRUCTURE_RELABEL_SECTION_SNAPSHOT_RULE_ID
+
+
+def test_exact_relabel_destination_is_owned_only_by_canonical_renumber() -> None:
+    from lawvm.core.ir import LegalAddress, OperationSource
+    from lawvm.finland.restructure_plan import (
+        ExecutedOp,
+        StructuralTransformOp,
+        TransformOpKind,
+    )
+    from lawvm.finland.restructure_plan_replay import (
+        FI_RESTRUCTURE_RELABEL_SNAPSHOT_OWNED_BY_RENUMBER_RULE_ID,
+        emit_restructure_plan_section_snapshot_legal_operations,
+    )
+
+    destination = LegalAddress(
+        path=(("chapter", "7"), ("section", "61"))
+    )
+    body = IRNode(
+        kind=IRNodeKind.BODY,
+        children=(
+            IRNode(
+                kind=IRNodeKind.CHAPTER,
+                label="7",
+                children=(
+                    IRNode(
+                        kind=IRNodeKind.SECTION,
+                        label="61",
+                        text="moved section 73 body",
+                    ),
+                ),
+            ),
+        ),
+    )
+    executed = (
+        ExecutedOp(
+            op=StructuralTransformOp(
+                kind=TransformOpKind.RELABEL,
+                target="section:73",
+                destination="chapter:7/section:61",
+                notes=("from_amendment_op",),
+            ),
+            success=True,
+            applied_path=(("chapter", "7"), ("section", "61")),
+        ),
+    )
+    source = OperationSource(
+        statute_id="1994/318",
+        enacted="1994-03-30",
+        effective="1994-07-01",
+    )
+    renumber = LegalOperation(
+        op_id="restructure_renumber_1994/318_1",
+        sequence=1,
+        action=StructuralAction.RENUMBER,
+        target=LegalAddress(path=(("section", "73"),)),
+        destination=destination,
+        source=source,
+    )
+    lo_ops = [renumber]
+    findings: list[Finding] = []
+
+    emitted = emit_restructure_plan_section_snapshot_legal_operations(
+        lo_ops_out=lo_ops,
+        state_ir=body,
+        executed_ops=executed,
+        amendment_id="1994/318",
+        source_title="Test exact relabel",
+        amendment_issue_date=dt.date(1994, 3, 30),
+        amendment_effective_date=dt.date(1994, 7, 1),
+        findings_out=findings,
+    )
+
+    assert emitted == 0
+    assert lo_ops == [renumber]
+    assert len(findings) == 1
+    assert findings[0].detail["witness_rule_id"] == (
+        FI_RESTRUCTURE_RELABEL_SNAPSHOT_OWNED_BY_RENUMBER_RULE_ID
+    )
+    assert findings[0].detail["target"] == "chapter:7/section:61"
+
+
+def test_typed_omission_shell_never_authorizes_container_child_snapshot() -> None:
+    from lawvm.core.ir import LegalAddress, OperationSource
+    from lawvm.finland.apply_runtime_support import (
+        _container_child_snapshot_authority,
+    )
+    from lawvm.finland.source_pathology import (
+        build_recodification_omission_only_section_shell_pathology,
+    )
+    from lawvm.finland.source_pathology_proof_registry import (
+        source_pathology_proof_rule,
+    )
+
+    destination = LegalAddress(
+        path=(("chapter", "7"), ("section", "61"))
+    )
+    pathology = build_recodification_omission_only_section_shell_pathology(
+        source_statute="1994/318",
+        source_target_norm="73",
+        destination_target_norm="61",
+        target_chapter="7",
+    )
+    renumber = LegalOperation(
+        op_id="restructure_renumber_1994/318_1",
+        sequence=1,
+        action=StructuralAction.RENUMBER,
+        target=LegalAddress(path=(("section", "73"),)),
+        destination=destination,
+        source=OperationSource(statute_id="1994/318"),
+    )
+
+    owned = _container_child_snapshot_authority(
+        target_path=destination.path,
+        source_statute="1994/318",
+        source_pathologies=(pathology,),
+        replay_history_ops=[renumber],
+    )
+    unresolved = _container_child_snapshot_authority(
+        target_path=destination.path,
+        source_statute="1994/318",
+        source_pathologies=(pathology,),
+        replay_history_ops=[],
+    )
+    unrelated = _container_child_snapshot_authority(
+        target_path=(("chapter", "7"), ("section", "62")),
+        source_statute="1994/318",
+        source_pathologies=(pathology,),
+        replay_history_ops=[renumber],
+    )
+
+    assert owned is not None
+    assert owned.owner_op_ids == ("restructure_renumber_1994/318_1",)
+    assert unresolved is not None
+    assert unresolved.owner_op_ids == ()
+    assert (
+        source_pathology_proof_rule(unresolved.pathology_code).strict_disposition
+        == "block"
+    )
+    assert unrelated is None
 
 
 def test_emit_restructure_plan_section_snapshot_resolves_post_part_relabel_live_path() -> None:

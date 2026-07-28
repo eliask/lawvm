@@ -287,6 +287,43 @@ class TestBuildRestructurePlan:
         assert plan.confidence > 0.0
         assert len(plan.ops) > 0
 
+    def test_relabel_preserves_source_operation_identity_and_sequence(self) -> None:
+        source = OperationSource(statute_id="1994/318")
+        lo = LegalOperation(
+            op_id="renumber_73_to_61",
+            sequence=17,
+            action=StructuralAction.RENUMBER,
+            target=LegalAddress(path=(("section", "73"),)),
+            destination=LegalAddress(
+                path=(("chapter", "7"), ("section", "61"))
+            ),
+            source=source,
+        )
+        plan = _build_plan(
+            "1940/378",
+            "1994/318",
+            ops=[
+                AmendmentOp(
+                    op_id=lo.op_id,
+                    op_type=OpType.RENUMBER,
+                    lo=lo,
+                )
+            ],
+            uncov_ratio=0.0,
+            total_units=1,
+        )
+
+        assert plan is not None
+        assert len(plan.ops) == 1
+        assert plan.ops[0].op_id == "renumber_73_to_61"
+        assert plan.ops[0].sequence == 17
+        projected_ops = plan.to_dict()["ops"]
+        assert isinstance(projected_ops, list)
+        assert isinstance(projected_ops[0], dict)
+        projected_op = cast(dict[str, object], projected_ops[0])
+        assert projected_op["op_id"] == "renumber_73_to_61"
+        assert projected_op["sequence"] == 17
+
     def test_ops_ordered_correctly(self) -> None:
         """INSERT_SUBTREE ops must come before REPLACE_LEAF, which must come before REPEAL_NODE."""
         ops = [

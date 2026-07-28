@@ -63,6 +63,7 @@ from lawvm.core.timeline_lineage import (
     current_address_from_migration_events as _current_address_from_migration_events,
     diff_statute as _diff_statute,
     lineage_address_chain as _lineage_address_chain_helper,
+    lineage_segments as _lineage_segments_helper,
     modified_by_act as _modified_by_act,
     provision_lineage as _provision_lineage,
 )
@@ -316,6 +317,7 @@ def compile_timelines(
     # case — the audit fires on any overlay-tagged node carrying a node-side
     # ``effect_execution_authorization=True`` claim.
     authorizations: Tuple[ExecutionAuthorization, ...] = (),
+    migration_events: Tuple[MigrationEvent, ...] = (),
 ) -> Timelines:
     """Build a ProvisionTimeline for each addressable provision.
 
@@ -348,6 +350,10 @@ def compile_timelines(
                     enacted/commenced branchless operations. A non-default
                     context accepts the enacted baseline plus operations and
                     temporal events that exactly match that context.
+        migration_events:
+                    Explicit address-lineage events available to prove that an
+                    otherwise absent exact REPLACE target is introduced as the
+                    destination of the same amendment wave.
 
     Returns:
         Dict mapping each LegalAddress to its complete ProvisionTimeline.
@@ -449,8 +455,13 @@ def compile_timelines(
                         candidate
                         for candidate in node.children
                         if candidate.kind.value == kind_name
-                        and candidate.label is not None
-                        and _labels_match(candidate.label, label)
+                        and (
+                            (
+                                candidate.label is not None
+                                and _labels_match(candidate.label, label)
+                            )
+                            or (candidate.label is None and not label)
+                        )
                     ),
                     None,
                 )
@@ -472,6 +483,48 @@ def compile_timelines(
             ):
                 return True
         return False
+
+    def _same_wave_migration_destination_event(
+        op: LegalOperation,
+        effective: str,
+    ) -> MigrationEvent | None:
+        """Prove an absent REPLACE target through an exact one-to-one migration.
+
+        This is deliberately narrower than general prefix migration projection:
+        the op and event must share source statute and effective date, the event
+        must name the exact target as its destination, and its exact source must
+        still have live content.  Ambiguous, split/merge, prefix-only, or
+        source-absent claims remain missing-target failures.
+        """
+
+        source_statute = op.source.statute_id if op.source is not None else ""
+        if not source_statute or not effective:
+            return None
+        normalized_target = _norm_addr(op.target)
+        candidates: list[MigrationEvent] = []
+        for event in migration_events:
+            if event.kind not in {"renumber", "move"}:
+                continue
+            if (
+                not event.effective
+                or event.effective != effective
+                or event.source_statute != source_statute
+                or _norm_addr(event.to_address) != normalized_target
+            ):
+                continue
+            normalized_source = _norm_addr(event.from_address)
+            if normalized_source == normalized_target:
+                continue
+            source_timeline = timelines.get(normalized_source)
+            if source_timeline is None:
+                continue
+            source_active = _select_active_cached(source_timeline, effective).version
+            if source_active is None or source_active.content is None:
+                continue
+            candidates.append(event)
+        if len(candidates) != 1:
+            return None
+        return candidates[0]
 
     def _active_temporary_expiry_for_target_or_ancestor(
         target: LegalAddress,
@@ -852,6 +905,28 @@ def compile_timelines(
         ):
             if _active_ancestor_contains_target(op.target, effective):
                 target = op.target
+            elif op.action is StructuralAction.REPLACE:
+                migration_event = _same_wave_migration_destination_event(
+                    op,
+                    effective,
+                )
+                if migration_event is not None:
+                    target = _norm_addr(op.target)
+                    _record_timeline_issue(
+                        issue_sink,
+                        kind="same_wave_migration_destination_bound",
+                        message=(
+                            "compile_timelines: bound absent exact REPLACE target "
+                            f"{target} to same-wave migration destination using "
+                            f"event_id={migration_event.event_id!r} from "
+                            f"{_norm_addr(migration_event.from_address)}"
+                        ),
+                        address=target,
+                        source_statute=(
+                            op.source.statute_id if op.source is not None else ""
+                        ),
+                        emit_warnings=emit_warnings,
+                    )
 
         if target is None:
             if op.action in (StructuralAction.INSERT, StructuralAction.REPEAL):
@@ -942,6 +1017,7 @@ def compile_timelines(
                     variant_kind="temporary" if migrated_expires else "permanent",
                     content=migrated_content,
                     source=op.source,
+                    operation_sequence=op.sequence,
                     applicability=migrated_applicability,
                     content_hash=irnode_content_hash(migrated_content),
                 ),
@@ -953,6 +1029,7 @@ def compile_timelines(
                     enacted=enacted,
                     content=None,
                     source=op.source,
+                    operation_sequence=op.sequence,
                 ),
             )
             continue
@@ -1062,6 +1139,7 @@ def compile_timelines(
                 variant_kind=_variant_kind,
                 content=content,
                 source=op.source,
+                operation_sequence=op.sequence,
                 applicability=(
                     list(temporal_overrides.applicability)
                     if temporal_overrides.applicability
@@ -1103,6 +1181,7 @@ def compile_timelines_ex(
     temporal_events: Tuple[TemporalEvent, ...] = (),
     authority_context: BranchContext = DEFAULT_ENACTED_CONTEXT,
     authorizations: Tuple[ExecutionAuthorization, ...] = (),
+    migration_events: Tuple[MigrationEvent, ...] = (),
 ) -> TimelineCompilationResult:
     """Explicit compile_timelines result with typed issues."""
     issues: List[TimelineIssue] = []
@@ -1115,6 +1194,7 @@ def compile_timelines_ex(
         issue_sink=issues,
         authority_context=authority_context,
         authorizations=authorizations,
+        migration_events=migration_events,
     )
     return TimelineCompilationResult(timelines=timelines, issues=tuple(issues))
 
@@ -1363,7 +1443,8 @@ def materialize_pit_ex(
                     "materialize_pit_ex: active version selection has "
                     f"{conflict.candidate_count} same-source equal-rank "
                     f"{conflict.variant_kind} candidates at effective "
-                    f"{conflict.effective} enacted {conflict.enacted}; "
+                    f"{conflict.effective} enacted {conflict.enacted} "
+                    f"operation sequence {conflict.operation_sequence}; "
                     "preserving current deterministic winner but recording "
                     "the unproven precedence"
                 ),
@@ -1588,13 +1669,26 @@ def materialize_pit_ex(
     ) -> bool:
         if parent_addr.leaf_kind() != "section" or parent_v.content is None:
             return False
-        if parent_v.effective != child_v.effective or parent_v.enacted != child_v.enacted:
+        if (
+            parent_v.effective != child_v.effective
+            or parent_v.enacted != child_v.enacted
+        ):
             return False
-        parent_source = parent_v.source.statute_id if parent_v.source is not None else ""
-        child_source = child_v.source.statute_id if child_v.source is not None else ""
+        parent_source = (
+            parent_v.source.statute_id if parent_v.source is not None else ""
+        )
+        child_source = (
+            child_v.source.statute_id if child_v.source is not None else ""
+        )
         if not parent_source or parent_source != child_source:
             return False
-        return any(child.kind.value in {"subsection", "item"} and child.label for child in parent_v.content.children)
+        return (
+            parent_v.operation_sequence >= child_v.operation_sequence
+            and any(
+                child.kind.value in {"subsection", "item"} and child.label
+                for child in parent_v.content.children
+            )
+        )
 
     for addr in list(active):
         if len(addr.path) <= 1:
@@ -1686,7 +1780,11 @@ def materialize_pit_ex(
                 )
                 or (
                     parent_v.effective == child_v.effective
-                    and _same_source_section_snapshot_masks_child(parent_v, parent_addr, child_v)
+                    and _same_source_section_snapshot_masks_child(
+                        parent_v,
+                        parent_addr,
+                        child_v,
+                    )
                 )
             ):
                 superseded.add(addr)
@@ -1920,6 +2018,20 @@ def _lineage_address_chain(
     )
 
 
+def _lineage_segments(
+    original_address: LegalAddress,
+    migration_events: Tuple[MigrationEvent, ...],
+    *,
+    as_of_date: str = "",
+):
+    return _lineage_segments_helper(
+        original_address,
+        migration_events,
+        as_of_date=as_of_date,
+        address_prefix_matches=_address_prefix_matches,
+    )
+
+
 def provision_lineage(
     timelines: Timelines,
     address: LegalAddress,
@@ -1933,7 +2045,7 @@ def provision_lineage(
         address,
         migration_events=migration_events,
         as_of_date=as_of_date,
-        lineage_address_chain_fn=_lineage_address_chain,
+        lineage_segments_fn=_lineage_segments,
     )
 
 

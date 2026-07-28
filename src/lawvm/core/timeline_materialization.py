@@ -346,6 +346,10 @@ def _node_has_relative_address(
     kind, label = relative_path[0]
     for child in node.children:
         if child.label is None:
+            if _kind_str(child.kind) == kind and not label:
+                if _node_has_relative_address(child, relative_path[1:]):
+                    return True
+                continue
             if _node_has_relative_address(child, relative_path):
                 return True
             continue
@@ -380,9 +384,13 @@ def _ancestor_snapshot_carries_path(
     return False
 
 
-def _version_rank(version: ProvisionVersion) -> tuple[str, str]:
+def _version_rank(version: ProvisionVersion) -> tuple[str, str, int]:
     """Return the ordering key used to compare selected PIT versions."""
-    return (version.effective, version.enacted)
+    return (
+        version.effective,
+        version.enacted,
+        version.operation_sequence,
+    )
 
 
 def _suppress_stale_descendant_overlays(
@@ -526,7 +534,46 @@ def apply_overlays(
 
     for child in content.children:
         if child.label is None:
-            new_children.append(child)
+            unlabeled_key = (_kind_str(child.kind), "")
+            unlabeled_addr = LegalAddress(
+                path=parent_address.path + (unlabeled_key,)
+            )
+            if unlabeled_key in child_overrides:
+                seen_overrides.add(unlabeled_key)
+                override = child_overrides[unlabeled_key]
+                if override is not None:
+                    new_children.append(
+                        apply_overlays(
+                            override,
+                            unlabeled_addr,
+                            active,
+                            label_norm,
+                            active_prefixes,
+                            issue_sink=issue_sink,
+                            emit_warnings=emit_warnings,
+                            record_issue=record_issue,
+                            active_child_overrides=active_child_overrides,
+                        )
+                    )
+            elif (
+                active_prefixes is not None
+                and unlabeled_addr.path in active_prefixes
+            ):
+                new_children.append(
+                    apply_overlays(
+                        normalize_base_node(child),
+                        unlabeled_addr,
+                        active,
+                        label_norm,
+                        active_prefixes,
+                        issue_sink=issue_sink,
+                        emit_warnings=emit_warnings,
+                        record_issue=record_issue,
+                        active_child_overrides=active_child_overrides,
+                    )
+                )
+            else:
+                new_children.append(child)
             continue
         norm_label = (
             label_norm(child.label)

@@ -79,6 +79,16 @@ _PRESERVE_IMPLICIT_PARAGRAPH_NUMBER_ATTR = "lawvm_preserve_implicit_paragraph_nu
 _CONTINUATION_ROW_PREFIX_RE = re.compile(r"^(\d+)\.\s+")
 
 
+def _has_exact_instance_keys(value: object, expected: frozenset[str]) -> bool:
+    state = object.__getattribute__(value, "__dict__")
+    if type(state) is not dict:
+        return False
+    keys = tuple(dict.__iter__(state))
+    if len(keys) != len(expected) or any(type(key) is not str for key in keys):
+        return False
+    return set(keys) == expected
+
+
 class SubsectionSlotMap(MutableMapping[int, IRNode]):
     """Typed subsection-slot assignments keyed by op identity.
 
@@ -175,6 +185,29 @@ class SubsectionSlotMap(MutableMapping[int, IRNode]):
     def items(self):
         return self._by_op_id.items()
 
+    def is_exactly_empty(self) -> bool:
+        """Whether every identity lane is an exact empty canonical mapping."""
+
+        return (
+            type(self) is SubsectionSlotMap
+            and _has_exact_instance_keys(
+                self,
+                frozenset(
+                    {
+                        "_by_op_id",
+                        "_by_stable_op_id",
+                        "_stable_id_by_identity_key",
+                    }
+                ),
+            )
+            and type(self._by_op_id) is dict
+            and not self._by_op_id
+            and type(self._by_stable_op_id) is dict
+            and not self._by_stable_op_id
+            and type(self._stable_id_by_identity_key) is dict
+            and not self._stable_id_by_identity_key
+        )
+
 
 @dataclass(frozen=True)
 class ElaborationObservation:
@@ -223,6 +256,7 @@ class TableRowRewriteResult:
     group_ops: tuple[AmendmentOp, ...]
     muutos_ir: Optional[IRNode]
     rewritten: bool = False
+    rejected_ops: tuple[FailedOp, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -440,6 +474,8 @@ class SparsePayloadSlotBinding:
     target_special: str | None
     payload_slot_index: int
     payload_slot_label: str
+    binding_rule_id: str = ""
+    op_id: str = ""
 
 
 @dataclass(frozen=True)
@@ -553,6 +589,44 @@ class SubsectionSlotAssignmentResult:
 
     def with_subsec_map(self, subsec_map: SubsectionSlotMap) -> "SubsectionSlotAssignmentResult":
         return dc_replace(self, subsec_map=subsec_map)
+
+    def is_exactly_empty(self) -> bool:
+        """Whether this carrier has no payload-selection or audit semantics."""
+
+        return (
+            type(self) is SubsectionSlotAssignmentResult
+            and _has_exact_instance_keys(
+                self,
+                frozenset(
+                    {
+                        "subsec_map",
+                        "sparse_slot_bindings",
+                        "used_subs",
+                        "unassigned_payload_slots",
+                        "binding_certificates",
+                        "binding_observations",
+                        "binding_admissibility_by_op_id",
+                        "fallback_order_mismatches",
+                    }
+                ),
+            )
+            and type(self.subsec_map) is SubsectionSlotMap
+            and SubsectionSlotMap.is_exactly_empty(self.subsec_map)
+            and type(self.sparse_slot_bindings) is tuple
+            and not self.sparse_slot_bindings
+            and type(self.used_subs) is tuple
+            and not self.used_subs
+            and type(self.unassigned_payload_slots) is tuple
+            and not self.unassigned_payload_slots
+            and type(self.binding_certificates) is tuple
+            and not self.binding_certificates
+            and type(self.binding_observations) is tuple
+            and not self.binding_observations
+            and type(self.binding_admissibility_by_op_id) is tuple
+            and not self.binding_admissibility_by_op_id
+            and type(self.fallback_order_mismatches) is tuple
+            and not self.fallback_order_mismatches
+        )
 
 
 def _classify_payload_completeness(
@@ -5812,6 +5886,8 @@ def _assign_subsection_slots(
             target_special=str(op.target_cols.target_special or "") or None,
             payload_slot_index=assigned_idx + 1,
             payload_slot_label=str(slot_inputs.amend_subs[assigned_idx].label or ""),
+            binding_rule_id=state.binding_rule_by_op_id.get(id(op), ""),
+            op_id=str(op.op_id or ""),
         )
         for op in all_slot_ops
         if (assigned_idx := assigned_indices_by_op_id.get(id(op), -1)) >= 0
@@ -7614,13 +7690,51 @@ def _rewrite_named_row_table_repeals(
     if target_unit_kind != "section":
         return TableRowRewriteResult(tuple(group_ops), None, False)
 
+    def _is_named_row_repeal(op: AmendmentOp) -> bool:
+        return (
+            op.op_type == OpType.REPEAL
+            and op.target_cols.target_paragraph is None
+            and op.target_cols.target_item is None
+            and not op.target_cols.target_special
+            and any(op.named_row_targets)
+        )
+
+    def _failed(op: AmendmentOp) -> FailedOp:
+        attempted_rows = tuple(
+            row for row in op.named_row_targets if row
+        )
+        return FailedOp.from_scope(
+            amendment_id=op.source_statute or "",
+            description=op.description(),
+            reason=(
+                "ELAB.UNRESOLVED_NAMED_ROW_REPEAL: "
+                f"named_row_targets={attempted_rows!r}"
+            ),
+            reason_code="UNRESOLVED_NAMED_ROW_REPEAL",
+            target_section=str(op.target_cols.target_section or ""),
+            target_unit_kind=op.target_cols.target_unit_kind,
+            target_chapter=op.target_cols.target_chapter,
+            target_subsection=_op_target_subsection_label(op),
+            target_item=op.target_cols.target_item,
+        )
+
+    def _reject_all_unresolved() -> TableRowRewriteResult:
+        rejected = tuple(_failed(op) for op in group_ops if _is_named_row_repeal(op))
+        kept = tuple(op for op in group_ops if not _is_named_row_repeal(op))
+        return TableRowRewriteResult(
+            kept,
+            None,
+            False,
+            rejected_ops=rejected,
+        )
+
     live_sub = _single_subsection_row_table(ctx.live_node)
     use_text_anchors = False
     if live_sub is None:
         live_sub = _single_subsection_paragraph_row_list(ctx.live_node)
         use_text_anchors = live_sub is not None
     if live_sub is None:
-        return TableRowRewriteResult(tuple(group_ops), None, False)
+        return _reject_all_unresolved()
 
     if use_text_anchors:
         live_by_anchor = {
@@ -7635,9 +7749,10 @@ def _rewrite_named_row_table_repeals(
             if paragraph.kind == IRNodeKind.PARAGRAPH and _row_anchor(paragraph)
         }
     if not live_by_anchor:
-        return TableRowRewriteResult(tuple(group_ops), None, False)
+        return _reject_all_unresolved()
 
     rewritten_ops: List[AmendmentOp] = []
+    rejected_ops: list[FailedOp] = []
     changed = False
     for op in group_ops:
         if not (
@@ -7662,7 +7777,7 @@ def _rewrite_named_row_table_repeals(
             seen_labels.add(live_paragraph.label)
 
         if not matched_rows:
-            rewritten_ops.append(op)
+            rejected_ops.append(_failed(op))
             continue
 
         changed = True
@@ -7683,7 +7798,12 @@ def _rewrite_named_row_table_repeals(
                 )
             )
 
-    return TableRowRewriteResult(tuple(rewritten_ops), None, changed)
+    return TableRowRewriteResult(
+        tuple(rewritten_ops),
+        None,
+        changed,
+        rejected_ops=tuple(rejected_ops),
+    )
 
 
 def _detect_sparse_subsection_tail_preservation_risk(
@@ -7802,6 +7922,7 @@ def elaborate_payload_against_live(
     target_norm = ctx.target_norm
     target_chapter = ctx.target_chapter
     observations: List[ElaborationObservation] = []
+    rejected_ops: List[FailedOp] = []
     table_row_repeals = _rewrite_named_row_table_repeals(
         ctx,
         target_unit_kind,
@@ -7810,6 +7931,7 @@ def elaborate_payload_against_live(
         group_ops,
     )
     group_ops = list(table_row_repeals.group_ops)
+    rejected_ops.extend(table_row_repeals.rejected_ops)
     table_row_named_replaces = _rewrite_named_row_table_replaces(
         ctx,
         target_unit_kind,
@@ -7863,7 +7985,6 @@ def elaborate_payload_against_live(
     )
     if internal_list_observation is not None:
         observations.append(internal_list_observation)
-    rejected_ops: List[FailedOp] = []
     group_ops, source_pathologies, partial_whole_section_rejected_ops = _drop_suspicious_partial_whole_section_replaces(
         ctx.live_node,
         target_unit_kind,

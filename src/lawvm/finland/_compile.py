@@ -884,6 +884,18 @@ def compile_fi_facade_from_replay(
     from lawvm.core.compile_facade import CompileFacade
     from lawvm.core.phase_result import PhaseBuilder
 
+    if (
+        replay_result.products.timelines is None
+        or replay_result.products.materialization_stage is None
+    ):
+        raise RuntimeError(
+            "FI_FACADE_REQUIRES_VALIDATED_TIMELINE_PRODUCTS: "
+            "compile_fi_facade_from_replay cannot promote lightweight/fold-only "
+            "ReplayProducts into the executable canonical bundle; rebuild the "
+            "replay with build_full_products=True so timeline selectors and the "
+            "materialization stage are validated and accounted"
+        )
+
     profile = strict_profile or default_finland_strict_profile()
     artifacts = _compile_artifacts_from_replay(
         parent_id=parent_id,

@@ -34,6 +34,7 @@ from lawvm.finland.effective_date_authority import (
     FI_TYPED_ENTRY_INTO_FORCE_STEP,
     FI_TYPED_ENTRY_INTO_FORCE_UNRESOLVED_STEP,
     EffectiveDateAuthoritySourceBindingError,
+    CrossActCommencementChange,
     FixedEntryIntoForceAuthority,
     FixedEntryIntoForceQualification,
     FixedEntryIntoForceQualificationStatus,
@@ -1461,6 +1462,16 @@ class AmendmentSourceModel:
         """Return the total typed qualification account for source commencement."""
 
         return self.metadata_surface().effective_date_qualification
+
+    def cross_act_commencement_change(
+        self,
+    ) -> CrossActCommencementChange | None:
+        """Return an exact foreign-effect commencement change, when qualified."""
+
+        qualification = self.metadata_surface().effective_date_qualification
+        if qualification is None:
+            return None
+        return qualification.cross_act_commencement_change
 
     def expiry_date(self) -> dt.date | None:
         """Return the source amendment expiry date through the source-model adapter."""

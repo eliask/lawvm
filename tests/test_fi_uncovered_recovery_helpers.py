@@ -13,6 +13,7 @@ import lxml.etree as etree
 
 import pytest
 
+from lawvm.core.compile_result import SourcePathology
 from lawvm.core.ir import IRNode, LegalAddress, LegalOperation, OperationSource
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction
 from lawvm.finland.uncovered_recovery_runner import _UncoveredRecoveryRun
@@ -32,10 +33,19 @@ from lawvm.finland.future_repeal import RepealTargetRef
 from lawvm.finland.source_model import AmendmentSourceModel
 from lawvm.finland.johto_scope_mentions import collect_johto_insert_section_targets
 from lawvm.finland.uncovered_chapter_scaffold import (
+    FI_RECOVERY_UNCOVERED_CHAPTER_MIGRATED_SECTION_SNAPSHOT_RULE_ID,
     FI_RECOVERY_UNCOVERED_CHAPTER_SCAFFOLD_RULE_ID,
+    UncoveredChapterMigratedSectionSnapshotDraft,
     UncoveredChapterScaffoldDraft,
+    build_uncovered_chapter_migrated_section_snapshot_lo,
     build_uncovered_chapter_scaffold_lo,
 )
+from lawvm.finland.apply_supplemental_recovery import _emit_chapter_scaffold_ops
+from lawvm.finland.amendment_chapter_precreate import (
+    ChapterMembershipMigration,
+    ChapterRef,
+)
+from lawvm.finland.statute import ReplayState
 from lawvm.finland.uncovered_recovery_state import (
     RecoveryState,
     UncoveredCandidateAudit,
@@ -253,6 +263,211 @@ def test_uncovered_chapter_scaffold_lo_has_stable_witness_rule_id() -> None:
     assert lo.source is source
     assert lo.group_id == "finland-johto:2020/1"
     assert lo.witness_rule_id == FI_RECOVERY_UNCOVERED_CHAPTER_SCAFFOLD_RULE_ID
+
+
+def test_uncovered_chapter_migrated_section_snapshot_requires_exact_typed_destination() -> None:
+    migration = ChapterMembershipMigration(
+        section_label="14",
+        part_label="",
+        chapter_label="2a",
+        from_path=(("section", "14"),),
+        to_path=(("chapter", "2a"), ("section", "14")),
+        from_legal_path=(("section", "14"),),
+        to_legal_path=(("chapter", "2a"), ("section", "14")),
+    )
+    source = OperationSource(statute_id="2017/52", effective="2017-11-01")
+    lo = build_uncovered_chapter_migrated_section_snapshot_lo(
+        UncoveredChapterMigratedSectionSnapshotDraft(
+            migration=migration,
+            payload=IRNode(
+                kind=IRNodeKind.SECTION,
+                label="14",
+                text="migrated post-apply state",
+            ),
+            source=source,
+            amendment_id="2017/52",
+        )
+    )
+
+    assert lo.action is StructuralAction.REPLACE
+    assert lo.target == LegalAddress(
+        path=(("chapter", "2a"), ("section", "14"))
+    )
+    assert lo.payload is not None
+    assert lo.payload.attrs["lawvm_tail_policy"] == (
+        "replace_if_target_scope_requires"
+    )
+    assert lo.payload.attrs["lawvm_payload_completeness_kind"] == "complete"
+    assert lo.witness_rule_id == (
+        FI_RECOVERY_UNCOVERED_CHAPTER_MIGRATED_SECTION_SNAPSHOT_RULE_ID
+    )
+
+    with pytest.raises(ValueError, match="label must match"):
+        build_uncovered_chapter_migrated_section_snapshot_lo(
+            UncoveredChapterMigratedSectionSnapshotDraft(
+                migration=migration,
+                payload=IRNode(
+                    kind=IRNodeKind.SECTION,
+                    label="15",
+                    text="wrong destination",
+                ),
+                source=source,
+                amendment_id="2017/52",
+            )
+        )
+    with pytest.raises(ValueError, match="effective-date witnesses"):
+        build_uncovered_chapter_migrated_section_snapshot_lo(
+            UncoveredChapterMigratedSectionSnapshotDraft(
+                migration=migration,
+                payload=IRNode(
+                    kind=IRNodeKind.SECTION,
+                    label="14",
+                    text="missing temporal witness",
+                ),
+                source=OperationSource(statute_id="2017/52"),
+                amendment_id="2017/52",
+            )
+        )
+
+
+def test_chapter_migration_snapshot_absent_destination_emits_blocking_residual() -> None:
+    migration = ChapterMembershipMigration(
+        section_label="14",
+        part_label="",
+        chapter_label="2a",
+        from_path=(("section", "14"),),
+        to_path=(("chapter", "2a"), ("section", "14")),
+        from_legal_path=(("section", "14"),),
+        to_legal_path=(("chapter", "2a"), ("section", "14")),
+    )
+    lo_ops: list[LegalOperation] = []
+    pathologies: list[SourcePathology] = []
+
+    _emit_chapter_scaffold_ops(
+        state=ReplayState(
+            ir=IRNode(
+                kind=IRNodeKind.BODY,
+                children=(IRNode(kind=IRNodeKind.CHAPTER, label="2a"),),
+            )
+        ),
+        chapter_refs=(ChapterRef(part_label="", chapter_label="2a"),),
+        op_id_prefix="uncov_chapter_create",
+        source=OperationSource(
+            statute_id="2017/52",
+            effective="2017-11-01",
+            raw_text="lisätään uusi 2 a luku",
+        ),
+        amendment_id="2017/52",
+        lo_ops_out=lo_ops,
+        source_pathologies_out=pathologies,
+        log_label="test",
+        chapter_membership_migrations=(migration,),
+    )
+
+    assert [op.witness_rule_id for op in lo_ops] == [
+        FI_RECOVERY_UNCOVERED_CHAPTER_SCAFFOLD_RULE_ID
+    ]
+    assert len(pathologies) == 1
+    pathology = pathologies[0]
+    assert pathology.code == "FI_TIMELINE_EXPORT_AUTHORITY_UNRESOLVED"
+    assert pathology.detail["reason_code"] == (
+        "chapter_membership_migration_destination_absent"
+    )
+    assert pathology.detail["source_clause"] == "lisätään uusi 2 a luku"
+    assert pathology.detail["strict_disposition"] == "block"
+
+
+def test_chapter_migration_snapshot_unqualified_source_emits_blocking_residual() -> None:
+    migration = ChapterMembershipMigration(
+        section_label="14",
+        part_label="",
+        chapter_label="2a",
+        from_path=(("section", "14"),),
+        to_path=(("chapter", "2a"), ("section", "14")),
+        from_legal_path=(("section", "14"),),
+        to_legal_path=(("chapter", "2a"), ("section", "14")),
+    )
+    lo_ops: list[LegalOperation] = []
+    pathologies: list[SourcePathology] = []
+
+    _emit_chapter_scaffold_ops(
+        state=ReplayState(
+            ir=IRNode(
+                kind=IRNodeKind.BODY,
+                children=(
+                    IRNode(
+                        kind=IRNodeKind.CHAPTER,
+                        label="2a",
+                        children=(IRNode(kind=IRNodeKind.SECTION, label="14"),),
+                    ),
+                ),
+            )
+        ),
+        chapter_refs=(ChapterRef(part_label="", chapter_label="2a"),),
+        op_id_prefix="uncov_chapter_create",
+        source=OperationSource(
+            statute_id="2017/52",
+            raw_text="lisätään uusi 2 a luku",
+        ),
+        amendment_id="2017/52",
+        lo_ops_out=lo_ops,
+        source_pathologies_out=pathologies,
+        log_label="test",
+        chapter_membership_migrations=(migration,),
+    )
+
+    assert len(lo_ops) == 1
+    assert len(pathologies) == 1
+    pathology = pathologies[0]
+    assert pathology.code == "FI_TIMELINE_EXPORT_AUTHORITY_UNRESOLVED"
+    assert pathology.detail["reason_code"] == (
+        "chapter_membership_migration_snapshot_source_witness_unqualified"
+    )
+    assert pathology.detail["strict_disposition"] == "block"
+
+
+@pytest.mark.parametrize(
+    ("parent_id", "reason_code"),
+    (
+        ("1868/31-000", "chapter_membership_migration_destination_absent"),
+        ("1978/38", "chapter_membership_migration_destination_absent"),
+        ("1992/480", "chapter_membership_migration_destination_absent"),
+        (
+            "1995/509",
+            "chapter_membership_migration_snapshot_source_witness_unqualified",
+        ),
+    ),
+)
+def test_real_chapter_migration_snapshot_failure_is_accounted_without_crash(
+    parent_id: str,
+    reason_code: str,
+) -> None:
+    from tests.corpus_pin_helpers import pinned_replay
+
+    lo_ops: list[LegalOperation] = []
+    pathologies: list[SourcePathology] = []
+
+    pinned_replay(
+        parent_id,
+        mode="legal_pit",
+        quiet=True,
+        build_full_products=False,
+        lo_ops_out=lo_ops,
+        source_pathologies_out=pathologies,
+    )
+
+    assert lo_ops
+    matches = [
+        pathology
+        for pathology in pathologies
+        if pathology.code == "FI_TIMELINE_EXPORT_AUTHORITY_UNRESOLVED"
+        and pathology.detail.get("reason_code") == reason_code
+    ]
+    assert matches
+    assert all(
+        pathology.detail.get("strict_disposition") == "block"
+        for pathology in matches
+    )
 
 
 # --- RecoveryState skip + audit bookkeeping ---

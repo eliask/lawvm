@@ -731,7 +731,7 @@ def _split_sparse_omission_item_row_text(text: str) -> tuple[str, str] | None:
     return None
 
 
-def _item_row_from_sparse_omission_subsection(subsection: IRNode) -> IRNode | None:
+def parse_sparse_omission_source_row(subsection: IRNode) -> IRNode | None:
     """Extract one source-owned numbered item row from a content-only sparse slot."""
     paragraphs = [child for child in subsection.children if child.kind is IRNodeKind.PARAGRAPH and child.label]
     if len(paragraphs) == 1:
@@ -992,7 +992,7 @@ def _merge_sparse_omission_item_rows_into_subsection(
             continue
         if slot.kind is not IRNodeKind.SUBSECTION:
             return None
-        row = _item_row_from_sparse_omission_subsection(slot)
+        row = parse_sparse_omission_source_row(slot)
         if row is None:
             return None
         payload_rows.append(row)

@@ -1,8 +1,8 @@
 {
   "_doc": "Monotone module-role baseline. The `dead` and `test_only_live` sets may only SHRINK: a module born dead must be wired or deleted, never added to the population. The `replay_exercised` map is a SNAPSHOT: a module flipping replay-exercised status (either direction) fails the ratchet until re-baselined. Regenerate with `uv run python scripts/inventory_module_roles.py --update-baseline` after legitimately retiring (deleting) a dead/test-only module, wiring it to a production consumer, or refreshing the replay-coverage snapshot (tests/data/replay_coverage_snapshot.json — see its provenance.refresh_command).",
   "counts": {
-    "dead": 88,
-    "live": 1273,
+    "dead": 87,
+    "live": 1275,
     "test_only_live": 29
   },
   "replay_counts": {
@@ -67,7 +67,6 @@
     "lawvm.finland.source_document.page_elements",
     "lawvm.finland.source_document.parsed_store",
     "lawvm.finland.source_document.struct_wire",
-    "lawvm.finland.timeline_export_plan",
     "lawvm.new_zealand.commencement",
     "lawvm.substrate.eu_ingest",
     "lawvm.substrate.locus_links",
@@ -307,6 +306,7 @@
     "lawvm.finland.strict_report_proof_projector",
     "lawvm.finland.telos_section_flag",
     "lawvm.finland.temporal_arithmetic",
+    "lawvm.finland.timeline_export_plan",
     "lawvm.finland.transition_graph_profile",
     "lawvm.finland.transition_graph_replay",
     "lawvm.finland.trigger_coverage",
@@ -341,6 +341,7 @@
     "grafter",
     "grafter_uncovered",
     "lower_surface_clause_to_parsed_ops",
+    "process_muutoslaki",
     "repeal",
     "repeal_clause",
     "replay",
@@ -354,7 +355,21 @@
     "source_mtime": "2026-07-20T17:37:39.811193+00:00",
     "corpus": "full farchive, 59,720 statutes (lawvm replay-all enumeration)",
     "replay_mode": "official_consolidation",
-    "module_count": 456,
+    "module_count": 458,
+    "post_snapshot_cold_additions": {
+      "lawvm.finland.pilot_candidate_population_qualification": {
+        "reason": "Added after the pinned full replay artifact; reachable only through an opt-in evidence sink that replay-all does not request.",
+        "statement_count_method": "coverage.Coverage().analysis2",
+        "added_on": "2026-07-28"
+      }
+    },
+    "post_snapshot_targeted_additions": {
+      "lawvm.finland.sparse_omission_recovery_projection": {
+        "reason": "Added after the pinned full replay artifact; measured through the production replay-history emission seam with its sparse-omission accept and reject witnesses.",
+        "coverage_command": "UV_CACHE_DIR=/tmp/uv-cache uv run coverage run --data-file=/tmp/lawvm-sparse-coverage --source=src/lawvm/finland -m pytest -n 0 tests/test_fi_timeline_export_plan.py -k 'sparse_omission_merge or sparse_projection' -q",
+        "added_on": "2026-07-28"
+      }
+    },
     "refresh_command": "Run eight disjoint single-process coverage shards: UV_CACHE_DIR=/tmp/uv-cache uv run coverage run --data-file=/tmp/lawvm-coverage-final-I --source=src/lawvm/finland -m lawvm.tools.cli replay-all --workers 1 --shard I/8 for I=0..7; combine them into /tmp/lawvm-coverage-final-combined; emit /tmp/lawvm-replay-coverage-final.json; reduce coverage summary.num_statements/covered_lines and run scripts/inventory_module_roles.py --update-baseline."
   },
   "replay_exercised": {
@@ -728,7 +743,7 @@
     "lawvm.finland.replay_evidence_projection": true,
     "lawvm.finland.replay_findings": true,
     "lawvm.finland.replay_fold_projection": true,
-    "lawvm.finland.replay_fold_timeline_backfill": true,
+    "lawvm.finland.replay_fold_timeline_audit": true,
     "lawvm.finland.replay_history_emission": true,
     "lawvm.finland.replay_horizon": true,
     "lawvm.finland.replay_notices": true,
@@ -782,6 +797,7 @@
     "lawvm.finland.source_verb": true,
     "lawvm.finland.source_witness_proof_projector": false,
     "lawvm.finland.source_xml_label_policy_audit": false,
+    "lawvm.finland.sparse_omission_recovery_projection": true,
     "lawvm.finland.sparse_slot_certificate_projector": false,
     "lawvm.finland.sparse_tail_claims": true,
     "lawvm.finland.spec_ledger_adapter": false,
@@ -803,7 +819,6 @@
     "lawvm.finland.temporal_lowering": true,
     "lawvm.finland.temporal_rewrites": true,
     "lawvm.finland.timeline_export_plan": false,
-    "lawvm.finland.timeline_version_dedupe": true,
     "lawvm.finland.totalization_table": true,
     "lawvm.finland.transition_graph_profile": false,
     "lawvm.finland.transition_graph_replay": false,

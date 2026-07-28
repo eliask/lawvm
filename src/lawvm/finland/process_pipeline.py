@@ -19,6 +19,7 @@ if TYPE_CHECKING:
     from lawvm.finland.pilot_text_occurrence import FiPilotOccurrenceResult
 
 from lawvm.core.compile_result import StrictProfile
+from lawvm.core.ir import LegalOperation
 from lawvm.core.invariant_surface_matrix import (
     FI_REPLAY_FOLD_SURFACE,
     project_transition_detector_findings,
@@ -39,7 +40,14 @@ from lawvm.core.effect_lifecycle import (
     append_unique_effect_relations,
 )
 from lawvm.finland.acquisition import amendment_lacks_operative_structure as _amendment_lacks_operative_structure
-from lawvm.finland.apply_ops_boundary import ApplyOpsRequest, ApplyOpsSinks
+from lawvm.finland.apply_ops_boundary import (
+    ApplyOpsRequest,
+    ApplyOpsSinks,
+)
+from lawvm.finland.apply_loop_state import (
+    AmendmentOpIdPopulationAccount,
+    PrimaryTimelineOwnership,
+)
 from lawvm.finland.apply_ops_executor import _apply_ops_to_tree_typed
 from lawvm.finland.citation_routing import (
     _single_target_title_names_other_statute,
@@ -1226,7 +1234,15 @@ def process_muutoslaki_resolved(
         )
 
         observed_touch_results: list[MutationAccountingResult] = []
-        lo_ops_start = len(lo_ops_out or ())
+        primary_timeline_ownership: list[PrimaryTimelineOwnership] = []
+        amendment_op_id_accounts: list[
+            AmendmentOpIdPopulationAccount
+        ] = []
+        amendment_timeline_candidates: list[
+            LegalOperation
+        ] | None = (
+            [] if lo_ops_out is not None else None
+        )
         before_apply_ir = state.ir
         final_state = _apply_ops_to_tree_typed(
             ApplyOpsRequest(
@@ -1245,10 +1261,12 @@ def process_muutoslaki_resolved(
                 strict_profile=strict_profile,
                 vts_ops_enrich_done=vts_ops_enrich_done,
                 future_repeals=future_repeals,
+                source_pathologies=tuple(compat_source_pathologies),
+                replay_history_ops=lo_ops_out,
             ),
             ApplyOpsSinks(
                 compiled_ops_out=compiled_ops_out,
-                lo_ops_out=lo_ops_out,
+                lo_ops_out=amendment_timeline_candidates,
                 failed_ops_out=compat_failed_ops,
                 source_pathologies_out=compat_source_pathologies,
                 mutation_events_out=mutation_events_out,
@@ -1257,6 +1275,8 @@ def process_muutoslaki_resolved(
                 observations_out=compat_elaboration_observations,
                 findings_out=process_findings,
                 observed_touch_results_out=observed_touch_results,
+                primary_timeline_ownership_out=primary_timeline_ownership,
+                amendment_op_id_accounts_out=amendment_op_id_accounts,
                 # write_audits_out / write_receipts_out are NON-Optional on
                 # ApplyOpsSinks; pass the caller's concrete list when present,
                 # else a fresh one (the fold always accounts every landed
@@ -1267,7 +1287,13 @@ def process_muutoslaki_resolved(
                 write_receipts_out=write_receipts_out if write_receipts_out is not None else [],
             ),
         )
-        amendment_lo_ops = tuple((lo_ops_out or [])[lo_ops_start:])
+        if len(amendment_op_id_accounts) != 1:
+            raise RuntimeError(
+                "FI_AMENDMENT_OP_ID_ACCOUNT_CARDINALITY: apply must "
+                "emit exactly one canonical amendment identity account"
+            )
+        amendment_op_id_account = amendment_op_id_accounts[0]
+        amendment_lo_ops = tuple(amendment_timeline_candidates or ())
         project_transition_detector_findings(
             before_ir=before_apply_ir,
             operations=amendment_lo_ops,
@@ -1308,7 +1334,7 @@ def process_muutoslaki_resolved(
                 replay_mode=replay_mode,
                 amendment_issue_date=amendment_issue_date,
                 amendment_effective_date=amendment_effective_date,
-                lo_ops_out=lo_ops_out,
+                lo_ops_out=amendment_timeline_candidates,
                 compiled_ops_out=compiled_ops_out,
                 amendment_temporal_events=amendment_temporal_events,
                 commencement_expiry_override_notes=commencement_expiry_override_notes,
@@ -1316,12 +1342,67 @@ def process_muutoslaki_resolved(
                 record_finding=record_process_finding,
                 replay_print=_replay_print,
                 section_expiry_overrides=amendment_tree_metadata.section_expiry_overrides,
+                primary_timeline_ownership=tuple(
+                    primary_timeline_ownership
+                ),
+                amendment_op_id_account=amendment_op_id_account,
+                strict_profile=strict_profile,
             ).run(),
             process_findings=process_findings,
             parent_id=parent_id,
             amendment_id=amendment_id,
         )
-        amendment_lo_ops = tuple((lo_ops_out or [])[lo_ops_start:])
+        if (
+            amendment_timeline_candidates is not None
+            and lo_ops_out is not None
+        ):
+            final_candidate_id_account = (
+                AmendmentOpIdPopulationAccount.from_operation_ids(
+                    tuple(
+                        operation.op_id
+                        for operation in amendment_timeline_candidates
+                    )
+                )
+            )
+            if not final_candidate_id_account.valid:
+                process_findings.append(
+                    Finding(
+                        kind="TIME.CANDIDATE_IDENTITY_UNRESOLVED",
+                        role="obligation",
+                        stage="temporal_postprocessing",
+                        source_statute=amendment_id,
+                        blocking=True,
+                        detail={
+                            "rule_id": (
+                                "fi.timeline.final_candidate_identity_"
+                                "population_required"
+                            ),
+                            "message": (
+                                "The complete post-elaboration amendment "
+                                "candidate ledger has blank or duplicate "
+                                "operation identities and was withheld."
+                            ),
+                            "op_ids": final_candidate_id_account.op_ids,
+                            "blank_positions": (
+                                final_candidate_id_account.blank_positions
+                            ),
+                            "duplicate_ids": (
+                                final_candidate_id_account.duplicate_ids
+                            ),
+                        },
+                    )
+                )
+                amendment_timeline_candidates.clear()
+            # Final same-slot admission is deliberately banked until core
+            # exposes its canonical typed temporal-selection account. The
+            # current amendment ledger stays unavailable to apply/recovery and
+            # is published only after temporal elaboration, preserving the
+            # pre-seal output behavior without pretending source timestamps
+            # prove precedence.
+            lo_ops_out.extend(amendment_timeline_candidates)
+        amendment_lo_ops = tuple(
+            amendment_timeline_candidates or ()
+        )
         source_effects, effect_relations, lifecycle_events = (
             build_finland_effect_lifecycle(
                 target_statute=parent_id,

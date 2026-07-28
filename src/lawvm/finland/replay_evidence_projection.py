@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Callable, Dict, Optional
 
@@ -377,12 +378,28 @@ def _append_strict_source_pathology_findings(
     if request.strict_profile is None or not request.source_pathologies:
         return
 
-    existing_rejections = {
-        (
+    def _finding_key(
+        finding: Finding,
+    ) -> tuple[str, str, str, str, str, str, str, str, str]:
+        nested = finding.detail.get("detail")
+        pathology_detail = nested if isinstance(nested, Mapping) else {}
+        return (
             finding.kind,
             str(finding.detail.get("code") or ""),
             str(finding.detail.get("target_label") or ""),
+            str(pathology_detail.get("child_discriminator") or ""),
+            str(pathology_detail.get("snapshot_op_id") or ""),
+            str(pathology_detail.get("snapshot_source_statute") or ""),
+            str(pathology_detail.get("reason_code") or ""),
+            str(pathology_detail.get("consumer_rule_id") or ""),
+            ",".join(
+                str(value)
+                for value in pathology_detail.get("consumer_op_ids", ())
+            ),
         )
+
+    existing_rejections = {
+        _finding_key(finding)
         for finding in request.replay_findings
         if finding.kind == "APPLY.SOURCE_PATHOLOGY_DETECTED"
     }
@@ -395,6 +412,15 @@ def _append_strict_source_pathology_findings(
             "APPLY.SOURCE_PATHOLOGY_DETECTED",
             pathology.code,
             pathology.target_label,
+            str(pathology.detail.get("child_discriminator") or ""),
+            str(pathology.detail.get("snapshot_op_id") or ""),
+            str(pathology.detail.get("snapshot_source_statute") or ""),
+            str(pathology.detail.get("reason_code") or ""),
+            str(pathology.detail.get("consumer_rule_id") or ""),
+            ",".join(
+                str(value)
+                for value in pathology.detail.get("consumer_op_ids", ())
+            ),
         )
         if key in existing_rejections:
             continue

@@ -213,6 +213,7 @@ TimelineIssueKind = Literal[
     "missing_insert_payload",
     "missing_replace_payload",
     "missing_replace_target",
+    "same_wave_migration_destination_bound",
     "unsupported_facet_target",
     "unsupported_text_action",
     "duplicate_normalized_sibling_override",
@@ -358,7 +359,10 @@ class TimelineIssue:
     @property
     def blocking(self) -> bool:
         """Timeline issues represent unproven timeline execution in strict mode."""
-        if self.kind == "empty_same_day_interval":
+        if self.kind in {
+            "empty_same_day_interval",
+            "same_wave_migration_destination_bound",
+        }:
             return False
         return True
 
@@ -398,6 +402,9 @@ def timeline_issue_to_finding(issue: TimelineIssue) -> Finding:
 
     if issue.kind == "empty_same_day_interval":
         kind = "TIME.EMPTY_SAME_DAY_INTERVAL"
+        role = OBSERVATION_ROLE
+    elif issue.kind == "same_wave_migration_destination_bound":
+        kind = "TIME.SAME_WAVE_MIGRATION_DESTINATION_BOUND"
         role = OBSERVATION_ROLE
     else:
         kind = "TIME.TIMELINE_EXECUTION_ISSUE"
@@ -464,8 +471,16 @@ class TombstoneRecord:
             raise ValueError("TombstoneRecord.address must have a non-empty path")
         if not self.kind:
             raise ValueError("TombstoneRecord.kind must be non-empty")
-        if not self.label:
-            raise ValueError("TombstoneRecord.label must be non-empty")
+        if not self.label and self.kind not in {
+            "content",
+            "heading",
+            "intro",
+            "num",
+        }:
+            raise ValueError(
+                "TombstoneRecord.label may be empty only for an intrinsically "
+                "unlabeled IR node kind"
+            )
         if not self.source_statute:
             raise ValueError("TombstoneRecord.source_statute must be non-empty")
         if self.variant_kind not in {"permanent", "temporary"}:
@@ -584,6 +599,8 @@ class MaterializationResult:
 
 def materialization_result_to_stage_account(
     result: MaterializationResult,
+    *,
+    compilation_issues: tuple[TimelineIssue, ...] = (),
 ) -> StageResult[IRStatute]:
     """Project a :class:`MaterializationResult` onto the canonical stage contract.
 
@@ -591,7 +608,9 @@ def materialization_result_to_stage_account(
     waist (program spine ). The PIT
     materialization already computes the rich account
     (:class:`MaterializationCoverage` + typed :class:`TimelineIssue` issues +
-    ambiguous addresses); this surfaces that account on a
+    ambiguous addresses); ``compilation_issues`` carries diagnostics emitted
+    by the timeline compiler that produced the input timelines. This surfaces
+    that complete account on a
     ``StageResult[IRStatute]`` instead of discarding everything but
     ``result.statute``.
 
@@ -620,10 +639,16 @@ def materialization_result_to_stage_account(
     carries no replay authority (Pro §3.A / §8 authority firewall).
     """
 
+    if any(not isinstance(issue, TimelineIssue) for issue in compilation_issues):
+        raise TypeError(
+            "materialization_result_to_stage_account.compilation_issues "
+            "must contain TimelineIssue"
+        )
+    issues = (*tuple(compilation_issues), *result.issues)
     certificate = result.certificate
     selected = certificate.selected_address_count if certificate is not None else 0
     ambiguous = len(result.ambiguous_addresses)
-    blocking_issue_count = sum(1 for issue in result.issues if issue.blocking)
+    blocking_issue_count = sum(1 for issue in issues if issue.blocking)
     degraded_missing_scope = result.materialization_status == "degraded_missing_scope"
     # A missing-scope degradation is itself an unowned-signal violation even when
     # it emits no blocking timeline issue (the missing dimension is the signal).
@@ -639,6 +664,22 @@ def materialization_result_to_stage_account(
     )
 
     residuals: list[Residual] = []
+    for issue in issues:
+        if not issue.blocking:
+            continue
+        residuals.append(
+            Residual(
+                kind="unowned_violation",
+                reason=issue.rule_id,
+                scope=(
+                    str(issue.address)
+                    if issue.address is not None
+                    else issue.source_statute or result.statute.statute_id
+                ),
+                text=issue.message,
+                blocking=True,
+            )
+        )
     if degraded_missing_scope:
         residuals.append(
             Residual(
@@ -666,7 +707,7 @@ def materialization_result_to_stage_account(
         value=result.statute,
         evidence=EMPTY_EVIDENCE,
         residuals=tuple(residuals),
-        findings=timeline_issues_to_findings(result.issues),
+        findings=timeline_issues_to_findings(issues),
         coverage=coverage,
         authority=NEUTRAL_AUTHORITY,
     )

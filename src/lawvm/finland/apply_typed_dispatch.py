@@ -64,6 +64,7 @@ from lawvm.core.write_receipt import WriteReceipt, receipt_address_string
 from lawvm.finland.apply_events import (
     ApplyMutationEvent,
     DeclaredMutationAllowance,
+    RenumberedTreePaths,
     TreePath,
     TreePaths,
     _emit_apply_mutation_event_for_rop,
@@ -72,6 +73,9 @@ from lawvm.finland.apply_events import (
     _resolved_target_path_for_rop_event,
     _target_address_path_for_rop_event,
     landed_section_event_path,
+)
+from lawvm.finland._receipt_path_norm import (
+    _normalize_receipt_path_for_comparison,
 )
 
 
@@ -143,12 +147,26 @@ from lawvm.finland.apply_ir_ops import (
     _rebuild_subsection_with_items_ir,
     _relabel_chapter_ir,
     _relabel_item_ir,
+    _relabel_paragraph_ir,
     _relabel_section_ir,
     _relabel_subsection_ir,
 )
-from lawvm.finland.apply_runtime_support import _find_insert_parent_path, _with_preserved_provision_index
+from lawvm.finland.apply_payload_ops import _find_amend_paragraph
+from lawvm.finland.apply_runtime_support import (
+    _find_insert_parent_path,
+    _with_preserved_provision_index,
+    exact_expired_subsection_proof_matches_live_destination,
+)
 from lawvm.finland.migration_ledger import MigrationLedger, migration_lower_bound_for_op
+from lawvm.finland.relabel_identity import (
+    FI_ATOMIC_SUBSECTION_RELABEL_WAVE_RULE_ID,
+    AtomicSubsectionRelabelAuthorization,
+)
 from lawvm.finland.replay_notices import replay_print
+from lawvm.finland.source_pathology import (
+    FI_RENUMBER_DESTINATION_PAYLOAD_ABSENT_SOURCE_RULE_ID,
+    build_renumber_destination_payload_source_absent_pathology,
+)
 
 if TYPE_CHECKING:  # pragma: no cover
     from lawvm.core.canonical_intent import CanonicalIntent, Insert, Repeal, Relabel, Replace
@@ -171,6 +189,12 @@ _SUBSECTION_RELABEL_MIGRATION_RULE_ID = "subsection_relabel_renumber"
 _ITEM_RELABEL_MIGRATION_RULE_ID = "item_relabel_renumber"
 _CHAPTER_RELABEL_MIGRATION_RULE_ID = "chapter_relabel_renumber"
 _PART_RELABEL_MIGRATION_RULE_ID = "part_relabel_renumber"
+_RENUMBER_DESTINATION_PAYLOAD_BINDING_RULE_ID = (
+    "renumber_destination_payload_slot"
+)
+_RENUMBER_DESTINATION_PAYLOAD_STRICT_REJECT_REASON_CODE = (
+    "renumber_destination_payload_absent_source_strict_rejected"
+)
 _MOVE_REPARENT_MIGRATION_RULE_ID = "move_reparent"
 _INTRO_LIST_MOMENT_SHAPE_RULE_ID = RecoveryKind.INTRO_LIST_MOMENT_SHAPE
 _MISSING_EXACT_SUBSECTION_LABEL_RULE_ID = RecoveryKind.MISSING_EXACT_SUBSECTION_LABEL
@@ -205,6 +229,56 @@ def _is_container_facet_replace(intent: "Replace") -> bool:
 
 def _relabel_source_unit_kind(intent: "Relabel") -> str:
     return _address_leaf_kind(intent.source.address)
+
+
+def _bound_renumber_destination_payload(
+    rop: ResolvedOp,
+    *,
+    destination_label: str,
+) -> IRNode | None:
+    """Return the exact typed destination payload for one renumber op.
+
+    This consumes only the payload-elaboration waist.  A merely present
+    subsection payload is insufficient: the binding must name this stable op,
+    carry the dedicated destination-slot rule, and be single-admissible.
+    """
+
+    assignment = rop.slot_assignment
+    payload = rop.resolved_amend_sub_ir()
+    op_id = str(rop.op_id or "").strip()
+    source_paragraph = rop.effective_target_paragraph
+    if (
+        assignment is None
+        or payload is None
+        or payload.kind is not IRNodeKind.SUBSECTION
+        or not op_id
+        or source_paragraph is None
+        or not assignment.has_owned_bound_payload_for_stable_op_id(op_id)
+        or assignment.for_stable_op_id(op_id) is not payload
+    ):
+        return None
+    destination_key = normalized_label_key(destination_label)
+    candidates = tuple(
+        binding
+        for binding in assignment.sparse_slot_bindings
+        if (
+            binding.op_id == op_id
+            and binding.op_type == str(rop.resolved_action_type)
+            and binding.op_type == "RENUMBER"
+            and binding.binding_rule_id
+            == _RENUMBER_DESTINATION_PAYLOAD_BINDING_RULE_ID
+            and binding.target_paragraph == source_paragraph
+            and binding.target_item is None
+            and binding.target_special is None
+            and normalized_label_key(binding.payload_slot_label)
+            == destination_key
+        )
+    )
+    if len(candidates) != 1:
+        return None
+    if normalized_label_key(payload.label or "") != destination_key:
+        return None
+    return payload
 
 
 def _required_tree_path(path: Path) -> TreePath:
@@ -519,6 +593,285 @@ def _new_pathologies_include_recovery_kind(
         if coerce_recovery_kind(raw) == recovery_kind:
             return True
     return False
+
+
+def _proved_item_insert_suffix_renumber_paths(
+    *,
+    before_state: "ReplayState",
+    after_state: "ReplayState",
+    rop: ResolvedOp,
+    resolved_target_path: TreePath | None,
+    new_pathologies: tuple[SourcePathology, ...],
+) -> RenumberedTreePaths:
+    """Validate and own the sibling relabels performed by numeric item insertion.
+
+    ``_insert_item_with_suffix_renumber_ir`` is the candidate generator.  This
+    checker runs at the apply waist while both sides of the mutation are still
+    available.  It admits only an order-preserving one-node insertion whose
+    remaining paragraph children are byte-for-structure equal after their
+    visible numeric label is changed.  The returned path pairs are therefore a
+    typed migration account; later receipt/timeline code consumes them and does
+    not reconstruct sibling semantics from rendered text.
+    """
+
+    recovery_kind = RecoveryKind.ITEM_INSERT_SUFFIX_RENUMBER
+    if not _new_pathologies_include_recovery_kind(
+        new_pathologies,
+        recovery_kind,
+    ):
+        return ()
+    if (
+        not rop.is_insert_action
+        or resolved_target_path is None
+        or not resolved_target_path
+        or resolved_target_path[-1][0] not in {"item", "paragraph"}
+    ):
+        raise RuntimeError(
+            "FI_ITEM_INSERT_SUFFIX_RENUMBER_TARGET_INVALID"
+        )
+    target_label = normalized_label_key(resolved_target_path[-1][1])
+    if not target_label.isdigit():
+        raise RuntimeError(
+            "FI_ITEM_INSERT_SUFFIX_RENUMBER_TARGET_NONNUMERIC"
+        )
+    target_path = (
+        resolved_target_path[:-1]
+        + (("paragraph", target_label),)
+    )
+    parent_path = target_path[:-1]
+    before_parent = _tops.resolve(before_state.ir, parent_path)
+    after_parent = _tops.resolve(after_state.ir, parent_path)
+    if (
+        before_parent is None
+        or after_parent is None
+        or before_parent.kind is not IRNodeKind.SUBSECTION
+        or after_parent.kind is not IRNodeKind.SUBSECTION
+    ):
+        raise RuntimeError(
+            "FI_ITEM_INSERT_SUFFIX_RENUMBER_PARENT_UNRESOLVED"
+        )
+
+    before_paragraphs = tuple(
+        child
+        for child in before_parent.children
+        if child.kind is IRNodeKind.PARAGRAPH
+    )
+    after_paragraphs = tuple(
+        child
+        for child in after_parent.children
+        if child.kind is IRNodeKind.PARAGRAPH
+    )
+    target_candidates = tuple(
+        (index, child)
+        for index, child in enumerate(after_paragraphs)
+        if normalized_label_key(child.label or "") == target_label
+    )
+    if (
+        len(target_candidates) != 1
+        or len(after_paragraphs) != len(before_paragraphs) + 1
+    ):
+        raise RuntimeError(
+            "FI_ITEM_INSERT_SUFFIX_RENUMBER_INSERTION_NOT_ATOMIC"
+        )
+    inserted_index = target_candidates[0][0]
+    carried_after = (
+        after_paragraphs[:inserted_index]
+        + after_paragraphs[inserted_index + 1 :]
+    )
+
+    renumbered: list[tuple[TreePath, TreePath]] = []
+    seen_before_labels: set[str] = set()
+    seen_after_labels: set[str] = set()
+    target_number = int(target_label)
+    for before_node, after_node in zip(
+        before_paragraphs,
+        carried_after,
+        strict=True,
+    ):
+        before_label = normalized_label_key(before_node.label or "")
+        after_label = normalized_label_key(after_node.label or "")
+        if before_label.isdigit() != after_label.isdigit():
+            raise RuntimeError(
+                "FI_ITEM_INSERT_SUFFIX_RENUMBER_PARAGRAPH_KIND_DRIFT"
+            )
+        if not before_label.isdigit():
+            if before_node != after_node:
+                raise RuntimeError(
+                    "FI_ITEM_INSERT_SUFFIX_RENUMBER_NONNUMERIC_DRIFT"
+                )
+            continue
+        if (
+            before_label in seen_before_labels
+            or after_label in seen_after_labels
+        ):
+            raise RuntimeError(
+                "FI_ITEM_INSERT_SUFFIX_RENUMBER_DUPLICATE_NUMERIC_LABEL"
+            )
+        seen_before_labels.add(before_label)
+        seen_after_labels.add(after_label)
+        before_number = int(before_label)
+        after_number = int(after_label)
+        if (
+            after_number < before_number
+            or (
+                before_number < target_number
+                and after_number != before_number
+            )
+        ):
+            raise RuntimeError(
+                "FI_ITEM_INSERT_SUFFIX_RENUMBER_DIRECTION_INVALID"
+            )
+        expected_numbered = _relabel_paragraph_ir(
+            before_node,
+            after_label,
+        )
+        expected_implicit = _relabel_paragraph_ir(
+            before_node,
+            after_label,
+            preserve_implicit_numbering=True,
+        )
+        if (
+            after_node != expected_numbered
+            and after_node != expected_implicit
+        ):
+            raise RuntimeError(
+                "FI_ITEM_INSERT_SUFFIX_RENUMBER_NODE_MISMATCH"
+            )
+        if before_label != after_label:
+            renumbered.append(
+                (
+                    parent_path + (("paragraph", before_label),),
+                    parent_path + (("paragraph", after_label),),
+                )
+            )
+
+    result = tuple(renumbered)
+    if not result or result[0][0] != target_path:
+        raise RuntimeError(
+            "FI_ITEM_INSERT_SUFFIX_RENUMBER_CHAIN_START_INVALID"
+        )
+    previous_destination: TreePath | None = None
+    for source_path, destination_path in result:
+        if (
+            previous_destination is not None
+            and source_path != previous_destination
+        ):
+            raise RuntimeError(
+                "FI_ITEM_INSERT_SUFFIX_RENUMBER_CHAIN_DISCONTIGUOUS"
+            )
+        source_number = int(source_path[-1][1])
+        destination_number = int(destination_path[-1][1])
+        if destination_number != source_number + 1:
+            raise RuntimeError(
+                "FI_ITEM_INSERT_SUFFIX_RENUMBER_STEP_INVALID"
+            )
+        previous_destination = destination_path
+    return result
+
+
+def _proved_numeric_item_replace_as_insert_target(
+    *,
+    before_state: "ReplayState",
+    after_state: "ReplayState",
+    rop: ResolvedOp,
+    resolved_target_path: TreePath | None,
+    amend_sub: IRNode | None,
+    muutos_ir: IRNode | None,
+    new_pathologies: tuple[SourcePathology, ...],
+) -> TreePath | None:
+    """Authorize the exact absent→present effect of a numeric REPLACE recovery.
+
+    The original canonical action remains REPLACE.  This checker proves only
+    the landed effect needed for mutation accounting: the named FI recovery
+    inserted exactly the source-owned numeric paragraph into an absent target
+    and left every prior sibling unchanged.  Strict mode never reaches this
+    boundary because the recovery pathology blocks in ``_apply_item_replace``.
+    """
+
+    recovery_kind = RecoveryKind.NUMERIC_ITEM_REPLACE_AS_INSERT
+    if not _new_pathologies_include_recovery_kind(
+        new_pathologies,
+        recovery_kind,
+    ):
+        return None
+    if (
+        not rop.is_replace_action
+        or resolved_target_path is None
+        or not resolved_target_path
+        or resolved_target_path[-1][0] not in {"item", "paragraph"}
+    ):
+        raise RuntimeError(
+            "FI_NUMERIC_ITEM_REPLACE_AS_INSERT_TARGET_INVALID"
+        )
+    target_label = normalized_label_key(resolved_target_path[-1][1])
+    if not target_label.isdigit():
+        raise RuntimeError(
+            "FI_NUMERIC_ITEM_REPLACE_AS_INSERT_TARGET_NONNUMERIC"
+        )
+    target_path = (
+        resolved_target_path[:-1]
+        + (("paragraph", target_label),)
+    )
+    parent_path = target_path[:-1]
+    before_parent = _tops.resolve(before_state.ir, parent_path)
+    after_parent = _tops.resolve(after_state.ir, parent_path)
+    if (
+        before_parent is None
+        or after_parent is None
+        or before_parent.kind is not IRNodeKind.SUBSECTION
+        or after_parent.kind is not IRNodeKind.SUBSECTION
+        or _tops.resolve(before_state.ir, target_path) is not None
+    ):
+        raise RuntimeError(
+            "FI_NUMERIC_ITEM_REPLACE_AS_INSERT_OCCUPANCY_INVALID"
+        )
+    after_candidates = tuple(
+        (index, child)
+        for index, child in enumerate(after_parent.children)
+        if (
+            child.kind is IRNodeKind.PARAGRAPH
+            and normalized_label_key(child.label or "") == target_label
+        )
+    )
+    if len(after_candidates) != 1:
+        raise RuntimeError(
+            "FI_NUMERIC_ITEM_REPLACE_AS_INSERT_LANDING_AMBIGUOUS"
+        )
+    inserted_index, inserted_node = after_candidates[0]
+    after_without_insert = (
+        after_parent.children[:inserted_index]
+        + after_parent.children[inserted_index + 1 :]
+    )
+    if after_without_insert != before_parent.children:
+        raise RuntimeError(
+            "FI_NUMERIC_ITEM_REPLACE_AS_INSERT_SIBLING_DRIFT"
+        )
+    source_payload = _find_amend_paragraph(
+        target_label,
+        amend_sub,
+        muutos_ir,
+    )
+    if source_payload is None:
+        raise RuntimeError(
+            "FI_NUMERIC_ITEM_REPLACE_AS_INSERT_PAYLOAD_MISSING"
+        )
+    expected_numbered = _relabel_paragraph_ir(
+        source_payload,
+        target_label,
+    )
+    expected_implicit = _relabel_paragraph_ir(
+        source_payload,
+        target_label,
+        preserve_implicit_numbering=True,
+    )
+    if (
+        inserted_node != expected_numbered
+        and inserted_node != expected_implicit
+    ):
+        raise RuntimeError(
+            "FI_NUMERIC_ITEM_REPLACE_AS_INSERT_PAYLOAD_MISMATCH"
+        )
+    return target_path
 
 
 def _sparse_item_tail_prune_recovery_paths(
@@ -1070,6 +1423,7 @@ def _apply_intent_section_level(
         consumed_paths: TreePaths = ()
         created_paths: TreePaths = ()
         replaced_paths: TreePaths = ()
+        placeholder_created_paths: TreePaths = ()
         declared_allowances: tuple[DeclaredMutationAllowance, ...] = ()
         if subsection_result is not state and resolved_target_path is not None:
             action = rop.resolved_action_type.lower()
@@ -1078,7 +1432,18 @@ def _apply_intent_section_level(
             elif action == "replace":
                 replaced_paths = (resolved_target_path,)
             else:
-                consumed_paths = (resolved_target_path,)
+                if profile.synthesize_repeal_placeholders:
+                    resolved_target_path = (
+                        _normalize_receipt_path_for_comparison(
+                            resolved_target_path
+                        )
+                    )
+                    parent_path = _parent_path(resolved_target_path)
+                    placeholder_created_paths = (
+                        (resolved_target_path,)
+                    )
+                else:
+                    consumed_paths = (resolved_target_path,)
         # The subsection dispatch updates the section heading as a side-effect
         # when the amendment payload carries a differing heading
         # (``_maybe_update_section_heading``). Declare the heading sibling the
@@ -1092,10 +1457,19 @@ def _apply_intent_section_level(
         # subsection index the elaboration rails landed on; declare the landed
         # section-subtree touches so the declaration reflects reality, not the
         # address' subsection count.
-        already_declared = set(created_paths + replaced_paths + consumed_paths)
+        already_declared = set(
+            created_paths
+            + replaced_paths
+            + consumed_paths
+            + placeholder_created_paths
+        )
         landed_paths = tuple(
             path
-            for path in _section_subtree_landed_touch_paths(sec_node, subsection_result, sec_path)
+            for path in _section_subtree_landed_touch_paths(
+                sec_node,
+                subsection_result,
+                sec_path,
+            )
             if path not in already_declared
         )
         declared_allowances = _subsection_dispatch_landed_recovery_allowances(
@@ -1105,6 +1479,164 @@ def _apply_intent_section_level(
             parent_path=parent_path,
         )
         replaced_paths = replaced_paths + landed_paths
+        suffix_renumbered_paths = _proved_item_insert_suffix_renumber_paths(
+            before_state=state,
+            after_state=subsection_result,
+            rop=rop,
+            resolved_target_path=resolved_target_path,
+            new_pathologies=new_pathologies,
+        )
+        numeric_replace_insert_target = (
+            _proved_numeric_item_replace_as_insert_target(
+                before_state=state,
+                after_state=subsection_result,
+                rop=rop,
+                resolved_target_path=resolved_target_path,
+                amend_sub=resolved_amend_sub_ir,
+                muutos_ir=muutos_ir,
+                new_pathologies=new_pathologies,
+            )
+        )
+        shift_effect = rop.resolved_post_repeal_item_shift_effect
+        if (
+            shift_effect is not None
+            and (
+                suffix_renumbered_paths
+                or numeric_replace_insert_target is not None
+            )
+        ):
+            raise RuntimeError(
+                "FI_ITEM_MIGRATION_RECOVERY_FAMILIES_CONFLICT"
+            )
+        if (
+            suffix_renumbered_paths
+            and numeric_replace_insert_target is not None
+        ):
+            raise RuntimeError(
+                "FI_ITEM_INSERT_RECOVERY_FAMILIES_CONFLICT"
+            )
+        if shift_effect is not None and subsection_result is not state:
+            subsection_label = normalized_label_key(
+                str(rop.resolved_target_subsection_label or "")
+            )
+            item_label = normalized_label_key(
+                str(rop.resolved_target_item_label or "")
+            )
+            shift_parent_path = _path_to_tuple(sec_path)
+            if (
+                shift_parent_path is None
+                or not subsection_label
+                or not item_label
+            ):
+                raise RuntimeError(
+                    "FI_POST_REPEAL_ITEM_SHIFT_MUTATION_EVENT_TARGET_UNRESOLVED"
+                )
+            shift_parent_path += (("subsection", subsection_label),)
+            resolved_target_path = shift_parent_path + (
+                ("paragraph", item_label),
+            )
+            parent_path = shift_parent_path
+            consumed_paths = (resolved_target_path,)
+            renumbered_paths = tuple(
+                (
+                    shift_parent_path + (("paragraph", source_item),),
+                    shift_parent_path + (("paragraph", target_item),),
+                )
+                for source_item, target_item in zip(
+                    shift_effect.source_items,
+                    shift_effect.target_items,
+                    strict=True,
+                )
+            )
+            migration_paths = tuple(
+                path
+                for migration in renumbered_paths
+                for path in migration
+            )
+            declared_allowances = (
+                DeclaredMutationAllowance(
+                    kind="migration_path",
+                    paths=migration_paths,
+                    rule_id=shift_effect.rule_id,
+                ),
+            )
+            created_paths = ()
+            replaced_paths = ()
+        elif suffix_renumbered_paths:
+            if resolved_target_path is None:
+                raise RuntimeError(
+                    "FI_ITEM_INSERT_SUFFIX_RENUMBER_TARGET_LOST"
+                )
+            target_label = normalized_label_key(
+                resolved_target_path[-1][1]
+            )
+            resolved_target_path = (
+                resolved_target_path[:-1]
+                + (("paragraph", target_label),)
+            )
+            parent_path = resolved_target_path[:-1]
+            migration_paths = tuple(
+                path
+                for migration in suffix_renumbered_paths
+                for path in migration
+            )
+            declared_allowances = (
+                DeclaredMutationAllowance(
+                    kind="migration_path",
+                    paths=migration_paths,
+                    rule_id=(
+                        RecoveryKind.ITEM_INSERT_SUFFIX_RENUMBER.value
+                    ),
+                ),
+            )
+            created_paths = (resolved_target_path,)
+            replaced_paths = ()
+            consumed_paths = ()
+            renumbered_paths = suffix_renumbered_paths
+            if migration_ledger is not None:
+                source = rop.resolved_op_source
+                effective = (
+                    (source.effective or source.enacted)
+                    if source is not None
+                    else ""
+                )
+                witness = next(
+                    (
+                        pathology
+                        for pathology in new_pathologies
+                        if _new_pathologies_include_recovery_kind(
+                            (pathology,),
+                            RecoveryKind.ITEM_INSERT_SUFFIX_RENUMBER,
+                        )
+                    ),
+                    RecoveryKind.ITEM_INSERT_SUFFIX_RENUMBER,
+                )
+                for source_path, destination_path in renumbered_paths:
+                    migration_ledger.record_renumber(
+                        LegalAddress(path=source_path),
+                        LegalAddress(path=destination_path),
+                        effective=effective,
+                        source_statute=rop.resolved_source_statute,
+                        witness=witness,
+                    )
+        elif numeric_replace_insert_target is not None:
+            resolved_target_path = numeric_replace_insert_target
+            parent_path = resolved_target_path[:-1]
+            declared_allowances = (
+                DeclaredMutationAllowance(
+                    kind="recovery_path",
+                    paths=(resolved_target_path,),
+                    rule_id=(
+                        RecoveryKind.NUMERIC_ITEM_REPLACE_AS_INSERT.value
+                    ),
+                ),
+            )
+            created_paths = (resolved_target_path,)
+            replaced_paths = ()
+            consumed_paths = ()
+            renumbered_paths = ()
+        else:
+            renumbered_paths = ()
         _emit_apply_mutation_event_for_rop(
             mutation_events_out,
             rop=rop,
@@ -1117,6 +1649,8 @@ def _apply_intent_section_level(
             consumed_paths=consumed_paths,
             created_paths=created_paths,
             replaced_paths=replaced_paths,
+            renumbered_paths=renumbered_paths,
+            placeholder_created_paths=placeholder_created_paths,
         )
         return subsection_result
 
@@ -1638,6 +2172,231 @@ def _apply_intent_repeal(
             return state
 
 
+def apply_authorized_atomic_subsection_terminal_relabel(
+    state: "ReplayState",
+    rop: ResolvedOp,
+    authorization: AtomicSubsectionRelabelAuthorization,
+    *,
+    mutation_events_out: Optional[List[ApplyMutationEvent]] = None,
+    findings_out: Optional[List[Finding]] = None,
+    migration_ledger: Optional[MigrationLedger] = None,
+) -> "ReplayState":
+    """Apply the terminal member authorized by atomic-wave preflight.
+
+    Only the terminal edge with a proved expired destination reaches this
+    helper.  It removes that exact destination and relabels the exact source in
+    one immutable section rebuild, deriving the single mutation event from the
+    single write receipt.
+    """
+    from lawvm.core.canonical_intent import Relabel
+
+    proof = authorization.terminal_expired_slot_proof
+    intent = rop.intent
+    if (
+        proof is None
+        or authorization.op_id != (rop.op_id or "")
+        or not isinstance(intent, Relabel)
+        or intent.destination is None
+    ):
+        raise RuntimeError(
+            "FI_ATOMIC_SUBSECTION_RELABEL_AUTHORIZATION_INVALID"
+        )
+    intent_source_path = intent.source.address.path
+    intent_destination_path = intent.destination.address.path
+    resolved_source = rop.resolved_target_address
+    resolved_destination = rop.resolved_destination_address
+    if (
+        not intent_source_path
+        or not intent_destination_path
+        or resolved_source != intent.source.address
+        or resolved_destination is None
+        or resolved_destination.special
+        != intent.destination.address.special
+        or resolved_destination.ordinals
+        != intent.destination.address.ordinals
+        or resolved_destination.root != intent.destination.address.root
+        or not resolved_destination.path
+        or len(resolved_destination.path)
+        > len(intent_destination_path)
+        or intent_destination_path[
+            -len(resolved_destination.path) :
+        ] != resolved_destination.path
+        or authorization.source_path[
+            -len(intent_source_path) :
+        ] != intent_source_path
+        or authorization.destination_path[
+            -len(intent_destination_path) :
+        ] != intent_destination_path
+        or proof.target_path != authorization.destination_path
+        or authorization.source_path[:-1]
+        != authorization.destination_path[:-1]
+    ):
+        raise RuntimeError(
+            "FI_ATOMIC_SUBSECTION_RELABEL_AUTHORIZATION_SCOPE_MISMATCH"
+        )
+    source = rop.resolved_op_source
+    incoming_effective = (
+        (source.effective or source.enacted) if source is not None else ""
+    )
+    if (
+        not incoming_effective
+        or incoming_effective != proof.incoming_effective
+        or incoming_effective < proof.owner_expires
+    ):
+        raise RuntimeError(
+            "FI_ATOMIC_SUBSECTION_RELABEL_AUTHORIZATION_TEMPORAL_MISMATCH"
+        )
+
+    parent_path = authorization.source_path[:-1]
+    section_node = _tops.resolve(state.ir, parent_path)
+    source_node = _tops.resolve(state.ir, authorization.source_path)
+    destination_node = _tops.resolve(
+        state.ir,
+        authorization.destination_path,
+    )
+    if (
+        section_node is None
+        or section_node.kind is not IRNodeKind.SECTION
+        or source_node is None
+        or source_node.kind is not IRNodeKind.SUBSECTION
+        or destination_node is None
+        or not exact_expired_subsection_proof_matches_live_destination(
+            proof,
+            destination_node,
+        )
+    ):
+        raise RuntimeError(
+            "FI_ATOMIC_SUBSECTION_RELABEL_AUTHORIZATION_LIVE_WITNESS_CHANGED"
+        )
+    source_label = authorization.source_path[-1][1]
+    destination_label = authorization.destination_path[-1][1]
+    subsections = [
+        child
+        for child in section_node.children
+        if child.kind is IRNodeKind.SUBSECTION
+    ]
+    if (
+        sum(child.label == source_label for child in subsections) != 1
+        or sum(child.label == destination_label for child in subsections) != 1
+    ):
+        raise RuntimeError(
+            "FI_ATOMIC_SUBSECTION_RELABEL_AUTHORIZATION_OCCUPANCY_CHANGED"
+        )
+
+    relabelled = _relabel_subsection_ir(source_node, destination_label)
+    rebuilt_subsections = [
+        (
+            relabelled
+            if child is source_node
+            else child
+        )
+        for child in subsections
+        if child is not destination_node
+    ]
+    rebuilt_subsections.sort(
+        key=lambda child: default_label_sort_key(child.label)
+    )
+    rebuilt_section = _rebuild_section_with_subsections_ir(
+        section_node,
+        rebuilt_subsections,
+    )
+    new_ir = _tops.replace_at(state.ir, parent_path, rebuilt_section)
+    landed_node = _tops.resolve(
+        new_ir,
+        authorization.destination_path,
+    )
+    if landed_node != relabelled:
+        raise RuntimeError(
+            "FI_ATOMIC_SUBSECTION_RELABEL_TERMINAL_LANDING_MISMATCH"
+        )
+
+    recovery_kind = (
+        RecoveryKind.SUBSECTION_RELABEL_EXPIRED_TEMPORARY_DESTINATION_CONSUME
+    )
+    receipt = WriteReceipt(
+        op_id=rop.op_id or "",
+        helper="_apply_intent_relabel",
+        action=rop.resolved_action_type.lower(),
+        bound_target_path=_required_tree_path(authorization.source_path),
+        landed_primary_path=_required_tree_path(
+            authorization.destination_path
+        ),
+        removed_paths=(
+            _required_tree_path(authorization.destination_path),
+        ),
+        renumbered_paths=(
+            (
+                _required_tree_path(authorization.source_path),
+                _required_tree_path(authorization.destination_path),
+            ),
+        ),
+        recovery_rule_ids=(recovery_kind.value,),
+        migration_rule_ids=(_SUBSECTION_RELABEL_MIGRATION_RULE_ID,),
+        pre_hashes={
+            receipt_address_string(authorization.source_path):
+            structural_subtree_hash(source_node),
+            receipt_address_string(authorization.destination_path):
+            structural_subtree_hash(destination_node),
+        },
+        post_hashes={
+            receipt_address_string(authorization.source_path): "",
+            receipt_address_string(authorization.destination_path):
+            structural_subtree_hash(landed_node),
+        },
+    )
+    _emit_apply_mutation_event_from_receipt(
+        mutation_events_out,
+        receipt=receipt,
+        rop=rop,
+        outcome="applied",
+    )
+    if findings_out is not None:
+        findings_out.append(
+            Finding(
+                kind=(
+                    "APPLY.ATOMIC_SUBSECTION_RELABEL_"
+                    "EXPIRED_TERMINAL_CONSUMED"
+                ),
+                role="observation",
+                stage="apply",
+                blocking=False,
+                source_statute=rop.resolved_source_statute,
+                detail={
+                    "message": (
+                        "Atomic subsection relabel consumed an exact expired "
+                        "temporary terminal destination."
+                    ),
+                    "rule_id": FI_ATOMIC_SUBSECTION_RELABEL_WAVE_RULE_ID,
+                    "recovery_kind": recovery_kind,
+                    "op_id": rop.op_id or "",
+                    "wave_id": authorization.wave_id,
+                    "source_path": [
+                        list(step) for step in authorization.source_path
+                    ],
+                    "destination_path": [
+                        list(step) for step
+                        in authorization.destination_path
+                    ],
+                    "owner_op_id": proof.owner_op_id,
+                    "owner_source_statute": proof.owner_source_statute,
+                    "owner_effective": proof.owner_effective,
+                    "owner_expires": proof.owner_expires,
+                    "incoming_effective": proof.incoming_effective,
+                    "owner_payload_hash": proof.owner_payload_hash,
+                },
+            )
+        )
+    if migration_ledger is not None:
+        migration_ledger.record_renumber(
+            LegalAddress(path=authorization.source_path),
+            LegalAddress(path=authorization.destination_path),
+            effective=incoming_effective,
+            source_statute=rop.resolved_source_statute,
+            witness=recovery_kind,
+        )
+    return _with_preserved_provision_index(state, new_ir)
+
+
 def _apply_intent_relabel(
     state: "ReplayState",
     rop: ResolvedOp,
@@ -1648,10 +2407,12 @@ def _apply_intent_relabel(
     ctx_label: str,
     *,
     failed_ops_out: Optional[List[FailedOp]] = None,
+    source_pathologies_out: Optional[List[SourcePathology]] = None,
     mutation_events_out: Optional[List[ApplyMutationEvent]] = None,
     findings_out: Optional[List[Finding]] = None,
     path_hint: Optional[Path] = None,
     migration_ledger: Optional[MigrationLedger] = None,
+    strict_profile: Optional[StrictProfile] = None,
     write_audits_out: Optional[List[ObservedWriteAudit]] = None,
 ) -> "ReplayState":
     def _emit_relabel_skip(
@@ -1925,6 +2686,142 @@ def _apply_intent_relabel(
         subsections = [child for child in section_node.children if child.kind is IRNodeKind.SUBSECTION]
         source_idx = next((idx for idx, child in enumerate(subsections) if child.label == source_subsection), None)
         if source_idx is None:
+            destination_payload = _bound_renumber_destination_payload(
+                rop,
+                destination_label=dest_label,
+            )
+            destination_exists = any(
+                child.label == dest_label for child in subsections
+            )
+            if destination_payload is not None and destination_exists:
+                _emit_relabel_skip(
+                    reason_tag="destination_exists",
+                    failure_reason=(
+                        f"destination subsection {dest_label} already exists"
+                    ),
+                    resolved_target_path=cast(
+                        TreePath,
+                        _path_to_tuple(section_path),
+                    ),
+                )
+                return state
+            if destination_payload is not None:
+                source_subsection_path = section_path + (
+                    ("subsection", source_subsection),
+                )
+                landed_subsection_path = section_path + (
+                    ("subsection", dest_label),
+                )
+                source = rop.resolved_op_source
+                if source_pathologies_out is not None:
+                    source_pathologies_out.append(
+                        build_renumber_destination_payload_source_absent_pathology(
+                            source_statute=rop.resolved_source_statute,
+                            op_id=rop.op_id or "",
+                            source_path=source_subsection_path,
+                            destination_path=landed_subsection_path,
+                            payload_slot_label=destination_payload.label or "",
+                            source_clause=(
+                                source.raw_text if source is not None else ""
+                            ),
+                        )
+                    )
+                if strict_profile is not None:
+                    _emit_relabel_skip(
+                        reason_tag=(
+                            _RENUMBER_DESTINATION_PAYLOAD_STRICT_REJECT_REASON_CODE
+                        ),
+                        failure_reason=(
+                            "strict replay withheld the payload-backed "
+                            f"subsection renumber {source_subsection} -> "
+                            f"{dest_label} because the declared source "
+                            "subsection is absent from the live tree"
+                        ),
+                        resolved_target_path=cast(
+                            TreePath,
+                            _path_to_tuple(section_path),
+                        ),
+                    )
+                    return state
+
+                landed_subsection_node = _relabel_subsection_ir(
+                    destination_payload,
+                    dest_label,
+                )
+                rebuilt_subsections = [
+                    *subsections,
+                    landed_subsection_node,
+                ]
+                rebuilt_subsections.sort(
+                    key=lambda child: default_label_sort_key(child.label)
+                )
+                rebuilt_section = _rebuild_section_with_subsections_ir(
+                    section_node,
+                    rebuilt_subsections,
+                )
+                receipt = WriteReceipt(
+                    op_id=rop.op_id or "",
+                    helper="_apply_intent_relabel",
+                    action=rop.resolved_action_type.lower(),
+                    bound_target_path=source_subsection_path,
+                    landed_primary_path=landed_subsection_path,
+                    created_paths=(landed_subsection_path,),
+                    renumbered_paths=(
+                        (
+                            source_subsection_path,
+                            landed_subsection_path,
+                        ),
+                    ),
+                    recovery_rule_ids=(
+                        FI_RENUMBER_DESTINATION_PAYLOAD_ABSENT_SOURCE_RULE_ID,
+                    ),
+                    migration_rule_ids=(
+                        _SUBSECTION_RELABEL_MIGRATION_RULE_ID,
+                    ),
+                    pre_hashes={
+                        receipt_address_string(source_subsection_path): "",
+                        receipt_address_string(landed_subsection_path): "",
+                    },
+                    post_hashes={
+                        receipt_address_string(source_subsection_path): "",
+                        receipt_address_string(
+                            landed_subsection_path
+                        ): structural_subtree_hash(landed_subsection_node),
+                    },
+                )
+                new_ir = _tops.replace_at(
+                    state.ir,
+                    section_path,
+                    rebuilt_section,
+                )
+                _append_observed_write_audit(
+                    write_audits_out,
+                    before_ir=state.ir,
+                    after_ir=new_ir,
+                    receipt=receipt,
+                )
+                _emit_apply_mutation_event_from_receipt(
+                    mutation_events_out,
+                    receipt=receipt,
+                    rop=rop,
+                    outcome="applied",
+                )
+                if migration_ledger is not None:
+                    effective = (
+                        (source.effective or source.enacted)
+                        if source is not None
+                        else ""
+                    )
+                    migration_ledger.record_renumber(
+                        LegalAddress(path=source_subsection_path),
+                        LegalAddress(path=landed_subsection_path),
+                        effective=effective,
+                        source_statute=rop.resolved_source_statute,
+                        witness=(
+                            FI_RENUMBER_DESTINATION_PAYLOAD_ABSENT_SOURCE_RULE_ID
+                        ),
+                    )
+                return _with_preserved_provision_index(state, new_ir)
             _emit_relabel_skip(
                 reason_tag="source_subsection_missing",
                 failure_reason=f"source subsection {source_subsection} not found",
@@ -2468,10 +3365,12 @@ def _apply_canonical_intent(
                 profile,
                 ctx_label,
                 failed_ops_out=failed_ops_out,
+                source_pathologies_out=source_pathologies_out,
                 mutation_events_out=mutation_events_out,
                 findings_out=findings_out,
                 path_hint=path_hint,
                 migration_ledger=migration_ledger,
+                strict_profile=strict_profile,
                 write_audits_out=write_audits_out,
             )
         case Move() as move_intent:

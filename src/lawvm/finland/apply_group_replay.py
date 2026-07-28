@@ -3,25 +3,43 @@
 from __future__ import annotations
 
 import datetime as dt
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace as dc_replace
 from typing import TYPE_CHECKING, Optional
 
 from lawvm.core import tree_ops as _tops
-from lawvm.core.ir import IRNode, LegalAddress, LegalOperation
+from lawvm.core.ir import LegalAddress, LegalOperation
 from lawvm.core.elaboration_context import TargetUnitKind
 from lawvm.core.tree_ops import normalized_label_key
+from lawvm.finland._receipt_path_norm import (
+    _normalize_receipt_path_for_comparison,
+)
 from lawvm.finland.apply_loop_state import ApplyGroupState
 from lawvm.finland.apply_runtime_support import (
-    _emit_section_snapshot,
     _prefer_unique_substantive_section_path_over_placeholder,
     _resolved_destination_path_for_rop,
     _valid_target_group_path_hint,
 )
 from lawvm.finland.migration_ledger import MigrationLedger, migration_lower_bound_for_op
 from lawvm.finland.ops import ResolvedOp
-from lawvm.finland.replay_history_emission import emit_granular_subsection_timeline_ops
-from lawvm.finland.standalone_targets import StandaloneSectionTarget
+from lawvm.finland.promotion_apply_occurrence import (
+    FiMutationBoundaryDisposition,
+)
+from lawvm.finland.replay_history_emission import (
+    emit_granular_subsection_timeline_ops,
+    emit_landed_exact_timeline_ops,
+    emit_landed_migration_timeline_ops,
+    emit_landed_recovery_timeline_ops,
+)
+from lawvm.finland.source_pathology import (
+    build_timeline_export_authority_unresolved_pathology,
+)
 from lawvm.finland.statute import ReplayState
+from lawvm.finland.timeline_export_plan import (
+    TIMELINE_EXPORT_ADDRESS_IDENTITY_UNSUPPORTED_REASON,
+    TimelineExportMode,
+    classify_timeline_export_plan,
+    has_unsupported_timeline_address_identity,
+)
 
 if TYPE_CHECKING:
     from lawvm.core.compile_result import SourcePathology
@@ -37,9 +55,7 @@ class ApplyGroupSnapshotRequest:
     source_title: str
     amendment_issue_date: Optional[dt.date]
     amendment_effective_date: Optional[dt.date]
-    base_ir: IRNode
     migration_ledger: Optional[MigrationLedger]
-    standalone_section_targets: frozenset[StandaloneSectionTarget]
 
 
 @dataclass(frozen=True, slots=True)
@@ -48,12 +64,48 @@ class ApplyGroupSnapshotSinks:
 
     lo_ops_out: Optional[list[LegalOperation]] = None
     source_pathologies_out: Optional[list["SourcePathology"]] = None
+    same_effective_target_partitions_out: list[
+        "SameEffectiveTargetPartition"
+    ] = field(default_factory=list)
+
+
+@dataclass(frozen=True, slots=True)
+class SameEffectiveTargetConflict:
+    effective: str
+    authority_layer: str
+    legal_status: str
+    branch_id: str
+    scenario_id: str
+    target_path: tuple[tuple[str, str], ...]
+    rows: tuple[LegalOperation, ...]
+    reason_code: str
+
+
+@dataclass(frozen=True, slots=True)
+class SameEffectiveTargetBenignDuplicate:
+    effective: str
+    authority_layer: str
+    legal_status: str
+    branch_id: str
+    scenario_id: str
+    target_path: tuple[tuple[str, str], ...]
+    retained: LegalOperation
+    duplicates: tuple[LegalOperation, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class SameEffectiveTargetPartition:
+    """Banked non-authorizing shape awaiting core temporal slot accounts."""
+
+    accepted: tuple[LegalOperation, ...] = ()
+    conflicts: tuple[SameEffectiveTargetConflict, ...] = ()
+    benign_duplicates: tuple[SameEffectiveTargetBenignDuplicate, ...] = ()
 
 
 def emit_apply_group_snapshot_if_allowed(
     request: ApplyGroupSnapshotRequest,
     sinks: Optional[ApplyGroupSnapshotSinks] = None,
-) -> None:
+) -> SameEffectiveTargetPartition:
     """Emit a timeline snapshot for the current apply group when replay permits it."""
     state = request.state
     group = request.group
@@ -63,46 +115,362 @@ def emit_apply_group_snapshot_if_allowed(
     source_title = request.source_title
     amendment_issue_date = request.amendment_issue_date
     amendment_effective_date = request.amendment_effective_date
-    base_ir = request.base_ir
     migration_ledger = request.migration_ledger
-    standalone_section_targets = request.standalone_section_targets
 
-    if not group.group_rops or lo_ops_out is None:
-        return
-    if group.group_had_failed_apply:
-        return
+    if (lo_ops_out is None) != (source_pathologies_out is None):
+        raise RuntimeError(
+            "FI_TIMELINE_EXPORT_SINK_PAIR_REQUIRED: timeline rows and "
+            "timeline authority pathologies must be collected together"
+        )
+    if not group.group_rops:
+        return SameEffectiveTargetPartition()
+    if lo_ops_out is None:
+        return SameEffectiveTargetPartition()
+    amendment_identity = group.amendment_op_id_account
+    if not amendment_identity.valid:
+        identity_reasons = []
+        if amendment_identity.blank_positions:
+            identity_reasons.append("timeline_export_amendment_op_id_blank")
+        if amendment_identity.duplicate_ids:
+            identity_reasons.append(
+                "timeline_export_amendment_op_id_duplicate"
+            )
+        for reason_code in identity_reasons:
+            _emit_no_export_pathologies(
+                group,
+                source_pathologies_out,
+                reason_code=reason_code,
+            )
+        return SameEffectiveTargetPartition()
+    member_op_ids = tuple(rop.op_id or "" for rop in group.group_rops)
+    identity_reasons: list[str] = []
+    if any(not op_id.strip() for op_id in member_op_ids):
+        identity_reasons.append("timeline_export_member_op_id_blank")
+    if len(set(member_op_ids)) != len(member_op_ids):
+        identity_reasons.append("timeline_export_member_op_id_duplicate")
+    if identity_reasons:
+        for reason_code in identity_reasons:
+            _emit_no_export_pathologies(
+                group,
+                source_pathologies_out,
+                reason_code=reason_code,
+            )
+        return SameEffectiveTargetPartition()
     first_rop = group.group_rops[0]
     group_key = first_rop.resolved_group_key_view
-    if not emit_granular_subsection_timeline_ops(
-        state,
+    export_plan = classify_timeline_export_plan(
         group.group_rops,
-        lo_ops_out,
-        amendment_id,
-        source_title,
-        amendment_issue_date,
-        amendment_effective_date,
-        base_ir,
-        path_hint=group.group_path_hint,
-        source_pathologies_out=source_pathologies_out,
+        target_unit_kind=group_key.unit_kind,
+    )
+    if any(
+        has_unsupported_timeline_address_identity(rop)
+        for rop in group.group_rops
     ):
-        _emit_section_snapshot(
+        _emit_no_export_pathologies(
+            group,
+            source_pathologies_out,
+            reason_code=(
+                TIMELINE_EXPORT_ADDRESS_IDENTITY_UNSUPPORTED_REASON
+            ),
+        )
+        return SameEffectiveTargetPartition()
+    if export_plan.mode is TimelineExportMode.NO_EXPORT:
+        _emit_no_export_pathologies(
+            group,
+            source_pathologies_out,
+            reason_code=export_plan.reasons[0],
+        )
+        return SameEffectiveTargetPartition()
+    if export_plan.mode is TimelineExportMode.EXACT_DESCENDANT_OPS:
+        candidate_rows: list[LegalOperation] = []
+        exact_lane_owned = emit_granular_subsection_timeline_ops(
             state,
-            group_key.unit_kind,
-            group_key.target_norm,
-            group_key.target_chapter,
-            group_key.target_part,
             group.group_rops,
-            lo_ops_out,
+            candidate_rows,
             amendment_id,
             source_title,
             amendment_issue_date,
             amendment_effective_date,
-            base_ir=base_ir,
+            apply_evidence=tuple(group.member_evidence),
             path_hint=group.group_path_hint,
-            migration_ledger=migration_ledger,
-            standalone_section_targets=standalone_section_targets,
             source_pathologies_out=source_pathologies_out,
         )
+        if not exact_lane_owned:
+            raise RuntimeError(
+                "FI_TIMELINE_EXPORT_PLAN_PARITY: exact-descendant classifier "
+                "and production exporter disagree"
+        )
+        lo_ops_out.extend(candidate_rows)
+        return SameEffectiveTargetPartition(
+            accepted=tuple(candidate_rows)
+        )
+    candidate_rows = []
+    owned_op_ids = set(
+        emit_landed_migration_timeline_ops(
+            group.group_rops,
+            tuple(group.member_evidence),
+            candidate_rows,
+            amendment_id,
+            source_title,
+            amendment_issue_date,
+            amendment_effective_date,
+            path_hint=group.group_path_hint,
+            migration_ledger=migration_ledger,
+            source_pathologies_out=source_pathologies_out,
+        )
+    )
+    owned_op_ids.update(
+        emit_landed_recovery_timeline_ops(
+            group.group_rops,
+            tuple(group.member_evidence),
+            candidate_rows,
+            amendment_id,
+            source_title,
+            amendment_issue_date,
+            amendment_effective_date,
+            source_pathologies_out,
+            path_hint=group.group_path_hint,
+        )
+    )
+    owned_op_ids.update(_proved_no_apply_pass_op_ids(group))
+    if owned_op_ids == {rop.op_id or "" for rop in group.group_rops}:
+        lo_ops_out.extend(candidate_rows)
+        return SameEffectiveTargetPartition(
+            accepted=tuple(candidate_rows)
+        )
+    owned_op_ids.update(
+        emit_landed_exact_timeline_ops(
+            group.group_rops,
+            tuple(group.member_evidence),
+            candidate_rows,
+            amendment_id,
+            source_title,
+            amendment_issue_date,
+            amendment_effective_date,
+            source_pathologies_out,
+            path_hint=group.group_path_hint,
+            skip_op_ids=frozenset(owned_op_ids),
+        )
+    )
+    unowned = {
+        rop.op_id or "" for rop in group.group_rops
+    } - owned_op_ids
+    if unowned:
+        _emit_no_export_pathologies(
+            group,
+            source_pathologies_out,
+            reason_code="timeline_export_member_unaccounted",
+            only_op_ids=unowned,
+        )
+    lo_ops_out.extend(candidate_rows)
+    return SameEffectiveTargetPartition(
+        accepted=tuple(candidate_rows)
+    )
+
+
+def _partition_same_effective_target_rows(
+    rows: list[LegalOperation],
+) -> SameEffectiveTargetPartition:
+    """Partition every candidate row without using list order as precedence."""
+
+    buckets: dict[
+        tuple[
+            str,
+            str,
+            str,
+            str,
+            str,
+            tuple[tuple[str, str], ...],
+        ],
+        list[LegalOperation],
+    ] = {}
+    for row in rows:
+        source = row.source
+        key = (
+            source.effective if source is not None else "",
+            source.authority_layer if source is not None else "",
+            source.legal_status if source is not None else "",
+            source.branch_id if source is not None else "",
+            source.scenario_id if source is not None else "",
+            _normalize_receipt_path_for_comparison(
+                tuple(row.target.path)
+            ),
+        )
+        buckets.setdefault(key, []).append(row)
+
+    accepted: list[LegalOperation] = []
+    conflicts: list[SameEffectiveTargetConflict] = []
+    benign_duplicates: list[SameEffectiveTargetBenignDuplicate] = []
+    for (
+        effective,
+        authority_layer,
+        legal_status,
+        branch_id,
+        scenario_id,
+        target_path,
+    ), candidates in sorted(
+        buckets.items(),
+        key=lambda item: item[0],
+    ):
+        ordered = tuple(sorted(candidates, key=lambda row: row.op_id))
+        first = ordered[0]
+        if any(candidate != first for candidate in ordered[1:]):
+            semantically_equal_except_identity = all(
+                dc_replace(candidate, op_id="")
+                == dc_replace(first, op_id="")
+                for candidate in ordered[1:]
+            )
+            conflicts.append(
+                SameEffectiveTargetConflict(
+                    effective=effective,
+                    authority_layer=authority_layer,
+                    legal_status=legal_status,
+                    branch_id=branch_id,
+                    scenario_id=scenario_id,
+                    target_path=target_path,
+                    rows=ordered,
+                    reason_code=(
+                        "distinct_operation_identity_unreconciled"
+                        if semantically_equal_except_identity
+                        else "incompatible_legal_semantics"
+                    ),
+                )
+            )
+            continue
+        retained, *duplicates = ordered
+        accepted.append(retained)
+        if duplicates:
+            benign_duplicates.append(
+                SameEffectiveTargetBenignDuplicate(
+                    effective=effective,
+                    authority_layer=authority_layer,
+                    legal_status=legal_status,
+                    branch_id=branch_id,
+                    scenario_id=scenario_id,
+                    target_path=target_path,
+                    retained=retained,
+                    duplicates=tuple(duplicates),
+                )
+            )
+    return SameEffectiveTargetPartition(
+        accepted=tuple(accepted),
+        conflicts=tuple(conflicts),
+        benign_duplicates=tuple(benign_duplicates),
+    )
+
+
+def _account_and_emit_same_effective_target_rows(
+    rows: list[LegalOperation],
+    *,
+    lo_ops_out: list[LegalOperation],
+    source_pathologies_out: list["SourcePathology"] | None,
+    partitions_out: list[SameEffectiveTargetPartition],
+) -> SameEffectiveTargetPartition:
+    """Emit accepted rows and return the complete same-slot disposition."""
+
+    partition = _partition_same_effective_target_rows(rows)
+    lo_ops_out.extend(partition.accepted)
+    if partition.conflicts or partition.benign_duplicates:
+        partitions_out.append(partition)
+    if partition.conflicts and source_pathologies_out is not None:
+        conflicting_rows = tuple(
+            row
+            for conflict in partition.conflicts
+            for row in conflict.rows
+        )
+        source_pathologies_out.extend(
+            build_timeline_export_authority_unresolved_pathology(
+                source_statute=(
+                    row.source.statute_id
+                    if row.source is not None
+                    else ""
+                ),
+                target_path=tuple(row.target.path),
+                op_id=row.op_id,
+                reason_code=(
+                    "timeline_same_effective_target_precedence_unproved"
+                ),
+                source_clause=(
+                    row.source.raw_text
+                    if row.source is not None
+                    else ""
+                ),
+                target_address=row.target,
+                destination_address=row.destination,
+            )
+            for row in conflicting_rows
+        )
+    return partition
+
+
+def admit_amendment_timeline_candidates(
+    rows: list[LegalOperation],
+    *,
+    lo_ops_out: list[LegalOperation],
+    source_pathologies_out: list["SourcePathology"],
+    partitions_out: list[SameEffectiveTargetPartition],
+) -> SameEffectiveTargetPartition:
+    """Admit a complete temporally elaborated FI amendment candidate ledger."""
+
+    return _account_and_emit_same_effective_target_rows(
+        rows,
+        lo_ops_out=lo_ops_out,
+        source_pathologies_out=source_pathologies_out,
+        partitions_out=partitions_out,
+    )
+
+
+def _emit_no_export_pathologies(
+    group: ApplyGroupState,
+    source_pathologies_out: list["SourcePathology"] | None,
+    *,
+    reason_code: str,
+    only_op_ids: set[str] | None = None,
+) -> None:
+    if source_pathologies_out is None:
+        return
+    for rop in group.group_rops:
+        if only_op_ids is not None and (rop.op_id or "") not in only_op_ids:
+            continue
+        source = rop.resolved_op_source
+        address = rop.resolved_target_address
+        source_pathologies_out.append(
+            build_timeline_export_authority_unresolved_pathology(
+                source_statute=(
+                    source.statute_id if source is not None else rop.resolved_source_statute
+                ),
+                target_path=tuple(address.path) if address is not None else (),
+                op_id=rop.op_id or "",
+                reason_code=reason_code,
+                source_clause=source.raw_text if source is not None else "",
+                target_address=address,
+                destination_address=rop.resolved_destination_address,
+            )
+        )
+
+
+def _proved_no_apply_pass_op_ids(group: ApplyGroupState) -> set[str]:
+    """Account only the apply seam's explicit, evidence-empty no-write result."""
+
+    proved: set[str] = set()
+    for rop in group.group_rops:
+        matching = tuple(
+            evidence for evidence in group.member_evidence if evidence.rop is rop
+        )
+        if (
+            len(matching) == 1
+            and matching[0].disposition == "NO_APPLY_PASS"
+            and matching[0].write_receipt is None
+            and matching[0].write_audit is None
+            and not matching[0].path_states
+            and matching[0].exact_target_state is None
+            and not matching[0].migration_events
+            and matching[0].boundary_account.disposition
+            is FiMutationBoundaryDisposition.CLEAR
+            and not rop.replay_requires_apply_pass
+        ):
+            proved.add(rop.op_id or "")
+    return proved
 
 
 @dataclass(frozen=True, slots=True)

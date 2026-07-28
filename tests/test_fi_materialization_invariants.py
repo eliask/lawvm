@@ -585,9 +585,10 @@ class TestNoDuplicatesInPIT:
         """2003/252 descendant-scoped §3 source shell must not truncate folded §3.
 
         The source formula names selected chemical and biological ``kohta`` rows
-        under §3.  Its XML section wrapper is sparse and contains omission
-        markers, so timeline export must preserve the replay fold rather than
-        promote that wrapper as an exact complete section owner.
+        under §3. The canonical parser models that family as an unlowerable
+        named target, while this uncovered-body production lane currently lacks
+        the source text needed to bind that conclusion to its recovered op. The
+        typed authority-unavailable residual must preserve the replay fold.
         """
         source_pathologies: list[object] = []
         replay = cast(
@@ -604,9 +605,16 @@ class TestNoDuplicatesInPIT:
         assert "Alifaattiset, aromaattiset ja alisykliset hiilivedyt" in section_text
         assert "Tuberkuloosibasilli" in section_text
         assert any(
+            getattr(pathology, "code", "") == "DESCENDANT_SCOPE_AUTHORITY_UNAVAILABLE"
+            and getattr(pathology, "detail", {}).get("target_section") == "3"
+            and getattr(pathology, "detail", {}).get("diagnostic_reason")
+            == "source_text_unavailable"
+            for pathology in source_pathologies
+        )
+        assert any(
             getattr(pathology, "code", "") == "DESTRUCTIVE_SHAPE_LOSS_RISK"
             and getattr(pathology, "detail", {}).get("recovery_kind")
-            == "section_snapshot_preserve_fold_for_descendant_scoped_source"
+            == "section_snapshot_preserve_fold_for_unresolved_descendant_scope"
             for pathology in source_pathologies
         )
 

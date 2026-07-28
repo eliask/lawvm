@@ -1,4 +1,9 @@
-"""Owned timeline snapshots for replay-fold provisions missing PIT authority."""
+"""Observation-only audit for replay-fold/timeline authority disagreement.
+
+This module must never mint timeline authority from the replay fold.  The fold
+is a legal-state product, not a source witness, and comparing it with a later
+timeline projection can only identify an unresolved authority seam.
+"""
 
 from __future__ import annotations
 
@@ -10,18 +15,19 @@ from lawvm.core.ir import (
     IRStatute,
     LegalAddress,
     LegalOperation,
-    OperationSource,
     ProvisionTimeline,
 )
 from lawvm.core.ir_helpers import irnode_to_text
 from lawvm.core.provenance import MigrationEvent
-from lawvm.core.semantic_types import IRNodeKind, StructuralAction
+from lawvm.core.semantic_types import IRNodeKind
 from lawvm.core.temporal import TemporalEvent
 from lawvm.core.timeline import compile_timelines, select_active_version
 from lawvm.core.timeline_lineage import prefix_migration_event_signatures
-from lawvm.finland.apply_runtime_support import _stamp_exact_section_snapshot_payload
+from lawvm.core.timeline_results import TimelineIssue
 
-FI_REPLAY_FOLD_TIMELINE_BACKFILL_RULE_ID = "fi.replay.fold_timeline_backfill"
+FI_REPLAY_FOLD_TIMELINE_AUTHORITY_AUDIT_RULE_ID = (
+    "fi.replay.fold_timeline_authority_audit"
+)
 
 _BACKFILL_STRUCTURAL_KINDS = frozenset(
     {
@@ -31,45 +37,24 @@ _BACKFILL_STRUCTURAL_KINDS = frozenset(
 
 
 @dataclass(frozen=True, slots=True)
-class FoldTimelineBackfillRecord:
-    """Evidence for one fold-owned timeline snapshot graft."""
+class FoldTimelineAuthorityResidual:
+    """One observed fold/timeline disagreement lacking execution authority."""
 
     address: str
     source_statute: str
     effective: str
-    witness_rule_id: str = FI_REPLAY_FOLD_TIMELINE_BACKFILL_RULE_ID
+    reason_code: str
+    witness_rule_id: str = FI_REPLAY_FOLD_TIMELINE_AUTHORITY_AUDIT_RULE_ID
 
 
 @dataclass(frozen=True, slots=True)
-class FoldTimelineBackfillResult:
-    """Backfill records plus the preview timelines they were derived from."""
+class FoldTimelineAuthorityAudit:
+    """Authority residuals plus the unchanged timelines audited."""
 
-    records: tuple[FoldTimelineBackfillRecord, ...]
+    residuals: tuple[FoldTimelineAuthorityResidual, ...]
     raw_timelines: dict[LegalAddress, ProvisionTimeline]
     rekeyed_timelines: dict[LegalAddress, ProvisionTimeline]
-    backfill_ops: tuple[LegalOperation, ...] = ()
-
-
-def _fold_backfill_op_id(address: LegalAddress) -> str:
-    """Return a deterministic op_id keyed by the full section address.
-
-    Finnish chaptered statutes repeat section labels across containers
-    (``1 §`` exists in every chapter). Keying the op_id by ``node.label``
-    alone collides those distinct sections, so the ``existing_op_ids`` dedup
-    drops every same-labelled section after the first and its replay-owned
-    content silently vanishes from PIT materialization. Deriving the id from
-    the serialized address path keeps true duplicates (same address) deduped
-    while distinguishing different-container same-label sections.
-
-    The ``snapshot_section_`` prefix is preserved because downstream replay
-    consumers gate on ``op_id.startswith("snapshot_section_")``.
-    """
-    ancestor_segments = "_".join(
-        f"{kind}_{label}" for kind, label in address.path[:-1]
-    )
-    section_label = address.path[-1][1] if address.path else ""
-    suffix = f"_in_{ancestor_segments}" if ancestor_segments else ""
-    return f"snapshot_section_{section_label}{suffix}_fold_timeline_backfill"
+    timeline_issues: tuple[TimelineIssue, ...] = ()
 
 
 def _content_is_repeal_placeholder(node: IRNode) -> bool:
@@ -375,29 +360,35 @@ def _preview_rekeyed_timelines(
     temporal_events: tuple[object, ...],
     base_enacted_date: str,
     raw_timelines: dict[LegalAddress, ProvisionTimeline] | None = None,
-) -> FoldTimelineBackfillResult:
+    raw_timeline_issues: tuple[TimelineIssue, ...] = (),
+) -> FoldTimelineAuthorityAudit:
     from lawvm.finland.replay_products import (
         _rekey_timelines_with_migration_events,
         fi_label_norm,
     )
 
     if raw_timelines is None:
+        issue_sink: list[TimelineIssue] = []
         raw_timelines = compile_timelines(
             base_ir,
             lo_ops,
             base_enacted_date=base_enacted_date,
             label_norm=fi_label_norm,
             temporal_events=cast(tuple[TemporalEvent, ...], temporal_events),
+            migration_events=migration_events,
+            issue_sink=issue_sink,
         )
+        raw_timeline_issues = tuple(issue_sink)
     rekeyed_timelines = _rekey_timelines_with_migration_events(
         raw_timelines,
         migration_events,
         as_of=as_of,
     )
-    return FoldTimelineBackfillResult(
-        records=(),
+    return FoldTimelineAuthorityAudit(
+        residuals=(),
         raw_timelines=raw_timelines,
         rekeyed_timelines=rekeyed_timelines,
+        timeline_issues=raw_timeline_issues,
     )
 
 
@@ -420,35 +411,7 @@ def _active_migration_signature_key(
     )
 
 
-def _has_same_moment_exact_section_snapshot(
-    lo_ops: list[LegalOperation],
-    address: LegalAddress,
-    *,
-    source_statute: str,
-    effective: str,
-    timeline_content: IRNode,
-) -> bool:
-    for op in lo_ops:
-        if op.target != address:
-            continue
-        if not op.op_id.startswith("snapshot_section_"):
-            continue
-        if op.payload is None or op.payload.kind is not IRNodeKind.SECTION:
-            continue
-        if op.payload.attrs.get("lawvm_payload_completeness_kind") != "complete":
-            continue
-        if op.source is None:
-            continue
-        if (
-            op.source.statute_id == source_statute
-            and op.source.effective == effective
-            and _node_content_matches(op.payload, timeline_content)
-        ):
-            return True
-    return False
-
-
-def append_fold_timeline_backfill_ops(
+def audit_fold_timeline_authority(
     *,
     lo_ops: list[LegalOperation],
     replay_fold_ir: IRNode,
@@ -460,14 +423,14 @@ def append_fold_timeline_backfill_ops(
     temporal_events: tuple[object, ...] = (),
     base_enacted_date: str = "",
     preview_raw_timelines: dict[LegalAddress, ProvisionTimeline] | None = None,
+    preview_timeline_issues: tuple[TimelineIssue, ...] = (),
     preview_rekeyed_timelines_cache: dict[object, object] | None = None,
-) -> FoldTimelineBackfillResult:
-    """Append snapshot LOs for fold sections that lack timeline authority.
+) -> FoldTimelineAuthorityAudit:
+    """Report fold sections whose source-authorized timelines disagree.
 
-    Restructure relabel/renumber waves can leave provisions visible in the
-    replay fold while timeline compilation only received payload-less RENUMBER
-    operations. PIT materialization then drops those sections even though the
-    fold state still carries their replay-owned content.
+    The audit is observation-only: it returns the exact raw and rekeyed
+    timelines it inspected and never appends an operation or a version.  A
+    disagreement must be repaired at the source/parser/apply receipt owner.
     """
     preview_base = IRStatute(
         statute_id=base_statute_id,
@@ -476,7 +439,7 @@ def append_fold_timeline_backfill_ops(
     )
     preview_cache: dict[object, object] | None = None
     preview_cache_key: tuple[object, ...] | None = None
-    preview: FoldTimelineBackfillResult | None = None
+    preview: FoldTimelineAuthorityAudit | None = None
     if preview_raw_timelines is not None and preview_rekeyed_timelines_cache is not None:
         preview_cache = preview_rekeyed_timelines_cache
         preview_cache_key = (
@@ -486,7 +449,7 @@ def append_fold_timeline_backfill_ops(
             _active_migration_signature_key(migration_events, as_of=as_of),
         )
         cached_preview = preview_cache.get(preview_cache_key)
-        if isinstance(cached_preview, FoldTimelineBackfillResult):
+        if isinstance(cached_preview, FoldTimelineAuthorityAudit):
             preview = cached_preview
     if preview is None:
         preview = _preview_rekeyed_timelines(
@@ -497,12 +460,11 @@ def append_fold_timeline_backfill_ops(
             temporal_events=temporal_events,
             base_enacted_date=base_enacted_date,
             raw_timelines=preview_raw_timelines,
+            raw_timeline_issues=preview_timeline_issues,
         )
         if preview_cache is not None and preview_cache_key is not None:
             preview_cache[preview_cache_key] = preview
-    existing_op_ids = {op.op_id for op in lo_ops}
-    records: list[FoldTimelineBackfillRecord] = []
-    backfill_ops: list[LegalOperation] = []
+    residuals: list[FoldTimelineAuthorityResidual] = []
     active_content_cache: dict[LegalAddress, IRNode | None] = {}
     for path, node in _iter_fold_section_nodes(replay_fold_ir):
         if _content_is_repeal_placeholder(node):
@@ -539,70 +501,44 @@ def append_fold_timeline_backfill_ops(
             address,
             migration_events,
         )
-        if (
-            stale_migration_authority
-            and source_statute
-            and effective
-            and _has_same_moment_exact_section_snapshot(
-                lo_ops,
-                address,
-                source_statute=source_statute,
-                effective=effective,
-                timeline_content=timeline_content,
-            )
-        ):
-            continue
-        stale_backfill_authorized = stale_migration_authority or stale_parent_hides_descendants
-        if not stale_backfill_authorized and _has_timeline_authority(
+        stale_authority_disagreement = (
+            stale_migration_authority or stale_parent_hides_descendants
+        )
+        if not stale_authority_disagreement and _has_timeline_authority(
             preview.rekeyed_timelines,
             address,
             as_of=as_of,
             active_content_cache=active_content_cache,
         ):
             continue
-        if not source_statute or not effective:
-            source_statute = base_statute_id
-            effective = as_of
-        op_id = _fold_backfill_op_id(address)
-        if op_id in existing_op_ids:
-            continue
-        backfill_op = LegalOperation(
-            op_id=op_id,
-            sequence=0,
-            action=StructuralAction.INSERT,
-            target=address,
-            payload=_stamp_exact_section_snapshot_payload(node),
-            source=OperationSource(
-                statute_id=source_statute,
-                title="Fold timeline backfill",
-                enacted=effective,
-                effective=effective,
-                raw_text="",
-            ),
-            group_id=f"finland-fold-backfill:{source_statute}:{address}",
-            witness_rule_id=FI_REPLAY_FOLD_TIMELINE_BACKFILL_RULE_ID,
+        reason_code = (
+            "stale_migration_timeline_disagrees_with_fold"
+            if stale_migration_authority
+            else (
+                "stale_parent_timeline_hides_active_descendants"
+                if stale_parent_hides_descendants
+                else "fold_section_lacks_timeline_authority"
+            )
         )
-        lo_ops.append(backfill_op)
-        backfill_ops.append(backfill_op)
-        existing_op_ids.add(op_id)
-        records.append(
-            FoldTimelineBackfillRecord(
+        residuals.append(
+            FoldTimelineAuthorityResidual(
                 address=str(address),
                 source_statute=source_statute,
                 effective=effective,
+                reason_code=reason_code,
             )
         )
-    return FoldTimelineBackfillResult(
-        records=tuple(records),
+    return FoldTimelineAuthorityAudit(
+        residuals=tuple(residuals),
         raw_timelines=preview.raw_timelines,
         rekeyed_timelines=preview.rekeyed_timelines,
-        backfill_ops=tuple(backfill_ops),
+        timeline_issues=preview.timeline_issues,
     )
 
 
 __all__ = [
-    "FI_REPLAY_FOLD_TIMELINE_BACKFILL_RULE_ID",
-    "FoldTimelineBackfillRecord",
-    "FoldTimelineBackfillResult",
-    "append_fold_timeline_backfill_ops",
+    "FI_REPLAY_FOLD_TIMELINE_AUTHORITY_AUDIT_RULE_ID",
+    "FoldTimelineAuthorityAudit",
+    "FoldTimelineAuthorityResidual",
+    "audit_fold_timeline_authority",
 ]

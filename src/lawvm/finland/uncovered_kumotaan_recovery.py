@@ -7,13 +7,15 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, List, Optional, Set
 
 from lawvm.core import tree_ops as _tops
-from lawvm.core.compile_result import SourcePathology
+from lawvm.core.compile_result import SourcePathology, StrictProfile
 from lawvm.core.elaboration_context import TargetUnitKind
 from lawvm.core.ir import LegalAddress, OperationSource
 from lawvm.core.ir import LegalOperation as _LegalOperation
 from lawvm.core.phase_result import Finding
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction
+from lawvm.core.tree_ops import normalized_label_key
 from lawvm.finland.apply_ir_ops import _build_repeal_placeholder_ir
+from lawvm.finland.fallback_op_ids import mint_addressed_recovery_op_id
 from lawvm.finland.helpers import _norm_num_token
 from lawvm.finland.kumotaan import (
     _extract_kumotaan_chapter_section_map,
@@ -21,10 +23,12 @@ from lawvm.finland.kumotaan import (
 )
 from lawvm.finland.ops import AmendmentOp, OpType
 from lawvm.finland.replay_notices import replay_print as _replay_print
+from lawvm.finland.scoped_section_resolver import section_paths_for_label
 from lawvm.finland.source_pathology import build_same_effective_container_repeal_shadowed_pathology
 from lawvm.finland.uncovered_recovery_findings import KumotaanRecoveryFindingEmitter
 
 if TYPE_CHECKING:
+    from lawvm.finland.apply_loop_state import PrimaryTimelineOwnership
     from lawvm.finland.statute import ReplayState, StatuteContext
 
 FI_RECOVERY_UNCOVERED_KUMOTAAN_RULE_ID = "fi.recovery.uncovered_kumotaan"
@@ -39,6 +43,14 @@ class CoveredContainerKey:
 
 
 @dataclass(frozen=True, slots=True)
+class CoveredSectionKey:
+    """Declared section owner, retaining its source chapter scope."""
+
+    chapter: str | None
+    label: str
+
+
+@dataclass(frozen=True, slots=True)
 class KumotaanRecoveryRequest:
     """Semantic inputs for uncovered ``kumotaan`` recovery."""
 
@@ -48,6 +60,9 @@ class KumotaanRecoveryRequest:
     johto: str
     amendment_id: str
     op_source: Optional[OperationSource] = None
+    primary_timeline_ownership: tuple["PrimaryTimelineOwnership", ...] = ()
+    strict_profile: StrictProfile | None = None
+    replay_history_ops: tuple[_LegalOperation, ...] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -66,23 +81,47 @@ class KumotaanRecoveryResult:
     state: "ReplayState"
 
 
-def _same_amendment_non_repeal_section_labels(
+def _section_root_path(
+    path: tuple[tuple[str, str], ...],
+) -> tuple[tuple[str, str], ...] | None:
+    normalized: list[tuple[str, str]] = []
+    for kind, label in path:
+        if not label:
+            continue
+        normalized.append((kind, _norm_num_token(label)))
+        if kind == "section":
+            return tuple(normalized)
+    return None
+
+
+def _same_amendment_non_repeal_section_paths(
     *,
-    lo_ops_out: Optional[List[_LegalOperation]],
-    amendment_id: str,
-) -> Set[str]:
-    labels: Set[str] = set()
-    if lo_ops_out is None:
-        return labels
-    for lo in lo_ops_out:
-        if lo.source is None or lo.source.statute_id != amendment_id:
+    primary_timeline_ownership: tuple[
+        "PrimaryTimelineOwnership", ...
+    ],
+) -> Set[tuple[tuple[str, str], ...]]:
+    paths: Set[tuple[tuple[str, str], ...]] = set()
+    for owner in primary_timeline_ownership:
+        if owner.action is OpType.REPEAL or owner.target is None:
             continue
-        if lo.action is StructuralAction.REPEAL:
-            continue
-        if not lo.target.path or lo.target.path[-1][0] != "section":
-            continue
-        labels.add(_norm_num_token(lo.target.path[-1][1]))
-    return labels
+        section_path = _section_root_path(tuple(owner.target.path))
+        if section_path is not None:
+            paths.add(section_path)
+    return paths
+
+
+def _primary_ownership_blocks_section(
+    candidate_path: tuple[tuple[str, str], ...],
+    ownership: tuple["PrimaryTimelineOwnership", ...],
+) -> bool:
+    candidate_section = _section_root_path(candidate_path)
+    if candidate_section is None:
+        return False
+    return any(
+        owner.target is not None
+        and _section_root_path(tuple(owner.target.path)) == candidate_section
+        for owner in ownership
+    )
 
 
 def _prior_same_effective_container_replacement(
@@ -126,8 +165,13 @@ def _apply_uncovered_kumotaan_typed(
     findings_out = sinks.findings_out
     source_pathologies_out = sinks.source_pathologies_out
 
-    vts_section_refs = [
-        _norm_num_token(op.target_cols.target_section)
+    vts_section_targets = [
+        (
+            _norm_num_token(op.target_cols.target_chapter)
+            if op.target_cols.target_chapter
+            else None,
+            _norm_num_token(op.target_cols.target_section),
+        )
         for op in ops
         if (
             op.voimaantulo_repeal
@@ -138,8 +182,13 @@ def _apply_uncovered_kumotaan_typed(
             and not op.target_cols.target_special
         )
     ]
-    vts_granular_section_refs = {
-        _norm_num_token(op.target_cols.target_section)
+    vts_granular_section_targets = {
+        (
+            _norm_num_token(op.target_cols.target_chapter)
+            if op.target_cols.target_chapter
+            else None,
+            _norm_num_token(op.target_cols.target_section),
+        )
         for op in ops
         if (
             op.voimaantulo_repeal
@@ -157,16 +206,16 @@ def _apply_uncovered_kumotaan_typed(
             vts_container_refs[cols.target_unit_kind].append(_norm_num_token(cols.target_section))
 
     if not johto or "kumotaan" not in johto.lower():
-        if not vts_section_refs and not vts_container_refs["chapter"] and not vts_container_refs["part"]:
+        if not vts_section_targets and not vts_container_refs["chapter"] and not vts_container_refs["part"]:
             return KumotaanRecoveryResult(state=state)
 
     has_peg_repeals = any(op.op_type == OpType.REPEAL for op in ops)
-    has_vts_repeals = bool(vts_section_refs or vts_container_refs["chapter"] or vts_container_refs["part"])
+    has_vts_repeals = bool(vts_section_targets or vts_container_refs["chapter"] or vts_container_refs["part"])
     # lawvm-regex: prefilter cheap presence GATE (does this johto mention kumotaan?); actual targets come from typed _extract_kumotaan_* maps + VTS ops, every injected op witnessed
     if not has_peg_repeals and not has_vts_repeals and not re.search(r"\bkumotaan\b", johto, re.IGNORECASE):
         return KumotaanRecoveryResult(state=state)
 
-    covered_labels: Set[str] = set()
+    declared_section_owners: Set[CoveredSectionKey] = set()
     covered_containers: Set[CoveredContainerKey] = set()
     for op in ops:
         if op.voimaantulo_repeal:
@@ -175,7 +224,16 @@ def _apply_uncovered_kumotaan_typed(
         if cols.target_unit_kind == "section" and cols.target_section:
             if cols.target_special in {"otsikko", "otsikko_edella"}:
                 continue
-            covered_labels.add(_norm_num_token(cols.target_section))
+            declared_section_owners.add(
+                CoveredSectionKey(
+                    chapter=(
+                        _norm_num_token(cols.target_chapter)
+                        if cols.target_chapter
+                        else None
+                    ),
+                    label=_norm_num_token(cols.target_section),
+                )
+            )
         elif cols.target_unit_kind in ("chapter", "part") and cols.target_section:
             covered_containers.add(
                 CoveredContainerKey(
@@ -183,9 +241,10 @@ def _apply_uncovered_kumotaan_typed(
                     label=_norm_num_token(cols.target_section),
                 )
             )
-    covered_labels |= _same_amendment_non_repeal_section_labels(
-        lo_ops_out=lo_ops_out,
-        amendment_id=amendment_id,
+    covered_section_paths = _same_amendment_non_repeal_section_paths(
+        primary_timeline_ownership=(
+            request.primary_timeline_ownership
+        ),
     )
 
     kumotaan_chap_map = _extract_kumotaan_chapter_section_map(johto)
@@ -197,8 +256,8 @@ def _apply_uncovered_kumotaan_typed(
             if label and target not in seen_section_targets:
                 kumotaan_section_targets.append(target)
                 seen_section_targets.add(target)
-    for label in vts_section_refs:
-        target = (None, label)
+    for target in vts_section_targets:
+        _chapter, label = target
         if label and target not in seen_section_targets:
             kumotaan_section_targets.append(target)
             seen_section_targets.add(target)
@@ -221,18 +280,120 @@ def _apply_uncovered_kumotaan_typed(
         if not label:
             finding_emitter.append_skip(target_norm=str(ref), reason="kumotaan_empty_section_ref")
             continue
-        if label in covered_labels:
-            finding_emitter.append_skip(target_norm=label, reason="kumotaan_section_already_covered")
+        declared_key = CoveredSectionKey(
+            chapter=_norm_num_token(chapter_label) if chapter_label else None,
+            label=label,
+        )
+        if (
+            declared_key in vts_granular_section_targets
+            and declared_key not in vts_section_targets
+        ):
+            finding_emitter.append_skip(
+                target_norm=label,
+                target_chapter=chapter_label,
+                reason="kumotaan_granular_vts_repeal",
+            )
             continue
-        if label in vts_granular_section_refs and label not in vts_section_refs:
-            finding_emitter.append_skip(target_norm=label, reason="kumotaan_granular_vts_repeal")
-            continue
-        covered_labels.add(label)
 
-        sec_path = state.find_section_path(label, chapter_label)
+        if chapter_label is None:
+            candidate_paths = tuple(
+                dict.fromkeys(
+                    section_paths_for_label(
+                        state.provision_index,
+                        label,
+                    )
+                )
+            )
+            if len(candidate_paths) != 1:
+                finding_emitter.append_skip(
+                    target_norm=label,
+                    reason=(
+                        "kumotaan_ambiguous_unscoped_section_target"
+                        if candidate_paths
+                        else "kumotaan_missing_section_target"
+                    ),
+                )
+                continue
+            sec_path = candidate_paths[0]
+            exact_live_address = LegalAddress(
+                path=tuple(
+                    (kind, value)
+                    for kind, value in sec_path
+                    if value
+                )
+            )
+            if findings_out is not None:
+                findings_out.append(
+                    Finding(
+                        kind=(
+                            "APPLY.KUMOTAAN_LIVE_UNIQUE_SCOPE_STRICT_REJECTED"
+                            if request.strict_profile is not None
+                            else "APPLY.KUMOTAAN_LIVE_UNIQUE_SCOPE"
+                        ),
+                        role=(
+                            "obligation"
+                            if request.strict_profile is not None
+                            else "observation"
+                        ),
+                        stage="replay_apply",
+                        source_statute=amendment_id,
+                        blocking=request.strict_profile is not None,
+                        detail={
+                            "rule_id": (
+                                "fi.kumotaan.scope."
+                                "inferred_from_live_unique"
+                            ),
+                            "message": (
+                                "An unscoped kumotaan selector resolved "
+                                "through one live section-label match."
+                            ),
+                            "scope_confidence": (
+                                "inferred_from_live_unique"
+                            ),
+                            "target_section": label,
+                            "candidate_paths": (
+                                str(exact_live_address),
+                            ),
+                        },
+                    )
+                )
+            if request.strict_profile is not None:
+                continue
+        else:
+            sec_path = state.find_section_path(label, chapter_label)
         if sec_path is None:
-            finding_emitter.append_skip(target_norm=label, reason="kumotaan_missing_section_target")
+            finding_emitter.append_skip(
+                target_norm=label,
+                target_chapter=chapter_label,
+                reason="kumotaan_missing_section_target",
+            )
             continue
+        exact_section_path = _section_root_path(
+            tuple((kind, value) for kind, value in sec_path if value)
+        )
+        if exact_section_path is None:
+            finding_emitter.append_skip(
+                target_norm=label,
+                target_chapter=chapter_label,
+                reason="kumotaan_missing_section_target",
+            )
+            continue
+        if (
+            declared_key in declared_section_owners
+            or CoveredSectionKey(None, label) in declared_section_owners
+            or exact_section_path in covered_section_paths
+            or _primary_ownership_blocks_section(
+                exact_section_path,
+                request.primary_timeline_ownership,
+            )
+        ):
+            finding_emitter.append_skip(
+                target_norm=label,
+                target_chapter=chapter_label,
+                reason="kumotaan_section_already_covered",
+            )
+            continue
+        covered_section_paths.add(exact_section_path)
 
         sec_node = _tops.resolve(state.ir, sec_path)
         assert sec_node is not None, f"resolve failed for {sec_path}"
@@ -250,7 +411,38 @@ def _apply_uncovered_kumotaan_typed(
                 try:
                     issue = dt.date.fromisoformat(op_source.enacted)
                 except ValueError:
-                    pass
+                    if findings_out is not None:
+                        findings_out.append(
+                            Finding(
+                                kind=(
+                                    "APPLY.KUMOTAAN_SOURCE_DATE_INVALID"
+                                ),
+                                role="obligation",
+                                stage="replay_apply",
+                                source_statute=amendment_id,
+                                blocking=True,
+                                detail={
+                                    "rule_id": (
+                                        "fi.kumotaan.source_date."
+                                        "invalid_iso"
+                                    ),
+                                    "message": (
+                                        "Uncovered kumotaan recovery "
+                                        "withheld a repeal because its "
+                                        "enactment date is not ISO-formatted."
+                                    ),
+                                    "offending_enacted": (
+                                        op_source.enacted
+                                    ),
+                                    "target": str(
+                                        LegalAddress(
+                                            path=exact_section_path
+                                        )
+                                    ),
+                                },
+                            )
+                        )
+                    continue
             title = op_source.title if op_source else ""
             placeholder = _build_repeal_placeholder_ir(sec_node, label, amendment_id, issue, title)
             state = state.with_ir(
@@ -266,15 +458,20 @@ def _apply_uncovered_kumotaan_typed(
             op_payload = None
             op_action = StructuralAction.REPEAL
 
-        op_id = f"uncovered_repeal_{label}"
+        target_address = LegalAddress(path=exact_section_path)
+        op_id = mint_addressed_recovery_op_id(
+            scope_id=amendment_id,
+            action=op_action,
+            target=target_address,
+            construction=FI_RECOVERY_UNCOVERED_KUMOTAAN_RULE_ID,
+        )
         if lo_ops_out is not None:
-            tl_path = tuple((k, v) for k, v in sec_path if v)
             lo_ops_out.append(
                 _LegalOperation(
                     op_id=op_id,
                     sequence=0,
                     action=op_action,
-                    target=LegalAddress(path=tl_path),
+                    target=target_address,
                     payload=op_payload,
                     source=op_source,
                     group_id=f"finland-johto:{amendment_id}",
@@ -285,6 +482,7 @@ def _apply_uncovered_kumotaan_typed(
             op_id=op_id,
             target_unit_kind="section",
             target_norm=label,
+            target_chapter=chapter_label,
         )
 
     repealed_containers: List[str] = []
@@ -300,12 +498,28 @@ def _apply_uncovered_kumotaan_typed(
                     reason=f"kumotaan_empty_{target_unit_kind}_ref",
                 )
                 continue
-            existing_path = state.find(node_kind, label)
+            candidate_paths = tuple(
+                dict.fromkeys(
+                    state.provision_index.get(
+                        (node_kind, normalized_label_key(label)),
+                        (),
+                    )
+                )
+            )
+            existing_path = (
+                candidate_paths[0]
+                if len(candidate_paths) == 1
+                else None
+            )
             covered_key = CoveredContainerKey(target_unit_kind=target_unit_kind, label=label)
             if covered_key in covered_containers and existing_path is None:
                 finding_emitter.append_skip(
                     target_norm=label,
-                    reason=f"kumotaan_{target_unit_kind}_covered_absent",
+                    reason=(
+                        f"kumotaan_ambiguous_{target_unit_kind}_target"
+                        if candidate_paths
+                        else f"kumotaan_{target_unit_kind}_covered_absent"
+                    ),
                 )
                 continue
             covered_containers.add(covered_key)
@@ -313,13 +527,17 @@ def _apply_uncovered_kumotaan_typed(
             if existing_path is None:
                 finding_emitter.append_skip(
                     target_norm=label,
-                    reason=f"kumotaan_missing_{target_unit_kind}_target",
+                    reason=(
+                        f"kumotaan_ambiguous_{target_unit_kind}_target"
+                        if candidate_paths
+                        else f"kumotaan_missing_{target_unit_kind}_target"
+                    ),
                 )
                 continue
 
             tl_path = tuple((k, v) for k, v in existing_path if v)
             shadow = _prior_same_effective_container_replacement(
-                lo_ops_out=lo_ops_out,
+                lo_ops_out=list(request.replay_history_ops or ()),
                 op_source=op_source,
                 amendment_id=amendment_id,
                 target_path=tl_path,
@@ -340,14 +558,20 @@ def _apply_uncovered_kumotaan_typed(
             state = state.with_ir(_tops.remove_at(state.ir, existing_path))
             repealed_containers.append(f"{label} {kind_name}")
 
-            op_id = f"uncovered_repeal_{target_unit_kind}_{label}"
+            target_address = LegalAddress(path=tl_path)
+            op_id = mint_addressed_recovery_op_id(
+                scope_id=amendment_id,
+                action=StructuralAction.REPEAL,
+                target=target_address,
+                construction=FI_RECOVERY_UNCOVERED_KUMOTAAN_RULE_ID,
+            )
             if lo_ops_out is not None:
                 lo_ops_out.append(
                     _LegalOperation(
                         op_id=op_id,
                         sequence=0,
                         action=StructuralAction.REPEAL,
-                        target=LegalAddress(path=tl_path),
+                        target=target_address,
                         payload=None,
                         source=op_source,
                         group_id=f"finland-johto:{amendment_id}",

@@ -87,10 +87,38 @@ def _collect_permanent_overlap_violations(timelines: Timelines) -> list[Timeline
                 j += 1
             count = j - i
             if count > 1:
-                group = permanent[i:j]
-                enacted_dates = {v.enacted for v in group}
-                if len(enacted_dates) < count:
+                same_effective = permanent[i:j]
+                enacted_groups: dict[str, list[ProvisionVersion]] = {}
+                for version in same_effective:
+                    enacted_groups.setdefault(version.enacted, []).append(version)
+                for enacted, enacted_group in enacted_groups.items():
+                    max_sequence_by_source: dict[str, int] = {}
+                    for version in enacted_group:
+                        source_id = (
+                            version.source.statute_id
+                            if version.source is not None
+                            else ""
+                        )
+                        max_sequence_by_source[source_id] = max(
+                            max_sequence_by_source.get(source_id, -1),
+                            version.operation_sequence,
+                        )
+                    group = [
+                        version
+                        for version in enacted_group
+                        if version.operation_sequence
+                        == max_sequence_by_source[
+                            version.source.statute_id
+                            if version.source is not None
+                            else ""
+                        ]
+                    ]
+                    if len(group) < 2:
+                        continue
                     identity_keys = {_permanent_version_identity_key(v) for v in group}
+                    operation_sequences = tuple(
+                        sorted({version.operation_sequence for version in group})
+                    )
                     if len(identity_keys) == 1:
                         violations.append(
                             _typed_violation_from_address(
@@ -98,13 +126,19 @@ def _collect_permanent_overlap_violations(timelines: Timelines) -> list[Timeline
                                 address=address,
                                 message=(
                                     f"DUPLICATE_PERMANENT_VERSION_ROW: {address}: "
-                                    f"{count} identical permanent version rows at "
-                                    f"effective={permanent[i].effective!r}"
+                                    f"{len(group)} identical permanent version rows at "
+                                    f"effective={permanent[i].effective!r}, "
+                                    f"enacted={enacted!r}, "
+                                    f"operation_sequences={operation_sequences!r}"
                                 ),
-                                detail={"duplicate_count": count},
+                                detail={
+                                    "duplicate_count": len(group),
+                                    "operation_sequences": operation_sequences,
+                                },
                             )
                         )
                     else:
+                        enacted_dates = {v.enacted for v in group}
                         source_ids = sorted(
                             {
                                 version.source.statute_id
@@ -120,14 +154,16 @@ def _collect_permanent_overlap_violations(timelines: Timelines) -> list[Timeline
                                 kind="overlapping_permanent",
                                 address=address,
                                 message=(
-                                    f"{address}: {count} permanent versions with same "
-                                    f"effective={permanent[i].effective!r} and overlapping "
-                                    f"enacted dates (ambiguous precedence)"
+                                    f"{address}: {len(group)} permanent versions with same "
+                                    f"effective={permanent[i].effective!r}, "
+                                    f"enacted={enacted!r} after source-local operation "
+                                    "ordering (ambiguous precedence)"
                                 ),
                                 detail={
                                     "effective": permanent[i].effective,
-                                    "duplicate_count": count,
+                                    "duplicate_count": len(group),
                                     "enacted_dates": sorted(enacted_dates),
+                                    "operation_sequences": operation_sequences,
                                     "source_statute_ids": source_ids,
                                     "distinct_identity_count": len(identity_keys),
                                     "absent_content_count": sum(

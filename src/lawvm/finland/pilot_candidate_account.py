@@ -716,7 +716,7 @@ def _prelowering_population(
             )
         )
 
-    def visit(
+    def _visit(
         node: object,
         *,
         governing_verb: StructuralAction | None,
@@ -738,7 +738,7 @@ def _prelowering_population(
                 structural_reasons.append("malformed_scoped_block_children")
             if isinstance(children, (tuple, list)):
                 for child in children:
-                    visit(
+                    _visit(
                         child,
                         governing_verb=governing_verb,
                         enclosing_scope=block_scope,
@@ -852,7 +852,7 @@ def _prelowering_population(
                 structural_reasons.append("malformed_verb_group_nodes")
             if isinstance(nodes, (tuple, list)):
                 for node in nodes:
-                    visit(node, governing_verb=governing_verb)
+                    _visit(node, governing_verb=governing_verb)
     else:
         structural_reasons.append("unwalkable_verb_group_population")
 
@@ -1140,6 +1140,24 @@ def _stage_output(
     return root, rop, elaboration_bundle, operation
 
 
+def _parser_owned_operation_projection(operation: LegalOperation) -> LegalOperation:
+    """Project only fields the canonical clause parser owns before elaboration.
+
+    The parser does not own the stable amendment-op id, extracted payload, or
+    source stamp.  Those are added by lowering and are committed separately by
+    the canonical stage root and closed elaboration bundle.  Comparing the full
+    lowered operation to the parser precursor made any honest payload/id
+    enrichment look like parser-semantic drift.
+    """
+
+    return replace(
+        operation,
+        op_id="",
+        payload=None,
+        source=None,
+    )
+
+
 def _effective_scope(
     temporal: AmendmentTemporalAuthority,
     source: OperationSource,
@@ -1323,9 +1341,12 @@ def build_fi_2000_1021_candidate_account(
         stage_root, rop, elaboration_bundle, resolved_operation = _stage_output(
             canonical_stages
         )
-        if parsed_operation != replace(resolved_operation, source=None):
+        if parsed_operation != _parser_owned_operation_projection(
+            resolved_operation
+        ):
             raise FiPilotCandidateAccountError(
-                "canonical resolved operation changes parser-owned fields beyond the source stamp"
+                "canonical resolved operation changes parser-owned fields beyond "
+                "the declared id/payload/source elaboration"
             )
         if rop.resolved_source_statute != FI_PILOT_AMENDING_WORK_ID:
             raise FiPilotCandidateAccountError("resolved operation has the wrong source statute")

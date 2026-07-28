@@ -35,18 +35,19 @@ def uncovered_body_recovery_finding(
     target_norm: str,
     target_chapter: str | None = None,
     target_part: str | None = None,
+    recovery_kind: str | None = None,
 ) -> Finding | None:
     """Build the replay-owned finding for one uncovered-body recovery action."""
-    if op_id.startswith("uncovered_replace_"):
+    if recovery_kind == "replace" or op_id.startswith("uncovered_replace_"):
         kind = "APPLY.FALLBACK_WHOLE_SECTION_REPLACE"
         message = "Fallback whole-section replacement was used."
-    elif op_id.startswith("uncovered_insert_"):
+    elif recovery_kind == "insert" or op_id.startswith("uncovered_insert_"):
         kind = "APPLY.UNCOVERED_BODY_RECOVERY"
         message = "Uncovered-body insertion supplement was used."
-    elif op_id.startswith("uncovered_merge_"):
+    elif recovery_kind == "merge" or op_id.startswith("uncovered_merge_"):
         kind = "ELAB.OMISSION_EXPANSION"
         message = "Omission-expansion merge was used."
-    elif op_id.startswith("uncovered_repeal_"):
+    elif recovery_kind == "repeal" or op_id.startswith("uncovered_repeal_"):
         kind = "APPLY.UNCOVERED_BODY_RECOVERY"
         message = "Uncovered-body repeal recovery was used."
     else:

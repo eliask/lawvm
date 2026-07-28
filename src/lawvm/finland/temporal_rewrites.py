@@ -21,9 +21,8 @@ from lawvm.core.temporal import (
 )
 from lawvm.core.ir import IRNode, LegalAddress, OperationSource
 from lawvm.core.ir import LegalOperation as _LegalOperation
-from lawvm.core.semantic_types import StructuralAction
+from lawvm.core.promotion_chain_carriers.hashing import JsonValue
 from lawvm.core.statute_validity import expires_on_from_valid_until
-from lawvm.finland.apply_runtime_support import _timeline_target_exists
 from lawvm.finland._receipt_path_norm import (
     _normalize_receipt_path_for_comparison,
 )
@@ -33,6 +32,19 @@ from lawvm.finland.metadata import _expiry_date_precedes_effective_date
 _FI_SCOPED_TEMPORAL_EVENT_GROUP_MIGRATION_RULE_ID = (
     "fi.temporal_event.scoped_operation_group_migration_v1"
 )
+
+
+def _section_address_prefix(
+    address: LegalAddress,
+) -> tuple[tuple[str, str], ...] | None:
+    path: list[tuple[str, str]] = []
+    for kind, label in address.path:
+        if not label:
+            continue
+        path.append((kind, label))
+        if kind == "section":
+            return tuple(path)
+    return None
 
 
 @dataclass(frozen=True, slots=True)
@@ -71,7 +83,7 @@ class TemporalEventGroupMigration:
         ):
             raise ValueError("unknown temporal group migration rule")
 
-    def finding_detail(self) -> dict[str, object]:
+    def finding_detail(self) -> dict[str, JsonValue]:
         return {
             "rule_id": self.rule_id,
             "event_id": self.event_id,
@@ -96,6 +108,7 @@ def _rewrite_lo_op_source_expiry(
     *,
     expiry_convention: Literal["inclusive_prose", "exclusive_cutoff"],
     touched_addresses_out: Optional[List[LegalAddress]] = None,
+    exact_addresses: tuple[LegalAddress, ...] = (),
 ) -> bool:
     """Update expires on lo_ops whose source matches ``target_source_statute``.
 
@@ -125,6 +138,11 @@ def _rewrite_lo_op_source_expiry(
         else expiry_date.isoformat()
     )
     updated = False
+    exact_section_paths = {
+        path
+        for address in exact_addresses
+        if (path := _section_address_prefix(address)) is not None
+    }
     for i, lo in enumerate(lo_ops_out):
         src = lo.source
         if src is None or src.statute_id != target_source_statute:
@@ -132,6 +150,10 @@ def _rewrite_lo_op_source_expiry(
         if _expiry_date_precedes_effective_date(expiry_date, src.effective):
             continue
         target_path = list(lo.target.path)
+        if exact_section_paths and (
+            _section_address_prefix(lo.target) not in exact_section_paths
+        ):
+            continue
         sec_label = next((v for k, v in reversed(target_path) if k == "section"), "")
         if section_labels is not None and sec_label.lower() not in section_labels:
             continue
@@ -266,73 +288,6 @@ def _rewrite_temporal_event_expiry_for_addresses(
     return rewritten
 
 
-def reconcile_temporal_event_expiry_with_op_sources(
-    temporal_events: List[TemporalEvent],
-    lo_ops: Optional[List[_LegalOperation]],
-    *,
-    target_statute: str,
-) -> int:
-    """Align executable expiry events with rewritten operation source expiry.
-
-    Late commencement-clause overrides rewrite ``LegalOperation.source.expires``
-    after earlier amendment events have already been accumulated at replay
-    scope. For replay/direct carriers minted from those operations, the
-    operation source is the typed authority for the exact group and target
-    address; stale matching expiry events must be updated or removed. Do not
-    apply this to relation-backed lifecycle events: those may intentionally add
-    an expiry that is not present on the operation source.
-    """
-    if not temporal_events or not lo_ops:
-        return 0
-    source_expiry_by_group_address: dict[tuple[str, LegalAddress], str] = {}
-    for lo in lo_ops:
-        if not lo.group_id or lo.source is None:
-            continue
-        source_expiry_by_group_address[(lo.group_id, lo.target)] = lo.source.expires or ""
-
-    changed = 0
-    kept: list[TemporalEvent] = []
-    for event in temporal_events:
-        if (
-            event.kind not in {"expire", "suspend"}
-            or not event.event_id.startswith(("fi-temporary:", "fi-temporal:"))
-            or event.scope.target_statute != target_statute
-            or not event.group_id
-            or not event.scope.exact_addresses
-        ):
-            kept.append(event)
-            continue
-        replacements = {
-            source_expiry_by_group_address[(event.group_id, address)]
-            for address in event.scope.exact_addresses
-            if (event.group_id, address) in source_expiry_by_group_address
-        }
-        if len(replacements) != 1:
-            kept.append(event)
-            continue
-        replacement = next(iter(replacements))
-        if replacement == event.expires:
-            kept.append(event)
-            continue
-        changed += 1
-        if not replacement:
-            continue
-        kept.append(
-            dc_replace(
-                event,
-                expires=replacement,
-                source=(
-                    dc_replace(event.source, expires=replacement)
-                    if event.source is not None
-                    else None
-                ),
-            )
-        )
-    if changed:
-        temporal_events[:] = kept
-    return changed
-
-
 def _rewrite_lo_op_source_effective(
     lo_ops_out: Optional[List[_LegalOperation]],
     target_source_statute: str,
@@ -340,15 +295,25 @@ def _rewrite_lo_op_source_effective(
     *,
     chapter_section_map: Optional[Dict[Optional[str], Set[str]]] = None,
     base_ir: Optional[IRNode] = None,
+    exact_addresses: tuple[LegalAddress, ...] = (),
 ) -> bool:
     """Update effective on lo_ops whose source matches the scoped override."""
     if lo_ops_out is None:
         return False
     effective_iso = effective_date.isoformat()
     updated = False
+    exact_section_paths = {
+        path
+        for address in exact_addresses
+        if (path := _section_address_prefix(address)) is not None
+    }
     for i, lo in enumerate(lo_ops_out):
         src = lo.source
         if src is None or src.statute_id != target_source_statute:
+            continue
+        if exact_section_paths and (
+            _section_address_prefix(lo.target) not in exact_section_paths
+        ):
             continue
         if chapter_section_map is not None:
             target_path = list(lo.target.path)
@@ -359,20 +324,10 @@ def _rewrite_lo_op_source_effective(
             chap_secs = chapter_section_map.get(chap_label_norm, set()) if chap_label_norm else set()
             if sec_label.lower() not in (global_secs | chap_secs):
                 continue
-        updated_lo = dc_replace(lo, source=dc_replace(src, effective=effective_iso))
-        if (
-            updated_lo.action is StructuralAction.REPLACE
-            and updated_lo.target.path
-            and (base_ir is None or _tops.resolve(base_ir, updated_lo.target.path) is None)
-            and _timeline_target_exists(
-                updated_lo.target.path,
-                replay_history_ops=lo_ops_out[:i],
-                base_ir=base_ir,
-                before_effective=effective_iso,
-            )
-        ):
-            updated_lo = dc_replace(updated_lo, action=StructuralAction.INSERT)
-        lo_ops_out[i] = updated_lo
+        lo_ops_out[i] = dc_replace(
+            lo,
+            source=dc_replace(src, effective=effective_iso),
+        )
         updated = True
     return updated
 
@@ -383,14 +338,24 @@ def _rewrite_lo_op_group_id(
     new_group_id: str,
     *,
     chapter_section_map: Optional[Dict[Optional[str], Set[str]]] = None,
+    exact_addresses: tuple[LegalAddress, ...] = (),
 ) -> tuple[LegalAddress, ...]:
     """Retarget matching lo_ops to a scoped temporal group and return addresses."""
     if lo_ops_out is None:
         return ()
     touched: list[LegalAddress] = []
+    exact_section_paths = {
+        path
+        for address in exact_addresses
+        if (path := _section_address_prefix(address)) is not None
+    }
     for i, lo in enumerate(lo_ops_out):
         src = lo.source
         if src is None or src.statute_id != target_source_statute:
+            continue
+        if exact_section_paths and (
+            _section_address_prefix(lo.target) not in exact_section_paths
+        ):
             continue
         if chapter_section_map is not None:
             target_path = list(lo.target.path)
@@ -427,24 +392,11 @@ def _rewrite_lo_op_source_effective_for_chapters(
             continue
         if not _address_targets_any_chapter(lo.target, chapter_labels):
             continue
-        updated_lo = dc_replace(
+        lo_ops_out[i] = dc_replace(
             lo,
             source=dc_replace(src, effective=effective_iso),
             group_id=new_group_id,
         )
-        if (
-            updated_lo.action is StructuralAction.REPLACE
-            and updated_lo.target.path
-            and (base_ir is None or _tops.resolve(base_ir, updated_lo.target.path) is None)
-            and _timeline_target_exists(
-                updated_lo.target.path,
-                replay_history_ops=lo_ops_out[:i],
-                base_ir=base_ir,
-                before_effective=effective_iso,
-            )
-        ):
-            updated_lo = dc_replace(updated_lo, action=StructuralAction.INSERT)
-        lo_ops_out[i] = updated_lo
         if lo.target not in touched:
             touched.append(lo.target)
     return tuple(touched)

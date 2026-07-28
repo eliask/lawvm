@@ -59,6 +59,7 @@ class UncoveredBodyRecoveryFindingRequest:
     target_norm: str
     target_chapter: str | None = None
     target_part: str | None = None
+    recovery_kind: str | None = None
 
 
 def _strict_rejected_uncovered_body_finding(
@@ -82,6 +83,7 @@ def _uncovered_body_recovery_finding(
         target_norm=request.target_norm,
         target_chapter=request.target_chapter,
         target_part=request.target_part,
+        recovery_kind=request.recovery_kind,
     )
 
 
@@ -231,6 +233,7 @@ class KumotaanRecoveryFindingEmitter:
                 target_unit_kind=target_unit_kind,
                 target_norm=target_norm,
                 target_chapter=target_chapter,
+                recovery_kind="repeal",
             )
         )
         if finding is None:

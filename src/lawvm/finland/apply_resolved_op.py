@@ -3,16 +3,23 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Mapping
 from dataclasses import dataclass, field, replace as dc_replace
 from typing import TYPE_CHECKING, Literal, Optional
 
+from lawvm.core.canonical_intent import Relabel
 from lawvm.core.compile_result import SourcePathology, StrictProfile
-from lawvm.core.ir import LegalOperation
+from lawvm.core.ir import IRNode, LegalOperation
+from lawvm.core.ir_helpers import structural_subtree_hash
 from lawvm.core.mutation_accounting import (
     MutationAccountingResult,
     observed_vs_declared_cross_check,
 )
-from lawvm.core.mutation_boundary import TreePaths, diff_ir_paths_identity_pruned
+from lawvm.core.mutation_boundary import (
+    TreePath,
+    TreePaths,
+    diff_ir_paths_identity_pruned,
+)
 from lawvm.core.mutation_boundary_proof import (
     MUTATION_BOUNDARY_FINDING_AT_OP_CODE,
     MUTATION_BOUNDARY_VIOLATION_AT_OP_CODE,
@@ -27,6 +34,7 @@ from lawvm.core.execution_authorization import ExecutionAuthorization
 from lawvm.core.observation_registry import make_bound_prefix_observation
 from lawvm.core.observed_write_audit import ObservedWriteAudit, build_observed_write_audit
 from lawvm.core.phase_result import Finding
+from lawvm.core.provenance import MigrationEvent
 from lawvm.core.promotion_chain_carriers.state_snapshot import ImmutableIRStateSnapshot
 from lawvm.core.stage_result import (
     AuthoritySurface,
@@ -38,8 +46,18 @@ from lawvm.core.stage_result import (
     StageResult,
 )
 from lawvm.core.source_witness import DigestWitness, SourceWitness
-from lawvm.core.tree_ops import receipt_from_diff
-from lawvm.core.write_receipt import DivergenceKind, WriteReceipt, _paths_consistent_under_prefix
+from lawvm.core.tree_ops import (
+    normalized_label_key,
+    receipt_from_diff,
+    remove_at,
+    resolve,
+)
+from lawvm.core.write_receipt import (
+    DivergenceKind,
+    WriteReceipt,
+    _paths_consistent_under_prefix,
+    receipt_address_string,
+)
 from lawvm.finland._receipt_path_norm import _normalize_receipt_path_for_comparison
 from lawvm.finland.apply_op_closure_sweeps import (
     gate_unknown_attestation_policy,
@@ -49,7 +67,10 @@ from lawvm.finland.apply_replay_authorization import (
     WRITE_RECEIPT_VIOLATION_FINDING_CODE,
     op_apply_outcome_consistent,
 )
-from lawvm.finland.apply_events import ApplyMutationEvent
+from lawvm.finland.apply_events import (
+    ApplyMutationEvent,
+    _emit_apply_mutation_event_for_rop,
+)
 from lawvm.finland.apply import apply_op
 from lawvm.finland.apply_policy import (
     FiOccupancyPolicyEvaluation,
@@ -57,13 +78,24 @@ from lawvm.finland.apply_policy import (
     evaluate_fi_occupancy_policy,
 )
 from lawvm.finland.migration_ledger import MigrationLedger
+from lawvm.finland.relabel_identity import (
+    FI_ATOMIC_SUBSECTION_RELABEL_WAVE_RULE_ID,
+    AtomicSubsectionRelabelAuthorization,
+    AtomicSubsectionWaveBlock,
+)
+from lawvm.finland.apply_typed_dispatch import (
+    apply_authorized_atomic_subsection_terminal_relabel,
+)
+from lawvm.core.recovery_kind import RecoveryKind
 from lawvm.finland.op_provenance import (
     AcceptanceMode,
     Recovered,
+    RecognizerId,
     admits,
+    has_recognizer,
     mode_for,
 )
-from lawvm.finland.ops import FailedOp, ResolvedOp
+from lawvm.finland.ops import FailedOp, ResolvedOp, SectionPathResolutionReason
 from lawvm.finland.promotion_occupancy import (
     FiPreApplyOccupancyAssessment,
     FiPromotionPreApplyOccupancyInput,
@@ -72,7 +104,10 @@ from lawvm.finland.promotion_occupancy import (
 from lawvm.finland.promotion_apply_occurrence import (
     FiPromotionApplyExceptionPhase,
     FiFailedApplyRecord,
+    FiLandedPathState,
     FiLandedWriteEvidence,
+    FiMutationBoundaryAccount,
+    FiMutationBoundaryDisposition,
     FiOccurrenceProjectionResidual,
     FiOccurrenceProjectionSource,
     FiPromotionApplyAudit,
@@ -89,6 +124,10 @@ from lawvm.finland.promotion_apply_batch import (
     finalize_fi_promotion_apply_batch as finalize_fi_promotion_apply_batch,
 )
 from lawvm.finland.replay_notices import replay_print as _replay_print
+from lawvm.finland.source_pathology import (
+    FI_RENUMBER_DESTINATION_PAYLOAD_ABSENT_SOURCE_RULE_ID,
+    FI_RENUMBER_DESTINATION_PAYLOAD_SOURCE_ABSENT_CODE,
+)
 from lawvm.finland.standalone_targets import StandaloneSectionTarget
 from lawvm.finland.statute import ReplayState, StatuteContext
 from lawvm.substrate.canonical_json import nfc
@@ -111,6 +150,52 @@ OBSERVED_MUTATION_CROSS_CHECK_ENABLED = True
 ApplyDisposition = Literal["APPLIED", "APPLY_FAILED", "NO_APPLY_PASS"]
 APPLY_RESOLVED_OP_AUDIT_KIND = "APPLY.RESOLVED_OP_AUDIT"
 FI_APPLY_RESOLVED_OP_RULE_ID = "fi.apply.resolved_op"
+
+
+def _recovery_rule_ids_from_pathologies(
+    pathologies: list[SourcePathology],
+) -> tuple[str, ...]:
+    """Project apply-owned pathology evidence onto the canonical receipt."""
+
+    rule_ids: list[str] = []
+    for pathology in pathologies:
+        if (
+            pathology.code
+            == FI_RENUMBER_DESTINATION_PAYLOAD_SOURCE_ABSENT_CODE
+        ):
+            rule_ids.append(
+                FI_RENUMBER_DESTINATION_PAYLOAD_ABSENT_SOURCE_RULE_ID
+            )
+        if pathology.code != "DESTRUCTIVE_SHAPE_LOSS_RISK":
+            continue
+        recovery_kind = pathology.detail.get("recovery_kind")
+        if type(recovery_kind) is RecoveryKind:
+            rule_ids.append(recovery_kind.value)
+    return tuple(dict.fromkeys(rule_ids))
+
+
+def _recovery_rule_ids_from_mutation_events(
+    events: tuple[ApplyMutationEvent, ...],
+) -> tuple[str, ...]:
+    """Project the one typed atomic-terminal recovery event onto its receipt."""
+    recovery_rule = (
+        RecoveryKind
+        .SUBSECTION_RELABEL_EXPIRED_TEMPORARY_DESTINATION_CONSUME
+        .value
+    )
+    return (
+        (recovery_rule,)
+        if any(
+            event.outcome == "applied"
+            and any(
+                allowance.kind == "recovery_path"
+                and allowance.rule_id == recovery_rule
+                for allowance in event.declared_allowances
+            )
+            for event in events
+        )
+        else ()
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -171,6 +256,11 @@ class ApplyResolvedOpRequest:
     error_prefix: str = ""
     force_apply_pass: bool = False
     promotion_preapply_occupancy_input: FiPromotionPreApplyOccupancyInput | None = None
+    atomic_subsection_wave_authorization: (
+        AtomicSubsectionRelabelAuthorization | None
+    ) = None
+    atomic_subsection_wave_block: AtomicSubsectionWaveBlock | None = None
+    replay_history_ops: tuple[LegalOperation, ...] | None = None
 
 
 FI_APPLY_OP_WRITE_HELPER = "fi.apply.resolved_op_write"
@@ -218,6 +308,8 @@ class ApplyResolvedOpResult:
     state: ReplayState
     disposition: ApplyDisposition
     audit: ApplyResolvedOpAudit
+    landed_evidence: FiLandedWriteEvidence | None
+    migration_events: tuple[MigrationEvent, ...]
 
 
 class _PromotionPostWriteError(Exception):
@@ -250,6 +342,89 @@ def run_fi_promotion_shadow_batch(
     return _run(request)
 
 
+def _record_atomic_subsection_wave_block(
+    request: ApplyResolvedOpRequest,
+    sinks: ApplyResolvedOpSinks,
+    block: AtomicSubsectionWaveBlock,
+) -> None:
+    """Account one member withheld by an all-or-nothing wave preflight."""
+    rop = request.rop
+    op_id = rop.op_id or ""
+    if op_id not in block.member_op_ids:
+        raise RuntimeError(
+            "FI_ATOMIC_SUBSECTION_RELABEL_BLOCK_MEMBER_MISMATCH"
+        )
+    reason_code = (
+        f"{FI_ATOMIC_SUBSECTION_RELABEL_WAVE_RULE_ID}."
+        f"{block.failure_code.value}"
+    )
+    if sinks.failed_ops_out is not None:
+        sinks.failed_ops_out.append(
+            FailedOp.from_scope(
+                amendment_id=request.amendment_id,
+                description=rop.description(),
+                reason=block.reason,
+                reason_code=reason_code,
+                target_section=(
+                    rop.resolved_target_section_label
+                    or rop.resolved_target_label
+                ),
+                target_chapter=rop.resolved_target_scope_chapter_label,
+                target_part=rop.resolved_target_scope_part_label,
+                target_subsection=rop.resolved_target_subsection_label,
+                target_item=rop.resolved_target_item_label,
+                target_unit_kind=rop.target_unit_kind,
+            )
+        )
+    if sinks.findings_out is not None:
+        source = rop.resolved_op_source
+        sinks.findings_out.append(
+            Finding(
+                kind="APPLY.ATOMIC_SUBSECTION_RELABEL_WAVE_BLOCKED",
+                role="violation",
+                stage="apply",
+                blocking=True,
+                source_statute=request.amendment_id,
+                detail={
+                    "message": (
+                        "Atomic subsection relabel wave failed typed "
+                        "preflight; this member was withheld before mutation."
+                    ),
+                    "rule_id": FI_ATOMIC_SUBSECTION_RELABEL_WAVE_RULE_ID,
+                    "reason_code": reason_code,
+                    "failure_reason": block.reason,
+                    "failure_code": block.failure_code.value,
+                    "wave_id": block.wave_id,
+                    "op_id": op_id,
+                    "member_op_ids": list(block.member_op_ids),
+                    "parent_path": [
+                        list(step) for step in block.parent_path
+                    ],
+                    "clause_text": (
+                        source.raw_text[:400] if source is not None else ""
+                    ),
+                },
+            )
+        )
+    _emit_apply_mutation_event_for_rop(
+        sinks.mutation_events_out,
+        rop=rop,
+        helper="fi.atomic_subsection_relabel_wave_preflight",
+        outcome="failed",
+        resolved_target_path=(
+            tuple(rop.resolved_target_address.path)
+            if rop.resolved_target_address is not None
+            else None
+        ),
+        used_fallback_tags=(
+            "APPLY.ATOMIC_SUBSECTION_RELABEL_WAVE_BLOCKED",
+            reason_code,
+        ),
+        failure_reason=block.reason,
+        reason_code=reason_code,
+    )
+
+
 def apply_resolved_op_with_audit(
     request: ApplyResolvedOpRequest,
     sinks: ApplyResolvedOpSinks,
@@ -257,6 +432,18 @@ def apply_resolved_op_with_audit(
     """Apply one ResolvedOp and cross-check declared mutation evidence."""
     state = request.state
     rop = request.rop
+    result_migration_cursor = (
+        len(request.migration_ledger.events)
+        if request.migration_ledger is not None
+        else 0
+    )
+    if (
+        request.atomic_subsection_wave_authorization is not None
+        and request.atomic_subsection_wave_block is not None
+    ):
+        raise ValueError(
+            "atomic subsection wave member cannot be both authorized and blocked"
+        )
     promotion_input = request.promotion_preapply_occupancy_input
     assessment: FiPreApplyOccupancyAssessment | None = None
     before_snapshot: ImmutableIRStateSnapshot | None = None
@@ -315,7 +502,14 @@ def apply_resolved_op_with_audit(
     disposition: ApplyDisposition = "NO_APPLY_PASS"
     landed_evidence: FiLandedWriteEvidence | None = None
     try:
-        if request.force_apply_pass or rop.replay_requires_apply_pass:
+        if request.atomic_subsection_wave_block is not None:
+            _record_atomic_subsection_wave_block(
+                request,
+                sinks,
+                request.atomic_subsection_wave_block,
+            )
+            disposition = "APPLY_FAILED"
+        elif request.force_apply_pass or rop.replay_requires_apply_pass:
             state, disposition, landed_evidence = _apply_required_resolved_op(
                 request, sinks
             )
@@ -364,6 +558,16 @@ def apply_resolved_op_with_audit(
         state=state,
         disposition=disposition,
         audit=audit,
+        landed_evidence=landed_evidence,
+        migration_events=(
+            tuple(
+                request.migration_ledger.events[
+                    result_migration_cursor:
+                ]
+            )
+            if request.migration_ledger is not None
+            else ()
+        ),
     )
     if promotion_input is not None:
         assert assessment is not None
@@ -749,20 +953,92 @@ def _apply_required_resolved_op(
     disposition: ApplyDisposition = "APPLIED"
     landed_evidence: FiLandedWriteEvidence | None = None
     prev_state = state
-    event_cursor = (
-        len(sinks.mutation_events_out)
+    mutation_events = (
+        sinks.mutation_events_out
         if sinks.mutation_events_out is not None
-        else 0
+        else []
     )
+    event_cursor = len(mutation_events)
     failed_cursor = (
         len(sinks.failed_ops_out)
         if sinks.failed_ops_out is not None
         else 0
     )
-    finding_cursor = len(sinks.findings_out) if sinks.findings_out is not None else 0
-    replay_history_before = (
-        tuple(sinks.lo_ops_out) if sinks.lo_ops_out is not None else None
+    pathology_cursor = (
+        len(sinks.source_pathologies_out)
+        if sinks.source_pathologies_out is not None
+        else 0
     )
+    finding_cursor = len(sinks.findings_out) if sinks.findings_out is not None else 0
+
+    def _record_required_renumber_no_write(reason: str) -> None:
+        if (
+            sinks.failed_ops_out is not None
+            and len(sinks.failed_ops_out) == failed_cursor
+        ):
+            sinks.failed_ops_out.append(
+                FailedOp.from_scope(
+                    amendment_id=request.amendment_id,
+                    description=rop.description(),
+                    reason=reason,
+                    reason_code="required_renumber_no_write",
+                    target_section=(
+                        rop.resolved_target_section_label
+                        or rop.resolved_target_label
+                    ),
+                    target_chapter=(
+                        rop.resolved_target_scope_chapter_label
+                    ),
+                    target_part=rop.resolved_target_scope_part_label,
+                    target_subsection=(
+                        rop.resolved_target_subsection_label
+                    ),
+                    target_item=rop.resolved_target_item_label,
+                    target_unit_kind=rop.target_unit_kind,
+                )
+            )
+        if len(mutation_events) == event_cursor:
+            _emit_apply_mutation_event_for_rop(
+                mutation_events,
+                rop=rop,
+                helper="fi.required_renumber_preflight",
+                outcome="failed",
+                resolved_target_path=(
+                    tuple(rop.resolved_target_address.path)
+                    if rop.resolved_target_address is not None
+                    else None
+                ),
+                failure_reason=reason,
+                reason_code="required_renumber_no_write",
+            )
+
+    replay_history_before = (
+        request.replay_history_ops
+        if request.replay_history_ops is not None
+        else (
+            tuple(sinks.lo_ops_out)
+            if sinks.lo_ops_out is not None
+            else None
+        )
+    )
+    intent = rop.intent
+    if (
+        rop.is_renumber_action
+        and isinstance(intent, Relabel)
+        and intent.destination is not None
+        and (
+            intent.source.address == intent.destination.address
+            or (
+                rop.resolved_target_address is not None
+                and rop.resolved_target_address
+                == rop.resolved_destination_address
+            )
+        )
+    ):
+        _record_required_renumber_no_write(
+            "required RENUMBER source and destination are the same exact slot"
+        )
+        return prev_state, "APPLY_FAILED", None
     # === Stage 1: the WRITE ATTEMPT (apply_op). ==========================
     # ``state`` is only re-bound to the mutated tree on a NORMAL return; if
     # apply_op raises, ``state`` stays ``prev_state`` and NO write landed. Such an
@@ -770,24 +1046,50 @@ def _apply_required_resolved_op(
     # so it degrades to APPLY_FAILED with the un-mutated state. NameError/TypeError/
     # AttributeError are genuine programming defects and fail loud.
     try:
-        state = apply_op(
-            state,
-            None,
-            request.ctx,
-            None,
-            replay_mode=request.replay_mode,
-            failed_ops_out=sinks.failed_ops_out,
-            source_pathologies_out=sinks.source_pathologies_out,
-            mutation_events_out=sinks.mutation_events_out,
-            findings_out=sinks.findings_out,
-            path_hint=request.path_hint,
-            rop=rop,
-            replay_history_ops=sinks.lo_ops_out,
-            standalone_section_targets=request.standalone_section_targets,
-            migration_ledger=request.migration_ledger,
-            strict_profile=request.strict_profile,
-            write_audits_out=sinks.write_audits_out,
+        atomic_authorization = (
+            request.atomic_subsection_wave_authorization
         )
+        if (
+            atomic_authorization is not None
+            and atomic_authorization.terminal_expired_slot_proof is not None
+        ):
+            state = apply_authorized_atomic_subsection_terminal_relabel(
+                state,
+                rop,
+                atomic_authorization,
+                mutation_events_out=mutation_events,
+                findings_out=sinks.findings_out,
+                migration_ledger=request.migration_ledger,
+            )
+        else:
+            state = apply_op(
+                state,
+                None,
+                request.ctx,
+                None,
+                replay_mode=request.replay_mode,
+                failed_ops_out=sinks.failed_ops_out,
+                source_pathologies_out=sinks.source_pathologies_out,
+                mutation_events_out=mutation_events,
+                findings_out=sinks.findings_out,
+                path_hint=request.path_hint,
+                rop=rop,
+                replay_history_ops=(
+                    list(replay_history_before)
+                    if replay_history_before is not None
+                    else None
+                ),
+                standalone_section_targets=request.standalone_section_targets,
+                migration_ledger=request.migration_ledger,
+                strict_profile=request.strict_profile,
+                # ``apply_resolved_op_with_audit`` is the canonical landed-write
+                # waist: it derives one receipt and one independent audit from the
+                # returned before/after states below. Direct ``apply_op`` callers
+                # may still request helper-local audits, but forwarding this sink
+                # here would emit a helper audit plus the canonical audit for one
+                # landed write and sever the receipt/audit pairing.
+                write_audits_out=None,
+            )
     except (NameError, TypeError, AttributeError):
         raise
     except Exception as e:
@@ -795,6 +1097,18 @@ def _apply_required_resolved_op(
         # (still ``prev_state``), so no write landed. Soft APPLY_FAILED.
         _log_apply_op_error(request, rop, e)
         return prev_state, "APPLY_FAILED", None
+    if state.ir is prev_state.ir:
+        # A governed skip or byte/structure-identical application is an
+        # explicit no-write pass, not an APPLIED mutation.  Keeping APPLIED
+        # here forged a member that appeared to require a receipt even though
+        # the conservation boundary correctly emitted none.
+        if rop.is_renumber_action:
+            disposition = "APPLY_FAILED"
+            _record_required_renumber_no_write(
+                "required RENUMBER produced no tree write"
+            )
+        else:
+            disposition = "NO_APPLY_PASS"
 
     # === S0-02 fail-loud (STRICT): a LANDED strict write MUST have a finding ledger.
     # AUTHORITY CONTAINMENT (P2-S0-02). Under a STRICT profile, if a tree mutation
@@ -854,15 +1168,14 @@ def _apply_required_resolved_op(
         observed_paths: TreePaths | None = None
         if prev_state.ir is not state.ir:
             observed_paths = diff_ir_paths_identity_pruned(prev_state.ir, state.ir)
-        if sinks.mutation_events_out is not None:
-            undeclared_touch = cross_check_observed_vs_declared(
-                prev_state,
-                state,
-                rop.op_id or "",
-                sinks.mutation_events_out[event_cursor:],
-                sinks.observed_touch_results_out,
-                observed_paths=observed_paths,
-            )
+        undeclared_touch = cross_check_observed_vs_declared(
+            prev_state,
+            state,
+            rop.op_id or "",
+            mutation_events[event_cursor:],
+            sinks.observed_touch_results_out,
+            observed_paths=observed_paths,
+        )
         # Conservation receipt for this op's landed write, computed by
         # construction from the actual before/after IR diff (landed reality),
         # never from the nominal target. An op that mutated the tree yields
@@ -879,6 +1192,23 @@ def _apply_required_resolved_op(
             sinks=sinks,
             undeclared_touch=undeclared_touch,
             observed_paths=observed_paths,
+            recovery_rule_ids=tuple(
+                dict.fromkeys(
+                    (
+                        *_recovery_rule_ids_from_pathologies(
+                            sinks.source_pathologies_out[
+                                pathology_cursor:
+                            ]
+                            if sinks.source_pathologies_out is not None
+                            else []
+                        ),
+                        *_recovery_rule_ids_from_mutation_events(
+                            tuple(mutation_events[event_cursor:])
+                        ),
+                    )
+                )
+            ),
+            mutation_events=tuple(mutation_events[event_cursor:]),
         )
         # Per-op apply-authority gates (LS-01 / LS-03 / EV-05+FW-01): run after
         # the write landed so the changed-path subset, the occupancy transition,
@@ -1694,6 +2024,332 @@ class WriteReceiptTotalityError(AssertionError):
     """
 
 
+def _resolve_canonical_ir_path(
+    ir: IRNode,
+    path: tuple[tuple[str, str], ...],
+) -> IRNode | None:
+    if not path:
+        wrapper = resolve(ir, (("hcontainer", ""),))
+        return wrapper if wrapper is not None else ir
+    direct = resolve(ir, path)
+    wrapped = resolve(ir, (("hcontainer", ""),) + path)
+    if direct is not None and wrapped is not None:
+        return None
+    return direct if direct is not None else wrapped
+
+
+def _proves_exact_descendant_transition(
+    before_ir: IRNode,
+    after_ir: IRNode,
+    *,
+    target_path: tuple[tuple[str, str], ...],
+    action: str,
+    repeal_placeholder_landed: bool = False,
+) -> bool:
+    """Prove that a coarse covering diff is exactly one child mutation."""
+
+    if action not in {"INSERT", "REPLACE", "REPEAL"}:
+        return False
+    parent_path = target_path[:-1]
+    target_kind, target_label = target_path[-1]
+    before_parent = _resolve_canonical_ir_path(before_ir, parent_path)
+    after_parent = _resolve_canonical_ir_path(after_ir, parent_path)
+    if before_parent is None or after_parent is None:
+        return False
+    before_target = _resolve_canonical_ir_path(before_ir, target_path)
+    after_target = _resolve_canonical_ir_path(after_ir, target_path)
+    if action == "INSERT" and (
+        before_target is not None or after_target is None
+    ):
+        return False
+    if action == "REPLACE" and (
+        before_target is None or after_target is None
+    ):
+        return False
+    if action == "REPEAL" and (
+        before_target is None
+        or (
+            after_target is not None
+            and not repeal_placeholder_landed
+        )
+    ):
+        return False
+
+    def _matches(child: IRNode) -> bool:
+        return child.kind.value == target_kind and (child.label or "") == target_label
+
+    before_indices = tuple(
+        index for index, child in enumerate(before_parent.children) if _matches(child)
+    )
+    after_indices = tuple(
+        index for index, child in enumerate(after_parent.children) if _matches(child)
+    )
+    if action == "REPEAL":
+        if len(before_indices) != 1 or after_indices:
+            return False
+        index = before_indices[0]
+        expected = dc_replace(
+            before_parent,
+            children=(
+                before_parent.children[:index]
+                + before_parent.children[index + 1 :]
+            ),
+        )
+        return expected == after_parent
+    if action == "REPLACE":
+        if len(before_indices) != 1 or len(after_indices) != 1:
+            return False
+        before_index = before_indices[0]
+        after_child = after_parent.children[after_indices[0]]
+        expected = dc_replace(
+            before_parent,
+            children=(
+                before_parent.children[:before_index]
+                + (after_child,)
+                + before_parent.children[before_index + 1 :]
+            ),
+        )
+        return expected == after_parent
+    if before_indices or len(after_indices) != 1:
+        return False
+    after_index = after_indices[0]
+    expected_before = dc_replace(
+        after_parent,
+        children=(
+            after_parent.children[:after_index]
+            + after_parent.children[after_index + 1 :]
+        ),
+    )
+    return expected_before == before_parent
+
+
+def _proves_exact_full_tree_transition(
+    before_ir: IRNode,
+    after_ir: IRNode,
+    *,
+    target_path: tuple[tuple[str, str], ...],
+    action: str,
+    repeal_placeholder_landed: bool = False,
+) -> bool:
+    """Prove a coarse observed ancestor changed only one exact target leaf."""
+
+    if not target_path or action not in {"INSERT", "REPLACE", "REPEAL"}:
+        return False
+    before_target = _resolve_canonical_ir_path(before_ir, target_path)
+    after_target = _resolve_canonical_ir_path(after_ir, target_path)
+    if action == "INSERT" and (
+        before_target is not None or after_target is None
+    ):
+        return False
+    if action == "REPLACE" and (
+        before_target is None or after_target is None
+    ):
+        return False
+    if action == "REPEAL" and (
+        before_target is None
+        or (
+            after_target is not None
+            and not repeal_placeholder_landed
+        )
+    ):
+        return False
+    before_root = _resolve_canonical_ir_path(before_ir, ())
+    after_root = _resolve_canonical_ir_path(after_ir, ())
+    if before_root is None or after_root is None:
+        return False
+
+    def _walk(
+        before_node: IRNode,
+        after_node: IRNode,
+        depth: int,
+    ) -> bool:
+        if dc_replace(before_node, children=()) != dc_replace(
+            after_node,
+            children=(),
+        ):
+            return False
+        before_keys = tuple(
+            (child.kind.value, normalized_label_key(child.label))
+            for child in before_node.children
+        )
+        after_keys = tuple(
+            (child.kind.value, normalized_label_key(child.label))
+            for child in after_node.children
+        )
+        if (
+            len(before_keys) != len(set(before_keys))
+            or len(after_keys) != len(set(after_keys))
+        ):
+            return False
+        target_kind, target_label = target_path[depth]
+        target_key = (
+            target_kind,
+            normalized_label_key(target_label),
+        )
+        before_indices = tuple(
+            index
+            for index, key in enumerate(before_keys)
+            if key == target_key
+        )
+        after_indices = tuple(
+            index
+            for index, key in enumerate(after_keys)
+            if key == target_key
+        )
+        if not before_indices and not after_indices:
+            wrapper_key = ("hcontainer", "")
+            before_wrappers = tuple(
+                index
+                for index, key in enumerate(before_keys)
+                if key == wrapper_key
+                and _resolve_canonical_ir_path(
+                    before_node.children[index],
+                    target_path[depth:],
+                )
+                is not None
+            )
+            after_wrappers = tuple(
+                index
+                for index, key in enumerate(after_keys)
+                if key == wrapper_key
+                and _resolve_canonical_ir_path(
+                    after_node.children[index],
+                    target_path[depth:],
+                )
+                is not None
+            )
+            if action == "REPEAL" and len(before_wrappers) == 1:
+                wrapper_index = before_wrappers[0]
+                after_wrappers = (
+                    (wrapper_index,)
+                    if (
+                        wrapper_index < len(after_keys)
+                        and after_keys[wrapper_index] == wrapper_key
+                    )
+                    else ()
+                )
+            elif action == "INSERT" and len(after_wrappers) == 1:
+                wrapper_index = after_wrappers[0]
+                before_wrappers = (
+                    (wrapper_index,)
+                    if (
+                        wrapper_index < len(before_keys)
+                        and before_keys[wrapper_index] == wrapper_key
+                    )
+                    else ()
+                )
+            if (
+                len(before_wrappers) == 1
+                and before_wrappers == after_wrappers
+            ):
+                wrapper_index = before_wrappers[0]
+                if (
+                    before_node.children[:wrapper_index]
+                    + before_node.children[wrapper_index + 1 :]
+                    != after_node.children[:wrapper_index]
+                    + after_node.children[wrapper_index + 1 :]
+                ):
+                    return False
+                return _walk(
+                    before_node.children[wrapper_index],
+                    after_node.children[wrapper_index],
+                    depth,
+                )
+        at_leaf = depth == len(target_path) - 1
+        if at_leaf and action == "INSERT":
+            if before_indices or len(after_indices) != 1:
+                return False
+            index = after_indices[0]
+            return (
+                before_node.children
+                == after_node.children[:index]
+                + after_node.children[index + 1 :]
+            )
+        if at_leaf and action == "REPEAL":
+            if len(before_indices) != 1:
+                return False
+            index = before_indices[0]
+            if repeal_placeholder_landed:
+                return (
+                    after_indices == (index,)
+                    and before_node.children[:index]
+                    + before_node.children[index + 1 :]
+                    == after_node.children[:index]
+                    + after_node.children[index + 1 :]
+                )
+            if after_indices:
+                return False
+            return (
+                before_node.children[:index]
+                + before_node.children[index + 1 :]
+                == after_node.children
+            )
+        if len(before_indices) != 1 or len(after_indices) != 1:
+            return False
+        index = before_indices[0]
+        if index != after_indices[0]:
+            return False
+        if (
+            before_node.children[:index]
+            + before_node.children[index + 1 :]
+            != after_node.children[:index]
+            + after_node.children[index + 1 :]
+        ):
+            return False
+        before_child = before_node.children[index]
+        after_child = after_node.children[index]
+        if at_leaf:
+            return before_child != after_child
+        return _walk(before_child, after_child, depth + 1)
+
+    return _walk(before_root, after_root, 0)
+
+
+def _proves_exact_full_tree_replace_transition(
+    before_ir: IRNode,
+    after_ir: IRNode,
+    *,
+    target_path: tuple[tuple[str, str], ...],
+) -> bool:
+    return _proves_exact_full_tree_transition(
+        before_ir,
+        after_ir,
+        target_path=target_path,
+        action="REPLACE",
+    )
+
+
+def _qualify_exact_target_from_observed_parent(
+    bound_path: tuple[tuple[str, str], ...],
+    landed_path: tuple[tuple[str, str], ...] | None,
+    *,
+    before_state: ReplayState,
+) -> tuple[tuple[str, str], ...]:
+    """Add only a proved covering parent's leading scope to a child binding."""
+
+    if landed_path is None:
+        return bound_path
+    if len(bound_path) == 1 and bound_path[0][0] == "section":
+        candidate_path = landed_path + bound_path
+        section_key = ("section", normalized_label_key(bound_path[0][1]))
+        live_paths = {
+            _normalize_receipt_path_for_comparison(tuple(path))
+            for path in before_state.provision_index.get(section_key, ())
+        }
+        if live_paths == {candidate_path}:
+            return candidate_path
+        return bound_path
+    if len(bound_path) < 2:
+        return bound_path
+    bound_parent = bound_path[:-1]
+    if (
+        len(landed_path) >= len(bound_parent)
+        and landed_path[-len(bound_parent) :] == bound_parent
+    ):
+        return landed_path + (bound_path[-1],)
+    return bound_path
+
+
 def _classify_receipt_divergence_kind(
     receipt: WriteReceipt,
     *,
@@ -1757,6 +2413,8 @@ def _collect_op_write_receipt(
     sinks: ApplyResolvedOpSinks,
     undeclared_touch: Optional[MutationAccountingResult] = None,
     observed_paths: TreePaths | None = None,
+    recovery_rule_ids: tuple[str, ...] = (),
+    mutation_events: tuple[ApplyMutationEvent, ...] = (),
 ) -> FiLandedWriteEvidence | None:
     """Produce + account one landed write's receipt and observed-write audit.
 
@@ -1839,7 +2497,699 @@ def _collect_op_write_receipt(
         landed_primary_path=normalized_landed_path,
         source_anchor=_rop_source.source_anchor if _rop_source is not None else None,
         observed_paths=observed_paths,
+        recovery_rule_ids=recovery_rule_ids,
     )
+    raw_declared_paths = receipt.declared_footprint
+
+    def _canonical_hashes(
+        hashes: Mapping[str, str],
+    ) -> dict[str, str]:
+        canonical: dict[str, str] = {}
+        for raw_path in raw_declared_paths:
+            raw_key = receipt_address_string(raw_path)
+            if raw_key not in hashes:
+                continue
+            canonical_path = _normalize_receipt_path_for_comparison(raw_path)
+            canonical_key = receipt_address_string(canonical_path)
+            prior = canonical.get(canonical_key)
+            value = hashes[raw_key]
+            if prior is not None and prior != value:
+                raise RuntimeError(
+                    "FI_WRITE_RECEIPT_CANONICAL_HASH_COLLISION"
+                )
+            canonical[canonical_key] = value
+        return canonical
+    canonical_created = tuple(
+        _normalize_receipt_path_for_comparison(path)
+        for path in receipt.created_paths
+    )
+    canonical_replaced = tuple(
+        _normalize_receipt_path_for_comparison(path)
+        for path in receipt.replaced_paths
+    )
+    canonical_removed = tuple(
+        _normalize_receipt_path_for_comparison(path)
+        for path in receipt.removed_paths
+    )
+    canonical_consumed = tuple(
+        _normalize_receipt_path_for_comparison(path)
+        for path in receipt.consumed_paths
+    )
+    canonical_placeholder_created = tuple(
+        _normalize_receipt_path_for_comparison(path)
+        for path in receipt.placeholder_created_paths
+    )
+    canonical_placeholder_consumed = tuple(
+        _normalize_receipt_path_for_comparison(path)
+        for path in receipt.placeholder_consumed_paths
+    )
+    canonical_renumbered = tuple(
+        (
+            _normalize_receipt_path_for_comparison(source_path),
+            _normalize_receipt_path_for_comparison(destination_path),
+        )
+        for source_path, destination_path in receipt.renumbered_paths
+    )
+    receipt = dc_replace(
+        receipt,
+        created_paths=canonical_created,
+        replaced_paths=canonical_replaced,
+        removed_paths=canonical_removed,
+        consumed_paths=canonical_consumed,
+        renumbered_paths=canonical_renumbered,
+        placeholder_created_paths=canonical_placeholder_created,
+        placeholder_consumed_paths=canonical_placeholder_consumed,
+        pre_hashes=_canonical_hashes(receipt.pre_hashes),
+        post_hashes=_canonical_hashes(receipt.post_hashes),
+    )
+    exact_descendant_receipt_refined = False
+    exact_target_path = (
+        _qualify_exact_target_from_observed_parent(
+            normalized_bound_path,
+            normalized_landed_path,
+            before_state=prev_state,
+        )
+        if normalized_bound_path is not None
+        else None
+    )
+    live_unique_exact_qualification = (
+        normalized_bound_path is not None
+        and len(normalized_bound_path) == 1
+        and exact_target_path != normalized_bound_path
+    )
+    normalized_observed_path_set = {
+        _normalize_receipt_path_for_comparison(path)
+        for path in observed_paths
+    }
+    exact_observed_covering_path = (
+        exact_target_path is not None
+        and len(normalized_observed_path_set) == 1
+        and (
+            observed_path := next(iter(normalized_observed_path_set))
+        )
+        == exact_target_path[: len(observed_path)]
+    )
+    typed_shifted_subsection_replace_projection = (
+        exact_target_path is not None
+        and rop.resolved_action_type == "REPLACE"
+        and exact_target_path[-1][0] == "subsection"
+        and recovery_rule_ids
+        == (
+            RecoveryKind
+            .SUBSECTION_REPLACE_STANDALONE_TAIL_APPEND
+            .value,
+        )
+        and has_recognizer(
+            rop.provenance,
+            RecognizerId.REBASE_DUPLICATE_TARGET_SHIFTED_REPLACE,
+        )
+    )
+    typed_sparse_omission_item_merge_projection = (
+        exact_target_path is not None
+        and rop.resolved_action_type == "REPLACE"
+        and exact_target_path[-1][0] == "subsection"
+        and recovery_rule_ids
+        == (
+            RecoveryKind
+            .SUBSECTION_REPLACE_SPARSE_OMISSION_ITEM_MERGE
+            .value,
+        )
+    )
+    sparse_observed_ancestor_path = (
+        typed_sparse_omission_item_merge_projection
+        and len(normalized_observed_path_set) == 1
+        and (
+            observed_path := next(iter(normalized_observed_path_set))
+        )
+        == exact_target_path[: len(observed_path)]
+        and _proves_exact_full_tree_replace_transition(
+            prev_state.ir,
+            new_state.ir,
+            target_path=exact_target_path,
+        )
+    )
+    matching_placeholder_events = tuple(
+        event
+        for event in mutation_events
+        if (
+            event.op_id == (rop.op_id or "")
+            and event.outcome == "applied"
+            and event.action == "repeal"
+            and event.resolved_target_path is not None
+            and _normalize_receipt_path_for_comparison(
+                event.resolved_target_path
+            )
+            == exact_target_path
+            and tuple(
+                _normalize_receipt_path_for_comparison(path)
+                for path in event.placeholder_created_paths
+            )
+            == (exact_target_path,)
+            and not event.created_paths
+            and not event.replaced_paths
+            and not event.removed_paths
+            and not event.consumed_paths
+            and not event.renumbered_paths
+            and not event.placeholder_consumed_paths
+            and not event.declared_allowances
+            and not event.used_fallback_tags
+        )
+    )
+    typed_repeal_placeholder_landing = (
+        rop.resolved_action_type == "REPEAL"
+        and len(matching_placeholder_events) == 1
+    )
+    matching_exact_repeal_events = tuple(
+        event
+        for event in mutation_events
+        if (
+            event.op_id == (rop.op_id or "")
+            and event.outcome == "applied"
+            and event.action == "repeal"
+            and event.resolved_target_path is not None
+            and _normalize_receipt_path_for_comparison(
+                event.resolved_target_path
+            )
+            == exact_target_path
+            and len(event.consumed_paths) == 1
+            and _normalize_receipt_path_for_comparison(
+                event.consumed_paths[0]
+            )
+            == exact_target_path
+            and not event.created_paths
+            and not event.replaced_paths
+            and not event.removed_paths
+            and not event.renumbered_paths
+            and not event.placeholder_created_paths
+            and not event.placeholder_consumed_paths
+            and not event.declared_allowances
+            and not event.used_fallback_tags
+        )
+    )
+    exact_repeal_event_full_tree_proof = (
+        len(matching_exact_repeal_events) == 1
+        and remove_at(
+            prev_state.ir,
+            matching_exact_repeal_events[0].consumed_paths[0],
+        )
+        == new_state.ir
+    )
+    if (
+        exact_target_path is not None
+        and undeclared_touch is None
+        and (
+            exact_observed_covering_path
+            or sparse_observed_ancestor_path
+        )
+        and (
+            not recovery_rule_ids
+            or recovery_rule_ids
+            == ("section_insert_chapter_merge_absorb",)
+            or typed_shifted_subsection_replace_projection
+            or typed_sparse_omission_item_merge_projection
+        )
+        and len(exact_target_path) >= 1
+        and (
+            exact_target_path[-1][0]
+            in {"section", "subsection", "paragraph", "subparagraph"}
+            or (
+                rop.resolved_action_type in {"INSERT", "REPEAL"}
+                and exact_target_path[-1][0] in {"chapter", "part"}
+            )
+        )
+        and (
+            exact_repeal_event_full_tree_proof
+            or _proves_exact_full_tree_transition(
+                prev_state.ir,
+                new_state.ir,
+                target_path=exact_target_path,
+                action=rop.resolved_action_type,
+                repeal_placeholder_landed=(
+                    typed_repeal_placeholder_landing
+                ),
+            )
+        )
+    ):
+        before_target = _resolve_canonical_ir_path(
+            prev_state.ir,
+            exact_target_path,
+        )
+        after_target = _resolve_canonical_ir_path(
+            new_state.ir,
+            exact_target_path,
+        )
+        created_paths = (
+            (exact_target_path,)
+            if rop.resolved_action_type == "INSERT"
+            else ()
+        )
+        replaced_paths = (
+            (exact_target_path,)
+            if rop.resolved_action_type == "REPLACE"
+            else ()
+        )
+        consumed_paths = (
+            (exact_target_path,)
+            if (
+                rop.resolved_action_type == "REPEAL"
+                and not typed_repeal_placeholder_landing
+            )
+            else ()
+        )
+        receipt = dc_replace(
+            receipt,
+            bound_target_path=exact_target_path,
+            landed_primary_path=exact_target_path,
+            created_paths=created_paths,
+            replaced_paths=replaced_paths,
+            removed_paths=(),
+            consumed_paths=consumed_paths,
+            renumbered_paths=(),
+            placeholder_created_paths=(
+                (exact_target_path,)
+                if typed_repeal_placeholder_landing
+                else ()
+            ),
+            placeholder_consumed_paths=(),
+            recovery_rule_ids=tuple(
+                dict.fromkeys(
+                    (
+                        *receipt.recovery_rule_ids,
+                        *(
+                            (
+                                SectionPathResolutionReason
+                                .LIVE_UNIQUE_GLOBAL_FALLBACK.value,
+                            )
+                            if live_unique_exact_qualification
+                            else ()
+                        ),
+                    )
+                )
+            ),
+            pre_hashes={
+                receipt_address_string(exact_target_path):
+                structural_subtree_hash(before_target)
+            },
+            post_hashes={
+                receipt_address_string(exact_target_path):
+                structural_subtree_hash(after_target)
+            },
+        )
+        exact_descendant_receipt_refined = True
+    atomic_terminal_rule = (
+        RecoveryKind
+        .SUBSECTION_RELABEL_EXPIRED_TEMPORARY_DESTINATION_CONSUME
+        .value
+    )
+    if atomic_terminal_rule in recovery_rule_ids:
+        matching_atomic_events = tuple(
+            event
+            for event in mutation_events
+            if (
+                event.op_id == (rop.op_id or "")
+                and event.outcome == "applied"
+                and any(
+                    allowance.kind == "recovery_path"
+                    and allowance.rule_id == atomic_terminal_rule
+                    for allowance in event.declared_allowances
+                )
+            )
+        )
+        if len(matching_atomic_events) != 1:
+            raise RuntimeError(
+                "FI_ATOMIC_SUBSECTION_RELABEL_EVENT_MISSING_OR_AMBIGUOUS"
+            )
+        atomic_event = matching_atomic_events[0]
+        normalized_removed_paths = tuple(
+            _normalize_receipt_path_for_comparison(path)
+            for path in atomic_event.removed_paths
+        )
+        normalized_renumbered_paths = tuple(
+            (
+                _normalize_receipt_path_for_comparison(source_path),
+                _normalize_receipt_path_for_comparison(destination_path),
+            )
+            for source_path, destination_path
+            in atomic_event.renumbered_paths
+        )
+        recovery_allowances = tuple(
+            allowance
+            for allowance in atomic_event.declared_allowances
+            if (
+                allowance.kind == "recovery_path"
+                and allowance.rule_id == atomic_terminal_rule
+            )
+        )
+        migration_allowances = tuple(
+            allowance
+            for allowance in atomic_event.declared_allowances
+            if (
+                allowance.kind == "migration_path"
+                and allowance.rule_id == "subsection_relabel_renumber"
+            )
+        )
+        if (
+            len(normalized_removed_paths) != 1
+            or len(normalized_renumbered_paths) != 1
+            or normalized_removed_paths[0]
+            != normalized_renumbered_paths[0][1]
+            or len(recovery_allowances) != 1
+            or len(migration_allowances) != 1
+            or atomic_event.created_paths
+            or atomic_event.replaced_paths
+            or atomic_event.consumed_paths
+        ):
+            raise RuntimeError(
+                "FI_ATOMIC_SUBSECTION_RELABEL_EVENT_ACCOUNT_INVALID"
+            )
+        source_path, destination_path = normalized_renumbered_paths[0]
+        declared_paths = tuple(
+            dict.fromkeys((destination_path, source_path))
+        )
+        normalized_recovery_paths = tuple(
+            _normalize_receipt_path_for_comparison(path)
+            for path in recovery_allowances[0].paths
+        )
+        normalized_migration_paths = tuple(
+            _normalize_receipt_path_for_comparison(path)
+            for path in migration_allowances[0].paths
+        )
+        if (
+            normalized_recovery_paths != declared_paths
+            or normalized_migration_paths != declared_paths
+        ):
+            raise RuntimeError(
+                "FI_ATOMIC_SUBSECTION_RELABEL_ALLOWANCE_INVALID"
+            )
+        receipt = dc_replace(
+            receipt,
+            bound_target_path=source_path,
+            landed_primary_path=destination_path,
+            created_paths=(),
+            replaced_paths=(),
+            removed_paths=(destination_path,),
+            consumed_paths=(),
+            renumbered_paths=((source_path, destination_path),),
+            placeholder_created_paths=(),
+            placeholder_consumed_paths=(),
+            recovery_rule_ids=(atomic_terminal_rule,),
+            migration_rule_ids=("subsection_relabel_renumber",),
+            pre_hashes={
+                receipt_address_string(path): structural_subtree_hash(
+                    _resolve_canonical_ir_path(prev_state.ir, path)
+                )
+                for path in declared_paths
+            },
+            post_hashes={
+                receipt_address_string(path): structural_subtree_hash(
+                    _resolve_canonical_ir_path(new_state.ir, path)
+                )
+                for path in declared_paths
+            },
+        )
+    suffix_renumber_rule = (
+        RecoveryKind.ITEM_INSERT_SUFFIX_RENUMBER.value
+    )
+    if suffix_renumber_rule in recovery_rule_ids:
+        matching_suffix_events = tuple(
+            event
+            for event in mutation_events
+            if (
+                event.op_id == (rop.op_id or "")
+                and event.outcome == "applied"
+                and event.renumbered_paths
+                and any(
+                    allowance.kind == "migration_path"
+                    and allowance.rule_id == suffix_renumber_rule
+                    for allowance in event.declared_allowances
+                )
+            )
+        )
+        if len(matching_suffix_events) != 1:
+            raise RuntimeError(
+                "FI_ITEM_INSERT_SUFFIX_RENUMBER_EVENT_MISSING_OR_AMBIGUOUS"
+            )
+        suffix_event = matching_suffix_events[0]
+        if suffix_event.resolved_target_path is None:
+            raise RuntimeError(
+                "FI_ITEM_INSERT_SUFFIX_RENUMBER_EVENT_TARGET_MISSING"
+            )
+        suffix_target_path = (
+            _normalize_receipt_path_for_comparison(
+                suffix_event.resolved_target_path
+            )
+        )
+        suffix_renumbered_paths = tuple(
+            (
+                _normalize_receipt_path_for_comparison(source_path),
+                _normalize_receipt_path_for_comparison(destination_path),
+            )
+            for source_path, destination_path
+            in suffix_event.renumbered_paths
+        )
+        suffix_migration_paths = tuple(
+            path
+            for migration in suffix_renumbered_paths
+            for path in migration
+        )
+        matching_allowances = tuple(
+            allowance
+            for allowance in suffix_event.declared_allowances
+            if (
+                allowance.kind == "migration_path"
+                and allowance.rule_id == suffix_renumber_rule
+            )
+        )
+        normalized_allowance_paths = (
+            tuple(
+                _normalize_receipt_path_for_comparison(path)
+                for path in matching_allowances[0].paths
+            )
+            if len(matching_allowances) == 1
+            else ()
+        )
+        normalized_created_paths = tuple(
+            _normalize_receipt_path_for_comparison(path)
+            for path in suffix_event.created_paths
+        )
+        if (
+            not suffix_target_path
+            or len(matching_allowances) != 1
+            or normalized_allowance_paths != suffix_migration_paths
+            or normalized_created_paths != (suffix_target_path,)
+            or suffix_event.replaced_paths
+            or suffix_event.removed_paths
+            or suffix_event.consumed_paths
+        ):
+            raise RuntimeError(
+                "FI_ITEM_INSERT_SUFFIX_RENUMBER_EVENT_ACCOUNT_INVALID"
+            )
+        suffix_declared_paths = tuple(
+            dict.fromkeys(
+                (
+                    suffix_target_path,
+                    *suffix_migration_paths,
+                )
+            )
+        )
+        receipt = dc_replace(
+            receipt,
+            bound_target_path=suffix_target_path,
+            landed_primary_path=suffix_target_path,
+            created_paths=(suffix_target_path,),
+            replaced_paths=(),
+            removed_paths=(),
+            consumed_paths=(),
+            renumbered_paths=suffix_renumbered_paths,
+            placeholder_created_paths=(),
+            placeholder_consumed_paths=(),
+            migration_rule_ids=(suffix_renumber_rule,),
+            pre_hashes={
+                receipt_address_string(path): structural_subtree_hash(
+                    _resolve_canonical_ir_path(prev_state.ir, path)
+                )
+                for path in suffix_declared_paths
+            },
+            post_hashes={
+                receipt_address_string(path): structural_subtree_hash(
+                    _resolve_canonical_ir_path(new_state.ir, path)
+                )
+                for path in suffix_declared_paths
+            },
+        )
+    numeric_replace_insert_rule = (
+        RecoveryKind.NUMERIC_ITEM_REPLACE_AS_INSERT.value
+    )
+    if (
+        numeric_replace_insert_rule in recovery_rule_ids
+        and normalized_bound_path is not None
+        and _proves_exact_descendant_transition(
+            prev_state.ir,
+            new_state.ir,
+            target_path=normalized_bound_path,
+            action="INSERT",
+        )
+    ):
+        matching_replace_insert_events = tuple(
+            event
+            for event in mutation_events
+            if (
+                event.op_id == (rop.op_id or "")
+                and event.outcome == "applied"
+                and any(
+                    allowance.kind == "recovery_path"
+                    and allowance.rule_id
+                    == numeric_replace_insert_rule
+                    for allowance in event.declared_allowances
+                )
+            )
+        )
+        if len(matching_replace_insert_events) != 1:
+            raise RuntimeError(
+                "FI_NUMERIC_ITEM_REPLACE_AS_INSERT_EVENT_MISSING_OR_AMBIGUOUS"
+            )
+        replace_insert_event = matching_replace_insert_events[0]
+        if replace_insert_event.resolved_target_path is None:
+            raise RuntimeError(
+                "FI_NUMERIC_ITEM_REPLACE_AS_INSERT_EVENT_TARGET_MISSING"
+            )
+        replace_insert_target = (
+            _normalize_receipt_path_for_comparison(
+                replace_insert_event.resolved_target_path
+            )
+        )
+        normalized_created_paths = tuple(
+            _normalize_receipt_path_for_comparison(path)
+            for path in replace_insert_event.created_paths
+        )
+        matching_allowances = tuple(
+            allowance
+            for allowance in replace_insert_event.declared_allowances
+            if (
+                allowance.kind == "recovery_path"
+                and allowance.rule_id
+                == numeric_replace_insert_rule
+            )
+        )
+        normalized_allowance_paths = (
+            tuple(
+                _normalize_receipt_path_for_comparison(path)
+                for path in matching_allowances[0].paths
+            )
+            if len(matching_allowances) == 1
+            else ()
+        )
+        if (
+            not replace_insert_target
+            or normalized_created_paths != (replace_insert_target,)
+            or normalized_allowance_paths != (replace_insert_target,)
+            or replace_insert_event.replaced_paths
+            or replace_insert_event.removed_paths
+            or replace_insert_event.consumed_paths
+            or replace_insert_event.renumbered_paths
+        ):
+            raise RuntimeError(
+                "FI_NUMERIC_ITEM_REPLACE_AS_INSERT_EVENT_ACCOUNT_INVALID"
+            )
+        receipt = dc_replace(
+            receipt,
+            bound_target_path=replace_insert_target,
+            landed_primary_path=replace_insert_target,
+            created_paths=(replace_insert_target,),
+            replaced_paths=(),
+            removed_paths=(),
+            consumed_paths=(),
+            renumbered_paths=(),
+            placeholder_created_paths=(),
+            placeholder_consumed_paths=(),
+            migration_rule_ids=(),
+            pre_hashes={
+                receipt_address_string(replace_insert_target):
+                structural_subtree_hash(
+                    _resolve_canonical_ir_path(
+                        prev_state.ir,
+                        replace_insert_target,
+                    )
+                )
+            },
+            post_hashes={
+                receipt_address_string(replace_insert_target):
+                structural_subtree_hash(
+                    _resolve_canonical_ir_path(
+                        new_state.ir,
+                        replace_insert_target,
+                    )
+                )
+            },
+        )
+        exact_target_path = replace_insert_target
+        exact_descendant_receipt_refined = True
+    shift_effect = rop.resolved_post_repeal_item_shift_effect
+    if shift_effect is not None:
+        if (
+            normalized_bound_path is None
+            or not normalized_bound_path
+            or normalized_bound_path[-1][0] != "paragraph"
+        ):
+            raise RuntimeError(
+                "FI_POST_REPEAL_ITEM_SHIFT_RECEIPT_TARGET_UNRESOLVED"
+            )
+        shift_parent_path = normalized_bound_path[:-1]
+        renumbered_paths = tuple(
+            (
+                shift_parent_path + (("paragraph", source_item),),
+                shift_parent_path + (("paragraph", target_item),),
+            )
+            for source_item, target_item in zip(
+                shift_effect.source_items,
+                shift_effect.target_items,
+                strict=True,
+            )
+        )
+        declared_paths = tuple(
+            dict.fromkeys(
+                (
+                    normalized_bound_path,
+                    *(
+                        path
+                        for migration in renumbered_paths
+                        for path in migration
+                    ),
+                )
+            )
+        )
+        receipt = dc_replace(
+            receipt,
+            landed_primary_path=normalized_bound_path,
+            replaced_paths=(),
+            consumed_paths=(normalized_bound_path,),
+            renumbered_paths=renumbered_paths,
+            migration_rule_ids=(shift_effect.rule_id,),
+            pre_hashes={
+                receipt_address_string(path): structural_subtree_hash(
+                    (
+                        resolve(prev_state.ir, path)
+                        or resolve(
+                            prev_state.ir,
+                            (("hcontainer", ""),) + path,
+                        )
+                    )
+                )
+                for path in declared_paths
+            },
+            post_hashes={
+                receipt_address_string(path): structural_subtree_hash(
+                    (
+                        resolve(new_state.ir, path)
+                        or resolve(
+                            new_state.ir,
+                            (("hcontainer", ""),) + path,
+                        )
+                    )
+                )
+                for path in declared_paths
+            },
+        )
     # PR2 receipt-prefix-equivalence (BOUND_TARGET_PATH_NORMALIZATION_DESIGN §3):
     # classify the bound→landed relation's divergence_kind NOW that both sides
     # are in canonical form; the receipt-boundary arm reads this typed witness
@@ -1852,8 +3202,8 @@ def _collect_op_write_receipt(
     # ``assess_apply_outcome_consistency``) as the load-bearing independent witness.
     divergence_kind = _classify_receipt_divergence_kind(
         receipt,
-        normalized_bound_path=normalized_bound_path,
-        normalized_landed_path=normalized_landed_path,
+        normalized_bound_path=receipt.bound_target_path,
+        normalized_landed_path=receipt.landed_primary_path,
     )
     if divergence_kind is not None:
         receipt = dc_replace(receipt, divergence_kind=divergence_kind)
@@ -1879,11 +3229,35 @@ def _collect_op_write_receipt(
                 source_statute=source_statute,
             )
         )
+    audit_observed_paths = (
+        (exact_target_path,)
+        if exact_descendant_receipt_refined
+        and exact_target_path is not None
+        else tuple(
+            _normalize_receipt_path_for_comparison(path)
+            for path in observed_paths
+        )
+    )
+    receipt = dc_replace(
+        receipt,
+        pre_hashes={
+            receipt_address_string(path): structural_subtree_hash(
+                _resolve_canonical_ir_path(prev_state.ir, path)
+            )
+            for path in receipt.declared_footprint
+        },
+        post_hashes={
+            receipt_address_string(path): structural_subtree_hash(
+                _resolve_canonical_ir_path(new_state.ir, path)
+            )
+            for path in receipt.declared_footprint
+        },
+    )
     audit = build_observed_write_audit(
         prev_state.ir,
         new_state.ir,
         receipt,
-        observed_paths=observed_paths,
+        observed_paths=audit_observed_paths,
     )
     sinks.write_receipts_out.append(receipt)
     sinks.write_audits_out.append(audit)
@@ -1935,7 +3309,58 @@ def _collect_op_write_receipt(
                 },
             )
         )
-    return FiLandedWriteEvidence(receipt=receipt, audit=audit)
+    def _resolve_receipt_path(
+        state: ReplayState,
+        path: TreePath,
+    ) -> IRNode | None:
+        return _resolve_canonical_ir_path(state.ir, path)
+
+    path_states = tuple(
+        FiLandedPathState(
+            path=path,
+            before_node=_resolve_receipt_path(prev_state, path),
+            after_node=_resolve_receipt_path(new_state, path),
+        )
+        for path in receipt.declared_footprint
+    )
+    exact_target_state = (
+        FiLandedPathState(
+            path=exact_target_path,
+            before_node=_resolve_receipt_path(
+                prev_state,
+                exact_target_path,
+            ),
+            after_node=_resolve_receipt_path(
+                new_state,
+                exact_target_path,
+            ),
+        )
+        if exact_target_path is not None
+        else None
+    )
+    return FiLandedWriteEvidence(
+        receipt=receipt,
+        audit=audit,
+        boundary_account=FiMutationBoundaryAccount(
+            disposition=(
+                FiMutationBoundaryDisposition.CLEAR
+                if undeclared_touch is None
+                else FiMutationBoundaryDisposition.VIOLATION
+            ),
+            diagnostic_code=(
+                "" if undeclared_touch is None else undeclared_touch.code
+            ),
+            out_of_scope_paths=(
+                ()
+                if undeclared_touch is None
+                else tuple(undeclared_touch.out_of_scope_paths)
+            ),
+        ),
+        path_states=path_states,
+        exact_target_state=exact_target_state,
+        full_tree_before=prev_state.ir,
+        full_tree_after=new_state.ir,
+    )
 
 
 def apply_resolved_op_staged(

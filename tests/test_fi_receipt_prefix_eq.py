@@ -608,19 +608,17 @@ def test_fire_drill_pattern_a_full_apply_path_emits_observation_and_authorizes()
     assert consistency.consistent is True
 
 
-def test_fire_drill_pattern_b_full_apply_path_emits_observation_and_authorizes() -> None:
-    """§2.9 fire-drill (Pattern B — bound-is-prefix-of-landed): a synthesized
+def test_fire_drill_pattern_b_full_apply_path_refines_to_exact_bound() -> None:
+    """§2.9 fire-drill: a synthesized
     FI op whose ``resolved_target_address.path`` is ``[chapter:4, section:5]``
     driven through the production apply path lands a receipt whose:
 
       (a) ``bound_target_path`` is the canonical section-level path;
-      (b) ``landed_primary_path`` is the subsection-level path
-          ``[chapter:4, section:5, subsection:1]`` (the subsection attrs
-          change → diff descends to subsection:1);
-      (c) ``divergence_kind == PREFIX_OF_LANDED``;
-      (d) the named ``APPLY.RECEIPT_BOUND_PREFIX_OF_LANDED`` observation
-          row fires in the production findings ledger; AND
-      (e) ``assess_apply_outcome_consistency`` authorizes (clean cross-check).
+      (b) attrs-complete parent equality proves the section is the exact
+          operation boundary even though the identity-pruned diff descends;
+      (c) ``divergence_kind == EXACT_MATCH``;
+      (d) no prefix-recovery observation is needed; AND
+      (e) ``assess_apply_outcome_consistency`` authorizes.
     """
     before, after = _tree_with_subsection_attrs_change()
     prev_state, new_state = ReplayState(ir=before), ReplayState(ir=after)
@@ -647,25 +645,15 @@ def test_fire_drill_pattern_b_full_apply_path_emits_observation_and_authorizes()
     # (a) bound at section level.
     assert receipt.bound_target_path == (("chapter", "4"), ("section", "5"))
 
-    # (b) landed at subsection level — bound is a strict prefix of landed.
-    assert receipt.landed_primary_path == (
-        ("chapter", "4"),
-        ("section", "5"),
-        ("subsection", "1"),
-    )
+    # (b) the exact operation boundary is refined back to the bound section.
+    assert receipt.landed_primary_path == bound_path
 
     # (c) divergence_kind is the typed witness.
-    assert receipt.divergence_kind is DivergenceKind.PREFIX_OF_LANDED
+    assert receipt.divergence_kind is DivergenceKind.EXACT_MATCH
 
-    # (d) the observation fires.
+    # (d) exact equality needs no prefix-recovery observation.
     prefix_findings = [f for f in findings if f.kind == RECEIPT_BOUND_PREFIX_OF_LANDED_KIND]
-    assert len(prefix_findings) == 1
-    obs = prefix_findings[0]
-    assert obs.role == "observation"
-    assert obs.blocking is False
-    assert obs.detail.get("bound") == receipt.bound_target_path
-    assert obs.detail.get("landed") == receipt.landed_primary_path
-    assert obs.detail.get("op_id") == "prefix_b_op"
+    assert prefix_findings == []
 
     # (e) aggregate authorizes.
     consistency = assess_apply_outcome_consistency(

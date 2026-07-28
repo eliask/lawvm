@@ -6,17 +6,23 @@ apply, so they belong in their own module rather than inside grafter.py.
 """
 from __future__ import annotations
 
+import hashlib
+import hmac
+import json
 import re
+import secrets
 from collections import defaultdict
 from dataclasses import dataclass
 from dataclasses import replace as dc_replace
+from enum import StrEnum
 from functools import lru_cache
 from typing import TYPE_CHECKING, List, Optional, Sequence, Set, Tuple
 
 import lxml.etree as etree
 
-from lawvm.core.ir import IRNode
+from lawvm.core.ir import IRNode, LegalAddress
 from lawvm.core.ir import LegalOperation as _LegalOperation
+from lawvm.core.provenance import OperationSource
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction
 from lawvm.finland.body_pairing import ObservedBodyUnit, build_observed_body_inventory
 from lawvm.finland.helpers import _norm_num_token
@@ -1058,11 +1064,6 @@ def _chapter_chunk_mentions_lo(chunk: str, lo: _LegalOperation) -> bool:
 # the single owner below; scope.py is the canonical parser for this construction
 # family, so the regexes live here behind ``owning_parser`` waivers and the callers
 # pass the already-typed source text as a plain ``text`` argument.
-_SECTION_GENITIVE_DESCENDANT_SCOPE_RE = re.compile(
-    r"\b(?P<section>\d+[a-z]?)\s*§:n\b.{0,240}?\b"
-    r"(?:moment[a-zåäö]{0,20}|koht[a-zåäö]{0,20}|alakoht[a-zåäö]{0,20})\b",
-    re.IGNORECASE,
-)
 # Subsection/moment target templates: the target label is escaped and
 # interpolated per call (mirrors the original merge guard exactly).
 _SUBSECTION_MOMENT_INTRO_TPL = r"\b{target}\s+momentin\s+johdanto\w*"
@@ -1070,45 +1071,472 @@ _SUBSECTION_PLAIN_MOMENT_TPL = r"\b{target}\s+momentti\b"
 
 
 @dataclass(frozen=True, slots=True)
+class _ParsedDescendantScopeTargets:
+    """Per-section scope ownership projected from the canonical johto parser."""
+
+    authority_blocked: bool
+    matched: frozenset[LegalAddress]
+    whole_section: frozenset[LegalAddress]
+    unresolved: frozenset[LegalAddress]
+
+
+def normalize_section_host_address(
+    address: LegalAddress | None,
+) -> LegalAddress | None:
+    """Return the exact normalized replay host through its section step."""
+
+    if (
+        type(address) is not LegalAddress
+        or not _legal_address_identity_is_well_formed(address)
+    ):
+        return None
+    host_path: list[tuple[str, str]] = []
+    for index, (kind, label) in enumerate(address.path):
+        if type(kind) is not str or type(label) is not str or not kind:
+            return None
+        if kind == "hcontainer":
+            host_path.append((kind, label))
+            continue
+        if kind not in {"part", "chapter", "section"}:
+            break
+        normalized = _norm_num_token(label)
+        host_path.append((kind, normalized))
+        if kind == "section":
+            return LegalAddress(
+                path=tuple(host_path),
+                ordinals=tuple(
+                    (ordinal_index, ordinal)
+                    for ordinal_index, ordinal in address.ordinals
+                    if ordinal_index <= index
+                ),
+                root=address.root,
+            )
+    return None
+
+
+def _section_host_grammar_key(
+    address: LegalAddress,
+) -> LegalAddress | None:
+    """Project one known publisher wrapper only for source-grammar comparison.
+
+    The authenticated carrier retains the exact replay host. This lossy key is
+    local to matching parser-emitted part/chapter/section coordinates.
+    """
+
+    binding = normalize_section_host_address(address)
+    if binding is None:
+        return None
+    path = binding.path
+    wrapper_offset = 0
+    if path and path[0] == ("hcontainer", ""):
+        path = path[1:]
+        wrapper_offset = 1
+    if (
+        not path
+        or any(kind == "hcontainer" for kind, _label in path)
+        or binding.root is not None
+        or any(index >= wrapper_offset for index, _ordinal in binding.ordinals)
+    ):
+        return None
+    return LegalAddress(path=path)
+
+
+def _legal_address_identity_is_well_formed(
+    address: LegalAddress | None,
+) -> bool:
+    if type(address) is not LegalAddress:
+        return False
+    if address.root is not None and not address.root:
+        return False
+    if any(
+        type(kind) is not str
+        or type(label) is not str
+        or not kind
+        for kind, label in address.path
+    ):
+        return False
+    return not any(
+        type(index) is not int
+        or type(ordinal) is not int
+        or index < 0
+        or index >= len(address.path)
+        or ordinal < 1
+        for index, ordinal in address.ordinals
+    )
+
+
+@lru_cache(maxsize=8192)
+def _parse_source_descendant_scope_targets(
+    text: str,
+) -> _ParsedDescendantScopeTargets:
+    """Project target granularity from the one production johtolause parser."""
+
+    from lawvm.core.clause_ast import clause_ast_to_legal_ops
+    from lawvm.finland.johtolause.api import parse_clause
+    from lawvm.finland.johtolause.totality import PARSE_TOTALITY_FULL
+
+    matched: set[LegalAddress] = set()
+    whole_section: set[LegalAddress] = set()
+    unresolved: set[LegalAddress] = set()
+    parse_result = parse_clause(text, totality_policy=PARSE_TOTALITY_FULL)
+    authority_blocked = bool(
+        parse_result.used_legacy_fallback
+        or parse_result.is_failed
+        or parse_result.residuals
+        or parse_result.lowering_diagnostics
+        or parse_result.parse_totality_residuals
+    )
+    for op in clause_ast_to_legal_ops(parse_result.clause_ast):
+        host_address = normalize_section_host_address(op.target)
+        if host_address is None:
+            continue
+        section_index = next(
+            (
+                index
+                for index, (kind, _label) in enumerate(op.target.path)
+                if kind == "section"
+            ),
+            -1,
+        )
+        if section_index >= 0 and section_index < len(op.target.path) - 1:
+            matched.add(host_address)
+        elif op.target.special is not None:
+            # This carrier currently authorizes structural descendant targets,
+            # not section facets such as an intro/heading. Keep the facet cue
+            # unresolved rather than widening it to a whole-section negative.
+            unresolved.add(host_address)
+        else:
+            whole_section.add(host_address)
+    ambiguous_hosts = (
+        (matched & whole_section)
+        | (matched & unresolved)
+        | (whole_section & unresolved)
+    )
+    if ambiguous_hosts:
+        matched.difference_update(ambiguous_hosts)
+        whole_section.difference_update(ambiguous_hosts)
+        unresolved.update(ambiguous_hosts)
+    return _ParsedDescendantScopeTargets(
+        authority_blocked=authority_blocked,
+        matched=frozenset(matched),
+        whole_section=frozenset(whole_section),
+        unresolved=frozenset(unresolved),
+    )
+
+
+class _SourceDescendantScopeMintToken:
+    """Unexported constructor capability held only by the canonical parser."""
+
+
+_SOURCE_DESCENDANT_SCOPE_MINT_TOKEN = _SourceDescendantScopeMintToken()
+_SOURCE_DESCENDANT_SCOPE_AUTH_KEY = secrets.token_bytes(32)
+
+
 class SourceDescendantScopeResult:
     """Typed outcome of the source descendant-scope predicate.
 
-    ``matched`` is the legal-state-driving boolean (does the source formula name
-    descendant scope below ``section_label``).  ``unparsed_cue`` is set when the
-    source carried the section-genitive cue (``N §:n``) yet no descendant-scope
-    formula for the requested section could be resolved — the residual the apply
-    path used to swallow with a silent ``return False``.  It is observability
-    only and never changes ``matched``.
+    The disposition is grammar-owned. ``source_statute`` and
+    ``source_text_hash`` bind that conclusion to the exact OperationSource the
+    lowering factory parsed; replay may compare those evidence identities but
+    may not re-derive scope semantics from ``raw_text``.
     """
 
-    matched: bool
-    unparsed_cue: str | None = None
+    __slots__ = (
+        "_cue_text",
+        "_disposition",
+        "_parser_auth_tag",
+        "_source_statute",
+        "_source_text_hash",
+        "_target_address",
+    )
+    _cue_text: str | None
+    _disposition: "SourceDescendantScopeDisposition"
+    _parser_auth_tag: bytes
+    _source_statute: str
+    _source_text_hash: str
+    _target_address: LegalAddress
+
+    def __new__(
+        cls,
+        *,
+        disposition: "SourceDescendantScopeDisposition",
+        target_address: LegalAddress,
+        source_statute: str,
+        source_text_hash: str,
+        cue_text: str | None = None,
+        _mint_token: _SourceDescendantScopeMintToken | None = None,
+    ) -> "SourceDescendantScopeResult":
+        if cls is not SourceDescendantScopeResult:
+            raise TypeError("SourceDescendantScopeResult subclasses cannot be minted")
+        if _mint_token is not _SOURCE_DESCENDANT_SCOPE_MINT_TOKEN:
+            raise TypeError(
+                "SourceDescendantScopeResult is minted only by the canonical parser"
+            )
+        self = super().__new__(cls)
+        object.__setattr__(self, "_disposition", disposition)
+        object.__setattr__(self, "_target_address", target_address)
+        object.__setattr__(self, "_source_statute", source_statute)
+        object.__setattr__(self, "_source_text_hash", source_text_hash)
+        object.__setattr__(self, "_cue_text", cue_text)
+        object.__setattr__(
+            self,
+            "_parser_auth_tag",
+            _source_descendant_scope_auth_tag(
+                disposition=disposition,
+                target_address=target_address,
+                source_statute=source_statute,
+                source_text_hash=source_text_hash,
+                cue_text=cue_text,
+            ),
+        )
+        if not source_descendant_scope_result_is_well_formed(self):
+            raise ValueError("malformed SourceDescendantScopeResult")
+        return self
+
+    def __setattr__(self, name: str, value: object) -> None:
+        raise AttributeError(f"{type(self).__name__} is immutable")
+
+    @property
+    def disposition(self) -> "SourceDescendantScopeDisposition":
+        return self._disposition
+
+    @property
+    def section_label(self) -> str:
+        return dict(self.target_address.path).get("section", "")
+
+    @property
+    def target_address(self) -> LegalAddress:
+        return self._target_address
+
+    @property
+    def source_statute(self) -> str:
+        return self._source_statute
+
+    @property
+    def source_text_hash(self) -> str:
+        return self._source_text_hash
+
+    @property
+    def cue_text(self) -> str | None:
+        return self._cue_text
+
+    @property
+    def matched(self) -> bool:
+        return self.disposition is SourceDescendantScopeDisposition.MATCHED
+
+    @property
+    def unparsed_cue(self) -> str | None:
+        if self.disposition is SourceDescendantScopeDisposition.UNRESOLVED_CUE:
+            return self.cue_text
+        return None
+
+
+class SourceDescendantScopeDisposition(StrEnum):
+    """Closed outcomes of the FI descendant-scope construction parser."""
+
+    MATCHED = "matched"
+    CLEAN_NEGATIVE = "clean_negative"
+    UNRESOLVED_CUE = "unresolved_cue"
+    SOURCE_UNAVAILABLE = "source_unavailable"
+    NOT_APPLICABLE = "not_applicable"
+
+
+def _source_descendant_scope_text_hash(text: str) -> str:
+    """Content identity used only to bind a parsed fact to its source witness."""
+
+    return "sha256:" + hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def _source_descendant_scope_auth_tag(
+    *,
+    disposition: SourceDescendantScopeDisposition,
+    target_address: LegalAddress,
+    source_statute: str,
+    source_text_hash: str,
+    cue_text: str | None,
+) -> bytes:
+    """Authenticate the in-memory parser result body; the tag is never emitted."""
+
+    body = json.dumps(
+        [
+            disposition.value,
+            {
+                "root": target_address.root,
+                "path": target_address.path,
+                "ordinals": target_address.ordinals,
+                "special": (
+                    target_address.special.value
+                    if target_address.special is not None
+                    else None
+                ),
+            },
+            source_statute,
+            source_text_hash,
+            cue_text,
+        ],
+        ensure_ascii=False,
+        separators=(",", ":"),
+    ).encode("utf-8")
+    return hmac.digest(_SOURCE_DESCENDANT_SCOPE_AUTH_KEY, body, "sha256")
+
+
+def source_descendant_scope_result_is_well_formed(
+    result: SourceDescendantScopeResult,
+) -> bool:
+    """Validate the closed disposition without consulting source prose."""
+
+    if type(result.disposition) is not SourceDescendantScopeDisposition:
+        return False
+    if not _legal_address_identity_is_well_formed(result.target_address):
+        return False
+    if result.disposition is SourceDescendantScopeDisposition.NOT_APPLICABLE:
+        if result.target_address.leaf_kind() == "section":
+            return False
+    elif normalize_section_host_address(result.target_address) != result.target_address:
+        return False
+    if type(result.source_statute) is not str:
+        return False
+    if (
+        type(result.source_text_hash) is not str
+        or not result.source_text_hash.startswith("sha256:")
+        or len(result.source_text_hash) != len("sha256:") + 64
+    ):
+        return False
+    if result.disposition is SourceDescendantScopeDisposition.UNRESOLVED_CUE:
+        cue_well_formed = type(result.cue_text) is str and bool(result.cue_text)
+    else:
+        cue_well_formed = result.cue_text is None
+    if not cue_well_formed or type(result._parser_auth_tag) is not bytes:
+        return False
+    expected_tag = _source_descendant_scope_auth_tag(
+        disposition=result.disposition,
+        target_address=result.target_address,
+        source_statute=result.source_statute,
+        source_text_hash=result.source_text_hash,
+        cue_text=result.cue_text,
+    )
+    return hmac.compare_digest(result._parser_auth_tag, expected_tag)
+
+
+def _source_descendant_scope_result(
+    *,
+    disposition: SourceDescendantScopeDisposition,
+    target_address: LegalAddress,
+    source_statute: str,
+    source_text_hash: str,
+    cue_text: str | None = None,
+) -> SourceDescendantScopeResult:
+    """Mint one parser-authenticated result; no other construction site owns it."""
+
+    return SourceDescendantScopeResult(
+        disposition=disposition,
+        target_address=target_address,
+        source_statute=source_statute,
+        source_text_hash=source_text_hash,
+        cue_text=cue_text,
+        _mint_token=_SOURCE_DESCENDANT_SCOPE_MINT_TOKEN,
+    )
 
 
 def source_names_descendant_scope_below_section(
-    text: str, section_label: str
+    source: OperationSource | None, target_address: LegalAddress
 ) -> SourceDescendantScopeResult:
-    """Whether a parsed source formula names scope below ``section_label``.
+    """Whether source names scope below the exact section-host address.
 
     Reproduces the ``N §:n ... moment/kohta/alakohta`` descendant-scope grammar.
     Returns a typed result so callers can witness the unparsed-cue residual
     instead of conflating it with a clean negative.
     """
-    if not text or "§:n" not in text:
-        return SourceDescendantScopeResult(matched=False)
-    target = _norm_num_token(section_label)
-    saw_cue = False
-    # lawvm-regex: owning_parser scope.py is the canonical descendant-scope parser
-    for match in _SECTION_GENITIVE_DESCENDANT_SCOPE_RE.finditer(text):
-        saw_cue = True
-        if _norm_num_token(match.group("section")) == target:
-            return SourceDescendantScopeResult(matched=True)
-    # The source named a section-genitive descendant-scope formula, but for no
-    # section matching the target. Surface it as a typed residual rather than a
-    # silent ``False`` so the apply caller can witness the unhandled cue.
-    if saw_cue:
-        return SourceDescendantScopeResult(matched=False, unparsed_cue=text)
-    return SourceDescendantScopeResult(matched=False)
+    target_binding = normalize_section_host_address(target_address)
+    if target_binding is None:
+        raise ValueError(
+            "descendant-scope target must carry a typed section-host address"
+        )
+    source_statute = source.statute_id if source is not None else ""
+    text = source.raw_text if source is not None else ""
+    text_hash = _source_descendant_scope_text_hash(text)
+    if not text.strip():
+        return _source_descendant_scope_result(
+            disposition=SourceDescendantScopeDisposition.SOURCE_UNAVAILABLE,
+            target_address=target_binding,
+            source_statute=source_statute,
+            source_text_hash=text_hash,
+        )
+    target = _section_host_grammar_key(target_binding)
+    if target is None:
+        return _source_descendant_scope_result(
+            disposition=SourceDescendantScopeDisposition.UNRESOLVED_CUE,
+            target_address=target_binding,
+            source_statute=source_statute,
+            source_text_hash=text_hash,
+            cue_text=text,
+        )
+    parsed = _parse_source_descendant_scope_targets(text)
+    if parsed.authority_blocked:
+        return _source_descendant_scope_result(
+            disposition=SourceDescendantScopeDisposition.UNRESOLVED_CUE,
+            target_address=target_binding,
+            source_statute=source_statute,
+            source_text_hash=text_hash,
+            cue_text=text,
+        )
+    if target in parsed.matched:
+        return _source_descendant_scope_result(
+            disposition=SourceDescendantScopeDisposition.MATCHED,
+            target_address=target_binding,
+            source_statute=source_statute,
+            source_text_hash=text_hash,
+        )
+    if target in parsed.unresolved:
+        return _source_descendant_scope_result(
+            disposition=SourceDescendantScopeDisposition.UNRESOLVED_CUE,
+            target_address=target_binding,
+            source_statute=source_statute,
+            source_text_hash=text_hash,
+            cue_text=text,
+        )
+    # A whole-section target parsed by the same grammar is proof of a clean
+    # negative even when a sibling target in the clause is descendant-scoped.
+    if target in parsed.whole_section:
+        return _source_descendant_scope_result(
+            disposition=SourceDescendantScopeDisposition.CLEAN_NEGATIVE,
+            target_address=target_binding,
+            source_statute=source_statute,
+            source_text_hash=text_hash,
+        )
+    # The lowering op names this target, but the canonical source parser did not
+    # account for it. Preserve that disagreement instead of manufacturing a
+    # clean negative from absence.
+    return _source_descendant_scope_result(
+        disposition=SourceDescendantScopeDisposition.UNRESOLVED_CUE,
+        target_address=target_binding,
+        source_statute=source_statute,
+        source_text_hash=text_hash,
+        cue_text=text,
+    )
+
+
+def source_descendant_scope_not_applicable(
+    source: OperationSource | None,
+    target_address: LegalAddress,
+) -> SourceDescendantScopeResult:
+    """Mint the closed non-section outcome bound to the exact target identity."""
+
+    if (
+        not _legal_address_identity_is_well_formed(target_address)
+        or target_address.leaf_kind() == "section"
+    ):
+        raise ValueError(
+            "not-applicable descendant scope requires a non-section LegalAddress"
+        )
+    source_statute = source.statute_id if source is not None else ""
+    text = source.raw_text if source is not None else ""
+    return _source_descendant_scope_result(
+        disposition=SourceDescendantScopeDisposition.NOT_APPLICABLE,
+        target_address=target_address,
+        source_statute=source_statute,
+        source_text_hash=_source_descendant_scope_text_hash(text),
+    )
 
 
 def source_targets_plain_subsection_moment(text: str, target_paragraph: int) -> bool:
@@ -1996,7 +2424,9 @@ __all__ = [
     "assign_scope_from_renumber_destinations",
     "fi_statute_citation_spans",
     "restrict_sec1_fallback_to_parent",
+    "SourceDescendantScopeDisposition",
     "SourceDescendantScopeResult",
+    "source_descendant_scope_result_is_well_formed",
     "source_names_descendant_scope_below_section",
     "source_targets_plain_subsection_moment",
 ]
