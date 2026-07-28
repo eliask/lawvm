@@ -31,8 +31,10 @@ from lawvm.core.promotion_chain_carriers.transition_account import (
     capture_resolver_binding_account_record,
 )
 from lawvm.core.promotion_chain_carriers.transition_account_validation import (
+    AccountLocalLandedEvidence,
     AccountLocalResolverEvidence,
     AccountLocalSubjectPopulation,
+    LandedWriteValidationFrame,
 )
 from lawvm.core.provenance import MigrationEvent
 from lawvm.core.write_receipt import WriteReceipt
@@ -541,24 +543,49 @@ def _shadow_candidate_reconciliation_failure(
         if occurrence.landed_write_evidence is not None
     )
     if (
+        type(batch.landed_evidence) is not AccountLocalLandedEvidence
+        or type(batch.landed_evidence.frames) is not tuple
+        or any(
+            type(frame) is not LandedWriteValidationFrame
+            for frame in batch.landed_evidence.frames
+        )
+    ):
+        return "shadow batch landed-evidence carrier has invalid exact shape"
+    if (
         len(member_leaves) != len(batch.ordered_occurrences)
         or len(batch.write_receipts) != len(batch.write_audits)
         or len(batch.write_receipts) != len(landed_occurrences)
+        or len(batch.write_receipts) != len(batch.landed_evidence.frames)
     ):
         return "shadow batch landed occurrences and receipt/audit accounts are not total"
-    for index, (occurrence, receipt_record, audit_record) in enumerate(
+    previous_frame_after_root = batch.batch_before.snapshot_root
+    for index, (occurrence, receipt_record, audit_record, frame) in enumerate(
         zip(
             landed_occurrences,
             batch.write_receipts,
             batch.write_audits,
+            batch.landed_evidence.frames,
             strict=True,
         )
     ):
         landed = occurrence.landed_write_evidence
         assert landed is not None
+        if (
+            type(frame.before_state) is not ImmutableIRStateSnapshot
+            or type(frame.after_state) is not ImmutableIRStateSnapshot
+        ):
+            return "shadow batch landed frame has invalid snapshot carrier shape"
+        try:
+            frame_before_root = frame.before_state.recompute_root()
+            frame_after_root = frame.after_state.recompute_root()
+        except (TypeError, ValueError):
+            return "shadow batch landed frame snapshot cannot be recomputed"
         expected_leaf = member_leaves.get(receipt_record.member_ordinal)
         if (
             expected_leaf is None
+            or frame_before_root != frame.before_state.snapshot_root
+            or frame_after_root != frame.after_state.snapshot_root
+            or frame_before_root != previous_frame_after_root
             or receipt_record.member_ordinal != occurrence.member_ordinal
             or audit_record.member_ordinal != receipt_record.member_ordinal
             or receipt_record.subject_leaf_hash != expected_leaf
@@ -568,8 +595,15 @@ def _shadow_candidate_reconciliation_failure(
             or receipt_record.receipt.op_id != audit_record.audit.op_id
             or receipt_record.receipt != landed.receipt
             or audit_record.audit != landed.audit
+            or frame.receipt != receipt_record
+            or frame.audit != audit_record
+            or frame.before_state != occurrence.before_state
+            or frame.after_state != occurrence.after_state
         ):
-            return "shadow batch receipt/audit accounts differ from landed occurrences"
+            return "shadow batch landed frames differ from their owned occurrences"
+        previous_frame_after_root = frame_after_root
+    if previous_frame_after_root != batch.batch_after.snapshot_root:
+        return "shadow batch landed frame chain does not reach the batch after-state"
     for record in batch.write_receipts:
         if record.recompute_leaf_hash() != record.write_receipt_account_leaf_hash:
             return "shadow batch carries a stale write-receipt account"

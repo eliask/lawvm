@@ -28,8 +28,10 @@ from lawvm.core.promotion_chain_carriers.transition_account import (
     capture_resolver_binding_account_record,
 )
 from lawvm.core.promotion_chain_carriers.transition_account_validation import (
+    AccountLocalLandedEvidence,
     AccountLocalResolverEvidence,
     AccountLocalSubjectPopulation,
+    LandedWriteValidationFrame,
 )
 from lawvm.core.stage_result import CoverageCertificate
 from lawvm.core.write_receipt import receipt_address_string
@@ -138,6 +140,7 @@ class FiPromotionApplyBatchClosed:
     batch_after: ImmutableIRStateSnapshot
     write_receipts: tuple[WriteReceiptAccountRecord, ...]
     write_audits: tuple[ObservedWriteAuditAccountRecord, ...]
+    landed_evidence: AccountLocalLandedEvidence
     coverage: CoverageCertificate
     execution_status: FiPromotionBatchExecutionStatus
     atomic_status: FiPromotionBatchAtomicStatus
@@ -650,6 +653,7 @@ def finalize_fi_promotion_apply_batch(
     ordered_residuals: list[FiPromotionApplyTerminalResidual] = []
     receipt_records: list[WriteReceiptAccountRecord] = []
     audit_records: list[ObservedWriteAuditAccountRecord] = []
+    landed_frames: list[LandedWriteValidationFrame] = []
     incomplete_reasons: set[FiPromotionBatchIncompleteReason] = set()
     if missing_sequence or missing_member_ordinals:
         incomplete_reasons.add(
@@ -857,20 +861,27 @@ def finalize_fi_promotion_apply_batch(
                 )
             receipt_ordinal = len(receipt_records)
             try:
-                receipt_records.append(
-                    WriteReceiptAccountRecord(
-                        member_ordinal=member.member_ordinal,
-                        receipt_ordinal=receipt_ordinal,
-                        subject_leaf_hash=member.member_leaf_hash,
-                        receipt=evidence.receipt,
-                    )
+                receipt_record = WriteReceiptAccountRecord(
+                    member_ordinal=member.member_ordinal,
+                    receipt_ordinal=receipt_ordinal,
+                    subject_leaf_hash=member.member_leaf_hash,
+                    receipt=evidence.receipt,
                 )
-                audit_records.append(
-                    ObservedWriteAuditAccountRecord(
-                        member_ordinal=member.member_ordinal,
-                        receipt_ordinal=receipt_ordinal,
-                        subject_leaf_hash=member.member_leaf_hash,
-                        audit=evidence.audit,
+                audit_record = ObservedWriteAuditAccountRecord(
+                    member_ordinal=member.member_ordinal,
+                    receipt_ordinal=receipt_ordinal,
+                    subject_leaf_hash=member.member_leaf_hash,
+                    audit=evidence.audit,
+                )
+                assert occurrence.after_state is not None
+                receipt_records.append(receipt_record)
+                audit_records.append(audit_record)
+                landed_frames.append(
+                    LandedWriteValidationFrame(
+                        receipt=receipt_record,
+                        audit=audit_record,
+                        before_state=occurrence.before_state,
+                        after_state=occurrence.after_state,
                     )
                 )
             except (TypeError, ValueError) as error:
@@ -958,6 +969,7 @@ def finalize_fi_promotion_apply_batch(
         batch_after=cast(ImmutableIRStateSnapshot, ordered_occurrences[-1].after_state),
         write_receipts=tuple(receipt_records),
         write_audits=tuple(audit_records),
+        landed_evidence=AccountLocalLandedEvidence(frames=tuple(landed_frames)),
         coverage=coverage,
         execution_status=execution_status,
         atomic_status=atomic_status,

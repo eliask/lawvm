@@ -1534,6 +1534,14 @@ def test_apply_batch_finalizer_closes_real_production_occurrence() -> None:
     assert result.batch_after is occurrence.after_state
     assert len(result.write_receipts) == 1
     assert len(result.write_audits) == 1
+    assert len(result.landed_evidence.frames) == 1
+    landed_frame = result.landed_evidence.frames[0]
+    assert landed_frame.receipt == result.write_receipts[0]
+    assert landed_frame.audit == result.write_audits[0]
+    assert landed_frame.before_state == occurrence.before_state
+    assert landed_frame.after_state == occurrence.after_state
+    assert result.landed_evidence.authorizes_mutation is False
+    assert result.landed_evidence.proves_mutation_boundary is False
     assert result.coverage.is_partition
     assert result.coverage.owned == 1
     assert result.authorizes_mutation is False
