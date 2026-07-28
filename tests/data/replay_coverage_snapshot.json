@@ -6,7 +6,7 @@
     "source_mtime": "2026-07-20T17:37:39.811193+00:00",
     "corpus": "full farchive, 59,720 statutes (lawvm replay-all enumeration)",
     "replay_mode": "official_consolidation",
-    "module_count": 455,
+    "module_count": 456,
     "refresh_command": "Run eight disjoint single-process coverage shards: UV_CACHE_DIR=/tmp/uv-cache uv run coverage run --data-file=/tmp/lawvm-coverage-final-I --source=src/lawvm/finland -m lawvm.tools.cli replay-all --workers 1 --shard I/8 for I=0..7; combine them into /tmp/lawvm-coverage-final-combined; emit /tmp/lawvm-replay-coverage-final.json; reduce coverage summary.num_statements/covered_lines and run scripts/inventory_module_roles.py --update-baseline."
   },
   "coverage": {
@@ -1337,6 +1337,11 @@
     },
     "lawvm.finland.pilot_candidate_account": {
       "stmts": 263,
+      "exec": 0,
+      "pct": 0.0
+    },
+    "lawvm.finland.pilot_closed_label_account": {
+      "stmts": 318,
       "exec": 0,
       "pct": 0.0
     },

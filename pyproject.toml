@@ -24,8 +24,16 @@ analytics = [
   "pyarrow>=15.0",
 ]
 test = [
+  "cryptography==49.0.0",
   "pytest>=8.0",
   "hypothesis>=6.100",
+]
+# Optional cryptographic checking for detached human-review evidence.  The
+# deterministic compiler remains complete without it and emits an explicit
+# verifier-unavailable residual.  Signature validity under a supplied key does
+# not itself establish trust-policy admission or human identity.
+attestation = [
+  "cryptography==49.0.0",
 ]
 # Optional PDF-layout extraction (marginal-note / side-note geometry binding for
 # the UK PDF-only acquisition lane and Finland's pdf_layout). Imported
@@ -151,6 +159,7 @@ check_untyped_defs = true
 
 [dependency-groups]
 dev = [
+    "cryptography==49.0.0",
     "crosshair-tool>=0.0.102",
     "hypothesis>=6.151.9",
     "lxml-stubs>=0.5",

@@ -3,7 +3,13 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Dict, Literal, Optional, Set
+from typing import TYPE_CHECKING, Dict, Literal, Optional, Set
+
+if TYPE_CHECKING:
+    from lawvm.finland.pilot_closed_label_account import (
+        FiPilotClosedLabelAttestation,
+        FiPilotLabelTrustPolicy,
+    )
 
 from lawvm.corpus_store import CorpusStore
 from lawvm.core.compile_result import StrictProfile
@@ -34,3 +40,10 @@ class ProcessAmendmentRequest:
     processed_amendment_titles: Optional[Dict[str, str]] = None
     selection_metadata: Optional[SourceMetadataSeed] = None
     amendment_edge_kind: str = "oracle_amendedBy"
+    # Detached manual evidence inputs for the one pinned FI reliance pilot.
+    # They are evidence-plane inputs only; the process path verifies and reports
+    # them but never feeds them into replay mutation.
+    pilot_label_trust_policy: Optional["FiPilotLabelTrustPolicy"] = None
+    pilot_closed_label_attestation: Optional[
+        "FiPilotClosedLabelAttestation"
+    ] = None

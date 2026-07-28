@@ -359,6 +359,12 @@ def process_muutoslaki_resolved(
     migration_events_out = process_call.migration_events_out
     canonical_op_stages_out = process_call.canonical_op_stages_out
     pilot_candidate_accounts_out = process_call.pilot_candidate_accounts_out
+    pilot_closed_label_accounts_out = (
+        process_call.pilot_closed_label_accounts_out
+    )
+    pilot_label_attestation_verifications_out = (
+        process_call.pilot_label_attestation_verifications_out
+    )
     runtime = build_process_runtime(process_call)
     amendment_temporal_events = runtime.amendment_temporal_events
     process_findings = runtime.process_findings
@@ -390,6 +396,16 @@ def process_muutoslaki_resolved(
         if pilot_candidate_accounts_out is not None
         else 0
     )
+    pilot_closed_label_sink_start = (
+        len(pilot_closed_label_accounts_out)
+        if pilot_closed_label_accounts_out is not None
+        else 0
+    )
+    pilot_label_verification_sink_start = (
+        len(pilot_label_attestation_verifications_out)
+        if pilot_label_attestation_verifications_out is not None
+        else 0
+    )
 
     pipeline_specs = validate_elaboration_pipeline(PROCESS_AMENDMENT_PIPELINE)
     emit_elaboration_pipeline_observation(
@@ -405,11 +421,17 @@ def process_muutoslaki_resolved(
         pilot_sink = process_call.pilot_occurrence_scopes_out
         pilot_cue_sink = process_call.pilot_target_cue_accounts_out
         pilot_candidate_sink = pilot_candidate_accounts_out
+        pilot_closed_label_sink = pilot_closed_label_accounts_out
+        pilot_label_verification_sink = (
+            pilot_label_attestation_verifications_out
+        )
         pilot_sink_requested = False
         if (
             pilot_sink is not None
             or pilot_cue_sink is not None
             or pilot_candidate_sink is not None
+            or pilot_closed_label_sink is not None
+            or pilot_label_verification_sink is not None
         ):
             from lawvm.finland.pilot_text_occurrence import FI_PILOT_AMENDING_WORK_ID
 
@@ -442,6 +464,78 @@ def process_muutoslaki_resolved(
                     source_snippet=source_snippet[:400],
                 )
             )
+
+        def append_pilot_closed_label_rejections(
+            *,
+            account_code: str,
+            verification_code: str,
+            message: str,
+            source_snippet: str = "",
+        ) -> None:
+            if not pilot_sink_requested:
+                return
+            from lawvm.finland.pilot_closed_label_account import (
+                FiPilotClosedLabelAccountRejection,
+            )
+
+            if (
+                pilot_closed_label_sink is not None
+                and len(pilot_closed_label_sink)
+                == pilot_closed_label_sink_start
+            ):
+                pilot_closed_label_sink.append(
+                    FiPilotClosedLabelAccountRejection(
+                        code=account_code,
+                        message=message,
+                        source_snippet=source_snippet[:400],
+                    )
+                )
+            if (
+                pilot_label_verification_sink is not None
+                and len(pilot_label_verification_sink)
+                == pilot_label_verification_sink_start
+            ):
+                pilot_label_verification_sink.append(
+                    FiPilotClosedLabelAccountRejection(
+                        code=verification_code,
+                        message=message,
+                        source_snippet=source_snippet[:400],
+                    )
+                )
+
+        if (
+            not pilot_sink_requested
+            and (
+                pilot_closed_label_sink is not None
+                or pilot_label_verification_sink is not None
+            )
+        ):
+            from lawvm.finland.pilot_closed_label_account import (
+                FiPilotClosedLabelAccountRejection,
+            )
+
+            if pilot_closed_label_sink is not None:
+                pilot_closed_label_sink.append(
+                    FiPilotClosedLabelAccountRejection(
+                        code="fi_pilot_closed_label_amendment_out_of_scope",
+                        message=(
+                            "closed label accounting is pinned to amendment "
+                            "2000/1021 and cannot observe this amendment"
+                        ),
+                        source_snippet=amendment_id[:400],
+                    )
+                )
+            if pilot_label_verification_sink is not None:
+                pilot_label_verification_sink.append(
+                    FiPilotClosedLabelAccountRejection(
+                        code="fi_pilot_label_attestation_amendment_out_of_scope",
+                        message=(
+                            "label attestation checking is pinned to amendment "
+                            "2000/1021 and cannot observe this amendment"
+                        ),
+                        source_snippet=amendment_id[:400],
+                    )
+                )
 
         # Staged source read (WAIST #1): the dominant amendment-source consumer.
         # Reads .value as the bytes AND the additive accounts — the content
@@ -484,6 +578,15 @@ def process_muutoslaki_resolved(
             append_pilot_candidate_rejection(
                 "fi_pilot_candidate_staged_source_missing",
                 "requested pilot candidate account had no staged source occurrence",
+            )
+            append_pilot_closed_label_rejections(
+                account_code="fi_pilot_closed_label_staged_source_missing",
+                verification_code=(
+                    "fi_pilot_label_attestation_staged_source_missing"
+                ),
+                message=(
+                    "requested pilot label account had no staged source occurrence"
+                ),
             )
 
             _replay_print(f"  [{amendment_id}] not found in corpus — skipping")
@@ -583,6 +686,27 @@ def process_muutoslaki_resolved(
                     else f"staged source value type={type(diagnostic_source_value).__name__}"
                 ),
             )
+            append_pilot_closed_label_rejections(
+                account_code=(
+                    "fi_pilot_closed_label_staged_source_verification_failed"
+                ),
+                verification_code=(
+                    "fi_pilot_label_attestation_staged_source_verification_failed"
+                ),
+                message=(
+                    "staged pilot source failed before the closed label account"
+                ),
+                source_snippet=(
+                    diagnostic_source_value.decode(
+                        "utf-8", errors="replace"
+                    )
+                    if type(diagnostic_source_value) is bytes
+                    else (
+                        "staged source value type="
+                        f"{type(diagnostic_source_value).__name__}"
+                    )
+                ),
+            )
             raise
 
         if pilot_sink_requested:
@@ -600,17 +724,65 @@ def process_muutoslaki_resolved(
             )
             if pilot_sink is not None:
                 pilot_sink.append(pilot_occurrence_result)
-            if pilot_cue_sink is not None:
+            if (
+                pilot_cue_sink is not None
+                or pilot_closed_label_sink is not None
+                or pilot_label_verification_sink is not None
+            ):
                 from lawvm.finland.pilot_target_cue_account import (
                     build_fi_2000_1021_machine_cue_account,
                 )
 
-                pilot_cue_sink.append(
-                    build_fi_2000_1021_machine_cue_account(
-                        xml_bytes,
-                        pilot_occurrence_result,
-                    )
+                pilot_cue_result = build_fi_2000_1021_machine_cue_account(
+                    xml_bytes,
+                    pilot_occurrence_result,
                 )
+                if pilot_cue_sink is not None:
+                    pilot_cue_sink.append(pilot_cue_result)
+                if (
+                    pilot_closed_label_sink is not None
+                    or pilot_label_verification_sink is not None
+                ):
+                    from lawvm.finland.pilot_closed_label_account import (
+                        FiPilotClosedLabelAccount,
+                        FiPilotClosedLabelAccountRejection,
+                        build_fi_2000_1021_closed_label_account,
+                        verify_fi_pilot_closed_label_attestation,
+                    )
+
+                    pilot_closed_label_result = (
+                        build_fi_2000_1021_closed_label_account(
+                            pilot_occurrence_result,
+                            pilot_cue_result,
+                        )
+                    )
+                    if pilot_closed_label_sink is not None:
+                        pilot_closed_label_sink.append(
+                            pilot_closed_label_result
+                        )
+                    if pilot_label_verification_sink is not None:
+                        if type(
+                            pilot_closed_label_result
+                        ) is FiPilotClosedLabelAccount:
+                            pilot_label_verification_sink.append(
+                                verify_fi_pilot_closed_label_attestation(
+                                    pilot_closed_label_result,
+                                    process_call.pilot_label_trust_policy,
+                                    process_call.pilot_closed_label_attestation,
+                                )
+                            )
+                        elif (
+                            type(pilot_closed_label_result)
+                            is FiPilotClosedLabelAccountRejection
+                        ):
+                            pilot_label_verification_sink.append(
+                                pilot_closed_label_result
+                            )
+                        else:
+                            raise TypeError(
+                                "closed label builder returned an unregistered "
+                                "result carrier"
+                            )
 
         acquired = _run_process_stage(
             "fi.process.acquisition",
@@ -1142,6 +1314,8 @@ def process_muutoslaki_resolved(
         )
 
     except KeyError:
+        from lawvm.finland.pilot_text_occurrence import FI_PILOT_AMENDING_WORK_ID
+
         if (
             pilot_candidate_accounts_out is not None
             and len(pilot_candidate_accounts_out) == pilot_candidate_sink_start
@@ -1149,7 +1323,6 @@ def process_muutoslaki_resolved(
             from lawvm.finland.pilot_candidate_account import (
                 FiPilotCandidateAccountRejection,
             )
-            from lawvm.finland.pilot_text_occurrence import FI_PILOT_AMENDING_WORK_ID
 
             if amendment_id == FI_PILOT_AMENDING_WORK_ID:
                 pilot_candidate_accounts_out.append(
@@ -1159,6 +1332,41 @@ def process_muutoslaki_resolved(
                         message=(
                             "pilot process ended on a missing source key before candidate closure"
                         ),
+                    )
+                )
+        if amendment_id == FI_PILOT_AMENDING_WORK_ID:
+            from lawvm.finland.pilot_closed_label_account import (
+                FiPilotClosedLabelAccountRejection,
+            )
+
+            if (
+                pilot_closed_label_accounts_out is not None
+                and len(pilot_closed_label_accounts_out)
+                == pilot_closed_label_sink_start
+            ):
+                pilot_closed_label_accounts_out.append(
+                    FiPilotClosedLabelAccountRejection(
+                        code="fi_pilot_closed_label_key_error",
+                        message=(
+                            "pilot process ended on a missing source key before "
+                            "the closed label account"
+                        ),
+                        source_snippet="",
+                    )
+                )
+            if (
+                pilot_label_attestation_verifications_out is not None
+                and len(pilot_label_attestation_verifications_out)
+                == pilot_label_verification_sink_start
+            ):
+                pilot_label_attestation_verifications_out.append(
+                    FiPilotClosedLabelAccountRejection(
+                        code="fi_pilot_label_attestation_key_error",
+                        message=(
+                            "pilot process ended on a missing source key before "
+                            "attestation verification"
+                        ),
+                        source_snippet="",
                     )
                 )
         _replay_print(f"  [{amendment_id}] SKIPPED — not found in zip")

@@ -8,6 +8,12 @@ from typing import TYPE_CHECKING, Any, Dict, Iterable, Literal, Optional, Set
 if TYPE_CHECKING:
     from lawvm.core.stage_result import StageResult
     from lawvm.finland.pilot_candidate_account import FiPilotCandidateAccountResult
+    from lawvm.finland.pilot_closed_label_account import (
+        FiPilotClosedLabelAccountResult,
+        FiPilotClosedLabelAttestation,
+        FiPilotLabelAttestationVerificationResult,
+        FiPilotLabelTrustPolicy,
+    )
     from lawvm.finland.pilot_target_cue_account import FiPilotCueAccountResult
     from lawvm.finland.pilot_text_occurrence import FiPilotOccurrenceResult
 
@@ -69,6 +75,14 @@ class ResolvedProcessAmendmentCall:
     pilot_occurrence_scopes_out: Optional[list["FiPilotOccurrenceResult"]]
     pilot_target_cue_accounts_out: Optional[list["FiPilotCueAccountResult"]]
     pilot_candidate_accounts_out: Optional[list["FiPilotCandidateAccountResult"]]
+    pilot_label_trust_policy: Optional["FiPilotLabelTrustPolicy"]
+    pilot_closed_label_attestation: Optional["FiPilotClosedLabelAttestation"]
+    pilot_closed_label_accounts_out: Optional[
+        list["FiPilotClosedLabelAccountResult"]
+    ]
+    pilot_label_attestation_verifications_out: Optional[
+        list["FiPilotLabelAttestationVerificationResult"]
+    ]
 
 
 def resolve_process_amendment_call(
@@ -111,4 +125,10 @@ def resolve_process_amendment_call(
         pilot_occurrence_scopes_out=sinks.pilot_occurrence_scopes_out,
         pilot_target_cue_accounts_out=sinks.pilot_target_cue_accounts_out,
         pilot_candidate_accounts_out=sinks.pilot_candidate_accounts_out,
+        pilot_label_trust_policy=request.pilot_label_trust_policy,
+        pilot_closed_label_attestation=request.pilot_closed_label_attestation,
+        pilot_closed_label_accounts_out=sinks.pilot_closed_label_accounts_out,
+        pilot_label_attestation_verifications_out=(
+            sinks.pilot_label_attestation_verifications_out
+        ),
     )

@@ -1025,6 +1025,9 @@ analytics = [
     { name = "duckdb" },
     { name = "pyarrow" },
 ]
+attestation = [
+    { name = "cryptography" },
+]
 docling = [
     { name = "docling" },
 ]
@@ -1034,6 +1037,7 @@ pdf = [
     { name = "pypdfium2" },
 ]
 test = [
+    { name = "cryptography" },
     { name = "hypothesis" },
     { name = "pytest" },
 ]
@@ -1041,6 +1045,7 @@ test = [
 [package.dev-dependencies]
 dev = [
     { name = "crosshair-tool" },
+    { name = "cryptography" },
     { name = "hypothesis" },
     { name = "lxml-stubs" },
     { name = "mutmut" },
@@ -1054,6 +1059,8 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "aiohttp" },
+    { name = "cryptography", marker = "extra == 'attestation'", specifier = "==49.0.0" },
+    { name = "cryptography", marker = "extra == 'test'", specifier = "==49.0.0" },
     { name = "docling", marker = "extra == 'docling'", specifier = "==2.108.0" },
     { name = "duckdb", marker = "extra == 'analytics'", specifier = ">=1.0" },
     { name = "farchive", git = "https://github.com/eliask/farchive.git?rev=5ec162e9d80a1ba96b0e6116198bc396b2950430" },
@@ -1072,11 +1079,12 @@ requires-dist = [
     { name = "rapidfuzz" },
     { name = "zstandard", specifier = ">=0.21" },
 ]
-provides-extras = ["analytics", "test", "pdf", "docling"]
+provides-extras = ["analytics", "test", "attestation", "pdf", "docling"]
 
 [package.metadata.requires-dev]
 dev = [
     { name = "crosshair-tool", specifier = ">=0.0.102" },
+    { name = "cryptography", specifier = "==49.0.0" },
     { name = "hypothesis", specifier = ">=6.151.9" },
     { name = "lxml-stubs", specifier = ">=0.5" },
     { name = "mutmut", specifier = ">=3.5.0" },

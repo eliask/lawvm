@@ -14,6 +14,10 @@ from typing import TYPE_CHECKING, Any, List, Optional, Sequence
 if TYPE_CHECKING:
     from lawvm.core.stage_result import StageResult
     from lawvm.finland.pilot_candidate_account import FiPilotCandidateAccountResult
+    from lawvm.finland.pilot_closed_label_account import (
+        FiPilotClosedLabelAccountResult,
+        FiPilotLabelAttestationVerificationResult,
+    )
     from lawvm.finland.pilot_target_cue_account import FiPilotCueAccountResult
     from lawvm.finland.pilot_text_occurrence import FiPilotOccurrenceResult
 
@@ -150,6 +154,14 @@ class ProcessAmendmentSinks:
     # Evidence-only D2 sidecar for the same pinned vertical. It consumes the
     # live parse result and canonical resolved-op stage, but replay never reads it.
     pilot_candidate_accounts_out: Optional[List["FiPilotCandidateAccountResult"]] = None
+    # Exact human-review ledger and detached signature-verification result for
+    # the pinned pilot. Both remain evidence-only and are never replay inputs.
+    pilot_closed_label_accounts_out: Optional[
+        List["FiPilotClosedLabelAccountResult"]
+    ] = None
+    pilot_label_attestation_verifications_out: Optional[
+        List["FiPilotLabelAttestationVerificationResult"]
+    ] = None
 
 
 @dataclass(slots=True)
