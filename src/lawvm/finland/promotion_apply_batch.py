@@ -629,20 +629,44 @@ def _mutation_events_cover_receipt(
         for path in receipt.declared_footprint
     )
 
-    def covered(path: tuple[tuple[str, str], ...], candidates: tuple[tuple[tuple[str, str], ...], ...]) -> bool:
-        return any(
-            path == candidate
-            or (
-                bool(path)
-                and bool(candidate)
-                and _paths_consistent_under_prefix(path, candidate)
-            )
-            for candidate in candidates
-        )
-
     return bool(event_paths) and bool(receipt_paths) and all(
-        covered(path, receipt_paths) for path in event_paths
-    ) and all(covered(path, event_paths) for path in receipt_paths)
+        _path_covered(path, receipt_paths) for path in event_paths
+    ) and all(_path_covered(path, event_paths) for path in receipt_paths)
+
+
+def _path_covered(
+    path: tuple[tuple[str, str], ...],
+    candidates: tuple[tuple[tuple[str, str], ...], ...],
+) -> bool:
+    return any(
+        path == candidate
+        or (
+            bool(path)
+            and bool(candidate)
+            and _paths_consistent_under_prefix(path, candidate)
+        )
+        for candidate in candidates
+    )
+
+
+def _migration_events_cover_receipt(
+    events: tuple[FiMigrationEventRecord, ...],
+    receipt: WriteReceipt,
+) -> bool:
+    receipt_paths = tuple(
+        _normalize_receipt_path_for_comparison(path)
+        for path in receipt.declared_footprint
+    )
+    if not receipt_paths:
+        return False
+    for event in events:
+        for address in (event.from_address, event.to_address):
+            if address.special is not None or address.ordinals or address.root is not None:
+                return False
+            path = _normalize_receipt_path_for_comparison(address.path)
+            if not _path_covered(path, receipt_paths):
+                return False
+    return True
 
 
 def finalize_fi_promotion_apply_batch(
@@ -1188,6 +1212,14 @@ def finalize_fi_promotion_apply_batch(
             mutation_event_parity_unproven_member_ordinals.add(
                 member.member_ordinal
             )
+        if evidence is None and occurrence.migration_events:
+            incomplete_reasons.add(
+                FiPromotionBatchIncompleteReason
+                .MIGRATION_EVENT_EVIDENCE_UNPROVEN
+            )
+            migration_event_unproven_member_ordinals.add(
+                member.member_ordinal
+            )
         if evidence is not None:
             if (
                 evidence.receipt.op_id != member.operation_id
@@ -1321,6 +1353,20 @@ def finalize_fi_promotion_apply_batch(
                     .MUTATION_EVENT_RECEIPT_PARITY_UNPROVEN
                 )
                 mutation_event_parity_unproven_member_ordinals.add(
+                    member.member_ordinal
+                )
+            if occurrence.migration_events and (
+                rebuilt_audit.audit_status == "violation"
+                or not _migration_events_cover_receipt(
+                    occurrence.migration_events,
+                    evidence.receipt,
+                )
+            ):
+                incomplete_reasons.add(
+                    FiPromotionBatchIncompleteReason
+                    .MIGRATION_EVENT_EVIDENCE_UNPROVEN
+                )
+                migration_event_unproven_member_ordinals.add(
                     member.member_ordinal
                 )
             receipt_ordinal = len(receipt_records)

@@ -72,7 +72,7 @@ from lawvm.core.promotion_chain_carriers.types import (
 )
 from lawvm.core.resolver_binding import ResolverBinding, binding_id_for
 from lawvm.core.provenance_graph import ArtifactRef
-from lawvm.core.semantic_types import IRNodeKind, StructuralAction
+from lawvm.core.semantic_types import FacetKind, IRNodeKind, StructuralAction
 from lawvm.core.stage_result import CoverageCertificate
 from lawvm.finland.apply_resolved_op import (
     ApplyResolvedOpRequest,
@@ -2132,8 +2132,21 @@ def _migration_record(
 
 def test_apply_batch_preserves_unique_migration_events_in_order() -> None:
     subject, population, resolver_evidence, occurrence = _single_batch_inputs()
-    first = _migration_record("migration:first", "1", "2")
-    second = _migration_record("migration:second", "2", "3")
+    section_path = (("section", "1"),)
+    first = dc_replace(
+        _migration_record("migration:first", "1", "2"),
+        from_address=LegalAddress(path=section_path),
+        to_address=LegalAddress(
+            path=section_path + (("subsection", "1"),),
+        ),
+    )
+    second = dc_replace(
+        _migration_record("migration:second", "2", "3"),
+        from_address=first.to_address,
+        to_address=LegalAddress(
+            path=section_path + (("subsection", "2"),),
+        ),
+    )
     with_migrations = dc_replace(
         occurrence,
         migration_events=(first, second),
@@ -2266,6 +2279,110 @@ def test_apply_batch_keeps_exception_migration_without_audit_incomplete() -> Non
     )
     assert result.coverage.violation == 1
     assert result.coverage.residual == 0
+
+
+def test_apply_batch_keeps_unrelated_migration_receipt_paths_incomplete() -> None:
+    subject, population, resolver_evidence, occurrence = _single_batch_inputs()
+    migration = _migration_record("migration:unrelated", "8", "9")
+
+    result = finalize_fi_promotion_apply_batch(
+        execution_subject=subject,
+        occurrence_population=population,
+        resolver_evidence=resolver_evidence,
+        expected_batch_before=occurrence.before_state,
+        occurrences=(dc_replace(occurrence, migration_events=(migration,)),),
+        terminal_residuals=(),
+    )
+
+    assert type(result) is FiPromotionApplyBatchIncomplete
+    assert (
+        FiPromotionBatchIncompleteReason.MIGRATION_EVENT_EVIDENCE_UNPROVEN
+        in result.reasons
+    )
+    assert result.coverage.residual == 1
+
+
+@pytest.mark.parametrize(
+    "to_address",
+    [
+        LegalAddress(
+            path=(("section", "1"), ("subsection", "1")),
+            root="supplements",
+        ),
+        LegalAddress(
+            path=(("section", "1"), ("subsection", "1")),
+            ordinals=((1, 1),),
+        ),
+        LegalAddress(
+            path=(("section", "1"), ("subsection", "1")),
+            special=FacetKind.HEADING,
+        ),
+    ],
+    ids=["compartment-root", "duplicate-label-ordinal", "facet"],
+)
+def test_apply_batch_does_not_erase_migration_address_discriminators(
+    to_address: LegalAddress,
+) -> None:
+    subject, population, resolver_evidence, occurrence = _single_batch_inputs()
+    migration = dc_replace(
+        _migration_record("migration:address-discriminator", "1", "2"),
+        to_address=to_address,
+    )
+
+    result = finalize_fi_promotion_apply_batch(
+        execution_subject=subject,
+        occurrence_population=population,
+        resolver_evidence=resolver_evidence,
+        expected_batch_before=occurrence.before_state,
+        occurrences=(dc_replace(occurrence, migration_events=(migration,)),),
+        terminal_residuals=(),
+    )
+
+    assert type(result) is FiPromotionApplyBatchIncomplete
+    assert (
+        FiPromotionBatchIncompleteReason.MIGRATION_EVENT_EVIDENCE_UNPROVEN
+        in result.reasons
+    )
+
+
+def test_apply_batch_keeps_migration_without_receipt_incomplete() -> None:
+    subject, population, resolver_evidence, occurrence = _single_batch_inputs()
+    assert occurrence.apply_audit is not None
+    migration = dc_replace(
+        _migration_record("migration:no-receipt", "1", "2"),
+        to_address=LegalAddress(
+            path=(("section", "1"), ("subsection", "1")),
+        ),
+    )
+    unchanged = dc_replace(
+        occurrence,
+        terminal_status=FiPromotionApplyTerminalStatus.NO_APPLY_PASS,
+        after_state=occurrence.before_state,
+        apply_audit=dc_replace(
+            occurrence.apply_audit,
+            disposition=FiPromotionApplyTerminalStatus.NO_APPLY_PASS,
+        ),
+        state_identity_changed=False,
+        landed_write_evidence=None,
+        mutation_events=(),
+        migration_events=(migration,),
+    )
+
+    result = finalize_fi_promotion_apply_batch(
+        execution_subject=subject,
+        occurrence_population=population,
+        resolver_evidence=resolver_evidence,
+        expected_batch_before=unchanged.before_state,
+        occurrences=(unchanged,),
+        terminal_residuals=(),
+    )
+
+    assert type(result) is FiPromotionApplyBatchIncomplete
+    assert (
+        FiPromotionBatchIncompleteReason.MIGRATION_EVENT_EVIDENCE_UNPROVEN
+        in result.reasons
+    )
+    assert result.coverage.residual == 1
 
 
 @pytest.mark.parametrize(
