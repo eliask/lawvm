@@ -2,8 +2,11 @@
 
 This finalizer proves only that the supplied promotion-lane terminal records
 account for an exact execution subject and form one independently checked IR
-state chain.  It emits no transition account, occupancy proof, atomic-commit
-proof, replay permit, or mutation authority.
+state chain.  It emits no transition account, atomic-commit proof, replay
+permit, or mutation authority.  A closed batch carries one
+account-local occupancy-proof record for each compatible assessed member, but
+the batch itself does not prove the category complete; the neutral preflight
+owns that exact-denominator check.
 """
 
 from __future__ import annotations
@@ -16,7 +19,11 @@ from lawvm.core.filter_result import FilterResult
 from lawvm.core.ir import IRNode, LegalOperation
 from lawvm.core.ir_helpers import structural_subtree_hash
 from lawvm.core.mutation_accounting import mutation_event_outcome_family
-from lawvm.core.occupancy import InvalidOccupancyTransition, validate_transition
+from lawvm.core.occupancy import (
+    InvalidOccupancyTransition,
+    SlotState,
+    validate_transition,
+)
 from lawvm.core.mutation_events import (
     DeclaredMutationAllowance,
     MutationEvent,
@@ -39,6 +46,7 @@ from lawvm.core.promotion_chain_carriers.state_snapshot import ImmutableIRStateS
 from lawvm.core.promotion_chain_carriers.transition_account import (
     ClosedOperationSubjectRecord,
     ObservedWriteAuditAccountRecord,
+    OccupancyProofRecord,
     ResolverBindingAccountRecord,
     WriteReceiptAccountRecord,
     _validate_legal_address,
@@ -55,8 +63,10 @@ from lawvm.core.promotion_chain_carriers.transition_account_validation import (
     TransitionAccountPreflightRejectionCode,
     TransitionAccountPreflightResult,
     TransitionSelectionCoordinates,
+    occupancy_slot_identity_for_resolver_path,
     preflight_transition_account_inputs,
 )
+from lawvm.core.promotion_chain_carriers.types import ProofCheckStatus
 from lawvm.core.stage_result import CoverageCertificate
 from lawvm.core.write_receipt import (
     WriteReceipt,
@@ -208,6 +218,7 @@ class FiPromotionApplyBatchClosed:
     write_audits: tuple[ObservedWriteAuditAccountRecord, ...]
     landed_evidence: AccountLocalLandedEvidence
     mutation_boundary_evidence: AccountLocalMutationBoundaryEvidence
+    occupancy_proofs: tuple[OccupancyProofRecord, ...]
     coverage: CoverageCertificate
     execution_status: FiPromotionBatchExecutionStatus
     atomic_status: FiPromotionBatchAtomicStatus
@@ -217,6 +228,39 @@ class FiPromotionApplyBatchClosed:
     authorizes_mutation: ClassVar[bool] = False
     proves_occupancy_transition: ClassVar[bool] = False
     proves_atomic_commit: ClassVar[bool] = False
+
+
+def _occupancy_proof_for_occurrence(
+    occurrence: FiPromotionApplyOccurrence,
+) -> OccupancyProofRecord | None:
+    assessment = occurrence.assessment
+    if (
+        type(assessment) is not FiPreApplyOccupancyAssessed
+        or assessment.assessment_status
+        is not FiPreApplyOccupancyAssessmentStatus.COMPATIBLE
+    ):
+        return None
+    transition = assessment.predicted_transition
+    contract = occurrence.operation_frame.execution_contract
+    if transition is None or contract is None:
+        return None
+    slot_identity = occupancy_slot_identity_for_resolver_path(
+        assessment.target_path
+    )
+    return OccupancyProofRecord(
+        member_ordinal=occurrence.member_ordinal,
+        subject_leaf_hash=occurrence.subject_leaf_hash,
+        slot_identity=slot_identity,
+        observed_before=SlotState(
+            identity=slot_identity,
+            occupancy=assessment.observed_before,
+        ),
+        intended_action=assessment.intended_action,
+        contract=contract,
+        validated_transition=transition,
+        disposition=ProofCheckStatus.CLEAN,
+        reason_code=assessment.reason.value,
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -1638,6 +1682,18 @@ def finalize_fi_promotion_apply_batch(
         atomic_status = FiPromotionBatchAtomicStatus.PARTIAL_LANDING_OBSERVED
     else:
         atomic_status = FiPromotionBatchAtomicStatus.ALL_MEMBERS_SEQUENTIALLY_ACCOUNTED
+    occupancy_proofs: list[OccupancyProofRecord] = []
+    for index, occurrence in enumerate(ordered_occurrences):
+        try:
+            proof = _occupancy_proof_for_occurrence(occurrence)
+        except (TypeError, ValueError) as error:
+            return _rejected(
+                FiPromotionBatchRejectionCode.OCCUPANCY_ASSESSMENT_CONTRADICTION,
+                str(error).strip() or type(error).__name__,
+                path=f"terminals[{index}].assessment",
+            )
+        if proof is not None:
+            occupancy_proofs.append(proof)
     return FiPromotionApplyBatchClosed(
         execution_subject_root=live_subject_root,
         ordered_occurrences=tuple(ordered_occurrences),
@@ -1649,6 +1705,7 @@ def finalize_fi_promotion_apply_batch(
         mutation_boundary_evidence=AccountLocalMutationBoundaryEvidence(
             frames=tuple(mutation_boundary_frames)
         ),
+        occupancy_proofs=tuple(occupancy_proofs),
         coverage=coverage,
         execution_status=execution_status,
         atomic_status=atomic_status,
@@ -1713,6 +1770,18 @@ def finalize_fi_promotion_transition_preflight(
             occurrences=closed_batch.ordered_occurrences,
             terminal_residuals=(),
         )
+        if (
+            type(first) is FiPromotionApplyBatchRejected
+            and first.code
+            is FiPromotionBatchRejectionCode.OCCUPANCY_ASSESSMENT_CONTRADICTION
+        ):
+            return _transition_preflight_rejected(
+                TransitionAccountPreflightRejectionCode.OCCUPANCY_PROOF_SHAPE_INVALID,
+                first.diagnostic,
+                path=first.carrier_path,
+                expected=first.expected,
+                actual=first.actual,
+            )
         first_matches_supplied = (
             type(first) is FiPromotionApplyBatchClosed and first == closed_batch
         )
@@ -1735,6 +1804,7 @@ def finalize_fi_promotion_transition_preflight(
         resolver_evidence=resolver_evidence,
         landed_evidence=first.landed_evidence,
         mutation_boundary_evidence=first.mutation_boundary_evidence,
+        occupancy_proofs=first.occupancy_proofs,
     )
     if (
         core_result.rejection.code

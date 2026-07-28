@@ -71,6 +71,7 @@ from lawvm.finland import promotion_apply_batch as promotion_apply_batch_module
 from lawvm.core.promotion_chain_carriers.types import (
     EffectiveTimeScope,
     PayloadMaterialityKind,
+    ProofCheckStatus,
 )
 from lawvm.core.resolver_binding import ResolverBinding, binding_id_for
 from lawvm.core.provenance_graph import ArtifactRef
@@ -1833,6 +1834,53 @@ def test_transition_preflight_advances_only_to_account_emission_disabled() -> No
     assert result.authorizes_mutation is False
     assert not hasattr(result, "account")
     assert not hasattr(result, "is_valid")
+    assert len(batch.occupancy_proofs) == 1
+    occupancy = batch.occupancy_proofs[0]
+    assert occupancy.member_ordinal == subject.members[0].member_ordinal
+    assert occupancy.subject_leaf_hash == subject.members[0].member_leaf_hash
+    assert occupancy.disposition is ProofCheckStatus.CLEAN
+    assert occupancy.validated_transition is not None
+
+
+def test_transition_preflight_occupancy_guard_is_live_on_real_fi_path() -> None:
+    subject, population, resolver_evidence, _, batch, context, selection = (
+        _closed_transition_preflight_inputs()
+    )
+    assessment = batch.ordered_occurrences[0].assessment
+    assert type(assessment) is FiPreApplyOccupancyAssessed
+    contradictory_assessment = dc_replace(
+        assessment,
+        action_family=FiClaimActionFamily.INSERT,
+        observed_before=OccupancyClass.ABSENT,
+        intended_action=OccupancyAction.INSERT,
+        predicted_transition=OccupancyTransition(
+            from_state=OccupancyClass.ABSENT,
+            to_state=OccupancyClass.SUBSTANTIVE,
+            action=OccupancyAction.INSERT,
+        ),
+    )
+    contradictory_occurrence = dc_replace(
+        batch.ordered_occurrences[0],
+        assessment=contradictory_assessment,
+    )
+    contradictory_batch = dc_replace(
+        batch,
+        ordered_occurrences=(contradictory_occurrence,),
+    )
+
+    result = finalize_fi_promotion_transition_preflight(
+        execution_subject=subject,
+        transition_context=context,
+        selection=selection,
+        occurrence_population=population,
+        resolver_evidence=resolver_evidence,
+        closed_batch=contradictory_batch,
+    )
+
+    assert result.rejection.code is (
+        TransitionAccountPreflightRejectionCode.OCCUPANCY_PROOF_SHAPE_INVALID
+    )
+    assert contradictory_assessment.action_family is FiClaimActionFamily.INSERT
 
 
 def test_transition_preflight_rejects_live_operation_changed_after_batch_close() -> None:

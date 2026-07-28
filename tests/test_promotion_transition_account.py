@@ -85,6 +85,7 @@ from lawvm.core.promotion_chain_carriers.transition_account_validation import (
     AccountLocalSubjectPopulation,
     LandedWriteValidationFrame,
     TransitionSelectionCoordinates,
+    occupancy_slot_identity_for_resolver_path,
     preflight_transition_account_inputs,
     transition_occurrence_pending_detail_hash,
 )
@@ -1828,6 +1829,26 @@ def _resolver_evidence(subject: ExecutionSubjectDescriptor) -> AccountLocalResol
     )
 
 
+def _occupancy_proofs(
+    subject: ExecutionSubjectDescriptor,
+) -> tuple[OccupancyProofRecord, ...]:
+    slot_identity = occupancy_slot_identity_for_resolver_path(
+        _resolver_binding().target_path or ()
+    )
+    return tuple(
+        _occupancy_proof_record(
+            member_ordinal=member.member_ordinal,
+            subject_leaf_hash=member.member_leaf_hash,
+            slot_identity=slot_identity,
+            observed_before=SlotState(
+                identity=slot_identity,
+                occupancy=OccupancyClass.SUBSTANTIVE,
+            ),
+        )
+        for member in subject.members
+    )
+
+
 def _mutation_boundary_evidence(
     subject: ExecutionSubjectDescriptor,
     before: ImmutableIRStateSnapshot,
@@ -1865,6 +1886,7 @@ def _preflight(
     resolver_evidence: object | None = None,
     landed_evidence: object | None = None,
     mutation_boundary_evidence: object | None = None,
+    occupancy_proofs: object | None = None,
 ):
     before = before_state or _state(attrs={"marker": "before"})
     resolved_context = context or _preflight_context(before)
@@ -1902,6 +1924,11 @@ def _preflight(
             mutation_boundary_evidence
             if mutation_boundary_evidence is not None
             else _mutation_boundary_evidence(subject, before, after)
+        ),  # ty: ignore[invalid-argument-type]
+        occupancy_proofs=(
+            occupancy_proofs
+            if occupancy_proofs is not None
+            else _occupancy_proofs(subject)
         ),  # ty: ignore[invalid-argument-type]
     )
 
@@ -1971,6 +1998,166 @@ def test_v2_preflight_clean_input_still_emits_only_disabled_rejection() -> None:
     assert not hasattr(result, "account")
     assert not hasattr(result, "account_root")
     assert not hasattr(result, "is_valid")
+
+
+def test_occupancy_slot_parent_identity_is_typed_and_injective() -> None:
+    first = occupancy_slot_identity_for_resolver_path(
+        (("chapter", "1/section:2"), ("section", "3"))
+    )
+    second = occupancy_slot_identity_for_resolver_path(
+        (("chapter:1", "section:2"), ("section", "3"))
+    )
+    assert first != second
+    assert first.parent_path == ('["chapter","1/section:2"]',)
+
+
+def test_v2_preflight_rejects_missing_duplicate_and_reordered_occupancy_proofs() -> None:
+    subject = _atomic_subject()
+    proofs = _occupancy_proofs(subject)
+    for supplied in ((), (proofs[0], proofs[0]), tuple(reversed(proofs))):
+        result = _preflight(
+            execution_subject=subject,
+            occupancy_proofs=supplied,
+        )
+        assert result.rejection.code is (
+            TransitionAccountPreflightRejectionCode.OCCUPANCY_PROOF_POPULATION_MISMATCH
+        )
+
+
+def test_v2_preflight_rejects_stale_occupancy_proof_without_repair() -> None:
+    proof = _occupancy_proofs(_subject())[0]
+    cached_leaf = proof.occupancy_proof_leaf_hash
+    object.__setattr__(
+        proof,
+        "occupancy_proof_leaf_hash",
+        _hash("stale occupancy proof"),
+    )
+    result = _preflight(occupancy_proofs=(proof,))
+    assert result.rejection.code is (
+        TransitionAccountPreflightRejectionCode.OCCUPANCY_PROOF_IDENTITY_STALE
+    )
+    assert proof.occupancy_proof_leaf_hash != cached_leaf
+    assert proof.occupancy_proof_leaf_hash == _hash("stale occupancy proof")
+
+
+def test_v2_preflight_rejects_occupancy_member_and_slot_mismatches() -> None:
+    subject = _subject()
+    proof = _occupancy_proofs(subject)[0]
+    wrong_member = _occupancy_proof_record(
+        member_ordinal=1,
+        subject_leaf_hash=proof.subject_leaf_hash,
+    )
+    result = _preflight(
+        execution_subject=subject,
+        occupancy_proofs=(wrong_member,),
+    )
+    assert result.rejection.code is (
+        TransitionAccountPreflightRejectionCode.OCCUPANCY_PROOF_MEMBER_MISMATCH
+    )
+
+    wrong_slot = SlotIdentity(parent_path=(), kind="section", label="2")
+    result = _preflight(
+        execution_subject=subject,
+        occupancy_proofs=(
+            _occupancy_proof_record(
+                subject_leaf_hash=proof.subject_leaf_hash,
+                slot_identity=wrong_slot,
+                observed_before=SlotState(
+                    identity=wrong_slot,
+                    occupancy=OccupancyClass.SUBSTANTIVE,
+                ),
+            ),
+        ),
+    )
+    assert result.rejection.code is (
+        TransitionAccountPreflightRejectionCode.OCCUPANCY_PROOF_SLOT_MISMATCH
+    )
+
+
+@pytest.mark.parametrize(
+    "field_name",
+    ("observed_before", "intended_action", "contract", "validated_transition"),
+)
+def test_v2_preflight_rejects_changed_occupancy_semantics(
+    field_name: str,
+) -> None:
+    proof = _occupancy_proofs(_subject())[0]
+    if field_name == "observed_before":
+        value = dc_replace(
+            proof.observed_before,
+            occupancy=OccupancyClass.TOMBSTONE,
+        )
+    elif field_name == "intended_action":
+        value = OccupancyAction.INSERT
+    elif field_name == "contract":
+        value = ExecutionContract(
+            occupancy=OccupancyPolicy(
+                primary_expected_from=frozenset(
+                    {OccupancyClass.SUBSTANTIVE}
+                ),
+                allowed_from=frozenset({OccupancyClass.SUBSTANTIVE}),
+                result=OccupancyClass.TOMBSTONE,
+            )
+        )
+    else:
+        value = None
+    object.__setattr__(proof, field_name, value)
+    result = _preflight(occupancy_proofs=(proof,))
+    assert result.rejection.code is (
+        TransitionAccountPreflightRejectionCode.OCCUPANCY_PROOF_SHAPE_INVALID
+    )
+
+
+def test_v2_preflight_rejects_occupancy_proof_subclass() -> None:
+    class OccupancyProofSubclass(OccupancyProofRecord):
+        pass
+
+    proof = _occupancy_proofs(_subject())[0]
+    subclass = OccupancyProofSubclass(
+        member_ordinal=proof.member_ordinal,
+        subject_leaf_hash=proof.subject_leaf_hash,
+        slot_identity=proof.slot_identity,
+        observed_before=proof.observed_before,
+        intended_action=proof.intended_action,
+        contract=proof.contract,
+        validated_transition=proof.validated_transition,
+        disposition=proof.disposition,
+        reason_code=proof.reason_code,
+    )
+    result = _preflight(occupancy_proofs=(subclass,))
+    assert result.rejection.code is (
+        TransitionAccountPreflightRejectionCode.OCCUPANCY_PROOF_SHAPE_INVALID
+    )
+
+
+def test_v2_preflight_detects_occupancy_change_between_complete_captures(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    original = transition_account_validation_module._capture_occupancy_proofs
+    calls = 0
+
+    def changed_second_capture(proofs):
+        nonlocal calls
+        calls += 1
+        captured = original(proofs)
+        if calls == 2:
+            return (
+                dc_replace(
+                    captured[0],
+                    occupancy_proof_leaf_hash=_hash("changed capture"),
+                ),
+            )
+        return captured
+
+    monkeypatch.setattr(
+        transition_account_validation_module,
+        "_capture_occupancy_proofs",
+        changed_second_capture,
+    )
+    result = _preflight()
+    assert result.rejection.code is (
+        TransitionAccountPreflightRejectionCode.MIXED_ERA_INPUT
+    )
 
 
 def test_v2_preflight_reconstructs_one_landed_write_frame() -> None:
@@ -3140,6 +3327,7 @@ def test_v2_preflight_rejects_stale_member_leaf_identity() -> None:
         mutation_boundary_evidence=_mutation_boundary_evidence(
             _subject(), before, before
         ),
+        occupancy_proofs=_occupancy_proofs(_subject()),
     )
     assert result.rejection.code is (
         TransitionAccountPreflightRejectionCode.SUBJECT_MEMBER_IDENTITY_STALE
@@ -3163,6 +3351,7 @@ def test_v2_preflight_rejects_stale_subject_member_root() -> None:
         mutation_boundary_evidence=_mutation_boundary_evidence(
             _subject(), before, before
         ),
+        occupancy_proofs=_occupancy_proofs(_subject()),
     )
     assert result.rejection.code is (
         TransitionAccountPreflightRejectionCode.SUBJECT_MEMBER_ROOT_STALE
@@ -3190,6 +3379,7 @@ def test_v2_preflight_rejects_stale_nested_candidate_claim_identity() -> None:
         mutation_boundary_evidence=_mutation_boundary_evidence(
             _subject(), before, before
         ),
+        occupancy_proofs=_occupancy_proofs(_subject()),
     )
     assert result.rejection.code is (
         TransitionAccountPreflightRejectionCode.SUBJECT_MEMBER_IDENTITY_STALE
@@ -3213,6 +3403,7 @@ def test_v2_preflight_rejects_forged_single_subject_shape_before_outer_root() ->
         mutation_boundary_evidence=_mutation_boundary_evidence(
             _subject(), before, before
         ),
+        occupancy_proofs=_occupancy_proofs(_subject()),
     )
     assert result.rejection.code is TransitionAccountPreflightRejectionCode.INPUT_SHAPE_INVALID
 
@@ -3339,6 +3530,7 @@ def test_v2_preflight_rejects_stale_claim_target_region_commitment() -> None:
         mutation_boundary_evidence=_mutation_boundary_evidence(
             _subject(), before, before
         ),
+        occupancy_proofs=_occupancy_proofs(_subject()),
     )
     assert result.rejection.code is (
         TransitionAccountPreflightRejectionCode.SUBJECT_MEMBER_IDENTITY_STALE
@@ -3368,6 +3560,7 @@ def test_v2_preflight_reconstructs_member_and_rejects_invalid_resolver_text() ->
         mutation_boundary_evidence=_mutation_boundary_evidence(
             _subject(), before, before
         ),
+        occupancy_proofs=_occupancy_proofs(_subject()),
     )
     assert result.rejection.code is TransitionAccountPreflightRejectionCode.INPUT_SHAPE_INVALID
 

@@ -16,12 +16,16 @@ from typing import ClassVar, cast
 
 from lawvm.core.filter_result import FilterResult, PendingItem, RejectedItem
 from lawvm.core.ir import IRNode, LegalOperation
-from lawvm.core.mutation_boundary import TreePath, validate_tree_path
+from lawvm.core.mutation_boundary import (
+    TreePath,
+    validate_tree_path,
+)
 from lawvm.core.mutation_boundary_proof import verify_per_op
 from lawvm.core.observed_write_audit import build_observed_write_audit
+from lawvm.core.occupancy import SlotIdentity
 from lawvm.core.provenance_graph import ArtifactRef
 from lawvm.core.stage_result import CoverageCertificate
-from lawvm.substrate.canonical_json import nfc
+from lawvm.substrate.canonical_json import canonical_json_bytes, nfc
 from lawvm.substrate.roots import leaf_hash
 
 from .commitments import (
@@ -53,6 +57,7 @@ from .transition_account import (
     ClosedOperationSubjectRecord,
     LandedWriteAccountRecordIdentityStale,
     ObservedWriteAuditAccountRecord,
+    OccupancyProofRecord,
     ResolverBindingAccountRecord,
     ResolverBindingAccountRecordIdentityStale,
     WriteReceiptAccountRecord,
@@ -60,7 +65,12 @@ from .transition_account import (
     capture_resolver_binding_account_record,
     capture_write_receipt_account_record,
 )
-from .types import EffectiveTimeScope, PayloadMaterialityKind, PromotionResidual
+from .types import (
+    EffectiveTimeScope,
+    PayloadMaterialityKind,
+    ProofCheckStatus,
+    PromotionResidual,
+)
 
 _DOMAIN_TRANSITION_ACCOUNT_PREFLIGHT_REJECTION = (
     "promotion_transition_account_preflight_rejection.v1"
@@ -74,6 +84,24 @@ _MAX_ACCOUNT_LOCAL_PENDING_MIRRORS = 100_000
 _MAX_OCCURRENCE_METADATA_LENGTH = 400
 _MAX_ACCOUNT_LOCAL_LANDED_WRITES = 100_000
 _MAX_ACCOUNT_LOCAL_LANDED_STATE_NODES = 1_000_000
+
+
+def occupancy_slot_identity_for_resolver_path(target_path: TreePath) -> SlotIdentity:
+    """Project one exact resolver path into the account's occupancy slot identity."""
+
+    issues = validate_tree_path(
+        target_path,
+        field_name="occupancy resolver target path",
+        allow_root=False,
+    )
+    if issues:
+        raise ValueError("; ".join(issues))
+    parent_path = tuple(
+        canonical_json_bytes([step[0], step[1]]).decode("utf-8")
+        for step in target_path[:-1]
+    )
+    kind, label = target_path[-1]
+    return SlotIdentity(parent_path=parent_path, kind=kind, label=label)
 
 
 def _bounded_diagnostic(value: object) -> str:
@@ -495,6 +523,12 @@ class TransitionAccountPreflightRejectionCode(StrEnum):
     MUTATION_BOUNDARY_DECLARED_PATHS_UNTYPED = (
         "mutation_boundary_declared_paths_untyped"
     )
+    OCCUPANCY_PROOF_SHAPE_INVALID = "occupancy_proof_shape_invalid"
+    OCCUPANCY_PROOF_IDENTITY_STALE = "occupancy_proof_identity_stale"
+    OCCUPANCY_PROOF_POPULATION_MISMATCH = "occupancy_proof_population_mismatch"
+    OCCUPANCY_PROOF_MEMBER_MISMATCH = "occupancy_proof_member_mismatch"
+    OCCUPANCY_PROOF_SLOT_MISMATCH = "occupancy_proof_slot_mismatch"
+    OCCUPANCY_PROOF_NOT_CLEAN = "occupancy_proof_not_clean"
     EXECUTION_SUBJECT_ADAPTER_RECONSTRUCTION_UNPROVEN = (
         "execution_subject_adapter_reconstruction_unproven"
     )
@@ -644,6 +678,7 @@ class _ResolverRecordCapture:
     member_ordinal: int
     member_leaf_hash: str
     binding_id: str
+    target_path: TreePath | None
     record_leaf_hash: str
 
 
@@ -690,6 +725,14 @@ class _MutationBoundaryEvidenceCapture:
 
 
 @dataclass(frozen=True, slots=True)
+class _OccupancyProofCapture:
+    member_ordinal: int
+    subject_leaf_hash: str
+    slot_identity: SlotIdentity
+    occupancy_proof_leaf_hash: str
+
+
+@dataclass(frozen=True, slots=True)
 class _SubjectCapture:
     subject_root: str
     member_root: str
@@ -727,6 +770,7 @@ class _CoupledCapture:
     resolver_evidence: _ResolverEvidenceCapture
     landed_evidence: _LandedEvidenceCapture
     mutation_boundary_evidence: _MutationBoundaryEvidenceCapture
+    occupancy_proofs: tuple[_OccupancyProofCapture, ...]
 
 
 def _capture_selection(selection: TransitionSelectionCoordinates) -> TransitionSelectionCoordinates:
@@ -1465,10 +1509,79 @@ def _capture_resolver_evidence(
                 member_ordinal=owned_record.member_ordinal,
                 member_leaf_hash=owned_record.subject_leaf_hash,
                 binding_id=owned_record.binding.binding_id,
+                target_path=owned_record.binding.target_path,
                 record_leaf_hash=live_leaf,
             )
         )
     return _ResolverEvidenceCapture(records=tuple(captured))
+
+
+def _capture_occupancy_proofs(
+    occupancy_proofs: tuple[OccupancyProofRecord, ...],
+) -> tuple[_OccupancyProofCapture, ...]:
+    if type(occupancy_proofs) is not tuple:
+        raise _CaptureRejected(
+            TransitionAccountPreflightRejectionCode.OCCUPANCY_PROOF_SHAPE_INVALID,
+            "occupancy proofs must be exactly tuple",
+            carrier_path="occupancy_proofs",
+        )
+    if len(occupancy_proofs) > _MAX_ACCOUNT_LOCAL_SUBJECT_MEMBERS:
+        raise _CaptureRejected(
+            TransitionAccountPreflightRejectionCode.OCCUPANCY_PROOF_SHAPE_INVALID,
+            "occupancy proofs exceed the account-local member bound",
+            carrier_path="occupancy_proofs",
+        )
+    captured: list[_OccupancyProofCapture] = []
+    for index, record in enumerate(occupancy_proofs):
+        path = f"occupancy_proofs[{index}]"
+        if type(record) is not OccupancyProofRecord:
+            raise _CaptureRejected(
+                TransitionAccountPreflightRejectionCode.OCCUPANCY_PROOF_SHAPE_INVALID,
+                "occupancy proof has the wrong exact carrier type",
+                carrier_path=path,
+            )
+        try:
+            live_leaf = record.recompute_leaf_hash()
+            slot_identity = SlotIdentity(
+                parent_path=tuple(record.slot_identity.parent_path),
+                kind=record.slot_identity.kind,
+                label=record.slot_identity.label,
+            )
+        except (TypeError, ValueError) as exc:
+            raise _CaptureRejected(
+                TransitionAccountPreflightRejectionCode.OCCUPANCY_PROOF_SHAPE_INVALID,
+                "occupancy proof violates its closed carrier grammar",
+                carrier_path=path,
+            ) from exc
+        if (
+            type(record.occupancy_proof_leaf_hash) is not str
+            or record.occupancy_proof_leaf_hash != live_leaf
+        ):
+            raise _CaptureRejected(
+                TransitionAccountPreflightRejectionCode.OCCUPANCY_PROOF_IDENTITY_STALE,
+                "occupancy proof cached identity disagrees with live reconstruction",
+                carrier_path=f"{path}.occupancy_proof_leaf_hash",
+                expected=live_leaf,
+                actual=_bounded_diagnostic(record.occupancy_proof_leaf_hash),
+            )
+        if (
+            record.disposition is not ProofCheckStatus.CLEAN
+            or record.validated_transition is None
+        ):
+            raise _CaptureRejected(
+                TransitionAccountPreflightRejectionCode.OCCUPANCY_PROOF_NOT_CLEAN,
+                "account preflight requires one clean validated occupancy transition",
+                carrier_path=path,
+            )
+        captured.append(
+            _OccupancyProofCapture(
+                member_ordinal=record.member_ordinal,
+                subject_leaf_hash=record.subject_leaf_hash,
+                slot_identity=slot_identity,
+                occupancy_proof_leaf_hash=live_leaf,
+            )
+        )
+    return tuple(captured)
 
 
 def _capture_landed_frame_snapshot(
@@ -1710,6 +1823,7 @@ def _capture_all_inputs(
     resolver_evidence: AccountLocalResolverEvidence,
     landed_evidence: AccountLocalLandedEvidence,
     mutation_boundary_evidence: AccountLocalMutationBoundaryEvidence,
+    occupancy_proofs: tuple[OccupancyProofRecord, ...],
 ) -> _CoupledCapture:
     return _CoupledCapture(
         subject=_capture_subject(execution_subject),
@@ -1723,6 +1837,7 @@ def _capture_all_inputs(
         mutation_boundary_evidence=_capture_mutation_boundary_evidence(
             mutation_boundary_evidence
         ),
+        occupancy_proofs=_capture_occupancy_proofs(occupancy_proofs),
     )
 
 
@@ -1737,6 +1852,7 @@ def preflight_transition_account_inputs(
     resolver_evidence: AccountLocalResolverEvidence,
     landed_evidence: AccountLocalLandedEvidence,
     mutation_boundary_evidence: AccountLocalMutationBoundaryEvidence,
+    occupancy_proofs: tuple[OccupancyProofRecord, ...],
 ) -> TransitionAccountPreflightResult:
     """Preflight exact partial joins without emitting an account value.
 
@@ -1786,6 +1902,12 @@ def preflight_transition_account_inputs(
     assert type(resolver_evidence) is AccountLocalResolverEvidence
     assert type(landed_evidence) is AccountLocalLandedEvidence
     assert type(mutation_boundary_evidence) is AccountLocalMutationBoundaryEvidence
+    if type(occupancy_proofs) is not tuple:
+        return _rejected(
+            TransitionAccountPreflightRejectionCode.OCCUPANCY_PROOF_SHAPE_INVALID,
+            "occupancy proofs must be exactly tuple",
+            carrier_path="occupancy_proofs",
+        )
 
     boundary = transition_context._capture_boundary
     if type(boundary) is not StableCaptureBoundary:
@@ -1807,6 +1929,7 @@ def preflight_transition_account_inputs(
                 resolver_evidence=resolver_evidence,
                 landed_evidence=landed_evidence,
                 mutation_boundary_evidence=mutation_boundary_evidence,
+                occupancy_proofs=occupancy_proofs,
             )
             captured = _capture_all_inputs(
                 execution_subject=execution_subject,
@@ -1818,6 +1941,7 @@ def preflight_transition_account_inputs(
                 resolver_evidence=resolver_evidence,
                 landed_evidence=landed_evidence,
                 mutation_boundary_evidence=mutation_boundary_evidence,
+                occupancy_proofs=occupancy_proofs,
             )
         except _CaptureRejected as rejection:
             return rejection.to_result()
@@ -2080,6 +2204,62 @@ def preflight_transition_account_inputs(
                     expected=member.resolver_binding_id,
                     actual=record.binding_id,
                 )
+
+        captured_occupancy_proofs = captured.occupancy_proofs
+        occupancy_keys = tuple(
+            proof.subject_leaf_hash for proof in captured_occupancy_proofs
+        )
+        if len(occupancy_keys) != len(set(occupancy_keys)):
+            return _rejected(
+                TransitionAccountPreflightRejectionCode.OCCUPANCY_PROOF_POPULATION_MISMATCH,
+                "one execution-subject member has multiple occupancy proofs",
+                carrier_path="occupancy_proofs",
+            )
+        if set(occupancy_keys) != subject_keys:
+            return _rejected(
+                TransitionAccountPreflightRejectionCode.OCCUPANCY_PROOF_POPULATION_MISMATCH,
+                "occupancy proofs do not equal the execution-subject denominator",
+                carrier_path="occupancy_proofs",
+            )
+        resolver_by_leaf = {
+            record.member_leaf_hash: record for record in resolver_records
+        }
+        for index, proof in enumerate(captured_occupancy_proofs):
+            member = subject_by_leaf[proof.subject_leaf_hash]
+            if proof.member_ordinal != member.ordinal:
+                return _rejected(
+                    TransitionAccountPreflightRejectionCode.OCCUPANCY_PROOF_MEMBER_MISMATCH,
+                    "occupancy proof ordinal disagrees with its execution-subject member",
+                    carrier_path=f"occupancy_proofs[{index}].member_ordinal",
+                    expected=str(member.ordinal),
+                    actual=str(proof.member_ordinal),
+                )
+            resolver_target = resolver_by_leaf[
+                proof.subject_leaf_hash
+            ].target_path
+            if resolver_target is None:
+                return _rejected(
+                    TransitionAccountPreflightRejectionCode.OCCUPANCY_PROOF_SLOT_MISMATCH,
+                    "occupancy proof member has no exact resolved target path",
+                    carrier_path=f"occupancy_proofs[{index}].slot_identity",
+                )
+            expected_slot = occupancy_slot_identity_for_resolver_path(
+                resolver_target
+            )
+            if proof.slot_identity != expected_slot:
+                return _rejected(
+                    TransitionAccountPreflightRejectionCode.OCCUPANCY_PROOF_SLOT_MISMATCH,
+                    "occupancy proof slot differs from the matching resolver target",
+                    carrier_path=f"occupancy_proofs[{index}].slot_identity",
+                )
+        if tuple(
+            proof.member_ordinal for proof in captured_occupancy_proofs
+        ) != tuple(member.ordinal for member in captured.subject.members):
+            return _rejected(
+                TransitionAccountPreflightRejectionCode.OCCUPANCY_PROOF_POPULATION_MISMATCH,
+                "occupancy proofs must follow execution-subject member order",
+                carrier_path="occupancy_proofs",
+            )
 
         boundary_frames = captured.mutation_boundary_evidence.frames
         boundary_keys = tuple(frame.subject_leaf_hash for frame in boundary_frames)
@@ -2356,6 +2536,7 @@ __all__ = [
     "TransitionAccountPreflightRejectionCode",
     "TransitionAccountPreflightRejection",
     "TransitionAccountPreflightResult",
+    "occupancy_slot_identity_for_resolver_path",
     "transition_occurrence_pending_detail_hash",
     "preflight_transition_account_inputs",
 ]
