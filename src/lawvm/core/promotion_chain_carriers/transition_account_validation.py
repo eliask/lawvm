@@ -54,6 +54,7 @@ from .state_snapshot import (
     SCHEMA_IR_STATE_SNAPSHOT,
 )
 from .transition_account import (
+    AcceptedAccountItem,
     ClosedOperationSubjectRecord,
     LandedWriteAccountRecordIdentityStale,
     ObservedWriteAuditAccountRecord,
@@ -529,6 +530,10 @@ class TransitionAccountPreflightRejectionCode(StrEnum):
     OCCUPANCY_PROOF_MEMBER_MISMATCH = "occupancy_proof_member_mismatch"
     OCCUPANCY_PROOF_SLOT_MISMATCH = "occupancy_proof_slot_mismatch"
     OCCUPANCY_PROOF_NOT_CLEAN = "occupancy_proof_not_clean"
+    ACCEPTED_ITEM_SHAPE_INVALID = "accepted_item_shape_invalid"
+    ACCEPTED_ITEM_IDENTITY_STALE = "accepted_item_identity_stale"
+    ACCEPTED_ITEM_POPULATION_MISMATCH = "accepted_item_population_mismatch"
+    ACCEPTED_ITEM_MEMBER_MISMATCH = "accepted_item_member_mismatch"
     EXECUTION_SUBJECT_ADAPTER_RECONSTRUCTION_UNPROVEN = (
         "execution_subject_adapter_reconstruction_unproven"
     )
@@ -733,6 +738,13 @@ class _OccupancyProofCapture:
 
 
 @dataclass(frozen=True, slots=True)
+class _AcceptedItemCapture:
+    member_ordinal: int
+    subject_leaf_hash: str
+    accepted_item_leaf_hash: str
+
+
+@dataclass(frozen=True, slots=True)
 class _SubjectCapture:
     subject_root: str
     member_root: str
@@ -771,6 +783,7 @@ class _CoupledCapture:
     landed_evidence: _LandedEvidenceCapture
     mutation_boundary_evidence: _MutationBoundaryEvidenceCapture
     occupancy_proofs: tuple[_OccupancyProofCapture, ...]
+    accepted_items: tuple[_AcceptedItemCapture, ...]
 
 
 def _capture_selection(selection: TransitionSelectionCoordinates) -> TransitionSelectionCoordinates:
@@ -1584,6 +1597,59 @@ def _capture_occupancy_proofs(
     return tuple(captured)
 
 
+def _capture_accepted_items(
+    accepted_items: tuple[AcceptedAccountItem, ...],
+) -> tuple[_AcceptedItemCapture, ...]:
+    if type(accepted_items) is not tuple:
+        raise _CaptureRejected(
+            TransitionAccountPreflightRejectionCode.ACCEPTED_ITEM_SHAPE_INVALID,
+            "accepted items must be exactly tuple",
+            carrier_path="accepted_items",
+        )
+    if len(accepted_items) > _MAX_ACCOUNT_LOCAL_SUBJECT_MEMBERS:
+        raise _CaptureRejected(
+            TransitionAccountPreflightRejectionCode.ACCEPTED_ITEM_SHAPE_INVALID,
+            "accepted items exceed the account-local member bound",
+            carrier_path="accepted_items",
+        )
+    captured: list[_AcceptedItemCapture] = []
+    for index, item in enumerate(accepted_items):
+        path = f"accepted_items[{index}]"
+        if type(item) is not AcceptedAccountItem:
+            raise _CaptureRejected(
+                TransitionAccountPreflightRejectionCode.ACCEPTED_ITEM_SHAPE_INVALID,
+                "accepted item has the wrong exact carrier type",
+                carrier_path=path,
+            )
+        try:
+            live_leaf = item.recompute_leaf_hash()
+        except (TypeError, ValueError) as exc:
+            raise _CaptureRejected(
+                TransitionAccountPreflightRejectionCode.ACCEPTED_ITEM_SHAPE_INVALID,
+                "accepted item violates its closed carrier grammar",
+                carrier_path=path,
+            ) from exc
+        if (
+            type(item.accepted_account_item_leaf_hash) is not str
+            or item.accepted_account_item_leaf_hash != live_leaf
+        ):
+            raise _CaptureRejected(
+                TransitionAccountPreflightRejectionCode.ACCEPTED_ITEM_IDENTITY_STALE,
+                "accepted item cached identity disagrees with live reconstruction",
+                carrier_path=f"{path}.accepted_account_item_leaf_hash",
+                expected=live_leaf,
+                actual=_bounded_diagnostic(item.accepted_account_item_leaf_hash),
+            )
+        captured.append(
+            _AcceptedItemCapture(
+                member_ordinal=item.member_ordinal,
+                subject_leaf_hash=item.subject_leaf_hash,
+                accepted_item_leaf_hash=live_leaf,
+            )
+        )
+    return tuple(captured)
+
+
 def _capture_landed_frame_snapshot(
     snapshot: ImmutableIRStateSnapshot,
     field_name: str,
@@ -1824,6 +1890,7 @@ def _capture_all_inputs(
     landed_evidence: AccountLocalLandedEvidence,
     mutation_boundary_evidence: AccountLocalMutationBoundaryEvidence,
     occupancy_proofs: tuple[OccupancyProofRecord, ...],
+    accepted_items: tuple[AcceptedAccountItem, ...],
 ) -> _CoupledCapture:
     return _CoupledCapture(
         subject=_capture_subject(execution_subject),
@@ -1838,6 +1905,7 @@ def _capture_all_inputs(
             mutation_boundary_evidence
         ),
         occupancy_proofs=_capture_occupancy_proofs(occupancy_proofs),
+        accepted_items=_capture_accepted_items(accepted_items),
     )
 
 
@@ -1853,6 +1921,7 @@ def preflight_transition_account_inputs(
     landed_evidence: AccountLocalLandedEvidence,
     mutation_boundary_evidence: AccountLocalMutationBoundaryEvidence,
     occupancy_proofs: tuple[OccupancyProofRecord, ...],
+    accepted_items: tuple[AcceptedAccountItem, ...],
 ) -> TransitionAccountPreflightResult:
     """Preflight exact partial joins without emitting an account value.
 
@@ -1908,6 +1977,12 @@ def preflight_transition_account_inputs(
             "occupancy proofs must be exactly tuple",
             carrier_path="occupancy_proofs",
         )
+    if type(accepted_items) is not tuple:
+        return _rejected(
+            TransitionAccountPreflightRejectionCode.ACCEPTED_ITEM_SHAPE_INVALID,
+            "accepted items must be exactly tuple",
+            carrier_path="accepted_items",
+        )
 
     boundary = transition_context._capture_boundary
     if type(boundary) is not StableCaptureBoundary:
@@ -1930,6 +2005,7 @@ def preflight_transition_account_inputs(
                 landed_evidence=landed_evidence,
                 mutation_boundary_evidence=mutation_boundary_evidence,
                 occupancy_proofs=occupancy_proofs,
+                accepted_items=accepted_items,
             )
             captured = _capture_all_inputs(
                 execution_subject=execution_subject,
@@ -1942,6 +2018,7 @@ def preflight_transition_account_inputs(
                 landed_evidence=landed_evidence,
                 mutation_boundary_evidence=mutation_boundary_evidence,
                 occupancy_proofs=occupancy_proofs,
+                accepted_items=accepted_items,
             )
         except _CaptureRejected as rejection:
             return rejection.to_result()
@@ -2155,6 +2232,42 @@ def preflight_transition_account_inputs(
                 TransitionAccountPreflightRejectionCode.OCCURRENCE_PENDING_RESIDUAL_SURPLUS,
                 "the population carries a mirror not owned by a pending occurrence",
                 carrier_path="occurrence_population.pending_residual_mirrors",
+            )
+
+        captured_accepted_items = captured.accepted_items
+        accepted_item_keys = tuple(
+            item.subject_leaf_hash for item in captured_accepted_items
+        )
+        if len(accepted_item_keys) != len(set(accepted_item_keys)):
+            return _rejected(
+                TransitionAccountPreflightRejectionCode.ACCEPTED_ITEM_POPULATION_MISMATCH,
+                "one accepted population member has multiple accepted-item records",
+                carrier_path="accepted_items",
+            )
+        expected_accepted = tuple(
+            (
+                occurrence.record.member_ordinal,
+                occurrence.record.member_leaf_hash,
+            )
+            for occurrence in population.accepted
+        )
+        actual_accepted = tuple(
+            (item.member_ordinal, item.subject_leaf_hash)
+            for item in captured_accepted_items
+        )
+        for index, item in enumerate(captured_accepted_items):
+            member = subject_by_leaf.get(item.subject_leaf_hash)
+            if member is None or item.member_ordinal != member.ordinal:
+                return _rejected(
+                    TransitionAccountPreflightRejectionCode.ACCEPTED_ITEM_MEMBER_MISMATCH,
+                    "accepted item does not bind one exact execution-subject member",
+                    carrier_path=f"accepted_items[{index}]",
+                )
+        if actual_accepted != expected_accepted:
+            return _rejected(
+                TransitionAccountPreflightRejectionCode.ACCEPTED_ITEM_POPULATION_MISMATCH,
+                "accepted items do not exactly conserve the accepted population in order",
+                carrier_path="accepted_items",
             )
 
         resolver_records = captured.resolver_evidence.records

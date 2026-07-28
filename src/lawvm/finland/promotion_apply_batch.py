@@ -44,6 +44,7 @@ from lawvm.core.promotion_chain_carriers.commitments import (
 )
 from lawvm.core.promotion_chain_carriers.state_snapshot import ImmutableIRStateSnapshot
 from lawvm.core.promotion_chain_carriers.transition_account import (
+    AcceptedAccountItem,
     ClosedOperationSubjectRecord,
     ObservedWriteAuditAccountRecord,
     OccupancyProofRecord,
@@ -219,6 +220,7 @@ class FiPromotionApplyBatchClosed:
     landed_evidence: AccountLocalLandedEvidence
     mutation_boundary_evidence: AccountLocalMutationBoundaryEvidence
     occupancy_proofs: tuple[OccupancyProofRecord, ...]
+    accepted_items: tuple[AcceptedAccountItem, ...]
     coverage: CoverageCertificate
     execution_status: FiPromotionBatchExecutionStatus
     atomic_status: FiPromotionBatchAtomicStatus
@@ -868,6 +870,20 @@ def finalize_fi_promotion_apply_batch(
     population_rejection = _validate_population(execution_subject, occurrence_population)
     if population_rejection is not None:
         return population_rejection
+    try:
+        accepted_items = tuple(
+            AcceptedAccountItem(
+                member_ordinal=record.member_ordinal,
+                subject_leaf_hash=record.member_leaf_hash,
+            )
+            for record in occurrence_population.dispositions.accepted_items
+        )
+    except (TypeError, ValueError) as error:
+        return _rejected(
+            FiPromotionBatchRejectionCode.POPULATION_CONTRADICTION,
+            str(error).strip() or type(error).__name__,
+            path="occurrence_population.dispositions.accepted_items",
+        )
     resolver_records, resolver_rejection = _capture_resolver_records(
         execution_subject, resolver_evidence
     )
@@ -1706,6 +1722,7 @@ def finalize_fi_promotion_apply_batch(
             frames=tuple(mutation_boundary_frames)
         ),
         occupancy_proofs=tuple(occupancy_proofs),
+        accepted_items=accepted_items,
         coverage=coverage,
         execution_status=execution_status,
         atomic_status=atomic_status,
@@ -1805,6 +1822,7 @@ def finalize_fi_promotion_transition_preflight(
         landed_evidence=first.landed_evidence,
         mutation_boundary_evidence=first.mutation_boundary_evidence,
         occupancy_proofs=first.occupancy_proofs,
+        accepted_items=first.accepted_items,
     )
     if (
         core_result.rejection.code

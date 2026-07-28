@@ -1849,6 +1849,18 @@ def _occupancy_proofs(
     )
 
 
+def _accepted_items(
+    population: AccountLocalSubjectPopulation,
+) -> tuple[AcceptedAccountItem, ...]:
+    return tuple(
+        AcceptedAccountItem(
+            member_ordinal=record.member_ordinal,
+            subject_leaf_hash=record.member_leaf_hash,
+        )
+        for record in population.dispositions.accepted_items
+    )
+
+
 def _mutation_boundary_evidence(
     subject: ExecutionSubjectDescriptor,
     before: ImmutableIRStateSnapshot,
@@ -1887,6 +1899,7 @@ def _preflight(
     landed_evidence: object | None = None,
     mutation_boundary_evidence: object | None = None,
     occupancy_proofs: object | None = None,
+    accepted_items: object | None = None,
 ):
     before = before_state or _state(attrs={"marker": "before"})
     resolved_context = context or _preflight_context(before)
@@ -1929,6 +1942,15 @@ def _preflight(
             occupancy_proofs
             if occupancy_proofs is not None
             else _occupancy_proofs(subject)
+        ),  # ty: ignore[invalid-argument-type]
+        accepted_items=(
+            accepted_items
+            if accepted_items is not None
+            else (
+                _accepted_items(population)
+                if type(population) is AccountLocalSubjectPopulation
+                else ()
+            )
         ),  # ty: ignore[invalid-argument-type]
     )
 
@@ -2152,6 +2174,161 @@ def test_v2_preflight_detects_occupancy_change_between_complete_captures(
     monkeypatch.setattr(
         transition_account_validation_module,
         "_capture_occupancy_proofs",
+        changed_second_capture,
+    )
+    result = _preflight()
+    assert result.rejection.code is (
+        TransitionAccountPreflightRejectionCode.MIXED_ERA_INPUT
+    )
+
+
+def test_v2_preflight_rejects_missing_duplicate_and_reordered_accepted_items() -> None:
+    subject = _atomic_subject()
+    population = _occurrence_population(subject)
+    items = _accepted_items(population)
+    for supplied in ((), (items[0], items[0]), tuple(reversed(items))):
+        result = _preflight(
+            execution_subject=subject,
+            occurrence_population=population,
+            accepted_items=supplied,
+        )
+        assert result.rejection.code is (
+            TransitionAccountPreflightRejectionCode.ACCEPTED_ITEM_POPULATION_MISMATCH
+        )
+
+
+def test_v2_preflight_rejects_nonaccepted_member_in_accepted_lane() -> None:
+    subject = _atomic_subject()
+    first, second = subject.members
+    first_record = _closed_operation_subject_record(
+        first, first.candidate_claim
+    )
+    second_record = _closed_operation_subject_record(
+        second, second.candidate_claim
+    )
+    population = _occurrence_population(
+        subject,
+        accepted=(first_record,),
+        rejected=(
+            RejectedItem(
+                item=second_record,
+                reason="blocked",
+                reason_code="test.blocked",
+            ),
+        ),
+    )
+    result = _preflight(
+        execution_subject=subject,
+        occurrence_population=population,
+        accepted_items=(
+            AcceptedAccountItem(
+                first.member_ordinal,
+                first.member_leaf_hash,
+            ),
+            AcceptedAccountItem(
+                second.member_ordinal,
+                second.member_leaf_hash,
+            ),
+        ),
+    )
+    assert result.rejection.code is (
+        TransitionAccountPreflightRejectionCode.ACCEPTED_ITEM_POPULATION_MISMATCH
+    )
+
+
+def test_v2_preflight_rejects_stale_accepted_item_without_repair() -> None:
+    item = _accepted_items(_occurrence_population(_subject()))[0]
+    stale_leaf = _hash("stale accepted item")
+    object.__setattr__(
+        item,
+        "accepted_account_item_leaf_hash",
+        stale_leaf,
+    )
+    result = _preflight(accepted_items=(item,))
+    assert result.rejection.code is (
+        TransitionAccountPreflightRejectionCode.ACCEPTED_ITEM_IDENTITY_STALE
+    )
+    assert item.accepted_account_item_leaf_hash == stale_leaf
+
+
+def test_v2_preflight_rejects_accepted_item_member_mismatch() -> None:
+    subject = _subject()
+    item = _accepted_items(_occurrence_population(subject))[0]
+    wrong = AcceptedAccountItem(
+        member_ordinal=item.member_ordinal + 1,
+        subject_leaf_hash=item.subject_leaf_hash,
+    )
+    result = _preflight(
+        execution_subject=subject,
+        accepted_items=(wrong,),
+    )
+    assert result.rejection.code is (
+        TransitionAccountPreflightRejectionCode.ACCEPTED_ITEM_MEMBER_MISMATCH
+    )
+
+
+def test_v2_preflight_rejects_accepted_item_subclass_and_wrong_container() -> None:
+    class AcceptedItemSubclass(AcceptedAccountItem):
+        pass
+
+    item = _accepted_items(_occurrence_population(_subject()))[0]
+    subclass = AcceptedItemSubclass(
+        member_ordinal=item.member_ordinal,
+        subject_leaf_hash=item.subject_leaf_hash,
+    )
+    for supplied in ((subclass,), [item]):
+        result = _preflight(accepted_items=supplied)
+        assert result.rejection.code is (
+            TransitionAccountPreflightRejectionCode.ACCEPTED_ITEM_SHAPE_INVALID
+        )
+
+
+@pytest.mark.parametrize(
+    ("field_name", "value"),
+    (("member_ordinal", True), ("subject_leaf_hash", "not-a-hash")),
+)
+def test_v2_preflight_rejects_hostile_accepted_item_scalar_shape(
+    field_name: str,
+    value: object,
+) -> None:
+    item = _accepted_items(_occurrence_population(_subject()))[0]
+    object.__setattr__(item, field_name, value)
+    result = _preflight(accepted_items=(item,))
+    assert result.rejection.code is (
+        TransitionAccountPreflightRejectionCode.ACCEPTED_ITEM_SHAPE_INVALID
+    )
+
+
+def test_v2_preflight_rejects_accepted_item_resource_overflow() -> None:
+    item = _accepted_items(_occurrence_population(_subject()))[0]
+    result = _preflight(accepted_items=(item,) * 100_001)
+    assert result.rejection.code is (
+        TransitionAccountPreflightRejectionCode.ACCEPTED_ITEM_SHAPE_INVALID
+    )
+
+
+def test_v2_preflight_detects_accepted_item_change_between_complete_captures(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    original = transition_account_validation_module._capture_accepted_items
+    calls = 0
+
+    def changed_second_capture(items):
+        nonlocal calls
+        calls += 1
+        captured = original(items)
+        if calls == 2:
+            return (
+                dc_replace(
+                    captured[0],
+                    accepted_item_leaf_hash=_hash("changed accepted capture"),
+                ),
+            )
+        return captured
+
+    monkeypatch.setattr(
+        transition_account_validation_module,
+        "_capture_accepted_items",
         changed_second_capture,
     )
     result = _preflight()
@@ -3328,6 +3505,7 @@ def test_v2_preflight_rejects_stale_member_leaf_identity() -> None:
             _subject(), before, before
         ),
         occupancy_proofs=_occupancy_proofs(_subject()),
+        accepted_items=_accepted_items(_occurrence_population(_subject())),
     )
     assert result.rejection.code is (
         TransitionAccountPreflightRejectionCode.SUBJECT_MEMBER_IDENTITY_STALE
@@ -3352,6 +3530,7 @@ def test_v2_preflight_rejects_stale_subject_member_root() -> None:
             _subject(), before, before
         ),
         occupancy_proofs=_occupancy_proofs(_subject()),
+        accepted_items=_accepted_items(_occurrence_population(_subject())),
     )
     assert result.rejection.code is (
         TransitionAccountPreflightRejectionCode.SUBJECT_MEMBER_ROOT_STALE
@@ -3380,6 +3559,7 @@ def test_v2_preflight_rejects_stale_nested_candidate_claim_identity() -> None:
             _subject(), before, before
         ),
         occupancy_proofs=_occupancy_proofs(_subject()),
+        accepted_items=_accepted_items(_occurrence_population(_subject())),
     )
     assert result.rejection.code is (
         TransitionAccountPreflightRejectionCode.SUBJECT_MEMBER_IDENTITY_STALE
@@ -3404,6 +3584,7 @@ def test_v2_preflight_rejects_forged_single_subject_shape_before_outer_root() ->
             _subject(), before, before
         ),
         occupancy_proofs=_occupancy_proofs(_subject()),
+        accepted_items=_accepted_items(_occurrence_population(_subject())),
     )
     assert result.rejection.code is TransitionAccountPreflightRejectionCode.INPUT_SHAPE_INVALID
 
@@ -3531,6 +3712,7 @@ def test_v2_preflight_rejects_stale_claim_target_region_commitment() -> None:
             _subject(), before, before
         ),
         occupancy_proofs=_occupancy_proofs(_subject()),
+        accepted_items=_accepted_items(_occurrence_population(_subject())),
     )
     assert result.rejection.code is (
         TransitionAccountPreflightRejectionCode.SUBJECT_MEMBER_IDENTITY_STALE
@@ -3561,6 +3743,7 @@ def test_v2_preflight_reconstructs_member_and_rejects_invalid_resolver_text() ->
             _subject(), before, before
         ),
         occupancy_proofs=_occupancy_proofs(_subject()),
+        accepted_items=_accepted_items(_occurrence_population(_subject())),
     )
     assert result.rejection.code is TransitionAccountPreflightRejectionCode.INPUT_SHAPE_INVALID
 

@@ -1840,6 +1840,10 @@ def test_transition_preflight_advances_only_to_account_emission_disabled() -> No
     assert occupancy.subject_leaf_hash == subject.members[0].member_leaf_hash
     assert occupancy.disposition is ProofCheckStatus.CLEAN
     assert occupancy.validated_transition is not None
+    assert len(batch.accepted_items) == 1
+    accepted = batch.accepted_items[0]
+    assert accepted.member_ordinal == subject.members[0].member_ordinal
+    assert accepted.subject_leaf_hash == subject.members[0].member_leaf_hash
 
 
 def test_transition_preflight_occupancy_guard_is_live_on_real_fi_path() -> None:
@@ -1881,6 +1885,34 @@ def test_transition_preflight_occupancy_guard_is_live_on_real_fi_path() -> None:
         TransitionAccountPreflightRejectionCode.OCCUPANCY_PROOF_SHAPE_INVALID
     )
     assert contradictory_assessment.action_family is FiClaimActionFamily.INSERT
+
+
+def test_transition_preflight_rejects_tampered_retained_accepted_item_without_repair() -> None:
+    subject, population, resolver_evidence, _, batch, context, selection = (
+        _closed_transition_preflight_inputs()
+    )
+    accepted = dc_replace(batch.accepted_items[0])
+    stale_leaf = "sha256:" + "0" * 64
+    object.__setattr__(
+        accepted,
+        "accepted_account_item_leaf_hash",
+        stale_leaf,
+    )
+    tampered_batch = dc_replace(batch, accepted_items=(accepted,))
+
+    result = finalize_fi_promotion_transition_preflight(
+        execution_subject=subject,
+        transition_context=context,
+        selection=selection,
+        occurrence_population=population,
+        resolver_evidence=resolver_evidence,
+        closed_batch=tampered_batch,
+    )
+
+    assert result.rejection.code is (
+        TransitionAccountPreflightRejectionCode.EXECUTION_SUBJECT_ADAPTER_RECONSTRUCTION_UNPROVEN
+    )
+    assert accepted.accepted_account_item_leaf_hash == stale_leaf
 
 
 def test_transition_preflight_rejects_live_operation_changed_after_batch_close() -> None:
