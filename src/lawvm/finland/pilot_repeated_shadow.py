@@ -1,37 +1,48 @@
-"""Repeated unpublished shadow execution for the exact Finland pilot.
+"""Closed-projection reconstruction and shadow comparison for the FI pilot.
 
 This evidence-only coordinator consumes the process-private exact scheduled
-operation immediately after the production fold.  It reconstructs two distinct
-``ReplayState`` object graphs from the detached prefix snapshot and requires the
-existing FI shadow executor to return structurally identical typed results.
+operation immediately after the production fold.  Before either shadow runs,
+it independently reconstructs the one supported operation's expected state
+from immutable closed-operation bytes and the detached prefix snapshot.  It
+then requires two distinct ``ReplayState`` graphs to produce that exact state.
 
 AGENTS.md §2.6a lifecycle: stop at the pinned single-operation pilot and add no
-public proof/authority schema; bank independently reconstructed repeatability;
-replace with the independently implemented dry-run verifier; delete this
-coordinator when that verifier owns the same real process input.
+public proof/authority schema; bank only the closed-projection denotation and
+comparison evidence; stop if another FI preparation rule is needed; replace
+this seam with the formal dry-run verifier and delete it when that verifier
+owns the same real process input.
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+import json
+from dataclasses import dataclass, replace
 from enum import StrEnum
-from typing import ClassVar, Literal, TypeAlias
+from typing import ClassVar, Literal, TypeAlias, cast
 
 from lawvm.core.compile_result import StrictProfile
 from lawvm.core.filter_result import FilterResult
+from lawvm.core.ir import IRNode
 from lawvm.core.promotion_chain_carriers.execution_subject import (
     ExecutionSubjectDescriptor,
+    ExecutionSubjectMember,
     SubjectKind,
 )
-from lawvm.core.promotion_chain_carriers.hashing import is_content_hash
+from lawvm.core.promotion_chain_carriers.hashing import content_address, is_content_hash
+from lawvm.core.promotion_chain_carriers.state_snapshot import (
+    ImmutableIRStateSnapshot,
+)
 from lawvm.core.promotion_chain_carriers.transition_account import (
     ClosedOperationSubjectRecord,
+    ResolverBindingAccountRecord,
 )
 from lawvm.core.promotion_chain_carriers.transition_account_validation import (
     AccountLocalResolverEvidence,
     AccountLocalSubjectPopulation,
 )
+from lawvm.core.semantic_types import IRNodeKind
 from lawvm.core.stage_result import CoverageCertificate
+from lawvm.core.tree_ops import replace_at_required, resolve_required
 from lawvm.finland.pilot_apply_capture import (
     FiPilotSectionApplyCaptureRejected,
     FiPilotSectionApplyExecutionInput,
@@ -45,16 +56,60 @@ from lawvm.finland.promotion_shadow_batch import (
     FiPromotionShadowDisposition,
     FiPromotionShadowRejected,
     run_fi_promotion_shadow_batch,
+    validate_fi_promotion_shadow_candidate,
+)
+from lawvm.finland.promotion_apply_batch import (
+    FiPromotionApplyBatchClosed,
+    FiPromotionBatchAtomicStatus,
+)
+from lawvm.finland.promotion_occupancy import (
+    FiPreApplyOccupancyAssessed,
+    FiPreApplyOccupancyAssessmentStatus,
 )
 from lawvm.finland.statute import ReplayState, StatuteContext
-from lawvm.substrate.canonical_json import nfc
+from lawvm.substrate.canonical_json import JsonValue, canonical_json_bytes, nfc
+
+_CLOSED_PROJECTION_DOMAIN = "fi.pilot.closed_projection_denotation_input.v1"
+_EXPECTED_TOP_LEVEL_KEYS = frozenset(
+    {
+        "applicability",
+        "elaboration_bundle",
+        "execution_action",
+        "execution_provenance",
+        "operation_identity",
+        "projection_schema",
+        "resolved_relocation",
+        "resolved_target",
+        "routing_intent",
+        "scope_confidence",
+        "source_execution_slice",
+    }
+)
+_EXPECTED_BUNDLE_KEYS = frozenset(
+    {
+        "assigned_subsection_ir",
+        "cross_ir",
+        "payload_completeness",
+        "payload_materiality_kind",
+        "primary_ir",
+        "selected_slot_ir",
+        "sparse_slot_bindings",
+    }
+)
+_IR_KEYS = frozenset({"attrs", "children", "kind", "label", "text"})
+_LEGAL_TARGET_PATH = (("section", "2"),)
+_RESOLVER_TARGET_PATH = (("hcontainer", ""), ("section", "2"))
+_TAIL_POLICY = "replace_if_target_scope_requires"
+_COMPLETENESS_KIND = "complete"
 
 
 class FiPilotRepeatedShadowRejectionCode(StrEnum):
     OUT_OF_SCOPE = "out_of_scope"
     INPUT_MISMATCH = "input_mismatch"
+    RECONSTRUCTION_REJECTED = "reconstruction_rejected"
     EXECUTION_DISAGREEMENT = "execution_disagreement"
     SHADOW_NOT_CANDIDATE = "shadow_not_candidate"
+    RECONSTRUCTED_ROOT_MISMATCH = "reconstructed_root_mismatch"
 
 
 @dataclass(frozen=True, slots=True)
@@ -95,16 +150,145 @@ class FiPilotRepeatedShadowRejected:
 
 
 @dataclass(frozen=True, slots=True)
+class _FiPilotDenotationDerivation:
+    closed_operation_commitment: str
+    target_before_snapshot: ImmutableIRStateSnapshot
+    reconstructed_payload_snapshot: ImmutableIRStateSnapshot
+    reconstructed_candidate_snapshot: ImmutableIRStateSnapshot
+
+
+@dataclass(frozen=True, slots=True)
+class _FiPilotReconstructionValidation:
+    candidate_root: str
+    execution_subject_root: str
+    resolver_binding_account_leaf_hash: str
+
+
+@dataclass(frozen=True, slots=True)
+class FiPilotClosedProjectionReconstruction:
+    """Expected state derived without a ``ResolvedOp`` or FI apply helper."""
+
+    closed_operation_canonical_json: str
+    prefix_snapshot: ImmutableIRStateSnapshot
+    execution_subject_member: ExecutionSubjectMember
+    resolver_record: ResolverBindingAccountRecord
+    target_path: tuple[tuple[str, str], ...]
+    closed_operation_commitment: str
+    target_before_snapshot: ImmutableIRStateSnapshot
+    reconstructed_payload_snapshot: ImmutableIRStateSnapshot
+    reconstructed_candidate_snapshot: ImmutableIRStateSnapshot
+
+    status: ClassVar[str] = "RECONSTRUCTED_EVIDENCE_ONLY"
+    authorizes_mutation: ClassVar[bool] = False
+    replay_authorized: ClassVar[bool] = False
+    proves_closed_projection_denotation_reconstruction: ClassVar[bool] = True
+    proves_dry_run_transition: ClassVar[bool] = False
+    proves_independent_legal_verification: ClassVar[bool] = False
+    proves_legal_interpretation_exhaustiveness: ClassVar[bool] = False
+    proves_policy_admission: ClassVar[bool] = False
+    proves_atomic_commit: ClassVar[bool] = False
+    proves_timeline_or_pit: ClassVar[bool] = False
+
+    def __post_init__(self) -> None:
+        self.recompute_validation()
+
+    @property
+    def prefix_snapshot_root(self) -> str:
+        return self.prefix_snapshot.snapshot_root
+
+    def recompute_validation(self) -> _FiPilotReconstructionValidation:
+        """Live-recompute every claimed edge from retained immutable inputs."""
+
+        if type(self.closed_operation_canonical_json) is not str:
+            raise TypeError("closed_operation_canonical_json must be exactly str")
+        if type(self.prefix_snapshot) is not ImmutableIRStateSnapshot:
+            raise TypeError("prefix_snapshot must be exactly ImmutableIRStateSnapshot")
+        if self.prefix_snapshot.snapshot_root != self.prefix_snapshot.recompute_root():
+            raise ValueError("prefix_snapshot carries a stale snapshot root")
+        member = self.execution_subject_member
+        if type(member) is not ExecutionSubjectMember:
+            raise TypeError("execution_subject_member must be exactly ExecutionSubjectMember")
+        if member.recompute_leaf_hash() != member.member_leaf_hash:
+            raise ValueError("execution_subject_member carries a stale leaf hash")
+        resolver_record = self.resolver_record
+        if type(resolver_record) is not ResolverBindingAccountRecord:
+            raise TypeError("resolver_record must be exactly ResolverBindingAccountRecord")
+        if (
+            resolver_record.recompute_leaf_hash()
+            != resolver_record.resolver_binding_account_leaf_hash
+            or resolver_record.member_ordinal != member.member_ordinal
+            or resolver_record.subject_leaf_hash != member.member_leaf_hash
+            or resolver_record.binding.binding_id != member.resolver_binding_id
+        ):
+            raise ValueError(
+                "resolver_record is stale or differs from the execution-subject member"
+            )
+        member_projection = cast(
+            "dict[str, JsonValue]",
+            member.to_canonical_dict(),
+        )["closed_executable_operation"]
+        if (
+            canonical_json_bytes(member_projection).decode("utf-8")
+            != self.closed_operation_canonical_json
+        ):
+            raise ValueError(
+                "reconstruction bytes differ from the bound execution-subject member"
+            )
+        if self.target_path != _RESOLVER_TARGET_PATH:
+            raise ValueError("reconstruction is scoped only to the exact pilot target")
+        derived = _derive_closed_projection_denotation(
+            canonical=self.closed_operation_canonical_json,
+            prefix_snapshot=self.prefix_snapshot,
+            target_path=self.target_path,
+        )
+        if (
+            self.closed_operation_commitment
+            != derived.closed_operation_commitment
+            or self.target_before_snapshot != derived.target_before_snapshot
+            or self.reconstructed_payload_snapshot
+            != derived.reconstructed_payload_snapshot
+            or self.reconstructed_candidate_snapshot
+            != derived.reconstructed_candidate_snapshot
+        ):
+            raise ValueError(
+                "reconstruction fields differ from the live closed-projection derivation"
+            )
+        for field_name, snapshot in (
+            ("target_before_snapshot", self.target_before_snapshot),
+            ("reconstructed_payload_snapshot", self.reconstructed_payload_snapshot),
+            ("reconstructed_candidate_snapshot", self.reconstructed_candidate_snapshot),
+        ):
+            if type(snapshot) is not ImmutableIRStateSnapshot:
+                raise TypeError(f"{field_name} must be exactly ImmutableIRStateSnapshot")
+            if snapshot.snapshot_root != snapshot.recompute_root():
+                raise ValueError(f"{field_name} carries a stale snapshot root")
+        subject = ExecutionSubjectDescriptor(
+            kind=SubjectKind.SINGLE,
+            members=(member,),
+        )
+        return _FiPilotReconstructionValidation(
+            candidate_root=derived.reconstructed_candidate_snapshot.snapshot_root,
+            execution_subject_root=subject.execution_subject_root,
+            resolver_binding_account_leaf_hash=(
+                resolver_record.resolver_binding_account_leaf_hash
+            ),
+        )
+
+
+@dataclass(frozen=True, slots=True)
 class FiPilotRepeatedShadowAgreed:
-    """Two equal shadow results from separately reconstructed prefix graphs."""
+    """Two shadow results equal one independently reconstructed denotation."""
 
     first_result: FiPromotionShadowExecuted
     second_result: FiPromotionShadowExecuted
     prefix_snapshot_root: str
+    reconstruction: FiPilotClosedProjectionReconstruction
 
     authorizes_mutation: ClassVar[bool] = False
     replay_authorized: ClassVar[bool] = False
+    status: ClassVar[str] = "MATCHED_WITH_OPEN_PREREQUISITES"
     proves_successful_result_repeatability: ClassVar[bool] = True
+    proves_closed_projection_denotation_reconstruction: ClassVar[bool] = True
     proves_dry_run_transition: ClassVar[bool] = False
     proves_independent_verification: ClassVar[bool] = False
     proves_atomic_commit: ClassVar[bool] = False
@@ -120,6 +304,14 @@ class FiPilotRepeatedShadowAgreed:
             raise ValueError("agreement requires two distinct execution results")
         if self.first_result != self.second_result:
             raise ValueError("repeated shadow results differ")
+        if type(self.reconstruction) is not FiPilotClosedProjectionReconstruction:
+            raise TypeError(
+                "reconstruction must be exactly FiPilotClosedProjectionReconstruction"
+            )
+        validation = self.reconstruction.recompute_validation()
+        candidate = self.first_result.candidate_snapshot
+        if candidate is None:
+            raise ValueError("agreement requires a complete first candidate snapshot")
         if (
             not is_content_hash(self.prefix_snapshot_root)
             or self.first_result.disposition
@@ -132,10 +324,77 @@ class FiPilotRepeatedShadowAgreed:
             != self.prefix_snapshot_root
             or self.second_result.starting_snapshot.snapshot_root
             != self.prefix_snapshot_root
+            or self.reconstruction.prefix_snapshot_root
+            != self.prefix_snapshot_root
+            or candidate.snapshot_root
+            != validation.candidate_root
         ):
             raise ValueError(
-                "agreement requires two complete candidates bound to the prefix root"
+                "agreement requires two complete candidates equal to the "
+                "independently reconstructed state"
             )
+        for result in (self.first_result, self.second_result):
+            validate_fi_promotion_shadow_candidate(result)
+            candidate_snapshot = result.candidate_snapshot
+            batch = result.batch_result
+            if candidate_snapshot is None or type(batch) is not FiPromotionApplyBatchClosed:
+                raise ValueError("agreement requires exact closed shadow batches")
+            if len(batch.ordered_occurrences) != 1:
+                raise ValueError("the exact pilot agreement requires one batch occurrence")
+            occurrence = batch.ordered_occurrences[0]
+            occurrence_after = occurrence.after_state
+            audit = occurrence.apply_audit
+            landed = occurrence.landed_write_evidence
+            if (
+                batch.atomic_status
+                is not FiPromotionBatchAtomicStatus.NOT_APPLICABLE
+                or result.starting_snapshot.recompute_root()
+                != result.starting_snapshot.snapshot_root
+                or candidate_snapshot.recompute_root()
+                != candidate_snapshot.snapshot_root
+                or batch.batch_before.recompute_root()
+                != batch.batch_before.snapshot_root
+                or batch.batch_after.recompute_root()
+                != batch.batch_after.snapshot_root
+                or batch.batch_before != result.starting_snapshot
+                or batch.batch_after != candidate_snapshot
+                or batch.execution_subject_root != validation.execution_subject_root
+                or occurrence.execution_subject_root
+                != validation.execution_subject_root
+                or occurrence.member_ordinal != 0
+                or occurrence.apply_sequence_ordinal != 0
+                or self.reconstruction.execution_subject_member.member_ordinal != 0
+                or occurrence.subject_leaf_hash
+                != self.reconstruction.execution_subject_member.member_leaf_hash
+                or occurrence.resolver_binding_account_leaf_hash
+                != validation.resolver_binding_account_leaf_hash
+                or occurrence.assessment.execution_subject_root
+                != validation.execution_subject_root
+                or occurrence.assessment.subject_leaf_hash
+                != self.reconstruction.execution_subject_member.member_leaf_hash
+                or occurrence.assessment.resolver_binding_account_leaf_hash
+                != validation.resolver_binding_account_leaf_hash
+                or type(occurrence.assessment)
+                is not FiPreApplyOccupancyAssessed
+                or occurrence.assessment.assessment_status
+                is not FiPreApplyOccupancyAssessmentStatus.COMPATIBLE
+                or occurrence.state_identity_changed is not True
+                or occurrence.before_state != batch.batch_before
+                or occurrence_after is None
+                or occurrence_after.recompute_root()
+                != occurrence_after.snapshot_root
+                or occurrence_after != batch.batch_after
+                or audit is None
+                or audit.op_id
+                != self.reconstruction.execution_subject_member.operation_id
+                or landed is None
+                or landed.receipt.op_id != audit.op_id
+                or landed.audit.op_id != audit.op_id
+            ):
+                raise ValueError(
+                    "shadow batch identity, snapshots, or execution subject are stale "
+                    "or differ from the reconstructed operation"
+                )
 
 
 FiPilotRepeatedShadowResult: TypeAlias = (
@@ -152,13 +411,21 @@ def run_fi_pilot_repeated_shadow(
     replay_mode: Literal["official_consolidation", "legal_pit"],
     strict_profile: StrictProfile | None,
 ) -> FiPilotRepeatedShadowResult:
-    """Run the existing shadow executor twice from distinct reconstructed roots."""
+    """Reconstruct the expected state, then compare two existing shadow runs."""
+
+    try:
+        if type(join) is not FiPilotCandidateApplyJoin:
+            raise TypeError("join must be exactly FiPilotCandidateApplyJoin")
+        reconstruction = _reconstruct_closed_projection_denotation(join)
+    except (AttributeError, KeyError, TypeError, ValueError) as error:
+        return _rejected(
+            FiPilotRepeatedShadowRejectionCode.RECONSTRUCTION_REJECTED,
+            error,
+        )
 
     try:
         if type(observed_input) is not FiPilotSectionApplyExecutionInput:
             raise TypeError("observed_input must be the exact process-private carrier")
-        if type(join) is not FiPilotCandidateApplyJoin:
-            raise TypeError("join must be exactly FiPilotCandidateApplyJoin")
         if observed_input.capture != join.capture:
             raise ValueError("candidate/apply join does not own the observed capture")
         member = join.member
@@ -254,11 +521,267 @@ def run_fi_pilot_repeated_shadow(
             first_result=first,
             second_result=second,
         )
+    expected_root = reconstruction.reconstructed_candidate_snapshot.snapshot_root
+    first_candidate = first.candidate_snapshot
+    second_candidate = second.candidate_snapshot
+    assert first_candidate is not None
+    assert second_candidate is not None
+    if (
+        first_candidate.snapshot_root != expected_root
+        or second_candidate.snapshot_root != expected_root
+    ):
+        return FiPilotRepeatedShadowRejected(
+            code=FiPilotRepeatedShadowRejectionCode.RECONSTRUCTED_ROOT_MISMATCH,
+            diagnostic=(
+                "matching FI pilot shadows differ from the independently "
+                "reconstructed closed-projection denotation"
+            ),
+            first_result=first,
+            second_result=second,
+        )
     return FiPilotRepeatedShadowAgreed(
         first_result=first,
         second_result=second,
         prefix_snapshot_root=observed_input.capture.prefix_state.snapshot_root,
+        reconstruction=reconstruction,
     )
+
+
+def _reconstruct_closed_projection_denotation(
+    join: FiPilotCandidateApplyJoin,
+) -> FiPilotClosedProjectionReconstruction:
+    """Interpret only the pinned closed projection, before observing shadows."""
+
+    capture = join.capture
+    canonical = capture.closed_operation_canonical_json
+    if join.member.recompute_leaf_hash() != join.member.member_leaf_hash:
+        raise ValueError("execution-subject member identity is stale")
+    if (
+        join.resolver_record.recompute_leaf_hash()
+        != join.resolver_record.resolver_binding_account_leaf_hash
+        or capture.binding != join.resolver_record.binding
+    ):
+        raise ValueError("resolver binding account is stale or differs from capture")
+    member_projection = cast(
+        "dict[str, JsonValue]",
+        join.member.to_canonical_dict(),
+    )["closed_executable_operation"]
+    if canonical_json_bytes(member_projection).decode("utf-8") != canonical:
+        raise ValueError(
+            "capture bytes differ from the execution-subject member's immutable operation"
+        )
+    if (
+        capture.binding.target_path != _RESOLVER_TARGET_PATH
+        or join.target_equivalence.resolver_target_path != _RESOLVER_TARGET_PATH
+        or join.target_equivalence.legal_target_path != _LEGAL_TARGET_PATH
+    ):
+        raise ValueError("resolver/legal-path evidence is not the exact pilot equivalence")
+    derived = _derive_closed_projection_denotation(
+        canonical=canonical,
+        prefix_snapshot=capture.prefix_state,
+        target_path=_RESOLVER_TARGET_PATH,
+    )
+    return FiPilotClosedProjectionReconstruction(
+        closed_operation_canonical_json=canonical,
+        prefix_snapshot=capture.prefix_state,
+        execution_subject_member=join.member,
+        resolver_record=join.resolver_record,
+        target_path=_RESOLVER_TARGET_PATH,
+        closed_operation_commitment=derived.closed_operation_commitment,
+        target_before_snapshot=derived.target_before_snapshot,
+        reconstructed_payload_snapshot=derived.reconstructed_payload_snapshot,
+        reconstructed_candidate_snapshot=derived.reconstructed_candidate_snapshot,
+    )
+
+
+def _derive_closed_projection_denotation(
+    *,
+    canonical: str,
+    prefix_snapshot: ImmutableIRStateSnapshot,
+    target_path: tuple[tuple[str, str], ...],
+) -> _FiPilotDenotationDerivation:
+    """Pure live derivation retained by the positive evidence carrier."""
+
+    if type(canonical) is not str:
+        raise TypeError("canonical closed projection must be exactly str")
+    if type(prefix_snapshot) is not ImmutableIRStateSnapshot:
+        raise TypeError("prefix_snapshot must be exactly ImmutableIRStateSnapshot")
+    if prefix_snapshot.snapshot_root != prefix_snapshot.recompute_root():
+        raise ValueError("prefix_snapshot carries a stale snapshot root")
+    if target_path != _RESOLVER_TARGET_PATH:
+        raise ValueError("denotation derivation is scoped only to the pilot target")
+
+    def closed_object(pairs: list[tuple[str, object]]) -> dict[str, object]:
+        result: dict[str, object] = {}
+        for key, value in pairs:
+            if key in result:
+                raise ValueError(f"closed projection contains duplicate key {key!r}")
+            result[key] = value
+        return result
+
+    parsed = json.loads(canonical, object_pairs_hook=closed_object)
+    operation = _exact_mapping(parsed, _EXPECTED_TOP_LEVEL_KEYS, "closed projection")
+    if canonical_json_bytes(cast("JsonValue", operation)).decode("utf-8") != canonical:
+        raise ValueError("closed projection bytes are not canonical")
+    if operation["projection_schema"] != {
+        "adapter_id": "fi.execution_subject_adapter",
+        "adapter_version": "v5",
+        "read_set_manifest_id": "fi.execution_subject_read_set.v4",
+    }:
+        raise ValueError("closed projection uses an unsupported adapter/read-set profile")
+    if operation["execution_action"] != {"action": "REPLACE"}:
+        raise ValueError("closed projection is not the exact REPLACE action")
+    if operation["resolved_relocation"] != {
+        "destination_address": None,
+        "move_destination": None,
+    }:
+        raise ValueError("closed projection unexpectedly carries relocation semantics")
+    if operation["routing_intent"] != {
+        "kind": "Replace",
+        "target_family": "node",
+        "target_leaf_kind": "section",
+        "target_facet": None,
+        "relabel_source": None,
+        "relabel_destination": None,
+        "move_source": None,
+        "move_destination_parent": None,
+    }:
+        raise ValueError("closed projection is not the exact node-replace routing intent")
+    target = _exact_mapping(
+        operation["resolved_target"],
+        frozenset({"address", "target_unit_kind", "effective_special_mode"}),
+        "resolved_target",
+    )
+    if (
+        target["address"]
+        != {
+            "path": [["section", "2"]],
+            "special": None,
+            "ordinals": [],
+            "root": None,
+        }
+        or target["target_unit_kind"] != "section"
+        or target["effective_special_mode"] is not None
+    ):
+        raise ValueError("closed projection is not the exact section-2 body target")
+
+    bundle = _exact_mapping(
+        operation["elaboration_bundle"],
+        _EXPECTED_BUNDLE_KEYS,
+        "elaboration_bundle",
+    )
+    if (
+        bundle["payload_materiality_kind"] != "payload"
+        or bundle["cross_ir"] is not None
+        or bundle["assigned_subsection_ir"] is not None
+        or bundle["selected_slot_ir"] is not None
+        or bundle["sparse_slot_bindings"] != []
+    ):
+        raise ValueError("closed projection carries an unsupported elaboration lane")
+    completeness = _exact_mapping(
+        bundle["payload_completeness"],
+        frozenset({"detail", "kind", "reasons", "tail_policy"}),
+        "payload_completeness",
+    )
+    if (
+        completeness["kind"] != _COMPLETENESS_KIND
+        or completeness["tail_policy"] != _TAIL_POLICY
+    ):
+        raise ValueError("closed projection lacks exact complete-replacement semantics")
+
+    payload = _ir_from_closed_projection(bundle["primary_ir"], path="primary_ir")
+    if payload.kind is not IRNodeKind.SECTION or payload.label != "2":
+        raise ValueError("primary_ir is not section 2")
+    marker_values = {
+        "lawvm_tail_policy": _TAIL_POLICY,
+        "lawvm_payload_completeness_kind": _COMPLETENESS_KIND,
+    }
+    if any(key in payload.attrs for key in marker_values):
+        raise ValueError("primary_ir already carries reconstruction-owned markers")
+    payload = replace(payload, attrs={**dict(payload.attrs), **marker_values})
+
+    prefix = prefix_snapshot.to_ir_node()
+    target_before = resolve_required(prefix, target_path)
+    candidate = replace_at_required(prefix, target_path, payload)
+    return _FiPilotDenotationDerivation(
+        closed_operation_commitment=content_address(
+            _CLOSED_PROJECTION_DOMAIN,
+            cast("JsonValue", operation),
+        ),
+        target_before_snapshot=ImmutableIRStateSnapshot(
+            exclusively_owned_root=target_before
+        ),
+        reconstructed_payload_snapshot=ImmutableIRStateSnapshot(
+            exclusively_owned_root=payload
+        ),
+        reconstructed_candidate_snapshot=ImmutableIRStateSnapshot(
+            exclusively_owned_root=candidate
+        ),
+    )
+
+
+def _exact_mapping(
+    value: object,
+    expected_keys: frozenset[str],
+    path: str,
+) -> dict[str, object]:
+    if type(value) is not dict:
+        raise TypeError(f"{path} must be an exact object")
+    mapping = cast("dict[str, object]", value)
+    if frozenset(mapping) != expected_keys:
+        raise ValueError(f"{path} has missing or surplus fields")
+    return mapping
+
+
+def _ir_from_closed_projection(value: object, *, path: str) -> IRNode:
+    mapping = _exact_mapping(value, _IR_KEYS, path)
+    kind = mapping["kind"]
+    label = mapping["label"]
+    text = mapping["text"]
+    attrs = mapping["attrs"]
+    children = mapping["children"]
+    if type(kind) is not str:
+        raise TypeError(f"{path}.kind must be exactly str")
+    if label is not None and type(label) is not str:
+        raise TypeError(f"{path}.label must be exactly str or null")
+    if type(text) is not str:
+        raise TypeError(f"{path}.text must be exactly str")
+    if type(attrs) is not dict:
+        raise TypeError(f"{path}.attrs must be an exact object")
+    if type(children) is not list:
+        raise TypeError(f"{path}.children must be an exact list")
+    return IRNode(
+        kind=IRNodeKind(kind),
+        label=label,
+        text=text,
+        attrs=cast(
+            "dict[str, object]",
+            _closed_attrs(cast("dict[str, object]", attrs), path=f"{path}.attrs"),
+        ),
+        children=tuple(
+            _ir_from_closed_projection(child, path=f"{path}.children[{index}]")
+            for index, child in enumerate(cast("list[object]", children))
+        ),
+    )
+
+
+def _closed_attrs(value: object, *, path: str) -> object:
+    if value is None or type(value) in {str, int, bool}:
+        return value
+    if type(value) is list:
+        return tuple(
+            _closed_attrs(inner, path=f"{path}[{index}]")
+            for index, inner in enumerate(cast("list[object]", value))
+        )
+    if type(value) is dict:
+        mapping = cast("dict[object, object]", value)
+        if any(type(key) is not str for key in mapping):
+            raise TypeError(f"{path} keys must be exactly str")
+        return {
+            cast("str", key): _closed_attrs(inner, path=f"{path}.{key}")
+            for key, inner in mapping.items()
+        }
+    raise TypeError(f"{path} contains unsupported exact type {type(value).__name__}")
 
 
 def _rejected(
@@ -272,6 +795,7 @@ def _rejected(
 
 
 __all__ = [
+    "FiPilotClosedProjectionReconstruction",
     "FiPilotRepeatedShadowAgreed",
     "FiPilotRepeatedShadowRejected",
     "FiPilotRepeatedShadowRejectionCode",

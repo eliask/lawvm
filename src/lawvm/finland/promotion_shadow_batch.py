@@ -57,6 +57,7 @@ from lawvm.finland.promotion_apply_occurrence import (
     FiMigrationEventRecord,
     FiMigrationWitnessDisposition,
     FiPromotionApplyOccurrence,
+    FiPromotionApplyTerminalStatus,
     FiPromotionApplyTerminalResidual,
     capture_fi_migration_event,
 )
@@ -466,6 +467,143 @@ class FiPromotionShadowExecuted:
 
 
 FiPromotionShadowResult: TypeAlias = FiPromotionShadowRejected | FiPromotionShadowExecuted
+
+
+def _shadow_candidate_reconciliation_failure(
+    *,
+    starting_snapshot: ImmutableIRStateSnapshot,
+    batch_result: FiPromotionApplyBatchResult,
+    artifacts: FiPromotionShadowArtifacts,
+    execution_failures: tuple[FiPromotionShadowExecutionFailure, ...],
+    candidate_snapshot: ImmutableIRStateSnapshot | None,
+) -> str | None:
+    """Return the one canonical reason a shadow is not a clean candidate."""
+
+    if type(batch_result) is not FiPromotionApplyBatchClosed or candidate_snapshot is None:
+        return "shadow result has no exact closed candidate batch"
+    batch = batch_result
+    candidate = candidate_snapshot
+    if (
+        starting_snapshot.recompute_root()
+        != starting_snapshot.snapshot_root
+        or candidate.recompute_root() != candidate.snapshot_root
+        or batch.batch_before.recompute_root() != batch.batch_before.snapshot_root
+        or batch.batch_after.recompute_root() != batch.batch_after.snapshot_root
+        or batch.batch_before != starting_snapshot
+        or batch.batch_after != candidate
+    ):
+        return "shadow candidate snapshots are stale or internally divergent"
+    occurrence_authority_clean = all(
+        occurrence.terminal_status is FiPromotionApplyTerminalStatus.APPLIED
+        and not occurrence.failed_records
+        and not occurrence.projection_residuals
+        and not any(finding.blocking for finding in occurrence.findings)
+        and occurrence.landed_write_evidence is not None
+        and occurrence.landed_write_evidence.audit.audit_status != "violation"
+        for occurrence in batch.ordered_occurrences
+    )
+    if (
+        execution_failures
+        or artifacts.aggregate_failed_records
+        or artifacts.source_pathologies
+        or artifacts.projection_residuals
+        or artifacts.terminal_residuals
+        or any(finding.blocking for finding in artifacts.findings)
+        or any(
+            accounting.out_of_scope_paths
+            for accounting in artifacts.observed_touch_results
+        )
+        or any(audit.audit_status == "violation" for audit in artifacts.write_audits)
+        or not occurrence_authority_clean
+        or artifacts.occurrences != batch.ordered_occurrences
+        or batch.execution_status
+        is not FiPromotionBatchExecutionStatus.ALL_MEMBERS_APPLIED
+        or not batch.coverage.is_partition
+        or batch.coverage.owned != batch.coverage.total
+        or batch.coverage.residual != 0
+        or batch.coverage.violation != 0
+    ):
+        return "shadow result fails the canonical clean-candidate predicate"
+    if (
+        tuple(record.receipt for record in batch.write_receipts)
+        != artifacts.write_receipts
+        or tuple(record.audit for record in batch.write_audits)
+        != artifacts.write_audits
+    ):
+        return "shadow batch receipt/audit accounts differ from artifacts"
+    member_leaves = {
+        occurrence.member_ordinal: occurrence.subject_leaf_hash
+        for occurrence in batch.ordered_occurrences
+    }
+    landed_occurrences = tuple(
+        occurrence
+        for occurrence in batch.ordered_occurrences
+        if occurrence.landed_write_evidence is not None
+    )
+    if (
+        len(member_leaves) != len(batch.ordered_occurrences)
+        or len(batch.write_receipts) != len(batch.write_audits)
+        or len(batch.write_receipts) != len(landed_occurrences)
+    ):
+        return "shadow batch landed occurrences and receipt/audit accounts are not total"
+    for index, (occurrence, receipt_record, audit_record) in enumerate(
+        zip(
+            landed_occurrences,
+            batch.write_receipts,
+            batch.write_audits,
+            strict=True,
+        )
+    ):
+        landed = occurrence.landed_write_evidence
+        assert landed is not None
+        expected_leaf = member_leaves.get(receipt_record.member_ordinal)
+        if (
+            expected_leaf is None
+            or receipt_record.member_ordinal != occurrence.member_ordinal
+            or audit_record.member_ordinal != receipt_record.member_ordinal
+            or receipt_record.subject_leaf_hash != expected_leaf
+            or audit_record.subject_leaf_hash != expected_leaf
+            or receipt_record.receipt_ordinal != index
+            or audit_record.receipt_ordinal != index
+            or receipt_record.receipt.op_id != audit_record.audit.op_id
+            or receipt_record.receipt != landed.receipt
+            or audit_record.audit != landed.audit
+        ):
+            return "shadow batch receipt/audit accounts differ from landed occurrences"
+    for record in batch.write_receipts:
+        if record.recompute_leaf_hash() != record.write_receipt_account_leaf_hash:
+            return "shadow batch carries a stale write-receipt account"
+    for record in batch.write_audits:
+        if (
+            record.recompute_leaf_hash()
+            != record.observed_write_audit_account_leaf_hash
+        ):
+            return "shadow batch carries a stale write-audit account"
+    return None
+
+
+def validate_fi_promotion_shadow_candidate(
+    result: FiPromotionShadowExecuted,
+) -> FiPromotionShadowExecuted:
+    """Live-reconcile the one canonical clean-candidate predicate."""
+
+    if type(result) is not FiPromotionShadowExecuted:
+        raise TypeError("result must be exactly FiPromotionShadowExecuted")
+    if (
+        result.disposition
+        is not FiPromotionShadowDisposition.RESOLVED_OP_CANDIDATE_COMPLETE
+    ):
+        raise ValueError("shadow result is not labelled as a complete candidate")
+    failure = _shadow_candidate_reconciliation_failure(
+        starting_snapshot=result.starting_snapshot,
+        batch_result=result.batch_result,
+        artifacts=result.artifacts,
+        execution_failures=result.execution_failures,
+        candidate_snapshot=result.candidate_snapshot,
+    )
+    if failure is not None:
+        raise ValueError(failure)
+    return result
 
 
 def _rejected(
@@ -915,40 +1053,28 @@ def run_fi_promotion_shadow_batch(
         migration_ledger=migration_ledger,
         migration_history_seed_count=len(environment.migration_history_seed),
     )
-    occurrence_authority_clean = all(
-        not occurrence.failed_records
-        and not any(finding.blocking for finding in occurrence.findings)
-        and (
-            occurrence.landed_write_evidence is None
-            or occurrence.landed_write_evidence.audit.audit_status != "violation"
-        )
-        for occurrence in occurrences
+    candidate_snapshot = (
+        batch_result.batch_after
+        if type(batch_result) is FiPromotionApplyBatchClosed
+        else None
     )
-    clean_candidate = (
-        not failures
-        and not failed_ops
-        and not source_pathologies
-        and not artifacts.projection_residuals
-        and not any(finding.blocking for finding in findings)
-        and not any(result.out_of_scope_paths for result in observed_touch_results)
-        and all(audit.audit_status != "violation" for audit in write_audits)
-        and occurrence_authority_clean
-        and type(batch_result) is FiPromotionApplyBatchClosed
-        and batch_result.execution_status
-        is FiPromotionBatchExecutionStatus.ALL_MEMBERS_APPLIED
-        and batch_result.coverage.is_partition
-        and batch_result.coverage.owned == batch_result.coverage.total
-        and batch_result.coverage.residual == 0
-        and batch_result.coverage.violation == 0
+    candidate_failure = _shadow_candidate_reconciliation_failure(
+        starting_snapshot=starting_snapshot,
+        batch_result=batch_result,
+        artifacts=artifacts,
+        execution_failures=tuple(failures),
+        candidate_snapshot=candidate_snapshot,
     )
-    candidate_snapshot = batch_result.batch_after if clean_candidate else None
+    clean_candidate = candidate_failure is None
+    if not clean_candidate:
+        candidate_snapshot = None
     if failures:
         disposition = FiPromotionShadowDisposition.EXECUTION_INTERRUPTED
     elif clean_candidate:
         disposition = FiPromotionShadowDisposition.RESOLVED_OP_CANDIDATE_COMPLETE
     else:
         disposition = FiPromotionShadowDisposition.ACCOUNTED_NOT_CANDIDATE
-    return FiPromotionShadowExecuted(
+    result = FiPromotionShadowExecuted(
         disposition=disposition,
         starting_snapshot=starting_snapshot,
         environment=environment,
@@ -957,6 +1083,9 @@ def run_fi_promotion_shadow_batch(
         execution_failures=tuple(failures),
         candidate_snapshot=candidate_snapshot,
     )
+    if clean_candidate:
+        validate_fi_promotion_shadow_candidate(result)
+    return result
 
 
 __all__ = [
@@ -974,4 +1103,5 @@ __all__ = [
     "FiPromotionShadowRequest",
     "FiPromotionShadowResult",
     "run_fi_promotion_shadow_batch",
+    "validate_fi_promotion_shadow_candidate",
 ]
