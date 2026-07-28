@@ -327,6 +327,8 @@ def _diff_ir_paths(before: IRNode, after: IRNode, path: TreePath) -> list[TreePa
     after_keys = tuple((_kind_str(child.kind), child.label or "") for child in after.children)
     if before_keys != after_keys:
         return [path]
+    if not _child_identity_keys_are_unique(before_keys):
+        return [] if before == after else [path]
     out: list[TreePath] = []
     for before_child, after_child, key in zip(before.children, after.children, before_keys, strict=True):
         out.extend(_diff_ir_paths(before_child, after_child, path + (key,)))
@@ -342,10 +344,20 @@ def _diff_ir_paths_identity_pruned(before: IRNode, after: IRNode, path: TreePath
     after_keys = tuple((_kind_str(child.kind), child.label or "") for child in after.children)
     if before_keys != after_keys:
         return [path]
+    if not _child_identity_keys_are_unique(before_keys):
+        return [] if before == after else [path]
     out: list[TreePath] = []
     for before_child, after_child, key in zip(before.children, after.children, before_keys, strict=True):
         out.extend(_diff_ir_paths_identity_pruned(before_child, after_child, path + (key,)))
     return out
+
+
+def _child_identity_keys_are_unique(
+    keys: tuple[TreePathStep, ...],
+) -> bool:
+    """Whether unordinaled child paths identify exactly one sibling."""
+
+    return len(keys) == len(set(keys))
 
 
 def _node_without_children(node: IRNode) -> NodeShapeSignature:

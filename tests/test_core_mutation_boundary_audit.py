@@ -27,7 +27,10 @@ from lawvm.core.mutation_boundary_proof import (
     audit_op_mutation_boundary,
     mutation_boundary_audit_enabled,
 )
-from lawvm.core.mutation_boundary import diff_ir_paths_identity_pruned
+from lawvm.core.mutation_boundary import (
+    diff_ir_paths,
+    diff_ir_paths_identity_pruned,
+)
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction
 
 
@@ -176,6 +179,25 @@ def test_supplied_observed_paths_match_internal_diff_verdict() -> None:
 
     assert supplied.verdict == computed.verdict
     assert supplied.findings == computed.findings
+
+
+def test_duplicate_sibling_identity_diff_bottoms_out_at_parent() -> None:
+    """Unordinaled duplicate keys never select a sibling by tuple position."""
+
+    before_chapter = _chapter(
+        _section("1", text="first"),
+        _section("1", text="second"),
+    )
+    after_chapter = _chapter(
+        _section("1", text="first"),
+        _section("1", text="changed second"),
+    )
+    before = _body(before_chapter)
+    after = _body(after_chapter)
+
+    expected = ((("chapter", "1"),),)
+    assert diff_ir_paths(before, after) == expected
+    assert diff_ir_paths_identity_pruned(before, after) == expected
 
 
 def test_audit_enabled_gate_is_observation_by_default(monkeypatch) -> None:
