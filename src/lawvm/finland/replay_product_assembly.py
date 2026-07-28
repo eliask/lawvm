@@ -1,7 +1,7 @@
 """Assemble Finland replay products after amendment replay has folded."""
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, Callable, Dict, Literal, Optional, cast
 
 from lawvm.core.semantic_types import IRNodeKind
@@ -328,28 +328,14 @@ def _base_chapter_expiries_from_base(
 
 
 def _normalize_product_trees(products: ReplayProducts) -> ReplayProducts:
-    return ReplayProducts(
+    return replace(
+        products,
         replay_fold_state=products.replay_fold_state.with_ir(
             hoist_trailing_wrapup_ir(products.replay_fold_state.ir)
         ),
         materialized_state=products.materialized_state.with_ir(
             hoist_trailing_wrapup_ir(products.materialized_state.ir)
         ),
-        timelines=products.timelines,
-        temporal_events=products.temporal_events,
-        migration_events=products.migration_events,
-        source_effects=products.source_effects,
-        effect_relations=products.effect_relations,
-        effect_lifecycle_events=products.effect_lifecycle_events,
-        fold_timeline_backfills=products.fold_timeline_backfills,
-        timeline_version_dedupes=products.timeline_version_dedupes,
-        editorial_repeal_notice_substring_witnesses=(
-            products.editorial_repeal_notice_substring_witnesses
-        ),
-        dropped_cited_version_snapshots=products.dropped_cited_version_snapshots,
-        materialization_spec=products.materialization_spec,
-        source_adjudication=products.source_adjudication,
-        tombstones=products.tombstones,
     )
 
 

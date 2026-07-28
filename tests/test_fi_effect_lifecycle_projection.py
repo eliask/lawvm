@@ -25,6 +25,7 @@ from lawvm.core.temporal import (
     TemporalOperationSelector,
     TemporalScope,
 )
+from lawvm.core.timeline_results import TimelineIssue
 from lawvm.core.timeline import select_active_version
 from lawvm.finland.effect_lifecycle_signals import (
     CrossActCommencementCandidate,
@@ -52,8 +53,11 @@ from lawvm.finland.replay_capture import ReplayCaptureSinks
 from lawvm.finland.replay_pipeline import ReplaySignalBuffers
 from lawvm.finland.replay_product_assembly import (
     ReplayProductAssemblyRequest,
+    _normalize_product_trees,
     _project_final_cross_act_commencement_changes,
 )
+from lawvm.finland.replay_products import ReplayProducts
+from lawvm.finland.statute import ReplayState
 from lawvm.finland.temporal_rewrites import (
     TemporalEventGroupMigration,
     _rebind_base_temporal_events_to_scoped_operations,
@@ -202,6 +206,25 @@ def _cross_act_authority_evidence(
         ),
     )
     return (stage,), tuple(mutation_events)
+
+
+def test_product_tree_normalization_preserves_materialization_issues() -> None:
+    state = ReplayState(ir=IRNode(kind=IRNodeKind.BODY))
+    issue = TimelineIssue(
+        kind="temporal_operation_selector_unmatched",
+        message="synthetic exact-selector miss",
+        source_statute="2020/1",
+    )
+    products = ReplayProducts(
+        replay_fold_state=state,
+        materialized_state=state,
+        timelines=None,
+        materialization_issues=(issue,),
+    )
+
+    normalized = _normalize_product_trees(products)
+
+    assert normalized.materialization_issues == (issue,)
 
 
 def test_known_source_effect_empty_excerpt_is_canonicalized_from_operation_source() -> None:
