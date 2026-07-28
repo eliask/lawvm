@@ -341,6 +341,34 @@ class _PromotionPostWriteError(Exception):
         self.landed_evidence = landed_evidence
 
 
+def _capture_promotion_operation_frame(
+    request: ApplyResolvedOpRequest,
+    assessment: FiPreApplyOccupancyAssessment,
+    before_snapshot: ImmutableIRStateSnapshot,
+) -> FiAppliedOperationValidationFrame:
+    """Detach the exact typed operation immediately before the apply attempt."""
+
+    resolved_op = request.rop
+    legal_operation = resolved_op.op.lo
+    if type(legal_operation) is not LegalOperation:
+        raise TypeError(
+            "promotion apply requires the exact typed LegalOperation used by apply"
+        )
+    detached_legal_operation = deepcopy(legal_operation)
+    return FiAppliedOperationValidationFrame(
+        member_ordinal=assessment.member_ordinal,
+        subject_leaf_hash=assessment.subject_leaf_hash,
+        legal_operation=detached_legal_operation,
+        legal_operation_projection_hash=canonical_json_hash(
+            closed_legal_operation_projection(detached_legal_operation)
+        ),
+        closed_executable_operation_hash=canonical_json_hash(
+            extract_closed_executable_operation(resolved_op)
+        ),
+        before_state_root=before_snapshot.snapshot_root,
+    )
+
+
 def run_fi_promotion_shadow_batch(
     request: FiPromotionShadowRequest,
 ) -> FiPromotionShadowResult:
@@ -461,6 +489,7 @@ def apply_resolved_op_with_audit(
     promotion_input = request.promotion_preapply_occupancy_input
     assessment: FiPreApplyOccupancyAssessment | None = None
     before_snapshot: ImmutableIRStateSnapshot | None = None
+    operation_frame: FiAppliedOperationValidationFrame | None = None
     finding_cursor = 0
     failed_cursor = 0
     mutation_cursor = 0
@@ -516,6 +545,14 @@ def apply_resolved_op_with_audit(
     disposition: ApplyDisposition = "NO_APPLY_PASS"
     landed_evidence: FiLandedWriteEvidence | None = None
     try:
+        if promotion_input is not None:
+            assert assessment is not None
+            assert before_snapshot is not None
+            operation_frame = _capture_promotion_operation_frame(
+                request,
+                assessment,
+                before_snapshot,
+            )
         if request.atomic_subsection_wave_block is not None:
             _record_atomic_subsection_wave_block(
                 request,
@@ -535,6 +572,7 @@ def apply_resolved_op_with_audit(
             request=request,
             sinks=sinks,
             assessment=assessment,
+            operation_frame=operation_frame,
             before_snapshot=before_snapshot,
             after_state=transport.state,
             disposition=None,
@@ -555,6 +593,7 @@ def apply_resolved_op_with_audit(
                 request=request,
                 sinks=sinks,
                 assessment=assessment,
+                operation_frame=operation_frame,
                 before_snapshot=before_snapshot,
                 after_state=None,
                 disposition=None,
@@ -590,6 +629,7 @@ def apply_resolved_op_with_audit(
             request=request,
             sinks=sinks,
             assessment=assessment,
+            operation_frame=operation_frame,
             before_snapshot=before_snapshot,
             after_state=state,
             disposition=disposition,
@@ -609,6 +649,7 @@ def _append_promotion_apply_occurrence(
     request: ApplyResolvedOpRequest,
     sinks: ApplyResolvedOpSinks,
     assessment: FiPreApplyOccupancyAssessment,
+    operation_frame: FiAppliedOperationValidationFrame | None,
     before_snapshot: ImmutableIRStateSnapshot,
     after_state: ReplayState | None,
     disposition: ApplyDisposition | None,
@@ -632,6 +673,7 @@ def _append_promotion_apply_occurrence(
             request=request,
             sinks=sinks,
             assessment=assessment,
+            operation_frame=operation_frame,
             before_snapshot=before_snapshot,
             after_state=after_state,
             disposition=disposition,
@@ -690,6 +732,7 @@ def _build_and_append_promotion_apply_occurrence(
     request: ApplyResolvedOpRequest,
     sinks: ApplyResolvedOpSinks,
     assessment: FiPreApplyOccupancyAssessment,
+    operation_frame: FiAppliedOperationValidationFrame | None,
     before_snapshot: ImmutableIRStateSnapshot,
     after_state: ReplayState | None,
     disposition: ApplyDisposition | None,
@@ -719,23 +762,10 @@ def _build_and_append_promotion_apply_occurrence(
     ):
         raise RuntimeError("promotion occurrence sinks changed after admission")
     resolved_op = request.rop
-    legal_operation = resolved_op.op.lo
-    if type(legal_operation) is not LegalOperation:
+    if type(operation_frame) is not FiAppliedOperationValidationFrame:
         raise TypeError(
-            "promotion occurrence requires the exact typed LegalOperation used by apply"
+            "promotion occurrence requires its immediate-pre-apply operation frame"
         )
-    detached_legal_operation = deepcopy(legal_operation)
-    operation_frame = FiAppliedOperationValidationFrame(
-        member_ordinal=assessment.member_ordinal,
-        subject_leaf_hash=assessment.subject_leaf_hash,
-        legal_operation=detached_legal_operation,
-        legal_operation_projection_hash=canonical_json_hash(
-            closed_legal_operation_projection(detached_legal_operation)
-        ),
-        closed_executable_operation_hash=canonical_json_hash(
-            extract_closed_executable_operation(resolved_op)
-        ),
-    )
     projection_residuals: list[FiOccurrenceProjectionResidual] = []
     failure_records_list: list[FiFailedApplyRecord] = []
     for index, failed in enumerate(failed_ops[failed_cursor:]):

@@ -1093,6 +1093,56 @@ def test_rich_occurrence_projection_failure_emits_minimal_terminal_residual(
     assert residuals[0].original_terminal_phase is None
 
 
+def test_preapply_operation_capture_failure_emits_terminal_residual(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    state = _state(occupancy=OccupancyClass.SUBSTANTIVE)
+    rop = _replace_rop()
+    occurrences: list[FiPromotionApplyOccurrence] = []
+    residuals: list[FiPromotionApplyTerminalResidual] = []
+
+    def reject_capture(*_args: Any, **_kwargs: Any) -> None:
+        raise ValueError("synthetic pre-apply capture defect")
+
+    monkeypatch.setattr(
+        "lawvm.finland.apply_resolved_op._capture_promotion_operation_frame",
+        reject_capture,
+    )
+    with pytest.raises(ValueError, match="synthetic pre-apply capture defect"):
+        apply_resolved_op_with_audit(
+            ApplyResolvedOpRequest(
+                state=state,
+                ctx=StatuteContext(
+                    id="100/2010",
+                    title="Synthetic",
+                    base_ir=state.ir,
+                    base_xml_bytes=b"<akn/>",
+                ),
+                rop=rop,
+                amendment_id="1234/2020",
+                replay_mode="official_consolidation",
+                migration_ledger=MigrationLedger(),
+                promotion_preapply_occupancy_input=_promotion_input(
+                    rop, FiClaimActionFamily.REPLACE
+                ),
+            ),
+            ApplyResolvedOpSinks(
+                findings_out=[],
+                failed_ops_out=[],
+                mutation_events_out=[],
+                promotion_preapply_occupancy_assessments_out=[],
+                promotion_apply_occurrences_out=occurrences,
+                promotion_apply_terminal_residuals_out=residuals,
+            ),
+        )
+    assert occurrences == []
+    assert len(residuals) == 1
+    residual = residuals[0]
+    assert residual.failure_phase is FiPromotionApplyExceptionPhase.OCCURRENCE_CAPTURE
+    assert residual.original_terminal_phase is FiPromotionApplyExceptionPhase.PRE_RETURN
+    assert residual.original_exception_diagnostic == "synthetic pre-apply capture defect"
+
+
 def test_terminal_residual_preserves_original_and_projection_exceptions(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -1540,6 +1590,10 @@ def test_apply_batch_finalizer_closes_real_production_occurrence() -> None:
     assert landed_frame.audit == result.write_audits[0]
     assert landed_frame.before_state == occurrence.before_state
     assert landed_frame.after_state == occurrence.after_state
+    assert (
+        occurrence.operation_frame.before_state_root
+        == occurrence.before_state.snapshot_root
+    )
     assert result.landed_evidence.authorizes_mutation is False
     assert result.landed_evidence.proves_mutation_boundary is False
     assert result.coverage.is_partition

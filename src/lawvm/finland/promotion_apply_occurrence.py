@@ -61,6 +61,7 @@ class FiAppliedOperationValidationFrame:
     legal_operation: LegalOperation
     legal_operation_projection_hash: str
     closed_executable_operation_hash: str
+    before_state_root: str
 
     authorizes_mutation: ClassVar[bool] = False
 
@@ -79,6 +80,7 @@ class FiAppliedOperationValidationFrame:
                 "closed_executable_operation_hash",
                 self.closed_executable_operation_hash,
             ),
+            ("before_state_root", self.before_state_root),
         ):
             if type(value) is not str or not is_content_hash(value):
                 raise ValueError(f"{field_name} must be a canonical content hash")
@@ -452,6 +454,8 @@ class FiPromotionApplyOccurrence:
         if (
             self.operation_frame.member_ordinal != self.member_ordinal
             or self.operation_frame.subject_leaf_hash != self.subject_leaf_hash
+            or self.operation_frame.before_state_root
+            != self.before_state.snapshot_root
         ):
             raise ValueError("operation_frame header disagrees with occurrence")
         if (
