@@ -1176,6 +1176,31 @@ class TestAdversarialTimingFIBound:
         )
 
 
+class TestAdversarialTimingFIItemShift:
+    """Bounded section-label whitespace in the FI item-shift recognizer."""
+
+    def test_section_label_whitespace_near_miss_is_fast(self) -> None:
+        from lawvm.finland.johtolause.clause_surface import (
+            parse_item_shift_clauses,
+        )
+
+        text = (
+            "1234"
+            + (" " * 20_000)
+            + "X jolloin kohdat e-h muuttuvat kohdiksi d-g"
+        )
+        t0 = time.perf_counter()
+        result = parse_item_shift_clauses(text)
+        elapsed_ms = (time.perf_counter() - t0) * 1000
+
+        assert result.clauses == ()
+        assert len(result.residuals) == 1
+        assert elapsed_ms < _CEILING_MS, (
+            f"FI item-shift section-label adversarial: {elapsed_ms:.1f} ms "
+            f"(ceiling {_CEILING_MS} ms); whitespace bounds may have regressed"
+        )
+
+
 # ---------------------------------------------------------------------------
 # Group B (extension) — US Federal amendatory Wave 5 migration + allowlist
 # patterns
