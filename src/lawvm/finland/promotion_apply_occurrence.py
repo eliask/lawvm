@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import ClassVar, cast
 
+from lawvm.core.canonical_intent import ExecutionContract
 from lawvm.core.ir import IRNode, LegalAddress, LegalOperation
 from lawvm.core.mutation_events import MutationEvent
 from lawvm.core.observed_write_audit import ObservedWriteAudit
@@ -24,6 +25,9 @@ from lawvm.core.promotion_chain_carriers.hashing import (
     is_content_hash,
 )
 from lawvm.core.promotion_chain_carriers.state_snapshot import ImmutableIRStateSnapshot
+from lawvm.core.promotion_chain_carriers.transition_account import (
+    _execution_contract_dict,
+)
 from lawvm.core.mutation_boundary import TreePath
 from lawvm.core.provenance import MigrationEvent
 from lawvm.core.write_receipt import WriteReceipt
@@ -52,6 +56,18 @@ class FiPromotionApplyExceptionPhase(StrEnum):
     OCCURRENCE_CAPTURE = "occurrence_capture"
 
 
+def _execution_contract_hash(contract: ExecutionContract | None) -> str:
+    return canonical_json_hash(
+        {
+            "execution_contract": (
+                _execution_contract_dict(contract)
+                if contract is not None
+                else None
+            )
+        }
+    )
+
+
 @dataclass(frozen=True, slots=True)
 class FiAppliedOperationValidationFrame:
     """Detached typed operation and apply-boundary projection commitments."""
@@ -61,6 +77,8 @@ class FiAppliedOperationValidationFrame:
     legal_operation: LegalOperation
     legal_operation_projection_hash: str
     closed_executable_operation_hash: str
+    execution_contract: ExecutionContract | None
+    execution_contract_hash: str
     before_state_root: str
 
     authorizes_mutation: ClassVar[bool] = False
@@ -74,12 +92,19 @@ class FiAppliedOperationValidationFrame:
             raise ValueError("subject_leaf_hash must be a canonical content hash")
         if type(self.legal_operation) is not LegalOperation:
             raise TypeError("legal_operation must be exactly LegalOperation")
+        if self.execution_contract is not None and type(
+            self.execution_contract
+        ) is not ExecutionContract:
+            raise TypeError(
+                "execution_contract must be exactly ExecutionContract or None"
+            )
         for field_name, value in (
             ("legal_operation_projection_hash", self.legal_operation_projection_hash),
             (
                 "closed_executable_operation_hash",
                 self.closed_executable_operation_hash,
             ),
+            ("execution_contract_hash", self.execution_contract_hash),
             ("before_state_root", self.before_state_root),
         ):
             if type(value) is not str or not is_content_hash(value):
@@ -91,6 +116,11 @@ class FiAppliedOperationValidationFrame:
             != self.legal_operation_projection_hash
         ):
             raise ValueError("legal_operation_projection_hash is stale")
+        if (
+            _execution_contract_hash(self.execution_contract)
+            != self.execution_contract_hash
+        ):
+            raise ValueError("execution_contract_hash is stale")
 
 
 class FiMutationBoundaryDisposition(StrEnum):

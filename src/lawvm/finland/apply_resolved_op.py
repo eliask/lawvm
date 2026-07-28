@@ -127,6 +127,7 @@ from lawvm.finland.promotion_apply_occurrence import (
     FiPromotionApplyOccurrence,
     FiPromotionApplyTerminalResidual,
     FiPromotionApplyTerminalStatus,
+    _execution_contract_hash,
     capture_fi_migration_event,
 )
 # Public companion accounting seam for callers that already depend on this
@@ -356,6 +357,10 @@ def _capture_promotion_operation_frame(
             "promotion apply requires the exact typed LegalOperation used by apply"
         )
     detached_legal_operation = deepcopy(legal_operation)
+    intent = resolved_op.intent
+    detached_contract = (
+        deepcopy(intent.contract) if intent is not None else None
+    )
     return FiAppliedOperationValidationFrame(
         member_ordinal=assessment.member_ordinal,
         subject_leaf_hash=assessment.subject_leaf_hash,
@@ -366,6 +371,8 @@ def _capture_promotion_operation_frame(
         closed_executable_operation_hash=canonical_json_hash(
             extract_closed_executable_operation(resolved_op)
         ),
+        execution_contract=detached_contract,
+        execution_contract_hash=_execution_contract_hash(detached_contract),
         before_state_root=before_snapshot.snapshot_root,
     )
 

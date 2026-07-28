@@ -16,6 +16,7 @@ from lawvm.core.filter_result import FilterResult
 from lawvm.core.ir import IRNode, LegalOperation
 from lawvm.core.ir_helpers import structural_subtree_hash
 from lawvm.core.mutation_accounting import mutation_event_outcome_family
+from lawvm.core.occupancy import InvalidOccupancyTransition, validate_transition
 from lawvm.core.mutation_events import (
     DeclaredMutationAllowance,
     MutationEvent,
@@ -38,6 +39,7 @@ from lawvm.core.promotion_chain_carriers.state_snapshot import ImmutableIRStateS
 from lawvm.core.promotion_chain_carriers.transition_account import (
     ClosedOperationSubjectRecord,
     ObservedWriteAuditAccountRecord,
+    ResolverBindingAccountRecord,
     WriteReceiptAccountRecord,
     _validate_legal_address,
     capture_resolver_binding_account_record,
@@ -65,12 +67,17 @@ from lawvm.finland._receipt_path_norm import (
     _normalize_receipt_path_for_comparison,
     _resolve_canonical_receipt_path,
 )
+from lawvm.finland.apply_policy import (
+    FiOccupancyPolicyEvaluationDisposition,
+    evaluate_fi_occupancy_policy,
+)
 from lawvm.finland.execution_subject_adapter import (
     FI_PROMOTION_MUTATION_BOUNDARY_STRIP_ROOT_PREFIX,
     extract_closed_executable_operation,
 )
 from lawvm.finland.execution_subject_reconcile import (
     ActionReconciliationError,
+    FiClaimActionFamily,
     reconcile_action_family,
 )
 from lawvm.finland.promotion_apply_occurrence import (
@@ -82,13 +89,16 @@ from lawvm.finland.promotion_apply_occurrence import (
     FiPromotionApplyOccurrence,
     FiPromotionApplyTerminalResidual,
     FiPromotionApplyTerminalStatus,
+    _execution_contract_hash,
 )
 from lawvm.finland.promotion_occupancy import (
     FiPreApplyOccupancyAssessed,
     FiPreApplyOccupancyAssessmentStatus,
     FiPreApplyOccupancyNotApplicable,
     FiPreApplyOccupancyUnresolved,
+    FiResolverLegalPathEquivalenceWitness,
 )
+from lawvm.finland.statute import ReplayState
 from lawvm.substrate.canonical_json import nfc
 
 _COVERAGE_UNIT = "fi_promotion_apply_subject_members"
@@ -159,6 +169,7 @@ class FiPromotionBatchRejectionCode(StrEnum):
     TERMINAL_DUPLICATE = "terminal_duplicate"
     TERMINAL_SUBJECT_SURPLUS = "terminal_subject_surplus"
     TERMINAL_SUBJECT_BINDING_MISMATCH = "terminal_subject_binding_mismatch"
+    OCCUPANCY_ASSESSMENT_CONTRADICTION = "occupancy_assessment_contradiction"
     TERMINAL_IDENTITY_STALE = "terminal_identity_stale"
     BATCH_BEFORE_MISMATCH = "batch_before_mismatch"
     STATE_CHAIN_DISCONTINUITY = "state_chain_discontinuity"
@@ -396,10 +407,13 @@ def _validate_population(
     return None
 
 
-def _capture_resolver_leaves(
+def _capture_resolver_records(
     subject: ExecutionSubjectDescriptor,
     resolver_evidence: AccountLocalResolverEvidence,
-) -> tuple[tuple[str, ...] | None, FiPromotionApplyBatchRejected | None]:
+) -> tuple[
+    tuple[ResolverBindingAccountRecord, ...] | None,
+    FiPromotionApplyBatchRejected | None,
+]:
     if type(resolver_evidence) is not AccountLocalResolverEvidence:
         return None, _rejected(
             FiPromotionBatchRejectionCode.INPUT_SHAPE_INVALID,
@@ -413,7 +427,7 @@ def _capture_resolver_leaves(
             "resolver evidence does not equal the subject denominator",
             path="resolver_evidence.resolver_bindings",
         )
-    leaves: list[str] = []
+    captured_records: list[ResolverBindingAccountRecord] = []
     for index, (record, member) in enumerate(zip(records, subject.members, strict=True)):
         try:
             captured = capture_resolver_binding_account_record(record)
@@ -433,8 +447,8 @@ def _capture_resolver_leaves(
                 "resolver evidence disagrees with its subject member",
                 path=f"resolver_evidence.resolver_bindings[{index}]",
             )
-        leaves.append(captured.resolver_binding_account_leaf_hash)
-    return tuple(leaves), None
+        captured_records.append(captured)
+    return tuple(captured_records), None
 
 
 def _terminal_header(
@@ -447,6 +461,99 @@ def _terminal_header(
         terminal.subject_leaf_hash,
         terminal.assessment.resolver_binding_account_leaf_hash,
     )
+
+
+def _occupancy_assessment_contradiction(
+    occurrence: FiPromotionApplyOccurrence,
+    assessment: FiPreApplyOccupancyAssessed,
+    resolver_record: ResolverBindingAccountRecord,
+    action_family: FiClaimActionFamily,
+) -> str:
+    """Re-evaluate one assessed prediction from its typed before-state inputs."""
+
+    binding = resolver_record.binding
+    if (
+        binding.binding_status != "resolved"
+        or binding.target_path is None
+        or binding.target_path != assessment.target_path
+    ):
+        return "assessed occupancy target disagrees with the captured resolver binding"
+    try:
+        legal_target = occurrence.resolved_op.resolved_target_address
+        if legal_target is None:
+            return "assessed occupancy claim has no resolved legal target"
+        reconstructed_equivalence = FiResolverLegalPathEquivalenceWitness(
+            resolver_target_path=binding.target_path,
+            legal_target_path=tuple(legal_target.path),
+        )
+        if reconstructed_equivalence != assessment.target_equivalence:
+            return "assessed resolver/legal target witness is not independently reproducible"
+        before_state = ReplayState(ir=occurrence.before_state.to_ir_node())
+        if action_family is not assessment.action_family:
+            return "assessed occupancy action family disagrees with the typed operation"
+        live_intent = occurrence.resolved_op.intent
+        captured_contract = occurrence.operation_frame.execution_contract
+        if (
+            live_intent is None
+            or captured_contract is None
+            or live_intent.contract != captured_contract
+            or _execution_contract_hash(live_intent.contract)
+            != occurrence.operation_frame.execution_contract_hash
+        ):
+            return "live typed intent contract differs from its pre-apply capture"
+        intent = dc_replace(live_intent, contract=captured_contract)
+        evaluation = evaluate_fi_occupancy_policy(
+            before_state,
+            occurrence.resolved_op,
+            intent,
+            assessment.target_path,
+            replay_history_ops=None,
+            require_exception_closure=True,
+        )
+        if (
+            evaluation.disposition
+            is not FiOccupancyPolicyEvaluationDisposition.CHECKABLE
+        ):
+            return "assessed occupancy claim is not checkable under the FI policy owner"
+        if evaluation.observed is not assessment.observed_before:
+            return "assessed occupancy state disagrees with the captured before-state"
+    except (ActionReconciliationError, AttributeError, TypeError, ValueError) as error:
+        return str(error).strip() or type(error).__name__
+
+    try:
+        resulting = validate_transition(
+            assessment.intended_action,
+            assessment.observed_before,
+        )
+    except InvalidOccupancyTransition:
+        if (
+            assessment.assessment_status
+            is FiPreApplyOccupancyAssessmentStatus.PREDICTED_INCOMPATIBLE
+        ):
+            return ""
+        return "assessed clean occupancy transition is invalid under the typed table"
+
+    if (
+        assessment.assessment_status
+        is FiPreApplyOccupancyAssessmentStatus.PREDICTED_INCOMPATIBLE
+    ):
+        return "assessed incompatible occupancy transition is valid under the typed table"
+    if intent is None:
+        return "assessed occupancy claim has no typed intent contract"
+    if (
+        assessment.observed_before not in intent.contract.occupancy.allowed_from
+        or resulting is not intent.contract.occupancy.result
+    ):
+        return "assessed occupancy claim disagrees with the typed intent contract"
+    transition = assessment.predicted_transition
+    if (
+        transition is None
+        or transition.from_state is not assessment.observed_before
+        or transition.action is not assessment.intended_action
+        or transition.to_state is not resulting
+    ):
+        return "assessed occupancy prediction disagrees with independent reconstruction"
+    return ""
 
 
 def _validate_mutation_event(
@@ -716,12 +823,15 @@ def finalize_fi_promotion_apply_batch(
     population_rejection = _validate_population(execution_subject, occurrence_population)
     if population_rejection is not None:
         return population_rejection
-    resolver_leaves, resolver_rejection = _capture_resolver_leaves(
+    resolver_records, resolver_rejection = _capture_resolver_records(
         execution_subject, resolver_evidence
     )
     if resolver_rejection is not None:
         return resolver_rejection
-    assert resolver_leaves is not None
+    assert resolver_records is not None
+    resolver_by_member_ordinal = {
+        record.member_ordinal: record for record in resolver_records
+    }
     if type(expected_batch_before) is not ImmutableIRStateSnapshot:
         return _rejected(
             FiPromotionBatchRejectionCode.INPUT_SHAPE_INVALID,
@@ -883,7 +993,10 @@ def finalize_fi_promotion_apply_batch(
             actual_sequence != sequence_ordinal
             or member_leaf != member.member_leaf_hash
             or subject_root != live_subject_root
-            or resolver_leaf != resolver_leaves[member_ordinal]
+            or resolver_leaf
+            != resolver_by_member_ordinal[
+                member_ordinal
+            ].resolver_binding_account_leaf_hash
             or assessment.member_ordinal != terminal.member_ordinal
             or assessment.apply_sequence_ordinal != terminal.apply_sequence_ordinal
             or assessment.execution_subject_root != terminal.execution_subject_root
@@ -897,7 +1010,7 @@ def finalize_fi_promotion_apply_batch(
         if type(terminal) is FiPromotionApplyOccurrence:
             occurrence = terminal
             try:
-                reconcile_action_family(
+                action_family = reconcile_action_family(
                     occurrence.resolved_op,
                     presented_projection=member.closed_executable_operation,
                     presented_action_family=member.candidate_claim.action_family,
@@ -930,6 +1043,8 @@ def finalize_fi_promotion_apply_batch(
                         closed_legal_operation_projection(live_legal_operation)
                     )
                     != frame.legal_operation_projection_hash
+                    or _execution_contract_hash(frame.execution_contract)
+                    != frame.execution_contract_hash
                 ):
                     raise ValueError(
                         "operation validation frame is stale or differs from "
@@ -941,6 +1056,20 @@ def finalize_fi_promotion_apply_batch(
                     str(error) or type(error).__name__,
                     path=f"terminals[{sequence_ordinal}].resolved_op",
                 )
+            if type(assessment) is FiPreApplyOccupancyAssessed:
+                contradiction = _occupancy_assessment_contradiction(
+                    occurrence,
+                    assessment,
+                    resolver_by_member_ordinal[member_ordinal],
+                    action_family,
+                )
+                if contradiction:
+                    return _rejected(
+                        FiPromotionBatchRejectionCode
+                        .OCCUPANCY_ASSESSMENT_CONTRADICTION,
+                        contradiction,
+                        path=f"terminals[{sequence_ordinal}].assessment",
+                    )
             if (
                 occurrence.resolver_binding_account_leaf_hash
                 != assessment.resolver_binding_account_leaf_hash

@@ -20,6 +20,7 @@ from lawvm.core.canonical_intent import (
 from lawvm.core.filter_result import FilterResult
 from lawvm.core.ir import IRNode, LegalAddress, LegalOperation, OperationSource
 from lawvm.core.occupancy import (
+    InvalidOccupancyTransition,
     OccupancyAction,
     OccupancyClass,
     OccupancyTransition,
@@ -1246,6 +1247,8 @@ def test_terminal_residual_preserves_original_and_projection_exceptions(
 def _single_batch_inputs(
     *,
     state: ReplayState | None = None,
+    rop: ResolvedOp | None = None,
+    resolver_target_path: tuple[tuple[str, str], ...] | None = None,
 ) -> tuple[
     ExecutionSubjectDescriptor,
     AccountLocalSubjectPopulation,
@@ -1253,8 +1256,12 @@ def _single_batch_inputs(
     FiPromotionApplyOccurrence,
 ]:
     before = state or _state(occupancy=OccupancyClass.SUBSTANTIVE)
-    rop = _replace_rop()
-    promotion_input = _promotion_input(rop, FiClaimActionFamily.REPLACE)
+    resolved = rop or _replace_rop()
+    promotion_input = _promotion_input(
+        resolved,
+        FiClaimActionFamily.REPLACE,
+        resolver_target_path=resolver_target_path,
+    )
     subject = ExecutionSubjectDescriptor(
         kind=SubjectKind.SINGLE,
         members=(promotion_input.member,),
@@ -1269,7 +1276,7 @@ def _single_batch_inputs(
                 base_ir=before.ir,
                 base_xml_bytes=b"<akn/>",
             ),
-            rop=rop,
+            rop=resolved,
             amendment_id="1234/2020",
             replay_mode="official_consolidation",
             migration_ledger=MigrationLedger(),
@@ -1936,6 +1943,190 @@ def test_apply_batch_finalizer_closes_real_production_occurrence() -> None:
     assert result.authorizes_mutation is False
     assert result.proves_occupancy_transition is False
     assert result.proves_atomic_commit is False
+
+
+def test_apply_batch_rejects_occupancy_state_prediction_changed_after_capture() -> None:
+    subject, population, resolver_evidence, occurrence = _single_batch_inputs()
+    assessment = occurrence.assessment
+    assert type(assessment) is FiPreApplyOccupancyAssessed
+    contradictory = dc_replace(
+        assessment,
+        observed_before=OccupancyClass.ABSENT,
+        predicted_transition=None,
+        assessment_status=(
+            FiPreApplyOccupancyAssessmentStatus.PREDICTED_INCOMPATIBLE
+        ),
+        reason=(
+            FiPreApplyOccupancyAssessmentReason.PREDICTED_TRANSITION_INCOMPATIBLE
+        ),
+    )
+
+    result = finalize_fi_promotion_apply_batch(
+        execution_subject=subject,
+        occurrence_population=population,
+        resolver_evidence=resolver_evidence,
+        expected_batch_before=occurrence.before_state,
+        occurrences=(dc_replace(occurrence, assessment=contradictory),),
+        terminal_residuals=(),
+    )
+
+    assert type(result) is FiPromotionApplyBatchRejected
+    assert result.code is (
+        FiPromotionBatchRejectionCode.OCCUPANCY_ASSESSMENT_CONTRADICTION
+    )
+
+
+def test_apply_batch_rejects_occupancy_target_outside_captured_resolver() -> None:
+    subject, population, resolver_evidence, occurrence = _single_batch_inputs()
+    assessment = occurrence.assessment
+    assert type(assessment) is FiPreApplyOccupancyAssessed
+    other_path = (("section", "2"),)
+    contradictory = dc_replace(
+        assessment,
+        target_path=other_path,
+        target_equivalence=FiResolverLegalPathEquivalenceWitness(
+            resolver_target_path=other_path,
+            legal_target_path=other_path,
+        ),
+    )
+
+    result = finalize_fi_promotion_apply_batch(
+        execution_subject=subject,
+        occurrence_population=population,
+        resolver_evidence=resolver_evidence,
+        expected_batch_before=occurrence.before_state,
+        occurrences=(dc_replace(occurrence, assessment=contradictory),),
+        terminal_residuals=(),
+    )
+
+    assert type(result) is FiPromotionApplyBatchRejected
+    assert result.code is (
+        FiPromotionBatchRejectionCode.OCCUPANCY_ASSESSMENT_CONTRADICTION
+    )
+
+
+def test_apply_batch_rejects_forged_resolver_legal_target_equivalence() -> None:
+    _, _, _, clean_occurrence = _single_batch_inputs()
+    clean_assessment = clean_occurrence.assessment
+    assert type(clean_assessment) is FiPreApplyOccupancyAssessed
+    other_path = (("section", "2"),)
+    subject, population, resolver_evidence, occurrence = _single_batch_inputs(
+        resolver_target_path=other_path
+    )
+    forged = dc_replace(
+        clean_assessment,
+        member_ordinal=occurrence.member_ordinal,
+        apply_sequence_ordinal=occurrence.apply_sequence_ordinal,
+        execution_subject_root=occurrence.execution_subject_root,
+        subject_leaf_hash=occurrence.subject_leaf_hash,
+        resolver_binding_account_leaf_hash=(
+            occurrence.resolver_binding_account_leaf_hash
+        ),
+        target_path=other_path,
+        target_equivalence=FiResolverLegalPathEquivalenceWitness(
+            resolver_target_path=other_path,
+            legal_target_path=other_path,
+        ),
+    )
+
+    result = finalize_fi_promotion_apply_batch(
+        execution_subject=subject,
+        occurrence_population=population,
+        resolver_evidence=resolver_evidence,
+        expected_batch_before=occurrence.before_state,
+        occurrences=(dc_replace(occurrence, assessment=forged),),
+        terminal_residuals=(),
+    )
+
+    assert type(result) is FiPromotionApplyBatchRejected
+    assert result.code is (
+        FiPromotionBatchRejectionCode.OCCUPANCY_ASSESSMENT_CONTRADICTION
+    )
+
+
+def test_apply_batch_rejects_intent_contract_changed_after_capture() -> None:
+    subject, population, resolver_evidence, occurrence = _single_batch_inputs()
+    intent = occurrence.resolved_op.intent
+    assert type(intent) is Replace
+    occurrence.resolved_op.intent = cast(
+        "Any",
+        dc_replace(
+            intent,
+            contract=ExecutionContract(
+                occupancy=OccupancyPolicy(
+                    primary_expected_from=frozenset(),
+                    allowed_from=frozenset({OccupancyClass.SUBSTANTIVE}),
+                    result=OccupancyClass.SUBSTANTIVE,
+                ),
+            ),
+        ),
+    )
+
+    result = finalize_fi_promotion_apply_batch(
+        execution_subject=subject,
+        occurrence_population=population,
+        resolver_evidence=resolver_evidence,
+        expected_batch_before=occurrence.before_state,
+        occurrences=(occurrence,),
+        terminal_residuals=(),
+    )
+
+    assert type(result) is FiPromotionApplyBatchRejected
+    assert result.code is (
+        FiPromotionBatchRejectionCode.OCCUPANCY_ASSESSMENT_CONTRADICTION
+    )
+
+
+def test_apply_batch_does_not_treat_policy_exception_as_invalid_transition(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    subject, population, resolver_evidence, occurrence = _single_batch_inputs()
+
+    def raise_from_policy(*args, **kwargs):
+        raise InvalidOccupancyTransition("policy owner defect")
+
+    monkeypatch.setattr(
+        promotion_apply_batch_module,
+        "evaluate_fi_occupancy_policy",
+        raise_from_policy,
+    )
+    result = finalize_fi_promotion_apply_batch(
+        execution_subject=subject,
+        occurrence_population=population,
+        resolver_evidence=resolver_evidence,
+        expected_batch_before=occurrence.before_state,
+        occurrences=(occurrence,),
+        terminal_residuals=(),
+    )
+
+    assert type(result) is FiPromotionApplyBatchRejected
+    assert result.code is (
+        FiPromotionBatchRejectionCode.OCCUPANCY_ASSESSMENT_CONTRADICTION
+    )
+
+
+def test_apply_batch_reconstructs_real_predicted_incompatible_assessment() -> None:
+    subject, population, resolver_evidence, occurrence = _single_batch_inputs(
+        state=_state(occupancy=OccupancyClass.ABSENT)
+    )
+    assessment = occurrence.assessment
+    assert type(assessment) is FiPreApplyOccupancyAssessed
+    assert assessment.assessment_status is (
+        FiPreApplyOccupancyAssessmentStatus.PREDICTED_INCOMPATIBLE
+    )
+
+    result = finalize_fi_promotion_apply_batch(
+        execution_subject=subject,
+        occurrence_population=population,
+        resolver_evidence=resolver_evidence,
+        expected_batch_before=occurrence.before_state,
+        occurrences=(occurrence,),
+        terminal_residuals=(),
+    )
+
+    assert type(result) is FiPromotionApplyBatchClosed
+    assert result.coverage.violation == 1
+    assert result.proves_occupancy_transition is False
 
 
 def test_apply_batch_marks_changed_state_without_mutation_event_incomplete() -> None:
