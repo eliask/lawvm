@@ -115,6 +115,8 @@ from lawvm.finland.promotion_apply_occurrence import (
     FiMigrationEventRecord,
     FiMigrationWitnessRecord,
     FiMigrationWitnessDisposition,
+    FiOccurrenceProjectionResidual,
+    FiOccurrenceProjectionSource,
     FiPromotionApplyExceptionPhase,
     FiPromotionApplyOccurrence,
     FiPromotionApplyTerminalResidual,
@@ -2264,6 +2266,43 @@ def test_apply_batch_keeps_exception_migration_without_audit_incomplete() -> Non
     )
     assert result.coverage.violation == 1
     assert result.coverage.residual == 0
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        FiOccurrenceProjectionSource.MUTATION_EVENT,
+        FiOccurrenceProjectionSource.MIGRATION_EVENT,
+    ],
+)
+def test_apply_batch_blocks_lost_event_projection(
+    source: FiOccurrenceProjectionSource,
+) -> None:
+    subject, population, resolver_evidence, occurrence = _single_batch_inputs()
+    residual = FiOccurrenceProjectionResidual(
+        source=source,
+        source_index=0,
+        runtime_type="builtins.object",
+        diagnostic="synthetic event projection failure",
+    )
+
+    result = finalize_fi_promotion_apply_batch(
+        execution_subject=subject,
+        occurrence_population=population,
+        resolver_evidence=resolver_evidence,
+        expected_batch_before=occurrence.before_state,
+        occurrences=(
+            dc_replace(occurrence, projection_residuals=(residual,)),
+        ),
+        terminal_residuals=(),
+    )
+
+    assert type(result) is FiPromotionApplyBatchIncomplete
+    assert (
+        FiPromotionBatchIncompleteReason.EVENT_PROJECTION_RESIDUAL_PRESENT
+        in result.reasons
+    )
+    assert result.coverage.residual == 1
 
 
 def test_apply_batch_marks_unrelated_event_receipt_paths_incomplete() -> None:

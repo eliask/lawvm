@@ -78,6 +78,7 @@ from lawvm.finland.promotion_apply_occurrence import (
     FiMigrationEventRecord,
     FiMigrationWitnessDisposition,
     FiMigrationWitnessRecord,
+    FiOccurrenceProjectionSource,
     FiPromotionApplyOccurrence,
     FiPromotionApplyTerminalResidual,
     FiPromotionApplyTerminalStatus,
@@ -145,6 +146,7 @@ class FiPromotionBatchIncompleteReason(StrEnum):
     MUTATION_EVENT_RECEIPT_PARITY_UNPROVEN = (
         "mutation_event_receipt_parity_unproven"
     )
+    EVENT_PROJECTION_RESIDUAL_PRESENT = "event_projection_residual_present"
     MIGRATION_EVENT_EVIDENCE_UNPROVEN = "migration_event_evidence_unproven"
 
 
@@ -1102,6 +1104,17 @@ def finalize_fi_promotion_apply_batch(
                 FiPromotionBatchIncompleteReason.MUTATION_EVENT_EVIDENCE_MISSING
             )
             mutation_event_missing_member_ordinals.add(member.member_ordinal)
+        if any(
+            residual.source
+            in {
+                FiOccurrenceProjectionSource.MUTATION_EVENT,
+                FiOccurrenceProjectionSource.MIGRATION_EVENT,
+            }
+            for residual in occurrence.projection_residuals
+        ):
+            incomplete_reasons.add(
+                FiPromotionBatchIncompleteReason.EVENT_PROJECTION_RESIDUAL_PRESENT
+            )
         operation_source = operation_frame.legal_operation.source
         expected_migration_source = (
             operation_source.statute_id
