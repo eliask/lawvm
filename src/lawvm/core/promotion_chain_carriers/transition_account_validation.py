@@ -7,6 +7,7 @@ join first; later account-local checks extend the same fail-closed result.
 
 from __future__ import annotations
 
+from copy import deepcopy
 from datetime import date
 from collections import Counter
 from dataclasses import dataclass, field
@@ -464,6 +465,30 @@ class TransitionAccountPreflightRejectionCode(StrEnum):
         "landed_evidence_audit_recomputation_mismatch"
     )
     LANDED_EVIDENCE_AUDIT_VIOLATION = "landed_evidence_audit_violation"
+    MUTATION_BOUNDARY_EVIDENCE_SHAPE_INVALID = (
+        "mutation_boundary_evidence_shape_invalid"
+    )
+    MUTATION_BOUNDARY_EVIDENCE_IDENTITY_STALE = (
+        "mutation_boundary_evidence_identity_stale"
+    )
+    MUTATION_BOUNDARY_EVIDENCE_MEMBER_MISMATCH = (
+        "mutation_boundary_evidence_member_mismatch"
+    )
+    MUTATION_BOUNDARY_EVIDENCE_OPERATION_MISMATCH = (
+        "mutation_boundary_evidence_operation_mismatch"
+    )
+    MUTATION_BOUNDARY_EVIDENCE_ORDER_MISMATCH = (
+        "mutation_boundary_evidence_order_mismatch"
+    )
+    MUTATION_BOUNDARY_EVIDENCE_POPULATION_MISMATCH = (
+        "mutation_boundary_evidence_population_mismatch"
+    )
+    MUTATION_BOUNDARY_EVIDENCE_FRAME_CHAIN_MISMATCH = (
+        "mutation_boundary_evidence_frame_chain_mismatch"
+    )
+    MUTATION_BOUNDARY_OPERATION_BINDING_UNPROVEN = (
+        "mutation_boundary_operation_binding_unproven"
+    )
     MIXED_ERA_INPUT = "mixed_era_input"
     ACCOUNT_VALUE_EMISSION_DISABLED = "account_value_emission_disabled"
 
@@ -580,6 +605,7 @@ class _MemberCapture:
     candidate_id: str
     resolver_binding_id: str
     operation_id: str
+    operation_commitment: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -630,6 +656,22 @@ class _LandedEvidenceCapture:
 
 
 @dataclass(frozen=True, slots=True)
+class _MutationBoundaryFrameCapture:
+    member_ordinal: int
+    subject_leaf_hash: str
+    subject_operation_commitment: str
+    operation_id: str
+    operation_projection_hash: str
+    before_state_root: str
+    after_state_root: str
+
+
+@dataclass(frozen=True, slots=True)
+class _MutationBoundaryEvidenceCapture:
+    frames: tuple[_MutationBoundaryFrameCapture, ...]
+
+
+@dataclass(frozen=True, slots=True)
 class _SubjectCapture:
     subject_root: str
     member_root: str
@@ -666,6 +708,7 @@ class _CoupledCapture:
     population: _PopulationCapture
     resolver_evidence: _ResolverEvidenceCapture
     landed_evidence: _LandedEvidenceCapture
+    mutation_boundary_evidence: _MutationBoundaryEvidenceCapture
 
 
 def _capture_selection(selection: TransitionSelectionCoordinates) -> TransitionSelectionCoordinates:
@@ -921,6 +964,9 @@ def _capture_subject(subject: ExecutionSubjectDescriptor) -> _SubjectCapture:
                 candidate_id=owned_claim.candidate_id,
                 resolver_binding_id=resolver_binding_id,
                 operation_id=owned_member.operation_id,
+                operation_commitment=canonical_json_hash(
+                    owned_member._parsed_operation()
+                ),
             )
         )
     if ordinals != list(range(len(subject.members))):
@@ -1519,6 +1565,85 @@ def _capture_landed_evidence(
     return _LandedEvidenceCapture(frames=tuple(captured))
 
 
+def _capture_mutation_boundary_evidence(
+    evidence: AccountLocalMutationBoundaryEvidence,
+) -> _MutationBoundaryEvidenceCapture:
+    if type(evidence.frames) is not tuple:
+        raise _CaptureRejected(
+            TransitionAccountPreflightRejectionCode.MUTATION_BOUNDARY_EVIDENCE_SHAPE_INVALID,
+            "mutation-boundary evidence frames must be exactly tuple",
+            carrier_path="mutation_boundary_evidence.frames",
+        )
+    if len(evidence.frames) > _MAX_ACCOUNT_LOCAL_SUBJECT_MEMBERS:
+        raise _CaptureRejected(
+            TransitionAccountPreflightRejectionCode.MUTATION_BOUNDARY_EVIDENCE_SHAPE_INVALID,
+            "mutation-boundary evidence exceeds its frame-count bound",
+            carrier_path="mutation_boundary_evidence.frames",
+        )
+    captured: list[_MutationBoundaryFrameCapture] = []
+    state_node_count = 0
+    for index, frame in enumerate(evidence.frames):
+        path = f"mutation_boundary_evidence.frames[{index}]"
+        if type(frame) is not MutationBoundaryValidationFrame:
+            raise _CaptureRejected(
+                TransitionAccountPreflightRejectionCode.MUTATION_BOUNDARY_EVIDENCE_SHAPE_INVALID,
+                "mutation-boundary frame has the wrong exact carrier type",
+                carrier_path=path,
+            )
+        try:
+            operation = deepcopy(frame.operation)
+            operation_projection_hash = canonical_json_hash(
+                closed_legal_operation_projection(operation)
+            )
+            before, _before_ir = _capture_landed_frame_snapshot(
+                frame.before_state,
+                f"{path}.before_state",
+            )
+            after, _after_ir = _capture_landed_frame_snapshot(
+                frame.after_state,
+                f"{path}.after_state",
+            )
+            prefix_issues = validate_tree_path(
+                frame.strip_root_prefix,
+                field_name=f"{path}.strip_root_prefix",
+            )
+            if prefix_issues:
+                raise ValueError("; ".join(prefix_issues))
+        except (AttributeError, RecursionError, TypeError, ValueError) as exc:
+            raise _CaptureRejected(
+                TransitionAccountPreflightRejectionCode.MUTATION_BOUNDARY_EVIDENCE_SHAPE_INVALID,
+                "mutation-boundary frame violates its closed carrier grammar",
+                carrier_path=path,
+            ) from exc
+        if operation_projection_hash != frame.operation_projection_hash:
+            raise _CaptureRejected(
+                TransitionAccountPreflightRejectionCode.MUTATION_BOUNDARY_EVIDENCE_IDENTITY_STALE,
+                "mutation-boundary operation projection commitment is stale",
+                carrier_path=f"{path}.operation_projection_hash",
+                expected=operation_projection_hash,
+                actual=_bounded_diagnostic(frame.operation_projection_hash),
+            )
+        state_node_count += before.node_count + after.node_count
+        if state_node_count > _MAX_ACCOUNT_LOCAL_LANDED_STATE_NODES:
+            raise _CaptureRejected(
+                TransitionAccountPreflightRejectionCode.MUTATION_BOUNDARY_EVIDENCE_SHAPE_INVALID,
+                "mutation-boundary evidence exceeds its aggregate state-node bound",
+                carrier_path="mutation_boundary_evidence.frames",
+            )
+        captured.append(
+            _MutationBoundaryFrameCapture(
+                member_ordinal=frame.member_ordinal,
+                subject_leaf_hash=frame.subject_leaf_hash,
+                subject_operation_commitment=frame.subject_operation_commitment,
+                operation_id=operation.op_id,
+                operation_projection_hash=operation_projection_hash,
+                before_state_root=before.snapshot_root,
+                after_state_root=after.snapshot_root,
+            )
+        )
+    return _MutationBoundaryEvidenceCapture(frames=tuple(captured))
+
+
 def _capture_all_inputs(
     *,
     execution_subject: ExecutionSubjectDescriptor,
@@ -1529,6 +1654,7 @@ def _capture_all_inputs(
     occurrence_population: AccountLocalSubjectPopulation,
     resolver_evidence: AccountLocalResolverEvidence,
     landed_evidence: AccountLocalLandedEvidence,
+    mutation_boundary_evidence: AccountLocalMutationBoundaryEvidence,
 ) -> _CoupledCapture:
     return _CoupledCapture(
         subject=_capture_subject(execution_subject),
@@ -1539,6 +1665,9 @@ def _capture_all_inputs(
         population=_capture_population(occurrence_population),
         resolver_evidence=_capture_resolver_evidence(resolver_evidence),
         landed_evidence=_capture_landed_evidence(landed_evidence),
+        mutation_boundary_evidence=_capture_mutation_boundary_evidence(
+            mutation_boundary_evidence
+        ),
     )
 
 
@@ -1552,6 +1681,7 @@ def preflight_transition_account_inputs(
     occurrence_population: AccountLocalSubjectPopulation,
     resolver_evidence: AccountLocalResolverEvidence,
     landed_evidence: AccountLocalLandedEvidence,
+    mutation_boundary_evidence: AccountLocalMutationBoundaryEvidence,
 ) -> TransitionAccountPreflightResult:
     """Preflight exact partial joins without emitting an account value.
 
@@ -1576,6 +1706,11 @@ def preflight_transition_account_inputs(
         ),
         (resolver_evidence, AccountLocalResolverEvidence, "resolver_evidence"),
         (landed_evidence, AccountLocalLandedEvidence, "landed_evidence"),
+        (
+            mutation_boundary_evidence,
+            AccountLocalMutationBoundaryEvidence,
+            "mutation_boundary_evidence",
+        ),
     )
     for value, expected_type, carrier_path in exact_types:
         if type(value) is not expected_type:
@@ -1595,6 +1730,7 @@ def preflight_transition_account_inputs(
     assert type(occurrence_population) is AccountLocalSubjectPopulation
     assert type(resolver_evidence) is AccountLocalResolverEvidence
     assert type(landed_evidence) is AccountLocalLandedEvidence
+    assert type(mutation_boundary_evidence) is AccountLocalMutationBoundaryEvidence
 
     boundary = transition_context._capture_boundary
     if type(boundary) is not StableCaptureBoundary:
@@ -1615,6 +1751,7 @@ def preflight_transition_account_inputs(
                 occurrence_population=occurrence_population,
                 resolver_evidence=resolver_evidence,
                 landed_evidence=landed_evidence,
+                mutation_boundary_evidence=mutation_boundary_evidence,
             )
             captured = _capture_all_inputs(
                 execution_subject=execution_subject,
@@ -1625,6 +1762,7 @@ def preflight_transition_account_inputs(
                 occurrence_population=occurrence_population,
                 resolver_evidence=resolver_evidence,
                 landed_evidence=landed_evidence,
+                mutation_boundary_evidence=mutation_boundary_evidence,
             )
         except _CaptureRejected as rejection:
             return rejection.to_result()
@@ -1888,6 +2026,76 @@ def preflight_transition_account_inputs(
                     actual=record.binding_id,
                 )
 
+        boundary_frames = captured.mutation_boundary_evidence.frames
+        boundary_keys = tuple(frame.subject_leaf_hash for frame in boundary_frames)
+        if len(boundary_keys) != len(set(boundary_keys)):
+            return _rejected(
+                TransitionAccountPreflightRejectionCode.MUTATION_BOUNDARY_EVIDENCE_POPULATION_MISMATCH,
+                "one execution-subject member has multiple mutation-boundary frames",
+                carrier_path="mutation_boundary_evidence.frames",
+            )
+        if set(boundary_keys) != subject_keys:
+            return _rejected(
+                TransitionAccountPreflightRejectionCode.MUTATION_BOUNDARY_EVIDENCE_POPULATION_MISMATCH,
+                "mutation-boundary evidence does not equal the execution-subject denominator",
+                carrier_path="mutation_boundary_evidence.frames",
+            )
+        if tuple(frame.member_ordinal for frame in boundary_frames) != tuple(
+            member.ordinal for member in captured.subject.members
+        ):
+            return _rejected(
+                TransitionAccountPreflightRejectionCode.MUTATION_BOUNDARY_EVIDENCE_ORDER_MISMATCH,
+                "mutation-boundary frames must follow execution-subject member order",
+                carrier_path="mutation_boundary_evidence.frames",
+            )
+        for index, frame in enumerate(boundary_frames):
+            member = subject_by_leaf[frame.subject_leaf_hash]
+            if frame.member_ordinal != member.ordinal:
+                return _rejected(
+                    TransitionAccountPreflightRejectionCode.MUTATION_BOUNDARY_EVIDENCE_MEMBER_MISMATCH,
+                    "mutation-boundary frame ordinal disagrees with its subject member",
+                    carrier_path=f"mutation_boundary_evidence.frames[{index}].member_ordinal",
+                    expected=str(member.ordinal),
+                    actual=str(frame.member_ordinal),
+                )
+            if (
+                frame.operation_id != member.operation_id
+                or frame.subject_operation_commitment
+                != member.operation_commitment
+            ):
+                return _rejected(
+                    TransitionAccountPreflightRejectionCode.MUTATION_BOUNDARY_EVIDENCE_OPERATION_MISMATCH,
+                    "mutation-boundary operation disagrees with its subject member",
+                    carrier_path=f"mutation_boundary_evidence.frames[{index}].operation",
+                )
+            if (
+                index > 0
+                and boundary_frames[index - 1].after_state_root
+                != frame.before_state_root
+            ):
+                return _rejected(
+                    TransitionAccountPreflightRejectionCode.MUTATION_BOUNDARY_EVIDENCE_FRAME_CHAIN_MISMATCH,
+                    "mutation-boundary frames do not form one continuous state chain",
+                    carrier_path=f"mutation_boundary_evidence.frames[{index}].before_state",
+                    expected=boundary_frames[index - 1].after_state_root,
+                    actual=frame.before_state_root,
+                )
+        if boundary_frames:
+            boundary_before_root = boundary_frames[0].before_state_root
+            boundary_after_root = boundary_frames[-1].after_state_root
+        else:
+            boundary_before_root = captured.before_state.snapshot_root
+            boundary_after_root = captured.before_state.snapshot_root
+        if (
+            boundary_before_root != captured.before_state.snapshot_root
+            or boundary_after_root != captured.after_state.snapshot_root
+        ):
+            return _rejected(
+                TransitionAccountPreflightRejectionCode.MUTATION_BOUNDARY_EVIDENCE_FRAME_CHAIN_MISMATCH,
+                "mutation-boundary frame chain does not match transition endpoints",
+                carrier_path="mutation_boundary_evidence.frames",
+            )
+
         landed_frames = captured.landed_evidence.frames
         receipt_ordinals = tuple(frame.receipt_ordinal for frame in landed_frames)
         if receipt_ordinals != tuple(range(len(landed_frames))):
@@ -1959,8 +2167,10 @@ def preflight_transition_account_inputs(
                 carrier_path="occurrence_population.dispositions.pending_items",
             )
         return _rejected(
-            TransitionAccountPreflightRejectionCode.ACCOUNT_VALUE_EMISSION_DISABLED,
-            "account value emission remains disabled until every account-local invariant converges",
+            TransitionAccountPreflightRejectionCode.MUTATION_BOUNDARY_OPERATION_BINDING_UNPROVEN,
+            "the subject does not yet independently commit the neutral operation "
+            "projection and canonical root-prefix recipe",
+            carrier_path="mutation_boundary_evidence.frames",
         )
 
     try:

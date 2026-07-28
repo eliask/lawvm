@@ -43,9 +43,9 @@ from lawvm.core.resolver_binding import ResolverBinding, binding_id_for
 from lawvm.core.stage_result import CoverageCertificate
 from lawvm.core.totalization import NoopIdempotent
 from lawvm.core.write_receipt import WriteReceipt
-from lawvm.core.ir import IRNode, LegalAddress
+from lawvm.core.ir import IRNode, LegalAddress, LegalOperation
 from lawvm.core.ir_helpers import structural_subtree_hash
-from lawvm.core.semantic_types import IRNodeKind
+from lawvm.core.semantic_types import IRNodeKind, StructuralAction
 
 from lawvm.core.promotion_chain_carriers.candidate import CandidateClaim
 from lawvm.core.promotion_chain_carriers.commitments import (
@@ -61,6 +61,7 @@ from lawvm.core.promotion_chain_carriers.execution_subject import (
     ExecutionSubjectMember,
     SubjectKind,
     applicability_extent_commitment,
+    closed_legal_operation_projection,
     elaborated_payload_commitment,
 )
 from lawvm.core.promotion_chain_carriers.hashing import (
@@ -76,7 +77,9 @@ from lawvm.core.promotion_chain_carriers.state_snapshot import (
 )
 from lawvm.core.promotion_chain_carriers.transition_account_validation import (
     AccountLocalLandedEvidence,
+    AccountLocalMutationBoundaryEvidence,
     AccountLocalResolverEvidence,
+    MutationBoundaryValidationFrame,
     TransitionAccountPreflightRejection,
     TransitionAccountPreflightRejectionCode,
     AccountLocalSubjectPopulation,
@@ -1808,6 +1811,38 @@ def _resolver_evidence(subject: ExecutionSubjectDescriptor) -> AccountLocalResol
     )
 
 
+def _mutation_boundary_evidence(
+    subject: ExecutionSubjectDescriptor,
+    before: ImmutableIRStateSnapshot,
+    after: ImmutableIRStateSnapshot,
+) -> AccountLocalMutationBoundaryEvidence:
+    frames: list[MutationBoundaryValidationFrame] = []
+    for member in subject.members:
+        operation = LegalOperation(
+            op_id=member.operation_id,
+            sequence=member.member_ordinal,
+            action=StructuralAction.REPLACE,
+            target=LegalAddress(path=(("section", "1"),)),
+            payload=IRNode(kind=IRNodeKind.SECTION, label="1", text="after"),
+        )
+        frames.append(
+            MutationBoundaryValidationFrame(
+                member_ordinal=member.member_ordinal,
+                subject_leaf_hash=member.member_leaf_hash,
+                subject_operation_commitment=canonical_json_hash(
+                    member._parsed_operation()
+                ),
+                operation=operation,
+                operation_projection_hash=canonical_json_hash(
+                    closed_legal_operation_projection(operation)
+                ),
+                before_state=before,
+                after_state=after,
+            )
+        )
+    return AccountLocalMutationBoundaryEvidence(frames=tuple(frames))
+
+
 def _preflight(
     *,
     before_state: ImmutableIRStateSnapshot | None = None,
@@ -1818,6 +1853,7 @@ def _preflight(
     occurrence_population: object | None = None,
     resolver_evidence: object | None = None,
     landed_evidence: object | None = None,
+    mutation_boundary_evidence: object | None = None,
 ):
     before = before_state or _state(attrs={"marker": "before"})
     resolved_context = context or _preflight_context(before)
@@ -1837,11 +1873,12 @@ def _preflight(
         if resolver_evidence is not None
         else _resolver_evidence(subject)
     )
+    after = after_state or before
     return preflight_transition_account_inputs(
         execution_subject=subject,
         transition_context=resolved_context,  # ty: ignore[invalid-argument-type]
         before_state=before,
-        after_state=after_state or before,
+        after_state=after,
         selection=resolved_selection,  # ty: ignore[invalid-argument-type]
         occurrence_population=population,  # ty: ignore[invalid-argument-type]
         resolver_evidence=evidence,  # ty: ignore[invalid-argument-type]
@@ -1849,6 +1886,11 @@ def _preflight(
             landed_evidence
             if landed_evidence is not None
             else AccountLocalLandedEvidence(frames=())
+        ),  # ty: ignore[invalid-argument-type]
+        mutation_boundary_evidence=(
+            mutation_boundary_evidence
+            if mutation_boundary_evidence is not None
+            else _mutation_boundary_evidence(subject, before, after)
         ),  # ty: ignore[invalid-argument-type]
     )
 
@@ -1877,9 +1919,9 @@ def _landed_frame(
     *,
     receipt_ordinal: int = 0,
     member_ordinal: int = 0,
+    path: tuple[tuple[str, str], ...] = (("section", "1"),),
 ) -> LandedWriteValidationFrame:
     member = subject.members[member_ordinal]
-    path = (("section", "1"),)
     receipt = dc_replace(
         _receipt(),
         op_id=member.operation_id,
@@ -1911,7 +1953,7 @@ def _landed_frame(
 def test_v2_preflight_clean_input_still_emits_only_disabled_rejection() -> None:
     result = _preflight()
     assert result.rejection.code is (
-        TransitionAccountPreflightRejectionCode.ACCOUNT_VALUE_EMISSION_DISABLED
+        TransitionAccountPreflightRejectionCode.MUTATION_BOUNDARY_OPERATION_BINDING_UNPROVEN
     )
     assert result.authorizes_mutation is False
     assert result.rejection.authorizes_mutation is False
@@ -1934,7 +1976,7 @@ def test_v2_preflight_reconstructs_one_landed_write_frame() -> None:
         ),
     )
     assert result.rejection.code is (
-        TransitionAccountPreflightRejectionCode.ACCOUNT_VALUE_EMISSION_DISABLED
+        TransitionAccountPreflightRejectionCode.MUTATION_BOUNDARY_OPERATION_BINDING_UNPROVEN
     )
     assert result.authorizes_mutation is False
 
@@ -1944,6 +1986,95 @@ def test_v2_preflight_rejects_changed_state_without_landed_frame() -> None:
     result = _preflight(before_state=before, after_state=after)
     assert result.rejection.code is (
         TransitionAccountPreflightRejectionCode.LANDED_EVIDENCE_ENDPOINT_MISMATCH
+    )
+
+
+def test_v2_preflight_does_not_trust_substituted_operation_target() -> None:
+    before = ImmutableIRStateSnapshot(
+        exclusively_owned_root=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(kind=IRNodeKind.SECTION, label="1", text="unchanged"),
+                IRNode(kind=IRNodeKind.SECTION, label="2", text="before"),
+            ),
+        )
+    )
+    after = ImmutableIRStateSnapshot(
+        exclusively_owned_root=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(kind=IRNodeKind.SECTION, label="1", text="unchanged"),
+                IRNode(kind=IRNodeKind.SECTION, label="2", text="after"),
+            ),
+        )
+    )
+    subject = _subject()
+    evidence = _mutation_boundary_evidence(subject, before, after)
+    substituted = LegalOperation(
+        op_id=subject.members[0].operation_id,
+        sequence=0,
+        action=StructuralAction.REPLACE,
+        target=LegalAddress(path=(("section", "2"),)),
+        payload=IRNode(kind=IRNodeKind.SECTION, label="2", text="after"),
+    )
+    object.__setattr__(evidence.frames[0], "operation", substituted)
+    object.__setattr__(
+        evidence.frames[0],
+        "operation_projection_hash",
+        canonical_json_hash(closed_legal_operation_projection(substituted)),
+    )
+    result = _preflight(
+        before_state=before,
+        after_state=after,
+        execution_subject=subject,
+        landed_evidence=AccountLocalLandedEvidence(
+            frames=(
+                _landed_frame(
+                    subject,
+                    before,
+                    after,
+                    path=(("section", "2"),),
+                ),
+            )
+        ),
+        mutation_boundary_evidence=evidence,
+    )
+    assert result.rejection.code is (
+        TransitionAccountPreflightRejectionCode.MUTATION_BOUNDARY_OPERATION_BINDING_UNPROVEN
+    )
+
+
+def test_v2_preflight_rejects_boundary_frame_operation_commitment_mismatch() -> None:
+    before = _state(attrs={"marker": "before"})
+    subject = _subject()
+    evidence = _mutation_boundary_evidence(subject, before, before)
+    object.__setattr__(
+        evidence.frames[0],
+        "subject_operation_commitment",
+        _hash("wrong-operation"),
+    )
+    result = _preflight(
+        before_state=before,
+        execution_subject=subject,
+        mutation_boundary_evidence=evidence,
+    )
+    assert result.rejection.code is (
+        TransitionAccountPreflightRejectionCode.MUTATION_BOUNDARY_EVIDENCE_OPERATION_MISMATCH
+    )
+
+
+def test_v2_preflight_totalizes_forged_boundary_operation_shape() -> None:
+    before = _state(attrs={"marker": "before"})
+    subject = _subject()
+    evidence = _mutation_boundary_evidence(subject, before, before)
+    object.__setattr__(evidence.frames[0].operation, "action", "replace")
+    result = _preflight(
+        before_state=before,
+        execution_subject=subject,
+        mutation_boundary_evidence=evidence,
+    )
+    assert result.rejection.code is (
+        TransitionAccountPreflightRejectionCode.MUTATION_BOUNDARY_EVIDENCE_SHAPE_INVALID
     )
 
 
@@ -2771,6 +2902,9 @@ def test_v2_preflight_rejects_stale_member_leaf_identity() -> None:
         occurrence_population=_occurrence_population(_subject()),
         resolver_evidence=_resolver_evidence(_subject()),
         landed_evidence=AccountLocalLandedEvidence(frames=()),
+        mutation_boundary_evidence=_mutation_boundary_evidence(
+            _subject(), before, before
+        ),
     )
     assert result.rejection.code is (
         TransitionAccountPreflightRejectionCode.SUBJECT_MEMBER_IDENTITY_STALE
@@ -2791,6 +2925,9 @@ def test_v2_preflight_rejects_stale_subject_member_root() -> None:
         occurrence_population=_occurrence_population(_subject()),
         resolver_evidence=_resolver_evidence(_subject()),
         landed_evidence=AccountLocalLandedEvidence(frames=()),
+        mutation_boundary_evidence=_mutation_boundary_evidence(
+            _subject(), before, before
+        ),
     )
     assert result.rejection.code is (
         TransitionAccountPreflightRejectionCode.SUBJECT_MEMBER_ROOT_STALE
@@ -2815,6 +2952,9 @@ def test_v2_preflight_rejects_stale_nested_candidate_claim_identity() -> None:
         occurrence_population=_occurrence_population(_subject()),
         resolver_evidence=_resolver_evidence(_subject()),
         landed_evidence=AccountLocalLandedEvidence(frames=()),
+        mutation_boundary_evidence=_mutation_boundary_evidence(
+            _subject(), before, before
+        ),
     )
     assert result.rejection.code is (
         TransitionAccountPreflightRejectionCode.SUBJECT_MEMBER_IDENTITY_STALE
@@ -2835,6 +2975,9 @@ def test_v2_preflight_rejects_forged_single_subject_shape_before_outer_root() ->
         occurrence_population=_occurrence_population(_subject()),
         resolver_evidence=_resolver_evidence(_subject()),
         landed_evidence=AccountLocalLandedEvidence(frames=()),
+        mutation_boundary_evidence=_mutation_boundary_evidence(
+            _subject(), before, before
+        ),
     )
     assert result.rejection.code is TransitionAccountPreflightRejectionCode.INPUT_SHAPE_INVALID
 
@@ -2856,6 +2999,7 @@ def test_v2_preflight_returns_typed_rejection_for_malformed_snapshot(state_name:
     before = _state(attrs={"marker": "before"})
     after = _state(attrs={"marker": "after"})
     context = _preflight_context(before)
+    boundary_evidence = _mutation_boundary_evidence(_subject(), before, after)
     malformed = before if state_name == "before" else after
     object.__setattr__(malformed, "_canonical_json", "{")
     result = _preflight(
@@ -2863,6 +3007,7 @@ def test_v2_preflight_returns_typed_rejection_for_malformed_snapshot(state_name:
         after_state=after,
         context=context,
         selection=_preflight_selection(context),
+        mutation_boundary_evidence=boundary_evidence,
     )
     assert result.rejection.code is TransitionAccountPreflightRejectionCode.SNAPSHOT_ROOT_STALE
     assert result.rejection.carrier_path == f"{state_name}_state"
@@ -2956,6 +3101,9 @@ def test_v2_preflight_rejects_stale_claim_target_region_commitment() -> None:
         occurrence_population=_occurrence_population(_subject()),
         resolver_evidence=_resolver_evidence(_subject()),
         landed_evidence=AccountLocalLandedEvidence(frames=()),
+        mutation_boundary_evidence=_mutation_boundary_evidence(
+            _subject(), before, before
+        ),
     )
     assert result.rejection.code is (
         TransitionAccountPreflightRejectionCode.SUBJECT_MEMBER_IDENTITY_STALE
@@ -2982,6 +3130,9 @@ def test_v2_preflight_reconstructs_member_and_rejects_invalid_resolver_text() ->
         occurrence_population=_occurrence_population(_subject()),
         resolver_evidence=_resolver_evidence(_subject()),
         landed_evidence=AccountLocalLandedEvidence(frames=()),
+        mutation_boundary_evidence=_mutation_boundary_evidence(
+            _subject(), before, before
+        ),
     )
     assert result.rejection.code is TransitionAccountPreflightRejectionCode.INPUT_SHAPE_INVALID
 
