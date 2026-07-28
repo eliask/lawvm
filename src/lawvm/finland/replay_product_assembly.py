@@ -5,8 +5,19 @@ from dataclasses import dataclass
 from typing import Any, Callable, Dict, Literal, Optional, cast
 
 from lawvm.core.semantic_types import IRNodeKind
+from lawvm.core.effect_lifecycle import (
+    append_unique_effect_lifecycle_events,
+    append_unique_effect_refs,
+    append_unique_effect_relations,
+)
+from lawvm.core.phase_result import Finding
 from lawvm.core.xml_parse import parse_corpus_xml
 from lawvm.finland.metadata import _chapter_expiry_from_base
+from lawvm.finland.effect_lifecycle_projection import (
+    authorize_cross_act_commencement_candidate,
+    build_finland_effect_lifecycle,
+)
+from lawvm.finland.effect_lifecycle_signals import EffectLifecycleOverride
 from lawvm.finland.ops import AmendmentOp, _apply_law_level_text_patches
 from lawvm.finland.corpus import (
     get_consolidated_oracle_absent_repeal_target_versions,
@@ -138,6 +149,7 @@ def assemble_replay_products(request: ReplayProductAssemblyRequest) -> ReplayPro
             chapter_expiries=base_chapter_expiries,
         )
     )
+    _project_final_cross_act_commencement_changes(request)
     products = build_replay_products(
         ctx=plan.ctx,
         statute_id=request.parent_id,
@@ -205,6 +217,101 @@ def assemble_replay_products(request: ReplayProductAssemblyRequest) -> ReplayPro
         )
         products.materialized_state = products.materialized_state.with_ir(split_materialized_ir)
     return products
+
+
+def _project_final_cross_act_commencement_changes(
+    request: ReplayProductAssemblyRequest,
+) -> None:
+    """Bind route-deferred candidates against the final canonical op stream."""
+
+    candidates = tuple(
+        row
+        for row in request.signals.commencement_expiry_overrides
+        if row.cross_act_candidate is not None
+    )
+    if not candidates:
+        return
+    canonical_ops = tuple(request.capture_sinks.legal_operations or ())
+    disposition_overrides: list[EffectLifecycleOverride] = []
+    for candidate_row in candidates:
+        candidate = candidate_row.cross_act_candidate
+        if candidate is None:
+            raise ValueError("typed cross-act candidate disappeared")
+        disposition = authorize_cross_act_commencement_candidate(
+            candidate,
+            target_statute=request.parent_id,
+            canonical_ops=canonical_ops,
+            canonical_op_stages=tuple(
+                request.signals.canonical_op_stages
+            ),
+            mutation_events=tuple(request.signals.mutation_events),
+            temporal_events=tuple(request.signals.temporal_events),
+        )
+        disposition_row = (
+            EffectLifecycleOverride.from_cross_act_disposition(
+                disposition
+            )
+        )
+        if disposition_row not in request.signals.commencement_expiry_overrides:
+            request.signals.commencement_expiry_overrides.append(
+                disposition_row
+            )
+        disposition_overrides.append(disposition_row)
+        request.signals.findings.append(
+            Finding(
+                kind=(
+                    "APPLY.PENDING_AMENDMENT_COMPOSED_ON_PROCESSED_TARGET"
+                    if disposition.accepted
+                    else "APPLY.EFFECT_LIFECYCLE_TARGET_UNRESOLVED"
+                ),
+                role=(
+                    "observation"
+                    if disposition.accepted
+                    else "obligation"
+                ),
+                stage="finland.replay_product_assembly.cross_act_commencement",
+                detail={
+                    "message": (
+                        "Cross-act commencement candidate accepted by the "
+                        "final canonical-operation validator."
+                        if disposition.accepted
+                        else "Cross-act commencement candidate rejected by "
+                        "the final canonical-operation validator."
+                    ),
+                    **disposition.to_meta_row(),
+                },
+                source_statute=candidate.change.source_ref,
+                blocking=not disposition.accepted,
+            )
+        )
+    source_effects, relations, lifecycle_events = (
+        build_finland_effect_lifecycle(
+            target_statute=request.parent_id,
+            canonical_ops=canonical_ops,
+            temporal_events=tuple(request.signals.temporal_events),
+            lifecycle_overrides=tuple(disposition_overrides),
+            known_source_effects=tuple(request.signals.source_effects),
+            canonical_op_stages=tuple(
+                request.signals.canonical_op_stages
+            ),
+            mutation_events=tuple(request.signals.mutation_events),
+        )
+    )
+    append_unique_effect_refs(
+        request.signals.source_effects,
+        source_effects,
+        subject="final cross-act commencement projection",
+    )
+    append_unique_effect_relations(
+        request.signals.effect_relations,
+        relations,
+        subject="final cross-act commencement projection",
+    )
+    append_unique_effect_lifecycle_events(
+        request.signals.effect_lifecycle_events,
+        lifecycle_events,
+        subject="final cross-act commencement projection",
+    )
 
 
 def _base_chapter_expiries_from_base(

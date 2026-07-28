@@ -12,6 +12,7 @@ import re
 from lawvm.core.regex_safety import compile_classifier_regex
 import datetime as dt
 from dataclasses import dataclass
+from enum import StrEnum
 from functools import lru_cache
 from typing import Iterator, List, Literal, Optional, Protocol, Set, Tuple, cast, runtime_checkable
 
@@ -705,6 +706,51 @@ class CommencementExpiryOverride:
     labels: frozenset[str] | None
     expiry: dt.date
     fallback_effective: dt.date | None = None
+
+
+class CommencementTemporalQualifier(StrEnum):
+    """Typed relation carried by a scoped fixed commencement clause."""
+
+    UNMARKED = "unmarked"
+    JO = "jo"
+    VASTA = "vasta"
+
+
+@dataclass(frozen=True, slots=True)
+class ExactAddressCommencementOverride:
+    """One canonical fixed commencement for exact legal addresses."""
+
+    target_statute: str
+    addresses: tuple[LegalAddress, ...]
+    effective_date: dt.date
+    temporal_qualifier: "CommencementTemporalQualifier"
+
+    def __post_init__(self) -> None:
+        if type(self.target_statute) is not str or not self.target_statute:
+            raise ValueError(
+                "exact-address commencement requires target statute"
+            )
+        if (
+            not self.addresses
+            or any(
+                type(address) is not LegalAddress
+                for address in self.addresses
+            )
+        ):
+            raise ValueError(
+                "exact-address commencement requires typed addresses"
+            )
+        if type(self.effective_date) is not dt.date:
+            raise TypeError(
+                "exact-address commencement requires exact date"
+            )
+        if (
+            type(self.temporal_qualifier)
+            is not CommencementTemporalQualifier
+        ):
+            raise TypeError(
+                "exact-address commencement requires a typed temporal qualifier"
+            )
 
 
 @dataclass(frozen=True, slots=True)
@@ -2262,13 +2308,129 @@ def _section_subsection_commencement_effective_override(
 
     full_text = _normalized_tree_text(tree)
     eit_text = _normalized_entry_into_force_text(tree, full_text)
+    return _section_subsection_commencement_effective_override_from_text(
+        eit_text,
+        source_statute_id,
+    )
 
+
+def _section_subsection_commencement_effective_override_from_text(
+    commencement_text: str,
+    source_statute_id: str,
+) -> Optional[Tuple[str, tuple[LegalAddress, ...], dt.date]]:
+    """Parse one already-owned commencement source unit.
+
+    The tree entry point above remains the public frontend seam.  Exact
+    structural owners (notably a cross-act flat wrapper) use this text entry
+    point so the same canonical construction parser handles the bounded unit
+    instead of rescanning unrelated source text.
+    """
+
+    eit_text = _normalize_fi_parse_text(commencement_text)
     if not _scoped_commencement_guard(eit_text):
         return None
     # lawvm-regex: owning_parser C-commence scoped-commencement clause LOCATOR (subsection-exact consumer); date/provision structure delegated downstream — anchor only
     match = _SCOPED_COMMENCEMENT_RE.search(eit_text)
     if match is None:
         return None
+    row = _section_subsection_commencement_effective_override_from_match(
+        match,
+        source_statute_id,
+    )
+    if row is None:
+        return None
+    return row.target_statute, row.addresses, row.effective_date
+
+
+def _section_subsection_commencement_effective_overrides_from_text(
+    commencement_text: str,
+    source_statute_id: str,
+) -> tuple[ExactAddressCommencementOverride, ...]:
+    """Parse every canonical exact-address commencement in one source unit.
+
+    This is the total-accounting counterpart to the historical singular
+    helper.  A recognized construction that cannot lower to a date and exact
+    address invalidates the whole unit instead of disappearing beside a valid
+    sibling.
+    """
+
+    eit_text = _normalize_fi_parse_text(commencement_text)
+    if not _scoped_commencement_guard(eit_text):
+        return ()
+    matches = tuple(_SCOPED_COMMENCEMENT_RE.finditer(eit_text))
+    if not matches:
+        return ()
+    rows: list[ExactAddressCommencementOverride] = []
+    for match in matches:
+        row = _section_subsection_commencement_effective_override_from_match(
+            match,
+            source_statute_id,
+        )
+        if row is None:
+            return ()
+        rows.append(row)
+    return tuple(rows)
+
+
+def _complete_section_subsection_commencement_effective_overrides_from_text(
+    commencement_text: str,
+    source_statute_id: str,
+) -> tuple[ExactAddressCommencementOverride, ...]:
+    """Parse an exact source unit only when no operative text remains."""
+
+    eit_text = _normalize_fi_parse_text(commencement_text)
+    rows = _section_subsection_commencement_effective_overrides_from_text(
+        eit_text,
+        source_statute_id,
+    )
+    if not rows:
+        return ()
+    matches = tuple(_SCOPED_COMMENCEMENT_RE.finditer(eit_text))
+    if len(rows) != len(matches):
+        return ()
+    for row, match in zip(rows, matches, strict=True):
+        parsed_subject = parse_body_provision_tail_spanned(match.group(1))
+        normalized_subject = _WHITESPACE_RE.sub(
+            " ",
+            match.group(1),
+        ).strip(" \t\r\n,.;:!?")
+        normalized_consumed = _WHITESPACE_RE.sub(
+            " ",
+            parsed_subject.consumed_text,
+        ).strip(" \t\r\n,.;:!?")
+        if (
+            not normalized_consumed
+            or normalized_consumed != normalized_subject
+        ):
+            return ()
+        parsed_addresses: list[LegalAddress] = []
+        for target in parsed_subject.targets:
+            address = _commencement_address_from_body_target(target)
+            if address is None:
+                return ()
+            parsed_addresses.append(address)
+        if (
+            not parsed_addresses
+            or tuple(sorted(address.path for address in parsed_addresses))
+            != tuple(sorted(address.path for address in row.addresses))
+        ):
+            return ()
+    residual_parts: list[str] = []
+    cursor = 0
+    for match in matches:
+        residual_parts.append(eit_text[cursor : match.start()])
+        cursor = match.end()
+    residual_parts.append(eit_text[cursor:])
+    if any(part.strip(" \t\r\n.;:!?") for part in residual_parts):
+        return ()
+    return rows
+
+
+def _section_subsection_commencement_effective_override_from_match(
+    match: re.Match[str],
+    source_statute_id: str,
+) -> ExactAddressCommencementOverride | None:
+    """Lower one match from the canonical scoped-commencement recognizer."""
 
     effective = parse_fi_day_month_year(match.group(2), match.group(3), match.group(4))
     if effective is None:
@@ -2278,7 +2440,26 @@ def _section_subsection_commencement_effective_override(
 
     if not addresses:
         return None
-    return source_statute_id, addresses, effective
+    normalized_surface = _WHITESPACE_RE.sub(
+        " ",
+        match.group(0).casefold(),
+    )
+    post_voimaan = normalized_surface.rsplit(" voimaan ", 1)
+    if len(post_voimaan) != 2:
+        return None
+    relation_surface = post_voimaan[1]
+    if relation_surface.startswith("jo "):
+        temporal_qualifier = CommencementTemporalQualifier.JO
+    elif relation_surface.startswith("vasta "):
+        temporal_qualifier = CommencementTemporalQualifier.VASTA
+    else:
+        temporal_qualifier = CommencementTemporalQualifier.UNMARKED
+    return ExactAddressCommencementOverride(
+        target_statute=source_statute_id,
+        addresses=addresses,
+        effective_date=effective,
+        temporal_qualifier=temporal_qualifier,
+    )
 
 
 def _section_subsection_application_commencement_effective_override(

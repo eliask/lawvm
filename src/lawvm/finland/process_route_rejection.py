@@ -23,6 +23,7 @@ from lawvm.finland.citation_routing import (
     johtolause_cited_target_ids,
 )
 from lawvm.finland.effect_lifecycle_signals import (
+    CrossActCommencementCandidate,
     EffectLifecycleOverride,
     EffectLifecycleOverrideScope,
     EffectRelationSignal,
@@ -251,6 +252,27 @@ class ProcessRouteRejectionContext:
             return
 
         if disposition.branch is RouteRejectionBranch.PENDING_AMENDMENT_OF_PARENT:
+            if self._apply_exact_cross_act_commencement_change():
+                return
+            pending_detail: dict[str, object] = {
+                "target_amendment_id": self.route_target_amendment_id
+            }
+            qualification = self.source_model.effective_date_qualification()
+            cross_act_residual = (
+                qualification.cross_act_commencement_residual
+                if qualification is not None
+                else None
+            )
+            if cross_act_residual is not None:
+                pending_detail["cross_act_commencement_residual"] = {
+                    "source_ref": cross_act_residual.source_ref,
+                    "reason_code": cross_act_residual.reason_code,
+                    "clause_snippet": cross_act_residual.clause_snippet,
+                    "source_locator": cross_act_residual.source_locator,
+                    "replay_authorized": (
+                        cross_act_residual.replay_authorized
+                    ),
+                }
             target_suffix = f" via pending {self.route_target_amendment_id}" if self.route_target_amendment_id else ""
             self.replay_print(
                 f"  [{self.amendment_id}] SKIPPED — pending amendment of parent recognized "
@@ -273,7 +295,7 @@ class ProcessRouteRejectionContext:
                 kind="APPLY.SOURCE_INCOMPLETE",
                 message="Amendment skipped: pending amendment-of-amendment target not yet composed.",
                 source_statute=self.amendment_id,
-                detail=disposition.as_detail({"target_amendment_id": self.route_target_amendment_id}),
+                detail=disposition.as_detail(pending_detail),
                 role="obligation",
             )
             self.record_finding(
@@ -283,7 +305,7 @@ class ProcessRouteRejectionContext:
                     "to a prior source-backed effect."
                 ),
                 source_statute=self.amendment_id,
-                detail=disposition.as_detail({"target_amendment_id": self.route_target_amendment_id}),
+                detail=disposition.as_detail(pending_detail),
                 role="obligation",
                 blocking=True,
             )
@@ -359,6 +381,70 @@ class ProcessRouteRejectionContext:
             detail=disposition.as_detail(),
             role="obligation",
         )
+
+    def _apply_exact_cross_act_commencement_change(
+        self,
+    ) -> bool:
+        """Preserve a qualified candidate for final exact-effect validation."""
+
+        qualification = self.source_model.effective_date_qualification()
+        if qualification is None:
+            return False
+        change = qualification.cross_act_commencement_change
+        if change is None:
+            return False
+        candidate = CrossActCommencementCandidate(
+            qualification=qualification
+        )
+        if change.target_statute != self.route_target_amendment_id:
+            self.record_finding(
+                kind="APPLY.PENDING_AMENDMENT_CROSS_ACT_TARGET_MISMATCH",
+                message=(
+                    "Source-qualified cross-act commencement candidate is "
+                    "retained as evidence but rejected for this route target."
+                ),
+                source_statute=self.amendment_id,
+                detail={
+                    "executable_projection": False,
+                    "qualified_target_statute": change.target_statute,
+                    "route_target_amendment_id": (
+                        self.route_target_amendment_id
+                    ),
+                    **candidate.to_meta_row(),
+                },
+                role="obligation",
+                blocking=True,
+            )
+            self.replay_print(
+                f"  [{self.amendment_id}] DEFERRED — qualified cross-act "
+                f"target {change.target_statute} disagrees with route target "
+                f"{self.route_target_amendment_id}"
+            )
+            return False
+        self.commencement_expiry_override_notes.append(
+            EffectLifecycleOverride.from_cross_act_candidate(candidate)
+        )
+        self.record_finding(
+            kind="APPLY.PENDING_AMENDMENT_COMPOSED_ON_PROCESSED_TARGET",
+            message=(
+                "Source-qualified cross-act commencement candidate is "
+                "banked pending final operation-stream authorization."
+            ),
+            source_statute=self.amendment_id,
+            detail={
+                "executable_projection": False,
+                **candidate.to_meta_row(),
+            },
+            role="observation",
+            blocking=False,
+        )
+        self.replay_print(
+            f"  [{self.amendment_id}] DEFERRED — exact commencement candidate "
+            f"for "
+            f"{change.target_statute} {change.target_address} -> "
+            f"{change.exception_effective_date.isoformat()}"
+        )
+        return True
 
     def _apply_skipped_amendment_expiry_override(self) -> None:
         expiry_override = self.source_model.commencement_expiry_override(self.amendment_id)

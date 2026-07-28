@@ -32,19 +32,19 @@ TODO (future work):
 from __future__ import annotations
 
 import re
-from dataclasses import replace
-from dataclasses import dataclass
-from lawvm.core.regex_safety import PrefilteredPattern, compile_classifier_regex
+from dataclasses import dataclass, replace
+from enum import StrEnum
 from typing import List
 
+from lawvm.core.regex_safety import PrefilteredPattern, compile_classifier_regex
 from lawvm.core.semantic_types import MetaClauseKind
+from lawvm.finland.fi_dates import FiDateForm, match_fi_date
 from lawvm.finland.johtolause.surface_model import (
     MetaClauseScope,
     MetaClauseTemporalShape,
     SurfaceMetaClause,
     SurfaceWitness,
 )
-from lawvm.finland.fi_dates import FiDateForm, match_fi_date
 
 # ---------------------------------------------------------------------------
 # Sentence splitter — same logic as effect_lowering._SENTENCE_SPLIT
@@ -58,7 +58,29 @@ _SENTENCE_SPLIT = re.compile(r"(?<=[.!?])\s*(?=[A-ZÄÖÅ])")
 # SurfaceMetaClause meta_kind values)
 # ---------------------------------------------------------------------------
 
-_META_PATTERNS: List[tuple[MetaClauseKind, re.Pattern[str] | PrefilteredPattern]] = [
+_META_PATTERNS: List[
+    tuple[
+        MetaClauseKind,
+        re.Pattern[str] | PrefilteredPattern,
+        str,
+    ]
+] = [
+    (
+        MetaClauseKind.TRANSITION,
+        compile_classifier_regex(
+            r"^ennen\s{1,8}tämän\s{1,8}lain\s{1,8}voimaantuloa"
+            r"\s{1,8}voidaan\s{1,8}ryhtyä\s{1,8}"
+            r"(?:sen|lain)\s{1,8}täytäntöönpanon\s{1,8}edellyttämiin"
+            r"\s{1,8}"
+            r"toimenpiteisiin\.$",
+            re.IGNORECASE,
+            classifier_id=(
+                "fi.johtolause.meta_parse."
+                "precommencement_implementation_transition"
+            ),
+        ),
+        "meta_parse:precommencement_implementation_transition",
+    ),
     # Transition/applicability clauses — check before voimaantulo to avoid
     # "ennen lain voimaantuloa" matching as a commencement/expiry pattern.
     (
@@ -67,6 +89,7 @@ _META_PATTERNS: List[tuple[MetaClauseKind, re.Pattern[str] | PrefilteredPattern]
             r"|siirtymäs[aä][äa]nn[öo]s"
             r"|tätä\s+lakia\s+sovelletaan"
             r"|ennen\s+(?:tämän\s+lain|lain)\s+voimaantuloa\s+(?:vireille|käsitelty|myönnetty)", re.IGNORECASE, classifier_id="fi.johtolause.meta_parse.(_meta_patterns[0] transition)"),
+        "meta_parse:transition",
     ),
     # Expiry — "on voimassa [until date]" (must precede commencement to avoid
     # false positive on "tulee voimaan" when "on voimassa" is also present).
@@ -74,11 +97,13 @@ _META_PATTERNS: List[tuple[MetaClauseKind, re.Pattern[str] | PrefilteredPattern]
         MetaClauseKind.EXPIRY,
         compile_classifier_regex(r"\bon\s+voimassa\b"
             r"|voimassaoloaika", re.IGNORECASE, classifier_id="fi.johtolause.meta_parse.(_meta_patterns[1] expiry)"),
+        "meta_parse:expiry",
     ),
     # Commencement — "tulee/tuli voimaan"
     (
         MetaClauseKind.COMMENCEMENT,
         compile_classifier_regex(r"(?:tulee|tuli)\s+voimaan", re.IGNORECASE, classifier_id="fi.johtolause.meta_parse.(_meta_patterns[2] commencement)"),
+        "meta_parse:commencement",
     ),
     # Delegation — "antaa tarkempia säännöksiä / määräyksiä"
     (
@@ -87,6 +112,7 @@ _META_PATTERNS: List[tuple[MetaClauseKind, re.Pattern[str] | PrefilteredPattern]
             r"(?:antaa|voidaan\s+antaa)\s+(?:tarkempia?\s+)?(?:säännöksiä|määräyksiä)",
             re.IGNORECASE,
         ),
+        "meta_parse:delegation",
     ),
 ]
 
@@ -171,10 +197,154 @@ class TargetProvisionFrame:
         if self.action_family not in {
             "amendment_payload",
             "commencement_provision",
+            "unresolved_commencement_candidate",
         }:
             raise ValueError("target-provision frame has an unknown action family")
         if self.rule_id != "meta_parse:target_provision_frame_v1":
             raise ValueError("target-provision frame has an unknown rule id")
+
+
+@dataclass(frozen=True, slots=True)
+class SplitTargetProvisionFrame:
+    """A target frame whose source syntax spans two explicit AKN blocks."""
+
+    head_char_start: int
+    head_char_end: int
+    continuation_char_start: int
+    continuation_char_end: int
+    action_family: str = "commencement_provision"
+    rule_id: str = "meta_parse:split_target_provision_frame_v1"
+
+    def __post_init__(self) -> None:
+        if (
+            type(self.head_char_start) is not int
+            or self.head_char_start < 0
+            or type(self.head_char_end) is not int
+            or self.head_char_end <= self.head_char_start
+        ):
+            raise ValueError("split target frame requires a valid head span")
+        if (
+            type(self.continuation_char_start) is not int
+            or self.continuation_char_start < 0
+            or type(self.continuation_char_end) is not int
+            or self.continuation_char_end <= self.continuation_char_start
+        ):
+            raise ValueError(
+                "split target frame requires a valid continuation span"
+            )
+        if self.action_family != "commencement_provision":
+            raise ValueError("split target frame has an unknown action family")
+        if self.rule_id != "meta_parse:split_target_provision_frame_v1":
+            raise ValueError("split target frame has an unknown rule id")
+
+
+class EnactingFormulaOpeningKind(StrEnum):
+    """Closed source roles for a standalone Finnish enacting opening."""
+
+    PARLIAMENT_DECISION = "parliament_decision"
+    GOVERNMENT_DECISION = "government_decision"
+    GOVERNMENT_PRESENTATION = "government_presentation"
+    MINISTRY_ASSERTION = "ministry_assertion"
+
+
+@dataclass(frozen=True, slots=True)
+class EnactingFormulaOpening:
+    """A full-span parser witness for one non-operative formula opening."""
+
+    surface_text: str
+    kind: EnactingFormulaOpeningKind
+    char_start: int
+    char_end: int
+    rule_id: str
+
+    def __post_init__(self) -> None:
+        if (
+            type(self.surface_text) is not str
+            or not self.surface_text
+            or self.char_start != 0
+            or self.char_end != len(self.surface_text)
+        ):
+            raise ValueError(
+                "enacting formula opening requires an exact full-span surface"
+            )
+        expected_rule_id = {
+            EnactingFormulaOpeningKind.PARLIAMENT_DECISION: (
+                "meta_parse:enacting_opening_parliament_decision_v1"
+            ),
+            EnactingFormulaOpeningKind.GOVERNMENT_DECISION: (
+                "meta_parse:enacting_opening_government_decision_v1"
+            ),
+            EnactingFormulaOpeningKind.GOVERNMENT_PRESENTATION: (
+                "meta_parse:enacting_opening_government_presentation_v1"
+            ),
+            EnactingFormulaOpeningKind.MINISTRY_ASSERTION: (
+                "meta_parse:enacting_opening_ministry_assertion_v1"
+            ),
+        }[self.kind]
+        if self.rule_id != expected_rule_id:
+            raise ValueError(
+                "enacting formula opening kind and rule id disagree"
+            )
+
+
+def recognize_enacting_formula_opening(
+    text: str,
+) -> EnactingFormulaOpening | None:
+    """Parse one closed, full-span non-operative enacting opening."""
+
+    normalized = " ".join(text.split())
+    if not normalized:
+        return None
+    if normalized == "Eduskunnan päätöksen mukaisesti":
+        kind = EnactingFormulaOpeningKind.PARLIAMENT_DECISION
+        rule_id = "meta_parse:enacting_opening_parliament_decision_v1"
+    elif normalized == "Valtioneuvoston päätöksen mukaisesti":
+        kind = EnactingFormulaOpeningKind.GOVERNMENT_DECISION
+        rule_id = "meta_parse:enacting_opening_government_decision_v1"
+    elif (
+        normalized.startswith(
+            "Valtioneuvoston päätöksen mukaisesti, joka on tehty "
+        )
+        and normalized.endswith(" esittelystä")
+    ):
+        presenter = normalized.removeprefix(
+            "Valtioneuvoston päätöksen mukaisesti, joka on tehty "
+        ).removesuffix(" esittelystä")
+        if (
+            not presenter
+            or len(presenter) > 120
+            or not presenter.endswith("ministeriön")
+            or any(
+                not (char.isalpha() or char in {"-", " "})
+                for char in presenter
+            )
+        ):
+            return None
+        kind = EnactingFormulaOpeningKind.GOVERNMENT_PRESENTATION
+        rule_id = "meta_parse:enacting_opening_government_presentation_v1"
+    elif normalized.endswith(" on"):
+        ministry = normalized.removesuffix(" on")
+        ministry_words = tuple(ministry.split())
+        if (
+            not 1 <= len(ministry_words) <= 6
+            or not ministry_words[-1].endswith("ministeriö")
+            or any(
+                not (char.isalpha() or char in {"-", " "})
+                for char in ministry
+            )
+        ):
+            return None
+        kind = EnactingFormulaOpeningKind.MINISTRY_ASSERTION
+        rule_id = "meta_parse:enacting_opening_ministry_assertion_v1"
+    else:
+        return None
+    return EnactingFormulaOpening(
+        surface_text=text,
+        kind=kind,
+        char_start=0,
+        char_end=len(text),
+        rule_id=rule_id,
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -222,6 +392,138 @@ def _bounded_optional_space(
 ) -> bool:
     gap = text[left.char_end : right.char_start]
     return len(gap) <= 20 and (not gap or gap.isspace())
+
+
+def _bounded_separator(
+    text: str,
+    left: _SurfaceToken,
+    right: _SurfaceToken,
+    *,
+    punctuation: frozenset[str],
+    allow_plain_space: bool,
+) -> bool:
+    """Account for one closed punctuation-or-space production gap."""
+
+    gap = text[left.char_end : right.char_start]
+    if not gap or len(gap) > 20:
+        return False
+    if gap.isspace():
+        return allow_plain_space
+    return gap.strip() in punctuation
+
+
+def _version_qualifier_gaps_are_closed(
+    text: str,
+    tokens: tuple[_SurfaceToken, ...],
+) -> bool:
+    """Require every gap in a parsed version qualifier to be accounted for."""
+
+    for left, right in zip(tokens, tokens[1:], strict=False):
+        if left.text in {"(", "/"} or right.text in {")", "/"}:
+            if not _bounded_optional_space(text, left, right):
+                return False
+        elif not _bounded_space(text, left, right):
+            return False
+    return True
+
+
+def _commencement_target_suffix_is_closed(
+    text: str,
+    tokens: tuple[_SurfaceToken, ...],
+    *,
+    target_index: int,
+    target_width: int,
+    marker_index: int,
+) -> bool:
+    """Validate every character from a commencement target through ``:``."""
+
+    target_end_index = target_index + target_width - 1
+    if target_width == 2:
+        compound_gap = text[
+            tokens[target_index].char_end : tokens[target_index + 1].char_start
+        ]
+        if compound_gap != "-" and not (
+            1 <= len(compound_gap) <= 20 and compound_gap.isspace()
+        ):
+            return False
+
+    target_end = tokens[target_end_index]
+    marker = tokens[marker_index]
+    tail = tokens[target_end_index + 1 : marker_index]
+    words = tuple(token.text for token in tail)
+    if not words:
+        return (
+            marker.text == "seuraavasti"
+            and _bounded_separator(
+                text,
+                target_end,
+                marker,
+                punctuation=frozenset({",", ":"}),
+                allow_plain_space=True,
+            )
+        )
+    if words == (":",):
+        return (
+            marker.text == "seuraavasti"
+            and _bounded_optional_space(text, target_end, tail[0])
+            and _bounded_space(text, tail[0], marker)
+        )
+    if words == ("näin",):
+        return (
+            marker.text == "kuuluvaksi"
+            and _bounded_space(text, target_end, tail[0])
+            and _bounded_space(text, tail[0], marker)
+        )
+
+    has_trailing_nain = words[-1] == "näin"
+    qualifier_tokens = tail[:-1] if has_trailing_nain else tail
+    qualifier_words = tuple(token.text for token in qualifier_tokens)
+    if (
+        len(qualifier_tokens) < 5
+        or qualifier_words[:4]
+        not in {
+            ("sellaisena", "kuin", "se", "on"),
+            ("sellaisina", "kuin", "ne", "ovat"),
+        }
+        or not _version_qualifier_is_complete(qualifier_words[4:])
+    ):
+        return False
+    if not _bounded_separator(
+        text,
+        target_end,
+        qualifier_tokens[0],
+        punctuation=frozenset({","}),
+        allow_plain_space=False,
+    ):
+        return False
+    if not _version_qualifier_gaps_are_closed(text, qualifier_tokens):
+        return False
+    if has_trailing_nain:
+        nain = tail[-1]
+        return (
+            marker.text == "kuuluvaksi"
+            and _bounded_separator(
+                text,
+                qualifier_tokens[-1],
+                nain,
+                punctuation=frozenset({","}),
+                allow_plain_space=False,
+            )
+            and _bounded_space(text, nain, marker)
+        )
+    return (
+        marker.text == "seuraavasti"
+        and _bounded_separator(
+            text,
+            qualifier_tokens[-1],
+            marker,
+            punctuation=frozenset({","}),
+            # One Finlex publication omits the conventional comma before
+            # ``seuraavasti`` (2021/582); the omission is an explicit closed
+            # production, not silently discarded punctuation.
+            allow_plain_space=True,
+        )
+    )
 
 
 def _is_named_new_instrument_subject(
@@ -331,10 +633,16 @@ def recognize_commencement_cue(sentence: str) -> CommencementCue | None:
                     colon = tokens[cue_index - 3]
                     if _bounded_optional_space(sentence, colon, subject_pronoun):
                         target_prefix = sentence[: colon.char_end]
+                        target_frame = recognize_target_provision_frame(
+                            target_prefix
+                        )
                         scope = (
                             MetaClauseScope.TARGET_PROVISION
-                            if recognize_target_provision_frame(target_prefix)
-                            is not None
+                            if (
+                                target_frame is not None
+                                and target_frame.action_family
+                                != "unresolved_commencement_candidate"
+                            )
                             else MetaClauseScope.LAW_WIDE
                         )
                         return CommencementCue(
@@ -386,8 +694,76 @@ def recognize_target_provision_frame(text: str) -> TargetProvisionFrame | None:
         ),
         -1,
     )
-    if marker_index < 0:
+    if (
+        marker_index != len(tokens) - 2
+        or not _bounded_optional_space(
+            text,
+            tokens[marker_index],
+            tokens[-1],
+        )
+        or (
+            text[tokens[-1].char_end :]
+            and not text[tokens[-1].char_end :].isspace()
+        )
+    ):
         return None
+    target_candidate = next(
+        (
+            (index, width)
+            for index in range(marker_index - 1, -1, -1)
+            if (
+                width := (
+                    1
+                    if tokens[index].text
+                    in {
+                        "voimaantulosäännös",
+                        "voimaantulosäännöksen",
+                    }
+                    else (
+                        2
+                        if (
+                            tokens[index].text == "voimaantulo"
+                            and index + 1 < marker_index
+                            and tokens[index + 1].text
+                            in {"säännös", "säännöksen"}
+                        )
+                        else 0
+                    )
+                )
+            )
+            and _commencement_target_tail_is_bound(
+                tokens[index + width : marker_index]
+            )
+        ),
+        None,
+    )
+    if target_candidate is not None:
+        target_index, target_width = target_candidate
+        has_negation = any(
+            token.text == "ei"
+            for token in tokens[:marker_index]
+        )
+        has_coordinated_predecessor = (
+            target_index > 0
+            and tokens[target_index - 1].text in {"ja", "sekä", "tai"}
+        )
+        if not has_negation and not has_coordinated_predecessor:
+            action_family = (
+                "commencement_provision"
+                if _commencement_target_suffix_is_closed(
+                    text,
+                    tokens,
+                    target_index=target_index,
+                    target_width=target_width,
+                    marker_index=marker_index,
+                )
+                else "unresolved_commencement_candidate"
+            )
+            return TargetProvisionFrame(
+                char_start=tokens[target_index].char_start,
+                char_end=tokens[-1].char_end,
+                action_family=action_family,
+            )
     action_index = next(
         (
             index
@@ -407,26 +783,221 @@ def recognize_target_provision_frame(text: str) -> TargetProvisionFrame | None:
             char_end=tokens[-1].char_end,
             action_family="amendment_payload",
         )
-    target_index = next(
-        (
-            index
-            for index, token in enumerate(tokens[:marker_index])
-            if token.text.startswith("voimaantulosäänn")
-            or (
-                token.text == "voimaantulo"
-                and index + 1 < marker_index
-                and tokens[index + 1].text.startswith("säänn")
-            )
-        ),
-        -1,
-    )
-    if target_index < 0:
+    return None
+
+
+def recognize_split_target_provision_frame(
+    head_text: str,
+    continuation_text: str,
+) -> SplitTargetProvisionFrame | None:
+    """Recognize the closed two-block version-qualifier production.
+
+    Both returned spans address the actual block surfaces.  The recognizer
+    does not fabricate a marker for the head or a target noun for the
+    continuation; the comma at the XML block boundary is part of the grammar.
+    """
+
+    head_tokens = _surface_tokens(head_text)
+    continuation_tokens = _surface_tokens(continuation_text)
+    if not head_tokens or len(continuation_tokens) < 7:
         return None
-    return TargetProvisionFrame(
-        char_start=tokens[target_index].char_start,
-        char_end=tokens[-1].char_end,
-        action_family="commencement_provision",
+
+    target_index = len(head_tokens) - 1
+    target_width = 1
+    if head_tokens[target_index].text not in {
+        "voimaantulosäännös",
+        "voimaantulosäännöksen",
+    }:
+        if (
+            len(head_tokens) < 2
+            or head_tokens[-2].text != "voimaantulo"
+            or head_tokens[-1].text
+            not in {
+                "säännös",
+                "säännöksen",
+            }
+        ):
+            return None
+        target_index = len(head_tokens) - 2
+        target_width = 2
+        compound_gap = head_text[
+            head_tokens[target_index].char_end :
+            head_tokens[target_index + 1].char_start
+        ]
+        if compound_gap != "-" and not (
+            1 <= len(compound_gap) <= 20 and compound_gap.isspace()
+        ):
+            return None
+
+    target_end = head_tokens[target_index + target_width - 1]
+    if (
+        head_text[target_end.char_end :] != ","
+        or any(
+            token.text == "ei"
+            for token in head_tokens[:target_index]
+        )
+        or (
+            target_index > 0
+            and head_tokens[target_index - 1].text
+            in {"ja", "sekä", "tai"}
+        )
+    ):
+        return None
+
+    marker = continuation_tokens[-2]
+    colon = continuation_tokens[-1]
+    qualifier_tokens = continuation_tokens[:-2]
+    qualifier_words = tuple(token.text for token in qualifier_tokens)
+    if (
+        marker.text != "seuraavasti"
+        or colon.text != ":"
+        or len(qualifier_tokens) < 5
+        or qualifier_words[:4]
+        not in {
+            ("sellaisena", "kuin", "se", "on"),
+            ("sellaisina", "kuin", "ne", "ovat"),
+        }
+        or not _version_qualifier_is_complete(qualifier_words[4:])
+        or continuation_text[: qualifier_tokens[0].char_start].strip()
+        or (
+            continuation_text[colon.char_end :]
+            and not continuation_text[colon.char_end :].isspace()
+        )
+        or not _version_qualifier_gaps_are_closed(
+            continuation_text,
+            qualifier_tokens,
+        )
+        or not _bounded_separator(
+            continuation_text,
+            qualifier_tokens[-1],
+            marker,
+            punctuation=frozenset({","}),
+            allow_plain_space=False,
+        )
+        or not _bounded_optional_space(
+            continuation_text,
+            marker,
+            colon,
+        )
+    ):
+        return None
+
+    return SplitTargetProvisionFrame(
+        head_char_start=head_tokens[target_index].char_start,
+        head_char_end=len(head_text),
+        continuation_char_start=qualifier_tokens[0].char_start,
+        continuation_char_end=colon.char_end,
     )
+
+
+def _commencement_target_tail_is_bound(
+    tail: tuple[_SurfaceToken, ...],
+) -> bool:
+    """Prove that a commencement noun is the target head, not a mention.
+
+    The whole-provision family closes immediately, through the drafting adverb
+    ``näin``, or through the conventional ``sellaisena|sellaisina kuin ...``
+    version qualifier.  A following provision facet or subordinate noun phrase
+    therefore cannot masquerade as a whole commencement-provision target.
+    """
+
+    words = tuple(token.text for token in tail)
+    if not words or words in {("näin",), (":",)}:
+        return True
+    if words[-1] == "näin":
+        words = words[:-1]
+    if len(words) < 5 or words[:4] not in {
+        ("sellaisena", "kuin", "se", "on"),
+        ("sellaisina", "kuin", "ne", "ovat"),
+    }:
+        return False
+    return _version_qualifier_is_complete(words[4:])
+
+
+def _version_qualifier_is_complete(words: tuple[str, ...]) -> bool:
+    """Parse one closed ``sellaisena kuin`` source-version qualifier."""
+
+    locative_instruments = frozenset(
+        {
+            "asetuksessa",
+            "laissa",
+            "päätöksessä",
+        }
+    )
+    qualifier = words
+    if (
+        len(qualifier) >= 5
+        and qualifier[-1] == ")"
+        and qualifier[-2].isdigit()
+        and qualifier[-3] == "/"
+        and qualifier[-4].isdigit()
+        and qualifier[-5] == "("
+    ):
+        qualifier = qualifier[:-5]
+    elif (
+        len(qualifier) >= 3
+        and qualifier[-1].isdigit()
+        and qualifier[-2] == "/"
+        and qualifier[-3].isdigit()
+    ):
+        qualifier = qualifier[:-3]
+    if qualifier in {
+        ("asetuksessa",),
+        ("laissa",),
+        ("päätöksessä",),
+        ("valtioneuvoston", "asetuksessa"),
+    }:
+        return True
+    if (
+        len(qualifier) == 6
+        and qualifier[0].isdigit()
+        and qualifier[1] == "päivänä"
+        and qualifier[3].isdigit()
+        and qualifier[4] == "annetussa"
+        and qualifier[5] in locative_instruments
+    ):
+        date_text = " ".join(qualifier[:4])
+        date_match = match_fi_date(
+            date_text,
+            forms={FiDateForm.ESSIVE},
+            tolerate_finlex_typos=True,
+        )
+        return (
+            date_match is not None
+            and date_match.start == 0
+            and date_match.end == len(date_text)
+        )
+    return False
+
+
+def recognize_affected_document_target_provision_frame(
+    text_after_affected_document: str,
+) -> TargetProvisionFrame | None:
+    """Recognize a target bound immediately after an AKN affectedDocument.
+
+    The caller supplies only the structurally delimited text following the
+    affected-document element.  The target noun may follow directly or after
+    the closing parenthesis of the citation; any intervening legal noun means
+    that the affected document is not proved to be the amended instrument.
+    """
+
+    frame = recognize_target_provision_frame(text_after_affected_document)
+    if (
+        frame is None
+        or frame.action_family != "commencement_provision"
+    ):
+        return None
+    lead = tuple(
+        token.text
+        for token in _surface_tokens(text_after_affected_document)
+        if token.char_end <= frame.char_start
+    )
+    if lead not in {(), (")",)}:
+        return None
+    raw_lead = text_after_affected_document[: frame.char_start]
+    if raw_lead.strip() not in {"", ")"}:
+        return None
+    return frame
 
 
 def _meta_clause_scope(
@@ -448,7 +1019,11 @@ def _meta_clause_temporal_analysis(
     if cue is None:
         return _MetaClauseTemporalAnalysis(MetaClauseTemporalShape.UNRESOLVED)
     cue_tail = sentence[cue.char_end :]
-    date_match = match_fi_date(cue_tail, forms={FiDateForm.ESSIVE})
+    date_match = match_fi_date(
+        cue_tail,
+        forms={FiDateForm.ESSIVE},
+        tolerate_finlex_typos=True,
+    )
     if date_match is None:
         return _MetaClauseTemporalAnalysis(
             MetaClauseTemporalShape.NON_FIXED_LAW_WIDE
@@ -493,7 +1068,7 @@ def extract_meta_surface_clauses(text: str) -> list[SurfaceMetaClause]:
         sentence = sentence.strip()
         if not sentence:
             continue
-        for meta_kind, pattern in _META_PATTERNS:
+        for meta_kind, pattern, pattern_rule_id in _META_PATTERNS:
             if pattern.search(sentence):
                 # meta_kind is a MetaClauseKind enum from _META_PATTERNS
                 cue = (
@@ -505,7 +1080,7 @@ def extract_meta_surface_clauses(text: str) -> list[SurfaceMetaClause]:
                 witness_rule_id = (
                     cue.rule_id
                     if cue is not None
-                    else f"meta_parse:{meta_kind.value}"
+                    else pattern_rule_id
                 )
                 witness = SurfaceWitness(rule_id=witness_rule_id)
                 temporal = _meta_clause_temporal_analysis(
@@ -544,7 +1119,11 @@ def extract_target_framed_meta_surface_clauses(
 
     clauses = extract_meta_surface_clauses(payload_text)
     target_frame = recognize_target_provision_frame(preamble_text)
-    if target_frame is None:
+    if (
+        target_frame is None
+        or target_frame.action_family
+        == "unresolved_commencement_candidate"
+    ):
         return clauses
     return [
         (

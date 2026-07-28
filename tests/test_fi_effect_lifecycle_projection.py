@@ -1,9 +1,14 @@
 from __future__ import annotations
 
+from dataclasses import replace
+
+import lxml.etree as etree
 import pytest
 from typing import Any, cast
 
 from lawvm.core.ir import IRNode, IRNodeKind, LegalAddress, LegalOperation, OperationSource, StructuralAction
+from lawvm.core.mutation_events import MutationEvent
+from lawvm.core.stage_result import CoverageCertificate, Residual, StageResult
 from lawvm.core.effect_lifecycle import (
     EffectLifecycleEvent,
     EffectRef,
@@ -15,7 +20,10 @@ from lawvm.core.effect_lifecycle import (
 from lawvm.core.compile_result import StrictProfile, strict_fail_reasons_from_finding_ledger
 from lawvm.core.phase_result import Finding, PhaseResult
 from lawvm.core.temporal import TemporalEvent, TemporalScope
+from lawvm.core.quirks_disposition import QuirksDisposition
+from lawvm.core.timeline import select_active_version
 from lawvm.finland.effect_lifecycle_signals import (
+    CrossActCommencementCandidate,
     EffectLifecycleOverride,
     EffectLifecycleOverrideScope,
     EffectRelationSignal,
@@ -23,13 +31,26 @@ from lawvm.finland.effect_lifecycle_signals import (
 from lawvm.finland import effect_lifecycle_projection as elp
 from lawvm.finland.effect_lifecycle_projection import (
     _lifecycle_events_from_resolved_signal_relations,
+    authorize_cross_act_commencement_candidate,
     build_finland_effect_lifecycle,
+)
+from lawvm.finland.effective_date_authority import (
+    FixedEntryIntoForceQualificationStatus,
+    qualify_fixed_entry_into_force_authority,
 )
 from lawvm.finland.johtolause import parse_clause
 from lawvm.finland.process_frontend_normalization import ProcessFrontendNormalizationContext
 from lawvm.finland.migration_ledger import MigrationLedger
+from lawvm.finland.ops import AmendmentOp, OpType, ResolvedOp
 from lawvm.finland.process_compile_signals import ProcessCompileSignalsContext
 from lawvm.finland.process_result_builder import ProcessCompatSinks, ProcessResultBuilder, ProcessSignalBuffers
+from lawvm.finland.replay_capture import ReplayCaptureSinks
+from lawvm.finland.replay_pipeline import ReplaySignalBuffers
+from lawvm.finland.replay_product_assembly import (
+    ReplayProductAssemblyRequest,
+    _project_final_cross_act_commencement_changes,
+)
+from tests.corpus_pin_helpers import pinned_replay
 
 
 def _op() -> LegalOperation:
@@ -41,6 +62,138 @@ def _op() -> LegalOperation:
         source=OperationSource(statute_id="2020/1", effective="2020-01-01"),
         group_id="g:2020/1:op-1",
     )
+
+
+def _cross_act_candidate() -> CrossActCommencementCandidate:
+    schedule = (
+        "Tämä laki tulee voimaan 1 päivänä tammikuuta 2019. "
+        "Lain 6 §:n 1 momentin 22 kohta tulee kuitenkin voimaan jo "
+        "1 päivänä marraskuuta 2018."
+    )
+    source_bytes = (
+        "<akomaNtoso><act><meta/><preface><p><docTitle>"
+        "Laki Harmaan talouden selvitysyksiköstä annetun lain 6 §:n "
+        "muuttamisesta annetun lain voimaantulosäännöksen muuttamisesta"
+        "</docTitle></p></preface><preamble>"
+        '<formula name="enactingClause"><blockContainer>'
+        '<block name="substitutions"><i>muutetaan</i> Harmaan talouden '
+        "selvitysyksiköstä annetun lain 6 §:n muuttamisesta annetun lain "
+        "(<affectedDocument "
+        'href="/akn/fi/act/statute/2018/414">414/2018'
+        "</affectedDocument>) voimaantulosäännös seuraavasti:</block>"
+        "</blockContainer></formula></preamble><body>"
+        '<hcontainer name="statuteTextWrapper"><content>'
+        f"<p>{schedule}</p>"
+        "<p>Tämä laki tulee voimaan 22 päivänä lokakuuta 2018.</p>"
+        "</content></hcontainer></body></act></akomaNtoso>"
+    ).encode()
+    qualification = qualify_fixed_entry_into_force_authority(
+        etree.fromstring(source_bytes),
+        source_ref="2018/826",
+        source_bytes=source_bytes,
+    )
+    assert qualification.qualification_status is (
+        FixedEntryIntoForceQualificationStatus.QUALIFIED
+    )
+    return CrossActCommencementCandidate(
+        qualification=qualification
+    )
+
+
+def _cross_act_authority_evidence(
+    operations: tuple[LegalOperation, ...],
+) -> tuple[tuple[StageResult[object], ...], tuple[MutationEvent, ...]]:
+    resolved_ops: list[ResolvedOp] = []
+    mutation_events: list[MutationEvent] = []
+    for index, operation in enumerate(operations):
+        amendment_ops = AmendmentOp.from_lo(operation, index)
+        assert len(amendment_ops) == 1
+        amendment_op = amendment_ops[0]
+        operation_source = operation.source
+        assert operation_source is not None
+        amendment_op.source_statute = operation_source.statute_id
+        section_label = next(
+            (
+                label
+                for kind, label in operation.target.path
+                if kind == "section"
+            ),
+            operation.target.path[-1][1],
+        )
+        chapter_label = next(
+            (
+                label
+                for kind, label in operation.target.path
+                if kind == "chapter"
+            ),
+            None,
+        )
+        resolved_op = ResolvedOp.from_amendment_op(
+            amendment_op,
+            muutos_ir=operation.payload,
+            cross_ir=None,
+            target_unit_kind="section",
+            target_norm=section_label,
+            target_chapter=chapter_label,
+            op_source=operation.source,
+            target_address=operation.target,
+            destination_address=operation.destination,
+        )
+        resolved_ops.append(resolved_op)
+        resolved_address = resolved_op.resolved_target_address
+        assert resolved_address is not None
+        mutation_events.append(
+            MutationEvent(
+                op_id=resolved_op.op_id,
+                source_statute=resolved_op.resolved_source_statute,
+                action=resolved_op.resolved_action_type.value.casefold(),
+                helper="test_cross_act_authority_evidence",
+                outcome="applied",
+                resolved_target_path=resolved_address.path,
+                created_paths=(
+                    (resolved_address.path,)
+                    if resolved_op.resolved_action_type
+                    is OpType.INSERT
+                    else ()
+                ),
+                removed_paths=(
+                    (resolved_address.path,)
+                    if resolved_op.resolved_action_type
+                    is OpType.REPEAL
+                    else ()
+                ),
+                replaced_paths=(
+                    (resolved_address.path,)
+                    if resolved_op.resolved_action_type
+                    is OpType.REPLACE
+                    else ()
+                ),
+                renumbered_paths=(
+                    (
+                        (
+                            resolved_address.path,
+                            resolved_op.resolved_destination_address.path,
+                        ),
+                    )
+                    if (
+                        resolved_op.resolved_action_type
+                        is OpType.RENUMBER
+                        and resolved_op.resolved_destination_address
+                        is not None
+                    )
+                    else ()
+                ),
+            )
+        )
+    stage: StageResult[object] = StageResult(
+        value=resolved_ops,
+        coverage=CoverageCertificate(
+            unit="candidate_ops",
+            total=len(resolved_ops),
+            owned=len(resolved_ops),
+        ),
+    )
+    return (stage,), tuple(mutation_events)
 
 
 def test_known_source_effect_empty_excerpt_is_canonicalized_from_operation_source() -> None:
@@ -151,12 +304,17 @@ def test_temporal_event_reuses_matching_operation_effect_identity() -> None:
         ),
     )
 
-    assert len(source_effects) == 1
-    assert source_effects[0].effect_id == "fi-effect:2020/1:op-1"
+    assert len(source_effects) == 2
+    operation_effect = next(
+        effect
+        for effect in source_effects
+        if effect.source_instrument.instrument_id == "2020/1"
+    )
+    assert operation_effect.effect_id == "fi-effect:2020/1:op-1"
     assert len(lifecycle_events) == 1
-    assert lifecycle_events[0].effect == source_effects[0]
+    assert lifecycle_events[0].effect == operation_effect
     assert len(relations) == 1
-    assert relations[0].target_effect == source_effects[0]
+    assert relations[0].target_effect == operation_effect
     assert "target_effect_resolution" not in relations[0].detail
 
 
@@ -500,10 +658,25 @@ def test_finland_pending_amendment_relation_signal_binds_known_effect() -> None:
         ),
     )
 
-    assert len(source_effects) == 1
+    assert len(source_effects) == 2
+    target_effect = next(
+        effect
+        for effect in source_effects
+        if effect.source_instrument.instrument_id == "2020/1"
+    )
+    composed_effect = next(
+        effect
+        for effect in source_effects
+        if effect.source_instrument.instrument_id == "2021/2"
+    )
+    assert composed_effect.source_provision is not None
+    assert (
+        composed_effect.source_provision.rule_id
+        == "fi.pending_amendment_composed_effect_declaration"
+    )
     assert len(relations) == 1
     assert relations[0].kind == "modifies_effect"
-    assert relations[0].target_effect == source_effects[0]
+    assert relations[0].target_effect == target_effect
     assert relations[0].target_instrument is None
     assert "resolved" not in relations[0].detail
     assert "target_effect_id" not in relations[0].detail
@@ -537,7 +710,7 @@ def test_finland_pending_amendment_signal_does_not_bind_multiple_effects_by_inst
         ),
     )
 
-    assert len(source_effects) == 2
+    assert len(source_effects) == 3
     assert len(relations) == 1
     relation = relations[0]
     assert relation.kind == "modifies_effect"
@@ -882,6 +1055,1077 @@ def test_finland_commencement_effective_override_projects_executable_lifecycle()
     assert temporal.group_id == lifecycle_events[0].relation.relation_id
 
 
+def test_cross_act_override_stays_unresolved_without_candidate_population_proof() -> None:
+    item_22 = LegalOperation(
+        op_id="exact_descendant_timeline_op_0",
+        sequence=1,
+        action=StructuralAction.REPLACE,
+        target=LegalAddress(
+            path=(
+                ("section", "6"),
+                ("subsection", "1"),
+                ("paragraph", "22"),
+            )
+        ),
+        source=OperationSource(statute_id="2018/414", effective="2019-01-01"),
+        group_id="finland-johto:2018/414",
+    )
+    item_23 = LegalOperation(
+        op_id="exact_descendant_timeline_op_1",
+        sequence=2,
+        action=StructuralAction.REPLACE,
+        target=LegalAddress(
+            path=(
+                ("section", "6"),
+                ("subsection", "1"),
+                ("paragraph", "23"),
+            )
+        ),
+        source=OperationSource(statute_id="2018/414", effective="2019-01-01"),
+        group_id="finland-johto:2018/414",
+    )
+
+    candidate = _cross_act_candidate()
+    canonical_op_stages, mutation_events = (
+        _cross_act_authority_evidence((item_22, item_23))
+    )
+    disposition = authorize_cross_act_commencement_candidate(
+        candidate,
+        target_statute="2011/1207",
+        canonical_ops=(item_22, item_23),
+        canonical_op_stages=canonical_op_stages,
+        mutation_events=mutation_events,
+    )
+    assert disposition.accepted is False
+    assert (
+        disposition.reason_code
+        == "promotion_proofs_unproved"
+    )
+    assert (
+        disposition.proof_facts.target_candidate_population_proved
+        is False
+    )
+    assert (
+        disposition.proof_facts.target_candidate_set_conflict_account_proved
+        is False
+    )
+    assert disposition.proof_facts.target_scope_confidence_proved is False
+    assert disposition.proof_facts.untrusted_scope_operation_keys
+    assert disposition.proof_facts.target_lifecycle_stream_proved is False
+    assert {
+        "complete_target_lifecycle_event_population_and_semantics",
+        "trusted_target_scope_resolution_for_each_operation",
+        "total_cross_act_candidate_set_conflict_precedence_account",
+    } <= set(disposition.authorization.required_proofs)
+    source_effects, relations, lifecycle_events = build_finland_effect_lifecycle(
+        target_statute="2011/1207",
+        canonical_ops=(item_22, item_23),
+        temporal_events=(),
+        lifecycle_overrides=(
+            EffectLifecycleOverride.from_cross_act_disposition(
+                disposition
+            ),
+        ),
+        relation_signals=(
+            EffectRelationSignal.pending_amendment(
+                source_statute="2018/826",
+                target_statute="2018/414",
+                base_parent_id="2011/1207",
+                source_finding=(
+                    "APPLY.PENDING_AMENDMENT_COMPOSED_ON_PROCESSED_TARGET"
+                ),
+                target_resolution="target_instrument_resolved",
+            ),
+        ),
+        canonical_op_stages=canonical_op_stages,
+        mutation_events=mutation_events,
+    )
+
+    assert {
+        effect.source_instrument.instrument_id for effect in source_effects
+    } == {"2018/414", "2018/826"}
+    assert len(relations) == 2
+    relation = next(
+        row
+        for row in relations
+        if row.kind == "changes_effect_commencement"
+    )
+    assert relation.kind == "changes_effect_commencement"
+    assert relation.target_effect is None
+    generic_relation = next(
+        row for row in relations if row.kind == "modifies_effect"
+    )
+    assert generic_relation.target_effect is None
+    assert generic_relation.detail["base_parent_id"] == "2011/1207"
+    assert len(lifecycle_events) == 2
+    lifecycle = next(
+        event
+        for event in lifecycle_events
+        if "cross_act_disposition" in event.detail
+    )
+    assert lifecycle.relation == relation
+    assert lifecycle.kind == "unresolved_effect_target"
+    assert lifecycle.executable is False
+    assert all(
+        event.kind == "unresolved_effect_target"
+        and not event.executable
+        for event in lifecycle_events
+    )
+    authorization = lifecycle.detail[
+        "cross_act_disposition"
+    ]["execution_authorization"]
+    assert authorization["effect_execution_authorization"] is False
+    operative_proof = lifecycle.detail["cross_act_disposition"][
+        "candidate"
+    ]["operative_proof"]
+    assert operative_proof["operative_verb"] == "muuttaa"
+    assert operative_proof["affected_document_href"] == (
+        "/akn/fi/act/statute/2018/414"
+    )
+    assert operative_proof["source_anchor"]["byte_len"] == len(
+        "muutetaan".encode()
+    )
+    assert operative_proof["affected_document_source_anchor"][
+        "byte_len"
+    ] == len("/akn/fi/act/statute/2018/414".encode())
+    assert lifecycle.source_provision.text_excerpt == (
+        candidate.change.schedule_clause_text
+    )
+    assert lifecycle.source_provision.path == (
+        candidate.change.source_locator,
+    )
+
+
+def test_cross_act_rejected_disposition_cannot_carry_authorized_status() -> None:
+    candidate = _cross_act_candidate()
+    exact_op = LegalOperation(
+        op_id="item-22",
+        sequence=1,
+        action=StructuralAction.REPLACE,
+        target=candidate.change.target_address,
+        source=OperationSource(
+            statute_id="2018/414",
+            effective="2019-01-01",
+        ),
+    )
+    canonical_op_stages, mutation_events = (
+        _cross_act_authority_evidence((exact_op,))
+    )
+    disposition = authorize_cross_act_commencement_candidate(
+        candidate,
+        target_statute="2010/1207",
+        canonical_ops=(exact_op,),
+        canonical_op_stages=canonical_op_stages,
+        mutation_events=mutation_events,
+    )
+    authorization = disposition.authorization
+    forged_authorizations = (
+        replace(authorization, executable=True),
+        replace(authorization, authorization_status="authorized"),
+        replace(authorization, strict_disposition="record"),
+        replace(
+            authorization,
+            quirks_disposition=QuirksDisposition.APPLY,
+        ),
+        replace(authorization, validator_status="accepted"),
+    )
+
+    for forged in forged_authorizations:
+        with pytest.raises(
+            ValueError,
+            match="status disagrees with execution authorization",
+        ):
+            replace(disposition, authorization=forged)
+
+
+def test_exact_commencement_override_with_multiple_effects_stays_unresolved() -> None:
+    target = LegalAddress(
+        path=(
+            ("section", "6"),
+            ("subsection", "1"),
+            ("paragraph", "22"),
+        )
+    )
+    operations = tuple(
+        LegalOperation(
+            op_id=f"duplicate-effect-{index}",
+            sequence=index,
+            action=StructuralAction.REPLACE,
+            target=target,
+            source=OperationSource(
+                statute_id="2018/414",
+                effective="2019-01-01",
+            ),
+        )
+        for index in (1, 2)
+    )
+
+    candidate = _cross_act_candidate()
+    canonical_op_stages, mutation_events = (
+        _cross_act_authority_evidence(operations)
+    )
+    disposition = authorize_cross_act_commencement_candidate(
+        candidate,
+        target_statute="2010/1207",
+        canonical_ops=operations,
+        canonical_op_stages=canonical_op_stages,
+        mutation_events=mutation_events,
+    )
+    assert (
+        disposition.reason_code
+        == "target_effect_ambiguous"
+    )
+    _effects, relations, lifecycle_events = build_finland_effect_lifecycle(
+        target_statute="2010/1207",
+        canonical_ops=operations,
+        temporal_events=(),
+        lifecycle_overrides=(
+            EffectLifecycleOverride.from_cross_act_disposition(
+                disposition
+            ),
+        ),
+        canonical_op_stages=canonical_op_stages,
+        mutation_events=mutation_events,
+    )
+
+    assert len(relations) == 1
+    assert relations[0].target_effect is None
+    assert relations[0].target_resolution is not None
+    assert (
+        relations[0].target_resolution.kind
+        == "ambiguous_multiple_effects"
+    )
+    assert relations[0].target_resolution.matched_effect_count == 2
+    assert len(lifecycle_events) == 1
+    assert lifecycle_events[0].kind == "unresolved_effect_target"
+    assert lifecycle_events[0].executable is False
+    assert lifecycle_events[0].effect is None
+    assert strict_fail_reasons_from_finding_ledger(
+        StrictProfile(name="strict"),
+        compiled_ops=(),
+        canonical_ops=(),
+        failures=(),
+        findings=(),
+        effect_lifecycle_events=lifecycle_events,
+    ) == ["APPLY.EFFECT_LIFECYCLE_TARGET_UNRESOLVED"]
+
+
+def test_cross_act_commencement_default_date_mismatch_stays_unresolved() -> None:
+    op = LegalOperation(
+        op_id="effect-with-unexpected-date",
+        sequence=1,
+        action=StructuralAction.REPLACE,
+        target=LegalAddress(
+            path=(
+                ("section", "6"),
+                ("subsection", "1"),
+                ("paragraph", "22"),
+            )
+        ),
+        source=OperationSource(
+            statute_id="2018/414",
+            effective="2018-12-01",
+        ),
+    )
+
+    candidate = _cross_act_candidate()
+    canonical_op_stages, mutation_events = (
+        _cross_act_authority_evidence((op,))
+    )
+    disposition = authorize_cross_act_commencement_candidate(
+        candidate,
+        target_statute="2010/1207",
+        canonical_ops=(op,),
+        canonical_op_stages=canonical_op_stages,
+        mutation_events=mutation_events,
+    )
+    assert (
+        disposition.reason_code
+        == "target_act_default_date_deviation"
+    )
+    _effects, relations, lifecycle_events = build_finland_effect_lifecycle(
+        target_statute="2010/1207",
+        canonical_ops=(op,),
+        temporal_events=(),
+        lifecycle_overrides=(
+            EffectLifecycleOverride.from_cross_act_disposition(
+                disposition
+            ),
+        ),
+        canonical_op_stages=canonical_op_stages,
+        mutation_events=mutation_events,
+    )
+
+    assert len(relations) == 1
+    assert relations[0].target_effect is None
+    assert relations[0].detail["expected_effective"] == "2019-01-01"
+    assert len(lifecycle_events) == 1
+    assert lifecycle_events[0].kind == "unresolved_effect_target"
+    assert lifecycle_events[0].executable is False
+
+
+def test_cross_act_candidate_alone_never_becomes_executable() -> None:
+    candidate = _cross_act_candidate()
+    op = LegalOperation(
+        op_id="exact_descendant_timeline_op_0",
+        sequence=1,
+        action=StructuralAction.REPLACE,
+        target=LegalAddress(
+            path=(
+                ("section", "6"),
+                ("subsection", "1"),
+                ("paragraph", "22"),
+            )
+        ),
+        source=OperationSource(
+            statute_id="2018/414",
+            effective="2019-01-01",
+        ),
+    )
+
+    _effects, relations, lifecycle_events = build_finland_effect_lifecycle(
+        target_statute="2010/1207",
+        canonical_ops=(op,),
+        temporal_events=(),
+        lifecycle_overrides=(
+            EffectLifecycleOverride.from_cross_act_candidate(candidate),
+        ),
+    )
+
+    assert len(relations) == 1
+    assert relations[0].target_effect is None
+    assert len(lifecycle_events) == 1
+    assert lifecycle_events[0].kind == "unresolved_effect_target"
+    assert lifecycle_events[0].executable is False
+    candidate_meta = lifecycle_events[0].detail[
+        "cross_act_candidate"
+    ]
+    assert candidate_meta["source_locator"] == (
+        candidate.change.source_locator
+    )
+    assert candidate_meta["source_anchor"]["quote_hash"] == (
+        candidate.change.source_anchor.quote_hash
+    )
+
+
+def test_cross_act_default_proof_covers_non_target_sibling_effects() -> None:
+    candidate = _cross_act_candidate()
+    operations = (
+        LegalOperation(
+            op_id="item-22",
+            sequence=1,
+            action=StructuralAction.REPLACE,
+            target=LegalAddress(
+                path=(
+                    ("section", "6"),
+                    ("subsection", "1"),
+                    ("paragraph", "22"),
+                )
+            ),
+            source=OperationSource(
+                statute_id="2018/414",
+                effective="2019-01-01",
+            ),
+        ),
+        LegalOperation(
+            op_id="item-23",
+            sequence=2,
+            action=StructuralAction.REPLACE,
+            target=LegalAddress(
+                path=(
+                    ("section", "6"),
+                    ("subsection", "1"),
+                    ("paragraph", "23"),
+                )
+            ),
+            source=OperationSource(
+                statute_id="2018/414",
+                effective="2019-02-01",
+            ),
+        ),
+    )
+
+    canonical_op_stages, mutation_events = (
+        _cross_act_authority_evidence(operations)
+    )
+    disposition = authorize_cross_act_commencement_candidate(
+        candidate,
+        target_statute="2010/1207",
+        canonical_ops=operations,
+        canonical_op_stages=canonical_op_stages,
+        mutation_events=mutation_events,
+    )
+
+    assert (
+        disposition.reason_code
+        == "target_act_default_date_deviation"
+    )
+    assert disposition.authorization.effect_execution_authorization is False
+    assert disposition.proof_facts.deviating_effect_ids == (
+        "fi-effect:2018/414:item-23",
+    )
+
+
+def test_cross_act_default_proof_includes_wrong_date_repeal_effect() -> None:
+    candidate = _cross_act_candidate()
+    exact_op = LegalOperation(
+        op_id="item-22",
+        sequence=1,
+        action=StructuralAction.REPLACE,
+        target=candidate.change.target_address,
+        source=OperationSource(
+            statute_id="2018/414",
+            effective="2019-01-01",
+        ),
+    )
+    wrong_date_repeal = LegalOperation(
+        op_id="repeal-item-24",
+        sequence=2,
+        action=StructuralAction.REPEAL,
+        target=LegalAddress(
+            path=(
+                ("section", "6"),
+                ("subsection", "1"),
+                ("paragraph", "24"),
+            )
+        ),
+        source=OperationSource(
+            statute_id="2018/414",
+            effective="2099-01-01",
+        ),
+    )
+    operations = (exact_op, wrong_date_repeal)
+    canonical_op_stages, mutation_events = (
+        _cross_act_authority_evidence(operations)
+    )
+
+    disposition = authorize_cross_act_commencement_candidate(
+        candidate,
+        target_statute="2010/1207",
+        canonical_ops=operations,
+        canonical_op_stages=canonical_op_stages,
+        mutation_events=mutation_events,
+    )
+
+    assert disposition.reason_code == "target_act_default_date_deviation"
+    assert disposition.proof_facts.target_effect_ids == (
+        "fi-effect:2018/414:item-22",
+        "fi-effect:2018/414:repeal-item-24",
+    )
+    assert disposition.proof_facts.deviating_effect_ids == (
+        "fi-effect:2018/414:repeal-item-24",
+    )
+    assert disposition.authorization.effect_execution_authorization is False
+
+
+def test_cross_act_authorizer_banks_temporal_inventory_but_cannot_prove_lifecycle() -> None:
+    candidate = _cross_act_candidate()
+    exact_op = LegalOperation(
+        op_id="item-22",
+        sequence=1,
+        action=StructuralAction.REPLACE,
+        target=candidate.change.target_address,
+        source=OperationSource(
+            statute_id="2018/414",
+            effective="2019-01-01",
+        ),
+    )
+    canonical_op_stages, mutation_events = (
+        _cross_act_authority_evidence((exact_op,))
+    )
+    lifecycle_rewrite = TemporalEvent(
+        event_id="target-effect-delayed",
+        kind="commence",
+        scope=TemporalScope(
+            target_statute="2018/414",
+            exact_addresses=(candidate.change.target_address,),
+        ),
+        effective="2099-01-01",
+        source=OperationSource(
+            statute_id="2018/826",
+            effective="2018-10-22",
+        ),
+    )
+
+    disposition = authorize_cross_act_commencement_candidate(
+        candidate,
+        target_statute="2010/1207",
+        canonical_ops=(exact_op,),
+        canonical_op_stages=canonical_op_stages,
+        mutation_events=mutation_events,
+        temporal_events=(lifecycle_rewrite,),
+    )
+
+    assert disposition.reason_code == "promotion_proofs_unproved"
+    assert disposition.proof_facts.target_lifecycle_stream_proved is False
+    assert disposition.proof_facts.target_temporal_event_count == 1
+    assert disposition.proof_facts.target_temporal_event_ids == (
+        "target-effect-delayed",
+    )
+    assert disposition.proof_facts.target_temporal_event_kinds == (
+        "commence",
+    )
+    assert disposition.authorization.effect_execution_authorization is False
+
+
+def test_cross_act_authorizer_rejects_blocking_target_stage_finding() -> None:
+    candidate = _cross_act_candidate()
+    exact_op = LegalOperation(
+        op_id="item-22",
+        sequence=1,
+        action=StructuralAction.REPLACE,
+        target=candidate.change.target_address,
+        source=OperationSource(
+            statute_id="2018/414",
+            effective="2019-01-01",
+        ),
+    )
+    clean_stages, mutation_events = _cross_act_authority_evidence(
+        (exact_op,)
+    )
+    blocking_finding = Finding(
+        kind="APPLY.EFFECT_LIFECYCLE_TARGET_UNRESOLVED",
+        role="obligation",
+        stage="test.cross_act_target_stage",
+        detail={"witness": "synthetic blocking target-stage finding"},
+        source_statute="2018/414",
+        blocking=True,
+    )
+    blocked_stage = replace(
+        clean_stages[0],
+        findings=(blocking_finding,),
+    )
+
+    disposition = authorize_cross_act_commencement_candidate(
+        candidate,
+        target_statute="2010/1207",
+        canonical_ops=(exact_op,),
+        canonical_op_stages=(blocked_stage,),
+        mutation_events=mutation_events,
+    )
+
+    assert disposition.reason_code == "target_stage_blocking_finding"
+    assert disposition.proof_facts.target_stage_blocking_finding_count == 1
+    assert disposition.proof_facts.target_stage_blocking_finding_keys == (
+        "2018/414:APPLY.EFFECT_LIFECYCLE_TARGET_UNRESOLVED:"
+        "obligation:test.cross_act_target_stage",
+    )
+    assert disposition.authorization.effect_execution_authorization is False
+
+
+def test_cross_act_authorizer_rejects_out_of_target_mutation_path() -> None:
+    candidate = _cross_act_candidate()
+    exact_op = LegalOperation(
+        op_id="item-22",
+        sequence=1,
+        action=StructuralAction.REPLACE,
+        target=candidate.change.target_address,
+        source=OperationSource(
+            statute_id="2018/414",
+            effective="2019-01-01",
+        ),
+    )
+    canonical_op_stages, mutation_events = (
+        _cross_act_authority_evidence((exact_op,))
+    )
+    sibling_path = (
+        ("section", "6"),
+        ("subsection", "1"),
+        ("paragraph", "23"),
+    )
+    out_of_target_event = replace(
+        mutation_events[0],
+        replaced_paths=(
+            candidate.change.target_address.path,
+            sibling_path,
+        ),
+    )
+
+    disposition = authorize_cross_act_commencement_candidate(
+        candidate,
+        target_statute="2010/1207",
+        canonical_ops=(exact_op,),
+        canonical_op_stages=canonical_op_stages,
+        mutation_events=(out_of_target_event,),
+    )
+
+    assert disposition.reason_code == "target_mutation_account_incomplete"
+    assert disposition.proof_facts.unmatched_mutation_event_ids
+    assert disposition.proof_facts.missing_mutation_candidate_ids
+    assert disposition.authorization.effect_execution_authorization is False
+
+
+def test_stale_cross_act_disposition_is_rejected_against_final_operations() -> None:
+    candidate = _cross_act_candidate()
+    accepted_op = LegalOperation(
+        op_id="item-22",
+        sequence=1,
+        action=StructuralAction.REPLACE,
+        target=LegalAddress(
+            path=(
+                ("section", "6"),
+                ("subsection", "1"),
+                ("paragraph", "22"),
+            )
+        ),
+        source=OperationSource(
+            statute_id="2018/414",
+            effective="2019-01-01",
+        ),
+    )
+    canonical_op_stages, mutation_events = (
+        _cross_act_authority_evidence((accepted_op,))
+    )
+    disposition = authorize_cross_act_commencement_candidate(
+        candidate,
+        target_statute="2010/1207",
+        canonical_ops=(accepted_op,),
+        canonical_op_stages=canonical_op_stages,
+        mutation_events=mutation_events,
+    )
+    assert (
+        disposition.reason_code
+        == "promotion_proofs_unproved"
+    )
+    accepted_source = accepted_op.source
+    assert accepted_source is not None
+    changed_final_op = replace(
+        accepted_op,
+        source=replace(
+            accepted_source,
+            effective="2019-02-01",
+        ),
+    )
+
+    with pytest.raises(
+        ValueError,
+        match="disagrees with final canonical-operation validation",
+    ):
+        build_finland_effect_lifecycle(
+            target_statute="2010/1207",
+            canonical_ops=(changed_final_op,),
+            temporal_events=(),
+            lifecycle_overrides=(
+                EffectLifecycleOverride.from_cross_act_disposition(
+                    disposition
+                ),
+            ),
+            canonical_op_stages=canonical_op_stages,
+            mutation_events=mutation_events,
+        )
+
+
+def test_stale_cross_act_disposition_is_rejected_against_temporal_stream() -> None:
+    candidate = _cross_act_candidate()
+    exact_op = LegalOperation(
+        op_id="item-22",
+        sequence=1,
+        action=StructuralAction.REPLACE,
+        target=candidate.change.target_address,
+        source=OperationSource(
+            statute_id="2018/414",
+            effective="2019-01-01",
+        ),
+    )
+    canonical_op_stages, mutation_events = (
+        _cross_act_authority_evidence((exact_op,))
+    )
+    disposition = authorize_cross_act_commencement_candidate(
+        candidate,
+        target_statute="2010/1207",
+        canonical_ops=(exact_op,),
+        canonical_op_stages=canonical_op_stages,
+        mutation_events=mutation_events,
+        temporal_events=(),
+    )
+    target_event = TemporalEvent(
+        event_id="later-target-lifecycle-event",
+        kind="suspend",
+        scope=TemporalScope(target_statute="2018/414"),
+        effective="2020-01-01",
+        source=OperationSource(
+            statute_id="2019/999",
+            effective="2020-01-01",
+        ),
+    )
+
+    with pytest.raises(
+        ValueError,
+        match="disagrees with final canonical-operation validation",
+    ):
+        build_finland_effect_lifecycle(
+            target_statute="2010/1207",
+            canonical_ops=(exact_op,),
+            temporal_events=(target_event,),
+            lifecycle_overrides=(
+                EffectLifecycleOverride.from_cross_act_disposition(
+                    disposition
+                ),
+            ),
+            canonical_op_stages=canonical_op_stages,
+            mutation_events=mutation_events,
+        )
+
+
+def test_cross_act_stage_match_requires_intrinsic_operation_and_payload_identity() -> None:
+    candidate = _cross_act_candidate()
+    staged_op = LegalOperation(
+        op_id="item-22",
+        sequence=1,
+        action=StructuralAction.REPLACE,
+        target=candidate.change.target_address,
+        payload=IRNode(
+            kind=IRNodeKind.SECTION,
+            label="6",
+            text="staged payload",
+        ),
+        source=OperationSource(
+            statute_id="2018/414",
+            effective="2019-01-01",
+        ),
+    )
+    canonical_op_stages, mutation_events = (
+        _cross_act_authority_evidence((staged_op,))
+    )
+    final_variants = (
+        replace(staged_op, op_id="different-intrinsic-op"),
+        replace(
+            staged_op,
+            payload=IRNode(
+                kind=IRNodeKind.SECTION,
+                label="6",
+                text="different final payload",
+            ),
+        ),
+    )
+
+    for final_op in final_variants:
+        disposition = authorize_cross_act_commencement_candidate(
+            candidate,
+            target_statute="2010/1207",
+            canonical_ops=(final_op,),
+            canonical_op_stages=canonical_op_stages,
+            mutation_events=mutation_events,
+        )
+
+        assert (
+            disposition.reason_code
+            == "target_stage_candidate_unmatched"
+        )
+        assert disposition.proof_facts.matched_stage_candidate_ids == ()
+        assert (
+            disposition.authorization.effect_execution_authorization
+            is False
+        )
+
+
+def test_cross_act_authorizer_rejects_residual_only_target_stage() -> None:
+    candidate = _cross_act_candidate()
+    exact_op = LegalOperation(
+        op_id="item-22",
+        sequence=1,
+        action=StructuralAction.REPLACE,
+        target=candidate.change.target_address,
+        source=OperationSource(
+            statute_id="2018/414",
+            effective="2019-01-01",
+        ),
+    )
+    clean_stages, mutation_events = _cross_act_authority_evidence(
+        (exact_op,)
+    )
+    residual_stage: StageResult[object] = StageResult(
+        value=[],
+        residuals=(
+            Residual(
+                kind="unowned_violation",
+                reason="synthetic rejected target candidate",
+                scope="candidate_ops",
+                source_unit_id="2018/414",
+            ),
+        ),
+        coverage=CoverageCertificate(
+            unit="candidate_ops",
+            total=1,
+            violation=1,
+        ),
+    )
+
+    disposition = authorize_cross_act_commencement_candidate(
+        candidate,
+        target_statute="2010/1207",
+        canonical_ops=(exact_op,),
+        canonical_op_stages=(*clean_stages, residual_stage),
+        mutation_events=mutation_events,
+    )
+
+    assert disposition.reason_code == "target_stage_ambiguous"
+    assert disposition.proof_facts.target_stage_count == 2
+    assert disposition.authorization.effect_execution_authorization is False
+
+
+def test_cross_act_authorizer_accounts_for_emitted_repeal_candidate() -> None:
+    candidate = _cross_act_candidate()
+    exact_op = LegalOperation(
+        op_id="item-22",
+        sequence=1,
+        action=StructuralAction.REPLACE,
+        target=candidate.change.target_address,
+        source=OperationSource(
+            statute_id="2018/414",
+            effective="2019-01-01",
+        ),
+    )
+    repeal_op = LegalOperation(
+        op_id="repeal-item-24",
+        sequence=2,
+        action=StructuralAction.REPEAL,
+        target=LegalAddress(
+            path=(
+                ("section", "6"),
+                ("subsection", "1"),
+                ("paragraph", "24"),
+            )
+        ),
+        source=OperationSource(
+            statute_id="2018/414",
+            effective="2019-01-01",
+        ),
+    )
+    canonical_op_stages, mutation_events = (
+        _cross_act_authority_evidence((exact_op, repeal_op))
+    )
+
+    disposition = authorize_cross_act_commencement_candidate(
+        candidate,
+        target_statute="2010/1207",
+        canonical_ops=(exact_op,),
+        canonical_op_stages=canonical_op_stages,
+        mutation_events=mutation_events[:1],
+    )
+
+    assert (
+        disposition.reason_code
+        == "target_stage_candidate_unmatched"
+    )
+    assert disposition.proof_facts.target_stage_candidate_count == 2
+    assert len(disposition.proof_facts.matched_stage_candidate_ids) == 1
+    assert disposition.authorization.effect_execution_authorization is False
+
+
+def test_failed_mutation_blocks_cross_act_at_production_assembly_seam() -> None:
+    candidate = _cross_act_candidate()
+    exact_op = LegalOperation(
+        op_id="item-22",
+        sequence=1,
+        action=StructuralAction.REPLACE,
+        target=candidate.change.target_address,
+        source=OperationSource(
+            statute_id="2018/414",
+            effective="2019-01-01",
+        ),
+    )
+    canonical_op_stages, mutation_events = (
+        _cross_act_authority_evidence((exact_op,))
+    )
+    failed_events = (
+        replace(
+            mutation_events[0],
+            outcome="failed",
+            failure_reason="synthetic apply failure",
+        ),
+    )
+    signals = ReplaySignalBuffers.empty()
+    signals.commencement_expiry_overrides.append(
+        EffectLifecycleOverride.from_cross_act_candidate(candidate)
+    )
+    signals.canonical_op_stages.extend(canonical_op_stages)
+    signals.mutation_events.extend(failed_events)
+    signals.temporal_events.append(
+        TemporalEvent(
+            event_id="production-target-lifecycle-event",
+            kind="suspend",
+            scope=TemporalScope(target_statute="2018/414"),
+            effective="2020-01-01",
+            source=OperationSource(
+                statute_id="2019/999",
+                effective="2020-01-01",
+            ),
+        )
+    )
+    request = ReplayProductAssemblyRequest(
+        parent_id="2010/1207",
+        mode="legal_pit",
+        as_of=None,
+        profile=cast(Any, None),
+        plan=cast(Any, None),
+        corpus=cast(Any, None),
+        oracle_selector=cast(Any, None),
+        replay_fold_state=cast(Any, None),
+        capture_sinks=ReplayCaptureSinks(
+            compiled_ops=None,
+            legal_operations=[exact_op],
+            failed_ops=None,
+        ),
+        signals=signals,
+        build_full_products=False,
+        strict_johto_temporal=False,
+        replay_meta_out=None,
+        replay_print=lambda _message: None,
+        debug_enabled=False,
+        debug_log=lambda _message, _value: None,
+    )
+
+    _project_final_cross_act_commencement_changes(request)
+
+    dispositions = tuple(
+        row.cross_act_disposition
+        for row in signals.commencement_expiry_overrides
+        if row.cross_act_disposition is not None
+    )
+    assert len(dispositions) == 1
+    disposition = dispositions[0]
+    assert (
+        disposition.reason_code
+        == "target_mutation_account_incomplete"
+    )
+    assert disposition.proof_facts.failed_mutation_event_ids
+    assert disposition.proof_facts.target_temporal_event_ids == (
+        "production-target-lifecycle-event",
+    )
+    assert disposition.proof_facts.target_temporal_event_kinds == (
+        "suspend",
+    )
+    assert disposition.proof_facts.target_lifecycle_stream_proved is False
+    finding = next(
+        row
+        for row in signals.findings
+        if row.source_statute == "2018/826"
+    )
+    assert finding.kind == "APPLY.EFFECT_LIFECYCLE_TARGET_UNRESOLVED"
+    assert finding.blocking is True
+    lifecycle = next(
+        row
+        for row in signals.effect_lifecycle_events
+        if row.source_provision.instrument.instrument_id == "2018/826"
+    )
+    assert lifecycle.kind == "unresolved_effect_target"
+    assert lifecycle.executable is False
+    assert lower_lifecycle_event_to_temporal_event(lifecycle) is None
+
+
+def test_real_2018_826_preserves_prior_state_without_producer_crosswalk() -> None:
+    result = pinned_replay(
+        "2010/1207",
+        mode="legal_pit",
+        stop_before="2019/921",
+        as_of="2018-11-15",
+        quiet=True,
+    )
+    timelines = result.products.timelines
+    assert timelines is not None
+    item_22 = LegalAddress(
+        path=(
+            ("section", "6"),
+            ("subsection", "1"),
+            ("paragraph", "22"),
+        )
+    )
+    item_23 = LegalAddress(
+        path=(
+            ("section", "6"),
+            ("subsection", "1"),
+            ("paragraph", "23"),
+        )
+    )
+
+    before = select_active_version(timelines[item_22], "2018-10-31")
+    item_22_active = select_active_version(
+        timelines[item_22], "2018-11-15"
+    )
+    item_23_active = select_active_version(
+        timelines[item_23], "2018-11-15"
+    )
+    assert before is not None and before.source is not None
+    assert before.source.statute_id == "2017/923"
+    assert item_22_active is not None and item_22_active.source is not None
+    assert item_22_active.effective == "2018-07-01"
+    assert item_22_active.source.statute_id == "2017/923"
+    assert item_23_active is not None and item_23_active.source is not None
+    assert item_23_active.source.statute_id == "2017/923"
+    assert item_23_active.effective == "2018-07-01"
+
+    relations = tuple(
+        relation
+        for relation in result.products.effect_relations
+        if relation.source_provision.instrument.instrument_id == "2018/826"
+    )
+    assert len(relations) == 1
+    assert relations[0].kind == "changes_effect_commencement"
+    assert relations[0].target_effect is None
+    lifecycle = next(
+        event
+        for event in result.products.effect_lifecycle_events
+        if (
+            event.source_provision.instrument.instrument_id
+            == "2018/826"
+        )
+    )
+    assert lifecycle.kind == "unresolved_effect_target"
+    assert lifecycle.executable is False
+    assert lower_lifecycle_event_to_temporal_event(lifecycle) is None
+    disposition = lifecycle.detail["cross_act_disposition"]
+    assert disposition["disposition_reason"] == (
+        "target_stage_candidate_unmatched"
+    )
+    assert disposition["execution_authorization"][
+        "effect_execution_authorization"
+    ] is False
+    unresolved_finding = next(
+        finding
+        for finding in result.findings
+        if (
+            finding.kind
+            == "APPLY.EFFECT_LIFECYCLE_TARGET_UNRESOLVED"
+            and finding.source_statute == "2018/826"
+            and finding.detail.get("disposition_reason")
+            == "target_stage_candidate_unmatched"
+        )
+    )
+    assert unresolved_finding.blocking is True
+    assert unresolved_finding.detail["candidate"]["operative_proof"][
+        "affected_document_href"
+    ] == "/akn/fi/act/statute/2018/414"
+
+
+def test_real_2018_826_unresolved_receipt_survives_light_products() -> None:
+    result = pinned_replay(
+        "2010/1207",
+        mode="legal_pit",
+        stop_before="2019/921",
+        as_of="2018-11-15",
+        quiet=True,
+        build_full_products=False,
+    )
+
+    assert result.products.timelines is None
+    lifecycle_events = tuple(
+        event
+        for event in result.products.effect_lifecycle_events
+        if event.source_provision.instrument.instrument_id == "2018/826"
+    )
+    assert len(lifecycle_events) == 1
+    lifecycle = lifecycle_events[0]
+    assert lifecycle.kind == "unresolved_effect_target"
+    assert lifecycle.executable is False
+    assert lifecycle.detail["cross_act_disposition"][
+        "execution_authorization"
+    ]["authorization_status"] == "rejected"
+    assert lifecycle.detail["cross_act_disposition"][
+        "disposition_reason"
+    ] == "target_stage_candidate_unmatched"
+
+
 def test_finland_commencement_override_does_not_revive_repeal_effect() -> None:
     repeal_op = LegalOperation(
         op_id="snapshot_section_15",
@@ -1202,6 +2446,10 @@ def test_process_result_builder_projects_pending_relation_from_typed_signal() ->
 
     result = builder.build(output_state="state")
 
+    assert {
+        effect.source_instrument.instrument_id
+        for effect in result.source_effects
+    } == {"2022/708"}
     assert len(result.effect_relations) == 1
     relation = result.effect_relations[0]
     assert relation.kind == "modifies_effect"

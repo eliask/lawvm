@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import copy
 import datetime as dt
 from typing import Any, cast
 
@@ -9,6 +10,13 @@ import pytest
 from lawvm.core.ir_helpers import irnode_to_text
 from lawvm.core.phase_result import Finding
 import lawvm.finland.process_route_rejection as route_rejection_mod
+from lawvm.finland.corpus import get_corpus_store
+from lawvm.finland.effect_lifecycle_signals import (
+    CrossActCommencementCandidate,
+)
+from lawvm.finland.helpers import _fi_label_postprocessor
+from lawvm.finland.process_pipeline import process_muutoslaki
+from lawvm.finland.process_request import ProcessAmendmentRequest
 from lawvm.finland.process_route_rejection import (
     RouteRejectionBranch,
     ProcessRouteRejectionContext,
@@ -19,6 +27,7 @@ from lawvm.finland.replay_entrypoint import replay_xml
 from lawvm.finland.replay_request import ReplayXmlRequest
 from lawvm.finland.metadata import CommencementExpiryOverride
 from lawvm.finland.source_model import AmendmentSourceModel
+from lawvm.finland.statute import ReplayState, StatuteContext
 
 
 def _route_context(
@@ -113,6 +122,164 @@ def test_route_rejection_pending_amendment_carries_target_and_rule_metadata() ->
     assert signal.source_statute == "2020/100"
     assert signal.target_statute == "2019/50"
     assert signal.target_resolution == "target_instrument_unresolved"
+
+
+def test_route_rejection_banks_typed_cross_act_candidate_without_authority() -> None:
+    source_bytes = get_corpus_store().read_source("2018/826")
+    assert source_bytes is not None
+    source_model = AmendmentSourceModel.from_tree(
+        etree.fromstring(source_bytes),
+        source_ref="2018/826",
+        source_bytes=source_bytes,
+    )
+    ctx, findings, prints = _route_context(
+        "pending_amendment_of_parent_skip",
+        target_amendment_id="2018/414",
+    )
+    ctx.amendment_id = "2018/826"
+    ctx.source_model = source_model
+
+    ctx._record_source_incomplete()
+
+    assert len(findings) == 1
+    pending = findings[0]
+    assert pending["kind"] == (
+        "APPLY.PENDING_AMENDMENT_COMPOSED_ON_PROCESSED_TARGET"
+    )
+    assert pending["role"] == "observation"
+    assert pending["blocking"] is False
+    assert pending["detail"]["executable_projection"] is False
+    assert pending["detail"]["operative_proof"][
+        "affected_document_href"
+    ] == "/akn/fi/act/statute/2018/414"
+    assert ctx.effect_relation_signals == []
+    assert len(ctx.commencement_expiry_override_notes) == 1
+    row = ctx.commencement_expiry_override_notes[0]
+    assert type(row.cross_act_candidate) is CrossActCommencementCandidate
+    assert row.cross_act_disposition is None
+    assert row.cross_act_candidate.change.source_anchor.source_artifact_id == (
+        "2018/826"
+    )
+    assert row.cross_act_candidate.change.schedule_clause_text.startswith(
+        "Tämä laki tulee voimaan 1 päivänä tammikuuta 2019."
+    )
+    assert any("DEFERRED" in message for message in prints)
+
+
+def test_route_target_mismatch_banks_candidate_with_blocking_receipt() -> None:
+    source_bytes = get_corpus_store().read_source("2018/826")
+    assert source_bytes is not None
+    source_model = AmendmentSourceModel.from_tree(
+        etree.fromstring(source_bytes),
+        source_ref="2018/826",
+        source_bytes=source_bytes,
+    )
+    ctx, findings, prints = _route_context(
+        "pending_amendment_of_parent_skip",
+        target_amendment_id="2017/999",
+    )
+    ctx.amendment_id = "2018/826"
+    ctx.source_model = source_model
+
+    ctx._record_source_incomplete()
+
+    mismatch = next(
+        finding
+        for finding in findings
+        if finding["kind"]
+        == "APPLY.PENDING_AMENDMENT_CROSS_ACT_TARGET_MISMATCH"
+    )
+    assert mismatch["role"] == "obligation"
+    assert mismatch["blocking"] is True
+    assert mismatch["detail"]["executable_projection"] is False
+    assert mismatch["detail"]["qualified_target_statute"] == "2018/414"
+    assert mismatch["detail"]["route_target_amendment_id"] == "2017/999"
+    assert mismatch["detail"]["target_statute"] == "2018/414"
+    assert mismatch["detail"]["candidate_rule_id"] == (
+        "fi_cross_act_commencement_change_fixed_exception_v1"
+    )
+    assert ctx.commencement_expiry_override_notes == []
+    assert any("disagrees with route target" in message for message in prints)
+
+
+def test_route_rejection_surfaces_non_authorizing_cross_act_residual() -> None:
+    source_bytes = get_corpus_store().read_source("2008/555")
+    assert source_bytes is not None
+    source_model = AmendmentSourceModel.from_tree(
+        etree.fromstring(source_bytes),
+        source_ref="2008/555",
+        source_bytes=source_bytes,
+    )
+    ctx, findings, _prints = _route_context(
+        "pending_amendment_of_parent_skip",
+        target_amendment_id="2003/814",
+    )
+    ctx.amendment_id = "2008/555"
+    ctx.source_model = source_model
+
+    ctx._record_source_incomplete()
+
+    unresolved = next(
+        finding
+        for finding in findings
+        if finding["kind"] == "APPLY.PENDING_AMENDMENT_EFFECT_UNRESOLVED"
+    )
+    residual = unresolved["detail"]["cross_act_commencement_residual"]
+    assert residual["source_ref"] == "2008/555"
+    assert (
+        residual["reason_code"]
+        == "fi_cross_act_commencement_preamble_unqualified"
+    )
+    assert residual["source_locator"] == (
+        "hcontainer:name=statuteTextWrapper/content/p[cross-act-candidate]"
+    )
+    assert residual["replay_authorized"] is False
+    assert "muutetaan" in (
+        residual["clause_snippet"]
+    )
+    assert ctx.commencement_expiry_override_notes == []
+
+
+def test_public_process_result_keeps_cross_act_candidate_receipt_without_sink() -> None:
+    store = get_corpus_store()
+    parent_bytes = store.read_source("2010/1207")
+    assert parent_bytes is not None
+    context = StatuteContext.from_xml(
+        parent_bytes,
+        _fi_label_postprocessor,
+    )
+
+    result = process_muutoslaki(
+        ProcessAmendmentRequest(
+            amendment_id="2018/826",
+            state=ReplayState(ir=copy.deepcopy(context.base_ir)),
+            ctx=context,
+            replay_mode="legal_pit",
+            parent_id="2010/1207",
+            corpus=store,
+        )
+    )
+
+    receipt = next(
+        finding
+        for finding in result.findings()
+        if (
+            finding.kind
+            == "APPLY.PENDING_AMENDMENT_COMPOSED_ON_PROCESSED_TARGET"
+            and finding.source_statute == "2018/826"
+            and finding.detail.get("candidate_rule_id")
+            == "fi_cross_act_commencement_change_fixed_exception_v1"
+        )
+    )
+    assert receipt.blocking is False
+    assert receipt.detail["executable_projection"] is False
+    assert receipt.detail["operative_proof"][
+        "affected_document_href"
+    ] == "/akn/fi/act/statute/2018/414"
+    assert all(
+        not event.executable
+        for event in result.effect_lifecycle_events
+    )
 
 
 def test_route_rejection_delegated_authority_has_stable_rule_metadata() -> None:

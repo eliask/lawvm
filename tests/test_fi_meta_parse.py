@@ -15,10 +15,15 @@ import pytest
 from lawvm.core.semantic_types import MetaClauseKind
 from lawvm.finland.johtolause.meta_parse import (
     CommencementCue,
+    EnactingFormulaOpeningKind,
+    SplitTargetProvisionFrame,
     TargetProvisionFrame,
     extract_meta_surface_clauses,
     extract_target_framed_meta_surface_clauses,
+    recognize_affected_document_target_provision_frame,
     recognize_commencement_cue,
+    recognize_enacting_formula_opening,
+    recognize_split_target_provision_frame,
     recognize_target_provision_frame,
 )
 from lawvm.finland.johtolause.surface_model import (
@@ -32,6 +37,60 @@ from lawvm.finland.johtolause.api import parse_clause, ClauseParseResult
 # ---------------------------------------------------------------------------
 # extract_meta_surface_clauses: basic classification
 # ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("surface", "expected_kind"),
+    (
+        (
+            "Eduskunnan päätöksen mukaisesti",
+            EnactingFormulaOpeningKind.PARLIAMENT_DECISION,
+        ),
+        (
+            "Valtioneuvoston päätöksen mukaisesti",
+            EnactingFormulaOpeningKind.GOVERNMENT_DECISION,
+        ),
+        (
+            "Valtioneuvoston päätöksen mukaisesti, joka on tehty "
+            "liikenne- ja viestintäministeriön esittelystä",
+            EnactingFormulaOpeningKind.GOVERNMENT_PRESENTATION,
+        ),
+        (
+            "Liikenneministeriö on",
+            EnactingFormulaOpeningKind.MINISTRY_ASSERTION,
+        ),
+        (
+            "Maa- ja metsätalousministeriö on",
+            EnactingFormulaOpeningKind.MINISTRY_ASSERTION,
+        ),
+    ),
+)
+def test_enacting_formula_opening_is_typed_and_full_span(
+    surface: str,
+    expected_kind: EnactingFormulaOpeningKind,
+) -> None:
+    opening = recognize_enacting_formula_opening(surface)
+
+    assert opening is not None
+    assert opening.kind is expected_kind
+    assert opening.surface_text == surface
+    assert (opening.char_start, opening.char_end) == (0, len(surface))
+    assert opening.rule_id.startswith("meta_parse:enacting_opening_")
+
+
+@pytest.mark.parametrize(
+    "surface",
+    (
+        "Tämä laki astuu voimaan 23 päivänä lokakuuta 2018.",
+        "Eduskunnan päätöksen mukaisesti ylimääräinen",
+        "Valtioneuvoston päätöksen mukaisesti, joka on tehty esittelystä",
+        "Ministeriö ehkä on",
+    ),
+)
+def test_enacting_formula_opening_rejects_unowned_surface(
+    surface: str,
+) -> None:
+    assert recognize_enacting_formula_opening(surface) is None
 
 
 def test_extract_commencement_clause():
@@ -163,6 +222,7 @@ def test_hyphenated_multiline_commencement_target_frame_is_owned() -> None:
     )
     frame = recognize_target_provision_frame(preamble)
     assert isinstance(frame, TargetProvisionFrame)
+    assert frame.action_family == "commencement_provision"
     assert preamble[frame.char_start : frame.char_end].endswith(":")
     clauses = extract_target_framed_meta_surface_clauses(
         preamble_text=preamble,
@@ -170,6 +230,186 @@ def test_hyphenated_multiline_commencement_target_frame_is_owned() -> None:
     )
     assert len(clauses) == 1
     assert clauses[0].scope is MetaClauseScope.TARGET_PROVISION
+
+
+@pytest.mark.parametrize(
+    "target_surface",
+    (
+        "voimaantulosäännös",
+        "voimaantulosäännöksen",
+        "voimaantulo-säännös",
+        "voimaantulo-säännöksen",
+    ),
+)
+def test_commencement_target_noun_precedes_generic_action_classification(
+    target_surface: str,
+) -> None:
+    frame = recognize_target_provision_frame(
+        f"muutetaan lain {target_surface} seuraavasti:"
+    )
+
+    assert isinstance(frame, TargetProvisionFrame)
+    assert frame.action_family == "commencement_provision"
+
+
+def test_split_target_frame_accounts_for_both_actual_block_surfaces() -> None:
+    head = (
+        "muutetaan lain (414/2018) voimaantulosäännös,"
+    )
+    continuation = (
+        "sellaisena kuin se on laissa 500/2018, seuraavasti:"
+    )
+
+    frame = recognize_split_target_provision_frame(
+        head,
+        continuation,
+    )
+
+    assert isinstance(frame, SplitTargetProvisionFrame)
+    assert head[frame.head_char_start : frame.head_char_end] == (
+        "voimaantulosäännös,"
+    )
+    assert continuation[
+        frame.continuation_char_start : frame.continuation_char_end
+    ] == continuation
+    assert frame.action_family == "commencement_provision"
+
+
+@pytest.mark.parametrize(
+    ("head", "continuation"),
+    (
+        (
+            "muutetaan lain (414/2018) voimaantulo,",
+            "säännös, sellaisena kuin se on laissa 500/2018, seuraavasti:",
+        ),
+        (
+            "muutetaan lain (414/2018),",
+            (
+                "voimaantulosäännös, sellaisena kuin se on laissa "
+                "500/2018, seuraavasti:"
+            ),
+        ),
+        (
+            "muutetaan lain (414/2018) voimaantulosäännös,",
+            "seuraavasti:",
+        ),
+        (
+            "muutetaan lain (414/2018) voimaantulosäännös;",
+            "sellaisena kuin se on laissa 500/2018, seuraavasti:",
+        ),
+    ),
+)
+def test_split_target_frame_rejects_unowned_block_boundaries(
+    head: str,
+    continuation: str,
+) -> None:
+    assert (
+        recognize_split_target_provision_frame(head, continuation)
+        is None
+    )
+
+
+def test_nearby_non_commencement_target_stays_generic_amendment_payload() -> None:
+    frame = recognize_target_provision_frame(
+        "muutetaan lain voimaantulosääntö seuraavasti:"
+    )
+
+    assert isinstance(frame, TargetProvisionFrame)
+    assert frame.action_family == "amendment_payload"
+
+
+@pytest.mark.parametrize(
+    "surface",
+    (
+        "muutetaan lain voimaantulosäännös. seuraavasti:",
+        "muutetaan lain voimaantulo!!!säännös seuraavasti:",
+    ),
+)
+def test_malformed_exact_commencement_target_is_typed_unresolved(
+    surface: str,
+) -> None:
+    frame = recognize_target_provision_frame(surface)
+
+    assert isinstance(frame, TargetProvisionFrame)
+    assert frame.action_family == "unresolved_commencement_candidate"
+    clauses = extract_target_framed_meta_surface_clauses(
+        preamble_text=surface,
+        payload_text="Tämä laki tulee voimaan 1 päivänä tammikuuta 2020.",
+    )
+    assert len(clauses) == 1
+    assert clauses[0].scope is MetaClauseScope.LAW_WIDE
+
+
+@pytest.mark.parametrize(
+    "preamble",
+    (
+        (
+            "muutetaan lain muu säännös, ei voimaantulosäännös, "
+            "seuraavasti:"
+        ),
+        (
+            "muutetaan lain voimaantulosäännöksessä tarkoitettu maksu "
+            "seuraavasti:"
+        ),
+        "muutetaan lain voimaantulosäännöksen 1 momentti seuraavasti:",
+        (
+            "muutetaan lain muu säännös ja voimaantulosäännös "
+            "seuraavasti:"
+        ),
+        (
+            "muutetaan lain voimaantulosäännös, sellaisena kuin se on "
+            "laissa 1/2020, koskeva maksu seuraavasti:"
+        ),
+    ),
+)
+def test_commencement_noun_mentions_do_not_prove_whole_provision_target(
+    preamble: str,
+) -> None:
+    frame = recognize_target_provision_frame(preamble)
+
+    assert isinstance(frame, TargetProvisionFrame)
+    assert frame.action_family == "amendment_payload"
+
+
+def test_affected_document_tail_requires_target_at_its_structural_boundary() -> None:
+    frame = recognize_affected_document_target_provision_frame(
+        ") voimaantulosäännös, sellaisena kuin se on laissa 1/2020, "
+        "seuraavasti:"
+    )
+
+    assert isinstance(frame, TargetProvisionFrame)
+    assert recognize_affected_document_target_provision_frame(
+        ") muu säännös, voimaantulosäännös seuraavasti:"
+    ) is None
+
+
+@pytest.mark.parametrize(
+    "surface",
+    (
+        "muutetaan lain voimaantulosäännös; seuraavasti:",
+        "muutetaan lain voimaantulosäännös seuraavasti;:",
+        "muutetaan lain voimaantulosäännös seuraavasti: jälkisana",
+        (
+            "muutetaan lain voimaantulosäännös, sellaisena kuin se on "
+            "laissa (1/2020, seuraavasti:"
+        ),
+    ),
+)
+def test_unclosed_target_frame_punctuation_never_proves_commencement_target(
+    surface: str,
+) -> None:
+    frame = recognize_target_provision_frame(surface)
+
+    assert frame is None or frame.action_family != "commencement_provision"
+
+
+def test_affected_document_tail_rejects_punctuation_after_citation_close() -> None:
+    assert (
+        recognize_affected_document_target_provision_frame(
+            "). voimaantulosäännös seuraavasti:"
+        )
+        is None
+    )
 
 
 def test_completed_replacement_frame_does_not_capture_later_own_commencement() -> None:
@@ -184,6 +424,18 @@ def test_completed_replacement_frame_does_not_capture_later_own_commencement() -
     )
     assert len(commencement) == 1
     assert commencement[0].scope is MetaClauseScope.LAW_WIDE
+
+
+def test_hyphenated_month_compound_is_owned_by_canonical_commencement_parser() -> None:
+    clauses = extract_meta_surface_clauses(
+        "Tämä laki tulee voimaan 1 päivänä tammi-kuuta 2002."
+    )
+
+    assert len(clauses) == 1
+    assert clauses[0].temporal_shape is (
+        MetaClauseTemporalShape.SIMPLE_FIXED_DATE
+    )
+    assert clauses[0].effective_date == "2002-01-01"
 
 
 def test_embedded_law_wide_commencement_without_xml_whitespace_is_owned() -> None:
@@ -352,6 +604,39 @@ def test_extract_transition_clause():
     clauses = extract_meta_surface_clauses(text)
     transition = [c for c in clauses if c.kind == MetaClauseKind.TRANSITION]
     assert len(transition) == 1
+
+
+@pytest.mark.parametrize("owner", ("sen", "lain"))
+def test_precommencement_implementation_transition_is_fully_typed(
+    owner: str,
+) -> None:
+    text = (
+        "Ennen tämän lain voimaantuloa voidaan ryhtyä "
+        f"{owner} täytäntöönpanon edellyttämiin toimenpiteisiin."
+    )
+
+    clauses = extract_meta_surface_clauses(text)
+
+    assert len(clauses) == 1
+    assert clauses[0].kind is MetaClauseKind.TRANSITION
+    assert clauses[0].text == text
+    assert clauses[0].witness is not None
+    assert clauses[0].witness.rule_id == (
+        "meta_parse:precommencement_implementation_transition"
+    )
+
+
+def test_unowned_precommencement_variant_is_not_benign_transition_production() -> None:
+    clauses = extract_meta_surface_clauses(
+        "Ennen tämän lain voimaantuloa voidaan ryhtyä muihin toimenpiteisiin."
+    )
+
+    assert all(
+        clause.witness is None
+        or clause.witness.rule_id
+        != "meta_parse:precommencement_implementation_transition"
+        for clause in clauses
+    )
 
 
 def test_extract_delegation_clause():

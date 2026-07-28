@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import datetime as dt
+import hashlib
 from collections.abc import Iterable
 from typing import Any, cast
 
@@ -11,19 +12,23 @@ import pytest
 
 from lawvm.finland.amendment_selection import (
     AmendmentSelectionCandidate,
+    _read_amendment_candidates,
     _record_for_candidate,
 )
 from lawvm.finland.corpus import get_corpus_store
 from lawvm.finland.effective_date_authority import (
+    FI_CROSS_ACT_COMMENCEMENT_CHANGE_RULE_ID,
     FI_ENACTING_CLAUSE_EMBEDDED_FIXED_DATE_RULE_ID,
     FI_FIXED_ENTRY_INTO_FORCE_RULE_ID,
     FI_STATUTE_TEXT_WRAPPER_FIXED_DATE_RULE_ID,
     FI_TYPED_ENTRY_INTO_FORCE_STEP,
+    FI_TYPED_ENTRY_INTO_FORCE_UNRESOLVED_STEP,
     EffectiveDateAuthorityProjectionError,
     EffectiveDateAuthoritySourceBindingError,
     FixedEntryIntoForceAuthority,
     FixedEntryIntoForceQualification,
     FixedEntryIntoForceQualificationStatus,
+    _bounded_failure_snippet,
     project_fixed_entry_into_force_authority,
     project_fixed_entry_into_force_qualification,
     qualify_fixed_entry_into_force_authority,
@@ -66,6 +71,52 @@ def _authority(source_bytes: bytes) -> FixedEntryIntoForceAuthority:
     authority = _qualify(source_bytes).authority
     assert authority is not None
     return authority
+
+
+def _cross_act_xml(
+    *,
+    href: str = "/akn/fi/act/statute/2018/414",
+    extra_content: str = "",
+    schedule_text: str = "",
+    operative_verb: str = "muutetaan",
+    own_text: str = "",
+) -> bytes:
+    schedule = schedule_text or (
+        "Tämä laki tulee voimaan 1 päivänä tammikuuta 2019. "
+        "Lain 6 §:n 1 momentin 22 kohta tulee kuitenkin voimaan jo "
+        "1 päivänä marraskuuta 2018."
+    )
+    own = own_text or (
+        "Tämä laki tulee voimaan 22 päivänä lokakuuta 2018."
+    )
+    return (
+        "<akomaNtoso><act><meta><identification><FRBRWork>"
+        '<FRBRdate name="dateIssued" date="2018-10-19"/>'
+        "</FRBRWork></identification></meta><preface><p><docTitle>"
+        "Laki Harmaan talouden selvitysyksiköstä annetun lain 6 §:n "
+        "muuttamisesta annetun lain voimaantulosäännöksen muuttamisesta"
+        "</docTitle></p></preface><preamble>"
+        '<formula name="enactingClause"><blockContainer>'
+        f'<block name="substitutions"><i>{operative_verb}</i> Harmaan talouden '
+        "selvitysyksiköstä annetun lain 6 §:n muuttamisesta annetun lain "
+        "(<affectedDocument "
+        f'href="{href}">414/2018</affectedDocument> '
+        ") voimaantulosäännös seuraavasti:</block></blockContainer></formula>"
+        '</preamble><body><hcontainer name="statuteTextWrapper"><content>'
+        f"<p>{schedule}</p><p>{own}</p>{extra_content}"
+        "</content></hcontainer></body></act></akomaNtoso>"
+    ).encode()
+
+
+def _split_cross_act_target_xml() -> bytes:
+    return _cross_act_xml().replace(
+        b" voimaantulos\xc3\xa4\xc3\xa4nn\xc3\xb6s seuraavasti:</block>",
+        (
+            b" voimaantulos\xc3\xa4\xc3\xa4nn\xc3\xb6s,</block>"
+            b'<block name="substitutions-originals">'
+            b"sellaisena kuin se on laissa 500/2018, seuraavasti:</block>"
+        ),
+    )
 
 
 def test_fixed_law_wide_clause_is_parser_owned_and_byte_anchored() -> None:
@@ -306,7 +357,7 @@ def test_real_1976_668_terminal_flat_wrapper_clause_is_qualified() -> None:
     assert "unique-law-wide-fixed-date" in authority.source_locator
 
 
-def test_real_wrapper_without_payload_boundary_defers_both_target_scoped_dates() -> None:
+def test_real_foreign_schedule_residual_does_not_block_own_date() -> None:
     source_bytes = get_corpus_store().read_source("2008/555")
     assert source_bytes is not None
 
@@ -316,13 +367,115 @@ def test_real_wrapper_without_payload_boundary_defers_both_target_scoped_dates()
         source_bytes=source_bytes,
     )
 
-    assert qualification.qualification_status is (
-        FixedEntryIntoForceQualificationStatus.DEFERRED_TO_LEGACY_COMPATIBILITY
+    assert (
+        qualification.qualification_status
+        is FixedEntryIntoForceQualificationStatus.QUALIFIED
     )
-    assert qualification.reason_code == (
-        "fi_statute_text_wrapper_commencement_legacy_family_deferred"
+    assert (
+        qualification.reason_code
+        == FI_STATUTE_TEXT_WRAPPER_FIXED_DATE_RULE_ID
     )
-    assert qualification.authority is None
+    authority = qualification.authority
+    assert authority is not None
+    assert authority.effective_date == dt.date(2008, 9, 10)
+    residual = qualification.cross_act_commencement_residual
+    assert residual is not None
+    assert (
+        residual.reason_code
+        == "fi_cross_act_commencement_preamble_unqualified"
+    )
+    assert residual.replay_authorized is False
+    assert qualification.cross_act_commencement_change is None
+    projection = project_fixed_entry_into_force_qualification(qualification)
+    assert (
+        restore_fixed_entry_into_force_qualification(projection)
+        == qualification
+    )
+
+
+def test_cross_act_residual_projection_cannot_claim_replay_authority() -> None:
+    source_bytes = get_corpus_store().read_source("2008/555")
+    assert source_bytes is not None
+    qualification = qualify_fixed_entry_into_force_authority(
+        etree.fromstring(source_bytes),
+        source_ref="2008/555",
+        source_bytes=source_bytes,
+    )
+    projection = project_fixed_entry_into_force_qualification(qualification)
+    assert projection is not None
+    residual = projection["cross_act_commencement_residual"]
+    assert residual is not None
+    residual["replay_authorized"] = True
+
+    with pytest.raises(
+        EffectiveDateAuthorityProjectionError,
+        match="cannot carry replay authority",
+    ):
+        restore_fixed_entry_into_force_qualification(projection)
+
+
+def test_real_historical_appendix_frame_keeps_own_date_out_of_cross_act_lane() -> None:
+    source_bytes = get_corpus_store().read_source("1996/1203")
+    assert source_bytes is not None
+
+    qualification = qualify_fixed_entry_into_force_authority(
+        etree.fromstring(source_bytes),
+        source_ref="1996/1203",
+        source_bytes=source_bytes,
+    )
+
+    assert (
+        qualification.qualification_status
+        is FixedEntryIntoForceQualificationStatus.QUALIFIED
+    )
+    authority = qualification.authority
+    assert authority is not None
+    assert authority.effective_date == dt.date(1997, 1, 1)
+    assert qualification.cross_act_commencement_change is None
+    assert qualification.cross_act_commencement_residual is None
+
+
+def test_affected_document_without_operative_terminator_is_not_schedule_claim() -> None:
+    source_bytes = _cross_act_xml(
+        schedule_text=(
+            "Tämä päätös tulee voimaan 1 päivänä tammikuuta 1997."
+        ),
+        own_text=(
+            "Ennen tämän päätöksen voimaantuloa voidaan ryhtyä "
+            "täytäntöönpanotoimiin."
+        ),
+    ).replace(
+        (
+            b"<i>muutetaan</i> Harmaan talouden selvitysyksik\xc3\xb6st\xc3\xa4 "
+            b"annetun lain 6 \xc2\xa7:n muuttamisesta annetun lain "
+            b"(<affectedDocument "
+            b'href="/akn/fi/act/statute/2018/414">414/2018'
+            b"</affectedDocument> ) voimaantulos\xc3\xa4\xc3\xa4nn\xc3\xb6s "
+            b"seuraavasti:"
+        ),
+        (
+            b"<i>on muuttanut</i> Harmaan talouden selvitysyksik\xc3\xb6st\xc3\xa4 "
+            b"annetun lain 6 \xc2\xa7:n muuttamisesta annetun lain "
+            b"(<affectedDocument "
+            b'href="/akn/fi/act/statute/2018/414">414/2018'
+            b"</affectedDocument> ) liitteess\xc3\xa4 olevat maksut."
+        ),
+    )
+
+    qualification = qualify_fixed_entry_into_force_authority(
+        etree.fromstring(source_bytes),
+        source_ref="1996/1203",
+        source_bytes=source_bytes,
+    )
+
+    assert (
+        qualification.qualification_status
+        is FixedEntryIntoForceQualificationStatus.QUALIFIED
+    )
+    authority = qualification.authority
+    assert authority is not None
+    assert authority.effective_date == dt.date(1997, 1, 1)
+    assert qualification.cross_act_commencement_residual is None
 
 
 def test_real_cross_layout_target_payload_does_not_conflict_with_own_clause() -> None:
@@ -345,7 +498,7 @@ def test_real_cross_layout_target_payload_does_not_conflict_with_own_clause() ->
     )
 
 
-def test_real_target_only_flat_wrapper_stays_in_owned_compatibility_lane() -> None:
+def test_real_target_only_flat_wrapper_stays_owned_as_cross_act_residual() -> None:
     source_bytes = get_corpus_store().read_source("2000/1184")
     assert source_bytes is not None
 
@@ -356,10 +509,47 @@ def test_real_target_only_flat_wrapper_stays_in_owned_compatibility_lane() -> No
     )
 
     assert qualification.qualification_status is (
-        FixedEntryIntoForceQualificationStatus.DEFERRED_TO_LEGACY_COMPATIBILITY
+        FixedEntryIntoForceQualificationStatus.UNRESOLVED
     )
     assert qualification.reason_code == (
-        "fi_statute_text_wrapper_commencement_legacy_family_deferred"
+        "fi_cross_act_commencement_wrapper_unqualified"
+    )
+    assert qualification.cross_act_commencement_change is None
+    residual = qualification.cross_act_commencement_residual
+    assert residual is not None
+    assert residual.reason_code == (
+        "fi_cross_act_commencement_wrapper_unqualified"
+    )
+
+
+def test_real_cross_act_extra_transition_preserves_own_date_with_residual() -> None:
+    source_bytes = get_corpus_store().read_source("1996/1130")
+    assert source_bytes is not None
+    tree = etree.fromstring(source_bytes)
+    model = AmendmentSourceModel.from_tree(
+        tree,
+        source_ref="1996/1130",
+        source_bytes=source_bytes,
+    )
+
+    qualification = model.effective_date_qualification()
+
+    assert qualification is not None
+    assert (
+        qualification.qualification_status
+        is FixedEntryIntoForceQualificationStatus.QUALIFIED
+    )
+    assert qualification.authority is not None
+    assert qualification.authority.effective_date == dt.date(1997, 8, 1)
+    assert qualification.cross_act_commencement_change is None
+    residual = qualification.cross_act_commencement_residual
+    assert residual is not None
+    assert residual.reason_code == (
+        "fi_cross_act_commencement_wrapper_unqualified"
+    )
+    assert model.effective_date_with_step() == (
+        dt.date(1997, 8, 1),
+        FI_TYPED_ENTRY_INTO_FORCE_STEP,
     )
 
 
@@ -772,6 +962,2114 @@ def test_authority_and_qualification_projection_round_trip() -> None:
     assert restore_fixed_entry_into_force_authority(authority_projection) == authority
     qualification_projection = project_fixed_entry_into_force_qualification(qualification)
     assert restore_fixed_entry_into_force_qualification(qualification_projection) == qualification
+
+
+def test_exact_cross_act_commencement_schedule_is_typed_and_round_trips() -> None:
+    source_bytes = _cross_act_xml()
+    qualification = qualify_fixed_entry_into_force_authority(
+        etree.fromstring(source_bytes),
+        source_ref="2018/826",
+        source_bytes=source_bytes,
+    )
+
+    assert (
+        qualification.qualification_status
+        is FixedEntryIntoForceQualificationStatus.QUALIFIED
+    )
+    assert qualification.reason_code == FI_CROSS_ACT_COMMENCEMENT_CHANGE_RULE_ID
+    assert qualification.authority is not None
+    assert qualification.authority.effective_date == dt.date(2018, 10, 22)
+    change = qualification.cross_act_commencement_change
+    assert change is not None
+    assert change.target_statute == "2018/414"
+    assert change.default_effective_date == dt.date(2019, 1, 1)
+    assert change.exception_effective_date == dt.date(2018, 11, 1)
+    assert change.target_address.path == (
+        ("section", "6"),
+        ("subsection", "1"),
+        ("item", "22"),
+    )
+    assert change.operative_verb.value == "muuttaa"
+    assert change.operative_verb_text == "muutetaan"
+    assert change.affected_document_href == (
+        "/akn/fi/act/statute/2018/414"
+    )
+    assert change.operative_source_anchor.byte_len == len(
+        b"muutetaan"
+    )
+    assert change.affected_document_source_anchor.byte_len == len(
+        b"/akn/fi/act/statute/2018/414"
+    )
+    projection = project_fixed_entry_into_force_qualification(qualification)
+    assert (
+        restore_fixed_entry_into_force_qualification(projection)
+        == qualification
+    )
+
+
+def test_cross_act_target_payload_without_own_commencement_defers_legacy_owner() -> None:
+    tree = etree.fromstring(_cross_act_xml())
+    content = tree.find(
+        "./act/body/hcontainer[@name='statuteTextWrapper']/content"
+    )
+    assert content is not None
+    content.clear()
+    target_payload = etree.SubElement(content, "p")
+    target_payload.text = (
+        "5. Hakemukseen sovelletaan aikaisemman lain säännöksiä."
+    )
+    source_bytes = etree.tostring(tree, encoding="utf-8")
+
+    qualification = qualify_fixed_entry_into_force_authority(
+        tree,
+        source_ref="2018/826",
+        source_bytes=source_bytes,
+    )
+
+    assert qualification.qualification_status is (
+        FixedEntryIntoForceQualificationStatus.DEFERRED_TO_LEGACY_COMPATIBILITY
+    )
+    assert qualification.reason_code == (
+        "fi_statute_text_wrapper_commencement_legacy_family_deferred"
+    )
+    assert qualification.authority is None
+    assert qualification.cross_act_commencement_change is None
+    residual = qualification.cross_act_commencement_residual
+    assert residual is not None
+    assert residual.reason_code == (
+        "fi_cross_act_commencement_wrapper_unqualified"
+    )
+    assert "aikaisemman lain säännöksiä" in residual.clause_snippet
+    assert residual.replay_authorized is False
+
+
+def test_real_1967_653_cross_act_target_payload_keeps_legacy_own_date() -> None:
+    source_bytes = get_corpus_store().read_source("1967/653")
+    assert source_bytes is not None
+    tree = etree.fromstring(source_bytes)
+    model = AmendmentSourceModel.from_tree(
+        tree,
+        source_ref="1967/653",
+        source_bytes=source_bytes,
+    )
+
+    qualification = model.effective_date_qualification()
+
+    assert qualification is not None
+    assert qualification.qualification_status is (
+        FixedEntryIntoForceQualificationStatus.ABSENT
+    )
+    assert qualification.reason_code == "fi_entry_into_force_container_absent"
+    assert qualification.authority is None
+    assert qualification.cross_act_commencement_change is None
+    assert qualification.cross_act_commencement_residual is None
+    assert model.effective_date_with_step() == (
+        dt.date(1967, 12, 29),
+        "publication_date",
+    )
+
+
+def test_real_1967_653_reaches_amendment_selection_without_blocking_residual() -> None:
+    candidates, residuals = _read_amendment_candidates(
+        "1967/550",
+        get_corpus_store(),
+    )
+
+    matching = tuple(
+        candidate
+        for candidate in candidates
+        if candidate.amendment_id == "1967/653"
+    )
+    assert len(matching) == 1
+    candidate = matching[0]
+    assert candidate.effective_date == dt.date(1967, 12, 29)
+    assert candidate.effective_date_step == "publication_date"
+    qualification = candidate.effective_date_qualification
+    assert qualification is not None
+    assert qualification.qualification_status is (
+        FixedEntryIntoForceQualificationStatus.ABSENT
+    )
+    assert not any(
+        residual.amendment_id == "1967/653"
+        for residual in residuals
+    )
+
+
+def test_cross_act_equal_default_and_exception_dates_stay_typed_residual() -> None:
+    source_bytes = _cross_act_xml(
+        schedule_text=(
+            "Tämä laki tulee voimaan 1 päivänä tammikuuta 2019. "
+            "Lain 6 §:n 1 momentin 22 kohta tulee kuitenkin voimaan jo "
+            "1 päivänä tammikuuta 2019."
+        )
+    )
+
+    qualification = qualify_fixed_entry_into_force_authority(
+        etree.fromstring(source_bytes),
+        source_ref="2018/826",
+        source_bytes=source_bytes,
+    )
+
+    assert (
+        qualification.qualification_status
+        is FixedEntryIntoForceQualificationStatus.QUALIFIED
+    )
+    assert qualification.authority is not None
+    assert qualification.cross_act_commencement_change is None
+    residual = qualification.cross_act_commencement_residual
+    assert residual is not None
+    assert residual.reason_code == (
+        "fi_cross_act_commencement_schedule_unqualified"
+    )
+
+
+def test_cross_act_extra_unparsed_unit_cannot_escape_typed_accounting() -> None:
+    source_bytes = _cross_act_xml(
+        own_text="Tämä laki astuu voimaan 22 päivänä lokakuuta 2018.",
+        extra_content=(
+            "<p>Tämä laki tulee voimaan 22 päivänä lokakuuta 2018.</p>"
+        ),
+    )
+
+    qualification = qualify_fixed_entry_into_force_authority(
+        etree.fromstring(source_bytes),
+        source_ref="2018/826",
+        source_bytes=source_bytes,
+    )
+
+    assert (
+        qualification.qualification_status
+        is FixedEntryIntoForceQualificationStatus.UNRESOLVED
+    )
+    assert qualification.cross_act_commencement_change is None
+    residual = qualification.cross_act_commencement_residual
+    assert residual is not None
+    assert residual.reason_code == (
+        "fi_cross_act_commencement_wrapper_unqualified"
+    )
+    assert "astuu voimaan" in residual.clause_snippet
+
+
+def test_cross_act_tail_commencement_cannot_escape_typed_accounting() -> None:
+    source_bytes = _cross_act_xml().replace(
+        b") voimaantulos\xc3\xa4\xc3\xa4nn\xc3\xb6s seuraavasti:",
+        (
+            b") T\xc3\xa4m\xc3\xa4 laki tulee voimaan 1 p\xc3\xa4iv\xc3\xa4n\xc3\xa4 "
+            b"tammikuuta 2019. voimaantulos\xc3\xa4\xc3\xa4nn\xc3\xb6s seuraavasti:"
+        ),
+    )
+
+    qualification = qualify_fixed_entry_into_force_authority(
+        etree.fromstring(source_bytes),
+        source_ref="2018/826",
+        source_bytes=source_bytes,
+    )
+
+    assert (
+        qualification.qualification_status
+        is FixedEntryIntoForceQualificationStatus.QUALIFIED
+    )
+    assert qualification.authority is not None
+    assert qualification.cross_act_commencement_change is None
+    residual = qualification.cross_act_commencement_residual
+    assert residual is not None
+    assert residual.reason_code == (
+        "fi_cross_act_commencement_target_unqualified"
+    )
+    assert "Tämä laki tulee voimaan" in residual.clause_snippet
+
+
+@pytest.mark.parametrize(
+    (
+        "metadata_date",
+        "expected_status",
+        "expected_reason",
+        "expected_residual_reason",
+    ),
+    (
+        (
+            "2099-01-01",
+            FixedEntryIntoForceQualificationStatus.UNRESOLVED,
+            "fi_entry_into_force_explicit_metadata_prose_conflict",
+            "fi_cross_act_commencement_metadata_conflict",
+        ),
+        (
+            "2018-10-22",
+            FixedEntryIntoForceQualificationStatus.DEFERRED_TO_METADATA,
+            "fi_entry_into_force_explicit_metadata_present",
+            "fi_cross_act_commencement_metadata_deferred",
+        ),
+    ),
+)
+def test_cross_act_metadata_is_accounted_before_change_authorization(
+    metadata_date: str,
+    expected_status: FixedEntryIntoForceQualificationStatus,
+    expected_reason: str,
+    expected_residual_reason: str,
+) -> None:
+    source_bytes = _cross_act_xml().replace(
+        b"<meta><identification>",
+        (
+            b"<meta><proprietary><dateEntryIntoForce date=\""
+            + metadata_date.encode()
+            + b"\"/></proprietary><identification>"
+        ),
+    )
+
+    qualification = qualify_fixed_entry_into_force_authority(
+        etree.fromstring(source_bytes),
+        source_ref="2018/826",
+        source_bytes=source_bytes,
+    )
+
+    assert qualification.qualification_status is expected_status
+    assert qualification.reason_code == expected_reason
+    assert qualification.authority is None
+    assert qualification.cross_act_commencement_change is None
+    residual = qualification.cross_act_commencement_residual
+    assert residual is not None
+    assert residual.reason_code == expected_residual_reason
+    assert metadata_date in residual.clause_snippet
+
+
+def test_cross_act_projection_rejects_nonfinite_action_form() -> None:
+    source_bytes = _cross_act_xml()
+    qualification = qualify_fixed_entry_into_force_authority(
+        etree.fromstring(source_bytes),
+        source_ref="2018/826",
+        source_bytes=source_bytes,
+    )
+    projection = project_fixed_entry_into_force_qualification(qualification)
+    assert projection is not None
+    change = projection["cross_act_commencement_change"]
+    assert change is not None
+    mutated_clause = change["operative_clause_text"].replace(
+        "muutetaan",
+        "muuttanut",
+        1,
+    )
+    change["operative_clause_text"] = mutated_clause
+    change["operative_verb_text"] = "muuttanut"
+    change["operative_anchor_byte_len"] = len("muuttanut".encode())
+    change["operative_anchor_quote_hash"] = (
+        "sha256:"
+        + hashlib.sha256("muuttanut".encode()).hexdigest()
+    )
+
+    with pytest.raises(
+        EffectiveDateAuthorityProjectionError,
+        match="carrier validation",
+    ):
+        restore_fixed_entry_into_force_qualification(projection)
+
+
+@pytest.mark.parametrize(
+    "schedule_text",
+    (
+        (
+            "Lain 6 §:n 1 momentin 22 kohta tulee kuitenkin voimaan jo "
+            "1 päivänä marraskuuta 2018. "
+            "Tämä laki tulee voimaan 1 päivänä tammikuuta 2019."
+        ),
+        (
+            "Tämä laki tulee voimaan 1 päivänä tammikuuta 2019. "
+            "Lain 6 §:n 1 momentin 22 kohta tulee kuitenkin voimaan jo "
+            "1 päivänä helmikuuta 2019."
+        ),
+        (
+            "Tämä laki tulee voimaan 1 päivänä tammikuuta 2019. "
+            "Lain 6 §:n 1 momentin 22 kohta tulee kuitenkin voimaan vasta "
+            "1 päivänä marraskuuta 2018."
+        ),
+    ),
+)
+def test_cross_act_schedule_order_and_temporal_qualifier_are_load_bearing(
+    schedule_text: str,
+) -> None:
+    source_bytes = _cross_act_xml(schedule_text=schedule_text)
+
+    qualification = qualify_fixed_entry_into_force_authority(
+        etree.fromstring(source_bytes),
+        source_ref="2018/826",
+        source_bytes=source_bytes,
+    )
+
+    assert qualification.cross_act_commencement_change is None
+    residual = qualification.cross_act_commencement_residual
+    assert residual is not None
+    assert residual.reason_code == (
+        "fi_cross_act_commencement_schedule_unqualified"
+    )
+
+
+@pytest.mark.parametrize(
+    ("needle", "replacement"),
+    (
+        (b"<act>", b'<act status="repealed">'),
+        (b"<meta>", b'<meta status="repealed">'),
+        (b"<preface>", b'<preface status="repealed">'),
+        (b"<preface><p>", b'<preface><p status="repealed">'),
+        (b"<docTitle>", b'<docTitle status="repealed">'),
+        (b"<preamble>", b'<preamble status="repealed">'),
+        (
+            b'<formula name="enactingClause">',
+            b'<formula name="enactingClause" status="repealed">',
+        ),
+        (b"<blockContainer>", b'<blockContainer status="repealed">'),
+        (
+            b'<block name="substitutions">',
+            b'<block name="substitutions" status="repealed">',
+        ),
+        (b"<i>", b'<i status="repealed">'),
+        (
+            b'<affectedDocument href="',
+            b'<affectedDocument showAs="evil" href="',
+        ),
+        (b"<body>", b'<body status="repealed">'),
+        (
+            b'<hcontainer name="statuteTextWrapper">',
+            b'<hcontainer name="statuteTextWrapper" status="repealed">',
+        ),
+        (b"<content>", b'<content status="repealed">'),
+        (
+            b"<p>T\xc3\xa4m\xc3\xa4 laki tulee voimaan 1",
+            b'<p status="repealed">T\xc3\xa4m\xc3\xa4 laki tulee voimaan 1',
+        ),
+    ),
+)
+def test_cross_act_surplus_load_bearing_attributes_cannot_authorize(
+    needle: bytes,
+    replacement: bytes,
+) -> None:
+    source_bytes = _cross_act_xml().replace(
+        needle,
+        replacement,
+        1,
+    )
+
+    qualification = qualify_fixed_entry_into_force_authority(
+        etree.fromstring(source_bytes),
+        source_ref="2018/826",
+        source_bytes=source_bytes,
+    )
+
+    assert qualification.cross_act_commencement_change is None
+    assert qualification.cross_act_commencement_residual is not None
+
+
+@pytest.mark.parametrize(
+    "source_bytes",
+    (
+        _cross_act_xml()
+        .replace(b"<akomaNtoso>", b"<evil>", 1)
+        .replace(b"</akomaNtoso>", b"</evil>", 1),
+        _cross_act_xml().replace(
+            b"<akomaNtoso>",
+            b'<akomaNtoso xmlns="urn:evil">',
+            1,
+        ),
+        _cross_act_xml().replace(
+            b"<akomaNtoso>",
+            b"<akomaNtoso>UNOWNED ROOT TEXT",
+            1,
+        ),
+        _cross_act_xml().replace(
+            b"</akomaNtoso>",
+            b"<evil>UNOWNED ROOT SIBLING</evil></akomaNtoso>",
+            1,
+        ),
+    ),
+)
+def test_cross_act_document_root_frame_is_closed(
+    source_bytes: bytes,
+) -> None:
+    qualification = qualify_fixed_entry_into_force_authority(
+        etree.fromstring(source_bytes),
+        source_ref="2018/826",
+        source_bytes=source_bytes,
+    )
+
+    assert qualification.cross_act_commencement_change is None
+    assert qualification.cross_act_commencement_residual is not None
+
+
+@pytest.mark.parametrize(
+    ("source_bytes", "offending_text"),
+    (
+        (
+            _cross_act_xml().replace(
+                b"<docTitle>Laki ",
+                b"<docTitle>Evil. Laki ",
+                1,
+            ),
+            "Evil.",
+        ),
+        (
+            _cross_act_xml().replace(
+                b"<preface><p><docTitle>",
+                (
+                    b"<preface><p><docNumber>999/2099</docNumber>"
+                    b"<docTitle>"
+                ),
+                1,
+            ),
+            "999/2099",
+        ),
+    ),
+)
+def test_cross_act_title_and_doc_number_are_fully_bound(
+    source_bytes: bytes,
+    offending_text: str,
+) -> None:
+    qualification = qualify_fixed_entry_into_force_authority(
+        etree.fromstring(source_bytes),
+        source_ref="2018/826",
+        source_bytes=source_bytes,
+    )
+
+    assert qualification.cross_act_commencement_change is None
+    residual = qualification.cross_act_commencement_residual
+    assert residual is not None
+    assert offending_text in residual.clause_snippet
+
+
+@pytest.mark.parametrize(
+    "target_path",
+    (
+        (("item", ""),),
+        (("item", "22"), ("section", "6")),
+        (("section", "6"), ("section", "7")),
+        (("section", "6"), ("subitem", "a")),
+        (("section", " "),),
+        (("section", "evil"),),
+    ),
+)
+def test_cross_act_projection_rejects_impossible_target_address(
+    target_path: tuple[tuple[str, str], ...],
+) -> None:
+    source_bytes = _cross_act_xml()
+    qualification = qualify_fixed_entry_into_force_authority(
+        etree.fromstring(source_bytes),
+        source_ref="2018/826",
+        source_bytes=source_bytes,
+    )
+    projection = project_fixed_entry_into_force_qualification(qualification)
+    assert projection is not None
+    change = projection["cross_act_commencement_change"]
+    assert change is not None
+    change["target_address_path"] = target_path
+
+    with pytest.raises(
+        EffectiveDateAuthorityProjectionError,
+        match="carrier validation",
+    ):
+        restore_fixed_entry_into_force_qualification(projection)
+
+
+@pytest.mark.parametrize(
+    "source_bytes",
+    (
+        _cross_act_xml().replace(
+            b"</body>",
+            (
+                b'<hcontainer name="entryIntoForce"><content>'
+                b"<p>T\xc3\xa4m\xc3\xa4 laki tulee voimaan 22 "
+                b"p\xc3\xa4iv\xc3\xa4n\xc3\xa4 lokakuuta 2018.</p>"
+                b"</content></hcontainer></body>"
+            ),
+            1,
+        ),
+        _cross_act_xml().replace(
+            b"</formula>",
+            b"<blockContainer/></formula>",
+            1,
+        ),
+        _cross_act_xml().replace(
+            b"</content></hcontainer></body>",
+            b"</content><content/></hcontainer></body>",
+            1,
+        ),
+        _cross_act_xml().replace(
+            b"</body>",
+            (
+                b'<hcontainer name="statuteTextWrapper"><content/>'
+                b"</hcontainer></body>"
+            ),
+            1,
+        ),
+        _cross_act_xml().replace(
+            b"</act>",
+            b"<body/></act>",
+            1,
+        ),
+    ),
+)
+def test_cross_act_competing_layout_stays_owned_as_residual(
+    source_bytes: bytes,
+) -> None:
+    qualification = qualify_fixed_entry_into_force_authority(
+        etree.fromstring(source_bytes),
+        source_ref="2018/826",
+        source_bytes=source_bytes,
+    )
+
+    assert qualification.cross_act_commencement_change is None
+    assert qualification.cross_act_commencement_residual is not None
+
+
+@pytest.mark.parametrize(
+    "body_tail",
+    (
+        (
+            '<hcontainer xmlns:finlex="http://data.finlex.fi/schema/finlex" '
+            'finlex:outline="Esityöt ja allekirjoitukset" '
+            'name="conclusions">'
+            '<hcontainer finlex:outline="Esityöt" name="preliminaryWork">'
+            "<content><p>HE 1/2018</p></content></hcontainer>"
+            '<hcontainer finlex:outline="Allekirjoitukset" name="signatures">'
+            "<content><p>Tämä laki tulee voimaan 1 päivänä tammikuuta "
+            "2099.</p></content></hcontainer></hcontainer>"
+        ),
+        (
+            '<hcontainer xmlns:finlex="http://data.finlex.fi/schema/finlex" '
+            'finlex:outline="Esityöt ja allekirjoitukset" '
+            'name="conclusions">'
+            '<hcontainer finlex:outline="Esityöt" name="preliminaryWork">'
+            "<content><p>HE 1/2018</p></content></hcontainer>"
+            '<hcontainer finlex:outline="Allekirjoitukset" name="signatures">'
+            "<content><p>Helsingissä 19 päivänä lokakuuta 2018</p>"
+            "<p><signature><role refersTo=\"\">Tasavallan Presidentti</role>"
+            "<person refersTo=\"\">Sauli Niinistö</person></signature></p>"
+            "</content></hcontainer></hcontainer>"
+            '<hcontainer name="attachments"><content>'
+            "<p>Tämä laki tulee voimaan 1 päivänä tammikuuta 2099.</p>"
+            "</content></hcontainer>"
+        ),
+    ),
+)
+def test_cross_act_optional_body_tail_cannot_hide_commencement(
+    body_tail: str,
+) -> None:
+    source_bytes = _cross_act_xml().replace(
+        b"</body>",
+        body_tail.encode() + b"</body>",
+        1,
+    )
+
+    qualification = qualify_fixed_entry_into_force_authority(
+        etree.fromstring(source_bytes),
+        source_ref="2018/826",
+        source_bytes=source_bytes,
+    )
+
+    assert qualification.cross_act_commencement_change is None
+    residual = qualification.cross_act_commencement_residual
+    assert residual is not None
+    assert residual.reason_code == (
+        "fi_cross_act_commencement_wrapper_unqualified"
+    )
+    assert "2099" in residual.clause_snippet
+
+
+def test_cross_act_long_schedule_residual_keeps_offending_trailing_unit() -> None:
+    source_bytes = _cross_act_xml(
+        schedule_text=(
+            "Tämä laki tulee voimaan 1 päivänä tammikuuta 2019."
+            + (" " * 300)
+            + "Lain 6 §:n 1 momentin 22 kohta tulee kuitenkin voimaan jo "
+            "1 päivänä marraskuuta 2018."
+        ),
+        extra_content=(
+            "<p>Tämä laki astuu voimaan 23 päivänä lokakuuta 2018.</p>"
+        ),
+    )
+
+    qualification = qualify_fixed_entry_into_force_authority(
+        etree.fromstring(source_bytes),
+        source_ref="2018/826",
+        source_bytes=source_bytes,
+    )
+
+    residual = qualification.cross_act_commencement_residual
+    assert residual is not None
+    assert "astuu voimaan" in residual.clause_snippet
+    assert len(residual.clause_snippet) <= 400
+
+
+@pytest.mark.parametrize("offender_length", (397, 398, 399))
+def test_bounded_failure_snippet_never_expands_near_limit_offender(
+    offender_length: int,
+) -> None:
+    offender = "O" * offender_length
+
+    snippet = _bounded_failure_snippet(
+        context="C" * 500,
+        offending_text=offender,
+    )
+
+    assert snippet == offender
+    assert len(snippet) <= 400
+
+
+def test_exact_split_target_frame_uses_one_canonical_target_parser() -> None:
+    source_bytes = _split_cross_act_target_xml()
+
+    qualification = qualify_fixed_entry_into_force_authority(
+        etree.fromstring(source_bytes),
+        source_ref="2018/826",
+        source_bytes=source_bytes,
+    )
+
+    assert qualification.cross_act_commencement_change is not None
+    assert qualification.cross_act_commencement_residual is None
+
+
+@pytest.mark.parametrize(
+    ("source_bytes", "expected_reason", "expected_effective_date"),
+    (
+        (
+            _split_cross_act_target_xml().replace(
+                b'<block name="substitutions-originals">',
+                (
+                    b'<block name="unexpected">Selite.</block>'
+                    b'<block name="substitutions-originals">'
+                ),
+            ),
+            "fi_cross_act_commencement_preamble_unqualified",
+            None,
+        ),
+        (
+            _split_cross_act_target_xml().replace(
+                b"sellaisena kuin se on laissa 500/2018, seuraavasti:",
+                b"sellaisena kuin se on laissa 500/2018.",
+            ),
+            "fi_cross_act_commencement_target_unqualified",
+            dt.date(2018, 10, 22),
+        ),
+        (
+            _split_cross_act_target_xml().replace(
+                (
+                    b" voimaantulos\xc3\xa4\xc3\xa4nn\xc3\xb6s,</block>"
+                    b'<block name="substitutions-originals">sellaisena'
+                ),
+                (
+                    b" voimaantulo,</block>"
+                    b'<block name="substitutions-originals">'
+                    b"s\xc3\xa4\xc3\xa4nn\xc3\xb6s, sellaisena"
+                ),
+            ),
+            "fi_cross_act_commencement_target_unqualified",
+            dt.date(2018, 10, 22),
+        ),
+        (
+            _split_cross_act_target_xml().replace(
+                (
+                    b" voimaantulos\xc3\xa4\xc3\xa4nn\xc3\xb6s,</block>"
+                    b'<block name="substitutions-originals">sellaisena'
+                ),
+                (
+                    b",</block>"
+                    b'<block name="substitutions-originals">'
+                    b"voimaantulos\xc3\xa4\xc3\xa4nn\xc3\xb6s, sellaisena"
+                ),
+            ),
+            "fi_cross_act_commencement_target_unqualified",
+            dt.date(2018, 10, 22),
+        ),
+        (
+            _split_cross_act_target_xml().replace(
+                b"sellaisena kuin se on laissa 500/2018, seuraavasti:",
+                b"seuraavasti:",
+            ),
+            "fi_cross_act_commencement_target_unqualified",
+            dt.date(2018, 10, 22),
+        ),
+    ),
+)
+def test_split_target_frame_with_extra_or_unclosed_block_is_typed_residual(
+    source_bytes: bytes,
+    expected_reason: str,
+    expected_effective_date: dt.date | None,
+) -> None:
+    model = AmendmentSourceModel.from_tree(
+        etree.fromstring(source_bytes),
+        source_ref="2018/826",
+        source_bytes=source_bytes,
+    )
+    qualification = qualify_fixed_entry_into_force_authority(
+        etree.fromstring(source_bytes),
+        source_ref="2018/826",
+        source_bytes=source_bytes,
+    )
+
+    assert qualification.cross_act_commencement_change is None
+    residual = qualification.cross_act_commencement_residual
+    assert residual is not None
+    assert residual.reason_code == expected_reason
+    assert model.effective_date_with_step() == (
+        expected_effective_date,
+        (
+            FI_TYPED_ENTRY_INTO_FORCE_STEP
+            if expected_effective_date is not None
+            else FI_TYPED_ENTRY_INTO_FORCE_UNRESOLVED_STEP
+        ),
+    )
+
+
+def test_reversed_split_target_blocks_are_typed_residual() -> None:
+    tree = etree.fromstring(_split_cross_act_target_xml())
+    container = tree.find(
+        "./{*}act/{*}preamble/{*}formula[@name='enactingClause']/"
+        "{*}blockContainer"
+    )
+    assert container is not None
+    blocks = tuple(container)
+    assert len(blocks) == 2
+    container[:] = reversed(blocks)
+    source_bytes = etree.tostring(tree, encoding="utf-8")
+
+    qualification = qualify_fixed_entry_into_force_authority(
+        tree,
+        source_ref="2018/826",
+        source_bytes=source_bytes,
+    )
+
+    assert qualification.cross_act_commencement_change is None
+    residual = qualification.cross_act_commencement_residual
+    assert residual is not None
+    assert residual.reason_code == (
+        "fi_cross_act_commencement_preamble_unqualified"
+    )
+    assert (
+        qualification.qualification_status
+        is FixedEntryIntoForceQualificationStatus.UNRESOLVED
+    )
+
+
+@pytest.mark.parametrize(
+    "target_phrase",
+    (
+        "muu säännös, ei voimaantulosäännös",
+        "voimaantulosäännöksessä tarkoitettu maksu",
+        "muu säännös ja voimaantulosäännös",
+        (
+            "voimaantulosäännös, sellaisena kuin se on laissa 1/2020, "
+            "koskeva maksu"
+        ),
+        (
+            "voimaantulosäännös, sellaisena kuin se on muu säännös "
+            "laissa 1/2020"
+        ),
+    ),
+)
+def test_incidental_commencement_noun_is_owned_without_minting_change(
+    target_phrase: str,
+) -> None:
+    source_bytes = _cross_act_xml().replace(
+        "voimaantulosäännös".encode(),
+        target_phrase.encode(),
+    )
+
+    qualification = qualify_fixed_entry_into_force_authority(
+        etree.fromstring(source_bytes),
+        source_ref="2018/826",
+        source_bytes=source_bytes,
+    )
+
+    assert qualification.cross_act_commencement_change is None
+    assert qualification.cross_act_commencement_residual is None
+    assert qualification.qualification_status is (
+        FixedEntryIntoForceQualificationStatus.DEFERRED_TO_LEGACY_COMPATIBILITY
+    )
+    assert qualification.authority is None
+
+
+def test_affected_document_not_bound_to_target_can_only_emit_residual() -> None:
+    source_bytes = _cross_act_xml().replace(
+        "voimaantulosäännös".encode(),
+        "muu säännös, voimaantulosäännös".encode(),
+    )
+
+    qualification = qualify_fixed_entry_into_force_authority(
+        etree.fromstring(source_bytes),
+        source_ref="2018/826",
+        source_bytes=source_bytes,
+    )
+
+    assert qualification.authority is not None
+    assert qualification.authority.effective_date == dt.date(2018, 10, 22)
+    assert qualification.cross_act_commencement_change is None
+    residual = qualification.cross_act_commencement_residual
+    assert residual is not None
+    assert residual.reason_code == (
+        "fi_cross_act_commencement_target_unqualified"
+    )
+
+
+@pytest.mark.parametrize(
+    "inserted_after_verb",
+    (
+        "sana. ",
+        "sana ja ",
+        "muu säännös sekä ",
+        ", jos ",
+        "ehdollisesti ",
+    ),
+)
+def test_unbound_action_mention_cannot_mint_cross_act_change(
+    inserted_after_verb: str,
+) -> None:
+    source_bytes = _cross_act_xml().replace(
+        b"</i> Harmaan talouden",
+        b"</i> " + inserted_after_verb.encode() + b"Harmaan talouden",
+    )
+
+    qualification = qualify_fixed_entry_into_force_authority(
+        etree.fromstring(source_bytes),
+        source_ref="2018/826",
+        source_bytes=source_bytes,
+    )
+
+    assert qualification.authority is not None
+    assert qualification.authority.effective_date == dt.date(2018, 10, 22)
+    assert qualification.cross_act_commencement_change is None
+    residual = qualification.cross_act_commencement_residual
+    assert residual is not None
+    assert residual.reason_code == (
+        "fi_cross_act_commencement_preamble_unqualified"
+    )
+
+
+def test_unbound_participle_cannot_mint_cross_act_change() -> None:
+    source_bytes = _cross_act_xml(operative_verb="muuttanut")
+
+    qualification = qualify_fixed_entry_into_force_authority(
+        etree.fromstring(source_bytes),
+        source_ref="2018/826",
+        source_bytes=source_bytes,
+    )
+
+    assert qualification.authority is not None
+    assert qualification.authority.effective_date == dt.date(2018, 10, 22)
+    assert qualification.cross_act_commencement_change is None
+    residual = qualification.cross_act_commencement_residual
+    assert residual is not None
+    assert residual.reason_code == (
+        "fi_cross_act_commencement_preamble_unqualified"
+    )
+
+
+def test_ministry_opening_cannot_bind_parliamentary_finite_verb() -> None:
+    source_bytes = _cross_act_xml().replace(
+        b'<formula name="enactingClause"><blockContainer>',
+        (
+            b'<formula name="enactingClause">'
+            b"<p>Liikenneministeri\xc3\xb6 on</p><blockContainer>"
+        ),
+    )
+
+    qualification = qualify_fixed_entry_into_force_authority(
+        etree.fromstring(source_bytes),
+        source_ref="2018/826",
+        source_bytes=source_bytes,
+    )
+
+    assert qualification.authority is not None
+    assert qualification.authority.effective_date == dt.date(2018, 10, 22)
+    assert qualification.cross_act_commencement_change is None
+    residual = qualification.cross_act_commencement_residual
+    assert residual is not None
+    assert residual.reason_code == (
+        "fi_cross_act_commencement_preamble_unqualified"
+    )
+
+
+def test_real_version_qualifier_href_is_not_misbound_as_target_statute() -> None:
+    source_bytes = get_corpus_store().read_source("1987/1")
+    assert source_bytes is not None
+    tree = etree.fromstring(source_bytes)
+
+    qualification = qualify_fixed_entry_into_force_authority(
+        tree,
+        source_ref="1987/1",
+        source_bytes=source_bytes,
+    )
+    model = AmendmentSourceModel.from_tree(
+        tree,
+        source_ref="1987/1",
+        source_bytes=source_bytes,
+    )
+
+    assert qualification.authority is not None
+    assert qualification.authority.effective_date == dt.date(1987, 1, 15)
+    assert qualification.cross_act_commencement_change is None
+    residual = qualification.cross_act_commencement_residual
+    assert residual is not None
+    assert residual.reason_code == (
+        "fi_cross_act_commencement_target_unqualified"
+    )
+    assert model.effective_date_with_step() == (
+        dt.date(1987, 1, 15),
+        FI_TYPED_ENTRY_INTO_FORCE_STEP,
+    )
+
+
+@pytest.mark.parametrize(
+    ("source_bytes", "reason_code", "expected_status"),
+    (
+        (
+            _cross_act_xml(href="/akn/fi/act/statute/2018/414/extra"),
+            "fi_cross_act_commencement_target_unqualified",
+            FixedEntryIntoForceQualificationStatus.QUALIFIED,
+        ),
+    ),
+)
+def test_cross_act_commencement_near_misses_bank_non_authorizing_residual(
+    source_bytes: bytes,
+    reason_code: str,
+    expected_status: FixedEntryIntoForceQualificationStatus,
+) -> None:
+    qualification = qualify_fixed_entry_into_force_authority(
+        etree.fromstring(source_bytes),
+        source_ref="2018/826",
+        source_bytes=source_bytes,
+    )
+
+    assert qualification.qualification_status is expected_status
+    assert qualification.cross_act_commencement_change is None
+    residual = qualification.cross_act_commencement_residual
+    assert residual is not None
+    assert residual.reason_code == reason_code
+    assert residual.replay_authorized is False
+
+
+def test_cross_act_lane_preserves_own_date_across_typed_benign_tail() -> None:
+    source_bytes = _cross_act_xml(
+        extra_content=(
+            "<p>Ennen tämän lain voimaantuloa voidaan ryhtyä sen "
+            "täytäntöönpanon edellyttämiin toimenpiteisiin.</p>"
+        )
+    )
+
+    qualification = qualify_fixed_entry_into_force_authority(
+        etree.fromstring(source_bytes),
+        source_ref="2018/826",
+        source_bytes=source_bytes,
+    )
+
+    assert qualification.cross_act_commencement_change is None
+    assert (
+        qualification.qualification_status
+        is FixedEntryIntoForceQualificationStatus.QUALIFIED
+    )
+    assert qualification.authority is not None
+    assert qualification.authority.effective_date == dt.date(2018, 10, 22)
+    residual = qualification.cross_act_commencement_residual
+    assert residual is not None
+    assert residual.reason_code == (
+        "fi_cross_act_commencement_wrapper_unqualified"
+    )
+    assert residual.replay_authorized is False
+
+
+@pytest.mark.parametrize(
+    "gap_location",
+    ("content_text", "schedule_tail", "own_tail", "transition_tail"),
+)
+def test_cross_act_direct_mixed_text_gap_blocks_all_authority(
+    gap_location: str,
+) -> None:
+    source_bytes = _cross_act_xml(
+        extra_content=(
+            "<p>Ennen tämän lain voimaantuloa voidaan ryhtyä sen "
+            "täytäntöönpanon edellyttämiin toimenpiteisiin.</p>"
+        )
+    )
+    tree = etree.fromstring(source_bytes)
+    act = tree.find("./{*}act")
+    assert act is not None
+    content = act.find(
+        "./{*}body/{*}hcontainer[@name='statuteTextWrapper']/{*}content"
+    )
+    assert content is not None
+    semantic_gap = (
+        "Tämä laki astuu voimaan 23 päivänä lokakuuta 2018."
+    )
+    if gap_location == "content_text":
+        content.text = semantic_gap
+    else:
+        child_index = {
+            "schedule_tail": 0,
+            "own_tail": 1,
+            "transition_tail": 2,
+        }[gap_location]
+        content[child_index].tail = semantic_gap
+    source_bytes = etree.tostring(tree, encoding="utf-8")
+    model = AmendmentSourceModel.from_tree(
+        tree,
+        source_ref="2018/826",
+        source_bytes=source_bytes,
+    )
+
+    qualification = model.effective_date_qualification()
+
+    assert qualification is not None
+    assert (
+        qualification.qualification_status
+        is FixedEntryIntoForceQualificationStatus.UNRESOLVED
+    )
+    assert qualification.authority is None
+    assert qualification.cross_act_commencement_change is None
+    residual = qualification.cross_act_commencement_residual
+    assert residual is not None
+    assert residual.reason_code == (
+        "fi_cross_act_commencement_wrapper_unqualified"
+    )
+    assert semantic_gap in residual.clause_snippet
+    assert model.effective_date_with_step() == (
+        None,
+        FI_TYPED_ENTRY_INTO_FORCE_UNRESOLVED_STEP,
+    )
+
+
+def test_cross_act_direct_whitespace_gaps_preserve_qualified_change() -> None:
+    tree = etree.fromstring(_cross_act_xml())
+    act = tree.find("./{*}act")
+    assert act is not None
+    content = act.find(
+        "./{*}body/{*}hcontainer[@name='statuteTextWrapper']/{*}content"
+    )
+    assert content is not None
+    content.text = "\n    "
+    for paragraph in content:
+        paragraph.tail = "\n    "
+    source_bytes = etree.tostring(tree, encoding="utf-8")
+    model = AmendmentSourceModel.from_tree(
+        tree,
+        source_ref="2018/826",
+        source_bytes=source_bytes,
+    )
+
+    qualification = model.effective_date_qualification()
+
+    assert qualification is not None
+    assert (
+        qualification.qualification_status
+        is FixedEntryIntoForceQualificationStatus.QUALIFIED
+    )
+    assert qualification.authority is not None
+    assert qualification.cross_act_commencement_change is not None
+    assert qualification.cross_act_commencement_residual is None
+
+
+@pytest.mark.parametrize(
+    "gap_location",
+    (
+        "act_text",
+        "meta_tail",
+        "preface_tail",
+        "preamble_tail",
+        "body_tail",
+        "preamble_text",
+        "formula_text",
+        "block_container_text",
+        "block_tail",
+        "formula_tail",
+        "block_container_tail",
+    ),
+)
+def test_cross_act_direct_source_frame_gap_blocks_all_authority(
+    gap_location: str,
+) -> None:
+    tree = etree.fromstring(_cross_act_xml())
+    act = tree.find("./{*}act")
+    assert act is not None
+    elements = {
+        "meta": act.find("./{*}meta"),
+        "preface": act.find("./{*}preface"),
+        "preamble": act.find("./{*}preamble"),
+        "body": act.find("./{*}body"),
+        "formula": act.find("./{*}preamble/{*}formula"),
+        "block_container": act.find(
+            "./{*}preamble/{*}formula/{*}blockContainer"
+        ),
+        "block": act.find(
+            "./{*}preamble/{*}formula/{*}blockContainer/{*}block"
+        ),
+    }
+    assert all(element is not None for element in elements.values())
+    semantic_gap = (
+        "Tämä laki astuu voimaan 23 päivänä lokakuuta 2018."
+    )
+    if gap_location == "act_text":
+        act.text = semantic_gap
+    else:
+        element_name, slot = gap_location.rsplit("_", 1)
+        element = elements[element_name]
+        assert element is not None
+        if slot == "text":
+            element.text = semantic_gap
+        else:
+            element.tail = semantic_gap
+    source_bytes = etree.tostring(tree, encoding="utf-8")
+    model = AmendmentSourceModel.from_tree(
+        tree,
+        source_ref="2018/826",
+        source_bytes=source_bytes,
+    )
+
+    qualification = model.effective_date_qualification()
+
+    assert qualification is not None
+    assert (
+        qualification.qualification_status
+        is FixedEntryIntoForceQualificationStatus.UNRESOLVED
+    )
+    assert qualification.authority is None
+    assert qualification.cross_act_commencement_change is None
+    residual = qualification.cross_act_commencement_residual
+    assert residual is not None
+    assert residual.reason_code == (
+        "fi_cross_act_commencement_preamble_unqualified"
+    )
+    assert model.effective_date_with_step() == (
+        None,
+        FI_TYPED_ENTRY_INTO_FORCE_UNRESOLVED_STEP,
+    )
+
+
+def test_cross_act_unowned_optional_formula_opening_blocks_all_authority() -> None:
+    tree = etree.fromstring(_cross_act_xml())
+    formula = tree.find(
+        "./{*}act/{*}preamble/{*}formula[@name='enactingClause']"
+    )
+    assert formula is not None
+    opening = etree.Element("p")
+    opening.text = (
+        "Tämä laki astuu voimaan 23 päivänä lokakuuta 2018."
+    )
+    formula.insert(0, opening)
+    source_bytes = etree.tostring(tree, encoding="utf-8")
+
+    qualification = qualify_fixed_entry_into_force_authority(
+        tree,
+        source_ref="2018/826",
+        source_bytes=source_bytes,
+    )
+
+    assert (
+        qualification.qualification_status
+        is FixedEntryIntoForceQualificationStatus.UNRESOLVED
+    )
+    assert qualification.authority is None
+    assert qualification.cross_act_commencement_change is None
+    residual = qualification.cross_act_commencement_residual
+    assert residual is not None
+    assert residual.reason_code == (
+        "fi_cross_act_commencement_preamble_unqualified"
+    )
+
+
+@pytest.mark.parametrize(
+    "node_kind",
+    ("none", "comment", "processing_instruction"),
+)
+def test_cross_act_one_schedule_unit_is_typed_unresolved(
+    node_kind: str,
+) -> None:
+    tree = etree.fromstring(_cross_act_xml())
+    content = tree.find(
+        "./{*}act/{*}body/"
+        "{*}hcontainer[@name='statuteTextWrapper']/{*}content"
+    )
+    assert content is not None
+    content.remove(content[1])
+    if node_kind != "none":
+        unit = (
+            etree.Comment("semantic")
+            if node_kind == "comment"
+            else etree.ProcessingInstruction("semantic", "value")
+        )
+        content.append(unit)
+    source_bytes = etree.tostring(tree, encoding="utf-8")
+    model = AmendmentSourceModel.from_tree(
+        tree,
+        source_ref="2018/826",
+        source_bytes=source_bytes,
+    )
+
+    qualification = model.effective_date_qualification()
+
+    assert qualification is not None
+    assert (
+        qualification.qualification_status
+        is FixedEntryIntoForceQualificationStatus.UNRESOLVED
+    )
+    assert qualification.authority is None
+    assert qualification.cross_act_commencement_change is None
+    residual = qualification.cross_act_commencement_residual
+    assert residual is not None
+    assert residual.reason_code == (
+        "fi_cross_act_commencement_wrapper_unqualified"
+    )
+
+
+@pytest.mark.parametrize("node_kind", ("comment", "processing_instruction"))
+def test_cross_act_non_element_body_unit_is_typed_unresolved(
+    node_kind: str,
+) -> None:
+    tree = etree.fromstring(_cross_act_xml())
+    body = tree.find("./{*}act/{*}body")
+    assert body is not None
+    unit = (
+        etree.Comment("semantic")
+        if node_kind == "comment"
+        else etree.ProcessingInstruction("semantic", "value")
+    )
+    body.insert(0, unit)
+    source_bytes = etree.tostring(tree, encoding="utf-8")
+
+    qualification = qualify_fixed_entry_into_force_authority(
+        tree,
+        source_ref="2018/826",
+        source_bytes=source_bytes,
+    )
+
+    assert (
+        qualification.qualification_status
+        is FixedEntryIntoForceQualificationStatus.UNRESOLVED
+    )
+    assert qualification.authority is None
+    residual = qualification.cross_act_commencement_residual
+    assert residual is not None
+    assert residual.reason_code == (
+        "fi_cross_act_commencement_wrapper_unqualified"
+    )
+
+
+@pytest.mark.parametrize(
+    ("container_role", "expected_reason"),
+    (
+        (
+            "act",
+            "fi_cross_act_commencement_preamble_unqualified",
+        ),
+        (
+            "preface",
+            "fi_cross_act_commencement_preamble_unqualified",
+        ),
+        (
+            "body",
+            "fi_cross_act_commencement_wrapper_unqualified",
+        ),
+    ),
+)
+def test_cross_act_unexpected_source_unit_is_typed_unresolved(
+    container_role: str,
+    expected_reason: str,
+) -> None:
+    tree = etree.fromstring(_cross_act_xml())
+    act = tree.find("./{*}act")
+    assert act is not None
+    container = (
+        act
+        if container_role == "act"
+        else act.find(f"./{{*}}{container_role}")
+    )
+    assert container is not None
+    unexpected = etree.SubElement(container, "unexpected")
+    unexpected.text = (
+        "Tämä laki astuu voimaan 23 päivänä lokakuuta 2018."
+    )
+    source_bytes = etree.tostring(tree, encoding="utf-8")
+
+    qualification = qualify_fixed_entry_into_force_authority(
+        tree,
+        source_ref="2018/826",
+        source_bytes=source_bytes,
+    )
+
+    assert (
+        qualification.qualification_status
+        is FixedEntryIntoForceQualificationStatus.UNRESOLVED
+    )
+    assert qualification.authority is None
+    assert qualification.cross_act_commencement_change is None
+    residual = qualification.cross_act_commencement_residual
+    assert residual is not None
+    assert residual.reason_code == expected_reason
+
+
+@pytest.mark.parametrize("node_kind", ("comment", "processing_instruction"))
+@pytest.mark.parametrize("insertion_index", (0, 2, 3))
+def test_cross_act_non_element_content_unit_is_typed_unresolved(
+    node_kind: str,
+    insertion_index: int,
+) -> None:
+    source_bytes = _cross_act_xml(
+        extra_content=(
+            "<p>Ennen tämän lain voimaantuloa voidaan ryhtyä sen "
+            "täytäntöönpanon edellyttämiin toimenpiteisiin.</p>"
+        )
+    )
+    tree = etree.fromstring(source_bytes)
+    act = tree.find("./{*}act")
+    assert act is not None
+    content = act.find(
+        "./{*}body/{*}hcontainer[@name='statuteTextWrapper']/{*}content"
+    )
+    assert content is not None
+    unit = (
+        etree.Comment("semantic")
+        if node_kind == "comment"
+        else etree.ProcessingInstruction("semantic", "value")
+    )
+    content.insert(insertion_index, unit)
+    source_bytes = etree.tostring(tree, encoding="utf-8")
+    model = AmendmentSourceModel.from_tree(
+        tree,
+        source_ref="2018/826",
+        source_bytes=source_bytes,
+    )
+
+    qualification = model.effective_date_qualification()
+
+    assert qualification is not None
+    assert (
+        qualification.qualification_status
+        is FixedEntryIntoForceQualificationStatus.UNRESOLVED
+    )
+    assert qualification.authority is None
+    assert qualification.cross_act_commencement_change is None
+    residual = qualification.cross_act_commencement_residual
+    assert residual is not None
+    assert residual.reason_code == (
+        "fi_cross_act_commencement_wrapper_unqualified"
+    )
+    assert model.effective_date_with_step() == (
+        None,
+        FI_TYPED_ENTRY_INTO_FORCE_UNRESOLVED_STEP,
+    )
+
+
+@pytest.mark.parametrize(
+    "node_role",
+    (
+        "act",
+        "preface",
+        "title_paragraph",
+        "doc_title",
+        "preamble",
+        "formula",
+        "block_container",
+        "substitutions_block",
+        "operative_verb",
+        "affected_document",
+        "body",
+        "wrapper",
+        "content",
+        "schedule_paragraph",
+        "own_paragraph",
+        "transition_paragraph",
+    ),
+)
+def test_cross_act_foreign_namespace_on_load_bearing_node_cannot_authorize(
+    node_role: str,
+) -> None:
+    source_bytes = _cross_act_xml(
+        extra_content=(
+            "<p>Ennen tämän lain voimaantuloa voidaan ryhtyä sen "
+            "täytäntöönpanon edellyttämiin toimenpiteisiin.</p>"
+        )
+    )
+    tree = etree.fromstring(source_bytes)
+    act = tree.find("./{*}act")
+    assert act is not None
+    paths = {
+        "preface": "./{*}preface",
+        "title_paragraph": "./{*}preface/{*}p",
+        "doc_title": "./{*}preface/{*}p/{*}docTitle",
+        "preamble": "./{*}preamble",
+        "formula": "./{*}preamble/{*}formula",
+        "block_container": (
+            "./{*}preamble/{*}formula/{*}blockContainer"
+        ),
+        "substitutions_block": (
+            "./{*}preamble/{*}formula/{*}blockContainer/{*}block"
+        ),
+        "operative_verb": (
+            "./{*}preamble/{*}formula/{*}blockContainer/{*}block/{*}i"
+        ),
+        "affected_document": (
+            "./{*}preamble/{*}formula/{*}blockContainer/{*}block/"
+            "{*}affectedDocument"
+        ),
+        "body": "./{*}body",
+        "wrapper": (
+            "./{*}body/{*}hcontainer[@name='statuteTextWrapper']"
+        ),
+        "content": (
+            "./{*}body/{*}hcontainer[@name='statuteTextWrapper']/{*}content"
+        ),
+        "schedule_paragraph": (
+            "./{*}body/{*}hcontainer[@name='statuteTextWrapper']/"
+            "{*}content/{*}p[1]"
+        ),
+        "own_paragraph": (
+            "./{*}body/{*}hcontainer[@name='statuteTextWrapper']/"
+            "{*}content/{*}p[2]"
+        ),
+        "transition_paragraph": (
+            "./{*}body/{*}hcontainer[@name='statuteTextWrapper']/"
+            "{*}content/{*}p[3]"
+        ),
+    }
+    node = act if node_role == "act" else act.find(paths[node_role])
+    assert node is not None
+    node.tag = (
+        "{urn:lawvm:test:foreign}"
+        + etree.QName(node).localname
+    )
+    source_bytes = etree.tostring(tree, encoding="utf-8")
+    model = AmendmentSourceModel.from_tree(
+        tree,
+        source_ref="2018/826",
+        source_bytes=source_bytes,
+    )
+
+    qualification = model.effective_date_qualification()
+
+    assert qualification is not None
+    late_operative_roles = {"operative_verb", "affected_document"}
+    if node_role in late_operative_roles:
+        assert (
+            qualification.qualification_status
+            is FixedEntryIntoForceQualificationStatus.QUALIFIED
+        )
+        assert qualification.authority is not None
+        assert qualification.authority.effective_date == dt.date(2018, 10, 22)
+    else:
+        assert (
+            qualification.qualification_status
+            is FixedEntryIntoForceQualificationStatus.UNRESOLVED
+        )
+        assert qualification.authority is None
+    assert qualification.cross_act_commencement_change is None
+    residual = qualification.cross_act_commencement_residual
+    assert residual is not None
+    assert residual.replay_authorized is False
+    expected_step = (
+        (
+            dt.date(2018, 10, 22),
+            FI_TYPED_ENTRY_INTO_FORCE_STEP,
+        )
+        if node_role in late_operative_roles
+        else (
+            None,
+            FI_TYPED_ENTRY_INTO_FORCE_UNRESOLVED_STEP,
+        )
+    )
+    assert model.effective_date_with_step() == expected_step
+
+
+@pytest.mark.parametrize(
+    "extra_content",
+    (
+        (
+            "<p>Tämä laki tulee voimaan 23 päivänä lokakuuta "
+            "2018.</p>"
+        ),
+        (
+            "<p><quotedText>Tämä laki tulee voimaan 23 päivänä "
+            "lokakuuta 2018.</quotedText></p>"
+        ),
+        (
+            "<p>Tämä laki on voimassa 31 päivään joulukuuta "
+            "2018.</p>"
+        ),
+        "<p>Unowned trailing unit.</p>",
+        (
+            "<p>Tämä laki astuu voimaan 23 päivänä lokakuuta "
+            "2018.</p>"
+        ),
+        (
+            "<p>Tämän lain voimaantulopäivä on 23 päivänä "
+            "lokakuuta 2018.</p>"
+        ),
+        (
+            "<p>Tämä laki saatetaan voimaan 23 päivänä lokakuuta "
+            "2018.</p>"
+        ),
+        (
+            "<p>Lain voimassaolo alkaa 23 päivänä lokakuuta "
+            "2018.</p>"
+        ),
+        (
+            "<p>Voimaantulo tapahtuu 23 päivänä lokakuuta "
+            "2018.</p>"
+        ),
+        (
+            "<p>Valtioneuvoston asetuksella säädetään tämän lain "
+            "voimaantulosta.</p>"
+        ),
+    ),
+)
+def test_cross_act_trailing_meta_claim_blocks_positional_own_authority(
+    extra_content: str,
+) -> None:
+    source_bytes = _cross_act_xml(extra_content=extra_content)
+    tree = etree.fromstring(source_bytes)
+    model = AmendmentSourceModel.from_tree(
+        tree,
+        source_ref="2018/826",
+        source_bytes=source_bytes,
+    )
+
+    qualification = model.effective_date_qualification()
+
+    assert qualification is not None
+    assert (
+        qualification.qualification_status
+        is FixedEntryIntoForceQualificationStatus.UNRESOLVED
+    )
+    assert qualification.authority is None
+    assert qualification.cross_act_commencement_change is None
+    residual = qualification.cross_act_commencement_residual
+    assert residual is not None
+    assert residual.reason_code == (
+        "fi_cross_act_commencement_wrapper_unqualified"
+    )
+    assert model.effective_date_with_step() == (
+        None,
+        FI_TYPED_ENTRY_INTO_FORCE_UNRESOLVED_STEP,
+    )
+
+
+def test_unrelated_affected_document_wrapper_never_emits_cross_act_residual() -> None:
+    source_bytes = _cross_act_xml(
+        extra_content="<p>Unowned trailing unit.</p>"
+    ).replace(
+        b"voimaantulos\xc3\xa4\xc3\xa4nn\xc3\xb6s seuraavasti:",
+        b"liitteess\xc3\xa4 olevat maksut seuraavasti:",
+    )
+
+    qualification = qualify_fixed_entry_into_force_authority(
+        etree.fromstring(source_bytes),
+        source_ref="2018/826",
+        source_bytes=source_bytes,
+    )
+
+    assert qualification.cross_act_commencement_change is None
+    assert qualification.cross_act_commencement_residual is None
+
+
+@pytest.mark.parametrize(
+    ("source_bytes", "reason_code", "expected_status"),
+    (
+        (
+            _cross_act_xml(
+                schedule_text=(
+                    "Tämä laki tulee voimaan 1 päivänä tammikuuta 2019."
+                )
+            ),
+            "fi_cross_act_commencement_schedule_unqualified",
+            FixedEntryIntoForceQualificationStatus.QUALIFIED,
+        ),
+        (
+            _cross_act_xml(
+                schedule_text=(
+                    "Tämä laki tulee voimaan 1 päivänä tammikuuta 2019. "
+                    "Lain 6 §:n 1 momentin 22 kohta ja 2 luku tulevat "
+                    "kuitenkin voimaan jo 1 päivänä marraskuuta 2018."
+                )
+            ),
+            "fi_cross_act_commencement_schedule_unqualified",
+            FixedEntryIntoForceQualificationStatus.QUALIFIED,
+        ),
+        (
+            _cross_act_xml(
+                schedule_text=(
+                    "Tämä laki tulee voimaan 1 päivänä tammikuuta 2019. "
+                    "Lain 6 §:n 1 momentin 22 kohta ja tuntematon kohde "
+                    "tulevat kuitenkin voimaan jo 1 päivänä marraskuuta "
+                    "2018."
+                )
+            ),
+            "fi_cross_act_commencement_schedule_unqualified",
+            FixedEntryIntoForceQualificationStatus.QUALIFIED,
+        ),
+        (
+            _cross_act_xml(
+                schedule_text=(
+                    "Tämä laki tulee voimaan 1 päivänä tammikuuta 2019. "
+                    "Lain 6 §:n otsikko tulee kuitenkin voimaan jo "
+                    "1 päivänä marraskuuta 2018."
+                )
+            ),
+            "fi_cross_act_commencement_schedule_unqualified",
+            FixedEntryIntoForceQualificationStatus.QUALIFIED,
+        ),
+        (
+            _cross_act_xml(
+                schedule_text=(
+                    "Tämä laki tulee voimaan 1 päivänä tammikuuta 2019. "
+                    "Lain 6 §:n 1 momentin 22 kohta, mutta ei 23 kohta, "
+                    "tulee kuitenkin voimaan jo 1 päivänä marraskuuta "
+                    "2018."
+                )
+            ),
+            "fi_cross_act_commencement_schedule_unqualified",
+            FixedEntryIntoForceQualificationStatus.QUALIFIED,
+        ),
+        (
+            _cross_act_xml(
+                schedule_text=(
+                    "Tämä laki tulee voimaan 1 päivänä tammikuuta 2019. "
+                    "Lain 6 §:n 1 momentin 22 kohta tulee kuitenkin "
+                    "voimaan jo 1 päivänä marraskuuta 2018. "
+                    "Lain 6 §:n 1 momentin 23 kohta tulee kuitenkin "
+                    "voimaan jo 2 päivänä marraskuuta 2018."
+                )
+            ),
+            "fi_cross_act_commencement_schedule_unqualified",
+            FixedEntryIntoForceQualificationStatus.QUALIFIED,
+        ),
+        (
+            _cross_act_xml(
+                schedule_text=(
+                    "Tämä laki tulee voimaan 1 päivänä tammikuuta 2019. "
+                    "Lain 6 §:n 1 momentin 22 kohta tulee kuitenkin "
+                    "voimaan jo 1 päivänä marraskuuta 2018 ja lain "
+                    "6 §:n 1 momentin 23 kohta tulee kuitenkin voimaan jo "
+                    "2 päivänä marraskuuta 2018."
+                )
+            ),
+            "fi_cross_act_commencement_schedule_unqualified",
+            FixedEntryIntoForceQualificationStatus.QUALIFIED,
+        ),
+        (
+            _cross_act_xml(
+                schedule_text=(
+                    "Tämä laki tulee voimaan 1 päivänä tammikuuta 2019. "
+                    "Lain 6 §:n 1 momentin 22 kohta tulee kuitenkin "
+                    "voimaan jo 1 päivänä marraskuuta 2018 ja 23 kohta "
+                    "kumotaan."
+                )
+            ),
+            "fi_cross_act_commencement_schedule_unqualified",
+            FixedEntryIntoForceQualificationStatus.QUALIFIED,
+        ),
+        (
+            _cross_act_xml(
+                schedule_text="Tunnistamaton voimaantuloaineisto."
+            ),
+            "fi_cross_act_commencement_schedule_unqualified",
+            FixedEntryIntoForceQualificationStatus.QUALIFIED,
+        ),
+        (
+            _cross_act_xml(
+                schedule_text="Tunnistamaton voimaantuloaineisto.",
+                own_text="Tunnistamaton oma voimaantuloaineisto.",
+            ),
+            "fi_cross_act_commencement_schedule_unqualified",
+            FixedEntryIntoForceQualificationStatus.UNRESOLVED,
+        ),
+        (
+            _cross_act_xml(
+                own_text="Tunnistamaton oma voimaantuloaineisto.",
+            ),
+            "fi_cross_act_commencement_own_clause_unqualified",
+            FixedEntryIntoForceQualificationStatus.UNRESOLVED,
+        ),
+        (
+            _cross_act_xml(
+                schedule_text="Tunnistamaton voimaantuloaineisto."
+            ).replace(
+                b"<i>muutetaan</i> Harmaan talouden",
+                b"<span><i>muutetaan</i></span> Harmaan talouden",
+            ),
+            "fi_cross_act_commencement_preamble_unqualified",
+            FixedEntryIntoForceQualificationStatus.QUALIFIED,
+        ),
+        (
+            _cross_act_xml(
+                href="/malformed/affected-document",
+                schedule_text="Tunnistamaton voimaantuloaineisto.",
+            ),
+            "fi_cross_act_commencement_target_unqualified",
+            FixedEntryIntoForceQualificationStatus.QUALIFIED,
+        ),
+        (
+            _cross_act_xml(operative_verb="kumotaan"),
+            "fi_cross_act_commencement_preamble_unqualified",
+            FixedEntryIntoForceQualificationStatus.QUALIFIED,
+        ),
+    ),
+)
+def test_exact_foreign_cross_act_frame_accounts_for_residual_and_own_date(
+    source_bytes: bytes,
+    reason_code: str,
+    expected_status: FixedEntryIntoForceQualificationStatus,
+) -> None:
+    qualification = qualify_fixed_entry_into_force_authority(
+        etree.fromstring(source_bytes),
+        source_ref="2018/826",
+        source_bytes=source_bytes,
+    )
+
+    assert qualification.qualification_status is expected_status
+    assert qualification.cross_act_commencement_change is None
+    residual = qualification.cross_act_commencement_residual
+    assert residual is not None
+    assert residual.reason_code == reason_code
+    assert residual.replay_authorized is False
+    if expected_status is FixedEntryIntoForceQualificationStatus.QUALIFIED:
+        authority = qualification.authority
+        assert authority is not None
+        assert authority.effective_date == dt.date(2018, 10, 22)
+    else:
+        assert qualification.authority is None
+
+
+def test_cross_act_malformed_affected_document_href_is_self_evidencing() -> None:
+    malformed_href = "/malformed/affected-document"
+    source_bytes = _cross_act_xml(href=malformed_href)
+
+    qualification = qualify_fixed_entry_into_force_authority(
+        etree.fromstring(source_bytes),
+        source_ref="2018/826",
+        source_bytes=source_bytes,
+    )
+
+    assert qualification.cross_act_commencement_change is None
+    residual = qualification.cross_act_commencement_residual
+    assert residual is not None
+    assert residual.reason_code == (
+        "fi_cross_act_commencement_target_unqualified"
+    )
+    assert malformed_href in residual.clause_snippet
+    assert "muutetaan" in residual.clause_snippet
+
+
+def test_cross_act_competing_affected_documents_are_self_evidencing() -> None:
+    source_bytes = _cross_act_xml().replace(
+        b"</affectedDocument> ",
+        (
+            b"</affectedDocument>"
+            b'<affectedDocument href="/akn/fi/act/statute/2017/999">'
+            b"999/2017</affectedDocument> "
+        ),
+        1,
+    )
+
+    qualification = qualify_fixed_entry_into_force_authority(
+        etree.fromstring(source_bytes),
+        source_ref="2018/826",
+        source_bytes=source_bytes,
+    )
+
+    assert qualification.cross_act_commencement_change is None
+    residual = qualification.cross_act_commencement_residual
+    assert residual is not None
+    assert "414/2018" in residual.clause_snippet
+    assert "999/2017" in residual.clause_snippet
+    assert len(residual.clause_snippet) <= 400
+
+
+@pytest.mark.parametrize("element_name", ("quotedText", "quotedStructure", "mod"))
+@pytest.mark.parametrize(
+    ("paragraph_index", "reason_code", "expected_status"),
+    (
+        (
+            1,
+            "fi_cross_act_commencement_schedule_unqualified",
+            FixedEntryIntoForceQualificationStatus.QUALIFIED,
+        ),
+        (
+            2,
+            "fi_cross_act_commencement_own_clause_unqualified",
+            FixedEntryIntoForceQualificationStatus.UNRESOLVED,
+        ),
+    ),
+)
+def test_cross_act_semantic_descendant_markup_is_typed_unresolved(
+    element_name: str,
+    paragraph_index: int,
+    reason_code: str,
+    expected_status: FixedEntryIntoForceQualificationStatus,
+) -> None:
+    tree = etree.fromstring(_cross_act_xml())
+    paragraph = tree.find(
+        "./{*}act/{*}body/{*}hcontainer[@name='statuteTextWrapper']/"
+        f"{{*}}content/{{*}}p[{paragraph_index}]"
+    )
+    assert paragraph is not None
+    paragraph_text = paragraph.text
+    assert paragraph_text
+    paragraph.text = None
+    descendant = etree.SubElement(paragraph, element_name)
+    descendant.text = paragraph_text
+    source_bytes = etree.tostring(tree, encoding="utf-8")
+
+    qualification = qualify_fixed_entry_into_force_authority(
+        tree,
+        source_ref="2018/826",
+        source_bytes=source_bytes,
+    )
+
+    assert qualification.cross_act_commencement_change is None
+    assert qualification.qualification_status is expected_status
+    residual = qualification.cross_act_commencement_residual
+    assert residual is not None
+    assert residual.reason_code == reason_code
+    assert residual.replay_authorized is False
+
+
+def test_typed_generic_target_frame_prevents_cross_act_surface_reclassification() -> None:
+    source_bytes = _cross_act_xml(
+        schedule_text="Tunnistamaton voimaantuloaineisto."
+    ).replace(
+        "voimaantulosäännös".encode(),
+        "voimaantulosääntö".encode(),
+    )
+
+    tree = etree.fromstring(source_bytes)
+    qualification = qualify_fixed_entry_into_force_authority(
+        tree,
+        source_ref="2018/826",
+        source_bytes=source_bytes,
+    )
+    model = AmendmentSourceModel.from_tree(
+        tree,
+        source_ref="2018/826",
+        source_bytes=source_bytes,
+    )
+
+    assert (
+        qualification.qualification_status
+        is FixedEntryIntoForceQualificationStatus.DEFERRED_TO_LEGACY_COMPATIBILITY
+    )
+    assert qualification.authority is None
+    assert qualification.cross_act_commencement_change is None
+    assert qualification.cross_act_commencement_residual is None
+    assert model.effective_date_with_step() == (
+        dt.date(2018, 10, 22),
+        "text_regex",
+    )
+
+
+@pytest.mark.parametrize(
+    "malformed_target",
+    (
+        "voimaantulosäännös. seuraavasti:",
+        "voimaantulo!!!säännös seuraavasti:",
+    ),
+)
+def test_malformed_one_block_target_cannot_reopen_text_regex_lane(
+    malformed_target: str,
+) -> None:
+    source_bytes = _cross_act_xml().replace(
+        "voimaantulosäännös seuraavasti:".encode(),
+        malformed_target.encode(),
+    )
+    tree = etree.fromstring(source_bytes)
+    model = AmendmentSourceModel.from_tree(
+        tree,
+        source_ref="2018/826",
+        source_bytes=source_bytes,
+    )
+
+    qualification = model.effective_date_qualification()
+
+    assert qualification is not None
+    assert qualification.cross_act_commencement_change is None
+    residual = qualification.cross_act_commencement_residual
+    assert residual is not None
+    assert residual.reason_code == (
+        "fi_cross_act_commencement_target_unqualified"
+    )
+    assert model.effective_date_with_step() == (
+        dt.date(2018, 10, 22),
+        FI_TYPED_ENTRY_INTO_FORCE_STEP,
+    )
+
+
+def test_compound_own_clause_is_typed_unresolved_without_constructor_failure() -> None:
+    source_bytes = _cross_act_xml(
+        own_text=(
+            "Tämä laki tulee voimaan 22 päivänä lokakuuta 2018. "
+            "Ennen lain voimaantuloa voidaan ryhtyä täytäntöönpanotoimiin."
+        ),
+    )
+
+    qualification = qualify_fixed_entry_into_force_authority(
+        etree.fromstring(source_bytes),
+        source_ref="2018/826",
+        source_bytes=source_bytes,
+    )
+
+    assert (
+        qualification.qualification_status
+        is FixedEntryIntoForceQualificationStatus.UNRESOLVED
+    )
+    assert qualification.authority is None
+    residual = qualification.cross_act_commencement_residual
+    assert residual is not None
+    assert residual.reason_code == (
+        "fi_cross_act_commencement_own_clause_unqualified"
+    )
+
+
+def test_real_2018_826_owns_its_date_and_exact_foreign_schedule() -> None:
+    source_bytes = get_corpus_store().read_source("2018/826")
+    assert source_bytes is not None
+    model = AmendmentSourceModel.from_tree(
+        etree.fromstring(source_bytes),
+        source_ref="2018/826",
+        source_bytes=source_bytes,
+    )
+
+    assert model.effective_date_with_step() == (
+        dt.date(2018, 10, 22),
+        FI_TYPED_ENTRY_INTO_FORCE_STEP,
+    )
+    change = model.cross_act_commencement_change()
+    assert change is not None
+    assert change.target_statute == "2018/414"
+    assert change.target_address.path[-1] == ("item", "22")
+    assert change.exception_effective_date == dt.date(2018, 11, 1)
+
+
+def test_real_2020_92_multi_target_schedule_stays_typed_residual() -> None:
+    source_bytes = get_corpus_store().read_source("2020/92")
+    assert source_bytes is not None
+    tree = etree.fromstring(source_bytes)
+    qualification = qualify_fixed_entry_into_force_authority(
+        tree,
+        source_ref="2020/92",
+        source_bytes=source_bytes,
+    )
+    model = AmendmentSourceModel.from_tree(
+        tree,
+        source_ref="2020/92",
+        source_bytes=source_bytes,
+    )
+
+    assert qualification.authority is not None
+    assert qualification.authority.effective_date == dt.date(2020, 3, 1)
+    assert qualification.cross_act_commencement_change is None
+    residual = qualification.cross_act_commencement_residual
+    assert residual is not None
+    assert residual.reason_code == (
+        "fi_cross_act_commencement_preamble_unqualified"
+    )
+    assert model.effective_date_with_step() == (
+        dt.date(2020, 3, 1),
+        FI_TYPED_ENTRY_INTO_FORCE_STEP,
+    )
+
+
+@pytest.mark.parametrize(
+    ("source_ref", "expected_date", "expected_residual_reason"),
+    (
+        (
+            "2001/1272",
+            dt.date(2002, 1, 1),
+            "fi_cross_act_commencement_preamble_unqualified",
+        ),
+        (
+            "1994/1274",
+            dt.date(1995, 1, 1),
+            "fi_cross_act_commencement_preamble_unqualified",
+        ),
+        (
+            "1990/246",
+            dt.date(1990, 3, 15),
+            "fi_cross_act_commencement_target_unqualified",
+        ),
+        (
+            "1995/1089",
+            dt.date(1995, 9, 1),
+            "fi_cross_act_commencement_preamble_unqualified",
+        ),
+        (
+            "1995/1242",
+            dt.date(1995, 11, 1),
+            "fi_cross_act_commencement_preamble_unqualified",
+        ),
+        (
+            "2024/602",
+            dt.date(2025, 1, 1),
+            "fi_cross_act_commencement_schedule_unqualified",
+        ),
+    ),
+)
+def test_real_inflected_or_hyphenated_cross_act_target_preserves_own_date(
+    source_ref: str,
+    expected_date: dt.date,
+    expected_residual_reason: str,
+) -> None:
+    source_bytes = get_corpus_store().read_source(source_ref)
+    assert source_bytes is not None
+    tree = etree.fromstring(source_bytes)
+    qualification = qualify_fixed_entry_into_force_authority(
+        tree,
+        source_ref=source_ref,
+        source_bytes=source_bytes,
+    )
+    model = AmendmentSourceModel.from_tree(
+        tree,
+        source_ref=source_ref,
+        source_bytes=source_bytes,
+    )
+
+    assert (
+        qualification.qualification_status
+        is FixedEntryIntoForceQualificationStatus.QUALIFIED
+    )
+    assert qualification.authority is not None
+    assert qualification.authority.effective_date == expected_date
+    residual = qualification.cross_act_commencement_residual
+    assert residual is not None
+    assert residual.reason_code == expected_residual_reason
+    assert model.effective_date_with_step() == (
+        expected_date,
+        FI_TYPED_ENTRY_INTO_FORCE_STEP,
+    )
+
+
+@pytest.mark.parametrize(
+    "source_ref",
+    ("1997/1011", "1997/1012", "1997/1013", "1997/1014"),
+)
+def test_real_split_cross_act_target_preserves_own_date(
+    source_ref: str,
+) -> None:
+    source_bytes = get_corpus_store().read_source(source_ref)
+    assert source_bytes is not None
+    tree = etree.fromstring(source_bytes)
+    qualification = qualify_fixed_entry_into_force_authority(
+        tree,
+        source_ref=source_ref,
+        source_bytes=source_bytes,
+    )
+    model = AmendmentSourceModel.from_tree(
+        tree,
+        source_ref=source_ref,
+        source_bytes=source_bytes,
+    )
+
+    assert qualification.authority is not None
+    assert qualification.authority.effective_date == dt.date(1998, 1, 1)
+    residual = qualification.cross_act_commencement_residual
+    assert residual is not None
+    assert residual.reason_code == (
+        "fi_cross_act_commencement_preamble_unqualified"
+    )
+    assert model.effective_date_with_step() == (
+        dt.date(1998, 1, 1),
+        FI_TYPED_ENTRY_INTO_FORCE_STEP,
+    )
 
 
 @pytest.mark.parametrize(

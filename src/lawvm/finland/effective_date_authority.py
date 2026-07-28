@@ -18,18 +18,37 @@ from typing import TypedDict, cast
 import lxml.etree as etree
 
 from lawvm.core.semantic_types import MetaClauseKind
+from lawvm.core.ir import LegalAddress
 from lawvm.core.provenance import SourceAnchor, compute_source_anchor
 from lawvm.core.temporal import ActivationKind, ActivationRule
 from lawvm.core.promotion_chain_carriers.hashing import JsonValue
 from lawvm.finland.johtolause.meta_parse import (
+    _SENTENCE_SPLIT as _META_SENTENCE_SPLIT,
+    EnactingFormulaOpeningKind,
     extract_meta_surface_clauses,
     extract_target_framed_meta_surface_clauses,
+    recognize_affected_document_target_provision_frame,
+    recognize_enacting_formula_opening,
+    recognize_split_target_provision_frame,
+    recognize_target_provision_frame,
+)
+from lawvm.finland.johtolause.api import prepare_clause_parser_evidence
+from lawvm.finland.johtolause.affected_statute import (
+    normalize_source_citation_id,
+    parse_routing_surface,
 )
 from lawvm.finland.johtolause.surface_model import (
     MetaClauseScope,
     MetaClauseTemporalShape,
     SurfaceMetaClause,
 )
+from lawvm.finland.metadata import (
+    CommencementTemporalQualifier,
+    ExactAddressCommencementOverride,
+    _complete_section_subsection_commencement_effective_overrides_from_text,
+    _section_subsection_commencement_effective_overrides_from_text,
+)
+from lawvm.finland.source_verb import SourceVerb
 from lawvm.finland.temporal_lowering import (
     activation_rules_from_meta_clauses_with_findings,
 )
@@ -45,6 +64,11 @@ FI_ENACTING_CLAUSE_EMBEDDED_FIXED_DATE_RULE_ID = (
 FI_STATUTE_TEXT_WRAPPER_TARGET_EXCLUSION_RULE_ID = (
     "fi_statute_text_wrapper_target_commencement_excluded_v1"
 )
+FI_CROSS_ACT_COMMENCEMENT_CHANGE_RULE_ID = (
+    "fi_cross_act_commencement_change_fixed_exception_v1"
+)
+_AKN_NAMESPACE = "http://docs.oasis-open.org/legaldocml/ns/akn/3.0"
+_FINLEX_NAMESPACE = "http://data.finlex.fi/schema/finlex"
 FI_TYPED_ENTRY_INTO_FORCE_STEP = "typed_entry_into_force_clause"
 FI_TYPED_ENTRY_INTO_FORCE_UNRESOLVED_STEP = "typed_entry_into_force_unresolved"
 _ENTRY_INTO_FORCE_SOURCE_LOCATOR = "hcontainer:name=entryIntoForce/content/p[1]"
@@ -54,6 +78,14 @@ _STATUTE_TEXT_WRAPPER_SOURCE_LOCATOR = (
 _ENACTING_CLAUSE_EMBEDDED_SOURCE_LOCATOR = (
     "preamble/formula:name=enactingClause/blockContainer/"
     "block:name=substitutions/clause[unique-law-wide-fixed-date]"
+)
+_CROSS_ACT_OPERATIVE_SOURCE_LOCATOR_PREFIX = (
+    "preamble/formula:name=enactingClause/blockContainer/"
+    "block:name=substitutions/verb[muuttaa@byte:"
+)
+_CROSS_ACT_AFFECTED_DOCUMENT_LOCATOR_PREFIX = (
+    "preamble/formula:name=enactingClause/blockContainer/"
+    "block:name=substitutions/affectedDocument[href@byte:"
 )
 _AUTHORITY_LOCATOR_BY_RULE_ID = {
     FI_FIXED_ENTRY_INTO_FORCE_RULE_ID: _ENTRY_INTO_FORCE_SOURCE_LOCATOR,
@@ -117,6 +149,51 @@ class FixedEntryIntoForceQualificationProjection(TypedDict):
     reason_code: str
     clause_snippet: str
     authority: FixedEntryIntoForceAuthorityProjection | None
+    cross_act_commencement_change: (
+        CrossActCommencementChangeProjection | None
+    )
+    cross_act_commencement_residual: (
+        CrossActCommencementResidualProjection | None
+    )
+
+
+class CrossActCommencementChangeProjection(TypedDict):
+    """Typed JSON projection of one exact cross-act commencement schedule."""
+
+    rule_id: str
+    source_ref: str
+    target_statute: str
+    default_effective_date: str
+    exception_effective_date: str
+    exception_temporal_qualifier: str
+    target_address_path: tuple[tuple[str, str], ...]
+    schedule_clause_text: str
+    source_locator: str
+    anchor_byte_offset: int
+    anchor_byte_len: int
+    anchor_quote_hash: str
+    operative_clause_text: str
+    operative_verb: str
+    operative_verb_text: str
+    operative_source_locator: str
+    operative_anchor_byte_offset: int
+    operative_anchor_byte_len: int
+    operative_anchor_quote_hash: str
+    affected_document_href: str
+    affected_document_source_locator: str
+    affected_document_anchor_byte_offset: int
+    affected_document_anchor_byte_len: int
+    affected_document_anchor_quote_hash: str
+
+
+class CrossActCommencementResidualProjection(TypedDict):
+    """Typed projection of an owned but non-authorizing foreign schedule."""
+
+    source_ref: str
+    reason_code: str
+    clause_snippet: str
+    source_locator: str
+    replay_authorized: bool
 
 
 class FixedEntryIntoForceQualificationStatus(StrEnum):
@@ -131,6 +208,7 @@ _QUALIFICATION_REASON_STATUS = {
     FI_FIXED_ENTRY_INTO_FORCE_RULE_ID: FixedEntryIntoForceQualificationStatus.QUALIFIED,
     FI_STATUTE_TEXT_WRAPPER_FIXED_DATE_RULE_ID: FixedEntryIntoForceQualificationStatus.QUALIFIED,
     FI_ENACTING_CLAUSE_EMBEDDED_FIXED_DATE_RULE_ID: FixedEntryIntoForceQualificationStatus.QUALIFIED,
+    FI_CROSS_ACT_COMMENCEMENT_CHANGE_RULE_ID: FixedEntryIntoForceQualificationStatus.QUALIFIED,
     "fi_entry_into_force_explicit_metadata_present": FixedEntryIntoForceQualificationStatus.DEFERRED_TO_METADATA,
     "fi_entry_into_force_source_unavailable": FixedEntryIntoForceQualificationStatus.ABSENT,
     "fi_entry_into_force_act_absent": FixedEntryIntoForceQualificationStatus.ABSENT,
@@ -168,7 +246,339 @@ _QUALIFICATION_REASON_STATUS = {
     "fi_enacting_clause_embedded_commencement_shape_ambiguous": FixedEntryIntoForceQualificationStatus.UNRESOLVED,
     "fi_enacting_clause_embedded_commencement_scope_unresolved": FixedEntryIntoForceQualificationStatus.UNRESOLVED,
     "fi_enacting_clause_embedded_commencement_cross_layout_conflict": FixedEntryIntoForceQualificationStatus.UNRESOLVED,
+    "fi_cross_act_commencement_target_unqualified": FixedEntryIntoForceQualificationStatus.UNRESOLVED,
+    "fi_cross_act_commencement_wrapper_unqualified": FixedEntryIntoForceQualificationStatus.UNRESOLVED,
+    "fi_cross_act_commencement_preamble_unqualified": FixedEntryIntoForceQualificationStatus.UNRESOLVED,
+    "fi_cross_act_commencement_schedule_unqualified": FixedEntryIntoForceQualificationStatus.UNRESOLVED,
+    "fi_cross_act_commencement_own_clause_unqualified": FixedEntryIntoForceQualificationStatus.UNRESOLVED,
+    "fi_cross_act_commencement_anchor_unqualified": FixedEntryIntoForceQualificationStatus.UNRESOLVED,
 }
+
+_CROSS_ACT_COMMENCEMENT_RESIDUAL_REASON_CODES = frozenset(
+    {
+        "fi_cross_act_commencement_target_unqualified",
+        "fi_cross_act_commencement_wrapper_unqualified",
+        "fi_cross_act_commencement_preamble_unqualified",
+        "fi_cross_act_commencement_schedule_unqualified",
+        "fi_cross_act_commencement_own_clause_unqualified",
+        "fi_cross_act_commencement_anchor_unqualified",
+        "fi_cross_act_commencement_metadata_conflict",
+        "fi_cross_act_commencement_metadata_deferred",
+    }
+)
+_CROSS_ACT_COMMENCEMENT_RESIDUAL_SOURCE_LOCATOR = (
+    "hcontainer:name=statuteTextWrapper/content/p[cross-act-candidate]"
+)
+_CROSS_ACT_TARGET_ADDRESS_LEVELS = frozenset(
+    {"chapter", "section", "subsection", "item", "subitem"}
+)
+
+
+def _cross_act_address_label_is_canonical(
+    level: str,
+    label: str,
+) -> bool:
+    if not label or label != label.strip():
+        return False
+    if level in {"chapter", "section"}:
+        return label.isdigit() or (
+            len(label) > 1
+            and label[:-1].isdigit()
+            and label[-1] in "abcdefghijklmnopqrstuvwxyz"
+        )
+    if level in {"subsection", "item"}:
+        return label.isdigit()
+    if level == "subitem":
+        return label.isdigit() or (
+            len(label) == 1
+            and label in "abcdefghijklmnopqrstuvwxyz"
+        )
+    return False
+
+
+def _cross_act_target_address_is_supported(
+    address: LegalAddress,
+) -> bool:
+    levels = tuple(level for level, _label in address.path)
+    level_rank = {
+        "chapter": 0,
+        "section": 1,
+        "subsection": 2,
+        "item": 3,
+        "subitem": 4,
+    }
+    return (
+        bool(address.path)
+        and address.special is None
+        and not address.ordinals
+        and address.root is None
+        and all(
+            level in _CROSS_ACT_TARGET_ADDRESS_LEVELS
+            and _cross_act_address_label_is_canonical(level, label)
+            for level, label in address.path
+        )
+        and levels[0] in {"chapter", "section"}
+        and levels.count("section") == 1
+        and len(set(levels)) == len(levels)
+        and all(
+            level_rank[levels[index]]
+            < level_rank[levels[index + 1]]
+            for index in range(len(levels) - 1)
+        )
+        and (
+            "subitem" not in levels
+            or "item" in levels
+        )
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class CrossActCommencementChange:
+    """A source act changing one exact effect of another act's schedule."""
+
+    source_ref: str
+    target_statute: str
+    default_effective_date: dt.date
+    target_address: LegalAddress
+    exception_effective_date: dt.date
+    exception_temporal_qualifier: CommencementTemporalQualifier
+    schedule_clause_text: str
+    source_locator: str
+    source_anchor: SourceAnchor
+    operative_clause_text: str
+    operative_verb: SourceVerb
+    operative_verb_text: str
+    operative_source_locator: str
+    operative_source_anchor: SourceAnchor
+    affected_document_href: str
+    affected_document_source_locator: str
+    affected_document_source_anchor: SourceAnchor
+    rule_id: str = FI_CROSS_ACT_COMMENCEMENT_CHANGE_RULE_ID
+
+    def __post_init__(self) -> None:
+        if type(self.source_ref) is not str or not self.source_ref:
+            raise ValueError("cross-act commencement change requires source_ref")
+        if (
+            type(self.target_statute) is not str
+            or not self.target_statute
+            or self.target_statute == self.source_ref
+        ):
+            raise ValueError("cross-act commencement change requires a foreign target")
+        if type(self.default_effective_date) is not dt.date:
+            raise TypeError("cross-act commencement default date must be exact date")
+        if type(self.exception_effective_date) is not dt.date:
+            raise TypeError("cross-act commencement exception date must be exact date")
+        if (
+            type(self.exception_temporal_qualifier)
+            is not CommencementTemporalQualifier
+        ):
+            raise TypeError(
+                "cross-act commencement requires a typed temporal qualifier"
+            )
+        if self.exception_effective_date == self.default_effective_date:
+            raise ValueError(
+                "cross-act commencement change requires a date that differs "
+                "from the target act's default"
+            )
+        if (
+            self.exception_temporal_qualifier
+            is CommencementTemporalQualifier.JO
+            and self.exception_effective_date
+            >= self.default_effective_date
+        ):
+            raise ValueError(
+                "cross-act `jo` commencement must precede the default"
+            )
+        if (
+            self.exception_temporal_qualifier
+            is CommencementTemporalQualifier.VASTA
+            and self.exception_effective_date
+            <= self.default_effective_date
+        ):
+            raise ValueError(
+                "cross-act `vasta` commencement must follow the default"
+            )
+        if type(self.target_address) is not LegalAddress:
+            raise TypeError("cross-act commencement target must be exact LegalAddress")
+        if not _cross_act_target_address_is_supported(
+            self.target_address
+        ):
+            raise ValueError("cross-act commencement target uses an unsupported address shape")
+        if type(self.schedule_clause_text) is not str or not self.schedule_clause_text:
+            raise ValueError("cross-act commencement change requires schedule clause text")
+        if (
+            type(self.source_locator) is not str
+            or not self.source_locator.startswith(
+                "hcontainer:name=statuteTextWrapper/content/"
+                "p[cross-act-schedule@byte:"
+            )
+        ):
+            raise ValueError("cross-act commencement change requires a content-addressed locator")
+        if type(self.source_anchor) is not SourceAnchor:
+            raise TypeError("cross-act commencement change requires exact SourceAnchor")
+        if self.source_anchor.source_artifact_id != self.source_ref:
+            raise ValueError("cross-act schedule anchor artifact disagrees with source")
+        clause_bytes = self.schedule_clause_text.encode("utf-8")
+        if self.source_anchor.byte_len != len(clause_bytes):
+            raise ValueError("cross-act schedule anchor length disagrees")
+        if self.source_locator != (
+            "hcontainer:name=statuteTextWrapper/content/"
+            f"p[cross-act-schedule@byte:{self.source_anchor.byte_offset}]"
+        ):
+            raise ValueError("cross-act schedule locator disagrees with anchor")
+        expected_hash = "sha256:" + hashlib.sha256(clause_bytes).hexdigest()
+        if self.source_anchor.quote_hash != expected_hash:
+            raise ValueError("cross-act schedule anchor hash disagrees")
+        if (
+            type(self.operative_clause_text) is not str
+            or not self.operative_clause_text
+        ):
+            raise ValueError(
+                "cross-act commencement change requires operative clause text"
+            )
+        if self.operative_verb is not SourceVerb.MUUTTAA:
+            raise ValueError(
+                "cross-act commencement change requires canonical MUUTTAA proof"
+            )
+        if (
+            type(self.operative_verb_text) is not str
+            or self.operative_verb_text != "muutetaan"
+            or self.operative_verb_text not in self.operative_clause_text
+        ):
+            raise ValueError(
+                "cross-act commencement requires the exact finite v1 "
+                "operative verb witness"
+            )
+        operative_evidence = prepare_clause_parser_evidence(
+            self.operative_clause_text
+        )
+        operative_verbs = tuple(
+            token
+            for token in operative_evidence.raw_tokens
+            if token.cat == "VERB"
+        )
+        if (
+            len(operative_verbs) != 1
+            or operative_verbs[0].verb_code is not self.operative_verb
+            or operative_verbs[0].text != self.operative_verb_text
+        ):
+            raise ValueError(
+                "cross-act commencement operative clause parser proof disagrees"
+            )
+        if (
+            type(self.affected_document_href) is not str
+            or _statute_id_from_akn_href(self.affected_document_href)
+            != self.target_statute
+        ):
+            raise ValueError(
+                "cross-act affected-document href disagrees with target"
+            )
+        if type(self.operative_source_anchor) is not SourceAnchor:
+            raise TypeError(
+                "cross-act operative verb requires exact SourceAnchor"
+            )
+        if type(self.affected_document_source_anchor) is not SourceAnchor:
+            raise TypeError(
+                "cross-act affected-document href requires exact SourceAnchor"
+            )
+        if (
+            type(self.operative_source_locator) is not str
+            or self.operative_source_locator
+            != (
+                _CROSS_ACT_OPERATIVE_SOURCE_LOCATOR_PREFIX
+                + str(self.operative_source_anchor.byte_offset)
+                + "]"
+            )
+        ):
+            raise ValueError(
+                "cross-act operative locator disagrees with anchor"
+            )
+        if (
+            type(self.affected_document_source_locator) is not str
+            or self.affected_document_source_locator
+            != (
+                _CROSS_ACT_AFFECTED_DOCUMENT_LOCATOR_PREFIX
+                + str(self.affected_document_source_anchor.byte_offset)
+                + "]"
+            )
+        ):
+            raise ValueError(
+                "cross-act affected-document locator disagrees with anchor"
+            )
+        for subject, anchor, text in (
+            (
+                "operative verb",
+                self.operative_source_anchor,
+                self.operative_verb_text,
+            ),
+            (
+                "affected-document href",
+                self.affected_document_source_anchor,
+                self.affected_document_href,
+            ),
+        ):
+            if anchor.source_artifact_id != self.source_ref:
+                raise ValueError(
+                    f"cross-act {subject} anchor artifact disagrees"
+                )
+            text_bytes = text.encode("utf-8")
+            if anchor.byte_len != len(text_bytes):
+                raise ValueError(
+                    f"cross-act {subject} anchor length disagrees"
+                )
+            expected_anchor_hash = (
+                "sha256:" + hashlib.sha256(text_bytes).hexdigest()
+            )
+            if anchor.quote_hash != expected_anchor_hash:
+                raise ValueError(
+                    f"cross-act {subject} anchor hash disagrees"
+                )
+        if self.rule_id != FI_CROSS_ACT_COMMENCEMENT_CHANGE_RULE_ID:
+            raise ValueError("cross-act commencement change has an unknown rule id")
+
+
+@dataclass(frozen=True, slots=True)
+class CrossActCommencementResidual:
+    """An owned foreign-schedule candidate that has no replay authority."""
+
+    source_ref: str
+    reason_code: str
+    clause_snippet: str
+    source_locator: str = _CROSS_ACT_COMMENCEMENT_RESIDUAL_SOURCE_LOCATOR
+
+    def __post_init__(self) -> None:
+        if type(self.source_ref) is not str or not self.source_ref:
+            raise ValueError("cross-act commencement residual requires source_ref")
+        if (
+            type(self.reason_code) is not str
+            or self.reason_code
+            not in _CROSS_ACT_COMMENCEMENT_RESIDUAL_REASON_CODES
+        ):
+            raise ValueError(
+                "cross-act commencement residual has unknown reason_code"
+            )
+        if type(self.clause_snippet) is not str or not self.clause_snippet:
+            raise ValueError(
+                "cross-act commencement residual requires offending source text"
+            )
+        if len(self.clause_snippet) > 400:
+            raise ValueError(
+                "cross-act commencement residual source text must be bounded"
+            )
+        if (
+            type(self.source_locator) is not str
+            or self.source_locator
+            != _CROSS_ACT_COMMENCEMENT_RESIDUAL_SOURCE_LOCATOR
+        ):
+            raise ValueError(
+                "cross-act commencement residual requires its structural locator"
+            )
+
+    @property
+    def replay_authorized(self) -> bool:
+        """Residuals are evidence only and can never mutate legal state."""
+
+        return False
 
 
 @dataclass(frozen=True, slots=True)
@@ -309,6 +719,8 @@ class FixedEntryIntoForceQualification:
     reason_code: str
     clause_snippet: str = ""
     authority: FixedEntryIntoForceAuthority | None = None
+    cross_act_commencement_change: CrossActCommencementChange | None = None
+    cross_act_commencement_residual: CrossActCommencementResidual | None = None
 
     def __post_init__(self) -> None:
         if type(self.qualification_status) is not FixedEntryIntoForceQualificationStatus:
@@ -321,6 +733,24 @@ class FixedEntryIntoForceQualification:
             raise TypeError("qualification clause_snippet must be exactly str")
         if self.authority is not None and type(self.authority) is not FixedEntryIntoForceAuthority:
             raise TypeError("qualification authority must be exact FixedEntryIntoForceAuthority")
+        if (
+            self.cross_act_commencement_change is not None
+            and type(self.cross_act_commencement_change)
+            is not CrossActCommencementChange
+        ):
+            raise TypeError(
+                "qualification cross-act change must be exact "
+                "CrossActCommencementChange"
+            )
+        if (
+            self.cross_act_commencement_residual is not None
+            and type(self.cross_act_commencement_residual)
+            is not CrossActCommencementResidual
+        ):
+            raise TypeError(
+                "qualification cross-act residual must be exact "
+                "CrossActCommencementResidual"
+            )
         if len(self.clause_snippet) > 400:
             raise ValueError("fixed entry-into-force qualification clause snippet must be bounded")
         if (self.qualification_status is FixedEntryIntoForceQualificationStatus.QUALIFIED) != (
@@ -332,6 +762,33 @@ class FixedEntryIntoForceQualification:
             and self.clause_snippet != self.authority.clause_text[:400]
         ):
             raise ValueError("qualification clause snippet disagrees with fixed-date authority")
+        if self.cross_act_commencement_change is not None and (
+            self.qualification_status
+            is not FixedEntryIntoForceQualificationStatus.QUALIFIED
+            or self.reason_code != FI_CROSS_ACT_COMMENCEMENT_CHANGE_RULE_ID
+            or self.authority is None
+            or self.cross_act_commencement_change.source_ref
+            != self.authority.source_ref
+        ):
+            raise ValueError(
+                "cross-act commencement change requires its qualified own authority"
+            )
+        if (
+            self.cross_act_commencement_change is not None
+            and self.cross_act_commencement_residual is not None
+        ):
+            raise ValueError(
+                "a cross-act commencement candidate cannot be accepted and residual"
+            )
+        if self.cross_act_commencement_residual is not None:
+            residual = self.cross_act_commencement_residual
+            if (
+                self.authority is not None
+                and residual.source_ref != self.authority.source_ref
+            ):
+                raise ValueError(
+                    "cross-act commencement residual source disagrees with authority"
+                )
 
 
 def _qualification(
@@ -340,12 +797,38 @@ def _qualification(
     *,
     clause_snippet: str = "",
     authority: FixedEntryIntoForceAuthority | None = None,
+    cross_act_commencement_change: CrossActCommencementChange | None = None,
+    cross_act_commencement_residual: CrossActCommencementResidual | None = None,
 ) -> FixedEntryIntoForceQualification:
     return FixedEntryIntoForceQualification(
         qualification_status=qualification_status,
         reason_code=reason_code,
         clause_snippet=clause_snippet[:400],
         authority=authority,
+        cross_act_commencement_change=cross_act_commencement_change,
+        cross_act_commencement_residual=cross_act_commencement_residual,
+    )
+
+
+def _attach_cross_act_commencement_residual(
+    qualification: FixedEntryIntoForceQualification,
+    residual: CrossActCommencementResidual,
+) -> FixedEntryIntoForceQualification:
+    """Carry a foreign-schedule residual beside the independent own-law result."""
+
+    if (
+        qualification.cross_act_commencement_change is not None
+        or qualification.cross_act_commencement_residual is not None
+    ):
+        raise ValueError(
+            "cross-act commencement accounting may be attached exactly once"
+        )
+    return FixedEntryIntoForceQualification(
+        qualification_status=qualification.qualification_status,
+        reason_code=qualification.reason_code,
+        clause_snippet=qualification.clause_snippet,
+        authority=qualification.authority,
+        cross_act_commencement_residual=residual,
     )
 
 
@@ -451,6 +934,41 @@ def _bounded_descendant_text(element: etree._Element) -> str:
     return "".join(cast(tuple[str, ...], parts)).strip()[:400]
 
 
+def _bounded_failure_snippet(
+    *,
+    context: str,
+    offending_text: str,
+) -> str:
+    """Keep the concrete offending unit visible inside the 400-char bound."""
+
+    offender = offending_text.strip()
+    if not offender:
+        return context.strip()[:400]
+    if len(offender) >= 400:
+        return offender[:400]
+    clean_context = context.strip()
+    if not clean_context or len(offender) >= 397:
+        return offender
+    separator = " | "
+    context_budget = max(
+        0,
+        400 - len(separator) - len(offender),
+    )
+    return (
+        clean_context[:context_budget]
+        + separator
+        + offender
+    )
+
+
+def _bounded_source_unit_text(unit: etree._Element) -> str:
+    if type(unit.tag) is str:
+        return _bounded_descendant_text(unit)
+    if type(unit.text) is str and unit.text.strip():
+        return unit.text.strip()[:400]
+    return f"unexpected XML unit {type(unit).__name__}"
+
+
 def _legacy_family_has_conflicting_law_wide_rules(
     paragraphs: tuple[etree._Element, ...],
 ) -> bool:
@@ -488,6 +1006,46 @@ def _paragraph_text(paragraph: etree._Element) -> str:
     if any(type(part) is not str for part in text_parts):
         raise TypeError("entry-into-force paragraph text must contain exact strings")
     return "".join(cast(tuple[str, ...], text_parts)).strip()
+
+
+def _element_qname_matches(
+    element: etree._Element,
+    *,
+    localname: str,
+    namespace: str | None,
+) -> bool:
+    """Return whether a real XML element has the exact source-vocabulary name."""
+
+    if type(element.tag) is not str:
+        return False
+    qname = etree.QName(element)
+    return qname.localname == localname and qname.namespace == namespace
+
+
+def _element_attributes_are_closed(
+    element: etree._Element,
+    allowed: Mapping[str, str | None],
+) -> bool:
+    """Require every load-bearing attribute to be explicitly owned."""
+
+    for attribute_name, value in element.attrib.items():
+        if attribute_name not in allowed:
+            return False
+        expected = allowed[attribute_name]
+        if expected is not None and value != expected:
+            return False
+    return True
+
+
+def _direct_text_gaps_are_whitespace(element: etree._Element) -> bool:
+    """Reject semantic text outside an element's explicitly owned children."""
+
+    gaps = (element.text, *(child.tail for child in element))
+    return all(
+        gap is None
+        or (type(gap) is str and not gap.strip())
+        for gap in gaps
+    )
 
 
 def _contextual_target_commencement_clauses(
@@ -533,10 +1091,15 @@ def _statute_wrapper_commencement_paragraphs(
         contents = tuple(
             child
             for child in wrapper
-            if etree.QName(child).localname == "content"
+            if (
+                type(child.tag) is str
+                and etree.QName(child).localname == "content"
+            )
         )
         for content in contents:
             for paragraph in content:
+                if type(paragraph.tag) is not str:
+                    continue
                 if any(
                     clause.kind is MetaClauseKind.COMMENCEMENT
                     for clause in extract_meta_surface_clauses(
@@ -706,7 +1269,8 @@ def _account_wrapper_target_state(
         child
         for child in body
         if (
-            etree.QName(child).localname == "hcontainer"
+            type(child.tag) is str
+            and etree.QName(child).localname == "hcontainer"
             and child.get("name") == "statuteTextWrapper"
         )
     )
@@ -875,6 +1439,1387 @@ def _has_amendment_wide_or_unresolved_commencement(
     )
 
 
+def _statute_id_from_akn_href(href: str) -> str | None:
+    """Return an exact Finland statute id from the canonical AKN work href."""
+
+    parts = href.split("/")
+    if (
+        len(parts) != 7
+        or parts[:5] != ["", "akn", "fi", "act", "statute"]
+        or len(parts[5]) != 4
+        or not parts[5].isdigit()
+        or not parts[6].isdigit()
+    ):
+        return None
+    return f"{parts[5]}/{parts[6]}"
+
+
+def _exact_cross_act_affected_documents(
+    act: etree._Element,
+) -> tuple[etree._Element, ...]:
+    """Return only affected-document claims at the operative AKN frame."""
+
+    return tuple(
+        act.findall(
+            "./{*}preamble/{*}formula[@name='enactingClause']/"
+            "{*}blockContainer/{*}block[@name='substitutions']/"
+            "{*}affectedDocument"
+        )
+    )
+
+
+def _exact_cross_act_target_frame_text(
+    act: etree._Element,
+) -> str | None:
+    """Compose the one closed AKN target-frame layout this family owns."""
+
+    block_containers = tuple(
+        act.findall(
+            "./{*}preamble/{*}formula[@name='enactingClause']/"
+            "{*}blockContainer"
+        )
+    )
+    if len(block_containers) != 1:
+        return None
+    blocks = tuple(block_containers[0])
+    if any(etree.QName(block).localname != "block" for block in blocks):
+        return None
+    block_names = tuple(block.get("name") for block in blocks)
+    if block_names not in {
+        ("substitutions",),
+        ("substitutions", "substitutions-originals"),
+    }:
+        return None
+    block_texts = tuple(
+        normalized
+        for block in blocks
+        if (normalized := " ".join(_paragraph_text(block).split()))
+    )
+    if len(block_texts) != len(blocks):
+        return None
+    if len(blocks) == 2:
+        first_text, continuation_text = block_texts
+        if (
+            tuple(blocks[1])
+            or recognize_split_target_provision_frame(
+                first_text,
+                continuation_text,
+            )
+            is None
+        ):
+            return None
+    text = " ".join(block_texts)
+    return text or None
+
+
+def _exact_cross_act_affected_document_tail_text(
+    act: etree._Element,
+) -> str | None:
+    """Return text structurally following the one operative affectedDocument."""
+
+    documents = _exact_cross_act_affected_documents(act)
+    if len(documents) != 1:
+        return None
+    block_containers = tuple(
+        act.findall(
+            "./{*}preamble/{*}formula[@name='enactingClause']/"
+            "{*}blockContainer"
+        )
+    )
+    if len(block_containers) != 1:
+        return None
+    blocks = tuple(block_containers[0])
+    if not blocks or documents[0].getparent() is not blocks[0]:
+        return None
+    following_text = [documents[0].tail or ""]
+    found_document = False
+    for child in blocks[0]:
+        if child is documents[0]:
+            found_document = True
+            continue
+        if not found_document:
+            continue
+        following_text.append(
+            "".join(cast(tuple[str, ...], tuple(child.itertext())))
+        )
+        following_text.append(child.tail or "")
+    following_text.extend(_paragraph_text(block) for block in blocks[1:])
+    text = " ".join(" ".join(following_text).split())
+    return text or None
+
+
+def _exact_cross_act_bound_operative_verb_text(
+    act: etree._Element,
+    source_ref: str,
+) -> str | None:
+    """Prove one typed MUUTTAA head owns the displayed AKN target citation."""
+
+    documents = _exact_cross_act_affected_documents(act)
+    if len(documents) != 1:
+        return None
+    document = documents[0]
+    operative_block = document.getparent()
+    if operative_block is None:
+        return None
+    formulas = tuple(
+        act.findall(
+            "./{*}preamble/{*}formula[@name='enactingClause']"
+        )
+    )
+    if len(formulas) != 1:
+        return None
+    opening_paragraphs = tuple(formulas[0].findall("./{*}p"))
+    if len(opening_paragraphs) > 1:
+        return None
+    if opening_paragraphs:
+        opening_text = _paragraph_text(opening_paragraphs[0])
+        opening = recognize_enacting_formula_opening(opening_text)
+        if (
+            opening is None
+            or opening.surface_text != opening_text
+            or opening.kind
+            is not EnactingFormulaOpeningKind.PARLIAMENT_DECISION
+        ):
+            return None
+    children = tuple(operative_block)
+    if (
+        len(children) != 2
+        or children[1] is not document
+        or etree.QName(children[0]).localname != "i"
+        or tuple(children[0])
+        or tuple(document)
+        or (operative_block.text or "").strip()
+    ):
+        return None
+    verb_element = children[0]
+    verb_text = " ".join((verb_element.text or "").split())
+    title_lead = verb_element.tail or ""
+    normalized_title_lead = " ".join(title_lead.split())
+    document_tail = document.tail or ""
+    if (
+        not normalized_title_lead.endswith("(")
+        or not document_tail.lstrip().startswith(")")
+    ):
+        return None
+    target_title_phrase = normalized_title_lead[:-1].strip()
+    title_paragraphs = tuple(act.findall("./{*}preface/{*}p"))
+    source_titles = tuple(act.findall("./{*}preface/{*}p/{*}docTitle"))
+    if (
+        not target_title_phrase
+        or len(title_paragraphs) != 1
+        or len(source_titles) != 1
+        or tuple(source_titles[0])
+    ):
+        return None
+    doc_numbers = tuple(
+        title_paragraphs[0].findall("./{*}docNumber")
+    )
+    if doc_numbers:
+        source_ref_parts = source_ref.split("/", 1)
+        if (
+            len(source_ref_parts) != 2
+            or len(doc_numbers) != 1
+            or tuple(doc_numbers[0])
+            or _paragraph_text(doc_numbers[0])
+            != f"{source_ref_parts[1]}/{source_ref_parts[0]}"
+        ):
+            return None
+    source_title = " ".join((source_titles[0].text or "").split())
+    expected_title = (
+        "Laki "
+        + target_title_phrase
+        + " voimaantulosäännöksen muuttamisesta"
+    ).casefold()
+    if source_title.casefold() != expected_title:
+        return None
+    target_statute = _statute_id_from_akn_href(document.get("href") or "")
+    if target_statute is None:
+        return None
+    target_year = int(target_statute.split("/", 1)[0])
+    displayed_citation = _paragraph_text(document)
+    if (
+        normalize_source_citation_id(displayed_citation, target_year)
+        != target_statute
+    ):
+        return None
+    head_text = " ".join(
+        (
+            verb_text,
+            normalized_title_lead,
+            displayed_citation,
+            document_tail.lstrip()[0],
+        )
+    )
+    routing_surface = parse_routing_surface(
+        head_text,
+        source_year=target_year,
+    )
+    affected_head = routing_surface.affected_head
+    if (
+        affected_head is None
+        or len(routing_surface.target_citations) != 1
+        or not routing_surface.target_citations[0].matches_statute_id(
+            target_statute
+        )
+        or normalize_source_citation_id(
+            f"{affected_head.cited_num}/{affected_head.cited_year}",
+            target_year,
+        )
+        != target_statute
+    ):
+        return None
+    evidence = prepare_clause_parser_evidence(head_text)
+    tokens = evidence.raw_tokens
+    verbs = tuple(token for token in tokens if token.cat == "VERB")
+    if (
+        not tokens
+        or len(verbs) != 1
+        or tokens[0] is not verbs[0]
+        or verbs[0].verb_code is not SourceVerb.MUUTTAA
+        or verbs[0].text != "muutetaan"
+        or verbs[0].text != verb_text
+        or any(
+            token.cat == "PUNCT" and token.text in {".", ";", ":"}
+            for token in tokens
+        )
+    ):
+        return None
+    return verbs[0].text
+
+
+def _cross_act_target_frame_is_qualified(
+    substitution_text: str,
+) -> bool:
+    """Validate the parser-owned target production without granting authority."""
+
+    target_frame = recognize_target_provision_frame(substitution_text)
+    if (
+        target_frame is None
+        or target_frame.action_family != "commencement_provision"
+    ):
+        return False
+    target_evidence = prepare_clause_parser_evidence(substitution_text)
+    if any(token.cat == "LIITE" for token in target_evidence.raw_tokens):
+        return False
+    from lawvm.finland.johtolause import parse_clause
+
+    canonical_target_parse = parse_clause(substitution_text)
+    if canonical_target_parse.clause_ast.verb_groups:
+        return False
+    return True
+
+
+def _cross_act_source_frame_is_closed(
+    act: etree._Element,
+) -> bool:
+    """Require exact owned containers and whitespace-only inter-unit gaps."""
+
+    if type(act.tag) is not str:
+        return False
+    namespace = etree.QName(act).namespace
+    if namespace not in {None, _AKN_NAMESPACE}:
+        return False
+    root = act.getparent()
+    if (
+        root is None
+        or not _element_qname_matches(
+            root,
+            localname="akomaNtoso",
+            namespace=namespace,
+        )
+        or tuple(root) != (act,)
+        or not _direct_text_gaps_are_whitespace(root)
+        or not _element_attributes_are_closed(root, {})
+        or not _element_attributes_are_closed(
+            act,
+            {
+                "contains": "originalVersion",
+                "name": "main",
+            },
+        )
+    ):
+        return False
+    act_children = tuple(act)
+    expected_act_children = ("meta", "preface", "preamble", "body")
+    if (
+        len(act_children) != len(expected_act_children)
+        or any(
+            not _element_qname_matches(
+                child,
+                localname=localname,
+                namespace=namespace,
+            )
+            for child, localname in zip(
+                act_children,
+                expected_act_children,
+                strict=True,
+            )
+        )
+        or not _direct_text_gaps_are_whitespace(act)
+    ):
+        return False
+    meta, preface, preamble, _body = act_children
+
+    preface_children = tuple(preface)
+    preamble_children = tuple(preamble)
+    if (
+        len(preface_children) != 1
+        or not _element_qname_matches(
+            preface_children[0],
+            localname="p",
+            namespace=namespace,
+        )
+        or len(preamble_children) != 1
+        or not _element_qname_matches(
+            preamble_children[0],
+            localname="formula",
+            namespace=namespace,
+        )
+        or preamble_children[0].get("name") != "enactingClause"
+        or not _element_attributes_are_closed(meta, {})
+        or not _element_attributes_are_closed(preface, {})
+        or not _element_attributes_are_closed(preamble, {})
+        or not _direct_text_gaps_are_whitespace(preface)
+        or not _direct_text_gaps_are_whitespace(preamble)
+    ):
+        return False
+
+    title_paragraph = preface_children[0]
+    title_children = tuple(title_paragraph)
+    title_child_names = tuple(
+        etree.QName(child).localname
+        if type(child.tag) is str
+        else ""
+        for child in title_children
+    )
+    if (
+        title_child_names not in {
+            ("docTitle",),
+            ("docNumber", "docTitle"),
+        }
+        or any(
+            not _element_qname_matches(
+                child,
+                localname=localname,
+                namespace=namespace,
+            )
+            for child, localname in zip(
+                title_children,
+                title_child_names,
+                strict=True,
+            )
+        )
+        or not _direct_text_gaps_are_whitespace(title_paragraph)
+        or not _element_attributes_are_closed(title_paragraph, {})
+        or any(
+            not _element_attributes_are_closed(child, {})
+            for child in title_children
+        )
+    ):
+        return False
+
+    formula = preamble_children[0]
+    formula_children = tuple(formula)
+    formula_child_names = tuple(
+        etree.QName(child).localname
+        if type(child.tag) is str
+        else ""
+        for child in formula_children
+    )
+    if (
+        formula_child_names
+        not in {
+            ("blockContainer",),
+            ("p", "blockContainer"),
+        }
+        or any(
+            not _element_qname_matches(
+                child,
+                localname=localname,
+                namespace=namespace,
+            )
+            for child, localname in zip(
+                formula_children,
+                formula_child_names,
+                strict=True,
+            )
+        )
+        or not _direct_text_gaps_are_whitespace(formula)
+        or not _element_attributes_are_closed(
+            formula,
+            {"name": "enactingClause"},
+        )
+    ):
+        return False
+    if len(formula_children) == 2:
+        leading_paragraph = formula_children[0]
+        leading_text = _paragraph_text(leading_paragraph)
+        opening = recognize_enacting_formula_opening(leading_text)
+        if (
+            tuple(leading_paragraph)
+            or opening is None
+            or opening.surface_text != leading_text
+        ):
+            return False
+    block_container = formula_children[-1]
+    blocks = tuple(block_container)
+    block_names = tuple(block.get("name") for block in blocks)
+    return (
+        bool(blocks)
+        and block_names
+        in {
+            ("substitutions",),
+            ("substitutions", "substitutions-originals"),
+        }
+        and all(
+            _element_qname_matches(
+                block,
+                localname="block",
+                namespace=namespace,
+            )
+            for block in blocks
+        )
+        and _direct_text_gaps_are_whitespace(block_container)
+        and _element_attributes_are_closed(block_container, {})
+        and all(
+            _element_attributes_are_closed(
+                block,
+                {"name": block.get("name")},
+            )
+            for block in blocks
+        )
+    )
+
+
+def _cross_act_source_frame_qnames_are_coherent(
+    act: etree._Element,
+) -> bool:
+    """Require every load-bearing operative node to use the act vocabulary."""
+
+    if type(act.tag) is not str:
+        return False
+    namespace = etree.QName(act).namespace
+    if namespace not in {None, _AKN_NAMESPACE}:
+        return False
+    if not _element_qname_matches(
+        act,
+        localname="act",
+        namespace=namespace,
+    ):
+        return False
+
+    prefaces = tuple(act.findall("./{*}preface"))
+    preambles = tuple(act.findall("./{*}preamble"))
+    if len(prefaces) != 1 or len(preambles) != 1:
+        return False
+    title_paragraphs = tuple(prefaces[0].findall("./{*}p"))
+    formulas = tuple(
+        preambles[0].findall('./{*}formula[@name="enactingClause"]')
+    )
+    if len(title_paragraphs) != 1 or len(formulas) != 1:
+        return False
+    source_titles = tuple(title_paragraphs[0].findall("./{*}docTitle"))
+    block_containers = tuple(formulas[0].findall("./{*}blockContainer"))
+    if len(source_titles) != 1 or len(block_containers) != 1:
+        return False
+    blocks = tuple(block_containers[0])
+    if not blocks:
+        return False
+    affected_documents = _exact_cross_act_affected_documents(act)
+    verb_elements = tuple(
+        act.findall(
+            "./{*}preamble/{*}formula[@name='enactingClause']/"
+            "{*}blockContainer/{*}block[@name='substitutions']/{*}i"
+        )
+    )
+    if len(affected_documents) != 1 or len(verb_elements) != 1:
+        return False
+
+    required_elements = (
+        (prefaces[0], "preface"),
+        (title_paragraphs[0], "p"),
+        (source_titles[0], "docTitle"),
+        (preambles[0], "preamble"),
+        (formulas[0], "formula"),
+        (block_containers[0], "blockContainer"),
+        (verb_elements[0], "i"),
+        (affected_documents[0], "affectedDocument"),
+    )
+    return all(
+        _element_qname_matches(
+            element,
+            localname=localname,
+            namespace=namespace,
+        )
+        for element, localname in required_elements
+    ) and all(
+        _element_qname_matches(
+            block,
+            localname="block",
+            namespace=namespace,
+        )
+        for block in blocks
+    ) and _element_attributes_are_closed(
+        verb_elements[0],
+        {},
+    ) and _element_attributes_are_closed(
+        affected_documents[0],
+        {"href": None},
+    )
+
+
+def _cross_act_conclusions_are_closed_benign(
+    conclusions: etree._Element,
+    *,
+    namespace: str | None,
+) -> bool:
+    """Own the exact non-operative Finlex conclusions shape for this lane."""
+
+    if (
+        not _element_qname_matches(
+            conclusions,
+            localname="hcontainer",
+            namespace=namespace,
+        )
+        or not _element_attributes_are_closed(
+            conclusions,
+            {
+                "name": "conclusions",
+                f"{{{_FINLEX_NAMESPACE}}}outline": (
+                    "Esityöt ja allekirjoitukset"
+                ),
+            },
+        )
+        or not _direct_text_gaps_are_whitespace(conclusions)
+    ):
+        return False
+    groups = tuple(conclusions)
+    group_names = tuple(group.get("name") for group in groups)
+    if group_names not in {
+        ("signatures",),
+        ("preliminaryWork", "signatures"),
+    }:
+        return False
+    expected_outline_by_name = {
+        "preliminaryWork": "Esityöt",
+        "signatures": "Allekirjoitukset",
+    }
+    paragraphs_by_name: dict[str, tuple[etree._Element, ...]] = {}
+    for group, group_name in zip(groups, group_names, strict=True):
+        if group_name is None:
+            return False
+        if (
+            not _element_qname_matches(
+                group,
+                localname="hcontainer",
+                namespace=namespace,
+            )
+            or not _element_attributes_are_closed(
+                group,
+                {
+                    "name": group_name,
+                    f"{{{_FINLEX_NAMESPACE}}}outline": (
+                        expected_outline_by_name[group_name]
+                    ),
+                },
+            )
+            or not _direct_text_gaps_are_whitespace(group)
+        ):
+            return False
+        group_children = tuple(group)
+        if len(group_children) != 1:
+            return False
+        group_content = group_children[0]
+        if (
+            not _element_qname_matches(
+                group_content,
+                localname="content",
+                namespace=namespace,
+            )
+            or not _element_attributes_are_closed(group_content, {})
+            or not _direct_text_gaps_are_whitespace(group_content)
+        ):
+            return False
+        paragraphs = tuple(group_content)
+        if not paragraphs or any(
+            not _element_qname_matches(
+                paragraph,
+                localname="p",
+                namespace=namespace,
+            )
+            or not _element_attributes_are_closed(paragraph, {})
+            or not _paragraph_text(paragraph).strip()
+            or extract_meta_surface_clauses(_paragraph_text(paragraph))
+            for paragraph in paragraphs
+        ):
+            return False
+        paragraphs_by_name[group_name] = paragraphs
+
+    preliminary_paragraphs = paragraphs_by_name.get(
+        "preliminaryWork",
+        (),
+    )
+    signature_paragraphs = paragraphs_by_name["signatures"]
+    for paragraph in preliminary_paragraphs:
+        if any(
+            not _element_qname_matches(
+                child,
+                localname="ref",
+                namespace=namespace,
+            )
+            or not _element_attributes_are_closed(
+                child,
+                {"href": None},
+            )
+            or tuple(child)
+            for child in paragraph
+        ):
+            return False
+    for paragraph in signature_paragraphs:
+        if tuple(paragraph) and not _direct_text_gaps_are_whitespace(
+            paragraph
+        ):
+            return False
+        for signature in paragraph:
+            if (
+                not _element_qname_matches(
+                    signature,
+                    localname="signature",
+                    namespace=namespace,
+                )
+                or not _element_attributes_are_closed(signature, {})
+                or not _direct_text_gaps_are_whitespace(signature)
+            ):
+                return False
+            role_and_person = tuple(signature)
+            if tuple(
+                etree.QName(child).localname
+                if type(child.tag) is str
+                else None
+                for child in role_and_person
+            ) != ("role", "person") or any(
+                not _element_qname_matches(
+                    child,
+                    localname=localname,
+                    namespace=namespace,
+                )
+                or not _element_attributes_are_closed(
+                    child,
+                    {"refersTo": None},
+                )
+                or tuple(child)
+                or not _paragraph_text(child).strip()
+                for child, localname in zip(
+                    role_and_person,
+                    ("role", "person"),
+                    strict=True,
+                )
+            ):
+                return False
+    return True
+
+
+def _cross_act_content_frame_is_closed(
+    *,
+    act: etree._Element,
+    content: etree._Element,
+) -> bool:
+    """Prove the wrapper units and their direct text gaps are fully owned."""
+
+    if type(act.tag) is not str:
+        return False
+    namespace = etree.QName(act).namespace
+    wrapper = content.getparent()
+    body = wrapper.getparent() if wrapper is not None else None
+    body_children = tuple(body) if body is not None else ()
+    body_child_names = tuple(
+        (
+            child.get("name")
+            if _element_qname_matches(
+                child,
+                localname="hcontainer",
+                namespace=namespace,
+            )
+            else None
+        )
+        for child in body_children
+    )
+    wrapper_children = tuple(wrapper) if wrapper is not None else ()
+    if (
+        wrapper is None
+        or body is None
+        or body.getparent() is not act
+        or not _element_qname_matches(
+            body,
+            localname="body",
+            namespace=namespace,
+        )
+        or not _element_qname_matches(
+            wrapper,
+            localname="hcontainer",
+            namespace=namespace,
+        )
+        or wrapper.get("name") != "statuteTextWrapper"
+        or body_child_names
+        not in {
+            ("statuteTextWrapper",),
+            ("statuteTextWrapper", "conclusions"),
+        }
+        or not body_children
+        or body_children[0] is not wrapper
+        or wrapper_children != (content,)
+        or not _element_attributes_are_closed(body, {})
+        or not _element_attributes_are_closed(
+            wrapper,
+            {
+                "name": "statuteTextWrapper",
+                f"{{{_FINLEX_NAMESPACE}}}outline": "Säädöksen teksti",
+            },
+        )
+        or not _element_attributes_are_closed(content, {})
+        or not _element_qname_matches(
+            content,
+            localname="content",
+            namespace=namespace,
+        )
+        or not _direct_text_gaps_are_whitespace(body)
+        or not _direct_text_gaps_are_whitespace(wrapper)
+        or not _direct_text_gaps_are_whitespace(content)
+        or (
+            len(body_children) == 2
+            and not _cross_act_conclusions_are_closed_benign(
+                body_children[1],
+                namespace=namespace,
+            )
+        )
+    ):
+        return False
+    return all(
+        _element_qname_matches(
+            child,
+            localname="p",
+            namespace=namespace,
+        )
+        and _element_attributes_are_closed(child, {})
+        for child in content
+    )
+
+
+def _has_structural_foreign_affected_document_candidate(
+    act: etree._Element,
+) -> bool:
+    """Claim the conservative cross-act wrapper family after typed routing.
+
+    The canonical target-frame recognizer owns action-family classification.
+    Its ``amendment_payload`` result is conclusive and cannot be overwritten by
+    a later raw-text cue.  Only a parser miss reaches the narrow lexical
+    prefilter so malformed commencement-target frames remain typed residuals.
+    """
+
+    exact_documents = _exact_cross_act_affected_documents(act)
+    if not exact_documents:
+        return False
+    target_frame_text = _exact_cross_act_target_frame_text(act)
+    if target_frame_text is not None:
+        target_frame = recognize_target_provision_frame(target_frame_text)
+        if target_frame is not None:
+            return target_frame.action_family in {
+                "commencement_provision",
+                "unresolved_commencement_candidate",
+            }
+    operative_parts: list[str] = []
+    for document in exact_documents:
+        operative_block = document.getparent()
+        block_container = (
+            operative_block.getparent()
+            if operative_block is not None
+            else None
+        )
+        if block_container is None:
+            continue
+        operative_parts.extend(
+            _paragraph_text(block)
+            for block in block_container
+            if type(block.tag) is str
+        )
+    operative_surface = " ".join(operative_parts).casefold()
+    # Surface text is only the parser-miss ownership prefilter. Once the exact
+    # affected-document frame names the commencement target, payload
+    # count/content cannot route it back into the generic wrapper lane.
+    if (
+        "voimaantulo" not in operative_surface
+        or not any(
+            target_noun_cue in operative_surface
+            for target_noun_cue in ("säänn", "säänt")
+        )
+    ):
+        return False
+    return True
+
+
+def _trailing_cross_act_wrapper_units_are_owned_benign_transitions(
+    units: tuple[etree._Element, ...],
+) -> bool:
+    """Require full typed ownership of every benign trailing transition."""
+
+    for unit in units:
+        if etree.QName(unit).localname != "p" or tuple(unit):
+            return False
+        text = _paragraph_text(unit)
+        clauses = tuple(extract_meta_surface_clauses(text))
+        if (
+            len(clauses) != 1
+            or clauses[0].kind is not MetaClauseKind.TRANSITION
+            or clauses[0].text != text
+            or clauses[0].witness is None
+            or clauses[0].witness.rule_id
+            != "meta_parse:precommencement_implementation_transition"
+        ):
+            return False
+    return True
+
+
+def _trailing_cross_act_legacy_units_are_typed(
+    units: tuple[etree._Element, ...],
+) -> bool:
+    """Allow compatibility routing only past full-span typed transitions."""
+
+    for unit in units:
+        if (
+            type(unit.tag) is not str
+            or etree.QName(unit).localname != "p"
+            or tuple(unit)
+        ):
+            return False
+        text = _paragraph_text(unit)
+        clauses = tuple(extract_meta_surface_clauses(text))
+        if (
+            len(clauses) != 1
+            or clauses[0].kind is not MetaClauseKind.TRANSITION
+            or clauses[0].text != text
+            or clauses[0].witness is None
+        ):
+            return False
+    return True
+
+
+def _qualify_cross_act_wrapper_commencement(
+    *,
+    act: etree._Element,
+    content: etree._Element,
+    source_ref: str,
+    source_bytes: bytes,
+    snippet: str,
+) -> FixedEntryIntoForceQualification | None:
+    """Qualify the structurally owned cross-act schedule replacement family.
+
+    ``None`` means the wrapper has no cross-act affected-document claim and the
+    ordinary wrapper qualifier remains the owner.  Once such a claim is
+    present, every structural and parser condition is closed: an incomplete
+    candidate is unresolved rather than reinterpreted by the legacy lane.
+    """
+
+    affected_documents = tuple(act.findall(".//{*}affectedDocument"))
+    if not affected_documents:
+        return None
+    if not _has_structural_foreign_affected_document_candidate(act):
+        return None
+    if not _cross_act_content_frame_is_closed(
+        act=act,
+        content=content,
+    ):
+        wrapper = content.getparent()
+        body = wrapper.getparent() if wrapper is not None else None
+        body_units = tuple(body) if body is not None else ()
+        trailing_units = (
+            body_units[1:]
+            if body_units and body_units[0] is wrapper
+            else ()
+        )
+        offending_text = " | ".join(
+            _bounded_source_unit_text(unit) for unit in trailing_units
+        )
+        return _qualification(
+            FixedEntryIntoForceQualificationStatus.UNRESOLVED,
+            "fi_cross_act_commencement_wrapper_unqualified",
+            clause_snippet=_bounded_failure_snippet(
+                context=snippet,
+                offending_text=(
+                    offending_text
+                    or (
+                        _bounded_descendant_text(body)
+                        if body is not None
+                        else _bounded_descendant_text(content)
+                    )
+                ),
+            )
+            or snippet,
+        )
+    if not _cross_act_source_frame_is_closed(act):
+        source_root = act.getparent()
+        source_context = (
+            _bounded_descendant_text(source_root)
+            if source_root is not None
+            else _bounded_descendant_text(act)
+        )
+        source_preambles = tuple(act.findall("./{*}preamble"))
+        operative_text = (
+            _exact_cross_act_target_frame_text(act)
+            or (
+                _bounded_descendant_text(source_preambles[0])
+                if source_preambles
+                else source_context
+            )
+        )
+        return _qualification(
+            FixedEntryIntoForceQualificationStatus.UNRESOLVED,
+            "fi_cross_act_commencement_preamble_unqualified",
+            clause_snippet=_bounded_failure_snippet(
+                context=source_context,
+                offending_text=operative_text,
+            )
+            or snippet,
+        )
+    target_frame_text = _exact_cross_act_target_frame_text(act)
+    exact_documents = _exact_cross_act_affected_documents(act)
+    paragraphs = tuple(content)
+    if (
+        len(paragraphs) < 2
+        or any(
+            etree.QName(paragraph).localname != "p"
+            for paragraph in paragraphs[:2]
+        )
+    ):
+        return _qualification(
+            FixedEntryIntoForceQualificationStatus.UNRESOLVED,
+            "fi_cross_act_commencement_wrapper_unqualified",
+            clause_snippet=snippet,
+        )
+    schedule_paragraph = paragraphs[0]
+    own_paragraph = paragraphs[1]
+    schedule_text = _paragraph_text(schedule_paragraph)
+    own_text = _paragraph_text(own_paragraph)
+    if tuple(own_paragraph):
+        return _qualification(
+            FixedEntryIntoForceQualificationStatus.UNRESOLVED,
+            "fi_cross_act_commencement_own_clause_unqualified",
+            clause_snippet=_bounded_descendant_text(own_paragraph),
+        )
+    preambles = tuple(act.findall("./{*}preamble"))
+    preamble_text = (
+        " ".join(
+            "".join(
+                cast(tuple[str, ...], tuple(preambles[0].itertext()))
+            ).split()
+        )
+        if len(preambles) == 1
+        else ""
+    )
+    preamble_evidence = prepare_clause_parser_evidence(preamble_text)
+    own_qualification: FixedEntryIntoForceQualification | None = None
+    own_clauses = tuple(
+        clause
+        for clause in extract_meta_surface_clauses(own_text)
+        if clause.kind is MetaClauseKind.COMMENCEMENT
+    )
+    if (
+        len(own_clauses) == 1
+        and own_clauses[0].scope is MetaClauseScope.LAW_WIDE
+        and own_clauses[0].temporal_shape
+        is MetaClauseTemporalShape.SIMPLE_FIXED_DATE
+        and bool(own_clauses[0].effective_date)
+        and own_clauses[0].text == own_text
+        and own_clauses[0].witness is not None
+    ):
+        own_attempt = _qualify_validated_fixed_clause(
+            clause=own_clauses[0],
+            clause_text=own_text,
+            source_ref=source_ref,
+            source_bytes=source_bytes,
+            source_locator=_STATUTE_TEXT_WRAPPER_SOURCE_LOCATOR,
+            rule_id=FI_STATUTE_TEXT_WRAPPER_FIXED_DATE_RULE_ID,
+        )
+        if (
+            own_attempt.qualification_status
+            is FixedEntryIntoForceQualificationStatus.QUALIFIED
+            and own_attempt.authority is not None
+        ):
+            own_qualification = own_attempt
+    if (
+        own_qualification is not None
+        and not _trailing_cross_act_wrapper_units_are_owned_benign_transitions(
+            paragraphs[2:]
+        )
+    ):
+        own_qualification = None
+
+    def reject_cross_act_candidate(
+        reason_code: str,
+        failure_snippet: str,
+    ) -> FixedEntryIntoForceQualification:
+        bounded_snippet = (
+            failure_snippet or schedule_text or snippet
+        )[:400]
+        rejected = _qualification(
+            FixedEntryIntoForceQualificationStatus.UNRESOLVED,
+            reason_code,
+            clause_snippet=bounded_snippet,
+        )
+        if own_qualification is None:
+            return rejected
+        return _attach_cross_act_commencement_residual(
+            own_qualification,
+            CrossActCommencementResidual(
+                source_ref=source_ref,
+                reason_code=reason_code,
+                clause_snippet=bounded_snippet,
+            ),
+        )
+
+    def preamble_failure_snippet() -> str:
+        return _bounded_failure_snippet(
+            context=_bounded_descendant_text(act),
+            offending_text=target_frame_text or preamble_text or snippet,
+        )
+
+    def target_document_failure_snippet() -> str:
+        document_rows = " | ".join(
+            (
+                "affectedDocument "
+                f"href={document.get('href')!r} "
+                "attributes="
+                + ",".join(
+                    f"{etree.QName(name).localname}={value!r}"
+                    for name, value in sorted(document.attrib.items())
+                )
+                + f" text={_paragraph_text(document)!r}"
+            )
+            for document in affected_documents
+        )
+        return _bounded_failure_snippet(
+            context=target_frame_text or preamble_text or snippet,
+            offending_text=document_rows,
+        )
+
+    if not _cross_act_source_frame_qnames_are_coherent(act):
+        return reject_cross_act_candidate(
+            "fi_cross_act_commencement_preamble_unqualified",
+            (
+                target_document_failure_snippet()
+                if affected_documents
+                else preamble_failure_snippet()
+            ),
+        )
+    if len(paragraphs) != 2 or any(
+        type(paragraph.tag) is not str
+        or etree.QName(paragraph).localname != "p"
+        for paragraph in paragraphs
+    ):
+        offending_text = " | ".join(
+            _bounded_source_unit_text(unit)
+            for unit in (
+                paragraphs[1:]
+                if len(paragraphs) > 1
+                else (content,)
+            )
+        )
+        return reject_cross_act_candidate(
+            "fi_cross_act_commencement_wrapper_unqualified",
+            _bounded_failure_snippet(
+                context=schedule_text,
+                offending_text=offending_text,
+            )
+            or snippet,
+        )
+    if tuple(schedule_paragraph):
+        return reject_cross_act_candidate(
+            "fi_cross_act_commencement_schedule_unqualified",
+            _bounded_descendant_text(schedule_paragraph),
+        )
+    if (
+        target_frame_text is None
+        or not _cross_act_target_frame_is_qualified(
+            target_frame_text
+        )
+    ):
+        return reject_cross_act_candidate(
+            "fi_cross_act_commencement_target_unqualified",
+            target_document_failure_snippet(),
+        )
+    affected_document_tail = (
+        _exact_cross_act_affected_document_tail_text(act)
+    )
+    if (
+        affected_document_tail is None
+        or recognize_affected_document_target_provision_frame(
+            affected_document_tail
+        )
+        is None
+    ):
+        return reject_cross_act_candidate(
+            "fi_cross_act_commencement_target_unqualified",
+            preamble_text or snippet,
+        )
+    if (
+        len(affected_documents) != 1
+        or len(exact_documents) != 1
+        or affected_documents[0] is not exact_documents[0]
+    ):
+        return reject_cross_act_candidate(
+            "fi_cross_act_commencement_target_unqualified",
+            target_document_failure_snippet(),
+        )
+    target_statute = _statute_id_from_akn_href(
+        exact_documents[0].get("href") or ""
+    )
+    if target_statute is None or target_statute == source_ref:
+        return reject_cross_act_candidate(
+            "fi_cross_act_commencement_target_unqualified",
+            target_document_failure_snippet(),
+        )
+    target_year = int(target_statute.split("/", 1)[0])
+    if (
+        normalize_source_citation_id(
+            _paragraph_text(exact_documents[0]),
+            target_year,
+        )
+        != target_statute
+    ):
+        return reject_cross_act_candidate(
+            "fi_cross_act_commencement_target_unqualified",
+            target_document_failure_snippet(),
+        )
+    bound_operative_verb_text = (
+        _exact_cross_act_bound_operative_verb_text(
+            act,
+            source_ref,
+        )
+    )
+    if bound_operative_verb_text is None:
+        return reject_cross_act_candidate(
+            "fi_cross_act_commencement_preamble_unqualified",
+            preamble_failure_snippet(),
+        )
+
+    construction_probes = (
+        _section_subsection_commencement_effective_overrides_from_text(
+            schedule_text,
+            source_ref,
+        )
+    )
+    if not construction_probes:
+        return reject_cross_act_candidate(
+            "fi_cross_act_commencement_schedule_unqualified",
+            schedule_text or snippet,
+        )
+    schedule_sentences = tuple(
+        sentence.strip()
+        for sentence in _META_SENTENCE_SPLIT.split(schedule_text)
+        if sentence.strip()
+    )
+    default_clauses: list[SurfaceMetaClause] = []
+    exceptions: list[ExactAddressCommencementOverride] = []
+    schedule_roles: list[str] = []
+    all_schedule_sentences_owned = True
+    for sentence_text in schedule_sentences:
+        sentence_defaults = tuple(
+            clause
+            for clause in extract_meta_surface_clauses(sentence_text)
+            if (
+                clause.kind is MetaClauseKind.COMMENCEMENT
+                and clause.scope is MetaClauseScope.LAW_WIDE
+                and clause.temporal_shape
+                is MetaClauseTemporalShape.SIMPLE_FIXED_DATE
+                and clause.effective_date
+            )
+        )
+        sentence_exceptions = (
+            _complete_section_subsection_commencement_effective_overrides_from_text(
+                sentence_text,
+                target_statute,
+            )
+        )
+        if len(sentence_defaults) == 1 and not sentence_exceptions:
+            default_clauses.append(sentence_defaults[0])
+            schedule_roles.append("default")
+            continue
+        if not sentence_defaults and len(sentence_exceptions) == 1:
+            exception = sentence_exceptions[0]
+            if (
+                exception.target_statute == target_statute
+                and len(exception.addresses) == 1
+                and _cross_act_target_address_is_supported(
+                    exception.addresses[0]
+                )
+            ):
+                exceptions.append(exception)
+                schedule_roles.append("exception")
+                continue
+        all_schedule_sentences_owned = False
+        break
+    if (
+        not all_schedule_sentences_owned
+        or len(schedule_sentences) != 2
+        or schedule_roles != ["default", "exception"]
+        or len(default_clauses) != 1
+        or len(exceptions) != 1
+    ):
+        return reject_cross_act_candidate(
+            "fi_cross_act_commencement_schedule_unqualified",
+            snippet,
+        )
+    try:
+        default_effective = dt.date.fromisoformat(
+            default_clauses[0].effective_date
+        )
+    except ValueError:
+        return reject_cross_act_candidate(
+            "fi_cross_act_commencement_schedule_unqualified",
+            snippet,
+        )
+    exception = exceptions[0]
+    if exception.effective_date == default_effective:
+        return reject_cross_act_candidate(
+            "fi_cross_act_commencement_schedule_unqualified",
+            schedule_text or snippet,
+        )
+    if (
+        exception.temporal_qualifier
+        is CommencementTemporalQualifier.JO
+        and exception.effective_date >= default_effective
+    ) or (
+        exception.temporal_qualifier
+        is CommencementTemporalQualifier.VASTA
+        and exception.effective_date <= default_effective
+    ):
+        return reject_cross_act_candidate(
+            "fi_cross_act_commencement_schedule_unqualified",
+            schedule_text or snippet,
+        )
+
+    operative_verbs = tuple(
+        token
+        for token in preamble_evidence.raw_tokens
+        if token.cat == "VERB"
+    )
+    terminators = tuple(
+        token
+        for token in preamble_evidence.raw_tokens
+        if token.cat == "END"
+    )
+    contextual_defaults = tuple(
+        clause
+        for clause in extract_target_framed_meta_surface_clauses(
+            preamble_text=preamble_text,
+            payload_text=schedule_text,
+        )
+        if clause.kind is MetaClauseKind.COMMENCEMENT
+    )
+    if (
+        len(preambles) != 1
+        or len(operative_verbs) != 1
+        or operative_verbs[0].verb_code is not SourceVerb.MUUTTAA
+        or operative_verbs[0].text != bound_operative_verb_text
+        or len(terminators) != 1
+        or len(contextual_defaults) != 1
+        or contextual_defaults[0].scope
+        not in {
+            MetaClauseScope.TARGET_PROVISION,
+            MetaClauseScope.TARGET_INSTRUMENT,
+        }
+        or contextual_defaults[0].temporal_shape
+        is not MetaClauseTemporalShape.SIMPLE_FIXED_DATE
+        or contextual_defaults[0].effective_date
+        != default_clauses[0].effective_date
+        or contextual_defaults[0].text != default_clauses[0].text
+        or contextual_defaults[0].witness is None
+    ):
+        return reject_cross_act_candidate(
+            "fi_cross_act_commencement_preamble_unqualified",
+            (preamble_text + " | " + schedule_text)[:400],
+        )
+
+    affected_document_href = exact_documents[0].get("href") or ""
+    operative_block = exact_documents[0].getparent()
+    if operative_block is None:
+        return reject_cross_act_candidate(
+            "fi_cross_act_commencement_preamble_unqualified",
+            (preamble_text + " | " + schedule_text)[:400],
+        )
+    operative_clause_text = " ".join(
+        _paragraph_text(operative_block).split()
+    )
+    operative_verb_text = bound_operative_verb_text
+    operative_anchor = compute_source_anchor(
+        source_artifact_id=source_ref,
+        raw_bytes=source_bytes,
+        clause_text=operative_verb_text,
+    )
+    affected_document_anchor = compute_source_anchor(
+        source_artifact_id=source_ref,
+        raw_bytes=source_bytes,
+        clause_text=affected_document_href,
+    )
+    if operative_anchor is None or affected_document_anchor is None:
+        return reject_cross_act_candidate(
+            "fi_cross_act_commencement_anchor_unqualified",
+            (preamble_text + " | " + schedule_text)[:400],
+        )
+
+    if own_qualification is None:
+        return reject_cross_act_candidate(
+            "fi_cross_act_commencement_own_clause_unqualified",
+            snippet,
+        )
+    schedule_anchor = compute_source_anchor(
+        source_artifact_id=source_ref,
+        raw_bytes=source_bytes,
+        clause_text=schedule_text,
+    )
+    if schedule_anchor is None:
+        return reject_cross_act_candidate(
+            "fi_cross_act_commencement_anchor_unqualified",
+            snippet,
+        )
+    change = CrossActCommencementChange(
+        source_ref=source_ref,
+        target_statute=target_statute,
+        default_effective_date=default_effective,
+        target_address=exception.addresses[0],
+        exception_effective_date=exception.effective_date,
+        exception_temporal_qualifier=exception.temporal_qualifier,
+        schedule_clause_text=schedule_text,
+        source_locator=(
+            "hcontainer:name=statuteTextWrapper/content/"
+            f"p[cross-act-schedule@byte:{schedule_anchor.byte_offset}]"
+        ),
+        source_anchor=schedule_anchor,
+        operative_clause_text=operative_clause_text,
+        operative_verb=SourceVerb.MUUTTAA,
+        operative_verb_text=operative_verb_text,
+        operative_source_locator=(
+            _CROSS_ACT_OPERATIVE_SOURCE_LOCATOR_PREFIX
+            + str(operative_anchor.byte_offset)
+            + "]"
+        ),
+        operative_source_anchor=operative_anchor,
+        affected_document_href=affected_document_href,
+        affected_document_source_locator=(
+            _CROSS_ACT_AFFECTED_DOCUMENT_LOCATOR_PREFIX
+            + str(affected_document_anchor.byte_offset)
+            + "]"
+        ),
+        affected_document_source_anchor=affected_document_anchor,
+    )
+    return _qualification(
+        FixedEntryIntoForceQualificationStatus.QUALIFIED,
+        FI_CROSS_ACT_COMMENCEMENT_CHANGE_RULE_ID,
+        clause_snippet=own_text,
+        authority=own_qualification.authority,
+        cross_act_commencement_change=change,
+    )
+
+
 def _qualify_statute_text_wrapper_commencement(
     *,
     act: etree._Element,
@@ -889,7 +2834,8 @@ def _qualify_statute_text_wrapper_commencement(
         child
         for child in body
         if (
-            etree.QName(child).localname == "hcontainer"
+            type(child.tag) is str
+            and etree.QName(child).localname == "hcontainer"
             and child.get("name") == "statuteTextWrapper"
         )
     )
@@ -921,7 +2867,10 @@ def _qualify_statute_text_wrapper_commencement(
     contents = tuple(
         child
         for child in wrapper
-        if etree.QName(child).localname == "content"
+        if (
+            type(child.tag) is str
+            and etree.QName(child).localname == "content"
+        )
     )
     if len(contents) != 1 or len(wrapper) != 1:
         return _qualification(
@@ -930,28 +2879,182 @@ def _qualify_statute_text_wrapper_commencement(
             clause_snippet=snippet,
         )
     content = contents[0]
+    cross_act_qualification = _qualify_cross_act_wrapper_commencement(
+        act=act,
+        content=content,
+        source_ref=source_ref,
+        source_bytes=source_bytes,
+        snippet=snippet,
+    )
+    cross_act_rejection: FixedEntryIntoForceQualification | None = None
+    allow_generic_own_authority = False
+    if cross_act_qualification is not None:
+        if cross_act_qualification.cross_act_commencement_change is not None:
+            return cross_act_qualification
+        if cross_act_qualification.cross_act_commencement_residual is not None:
+            if (
+                cross_act_qualification.qualification_status
+                is not FixedEntryIntoForceQualificationStatus.QUALIFIED
+                or cross_act_qualification.authority is None
+            ):
+                raise ValueError(
+                    "cross-act residual own-law authority is not qualified"
+                )
+            return cross_act_qualification
+        if (
+            cross_act_qualification.qualification_status
+            is not FixedEntryIntoForceQualificationStatus.UNRESOLVED
+            or cross_act_qualification.reason_code
+            not in _CROSS_ACT_COMMENCEMENT_RESIDUAL_REASON_CODES
+        ):
+            raise ValueError(
+                "cross-act commencement rejection lost its typed residual reason"
+            )
+        cross_act_residual = CrossActCommencementResidual(
+            source_ref=source_ref,
+            reason_code=cross_act_qualification.reason_code,
+            clause_snippet=(
+                cross_act_qualification.clause_snippet
+                or _bounded_descendant_text(content)
+                or _bounded_descendant_text(act)
+            )[:400],
+        )
+        cross_act_rejection = cross_act_qualification
+        allow_generic_own_authority = (
+            _cross_act_source_frame_is_closed(act)
+            and _cross_act_source_frame_qnames_are_coherent(act)
+            and _cross_act_content_frame_is_closed(
+                act=act,
+                content=content,
+            )
+        )
+    else:
+        cross_act_residual = None
+    if (
+        cross_act_rejection is not None
+        and allow_generic_own_authority
+        and not broad_candidates
+        and len(content) == 1
+        and _element_qname_matches(
+            content[0],
+            localname="p",
+            namespace=etree.QName(content).namespace,
+        )
+        and not tuple(content[0])
+    ):
+        if cross_act_residual is None:
+            raise ValueError(
+                "cross-act target payload deferral lost its residual account"
+            )
+        # One closed, plain target-payload unit contains no candidate for the
+        # amending act's own commencement. Bank the foreign claim as a residual
+        # and retain only the existing non-authoritative legacy ordering owner.
+        # Delete this compatibility seam when selection can explicitly model a
+        # source act with no own-law commencement clause.
+        return _attach_cross_act_commencement_residual(
+            _qualification(
+                FixedEntryIntoForceQualificationStatus.DEFERRED_TO_LEGACY_COMPATIBILITY,
+                "fi_statute_text_wrapper_commencement_legacy_family_deferred",
+                clause_snippet=cross_act_rejection.clause_snippet,
+            ),
+            cross_act_residual,
+        )
+    legacy_own_candidate_with_typed_tail = False
+    if (
+        allow_generic_own_authority
+        and len(broad_candidates) == 1
+        and not tuple(broad_candidates[0])
+    ):
+        candidate_index = next(
+            (
+                index
+                for index, unit in enumerate(content)
+                if unit is broad_candidates[0]
+            ),
+            -1,
+        )
+        terminal_text = _paragraph_text(broad_candidates[0])
+        terminal_clauses = tuple(
+            clause
+            for clause in extract_meta_surface_clauses(terminal_text)
+            if clause.kind is MetaClauseKind.COMMENCEMENT
+        )
+        trailing_units = tuple(content)[candidate_index + 1 :]
+        typed_trailing_units = (
+            _trailing_cross_act_legacy_units_are_typed(
+                trailing_units,
+            )
+        )
+        legacy_own_candidate_with_typed_tail = (
+            candidate_index >= 0
+            and len(terminal_clauses) == 1
+            and terminal_clauses[0].scope is MetaClauseScope.LAW_WIDE
+            and terminal_clauses[0].temporal_shape
+            is MetaClauseTemporalShape.SIMPLE_FIXED_DATE
+            and terminal_clauses[0].text == terminal_text
+            and terminal_clauses[0].witness is not None
+            and typed_trailing_units
+        )
+
+    def finish(
+        qualification: FixedEntryIntoForceQualification,
+    ) -> FixedEntryIntoForceQualification:
+        if cross_act_residual is None:
+            return qualification
+        if (
+            cross_act_rejection is not None
+            and (
+                not allow_generic_own_authority
+                or (
+                    (
+                        qualification.qualification_status
+                        is not FixedEntryIntoForceQualificationStatus.QUALIFIED
+                        or qualification.authority is None
+                    )
+                    and not (
+                        legacy_own_candidate_with_typed_tail
+                        and qualification.qualification_status
+                        is FixedEntryIntoForceQualificationStatus.DEFERRED_TO_LEGACY_COMPATIBILITY
+                    )
+                )
+            )
+        ):
+            qualification = cross_act_rejection
+        return _attach_cross_act_commencement_residual(
+            qualification,
+            cross_act_residual,
+        )
+
     if not len(content) or any(
-        etree.QName(child).localname not in {"p", "table"}
+        type(child.tag) is not str
+        or etree.QName(child).localname not in {"p", "table"}
         or (
             etree.QName(child).localname == "table"
             and any(
-            clause.kind is MetaClauseKind.COMMENCEMENT
-            for clause in extract_meta_surface_clauses(_paragraph_text(child))
+                clause.kind is MetaClauseKind.COMMENCEMENT
+                for clause in extract_meta_surface_clauses(
+                    _paragraph_text(child)
+                )
             )
         )
         for child in content
     ):
-        return _qualification(
-            FixedEntryIntoForceQualificationStatus.UNRESOLVED,
-            "fi_statute_text_wrapper_commencement_units_unaccounted",
-            clause_snippet=snippet,
+        return finish(
+            _qualification(
+                FixedEntryIntoForceQualificationStatus.UNRESOLVED,
+                "fi_statute_text_wrapper_commencement_units_unaccounted",
+                clause_snippet=snippet,
+            )
         )
+
     preambles = tuple(act.findall("./{*}preamble"))
     if len(preambles) > 1:
-        return _qualification(
-            FixedEntryIntoForceQualificationStatus.UNRESOLVED,
-            "fi_statute_text_wrapper_commencement_ambiguous",
-            clause_snippet=snippet,
+        return finish(
+            _qualification(
+                FixedEntryIntoForceQualificationStatus.UNRESOLVED,
+                "fi_statute_text_wrapper_commencement_ambiguous",
+                clause_snippet=snippet,
+            )
         )
     preamble_text = (
         " ".join(
@@ -986,30 +3089,36 @@ def _qualify_statute_text_wrapper_commencement(
     if not eligible and analyses and all(
         analysis.contextual_target_clauses for analysis in analyses
     ):
-        return _qualification(
-            FixedEntryIntoForceQualificationStatus.DEFERRED_TO_LEGACY_COMPATIBILITY,
-            "fi_statute_text_wrapper_commencement_legacy_family_deferred",
-            clause_snippet=snippet,
+        return finish(
+            _qualification(
+                FixedEntryIntoForceQualificationStatus.DEFERRED_TO_LEGACY_COMPATIBILITY,
+                "fi_statute_text_wrapper_commencement_legacy_family_deferred",
+                clause_snippet=snippet,
+            )
         )
     if len(eligible) != 1:
         if _legacy_family_has_conflicting_law_wide_rules(direct_candidates):
-            return _qualification(
-                FixedEntryIntoForceQualificationStatus.UNRESOLVED,
-                "fi_entry_into_force_legacy_family_conflict",
+            return finish(
+                _qualification(
+                    FixedEntryIntoForceQualificationStatus.UNRESOLVED,
+                    "fi_entry_into_force_legacy_family_conflict",
+                    clause_snippet=snippet,
+                )
+            )
+        return finish(
+            _qualification(
+                (
+                    FixedEntryIntoForceQualificationStatus.UNRESOLVED
+                    if len(eligible) > 1
+                    else FixedEntryIntoForceQualificationStatus.DEFERRED_TO_LEGACY_COMPATIBILITY
+                ),
+                (
+                    "fi_statute_text_wrapper_commencement_ambiguous"
+                    if len(eligible) > 1
+                    else "fi_statute_text_wrapper_commencement_legacy_family_deferred"
+                ),
                 clause_snippet=snippet,
             )
-        return _qualification(
-            (
-                FixedEntryIntoForceQualificationStatus.UNRESOLVED
-                if len(eligible) > 1
-                else FixedEntryIntoForceQualificationStatus.DEFERRED_TO_LEGACY_COMPATIBILITY
-            ),
-            (
-                "fi_statute_text_wrapper_commencement_ambiguous"
-                if len(eligible) > 1
-                else "fi_statute_text_wrapper_commencement_legacy_family_deferred"
-            ),
-            clause_snippet=snippet,
         )
     selected_analysis = eligible[0]
     selected = selected_analysis.paragraph
@@ -1023,10 +3132,12 @@ def _qualify_statute_text_wrapper_commencement(
         paragraph_text = _paragraph_text(paragraph)
         contextual_clauses = analysis.contextual_target_clauses
         if not contextual_clauses:
-            return _qualification(
-                FixedEntryIntoForceQualificationStatus.UNRESOLVED,
-                "fi_statute_text_wrapper_commencement_ambiguous",
-                clause_snippet=(paragraph_text + " | " + snippet)[:400],
+            return finish(
+                _qualification(
+                    FixedEntryIntoForceQualificationStatus.UNRESOLVED,
+                    "fi_statute_text_wrapper_commencement_ambiguous",
+                    clause_snippet=(paragraph_text + " | " + snippet)[:400],
+                )
             )
         source_anchor = compute_source_anchor(
             source_artifact_id=source_ref,
@@ -1035,14 +3146,16 @@ def _qualify_statute_text_wrapper_commencement(
         )
         if source_anchor is None:
             occurrence_count = source_bytes.count(paragraph_text.encode("utf-8"))
-            return _qualification(
-                FixedEntryIntoForceQualificationStatus.DEFERRED_TO_LEGACY_COMPATIBILITY,
-                (
-                    "fi_entry_into_force_anchor_nonunique_legacy_deferred"
-                    if occurrence_count > 1
-                    else "fi_entry_into_force_anchor_noncontiguous_legacy_deferred"
-                ),
-                clause_snippet=snippet,
+            return finish(
+                _qualification(
+                    FixedEntryIntoForceQualificationStatus.DEFERRED_TO_LEGACY_COMPATIBILITY,
+                    (
+                        "fi_entry_into_force_anchor_nonunique_legacy_deferred"
+                        if occurrence_count > 1
+                        else "fi_entry_into_force_anchor_noncontiguous_legacy_deferred"
+                    ),
+                    clause_snippet=snippet,
+                )
             )
         for contextual_clause in contextual_clauses:
             if contextual_clause.witness is None:
@@ -1071,24 +3184,30 @@ def _qualify_statute_text_wrapper_commencement(
         or clause.temporal_shape is not MetaClauseTemporalShape.SIMPLE_FIXED_DATE
     ):
         if _legacy_family_has_conflicting_law_wide_rules((selected,)):
-            return _qualification(
-                FixedEntryIntoForceQualificationStatus.UNRESOLVED,
-                "fi_entry_into_force_legacy_family_conflict",
+            return finish(
+                _qualification(
+                    FixedEntryIntoForceQualificationStatus.UNRESOLVED,
+                    "fi_entry_into_force_legacy_family_conflict",
+                    clause_snippet=clause_text,
+                )
+            )
+        return finish(
+            _qualification(
+                FixedEntryIntoForceQualificationStatus.DEFERRED_TO_LEGACY_COMPATIBILITY,
+                "fi_statute_text_wrapper_commencement_legacy_family_deferred",
                 clause_snippet=clause_text,
             )
-        return _qualification(
-            FixedEntryIntoForceQualificationStatus.DEFERRED_TO_LEGACY_COMPATIBILITY,
-            "fi_statute_text_wrapper_commencement_legacy_family_deferred",
-            clause_snippet=clause_text,
         )
-    return _qualify_validated_fixed_clause(
-        clause=clause,
-        clause_text=clause_text,
-        source_ref=source_ref,
-        source_bytes=source_bytes,
-        source_locator=_STATUTE_TEXT_WRAPPER_SOURCE_LOCATOR,
-        rule_id=FI_STATUTE_TEXT_WRAPPER_FIXED_DATE_RULE_ID,
-        excluded_target_state_commencements=tuple(excluded_target_state),
+    return finish(
+        _qualify_validated_fixed_clause(
+            clause=clause,
+            clause_text=clause_text,
+            source_ref=source_ref,
+            source_bytes=source_bytes,
+            source_locator=_STATUTE_TEXT_WRAPPER_SOURCE_LOCATOR,
+            rule_id=FI_STATUTE_TEXT_WRAPPER_FIXED_DATE_RULE_ID,
+            excluded_target_state_commencements=tuple(excluded_target_state),
+        )
     )
 
 
@@ -1149,12 +3268,53 @@ def qualify_fixed_entry_into_force_authority(
             clause_snippet=broad_snippet,
         )
     act = acts[0]
+    foreign_cross_act_candidate = (
+        _has_structural_foreign_affected_document_candidate(
+            act,
+        )
+    )
+    if foreign_cross_act_candidate:
+        preamble = act.find("./{*}preamble")
+        frame_snippet = (
+            _bounded_descendant_text(preamble)
+            if preamble is not None
+            else ""
+        )
+        broad_snippet = " | ".join(
+            part for part in (broad_snippet, frame_snippet) if part
+        )[:400]
+
+    def with_cross_act_residual(
+        qualification: FixedEntryIntoForceQualification,
+        *,
+        reason_code: str,
+        failure_snippet: str = "",
+    ) -> FixedEntryIntoForceQualification:
+        if not foreign_cross_act_candidate:
+            return qualification
+        return _attach_cross_act_commencement_residual(
+            qualification,
+            CrossActCommencementResidual(
+                source_ref=source_ref,
+                reason_code=reason_code,
+                clause_snippet=(
+                    failure_snippet
+                    or qualification.clause_snippet
+                    or _bounded_descendant_text(act)
+                    or "unqualified cross-act source frame"
+                )[:400],
+            ),
+        )
+
     act_formula_candidates = _enacting_clause_embedded_commencement_blocks(act)
     if len(act_formula_candidates) != len(broad_formula_candidates):
-        return _qualification(
-            FixedEntryIntoForceQualificationStatus.UNRESOLVED,
-            "fi_enacting_clause_embedded_commencement_outside_act_preamble",
-            clause_snippet=broad_snippet,
+        return with_cross_act_residual(
+            _qualification(
+                FixedEntryIntoForceQualificationStatus.UNRESOLVED,
+                "fi_enacting_clause_embedded_commencement_outside_act_preamble",
+                clause_snippet=broad_snippet,
+            ),
+            reason_code="fi_cross_act_commencement_preamble_unqualified",
         )
     metadata_entries = tuple(
         (
@@ -1166,18 +3326,24 @@ def qualify_fixed_entry_into_force_authority(
         )
     )
     if len(metadata_entries) != len(broad_metadata_entries):
-        return _qualification(
-            FixedEntryIntoForceQualificationStatus.UNRESOLVED,
-            "fi_entry_into_force_explicit_metadata_outside_act_meta",
-            clause_snippet=broad_snippet,
+        return with_cross_act_residual(
+            _qualification(
+                FixedEntryIntoForceQualificationStatus.UNRESOLVED,
+                "fi_entry_into_force_explicit_metadata_outside_act_meta",
+                clause_snippet=broad_snippet,
+            ),
+            reason_code="fi_cross_act_commencement_metadata_conflict",
         )
     if len(metadata_entries) > 1:
-        return _qualification(
-            FixedEntryIntoForceQualificationStatus.UNRESOLVED,
-            "fi_entry_into_force_explicit_metadata_ambiguous",
-            clause_snippet=" | ".join(
-                (entry.get("date") or "") for entry in metadata_entries
+        return with_cross_act_residual(
+            _qualification(
+                FixedEntryIntoForceQualificationStatus.UNRESOLVED,
+                "fi_entry_into_force_explicit_metadata_ambiguous",
+                clause_snippet=" | ".join(
+                    (entry.get("date") or "") for entry in metadata_entries
+                ),
             ),
+            reason_code="fi_cross_act_commencement_metadata_conflict",
         )
     metadata_date: dt.date | None = None
     if metadata_entries:
@@ -1186,12 +3352,15 @@ def qualify_fixed_entry_into_force_authority(
         try:
             metadata_date = dt.date.fromisoformat(metadata_date_text)
         except ValueError:
-            return _qualification(
-                FixedEntryIntoForceQualificationStatus.UNRESOLVED,
-                "fi_entry_into_force_explicit_metadata_invalid",
-                clause_snippet=(
-                    metadata_date_text + " | " + broad_snippet
-                ).strip(" |")[:400],
+            return with_cross_act_residual(
+                _qualification(
+                    FixedEntryIntoForceQualificationStatus.UNRESOLVED,
+                    "fi_entry_into_force_explicit_metadata_invalid",
+                    clause_snippet=(
+                        metadata_date_text + " | " + broad_snippet
+                    ).strip(" |")[:400],
+                ),
+                reason_code="fi_cross_act_commencement_metadata_conflict",
             )
     bodies = tuple(act.findall("./{*}body"))
     if not bodies:
@@ -1199,79 +3368,106 @@ def qualify_fixed_entry_into_force_authority(
             broad_containers
             or broad_wrapper_candidates
             or broad_formula_candidates
+            or foreign_cross_act_candidate
         ):
             return _qualification(
                 FixedEntryIntoForceQualificationStatus.DEFERRED_TO_METADATA,
                 "fi_entry_into_force_explicit_metadata_present",
                 clause_snippet=metadata_date.isoformat(),
             )
-        return _qualification(
-            (
-                FixedEntryIntoForceQualificationStatus.UNRESOLVED
-                if broad_containers
-                or broad_wrapper_candidates
-                or broad_formula_candidates
-                else FixedEntryIntoForceQualificationStatus.ABSENT
+        return with_cross_act_residual(
+            _qualification(
+                (
+                    FixedEntryIntoForceQualificationStatus.UNRESOLVED
+                    if broad_containers
+                    or broad_wrapper_candidates
+                    or broad_formula_candidates
+                    or foreign_cross_act_candidate
+                    else FixedEntryIntoForceQualificationStatus.ABSENT
+                ),
+                (
+                    "fi_entry_into_force_body_absent_with_candidate"
+                    if broad_containers
+                    or broad_wrapper_candidates
+                    or broad_formula_candidates
+                    or foreign_cross_act_candidate
+                    else "fi_entry_into_force_body_absent"
+                ),
+                clause_snippet=broad_snippet,
             ),
-            (
-                "fi_entry_into_force_body_absent_with_candidate"
-                if broad_containers
-                or broad_wrapper_candidates
-                or broad_formula_candidates
-                else "fi_entry_into_force_body_absent"
-            ),
-            clause_snippet=broad_snippet,
+            reason_code="fi_cross_act_commencement_wrapper_unqualified",
         )
     if len(bodies) != 1:
-        return _qualification(
-            FixedEntryIntoForceQualificationStatus.UNRESOLVED,
-            "fi_entry_into_force_body_ambiguous",
-            clause_snippet=broad_snippet,
+        return with_cross_act_residual(
+            _qualification(
+                FixedEntryIntoForceQualificationStatus.UNRESOLVED,
+                "fi_entry_into_force_body_ambiguous",
+                clause_snippet=broad_snippet,
+            ),
+            reason_code="fi_cross_act_commencement_wrapper_unqualified",
         )
     body = bodies[0]
     containers = tuple(
         child
         for child in body
         if (
-            etree.QName(child).localname == "hcontainer"
+            type(child.tag) is str
+            and etree.QName(child).localname == "hcontainer"
             and child.get("name") == "entryIntoForce"
         )
     )
     if len(containers) != len(broad_containers):
-        return _qualification(
-            FixedEntryIntoForceQualificationStatus.UNRESOLVED,
-            "fi_entry_into_force_container_outside_act_body",
-            clause_snippet=broad_snippet,
+        return with_cross_act_residual(
+            _qualification(
+                FixedEntryIntoForceQualificationStatus.UNRESOLVED,
+                "fi_entry_into_force_container_outside_act_body",
+                clause_snippet=broad_snippet,
+            ),
+            reason_code="fi_cross_act_commencement_wrapper_unqualified",
         )
     if len(containers) > 1:
-        return _qualification(
-            FixedEntryIntoForceQualificationStatus.UNRESOLVED,
-            "fi_entry_into_force_container_ambiguous",
-            clause_snippet=" | ".join(
-                _bounded_descendant_text(container) for container in containers
+        return with_cross_act_residual(
+            _qualification(
+                FixedEntryIntoForceQualificationStatus.UNRESOLVED,
+                "fi_entry_into_force_container_ambiguous",
+                clause_snippet=" | ".join(
+                    _bounded_descendant_text(container)
+                    for container in containers
+                ),
             ),
+            reason_code="fi_cross_act_commencement_wrapper_unqualified",
         )
     if containers:
         container = containers[0]
         if len(container) != 1:
-            return _qualification(
-                FixedEntryIntoForceQualificationStatus.UNRESOLVED,
-                "fi_entry_into_force_container_units_unaccounted",
-                clause_snippet=_bounded_descendant_text(container),
+            return with_cross_act_residual(
+                _qualification(
+                    FixedEntryIntoForceQualificationStatus.UNRESOLVED,
+                    "fi_entry_into_force_container_units_unaccounted",
+                    clause_snippet=_bounded_descendant_text(container),
+                ),
+                reason_code="fi_cross_act_commencement_wrapper_unqualified",
             )
         direct_contents = tuple(
             child
             for child in container
-            if etree.QName(child).localname == "content"
+            if (
+                type(child.tag) is str
+                and etree.QName(child).localname == "content"
+            )
         )
         if len(direct_contents) != 1:
-            return _qualification(
-                FixedEntryIntoForceQualificationStatus.UNRESOLVED,
-                "fi_entry_into_force_content_ambiguous",
-                clause_snippet=_bounded_descendant_text(container),
+            return with_cross_act_residual(
+                _qualification(
+                    FixedEntryIntoForceQualificationStatus.UNRESOLVED,
+                    "fi_entry_into_force_content_ambiguous",
+                    clause_snippet=_bounded_descendant_text(container),
+                ),
+                reason_code="fi_cross_act_commencement_wrapper_unqualified",
             )
         if any(
-            etree.QName(child).localname not in {"p", "table"}
+            type(child.tag) is not str
+            or etree.QName(child).localname not in {"p", "table"}
             or (
                 etree.QName(child).localname == "table"
                 and any(
@@ -1283,45 +3479,153 @@ def qualify_fixed_entry_into_force_authority(
             )
             for child in direct_contents[0]
         ):
-            return _qualification(
-                FixedEntryIntoForceQualificationStatus.UNRESOLVED,
-                "fi_entry_into_force_container_units_unaccounted",
-                clause_snippet=_bounded_descendant_text(container),
+            return with_cross_act_residual(
+                _qualification(
+                    FixedEntryIntoForceQualificationStatus.UNRESOLVED,
+                    "fi_entry_into_force_container_units_unaccounted",
+                    clause_snippet=_bounded_descendant_text(container),
+                ),
+                reason_code="fi_cross_act_commencement_wrapper_unqualified",
             )
     wrappers = tuple(
         child
         for child in body
         if (
-            etree.QName(child).localname == "hcontainer"
+            type(child.tag) is str
+            and etree.QName(child).localname == "hcontainer"
             and child.get("name") == "statuteTextWrapper"
         )
     )
-    if broad_wrapper_candidates:
-        if len(wrappers) != len(broad_wrappers):
+    if foreign_cross_act_candidate and not containers:
+        if source_bytes is None or not source_ref:
             return _qualification(
                 FixedEntryIntoForceQualificationStatus.UNRESOLVED,
-                "fi_statute_text_wrapper_commencement_outside_act_body",
+                "fi_entry_into_force_source_unavailable_with_candidate",
                 clause_snippet=broad_snippet,
             )
-        if len(wrappers) != 1:
-            return _qualification(
-                FixedEntryIntoForceQualificationStatus.UNRESOLVED,
-                "fi_statute_text_wrapper_commencement_container_ambiguous",
-                clause_snippet=broad_snippet,
+        if containers or len(wrappers) != 1 or len(broad_wrappers) != 1:
+            return with_cross_act_residual(
+                _qualification(
+                    FixedEntryIntoForceQualificationStatus.UNRESOLVED,
+                    "fi_cross_act_commencement_wrapper_unqualified",
+                    clause_snippet=broad_snippet,
+                ),
+                reason_code="fi_cross_act_commencement_wrapper_unqualified",
             )
         wrapper_contents = tuple(
             child
             for child in wrappers[0]
-            if etree.QName(child).localname == "content"
+            if (
+                type(child.tag) is str
+                and etree.QName(child).localname == "content"
+            )
         )
         if len(wrapper_contents) != 1 or len(wrappers[0]) != 1:
-            return _qualification(
-                FixedEntryIntoForceQualificationStatus.UNRESOLVED,
-                "fi_statute_text_wrapper_commencement_content_ambiguous",
-                clause_snippet=broad_snippet,
+            return with_cross_act_residual(
+                _qualification(
+                    FixedEntryIntoForceQualificationStatus.UNRESOLVED,
+                    "fi_cross_act_commencement_wrapper_unqualified",
+                    clause_snippet=broad_snippet,
+                ),
+                reason_code="fi_cross_act_commencement_wrapper_unqualified",
+            )
+        wrapper_qualification = _qualify_statute_text_wrapper_commencement(
+            act=act,
+            body=body,
+            broad_candidates=broad_wrapper_candidates,
+            source_ref=source_ref,
+            source_bytes=source_bytes,
+        )
+        if metadata_date is None:
+            return wrapper_qualification
+        prose_authority = wrapper_qualification.authority
+        metadata_conflicts = (
+            prose_authority is not None
+            and prose_authority.effective_date != metadata_date
+        )
+        metadata_qualification = _qualification(
+            (
+                FixedEntryIntoForceQualificationStatus.UNRESOLVED
+                if metadata_conflicts
+                else FixedEntryIntoForceQualificationStatus.DEFERRED_TO_METADATA
+            ),
+            (
+                "fi_entry_into_force_explicit_metadata_prose_conflict"
+                if metadata_conflicts
+                else "fi_entry_into_force_explicit_metadata_present"
+            ),
+            clause_snippet=(
+                metadata_date.isoformat()
+                + " | "
+                + wrapper_qualification.clause_snippet
+            )[:400],
+        )
+        cross_act_residual = (
+            wrapper_qualification.cross_act_commencement_residual
+        )
+        if cross_act_residual is None:
+            change = wrapper_qualification.cross_act_commencement_change
+            if change is None:
+                raise ValueError(
+                    "structurally claimed cross-act wrapper lost its "
+                    "change or residual account"
+                )
+            cross_act_residual = CrossActCommencementResidual(
+                source_ref=source_ref,
+                reason_code=(
+                    "fi_cross_act_commencement_metadata_conflict"
+                    if metadata_conflicts
+                    else "fi_cross_act_commencement_metadata_deferred"
+                ),
+                clause_snippet=(
+                    metadata_date.isoformat()
+                    + " | "
+                    + change.schedule_clause_text
+                )[:400],
+            )
+        return _attach_cross_act_commencement_residual(
+            metadata_qualification,
+            cross_act_residual,
+        )
+    if broad_wrapper_candidates:
+        if len(wrappers) != len(broad_wrappers):
+            return with_cross_act_residual(
+                _qualification(
+                    FixedEntryIntoForceQualificationStatus.UNRESOLVED,
+                    "fi_statute_text_wrapper_commencement_outside_act_body",
+                    clause_snippet=broad_snippet,
+                ),
+                reason_code="fi_cross_act_commencement_wrapper_unqualified",
+            )
+        if len(wrappers) != 1:
+            return with_cross_act_residual(
+                _qualification(
+                    FixedEntryIntoForceQualificationStatus.UNRESOLVED,
+                    "fi_statute_text_wrapper_commencement_container_ambiguous",
+                    clause_snippet=broad_snippet,
+                ),
+                reason_code="fi_cross_act_commencement_wrapper_unqualified",
+            )
+        wrapper_contents = tuple(
+            child
+            for child in wrappers[0]
+            if (
+                type(child.tag) is str
+                and etree.QName(child).localname == "content"
+            )
+        )
+        if len(wrapper_contents) != 1 or len(wrappers[0]) != 1:
+            return with_cross_act_residual(
+                _qualification(
+                    FixedEntryIntoForceQualificationStatus.UNRESOLVED,
+                    "fi_statute_text_wrapper_commencement_content_ambiguous",
+                    clause_snippet=broad_snippet,
+                ),
+                reason_code="fi_cross_act_commencement_wrapper_unqualified",
             )
         if any(
-            etree.QName(child).localname not in {"p", "table"}
+            type(child.tag) is not str
+            or etree.QName(child).localname not in {"p", "table"}
             or (
                 etree.QName(child).localname == "table"
                 and any(
@@ -1333,10 +3637,13 @@ def qualify_fixed_entry_into_force_authority(
             )
             for child in wrapper_contents[0]
         ):
-            return _qualification(
-                FixedEntryIntoForceQualificationStatus.UNRESOLVED,
-                "fi_statute_text_wrapper_commencement_units_unaccounted",
-                clause_snippet=broad_snippet,
+            return with_cross_act_residual(
+                _qualification(
+                    FixedEntryIntoForceQualificationStatus.UNRESOLVED,
+                    "fi_statute_text_wrapper_commencement_units_unaccounted",
+                    clause_snippet=broad_snippet,
+                ),
+                reason_code="fi_cross_act_commencement_wrapper_unqualified",
             )
     standard_candidates = tuple(
         paragraph
@@ -1356,18 +3663,24 @@ def qualify_fixed_entry_into_force_authority(
             )
         )
     ):
-        return _qualification(
-            FixedEntryIntoForceQualificationStatus.UNRESOLVED,
-            "fi_enacting_clause_embedded_commencement_cross_layout_conflict",
-            clause_snippet=broad_snippet,
+        return with_cross_act_residual(
+            _qualification(
+                FixedEntryIntoForceQualificationStatus.UNRESOLVED,
+                "fi_enacting_clause_embedded_commencement_cross_layout_conflict",
+                clause_snippet=broad_snippet,
+            ),
+            reason_code="fi_cross_act_commencement_wrapper_unqualified",
         )
     cross_layout_exclusions: tuple[ExcludedTargetStateCommencement, ...] = ()
     if containers and broad_wrapper_candidates:
         if not source_ref or source_bytes is None:
-            return _qualification(
-                FixedEntryIntoForceQualificationStatus.UNRESOLVED,
-                "fi_entry_into_force_source_unavailable_with_candidate",
-                clause_snippet=broad_snippet,
+            return with_cross_act_residual(
+                _qualification(
+                    FixedEntryIntoForceQualificationStatus.UNRESOLVED,
+                    "fi_entry_into_force_source_unavailable_with_candidate",
+                    clause_snippet=broad_snippet,
+                ),
+                reason_code="fi_cross_act_commencement_wrapper_unqualified",
             )
         wrapper_accounting = _account_wrapper_target_state(
             act=act,
@@ -1377,10 +3690,15 @@ def qualify_fixed_entry_into_force_authority(
             source_bytes=source_bytes,
         )
         if not wrapper_accounting.accepted:
-            return _qualification(
-                _QUALIFICATION_REASON_STATUS[wrapper_accounting.reason_code],
-                wrapper_accounting.reason_code,
-                clause_snippet=wrapper_accounting.clause_snippet,
+            return with_cross_act_residual(
+                _qualification(
+                    _QUALIFICATION_REASON_STATUS[
+                        wrapper_accounting.reason_code
+                    ],
+                    wrapper_accounting.reason_code,
+                    clause_snippet=wrapper_accounting.clause_snippet,
+                ),
+                reason_code="fi_cross_act_commencement_wrapper_unqualified",
             )
         cross_layout_exclusions = wrapper_accounting.exclusions
     if metadata_date is not None:
@@ -1406,33 +3724,46 @@ def qualify_fixed_entry_into_force_authority(
                 )
             ),
         ):
-            return _qualification(
-                FixedEntryIntoForceQualificationStatus.UNRESOLVED,
-                "fi_entry_into_force_explicit_metadata_prose_conflict",
-                clause_snippet=broad_snippet,
+            return with_cross_act_residual(
+                _qualification(
+                    FixedEntryIntoForceQualificationStatus.UNRESOLVED,
+                    "fi_entry_into_force_explicit_metadata_prose_conflict",
+                    clause_snippet=broad_snippet,
+                ),
+                reason_code="fi_cross_act_commencement_metadata_conflict",
             )
-        return _qualification(
-            FixedEntryIntoForceQualificationStatus.DEFERRED_TO_METADATA,
-            "fi_entry_into_force_explicit_metadata_present",
-            clause_snippet=(metadata_date.isoformat() + " | " + broad_snippet)[:400],
+        return with_cross_act_residual(
+            _qualification(
+                FixedEntryIntoForceQualificationStatus.DEFERRED_TO_METADATA,
+                "fi_entry_into_force_explicit_metadata_present",
+                clause_snippet=(
+                    metadata_date.isoformat()
+                    + " | "
+                    + broad_snippet
+                )[:400],
+            ),
+            reason_code="fi_cross_act_commencement_metadata_deferred",
         )
     if not source_ref or source_bytes is None:
-        return _qualification(
-            (
-                FixedEntryIntoForceQualificationStatus.UNRESOLVED
-                if broad_containers
-                or broad_wrapper_candidates
-                or broad_formula_candidates
-                else FixedEntryIntoForceQualificationStatus.ABSENT
+        return with_cross_act_residual(
+            _qualification(
+                (
+                    FixedEntryIntoForceQualificationStatus.UNRESOLVED
+                    if broad_containers
+                    or broad_wrapper_candidates
+                    or broad_formula_candidates
+                    else FixedEntryIntoForceQualificationStatus.ABSENT
+                ),
+                (
+                    "fi_entry_into_force_source_unavailable_with_candidate"
+                    if broad_containers
+                    or broad_wrapper_candidates
+                    or broad_formula_candidates
+                    else "fi_entry_into_force_source_unavailable"
+                ),
+                clause_snippet=broad_snippet,
             ),
-            (
-                "fi_entry_into_force_source_unavailable_with_candidate"
-                if broad_containers
-                or broad_wrapper_candidates
-                or broad_formula_candidates
-                else "fi_entry_into_force_source_unavailable"
-            ),
-            clause_snippet=broad_snippet,
+            reason_code="fi_cross_act_commencement_wrapper_unqualified",
         )
     if not containers:
         if broad_wrapper_candidates:
@@ -1472,15 +3803,21 @@ def qualify_fixed_entry_into_force_authority(
     )
     if len(paragraphs) != 1 or len(contents[0]) != 1:
         if _legacy_family_has_conflicting_law_wide_rules(paragraphs):
-            return _qualification(
-                FixedEntryIntoForceQualificationStatus.UNRESOLVED,
-                "fi_entry_into_force_legacy_family_conflict",
-                clause_snippet=_bounded_descendant_text(container),
+            return with_cross_act_residual(
+                _qualification(
+                    FixedEntryIntoForceQualificationStatus.UNRESOLVED,
+                    "fi_entry_into_force_legacy_family_conflict",
+                    clause_snippet=_bounded_descendant_text(container),
+                ),
+                reason_code="fi_cross_act_commencement_wrapper_unqualified",
             )
-        return _qualification(
-            FixedEntryIntoForceQualificationStatus.DEFERRED_TO_LEGACY_COMPATIBILITY,
-            "fi_entry_into_force_multi_paragraph_legacy_family_deferred",
-            clause_snippet=_bounded_descendant_text(container),
+        return with_cross_act_residual(
+            _qualification(
+                FixedEntryIntoForceQualificationStatus.DEFERRED_TO_LEGACY_COMPATIBILITY,
+                "fi_entry_into_force_multi_paragraph_legacy_family_deferred",
+                clause_snippet=_bounded_descendant_text(container),
+            ),
+            reason_code="fi_cross_act_commencement_wrapper_unqualified",
         )
 
     text_parts = tuple(paragraphs[0].itertext())
@@ -1490,15 +3827,21 @@ def qualify_fixed_entry_into_force_authority(
     clauses = extract_meta_surface_clauses(clause_text)
     if len(clauses) != 1:
         if _legacy_family_has_conflicting_law_wide_rules(paragraphs):
-            return _qualification(
-                FixedEntryIntoForceQualificationStatus.UNRESOLVED,
-                "fi_entry_into_force_legacy_family_conflict",
-                clause_snippet=clause_text,
+            return with_cross_act_residual(
+                _qualification(
+                    FixedEntryIntoForceQualificationStatus.UNRESOLVED,
+                    "fi_entry_into_force_legacy_family_conflict",
+                    clause_snippet=clause_text,
+                ),
+                reason_code="fi_cross_act_commencement_wrapper_unqualified",
             )
-        return _qualification(
-            FixedEntryIntoForceQualificationStatus.DEFERRED_TO_LEGACY_COMPATIBILITY,
-            "fi_entry_into_force_unrecognized_clause_legacy_family_deferred",
-            clause_snippet=clause_text,
+        return with_cross_act_residual(
+            _qualification(
+                FixedEntryIntoForceQualificationStatus.DEFERRED_TO_LEGACY_COMPATIBILITY,
+                "fi_entry_into_force_unrecognized_clause_legacy_family_deferred",
+                clause_snippet=clause_text,
+            ),
+            reason_code="fi_cross_act_commencement_wrapper_unqualified",
         )
     clause = clauses[0]
     if (
@@ -1509,25 +3852,34 @@ def qualify_fixed_entry_into_force_authority(
         or clause.temporal_shape is not MetaClauseTemporalShape.SIMPLE_FIXED_DATE
     ):
         if _legacy_family_has_conflicting_law_wide_rules(paragraphs):
-            return _qualification(
-                FixedEntryIntoForceQualificationStatus.UNRESOLVED,
-                "fi_entry_into_force_legacy_family_conflict",
-                clause_snippet=clause_text,
+            return with_cross_act_residual(
+                _qualification(
+                    FixedEntryIntoForceQualificationStatus.UNRESOLVED,
+                    "fi_entry_into_force_legacy_family_conflict",
+                    clause_snippet=clause_text,
+                ),
+                reason_code="fi_cross_act_commencement_wrapper_unqualified",
             )
-        return _qualification(
-            FixedEntryIntoForceQualificationStatus.DEFERRED_TO_LEGACY_COMPATIBILITY,
-            "fi_entry_into_force_compound_clause_legacy_family_deferred",
-            clause_snippet=clause_text,
+        return with_cross_act_residual(
+            _qualification(
+                FixedEntryIntoForceQualificationStatus.DEFERRED_TO_LEGACY_COMPATIBILITY,
+                "fi_entry_into_force_compound_clause_legacy_family_deferred",
+                clause_snippet=clause_text,
+            ),
+            reason_code="fi_cross_act_commencement_wrapper_unqualified",
         )
 
-    return _qualify_validated_fixed_clause(
-        clause=clause,
-        clause_text=clause_text,
-        source_ref=source_ref,
-        source_bytes=source_bytes,
-        source_locator=_ENTRY_INTO_FORCE_SOURCE_LOCATOR,
-        rule_id=FI_FIXED_ENTRY_INTO_FORCE_RULE_ID,
-        excluded_target_state_commencements=cross_layout_exclusions,
+    return with_cross_act_residual(
+        _qualify_validated_fixed_clause(
+            clause=clause,
+            clause_text=clause_text,
+            source_ref=source_ref,
+            source_bytes=source_bytes,
+            source_locator=_ENTRY_INTO_FORCE_SOURCE_LOCATOR,
+            rule_id=FI_FIXED_ENTRY_INTO_FORCE_RULE_ID,
+            excluded_target_state_commencements=cross_layout_exclusions,
+        ),
+        reason_code="fi_cross_act_commencement_wrapper_unqualified",
     )
 
 
@@ -1741,6 +4093,260 @@ def restore_fixed_entry_into_force_authority(
         ) from exc
 
 
+def _project_cross_act_commencement_change(
+    change: CrossActCommencementChange | None,
+) -> CrossActCommencementChangeProjection | None:
+    if change is None:
+        return None
+    anchor = change.source_anchor
+    operative_anchor = change.operative_source_anchor
+    affected_document_anchor = (
+        change.affected_document_source_anchor
+    )
+    return {
+        "rule_id": change.rule_id,
+        "source_ref": change.source_ref,
+        "target_statute": change.target_statute,
+        "default_effective_date": change.default_effective_date.isoformat(),
+        "exception_effective_date": (
+            change.exception_effective_date.isoformat()
+        ),
+        "exception_temporal_qualifier": (
+            change.exception_temporal_qualifier.value
+        ),
+        "target_address_path": change.target_address.path,
+        "schedule_clause_text": change.schedule_clause_text,
+        "source_locator": change.source_locator,
+        "anchor_byte_offset": anchor.byte_offset,
+        "anchor_byte_len": anchor.byte_len,
+        "anchor_quote_hash": anchor.quote_hash,
+        "operative_clause_text": change.operative_clause_text,
+        "operative_verb": change.operative_verb.value,
+        "operative_verb_text": change.operative_verb_text,
+        "operative_source_locator": change.operative_source_locator,
+        "operative_anchor_byte_offset": operative_anchor.byte_offset,
+        "operative_anchor_byte_len": operative_anchor.byte_len,
+        "operative_anchor_quote_hash": operative_anchor.quote_hash,
+        "affected_document_href": change.affected_document_href,
+        "affected_document_source_locator": (
+            change.affected_document_source_locator
+        ),
+        "affected_document_anchor_byte_offset": (
+            affected_document_anchor.byte_offset
+        ),
+        "affected_document_anchor_byte_len": (
+            affected_document_anchor.byte_len
+        ),
+        "affected_document_anchor_quote_hash": (
+            affected_document_anchor.quote_hash
+        ),
+    }
+
+
+def _restore_cross_act_commencement_change(
+    value: object,
+) -> CrossActCommencementChange | None:
+    if value is None:
+        return None
+    if not isinstance(value, Mapping):
+        raise EffectiveDateAuthorityProjectionError(
+            "cross-act commencement change projection must be a mapping"
+        )
+    record = cast(Mapping[str, object], value)
+    expected_keys = {
+        "rule_id",
+        "source_ref",
+        "target_statute",
+        "default_effective_date",
+        "exception_effective_date",
+        "exception_temporal_qualifier",
+        "target_address_path",
+        "schedule_clause_text",
+        "source_locator",
+        "anchor_byte_offset",
+        "anchor_byte_len",
+        "anchor_quote_hash",
+        "operative_clause_text",
+        "operative_verb",
+        "operative_verb_text",
+        "operative_source_locator",
+        "operative_anchor_byte_offset",
+        "operative_anchor_byte_len",
+        "operative_anchor_quote_hash",
+        "affected_document_href",
+        "affected_document_source_locator",
+        "affected_document_anchor_byte_offset",
+        "affected_document_anchor_byte_len",
+        "affected_document_anchor_quote_hash",
+    }
+    if set(record.keys()) != expected_keys:
+        raise EffectiveDateAuthorityProjectionError(
+            "cross-act commencement change has missing or surplus fields"
+        )
+    raw_path = record["target_address_path"]
+    if not isinstance(raw_path, (list, tuple)):
+        raise EffectiveDateAuthorityProjectionError(
+            "cross-act commencement target path must be a sequence"
+        )
+    path: list[tuple[str, str]] = []
+    for step in raw_path:
+        if (
+            not isinstance(step, (list, tuple))
+            or len(step) != 2
+            or type(step[0]) is not str
+            or type(step[1]) is not str
+            or not step[0]
+        ):
+            raise EffectiveDateAuthorityProjectionError(
+                "cross-act commencement target path has an invalid step"
+            )
+        path.append((step[0], step[1]))
+    source_ref = _required_str(record, "source_ref")
+    try:
+        return CrossActCommencementChange(
+            rule_id=_required_str(record, "rule_id"),
+            source_ref=source_ref,
+            target_statute=_required_str(record, "target_statute"),
+            default_effective_date=dt.date.fromisoformat(
+                _required_str(record, "default_effective_date")
+            ),
+            target_address=LegalAddress(path=tuple(path)),
+            exception_effective_date=dt.date.fromisoformat(
+                _required_str(record, "exception_effective_date")
+            ),
+            exception_temporal_qualifier=(
+                CommencementTemporalQualifier(
+                    _required_str(
+                        record,
+                        "exception_temporal_qualifier",
+                    )
+                )
+            ),
+            schedule_clause_text=_required_str(
+                record, "schedule_clause_text"
+            ),
+            source_locator=_required_str(record, "source_locator"),
+            source_anchor=SourceAnchor(
+                source_artifact_id=source_ref,
+                byte_offset=_required_int(record, "anchor_byte_offset"),
+                byte_len=_required_int(record, "anchor_byte_len"),
+                quote_hash=_required_str(record, "anchor_quote_hash"),
+            ),
+            operative_clause_text=_required_str(
+                record,
+                "operative_clause_text",
+            ),
+            operative_verb=SourceVerb(
+                _required_str(record, "operative_verb")
+            ),
+            operative_verb_text=_required_str(
+                record,
+                "operative_verb_text",
+            ),
+            operative_source_locator=_required_str(
+                record,
+                "operative_source_locator",
+            ),
+            operative_source_anchor=SourceAnchor(
+                source_artifact_id=source_ref,
+                byte_offset=_required_int(
+                    record,
+                    "operative_anchor_byte_offset",
+                ),
+                byte_len=_required_int(
+                    record,
+                    "operative_anchor_byte_len",
+                ),
+                quote_hash=_required_str(
+                    record,
+                    "operative_anchor_quote_hash",
+                ),
+            ),
+            affected_document_href=_required_str(
+                record,
+                "affected_document_href",
+            ),
+            affected_document_source_locator=_required_str(
+                record,
+                "affected_document_source_locator",
+            ),
+            affected_document_source_anchor=SourceAnchor(
+                source_artifact_id=source_ref,
+                byte_offset=_required_int(
+                    record,
+                    "affected_document_anchor_byte_offset",
+                ),
+                byte_len=_required_int(
+                    record,
+                    "affected_document_anchor_byte_len",
+                ),
+                quote_hash=_required_str(
+                    record,
+                    "affected_document_anchor_quote_hash",
+                ),
+            ),
+        )
+    except EffectiveDateAuthorityProjectionError:
+        raise
+    except (TypeError, ValueError) as exc:
+        raise EffectiveDateAuthorityProjectionError(
+            "cross-act commencement change fields fail carrier validation"
+        ) from exc
+
+
+def _project_cross_act_commencement_residual(
+    residual: CrossActCommencementResidual | None,
+) -> CrossActCommencementResidualProjection | None:
+    if residual is None:
+        return None
+    return {
+        "source_ref": residual.source_ref,
+        "reason_code": residual.reason_code,
+        "clause_snippet": residual.clause_snippet,
+        "source_locator": residual.source_locator,
+        "replay_authorized": residual.replay_authorized,
+    }
+
+
+def _restore_cross_act_commencement_residual(
+    value: object,
+) -> CrossActCommencementResidual | None:
+    if value is None:
+        return None
+    if not isinstance(value, Mapping):
+        raise EffectiveDateAuthorityProjectionError(
+            "cross-act commencement residual projection must be a mapping"
+        )
+    record = cast(Mapping[str, object], value)
+    if set(record.keys()) != {
+        "source_ref",
+        "reason_code",
+        "clause_snippet",
+        "source_locator",
+        "replay_authorized",
+    }:
+        raise EffectiveDateAuthorityProjectionError(
+            "cross-act commencement residual has missing or surplus fields"
+        )
+    if record["replay_authorized"] is not False:
+        raise EffectiveDateAuthorityProjectionError(
+            "cross-act commencement residual cannot carry replay authority"
+        )
+    try:
+        return CrossActCommencementResidual(
+            source_ref=_required_str(record, "source_ref"),
+            reason_code=_required_str(record, "reason_code"),
+            clause_snippet=_required_str(record, "clause_snippet"),
+            source_locator=_required_str(record, "source_locator"),
+        )
+    except EffectiveDateAuthorityProjectionError:
+        raise
+    except (TypeError, ValueError) as exc:
+        raise EffectiveDateAuthorityProjectionError(
+            "cross-act commencement residual fields fail carrier validation"
+        ) from exc
+
+
 def project_fixed_entry_into_force_qualification(
     qualification: FixedEntryIntoForceQualification | None,
 ) -> FixedEntryIntoForceQualificationProjection | None:
@@ -1754,6 +4360,16 @@ def project_fixed_entry_into_force_qualification(
         "clause_snippet": qualification.clause_snippet,
         "authority": project_fixed_entry_into_force_authority(
             qualification.authority
+        ),
+        "cross_act_commencement_change": (
+            _project_cross_act_commencement_change(
+                qualification.cross_act_commencement_change
+            )
+        ),
+        "cross_act_commencement_residual": (
+            _project_cross_act_commencement_residual(
+                qualification.cross_act_commencement_residual
+            )
         ),
     }
 
@@ -1775,6 +4391,8 @@ def restore_fixed_entry_into_force_qualification(
         "reason_code",
         "clause_snippet",
         "authority",
+        "cross_act_commencement_change",
+        "cross_act_commencement_residual",
     }:
         raise EffectiveDateAuthorityProjectionError(
             "typed entry-into-force qualification has missing or surplus fields"
@@ -1789,6 +4407,16 @@ def restore_fixed_entry_into_force_qualification(
             clause_snippet=_required_str(record, "clause_snippet"),
             authority=restore_fixed_entry_into_force_authority(
                 cast(JsonValue, record["authority"])
+            ),
+            cross_act_commencement_change=(
+                _restore_cross_act_commencement_change(
+                    record["cross_act_commencement_change"]
+                )
+            ),
+            cross_act_commencement_residual=(
+                _restore_cross_act_commencement_residual(
+                    record["cross_act_commencement_residual"]
+                )
             ),
         )
     except EffectiveDateAuthorityProjectionError:
