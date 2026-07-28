@@ -445,8 +445,21 @@ def process_muutoslaki_resolved(
         pipeline_family="process_amendment",
         stage="process",
     )
-    pilot_qualification_sink = (
+    pilot_qualification_output_sink = (
         pilot_candidate_population_qualifications_out
+    )
+    pilot_qualification_sink = (
+        []
+        if (
+            pilot_candidate_apply_joins_out is not None
+            or pilot_repeated_shadows_out is not None
+        )
+        else pilot_qualification_output_sink
+    )
+    pilot_qualification_sink_start = (
+        len(pilot_qualification_sink)
+        if pilot_qualification_sink is not None
+        else 0
     )
     pilot_qualification_emitted = False
 
@@ -456,19 +469,26 @@ def process_muutoslaki_resolved(
         source_snippet: str = "",
     ) -> None:
         nonlocal pilot_qualification_emitted
-        if pilot_qualification_sink is None or pilot_qualification_emitted:
+        if (
+            pilot_qualification_sink is None
+            or pilot_qualification_emitted
+        ):
             return
         from lawvm.finland.pilot_candidate_population_qualification import (
             FiPilotCandidatePopulationQualificationRejection,
         )
 
-        pilot_qualification_sink.append(
-            FiPilotCandidatePopulationQualificationRejection(
-                rejection_code=rejection_code,
-                reason=reason[:300],
-                source_snippet=source_snippet[:400],
-            )
+        rejection = FiPilotCandidatePopulationQualificationRejection(
+            rejection_code=rejection_code,
+            reason=reason[:300],
+            source_snippet=source_snippet[:400],
         )
+        pilot_qualification_sink.append(rejection)
+        if (
+            pilot_qualification_output_sink is not None
+            and pilot_qualification_output_sink is not pilot_qualification_sink
+        ):
+            pilot_qualification_output_sink.append(rejection)
         pilot_qualification_emitted = True
 
     try:
@@ -1268,7 +1288,7 @@ def process_muutoslaki_resolved(
                     qualify_fi_2000_1021_candidate_population,
                 )
 
-                pilot_qualification_sink.append(
+                qualification_result = (
                     qualify_fi_2000_1021_candidate_population(
                         pilot_candidate_result,
                         pilot_closed_label_result,
@@ -1277,6 +1297,13 @@ def process_muutoslaki_resolved(
                         process_call.pilot_closed_label_attestation,
                     )
                 )
+                pilot_qualification_sink.append(qualification_result)
+                if (
+                    pilot_qualification_output_sink is not None
+                    and pilot_qualification_output_sink
+                    is not pilot_qualification_sink
+                ):
+                    pilot_qualification_output_sink.append(qualification_result)
                 pilot_qualification_emitted = True
 
         _run_process_stage(
@@ -1384,6 +1411,13 @@ def process_muutoslaki_resolved(
             ),
         )
         if (
+            pilot_candidate_apply_join_sink
+            is pilot_qualification_output_sink
+        ):
+            pilot_candidate_apply_join_sink_start = len(
+                pilot_candidate_apply_join_sink or ()
+            )
+        if (
             pilot_candidate_apply_join_sink is not None
             and pilot_sink_requested
             and len(pilot_candidate_apply_join_sink)
@@ -1400,8 +1434,14 @@ def process_muutoslaki_resolved(
             from lawvm.finland.pilot_candidate_account import (
                 FiPilotCandidateAccount,
             )
+            from lawvm.finland.pilot_candidate_population_qualification import (
+                FiPilotCandidatePopulationQualification,
+            )
 
             observations = pilot_section_apply_observations or []
+            qualifications = (pilot_qualification_sink or [])[
+                pilot_qualification_sink_start:
+            ]
             if len(observations) != 1:
                 pilot_candidate_apply_join_sink.append(
                     FiPilotSectionApplyCaptureRejected(
@@ -1428,14 +1468,42 @@ def process_muutoslaki_resolved(
                         ),
                     )
                 )
+            elif (
+                len(qualifications) != 1
+                or type(qualifications[0])
+                is not FiPilotCandidatePopulationQualification
+            ):
+                pilot_candidate_apply_join_sink.append(
+                    FiPilotSectionApplyCaptureRejected(
+                        code=(
+                            FiPilotSectionApplyCaptureRejectionCode.CANDIDATE_JOIN_REJECTED
+                        ),
+                        diagnostic=(
+                            "candidate/apply join requires exactly one fresh "
+                            "candidate-population qualification"
+                        ),
+                    )
+                )
             else:
                 assert type(observations[0]) is FiPilotSectionApplyExecutionInput
                 pilot_candidate_apply_join_sink.append(
                     build_fi_pilot_candidate_apply_join(
-                        pilot_candidate_result,
+                        qualifications[0],
                         observations[0].capture,
                     )
                 )
+        if (
+            pilot_repeated_shadows_out is not None
+            and (
+                pilot_repeated_shadows_out
+                is pilot_qualification_output_sink
+                or pilot_repeated_shadows_out
+                is pilot_candidate_apply_joins_out
+            )
+        ):
+            pilot_repeated_shadow_sink_start = len(
+                pilot_repeated_shadows_out or ()
+            )
         if (
             pilot_repeated_shadows_out is not None
             and pilot_sink_requested

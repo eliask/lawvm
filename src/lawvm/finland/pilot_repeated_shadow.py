@@ -289,6 +289,7 @@ class FiPilotRepeatedShadowAgreed:
     first_result: FiPromotionShadowExecuted
     second_result: FiPromotionShadowExecuted
     prefix_snapshot_root: str
+    upstream_join: FiPilotCandidateApplyJoin
     reconstruction: FiPilotClosedProjectionReconstruction
 
     authorizes_mutation: ClassVar[bool] = False
@@ -315,7 +316,22 @@ class FiPilotRepeatedShadowAgreed:
             raise TypeError(
                 "reconstruction must be exactly FiPilotClosedProjectionReconstruction"
             )
+        if type(self.upstream_join) is not FiPilotCandidateApplyJoin:
+            raise TypeError("upstream_join must be exactly FiPilotCandidateApplyJoin")
+        self.upstream_join.recompute_validation()
         validation = self.reconstruction.recompute_validation()
+        if (
+            self.upstream_join.member
+            != self.reconstruction.execution_subject_member
+            or self.upstream_join.resolver_record
+            != self.reconstruction.resolver_record
+            or self.upstream_join.capture.prefix_state.snapshot_root
+            != self.reconstruction.prefix_snapshot_root
+        ):
+            raise ValueError(
+                "agreement execution subject or reconstruction differs from its "
+                "qualification-bound join"
+            )
         candidate = self.first_result.candidate_snapshot
         if candidate is None:
             raise ValueError("agreement requires a complete first candidate snapshot")
@@ -550,6 +566,7 @@ def run_fi_pilot_repeated_shadow(
         first_result=first,
         second_result=second,
         prefix_snapshot_root=observed_input.capture.prefix_state.snapshot_root,
+        upstream_join=join,
         reconstruction=reconstruction,
     )
 

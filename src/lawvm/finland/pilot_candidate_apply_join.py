@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import ClassVar, TypeAlias, cast
 
 from lawvm.core.promotion_chain_carriers.execution_subject import (
@@ -17,7 +17,14 @@ from lawvm.finland.pilot_apply_capture import (
     FiPilotSectionApplyCaptureRejected,
     FiPilotSectionApplyCaptureRejectionCode,
 )
-from lawvm.finland.pilot_candidate_account import FiPilotCandidateAccount
+from lawvm.finland.pilot_candidate_account import (
+    FI_PILOT_EXECUTION_SUBJECT_COMPATIBILITY_UNPROVED,
+    FiPilotCandidateAccount,
+)
+from lawvm.finland.pilot_candidate_population_qualification import (
+    FiPilotCandidatePopulationQualification,
+    FiPilotQualificationBlocker,
+)
 from lawvm.finland.promotion_occupancy import (
     FI_PROMOTION_RESOLVER_LEGAL_PATH_EQUIVALENCE_RULE_ID,
     FiResolverLegalPathEquivalenceWitness,
@@ -30,32 +37,95 @@ from lawvm.substrate.canonical_json import JsonValue, nfc
 class FiPilotCandidateApplyJoin:
     """Candidate/member/binding join reconstructed from typed live inputs."""
 
-    candidate_account: FiPilotCandidateAccount
+    qualification: FiPilotCandidatePopulationQualification
+    closed_execution_subject_blocker: FiPilotQualificationBlocker
     capture: FiPilotSectionApplyCaptured
     member: ExecutionSubjectMember
     resolver_record: ResolverBindingAccountRecord
     target_equivalence: FiResolverLegalPathEquivalenceWitness
     candidate_account_root: str = field(init=False)
+    qualification_root: str = field(init=False)
 
     authorizes_mutation: ClassVar[bool] = False
     replay_authorized: ClassVar[bool] = False
     grants_execution_permit: ClassVar[bool] = False
 
     def __post_init__(self) -> None:
-        if (
-            type(self.candidate_account) is not FiPilotCandidateAccount
-            or not self.candidate_account.supplied_account_reconciled
-        ):
+        if type(self.qualification) is not FiPilotCandidatePopulationQualification:
             raise TypeError(
-                "candidate_account must be an exact live-reconciled "
-                "FiPilotCandidateAccount"
+                "qualification must be exactly "
+                "FiPilotCandidatePopulationQualification"
             )
-        expected_account_root = self.candidate_account.recompute_account_root()
         object.__setattr__(
             self,
             "candidate_account_root",
-            expected_account_root,
+            self.qualification.candidate_account.recompute_account_root(),
         )
+        object.__setattr__(
+            self,
+            "qualification_root",
+            self.qualification.qualification_root,
+        )
+        self.recompute_validation()
+
+    @property
+    def candidate_account(self) -> FiPilotCandidateAccount:
+        return self.qualification.candidate_account
+
+    def recompute_validation(self) -> None:
+        if type(self.qualification) is not FiPilotCandidatePopulationQualification:
+            raise TypeError(
+                "qualification must be exactly "
+                "FiPilotCandidatePopulationQualification"
+            )
+        live_qualification = replace(self.qualification)
+        if (
+            live_qualification != self.qualification
+            or self.qualification.qualification_root
+            != live_qualification.qualification_root
+        ):
+            raise ValueError(
+                "qualification must be an exact live-reconciled "
+                "FiPilotCandidatePopulationQualification"
+            )
+        candidate_account = self.qualification.candidate_account
+        if (
+            type(candidate_account) is not FiPilotCandidateAccount
+            or not candidate_account.supplied_account_reconciled
+        ):
+            raise TypeError("qualification does not own a live candidate account")
+        subject_blockers = tuple(
+            blocker
+            for blocker in self.qualification.blockers
+            if blocker.blocker_code
+            == FI_PILOT_EXECUTION_SUBJECT_COMPATIBILITY_UNPROVED
+        )
+        if (
+            len(subject_blockers) != 1
+            or type(self.closed_execution_subject_blocker)
+            is not FiPilotQualificationBlocker
+            or self.closed_execution_subject_blocker != subject_blockers[0]
+            or self.closed_execution_subject_blocker.blocker_root
+            != self.closed_execution_subject_blocker.recompute_blocker_root()
+            or self.closed_execution_subject_blocker.subject_root
+            != self.qualification.candidate_account_root
+        ):
+            raise ValueError(
+                "join does not close the qualification's exact execution-subject blocker"
+            )
+        expected_account_root = self.candidate_account.recompute_account_root()
+        if (
+            self.candidate_account_root != expected_account_root
+            or self.qualification_root != self.qualification.qualification_root
+            or self.qualification.candidate_account_root != expected_account_root
+            or self.qualification.accepted_candidate_id
+            != candidate_account.selected_claim.candidate_id
+            or self.qualification.target_address
+            != candidate_account.selected_claim.target_address
+        ):
+            raise ValueError(
+                "qualification selection differs from its live candidate account"
+            )
         if type(self.capture) is not FiPilotSectionApplyCaptured:
             raise TypeError("capture must be exactly FiPilotSectionApplyCaptured")
         if type(self.member) is not ExecutionSubjectMember:
@@ -100,14 +170,23 @@ FiPilotCandidateApplyJoinResult: TypeAlias = (
 
 
 def build_fi_pilot_candidate_apply_join(
-    candidate_account: FiPilotCandidateAccount,
+    qualification: FiPilotCandidatePopulationQualification,
     capture: FiPilotSectionApplyCaptured,
 ) -> FiPilotCandidateApplyJoinResult:
     """Reconstruct the single pilot member without caller-supplied identities."""
 
     try:
-        if type(candidate_account) is not FiPilotCandidateAccount:
-            raise TypeError("candidate_account must be exactly FiPilotCandidateAccount")
+        if type(qualification) is not FiPilotCandidatePopulationQualification:
+            raise TypeError(
+                "qualification must be exactly "
+                "FiPilotCandidatePopulationQualification"
+            )
+        if (
+            qualification.qualification_root
+            != qualification.recompute_qualification_root()
+        ):
+            raise ValueError("qualification cached identity is stale")
+        candidate_account = qualification.candidate_account
         if not candidate_account.supplied_account_reconciled:
             raise ValueError("candidate account is not live-reconciled")
         if type(capture) is not FiPilotSectionApplyCaptured:
@@ -135,8 +214,19 @@ def build_fi_pilot_candidate_apply_join(
             raise ValueError(
                 "captured resolver target is not legally equivalent to the candidate claim"
             )
+        subject_blockers = tuple(
+            blocker
+            for blocker in qualification.blockers
+            if blocker.blocker_code
+            == FI_PILOT_EXECUTION_SUBJECT_COMPATIBILITY_UNPROVED
+        )
+        if len(subject_blockers) != 1:
+            raise ValueError(
+                "qualification does not carry one execution-subject blocker"
+            )
         return FiPilotCandidateApplyJoin(
-            candidate_account=candidate_account,
+            qualification=qualification,
+            closed_execution_subject_blocker=subject_blockers[0],
             capture=capture,
             member=member,
             resolver_record=resolver_record,

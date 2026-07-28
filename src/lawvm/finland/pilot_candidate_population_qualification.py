@@ -456,41 +456,42 @@ class FiPilotCandidatePopulationQualification:
         object.__setattr__(
             self,
             "qualification_root",
-            content_address(
-                _QUALIFICATION_DOMAIN,
-                {
-                    "authority_plane": "evidence",
-                    "authorizes_mutation": False,
-                    "grants_execution_permit": False,
-                    "effect_execution_authorization": False,
-                    "proves_candidate_population_complete": True,
-                    "proves_legal_interpretation_exhaustiveness": False,
-                    "grants_policy_admission": False,
-                    "promotion_allowed": False,
-                    "identity_migration_policy": (
-                        FI_PILOT_QUALIFICATION_V2_IDENTITY_MIGRATION_POLICY
-                    ),
-                    "qualification_status": self.qualification_status.value,
-                    "candidate_account_root": self.candidate_account_root,
-                    "closed_label_account_root": self.closed_label_account_root,
-                    "label_verification_root": self.label_verification_root,
-                    "label_verification_status": (
-                        self.label_verification_status.value
-                    ),
-                    "accepted_candidate_id": self.accepted_candidate_id,
-                    "target_address": [
-                        list(component) for component in self.target_address
-                    ],
-                    "residual_resolution_roots": [
-                        resolution.recompute_resolution_root()
-                        for resolution in self.residual_resolutions
-                    ],
-                    "blocker_roots": [
-                        blocker.recompute_blocker_root()
-                        for blocker in self.blockers
-                    ],
-                },
-            ),
+            self.recompute_qualification_root(),
+        )
+
+    def recompute_qualification_root(self) -> str:
+        return content_address(
+            _QUALIFICATION_DOMAIN,
+            {
+                "authority_plane": "evidence",
+                "authorizes_mutation": False,
+                "grants_execution_permit": False,
+                "effect_execution_authorization": False,
+                "proves_candidate_population_complete": True,
+                "proves_legal_interpretation_exhaustiveness": False,
+                "grants_policy_admission": False,
+                "promotion_allowed": False,
+                "identity_migration_policy": (
+                    FI_PILOT_QUALIFICATION_V2_IDENTITY_MIGRATION_POLICY
+                ),
+                "qualification_status": self.qualification_status.value,
+                "candidate_account_root": self.candidate_account_root,
+                "closed_label_account_root": self.closed_label_account_root,
+                "label_verification_root": self.label_verification_root,
+                "label_verification_status": self.label_verification_status.value,
+                "accepted_candidate_id": self.accepted_candidate_id,
+                "target_address": [
+                    list(component) for component in self.target_address
+                ],
+                "residual_resolution_roots": [
+                    resolution.recompute_resolution_root()
+                    for resolution in self.residual_resolutions
+                ],
+                "blocker_roots": [
+                    blocker.recompute_blocker_root()
+                    for blocker in self.blockers
+                ],
+            },
         )
 
 
