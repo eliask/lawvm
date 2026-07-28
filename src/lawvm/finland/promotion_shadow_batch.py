@@ -536,6 +536,32 @@ def _shadow_candidate_reconciliation_failure(
         != artifacts.write_audits
     ):
         return "shadow batch receipt/audit accounts differ from artifacts"
+    if (
+        tuple(
+            occurrence.assessment
+            for occurrence in batch.ordered_occurrences
+        )
+        != artifacts.assessments
+        or tuple(
+            event
+            for occurrence in batch.ordered_occurrences
+            for event in occurrence.mutation_events
+        )
+        != artifacts.mutation_events
+        or tuple(
+            event
+            for occurrence in batch.ordered_occurrences
+            for event in occurrence.migration_events
+        )
+        != artifacts.emitted_migration_records
+        or tuple(
+            finding
+            for occurrence in batch.ordered_occurrences
+            for finding in occurrence.findings
+        )
+        != artifacts.findings
+    ):
+        return "shadow aggregate evidence does not exactly partition by occurrence"
     member_leaves = {
         occurrence.member_ordinal: occurrence.subject_leaf_hash
         for occurrence in batch.ordered_occurrences

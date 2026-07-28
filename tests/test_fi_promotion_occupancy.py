@@ -139,6 +139,7 @@ from lawvm.finland.promotion_shadow_batch import (
     FiPromotionShadowRejected,
     FiPromotionShadowRejectionCode,
     FiPromotionShadowRequest,
+    validate_fi_promotion_shadow_candidate,
 )
 from lawvm.finland.statute import ReplayState, StatuteContext
 from lawvm.substrate.canonical_json import nfc
@@ -1377,9 +1378,93 @@ def test_shadow_batch_returns_unpublished_complete_candidate() -> None:
     assert len(result.artifacts.occurrences) == 1
     assert len(result.artifacts.write_receipts) == 1
     assert len(result.artifacts.write_audits) == 1
+    assert result.artifacts.assessments == tuple(
+        occurrence.assessment for occurrence in result.artifacts.occurrences
+    )
+    assert result.artifacts.mutation_events == tuple(
+        event
+        for occurrence in result.artifacts.occurrences
+        for event in occurrence.mutation_events
+    )
+    assert result.artifacts.emitted_migration_records == tuple(
+        event
+        for occurrence in result.artifacts.occurrences
+        for event in occurrence.migration_events
+    )
+    assert result.artifacts.findings == tuple(
+        finding
+        for occurrence in result.artifacts.occurrences
+        for finding in occurrence.findings
+    )
     assert result.authorizes_mutation is False
     assert result.publishes_state is False
     assert result.proves_atomic_commit is False
+
+
+def test_shadow_batch_withholds_candidate_for_post_occurrence_migration(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    request = _single_shadow_request()
+
+    def apply_then_append_migration(*args: Any, **kwargs: Any):
+        result = apply_resolved_op_with_audit(*args, **kwargs)
+        apply_request = args[0]
+        ledger = apply_request.migration_ledger
+        assert type(ledger) is MigrationLedger
+        ledger.record_renumber(
+            LegalAddress(path=(("section", "1"),)),
+            LegalAddress(
+                path=(("section", "1"), ("subsection", "1")),
+            ),
+            effective="2020-02-01",
+            source_statute="1234/2020",
+            witness={"rule_id": "test.post_occurrence"},
+        )
+        return result
+
+    monkeypatch.setattr(
+        "lawvm.finland.promotion_shadow_batch.apply_resolved_op_with_audit",
+        apply_then_append_migration,
+    )
+
+    result = run_fi_promotion_shadow_batch(request)
+
+    assert type(result) is FiPromotionShadowExecuted
+    assert result.disposition is FiPromotionShadowDisposition.ACCOUNTED_NOT_CANDIDATE
+    assert result.candidate_snapshot is None
+    assert type(result.batch_result) is FiPromotionApplyBatchClosed
+    assert result.batch_result.ordered_occurrences[0].migration_events == ()
+    assert len(result.artifacts.emitted_migration_records) == 1
+
+
+@pytest.mark.parametrize("lane", ["assessments", "mutation_events", "findings"])
+def test_shadow_candidate_rejects_aggregate_occurrence_partition_tamper(
+    lane: str,
+) -> None:
+    result = run_fi_promotion_shadow_batch(_single_shadow_request())
+    assert type(result) is FiPromotionShadowExecuted
+    assert result.candidate_snapshot is not None
+    if lane == "assessments":
+        artifacts = dc_replace(result.artifacts, assessments=())
+    elif lane == "mutation_events":
+        assert result.artifacts.mutation_events
+        artifacts = dc_replace(result.artifacts, mutation_events=())
+    else:
+        assert result.artifacts.findings
+        artifacts = dc_replace(
+            result.artifacts,
+            findings=(
+                *result.artifacts.findings,
+                result.artifacts.findings[0],
+            ),
+        )
+    tampered = dc_replace(result, artifacts=artifacts)
+
+    with pytest.raises(
+        ValueError,
+        match="aggregate evidence does not exactly partition by occurrence",
+    ):
+        validate_fi_promotion_shadow_candidate(tampered)
 
 
 def test_shadow_batch_rejects_bad_population_before_apply(
