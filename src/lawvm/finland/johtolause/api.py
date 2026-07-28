@@ -32,8 +32,10 @@ from lawvm.core.frontend_phase_surface import (
 )
 from lawvm.core.ir import LegalAddress
 from lawvm.core.phase_result import Finding
+from lawvm.core.regex_safety import compile_classifier_regex
 from lawvm.core.token_tape import TokenLexeme, TokenTape
 from lawvm.finland.johtolause.lexicon import Token
+from lawvm.finland.johtolause.jolloin_pair import JolloinRenumberPair
 from lawvm.finland.johtolause.types import ParsedOp
 from lawvm.finland.johtolause.surface_model import TargetKind
 from lawvm.core.clause_ast import ClauseAST
@@ -105,6 +107,15 @@ _TRANSPORT_OCR_GLUED_LISATAAN_RULE_ID = (
 _TRANSPORT_DROPPED_PYKALA_BEFORE_BOUNDARY_RULE_ID = (
     "fi.johtolause.transport_dropped_pykala_before_boundary.v1"
 )
+_TRANSPORT_GLUED_STRUCTURAL_NOUN_NAIN_SPACE_RULE_ID = (
+    "fi.johtolause.transport_glued_structural_noun_nain_space.v1"
+)
+_TRANSPORT_ROMAN_ONE_MOMENTTI_RULE_ID = (
+    "fi.johtolause.transport_roman_one_momentti.v1"
+)
+_TRANSPORT_GLUED_SECTION_SUFFIX_CONJUNCTION_RULE_ID = (
+    "fi.johtolause.transport_glued_section_suffix_conjunction.v1"
+)
 _TRANSPORT_GLUED_VERB_NUMERIC_TARGET_RE = re.compile(
     r"\b(?P<verb>kumotaan|muutetaan|lisätään|siirretään|korvataan)"
     r"(?P<label>\d{1,4}[a-z]?)"
@@ -118,6 +129,17 @@ _TRANSPORT_DROPPED_PYKALA_BEFORE_BOUNDARY_RE = re.compile(
     r"(?P<boundary>sekä|ja)\s+"
     r"(?=(?:1isätään|lisätään|muutetaan|kumotaan|siirretään|korvataan)\b)",
     re.I,
+)
+_TRANSPORT_GLUED_STRUCTURAL_NOUN_NAIN_RE = compile_classifier_regex(
+    r"(?P<noun>\b(?:momentti|kohta|alakohta))(?P<boundary>näin\b)",
+    re.I,
+    classifier_id="fi.johtolause.transport_glued_structural_noun_nain_re",
+    enable_prefilter=False,
+)
+_TRANSPORT_ROMAN_ONE_MOMENTTI_RE = compile_classifier_regex(
+    r"(?P<prefix>§\s{0,4}:\s{0,4}n\s{1,8})I(?=\s{1,8}momentti\b)",
+    classifier_id="fi.johtolause.transport_roman_one_momentti_re",
+    enable_prefilter=False,
 )
 _HISTORICAL_PASSIVE_ANAPHORS = frozenset({"näistä", "niistä", "joista"})
 _PREVERBAL_REPLACE_ENUM_CATS = frozenset(
@@ -159,7 +181,21 @@ def _normalize_transport_glued_verb_numeric_target(
     )
     if glued_lisataan_normalized != dropped_pykala_normalized:
         rule_ids.append(_TRANSPORT_OCR_GLUED_LISATAAN_RULE_ID)
-    return glued_lisataan_normalized, tuple(rule_ids)
+    glued_structural_noun_normalized = (
+        _TRANSPORT_GLUED_STRUCTURAL_NOUN_NAIN_RE.sub(
+        r"\g<noun> \g<boundary>",
+        glued_lisataan_normalized,
+    )
+    )
+    if glued_structural_noun_normalized != glued_lisataan_normalized:
+        rule_ids.append(_TRANSPORT_GLUED_STRUCTURAL_NOUN_NAIN_SPACE_RULE_ID)
+    roman_one_normalized = _TRANSPORT_ROMAN_ONE_MOMENTTI_RE.sub(
+        r"\g<prefix>1",
+        glued_structural_noun_normalized,
+    )
+    if roman_one_normalized != glued_structural_noun_normalized:
+        rule_ids.append(_TRANSPORT_ROMAN_ONE_MOMENTTI_RULE_ID)
+    return roman_one_normalized, tuple(rule_ids)
 
 
 def _restore_dropped_section_mark_before_boundary(match: re.Match[str]) -> str:
@@ -289,6 +325,55 @@ def _normalize_historical_passive_preverbal_replace(
     return tokens, ()
 
 
+@dataclass(frozen=True, slots=True)
+class ClauseParserEvidenceTape:
+    """Exact normalized token tape used by the canonical clause parser."""
+
+    parser_text: str
+    raw_tokens: list[Token]
+    parser_tokens: list[Token]
+    jolloin_renumber_pairs: dict[int, list[JolloinRenumberPair]]
+    normalization_rule_ids: tuple[str, ...]
+
+
+def prepare_clause_parser_evidence(text: str) -> ClauseParserEvidenceTape:
+    """Build the one evidence tape shared by parsing and witness projection."""
+    from lawvm.finland.johtolause.lexer import (
+        normalize_tokenizer_text,
+        repair_transport_glued_section_suffix_conjunction,
+        tokenize,
+    )
+    from lawvm.finland.johtolause.scan import apply_annotations_with_jolloin_pairs
+
+    transport_text, text_rule_ids = _normalize_transport_glued_verb_numeric_target(text)
+    parser_text = normalize_tokenizer_text(transport_text)
+    raw_tokens = tokenize(parser_text)
+    repaired_tokens, repaired_section_suffix = (
+        repair_transport_glued_section_suffix_conjunction(raw_tokens)
+    )
+    tokens, jolloin_pairs = apply_annotations_with_jolloin_pairs(repaired_tokens)
+    parser_tokens, token_rule_ids = (
+        _normalize_historical_passive_preverbal_replace(tokens)
+        if not jolloin_pairs
+        else (tokens, ())
+    )
+    return ClauseParserEvidenceTape(
+        parser_text=parser_text,
+        raw_tokens=repaired_tokens,
+        parser_tokens=parser_tokens,
+        jolloin_renumber_pairs=jolloin_pairs,
+        normalization_rule_ids=(
+            *text_rule_ids,
+            *(
+                (_TRANSPORT_GLUED_SECTION_SUFFIX_CONJUNCTION_RULE_ID,)
+                if repaired_section_suffix
+                else ()
+            ),
+            *token_rule_ids,
+        ),
+    )
+
+
 # ═══════════════════════════════════════════════════════════════════════
 # ClauseParseResult — canonical public parse output
 # ═══════════════════════════════════════════════════════════════════════
@@ -408,28 +493,19 @@ def parse_clause(
     from lawvm.finland.johtolause.lower_clause_ast import lower_to_clause_ast_with_diagnostics
     from lawvm.finland.johtolause.meta_parse import extract_meta_surface_clauses
     from lawvm.finland.johtolause.scan import (
-        apply_annotations_with_jolloin_pairs,
         extract_target_version_bindings,
     )
-    from lawvm.finland.johtolause.lexer import tokenize
     from lawvm.finland.johtolause.surface_model import (
         SurfaceClause as SurfaceClauseModel,
     )
 
-    parser_text, text_normalization_rule_ids = _normalize_transport_glued_verb_numeric_target(text)
-    raw_tokens = tokenize(parser_text)
+    parser_evidence = prepare_clause_parser_evidence(text)
+    raw_tokens = parser_evidence.raw_tokens
     core_token_tape = _core_token_tape_from_finland_tokens(text, raw_tokens)
     target_version_bindings = extract_target_version_bindings(raw_tokens)
-    tokens, _jolloin_pairs = apply_annotations_with_jolloin_pairs(raw_tokens)
-    parser_tokens, parser_token_normalization_rule_ids = (
-        _normalize_historical_passive_preverbal_replace(tokens)
-        if not _jolloin_pairs
-        else (tokens, ())
-    )
-    parser_normalization_rule_ids = (
-        *text_normalization_rule_ids,
-        *parser_token_normalization_rule_ids,
-    )
+    parser_tokens = parser_evidence.parser_tokens
+    _jolloin_pairs = parser_evidence.jolloin_renumber_pairs
+    parser_normalization_rule_ids = parser_evidence.normalization_rule_ids
 
     # -- Phase 1: Parse -> real SurfaceClause --
     # This is the ORIGINAL parser output — preserved unmodified, except that
@@ -1257,6 +1333,50 @@ def _parser_normalization_diagnostic_contract(
             (
                 "infer_unlisted_targets_from_payload_body",
                 "treat_arbitrary_glued_words_as_operative_verbs",
+            ),
+        )
+    if rule_id == _TRANSPORT_GLUED_STRUCTURAL_NOUN_NAIN_SPACE_RULE_ID:
+        return (
+            "fi-johtolause-parser-normalization-transport-glued-structural-noun-nain-space",
+            (
+                "Source transport glued a descendant structural noun to the fixed "
+                "replacement boundary word 'näin'; a parser-only space was restored."
+            ),
+            "parse_only_the_explicit_numbered_descendant_before_nain",
+            (
+                "infer_a_descendant_without_an_explicit_number",
+                "split_arbitrary_glued_words",
+            ),
+        )
+    if rule_id == _TRANSPORT_ROMAN_ONE_MOMENTTI_RULE_ID:
+        return (
+            "fi-johtolause-parser-normalization-transport-roman-one-momentti",
+            (
+                "Historical source transport represented subsection one as uppercase "
+                "Roman I in the exact §:n I momentti construction; the parser-only "
+                "target label was normalized to Arabic 1."
+            ),
+            "normalize_only_uppercase_I_in_the_explicit_section_genitive_momentti_shape",
+            (
+                "normalize_other_roman_labels_without_a_registered_rule",
+                "infer_a_subsection_outside_an_explicit_section_target",
+            ),
+        )
+    if rule_id == _TRANSPORT_GLUED_SECTION_SUFFIX_CONJUNCTION_RULE_ID:
+        return (
+            (
+                "fi-johtolause-parser-normalization-transport-glued-section-"
+                "suffix-conjunction"
+            ),
+            (
+                "Historical source transport glued a section label suffix to the "
+                "following conjunction in an exact terminal section enumeration; "
+                "parser-only token boundaries were restored."
+            ),
+            "split_only_the_explicit_numeric_aja_numeric_section_enumeration",
+            (
+                "treat_arbitrary_aja_text_as_a_section_label",
+                "infer_targets_without_the_terminal_section_mark",
             ),
         )
     return (

@@ -1,13 +1,13 @@
 """Raw-tape no-silent-drop totality predicate (warn-only telemetry).
 
-A token-coverage totality check that, at end of parse, looks for every OPERATIVE
-token span that is NOT covered by a produced node's witness AND NOT shielded by a
-benign annotation/sentinel span, and flags it as a candidate DROP.
+A totality check that, at end of parse, looks for every raw OPERATIVE label that
+is NOT owned by an exact emitted target (or a typed broad-target witness) AND NOT
+shielded by a benign annotation/sentinel span, and flags it as a candidate DROP.
 
 Design (mirrors the established whitelist-audit requirements):
   1. Operates on the RAW token tape (NOT the filtered/annotated stream), so an
      annotation that hides a real operative span cannot mask a drop. Parser
-     witness spans index the filtered stream; we project produced-op coverage
+     witness spans index the filtered stream; broad-target witnesses are projected
      back to raw-tape coordinates through the filtered->raw position map.
   2. UNIT-AGNOSTIC operative label: a NUM [LETTER] immediately followed by a
      structural-noun cat (PYKALA/LUKU/MOMENTTI/KOHTA/ALAKOHTA/OSA/LIITE/NIMIKE/
@@ -17,8 +17,9 @@ Design (mirrors the established whitelist-audit requirements):
      guards: an operative label that is structurally PART OF a benign span is NOT
      a drop. An operative-continuation ``sekä|ja NUM <struct>`` that leaks PAST a
      benign span boundary and produces no op IS a drop.
-  4. Reuses coverage_audit.covered_token_indices for the produced-op witness
-     coverage, lifted to raw-tape coordinates.
+  4. Accounts labels through exact typed targets. A broad emitted appendix op
+     may additionally own child selectors inside its own witness span; generic
+     surface-parser consumption never authorizes coverage.
 
 This is a pure measure-only function. It has no effect on a parse. Because it
 roughly DOUBLES per-parse cost (it re-runs the full parse on the raw tape),
@@ -57,7 +58,6 @@ import re
 from dataclasses import dataclass
 from enum import StrEnum
 
-from lawvm.finland.johtolause.coverage_audit import covered_token_indices
 from lawvm.finland.johtolause.lexer import tokenize
 from lawvm.finland.johtolause.lexicon import Token
 from lawvm.finland.johtolause.scan import (
@@ -291,6 +291,43 @@ class FlaggedDrop:
     source_text: str
 
 
+@dataclass(frozen=True, slots=True)
+class SectionHostKey:
+    """Exact structural host available on both raw and emitted target lanes."""
+
+    part: str
+    chapter: str
+    section: str
+
+
+@dataclass(frozen=True, slots=True)
+class DescendantTargetKey:
+    """One emitted descendant coordinate that may account for one raw label."""
+
+    host: SectionHostKey
+    struct_cat: str
+    label: str
+
+
+@dataclass(frozen=True, slots=True)
+class PrimaryTargetKey:
+    """One exact normalized structural path for an emitted primary unit."""
+
+    path: tuple[tuple[str, str], ...]
+
+
+@dataclass(frozen=True, slots=True)
+class FilteredRawCoverage:
+    """Raw-token coverage plus the exact granularity owned by produced ops."""
+
+    appendix_owned_raw: frozenset[int]
+    n_ops: int
+    primary_targets: frozenset[PrimaryTargetKey]
+    section_labels: frozenset[str]
+    descendant_targets: frozenset[DescendantTargetKey]
+    has_appendix_op: bool
+
+
 def _normalize(text: str) -> str:
     return _WS_RE.sub("", text).lower()
 
@@ -329,17 +366,14 @@ def _raw_annotations(tokens: list[Token]) -> list[RawAnnSpan]:
 
 def _filtered_to_raw_coverage(
     text: str, raw_tokens: list[Token]
-) -> tuple[set[int], int, set[str], bool]:
-    """Compute (raw covered, n_produced_ops, produced_op_labels, has_appendix_op) for ``text``.
+) -> FilteredRawCoverage:
+    """Compute raw coverage and the target granularity owned by produced ops.
 
     The parser's witness source_spans index into the FILTERED stream
-    (apply_annotations output). We rebuild that filtered stream WITH its
-    view->raw map, get the filtered covered set from coverage_audit, then
-    project each covered filtered index back to its raw token range.
+    (apply_annotations output). We rebuild that stream's view->raw map so typed
+    broad appendix-op witness spans can own their raw child selectors.
     """
-    from lawvm.finland.johtolause import surface_parse as _sp
     from lawvm.finland.johtolause.api import parse_clause as _parse_clause
-    from lawvm.finland.johtolause.scan import apply_annotations_with_jolloin_pairs
 
     # Rebuild the filtered stream + a filtered->raw position map by re-running the
     # same phase pipeline (structural_view_with_map gives the final-view map).
@@ -360,21 +394,9 @@ def _filtered_to_raw_coverage(
     )
     phase2_raw = [_remap_annotation(a, view_to_raw) for a in phase2_v]
     all_anns = phase1 + phase2_raw
-    filtered_tokens, filtered_to_raw = AnnotatedStream(
+    _, filtered_to_raw = AnnotatedStream(
         tokens=raw_tokens, annotations=all_anns
     ).structural_view_with_map()
-
-    # Parse the filtered stream exactly as api.parse_clause does (old parser primary).
-    _filtered, jolloin_pairs = apply_annotations_with_jolloin_pairs(raw_tokens)
-    jolloin_arg = jolloin_pairs if jolloin_pairs else None
-    clause = _sp.parse(filtered_tokens, jolloin_renumber_pairs=jolloin_arg)
-
-    covered_filtered = covered_token_indices(clause)
-    covered_raw: set[int] = set()
-    for fi in covered_filtered:
-        if 0 <= fi < len(filtered_to_raw):
-            r0, r1 = filtered_to_raw[fi]
-            covered_raw.update(range(r0, r1))
 
     # n_ops + produced op-label set from the full pipeline. The label set is the
     # witness-fidelity guard: a label that IS already a produced op-target but
@@ -384,12 +406,90 @@ def _filtered_to_raw_coverage(
     # predicate. Parse totality is an explicit typed policy, never ambient state.
     _ops = _parse_clause(text, totality_policy=PARSE_TOTALITY_OFF).parsed_ops or []
     n_ops = len(_ops)
-    op_labels = {_normalize(op.number or "") for op in _ops if op.number}
+    appendix_owned_raw: set[int] = set()
+    for op in _ops:
+        if (
+            op.kind != "A"
+            or op.witness is None
+            or op.witness.source_span is None
+        ):
+            continue
+        start, end = op.witness.source_span
+        for filtered_idx in range(start, end):
+            if 0 <= filtered_idx < len(filtered_to_raw):
+                raw_start, raw_end = filtered_to_raw[filtered_idx]
+                appendix_owned_raw.update(range(raw_start, raw_end))
+    primary_leaf_kind = {
+        "P": "section",
+        "L": "chapter",
+        "O": "part",
+        "N": "title",
+        "A": "appendix",
+    }
+    primary_targets: set[PrimaryTargetKey] = set()
+    for op in _ops:
+        leaf_kind = primary_leaf_kind.get(op.kind)
+        if not op.number or leaf_kind is None:
+            continue
+        path: list[tuple[str, str]] = []
+        if op.part and leaf_kind != "part":
+            path.append(("part", _normalize(op.part)))
+        if op.chapter and leaf_kind not in {"part", "chapter"}:
+            path.append(("chapter", _normalize(op.chapter)))
+        path.append((leaf_kind, _normalize(op.number)))
+        primary_targets.add(
+            PrimaryTargetKey(
+                path=tuple(path),
+            )
+        )
+    section_labels = frozenset(
+        _normalize(op.number) for op in _ops if op.number and op.kind == "P"
+    )
+    descendant_targets: set[DescendantTargetKey] = set()
+    for op in _ops:
+        if not op.number:
+            continue
+        host = SectionHostKey(
+            part=_normalize(op.part),
+            chapter=_normalize(op.chapter),
+            section=_normalize(op.number),
+        )
+        if op.momentti:
+            descendant_targets.add(
+                DescendantTargetKey(
+                    host=host,
+                    struct_cat="MOMENTTI",
+                    label=_normalize(str(op.momentti)),
+                )
+            )
+        if op.item:
+            descendant_targets.add(
+                DescendantTargetKey(
+                    host=host,
+                    struct_cat="KOHTA",
+                    label=_normalize(op.item),
+                )
+            )
+        if op.subitem:
+            descendant_targets.add(
+                DescendantTargetKey(
+                    host=host,
+                    struct_cat="ALAKOHTA",
+                    label=_normalize(op.subitem),
+                )
+            )
     # An appendix/annex (``kind == "A"``) op is a fee-table / luettelo edit. Its
     # part-selector (``maksutaulukon I osan ...``) carries no section number, so it
     # never lands in ``op_labels``; the appendix-table-part guard uses this flag.
     has_appendix_op = any(getattr(op, "kind", "") == "A" for op in _ops)
-    return covered_raw, n_ops, op_labels, has_appendix_op
+    return FilteredRawCoverage(
+        appendix_owned_raw=frozenset(appendix_owned_raw),
+        n_ops=n_ops,
+        primary_targets=frozenset(primary_targets),
+        section_labels=section_labels,
+        descendant_targets=frozenset(descendant_targets),
+        has_appendix_op=has_appendix_op,
+    )
 
 
 def _scan_operative_labels(tokens: list[Token]) -> list[OperativeLabel]:
@@ -430,12 +530,15 @@ def _covering_ann(idx: int, anns: list[RawAnnSpan]) -> RawAnnSpan | None:
     return None
 
 
-def _governing_section_label(label: OperativeLabel, tokens: list[Token]) -> str | None:
-    """For a MOMENTTI/KOHTA/ALAKOHTA sub-ref, find its governing ``N §`` label.
+def _governing_section_host(
+    label: OperativeLabel, tokens: list[Token]
+) -> SectionHostKey | None:
+    """Resolve the explicit raw host of a MOMENTTI/KOHTA/ALAKOHTA sub-ref.
 
     Scans backward from the sub-ref's NUM to the nearest preceding PYKALA, then
-    reads the NUM[LETTER] immediately before that PYKALA. Returns the normalized
-    section label, or None if no governing section is found in the local window.
+    reads the NUM[LETTER] immediately before that PYKALA and any directly bound
+    ``N luvun`` / ``N osan`` prefixes. An anaphoric or otherwise implicit host is
+    unresolved here and cannot certify raw-token coverage.
     """
     # Walk back to the nearest PYKALA before this sub-ref's number, bounded by a
     # VERB / END (clause boundary) so we don't bind across the whole clause.
@@ -448,11 +551,215 @@ def _governing_section_label(label: OperativeLabel, tokens: list[Token]) -> str 
     j = k - 1
     if j >= 0 and tokens[j].cat == "LETTER":
         if j - 1 >= 0 and tokens[j - 1].cat == "NUM":
-            return _normalize(tokens[j - 1].text + tokens[j].text)
+            section = _normalize(tokens[j - 1].text + tokens[j].text)
+            j -= 1
+        else:
+            return None
+    elif j >= 0 and tokens[j].cat == "NUM":
+        section = _normalize(tokens[j].text)
+    else:
         return None
-    if j >= 0 and tokens[j].cat == "NUM":
-        return _normalize(tokens[j].text)
+    return _section_host_from_num_index(
+        section_num_idx=j,
+        section=section,
+        tokens=tokens,
+    )
+
+
+def _section_host_from_num_index(
+    *,
+    section_num_idx: int,
+    section: str,
+    tokens: list[Token],
+) -> SectionHostKey:
+    """Resolve direct or coordinated inherited containers for one raw § label."""
+
+    prefix_idx = section_num_idx - 1
+    chapter = ""
+    part = ""
+    explicit_part = False
+    if prefix_idx >= 1 and _raw_container_kind(tokens[prefix_idx]) == "part":
+        part = _normalize(tokens[prefix_idx - 1].text)
+        prefix_idx -= 2
+        explicit_part = True
+    elif prefix_idx >= 1 and _raw_container_kind(tokens[prefix_idx]) == "chapter":
+        chapter = _normalize(tokens[prefix_idx - 1].text)
+        prefix_idx -= 2
+    elif prefix_idx >= 0:
+        # Forward locative container: ``3 lukuun uusi 7 §`` or
+        # ``III osassa mainitun 2 §``. The container and its section are in one
+        # tight phrase with no coordination barrier.
+        cursor = prefix_idx
+        while cursor >= 1 and tokens[cursor].cat not in (
+            "VERB",
+            "END",
+            "COMMA",
+            "CONJ",
+        ):
+            if tokens[cursor - 1].cat == "NUM":
+                container_kind = _raw_container_kind(tokens[cursor])
+                if container_kind == "chapter":
+                    chapter = _normalize(tokens[cursor - 1].text)
+                    prefix_idx = cursor - 2
+                    break
+                if container_kind == "part":
+                    part = _normalize(tokens[cursor - 1].text)
+                    prefix_idx = cursor - 2
+                    explicit_part = True
+                    break
+            cursor -= 1
+    if not chapter and not explicit_part and prefix_idx >= 0:
+        # A coordinated later section inherits an earlier explicit container:
+        # ``II osan 10 luvun 1 § ... ja 2 §``. Require an intervening prior §
+        # before accepting the nearest earlier LUKU so a chapter-like phrase in
+        # a statute title cannot become target scope by proximity alone.
+        saw_prior_section = False
+        cursor = prefix_idx
+        while cursor >= 0 and tokens[cursor].cat not in ("VERB", "END"):
+            if tokens[cursor].cat == "PYKALA":
+                saw_prior_section = True
+            elif (
+                saw_prior_section
+                and _raw_container_kind(tokens[cursor]) == "chapter"
+                and cursor >= 1
+                and tokens[cursor - 1].cat == "NUM"
+            ):
+                chapter = _normalize(tokens[cursor - 1].text)
+                prefix_idx = cursor - 2
+                break
+            cursor -= 1
+    if prefix_idx >= 1 and _raw_container_kind(tokens[prefix_idx]) == "part":
+        part = _normalize(tokens[prefix_idx - 1].text)
+    elif chapter:
+        cursor = prefix_idx
+        while cursor >= 1 and tokens[cursor].cat not in ("VERB", "END"):
+            if (
+                _raw_container_kind(tokens[cursor]) == "part"
+                and tokens[cursor - 1].cat == "NUM"
+            ):
+                part = _normalize(tokens[cursor - 1].text)
+                break
+            cursor -= 1
+    return SectionHostKey(part=part, chapter=chapter, section=section)
+
+
+_RAW_PRIMARY_LEAF_KIND = {
+    "PYKALA": "section",
+    "LUKU": "chapter",
+    "OSA": "part",
+    "NIMIKE": "title",
+    "LIITE": "appendix",
+    "OTSIKKO": "heading",
+}
+
+_RAW_LOCATIVE_CONTAINER_WORD_KIND = {
+    # These forms are absent from the canonical lexer vocabulary. Totality sees
+    # them only as structural coordinates for loss accounting; this does not
+    # emit an operation or grant replay authority.
+    "luvussa": "chapter",
+    "osassa": "part",
+}
+
+
+def _raw_container_kind(token: Token) -> str | None:
+    if token.cat == "LUKU":
+        return "chapter"
+    if token.cat == "OSA":
+        return "part"
+    if token.cat == "WORD":
+        return _RAW_LOCATIVE_CONTAINER_WORD_KIND.get(token.text.casefold())
     return None
+
+
+def _tight_explicit_section_container(
+    section_num_idx: int,
+    tokens: list[Token],
+) -> bool:
+    cursor = section_num_idx - 1
+    while cursor >= 1 and tokens[cursor].cat not in (
+        "VERB",
+        "END",
+        "COMMA",
+        "CONJ",
+    ):
+        if (
+            _raw_container_kind(tokens[cursor]) is not None
+            and tokens[cursor - 1].cat == "NUM"
+        ):
+            return True
+        cursor -= 1
+    return False
+
+
+def _primary_target_keys(
+    label: OperativeLabel,
+    tokens: list[Token],
+) -> frozenset[PrimaryTargetKey]:
+    leaf_kind = _RAW_PRIMARY_LEAF_KIND.get(label.struct_cat)
+    if leaf_kind is None:
+        return frozenset()
+    if label.struct_cat == "PYKALA":
+        host = _section_host_from_num_index(
+            section_num_idx=label.num_idx,
+            section=label.label,
+            tokens=tokens,
+        )
+        scoped_path = tuple(
+            (kind, value)
+            for kind, value in (
+                ("part", host.part),
+                ("chapter", host.chapter),
+                ("section", host.section),
+            )
+            if value
+        )
+        candidates = {PrimaryTargetKey(path=scoped_path)}
+        if (
+            (host.part or host.chapter)
+            and not _tight_explicit_section_container(label.num_idx, tokens)
+        ):
+            candidates.add(
+                PrimaryTargetKey(path=(("section", label.label),))
+            )
+        return frozenset(candidates)
+    if label.struct_cat == "LUKU":
+        part = ""
+        cursor = label.num_idx - 1
+        while cursor >= 1 and tokens[cursor].cat not in (
+            "VERB",
+            "END",
+            "COMMA",
+            "CONJ",
+        ):
+            if (
+                _raw_container_kind(tokens[cursor]) == "part"
+                and tokens[cursor - 1].cat == "NUM"
+            ):
+                part = _normalize(tokens[cursor - 1].text)
+                break
+            cursor -= 1
+        path = (
+            ((("part", part),) if part else ())
+            + (("chapter", label.label),)
+        )
+        return frozenset({PrimaryTargetKey(path=path)})
+    return frozenset(
+        {PrimaryTargetKey(path=((leaf_kind, label.label),))}
+    )
+
+
+def _raw_descendant_label(
+    label: OperativeLabel,
+    tokens: list[Token],
+) -> str:
+    """Project the registered uppercase-I subsection transport crosswalk."""
+
+    if (
+        label.struct_cat == "MOMENTTI"
+        and tokens[label.num_idx].text == "I"
+    ):
+        return "1"
+    return label.label
 
 
 def _luku_governs_covered_section(
@@ -702,20 +1009,53 @@ def predicate(text: str) -> tuple[list[FlaggedDrop], int]:
     """
     raw_tokens = tokenize(text)
     anns = _raw_annotations(raw_tokens)
-    covered, n_ops, op_labels, has_appendix_op = _filtered_to_raw_coverage(
-        text, raw_tokens
-    )
+    coverage = _filtered_to_raw_coverage(text, raw_tokens)
     labels = _scan_operative_labels(raw_tokens)
 
     flagged: list[FlaggedDrop] = []
     for lab in labels:
-        if any(idx in covered for idx in range(lab.num_idx, lab.end)):
+        descendant_host_conflict = False
+        # Exact emitted-primary ownership is the witness-fidelity guard for both
+        # directly covered labels and re-mentions/range-expansion witness gaps.
+        # Surface-token coverage alone is not authority: a resolver/lowerer may
+        # consume a span yet emit only one of its targets.
+        primary_keys = _primary_target_keys(lab, raw_tokens)
+        if primary_keys & coverage.primary_targets:
             continue
-        # Witness-fidelity guard: the label IS a produced op-target, just re-named
-        # in provenance (`niistä N § sellaisina kuin ne ovat`) or its witness span
-        # is narrow (range-expansion). The op exists -> not a drop.
-        if lab.label in op_labels:
+        if lab.struct_cat in {"OSA", "LIITE", "KOHTA", "ALAKOHTA"} and any(
+            idx in coverage.appendix_owned_raw
+            for idx in range(lab.num_idx, lab.end)
+        ):
+            # A produced broad appendix operation owns child selectors in its
+            # own typed witness span. Generic surface-token consumption is not
+            # enough: only the emitted appendix op creates this coverage lane.
             continue
+        if lab.struct_cat in {"LUKU", "OSA"} and any(
+            raw.path
+            and len(emitted.path) > len(raw.path)
+            and emitted.path[: len(raw.path)] == raw.path
+            for raw in primary_keys
+            for emitted in coverage.primary_targets
+        ):
+            # Exact emitted descendant paths account for their structural
+            # containers; unrelated same-labelled paths cannot satisfy this.
+            continue
+        raw_leaf = next(
+            (
+                key.path[-1]
+                for key in primary_keys
+                if key.path
+            ),
+            None,
+        )
+        primary_host_conflict = any(
+            emitted.path
+            and raw_leaf is not None
+            and any(len(key.path) > 1 for key in primary_keys)
+            and emitted.path[-1] == raw_leaf
+            and emitted not in primary_keys
+            for emitted in coverage.primary_targets
+        )
         # nojalla-authority guard: `N §:n nojalla` names the ENABLING statute
         # section (legal basis), never an operative target.
         if _followed_by_nojalla(lab, raw_tokens):
@@ -725,9 +1065,35 @@ def predicate(text: str) -> tuple[list[FlaggedDrop], int]:
         # target). When the governing § is NOT covered, the sub-ref rides a
         # genuinely dropped target and stays flagged.
         if lab.struct_cat in _SUBREF_STRUCTS:
-            gov = _governing_section_label(lab, raw_tokens)
-            if gov is not None and gov in op_labels:
+            host = _governing_section_host(lab, raw_tokens)
+            raw_target = (
+                DescendantTargetKey(
+                    host=host,
+                    struct_cat=lab.struct_cat,
+                    label=_raw_descendant_label(lab, raw_tokens),
+                )
+                if host is not None
+                else None
+            )
+            if (
+                raw_target is not None
+                and raw_target in coverage.descendant_targets
+            ):
                 continue
+            if raw_target is not None and host is not None:
+                host_path = tuple(
+                    (kind, value)
+                    for kind, value in (
+                        ("part", host.part),
+                        ("chapter", host.chapter),
+                        ("section", host.section),
+                    )
+                    if value
+                )
+                descendant_host_conflict = (
+                    PrimaryTargetKey(path=host_path)
+                    in coverage.primary_targets
+                )
         # Container-context guard: a LUKU/OSA that is the structural container of a
         # produced `N §` (chapter context `N luvun M §`, appendix part `II osan M §`,
         # `N lukuun uusi M §`) is container context, not a dropped operative target.
@@ -735,8 +1101,12 @@ def predicate(text: str) -> tuple[list[FlaggedDrop], int]:
         # past a comma/conjunction does NOT shield, so a dropped whole-chapter/part
         # target stays flagged).
         if lab.struct_cat in ("LUKU", "OSA") and (
-            _luku_governs_covered_section(lab, raw_tokens, op_labels)
-            or _container_governs_covered_section(lab, raw_tokens, op_labels)
+            _luku_governs_covered_section(
+                lab, raw_tokens, set(coverage.section_labels)
+            )
+            or _container_governs_covered_section(
+                lab, raw_tokens, set(coverage.section_labels)
+            )
         ):
             continue
         # Move-destination guard: a LUKU preceded by a move verb is the DESTINATION
@@ -748,11 +1118,18 @@ def predicate(text: str) -> tuple[list[FlaggedDrop], int]:
         # -> a single number-less `kind == "A"` op) is a coordinate into the appendix,
         # not a standalone dropped `osa`. A coordinated sibling part stays flagged.
         if lab.struct_cat == "OSA" and _is_appendix_table_part_selector(
-            lab, raw_tokens, has_appendix_op
+            lab, raw_tokens, coverage.has_appendix_op
         ):
             continue
         ann = _covering_ann(lab.struct_idx, anns) or _covering_ann(lab.num_idx, anns)
-        if ann is not None:
+        if (
+            ann is not None
+            and not primary_host_conflict
+            and not (
+                descendant_host_conflict
+                and ann.sentinel_cat == "PROVENANCE_SPAN"
+            )
+        ):
             # END_SENTINEL trailing content: always benign.
             if ann.sentinel_cat == "END_SENTINEL_SPAN":
                 continue
@@ -782,7 +1159,7 @@ def predicate(text: str) -> tuple[list[FlaggedDrop], int]:
                 source_text=_label_text(text, raw_tokens, lab),
             )
         )
-    return flagged, n_ops
+    return flagged, coverage.n_ops
 
 def evaluate_parse_totality(
     text: str,
@@ -873,4 +1250,3 @@ def evaluate_parse_totality(
         ),
         residuals=residuals,
     )
-

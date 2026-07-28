@@ -420,6 +420,204 @@ def test_parse_clause_transport_glued_verb_numeric_target_space_keeps_replace_gr
     )
 
 
+def test_parse_clause_transport_glued_structural_noun_restores_real_1970_762_target() -> None:
+    text = (
+        "muutetaan rikoksen johdosta tapahtuvasta luovuttamisesta Suomen ja "
+        "muiden pohjoismaiden välillä 3 päivänä kesäkuuta 1960 annetun lain "
+        "(270/60) 4 §:n 2 momenttinäin kuuluvaksi:"
+    )
+
+    result = parse_clause(text)
+
+    assert [op.code() for op in result.parsed_ops] == ["M P 4 2"]
+    assert any(
+        diagnostic.rule_id
+        == "fi.johtolause.transport_glued_structural_noun_nain_space.v1"
+        for diagnostic in result.typed_diagnostics
+    )
+
+
+def test_parse_clause_transport_glued_structural_noun_restores_real_1979_46_target() -> None:
+    result = parse_clause(
+        "muutetaan asetuksen 3 §: n 3 kohtanäin kuuluvaksi:"
+    )
+
+    assert [op.code() for op in result.parsed_ops] == ["M P 3 1 3"]
+    assert any(
+        diagnostic.rule_id
+        == "fi.johtolause.transport_glued_structural_noun_nain_space.v1"
+        for diagnostic in result.typed_diagnostics
+    )
+
+
+def test_parse_clause_transport_roman_one_restores_real_1974_530_target() -> None:
+    text = (
+        "muutetaan 16 päivänä elokuuta 1958 annetun rakennuslain (370/58) "
+        "141 §:n I momentti, sellaisena kuin se on 9 päivänä elokuuta 1968 "
+        "annetussa laissa (493/68), sekä lisätään lakiin uusi 133 a ja "
+        "151 a § seuraavasti:"
+    )
+
+    result = parse_clause(text)
+
+    assert [op.code() for op in result.parsed_ops] == [
+        "M P 141 1",
+        "L P 133a",
+        "L P 151a",
+    ]
+    assert any(
+        diagnostic.rule_id
+        == "fi.johtolause.transport_roman_one_momentti.v1"
+        for diagnostic in result.typed_diagnostics
+    )
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "muutetaan I momentti näin kuuluvaksi",
+        "muutetaan 4 §:n II momentti näin kuuluvaksi",
+        "muutetaan 4 §:n 2 momenttisisältö näin kuuluvaksi",
+    ],
+)
+def test_transport_momentti_normalizations_do_not_widen(text: str) -> None:
+    result = parse_clause(text)
+
+    assert not any(
+        diagnostic.rule_id
+        in {
+            "fi.johtolause.transport_glued_structural_noun_nain_space.v1",
+            "fi.johtolause.transport_roman_one_momentti.v1",
+        }
+        for diagnostic in result.typed_diagnostics
+    )
+
+
+def test_parse_clause_transport_glued_section_suffix_conjunction_restores_1993_1307_list() -> None:
+    from lawvm.finland.johtolause import extract_legal_ops_from_parse_result
+    from lawvm.finland.johtolause.totality import PARSE_TOTALITY_FULL
+
+    text = (
+        "kumotaan työterveyslaitoksen toiminnasta ja rahoituksesta 29 päivänä "
+        "kesäkuuta 1978 annetun asetuksen (501/1978) 3–5, 13 ja 15 §, "
+        "muutetaan 3 §:n edellä oleva väliotsikko, 6–9, 11, 12, 16 aja "
+        "18 §, 19 §:n 1 momentti, 20 §:n 1 momentti, 21 §:n 1 momentti "
+        "ja 23 § seuraavasti:"
+    )
+
+    result = parse_clause(
+        text,
+        statute_id="1978/501",
+        totality_policy=PARSE_TOTALITY_FULL,
+    )
+
+    assert result.parser_lane == "grammar_owned"
+    assert result.parse_error is None
+    assert result.residuals == []
+    assert result.parse_totality_residuals == ()
+    assert [op.code() for op in result.parsed_ops] == [
+        "K P 3",
+        "K P 4",
+        "K P 5",
+        "K P 13",
+        "K P 15",
+        "M P 3 o",
+        "M P 6",
+        "M P 7",
+        "M P 8",
+        "M P 9",
+        "M P 11",
+        "M P 12",
+        "M P 16a",
+        "M P 18",
+        "M P 19 1",
+        "M P 20 1",
+        "M P 21 1",
+        "M P 23",
+    ]
+    assert any(
+        diagnostic.rule_id
+        == "fi.johtolause.transport_glued_section_suffix_conjunction.v1"
+        for diagnostic in result.typed_diagnostics
+    )
+    legal_ops = extract_legal_ops_from_parse_result(result)
+    assert legal_ops
+    assert all(
+        op.parse_witness is not None
+        and op.parse_witness.rule_id == "fi.section_ref"
+        for op in legal_ops
+        if op.target.special is None
+    )
+
+
+def test_transport_glued_section_suffix_repair_preserves_original_source_offsets() -> None:
+    from lawvm.finland.johtolause.api import (
+        prepare_clause_parser_evidence,
+    )
+
+    text = "muutetaan 16 aja 18 §, 19 §:n 1 momentti seuraavasti:"
+    evidence = prepare_clause_parser_evidence(text)
+    repaired = evidence.raw_tokens
+
+    assert (
+        "fi.johtolause.transport_glued_section_suffix_conjunction.v1"
+        in evidence.normalization_rule_ids
+    )
+    assert [token.text for token in repaired if token.char_start >= 0] == [
+        text[token.char_start : token.char_end]
+        for token in repaired
+        if token.char_start >= 0
+    ]
+    assert [
+        (token.text, token.cat, token.char_start, token.char_end)
+        for token in repaired
+        if token.text in {"a", "ja"}
+    ] == [
+        ("a", "LETTER", 13, 14),
+        ("ja", "CONJ", 14, 16),
+    ]
+
+
+def test_malformed_aja_near_shape_is_visible_to_full_totality_guard() -> None:
+    from lawvm.finland.johtolause.totality import PARSE_TOTALITY_FULL
+
+    result = parse_clause(
+        (
+            "kumotaan asetuksen 3–5 §, muutetaan 3 §:n edellä oleva "
+            "väliotsikko, 6–9, 11, 12, 16 axja 18 §, 19 §:n 1 momentti "
+            "seuraavasti:"
+        ),
+        totality_policy=PARSE_TOTALITY_FULL,
+    )
+
+    assert result.parser_lane != "grammar_owned"
+    assert result.parse_totality_residuals
+    assert any(
+        residual.residual_kind.value == "silent_drop"
+        for residual in result.parse_totality_residuals
+    )
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "muutetaan 16 aja 18 momentti seuraavasti:",
+        "muutetaan 16 aja asia seuraavasti:",
+        "muutetaan ajoneuvon aja ominaisuus seuraavasti:",
+    ],
+)
+def test_transport_glued_section_suffix_conjunction_does_not_widen(
+    text: str,
+) -> None:
+    result = parse_clause(text)
+
+    assert not any(
+        diagnostic.rule_id
+        == "fi.johtolause.transport_glued_section_suffix_conjunction.v1"
+        for diagnostic in result.typed_diagnostics
+    )
+
+
 def test_parse_clause_container_provenance_bridge_keeps_first_section_target() -> None:
     """A provenance span after a chapter target must not swallow the first
     following section target.

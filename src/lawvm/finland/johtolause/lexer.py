@@ -52,6 +52,52 @@ def tokenize(text: str) -> list[Token]:
     return list(_tokenize_tuple(text))
 
 
+def repair_transport_glued_section_suffix_conjunction(
+    tokens: list[Token],
+) -> tuple[list[Token], bool]:
+    """Split exact ``N aja M §`` transport damage without shifting source spans.
+
+    Historical FI source transport can concatenate the letter suffix ``a`` of
+    the first section label with the conjunction ``ja``.  The repair is
+    deliberately token-local: both replacement tokens cover disjoint slices of
+    the original three-character ``aja`` token, and it fires only between two
+    numeric labels immediately closed by a nominative section mark.
+    """
+    repaired: list[Token] = []
+    changed = False
+    index = 0
+    while index < len(tokens):
+        if index + 3 < len(tokens):
+            first, glued, second, section_mark = tokens[index : index + 4]
+            if (
+                first.cat == "NUM"
+                and glued.cat == "WORD"
+                and (glued.text or "").lower() == "aja"
+                and second.cat == "NUM"
+                and section_mark.cat == "PYKALA"
+                and section_mark.case == "NOM"
+                and glued.char_start >= 0
+                and glued.char_end == glued.char_start + 3
+            ):
+                split_tokens: list[Token] = []
+                _emit_token("a", split_tokens, glued.char_start)
+                _emit_token("ja", split_tokens, glued.char_start + 1)
+                repaired.extend((first, *split_tokens, second, section_mark))
+                changed = True
+                index += 4
+                continue
+        repaired.append(tokens[index])
+        index += 1
+    return repaired, changed
+
+
+def normalize_tokenizer_text(text: str) -> str:
+    """Return the exact character-coordinate text used by ``tokenize``."""
+    normalized = _WHITESPACE_RE.sub(" ", text).strip()
+    normalized = _PYKALA_APOSTROPHE_RE.sub("§:", normalized)
+    return _MISSING_PYKALA_RE.sub(r"\1 §:n \2 \3", normalized)
+
+
 @lru_cache(maxsize=8192)
 def _tokenize_tuple(text: str) -> tuple[Token, ...]:
     """Tokenize Finnish amendment clause text into classified tokens.
@@ -63,14 +109,8 @@ def _tokenize_tuple(text: str) -> tuple[Token, ...]:
     normalized input string (after whitespace collapse).  These offsets
     support character-level span highlighting in the viewer.
     """
-    # Normalize whitespace — offsets are relative to this normalized form
-    text = _WHITESPACE_RE.sub(" ", text).strip()
-    # Normalize §-suffix apostrophes: "§:'ään" → "§:ään" (Finlex XML artifact)
-    text = _PYKALA_APOSTROPHE_RE.sub("§:", text)
-    # Normalize missing § in "N:n M momentti/kohta" patterns (source pathology).
-    # Some johtolause texts accidentally omit the § sign before the genitive suffix,
-    # e.g. "94:n 1 momentti" instead of "94 §:n 1 momentti".  Restore the §.
-    text = _MISSING_PYKALA_RE.sub(r"\1 §:n \2 \3", text)
+    # Offsets are relative to this canonical normalized form.
+    text = normalize_tokenizer_text(text)
 
     # Split into raw fragments, tracking their positions in the normalized text
     raw_parts: list[tuple[str, int]] = []  # (fragment, char_start)

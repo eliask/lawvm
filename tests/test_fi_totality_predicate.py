@@ -110,6 +110,119 @@ def test_1987_618_no_flags_recovered() -> None:
     assert n_ops == 2
 
 
+def test_subref_guard_requires_exact_emitted_descendant_coordinate() -> None:
+    flagged, n_ops = predicate(
+        "muutetaan 3 §:n mainitun 22 kohta seuraavasti"
+    )
+
+    assert n_ops == 1
+    assert {(row.label.label, row.label.struct_cat) for row in flagged} == {
+        ("22", "KOHTA")
+    }
+
+
+def test_subref_guard_rejects_annotation_shield_under_emitted_host() -> None:
+    flagged, n_ops = predicate(
+        "muutetaan 1 § sekä mainitun 1 §:n 2 momentti seuraavasti"
+    )
+
+    assert n_ops == 1
+    assert {(row.label.label, row.label.struct_cat) for row in flagged} == {
+        ("2", "MOMENTTI")
+    }
+
+
+def test_subref_guard_does_not_cross_same_label_chapter_hosts() -> None:
+    flagged, n_ops = predicate(
+        "muutetaan 2 luvun 1 §:n 8 momentti ja "
+        "6 luvun 1 §:n mainitun 2 momentti näin kuuluviksi"
+    )
+
+    assert n_ops == 2
+    assert {(row.label.label, row.label.struct_cat) for row in flagged} == {
+        ("2", "MOMENTTI")
+    }
+
+
+def test_primary_section_label_cannot_certify_same_numbered_subref() -> None:
+    flagged, n_ops = predicate(
+        "muutetaan 2 luvun 1 §:n 8 momentti ja "
+        "6 luvun 1 §:n mainitun 1 momentti näin kuuluviksi"
+    )
+
+    assert n_ops == 2
+    assert {(row.label.label, row.label.struct_cat) for row in flagged} == {
+        ("1", "MOMENTTI")
+    }
+
+
+def test_primary_section_guard_does_not_cross_same_label_chapter_hosts() -> None:
+    flagged, n_ops = predicate(
+        "muutetaan 2 luvun 1 § ja mainitun 6 luvun 1 § seuraavasti"
+    )
+
+    assert n_ops == 1
+    assert {(row.label.label, row.label.struct_cat) for row in flagged} == {
+        ("1", "PYKALA")
+    }
+
+
+def test_primary_section_guard_sees_inflected_chapter_host() -> None:
+    flagged, n_ops = predicate(
+        "muutetaan 2 luvun 1 § ja 6 luvussa mainitun 1 § seuraavasti"
+    )
+
+    assert n_ops == 1
+    assert {(row.label.label, row.label.struct_cat) for row in flagged} == {
+        ("1", "PYKALA")
+    }
+
+
+def test_primary_section_guard_rejects_surface_only_sibling_coverage() -> None:
+    flagged, n_ops = predicate(
+        "muutetaan 2 luvun 1 § sekä erikseen 2 § seuraavasti"
+    )
+
+    assert n_ops == 1
+    assert {(row.label.label, row.label.struct_cat) for row in flagged} == {
+        ("2", "PYKALA")
+    }
+
+
+def test_descendant_guard_resets_inherited_chapter_on_explicit_part_change() -> None:
+    flagged, n_ops = predicate(
+        "muutetaan II osan 10 luvun 2 §:n 1 momentti ja "
+        "III osan 2 §:n mainitun 1 momentti näin kuuluviksi"
+    )
+
+    assert n_ops == 2
+    assert {(row.label.label, row.label.struct_cat) for row in flagged} == {
+        ("1", "MOMENTTI")
+    }
+
+
+def test_primary_chapter_guard_does_not_cross_same_label_part_hosts() -> None:
+    flagged, n_ops = predicate(
+        "muutetaan II osan 1 luku ja mainitun III osan 1 luku seuraavasti"
+    )
+
+    assert n_ops == 1
+    assert {(row.label.label, row.label.struct_cat) for row in flagged} == {
+        ("1", "LUKU")
+    }
+
+
+def test_primary_chapter_guard_sees_inflected_part_host() -> None:
+    flagged, n_ops = predicate(
+        "muutetaan II osan 1 luku ja III osassa mainitun 1 luku seuraavasti"
+    )
+
+    assert n_ops == 1
+    assert {(row.label.label, row.label.struct_cat) for row in flagged} == {
+        ("1", "LUKU")
+    }
+
+
 # --- (c) benign cases -> not a candidate silent drop ----------------------------
 
 
@@ -194,7 +307,6 @@ def test_container_guard_keeps_coordinated_sibling_chapter_flagged() -> None:
         "2004/908",  # maksutaulukon IV osaan uusi kohta
         "2006/763",  # maksutaulukon VIII osaan uusi kohta
         "2007/862",  # maksutaulukon VII osaan uusi kohta
-        "2008/624",  # maksutaulukon VI osaan uusi kohta
     ],
 )
 def test_appendix_table_part_selector_not_flagged(sid: str) -> None:
@@ -203,6 +315,15 @@ def test_appendix_table_part_selector_not_flagged(sid: str) -> None:
     # The single appendix part-selector is the only operative label these clauses
     # leave uncovered; with the guard it must clear to zero.
     assert flagged == [], [(f.label.label, f.label.struct_cat) for f in flagged]
+
+
+def test_2008_624_unemitted_item_21_stays_visible() -> None:
+    flagged, n_ops = _run("2008/624")
+
+    assert n_ops > 0
+    assert {(row.label.label, row.label.struct_cat) for row in flagged} == {
+        ("21", "KOHTA")
+    }
 
 
 # --- (f) corrigendum-footnote FP class: cleared at the extraction layer ----------
@@ -231,11 +352,15 @@ def test_appendix_table_part_selector_not_flagged(sid: str) -> None:
     ],
 )
 def test_corrigendum_footnote_labels_not_flagged(sid: str) -> None:
+    text = _johtolause(sid)
     flagged, n_ops = _run(sid)
     assert n_ops > 0
-    assert flagged == [], [
-        (f.label.label, f.label.struct_cat, f.source_text[:60]) for f in flagged
-    ]
+    # This regression owns extraction of the superseded authorial note, not the
+    # completeness of every live target in a large historical clause. Newly
+    # detected live scope residuals must remain visible.
+    assert "alkuperäinen sanamuoto" not in text.casefold()
+    assert "alkuperaeinen sanamuoto" not in text.casefold()
+    assert all("alkuper" not in row.source_text.casefold() for row in flagged)
 
 
 # --- appendix sub-part tail recovery ---------------------------------------------

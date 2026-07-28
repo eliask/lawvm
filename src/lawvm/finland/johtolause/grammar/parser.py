@@ -3507,6 +3507,28 @@ def _residue_carries_infinitive_verb_insert(scan: _Scan) -> bool:
     return False
 
 
+def _residue_carries_unowned_numeric_word_section_bridge(scan: _Scan) -> bool:
+    """Detect a malformed label bridge before an explicit terminal ``§``.
+
+    This is the fail-loud negative counterpart to the exact ``N aja M §``
+    transport repair.  It does not classify the unknown word; it only prevents
+    the outer driver from certifying totality after a section-list recognizer
+    rewound over ``NUM WORD NUM PYKALA``.
+    """
+    tokens = scan.cur.tokens
+    for index in range(scan.pos, len(tokens) - 3):
+        first, unknown, second, section_mark = tokens[index : index + 4]
+        if (
+            first.cat == "NUM"
+            and unknown.cat == "WORD"
+            and second.cat == "NUM"
+            and section_mark.cat == "PYKALA"
+            and section_mark.case == "NOM"
+        ):
+            return True
+    return False
+
+
 def _skip_tilalle_uusi_tail(scan: _Scan) -> bool:
     """Consume a bounded ``tilalle uusi <number-list> <unit>`` insert tail.
 
@@ -3770,6 +3792,11 @@ def parse(
                 if _residue_carries_infinitive_verb_insert(scan):
                     raise OutOfScope(
                         "infinitive amendment-verb residue keeps insert list"
+                    )
+                if _residue_carries_unowned_numeric_word_section_bridge(scan):
+                    raise OutOfScope(
+                        "non-verb residue carries an unowned numeric-word "
+                        "section bridge"
                     )
                 # Consume the benign residue so consumed_count matches, then stop.
                 while not scan.cur.at_end:

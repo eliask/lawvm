@@ -369,9 +369,10 @@ def _named_descriptor_subref(scan: _Scan) -> Optional[list[SubRef]]:
     ``SurfaceSubRef.special`` slot), consuming the whole ``<descriptor> kohta``
     run so the loop continues to the next ``, / ja / sekä <target>``. The
     descriptor is a contiguous run of WORD / NUM / LETTER tokens (with internal
-    ``ja`` / ``–`` joiners for compound names such as ``Turun ja Porin lääniä``),
-    containing at least one WORD, terminated by a ``KOHTA`` token. It is the LAST
-    sub-ref arm tried, so numeric/letter/facet sub-refs are never stolen.
+    list separators for compound names and enumerations such as ``Turun ja Porin
+    lääniä`` and ``kemiallisten tekijöiden 22, 23 ja 28 kohta``), containing at
+    least one WORD, terminated by a ``KOHTA`` token. It is the LAST sub-ref arm
+    tried, so numeric/letter/facet sub-refs are never stolen.
     """
     saved = scan.pos
     tokens = scan.cur.tokens
@@ -397,13 +398,21 @@ def _named_descriptor_subref(scan: _Scan) -> Optional[list[SubRef]]:
             i += 1
             continue
         if (
-            tk.cat in ("CONJ", "DASH")
+            tk.cat in ("CONJ", "COMMA", "DASH")
             and saw_word
             and i + 1 < n
             and tokens[i + 1].cat in ("WORD", "NUM", "LETTER")
+            and not (
+                tk.cat == "COMMA"
+                and tokens[i + 1].cat in ("NUM", "LETTER")
+                and i + 2 < n
+                and tokens[i + 2].cat
+                in {"PYKALA", "LUKU", "OSA", "LIITE"}
+            )
         ):
             # Internal joiner inside a compound name (``Turun ja Porin``,
-            # ``kansi- ja konemiehistöä``); keep the run going.
+            # ``kansi- ja konemiehistöä``) or a comma-separated numeric row
+            # enumeration; keep the run going.
             desc_parts.append(tk.text or "")
             i += 1
             continue

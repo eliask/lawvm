@@ -16,7 +16,8 @@ def test_parse_named_table_row_mixed_clauses_parses_basic_kohdat_family() -> Non
 
     assert len(got) == 1
     clause = got[0]
-    assert clause.section == "1"
+    assert clause.repeal_section == "1"
+    assert clause.replace_section == "1"
     assert clause.repeal_rows.targets == ("iitin", "juvan")
     assert clause.replace_rows.targets == ("kouvolan", "mikkelin")
     assert clause.repeal_rows.modifiers == ()
@@ -52,7 +53,8 @@ def test_parse_named_table_row_mixed_clauses_parses_osalta_family() -> None:
 
     assert len(got) == 1
     clause = got[0]
-    assert clause.section == "1"
+    assert clause.repeal_section == "1"
+    assert clause.replace_section == "1"
     assert clause.pattern_kind == "osalta"
     assert clause.repeal_rows.targets == ("pirkanmaan",)
     assert clause.replace_rows.targets == ("tampereen",)
@@ -68,7 +70,8 @@ def test_parse_named_table_row_mixed_clauses_parses_singular_kohta_family() -> N
 
     assert len(got) == 1
     clause = got[0]
-    assert clause.section == "1"
+    assert clause.repeal_section == "1"
+    assert clause.replace_section == "1"
     assert clause.pattern_kind == "kohta"
     assert clause.repeal_rows.targets == ("haapajärven",)
     assert clause.replace_rows.targets == ("ylivieskan",)

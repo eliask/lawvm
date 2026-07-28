@@ -6,6 +6,8 @@ resolution from surface nodes.
 
 from __future__ import annotations
 
+import pytest
+
 from lawvm.core.semantic_types import FacetKind, StructuralAction
 from lawvm.finland.johtolause.clause_patterns import (
     parse_named_table_row_mixed_clauses_with_coverage,
@@ -25,7 +27,9 @@ from lawvm.finland.johtolause.clause_surface import (
     resolve,
 )
 from lawvm.finland.johtolause.parsed_op_clause_ast import build_clause_ast
+from lawvm.finland.johtolause.api import parse_clause
 from lawvm.finland.johtolause.surface_model import TargetKind
+from lawvm.finland.johtolause.totality import PARSE_TOTALITY_FULL
 from lawvm.finland.johtolause.types import ParsedOp
 from typing import Optional
 
@@ -69,6 +73,25 @@ def test_dotted_kohta_descriptor_does_not_lower_to_whole_section_repeal() -> Non
     ops = extract_legal_ops("kumotaan 1 §:n 3.3.2. kohta")
 
     assert ops == []
+
+
+def test_named_row_number_enumeration_is_owned_as_unlowerable_descriptor() -> None:
+    result = parse_clause(
+        "muutetaan 20 päivänä joulukuuta 1988 annetun "
+        "ammattitautiasetuksen (1347/1988) 3 §:n kemiallisten tekijöiden "
+        "22, 23, 28, 30 ja 33 kohta sekä biologisten tekijöiden 1 ja 3 "
+        "kohta, seuraavasti:",
+        totality_policy=PARSE_TOTALITY_FULL,
+    )
+
+    assert result.parsed_ops == []
+    assert [diagnostic.kind for diagnostic in result.lowering_diagnostics] == [
+        "JOHTOLAUSE.SPECIAL_TARGET_UNLOWERABLE"
+    ]
+    assert result.lowering_diagnostics[0].detail["descriptor"] == (
+        "kemiallisten tekijöiden 22 , 23 , 28 , 30 ja 33 kohta"
+    )
+    assert result.parse_totality_residuals
 
 
 class TestResolveSurfaceBackref:
@@ -521,12 +544,151 @@ class TestItemShiftClauseParsing:
     def test_parse_item_shift_clauses_parses_basic_family(self) -> None:
         got = parse_item_shift_clauses("kumotaan 2 §:n 1 momentin d kohdan, jolloin kohdat e-h muuttuvat kohdiksi d-g")
 
-        assert len(got) == 1
-        clause = got[0]
+        assert len(got.clauses) == 1
+        assert got.residuals == ()
+        parsed = got.clauses[0]
+        clause = parsed.clause
         assert clause.target_section == "2"
         assert clause.target_paragraph == 1
         assert clause.source_items == ("e", "f", "g", "h")
         assert clause.target_items == ("d", "e", "f", "g")
+        assert parsed.source_clause == (
+            "2 §:n 1 momentin d kohdan, jolloin kohdat e-h muuttuvat kohdiksi d-g"
+        )
+        start, end = parsed.source_span
+        assert start == 9
+        assert (
+            "kumotaan 2 §:n 1 momentin d kohdan, jolloin kohdat e-h muuttuvat kohdiksi d-g"[
+                start:end
+            ]
+            == parsed.source_clause
+        )
+
+    @pytest.mark.parametrize(
+        ("source_section", "target_section"),
+        [("12a", "12a"), ("12 a", "12a")],
+    )
+    def test_parse_item_shift_clauses_preserves_section_suffix(
+        self,
+        source_section: str,
+        target_section: str,
+    ) -> None:
+        got = parse_item_shift_clauses(
+            f"kumotaan {source_section} §:n 1 momentin d kohdan, "
+            "jolloin kohdat e-h muuttuvat kohdiksi d-g"
+        )
+
+        assert len(got.clauses) == 1
+        assert got.clauses[0].clause.target_section == target_section
+        assert got.residuals == ()
+
+    def test_parse_item_shift_clauses_accounts_for_declined_cue_with_exact_witness(
+        self,
+    ) -> None:
+        prefix = "taustaa " * 80
+        johto = (
+            prefix
+            + "kumotaan 2 §:n 1 momentin d kohdan, jolloin kohdat e-h "
+            "muuttuvat kohdiksi d-f."
+        )
+
+        got = parse_item_shift_clauses(johto)
+
+        assert got.clauses == ()
+        assert len(got.residuals) == 1
+        residual = got.residuals[0]
+        assert residual.reason_code == "item_shift_range_not_unit_shift"
+        assert residual.source_clause == (
+            "2 §:n 1 momentin d kohdan, jolloin kohdat e-h muuttuvat kohdiksi d-f"
+        )
+        start, end = residual.source_span
+        assert johto[start:end] == residual.source_clause
+        assert start > 400
+
+    def test_parse_item_shift_clauses_accounts_for_cue_body_overrun(self) -> None:
+        johto = (
+            "kumotaan 2 §:n 1 momentin d kohdan, jolloin kohdat "
+            + ("x" * 241)
+            + " muuttuvat kohdiksi d-g"
+        )
+
+        got = parse_item_shift_clauses(johto)
+
+        assert got.clauses == ()
+        assert len(got.residuals) == 1
+        residual = got.residuals[0]
+        assert residual.reason_code == "item_shift_clause_shape_unparsed"
+        start, end = residual.source_span
+        assert johto[start:end].rstrip() == residual.source_clause
+        assert residual.source_clause.startswith("jolloin kohdat")
+        assert len(residual.source_clause) <= 400
+
+    def test_parse_item_shift_clauses_accounts_for_uncovered_cue_beside_valid_clause(
+        self,
+    ) -> None:
+        johto = (
+            "kumotaan 2 §:n 1 momentin d kohdan, jolloin kohdat e-h "
+            "muuttuvat kohdiksi d-g; sekä jolloin kohdat "
+            + ("x" * 241)
+            + " muuttuvat kohdiksi a-d"
+        )
+
+        got = parse_item_shift_clauses(johto)
+
+        assert len(got.clauses) == 1
+        assert len(got.residuals) == 1
+        assert got.residuals[0].reason_code == "item_shift_clause_shape_unparsed"
+        assert got.residuals[0].source_clause.startswith("jolloin kohdat")
+
+    def test_parse_item_shift_clause_residual_span_uses_original_unicode_coordinates(
+        self,
+    ) -> None:
+        johto = (
+            ("ß" * 10)
+            + " jolloin kohdat "
+            + ("x" * 241)
+            + " muuttuvat kohdiksi d-g"
+        )
+
+        got = parse_item_shift_clauses(johto)
+
+        assert got.clauses == ()
+        assert len(got.residuals) == 1
+        residual = got.residuals[0]
+        assert residual.source_span[0] == 11
+        start, end = residual.source_span
+        assert johto[start:end].rstrip() == residual.source_clause
+        assert residual.source_clause.startswith("jolloin kohdat")
+
+    @pytest.mark.parametrize("boundary", [".", ";"])
+    def test_parse_item_shift_scanner_does_not_cross_clause_boundary(
+        self,
+        boundary: str,
+    ) -> None:
+        johto = (
+            f"jolloin asia ratkaistaan{boundary} "
+            "Muualla kohdat muuttuvat kohdiksi a-d"
+        )
+
+        got = parse_item_shift_clauses(johto)
+
+        assert got.clauses == ()
+        assert got.residuals == ()
+
+    @pytest.mark.parametrize("separator", ["  ", "\n", "\t"])
+    def test_parse_item_shift_prefilter_accepts_owned_whitespace(
+        self,
+        separator: str,
+    ) -> None:
+        johto = (
+            "kumotaan 2 §:n 1 momentin d kohdan, jolloin kohdat e-h muuttuvat"
+            f"{separator}kohdiksi d-g"
+        )
+
+        got = parse_item_shift_clauses(johto)
+
+        assert len(got.clauses) == 1
+        assert got.residuals == ()
 
     def test_parse_item_shift_after_repeal_clauses_parses_extra_repeal(self) -> None:
         got = parse_item_shift_after_repeal_clauses(
@@ -538,6 +700,50 @@ class TestItemShiftClauseParsing:
         assert clause.clause.target_section == "2"
         assert clause.clause.target_paragraph == 1
         assert clause.extra_repeal_target_paragraph == 2
+        assert clause.source_span is not None
+        start, end = clause.source_span
+        assert (
+            "kumotaan 2 §:n 1 momentin d kohdan, jolloin kohdat e-h muuttuvat kohdiksi d-g ja 2 momentin, muutetaan"[
+                start:end
+            ]
+            == clause.source_clause
+        )
+        assert clause.source_clause == (
+            "2 §:n 1 momentin d kohdan, jolloin kohdat e-h muuttuvat kohdiksi "
+            "d-g ja 2 momentin, muutetaan"
+        )
+
+    @pytest.mark.parametrize(
+        "tail",
+        [
+            "sekä 2 momentin, muutetaan",
+            "ja 2 momentin muutetaan",
+            "ja kahden momentin, muutetaan",
+            "ja\n2 momentin muutetaan",
+            "sekä\t2 momentin muutetaan",
+        ],
+    )
+    def test_parse_item_shift_accounts_for_unparsed_extra_repeal_tail(
+        self,
+        tail: str,
+    ) -> None:
+        johto = (
+            "kumotaan 2 §:n 1 momentin d kohdan, jolloin kohdat e-h "
+            f"muuttuvat kohdiksi d-g {tail}"
+        )
+
+        parsed = parse_item_shift_clauses(johto)
+
+        assert len(parsed.clauses) == 1
+        assert parsed.clauses[0].extra_repeal_target_paragraph is None
+        assert len(parsed.residuals) == 1
+        assert (
+            parsed.residuals[0].reason_code
+            == "item_shift_extra_repeal_tail_unparsed"
+        )
+        start, end = parsed.residuals[0].source_span
+        assert johto[start:end].rstrip() == parsed.residuals[0].source_clause
+        assert parse_item_shift_after_repeal_clauses(johto) == []
 
 
 class TestNamedRowClauseParsing:
@@ -581,7 +787,8 @@ class TestNamedRowClauseParsing:
         assert coverage["semantic_slots"] == {
             "action": "REPEAL_AND_REPLACE",
             "target_unit_kind": "named_table_row",
-            "target_section": "1",
+            "repeal_target_section": "1",
+            "replace_target_section": "1",
             "pattern_kind": "kohdat",
             "repeal_rows": ["iitin", "juvan"],
             "replace_rows": ["kouvolan", "mikkelin"],

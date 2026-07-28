@@ -11,6 +11,8 @@ from lawvm.core.regex_recognition_coverage import (
     regex_source_text_hash,
 )
 from lawvm.finland.helpers import _norm_row_anchor_text
+from lawvm.finland.johtolause.lexer import normalize_tokenizer_text, tokenize
+from lawvm.finland.johtolause.lexicon import Token
 
 
 @dataclass(frozen=True)
@@ -28,11 +30,15 @@ class NamedTargetList:
 
 @dataclass(frozen=True)
 class NamedTableRowMixedClause:
-    section: str
+    repeal_section: str
+    replace_section: str
     repeal_rows: NamedTargetList
     replace_rows: NamedTargetList
     pattern_kind: str
     raw_text: str
+    source_start: int
+    replace_source_start: int
+    source_end: int
 
 
 @dataclass(frozen=True)
@@ -41,6 +47,8 @@ class NamedTableRowSingleClause:
     action: str
     rows: NamedTargetList
     raw_text: str
+    source_start: int
+    source_end: int
 
 
 @dataclass(frozen=True)
@@ -63,23 +71,23 @@ _MIXED_ROW_PATTERNS = [
     (
         "kohdat",
         re.compile(
-            r"(\d+\s*[a-zäöå]?)\s*§:n\s+(.{1,200}?)\s+käräjäoikeu[a-zäöå]*(?:\s+koskev[a-zäöå]*)?\s+kohd[a-zäöå]*\s+"
-            r"(?:sekä|ja)\s+muut[a-zäöå]*\s+(.{1,200}?)\s+käräjäoikeu[a-zäöå]*(?:\s+koskev[a-zäöå]*)?\s+kohd[a-zäöå]*(?:\s+seuraavasti)?",
+            r"(\d+\s*[a-zäöå]?)\s*§:n\s+([^§]{1,200}?)\s+käräjäoikeu[a-zäöå]*(?:\s+koskev[a-zäöå]*)?\s+kohd[a-zäöå]*\s+"
+            r"(?:sekä|ja)\s+muut[a-zäöå]*\s+([^§]{1,200}?)\s+käräjäoikeu[a-zäöå]*(?:\s+koskev[a-zäöå]*)?\s+kohd[a-zäöå]*(?:\s+seuraavasti)?",
             flags=re.I,
         ),
     ),
     (
         "kohta",
         re.compile(
-            r"(\d+\s*[a-zäöå]?)\s*§:n\s+(.{1,200}?)\s+käräjäoikeu[a-zäöå]*(?:\s+koskev[a-zäöå]*)?\s+kohta\s+"
-            r"(?:sekä|ja)\s+muut[a-zäöå]*\s+(.{1,200}?)\s+käräjäoikeu[a-zäöå]*(?:\s+koskev[a-zäöå]*)?\s+kohta(?:\s+seuraavasti)?",
+            r"(\d+\s*[a-zäöå]?)\s*§:n\s+([^§]{1,200}?)\s+käräjäoikeu[a-zäöå]*(?:\s+koskev[a-zäöå]*)?\s+kohta\s+"
+            r"(?:sekä|ja)\s+muut[a-zäöå]*\s+([^§]{1,200}?)\s+käräjäoikeu[a-zäöå]*(?:\s+koskev[a-zäöå]*)?\s+kohta(?:\s+seuraavasti)?",
             flags=re.I,
         ),
     ),
     (
         "osalta",
         re.compile(
-            r"(\d+\s*[a-zäöå]?)\s*§:n.{0,200}?(.{1,200}?)\s+käräjäoikeuden\s+osalta\s+ja\s+muut[a-zäöå]*\s+\d+\s*[a-zäöå]?\s*§:n.{0,200}?(.{1,200}?)\s+käräjäoikeuden\s+osalta(?:\s+seuraavasti)?",
+            r"(\d+\s*[a-zäöå]?)\s*§:n[^§]{0,200}?([^§]{1,200}?)\s+käräjäoikeuden\s+osalta\s+ja\s+muut[a-zäöå]*\s+(\d+\s*[a-zäöå]?)\s*§:n[^§]{0,200}?([^§]{1,200}?)\s+käräjäoikeuden\s+osalta(?:\s+seuraavasti)?",
             flags=re.I,
         ),
     ),
@@ -89,15 +97,15 @@ _MIXED_ROW_PATTERNS = [
 # .*? before the section label and .+? for the court name segment are both
 # bounded at 200 chars — amply covers any realistic Finnish johtolause clause.
 _SINGLE_ROW_REPLACE_RE = re.compile(
-    r"muut[a-zäöå]*\s+.{0,200}?(\d+\s*[a-zäöå]?)\s*§:n\s+(.{1,200}?)\s+käräjäoikeutta\s+koskev[a-zäöå]*\s+kohd[a-zäöå]*",
+    r"muut[a-zäöå]*\s+[^§]{0,200}?(\d+\s*[a-zäöå]?)\s*§:n\s+([^§]{1,200}?)\s+käräjäoikeutta\s+koskev[a-zäöå]*\s+kohd[a-zäöå]*",
     flags=re.I,
 )
 _SINGLE_ROW_REPEAL_RE = re.compile(
-    r"kumot[a-zäöå]*\s+.{0,200}?(\d+\s*[a-zäöå]?)\s*§:n\s+(.{1,200}?)\s+käräjäoikeutta\s+koskev[a-zäöå]*\s+kohd[a-zäöå]*",
+    r"kumot[a-zäöå]*\s+[^§]{0,200}?(\d+\s*[a-zäöå]?)\s*§:n\s+([^§]{1,200}?)\s+käräjäoikeutta\s+koskev[a-zäöå]*\s+kohd[a-zäöå]*",
     flags=re.I,
 )
-_REGIONAL_ROW_REPLACE_RE = re.compile(
-    r"((?:\d+\s*[a-zäöå]?\s*(?:,|\bja\b)?\s*){1,6})§:n\s+(.{1,360}?)\s+"
+_REGIONAL_ROW_RE = re.compile(
+    r"((?:\d+\s*[a-zäöå]?\s*(?:,|\bja\b)?\s*){1,6})§:n\s+([^§]{1,360}?)\s+"
     r"(?:lääniä|maakuntaa)\s+koskev[a-zäöå]*\s+kohd[a-zäöå]*",
     flags=re.I,
 )
@@ -316,8 +324,20 @@ def parse_named_table_row_mixed_clauses_with_coverage(
     source_hash = regex_source_text_hash(text)
     for pattern_kind, pattern in _MIXED_ROW_PATTERNS:
         for match in pattern.finditer(text):
-            sec, repeal_clause, replace_clause = match.groups()
-            section = re.sub(r"\s+", "", sec)
+            if pattern_kind == "osalta":
+                (
+                    repeal_sec,
+                    repeal_clause,
+                    replace_sec,
+                    replace_clause,
+                ) = match.groups()
+                replace_group_index = 3
+            else:
+                repeal_sec, repeal_clause, replace_clause = match.groups()
+                replace_sec = repeal_sec
+                replace_group_index = 3
+            repeal_section = re.sub(r"\s+", "", repeal_sec)
+            replace_section = re.sub(r"\s+", "", replace_sec)
             repeal_rows = _parse_named_target_list(repeal_clause)
             replace_rows = _parse_named_target_list(replace_clause)
             if not repeal_rows.targets or not replace_rows.targets:
@@ -325,11 +345,15 @@ def parse_named_table_row_mixed_clauses_with_coverage(
             raw_text = match.group(0)
             clauses.append(
                 NamedTableRowMixedClause(
-                    section=section,
+                    repeal_section=repeal_section,
+                    replace_section=replace_section,
                     repeal_rows=repeal_rows,
                     replace_rows=replace_rows,
                     pattern_kind=pattern_kind,
                     raw_text=raw_text,
+                    source_start=match.start(1),
+                    replace_source_start=match.start(replace_group_index),
+                    source_end=match.end(),
                 )
             )
             ignored_spans = _named_row_ignored_span_row(
@@ -347,7 +371,8 @@ def parse_named_table_row_mixed_clauses_with_coverage(
                     semantic_slots={
                         "action": "REPEAL_AND_REPLACE",
                         "target_unit_kind": "named_table_row",
-                        "target_section": section,
+                        "repeal_target_section": repeal_section,
+                        "replace_target_section": replace_section,
                         "pattern_kind": pattern_kind,
                         "repeal_rows": repeal_rows.targets,
                         "replace_rows": replace_rows.targets,
@@ -372,9 +397,12 @@ def parse_named_table_row_single_clauses_with_coverage(
     *,
     source_artifact_id: str = "",
 ) -> NamedTableRowSingleClauseParseResult:
-    text = _clean_clause_text(johto).lower()
+    text = normalize_tokenizer_text(_clean_clause_text(johto)).lower()
+    token_tape = tokenize(text)
     has_court_row = "käräjäoikeu" in text
-    has_regional_row = ("lääniä koskev" in text or "maakuntaa koskev" in text) and "muut" in text
+    has_regional_row = (
+        "lääniä koskev" in text or "maakuntaa koskev" in text
+    )
     if not has_court_row and not has_regional_row:
         return NamedTableRowSingleClauseParseResult()
 
@@ -401,6 +429,8 @@ def parse_named_table_row_single_clauses_with_coverage(
                     action=action,
                     rows=rows,
                     raw_text=raw_text,
+                    source_start=match.start(1),
+                    source_end=match.end(),
                 )
             )
             ignored_spans = _named_row_ignored_span_row(
@@ -426,7 +456,13 @@ def parse_named_table_row_single_clauses_with_coverage(
                 )
             )
     if has_regional_row:
-        for match in _REGIONAL_ROW_REPLACE_RE.finditer(text):
+        for match in _REGIONAL_ROW_RE.finditer(text):
+            action_owner = _nearest_preceding_action(
+                token_tape,
+                match.start(),
+            )
+            if action_owner not in {"replace", "repeal"}:
+                continue
             raw_text = match.group(0)
             sections = _parse_section_list(match.group(1))
             rows = _parse_regional_named_target_list(match.group(2))
@@ -436,9 +472,11 @@ def parse_named_table_row_single_clauses_with_coverage(
                 clauses.append(
                     NamedTableRowSingleClause(
                         section=section,
-                        action="replace",
+                        action=action_owner,
                         rows=rows,
                         raw_text=raw_text,
+                        source_start=match.start(1),
+                        source_end=match.end(),
                     )
                 )
                 ignored_spans = _named_row_ignored_span_row(
@@ -448,13 +486,16 @@ def parse_named_table_row_single_clauses_with_coverage(
                 )
                 coverage_rows.append(
                     _named_row_coverage_row(
-                        recognizer_id="fi_named_table_row_single_regional_replace",
+                        recognizer_id=(
+                            "fi_named_table_row_single_regional_"
+                            f"{action_owner}"
+                        ),
                         source_text=text,
                         source_hash=source_hash,
                         source_artifact_id=source_artifact_id,
                         match=match,
                         semantic_slots={
-                            "action": "REPLACE",
+                            "action": action_owner.upper(),
                             "target_unit_kind": "named_table_row",
                             "target_section": section,
                             "rows": rows.targets,
@@ -467,3 +508,28 @@ def parse_named_table_row_single_clauses_with_coverage(
         clauses=tuple(clauses),
         regex_recognition_coverage=tuple(coverage_rows),
     )
+
+
+def _nearest_preceding_action(
+    tokens: list[Token],
+    char_start: int,
+) -> str | None:
+    """Return the typed operative action owning a regional-row match."""
+    preceding: list[Token] = []
+    for token in tokens:
+        if token.char_start >= char_start:
+            break
+        preceding.append(token)
+    for token in reversed(preceding):
+        if token.cat in {"END", "END_SENTINEL_SPAN"}:
+            return None
+        if token.cat == "PUNCT" and token.text in {".", ";"}:
+            return None
+        if token.cat != "VERB":
+            continue
+        if token.lemma == "muuttaa":
+            return "replace"
+        if token.lemma == "kumota":
+            return "repeal"
+        return None
+    return None

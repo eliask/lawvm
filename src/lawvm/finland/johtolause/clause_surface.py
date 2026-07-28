@@ -37,6 +37,7 @@ from dataclasses import dataclass, replace as _dc_replace
 from typing import Optional, Tuple, Union
 
 from lawvm.core.clause_ast import ClauseNode, ItemShiftClause, NamedRowClause
+from lawvm.core.regex_safety import compile_classifier_regex
 from lawvm.core.semantic_types import FacetKind
 from lawvm.core.semantic_types import StructuralAction
 from lawvm.finland.johtolause.clause_patterns import (
@@ -165,21 +166,119 @@ class ItemShiftAfterRepealClause:
 
     clause: ItemShiftClause
     extra_repeal_target_paragraph: int | None = None
+    source_clause: str = ""
+    source_span: tuple[int, int] | None = None
 
 
-def parse_item_shift_clauses(johto: str) -> list[ItemShiftClause]:
-    """Parse item-shift-after-repeal clauses from johtolause text."""
+@dataclass(frozen=True, slots=True)
+class ParsedItemShiftClause:
+    """One accepted item-shift clause with its exact source witness."""
+
+    clause: ItemShiftClause
+    source_clause: str
+    source_span: tuple[int, int]
+    extra_repeal_target_paragraph: int | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class DeclinedItemShiftClause:
+    """One item-shift-looking source span declined by the canonical parser."""
+
+    reason_code: str
+    source_clause: str
+    source_span: tuple[int, int]
+
+
+@dataclass(frozen=True, slots=True)
+class ItemShiftParseResult:
+    """Total account of item-shift candidates seen by the canonical parser."""
+
+    clauses: tuple[ParsedItemShiftClause, ...]
+    residuals: tuple[DeclinedItemShiftClause, ...]
+
+
+_ITEM_SHIFT_CLAUSE_RE = re.compile(
+    r"(\d{1,4}[a-z]|\d{1,4}\s{1,64}[a-z]|\d{1,4})"
+    r"\s{0,64}§:n\s{0,64}(\d{1,3})\s{1,64}momentin\s{1,64}"
+    r"([a-z])\s{1,64}kohdan\s{0,64},\s{0,64}jolloin\s{1,64}"
+    r"kohdat\s{1,64}([a-z])\s{0,64}[–—―-]\s{0,64}([a-z])\s{1,64}"
+    r"muuttuvat\s{1,64}kohdiksi\s{1,64}([a-z])\s{0,64}[–—―-]"
+    r"\s{0,64}([a-z])",
+    flags=re.I,
+)
+_ITEM_SHIFT_RESIDUAL_WITNESS_MAX_CHARS = 400
+_ITEM_SHIFT_CUE_OPEN_RE = compile_classifier_regex(
+    r"\bjolloin\b",
+    flags=re.I,
+    classifier_id="fi.item_shift_cue_open.v1",
+)
+_ITEM_SHIFT_CUE_EFFECT_RE = compile_classifier_regex(
+    r"\bmuuttuvat\s+kohdiksi\b",
+    flags=re.I,
+    classifier_id="fi.item_shift_cue_effect.v1",
+)
+_ITEM_SHIFT_EXTRA_REPEAL_TAIL_RE = compile_classifier_regex(
+    r"\s+ja\s+(\d+)\s+momentin\s*,\s*muutetaan\b",
+    flags=re.I,
+    classifier_id="fi.item_shift_extra_repeal_tail.v1",
+)
+_ITEM_SHIFT_EXTRA_TAIL_OPEN_RE = compile_classifier_regex(
+    r"^(?:ja|sekä)\s+",
+    flags=re.I,
+    classifier_id="fi.item_shift_extra_tail_open.v1",
+)
+
+
+def _item_shift_candidate_spans(text: str) -> tuple[tuple[int, int], ...]:
+    """Return one bounded exact witness span for every item-shift cue opening."""
+
+    spans: list[tuple[int, int]] = []
+    cursor = 0
+    while True:
+        cue_match = _ITEM_SHIFT_CUE_OPEN_RE.search(text, cursor)
+        if cue_match is None:
+            return tuple(spans)
+        cue_start = cue_match.start()
+        cursor = cue_match.end()
+        next_cue_match = _ITEM_SHIFT_CUE_OPEN_RE.search(text, cursor)
+        effect_match = _ITEM_SHIFT_CUE_EFFECT_RE.search(text, cursor)
+        if effect_match is None or (
+            next_cue_match is not None and next_cue_match.start() < effect_match.start()
+        ):
+            continue
+        if any(
+            text.find(separator, cursor, effect_match.start()) >= 0
+            for separator in (".", ";")
+        ):
+            continue
+        effect_start = effect_match.start()
+        sentence_end_candidates = [
+            boundary + 1
+            for separator in (".", ";")
+            if (boundary := text.find(separator, effect_start)) >= 0
+        ]
+        natural_end = min(sentence_end_candidates, default=len(text))
+        witness_end = min(
+            natural_end,
+            cue_start + _ITEM_SHIFT_RESIDUAL_WITNESS_MAX_CHARS,
+        )
+        spans.append((cue_start, witness_end))
+
+
+def parse_item_shift_clauses(johto: str) -> ItemShiftParseResult:
+    """Parse and account for item-shift-after-repeal clauses."""
     # johto is already Zs-normalized by _normalize_fi_parse_text upstream.
-    text = re.sub(r"\s+", " ", johto or "").lower()
-    if "jolloin" not in text or "muuttuvat kohdiksi" not in text:
-        return []
-
-    clauses: list[ItemShiftClause] = []
-    for match in re.finditer(
-        r"(\d+\s*[a-z]?)\s*§:n\s*(\d+)\s+momentin\s*([a-z])\s+kohdan\s*,\s*jolloin\s+kohdat\s+([a-z])\s*[–—―-]\s*([a-z])\s+muuttuvat\s+kohdiksi\s+([a-z])\s*[–—―-]\s*([a-z])",
-        text,
-        flags=re.I,
+    text = johto or ""
+    if (
+        _ITEM_SHIFT_CUE_OPEN_RE.search(text) is None
+        or _ITEM_SHIFT_CUE_EFFECT_RE.search(text) is None
     ):
+        return ItemShiftParseResult(clauses=(), residuals=())
+
+    clauses: list[ParsedItemShiftClause] = []
+    residuals: list[DeclinedItemShiftClause] = []
+    owned_cue_spans: list[tuple[int, int]] = []
+    for match in _ITEM_SHIFT_CLAUSE_RE.finditer(text):
         sec, mom, repealed, src_lo, src_hi, dst_lo, dst_hi = match.groups()
         repealed = repealed.lower()
         src_lo = src_lo.lower()
@@ -188,60 +287,117 @@ def parse_item_shift_clauses(johto: str) -> list[ItemShiftClause]:
         dst_hi = dst_hi.lower()
 
         if repealed != dst_lo:
-            continue
-        if ord(src_lo) - ord(dst_lo) != 1 or ord(src_hi) - ord(dst_hi) != 1:
-            continue
-
-        sec_norm = re.sub(r"\s+", "", sec)
-        source_items = tuple(chr(c) for c in range(ord(src_lo), ord(src_hi) + 1))
-        target_items = tuple(chr(c) for c in range(ord(dst_lo), ord(dst_hi) + 1))
-        clauses.append(
-            ItemShiftClause(
-                source_items=source_items,
-                target_items=target_items,
-                target_paragraph=int(mom),
-                target_section=sec_norm,
+            residuals.append(
+                DeclinedItemShiftClause(
+                    reason_code="item_shift_repealed_label_mismatch",
+                    source_clause=match.group(0),
+                    source_span=match.span(),
+                )
             )
-        )
-    return clauses
-
-
-def parse_item_shift_after_repeal_clauses(johto: str) -> list[ItemShiftAfterRepealClause]:
-    """Parse item-shift clauses that also carry a trailing repeal target."""
-    # johto is already Zs-normalized by _normalize_fi_parse_text upstream.
-    text = re.sub(r"\s+", " ", johto or "").lower()
-    if "jolloin" not in text or "muuttuvat kohdiksi" not in text:
-        return []
-
-    results: list[ItemShiftAfterRepealClause] = []
-    for match in re.finditer(
-        r"(\d+\s*[a-z]?)\s*§:n\s*(\d+)\s+momentin\s*([a-z])\s+kohdan\s*,\s*jolloin\s+kohdat\s+([a-z])\s*[–—―-]\s*([a-z])\s+muuttuvat\s+kohdiksi\s+([a-z])\s*[–—―-]\s*([a-z])\s+ja\s+(\d+)\s+momentin\s*,\s*muutetaan",
-        text,
-        flags=re.I,
-    ):
-        sec, repeal_mom, _repealed, src_lo, src_hi, dst_lo, dst_hi, extra_mom = match.groups()
-        src_lo = src_lo.lower()
-        src_hi = src_hi.lower()
-        dst_lo = dst_lo.lower()
-        dst_hi = dst_hi.lower()
+            owned_cue_spans.append(match.span())
+            continue
         if ord(src_lo) - ord(dst_lo) != 1 or ord(src_hi) - ord(dst_hi) != 1:
+            residuals.append(
+                DeclinedItemShiftClause(
+                    reason_code="item_shift_range_not_unit_shift",
+                    source_clause=match.group(0),
+                    source_span=match.span(),
+                )
+            )
+            owned_cue_spans.append(match.span())
+            continue
+        if ord(src_lo) > ord(src_hi) or ord(dst_lo) > ord(dst_hi):
+            residuals.append(
+                DeclinedItemShiftClause(
+                    reason_code="item_shift_descending_range",
+                    source_clause=match.group(0),
+                    source_span=match.span(),
+                )
+            )
+            owned_cue_spans.append(match.span())
             continue
 
         sec_norm = re.sub(r"\s+", "", sec)
         source_items = tuple(chr(c) for c in range(ord(src_lo), ord(src_hi) + 1))
         target_items = tuple(chr(c) for c in range(ord(dst_lo), ord(dst_hi) + 1))
-        results.append(
-            ItemShiftAfterRepealClause(
+        extra_tail = _ITEM_SHIFT_EXTRA_REPEAL_TAIL_RE.match(text, match.end())
+        owned_end = extra_tail.end() if extra_tail is not None else match.end()
+        if extra_tail is None:
+            suffix_start = match.end()
+            while suffix_start < len(text) and text[suffix_start].isspace():
+                suffix_start += 1
+            suffix_boundary_candidates = [
+                boundary
+                for separator in (".", ";")
+                if (boundary := text.find(separator, suffix_start)) >= 0
+            ]
+            suffix_end = min(
+                min(suffix_boundary_candidates, default=len(text)),
+                suffix_start + _ITEM_SHIFT_RESIDUAL_WITNESS_MAX_CHARS,
+            )
+            suffix = text[suffix_start:suffix_end]
+            suffix_folded = suffix.casefold()
+            moment_pos = suffix_folded.find("moment")
+            change_pos = suffix_folded.find("muutetaan")
+            if (
+                _ITEM_SHIFT_EXTRA_TAIL_OPEN_RE.match(suffix) is not None
+                and moment_pos >= 0
+                and change_pos > moment_pos
+            ):
+                residuals.append(
+                    DeclinedItemShiftClause(
+                        reason_code="item_shift_extra_repeal_tail_unparsed",
+                        source_clause=suffix.rstrip(),
+                        source_span=(suffix_start, suffix_end),
+                    )
+                )
+        clauses.append(
+            ParsedItemShiftClause(
                 clause=ItemShiftClause(
                     source_items=source_items,
                     target_items=target_items,
-                    target_paragraph=int(repeal_mom),
+                    target_paragraph=int(mom),
                     target_section=sec_norm,
                 ),
-                extra_repeal_target_paragraph=int(extra_mom),
+                source_clause=text[match.start() : owned_end],
+                source_span=(match.start(), owned_end),
+                extra_repeal_target_paragraph=(
+                    int(extra_tail.group(1)) if extra_tail is not None else None
+                ),
             )
         )
-    return results
+        owned_cue_spans.append((match.start(), owned_end))
+
+    for cue_start, cue_end in _item_shift_candidate_spans(text):
+        if any(start <= cue_start < end for start, end in owned_cue_spans):
+            continue
+        residuals.append(
+            DeclinedItemShiftClause(
+                reason_code="item_shift_clause_shape_unparsed",
+                source_clause=text[cue_start:cue_end].rstrip(),
+                source_span=(cue_start, cue_end),
+            )
+        )
+    return ItemShiftParseResult(
+        clauses=tuple(clauses),
+        residuals=tuple(residuals),
+    )
+
+
+def parse_item_shift_after_repeal_clauses(johto: str) -> list[ItemShiftAfterRepealClause]:
+    """Project optional trailing-repeal tails owned by the canonical parser."""
+
+    parsed = parse_item_shift_clauses(johto)
+    return [
+        ItemShiftAfterRepealClause(
+            clause=owned.clause,
+            extra_repeal_target_paragraph=owned.extra_repeal_target_paragraph,
+            source_clause=owned.source_clause,
+            source_span=owned.source_span,
+        )
+        for owned in parsed.clauses
+        if owned.extra_repeal_target_paragraph is not None
+    ]
 
 
 def parse_named_row_clauses(johto: str) -> list[NamedRowClause]:
@@ -250,7 +406,6 @@ def parse_named_row_clauses(johto: str) -> list[NamedRowClause]:
 
     mixed = parse_named_table_row_mixed_clauses(johto)
     for clause in mixed:
-        sec_norm = clause.section
         repeal_rows = clause.repeal_rows.targets
         replace_rows = clause.replace_rows.targets
         if repeal_rows:
@@ -258,7 +413,7 @@ def parse_named_row_clauses(johto: str) -> list[NamedRowClause]:
                 NamedRowClause(
                     action=StructuralAction.REPEAL,
                     named_targets=tuple(repeal_rows),
-                    target_section=sec_norm,
+                    target_section=clause.repeal_section,
                 )
             )
         if replace_rows:
@@ -266,7 +421,7 @@ def parse_named_row_clauses(johto: str) -> list[NamedRowClause]:
                 NamedRowClause(
                     action=StructuralAction.REPLACE,
                     named_targets=tuple(replace_rows),
-                    target_section=sec_norm,
+                    target_section=clause.replace_section,
                 )
             )
 
