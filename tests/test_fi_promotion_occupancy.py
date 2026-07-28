@@ -75,6 +75,7 @@ from lawvm.finland.op_provenance import Parsed
 from lawvm.finland.migration_ledger import MigrationLedger
 from lawvm.finland.ops import AmendmentOp, FailedOp, OpType, ResolvedOp
 from lawvm.finland.promotion_occupancy import (
+    FI_PROMOTION_RESOLVER_LEGAL_PATH_EQUIVALENCE_RULE_ID,
     FiPreApplyOccupancyAssessed,
     FiPreApplyOccupancyAssessmentReason,
     FiPreApplyOccupancyAssessmentStatus,
@@ -84,6 +85,7 @@ from lawvm.finland.promotion_occupancy import (
     FiPreApplyOccupancyUnresolvedReason,
     FiPromotionPreApplyOccupancyInput,
     FiPromotionApplySequencer,
+    FiResolverLegalPathEquivalenceWitness,
     assess_fi_promotion_preapply_occupancy as _assess_occupancy,
 )
 from lawvm.finland.promotion_apply_occurrence import (
@@ -225,7 +227,11 @@ def _relabel_rop() -> ResolvedOp:
     return rop
 
 
-def _state(*, occupancy: OccupancyClass) -> ReplayState:
+def _state(
+    *,
+    occupancy: OccupancyClass,
+    body_wrapper_label: str | None = None,
+) -> ReplayState:
     children: tuple[IRNode, ...] = ()
     if occupancy is not OccupancyClass.ABSENT:
         attrs = {"lawvm_repeal_placeholder": "1"} if occupancy is OccupancyClass.TOMBSTONE else {}
@@ -237,10 +243,23 @@ def _state(*, occupancy: OccupancyClass) -> ReplayState:
                 attrs=attrs,
             ),
         )
+    if body_wrapper_label is not None:
+        children = (
+            IRNode(
+                kind=IRNodeKind.HCONTAINER,
+                label=body_wrapper_label,
+                children=children,
+            ),
+        )
     return ReplayState(IRNode(kind=IRNodeKind.BODY, children=children))
 
 
-def _promotion_input(rop, family: FiClaimActionFamily) -> FiPromotionPreApplyOccupancyInput:
+def _promotion_input(
+    rop,
+    family: FiClaimActionFamily,
+    *,
+    resolver_target_path: tuple[tuple[str, str], ...] | None = None,
+) -> FiPromotionPreApplyOccupancyInput:
     closed = cast("dict[str, Any]", extract_closed_executable_operation(rop))
     target_path = cast(
         "tuple[tuple[str, str], ...]",
@@ -270,11 +289,12 @@ def _promotion_input(rop, family: FiClaimActionFamily) -> FiPromotionPreApplyOcc
         elaborator_lineage_id="elaborator:fi:test",
         lowerer_lineage_id="lowerer:fi:test",
     )
+    binding_target_path = resolver_target_path or target_path
     binding_id = binding_id_for(
         op_label="1 §",
         target_text="1 §",
         rung_id="scoped_find",
-        target_path=target_path,
+        target_path=binding_target_path,
     )
     member = ExecutionSubjectMember(
         member_ordinal=0,
@@ -286,7 +306,7 @@ def _promotion_input(rop, family: FiClaimActionFamily) -> FiPromotionPreApplyOcc
         binding_id=binding_id,
         op_label="1 §",
         target_text="1 §",
-        target_path=target_path,
+        target_path=binding_target_path,
         binding_status="resolved",
         policy_id="fi.default.v1",
         rung_id="scoped_find",
@@ -404,6 +424,78 @@ def test_replace_live_section_emits_compatible_preapply_assessment() -> None:
     assert result.predicted_transition is not None
     assert result.phase == "pre_apply_prediction"
     assert result.authorizes_mutation is False
+
+
+def test_resolver_body_wrapper_path_is_equivalent_to_plain_legal_address() -> None:
+    rop = _replace_rop()
+    structural_path = (("hcontainer", ""), ("section", "1"))
+    result = assess_fi_promotion_preapply_occupancy(
+        _state(
+            occupancy=OccupancyClass.SUBSTANTIVE,
+            body_wrapper_label="",
+        ),
+        rop,
+        _promotion_input(
+            rop,
+            FiClaimActionFamily.REPLACE,
+            resolver_target_path=structural_path,
+        ),
+    )
+    assert type(result) is FiPreApplyOccupancyAssessed
+    assert result.target_path == structural_path
+    assert result.target_equivalence.resolver_target_path == structural_path
+    assert result.target_equivalence.legal_target_path == (("section", "1"),)
+    assert result.target_equivalence.normalized_resolver_path == (
+        ("section", "1"),
+    )
+    assert result.target_equivalence.normalization_applied
+    assert (
+        result.target_equivalence.rule_id
+        == FI_PROMOTION_RESOLVER_LEGAL_PATH_EQUIVALENCE_RULE_ID
+    )
+    assert result.observed_before is OccupancyClass.SUBSTANTIVE
+
+
+def test_equivalence_witness_reports_normalization_for_identical_wrapped_paths() -> None:
+    wrapped = (("hcontainer", ""), ("section", "1"))
+    witness = FiResolverLegalPathEquivalenceWitness(
+        resolver_target_path=wrapped,
+        legal_target_path=wrapped,
+    )
+    assert witness.normalization_applied
+    assert witness.normalized_resolver_path == (("section", "1"),)
+    assert witness.normalized_legal_path == (("section", "1"),)
+
+
+@pytest.mark.parametrize(
+    "structural_path",
+    [
+        (("hcontainer", "named"), ("section", "1")),
+        (("chapter", "2"), ("section", "1")),
+    ],
+)
+def test_resolver_path_equivalence_does_not_strip_named_or_legal_scope(
+    structural_path: tuple[tuple[str, str], ...],
+) -> None:
+    rop = _replace_rop()
+    result = assess_fi_promotion_preapply_occupancy(
+        _state(occupancy=OccupancyClass.SUBSTANTIVE),
+        rop,
+        _promotion_input(
+            rop,
+            FiClaimActionFamily.REPLACE,
+            resolver_target_path=structural_path,
+        ),
+    )
+    assert type(result) is FiPreApplyOccupancyUnresolved
+    assert (
+        result.reason
+        is FiPreApplyOccupancyUnresolvedReason.RESOLVER_TARGET_DIVERGENT
+    )
+    assert (
+        FI_PROMOTION_RESOLVER_LEGAL_PATH_EQUIVALENCE_RULE_ID
+        in result.diagnostic
+    )
 
 
 def test_replace_absent_section_emits_incompatible_assessment_not_silence() -> None:

@@ -10,10 +10,10 @@ denominator, apply dispositions, receipts, and before/after checkpoints.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date
 from enum import StrEnum
-from typing import ClassVar, TypeAlias
+from typing import ClassVar, TypeAlias, cast
 
 from lawvm.core.occupancy import (
     InvalidOccupancyTransition,
@@ -30,6 +30,9 @@ from lawvm.core.promotion_chain_carriers.hashing import is_content_hash
 from lawvm.core.promotion_chain_carriers.transition_account import (
     ResolverBindingAccountRecord,
     capture_resolver_binding_account_record,
+)
+from lawvm.finland._receipt_path_norm import (
+    _strip_wrapper_root,
 )
 from lawvm.finland.apply_policy import (
     FiOccupancyPolicyEvaluationDisposition,
@@ -77,6 +80,11 @@ class FiPreApplyOccupancyUnresolvedReason(StrEnum):
     RESOLVER_TARGET_DIVERGENT = "resolver_target_divergent"
     OCCUPANCY_CONTRACT_DIVERGENT = "occupancy_contract_divergent"
     NAMED_POLICY_EXCEPTION_UNRESOLVED = "named_policy_exception_unresolved"
+
+
+FI_PROMOTION_RESOLVER_LEGAL_PATH_EQUIVALENCE_RULE_ID = (
+    "fi.promotion.resolver_legal_path_equivalence.v1"
+)
 
 
 _PRE_POLICY_UNRESOLVED_REASONS = frozenset(
@@ -263,6 +271,83 @@ def _validate_diagnostic(value: object) -> None:
         raise ValueError("diagnostic must be non-empty canonical NFC text of at most 400 chars")
 
 
+def _validate_exact_path(
+    path: object,
+    field_name: str,
+) -> tuple[tuple[str, str], ...]:
+    if type(path) is not tuple or not path:
+        raise TypeError(f"{field_name} must be an exact non-empty tuple")
+    for step in path:
+        if (
+            type(step) is not tuple
+            or len(step) != 2
+            or type(step[0]) is not str
+            or not step[0]
+            or type(step[1]) is not str
+        ):
+            raise TypeError(
+                f"{field_name} steps must be exact (non-empty str, str) pairs"
+            )
+    return cast("tuple[tuple[str, str], ...]", path)
+
+
+@dataclass(frozen=True, slots=True)
+class FiResolverLegalPathEquivalenceWitness:
+    """Owned proof of one FI structural-path/legal-address equivalence."""
+
+    resolver_target_path: tuple[tuple[str, str], ...]
+    legal_target_path: tuple[tuple[str, str], ...]
+    normalized_resolver_path: tuple[tuple[str, str], ...] = field(init=False)
+    normalized_legal_path: tuple[tuple[str, str], ...] = field(init=False)
+    normalization_applied: bool = field(init=False)
+    rule_id: str = field(
+        init=False,
+        default=FI_PROMOTION_RESOLVER_LEGAL_PATH_EQUIVALENCE_RULE_ID,
+    )
+
+    authorizes_mutation: ClassVar[bool] = False
+
+    def __post_init__(self) -> None:
+        if (
+            type(self.rule_id) is not str
+            or self.rule_id
+            != FI_PROMOTION_RESOLVER_LEGAL_PATH_EQUIVALENCE_RULE_ID
+        ):
+            raise ValueError("resolver/legal path witness has an unknown rule id")
+        resolver_path = _validate_exact_path(
+            self.resolver_target_path,
+            "resolver_target_path",
+        )
+        legal_path = _validate_exact_path(
+            self.legal_target_path,
+            "legal_target_path",
+        )
+        normalized_resolver = _strip_wrapper_root(resolver_path)
+        normalized_legal = _strip_wrapper_root(legal_path)
+        if normalized_resolver != normalized_legal:
+            raise ValueError(
+                "resolver and legal paths are not equivalent under the named FI rule"
+            )
+        object.__setattr__(
+            self,
+            "normalized_resolver_path",
+            normalized_resolver,
+        )
+        object.__setattr__(
+            self,
+            "normalized_legal_path",
+            normalized_legal,
+        )
+        object.__setattr__(
+            self,
+            "normalization_applied",
+            (
+                resolver_path != normalized_resolver
+                or legal_path != normalized_legal
+            ),
+        )
+
+
 @dataclass(frozen=True, slots=True)
 class FiPreApplyOccupancyAssessed:
     member_ordinal: int
@@ -272,6 +357,7 @@ class FiPreApplyOccupancyAssessed:
     resolver_binding_account_leaf_hash: str
     action_family: FiClaimActionFamily
     target_path: tuple[tuple[str, str], ...]
+    target_equivalence: FiResolverLegalPathEquivalenceWitness
     observed_before: OccupancyClass
     intended_action: OccupancyAction
     predicted_transition: OccupancyTransition | None
@@ -295,17 +381,16 @@ class FiPreApplyOccupancyAssessed:
         )
         if type(self.action_family) is not FiClaimActionFamily:
             raise TypeError("action_family must be exactly FiClaimActionFamily")
-        if type(self.target_path) is not tuple or not self.target_path:
-            raise TypeError("target_path must be an exact non-empty tuple")
-        for step in self.target_path:
-            if (
-                type(step) is not tuple
-                or len(step) != 2
-                or type(step[0]) is not str
-                or not step[0]
-                or type(step[1]) is not str
-            ):
-                raise TypeError("target_path steps must be exact (non-empty str, str) pairs")
+        _validate_exact_path(self.target_path, "target_path")
+        if type(self.target_equivalence) is not FiResolverLegalPathEquivalenceWitness:
+            raise TypeError(
+                "target_equivalence must be exactly "
+                "FiResolverLegalPathEquivalenceWitness"
+            )
+        if self.target_path != self.target_equivalence.resolver_target_path:
+            raise ValueError(
+                "target_path must equal the witnessed resolver target path"
+            )
         if type(self.observed_before) is not OccupancyClass:
             raise TypeError("observed_before must be exactly OccupancyClass")
         if type(self.intended_action) is not OccupancyAction:
@@ -364,6 +449,7 @@ class FiPreApplyOccupancyNotApplicable:
     resolver_binding_account_leaf_hash: str
     action_family: FiClaimActionFamily
     reason: FiPreApplyOccupancyNotApplicableReason
+    target_equivalence: FiResolverLegalPathEquivalenceWitness | None = None
 
     disposition: ClassVar[FiPreApplyOccupancyAssessmentDisposition] = (
         FiPreApplyOccupancyAssessmentDisposition.NOT_APPLICABLE
@@ -388,15 +474,28 @@ class FiPreApplyOccupancyNotApplicable:
         if (
             self.reason
             is FiPreApplyOccupancyNotApplicableReason.RELABEL_OWNED_BY_MIGRATION
-            and self.action_family is not FiClaimActionFamily.RELABEL
+            and (
+                self.action_family is not FiClaimActionFamily.RELABEL
+                or self.target_equivalence is not None
+            )
         ):
-            raise ValueError("the relabel not-applicable reason requires fi.relabel")
+            raise ValueError(
+                "the relabel not-applicable reason requires fi.relabel "
+                "and no resolver-path witness"
+            )
         if (
             self.reason
             is FiPreApplyOccupancyNotApplicableReason.TARGET_OUTSIDE_SECTION_SLOT_MODEL
-            and self.action_family is FiClaimActionFamily.RELABEL
+            and (
+                self.action_family is FiClaimActionFamily.RELABEL
+                or type(self.target_equivalence)
+                is not FiResolverLegalPathEquivalenceWitness
+            )
         ):
-            raise ValueError("fi.relabel must use the migration-owned reason")
+            raise ValueError(
+                "a non-section-slot result requires a non-relabel family "
+                "and an exact resolver-path witness"
+            )
 
 
 @dataclass(frozen=True, slots=True)
@@ -581,6 +680,18 @@ def _unresolved(
     )
 
 
+def _resolver_legal_path_equivalence(
+    resolver_path: tuple[tuple[str, str], ...],
+    legal_path: tuple[tuple[str, str], ...],
+) -> FiResolverLegalPathEquivalenceWitness | None:
+    if _strip_wrapper_root(resolver_path) != _strip_wrapper_root(legal_path):
+        return None
+    return FiResolverLegalPathEquivalenceWitness(
+        resolver_target_path=resolver_path,
+        legal_target_path=legal_path,
+    )
+
+
 def assess_fi_promotion_preapply_occupancy(
     state: ReplayState,
     rop: ResolvedOp,
@@ -671,14 +782,26 @@ def assess_fi_promotion_preapply_occupancy(
         )
     target_path = binding.target_path
     resolved_address = rop.resolved_target_address
-    if resolved_address is None or target_path != resolved_address.path:
+    target_equivalence = (
+        _resolver_legal_path_equivalence(
+            target_path,
+            tuple(resolved_address.path),
+        )
+        if resolved_address is not None
+        else None
+    )
+    if target_equivalence is None:
         return _unresolved(
             promotion_input,
             resolver_leaf=resolver_leaf,
             apply_sequence_ordinal=apply_sequence_ordinal,
             execution_subject_root=execution_subject_root,
             reason=FiPreApplyOccupancyUnresolvedReason.RESOLVER_TARGET_DIVERGENT,
-            diagnostic="resolver target path differs from the freshly reconciled operation target",
+            diagnostic=(
+                "resolver target path differs from the freshly reconciled "
+                "operation target under "
+                f"{FI_PROMOTION_RESOLVER_LEGAL_PATH_EQUIVALENCE_RULE_ID}"
+            ),
         )
     if not rop.targets_whole_unit("section"):
         return FiPreApplyOccupancyNotApplicable(
@@ -689,6 +812,7 @@ def assess_fi_promotion_preapply_occupancy(
             resolver_binding_account_leaf_hash=resolver_leaf,
             action_family=action_family,
             reason=FiPreApplyOccupancyNotApplicableReason.TARGET_OUTSIDE_SECTION_SLOT_MODEL,
+            target_equivalence=target_equivalence,
         )
 
     intent = rop.intent
@@ -718,6 +842,7 @@ def assess_fi_promotion_preapply_occupancy(
             resolver_binding_account_leaf_hash=resolver_leaf,
             action_family=action_family,
             reason=FiPreApplyOccupancyNotApplicableReason.TARGET_OUTSIDE_SECTION_SLOT_MODEL,
+            target_equivalence=target_equivalence,
         )
     if evaluation.disposition in {
         FiOccupancyPolicyEvaluationDisposition.NAMED_EXCEPTION,
@@ -762,6 +887,7 @@ def assess_fi_promotion_preapply_occupancy(
             resolver_binding_account_leaf_hash=resolver_leaf,
             action_family=action_family,
             target_path=target_path,
+            target_equivalence=target_equivalence,
             observed_before=observed,
             intended_action=action,
             predicted_transition=None,
@@ -795,6 +921,7 @@ def assess_fi_promotion_preapply_occupancy(
         resolver_binding_account_leaf_hash=resolver_leaf,
         action_family=action_family,
         target_path=target_path,
+        target_equivalence=target_equivalence,
         observed_before=observed,
         intended_action=action,
         predicted_transition=OccupancyTransition(
@@ -809,6 +936,7 @@ def assess_fi_promotion_preapply_occupancy(
 
 
 __all__ = [
+    "FI_PROMOTION_RESOLVER_LEGAL_PATH_EQUIVALENCE_RULE_ID",
     "FiPreApplyOccupancyAssessment",
     "FiPreApplyOccupancyAssessmentDisposition",
     "FiPreApplyOccupancyAssessmentReason",
@@ -820,5 +948,6 @@ __all__ = [
     "FiPreApplyOccupancyUnresolvedReason",
     "FiPromotionPreApplyOccupancyInput",
     "FiPromotionApplySequencer",
+    "FiResolverLegalPathEquivalenceWitness",
     "assess_fi_promotion_preapply_occupancy",
 ]
