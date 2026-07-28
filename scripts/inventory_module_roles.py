@@ -18,20 +18,14 @@ For every module under ``src/lawvm/`` it computes:
     ``test_only`` | ``none``.
   * ``classification`` — ``live`` | ``test_only_live`` | ``dead``.
 
-THE TWO STATIC-ANALYSIS TRAPS (encoded here so no future audit re-discovers them)
+STATIC-ANALYSIS TRAPS (encoded here so no future audit re-discovers them)
 ---------------------------------------------------------------------------------
-A pure import-graph BFS produces two FALSE deads.  Both are fixed by augmenting
+A pure import-graph BFS can produce false deads. They are fixed by augmenting
 the graph with NON-import edges before the BFS:
 
-  1. ``apply_promotion_chain`` has ZERO import call sites but IS production-live
-     via registry STRINGS: it is named as ``FindingSpec.owner`` in
-     ``core/observation_registry.py`` and as ``RECORDED_DEAD`` owner strings in
-     ``core/fire_drill_registry.py``.  We add a synthetic edge from each registry
-     module to the named owner module.  The ``FindingSpec.owner`` edge is a
-     PRODUCTION edge (the registry is itself production-reachable); the
-     ``RECORDED_DEAD`` edge is tagged ``drill_only`` (it keeps the module OUT of
-     the dead set without faking production-live — the deadness is OWNED in
-     ``fire_drill_registry.RECORDED_DEAD``).
+  1. A module named only by a ``FindingSpec.owner`` or ``RECORDED_DEAD`` registry
+     string needs an explicit non-import edge. Registry edges remain generic;
+     they must not be used to disguise a test-only scaffold as production-live.
 
   2. ``qwen_local`` is reached only by a lazy function-body import from
      ``tools.cmd_propose_claims`` and is tested only under
@@ -308,7 +302,7 @@ def _resolve_owner(
     """Best-effort resolve an owner string to a single real lawvm module.
 
     Owners are short leaf tokens (``"grafter"``) or relative dotted paths
-    (``"finland.apply_promotion_chain"``).  Returns the unique resolved module,
+    (for example ``"finland.registry_owned"``). Returns the unique resolved module,
     or ``None`` if it does not uniquely resolve (caller records a residual).
     """
     # Fully-qualified already.

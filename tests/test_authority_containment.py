@@ -58,8 +58,8 @@ from typing import Any, cast
 
 import pytest
 
-import lawvm.core.promotion_chain as promotion_chain
 import lawvm.core.promotion_chain_carriers as pcc
+import lawvm.core.promotion_chain as promotion_chain_facade
 from lawvm.core.promotion_chain_carriers import (
     LEGACY_EXECUTION_PERMIT_SCHEMA,
     LegacyExecutionPermitRejected,
@@ -85,9 +85,10 @@ def _src(module_relpath: str) -> str:
 
 
 def test_execution_permit_and_permit_status_not_public() -> None:
-    for public_all in (pcc.__all__, promotion_chain.__all__):
-        assert "ExecutionPermit" not in public_all
-        assert "PermitStatus" not in public_all
+    assert "ExecutionPermit" not in pcc.__all__
+    assert "PermitStatus" not in pcc.__all__
+    assert "ExecutionPermit" not in promotion_chain_facade.__all__
+    assert "PermitStatus" not in promotion_chain_facade.__all__
     # The legacy replacement IS exported (loadable), and so is the rejection helper.
     assert "LegacyExecutionPermitV1" in pcc.__all__
     assert "reject_legacy_execution_permit" in pcc.__all__
@@ -481,13 +482,9 @@ def test_no_call_site_of_legacy_permit_helper_or_execution_permit_construction()
     ``reject_legacy_execution_permit(...)``, (b) CONSTRUCTS an ``ExecutionPermit(...)``, or
     (c) even NAMES the legacy carrier type ``LegacyExecutionPermitV1``.
 
-    HONEST SCOPE (why this is NOT an unreachability proof). The carrier package IS eagerly
-    imported/re-exported by production code: ``core/promotion_chain.py`` re-exports
-    ``LegacyExecutionPermitV1`` and ``reject_legacy_execution_permit``, and
-    ``core/promotion_chain_carriers/__init__.py`` eagerly imports the permit module — so
-    production modules (for example ``finland/apply_promotion_chain.py``, which is
-    dead / off the live apply path per the fire-drill registry) DO import the carrier
-    package. What this test establishes is narrower and true: NONE of them invokes
+    HONEST SCOPE (why this is NOT an unreachability proof). The carrier package is
+    eagerly imported by its own ``__init__``. What this test establishes is narrower
+    and true: no production module outside the carrier package invokes
     the rejection helper,
     constructs a permit, or references the legacy carrier TYPE by name. It does NOT prove
     the carrier is unreachable "from any code that could publish"; that guarantee rests

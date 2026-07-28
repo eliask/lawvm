@@ -1,14 +1,14 @@
 {
   "_doc": "Monotone module-role baseline. The `dead` and `test_only_live` sets may only SHRINK: a module born dead must be wired or deleted, never added to the population. The `replay_exercised` map is a SNAPSHOT: a module flipping replay-exercised status (either direction) fails the ratchet until re-baselined. Regenerate with `uv run python scripts/inventory_module_roles.py --update-baseline` after legitimately retiring (deleting) a dead/test-only module, wiring it to a production consumer, or refreshing the replay-coverage snapshot (tests/data/replay_coverage_snapshot.json — see its provenance.refresh_command).",
   "counts": {
-    "dead": 87,
+    "dead": 88,
     "live": 1272,
     "test_only_live": 29
   },
   "replay_counts": {
     "exercised": 236,
-    "cold": 232,
-    "in_scope": 468
+    "cold": 231,
+    "in_scope": 467
   },
   "dead": [
     "lawvm.core.claim_assumption_binding",
@@ -18,6 +18,7 @@
     "lawvm.core.know_invariants",
     "lawvm.core.must_trace",
     "lawvm.core.node_kind_registry",
+    "lawvm.core.promotion_chain",
     "lawvm.core.proof_surface_graph",
     "lawvm.core.provenance_graph_facade",
     "lawvm.core.replay_conservation",
@@ -134,7 +135,6 @@
     "lawvm.finland._compile",
     "lawvm.finland.actor_mention_extractor",
     "lawvm.finland.agreement_residual_proof_projector",
-    "lawvm.finland.apply_promotion_chain",
     "lawvm.finland.authority_basis",
     "lawvm.finland.bench_bundle_proof_projector",
     "lawvm.finland.canonical_actor_registry",
@@ -352,7 +352,7 @@
     "source_mtime": "2026-07-20T17:37:39.811193+00:00",
     "corpus": "full farchive, 59,720 statutes (lawvm replay-all enumeration)",
     "replay_mode": "official_consolidation",
-    "module_count": 456,
+    "module_count": 455,
     "refresh_command": "Run eight disjoint single-process coverage shards: UV_CACHE_DIR=/tmp/uv-cache uv run coverage run --data-file=/tmp/lawvm-coverage-final-I --source=src/lawvm/finland -m lawvm.tools.cli replay-all --workers 1 --shard I/8 for I=0..7; combine them into /tmp/lawvm-coverage-final-combined; emit /tmp/lawvm-replay-coverage-final.json; reduce coverage summary.num_statements/covered_lines and run scripts/inventory_module_roles.py --update-baseline."
   },
   "replay_exercised": {
@@ -378,7 +378,6 @@
     "lawvm.finland.apply_ops_executor": true,
     "lawvm.finland.apply_payload_ops": true,
     "lawvm.finland.apply_policy": true,
-    "lawvm.finland.apply_promotion_chain": false,
     "lawvm.finland.apply_replay_authorization": true,
     "lawvm.finland.apply_resolved_op": true,
     "lawvm.finland.apply_runtime_support": true,

@@ -88,73 +88,10 @@ class GuardLivenessDebtEntry:
     last_reviewed: str | None = None
 
 
-# ---------------------------------------------------------------------------
-# Owned deadness registry (recorded_dead)
-# ---------------------------------------------------------------------------
-
-# Hard/strict finding codes whose registered emit site has NO production call
-# site today: the gate function is real, but nothing in the production apply /
-# replay / compile execution path invokes it — it is reachable only from tests
-# and guard-liveness drills. The deadness is OWNED here (named owner + reason)
-# instead of being silently treated as a live guard. The day a production call
-# site is wired, the consistency test fails (the code becomes reachable) and the
-# entry must move to a live_drill.
-#
-# Each entry is a ``GuardLivenessDebtEntry`` carrying owner + reason +
-# deletion_condition. ``owner`` names the module that would have to gain the
-# production call site to make the guard live; ``deletion_condition`` states the
-# exact event that retires the owned-deadness (a production call site reaching
-# the gate), matching the honesty test ``test_recorded_dead_guards_have_no_
-# production_call_site``.
-RECORDED_DEAD: Dict[str, GuardLivenessDebtEntry] = {
-    # Promotion-chain integrity gates (CHAIN-/PROMOTE- families). The gate
-    # functions in finland/apply_promotion_chain.py are real strict-blocking
-    # checks over the §0 promotion chain, but the module is, by its own design
-    # note, "NOT wired into the production apply path (sibling sessions own it);
-    # they gate from tests + drills". grep confirms gate_authorization_scope_match
-    # / gate_promotion_chain_links / gate_downchain_retraction have NO caller
-    # outside apply_promotion_chain.py and the guard-liveness drills, so no
-    # production execution reaches the emit site. Owned-dead until the apply
-    # mutation path threads these gates.
-    "PROMOTE.AUTHORIZATION_IDENTITY_MISMATCH": GuardLivenessDebtEntry(
-        owner="finland.apply_promotion_chain",
-        reason="gate_authorization_scope_match has no production call site (only "
-        "drills drive it); the apply mutation path does not thread promotion-chain "
-        "gates",
-        deletion_condition="when a production call site in the apply mutation path "
-        "reaches gate_authorization_scope_match (finland.apply_promotion_chain), the "
-        "guard becomes reachable — move this code from RECORDED_DEAD to a live_drill "
-        "(FIRE_DRILLS)",
-    ),
-    "CHAIN.PROMOTION_CHAIN_INCOMPLETE": GuardLivenessDebtEntry(
-        owner="finland.apply_promotion_chain",
-        reason="gate_promotion_chain_links has no production call site (only drills "
-        "drive it); the apply mutation path does not thread promotion-chain gates",
-        deletion_condition="when a production call site in the apply mutation path "
-        "reaches gate_promotion_chain_links (finland.apply_promotion_chain), the "
-        "guard becomes reachable — move this code from RECORDED_DEAD to a live_drill "
-        "(FIRE_DRILLS)",
-    ),
-    "CHAIN.AUTHORITY_BY_ACCUMULATION": GuardLivenessDebtEntry(
-        owner="finland.apply_promotion_chain",
-        reason="gate_promotion_chain_links (CHAIN-02 arm) has no production call "
-        "site (only drills drive it); the apply mutation path does not thread "
-        "promotion-chain gates",
-        deletion_condition="when a production call site in the apply mutation path "
-        "reaches gate_promotion_chain_links (CHAIN-02 arm, "
-        "finland.apply_promotion_chain), the guard becomes reachable — move this "
-        "code from RECORDED_DEAD to a live_drill (FIRE_DRILLS)",
-    ),
-    "PROMOTE.STALE_DOWNSTREAM_AFTER_RETRACTION": GuardLivenessDebtEntry(
-        owner="finland.apply_promotion_chain",
-        reason="gate_downchain_retraction has no production call site (only drills "
-        "drive it); the apply mutation path does not thread promotion-chain gates",
-        deletion_condition="when a production call site in the apply mutation path "
-        "reaches gate_downchain_retraction (finland.apply_promotion_chain), the "
-        "guard becomes reachable — move this code from RECORDED_DEAD to a live_drill "
-        "(FIRE_DRILLS)",
-    ),
-}
+# Owned-dead guards are temporary debt, not a parking lot for prospective
+# production checks.  The prior promotion-chain entries were deleted with their
+# test-only emitters under AGENTS.md §2.6a.
+RECORDED_DEAD: Dict[str, GuardLivenessDebtEntry] = {}
 
 
 @dataclass(frozen=True, slots=True)

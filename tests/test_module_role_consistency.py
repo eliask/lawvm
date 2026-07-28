@@ -18,9 +18,8 @@ Assertions (the design's "highest-ROI first build", §7):
       instruction.
   (b) NO-UNEXPLAINED-DEAD — any module classified ``dead`` that is neither in the
       baseline's acknowledged ``dead`` set nor in ``DEAD_ALLOWLIST`` FAILS.
-  (c) TRAP FIXTURES — ``apply_promotion_chain`` classifies LIVE (via the
-      FindingSpec.owner registry edge) and ``qwen_local`` is NOT dead (optional
-      backend); plus synthetic guard-liveness over the production scan helpers.
+  (c) TRAP FIXTURES — ``qwen_local`` is NOT dead (optional backend), and
+      synthetic registry-edge cases exercise the production scan helpers.
 """
 from __future__ import annotations
 
@@ -451,21 +450,6 @@ class TestReplayDimension:
 
 
 class TestStaticAnalysisTraps:
-    def test_apply_promotion_chain_classifies_live(self) -> None:
-        """Trap #1: zero import call sites, but production-live via the
-        FindingSpec.owner registry-string edge. An import-graph BFS alone calls it
-        DEAD; the registry-edge augmentation makes it LIVE."""
-        record = _STATE["modules"]["lawvm.finland.apply_promotion_chain"]
-        assert record["classification"] == "live", (
-            f"apply_promotion_chain must classify LIVE via the FindingSpec.owner "
-            f"registry edge, got {record!r}. The registry edge-augmentation "
-            "regressed."
-        )
-        assert record["importer_kind"] == "registry", (
-            f"apply_promotion_chain must be reached via the `registry` edge "
-            f"(no import call site), got {record['importer_kind']!r}."
-        )
-
     def test_qwen_local_is_not_dead(self) -> None:
         """Trap #2: env-gated optional backend, 0% coverage EXPECTED, not dead."""
         record = _STATE["modules"]["lawvm.finland.llm_backends.qwen_local"]
@@ -501,7 +485,7 @@ class TestRatchetGuardLiveness:
 
     def test_bfs_follows_registry_edge_keeps_module_live(self) -> None:
         """A module with no import edge BUT a synthetic registry edge is reached —
-        the apply_promotion_chain mechanism in miniature."""
+        the generic registry-owner mechanism in miniature."""
         edges = {
             "root": {"observation_registry"},
             "observation_registry": {"owned_module"},  # synthetic registry edge
@@ -510,27 +494,27 @@ class TestRatchetGuardLiveness:
         reached = _INV._bfs({"root"}, edges)
         assert "owned_module" in reached, (
             "BFS must follow the synthetic registry edge to keep the owned module "
-            "live (otherwise apply_promotion_chain falsely dies)."
+            "live (otherwise registry-only owners falsely die)."
         )
 
     def test_owner_string_resolves_unique_leaf(self) -> None:
-        all_mods = {"lawvm.finland.apply_promotion_chain", "lawvm.core.x"}
+        all_mods = {"lawvm.finland.registry_owned", "lawvm.core.x"}
         leaf_index = {
-            "apply_promotion_chain": ["lawvm.finland.apply_promotion_chain"],
+            "registry_owned": ["lawvm.finland.registry_owned"],
             "x": ["lawvm.core.x"],
         }
         resolved = _INV._resolve_owner(
-            "apply_promotion_chain", all_mods, leaf_index
+            "registry_owned", all_mods, leaf_index
         )
-        assert resolved == "lawvm.finland.apply_promotion_chain"
+        assert resolved == "lawvm.finland.registry_owned"
 
     def test_owner_string_relative_dotted_resolves(self) -> None:
-        all_mods = {"lawvm.finland.apply_promotion_chain"}
-        leaf_index = {"apply_promotion_chain": ["lawvm.finland.apply_promotion_chain"]}
+        all_mods = {"lawvm.finland.registry_owned"}
+        leaf_index = {"registry_owned": ["lawvm.finland.registry_owned"]}
         resolved = _INV._resolve_owner(
-            "finland.apply_promotion_chain", all_mods, leaf_index
+            "finland.registry_owned", all_mods, leaf_index
         )
-        assert resolved == "lawvm.finland.apply_promotion_chain", (
+        assert resolved == "lawvm.finland.registry_owned", (
             "A relative-dotted owner (RECORDED_DEAD form) must resolve by "
             "prepending the package."
         )
