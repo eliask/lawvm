@@ -120,6 +120,10 @@ _STRUCTURAL_ACTION_TO_OPTYPE: dict[StructuralAction, OpType] = {
 
 # The pinned projection-schema identity the neutral carrier records so a consumer
 # can tie the FI-local subrecords to THIS adapter grammar + read-set (sol req #1).
+# v5 (was v4): a non-empty raw source clause is representable when ``cross_ir``
+# is absent, because the only mutation-driving raw-text predicate is then
+# unreachable and the descendant-scope carrier commits the exact source-text
+# hash. A populated cross-heading payload still blocks.
 # v3 (was v2): the source execution slice now owns both the OperationSource
 # title and the resolved issue-date/title runner views.  The latter are distinct
 # late-waist reads and are projected separately so a divergence cannot hide
@@ -132,8 +136,8 @@ _STRUCTURAL_ACTION_TO_OPTYPE: dict[StructuralAction, OpType] = {
 # and the FI subrecord carriers are now typed-total before projection (sol HIGH 1/2). The
 # READ SET (which ResolvedOp fields are read) is unchanged, so the read-set manifest id holds.
 FI_EXECUTION_SUBJECT_ADAPTER_ID = "fi.execution_subject_adapter"
-FI_EXECUTION_SUBJECT_ADAPTER_VERSION = "v4"
-FI_EXECUTION_SUBJECT_READ_SET_MANIFEST_ID = "fi.execution_subject_read_set.v3"
+FI_EXECUTION_SUBJECT_ADAPTER_VERSION = "v5"
+FI_EXECUTION_SUBJECT_READ_SET_MANIFEST_ID = "fi.execution_subject_read_set.v4"
 _FI_INTRINSIC_OPERATION_ID_ROLE = (
     "source_local_evidence_not_replay_or_public_join_key"
 )
@@ -460,8 +464,10 @@ _RESOLVED_OP_DISPOSITIONS: dict[str, str] = {
     "_from_fallback": _DERIVED,
 }
 
-# OperationSource lanes: these six are projected in the source slice; ``raw_text`` is a
-# blocked raw-text lane. Every OTHER field alters emitted tree/timeline
+# OperationSource lanes: these six are projected in the source slice; ``raw_text`` is
+# committed by the lowering-owned descendant-scope result and is blocked when a
+# cross-heading payload makes the legacy raw-text mutation predicate reachable.
+# Every OTHER field alters emitted tree/timeline
 # provenance and must be at its dataclass default, else fail closed.
 _SOURCE_PROJECTED = frozenset(
     {"statute_id", "enacted", "effective", "expires", "title", "source_anchor"}
@@ -1116,10 +1122,11 @@ def _enforce_v0_read_set(rop: ResolvedOp) -> None:
             "amendment-level source metadata (source_title / group dates) that v0 does not "
             "project into the execution subject — divergent emitted timeline provenance"
         )
-    if source.raw_text:
+    if source.raw_text and rop.cross_ir is not None:
         raise _block(
-            "OperationSource.raw_text is non-empty; v0 cannot project the raw-text-driven "
-            "apply lanes (live-heading carry / item relabel) as typed results"
+            "OperationSource.raw_text is non-empty while cross_ir is populated; v0 "
+            "cannot project the raw-text-driven cross-heading mutation predicate as "
+            "a typed result"
         )
     # Exact equality (NOT truthy-guarded): a concrete OperationSource with an EMPTY
     # statute_id is emitted as the empty timeline source identity, so an empty value

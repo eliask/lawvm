@@ -157,11 +157,11 @@ def test_projection_shape_and_key_fields():
     rop, _address, _payload = _replace_rop()
     closed = extract_closed_executable_operation(rop)
     assert _d(closed["projection_schema"])["adapter_id"] == "fi.execution_subject_adapter"
-    assert FI_EXECUTION_SUBJECT_ADAPTER_VERSION == "v4"
-    assert FI_EXECUTION_SUBJECT_READ_SET_MANIFEST_ID == "fi.execution_subject_read_set.v3"
-    assert _d(closed["projection_schema"])["adapter_version"] == "v4"
+    assert FI_EXECUTION_SUBJECT_ADAPTER_VERSION == "v5"
+    assert FI_EXECUTION_SUBJECT_READ_SET_MANIFEST_ID == "fi.execution_subject_read_set.v4"
+    assert _d(closed["projection_schema"])["adapter_version"] == "v5"
     assert _d(closed["projection_schema"])["read_set_manifest_id"] == (
-        "fi.execution_subject_read_set.v3"
+        "fi.execution_subject_read_set.v4"
     )
     identity = _d(closed["operation_identity"])
     assert identity["op_id"] == "op:fi:1"
@@ -424,15 +424,63 @@ def test_none_provenance_projects_absence_variant_not_blocked():
 # ------------------------------------------- v0 read-set: fail closed on unprojectable ops
 
 
-def test_nonempty_raw_text_fails_closed():
-    # sol HIGH 1: raw source text drives apply lanes v0 does not project as typed results.
+def test_nonempty_raw_text_with_cross_heading_fails_closed():
+    # Raw prose can still drive the cross-heading mutation lane when cross_ir exists.
     rop, _, _ = _replace_rop()
-    rop._op_source_override = OperationSource(
-        statute_id="1234/2020", raw_text="muutetaan 1 § joka samalla siirretään ..."
+    source = rop.resolved_op_source
+    assert source is not None
+    rop.cross_ir = IRNode(
+        kind=IRNodeKind.HEADING,
+        text="A preceding heading",
+    )
+    rop._op_source_override = dc_replace(
+        source,
+        raw_text="muutetaan 1 § joka samalla siirretään ...",
     )
     with pytest.raises(UnrepresentableSubjectError) as exc:
         extract_closed_executable_operation(rop)
     assert exc.value.code is _UNPROJECTED
+    assert "cross_ir is populated" in str(exc.value)
+
+
+def test_nonempty_raw_text_without_cross_heading_is_hash_bound_and_accepted():
+    rop, _, _ = _replace_rop()
+    source = rop.resolved_op_source
+    assert source is not None
+    rop._op_source_override = dc_replace(
+        source,
+        raw_text="Muutetaan 1 § seuraavasti:",
+    )
+    # The lowering-owned descendant-scope carrier must bind the changed text.
+    from lawvm.finland.scope import source_names_descendant_scope_below_section
+
+    rop._source_descendant_scope_result = source_names_descendant_scope_below_section(
+        rop.resolved_op_source,
+        rop.resolved_target_address,
+    )
+
+    closed = extract_closed_executable_operation(rop)
+
+    assert _d(_d(closed["source_execution_slice"])["descendant_scope_result"])[
+        "source_text_hash"
+    ]
+
+    # A changed raw clause cannot reuse the prior typed carrier, and once the
+    # canonical lowering parser rebinds it the subject identity changes.
+    rop._op_source_override = dc_replace(
+        rop.resolved_op_source,
+        raw_text="Muutetaan 1 § kokonaan seuraavasti:",
+    )
+    with pytest.raises(UnrepresentableSubjectError) as exc:
+        extract_closed_executable_operation(rop)
+    assert exc.value.code is _UNPROJECTED
+
+    rop._source_descendant_scope_result = source_names_descendant_scope_below_section(
+        rop.resolved_op_source,
+        rop.resolved_target_address,
+    )
+    changed = extract_closed_executable_operation(rop)
+    assert canonical_json_hash(changed) != canonical_json_hash(closed)
 
 
 @pytest.mark.parametrize(
