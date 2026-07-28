@@ -28,6 +28,7 @@ from lawvm.core.promotion_chain_carriers.execution_subject import (
     ExecutionSubjectMember,
     SubjectKind,
 )
+from lawvm.core.promotion_chain_carriers.evidence import AuthorizationAssessment
 from lawvm.core.mutation_boundary_proof import (
     PER_OP_MUTATION_BOUNDARY_VERIFIER_RECIPE_ID,
 )
@@ -51,6 +52,10 @@ from lawvm.finland.pilot_apply_capture import (
     FiPilotSectionApplyExecutionInput,
 )
 from lawvm.finland.pilot_candidate_apply_join import FiPilotCandidateApplyJoin
+from lawvm.finland.pilot_authorization_assessment import (
+    FiPilotPromotionAssessmentPolicy,
+    validate_fi_pilot_authorization_assessment,
+)
 from lawvm.finland.execution_subject_adapter import (
     FI_PROMOTION_MUTATION_BOUNDARY_STRIP_ROOT_PREFIX,
 )
@@ -290,6 +295,8 @@ class FiPilotRepeatedShadowAgreed:
     second_result: FiPromotionShadowExecuted
     prefix_snapshot_root: str
     upstream_join: FiPilotCandidateApplyJoin
+    authorization_assessment: AuthorizationAssessment
+    assessment_policy: FiPilotPromotionAssessmentPolicy | None
     reconstruction: FiPilotClosedProjectionReconstruction
 
     authorizes_mutation: ClassVar[bool] = False
@@ -319,6 +326,18 @@ class FiPilotRepeatedShadowAgreed:
         if type(self.upstream_join) is not FiPilotCandidateApplyJoin:
             raise TypeError("upstream_join must be exactly FiPilotCandidateApplyJoin")
         self.upstream_join.recompute_validation()
+        validate_fi_pilot_authorization_assessment(
+            self.upstream_join.qualification,
+            self.assessment_policy,
+            self.authorization_assessment,
+        )
+        if (
+            self.authorization_assessment.candidate_claim_id
+            != self.upstream_join.member.candidate_claim.candidate_claim_id
+        ):
+            raise ValueError(
+                "authorization assessment binds another execution-subject claim"
+            )
         validation = self.reconstruction.recompute_validation()
         if (
             self.upstream_join.member
@@ -429,6 +448,8 @@ def run_fi_pilot_repeated_shadow(
     *,
     observed_input: FiPilotSectionApplyExecutionInput,
     join: FiPilotCandidateApplyJoin,
+    authorization_assessment: AuthorizationAssessment,
+    assessment_policy: FiPilotPromotionAssessmentPolicy | None,
     context: StatuteContext,
     amendment_id: str,
     replay_mode: Literal["official_consolidation", "legal_pit"],
@@ -439,6 +460,11 @@ def run_fi_pilot_repeated_shadow(
     try:
         if type(join) is not FiPilotCandidateApplyJoin:
             raise TypeError("join must be exactly FiPilotCandidateApplyJoin")
+        validate_fi_pilot_authorization_assessment(
+            join.qualification,
+            assessment_policy,
+            authorization_assessment,
+        )
         reconstruction = _reconstruct_closed_projection_denotation(join)
     except (AttributeError, KeyError, TypeError, ValueError) as error:
         return _rejected(
@@ -567,6 +593,8 @@ def run_fi_pilot_repeated_shadow(
         second_result=second,
         prefix_snapshot_root=observed_input.capture.prefix_state.snapshot_root,
         upstream_join=join,
+        authorization_assessment=authorization_assessment,
+        assessment_policy=assessment_policy,
         reconstruction=reconstruction,
     )
 

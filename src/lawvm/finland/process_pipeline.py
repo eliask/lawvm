@@ -385,7 +385,7 @@ def process_muutoslaki_resolved(
     )
     pilot_candidate_apply_joins_out = process_call.pilot_candidate_apply_joins_out
     pilot_repeated_shadows_out = process_call.pilot_repeated_shadows_out
-    pilot_authorization_assessments_out = (
+    pilot_authorization_assessment_output_sink = (
         process_call.pilot_authorization_assessments_out
     )
     runtime = build_process_runtime(process_call)
@@ -429,7 +429,6 @@ def process_muutoslaki_resolved(
         if pilot_repeated_shadows_out is not None
         else 0
     )
-    pilot_authorization_assessment_emitted = False
     pilot_closed_label_sink_start = (
         len(pilot_closed_label_accounts_out)
         if pilot_closed_label_accounts_out is not None
@@ -452,12 +451,23 @@ def process_muutoslaki_resolved(
     pilot_qualification_output_sink = (
         pilot_candidate_population_qualifications_out
     )
+    pilot_authorization_assessment_sink = (
+        []
+        if pilot_repeated_shadows_out is not None
+        else pilot_authorization_assessment_output_sink
+    )
+    pilot_authorization_assessment_sink_start = (
+        len(pilot_authorization_assessment_sink)
+        if pilot_authorization_assessment_sink is not None
+        else 0
+    )
+    pilot_authorization_assessment_emitted = False
     pilot_qualification_sink = (
         []
         if (
             pilot_candidate_apply_joins_out is not None
             or pilot_repeated_shadows_out is not None
-            or pilot_authorization_assessments_out is not None
+            or pilot_authorization_assessment_sink is not None
         )
         else pilot_qualification_output_sink
     )
@@ -520,7 +530,7 @@ def process_muutoslaki_resolved(
             or pilot_qualification_sink is not None
             or pilot_candidate_apply_join_sink is not None
             or pilot_repeated_shadows_out is not None
-            or pilot_authorization_assessments_out is not None
+            or pilot_authorization_assessment_sink is not None
         ):
             from lawvm.finland.pilot_text_occurrence import FI_PILOT_AMENDING_WORK_ID
 
@@ -564,24 +574,33 @@ def process_muutoslaki_resolved(
                     )
                 )
             if (
-                pilot_authorization_assessments_out is not None
+                pilot_authorization_assessment_sink is not None
                 and not pilot_sink_requested
             ):
                 from lawvm.finland.pilot_authorization_assessment import (
                     FiPilotAuthorizationAssessmentRejected,
                 )
 
-                pilot_authorization_assessments_out.append(
-                    FiPilotAuthorizationAssessmentRejected(
-                        rejection_code=(
-                            "fi_pilot_authorization_assessment_out_of_scope"
-                        ),
-                        diagnostic=(
-                            "authorization assessment is scoped only to the "
-                            "exact FI 2000/1021 pilot"
-                        ),
-                    )
+                assessment_rejection = FiPilotAuthorizationAssessmentRejected(
+                    rejection_code=(
+                        "fi_pilot_authorization_assessment_out_of_scope"
+                    ),
+                    diagnostic=(
+                        "authorization assessment is scoped only to the "
+                        "exact FI 2000/1021 pilot"
+                    ),
                 )
+                pilot_authorization_assessment_sink.append(
+                    assessment_rejection
+                )
+                if (
+                    pilot_authorization_assessment_output_sink is not None
+                    and pilot_authorization_assessment_output_sink
+                    is not pilot_authorization_assessment_sink
+                ):
+                    pilot_authorization_assessment_output_sink.append(
+                        assessment_rejection
+                    )
                 pilot_authorization_assessment_emitted = True
         pilot_occurrence_result: FiPilotOccurrenceResult | None = None
         pilot_parse_result: ClauseParseResult | None = None
@@ -1331,17 +1350,26 @@ def process_muutoslaki_resolved(
                 ):
                     pilot_qualification_output_sink.append(qualification_result)
                 pilot_qualification_emitted = True
-                if pilot_authorization_assessments_out is not None:
+                if pilot_authorization_assessment_sink is not None:
                     from lawvm.finland.pilot_authorization_assessment import (
                         assess_fi_pilot_dry_run_eligibility,
                     )
 
-                    pilot_authorization_assessments_out.append(
-                        assess_fi_pilot_dry_run_eligibility(
-                            qualification_result,
-                            process_call.pilot_promotion_assessment_policy,
-                        )
+                    assessment_result = assess_fi_pilot_dry_run_eligibility(
+                        qualification_result,
+                        process_call.pilot_promotion_assessment_policy,
                     )
+                    pilot_authorization_assessment_sink.append(
+                        assessment_result
+                    )
+                    if (
+                        pilot_authorization_assessment_output_sink is not None
+                        and pilot_authorization_assessment_output_sink
+                        is not pilot_authorization_assessment_sink
+                    ):
+                        pilot_authorization_assessment_output_sink.append(
+                            assessment_result
+                        )
                     pilot_authorization_assessment_emitted = True
 
         _run_process_stage(
@@ -1451,6 +1479,8 @@ def process_muutoslaki_resolved(
         if (
             pilot_candidate_apply_join_sink
             is pilot_qualification_output_sink
+            or pilot_candidate_apply_join_sink
+            is pilot_authorization_assessment_output_sink
         ):
             pilot_candidate_apply_join_sink_start = len(
                 pilot_candidate_apply_join_sink or ()
@@ -1537,6 +1567,8 @@ def process_muutoslaki_resolved(
                 is pilot_qualification_output_sink
                 or pilot_repeated_shadows_out
                 is pilot_candidate_apply_joins_out
+                or pilot_repeated_shadows_out
+                is pilot_authorization_assessment_output_sink
             )
         ):
             pilot_repeated_shadow_sink_start = len(
@@ -1554,6 +1586,9 @@ def process_muutoslaki_resolved(
             from lawvm.finland.pilot_candidate_apply_join import (
                 FiPilotCandidateApplyJoin,
             )
+            from lawvm.core.promotion_chain_carriers.evidence import (
+                AuthorizationAssessment,
+            )
             from lawvm.finland.pilot_repeated_shadow import (
                 FiPilotRepeatedShadowRejected,
                 FiPilotRepeatedShadowRejectionCode,
@@ -1564,18 +1599,24 @@ def process_muutoslaki_resolved(
             joined = (pilot_candidate_apply_join_sink or [])[
                 pilot_candidate_apply_join_sink_start:
             ]
+            assessments = (pilot_authorization_assessment_sink or [])[
+                pilot_authorization_assessment_sink_start:
+            ]
             if (
                 len(observations) != 1
                 or type(observations[0]) is not FiPilotSectionApplyExecutionInput
                 or len(joined) != 1
                 or type(joined[0]) is not FiPilotCandidateApplyJoin
+                or len(assessments) != 1
+                or type(assessments[0]) is not AuthorizationAssessment
             ):
                 pilot_repeated_shadows_out.append(
                     FiPilotRepeatedShadowRejected(
                         code=FiPilotRepeatedShadowRejectionCode.INPUT_MISMATCH,
                         diagnostic=(
                             "exact FI pilot repeated shadow requires one live "
-                            "execution input and one candidate/apply join"
+                            "execution input, one candidate/apply join, and one "
+                            "authorization assessment"
                         ),
                         upstream_join_result=(
                             joined[0] if len(joined) == 1 else None
@@ -1587,6 +1628,10 @@ def process_muutoslaki_resolved(
                     run_fi_pilot_repeated_shadow(
                         observed_input=observations[0],
                         join=joined[0],
+                        authorization_assessment=assessments[0],
+                        assessment_policy=(
+                            process_call.pilot_promotion_assessment_policy
+                        ),
                         context=ctx,
                         amendment_id=amendment_id,
                         replay_mode=replay_mode,
@@ -1863,24 +1908,33 @@ def process_muutoslaki_resolved(
                 ),
             )
             if (
-                pilot_authorization_assessments_out is not None
+                pilot_authorization_assessment_sink is not None
                 and not pilot_authorization_assessment_emitted
             ):
                 from lawvm.finland.pilot_authorization_assessment import (
                     FiPilotAuthorizationAssessmentRejected,
                 )
 
-                pilot_authorization_assessments_out.append(
-                    FiPilotAuthorizationAssessmentRejected(
-                        rejection_code=(
-                            "fi_pilot_authorization_assessment_key_error"
-                        ),
-                        diagnostic=(
-                            "pilot process ended on a missing source key before "
-                            "authorization assessment"
-                        ),
-                    )
+                assessment_rejection = FiPilotAuthorizationAssessmentRejected(
+                    rejection_code=(
+                        "fi_pilot_authorization_assessment_key_error"
+                    ),
+                    diagnostic=(
+                        "pilot process ended on a missing source key before "
+                        "authorization assessment"
+                    ),
                 )
+                pilot_authorization_assessment_sink.append(
+                    assessment_rejection
+                )
+                if (
+                    pilot_authorization_assessment_output_sink is not None
+                    and pilot_authorization_assessment_output_sink
+                    is not pilot_authorization_assessment_sink
+                ):
+                    pilot_authorization_assessment_output_sink.append(
+                        assessment_rejection
+                    )
                 pilot_authorization_assessment_emitted = True
         _replay_print(f"  [{amendment_id}] SKIPPED — not found in zip")
         return _finish_process_amendment(

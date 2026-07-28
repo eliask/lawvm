@@ -318,6 +318,29 @@ def assess_fi_pilot_dry_run_eligibility(
         return _rejected(error)
 
 
+def validate_fi_pilot_authorization_assessment(
+    qualification: FiPilotCandidatePopulationQualification,
+    policy: FiPilotPromotionAssessmentPolicy | None,
+    assessment: AuthorizationAssessment,
+) -> None:
+    """Recompute one assessment from its live inputs without repairing it."""
+
+    if type(assessment) is not AuthorizationAssessment:
+        raise TypeError("assessment must be exactly AuthorizationAssessment")
+    expected = assess_fi_pilot_dry_run_eligibility(qualification, policy)
+    if type(expected) is not AuthorizationAssessment:
+        raise FiPilotAuthorizationAssessmentError(
+            "live assessment inputs no longer produce an assessment"
+        )
+    if (
+        assessment.assessment_id != assessment.recompute_id()
+        or assessment != expected
+    ):
+        raise FiPilotAuthorizationAssessmentError(
+            "assessment differs from its live qualification and policy selection"
+        )
+
+
 __all__ = [
     "FI_PILOT_PROMOTION_POLICY_ID",
     "FI_PILOT_PROMOTION_POLICY_RULE_ID",
@@ -326,4 +349,5 @@ __all__ = [
     "FiPilotAuthorizationAssessmentResult",
     "FiPilotPromotionAssessmentPolicy",
     "assess_fi_pilot_dry_run_eligibility",
+    "validate_fi_pilot_authorization_assessment",
 ]
