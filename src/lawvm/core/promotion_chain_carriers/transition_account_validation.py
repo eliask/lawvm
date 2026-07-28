@@ -14,6 +14,8 @@ from enum import StrEnum
 from typing import ClassVar
 
 from lawvm.core.filter_result import FilterResult, PendingItem, RejectedItem
+from lawvm.core.ir import IRNode
+from lawvm.core.observed_write_audit import build_observed_write_audit
 from lawvm.core.provenance_graph import ArtifactRef
 from lawvm.core.stage_result import CoverageCertificate
 from lawvm.substrate.canonical_json import nfc
@@ -44,9 +46,14 @@ from .state_snapshot import (
 )
 from .transition_account import (
     ClosedOperationSubjectRecord,
+    LandedWriteAccountRecordIdentityStale,
+    ObservedWriteAuditAccountRecord,
     ResolverBindingAccountRecord,
     ResolverBindingAccountRecordIdentityStale,
+    WriteReceiptAccountRecord,
+    capture_observed_write_audit_account_record,
     capture_resolver_binding_account_record,
+    capture_write_receipt_account_record,
 )
 from .types import EffectiveTimeScope, PayloadMaterialityKind, PromotionResidual
 
@@ -60,6 +67,8 @@ _TRANSITION_OCCURRENCE_PENDING_CODE = "transition_occurrence_pending"
 _MAX_ACCOUNT_LOCAL_SUBJECT_MEMBERS = 100_000
 _MAX_ACCOUNT_LOCAL_PENDING_MIRRORS = 100_000
 _MAX_OCCURRENCE_METADATA_LENGTH = 400
+_MAX_ACCOUNT_LOCAL_LANDED_WRITES = 100_000
+_MAX_ACCOUNT_LOCAL_LANDED_STATE_NODES = 1_000_000
 
 
 def _bounded_diagnostic(value: object) -> str:
@@ -253,6 +262,49 @@ class AccountLocalResolverEvidence:
             raise TypeError("resolver_bindings must be exactly tuple")
 
 
+@dataclass(frozen=True, slots=True)
+class LandedWriteValidationFrame:
+    """One inert receipt/audit pair with its exact validation state frame.
+
+    The states let the preflight recompute the audit without trusting its
+    producer. They do not prove which runner produced either state; that is a
+    later dry-run-verifier obligation.
+    """
+
+    receipt: WriteReceiptAccountRecord
+    audit: ObservedWriteAuditAccountRecord
+    before_state: ImmutableIRStateSnapshot
+    after_state: ImmutableIRStateSnapshot
+
+    authorizes_mutation: ClassVar[bool] = False
+
+    def __post_init__(self) -> None:
+        exact_types = (
+            (self.receipt, WriteReceiptAccountRecord, "receipt"),
+            (self.audit, ObservedWriteAuditAccountRecord, "audit"),
+            (self.before_state, ImmutableIRStateSnapshot, "before_state"),
+            (self.after_state, ImmutableIRStateSnapshot, "after_state"),
+        )
+        for value, expected, field_name in exact_types:
+            if type(value) is not expected:
+                raise TypeError(f"{field_name} must be exactly {expected.__name__}")
+
+
+@dataclass(frozen=True, slots=True)
+class AccountLocalLandedEvidence:
+    """Ordered, process-local landed-write frames for one transition attempt."""
+
+    frames: tuple[LandedWriteValidationFrame, ...]
+
+    authorizes_mutation: ClassVar[bool] = False
+    proves_runner_provenance: ClassVar[bool] = False
+    proves_mutation_boundary: ClassVar[bool] = False
+
+    def __post_init__(self) -> None:
+        if type(self.frames) is not tuple:
+            raise TypeError("frames must be exactly tuple")
+
+
 def transition_occurrence_pending_detail_hash(
     pending: PendingItem[ClosedOperationSubjectRecord],
 ) -> str:
@@ -321,6 +373,16 @@ class TransitionAccountPreflightRejectionCode(StrEnum):
     RESOLVER_EVIDENCE_MEMBER_MISMATCH = "resolver_evidence_member_mismatch"
     RESOLVER_EVIDENCE_BINDING_ID_MISMATCH = "resolver_evidence_binding_id_mismatch"
     RESOLVER_EVIDENCE_ORDER_MISMATCH = "resolver_evidence_order_mismatch"
+    LANDED_EVIDENCE_SHAPE_INVALID = "landed_evidence_shape_invalid"
+    LANDED_EVIDENCE_IDENTITY_STALE = "landed_evidence_identity_stale"
+    LANDED_EVIDENCE_RECEIPT_ORDER_INVALID = "landed_evidence_receipt_order_invalid"
+    LANDED_EVIDENCE_MEMBER_MISMATCH = "landed_evidence_member_mismatch"
+    LANDED_EVIDENCE_OPERATION_MISMATCH = "landed_evidence_operation_mismatch"
+    LANDED_EVIDENCE_FRAME_CHAIN_MISMATCH = "landed_evidence_frame_chain_mismatch"
+    LANDED_EVIDENCE_ENDPOINT_MISMATCH = "landed_evidence_endpoint_mismatch"
+    LANDED_EVIDENCE_AUDIT_RECOMPUTATION_MISMATCH = (
+        "landed_evidence_audit_recomputation_mismatch"
+    )
     MIXED_ERA_INPUT = "mixed_era_input"
     ACCOUNT_VALUE_EMISSION_DISABLED = "account_value_emission_disabled"
 
@@ -470,6 +532,23 @@ class _ResolverEvidenceCapture:
 
 
 @dataclass(frozen=True, slots=True)
+class _LandedWriteFrameCapture:
+    member_ordinal: int
+    receipt_ordinal: int
+    subject_leaf_hash: str
+    operation_id: str
+    receipt_leaf_hash: str
+    audit_leaf_hash: str
+    before_state_root: str
+    after_state_root: str
+
+
+@dataclass(frozen=True, slots=True)
+class _LandedEvidenceCapture:
+    frames: tuple[_LandedWriteFrameCapture, ...]
+
+
+@dataclass(frozen=True, slots=True)
 class _SubjectCapture:
     subject_root: str
     member_root: str
@@ -505,6 +584,7 @@ class _CoupledCapture:
     selection: TransitionSelectionCoordinates
     population: _PopulationCapture
     resolver_evidence: _ResolverEvidenceCapture
+    landed_evidence: _LandedEvidenceCapture
 
 
 def _capture_selection(selection: TransitionSelectionCoordinates) -> TransitionSelectionCoordinates:
@@ -1213,6 +1293,145 @@ def _capture_resolver_evidence(
     return _ResolverEvidenceCapture(records=tuple(captured))
 
 
+def _capture_landed_frame_snapshot(
+    snapshot: ImmutableIRStateSnapshot,
+    field_name: str,
+) -> tuple[_SnapshotCapture, IRNode]:
+    if type(snapshot) is not ImmutableIRStateSnapshot:
+        raise _CaptureRejected(
+            TransitionAccountPreflightRejectionCode.LANDED_EVIDENCE_SHAPE_INVALID,
+            "landed validation frame state has the wrong exact carrier type",
+            carrier_path=field_name,
+        )
+    try:
+        owned = ImmutableIRStateSnapshot(exclusively_owned_root=snapshot.to_ir_node())
+        live_root = snapshot.recompute_root()
+        owned_ir = owned.to_ir_node()
+    except (IRStateSnapshotError, TypeError, ValueError) as exc:
+        raise _CaptureRejected(
+            TransitionAccountPreflightRejectionCode.LANDED_EVIDENCE_SHAPE_INVALID,
+            "landed validation frame state violates the closed snapshot grammar",
+            carrier_path=field_name,
+        ) from exc
+    if (
+        type(snapshot.snapshot_root) is not str
+        or snapshot.snapshot_root != live_root
+        or owned.snapshot_root != live_root
+    ):
+        raise _CaptureRejected(
+            TransitionAccountPreflightRejectionCode.LANDED_EVIDENCE_IDENTITY_STALE,
+            "landed validation frame state has stale cached identity",
+            carrier_path=f"{field_name}.snapshot_root",
+            expected=owned.snapshot_root,
+            actual=_bounded_diagnostic(snapshot.snapshot_root),
+        )
+    return (
+        _SnapshotCapture(snapshot_root=owned.snapshot_root, node_count=owned.node_count),
+        owned_ir,
+    )
+
+
+def _capture_landed_evidence(
+    evidence: AccountLocalLandedEvidence,
+) -> _LandedEvidenceCapture:
+    if type(evidence.frames) is not tuple:
+        raise _CaptureRejected(
+            TransitionAccountPreflightRejectionCode.LANDED_EVIDENCE_SHAPE_INVALID,
+            "landed evidence frames must be exactly tuple",
+            carrier_path="landed_evidence.frames",
+        )
+    if len(evidence.frames) > _MAX_ACCOUNT_LOCAL_LANDED_WRITES:
+        raise _CaptureRejected(
+            TransitionAccountPreflightRejectionCode.LANDED_EVIDENCE_SHAPE_INVALID,
+            "landed evidence exceeds its frame-count bound",
+            carrier_path="landed_evidence.frames",
+        )
+    captured: list[_LandedWriteFrameCapture] = []
+    state_node_count = 0
+    for index, frame in enumerate(evidence.frames):
+        path = f"landed_evidence.frames[{index}]"
+        if type(frame) is not LandedWriteValidationFrame:
+            raise _CaptureRejected(
+                TransitionAccountPreflightRejectionCode.LANDED_EVIDENCE_SHAPE_INVALID,
+                "landed evidence frame has the wrong exact carrier type",
+                carrier_path=path,
+            )
+        try:
+            receipt = capture_write_receipt_account_record(frame.receipt)
+            audit = capture_observed_write_audit_account_record(frame.audit)
+        except LandedWriteAccountRecordIdentityStale as exc:
+            raise _CaptureRejected(
+                TransitionAccountPreflightRejectionCode.LANDED_EVIDENCE_IDENTITY_STALE,
+                "landed receipt or audit cached identity is stale",
+                carrier_path=path,
+            ) from exc
+        except (TypeError, ValueError) as exc:
+            raise _CaptureRejected(
+                TransitionAccountPreflightRejectionCode.LANDED_EVIDENCE_SHAPE_INVALID,
+                "landed receipt or audit violates its closed carrier grammar",
+                carrier_path=path,
+            ) from exc
+        receipt_header = (
+            receipt.member_ordinal,
+            receipt.receipt_ordinal,
+            receipt.subject_leaf_hash,
+        )
+        audit_header = (
+            audit.member_ordinal,
+            audit.receipt_ordinal,
+            audit.subject_leaf_hash,
+        )
+        if receipt_header != audit_header:
+            raise _CaptureRejected(
+                TransitionAccountPreflightRejectionCode.LANDED_EVIDENCE_MEMBER_MISMATCH,
+                "landed receipt and audit occurrence envelopes disagree",
+                carrier_path=path,
+            )
+        if receipt.receipt.op_id != audit.audit.op_id:
+            raise _CaptureRejected(
+                TransitionAccountPreflightRejectionCode.LANDED_EVIDENCE_OPERATION_MISMATCH,
+                "landed receipt and audit operation ids disagree",
+                carrier_path=path,
+            )
+        before, before_ir = _capture_landed_frame_snapshot(
+            frame.before_state, f"{path}.before_state"
+        )
+        after, after_ir = _capture_landed_frame_snapshot(
+            frame.after_state, f"{path}.after_state"
+        )
+        state_node_count += before.node_count + after.node_count
+        if state_node_count > _MAX_ACCOUNT_LOCAL_LANDED_STATE_NODES:
+            raise _CaptureRejected(
+                TransitionAccountPreflightRejectionCode.LANDED_EVIDENCE_SHAPE_INVALID,
+                "landed evidence exceeds its aggregate state-node bound",
+                carrier_path="landed_evidence.frames",
+            )
+        recomputed_audit = build_observed_write_audit(
+            before_ir,
+            after_ir,
+            receipt.receipt,
+        )
+        if audit.audit != recomputed_audit:
+            raise _CaptureRejected(
+                TransitionAccountPreflightRejectionCode.LANDED_EVIDENCE_AUDIT_RECOMPUTATION_MISMATCH,
+                "landed audit disagrees with an independent before/after reconstruction",
+                carrier_path=f"{path}.audit",
+            )
+        captured.append(
+            _LandedWriteFrameCapture(
+                member_ordinal=receipt.member_ordinal,
+                receipt_ordinal=receipt.receipt_ordinal,
+                subject_leaf_hash=receipt.subject_leaf_hash,
+                operation_id=receipt.receipt.op_id,
+                receipt_leaf_hash=receipt.write_receipt_account_leaf_hash,
+                audit_leaf_hash=audit.observed_write_audit_account_leaf_hash,
+                before_state_root=before.snapshot_root,
+                after_state_root=after.snapshot_root,
+            )
+        )
+    return _LandedEvidenceCapture(frames=tuple(captured))
+
+
 def _capture_all_inputs(
     *,
     execution_subject: ExecutionSubjectDescriptor,
@@ -1222,6 +1441,7 @@ def _capture_all_inputs(
     selection: TransitionSelectionCoordinates,
     occurrence_population: AccountLocalSubjectPopulation,
     resolver_evidence: AccountLocalResolverEvidence,
+    landed_evidence: AccountLocalLandedEvidence,
 ) -> _CoupledCapture:
     return _CoupledCapture(
         subject=_capture_subject(execution_subject),
@@ -1231,6 +1451,7 @@ def _capture_all_inputs(
         selection=_capture_selection(selection),
         population=_capture_population(occurrence_population),
         resolver_evidence=_capture_resolver_evidence(resolver_evidence),
+        landed_evidence=_capture_landed_evidence(landed_evidence),
     )
 
 
@@ -1243,6 +1464,7 @@ def preflight_transition_account_inputs(
     selection: TransitionSelectionCoordinates,
     occurrence_population: AccountLocalSubjectPopulation,
     resolver_evidence: AccountLocalResolverEvidence,
+    landed_evidence: AccountLocalLandedEvidence,
 ) -> TransitionAccountPreflightResult:
     """Preflight exact partial joins without emitting an account value.
 
@@ -1266,6 +1488,7 @@ def preflight_transition_account_inputs(
             "occurrence_population",
         ),
         (resolver_evidence, AccountLocalResolverEvidence, "resolver_evidence"),
+        (landed_evidence, AccountLocalLandedEvidence, "landed_evidence"),
     )
     for value, expected_type, carrier_path in exact_types:
         if type(value) is not expected_type:
@@ -1284,6 +1507,7 @@ def preflight_transition_account_inputs(
     assert type(selection) is TransitionSelectionCoordinates
     assert type(occurrence_population) is AccountLocalSubjectPopulation
     assert type(resolver_evidence) is AccountLocalResolverEvidence
+    assert type(landed_evidence) is AccountLocalLandedEvidence
 
     boundary = transition_context._capture_boundary
     if type(boundary) is not StableCaptureBoundary:
@@ -1303,6 +1527,7 @@ def preflight_transition_account_inputs(
                 selection=selection,
                 occurrence_population=occurrence_population,
                 resolver_evidence=resolver_evidence,
+                landed_evidence=landed_evidence,
             )
             captured = _capture_all_inputs(
                 execution_subject=execution_subject,
@@ -1312,6 +1537,7 @@ def preflight_transition_account_inputs(
                 selection=selection,
                 occurrence_population=occurrence_population,
                 resolver_evidence=resolver_evidence,
+                landed_evidence=landed_evidence,
             )
         except _CaptureRejected as rejection:
             return rejection.to_result()
@@ -1574,6 +1800,65 @@ def preflight_transition_account_inputs(
                     expected=member.resolver_binding_id,
                     actual=record.binding_id,
                 )
+
+        landed_frames = captured.landed_evidence.frames
+        receipt_ordinals = tuple(frame.receipt_ordinal for frame in landed_frames)
+        if receipt_ordinals != tuple(range(len(landed_frames))):
+            return _rejected(
+                TransitionAccountPreflightRejectionCode.LANDED_EVIDENCE_RECEIPT_ORDER_INVALID,
+                "landed receipt ordinals must be unique contiguous apply order",
+                carrier_path="landed_evidence.frames",
+            )
+        for index, frame in enumerate(landed_frames):
+            member = subject_by_leaf.get(frame.subject_leaf_hash)
+            if member is None or member.ordinal != frame.member_ordinal:
+                return _rejected(
+                    TransitionAccountPreflightRejectionCode.LANDED_EVIDENCE_MEMBER_MISMATCH,
+                    "landed write frame does not bind one exact execution-subject member",
+                    carrier_path=f"landed_evidence.frames[{index}]",
+                )
+            if member.operation_id != frame.operation_id:
+                return _rejected(
+                    TransitionAccountPreflightRejectionCode.LANDED_EVIDENCE_OPERATION_MISMATCH,
+                    "landed write operation id disagrees with its execution-subject member",
+                    carrier_path=f"landed_evidence.frames[{index}].receipt.receipt.op_id",
+                    expected=member.operation_id,
+                    actual=frame.operation_id,
+                )
+            if (
+                index > 0
+                and landed_frames[index - 1].after_state_root
+                != frame.before_state_root
+            ):
+                return _rejected(
+                    TransitionAccountPreflightRejectionCode.LANDED_EVIDENCE_FRAME_CHAIN_MISMATCH,
+                    "landed validation frames do not form one continuous state chain",
+                    carrier_path=f"landed_evidence.frames[{index}].before_state",
+                    expected=landed_frames[index - 1].after_state_root,
+                    actual=frame.before_state_root,
+                )
+        if landed_frames:
+            landed_before_root = landed_frames[0].before_state_root
+            landed_after_root = landed_frames[-1].after_state_root
+        else:
+            landed_before_root = captured.before_state.snapshot_root
+            landed_after_root = captured.before_state.snapshot_root
+        if landed_before_root != captured.before_state.snapshot_root:
+            return _rejected(
+                TransitionAccountPreflightRejectionCode.LANDED_EVIDENCE_ENDPOINT_MISMATCH,
+                "first landed frame does not begin at the transition before state",
+                carrier_path="landed_evidence.frames[0].before_state",
+                expected=captured.before_state.snapshot_root,
+                actual=landed_before_root,
+            )
+        if landed_after_root != captured.after_state.snapshot_root:
+            return _rejected(
+                TransitionAccountPreflightRejectionCode.LANDED_EVIDENCE_ENDPOINT_MISMATCH,
+                "landed frame chain does not end at the transition after state",
+                carrier_path="landed_evidence.frames",
+                expected=captured.after_state.snapshot_root,
+                actual=landed_after_root,
+            )
         if population.rejected:
             return _rejected(
                 TransitionAccountPreflightRejectionCode.OCCURRENCE_REJECTED_PRESENT,
@@ -1602,8 +1887,10 @@ def preflight_transition_account_inputs(
 
 
 __all__ = [
+    "AccountLocalLandedEvidence",
     "AccountLocalResolverEvidence",
     "AccountLocalSubjectPopulation",
+    "LandedWriteValidationFrame",
     "TransitionSelectionCoordinates",
     "TransitionAccountPreflightRejectionCode",
     "TransitionAccountPreflightRejection",

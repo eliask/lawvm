@@ -26,7 +26,10 @@ from lawvm.core.promotion_chain_carriers import (
 from lawvm.core.canonical_intent import ExecutionContract, OccupancyPolicy
 from lawvm.core.filter_result import FilterResult, PendingItem, RejectedItem
 from lawvm.core.mutation_boundary_proof import MutationBoundaryProof
-from lawvm.core.observed_write_audit import ObservedWriteAudit
+from lawvm.core.observed_write_audit import (
+    ObservedWriteAudit,
+    build_observed_write_audit,
+)
 from lawvm.core.occupancy import (
     OccupancyAction,
     OccupancyClass,
@@ -72,10 +75,12 @@ from lawvm.core.promotion_chain_carriers.state_snapshot import (
     ImmutableIRStateSnapshot,
 )
 from lawvm.core.promotion_chain_carriers.transition_account_validation import (
+    AccountLocalLandedEvidence,
     AccountLocalResolverEvidence,
     TransitionAccountPreflightRejection,
     TransitionAccountPreflightRejectionCode,
     AccountLocalSubjectPopulation,
+    LandedWriteValidationFrame,
     TransitionSelectionCoordinates,
     preflight_transition_account_inputs,
     transition_occurrence_pending_detail_hash,
@@ -1812,6 +1817,7 @@ def _preflight(
     execution_subject: ExecutionSubjectDescriptor | None = None,
     occurrence_population: object | None = None,
     resolver_evidence: object | None = None,
+    landed_evidence: object | None = None,
 ):
     before = before_state or _state(attrs={"marker": "before"})
     resolved_context = context or _preflight_context(before)
@@ -1839,6 +1845,66 @@ def _preflight(
         selection=resolved_selection,  # ty: ignore[invalid-argument-type]
         occurrence_population=population,  # ty: ignore[invalid-argument-type]
         resolver_evidence=evidence,  # ty: ignore[invalid-argument-type]
+        landed_evidence=(
+            landed_evidence
+            if landed_evidence is not None
+            else AccountLocalLandedEvidence(frames=())
+        ),  # ty: ignore[invalid-argument-type]
+    )
+
+
+def _landed_states(
+    before_text: str = "before",
+    after_text: str = "after",
+) -> tuple[ImmutableIRStateSnapshot, ImmutableIRStateSnapshot]:
+    def snapshot(text: str) -> ImmutableIRStateSnapshot:
+        return ImmutableIRStateSnapshot(
+            exclusively_owned_root=IRNode(
+                kind=IRNodeKind.BODY,
+                children=(
+                    IRNode(kind=IRNodeKind.SECTION, label="1", text=text),
+                ),
+            )
+        )
+
+    return snapshot(before_text), snapshot(after_text)
+
+
+def _landed_frame(
+    subject: ExecutionSubjectDescriptor,
+    before: ImmutableIRStateSnapshot,
+    after: ImmutableIRStateSnapshot,
+    *,
+    receipt_ordinal: int = 0,
+    member_ordinal: int = 0,
+) -> LandedWriteValidationFrame:
+    member = subject.members[member_ordinal]
+    path = (("section", "1"),)
+    receipt = dc_replace(
+        _receipt(),
+        op_id=member.operation_id,
+        replaced_paths=(path,),
+    )
+    audit = build_observed_write_audit(
+        before.to_ir_node(),
+        after.to_ir_node(),
+        receipt,
+    )
+    return LandedWriteValidationFrame(
+        receipt=WriteReceiptAccountRecord(
+            member_ordinal=member_ordinal,
+            receipt_ordinal=receipt_ordinal,
+            subject_leaf_hash=member.member_leaf_hash,
+            receipt=receipt,
+        ),
+        audit=ObservedWriteAuditAccountRecord(
+            member_ordinal=member_ordinal,
+            receipt_ordinal=receipt_ordinal,
+            subject_leaf_hash=member.member_leaf_hash,
+            audit=audit,
+        ),
+        before_state=before,
+        after_state=after,
     )
 
 
@@ -1852,6 +1918,180 @@ def test_v2_preflight_clean_input_still_emits_only_disabled_rejection() -> None:
     assert not hasattr(result, "account")
     assert not hasattr(result, "account_root")
     assert not hasattr(result, "is_valid")
+
+
+def test_v2_preflight_reconstructs_one_landed_write_frame() -> None:
+    subject = _subject()
+    before, after = _landed_states()
+    result = _preflight(
+        before_state=before,
+        after_state=after,
+        execution_subject=subject,
+        occurrence_population=_occurrence_population(subject),
+        resolver_evidence=_resolver_evidence(subject),
+        landed_evidence=AccountLocalLandedEvidence(
+            frames=(_landed_frame(subject, before, after),)
+        ),
+    )
+    assert result.rejection.code is (
+        TransitionAccountPreflightRejectionCode.ACCOUNT_VALUE_EMISSION_DISABLED
+    )
+    assert result.authorizes_mutation is False
+
+
+def test_v2_preflight_rejects_changed_state_without_landed_frame() -> None:
+    before, after = _landed_states()
+    result = _preflight(before_state=before, after_state=after)
+    assert result.rejection.code is (
+        TransitionAccountPreflightRejectionCode.LANDED_EVIDENCE_ENDPOINT_MISMATCH
+    )
+
+
+def test_v2_preflight_rejects_nonrecomputed_landed_audit() -> None:
+    subject = _subject()
+    before, after = _landed_states()
+    frame = _landed_frame(subject, before, after)
+    path = (("section", "1"),)
+    wrong_audit = ObservedWriteAudit(
+        op_id=frame.receipt.receipt.op_id,
+        observed_changed_paths=(),
+        receipt_declared_paths=(path,),
+        undeclared_paths=(),
+        unobserved_declared_paths=(path,),
+        audit_status="violation",
+    )
+    result = _preflight(
+        before_state=before,
+        after_state=after,
+        execution_subject=subject,
+        occurrence_population=_occurrence_population(subject),
+        resolver_evidence=_resolver_evidence(subject),
+        landed_evidence=AccountLocalLandedEvidence(
+            frames=(
+                dc_replace(
+                    frame,
+                    audit=ObservedWriteAuditAccountRecord(
+                        member_ordinal=0,
+                        receipt_ordinal=0,
+                        subject_leaf_hash=subject.members[0].member_leaf_hash,
+                        audit=wrong_audit,
+                    ),
+                ),
+            )
+        ),
+    )
+    assert result.rejection.code is (
+        TransitionAccountPreflightRejectionCode.LANDED_EVIDENCE_AUDIT_RECOMPUTATION_MISMATCH
+    )
+
+
+def test_v2_preflight_rejects_noncontiguous_landed_receipt_order() -> None:
+    subject = _subject()
+    before, after = _landed_states()
+    result = _preflight(
+        before_state=before,
+        after_state=after,
+        execution_subject=subject,
+        occurrence_population=_occurrence_population(subject),
+        resolver_evidence=_resolver_evidence(subject),
+        landed_evidence=AccountLocalLandedEvidence(
+            frames=(_landed_frame(subject, before, after, receipt_ordinal=1),)
+        ),
+    )
+    assert result.rejection.code is (
+        TransitionAccountPreflightRejectionCode.LANDED_EVIDENCE_RECEIPT_ORDER_INVALID
+    )
+
+
+def test_v2_preflight_rejects_landed_member_binding_mismatch() -> None:
+    subject = _subject()
+    before, after = _landed_states()
+    frame = _landed_frame(subject, before, after)
+    wrong_leaf = _hash("wrong landed member")
+    result = _preflight(
+        before_state=before,
+        after_state=after,
+        execution_subject=subject,
+        occurrence_population=_occurrence_population(subject),
+        resolver_evidence=_resolver_evidence(subject),
+        landed_evidence=AccountLocalLandedEvidence(
+            frames=(
+                dc_replace(
+                    frame,
+                    receipt=WriteReceiptAccountRecord(
+                        0, 0, wrong_leaf, frame.receipt.receipt
+                    ),
+                    audit=ObservedWriteAuditAccountRecord(
+                        0, 0, wrong_leaf, frame.audit.audit
+                    ),
+                ),
+            )
+        ),
+    )
+    assert result.rejection.code is (
+        TransitionAccountPreflightRejectionCode.LANDED_EVIDENCE_MEMBER_MISMATCH
+    )
+
+
+def test_v2_preflight_rejects_landed_operation_mismatch() -> None:
+    subject = _subject()
+    before, after = _landed_states()
+    frame = _landed_frame(subject, before, after)
+    wrong_receipt = dc_replace(frame.receipt.receipt, op_id="op:wrong")
+    wrong_audit = build_observed_write_audit(
+        before.to_ir_node(), after.to_ir_node(), wrong_receipt
+    )
+    result = _preflight(
+        before_state=before,
+        after_state=after,
+        execution_subject=subject,
+        occurrence_population=_occurrence_population(subject),
+        resolver_evidence=_resolver_evidence(subject),
+        landed_evidence=AccountLocalLandedEvidence(
+            frames=(
+                dc_replace(
+                    frame,
+                    receipt=WriteReceiptAccountRecord(
+                        0, 0, subject.members[0].member_leaf_hash, wrong_receipt
+                    ),
+                    audit=ObservedWriteAuditAccountRecord(
+                        0, 0, subject.members[0].member_leaf_hash, wrong_audit
+                    ),
+                ),
+            )
+        ),
+    )
+    assert result.rejection.code is (
+        TransitionAccountPreflightRejectionCode.LANDED_EVIDENCE_OPERATION_MISMATCH
+    )
+
+
+def test_v2_preflight_rejects_discontinuous_landed_frame_chain() -> None:
+    subject = _subject()
+    before, middle = _landed_states("before", "middle")
+    wrong_middle, after = _landed_states("other-middle", "after")
+    result = _preflight(
+        before_state=before,
+        after_state=after,
+        execution_subject=subject,
+        occurrence_population=_occurrence_population(subject),
+        resolver_evidence=_resolver_evidence(subject),
+        landed_evidence=AccountLocalLandedEvidence(
+            frames=(
+                _landed_frame(subject, before, middle, receipt_ordinal=0),
+                _landed_frame(subject, wrong_middle, after, receipt_ordinal=1),
+            )
+        ),
+    )
+    assert result.rejection.code is (
+        TransitionAccountPreflightRejectionCode.LANDED_EVIDENCE_FRAME_CHAIN_MISMATCH
+    )
+
+
+def test_v2_preflight_rejects_wrong_landed_evidence_carrier_type() -> None:
+    result = _preflight(landed_evidence=object())
+    assert result.rejection.code is TransitionAccountPreflightRejectionCode.INPUT_SHAPE_INVALID
+    assert result.rejection.carrier_path == "landed_evidence"
 
 
 def _atomic_subject() -> ExecutionSubjectDescriptor:
@@ -2496,6 +2736,7 @@ def test_v2_preflight_rejects_stale_member_leaf_identity() -> None:
         selection=_preflight_selection(context),
         occurrence_population=_occurrence_population(_subject()),
         resolver_evidence=_resolver_evidence(_subject()),
+        landed_evidence=AccountLocalLandedEvidence(frames=()),
     )
     assert result.rejection.code is (
         TransitionAccountPreflightRejectionCode.SUBJECT_MEMBER_IDENTITY_STALE
@@ -2515,6 +2756,7 @@ def test_v2_preflight_rejects_stale_subject_member_root() -> None:
         selection=_preflight_selection(context),
         occurrence_population=_occurrence_population(_subject()),
         resolver_evidence=_resolver_evidence(_subject()),
+        landed_evidence=AccountLocalLandedEvidence(frames=()),
     )
     assert result.rejection.code is (
         TransitionAccountPreflightRejectionCode.SUBJECT_MEMBER_ROOT_STALE
@@ -2538,6 +2780,7 @@ def test_v2_preflight_rejects_stale_nested_candidate_claim_identity() -> None:
         selection=_preflight_selection(context),
         occurrence_population=_occurrence_population(_subject()),
         resolver_evidence=_resolver_evidence(_subject()),
+        landed_evidence=AccountLocalLandedEvidence(frames=()),
     )
     assert result.rejection.code is (
         TransitionAccountPreflightRejectionCode.SUBJECT_MEMBER_IDENTITY_STALE
@@ -2557,6 +2800,7 @@ def test_v2_preflight_rejects_forged_single_subject_shape_before_outer_root() ->
         selection=_preflight_selection(context),
         occurrence_population=_occurrence_population(_subject()),
         resolver_evidence=_resolver_evidence(_subject()),
+        landed_evidence=AccountLocalLandedEvidence(frames=()),
     )
     assert result.rejection.code is TransitionAccountPreflightRejectionCode.INPUT_SHAPE_INVALID
 
@@ -2677,6 +2921,7 @@ def test_v2_preflight_rejects_stale_claim_target_region_commitment() -> None:
         selection=_preflight_selection(context),
         occurrence_population=_occurrence_population(_subject()),
         resolver_evidence=_resolver_evidence(_subject()),
+        landed_evidence=AccountLocalLandedEvidence(frames=()),
     )
     assert result.rejection.code is (
         TransitionAccountPreflightRejectionCode.SUBJECT_MEMBER_IDENTITY_STALE
@@ -2702,6 +2947,7 @@ def test_v2_preflight_reconstructs_member_and_rejects_invalid_resolver_text() ->
         selection=_preflight_selection(context),
         occurrence_population=_occurrence_population(_subject()),
         resolver_evidence=_resolver_evidence(_subject()),
+        landed_evidence=AccountLocalLandedEvidence(frames=()),
     )
     assert result.rejection.code is TransitionAccountPreflightRejectionCode.INPUT_SHAPE_INVALID
 
@@ -2799,6 +3045,41 @@ def test_v2_preflight_detects_resolver_change_between_complete_captures(
         execution_subject=subject,
         occurrence_population=_occurrence_population(subject),
         resolver_evidence=evidence,
+    )
+    assert result.rejection.code is TransitionAccountPreflightRejectionCode.MIXED_ERA_INPUT
+
+
+def test_v2_preflight_detects_landed_change_between_complete_captures(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    subject = _subject()
+    before, after = _landed_states()
+    evidence = AccountLocalLandedEvidence(
+        frames=(_landed_frame(subject, before, after),)
+    )
+    original_capture = transition_account_validation_module._capture_landed_evidence
+    calls = 0
+
+    def capture_then_remove(value):
+        nonlocal calls
+        captured = original_capture(value)
+        calls += 1
+        if calls == 1:
+            object.__setattr__(value, "frames", ())
+        return captured
+
+    monkeypatch.setattr(
+        transition_account_validation_module,
+        "_capture_landed_evidence",
+        capture_then_remove,
+    )
+    result = _preflight(
+        before_state=before,
+        after_state=after,
+        execution_subject=subject,
+        occurrence_population=_occurrence_population(subject),
+        resolver_evidence=_resolver_evidence(subject),
+        landed_evidence=evidence,
     )
     assert result.rejection.code is TransitionAccountPreflightRejectionCode.MIXED_ERA_INPUT
 
