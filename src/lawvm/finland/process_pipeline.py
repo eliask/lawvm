@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, TypeVar
 
 if TYPE_CHECKING:
     from lawvm.finland.johtolause.api import ClauseParseResult
+    from lawvm.finland.pilot_apply_capture import FiPilotSectionApplyObservation
     from lawvm.finland.pilot_text_occurrence import FiPilotOccurrenceResult
 
 from lawvm.core.compile_result import StrictProfile
@@ -1292,7 +1293,9 @@ def process_muutoslaki_resolved(
         migration_event_start = len(migration_events_out or ())
         migration_ledger_apply_start = len(migration_ledger)
         before_apply_ir = state.ir
-        pilot_section_apply_captures = None
+        pilot_section_apply_observations: (
+            list[FiPilotSectionApplyObservation] | None
+        ) = None
         pilot_section_attempt_recorder = None
         if (
             pilot_candidate_apply_join_sink is not None
@@ -1302,9 +1305,9 @@ def process_muutoslaki_resolved(
                 FiPilotSectionApplyRecorder,
             )
 
-            pilot_section_apply_captures = []
+            pilot_section_apply_observations = []
             pilot_section_attempt_recorder = FiPilotSectionApplyRecorder(
-                pilot_section_apply_captures
+                pilot_section_apply_observations
             )
         final_state = _apply_ops_to_tree_typed(
             ApplyOpsRequest(
@@ -1357,9 +1360,9 @@ def process_muutoslaki_resolved(
             == pilot_candidate_apply_join_sink_start
         ):
             from lawvm.finland.pilot_apply_capture import (
-                FiPilotSectionApplyCaptured,
                 FiPilotSectionApplyCaptureRejected,
                 FiPilotSectionApplyCaptureRejectionCode,
+                FiPilotSectionApplyExecutionInput,
             )
             from lawvm.finland.pilot_candidate_apply_join import (
                 build_fi_pilot_candidate_apply_join,
@@ -1368,8 +1371,8 @@ def process_muutoslaki_resolved(
                 FiPilotCandidateAccount,
             )
 
-            captures = pilot_section_apply_captures or []
-            if len(captures) != 1:
+            observations = pilot_section_apply_observations or []
+            if len(observations) != 1:
                 pilot_candidate_apply_join_sink.append(
                     FiPilotSectionApplyCaptureRejected(
                         code=(
@@ -1377,12 +1380,12 @@ def process_muutoslaki_resolved(
                         ),
                         diagnostic=(
                             "exact FI pilot requires one canonical section "
-                            f"apply capture; observed {len(captures)}"
+                            f"apply observation; observed {len(observations)}"
                         ),
                     )
                 )
-            elif type(captures[0]) is FiPilotSectionApplyCaptureRejected:
-                pilot_candidate_apply_join_sink.append(captures[0])
+            elif type(observations[0]) is FiPilotSectionApplyCaptureRejected:
+                pilot_candidate_apply_join_sink.append(observations[0])
             elif type(pilot_candidate_result) is not FiPilotCandidateAccount:
                 pilot_candidate_apply_join_sink.append(
                     FiPilotSectionApplyCaptureRejected(
@@ -1396,11 +1399,11 @@ def process_muutoslaki_resolved(
                     )
                 )
             else:
-                assert type(captures[0]) is FiPilotSectionApplyCaptured
+                assert type(observations[0]) is FiPilotSectionApplyExecutionInput
                 pilot_candidate_apply_join_sink.append(
                     build_fi_pilot_candidate_apply_join(
                         pilot_candidate_result,
-                        captures[0],
+                        observations[0].capture,
                     )
                 )
         if len(amendment_op_id_accounts) != 1:

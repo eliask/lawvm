@@ -3,6 +3,11 @@
 This module is an output-only seam.  It records the prefix state, canonical
 section resolver result, detached binding, and closed executable projection
 that the real FI apply path used.  Nothing here authorizes or selects a write.
+
+AGENTS.md §2.6a lifecycle: stop at the one pinned pilot and add no schema;
+bank exact scheduled-operation/capture parity; replace this transient when a
+maintained generic fold-output seam has another real consumer; delete it when
+the real promotion runner owns detached executable inputs.
 """
 
 from __future__ import annotations
@@ -103,6 +108,40 @@ FiPilotSectionApplyCaptureResult: TypeAlias = (
 )
 
 
+@dataclass(frozen=True, slots=True)
+class FiPilotSectionApplyExecutionInput:
+    """Process-private pair of detached evidence and the exact scheduled op.
+
+    This transient is consumed before ``process_muutoslaki`` returns.  It is not
+    a persistence or projection carrier; keeping the values together prevents a
+    caller from correlating two positional lists.
+    """
+
+    capture: FiPilotSectionApplyCaptured
+    resolved_op: ResolvedOp
+
+    authorizes_mutation: ClassVar[bool] = False
+    replay_authorized: ClassVar[bool] = False
+    grants_execution_permit: ClassVar[bool] = False
+
+    def __post_init__(self) -> None:
+        if type(self.capture) is not FiPilotSectionApplyCaptured:
+            raise TypeError("capture must be exactly FiPilotSectionApplyCaptured")
+        if type(self.resolved_op) is not ResolvedOp:
+            raise TypeError("resolved_op must be exactly ResolvedOp")
+        projection = validate_closed_executable_projection(
+            extract_closed_executable_operation(self.resolved_op)
+        )
+        canonical = canonical_json_bytes(projection).decode("utf-8")
+        if canonical != self.capture.closed_operation_canonical_json:
+            raise ValueError("scheduled operation differs from its detached capture")
+
+
+FiPilotSectionApplyObservation: TypeAlias = (
+    FiPilotSectionApplyExecutionInput | FiPilotSectionApplyCaptureRejected
+)
+
+
 class FiPilotSectionApplyRecorder:
     """Process-owned append-only recorder for canonical section attempts."""
 
@@ -110,7 +149,7 @@ class FiPilotSectionApplyRecorder:
 
     authorizes_mutation: ClassVar[bool] = False
 
-    def __init__(self, out: list[FiPilotSectionApplyCaptureResult]) -> None:
+    def __init__(self, out: list[FiPilotSectionApplyObservation]) -> None:
         if type(out) is not list:
             raise TypeError("capture output must be exactly list")
         self._out = out
@@ -182,7 +221,22 @@ class FiPilotSectionApplyRecorder:
                 )
             )
             return
-        self._out.append(captured)
+        try:
+            observed = FiPilotSectionApplyExecutionInput(
+                capture=captured,
+                resolved_op=rop,
+            )
+        except (KeyError, TypeError, ValueError) as error:
+            self._out.append(
+                FiPilotSectionApplyCaptureRejected(
+                    code=(
+                        FiPilotSectionApplyCaptureRejectionCode.CLOSED_OPERATION_REJECTED
+                    ),
+                    diagnostic=_diagnostic(error),
+                )
+            )
+            return
+        self._out.append(observed)
 
 
 def _diagnostic(error: Exception) -> str:
