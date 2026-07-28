@@ -13,13 +13,15 @@ from enum import StrEnum
 from typing import ClassVar, TypeAlias, cast
 
 from lawvm.core.filter_result import FilterResult
-from lawvm.core.ir import IRNode
+from lawvm.core.ir import IRNode, LegalOperation
 from lawvm.core.ir_helpers import structural_subtree_hash
 from lawvm.core.observed_write_audit import build_observed_write_audit
 from lawvm.core.promotion_chain_carriers.execution_subject import (
     ExecutionSubjectDescriptor,
     SubjectKind,
+    closed_legal_operation_projection,
 )
+from lawvm.core.promotion_chain_carriers.hashing import canonical_json_hash
 from lawvm.core.promotion_chain_carriers.state_snapshot import ImmutableIRStateSnapshot
 from lawvm.core.promotion_chain_carriers.transition_account import (
     ClosedOperationSubjectRecord,
@@ -36,7 +38,15 @@ from lawvm.core.promotion_chain_carriers.transition_account_validation import (
 from lawvm.core.stage_result import CoverageCertificate
 from lawvm.core.write_receipt import receipt_address_string
 from lawvm.finland._receipt_path_norm import _resolve_canonical_receipt_path
+from lawvm.finland.execution_subject_adapter import (
+    extract_closed_executable_operation,
+)
+from lawvm.finland.execution_subject_reconcile import (
+    ActionReconciliationError,
+    reconcile_action_family,
+)
 from lawvm.finland.promotion_apply_occurrence import (
+    FiAppliedOperationValidationFrame,
     FiPromotionApplyOccurrence,
     FiPromotionApplyTerminalResidual,
     FiPromotionApplyTerminalStatus,
@@ -600,6 +610,51 @@ def finalize_fi_promotion_apply_batch(
             )
         if type(terminal) is FiPromotionApplyOccurrence:
             occurrence = terminal
+            try:
+                reconcile_action_family(
+                    occurrence.resolved_op,
+                    presented_projection=member.closed_executable_operation,
+                    presented_action_family=member.candidate_claim.action_family,
+                )
+                frame = occurrence.operation_frame
+                if type(frame) is not FiAppliedOperationValidationFrame:
+                    raise TypeError(
+                        "operation_frame must be exactly "
+                        "FiAppliedOperationValidationFrame"
+                    )
+                live_legal_operation = occurrence.resolved_op.op.lo
+                if type(live_legal_operation) is not LegalOperation:
+                    raise TypeError(
+                        "resolved operation has no exact LegalOperation owner"
+                    )
+                if (
+                    frame.member_ordinal != member.member_ordinal
+                    or frame.subject_leaf_hash != member.member_leaf_hash
+                    or canonical_json_hash(member.closed_executable_operation)
+                    != frame.closed_executable_operation_hash
+                    or canonical_json_hash(
+                        extract_closed_executable_operation(occurrence.resolved_op)
+                    )
+                    != frame.closed_executable_operation_hash
+                    or canonical_json_hash(
+                        closed_legal_operation_projection(frame.legal_operation)
+                    )
+                    != frame.legal_operation_projection_hash
+                    or canonical_json_hash(
+                        closed_legal_operation_projection(live_legal_operation)
+                    )
+                    != frame.legal_operation_projection_hash
+                ):
+                    raise ValueError(
+                        "operation validation frame is stale or differs from "
+                        "the scheduled member"
+                    )
+            except (ActionReconciliationError, TypeError, ValueError) as error:
+                return _rejected(
+                    FiPromotionBatchRejectionCode.TERMINAL_SUBJECT_BINDING_MISMATCH,
+                    str(error) or type(error).__name__,
+                    path=f"terminals[{sequence_ordinal}].resolved_op",
+                )
             if (
                 occurrence.resolver_binding_account_leaf_hash
                 != assessment.resolver_binding_account_leaf_hash

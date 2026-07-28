@@ -12,15 +12,22 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import ClassVar, cast
 
+from lawvm.core.ir import IRNode, LegalAddress, LegalOperation
 from lawvm.core.mutation_events import MutationEvent
 from lawvm.core.observed_write_audit import ObservedWriteAudit
 from lawvm.core.phase_result import Finding
-from lawvm.core.promotion_chain_carriers.hashing import is_content_hash
+from lawvm.core.promotion_chain_carriers.execution_subject import (
+    closed_legal_operation_projection,
+)
+from lawvm.core.promotion_chain_carriers.hashing import (
+    canonical_json_hash,
+    is_content_hash,
+)
 from lawvm.core.promotion_chain_carriers.state_snapshot import ImmutableIRStateSnapshot
-from lawvm.core.ir import IRNode, LegalAddress
 from lawvm.core.mutation_boundary import TreePath
 from lawvm.core.provenance import MigrationEvent
 from lawvm.core.write_receipt import WriteReceipt
+from lawvm.finland.ops import ResolvedOp
 from lawvm.finland.promotion_occupancy import (
     FiPreApplyOccupancyAssessed,
     FiPreApplyOccupancyAssessment,
@@ -43,6 +50,45 @@ class FiPromotionApplyExceptionPhase(StrEnum):
     PRE_RETURN = "pre_return"
     POST_WRITE_AUDIT = "post_write_audit"
     OCCURRENCE_CAPTURE = "occurrence_capture"
+
+
+@dataclass(frozen=True, slots=True)
+class FiAppliedOperationValidationFrame:
+    """Detached typed operation and apply-boundary projection commitments."""
+
+    member_ordinal: int
+    subject_leaf_hash: str
+    legal_operation: LegalOperation
+    legal_operation_projection_hash: str
+    closed_executable_operation_hash: str
+
+    authorizes_mutation: ClassVar[bool] = False
+
+    def __post_init__(self) -> None:
+        if type(self.member_ordinal) is not int or self.member_ordinal < 0:
+            raise TypeError("member_ordinal must be an exact non-negative int")
+        if type(self.subject_leaf_hash) is not str or not is_content_hash(
+            self.subject_leaf_hash
+        ):
+            raise ValueError("subject_leaf_hash must be a canonical content hash")
+        if type(self.legal_operation) is not LegalOperation:
+            raise TypeError("legal_operation must be exactly LegalOperation")
+        for field_name, value in (
+            ("legal_operation_projection_hash", self.legal_operation_projection_hash),
+            (
+                "closed_executable_operation_hash",
+                self.closed_executable_operation_hash,
+            ),
+        ):
+            if type(value) is not str or not is_content_hash(value):
+                raise ValueError(f"{field_name} must be a canonical content hash")
+        if (
+            canonical_json_hash(
+                closed_legal_operation_projection(self.legal_operation)
+            )
+            != self.legal_operation_projection_hash
+        ):
+            raise ValueError("legal_operation_projection_hash is stale")
 
 
 class FiMutationBoundaryDisposition(StrEnum):
@@ -365,6 +411,8 @@ class FiPromotionApplyOccurrence:
     subject_leaf_hash: str
     resolver_binding_account_leaf_hash: str
     assessment: FiPreApplyOccupancyAssessment
+    resolved_op: ResolvedOp
+    operation_frame: FiAppliedOperationValidationFrame
     terminal_status: FiPromotionApplyTerminalStatus
     before_state: ImmutableIRStateSnapshot
     after_state: ImmutableIRStateSnapshot | None
@@ -395,6 +443,17 @@ class FiPromotionApplyOccurrence:
             FiPreApplyOccupancyUnresolved,
         }:
             raise TypeError("assessment must be one exact FiPreApplyOccupancyAssessment arm")
+        if type(self.resolved_op) is not ResolvedOp:
+            raise TypeError("resolved_op must be exactly ResolvedOp")
+        if type(self.operation_frame) is not FiAppliedOperationValidationFrame:
+            raise TypeError(
+                "operation_frame must be exactly FiAppliedOperationValidationFrame"
+            )
+        if (
+            self.operation_frame.member_ordinal != self.member_ordinal
+            or self.operation_frame.subject_leaf_hash != self.subject_leaf_hash
+        ):
+            raise ValueError("operation_frame header disagrees with occurrence")
         if (
             self.assessment.member_ordinal != self.member_ordinal
             or self.assessment.apply_sequence_ordinal != self.apply_sequence_ordinal
@@ -594,6 +653,7 @@ class FiPromotionApplyTerminalResidual:
 
 
 __all__ = [
+    "FiAppliedOperationValidationFrame",
     "FiMigrationEventRecord",
     "FiMigrationWitnessDisposition",
     "FiMigrationWitnessRecord",

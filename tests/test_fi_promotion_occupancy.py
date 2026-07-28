@@ -1632,6 +1632,70 @@ def test_apply_batch_finalizer_rejects_terminal_subject_root_mismatch() -> None:
     assert result.code is FiPromotionBatchRejectionCode.TERMINAL_SUBJECT_BINDING_MISMATCH
 
 
+def test_apply_batch_finalizer_rejects_typed_operation_payload_mismatch() -> None:
+    subject, population, resolver_evidence, occurrence = _single_batch_inputs()
+    legal_operation = occurrence.resolved_op.op.lo
+    assert legal_operation is not None
+    assert legal_operation.payload is not None
+    tampered_operation = dc_replace(
+        legal_operation,
+        payload=dc_replace(legal_operation.payload, text="other payload"),
+    )
+    tampered_legacy_op = dc_replace(occurrence.resolved_op.op, lo=tampered_operation)
+    tampered = dc_replace(
+        occurrence,
+        resolved_op=dc_replace(occurrence.resolved_op, op=tampered_legacy_op),
+    )
+
+    result = finalize_fi_promotion_apply_batch(
+        execution_subject=subject,
+        occurrence_population=population,
+        resolver_evidence=resolver_evidence,
+        expected_batch_before=occurrence.before_state,
+        occurrences=(tampered,),
+        terminal_residuals=(),
+    )
+
+    assert type(result) is FiPromotionApplyBatchRejected
+    assert result.code is FiPromotionBatchRejectionCode.TERMINAL_SUBJECT_BINDING_MISMATCH
+
+
+def test_apply_batch_operation_frame_survives_live_alias_mutation() -> None:
+    subject, population, resolver_evidence, occurrence = _single_batch_inputs()
+    first = finalize_fi_promotion_apply_batch(
+        execution_subject=subject,
+        occurrence_population=population,
+        resolver_evidence=resolver_evidence,
+        expected_batch_before=occurrence.before_state,
+        occurrences=(occurrence,),
+        terminal_residuals=(),
+    )
+    assert type(first) is FiPromotionApplyBatchClosed
+    frame = occurrence.operation_frame
+    legal_operation = occurrence.resolved_op.op.lo
+    assert legal_operation is not None
+    assert legal_operation.payload is not None
+    tampered_operation = dc_replace(
+        legal_operation,
+        payload=dc_replace(legal_operation.payload, text="mutated after close"),
+    )
+
+    occurrence.resolved_op.op.lo = tampered_operation
+
+    assert frame.legal_operation.payload is not None
+    assert frame.legal_operation.payload.text != "mutated after close"
+    second = finalize_fi_promotion_apply_batch(
+        execution_subject=subject,
+        occurrence_population=population,
+        resolver_evidence=resolver_evidence,
+        expected_batch_before=occurrence.before_state,
+        occurrences=(occurrence,),
+        terminal_residuals=(),
+    )
+    assert type(second) is FiPromotionApplyBatchRejected
+    assert second.code is FiPromotionBatchRejectionCode.TERMINAL_SUBJECT_BINDING_MISMATCH
+
+
 def test_apply_batch_finalizer_rejects_malformed_lane_without_dereference() -> None:
     subject, population, resolver_evidence, occurrence = _single_batch_inputs()
     result = finalize_fi_promotion_apply_batch(

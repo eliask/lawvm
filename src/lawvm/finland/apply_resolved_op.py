@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Mapping
+from copy import deepcopy
 from dataclasses import dataclass, field, replace as dc_replace
 from typing import TYPE_CHECKING, Literal, Optional
 
@@ -35,6 +36,10 @@ from lawvm.core.observation_registry import make_bound_prefix_observation
 from lawvm.core.observed_write_audit import ObservedWriteAudit, build_observed_write_audit
 from lawvm.core.phase_result import Finding
 from lawvm.core.provenance import MigrationEvent
+from lawvm.core.promotion_chain_carriers.execution_subject import (
+    closed_legal_operation_projection,
+)
+from lawvm.core.promotion_chain_carriers.hashing import canonical_json_hash
 from lawvm.core.promotion_chain_carriers.state_snapshot import ImmutableIRStateSnapshot
 from lawvm.core.stage_result import (
     AuthoritySurface,
@@ -105,7 +110,11 @@ from lawvm.finland.promotion_occupancy import (
     assess_fi_promotion_preapply_occupancy,
 )
 from lawvm.finland.apply_policy import FiSectionResolverAttemptRecorder
+from lawvm.finland.execution_subject_adapter import (
+    extract_closed_executable_operation,
+)
 from lawvm.finland.promotion_apply_occurrence import (
+    FiAppliedOperationValidationFrame,
     FiPromotionApplyExceptionPhase,
     FiFailedApplyRecord,
     FiLandedPathState,
@@ -709,6 +718,24 @@ def _build_and_append_promotion_apply_occurrence(
         or type(migration_ledger) is not MigrationLedger
     ):
         raise RuntimeError("promotion occurrence sinks changed after admission")
+    resolved_op = request.rop
+    legal_operation = resolved_op.op.lo
+    if type(legal_operation) is not LegalOperation:
+        raise TypeError(
+            "promotion occurrence requires the exact typed LegalOperation used by apply"
+        )
+    detached_legal_operation = deepcopy(legal_operation)
+    operation_frame = FiAppliedOperationValidationFrame(
+        member_ordinal=assessment.member_ordinal,
+        subject_leaf_hash=assessment.subject_leaf_hash,
+        legal_operation=detached_legal_operation,
+        legal_operation_projection_hash=canonical_json_hash(
+            closed_legal_operation_projection(detached_legal_operation)
+        ),
+        closed_executable_operation_hash=canonical_json_hash(
+            extract_closed_executable_operation(resolved_op)
+        ),
+    )
     projection_residuals: list[FiOccurrenceProjectionResidual] = []
     failure_records_list: list[FiFailedApplyRecord] = []
     for index, failed in enumerate(failed_ops[failed_cursor:]):
@@ -813,6 +840,8 @@ def _build_and_append_promotion_apply_occurrence(
                 assessment.resolver_binding_account_leaf_hash
             ),
             assessment=assessment,
+            resolved_op=resolved_op,
+            operation_frame=operation_frame,
             terminal_status=FiPromotionApplyTerminalStatus.APPLY_EXCEPTION,
             before_state=before_snapshot,
             after_state=after_snapshot,
@@ -857,6 +886,8 @@ def _build_and_append_promotion_apply_occurrence(
                     assessment.resolver_binding_account_leaf_hash
                 ),
                 assessment=assessment,
+                resolved_op=resolved_op,
+                operation_frame=operation_frame,
                 terminal_status=terminal_status,
                 before_state=before_snapshot,
                 after_state=after_snapshot,
@@ -906,6 +937,8 @@ def _build_and_append_promotion_apply_occurrence(
                     assessment.resolver_binding_account_leaf_hash
                 ),
                 assessment=assessment,
+                resolved_op=resolved_op,
+                operation_frame=operation_frame,
                 terminal_status=FiPromotionApplyTerminalStatus.APPLY_EXCEPTION,
                 before_state=before_snapshot,
                 after_state=after_snapshot,
