@@ -1985,6 +1985,40 @@ def test_v2_preflight_rejects_nonrecomputed_landed_audit() -> None:
     )
 
 
+def test_v2_preflight_rejects_recomputed_landed_audit_violation() -> None:
+    subject = _subject()
+    before, after = _landed_states()
+    member = subject.members[0]
+    receipt = dc_replace(_receipt(), op_id=member.operation_id)
+    audit = build_observed_write_audit(
+        before.to_ir_node(),
+        after.to_ir_node(),
+        receipt,
+    )
+    assert audit.audit_status == "violation"
+    frame = LandedWriteValidationFrame(
+        receipt=WriteReceiptAccountRecord(
+            0, 0, member.member_leaf_hash, receipt
+        ),
+        audit=ObservedWriteAuditAccountRecord(
+            0, 0, member.member_leaf_hash, audit
+        ),
+        before_state=before,
+        after_state=after,
+    )
+    result = _preflight(
+        before_state=before,
+        after_state=after,
+        execution_subject=subject,
+        occurrence_population=_occurrence_population(subject),
+        resolver_evidence=_resolver_evidence(subject),
+        landed_evidence=AccountLocalLandedEvidence(frames=(frame,)),
+    )
+    assert result.rejection.code is (
+        TransitionAccountPreflightRejectionCode.LANDED_EVIDENCE_AUDIT_VIOLATION
+    )
+
+
 def test_v2_preflight_rejects_noncontiguous_landed_receipt_order() -> None:
     subject = _subject()
     before, after = _landed_states()

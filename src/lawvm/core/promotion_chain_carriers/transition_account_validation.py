@@ -383,6 +383,7 @@ class TransitionAccountPreflightRejectionCode(StrEnum):
     LANDED_EVIDENCE_AUDIT_RECOMPUTATION_MISMATCH = (
         "landed_evidence_audit_recomputation_mismatch"
     )
+    LANDED_EVIDENCE_AUDIT_VIOLATION = "landed_evidence_audit_violation"
     MIXED_ERA_INPUT = "mixed_era_input"
     ACCOUNT_VALUE_EMISSION_DISABLED = "account_value_emission_disabled"
 
@@ -1415,6 +1416,12 @@ def _capture_landed_evidence(
             raise _CaptureRejected(
                 TransitionAccountPreflightRejectionCode.LANDED_EVIDENCE_AUDIT_RECOMPUTATION_MISMATCH,
                 "landed audit disagrees with an independent before/after reconstruction",
+                carrier_path=f"{path}.audit",
+            )
+        if recomputed_audit.audit_status == "violation":
+            raise _CaptureRejected(
+                TransitionAccountPreflightRejectionCode.LANDED_EVIDENCE_AUDIT_VIOLATION,
+                "independently reconstructed landed audit reports a write violation",
                 carrier_path=f"{path}.audit",
             )
         captured.append(
