@@ -58,6 +58,11 @@ FI_PILOT_TARGET_WORK_ID = "1995/283"
 FI_PILOT_TARGET_CITATION_SURFACE = "283/1995"
 FI_PILOT_SOURCE_LOCATOR = "finlex://sd/2000/1021/fin/main.xml"
 FI_PILOT_SOURCE_LANE = "finlex_farchive_cache"
+FI_PILOT_SOURCE_LOCATOR_IDENTITY_MIGRATION_POLICY = (
+    "legacy_finlex_scheme_was_process_local_observation_only;"
+    "corrected_to_registered_farchive_transport_without_changing_locator_value;"
+    "no_known_persisted_legacy_occurrence_population_exists_to_crosswalk"
+)
 
 FI_PILOT_XML_ROOT = "sha256:d115aafae6b2c2fe6dc9016ee124437c36e2a98ab58c8c0895b8e65e6e157dfc"
 FI_PILOT_SUBSTITUTIONS_TEXT_HASH = (
@@ -815,7 +820,7 @@ def build_fi_2000_1021_occurrence_scope(
         # that fact explicitly rather than fabricating an ISO instant.
         fetched_at="not_recorded_in_local_farchive",
         locator=Locator(
-            scheme="finlex",
+            scheme="farchive",
             value=witness_input.locator,
             byte_count=len(xml_bytes),
         ),
@@ -937,6 +942,7 @@ __all__ = [
     "FI_PILOT_AMENDING_WORK_ID",
     "FI_PILOT_ENUMERATION_RULE_ID",
     "FI_PILOT_SOURCE_LANE",
+    "FI_PILOT_SOURCE_LOCATOR_IDENTITY_MIGRATION_POLICY",
     "FI_PILOT_SOURCE_LOCATOR",
     "FI_PILOT_STRUCTURAL_LOCATOR",
     "FI_PILOT_SUBSTITUTIONS_TEXT_HASH",
