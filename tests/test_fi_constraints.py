@@ -1,6 +1,7 @@
 """Unit tests for lawvm.finland.constraints — op constraint predicates."""
 
 import lxml.etree as etree
+import pytest
 from types import SimpleNamespace
 from typing import Any, cast
 
@@ -1092,7 +1093,7 @@ def _subsection_snapshot_lo(
     )
 
 
-def _make_governance(failed_ops, lo_ops, findings_out):
+def _make_governance(failed_ops, findings_out, process_findings=None):
     from lawvm.core.phase_result import Finding
     from lawvm.finland.migration_ledger import MigrationLedger
     from lawvm.finland.process_failed_op_governance import ProcessFailedOpGovernance
@@ -1111,53 +1112,52 @@ def _make_governance(failed_ops, lo_ops, findings_out):
 
     return ProcessFailedOpGovernance(
         amendment_id="2020/1",
-        johto="",
         failed_ops=failed_ops,
-        process_findings=[],
+        process_findings=(
+            process_findings if process_findings is not None else []
+        ),
         source_pathologies=[],
-        lo_ops=lo_ops,
-        resolved_ops=[],
         migration_ledger=MigrationLedger(),
         migration_ledger_initial_len=0,
         record_finding=_record_finding,
     )
 
 
-def test_item_failure_governance_reads_typed_subsection_and_item() -> None:
-    """Governance must consume FailedOp.target_subsection / target_item directly."""
-    failed = FailedOp.from_scope(
-        amendment_id="2020/1",
-        # Deliberately unparseable description: if governance still regexed the
-        # description it would never match and the failure would not be governed.
-        description="opaque rendering with no mom/kohta structure",
-        reason="item missing",
-        reason_code="section_not_found",
-        target_section="76",
-        target_unit_kind="section",
-        target_subsection="1",
-        target_item="4a",
+def test_failed_governance_rejects_public_lo_projection_input() -> None:
+    """Mixed public rows cannot enter the production governance boundary."""
+    from lawvm.finland.migration_ledger import MigrationLedger
+    from lawvm.finland.process_failed_op_governance import (
+        ProcessFailedOpGovernance,
     )
-    snapshot = _subsection_snapshot_lo(
+
+    candidate = _subsection_snapshot_lo(
         statute_id="2020/1",
         section="76",
         subsection="1",
         payload=_section_with_item("76", "1", "4a"),
     )
-    failed_ops = [failed]
-    findings: list = []
-    gov = _make_governance(failed_ops, [snapshot], findings)
 
-    gov.govern_item_failures_by_parent_subsection_snapshots()
+    with pytest.raises(
+        TypeError,
+        match="unexpected keyword argument 'lo_ops'",
+    ):
+        ProcessFailedOpGovernance(
+            amendment_id="2020/1",
+            failed_ops=[],
+            process_findings=[],
+            source_pathologies=[],
+            migration_ledger=MigrationLedger(),
+            migration_ledger_initial_len=0,
+            record_finding=lambda **_kwargs: None,
+            lo_ops=(candidate,),  # type: ignore[call-arg]
+        )
 
-    assert failed_ops == []  # governed out of the failed list
-    governed = [f for f in findings if f.kind == "APPLY.FAILED_OPERATION_GOVERNED_BY_PARENT_SNAPSHOT"]
-    assert len(governed) == 1
-    assert governed[0].detail["target_subsection"] == "1"
-    assert governed[0].detail["target_item"] == "4a"
 
+def test_failed_governance_retains_failure_and_occupancy_without_admission() -> None:
+    """A same-wave snapshot candidate cannot suppress residual evidence."""
+    from lawvm.core.phase_result import Finding
+    from lawvm.finland.statute import ReplayState
 
-def test_item_failure_without_typed_coords_is_not_governed() -> None:
-    """A mom/kohta-shaped description alone must not trigger governance now."""
     failed = FailedOp.from_scope(
         amendment_id="2020/1",
         description="INSERT 76 § 1 mom 4a kohta",
@@ -1165,19 +1165,36 @@ def test_item_failure_without_typed_coords_is_not_governed() -> None:
         reason_code="section_not_found",
         target_section="76",
         target_unit_kind="section",
-        # No typed subsection/item coordinates populated.
+        target_subsection="1",
+        target_item="4a",
     )
-    snapshot = _subsection_snapshot_lo(
-        statute_id="2020/1",
-        section="76",
-        subsection="1",
-        payload=_section_with_item("76", "1", "4a"),
+    occupancy = Finding(
+        kind="APPLY.OCCUPANCY_POLICY_VIOLATION",
+        role="observation",
+        stage="apply",
+        source_statute="2020/1",
+        blocking=False,
+        detail={
+            "op_id": "same-wave",
+            "legacy_action": "INSERT",
+            "current_occupancy": "substantive",
+        },
     )
     failed_ops = [failed]
-    findings: list = []
-    gov = _make_governance(failed_ops, [snapshot], findings)
+    process_findings = [occupancy]
+    emitted_findings: list[Finding] = []
+    governance = _make_governance(
+        failed_ops,
+        emitted_findings,
+        process_findings,
+    )
 
-    gov.govern_item_failures_by_parent_subsection_snapshots()
+    with pytest.raises(AttributeError):
+        governance.lo_ops = ()  # type: ignore[attr-defined]
+    governance.govern_all(
+        ReplayState(ir=IRNode(kind=IRNodeKind.BODY))
+    )
 
-    assert failed_ops == [failed]  # untouched: typed coords required
-    assert not [f for f in findings if f.kind == "APPLY.FAILED_OPERATION_GOVERNED_BY_PARENT_SNAPSHOT"]
+    assert failed_ops == [failed]
+    assert process_findings == [occupancy]
+    assert emitted_findings == []

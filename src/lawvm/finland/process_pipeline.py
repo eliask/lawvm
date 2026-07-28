@@ -1100,12 +1100,9 @@ def process_muutoslaki_resolved(
             "fi.process.failed_op_governance",
             lambda: ProcessFailedOpGovernance(
                 amendment_id=amendment_id,
-                johto=johto,
                 failed_ops=compat_failed_ops,
                 process_findings=process_findings,
                 source_pathologies=compat_source_pathologies,
-                lo_ops=tuple(lo_ops_out or ()),
-                resolved_ops=tuple(resolved),
                 migration_ledger=migration_ledger,
                 migration_ledger_initial_len=migration_ledger_initial_len,
                 record_finding=record_process_finding,
