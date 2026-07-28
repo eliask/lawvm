@@ -37,7 +37,11 @@ from lawvm.core.ir import (
 )
 from lawvm.core.ir_helpers import irnode_to_text
 from lawvm.core.phase_result import Finding
-from lawvm.core.temporal import TemporalEvent, TemporalScope
+from lawvm.core.temporal import (
+    TemporalEvent,
+    TemporalOperationSelector,
+    TemporalScope,
+)
 from lawvm.replay_adjudication import SourceAdjudication
 from lawvm.finland.strict_profile import default_finland_strict_profile
 from lawvm.core.observation_registry import (
@@ -2866,6 +2870,60 @@ def test_replay_xml_exposes_replay_time_projection_rows_without_explicit_sink() 
         "2005/544",
         "2006/1322",
     ]
+    scoped_address = LegalAddress(
+        path=(("section", "4"), ("subsection", "2"))
+    )
+    scoped_group = (
+        "finland-johto:2006/1322:"
+        "subsection_application_commencement"
+    )
+    scoped_expiry_events = [
+        event
+        for event in replay.products.temporal_events
+        if (
+            event.kind == "expire"
+            and event.source is not None
+            and event.source.statute_id == "2006/1322"
+            and event.scope.exact_addresses == (scoped_address,)
+        )
+    ]
+    assert len(scoped_expiry_events) == 1
+    scoped_expiry = scoped_expiry_events[0]
+    assert scoped_expiry.event_id == (
+        "fi-temporary:2006/1322:op_1:expire"
+    )
+    assert scoped_expiry.group_id == scoped_group
+    assert scoped_expiry.target_operation == TemporalOperationSelector(
+        source_statute="2006/1322",
+        operation_id="exact_descendant_timeline_op_1",
+    )
+    exact_source_effects = [
+        effect
+        for effect in replay.products.source_effects
+        if (
+            effect.source_instrument.instrument_id == "2006/1322"
+            and effect.target_address == scoped_address
+        )
+    ]
+    assert len(exact_source_effects) == 1
+    exact_source_effect = exact_source_effects[0]
+    assert exact_source_effect.source_provision is not None
+    assert exact_source_effect.source_provision.span_id == (
+        "exact_descendant_timeline_op_1"
+    )
+    assert exact_source_effect.source_provision.rule_id == (
+        "fi.legal_operation.effect_declaration"
+    )
+    assert any(
+        finding.kind
+        == "TIME.SCOPED_TEMPORAL_EVENT_GROUP_MIGRATION"
+        and finding.source_statute == "2006/1322"
+        and finding.detail["event_id"] == scoped_expiry.event_id
+        and finding.detail["old_group_id"]
+        == "finland-johto:2006/1322"
+        and finding.detail["new_group_id"] == scoped_group
+        for finding in replay.findings
+    )
     override_lifecycle = [
         event
         for event in replay.products.effect_lifecycle_events
@@ -2877,9 +2935,14 @@ def test_replay_xml_exposes_replay_time_projection_rows_without_explicit_sink() 
         and event.effect.target_address is not None
         and ("section", "4") in event.effect.target_address.path
     ]
-    assert override_lifecycle
+    assert len(override_lifecycle) == 1
     assert {event.expires for event in override_lifecycle} == {"2009-12-31"}
     assert {event.executable for event in override_lifecycle} == {True}
+    override_event = override_lifecycle[0]
+    assert override_event.effect == exact_source_effect
+    assert override_event.relation in replay.products.effect_relations
+    assert override_event.relation is not None
+    assert override_event.relation.target_effect == exact_source_effect
 
 
 def test_replay_xml_1970_258_folds_base_item_subsection_run_before_renumber_insert() -> None:

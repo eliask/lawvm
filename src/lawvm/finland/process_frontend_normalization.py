@@ -26,7 +26,6 @@ from lawvm.core.temporal import TemporalEvent
 from lawvm.finland.johtolause import (
     ClauseParseResult,
 )
-from lawvm.finland.effect_lifecycle_projection import build_finland_effect_lifecycle
 from lawvm.finland.ops import AmendmentOp
 from lawvm.finland.source_model import AmendmentSourceModel
 from lawvm.finland.temporal_rewrites import _normalize_frontend_temporal_events
@@ -89,12 +88,6 @@ class ProcessFrontendNormalizationContext:
             if non_commence_events
             else ()
         )
-        derived_source_effects, _relations, derived_lifecycle_events = build_finland_effect_lifecycle(
-            target_statute=self.parent_id,
-            canonical_ops=(),
-            temporal_events=temporal_events,
-            known_source_effects=phase_result.source_effects,
-        )
         source_effects: list[EffectRef] = []
         effect_relations: list[EffectRelation] = []
         lifecycle_events: list[EffectLifecycleEvent] = []
@@ -112,16 +105,6 @@ class ProcessFrontendNormalizationContext:
             lifecycle_events,
             phase_result.effect_lifecycle_events,
             subject="frontend normalization phase lifecycle events",
-        )
-        append_unique_effect_refs(
-            source_effects,
-            derived_source_effects,
-            subject="frontend normalization source effects",
-        )
-        append_unique_effect_lifecycle_events(
-            lifecycle_events,
-            derived_lifecycle_events,
-            subject="frontend normalization lifecycle events",
         )
         findings = phase_result.findings()
         return FrontendNormalizationResult(

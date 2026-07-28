@@ -256,6 +256,36 @@ def _matching_operation_effect_for_temporal_event(
     source = event.source
     if source is None or not source.statute_id:
         return None
+    selector = event.target_operation
+    if selector is not None:
+        if (
+            selector.source_statute != source.statute_id
+            or len(event.scope.exact_addresses) != 1
+        ):
+            return None
+        target_address = event.scope.exact_addresses[0]
+        selector_matches = tuple(
+            effect
+            for effect in source_effects
+            if (
+                effect.source_instrument.instrument_id
+                == selector.source_statute
+                and effect.source_provision is not None
+                and effect.source_provision.span_id
+                == selector.operation_id
+                and effect.source_provision.rule_id
+                in {
+                    "fi.legal_operation.effect_declaration",
+                    "fi.legal_operation.repeal_effect_declaration",
+                }
+                and effect.target_address == target_address
+            )
+        )
+        return (
+            selector_matches[0]
+            if len(selector_matches) == 1
+            else None
+        )
     span_matches = tuple(
         effect
         for effect in source_effects
@@ -378,9 +408,82 @@ def _same_source_effect_claim(left: EffectRef, right: EffectRef) -> bool:
     )
 
 
+def _canonical_operation_effect_for_temporal_projection(
+    known_effect: EffectRef,
+    *,
+    canonical_operation_effects: Sequence[tuple[LegalOperation, EffectRef]],
+    temporal_events: Sequence[TemporalEvent],
+    target_statute: str,
+) -> EffectRef | None:
+    """Resolve one temporal projection through its exact event-to-op crosswalk."""
+
+    source_provision = known_effect.source_provision
+    if (
+        source_provision is None
+        or source_provision.rule_id != "fi.temporal_event.lifecycle_projection"
+        or not source_provision.span_id
+        or known_effect.target_address is None
+        or not known_effect.projection_group_id
+        or known_effect.target_statute != target_statute
+    ):
+        return None
+    matching_events = tuple(
+        event
+        for event in temporal_events
+        if event.event_id == source_provision.span_id
+    )
+    if len(matching_events) != 1:
+        return None
+    event = matching_events[0]
+    event_source = event.source
+    if (
+        event_source is None
+        or event_source.statute_id
+        != known_effect.source_instrument.instrument_id
+        or len(event.scope.exact_addresses) != 1
+        or event.scope.exact_addresses[0] != known_effect.target_address
+        or (event.scope.target_statute or target_statute) != target_statute
+    ):
+        return None
+    selector = event.target_operation
+    if selector is not None:
+        if selector.source_statute != event_source.statute_id:
+            return None
+        matches = tuple(
+            operation_effect
+            for op, operation_effect in canonical_operation_effects
+            if (
+                op.source is not None
+                and op.source.statute_id == selector.source_statute
+                and op.op_id == selector.operation_id
+                and op.group_id == event.group_id
+                and op.target == event.scope.exact_addresses[0]
+            )
+        )
+    else:
+        if event.group_id != known_effect.projection_group_id:
+            return None
+        matches = tuple(
+            operation_effect
+            for op, operation_effect in canonical_operation_effects
+            if (
+                op.source is not None
+                and op.source.statute_id == event_source.statute_id
+                and op.group_id == event.group_id
+                and op.target == event.scope.exact_addresses[0]
+            )
+        )
+    if len(matches) != 1:
+        return None
+    return matches[0]
+
+
 def _canonicalized_known_source_effects(
     known_source_effects: Sequence[EffectRef],
     canonical_ops: Sequence[LegalOperation],
+    *,
+    temporal_events: Sequence[TemporalEvent] = (),
+    target_statute: str = "",
 ) -> tuple[EffectRef, ...]:
     operation_source_by_key: dict[tuple[str, str, LegalAddress | None], tuple[str, str]] = {}
     duplicated_op_keys = _duplicated_operation_effect_keys(canonical_ops)
@@ -399,6 +502,7 @@ def _canonicalized_known_source_effects(
             for op in canonical_ops
         )
     )
+    canonical_operation_effects: list[tuple[LegalOperation, EffectRef]] = []
     for op, effect_id in zip(canonical_ops, operation_effect_ids, strict=True):
         if effect_id is None or op.source is None or not op.source.statute_id:
             continue
@@ -406,9 +510,33 @@ def _canonicalized_known_source_effects(
             _operation_effect_rule_id(op),
             op.source.raw_text,
         )
+        if target_statute:
+            operation_effect = _effect_ref_for_legal_operation(
+                op,
+                target_statute=target_statute,
+                effect_id=effect_id,
+            )
+            if operation_effect is None:
+                raise ValueError(
+                    "canonical operation effect identity lost its source"
+                )
+            canonical_operation_effects.append((op, operation_effect))
 
     canonicalized: list[EffectRef] = []
     for effect in known_source_effects:
+        temporal_replacement = _canonical_operation_effect_for_temporal_projection(
+            effect,
+            canonical_operation_effects=canonical_operation_effects,
+            temporal_events=temporal_events,
+            target_statute=target_statute,
+        )
+        if temporal_replacement is not None:
+            append_unique_effect_ref(
+                canonicalized,
+                temporal_replacement,
+                subject="canonicalized known Finland source effects",
+            )
+            continue
         source_provision = effect.source_provision
         operation_source = operation_source_by_key.get(
             (
@@ -431,7 +559,11 @@ def _canonicalized_known_source_effects(
                 "fi.legal_operation.repeal_effect_declaration",
             }
         ):
-            canonicalized.append(effect)
+            append_unique_effect_ref(
+                canonicalized,
+                effect,
+                subject="canonicalized known Finland source effects",
+            )
             continue
         replacement_provision = source_provision
         if source_provision.rule_id != rule_id:
@@ -441,11 +573,13 @@ def _canonicalized_known_source_effects(
                 replacement_provision,
                 text_excerpt=source_raw_text,
             )
-        canonicalized.append(
+        append_unique_effect_ref(
+            canonicalized,
             replace(
                 effect,
                 source_provision=replacement_provision,
-            )
+            ),
+            subject="canonicalized known Finland source effects",
         )
     return tuple(canonicalized)
 
@@ -2070,6 +2204,8 @@ def build_finland_effect_lifecycle(
     known_source_effects = _canonicalized_known_source_effects(
         _typed_source_effects(known_source_effects),
         canonical_ops,
+        temporal_events=temporal_events,
+        target_statute=target_statute,
     )
     source_effects = _merge_unique_source_effect_context(
         _source_effects_from_ops_and_temporal_events(

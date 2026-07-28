@@ -16,7 +16,6 @@ from lawvm.core.effect_lifecycle import (
 from lawvm.core.compile_result import SourcePathology
 from lawvm.core.phase_result import Finding, PhaseResult
 from lawvm.core.temporal import TemporalEvent
-from lawvm.finland.effect_lifecycle_projection import build_finland_effect_lifecycle
 from lawvm.finland.ops import ResolvedOp
 from lawvm.finland.temporal_rewrites import _normalize_frontend_temporal_events
 
@@ -62,22 +61,6 @@ class ProcessCompileSignalsContext:
             self.effect_lifecycle_events,
             self.compile_result.effect_lifecycle_events,
             subject="process compile result projection",
-        )
-        source_effects, _relations, lifecycle_events = build_finland_effect_lifecycle(
-            target_statute=self.parent_id,
-            canonical_ops=(),
-            temporal_events=temporal_events,
-            known_source_effects=tuple(self.source_effects),
-        )
-        append_unique_effect_refs(
-            self.source_effects,
-            source_effects,
-            subject="process derived temporal effect projection",
-        )
-        append_unique_effect_lifecycle_events(
-            self.effect_lifecycle_events,
-            lifecycle_events,
-            subject="process derived temporal effect projection",
         )
         self._cover_temporal_coverage()
         self._project_observations()

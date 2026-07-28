@@ -1015,29 +1015,6 @@ def process_muutoslaki_resolved(
             ),
         )
         amendment_lo_ops = tuple((lo_ops_out or [])[lo_ops_start:])
-        source_effects, effect_relations, lifecycle_events = build_finland_effect_lifecycle(
-            target_statute=parent_id,
-            canonical_ops=amendment_lo_ops,
-            temporal_events=(),
-            lifecycle_overrides=tuple(commencement_expiry_override_notes),
-            relation_signals=tuple(runtime.effect_relation_signals),
-            known_source_effects=tuple(runtime.source_effects),
-        )
-        append_unique_effect_refs(
-            runtime.source_effects,
-            source_effects,
-            subject="process canonical operation projection",
-        )
-        append_unique_effect_relations(
-            runtime.effect_relations,
-            effect_relations,
-            subject="process canonical operation projection",
-        )
-        append_unique_effect_lifecycle_events(
-            runtime.effect_lifecycle_events,
-            lifecycle_events,
-            subject="process canonical operation projection",
-        )
         project_transition_detector_findings(
             before_ir=before_apply_ir,
             operations=amendment_lo_ops,
@@ -1090,6 +1067,34 @@ def process_muutoslaki_resolved(
             process_findings=process_findings,
             parent_id=parent_id,
             amendment_id=amendment_id,
+        )
+        amendment_lo_ops = tuple((lo_ops_out or [])[lo_ops_start:])
+        source_effects, effect_relations, lifecycle_events = (
+            build_finland_effect_lifecycle(
+                target_statute=parent_id,
+                canonical_ops=amendment_lo_ops,
+                temporal_events=tuple(amendment_temporal_events),
+                lifecycle_overrides=tuple(
+                    commencement_expiry_override_notes
+                ),
+                relation_signals=tuple(runtime.effect_relation_signals),
+                known_source_effects=tuple(runtime.source_effects),
+            )
+        )
+        append_unique_effect_refs(
+            runtime.source_effects,
+            source_effects,
+            subject="process canonical operation projection",
+        )
+        append_unique_effect_relations(
+            runtime.effect_relations,
+            effect_relations,
+            subject="process canonical operation projection",
+        )
+        append_unique_effect_lifecycle_events(
+            runtime.effect_lifecycle_events,
+            lifecycle_events,
+            subject="process canonical operation projection",
         )
         _run_process_stage(
             "fi.process.failed_op_governance",

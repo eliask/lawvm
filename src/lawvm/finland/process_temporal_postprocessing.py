@@ -52,6 +52,7 @@ from lawvm.finland.temporal_rewrites import (
     _rewrite_lo_op_source_effective_for_chapters,
     _rewrite_lo_op_source_effective_for_address_suffixes,
     _rewrite_lo_op_source_expiry,
+    _rebind_base_temporal_events_to_scoped_operations,
     _rewrite_temporal_event_expiry_for_addresses,
 )
 
@@ -237,12 +238,10 @@ class ProcessTemporalPostprocessContext:
                 chapter_labels=chapter_labels,
             )
             if scoped_addresses:
-                self.amendment_temporal_events.append(
-                    self._commence_event(
-                        event_group_id=scoped_group_id,
-                        exact_addresses=scoped_addresses,
-                        effective=effective,
-                    )
+                self._append_scoped_commencement(
+                    event_group_id=scoped_group_id,
+                    exact_addresses=scoped_addresses,
+                    effective=effective,
                 )
             if scoped_addresses or compiled_updated:
                 scope = sorted(chapter_labels)
@@ -286,12 +285,10 @@ class ProcessTemporalPostprocessContext:
                 chapter_section_map=chapter_section_map,
             )
             if scoped_addresses:
-                self.amendment_temporal_events.append(
-                    self._commence_event(
-                        event_group_id=scoped_group_id,
-                        exact_addresses=scoped_addresses,
-                        effective=effective,
-                    )
+                self._append_scoped_commencement(
+                    event_group_id=scoped_group_id,
+                    exact_addresses=scoped_addresses,
+                    effective=effective,
                 )
             if lo_updated or compiled_updated:
                 scope = sorted(
@@ -333,12 +330,10 @@ class ProcessTemporalPostprocessContext:
                 address_suffixes=address_suffixes,
             )
             if scoped_addresses:
-                self.amendment_temporal_events.append(
-                    self._commence_event(
-                        event_group_id=scoped_group_id,
-                        exact_addresses=scoped_addresses,
-                        effective=effective,
-                    )
+                self._append_scoped_commencement(
+                    event_group_id=scoped_group_id,
+                    exact_addresses=scoped_addresses,
+                    effective=effective,
                 )
             if scoped_addresses or compiled_updated:
                 scope = sorted(str(address) for address in scoped_addresses)
@@ -380,12 +375,10 @@ class ProcessTemporalPostprocessContext:
             address_suffixes=address_suffixes,
         )
         if scoped_addresses:
-            self.amendment_temporal_events.append(
-                self._commence_event(
-                    event_group_id=scoped_group_id,
-                    exact_addresses=scoped_addresses,
-                    effective=effective,
-                )
+            self._append_scoped_commencement(
+                event_group_id=scoped_group_id,
+                exact_addresses=scoped_addresses,
+                effective=effective,
             )
         if scoped_addresses or compiled_updated:
             scope = sorted(str(address) for address in scoped_addresses)
@@ -419,12 +412,13 @@ class ProcessTemporalPostprocessContext:
                 effective_date=effective_date,
                 exact_addresses=exact_addresses,
             )
-            self.amendment_temporal_events.append(
-                self._commence_event(
-                    event_group_id=f"finland-johto:{self.amendment_id}:effective:{effective_iso}",
-                    exact_addresses=exact_addresses,
-                    effective=effective_date,
-                )
+            self._append_scoped_commencement(
+                event_group_id=(
+                    f"finland-johto:{self.amendment_id}:effective:"
+                    f"{effective_iso}"
+                ),
+                exact_addresses=exact_addresses,
+                effective=effective_date,
             )
 
     def apply_kumotaan_replay_product_rewrites(self) -> None:
@@ -640,6 +634,41 @@ class ProcessTemporalPostprocessContext:
                 role="observation",
                 blocking=False,
             )
+
+    def _append_scoped_commencement(
+        self,
+        *,
+        event_group_id: str,
+        exact_addresses: tuple[LegalAddress, ...],
+        effective: dt.date,
+    ) -> None:
+        migrations = _rebind_base_temporal_events_to_scoped_operations(
+            self.amendment_temporal_events,
+            self.lo_ops_out,
+            source_statute=self.amendment_id,
+            new_group_id=event_group_id,
+            exact_addresses=exact_addresses,
+        )
+        for migration in migrations:
+            self.record_finding(
+                kind="TIME.SCOPED_TEMPORAL_EVENT_GROUP_MIGRATION",
+                message=(
+                    "A frontend temporal event was rebound from its base "
+                    "group to the unique operation selected by a typed scoped "
+                    "commencement rewrite."
+                ),
+                source_statute=self.amendment_id,
+                detail=migration.finding_detail(),
+                role="observation",
+                blocking=False,
+            )
+        self.amendment_temporal_events.append(
+            self._commence_event(
+                event_group_id=event_group_id,
+                exact_addresses=exact_addresses,
+                effective=effective,
+            )
+        )
 
     def _commence_event(
         self,

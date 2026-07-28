@@ -9,17 +9,78 @@ from __future__ import annotations
 
 import datetime as dt
 from collections.abc import Set as AbstractSet
-from dataclasses import replace as dc_replace
+from dataclasses import dataclass, replace as dc_replace
 from typing import Dict, List, Literal, Optional, Set
 
 from lawvm.core import tree_ops as _tops
-from lawvm.core.temporal import TemporalEvent, TemporalScope
+from lawvm.core.temporal import (
+    TemporalEvent,
+    TemporalOperationSelector,
+    TemporalScope,
+)
 from lawvm.core.ir import IRNode, LegalAddress, OperationSource
 from lawvm.core.ir import LegalOperation as _LegalOperation
 from lawvm.core.semantic_types import StructuralAction
 from lawvm.core.statute_validity import expires_on_from_valid_until
 from lawvm.finland.apply_runtime_support import _timeline_target_exists
+from lawvm.finland._receipt_path_norm import (
+    _normalize_receipt_path_for_comparison,
+)
 from lawvm.finland.metadata import _expiry_date_precedes_effective_date
+
+
+_FI_SCOPED_TEMPORAL_EVENT_GROUP_MIGRATION_RULE_ID = (
+    "fi.temporal_event.scoped_operation_group_migration_v1"
+)
+
+
+@dataclass(frozen=True, slots=True)
+class TemporalEventGroupMigration:
+    """Typed old-group→operation crosswalk for one temporal event."""
+
+    event_id: str
+    source_statute: str
+    target_address: LegalAddress
+    old_group_id: str
+    new_group_id: str
+    selector: TemporalOperationSelector
+    rule_id: str = _FI_SCOPED_TEMPORAL_EVENT_GROUP_MIGRATION_RULE_ID
+
+    def __post_init__(self) -> None:
+        if not self.event_id:
+            raise ValueError("temporal group migration requires event_id")
+        if (
+            not self.source_statute
+            or self.selector.source_statute != self.source_statute
+        ):
+            raise ValueError(
+                "temporal group migration source and selector disagree"
+            )
+        if not self.old_group_id or not self.new_group_id:
+            raise ValueError(
+                "temporal group migration requires both group identities"
+            )
+        if self.old_group_id == self.new_group_id:
+            raise ValueError(
+                "temporal group migration must change group identity"
+            )
+        if (
+            self.rule_id
+            != _FI_SCOPED_TEMPORAL_EVENT_GROUP_MIGRATION_RULE_ID
+        ):
+            raise ValueError("unknown temporal group migration rule")
+
+    def finding_detail(self) -> dict[str, object]:
+        return {
+            "rule_id": self.rule_id,
+            "event_id": self.event_id,
+            "source_statute": self.source_statute,
+            "target_address": str(self.target_address),
+            "old_group_id": self.old_group_id,
+            "new_group_id": self.new_group_id,
+            "selector_source_statute": self.selector.source_statute,
+            "selector_operation_id": self.selector.operation_id,
+        }
 
 
 def _rewrite_lo_op_source_expiry(
@@ -432,6 +493,94 @@ def _rewrite_lo_op_source_effective_for_address_suffixes(
     return tuple(touched)
 
 
+def _rebind_base_temporal_events_to_scoped_operations(
+    temporal_events: List[TemporalEvent],
+    lo_ops_out: Optional[List[_LegalOperation]],
+    *,
+    source_statute: str,
+    new_group_id: str,
+    exact_addresses: tuple[LegalAddress, ...],
+) -> tuple[TemporalEventGroupMigration, ...]:
+    """Migrate exact expiry carriers when their owning op changes group.
+
+    The frontend emits temporary expiry events before process-level
+    commencement parsing can assign an operation to a narrower group.  This
+    maintained seam migrates only a base-group event to the unique, exact
+    rewritten operation and records that operation identity in the existing
+    ``TemporalOperationSelector`` carrier.  Missing or ambiguous matches are
+    banked unchanged so timeline/lifecycle validation can expose them.
+
+    Delete this seam only when the frontend emits temporary events after the
+    final scoped operation group is known; the real frontend→replay tests then
+    become the replacement parity gate.
+    """
+
+    if not temporal_events or not lo_ops_out or not exact_addresses:
+        return ()
+    base_group_id = f"finland-johto:{source_statute}"
+    scoped_addresses = frozenset(exact_addresses)
+    migrations: list[TemporalEventGroupMigration] = []
+    for index, event in enumerate(temporal_events):
+        source = event.source
+        if (
+            event.kind not in {"expire", "suspend"}
+            or event.target_operation is not None
+            or event.group_id != base_group_id
+            or source is None
+            or source.statute_id != source_statute
+            or len(event.scope.exact_addresses) != 1
+        ):
+            continue
+        target_address = event.scope.exact_addresses[0]
+        if target_address not in scoped_addresses:
+            continue
+        matching_ops = tuple(
+            op
+            for op in lo_ops_out
+            if (
+                op.source is not None
+                and op.source.statute_id == source_statute
+                and op.group_id == new_group_id
+                and op.target == target_address
+                and bool(op.op_id)
+            )
+        )
+        if len(matching_ops) != 1:
+            continue
+        selected_op = matching_ops[0]
+        same_id_ops = tuple(
+            op
+            for op in lo_ops_out
+            if (
+                op.source is not None
+                and op.source.statute_id == source_statute
+                and op.op_id == selected_op.op_id
+            )
+        )
+        if len(same_id_ops) != 1:
+            continue
+        selector = TemporalOperationSelector(
+            source_statute=source_statute,
+            operation_id=selected_op.op_id,
+        )
+        temporal_events[index] = dc_replace(
+            event,
+            group_id=new_group_id,
+            target_operation=selector,
+        )
+        migrations.append(
+            TemporalEventGroupMigration(
+                event_id=event.event_id,
+                source_statute=source_statute,
+                target_address=target_address,
+                old_group_id=base_group_id,
+                new_group_id=new_group_id,
+                selector=selector,
+            )
+        )
+    return tuple(migrations)
+
+
 def _op_carries_commencement_suffix(
     op: _LegalOperation,
     suffix: LegalAddress,
@@ -441,6 +590,12 @@ def _op_carries_commencement_suffix(
     """Return whether an op would materialize the delayed commencement suffix."""
     if _address_matches_commencement_suffix(op.target, suffix):
         return True
+    for depth in range(len(suffix.path), len(op.target.path)):
+        if _address_matches_commencement_suffix(
+            LegalAddress(path=op.target.path[:depth]),
+            suffix,
+        ):
+            return True
     if not include_payload_carriers:
         return False
     if suffix.special is not None:
@@ -503,7 +658,9 @@ def _compiled_op_address_suffix(op: Dict[str, object]) -> Optional[LegalAddress]
 def _address_has_suffix(address: LegalAddress, suffix: LegalAddress) -> bool:
     if len(suffix.path) > len(address.path):
         return False
-    return address.path[-len(suffix.path):] == suffix.path
+    address_path = _normalize_receipt_path_for_comparison(address.path)
+    suffix_path = _normalize_receipt_path_for_comparison(suffix.path)
+    return address_path[-len(suffix_path):] == suffix_path
 
 
 def _address_matches_commencement_suffix(address: LegalAddress, suffix: LegalAddress) -> bool:

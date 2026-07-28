@@ -19,8 +19,12 @@ from lawvm.core.effect_lifecycle import (
 )
 from lawvm.core.compile_result import StrictProfile, strict_fail_reasons_from_finding_ledger
 from lawvm.core.phase_result import Finding, PhaseResult
-from lawvm.core.temporal import TemporalEvent, TemporalScope
 from lawvm.core.quirks_disposition import QuirksDisposition
+from lawvm.core.temporal import (
+    TemporalEvent,
+    TemporalOperationSelector,
+    TemporalScope,
+)
 from lawvm.core.timeline import select_active_version
 from lawvm.finland.effect_lifecycle_signals import (
     CrossActCommencementCandidate,
@@ -49,6 +53,10 @@ from lawvm.finland.replay_pipeline import ReplaySignalBuffers
 from lawvm.finland.replay_product_assembly import (
     ReplayProductAssemblyRequest,
     _project_final_cross_act_commencement_changes,
+)
+from lawvm.finland.temporal_rewrites import (
+    TemporalEventGroupMigration,
+    _rebind_base_temporal_events_to_scoped_operations,
 )
 from tests.corpus_pin_helpers import pinned_replay
 
@@ -316,6 +324,245 @@ def test_temporal_event_reuses_matching_operation_effect_identity() -> None:
     assert len(relations) == 1
     assert relations[0].target_effect == operation_effect
     assert "target_effect_resolution" not in relations[0].detail
+
+
+def test_known_temporal_projection_uses_exact_event_to_operation_effect_crosswalk() -> None:
+    scoped_group = "finland-johto:2020/1:subsection_commencement"
+    op = replace(
+        _op(),
+        group_id=scoped_group,
+    )
+    assert op.source is not None
+    temporal = TemporalEvent(
+        event_id="fi-temporary:2020/1:op-1:expire",
+        kind="expire",
+        scope=TemporalScope(
+            target_statute="1990/1",
+            exact_addresses=(op.target,),
+        ),
+        expires="2021-01-01",
+        source=op.source,
+        group_id=scoped_group,
+        target_operation=TemporalOperationSelector(
+            source_statute="2020/1",
+            operation_id=op.op_id,
+        ),
+    )
+    instrument = SourceInstrumentRef.from_operation_source(op.source)
+    known_temporal_effect = EffectRef(
+        effect_id="fi-effect:2020/1:g:2020/1:op-1",
+        source_instrument=instrument,
+        target_statute="1990/1",
+        target_address=op.target,
+        projection_group_id="finland-johto:2020/1",
+        source_provision=SourceProvisionRef(
+            instrument=instrument,
+            path=("finland-johto:2020/1",),
+            span_id=temporal.event_id,
+            rule_id="fi.temporal_event.lifecycle_projection",
+        ),
+    )
+
+    source_effects, relations, lifecycle_events = build_finland_effect_lifecycle(
+        target_statute="1990/1",
+        canonical_ops=(op,),
+        temporal_events=(temporal,),
+        known_source_effects=(known_temporal_effect,),
+        lifecycle_overrides=(
+            EffectLifecycleOverride(
+                source_statute="2021/2",
+                target_statute="2020/1",
+                scope=EffectLifecycleOverrideScope.exact_addresses(
+                    (op.target,)
+                ),
+                expiry="2022-12-31",
+                context="accepted_amendment",
+            ),
+        ),
+    )
+
+    assert source_effects == ()
+    change_expiry = next(
+        event
+        for event in lifecycle_events
+        if event.kind == "change_effect_expiry"
+    )
+    assert change_expiry.executable is True
+    assert change_expiry.effect is not None
+    assert change_expiry.effect.effect_id == "fi-effect:2020/1:op-1"
+    assert change_expiry.effect.source_provision is not None
+    assert change_expiry.effect.source_provision.rule_id == (
+        "fi.legal_operation.effect_declaration"
+    )
+    assert change_expiry.relation is not None
+    assert change_expiry.relation.target_effect == change_expiry.effect
+    assert next(
+        relation
+        for relation in relations
+        if relation.kind == "extends_effect_expiry"
+    ).target_effect == change_expiry.effect
+
+
+def test_scoped_group_rewrite_emits_exact_temporal_event_migration() -> None:
+    target = LegalAddress(path=(("section", "4"), ("subsection", "2")))
+    source = OperationSource(
+        statute_id="2020/1",
+        effective="2020-01-01",
+        expires="2022-01-01",
+    )
+    new_group = "finland-johto:2020/1:subsection_commencement"
+    op = LegalOperation(
+        op_id="op-scoped",
+        sequence=1,
+        action=StructuralAction.REPLACE,
+        target=target,
+        source=source,
+        group_id=new_group,
+    )
+    eligible = TemporalEvent(
+        event_id="expiry-eligible",
+        kind="expire",
+        scope=TemporalScope(
+            target_statute="1990/1",
+            exact_addresses=(target,),
+        ),
+        expires="2022-01-01",
+        source=source,
+        group_id="finland-johto:2020/1",
+    )
+    untouched = (
+        replace(eligible, event_id="wrong-source", source=replace(source, statute_id="2020/2")),
+        replace(eligible, event_id="wrong-group", group_id="other-group"),
+        replace(
+            eligible,
+            event_id="wrong-address",
+            scope=TemporalScope(
+                target_statute="1990/1",
+                exact_addresses=(LegalAddress(path=(("section", "5"),)),),
+            ),
+        ),
+        replace(eligible, event_id="wrong-kind", kind="revive"),
+    )
+    events = [eligible, *untouched]
+
+    migrations = _rebind_base_temporal_events_to_scoped_operations(
+        events,
+        [op],
+        source_statute="2020/1",
+        new_group_id=new_group,
+        exact_addresses=(target,),
+    )
+
+    assert migrations == (
+        TemporalEventGroupMigration(
+            event_id="expiry-eligible",
+            source_statute="2020/1",
+            target_address=target,
+            old_group_id="finland-johto:2020/1",
+            new_group_id=new_group,
+            selector=TemporalOperationSelector(
+                source_statute="2020/1",
+                operation_id="op-scoped",
+            ),
+        ),
+    )
+    assert events[0] == replace(
+        eligible,
+        group_id=new_group,
+        target_operation=TemporalOperationSelector(
+            source_statute="2020/1",
+            operation_id="op-scoped",
+        ),
+    )
+    assert tuple(events[1:]) == untouched
+
+
+def test_scoped_group_rewrite_banks_ambiguous_operation_unchanged() -> None:
+    target = LegalAddress(path=(("section", "4"), ("subsection", "2")))
+    source = OperationSource(statute_id="2020/1", expires="2022-01-01")
+    new_group = "finland-johto:2020/1:subsection_commencement"
+    event = TemporalEvent(
+        event_id="expiry-ambiguous",
+        kind="expire",
+        scope=TemporalScope(
+            target_statute="1990/1",
+            exact_addresses=(target,),
+        ),
+        expires="2022-01-01",
+        source=source,
+        group_id="finland-johto:2020/1",
+    )
+    ops = [
+        LegalOperation(
+            op_id=f"op-{index}",
+            sequence=index,
+            action=StructuralAction.REPLACE,
+            target=target,
+            source=source,
+            group_id=new_group,
+        )
+        for index in (1, 2)
+    ]
+    events = [event]
+
+    migrations = _rebind_base_temporal_events_to_scoped_operations(
+        events,
+        ops,
+        source_statute="2020/1",
+        new_group_id=new_group,
+        exact_addresses=(target,),
+    )
+
+    assert migrations == ()
+    assert events == [event]
+
+
+def test_temporal_projection_crosswalk_preserves_ambiguous_same_group_ops() -> None:
+    first = _op()
+    assert first.source is not None
+    first_group = first.group_id
+    assert first_group is not None
+    second = replace(first, op_id="op-2", sequence=2)
+    temporal = TemporalEvent(
+        event_id="fi-temporary:2020/1:shared:expire",
+        kind="expire",
+        scope=TemporalScope(
+            target_statute="1990/1",
+            exact_addresses=(first.target,),
+        ),
+        expires="2021-01-01",
+        source=first.source,
+        group_id=first_group,
+    )
+    instrument = SourceInstrumentRef.from_operation_source(first.source)
+    known_temporal_effect = EffectRef(
+        effect_id="fi-effect:2020/1:shared-temporal",
+        source_instrument=instrument,
+        target_statute="1990/1",
+        target_address=first.target,
+        projection_group_id=first_group,
+        source_provision=SourceProvisionRef(
+            instrument=instrument,
+            path=(first_group,),
+            span_id=temporal.event_id,
+            rule_id="fi.temporal_event.lifecycle_projection",
+        ),
+    )
+
+    source_effects, relations, lifecycle_events = build_finland_effect_lifecycle(
+        target_statute="1990/1",
+        canonical_ops=(first, second),
+        temporal_events=(temporal,),
+        known_source_effects=(known_temporal_effect,),
+    )
+
+    assert relations == ()
+    assert {effect.effect_id for effect in source_effects} == {
+        "fi-effect:2020/1:op-1",
+        "fi-effect:2020/1:op-2",
+    }
+    assert len(lifecycle_events) == 1
+    assert lifecycle_events[0].effect == known_temporal_effect
 
 
 def test_finland_canonical_op_mints_source_effect_identity() -> None:
@@ -1053,6 +1300,9 @@ def test_finland_commencement_effective_override_projects_executable_lifecycle()
     assert temporal is not None
     assert lifecycle_events[0].relation is not None
     assert temporal.group_id == lifecycle_events[0].relation.relation_id
+    assert temporal.target_operation is not None
+    assert temporal.target_operation.source_statute == "2020/1"
+    assert temporal.target_operation.operation_id == "op-chapter-1-section-4a"
 
 
 def test_cross_act_override_stays_unresolved_without_candidate_population_proof() -> None:
@@ -2597,7 +2847,7 @@ def test_process_compile_signals_rejects_conflicting_source_effect_id() -> None:
         context.project()
 
 
-def test_process_compile_signals_temporal_lifecycle_reuses_phase_source_effect() -> None:
+def test_process_compile_signals_defers_temporal_lifecycle_until_canonical_ops() -> None:
     target = LegalAddress(path=(("section", "4 a"),))
     instrument = SourceInstrumentRef(instrument_id="2020/1")
     witness = SourceProvisionRef(
@@ -2657,9 +2907,8 @@ def test_process_compile_signals_temporal_lifecycle_reuses_phase_source_effect()
     context.project()
 
     assert source_effects == [phase_effect]
-    assert len(lifecycle_events) == 1
-    assert lifecycle_events[0].effect == phase_effect
-    assert lifecycle_events[0].temporal_event is temporal
+    assert lifecycle_events == []
+    assert context.amendment_temporal_events == [temporal]
 
 
 def test_build_finland_effect_lifecycle_merges_final_graph_lanes(monkeypatch) -> None:
