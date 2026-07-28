@@ -8,6 +8,18 @@ This is an operating contract for agents working in the repository, not backgrou
 
 This file governs *semantics*. The *process/orchestration* protocol — how Claude/Opus (implementation inner loop), Claude subagents (breadth), and codex/`gpt-5.6-sol` (strategic adjudicator) divide labor, run parallel worktree lanes pinned to an exact commit, and gate merges — lives in `CLAUDE.md` at the repo root. codex/sol: read it for your role and the reliance-safety guardrails you must not overclaim past.
 
+Within each bounded work stage, run independent, non-conflicting tool calls
+concurrently using the harness's supported batching mechanism, especially for
+read-only inspections. Keep dependencies, adaptive investigations, approvals,
+waits/resumes, and conflicting mutations sequential. Keep batches scoped and
+outputs bounded, inspect every result and failure, and do not split or repeat
+otherwise-batchable work.
+
+In Codex Code Mode, place independent `tools.*` calls in one `exec` cell: use
+`Promise.allSettled` when partial results remain useful and `Promise.all` when
+any failure should invalidate the batch. In native parallel-tool harnesses,
+issue the independent calls together in one turn.
+
 ---
 
 ## 0. Prime Directive
