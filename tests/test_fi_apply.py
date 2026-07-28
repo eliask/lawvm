@@ -11769,24 +11769,63 @@ def test_apply_op_uses_apply_fallback_tag_not_source_pathology_for_live_unique_s
     assert resolver_calls == 1
 
 
-def test_apply_op_emits_event_when_section_resolver_binding_contract_breaks(monkeypatch) -> None:
+@pytest.mark.parametrize(
+    ("resolver_path", "expected_event_path"),
+    [
+        (
+            (("hcontainer", ""), ("section", "23")),
+            (
+                ("hcontainer", ""),
+                ("section", "23"),
+                ("subsection", "2"),
+            ),
+        ),
+        (None, None),
+    ],
+)
+def test_apply_op_emits_event_when_section_resolver_binding_contract_breaks(
+    monkeypatch,
+    resolver_path,
+    expected_event_path,
+) -> None:
     from lawvm.core.canonical_intent import ExecutionContract, IntentKind, NodeTarget, OccupancyPolicy, Replace
     from lawvm.core.ir import LegalAddress
+    from lawvm.finland.ops import SectionPathResolution
 
     state = _make_state(_body(_sec("23", _content("old section"))))
-    op = _op(op_type=OpType.REPLACE, target_section="23")
+    op = _op(
+        op_type=OpType.REPLACE,
+        target_section="23",
+        target_unit_kind="subsection",
+        target_paragraph=2,
+    )
     intent = Replace(
         kind=IntentKind.REPLACE,
-        target=NodeTarget(address=LegalAddress(path=(("section", "23"),))),
+        target=NodeTarget(
+            address=LegalAddress(
+                path=(("section", "23"), ("subsection", "2")),
+            )
+        ),
         payload=cast(Any, _sec("23", _content("new section"))),
         contract=ExecutionContract(occupancy=OccupancyPolicy.same_slot_replace()),
     )
     rop = _make_rop(op, intent, muutos_ir=_sec("23", _content("new section")))
     mutation_events: list[ApplyMutationEvent] = []
+    failed_ops: list[FailedOp] = []
 
     def fake_binding(*_args, **_kwargs):
         raise ValueError("synthetic binding contract break")
 
+    def fake_resolution(*_args, **_kwargs) -> SectionPathResolution:
+        return SectionPathResolution(
+            path=resolver_path,
+            rung_id="scoped_find" if resolver_path is not None else None,
+        )
+
+    monkeypatch.setattr(
+        "lawvm.finland.apply_typed_dispatch._resolve_section_path_with_fallbacks",
+        fake_resolution,
+    )
     monkeypatch.setattr(
         "lawvm.finland.apply_typed_dispatch.section_resolver_binding",
         fake_binding,
@@ -11798,26 +11837,30 @@ def test_apply_op_emits_event_when_section_resolver_binding_contract_breaks(monk
         _ctx(_body()),
         muutos_ir=_sec("23", _content("new section")),
         replay_mode="legal_pit",
+        failed_ops_out=failed_ops,
         mutation_events_out=mutation_events,
         rop=rop,
     )
 
-    assert result is not state
+    assert result is state
+    assert result.ir is state.ir
+    assert len(failed_ops) == 1
+    assert failed_ops[0].reason_code == "resolver_binding_contract_error"
     binding_events = [
         event
         for event in mutation_events
         if event.helper == "section_resolver_binding"
     ]
     assert len(binding_events) == 1
-    assert binding_events[0].outcome == "skipped"
+    assert binding_events[0].outcome == "failed"
     assert binding_events[0].used_fallback_tags == (
         "APPLY.RESOLVER_BINDING_CONTRACT_ERROR",
         "resolver_binding_contract_error",
     )
     assert binding_events[0].reason_code == "resolver_binding_contract_error"
     assert "synthetic binding contract break" in binding_events[0].failure_reason
-    assert binding_events[0].resolved_target_path == (("section", "23"),)
-    assert any(event.outcome == "applied" for event in mutation_events)
+    assert binding_events[0].resolved_target_path == expected_event_path
+    assert not any(event.outcome == "applied" for event in mutation_events)
 
 
 def test_apply_op_does_not_rehome_unique_global_section_across_part_for_grouped_part_scope() -> None:

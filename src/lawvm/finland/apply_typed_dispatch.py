@@ -1055,7 +1055,14 @@ def _apply_intent_section_level(
     used_fallback_tags: tuple[str, ...] = ()
     base_ir = ctx.base_ir
 
-    def _fail(reason: str, *, reason_code: str = "") -> None:
+    def _fail(
+        reason: str,
+        *,
+        reason_code: str = "",
+        helper: str = "apply_op",
+        resolved_target_path: Path | None = None,
+        use_resolved_target_path: bool = False,
+    ) -> None:
         replay_print(f"  {ctx_label} → FAILED ({reason})")
         if failed_ops_out is not None:
             failed_ops_out.append(
@@ -1075,9 +1082,13 @@ def _apply_intent_section_level(
         _emit_apply_mutation_event_for_rop(
             mutation_events_out,
             rop=rop,
-            helper="apply_op",
+            helper=helper,
             outcome="failed",
-            resolved_target_path=_target_address_path_for_rop_event(rop, path_hint),
+            resolved_target_path=(
+                resolved_target_path
+                if use_resolved_target_path
+                else _target_address_path_for_rop_event(rop, path_hint)
+            ),
             used_fallback_tags=used_fallback_tags,
             failure_reason=reason,
             reason_code=reason_code,
@@ -1087,10 +1098,10 @@ def _apply_intent_section_level(
         raise TypeError(
             "section_resolution must be the exact canonical resolver result"
         )
-    # Passive binding provenance (apply contract vertical rollout, step 1-2):
-    # record which ladder rung bound the target. A contract violation here is
-    # a mapping bug in our instrumentation, never a replay failure — surface
-    # it loudly under its own tag instead of crashing the apply lane.
+    # Project the canonical resolver result before the first write. A binding
+    # contract violation means the authority-bearing target account cannot be
+    # constructed, so the operation fails closed instead of mutating with an
+    # unaccounted resolution.
     try:
         _binding = section_resolver_binding(rop, section_resolution, ctx_label)
         logger.debug(
@@ -1105,29 +1116,25 @@ def _apply_intent_section_level(
         logger.warning(
             "  %s → APPLY.RESOLVER_BINDING_CONTRACT_ERROR: %s", ctx_label, exc
         )
-        _emit_apply_op_skipped_witness(
-            findings_out,
-            rop=rop,
-            reason_code="resolver_binding_contract_error",
-            failure_reason=str(exc),
-            clause_text=f"resolver binding contract error: {exc}",
+        used_fallback_tags = (
+            "APPLY.RESOLVER_BINDING_CONTRACT_ERROR",
+            "resolver_binding_contract_error",
         )
-        _emit_apply_mutation_event_for_rop(
-            mutation_events_out,
-            rop=rop,
+        _fail(
+            str(exc),
+            reason_code="resolver_binding_contract_error",
             helper="section_resolver_binding",
-            outcome="skipped",
-            resolved_target_path=_resolved_target_path_for_rop_event(
-                rop,
-                section_resolution.path,
+            resolved_target_path=(
+                _resolved_target_path_for_rop_event(
+                    rop,
+                    section_resolution.path,
+                )
+                if section_resolution.path is not None
+                else None
             ),
-            used_fallback_tags=(
-                "APPLY.RESOLVER_BINDING_CONTRACT_ERROR",
-                "resolver_binding_contract_error",
-            ),
-            failure_reason=str(exc),
-            reason_code="resolver_binding_contract_error",
+            use_resolved_target_path=True,
         )
+        return state
     sec_path = section_resolution.path
     if section_resolution.used_live_unique_global_fallback:
         used_fallback_tags = (
