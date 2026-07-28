@@ -14,6 +14,7 @@ if TYPE_CHECKING:
     from lawvm.finland.pilot_candidate_apply_join import (
         FiPilotCandidateApplyJoinResult,
     )
+    from lawvm.finland.pilot_repeated_shadow import FiPilotRepeatedShadowResult
     from lawvm.finland.pilot_closed_label_account import (
         FiPilotClosedLabelAccountResult,
         FiPilotClosedLabelAttestation,
@@ -95,6 +96,7 @@ class ResolvedProcessAmendmentCall:
     pilot_candidate_apply_joins_out: Optional[
         list["FiPilotCandidateApplyJoinResult"]
     ]
+    pilot_repeated_shadows_out: Optional[list["FiPilotRepeatedShadowResult"]]
 
 
 def resolve_process_amendment_call(
@@ -147,4 +149,5 @@ def resolve_process_amendment_call(
             sinks.pilot_candidate_population_qualifications_out
         ),
         pilot_candidate_apply_joins_out=sinks.pilot_candidate_apply_joins_out,
+        pilot_repeated_shadows_out=sinks.pilot_repeated_shadows_out,
     )

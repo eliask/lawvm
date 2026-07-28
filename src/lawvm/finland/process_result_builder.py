@@ -20,6 +20,7 @@ if TYPE_CHECKING:
     from lawvm.finland.pilot_candidate_apply_join import (
         FiPilotCandidateApplyJoinResult,
     )
+    from lawvm.finland.pilot_repeated_shadow import FiPilotRepeatedShadowResult
     from lawvm.finland.pilot_closed_label_account import (
         FiPilotClosedLabelAccountResult,
         FiPilotLabelAttestationVerificationResult,
@@ -179,6 +180,9 @@ class ProcessAmendmentSinks:
     pilot_candidate_apply_joins_out: Optional[
         List["FiPilotCandidateApplyJoinResult"]
     ] = None
+    # Evidence-only repeated unpublished execution from two separately
+    # reconstructed copies of the exact production prefix state.
+    pilot_repeated_shadows_out: Optional[List["FiPilotRepeatedShadowResult"]] = None
 
 
 @dataclass(slots=True)

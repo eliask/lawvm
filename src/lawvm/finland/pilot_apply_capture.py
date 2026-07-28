@@ -23,12 +23,15 @@ from lawvm.core.promotion_chain_carriers.execution_subject import (
 from lawvm.core.promotion_chain_carriers.state_snapshot import (
     ImmutableIRStateSnapshot,
 )
+from lawvm.core.ir import LegalOperation
+from lawvm.core.provenance import MigrationEvent
 from lawvm.core.resolver_binding import ResolverBinding
 from lawvm.finland.execution_subject_adapter import (
     extract_closed_executable_operation,
 )
 from lawvm.finland.apply_policy import FiSectionResolverAttempt
 from lawvm.finland.ops import ResolvedOp, SectionPathResolution
+from lawvm.finland.standalone_targets import StandaloneSectionTarget
 from lawvm.finland.statute import ReplayState
 from lawvm.substrate.canonical_json import JsonValue, canonical_json_bytes, nfc
 
@@ -49,6 +52,7 @@ class FiPilotSectionApplyCaptured:
     """Detached evidence emitted at the real canonical section-apply boundary."""
 
     prefix_state: ImmutableIRStateSnapshot
+    prefix_revision: int
     resolution: SectionPathResolution
     binding: ResolverBinding
     closed_operation_canonical_json: str
@@ -63,6 +67,8 @@ class FiPilotSectionApplyCaptured:
             raise TypeError("prefix_state must be exactly ImmutableIRStateSnapshot")
         if self.prefix_state.snapshot_root != self.prefix_state.recompute_root():
             raise ValueError("prefix_state cached identity is stale")
+        if type(self.prefix_revision) is not int or self.prefix_revision < 0:
+            raise TypeError("prefix_revision must be an exact non-negative int")
         if type(self.resolution) is not SectionPathResolution:
             raise TypeError("resolution must be exactly SectionPathResolution")
         if type(self.binding) is not ResolverBinding:
@@ -119,6 +125,12 @@ class FiPilotSectionApplyExecutionInput:
 
     capture: FiPilotSectionApplyCaptured
     resolved_op: ResolvedOp
+    path_hint: tuple[tuple[str, str], ...] | None
+    standalone_section_targets: frozenset[StandaloneSectionTarget]
+    atomic_subsection_wave_authorization_present: bool
+    atomic_subsection_wave_block_present: bool
+    migration_history_seed: tuple[MigrationEvent, ...]
+    replay_history_seed: tuple[LegalOperation, ...]
 
     authorizes_mutation: ClassVar[bool] = False
     replay_authorized: ClassVar[bool] = False
@@ -129,6 +141,31 @@ class FiPilotSectionApplyExecutionInput:
             raise TypeError("capture must be exactly FiPilotSectionApplyCaptured")
         if type(self.resolved_op) is not ResolvedOp:
             raise TypeError("resolved_op must be exactly ResolvedOp")
+        if self.path_hint is not None and (
+            type(self.path_hint) is not tuple
+            or any(type(step) is not tuple or len(step) != 2 for step in self.path_hint)
+        ):
+            raise TypeError("path_hint must be an exact typed path or None")
+        if type(self.standalone_section_targets) is not frozenset or any(
+            type(target) is not StandaloneSectionTarget
+            for target in self.standalone_section_targets
+        ):
+            raise TypeError("standalone_section_targets must be an exact frozenset")
+        if (
+            type(self.atomic_subsection_wave_authorization_present) is not bool
+            or type(self.atomic_subsection_wave_block_present) is not bool
+        ):
+            raise TypeError("atomic-wave presence facts must be exact bools")
+        if type(self.migration_history_seed) is not tuple or any(
+            type(event) is not MigrationEvent
+            for event in self.migration_history_seed
+        ):
+            raise TypeError("migration_history_seed must be an exact typed tuple")
+        if type(self.replay_history_seed) is not tuple or any(
+            type(operation) is not LegalOperation
+            for operation in self.replay_history_seed
+        ):
+            raise TypeError("replay_history_seed must be an exact typed tuple")
         projection = validate_closed_executable_projection(
             extract_closed_executable_operation(self.resolved_op)
         )
@@ -145,7 +182,7 @@ FiPilotSectionApplyObservation: TypeAlias = (
 class FiPilotSectionApplyRecorder:
     """Process-owned append-only recorder for canonical section attempts."""
 
-    __slots__ = ("_out",)
+    __slots__ = ("_environment", "_out")
 
     authorizes_mutation: ClassVar[bool] = False
 
@@ -153,6 +190,35 @@ class FiPilotSectionApplyRecorder:
         if type(out) is not list:
             raise TypeError("capture output must be exactly list")
         self._out = out
+        self._environment: tuple[
+            tuple[tuple[str, str], ...] | None,
+            frozenset[StandaloneSectionTarget],
+            bool,
+            bool,
+            tuple[MigrationEvent, ...],
+            tuple[LegalOperation, ...],
+        ] | None = None
+
+    def record_environment(
+        self,
+        *,
+        path_hint: tuple[tuple[str, str], ...] | None,
+        standalone_section_targets: frozenset[StandaloneSectionTarget],
+        atomic_subsection_wave_authorization_present: bool,
+        atomic_subsection_wave_block_present: bool,
+        migration_history_seed: tuple[MigrationEvent, ...],
+        replay_history_seed: tuple[LegalOperation, ...],
+    ) -> None:
+        if type(standalone_section_targets) is not frozenset:
+            raise TypeError("standalone_section_targets must be exactly frozenset")
+        self._environment = (
+            tuple(path_hint) if path_hint is not None else None,
+            frozenset(standalone_section_targets),
+            atomic_subsection_wave_authorization_present,
+            atomic_subsection_wave_block_present,
+            tuple(migration_history_seed),
+            tuple(replay_history_seed),
+        )
 
     def record(
         self,
@@ -166,6 +232,8 @@ class FiPilotSectionApplyRecorder:
             raise TypeError("rop must be exactly ResolvedOp")
         if type(attempt) is not FiSectionResolverAttempt:
             raise TypeError("attempt must be exactly FiSectionResolverAttempt")
+        if self._environment is None:
+            raise RuntimeError("apply environment was not recorded before resolution")
         if attempt.binding is None:
             self._out.append(
                 FiPilotSectionApplyCaptureRejected(
@@ -197,6 +265,7 @@ class FiPilotSectionApplyRecorder:
             intrinsic_operation_id = cast("str", identity["intrinsic_operation_id"])
             captured = FiPilotSectionApplyCaptured(
                 prefix_state=snapshot,
+                prefix_revision=state.revision,
                 resolution=SectionPathResolution(
                     path=(
                         tuple(attempt.resolution.path)
@@ -222,9 +291,25 @@ class FiPilotSectionApplyRecorder:
             )
             return
         try:
+            (
+                path_hint,
+                standalone_section_targets,
+                atomic_authorization_present,
+                atomic_block_present,
+                migration_history_seed,
+                replay_history_seed,
+            ) = self._environment
             observed = FiPilotSectionApplyExecutionInput(
                 capture=captured,
                 resolved_op=rop,
+                path_hint=path_hint,
+                standalone_section_targets=standalone_section_targets,
+                atomic_subsection_wave_authorization_present=(
+                    atomic_authorization_present
+                ),
+                atomic_subsection_wave_block_present=atomic_block_present,
+                migration_history_seed=migration_history_seed,
+                replay_history_seed=replay_history_seed,
             )
         except (KeyError, TypeError, ValueError) as error:
             self._out.append(

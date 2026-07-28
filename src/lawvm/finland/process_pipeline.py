@@ -384,6 +384,7 @@ def process_muutoslaki_resolved(
         process_call.pilot_candidate_population_qualifications_out
     )
     pilot_candidate_apply_joins_out = process_call.pilot_candidate_apply_joins_out
+    pilot_repeated_shadows_out = process_call.pilot_repeated_shadows_out
     runtime = build_process_runtime(process_call)
     amendment_temporal_events = runtime.amendment_temporal_events
     process_findings = runtime.process_findings
@@ -418,6 +419,11 @@ def process_muutoslaki_resolved(
     pilot_candidate_apply_join_sink_start = (
         len(pilot_candidate_apply_joins_out)
         if pilot_candidate_apply_joins_out is not None
+        else 0
+    )
+    pilot_repeated_shadow_sink_start = (
+        len(pilot_repeated_shadows_out)
+        if pilot_repeated_shadows_out is not None
         else 0
     )
     pilot_closed_label_sink_start = (
@@ -474,6 +480,11 @@ def process_muutoslaki_resolved(
             pilot_label_attestation_verifications_out
         )
         pilot_candidate_apply_join_sink = pilot_candidate_apply_joins_out
+        if (
+            pilot_repeated_shadows_out is not None
+            and pilot_candidate_apply_join_sink is None
+        ):
+            pilot_candidate_apply_join_sink = []
         pilot_sink_requested = False
         if (
             pilot_sink is not None
@@ -483,12 +494,13 @@ def process_muutoslaki_resolved(
             or pilot_label_verification_sink is not None
             or pilot_qualification_sink is not None
             or pilot_candidate_apply_join_sink is not None
+            or pilot_repeated_shadows_out is not None
         ):
             from lawvm.finland.pilot_text_occurrence import FI_PILOT_AMENDING_WORK_ID
 
             pilot_sink_requested = amendment_id == FI_PILOT_AMENDING_WORK_ID
             if (
-                pilot_candidate_apply_join_sink is not None
+                pilot_candidate_apply_joins_out is not None
                 and not pilot_sink_requested
             ):
                 from lawvm.finland.pilot_apply_capture import (
@@ -496,13 +508,31 @@ def process_muutoslaki_resolved(
                     FiPilotSectionApplyCaptureRejectionCode,
                 )
 
-                pilot_candidate_apply_join_sink.append(
+                pilot_candidate_apply_joins_out.append(
                     FiPilotSectionApplyCaptureRejected(
                         code=(
                             FiPilotSectionApplyCaptureRejectionCode.OUT_OF_SCOPE
                         ),
                         diagnostic=(
                             "candidate/apply join is scoped only to the exact "
+                            "FI 2000/1021 pilot"
+                        ),
+                    )
+                )
+            if (
+                pilot_repeated_shadows_out is not None
+                and not pilot_sink_requested
+            ):
+                from lawvm.finland.pilot_repeated_shadow import (
+                    FiPilotRepeatedShadowRejected,
+                    FiPilotRepeatedShadowRejectionCode,
+                )
+
+                pilot_repeated_shadows_out.append(
+                    FiPilotRepeatedShadowRejected(
+                        code=FiPilotRepeatedShadowRejectionCode.OUT_OF_SCOPE,
+                        diagnostic=(
+                            "repeated shadow is scoped only to the exact "
                             "FI 2000/1021 pilot"
                         ),
                     )
@@ -1404,6 +1434,57 @@ def process_muutoslaki_resolved(
                     build_fi_pilot_candidate_apply_join(
                         pilot_candidate_result,
                         observations[0].capture,
+                    )
+                )
+        if (
+            pilot_repeated_shadows_out is not None
+            and pilot_sink_requested
+            and len(pilot_repeated_shadows_out)
+            == pilot_repeated_shadow_sink_start
+        ):
+            from lawvm.finland.pilot_apply_capture import (
+                FiPilotSectionApplyExecutionInput,
+            )
+            from lawvm.finland.pilot_candidate_apply_join import (
+                FiPilotCandidateApplyJoin,
+            )
+            from lawvm.finland.pilot_repeated_shadow import (
+                FiPilotRepeatedShadowRejected,
+                FiPilotRepeatedShadowRejectionCode,
+                run_fi_pilot_repeated_shadow,
+            )
+
+            observations = pilot_section_apply_observations or []
+            joined = (pilot_candidate_apply_join_sink or [])[
+                pilot_candidate_apply_join_sink_start:
+            ]
+            if (
+                len(observations) != 1
+                or type(observations[0]) is not FiPilotSectionApplyExecutionInput
+                or len(joined) != 1
+                or type(joined[0]) is not FiPilotCandidateApplyJoin
+            ):
+                pilot_repeated_shadows_out.append(
+                    FiPilotRepeatedShadowRejected(
+                        code=FiPilotRepeatedShadowRejectionCode.INPUT_MISMATCH,
+                        diagnostic=(
+                            "exact FI pilot repeated shadow requires one live "
+                            "execution input and one candidate/apply join"
+                        ),
+                        upstream_join_result=(
+                            joined[0] if len(joined) == 1 else None
+                        ),
+                    )
+                )
+            else:
+                pilot_repeated_shadows_out.append(
+                    run_fi_pilot_repeated_shadow(
+                        observed_input=observations[0],
+                        join=joined[0],
+                        context=ctx,
+                        amendment_id=amendment_id,
+                        replay_mode=replay_mode,
+                        strict_profile=strict_profile,
                     )
                 )
         if len(amendment_op_id_accounts) != 1:

@@ -58,7 +58,10 @@ from lawvm.core.write_receipt import (
     _paths_consistent_under_prefix,
     receipt_address_string,
 )
-from lawvm.finland._receipt_path_norm import _normalize_receipt_path_for_comparison
+from lawvm.finland._receipt_path_norm import (
+    _normalize_receipt_path_for_comparison,
+    _resolve_canonical_receipt_path,
+)
 from lawvm.finland.apply_op_closure_sweeps import (
     gate_unknown_attestation_policy,
     run_per_op_closure_sweeps,
@@ -1048,6 +1051,23 @@ def _apply_required_resolved_op(
     # so it degrades to APPLY_FAILED with the un-mutated state. NameError/TypeError/
     # AttributeError are genuine programming defects and fail loud.
     try:
+        if sinks.section_attempt_recorder is not None:
+            sinks.section_attempt_recorder.record_environment(
+                path_hint=request.path_hint,
+                standalone_section_targets=request.standalone_section_targets,
+                atomic_subsection_wave_authorization_present=(
+                    request.atomic_subsection_wave_authorization is not None
+                ),
+                atomic_subsection_wave_block_present=(
+                    request.atomic_subsection_wave_block is not None
+                ),
+                migration_history_seed=(
+                    tuple(request.migration_ledger.events)
+                    if request.migration_ledger is not None
+                    else ()
+                ),
+                replay_history_seed=tuple(replay_history_before or ()),
+            )
         atomic_authorization = (
             request.atomic_subsection_wave_authorization
         )
@@ -2031,14 +2051,7 @@ def _resolve_canonical_ir_path(
     ir: IRNode,
     path: tuple[tuple[str, str], ...],
 ) -> IRNode | None:
-    if not path:
-        wrapper = resolve(ir, (("hcontainer", ""),))
-        return wrapper if wrapper is not None else ir
-    direct = resolve(ir, path)
-    wrapped = resolve(ir, (("hcontainer", ""),) + path)
-    if direct is not None and wrapped is not None:
-        return None
-    return direct if direct is not None else wrapped
+    return _resolve_canonical_receipt_path(ir, path)
 
 
 def _proves_exact_descendant_transition(

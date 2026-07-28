@@ -44,8 +44,10 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 
+from lawvm.core.ir import IRNode
 from lawvm.core.mutation_boundary import TreePath
 from lawvm.core.semantic_types import IRNodeKind
+from lawvm.core.tree_ops import resolve
 
 # The FI replay IR is rooted under an unlabeled ``("hcontainer", "")`` wrapper
 # (constructed by ``replay_products._ensure_body_hcontainer``). Tree-diff paths
@@ -168,3 +170,19 @@ def _normalize_receipt_path_for_comparison(path: TreePath) -> TreePath:
     return tuple(
         (_reconcile_path_step_kind(kind), label) for kind, label in stripped
     )
+
+
+def _resolve_canonical_receipt_path(
+    ir: IRNode,
+    path: TreePath,
+) -> IRNode | None:
+    """Resolve one FI receipt path across the optional body wrapper."""
+
+    if not path:
+        wrapper = resolve(ir, _FI_RECEIPT_WRAPPER_ROOT_STEP)
+        return wrapper if wrapper is not None else ir
+    direct = resolve(ir, path)
+    wrapped = resolve(ir, _FI_RECEIPT_WRAPPER_ROOT_STEP + path)
+    if direct is not None and wrapped is not None:
+        return None
+    return direct if direct is not None else wrapped

@@ -13,6 +13,8 @@ from enum import StrEnum
 from typing import ClassVar, TypeAlias, cast
 
 from lawvm.core.filter_result import FilterResult
+from lawvm.core.ir import IRNode
+from lawvm.core.ir_helpers import structural_subtree_hash
 from lawvm.core.observed_write_audit import build_observed_write_audit
 from lawvm.core.promotion_chain_carriers.execution_subject import (
     ExecutionSubjectDescriptor,
@@ -30,6 +32,8 @@ from lawvm.core.promotion_chain_carriers.transition_account_validation import (
     AccountLocalSubjectPopulation,
 )
 from lawvm.core.stage_result import CoverageCertificate
+from lawvm.core.write_receipt import receipt_address_string
+from lawvm.finland._receipt_path_norm import _resolve_canonical_receipt_path
 from lawvm.finland.promotion_apply_occurrence import (
     FiPromotionApplyOccurrence,
     FiPromotionApplyTerminalResidual,
@@ -45,6 +49,43 @@ from lawvm.substrate.canonical_json import nfc
 
 _COVERAGE_UNIT = "fi_promotion_apply_subject_members"
 _MAX_BATCH_MEMBERS = 100_000
+
+
+def _equal_outside_exact_replaced_pair(
+    before: IRNode,
+    after: IRNode,
+    *,
+    exempt_before: IRNode,
+    exempt_after: IRNode,
+) -> tuple[bool, int]:
+    """Independently compare full trees while exempting one exact node pair."""
+
+    if before is exempt_before and after is exempt_after:
+        return True, 1
+    if (
+        before.kind != after.kind
+        or before.label != after.label
+        or before.text != after.text
+        or before.attrs != after.attrs
+        or len(before.children) != len(after.children)
+    ):
+        return False, 0
+    seen = 0
+    for before_child, after_child in zip(
+        before.children,
+        after.children,
+        strict=True,
+    ):
+        equal, child_seen = _equal_outside_exact_replaced_pair(
+            before_child,
+            after_child,
+            exempt_before=exempt_before,
+            exempt_after=exempt_after,
+        )
+        if not equal:
+            return False, 0
+        seen += child_seen
+    return True, seen
 
 
 class FiPromotionBatchDisposition(StrEnum):
@@ -704,11 +745,104 @@ def finalize_fi_promotion_apply_batch(
                     path=f"terminals[{sequence_ordinal}].landed_write_evidence",
                 )
             try:
+                if (
+                    evidence.full_tree_before is None
+                    or evidence.full_tree_after is None
+                ):
+                    raise ValueError(
+                        "landed evidence lacks the producer's exact full-tree frame"
+                    )
+                evidence_before = ImmutableIRStateSnapshot(
+                    exclusively_owned_root=evidence.full_tree_before
+                )
+                evidence_after = ImmutableIRStateSnapshot(
+                    exclusively_owned_root=evidence.full_tree_after
+                )
+                if (
+                    evidence_before.snapshot_root
+                    != occurrence.before_state.snapshot_root
+                    or evidence_after.snapshot_root != after.snapshot_root
+                ):
+                    raise ValueError(
+                        "landed evidence full-tree frame disagrees with terminal snapshots"
+                    )
                 rebuilt_audit = build_observed_write_audit(
-                    occurrence.before_state.to_ir_node(),
-                    after.to_ir_node(),
+                    evidence.full_tree_before,
+                    evidence.full_tree_after,
                     evidence.receipt,
                 )
+                if rebuilt_audit != evidence.audit:
+                    exact = evidence.exact_target_state
+                    if (
+                        exact is None
+                        or exact.before_node is None
+                        or exact.after_node is None
+                        or evidence.audit.observed_changed_paths != (exact.path,)
+                        or exact.path not in evidence.receipt.declared_footprint
+                        or _resolve_canonical_receipt_path(
+                            evidence.full_tree_before,
+                            exact.path,
+                        )
+                        is not exact.before_node
+                        or _resolve_canonical_receipt_path(
+                            evidence.full_tree_after,
+                            exact.path,
+                        )
+                        is not exact.after_node
+                    ):
+                        raise ValueError(
+                            "stored observed-write audit has no exact-target reconstruction"
+                        )
+                    exact_hash_key = receipt_address_string(exact.path)
+                    receipt = evidence.receipt
+                    if (
+                        receipt.action != "replace"
+                        or receipt.created_paths
+                        or receipt.replaced_paths != (exact.path,)
+                        or receipt.removed_paths
+                        or receipt.consumed_paths
+                        or receipt.renumbered_paths
+                        or receipt.placeholder_created_paths
+                        or receipt.placeholder_consumed_paths
+                        or dict(receipt.pre_hashes)
+                        != {
+                            exact_hash_key: structural_subtree_hash(
+                                exact.before_node
+                            )
+                        }
+                        or dict(receipt.post_hashes)
+                        != {
+                            exact_hash_key: structural_subtree_hash(
+                                exact.after_node
+                            )
+                        }
+                    ):
+                        raise ValueError(
+                            "exact-target audit reconstruction requires an "
+                            "authentic whole-replace receipt"
+                        )
+                    outside_equal, exempt_pair_count = (
+                        _equal_outside_exact_replaced_pair(
+                            evidence.full_tree_before,
+                            evidence.full_tree_after,
+                            exempt_before=exact.before_node,
+                            exempt_after=exact.after_node,
+                        )
+                    )
+                    if (
+                        not outside_equal
+                        or exempt_pair_count != 1
+                        or exact.before_node == exact.after_node
+                    ):
+                        raise ValueError(
+                            "exact-target audit reconstruction found another tree difference"
+                        )
+                    rebuilt_audit = build_observed_write_audit(
+                        evidence.full_tree_before,
+                        evidence.full_tree_after,
+                        evidence.receipt,
+                        observed_paths=(exact.path,),
+                    )
             except (TypeError, ValueError) as error:
                 return _rejected(
                     FiPromotionBatchRejectionCode.LANDED_EVIDENCE_CONTRADICTION,

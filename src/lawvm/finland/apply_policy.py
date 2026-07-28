@@ -46,8 +46,11 @@ from lawvm.finland.replay_notices import replay_verbose_enabled
 from lawvm.substrate.canonical_json import nfc
 
 if TYPE_CHECKING:
+    from lawvm.core.ir import LegalOperation
+    from lawvm.core.provenance import MigrationEvent
     from lawvm.finland.statute import ReplayState
     from lawvm.core.canonical_intent import CanonicalIntent
+    from lawvm.finland.standalone_targets import StandaloneSectionTarget
 
 logger = logging.getLogger(__name__)
 
@@ -85,6 +88,17 @@ class FiSectionResolverAttempt:
 
 class FiSectionResolverAttemptRecorder(Protocol):
     """Output-only observer of the canonical section resolver attempt."""
+
+    def record_environment(
+        self,
+        *,
+        path_hint: tuple[tuple[str, str], ...] | None,
+        standalone_section_targets: frozenset[StandaloneSectionTarget],
+        atomic_subsection_wave_authorization_present: bool,
+        atomic_subsection_wave_block_present: bool,
+        migration_history_seed: tuple[MigrationEvent, ...],
+        replay_history_seed: tuple[LegalOperation, ...],
+    ) -> None: ...
 
     def record(
         self,
