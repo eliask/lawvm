@@ -14,7 +14,8 @@ from enum import StrEnum
 from typing import ClassVar
 
 from lawvm.core.filter_result import FilterResult, PendingItem, RejectedItem
-from lawvm.core.ir import IRNode
+from lawvm.core.ir import IRNode, LegalOperation
+from lawvm.core.mutation_boundary import TreePath, validate_tree_path
 from lawvm.core.observed_write_audit import build_observed_write_audit
 from lawvm.core.provenance_graph import ArtifactRef
 from lawvm.core.stage_result import CoverageCertificate
@@ -32,11 +33,13 @@ from .execution_subject import (
     ExecutionSubjectDescriptor,
     ExecutionSubjectMember,
     SubjectKind,
+    closed_legal_operation_projection,
 )
 from .hashing import (
     JsonValue,
     _DOMAIN_TRANSITION_OCCURRENCE_PENDING_DETAIL,
     _DOMAIN_TRANSITION_SELECTION_COORDINATES,
+    canonical_json_hash,
     is_content_hash,
 )
 from .state_snapshot import (
@@ -303,6 +306,83 @@ class AccountLocalLandedEvidence:
     def __post_init__(self) -> None:
         if type(self.frames) is not tuple:
             raise TypeError("frames must be exactly tuple")
+
+
+@dataclass(frozen=True, slots=True)
+class MutationBoundaryValidationFrame:
+    """Detached per-member inputs for a later independent boundary verifier."""
+
+    member_ordinal: int
+    subject_leaf_hash: str
+    subject_operation_commitment: str
+    operation: LegalOperation
+    operation_projection_hash: str
+    before_state: ImmutableIRStateSnapshot
+    after_state: ImmutableIRStateSnapshot
+    strip_root_prefix: TreePath = ()
+
+    authorizes_mutation: ClassVar[bool] = False
+    proves_mutation_boundary: ClassVar[bool] = False
+
+    def __post_init__(self) -> None:
+        if type(self.member_ordinal) is not int or self.member_ordinal < 0:
+            raise TypeError("member_ordinal must be an exact non-negative int")
+        for field_name, value in (
+            ("subject_leaf_hash", self.subject_leaf_hash),
+            ("subject_operation_commitment", self.subject_operation_commitment),
+            ("operation_projection_hash", self.operation_projection_hash),
+        ):
+            if type(value) is not str or not is_content_hash(value):
+                raise ValueError(f"{field_name} must be a canonical content hash")
+        if type(self.operation) is not LegalOperation:
+            raise TypeError("operation must be exactly LegalOperation")
+        if type(self.before_state) is not ImmutableIRStateSnapshot:
+            raise TypeError("before_state must be exactly ImmutableIRStateSnapshot")
+        if type(self.after_state) is not ImmutableIRStateSnapshot:
+            raise TypeError("after_state must be exactly ImmutableIRStateSnapshot")
+        if type(self.strip_root_prefix) is not tuple or any(
+            type(step) is not tuple
+            or len(step) != 2
+            or type(step[0]) is not str
+            or type(step[1]) is not str
+            for step in self.strip_root_prefix
+        ):
+            raise TypeError("strip_root_prefix must be an exact tuple of string pairs")
+        path_issues = validate_tree_path(
+            self.strip_root_prefix,
+            field_name="strip_root_prefix",
+        )
+        if path_issues:
+            raise ValueError("; ".join(path_issues))
+        for field_name, snapshot in (
+            ("before_state", self.before_state),
+            ("after_state", self.after_state),
+        ):
+            if snapshot.recompute_root() != snapshot.snapshot_root:
+                raise ValueError(f"{field_name} cached identity is stale")
+        if (
+            canonical_json_hash(closed_legal_operation_projection(self.operation))
+            != self.operation_projection_hash
+        ):
+            raise ValueError("operation_projection_hash is stale")
+
+
+@dataclass(frozen=True, slots=True)
+class AccountLocalMutationBoundaryEvidence:
+    """Ordered process-local boundary inputs for one transition attempt."""
+
+    frames: tuple[MutationBoundaryValidationFrame, ...]
+
+    authorizes_mutation: ClassVar[bool] = False
+    proves_mutation_boundary: ClassVar[bool] = False
+
+    def __post_init__(self) -> None:
+        if type(self.frames) is not tuple:
+            raise TypeError("frames must be exactly tuple")
+        if any(type(frame) is not MutationBoundaryValidationFrame for frame in self.frames):
+            raise TypeError(
+                "frames values must be exactly MutationBoundaryValidationFrame"
+            )
 
 
 def transition_occurrence_pending_detail_hash(
@@ -1895,9 +1975,11 @@ def preflight_transition_account_inputs(
 
 __all__ = [
     "AccountLocalLandedEvidence",
+    "AccountLocalMutationBoundaryEvidence",
     "AccountLocalResolverEvidence",
     "AccountLocalSubjectPopulation",
     "LandedWriteValidationFrame",
+    "MutationBoundaryValidationFrame",
     "TransitionSelectionCoordinates",
     "TransitionAccountPreflightRejectionCode",
     "TransitionAccountPreflightRejection",

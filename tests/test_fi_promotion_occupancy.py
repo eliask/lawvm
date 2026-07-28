@@ -1585,11 +1585,18 @@ def test_apply_batch_finalizer_closes_real_production_occurrence() -> None:
     assert len(result.write_receipts) == 1
     assert len(result.write_audits) == 1
     assert len(result.landed_evidence.frames) == 1
+    assert len(result.mutation_boundary_evidence.frames) == 1
     landed_frame = result.landed_evidence.frames[0]
+    boundary_frame = result.mutation_boundary_evidence.frames[0]
     assert landed_frame.receipt == result.write_receipts[0]
     assert landed_frame.audit == result.write_audits[0]
     assert landed_frame.before_state == occurrence.before_state
     assert landed_frame.after_state == occurrence.after_state
+    assert boundary_frame.member_ordinal == occurrence.member_ordinal
+    assert boundary_frame.subject_leaf_hash == occurrence.subject_leaf_hash
+    assert boundary_frame.before_state == occurrence.before_state
+    assert boundary_frame.after_state == occurrence.after_state
+    assert boundary_frame.proves_mutation_boundary is False
     assert (
         occurrence.operation_frame.before_state_root
         == occurrence.before_state.snapshot_root

@@ -32,9 +32,11 @@ from lawvm.core.promotion_chain_carriers.transition_account import (
 )
 from lawvm.core.promotion_chain_carriers.transition_account_validation import (
     AccountLocalLandedEvidence,
+    AccountLocalMutationBoundaryEvidence,
     AccountLocalResolverEvidence,
     AccountLocalSubjectPopulation,
     LandedWriteValidationFrame,
+    MutationBoundaryValidationFrame,
 )
 from lawvm.core.provenance import MigrationEvent
 from lawvm.core.write_receipt import WriteReceipt
@@ -47,6 +49,7 @@ from lawvm.finland.apply_resolved_op import (
 from lawvm.finland.migration_ledger import MigrationLedger
 from lawvm.finland.ops import FailedOp, ResolvedOp
 from lawvm.finland.promotion_apply_batch import (
+    FI_PROMOTION_MUTATION_BOUNDARY_STRIP_ROOT_PREFIX,
     FiPromotionApplyBatchClosed,
     FiPromotionApplyBatchIncomplete,
     FiPromotionApplyBatchRejected,
@@ -542,6 +545,38 @@ def _shadow_candidate_reconciliation_failure(
         for occurrence in batch.ordered_occurrences
         if occurrence.landed_write_evidence is not None
     )
+    if (
+        type(batch.mutation_boundary_evidence)
+        is not AccountLocalMutationBoundaryEvidence
+        or type(batch.mutation_boundary_evidence.frames) is not tuple
+        or len(batch.mutation_boundary_evidence.frames)
+        != len(batch.ordered_occurrences)
+        or any(
+            type(frame) is not MutationBoundaryValidationFrame
+            for frame in batch.mutation_boundary_evidence.frames
+        )
+    ):
+        return "shadow batch mutation-boundary evidence is not total"
+    for occurrence, frame in zip(
+        batch.ordered_occurrences,
+        batch.mutation_boundary_evidence.frames,
+        strict=True,
+    ):
+        operation_frame = occurrence.operation_frame
+        if (
+            frame.member_ordinal != occurrence.member_ordinal
+            or frame.subject_leaf_hash != occurrence.subject_leaf_hash
+            or frame.subject_operation_commitment
+            != operation_frame.closed_executable_operation_hash
+            or frame.operation != operation_frame.legal_operation
+            or frame.operation_projection_hash
+            != operation_frame.legal_operation_projection_hash
+            or frame.before_state != occurrence.before_state
+            or frame.after_state != occurrence.after_state
+            or frame.strip_root_prefix
+            != FI_PROMOTION_MUTATION_BOUNDARY_STRIP_ROOT_PREFIX
+        ):
+            return "shadow batch mutation-boundary frame differs from its occurrence"
     if (
         type(batch.landed_evidence) is not AccountLocalLandedEvidence
         or type(batch.landed_evidence.frames) is not tuple

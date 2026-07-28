@@ -31,9 +31,11 @@ from lawvm.core.promotion_chain_carriers.transition_account import (
 )
 from lawvm.core.promotion_chain_carriers.transition_account_validation import (
     AccountLocalLandedEvidence,
+    AccountLocalMutationBoundaryEvidence,
     AccountLocalResolverEvidence,
     AccountLocalSubjectPopulation,
     LandedWriteValidationFrame,
+    MutationBoundaryValidationFrame,
 )
 from lawvm.core.stage_result import CoverageCertificate
 from lawvm.core.write_receipt import receipt_address_string
@@ -61,6 +63,7 @@ from lawvm.substrate.canonical_json import nfc
 
 _COVERAGE_UNIT = "fi_promotion_apply_subject_members"
 _MAX_BATCH_MEMBERS = 100_000
+FI_PROMOTION_MUTATION_BOUNDARY_STRIP_ROOT_PREFIX = (("hcontainer", ""),)
 
 
 def _equal_outside_exact_replaced_pair(
@@ -151,6 +154,7 @@ class FiPromotionApplyBatchClosed:
     write_receipts: tuple[WriteReceiptAccountRecord, ...]
     write_audits: tuple[ObservedWriteAuditAccountRecord, ...]
     landed_evidence: AccountLocalLandedEvidence
+    mutation_boundary_evidence: AccountLocalMutationBoundaryEvidence
     coverage: CoverageCertificate
     execution_status: FiPromotionBatchExecutionStatus
     atomic_status: FiPromotionBatchAtomicStatus
@@ -709,6 +713,7 @@ def finalize_fi_promotion_apply_batch(
     receipt_records: list[WriteReceiptAccountRecord] = []
     audit_records: list[ObservedWriteAuditAccountRecord] = []
     landed_frames: list[LandedWriteValidationFrame] = []
+    mutation_boundary_frames: list[MutationBoundaryValidationFrame] = []
     incomplete_reasons: set[FiPromotionBatchIncompleteReason] = set()
     if missing_sequence or missing_member_ordinals:
         incomplete_reasons.add(
@@ -784,6 +789,32 @@ def finalize_fi_promotion_apply_batch(
                 FiPromotionBatchRejectionCode.NO_APPLY_STATE_CHANGED,
                 "NO_APPLY_PASS changed the committed state root",
                 path=f"terminals[{sequence_ordinal}]",
+            )
+        try:
+            operation_frame = occurrence.operation_frame
+            mutation_boundary_frames.append(
+                MutationBoundaryValidationFrame(
+                    member_ordinal=member.member_ordinal,
+                    subject_leaf_hash=member.member_leaf_hash,
+                    subject_operation_commitment=(
+                        operation_frame.closed_executable_operation_hash
+                    ),
+                    operation=operation_frame.legal_operation,
+                    operation_projection_hash=(
+                        operation_frame.legal_operation_projection_hash
+                    ),
+                    before_state=occurrence.before_state,
+                    after_state=after,
+                    strip_root_prefix=(
+                        FI_PROMOTION_MUTATION_BOUNDARY_STRIP_ROOT_PREFIX
+                    ),
+                )
+            )
+        except (TypeError, ValueError) as error:
+            return _rejected(
+                FiPromotionBatchRejectionCode.TERMINAL_SUBJECT_BINDING_MISMATCH,
+                str(error) or type(error).__name__,
+                path=f"terminals[{sequence_ordinal}].operation_frame",
             )
         evidence = occurrence.landed_write_evidence
         state_root_changed = after_root != occurrence.before_state.snapshot_root
@@ -1025,6 +1056,9 @@ def finalize_fi_promotion_apply_batch(
         write_receipts=tuple(receipt_records),
         write_audits=tuple(audit_records),
         landed_evidence=AccountLocalLandedEvidence(frames=tuple(landed_frames)),
+        mutation_boundary_evidence=AccountLocalMutationBoundaryEvidence(
+            frames=tuple(mutation_boundary_frames)
+        ),
         coverage=coverage,
         execution_status=execution_status,
         atomic_status=atomic_status,
@@ -1032,6 +1066,7 @@ def finalize_fi_promotion_apply_batch(
 
 
 __all__ = [
+    "FI_PROMOTION_MUTATION_BOUNDARY_STRIP_ROOT_PREFIX",
     "FiPromotionApplyBatchClosed",
     "FiPromotionApplyBatchIncomplete",
     "FiPromotionApplyBatchRejected",

@@ -134,6 +134,7 @@ from lawvm.finland.promotion_apply_occurrence import (
 # finalizer remains implemented in its FI-local module and has no mutation
 # authority.
 from lawvm.finland.promotion_apply_batch import (
+    FI_PROMOTION_MUTATION_BOUNDARY_STRIP_ROOT_PREFIX,
     finalize_fi_promotion_apply_batch as finalize_fi_promotion_apply_batch,
 )
 from lawvm.finland.replay_notices import replay_print as _replay_print
@@ -1503,11 +1504,6 @@ def cross_check_observed_vs_declared(
 # Per-op apply-authority gates (audit-registry lane L1: LS-01, LS-03, EV-05/FW-01)
 # ---------------------------------------------------------------------------
 
-# The FI replay IR is rooted under an unlabeled hcontainer wrapper; tree-diff
-# paths carry this step but op-nominal LegalAddress targets do not. Mirrors
-# ``mutation_accounting._WRAPPER_ROOT_STEP``.
-_FI_REPLAY_WRAPPER_ROOT_STEP: tuple[tuple[str, str], ...] = (("hcontainer", ""),)
-
 OCCUPANCY_TRANSITION_BLOCKED_FINDING_CODE = "APPLY.OCCUPANCY_TRANSITION_BLOCKED"
 FI_OCCUPANCY_POLICY_UNRESOLVED_FINDING_CODE = (
     "APPLY.FI_OCCUPANCY_POLICY_UNRESOLVED"
@@ -1657,7 +1653,7 @@ def _gate_mutation_boundary_at_op(
         # that tree-diff paths carry but op LegalAddress targets do not; strip it
         # so observed and declared surfaces align (same normalization as
         # mutation_accounting). Without it every wrapped diff path is a false escape.
-        strip_root_prefix=_FI_REPLAY_WRAPPER_ROOT_STEP,
+        strip_root_prefix=FI_PROMOTION_MUTATION_BOUNDARY_STRIP_ROOT_PREFIX,
         observed_paths=observed_paths,
     )
     if verdict.within_boundary:
