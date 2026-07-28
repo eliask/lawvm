@@ -462,6 +462,7 @@ class TransitionAccountPreflightRejectionCode(StrEnum):
     LANDED_EVIDENCE_OPERATION_MISMATCH = "landed_evidence_operation_mismatch"
     LANDED_EVIDENCE_FRAME_CHAIN_MISMATCH = "landed_evidence_frame_chain_mismatch"
     LANDED_EVIDENCE_ENDPOINT_MISMATCH = "landed_evidence_endpoint_mismatch"
+    LANDED_BOUNDARY_FRAME_MISMATCH = "landed_boundary_frame_mismatch"
     LANDED_EVIDENCE_AUDIT_RECOMPUTATION_MISMATCH = (
         "landed_evidence_audit_recomputation_mismatch"
     )
@@ -2245,6 +2246,28 @@ def preflight_transition_account_inputs(
                     expected=landed_frames[index - 1].after_state_root,
                     actual=frame.before_state_root,
                 )
+        landed_run_keys: list[str] = []
+        landed_seen_keys: set[str] = set()
+        for frame in landed_frames:
+            if not landed_run_keys or landed_run_keys[-1] != frame.subject_leaf_hash:
+                if frame.subject_leaf_hash in landed_seen_keys:
+                    return _rejected(
+                        TransitionAccountPreflightRejectionCode.LANDED_BOUNDARY_FRAME_MISMATCH,
+                        "one member's landed receipts occur in multiple "
+                        "non-contiguous apply-order runs",
+                        carrier_path="landed_evidence.frames",
+                    )
+                landed_run_keys.append(frame.subject_leaf_hash)
+                landed_seen_keys.add(frame.subject_leaf_hash)
+        expected_landed_run_keys = tuple(
+            key for key in boundary_keys if key in landed_seen_keys
+        )
+        if tuple(landed_run_keys) != expected_landed_run_keys:
+            return _rejected(
+                TransitionAccountPreflightRejectionCode.LANDED_BOUNDARY_FRAME_MISMATCH,
+                "landed member runs do not follow mutation-boundary member order",
+                carrier_path="landed_evidence.frames",
+            )
         if landed_frames:
             landed_before_root = landed_frames[0].before_state_root
             landed_after_root = landed_frames[-1].after_state_root
@@ -2267,6 +2290,32 @@ def preflight_transition_account_inputs(
                 expected=captured.after_state.snapshot_root,
                 actual=landed_after_root,
             )
+        landed_by_member: dict[str, list[_LandedWriteFrameCapture]] = {}
+        for frame in landed_frames:
+            landed_by_member.setdefault(frame.subject_leaf_hash, []).append(frame)
+        for index, boundary_frame in enumerate(boundary_frames):
+            member_landed = landed_by_member.get(
+                boundary_frame.subject_leaf_hash,
+                [],
+            )
+            if member_landed:
+                landed_member_before = member_landed[0].before_state_root
+                landed_member_after = member_landed[-1].after_state_root
+            else:
+                # This proves only no NET state-root change for the member.  A
+                # later mutation-event account must rule out transient writes.
+                landed_member_before = boundary_frame.before_state_root
+                landed_member_after = boundary_frame.before_state_root
+            if (
+                landed_member_before != boundary_frame.before_state_root
+                or landed_member_after != boundary_frame.after_state_root
+            ):
+                return _rejected(
+                    TransitionAccountPreflightRejectionCode.LANDED_BOUNDARY_FRAME_MISMATCH,
+                    "landed receipts do not span the exact mutation-boundary "
+                    "frame for one execution-subject member",
+                    carrier_path=f"mutation_boundary_evidence.frames[{index}]",
+                )
         if population.rejected:
             return _rejected(
                 TransitionAccountPreflightRejectionCode.OCCURRENCE_REJECTED_PRESENT,

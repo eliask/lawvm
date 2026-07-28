@@ -2356,6 +2356,144 @@ def test_v2_preflight_rejects_wrong_landed_evidence_carrier_type() -> None:
     assert result.rejection.carrier_path == "landed_evidence"
 
 
+def test_v2_preflight_rejects_per_member_boundary_changes_without_receipts() -> None:
+    subject = _atomic_subject()
+    before, middle = _landed_states("before", "middle")
+    operation = _boundary_operation()
+    frames = tuple(
+        MutationBoundaryValidationFrame(
+            member_ordinal=member.member_ordinal,
+            subject_leaf_hash=member.member_leaf_hash,
+            subject_operation_commitment=canonical_json_hash(
+                member._parsed_operation()
+            ),
+            operation=operation,
+            operation_projection_hash=canonical_json_hash(
+                closed_legal_operation_projection(operation)
+            ),
+            before_state=frame_before,
+            after_state=frame_after,
+        )
+        for member, frame_before, frame_after in (
+            (subject.members[0], before, middle),
+            (subject.members[1], middle, before),
+        )
+    )
+
+    result = _preflight(
+        before_state=before,
+        after_state=before,
+        execution_subject=subject,
+        occurrence_population=_occurrence_population(subject),
+        resolver_evidence=_resolver_evidence(subject),
+        landed_evidence=AccountLocalLandedEvidence(frames=()),
+        mutation_boundary_evidence=AccountLocalMutationBoundaryEvidence(
+            frames=frames
+        ),
+    )
+
+    assert result.rejection.code is (
+        TransitionAccountPreflightRejectionCode.LANDED_BOUNDARY_FRAME_MISMATCH
+    )
+
+
+def test_v2_preflight_accepts_multiple_receipts_spanning_one_boundary_frame() -> None:
+    subject = _subject()
+    before, middle = _landed_states("before", "middle")
+    _, after = _landed_states("middle", "after")
+
+    result = _preflight(
+        before_state=before,
+        after_state=after,
+        execution_subject=subject,
+        occurrence_population=_occurrence_population(subject),
+        resolver_evidence=_resolver_evidence(subject),
+        landed_evidence=AccountLocalLandedEvidence(
+            frames=(
+                _landed_frame(subject, before, middle, receipt_ordinal=0),
+                _landed_frame(subject, middle, after, receipt_ordinal=1),
+            )
+        ),
+        mutation_boundary_evidence=_mutation_boundary_evidence(
+            subject,
+            before,
+            after,
+        ),
+    )
+
+    assert result.rejection.code is (
+        TransitionAccountPreflightRejectionCode.EXECUTION_SUBJECT_ADAPTER_RECONSTRUCTION_UNPROVEN
+    )
+
+
+def test_v2_preflight_rejects_repeated_noncontiguous_member_receipt_run() -> None:
+    subject = _atomic_subject()
+    state_0, state_1 = _landed_states("state 0", "state 1")
+    _, state_2 = _landed_states("state 1", "state 2")
+    _, state_3 = _landed_states("state 2", "state 3")
+    operation = _boundary_operation()
+    boundary_frames = tuple(
+        MutationBoundaryValidationFrame(
+            member_ordinal=member.member_ordinal,
+            subject_leaf_hash=member.member_leaf_hash,
+            subject_operation_commitment=canonical_json_hash(
+                member._parsed_operation()
+            ),
+            operation=operation,
+            operation_projection_hash=canonical_json_hash(
+                closed_legal_operation_projection(operation)
+            ),
+            before_state=frame_before,
+            after_state=frame_after,
+        )
+        for member, frame_before, frame_after in (
+            (subject.members[0], state_0, state_1),
+            (subject.members[1], state_1, state_2),
+        )
+    )
+
+    result = _preflight(
+        before_state=state_0,
+        after_state=state_2,
+        execution_subject=subject,
+        occurrence_population=_occurrence_population(subject),
+        resolver_evidence=_resolver_evidence(subject),
+        landed_evidence=AccountLocalLandedEvidence(
+            frames=(
+                _landed_frame(
+                    subject,
+                    state_0,
+                    state_1,
+                    receipt_ordinal=0,
+                    member_ordinal=0,
+                ),
+                _landed_frame(
+                    subject,
+                    state_1,
+                    state_2,
+                    receipt_ordinal=1,
+                    member_ordinal=1,
+                ),
+                _landed_frame(
+                    subject,
+                    state_2,
+                    state_3,
+                    receipt_ordinal=2,
+                    member_ordinal=0,
+                ),
+            )
+        ),
+        mutation_boundary_evidence=AccountLocalMutationBoundaryEvidence(
+            frames=boundary_frames
+        ),
+    )
+
+    assert result.rejection.code is (
+        TransitionAccountPreflightRejectionCode.LANDED_BOUNDARY_FRAME_MISMATCH
+    )
+    assert "non-contiguous" in result.rejection.message
+
+
 def _atomic_subject() -> ExecutionSubjectDescriptor:
     return ExecutionSubjectDescriptor(
         kind=SubjectKind.ATOMIC_GROUP,
