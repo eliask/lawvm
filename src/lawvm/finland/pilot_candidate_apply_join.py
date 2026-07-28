@@ -8,6 +8,7 @@ from typing import ClassVar, TypeAlias, cast
 from lawvm.core.promotion_chain_carriers.execution_subject import (
     ExecutionSubjectMember,
 )
+from lawvm.core.promotion_chain_carriers.hashing import content_address
 from lawvm.core.promotion_chain_carriers.transition_account import (
     ResolverBindingAccountRecord,
     capture_resolver_binding_account_record,
@@ -30,7 +31,12 @@ from lawvm.finland.promotion_occupancy import (
     FiResolverLegalPathEquivalenceWitness,
     _resolver_legal_path_equivalence,
 )
-from lawvm.substrate.canonical_json import JsonValue, nfc
+from lawvm.substrate.canonical_json import JsonValue, canonical_json_bytes, nfc
+
+FI_PILOT_CANDIDATE_RESOLUTION_RULE_ID = (
+    "fi.2000_1021.candidate_apply_resolution_join.v1"
+)
+_CANDIDATE_RESOLUTION_DOMAIN = "lawvm.fi.pilot.candidate_resolution_proof.v1"
 
 
 @dataclass(frozen=True, slots=True)
@@ -45,6 +51,7 @@ class FiPilotCandidateApplyJoin:
     target_equivalence: FiResolverLegalPathEquivalenceWitness
     candidate_account_root: str = field(init=False)
     qualification_root: str = field(init=False)
+    candidate_resolution_proof_root: str = field(init=False)
 
     authorizes_mutation: ClassVar[bool] = False
     replay_authorized: ClassVar[bool] = False
@@ -66,11 +73,129 @@ class FiPilotCandidateApplyJoin:
             "qualification_root",
             self.qualification.qualification_root,
         )
+        object.__setattr__(
+            self,
+            "candidate_resolution_proof_root",
+            self.recompute_candidate_resolution_proof_root(),
+        )
         self.recompute_validation()
 
     @property
     def candidate_account(self) -> FiPilotCandidateAccount:
         return self.qualification.candidate_account
+
+    def recompute_candidate_resolution_proof_root(self) -> str:
+        if type(self.capture) is not FiPilotSectionApplyCaptured:
+            raise TypeError("capture must be exactly FiPilotSectionApplyCaptured")
+        if type(self.member) is not ExecutionSubjectMember:
+            raise TypeError("member must be exactly ExecutionSubjectMember")
+        if type(self.resolver_record) is not ResolverBindingAccountRecord:
+            raise TypeError("resolver_record must be exactly ResolverBindingAccountRecord")
+        if type(self.target_equivalence) is not FiResolverLegalPathEquivalenceWitness:
+            raise TypeError(
+                "target_equivalence must be exactly "
+                "FiResolverLegalPathEquivalenceWitness"
+            )
+        live_equivalence = _resolver_legal_path_equivalence(
+            self.capture.binding.target_path or (),
+            self.member.candidate_claim.target_address,
+        )
+        if live_equivalence is None or live_equivalence != self.target_equivalence:
+            raise ValueError(
+                "target equivalence differs from the live resolver and claim"
+            )
+        member_projection = cast(
+            "dict[str, JsonValue]",
+            self.member.to_canonical_dict(),
+        )["closed_executable_operation"]
+        if self.capture.prefix_state.snapshot_root != (
+            self.capture.prefix_state.recompute_root()
+        ):
+            raise ValueError("capture prefix state cached identity is stale")
+        if (
+            canonical_json_bytes(member_projection).decode("utf-8")
+            != self.capture.closed_operation_canonical_json
+        ):
+            raise ValueError(
+                "member closed operation differs from the exact apply capture"
+            )
+        operation_identity = cast(
+            "dict[str, JsonValue]",
+            cast("dict[str, JsonValue]", member_projection)["operation_identity"],
+        )
+        if (
+            operation_identity["intrinsic_operation_id"]
+            != self.capture.intrinsic_operation_id
+        ):
+            raise ValueError(
+                "capture intrinsic operation id differs from the closed operation"
+            )
+        live_member_leaf_hash = self.member.recompute_leaf_hash()
+        if self.member.member_leaf_hash != live_member_leaf_hash:
+            raise ValueError("member cached identity is stale")
+        live_resolver_leaf_hash = self.resolver_record.recompute_leaf_hash()
+        if (
+            self.resolver_record.resolver_binding_account_leaf_hash
+            != live_resolver_leaf_hash
+        ):
+            raise ValueError("resolver record cached identity is stale")
+        if self.resolver_record.subject_leaf_hash != live_member_leaf_hash:
+            raise ValueError("resolver record differs from the live candidate member")
+        return content_address(
+            _CANDIDATE_RESOLUTION_DOMAIN,
+            {
+                "rule_id": FI_PILOT_CANDIDATE_RESOLUTION_RULE_ID,
+                "authority_plane": "evidence",
+                "authorizes_mutation": False,
+                "grants_execution_permit": False,
+                "replay_authorized": False,
+                "proves_dry_run_transition": False,
+                "qualification_root": (
+                    self.qualification.recompute_qualification_root()
+                ),
+                "candidate_account_root": (
+                    self.candidate_account.recompute_account_root()
+                ),
+                "candidate_claim_id": (
+                    self.member.candidate_claim.recompute_id()
+                ),
+                "closed_execution_subject_blocker_root": (
+                    self.closed_execution_subject_blocker.recompute_blocker_root()
+                ),
+                "blocker_resolution_status": (
+                    "closed_by_exact_candidate_member_resolver_join"
+                ),
+                "prefix_snapshot_root": self.capture.prefix_state.recompute_root(),
+                "prefix_revision": self.capture.prefix_revision,
+                "intrinsic_operation_id": self.capture.intrinsic_operation_id,
+                "member_leaf_hash": live_member_leaf_hash,
+                "resolver_binding_id": self.member.resolver_binding_id,
+                "resolver_binding_account_leaf_hash": (
+                    live_resolver_leaf_hash
+                ),
+                "target_equivalence": {
+                    "rule_id": live_equivalence.rule_id,
+                    "resolver_target_path": [
+                        list(step)
+                        for step in live_equivalence.resolver_target_path
+                    ],
+                    "legal_target_path": [
+                        list(step) for step in live_equivalence.legal_target_path
+                    ],
+                    "normalized_resolver_path": [
+                        list(step)
+                        for step in live_equivalence.normalized_resolver_path
+                    ],
+                    "normalized_legal_path": [
+                        list(step)
+                        for step in live_equivalence.normalized_legal_path
+                    ],
+                    "normalization_applied": (
+                        live_equivalence.normalization_applied
+                    ),
+                },
+            },
+        )
 
     def recompute_validation(self) -> None:
         if type(self.qualification) is not FiPilotCandidatePopulationQualification:
@@ -114,6 +239,11 @@ class FiPilotCandidateApplyJoin:
                 "join does not close the qualification's exact execution-subject blocker"
             )
         expected_account_root = self.candidate_account.recompute_account_root()
+        expected_resolution_root = (
+            self.recompute_candidate_resolution_proof_root()
+        )
+        if self.candidate_resolution_proof_root != expected_resolution_root:
+            raise ValueError("candidate resolution proof root is stale")
         if (
             self.candidate_account_root != expected_account_root
             or self.qualification_root != self.qualification.qualification_root
@@ -240,6 +370,7 @@ def build_fi_pilot_candidate_apply_join(
 
 
 __all__ = [
+    "FI_PILOT_CANDIDATE_RESOLUTION_RULE_ID",
     "FiPilotCandidateApplyJoin",
     "FiPilotCandidateApplyJoinResult",
     "build_fi_pilot_candidate_apply_join",
