@@ -15,6 +15,7 @@ from typing import Dict, List, Literal, Optional, Set
 from lawvm.core import tree_ops as _tops
 from lawvm.core.temporal import (
     TemporalEvent,
+    TemporalEventBindingMode,
     TemporalOperationSelector,
     TemporalScope,
 )
@@ -567,6 +568,7 @@ def _rebind_base_temporal_events_to_scoped_operations(
             event,
             group_id=new_group_id,
             target_operation=selector,
+            binding_mode=TemporalEventBindingMode.EXACT_OPERATION,
         )
         migrations.append(
             TemporalEventGroupMigration(

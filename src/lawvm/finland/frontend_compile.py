@@ -51,7 +51,12 @@ from lawvm.core.semantic_types import FacetKind, IRNodeKind, StructuralAction
 from lawvm.core.compile_result import StrictProfile
 from lawvm.core.phase_result import Finding
 from lawvm.core.statute_validity import expires_on_from_valid_until
-from lawvm.core.temporal import ActivationRule, TemporalEvent, TemporalScope
+from lawvm.core.temporal import (
+    ActivationRule,
+    TemporalEvent,
+    TemporalEventBindingMode,
+    TemporalScope,
+)
 from lawvm.finland.op_provenance import RecognizerId, has_recognizer
 from lawvm.finland.ops import AmendmentOp, OpType
 from lawvm.finland.ops import FailedOp
@@ -3346,6 +3351,10 @@ def _temporary_events_for_op(
         target_statute=target_statute or amendment_id,
         exact_addresses=(op.lo.target,) if op.lo is not None else (),
     )
+    has_exact_target_scope = bool(
+        target_statute
+        and len(scope.exact_addresses) == 1
+    )
     event_key = op.op_id or op.target_cols.target_section or "op"
     events = [
         TemporalEvent(
@@ -3367,6 +3376,11 @@ def _temporary_events_for_op(
                 expires=end_date,
                 source=source,
                 group_id=amendment_id,
+                binding_mode=(
+                    TemporalEventBindingMode.SCOPE_STANDALONE
+                    if has_exact_target_scope
+                    else None
+                ),
             )
         )
     return tuple(events)

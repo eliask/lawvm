@@ -39,6 +39,7 @@ from lawvm.core.ir_helpers import irnode_to_text
 from lawvm.core.phase_result import Finding
 from lawvm.core.temporal import (
     TemporalEvent,
+    TemporalEventBindingMode,
     TemporalOperationSelector,
     TemporalScope,
 )
@@ -175,6 +176,43 @@ def test_normalize_and_compile_ops_promotes_payload_fixed_term_section_to_tempor
         ("expire", "2025-05-01"),
     ]
     assert {event.scope.target_statute for event in phase.temporal_events} == {"2014/834"}
+
+
+def test_temporary_expiry_is_standalone_only_with_exact_parent_scope() -> None:
+    from lawvm.finland.frontend_compile import _temporary_events_for_op
+
+    address = LegalAddress(path=(("section", "8a"),))
+    op = AmendmentOp(
+        op_id="op_0",
+        op_type=OpType.INSERT,
+        lo=LegalOperation(
+            op_id="op_0",
+            sequence=1,
+            action=StructuralAction.INSERT,
+            target=address,
+            source=OperationSource(
+                statute_id="2025/368",
+                effective="2025-06-01",
+                expires="2026-01-01",
+            ),
+        ),
+    )
+
+    commence, expire = _temporary_events_for_op(
+        op,
+        "2025/368",
+        target_statute="2024/482",
+    )
+    assert commence.binding_mode is TemporalEventBindingMode.OPERATION_GROUP
+    assert expire.binding_mode is TemporalEventBindingMode.SCOPE_STANDALONE
+    assert expire.scope.target_statute == "2024/482"
+    assert expire.scope.exact_addresses == (address,)
+
+    _commence, unproved_expire = _temporary_events_for_op(op, "2025/368")
+    assert (
+        unproved_expire.binding_mode
+        is TemporalEventBindingMode.OPERATION_GROUP
+    )
 
 
 def test_normalize_and_compile_ops_promotes_whole_entry_fixed_term_insert_to_temporary() -> None:
