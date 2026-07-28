@@ -26,6 +26,10 @@ from lawvm.core.invariant_surface_matrix import (
 )
 from lawvm.core.mutation_accounting import MutationAccountingResult
 from lawvm.core.phase_result import Finding, PhaseResult
+from lawvm.core.promotion_chain_carriers.execution_subject import (
+    closed_ir_projection,
+)
+from lawvm.core.promotion_chain_carriers.hashing import canonical_json_hash
 from lawvm.core.source_acquisition import SourceBundleAdmission
 from lawvm.core.source_witness import DigestWitness, SourceWitness
 from lawvm.core.stage_result import (
@@ -45,8 +49,10 @@ from lawvm.finland.apply_ops_boundary import (
     ApplyOpsSinks,
 )
 from lawvm.finland.apply_loop_state import (
+    AmendmentTransactionRollback,
     AmendmentOpIdPopulationAccount,
     PrimaryTimelineOwnership,
+    admit_final_timeline_candidates,
 )
 from lawvm.finland.apply_ops_executor import _apply_ops_to_tree_typed
 from lawvm.finland.citation_routing import (
@@ -1238,11 +1244,18 @@ def process_muutoslaki_resolved(
         amendment_op_id_accounts: list[
             AmendmentOpIdPopulationAccount
         ] = []
-        amendment_timeline_candidates: list[
-            LegalOperation
-        ] | None = (
-            [] if lo_ops_out is not None else None
+        amendment_timeline_candidates: list[LegalOperation] = []
+        apply_write_audits = (
+            write_audits_out if write_audits_out is not None else []
         )
+        apply_write_receipts = (
+            write_receipts_out if write_receipts_out is not None else []
+        )
+        mutation_event_start = len(mutation_events_out or ())
+        write_audit_start = len(apply_write_audits)
+        write_receipt_start = len(apply_write_receipts)
+        migration_event_start = len(migration_events_out or ())
+        migration_ledger_apply_start = len(migration_ledger)
         before_apply_ir = state.ir
         final_state = _apply_ops_to_tree_typed(
             ApplyOpsRequest(
@@ -1283,8 +1296,8 @@ def process_muutoslaki_resolved(
                 # write). Threading write_receipts_out up carries the landed
                 # WriteReceipts into ReplayResult so the certificate stage can
                 # cross-check covering-state transitions against them.
-                write_audits_out=write_audits_out if write_audits_out is not None else [],
-                write_receipts_out=write_receipts_out if write_receipts_out is not None else [],
+                write_audits_out=apply_write_audits,
+                write_receipts_out=apply_write_receipts,
             ),
         )
         if len(amendment_op_id_accounts) != 1:
@@ -1293,7 +1306,7 @@ def process_muutoslaki_resolved(
                 "emit exactly one canonical amendment identity account"
             )
         amendment_op_id_account = amendment_op_id_accounts[0]
-        amendment_lo_ops = tuple(amendment_timeline_candidates or ())
+        amendment_lo_ops = tuple(amendment_timeline_candidates)
         project_transition_detector_findings(
             before_ir=before_apply_ir,
             operations=amendment_lo_ops,
@@ -1352,47 +1365,66 @@ def process_muutoslaki_resolved(
             parent_id=parent_id,
             amendment_id=amendment_id,
         )
-        if (
-            amendment_timeline_candidates is not None
-            and lo_ops_out is not None
-        ):
-            final_candidate_id_account = (
-                AmendmentOpIdPopulationAccount.from_operation_ids(
-                    tuple(
-                        operation.op_id
-                        for operation in amendment_timeline_candidates
-                    )
-                )
+        final_candidate_admission = admit_final_timeline_candidates(
+            tuple(amendment_timeline_candidates),
+            amendment_id=amendment_id,
+        )
+        if final_candidate_admission.rejected_items:
+            attempted_state = final_state
+            attempted_mutation_events = tuple(
+                (mutation_events_out or ())[mutation_event_start:]
             )
-            if not final_candidate_id_account.valid:
-                process_findings.append(
-                    Finding(
-                        kind="TIME.CANDIDATE_IDENTITY_UNRESOLVED",
-                        role="obligation",
-                        stage="temporal_postprocessing",
-                        source_statute=amendment_id,
-                        blocking=True,
-                        detail={
-                            "rule_id": (
-                                "fi.timeline.final_candidate_identity_"
-                                "population_required"
-                            ),
-                            "message": (
-                                "The complete post-elaboration amendment "
-                                "candidate ledger has blank or duplicate "
-                                "operation identities and was withheld."
-                            ),
-                            "op_ids": final_candidate_id_account.op_ids,
-                            "blank_positions": (
-                                final_candidate_id_account.blank_positions
-                            ),
-                            "duplicate_ids": (
-                                final_candidate_id_account.duplicate_ids
-                            ),
-                        },
-                    )
+            attempted_write_audits = tuple(
+                apply_write_audits[write_audit_start:]
+            )
+            attempted_write_receipts = tuple(
+                apply_write_receipts[write_receipt_start:]
+            )
+            rolled_back_migrations = migration_ledger.rollback_since(
+                migration_ledger_apply_start
+            )
+            rollback_account = AmendmentTransactionRollback(
+                mutation_events=attempted_mutation_events,
+                write_audits=attempted_write_audits,
+                write_receipts=attempted_write_receipts,
+                migration_events=rolled_back_migrations,
+            )
+            if mutation_events_out is not None:
+                del mutation_events_out[mutation_event_start:]
+            del apply_write_audits[write_audit_start:]
+            del apply_write_receipts[write_receipt_start:]
+            if migration_events_out is not None:
+                del migration_events_out[migration_event_start:]
+            final_state = state
+            process_findings.extend(
+                replace(
+                    finding,
+                    detail={
+                        **finding.detail,
+                        "amendment_transaction_disposition": "rolled_back",
+                        "pre_apply_revision": state.revision,
+                        "attempted_revision": attempted_state.revision,
+                        "returned_revision": final_state.revision,
+                        "pre_apply_state_hash": canonical_json_hash(
+                            closed_ir_projection(state.ir)
+                        ),
+                        "attempted_state_hash": canonical_json_hash(
+                            closed_ir_projection(attempted_state.ir)
+                        ),
+                        "returned_state_hash": canonical_json_hash(
+                            closed_ir_projection(final_state.ir)
+                        ),
+                        "rollback_account": rollback_account.as_detail(),
+                    },
                 )
-                amendment_timeline_candidates.clear()
+                for finding in final_candidate_admission.findings
+            )
+        else:
+            process_findings.extend(final_candidate_admission.findings)
+        amendment_timeline_candidates[:] = (
+            final_candidate_admission.accepted_items
+        )
+        if lo_ops_out is not None:
             # Final same-slot admission is deliberately banked until core
             # exposes its canonical typed temporal-selection account. The
             # current amendment ledger stays unavailable to apply/recovery and

@@ -290,6 +290,22 @@ class MigrationLedger:
         self._prefix_source_paths_cache = None
         return event
 
+    def rollback_since(self, event_count: int) -> tuple[MigrationEvent, ...]:
+        """Remove and return events from a failed amendment transaction.
+
+        The returned typed events remain available to the caller's rollback
+        finding; only their legal-state/lineage authority is withdrawn.
+        """
+
+        if event_count < 0 or event_count > len(self._events):
+            raise ValueError("migration rollback event_count is out of bounds")
+        rolled_back = tuple(self._events[event_count:])
+        del self._events[event_count:]
+        self._prefix_cache.clear()
+        self._prefix_signature_cache = None
+        self._prefix_source_paths_cache = None
+        return rolled_back
+
     # ------------------------------------------------------------------
     # Queries
     # ------------------------------------------------------------------

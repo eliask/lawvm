@@ -52,7 +52,12 @@ from lawvm.core.fire_drill_registry import (
     classify_guard_liveness,
     hard_or_strict_codes,
 )
-from lawvm.core.ir import IRNode, LegalAddress, LegalOperation
+from lawvm.core.ir import (
+    IRNode,
+    LegalAddress,
+    LegalOperation,
+    OperationSource,
+)
 from lawvm.core.ir_helpers import irnode_to_text
 from lawvm.core.observation_registry import FINDING_REGISTRY, FindingSpec
 from lawvm.core.phase_result import Finding, PhaseResult
@@ -68,6 +73,12 @@ from lawvm.finland.corpus import get_corpus_store
 from lawvm.finland.frontend_compile import normalize_and_compile_ops
 from lawvm.finland.metadata import get_johtolause
 from lawvm.finland.ops import OpType, AmendmentOp
+from lawvm.finland.apply_loop_state import admit_final_timeline_candidates
+from lawvm.finland.uncovered_kumotaan_recovery import (
+    KumotaanRecoveryRequest,
+    KumotaanRecoverySinks,
+    _apply_uncovered_kumotaan_typed,
+)
 from lawvm.finland.payload_normalize import elaborate_payload_against_live
 from lawvm.finland.process_findings import ProcessFindingRecorder
 from lawvm.finland.process_temporal_authority import (
@@ -4458,6 +4469,173 @@ def drill_fold_timeline_authority_residual_product_projection() -> None:
     )
 
 
+def drill_kumotaan_live_unique_scope_strict_rejected() -> None:
+    """Strict replay withholds an unscoped live-unique repeal before mutation."""
+
+    section = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="9",
+        children=(IRNode(kind=IRNodeKind.CONTENT, text="still live"),),
+    )
+    body = IRNode(kind=IRNodeKind.BODY, children=(section,))
+    state = ReplayState(ir=body)
+    findings: list[Finding] = []
+    result = _apply_uncovered_kumotaan_typed(
+        KumotaanRecoveryRequest(
+            state=state,
+            ctx=StatuteContext(
+                id="guard-liveness/kumotaan-strict",
+                title="Kumotaan strict drill",
+                base_ir=body,
+                base_xml_bytes=b"<body/>",
+            ),
+            ops=[],
+            johto="Tällä lailla kumotaan 9 §.",
+            amendment_id="2099/57",
+            strict_profile=_DRILL_STRICT_PROFILE,
+        ),
+        KumotaanRecoverySinks(findings_out=findings),
+    )
+    emitted = [
+        finding
+        for finding in findings
+        if finding.kind
+        == "APPLY.KUMOTAAN_LIVE_UNIQUE_SCOPE_STRICT_REJECTED"
+    ]
+    assert result.state.ir == state.ir
+    assert emitted and emitted[0].blocking
+    assert (
+        "APPLY.KUMOTAAN_LIVE_UNIQUE_SCOPE_STRICT_REJECTED"
+        in _verdict_barrier_codes_from_findings(findings=emitted)
+    )
+
+
+def drill_kumotaan_live_unique_scope_observation() -> None:
+    """Default replay records the inferred scope while applying the repeal."""
+
+    section = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="9",
+        children=(IRNode(kind=IRNodeKind.CONTENT, text="still live"),),
+    )
+    body = IRNode(kind=IRNodeKind.BODY, children=(section,))
+    findings: list[Finding] = []
+    result = _apply_uncovered_kumotaan_typed(
+        KumotaanRecoveryRequest(
+            state=ReplayState(ir=body),
+            ctx=StatuteContext(
+                id="guard-liveness/kumotaan-observation",
+                title="Kumotaan observation drill",
+                base_ir=body,
+                base_xml_bytes=b"<body/>",
+            ),
+            ops=[],
+            johto="Tällä lailla kumotaan 9 §.",
+            amendment_id="2099/56",
+        ),
+        KumotaanRecoverySinks(findings_out=findings),
+    )
+    emitted = [
+        finding
+        for finding in findings
+        if finding.kind == "APPLY.KUMOTAAN_LIVE_UNIQUE_SCOPE"
+    ]
+    landed = result.state.find_section("9")
+    assert landed is not None
+    assert landed.attrs.get("lawvm_repeal_placeholder") == "1"
+    assert emitted and not emitted[0].blocking
+
+
+def drill_kumotaan_source_date_invalid() -> None:
+    """The production recovery gate rejects a non-ISO source date."""
+
+    section = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="9",
+        children=(IRNode(kind=IRNodeKind.CONTENT, text="still live"),),
+    )
+    body = IRNode(
+        kind=IRNodeKind.BODY,
+        children=(
+            IRNode(
+                kind=IRNodeKind.CHAPTER,
+                label="1",
+                children=(section,),
+            ),
+        ),
+    )
+    state = ReplayState(ir=body)
+    findings: list[Finding] = []
+    result = _apply_uncovered_kumotaan_typed(
+        KumotaanRecoveryRequest(
+            state=state,
+            ctx=StatuteContext(
+                id="guard-liveness/kumotaan-date",
+                title="Kumotaan date drill",
+                base_ir=body,
+                base_xml_bytes=b"<body/>",
+            ),
+            ops=[],
+            johto="Tällä lailla kumotaan lain 1 luvun 9 §.",
+            amendment_id="2099/58",
+            op_source=OperationSource(
+                statute_id="2099/58",
+                enacted="not-an-iso-date",
+                effective="2099-01-01",
+            ),
+        ),
+        KumotaanRecoverySinks(findings_out=findings),
+    )
+    emitted = [
+        finding
+        for finding in findings
+        if finding.kind == "APPLY.KUMOTAAN_SOURCE_DATE_INVALID"
+    ]
+    assert result.state.ir == state.ir
+    assert emitted and emitted[0].blocking
+    assert (
+        "APPLY.KUMOTAAN_SOURCE_DATE_INVALID"
+        in _verdict_barrier_codes_from_findings(findings=emitted)
+    )
+
+
+def drill_timeline_candidate_identity_unresolved() -> None:
+    """The canonical publication gate withholds the complete invalid ledger."""
+
+    candidates = (
+        LegalOperation(
+            op_id="",
+            sequence=0,
+            action=StructuralAction.REPEAL,
+            target=LegalAddress(path=(("section", "1"),)),
+        ),
+        LegalOperation(
+            op_id="duplicate",
+            sequence=1,
+            action=StructuralAction.REPEAL,
+            target=LegalAddress(path=(("section", "2"),)),
+        ),
+        LegalOperation(
+            op_id="duplicate",
+            sequence=2,
+            action=StructuralAction.REPEAL,
+            target=LegalAddress(path=(("section", "3"),)),
+        ),
+    )
+    admission = admit_final_timeline_candidates(
+        candidates,
+        amendment_id="2099/59",
+    )
+    assert admission.accepted_items == ()
+    assert tuple(row.item for row in admission.rejected_items) == candidates
+    emitted = list(admission.findings)
+    assert emitted and emitted[0].blocking
+    assert (
+        "TIME.CANDIDATE_IDENTITY_UNRESOLVED"
+        in _verdict_barrier_codes_from_findings(findings=emitted)
+    )
+
+
 # ---------------------------------------------------------------------------
 # Declarative fire-drill registry
 # ---------------------------------------------------------------------------
@@ -4505,6 +4683,12 @@ FIRE_DRILLS: Dict[str, Callable[[], None]] = {
     "APPLY.STRICT_REJECTED_CORRIGENDUM_PATCH": (
         drill_strict_rejected_corrigendum_patch_full_replay
     ),
+    "APPLY.KUMOTAAN_LIVE_UNIQUE_SCOPE_STRICT_REJECTED": (
+        drill_kumotaan_live_unique_scope_strict_rejected
+    ),
+    "APPLY.KUMOTAAN_SOURCE_DATE_INVALID": (
+        drill_kumotaan_source_date_invalid
+    ),
     "TIME.AMENDMENT_COMMENCEMENT_SCOPE_UNRESOLVED": (
         drill_amendment_commencement_scope_unresolved
     ),
@@ -4525,6 +4709,9 @@ FIRE_DRILLS: Dict[str, Callable[[], None]] = {
     ),
     "TIME.TIMELINE_EXECUTION_ISSUE": (
         drill_timeline_execution_issue_replay_products_stage
+    ),
+    "TIME.CANDIDATE_IDENTITY_UNRESOLVED": (
+        drill_timeline_candidate_identity_unresolved
     ),
     "REPLAY.FOLD_TIMELINE_AUTHORITY_RESIDUAL": (
         drill_fold_timeline_authority_residual_product_projection
@@ -4619,6 +4806,9 @@ OBSERVATION_FIRE_DRILLS: Dict[str, Callable[[], None]] = {
     "SCOPE.OVERLAP_WITHOUT_DISJOINT_SCOPE": drill_scope_overlap_without_disjoint_scope_scope_lattice_totality,
     "APPLY.OCCUPANCY_POLICY_VIOLATION": drill_occupancy_policy_violation_finland_production,
     "APPLY.OCCUPANCY_TEMPORALLY_DISJOINT_INSERT": drill_occupancy_temporally_disjoint_insert_finland_production,
+    "APPLY.KUMOTAAN_LIVE_UNIQUE_SCOPE": (
+        drill_kumotaan_live_unique_scope_observation
+    ),
     "APPLY.REPLAY_UNDECLARED_TREE_TOUCH": drill_replay_undeclared_tree_touch_apply_lane,
     "APPLY.MUTATION_BOUNDARY_FINDING_AT_OP": drill_mutation_boundary_finding_at_op_quirks_apply_lane,
     # Wave-2 apply-authority closure (non-blocking observation arms).
@@ -5814,6 +6004,8 @@ _PRODUCTION_BUILDER_CALLS = (
     "build_finland_effect_lifecycle",
     "assemble_replay_products(",
     "apply_resolved_op_with_audit(",
+    "_apply_uncovered_kumotaan_typed(",
+    "admit_final_timeline_candidates(",
     "project_replay_products(",
     "compile_amendment_ops",
     "elaborate_group",

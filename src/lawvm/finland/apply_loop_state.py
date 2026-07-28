@@ -18,14 +18,25 @@ caller — they close over the live ``state`` and many sinks — so this object 
 """
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import List, Optional, Tuple
 
 from lawvm.core.observed_write_audit import ObservedWriteAudit
+from lawvm.core.mutation_events import MutationEvent
+from lawvm.core.promotion_chain_carriers.execution_subject import (
+    closed_legal_operation_projection,
+)
+from lawvm.core.promotion_chain_carriers.hashing import JsonValue
 from lawvm.core.provenance import MigrationEvent
 from lawvm.core.write_receipt import WriteReceipt
-from lawvm.core.ir import IRNode, LegalAddress
-from lawvm.finland.ops import OpType, ResolvedGroupKeyView, ResolvedOp
+from lawvm.core.ir import IRNode, LegalAddress, LegalOperation
+from lawvm.core.phase_result import Finding
+from lawvm.finland.ops import (
+    OpType,
+    ResolvedGroupKeyView,
+    ResolvedOp,
+    ScopeConfidence,
+)
 from lawvm.finland.promotion_apply_occurrence import (
     FiLandedPathState,
     FiMutationBoundaryAccount,
@@ -41,6 +52,31 @@ class AmendmentOpIdPopulationAccount:
     op_ids: tuple[str, ...] = ()
     blank_positions: tuple[int, ...] = ()
     duplicate_ids: tuple[tuple[str, tuple[int, ...]], ...] = ()
+
+    def __post_init__(self) -> None:
+        expected_blank_positions = tuple(
+            index
+            for index, op_id in enumerate(self.op_ids)
+            if not op_id.strip()
+        )
+        positions_by_id: dict[str, list[int]] = {}
+        for index, op_id in enumerate(self.op_ids):
+            if op_id.strip():
+                positions_by_id.setdefault(op_id, []).append(index)
+        expected_duplicate_ids = tuple(
+            (op_id, tuple(positions))
+            for op_id, positions in sorted(positions_by_id.items())
+            if len(positions) > 1
+        )
+        if self.blank_positions != expected_blank_positions:
+            raise ValueError(
+                "amendment operation-ID blank-position account is not derived "
+                "from op_ids"
+            )
+        if self.duplicate_ids != expected_duplicate_ids:
+            raise ValueError(
+                "amendment operation-ID duplicate account is not derived from op_ids"
+            )
 
     @property
     def valid(self) -> bool:
@@ -79,6 +115,317 @@ class AmendmentOpIdPopulationAccount:
             blank_positions=blank_positions,
             duplicate_ids=duplicate_ids,
         )
+
+
+@dataclass(frozen=True, slots=True)
+class TimelineCandidateIdentityRejection:
+    """One final timeline candidate withheld by the identity gate."""
+
+    item: LegalOperation
+    candidate_position: int
+    reason_code: str = "timeline_candidate_identity_population_unresolved"
+
+
+def _mutation_event_projection(event: MutationEvent) -> dict[str, JsonValue]:
+    parse_witness: JsonValue = None
+    if event.operation_parse_witness is not None:
+        resolution: JsonValue = None
+        if event.operation_parse_witness.resolution is not None:
+            resolution = {
+                "resolver_rule_id": (
+                    event.operation_parse_witness.resolution.resolver_rule_id
+                ),
+                "antecedent_span": (
+                    event.operation_parse_witness.resolution.antecedent_span
+                ),
+                "context": event.operation_parse_witness.resolution.context,
+            }
+        parse_witness = {
+            "rule_id": event.operation_parse_witness.rule_id,
+            "source_span": event.operation_parse_witness.source_span,
+            "resolution": resolution,
+        }
+    return {
+        "op_id": event.op_id,
+        "source_statute": event.source_statute,
+        "action": event.action,
+        "helper": event.helper,
+        "outcome": event.outcome,
+        "intrinsic_operation_id": event.intrinsic_operation_id,
+        "operation_parse_witness": parse_witness,
+        "resolved_target_path": event.resolved_target_path,
+        "parent_path": event.parent_path,
+        "declared_allowances": tuple(
+            {
+                "kind": allowance.kind,
+                "paths": allowance.paths,
+                "rule_id": allowance.rule_id,
+                "note": allowance.note,
+            }
+            for allowance in event.declared_allowances
+        ),
+        "consumed_paths": event.consumed_paths,
+        "created_paths": event.created_paths,
+        "removed_paths": event.removed_paths,
+        "replaced_paths": event.replaced_paths,
+        "renumbered_paths": event.renumbered_paths,
+        "placeholder_created_paths": event.placeholder_created_paths,
+        "placeholder_consumed_paths": event.placeholder_consumed_paths,
+        "used_fallback_tags": event.used_fallback_tags,
+        "failure_reason": event.failure_reason,
+        "reason_code": event.reason_code,
+    }
+
+
+def _write_audit_projection(audit: ObservedWriteAudit) -> dict[str, JsonValue]:
+    return {
+        "op_id": audit.op_id,
+        "observed_changed_paths": audit.observed_changed_paths,
+        "receipt_declared_paths": audit.receipt_declared_paths,
+        "undeclared_paths": audit.undeclared_paths,
+        "unobserved_declared_paths": audit.unobserved_declared_paths,
+        "audit_status": audit.audit_status,
+        "matched_rule_ids": audit.matched_rule_ids,
+    }
+
+
+def _write_receipt_projection(receipt: WriteReceipt) -> dict[str, JsonValue]:
+    return {
+        "op_id": receipt.op_id,
+        "helper": receipt.helper,
+        "action": receipt.action,
+        "bound_target_path": receipt.bound_target_path,
+        "landed_primary_path": receipt.landed_primary_path,
+        "created_paths": receipt.created_paths,
+        "replaced_paths": receipt.replaced_paths,
+        "removed_paths": receipt.removed_paths,
+        "consumed_paths": receipt.consumed_paths,
+        "renumbered_paths": receipt.renumbered_paths,
+        "placeholder_created_paths": receipt.placeholder_created_paths,
+        "placeholder_consumed_paths": receipt.placeholder_consumed_paths,
+        "recovery_rule_ids": receipt.recovery_rule_ids,
+        "migration_rule_ids": receipt.migration_rule_ids,
+        "fallback_rule_ids": receipt.fallback_rule_ids,
+        "pre_hashes": dict(receipt.pre_hashes),
+        "post_hashes": dict(receipt.post_hashes),
+        "divergence_kind": (
+            None
+            if receipt.divergence_kind is None
+            else receipt.divergence_kind.value
+        ),
+        "source_anchor": (
+            None
+            if receipt.source_anchor is None
+            else receipt.source_anchor.as_jsonable()
+        ),
+    }
+
+
+@dataclass(frozen=True, slots=True)
+class AmendmentTransactionRollback:
+    """Typed evidence moved out of authoritative sinks on amendment rollback."""
+
+    mutation_events: tuple[MutationEvent, ...]
+    write_audits: tuple[ObservedWriteAudit, ...]
+    write_receipts: tuple[WriteReceipt, ...]
+    migration_events: tuple[MigrationEvent, ...]
+
+    def as_detail(self) -> dict[str, JsonValue]:
+        return {
+            "mutation_events": tuple(
+                _mutation_event_projection(event)
+                for event in self.mutation_events
+            ),
+            "write_audits": tuple(
+                _write_audit_projection(audit) for audit in self.write_audits
+            ),
+            "write_receipts": tuple(
+                _write_receipt_projection(receipt)
+                for receipt in self.write_receipts
+            ),
+            "migration_events": tuple(
+                {
+                    "event_id": event.event_id,
+                    "kind": event.kind,
+                    "from_address": {
+                        "path": event.from_address.path,
+                        "special": (
+                            None
+                            if event.from_address.special is None
+                            else event.from_address.special.value
+                        ),
+                        "ordinals": event.from_address.ordinals,
+                        "root": event.from_address.root,
+                    },
+                    "to_address": {
+                        "path": event.to_address.path,
+                        "special": (
+                            None
+                            if event.to_address.special is None
+                            else event.to_address.special.value
+                        ),
+                        "ordinals": event.to_address.ordinals,
+                        "root": event.to_address.root,
+                    },
+                    "effective": event.effective,
+                    "source_statute": event.source_statute,
+                    "witness_present": event.witness is not None,
+                    "witness_type": (
+                        "" if event.witness is None else type(event.witness).__name__
+                    ),
+                }
+                for event in self.migration_events
+            ),
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class TimelineCandidateIdentityAdmission:
+    """Total final-candidate partition at the timeline publication boundary."""
+
+    input_items: tuple[LegalOperation, ...]
+    accepted_items: tuple[LegalOperation, ...]
+    rejected_items: tuple[TimelineCandidateIdentityRejection, ...]
+    identity_account: AmendmentOpIdPopulationAccount
+    findings: tuple[Finding, ...]
+    input_count: int
+
+    def __post_init__(self) -> None:
+        if self.input_count != len(self.input_items):
+            raise ValueError(
+                "timeline candidate identity admission input count is not exact"
+            )
+        if len(self.accepted_items) + len(self.rejected_items) != self.input_count:
+            raise ValueError(
+                "timeline candidate identity admission lost an input candidate"
+            )
+        if self.identity_account.valid:
+            if (
+                self.accepted_items != self.input_items
+                or self.rejected_items
+                or self.findings
+            ):
+                raise ValueError(
+                    "valid timeline candidate identity population was rejected"
+                )
+        else:
+            if self.accepted_items or len(self.findings) != 1:
+                raise ValueError(
+                    "invalid timeline candidate identity population was admitted"
+                )
+            if tuple(row.item for row in self.rejected_items) != self.input_items:
+                raise ValueError(
+                    "invalid timeline candidate identity rejection changed item order"
+                )
+            if tuple(
+                row.candidate_position for row in self.rejected_items
+            ) != tuple(range(self.input_count)):
+                raise ValueError(
+                    "invalid timeline candidate identity rejection changed positions"
+                )
+        if self.identity_account.op_ids != tuple(
+            operation.op_id for operation in self.input_items
+        ):
+            raise ValueError(
+                "timeline candidate identity account does not cover input items"
+            )
+
+
+def _rejected_candidate_projection(operation: LegalOperation) -> dict[str, JsonValue]:
+    """Project a rejected FI candidate completely without granting it authority."""
+
+    scope = operation.scope_confidence
+    if scope is not None and type(scope) is not ScopeConfidence:
+        raise TypeError(
+            "FI final timeline candidate carries a non-FI scope confidence"
+        )
+    projection = closed_legal_operation_projection(
+        replace(operation, scope_confidence=None)
+    )
+    projection["scope_confidence"] = (
+        None
+        if scope is None
+        else {
+            "tag": scope.tag,
+            "source": scope.source.value,
+            "scope_resolution_confidence": scope.confidence.value,
+            "resolved_chapter": scope.resolved_chapter,
+            "fallback_reason": (
+                None
+                if scope.fallback_reason is None
+                else scope.fallback_reason.value
+            ),
+            "rung_id": scope.rung_id,
+        }
+    )
+    return projection
+
+
+def admit_final_timeline_candidates(
+    candidates: tuple[LegalOperation, ...],
+    *,
+    amendment_id: str,
+) -> TimelineCandidateIdentityAdmission:
+    """Admit all candidates only when their complete identity population closes."""
+
+    account = AmendmentOpIdPopulationAccount.from_operation_ids(
+        tuple(operation.op_id for operation in candidates)
+    )
+    if account.valid:
+        return TimelineCandidateIdentityAdmission(
+            input_items=candidates,
+            accepted_items=candidates,
+            rejected_items=(),
+            identity_account=account,
+            findings=(),
+            input_count=len(candidates),
+        )
+    rejected = tuple(
+        TimelineCandidateIdentityRejection(
+            item=operation,
+            candidate_position=position,
+        )
+        for position, operation in enumerate(candidates)
+    )
+    finding = Finding(
+        kind="TIME.CANDIDATE_IDENTITY_UNRESOLVED",
+        role="obligation",
+        stage="temporal_postprocessing",
+        source_statute=amendment_id,
+        blocking=True,
+        detail={
+            "rule_id": (
+                "fi.timeline.final_candidate_identity_population_required"
+            ),
+            "message": (
+                "The complete post-elaboration amendment candidate ledger "
+                "has blank or duplicate operation identities and was withheld."
+            ),
+            "op_ids": account.op_ids,
+            "blank_positions": account.blank_positions,
+            "duplicate_ids": account.duplicate_ids,
+            "rejected_candidate_positions": tuple(
+                row.candidate_position for row in rejected
+            ),
+            "rejected_reason_code": rejected[0].reason_code if rejected else "",
+            "rejected_candidates": tuple(
+                {
+                    "candidate_position": row.candidate_position,
+                    "reason_code": row.reason_code,
+                    "operation": _rejected_candidate_projection(row.item),
+                }
+                for row in rejected
+            ),
+        },
+    )
+    return TimelineCandidateIdentityAdmission(
+        input_items=candidates,
+        accepted_items=(),
+        rejected_items=rejected,
+        identity_account=account,
+        findings=(finding,),
+        input_count=len(candidates),
+    )
 
 
 @dataclass(frozen=True, slots=True)

@@ -13,7 +13,9 @@ from lxml import etree
 
 from lawvm.core.ir import IRNode, LegalAddress, LegalOperation, OperationSource, StructuralAction
 from lawvm.core.ir_helpers import irnode_to_text
+from lawvm.core.observed_write_audit import ObservedWriteAudit
 from lawvm.core.tree_ops import normalized_label_key
+from lawvm.core.write_receipt import WriteReceipt
 from lawvm.core.compile_result import SourcePathology
 from lawvm.core.compile_result import StrictProfile
 from lawvm.core.temporal import TemporalEvent, TemporalScope
@@ -51,7 +53,10 @@ from lawvm.finland.kumotaan import (
 )
 from lawvm.finland.amendment_chapter_precreate import _pre_create_amendment_chapters
 from lawvm.finland.apply_ops_executor import _apply_ops_to_tree_typed
-from lawvm.finland.apply_loop_state import PrimaryTimelineOwnership
+from lawvm.finland.apply_loop_state import (
+    AmendmentOpIdPopulationAccount,
+    PrimaryTimelineOwnership,
+)
 from lawvm.finland.apply_payload_ops import (
     _find_amend_paragraph,
     _has_single_intro_numbered_item_list_ir,
@@ -527,6 +532,7 @@ def process_muutoslaki(
     mutation_events_out: list[ApplyMutationEvent] | None = None,
     mutation_invariant_reports_out: list[Any] | None = None,
     write_audits_out: list[Any] | None = None,
+    write_receipts_out: list[WriteReceipt] | None = None,
     migration_events_out: list[Any] | None = None,
     prior_migration_events: Any = (),
     restructure_plans_out: list[Any] | None = None,
@@ -559,10 +565,27 @@ def process_muutoslaki(
             mutation_events_out=mutation_events_out,
             mutation_invariant_reports_out=mutation_invariant_reports_out,
             write_audits_out=write_audits_out,
+            write_receipts_out=write_receipts_out,
             migration_events_out=migration_events_out,
             restructure_plans_out=restructure_plans_out,
         ),
     )
+
+
+def _account_fake_apply_request(request: Any, sinks: Any) -> None:
+    """Honor the apply seam's amendment-wide identity receipt in test doubles."""
+
+    sinks.amendment_op_id_accounts_out.append(
+        AmendmentOpIdPopulationAccount.from_resolved(request.resolved)
+    )
+
+
+def _fake_noop_apply_ops_to_tree_typed(
+    request: Any,
+    sinks: Any,
+) -> ReplayState:
+    _account_fake_apply_request(request, sinks)
+    return request.state
 
 
 def test_uncovered_body_recovery_finding_is_native_obligation() -> None:
@@ -1089,12 +1112,17 @@ def test_process_muutoslaki_flags_missing_temporal_coverage(monkeypatch) -> None
         **_kwargs,
     ) -> PhaseResult[Any]:
         return PhaseResult(
-            output=(SimpleNamespace(resolved_source_statute="1996/1260"),),
+            output=(
+                SimpleNamespace(
+                    op_id="synthetic_temporal_coverage",
+                    resolved_source_statute="1996/1260",
+                ),
+            ),
             temporal_events=(),
         )
 
-    def fake_apply_ops_to_tree_typed(request, _sinks):
-        return request.state
+    def fake_apply_ops_to_tree_typed(request, sinks):
+        return _fake_noop_apply_ops_to_tree_typed(request, sinks)
 
     monkeypatch.setattr("lawvm.finland.process_pipeline.normalize_and_compile_ops", fake_normalize_and_compile_ops)
     monkeypatch.setattr("lawvm.finland.process_pipeline.compile_amendment_ops", fake_compile_amendment_ops)
@@ -1148,13 +1176,18 @@ def test_process_muutoslaki_carries_cao_violation_into_findings(monkeypatch) -> 
 
     def fake_compile_amendment_ops(*_args, **_kwargs) -> PhaseResult[Any]:
         return PhaseResult(
-            output=(SimpleNamespace(resolved_source_statute="1996/1260"),),
+            output=(
+                SimpleNamespace(
+                    op_id="synthetic_cao_violation",
+                    resolved_source_statute="1996/1260",
+                ),
+            ),
             temporal_events=(),
             findings=(violation,),
         )
 
-    def fake_apply_ops_to_tree_typed(request, _sinks):
-        return request.state
+    def fake_apply_ops_to_tree_typed(request, sinks):
+        return _fake_noop_apply_ops_to_tree_typed(request, sinks)
 
     monkeypatch.setattr("lawvm.finland.process_pipeline.normalize_and_compile_ops", fake_normalize_and_compile_ops)
     monkeypatch.setattr("lawvm.finland.process_pipeline.compile_amendment_ops", fake_compile_amendment_ops)
@@ -1188,7 +1221,12 @@ def test_process_muutoslaki_does_not_flag_when_temporal_coverage_matches(monkeyp
         **_kwargs,
     ) -> PhaseResult[Any]:
         return PhaseResult(
-            output=(SimpleNamespace(resolved_source_statute="1996/1260"),),
+            output=(
+                SimpleNamespace(
+                    op_id="synthetic_temporal_match",
+                    resolved_source_statute="1996/1260",
+                ),
+            ),
             temporal_events=(
                 TemporalEvent(
                     event_id="1996-1260-temporal",
@@ -1199,8 +1237,8 @@ def test_process_muutoslaki_does_not_flag_when_temporal_coverage_matches(monkeyp
             ),
         )
 
-    def fake_apply_ops_to_tree_typed(request, _sinks):
-        return request.state
+    def fake_apply_ops_to_tree_typed(request, sinks):
+        return _fake_noop_apply_ops_to_tree_typed(request, sinks)
 
     monkeypatch.setattr("lawvm.finland.process_pipeline.normalize_and_compile_ops", fake_normalize_and_compile_ops)
     monkeypatch.setattr("lawvm.finland.process_pipeline.compile_amendment_ops", fake_compile_amendment_ops)
@@ -1241,8 +1279,8 @@ def test_process_muutoslaki_observes_chapter_seed_skip(monkeypatch) -> None:
     def fake_compile_amendment_ops(*_args, **_kwargs) -> PhaseResult[Any]:
         return PhaseResult(output=(), temporal_events=())
 
-    def fake_apply_ops_to_tree_typed(request, _sinks):
-        return request.state
+    def fake_apply_ops_to_tree_typed(request, sinks):
+        return _fake_noop_apply_ops_to_tree_typed(request, sinks)
 
     monkeypatch.setattr("lawvm.finland.process_pipeline.normalize_and_compile_ops", fake_normalize_and_compile_ops)
     monkeypatch.setattr("lawvm.finland.process_pipeline.compile_amendment_ops", fake_compile_amendment_ops)
@@ -1297,8 +1335,8 @@ def test_process_muutoslaki_observes_sec1_pre_routing_fallback(monkeypatch) -> N
     def fake_compile_amendment_ops(*_args, **_kwargs) -> PhaseResult[Any]:
         return PhaseResult(output=(), temporal_events=())
 
-    def fake_apply_ops_to_tree_typed(request, _sinks):
-        return request.state
+    def fake_apply_ops_to_tree_typed(request, sinks):
+        return _fake_noop_apply_ops_to_tree_typed(request, sinks)
 
     monkeypatch.setattr("lawvm.finland.process_pipeline.normalize_and_compile_ops", fake_normalize_and_compile_ops)
     monkeypatch.setattr("lawvm.finland.process_pipeline.compile_amendment_ops", fake_compile_amendment_ops)
@@ -1422,6 +1460,7 @@ def test_process_muutoslaki_projects_apply_mutation_findings_from_typed_invarian
     def fake_apply_ops_to_tree_typed(request, sinks):
         from lawvm.finland.apply_events import ApplyMutationEvent
 
+        _account_fake_apply_request(request, sinks)
         mutation_events_out = sinks.mutation_events_out
         assert mutation_events_out is not None
         mutation_events_out.append(
@@ -1468,6 +1507,7 @@ def test_process_muutoslaki_projects_governed_apply_fallback_findings(monkeypatc
         return PhaseResult(output=(), temporal_events=())
 
     def fake_apply_ops_to_tree_typed(request, sinks):
+        _account_fake_apply_request(request, sinks)
         mutation_events_out = sinks.mutation_events_out
         assert mutation_events_out is not None
         mutation_events_out.append(
@@ -1519,6 +1559,7 @@ def test_process_muutoslaki_projects_scope_confidence_global_fallback_as_apply_f
         return PhaseResult(output=(), temporal_events=())
 
     def fake_apply_ops_to_tree_typed(request, sinks):
+        _account_fake_apply_request(request, sinks)
         mutation_events_out = sinks.mutation_events_out
         source_pathologies_out = sinks.source_pathologies_out
         assert mutation_events_out is not None
@@ -1575,6 +1616,7 @@ def test_process_muutoslaki_projects_same_wave_migration_rebase_apply_fallback(m
         return PhaseResult(output=(), temporal_events=())
 
     def fake_apply_ops_to_tree_typed(request, sinks):
+        _account_fake_apply_request(request, sinks)
         mutation_events_out = sinks.mutation_events_out
         assert mutation_events_out is not None
         mutation_events_out.append(
@@ -1633,6 +1675,7 @@ def test_process_muutoslaki_projects_resolver_binding_contract_error(monkeypatch
         return PhaseResult(output=(), temporal_events=())
 
     def fake_apply_ops_to_tree_typed(request, sinks):
+        _account_fake_apply_request(request, sinks)
         mutation_events_out = sinks.mutation_events_out
         assert mutation_events_out is not None
         mutation_events_out.append(
@@ -1677,6 +1720,184 @@ def test_process_muutoslaki_projects_resolver_binding_contract_error(monkeypatch
     assert binding_findings[0].detail.get("reason_code") == "resolver_binding_contract_error"
     assert "synthetic binding contract break" in str(binding_findings[0].detail.get("failure_reason"))
     assert binding_findings[0].detail.get("resolved_target_path") == (("section", "35"),)
+
+
+@pytest.mark.parametrize(
+    ("candidate_op_id", "rolls_back", "expose_candidate_sink"),
+    (
+        ("", True, True),
+        ("", True, False),
+        ("valid-final-candidate", False, True),
+    ),
+)
+def test_process_muutoslaki_candidate_identity_gate_is_transactional(
+    monkeypatch: pytest.MonkeyPatch,
+    candidate_op_id: str,
+    rolls_back: bool,
+    expose_candidate_sink: bool,
+) -> None:
+    state = _replay_state(IRNode(kind=IRNodeKind.BODY))
+    ctx = _statute_context(state.ir)
+
+    monkeypatch.setattr(
+        "lawvm.finland.process_pipeline.normalize_and_compile_ops",
+        lambda *_args, **_kwargs: PhaseResult(output=[]),
+    )
+    monkeypatch.setattr(
+        "lawvm.finland.process_pipeline.compile_amendment_ops",
+        lambda *_args, **_kwargs: PhaseResult(
+            output=(),
+            temporal_events=(),
+        ),
+    )
+
+    def fake_apply_ops_to_tree_typed(request: Any, sinks: Any) -> ReplayState:
+        _account_fake_apply_request(request, sinks)
+        assert sinks.lo_ops_out is not None
+        sinks.lo_ops_out.append(
+            LegalOperation(
+                op_id=candidate_op_id,
+                sequence=0,
+                action=StructuralAction.REPEAL,
+                target=LegalAddress(path=(("section", "9"),)),
+            )
+        )
+        sinks.migration_ledger.record_renumber(
+            LegalAddress(path=(("section", "8"),)),
+            LegalAddress(path=(("section", "9"),)),
+            source_statute="1996/1261",
+        )
+        assert sinks.mutation_events_out is not None
+        sinks.mutation_events_out.append(
+            ApplyMutationEvent(
+                op_id=candidate_op_id,
+                source_statute="1996/1261",
+                action="repeal",
+                helper="synthetic_transactional_apply",
+                outcome="applied",
+                removed_paths=((("section", "9"),),),
+            )
+        )
+        sinks.write_receipts_out.append(
+            WriteReceipt(
+                op_id=candidate_op_id,
+                helper="synthetic_transactional_apply",
+                action="repeal",
+                bound_target_path=(("section", "9"),),
+                landed_primary_path=(("section", "9"),),
+                removed_paths=((("section", "9"),),),
+            )
+        )
+        sinks.write_audits_out.append(
+            ObservedWriteAudit(
+                op_id=candidate_op_id,
+                observed_changed_paths=((("section", "9"),),),
+                receipt_declared_paths=((("section", "9"),),),
+                undeclared_paths=(),
+                unobserved_declared_paths=(),
+                audit_status="clean",
+            )
+        )
+        return request.state.with_ir(
+            IRNode(
+                kind=IRNodeKind.BODY,
+                children=(
+                    IRNode(
+                        kind=IRNodeKind.SECTION,
+                        label="9",
+                        text="attempted amendment mutation",
+                    ),
+                ),
+            )
+        )
+
+    monkeypatch.setattr(
+        "lawvm.finland.process_pipeline._apply_ops_to_tree_typed",
+        fake_apply_ops_to_tree_typed,
+    )
+    published: list[LegalOperation] = []
+    migration_events: list[object] = []
+    mutation_events: list[ApplyMutationEvent] = []
+    write_audits: list[ObservedWriteAudit] = []
+    write_receipts: list[WriteReceipt] = []
+
+    result = process_muutoslaki(
+        "1996/1261",
+        state,
+        ctx,
+        corpus=_corpus_store(
+            {"1996/1261": _base_process_muutoslaki_xml()}
+        ),
+        lo_ops_out=published if expose_candidate_sink else None,
+        migration_events_out=migration_events,
+        mutation_events_out=mutation_events,
+        write_audits_out=write_audits,
+        write_receipts_out=write_receipts,
+    )
+
+    findings = [
+        finding
+        for finding in result.findings()
+        if finding.kind == "TIME.CANDIDATE_IDENTITY_UNRESOLVED"
+    ]
+    if rolls_back:
+        assert published == []
+        assert result.output.ir == state.ir
+        assert result.output.revision == state.revision
+        assert migration_events == []
+        assert mutation_events == []
+        assert write_audits == []
+        assert write_receipts == []
+        assert result.migration_events == ()
+        assert len(findings) == 1
+        assert findings[0].blocking
+        assert findings[0].detail["blank_positions"] == (0,)
+        assert findings[0].detail["rejected_candidate_positions"] == (0,)
+        assert (
+            findings[0].detail["amendment_transaction_disposition"]
+            == "rolled_back"
+        )
+        assert (
+            findings[0].detail["pre_apply_state_hash"]
+            == findings[0].detail["returned_state_hash"]
+        )
+        assert (
+            findings[0].detail["attempted_state_hash"]
+            != findings[0].detail["returned_state_hash"]
+        )
+        assert (
+            findings[0].detail["rollback_account"]["migration_events"][0][
+                "event_id"
+            ]
+            == "mig:1996/1261:section:8→section:9"
+        )
+        assert (
+            findings[0].detail["rollback_account"]["mutation_events"][0][
+                "helper"
+            ]
+            == "synthetic_transactional_apply"
+        )
+        assert (
+            findings[0].detail["rollback_account"]["write_receipts"][0][
+                "action"
+            ]
+            == "repeal"
+        )
+        rejected = findings[0].detail["rejected_candidates"]
+        assert rejected[0]["operation"]["action"] == "repeal"
+        assert rejected[0]["operation"]["target"]["path"] == (
+            ("section", "9"),
+        )
+    else:
+        assert published[0].op_id == candidate_op_id
+        assert len(migration_events) == 1
+        assert len(mutation_events) == 1
+        assert len(write_audits) == 1
+        assert len(write_receipts) == 1
+        assert len(result.migration_events) == 1
+        assert result.output.ir.children[0].text == "attempted amendment mutation"
+        assert result.output.revision == state.revision + 1
+        assert findings == []
 
 
 def test_replay_xml_projects_apply_mutation_boundary_violations(monkeypatch) -> None:
@@ -7731,7 +7952,10 @@ def test_process_muutoslaki_projects_vts_skipped_targets_as_findings(monkeypatch
     monkeypatch.setattr("lawvm.finland.process_pipeline.extract_vts_repeals_fallback", fake_extract_vts_repeals_fallback)
     monkeypatch.setattr("lawvm.finland.process_pipeline.normalize_and_compile_ops", lambda *_args, **_kwargs: PhaseResult(output=[]))
     monkeypatch.setattr("lawvm.finland.process_pipeline.compile_amendment_ops", lambda *_args, **_kwargs: PhaseResult(output=[]))
-    monkeypatch.setattr("lawvm.finland.process_pipeline._apply_ops_to_tree_typed", lambda request, _sinks: request.state)
+    monkeypatch.setattr(
+        "lawvm.finland.process_pipeline._apply_ops_to_tree_typed",
+        _fake_noop_apply_ops_to_tree_typed,
+    )
 
     phase = process_muutoslaki(
         "1996/1261",

@@ -9,11 +9,20 @@ from __future__ import annotations
 
 import pytest
 
-from lawvm.core.ir import LegalAddress
+from lawvm.core.ir import (
+    IRNode,
+    LegalAddress,
+    LegalOperation,
+    StructuralAction,
+)
+from lawvm.core.semantic_types import IRNodeKind
 from lawvm.finland.apply_loop_state import (
     ApplyGroupState,
     ApplyOpAudit,
+    AmendmentOpIdPopulationAccount,
     PrimaryTimelineOwnership,
+    TimelineCandidateIdentityAdmission,
+    admit_final_timeline_candidates,
 )
 from lawvm.finland.ops import OpType, AmendmentOp, ResolvedGroupKeyView, ResolvedOp
 from lawvm.finland.promotion_apply_occurrence import (
@@ -148,3 +157,106 @@ def test_primary_ownership_closes_over_full_resolved_population() -> None:
             target=target,
         ),
     )
+
+
+def test_final_timeline_candidate_identity_gate_totalizes_invalid_population() -> None:
+    candidates = (
+        LegalOperation(
+            op_id="",
+            sequence=0,
+            action=StructuralAction.REPEAL,
+            target=LegalAddress(path=(("section", "1"),)),
+        ),
+        LegalOperation(
+            op_id="duplicate",
+            sequence=1,
+            action=StructuralAction.REPEAL,
+            target=LegalAddress(path=(("section", "2"),)),
+        ),
+        LegalOperation(
+            op_id="duplicate",
+            sequence=2,
+            action=StructuralAction.REPEAL,
+            target=LegalAddress(path=(("section", "3"),)),
+        ),
+    )
+
+    result = admit_final_timeline_candidates(
+        candidates,
+        amendment_id="2099/1",
+    )
+
+    assert result.accepted_items == ()
+    assert tuple(row.item for row in result.rejected_items) == candidates
+    assert result.identity_account.blank_positions == (0,)
+    assert result.identity_account.duplicate_ids == (
+        ("duplicate", (1, 2)),
+    )
+    assert result.findings[0].kind == "TIME.CANDIDATE_IDENTITY_UNRESOLVED"
+    assert result.findings[0].blocking
+    assert result.findings[0].detail["rejected_candidate_positions"] == (
+        0,
+        1,
+        2,
+    )
+
+
+def test_final_timeline_candidate_identity_gate_admits_valid_population() -> None:
+    candidate = LegalOperation(
+        op_id="candidate-1",
+        sequence=0,
+        action=StructuralAction.REPEAL,
+        target=LegalAddress(path=(("section", "1"),)),
+        payload=IRNode(kind=IRNodeKind.SECTION, label="1"),
+    )
+
+    result = admit_final_timeline_candidates(
+        (candidate,),
+        amendment_id="2099/2",
+    )
+
+    assert result.accepted_items == (candidate,)
+    assert result.rejected_items == ()
+    assert result.findings == ()
+
+
+def test_final_timeline_candidate_identity_admission_cannot_be_forged() -> None:
+    candidate = LegalOperation(
+        op_id="candidate-1",
+        sequence=0,
+        action=StructuralAction.REPEAL,
+        target=LegalAddress(path=(("section", "1"),)),
+    )
+    other = LegalOperation(
+        op_id="candidate-2",
+        sequence=1,
+        action=StructuralAction.REPEAL,
+        target=LegalAddress(path=(("section", "2"),)),
+    )
+
+    with pytest.raises(
+        ValueError,
+        match="account does not cover input items",
+    ):
+        TimelineCandidateIdentityAdmission(
+            input_items=(candidate,),
+            accepted_items=(candidate,),
+            rejected_items=(),
+            identity_account=AmendmentOpIdPopulationAccount.from_operation_ids(
+                (other.op_id,)
+            ),
+            findings=(),
+            input_count=1,
+        )
+
+
+def test_amendment_operation_id_account_cannot_forge_derived_validity() -> None:
+    with pytest.raises(
+        ValueError,
+        match="blank-position account is not derived",
+    ):
+        AmendmentOpIdPopulationAccount(
+            op_ids=("",),
+            blank_positions=(),
+            duplicate_ids=(),
+        )

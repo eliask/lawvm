@@ -84,6 +84,10 @@ def test_replay_legal_operation_capture_list_invalidates_snapshot_index_on_rewri
         action=StructuralAction.REPLACE,
         target=LegalAddress(path=(("section", "1"),)),
         payload=payload,
+        source=OperationSource(
+            statute_id="1999/1",
+            effective="2000-01-01",
+        ),
     )
     history = ReplayLegalOperationCaptureList()
     history.append(op)
@@ -111,7 +115,11 @@ def test_replay_legal_operation_capture_list_invalidates_snapshot_index_on_rewri
     history.timeline_payload_target_index = {("payload",): payload_target_sentinel}
     history.timeline_target_exists_cache = {("cached",): True}
 
-    rewritten = replace(op, target=LegalAddress(path=(("section", "2"),)))
+    rewritten = replace(
+        op,
+        target=LegalAddress(path=(("section", "2"),)),
+        payload=replace(payload, label="2"),
+    )
     history[0] = rewritten
 
     assert history.base_provision_index_cache == {("base",): base_provision_sentinel}

@@ -10384,7 +10384,7 @@ def test_superseded_group_expiry_never_executes_as_standalone() -> None:
     ]
 
 
-def test_unclaimed_grouped_expiry_still_executes_as_standalone() -> None:
+def test_unclaimed_grouped_expiry_is_withheld_not_widened() -> None:
     base = IRStatute(
         statute_id="test/grouped-standalone-expiry",
         title="Grouped standalone expiry",
@@ -10412,11 +10412,16 @@ def test_unclaimed_grouped_expiry_still_executes_as_standalone() -> None:
         temporal_events=(event,),
     )
 
-    assert not result.issues
+    assert [issue.kind for issue in result.issues] == [
+        "temporal_group_event_unmatched"
+    ]
+    assert result.issues[0].witness_event_ids == (
+        "relation-backed-expiry",
+    )
     assert [
         (version.effective, version.expires)
         for version in result.timelines[target].versions
-    ] == [("2018-01-01", "2020-01-01")]
+    ] == [("2018-01-01", "")]
 
 
 def test_exact_temporal_selector_rejects_false_group_supersession_claim() -> None:
