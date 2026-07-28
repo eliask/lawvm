@@ -15,6 +15,7 @@ leaves.
 from __future__ import annotations
 
 import sys
+from dataclasses import replace as dc_replace
 
 import pytest
 
@@ -92,6 +93,7 @@ from lawvm.core.promotion_chain_carriers.transition_account import (
     AuthorizedNoOpDisposition,
     ClosedOperationSubjectRecord,
     DeferredCrossCategoryInvariant,
+    LandedWriteAccountRecordIdentityStale,
     MigrationAccountRecord,
     MigrationWitnessDisposition,
     MutationBoundaryProofAccountRecord,
@@ -102,6 +104,8 @@ from lawvm.core.promotion_chain_carriers.transition_account import (
     UnvalidatedTransitionAccountDraft,
     WriteReceiptAccountRecord,
     build_transition_account_draft,
+    capture_observed_write_audit_account_record,
+    capture_write_receipt_account_record,
 )
 from lawvm.substrate.selection import SCHEMA_SELECTION_PROFILE, SelectionProfile
 from lawvm.substrate.roots import seq_root
@@ -957,6 +961,174 @@ def test_member_occurrence_envelopes_bind_member_and_receipt_ordinals() -> None:
         mutation_boundary_proofs=(proof,),
     )
     assert account.expected_transition_account_root != _account().expected_transition_account_root
+
+
+def test_landed_write_account_capture_deeply_owns_receipt_and_audit() -> None:
+    anchor = SourceAnchor("fi:source:1", 0, 1, _hash("source quote"))
+    receipt = dc_replace(
+        _receipt(),
+        pre_hashes={"section:1": "a" * 64},
+        post_hashes={"section:1": "b" * 64},
+        source_anchor=anchor,
+    )
+    audit = _audit()
+    captured_receipt = capture_write_receipt_account_record(
+        WriteReceiptAccountRecord(0, 0, _MEMBER_LEAF, receipt)
+    )
+    captured_audit = capture_observed_write_audit_account_record(
+        ObservedWriteAuditAccountRecord(0, 0, _MEMBER_LEAF, audit)
+    )
+
+    object.__setattr__(receipt, "action", "insert")
+    object.__setattr__(anchor, "byte_len", 2)
+    object.__setattr__(audit, "audit_status", "violation")
+
+    assert captured_receipt.receipt.action == "replace"
+    assert captured_receipt.receipt.source_anchor is not anchor
+    assert captured_receipt.receipt.source_anchor is not None
+    assert captured_receipt.receipt.source_anchor.byte_len == 1
+    assert dict(captured_receipt.receipt.pre_hashes) == {"section:1": "a" * 64}
+    assert captured_audit.audit.audit_status == "clean"
+    assert captured_audit.audit is not audit
+    assert (
+        captured_receipt.write_receipt_account_leaf_hash
+        == captured_receipt.recompute_leaf_hash()
+    )
+    assert (
+        captured_audit.observed_write_audit_account_leaf_hash
+        == captured_audit.recompute_leaf_hash()
+    )
+
+
+@pytest.mark.parametrize(
+    ("factory", "cached_field"),
+    [
+        (
+            lambda: WriteReceiptAccountRecord(0, 0, _MEMBER_LEAF, _receipt()),
+            "write_receipt_account_leaf_hash",
+        ),
+        (
+            lambda: ObservedWriteAuditAccountRecord(0, 0, _MEMBER_LEAF, _audit()),
+            "observed_write_audit_account_leaf_hash",
+        ),
+    ],
+)
+def test_landed_write_account_capture_rejects_stale_envelope_identity(
+    factory,
+    cached_field: str,
+) -> None:
+    record = factory()
+    object.__setattr__(record, cached_field, _hash("stale landed envelope"))
+    capture = (
+        capture_write_receipt_account_record
+        if type(record) is WriteReceiptAccountRecord
+        else capture_observed_write_audit_account_record
+    )
+    with pytest.raises(ValueError, match="cached identity is stale"):
+        capture(record)
+
+
+def test_landed_write_account_capture_rejects_stale_nested_semantics() -> None:
+    receipt = _receipt()
+    receipt_record = WriteReceiptAccountRecord(0, 0, _MEMBER_LEAF, receipt)
+    object.__setattr__(receipt, "action", "insert")
+    with pytest.raises(LandedWriteAccountRecordIdentityStale):
+        capture_write_receipt_account_record(receipt_record)
+
+    audit = _audit()
+    audit_record = ObservedWriteAuditAccountRecord(0, 0, _MEMBER_LEAF, audit)
+    object.__setattr__(audit, "audit_status", "violation")
+    with pytest.raises(LandedWriteAccountRecordIdentityStale):
+        capture_observed_write_audit_account_record(audit_record)
+
+
+def test_landed_write_capture_checks_resource_bound_before_live_hash(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    receipt = _receipt()
+    record = WriteReceiptAccountRecord(0, 0, _MEMBER_LEAF, receipt)
+    object.__setattr__(
+        receipt,
+        "created_paths",
+        ((("section", "1"),),) * 100_001,
+    )
+
+    def should_not_hash(*_args, **_kwargs):
+        raise AssertionError("live hash must not run before the resource preflight")
+
+    monkeypatch.setattr(
+        transition_account_module,
+        "_write_receipt_leaf_hash",
+        should_not_hash,
+    )
+    with pytest.raises(ValueError, match="path-count bound"):
+        capture_write_receipt_account_record(record)
+
+
+@pytest.mark.parametrize("carrier_kind", ["receipt", "audit"])
+def test_landed_write_capture_checks_nested_depth_before_live_hash(
+    monkeypatch: pytest.MonkeyPatch,
+    carrier_kind: str,
+) -> None:
+    deep_path = (("section", "1"),) * 65
+    if carrier_kind == "receipt":
+        receipt = _receipt()
+        record = WriteReceiptAccountRecord(0, 0, _MEMBER_LEAF, receipt)
+        object.__setattr__(receipt, "created_paths", (deep_path,))
+        capture = capture_write_receipt_account_record
+        hash_name = "_write_receipt_leaf_hash"
+    else:
+        audit = _audit()
+        record = ObservedWriteAuditAccountRecord(0, 0, _MEMBER_LEAF, audit)
+        object.__setattr__(audit, "observed_changed_paths", (deep_path,))
+        capture = capture_observed_write_audit_account_record
+        hash_name = "_observed_write_audit_leaf_hash"
+
+    def should_not_hash(*_args, **_kwargs):
+        raise AssertionError("live hash must not run before the depth preflight")
+
+    monkeypatch.setattr(transition_account_module, hash_name, should_not_hash)
+    with pytest.raises(ValueError, match="path-depth bound"):
+        capture(record)
+
+
+def test_landed_write_capture_checks_text_budgets_before_live_hash(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    receipt = _receipt()
+    record = WriteReceiptAccountRecord(0, 0, _MEMBER_LEAF, receipt)
+    object.__setattr__(receipt, "recovery_rule_ids", ("x" * 400,) * 2_501)
+
+    def should_not_hash(*_args, **_kwargs):
+        raise AssertionError("live hash must not run before the text-budget preflight")
+
+    monkeypatch.setattr(
+        transition_account_module,
+        "_write_receipt_leaf_hash",
+        should_not_hash,
+    )
+    with pytest.raises(ValueError, match="aggregate text budget"):
+        capture_write_receipt_account_record(record)
+
+
+def test_landed_write_capture_checks_anchor_integer_bound_before_live_hash(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    anchor = SourceAnchor("fi:source:1", 0, 1, _hash("source quote"))
+    receipt = dc_replace(_receipt(), source_anchor=anchor)
+    record = WriteReceiptAccountRecord(0, 0, _MEMBER_LEAF, receipt)
+    object.__setattr__(anchor, "byte_offset", 2**64)
+
+    def should_not_hash(*_args, **_kwargs):
+        raise AssertionError("live hash must not run before the integer preflight")
+
+    monkeypatch.setattr(
+        transition_account_module,
+        "_write_receipt_leaf_hash",
+        should_not_hash,
+    )
+    with pytest.raises(ValueError, match="integer bound"):
+        capture_write_receipt_account_record(record)
 
 
 def test_draft_recomputes_every_nested_leaf_instead_of_trusting_cached_hash() -> None:

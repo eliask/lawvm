@@ -208,6 +208,11 @@ _MAX_RESOLVER_LIST_ITEMS = 1_000
 _MAX_RESOLVER_DETAIL_ITEMS = 1_000
 _MAX_RESOLVER_TEXT_LENGTH = 400
 _MAX_RESOLVER_CANDIDATE_COUNT = 10_000_000
+_MAX_WRITE_RECEIPT_PATHS = 100_000
+_MAX_WRITE_RECEIPT_RULE_IDS = 100_000
+_MAX_WRITE_RECEIPT_HASHES = 100_000
+_MAX_LANDED_EVIDENCE_TEXT_LENGTH = 400
+_MAX_LANDED_EVIDENCE_TOTAL_TEXT = 1_000_000
 _DOMAIN_WRITE_RECEIPT_ACCOUNT_RECORD = "promotion_write_receipt_account_record"
 _DOMAIN_OBSERVED_WRITE_AUDIT_ACCOUNT_RECORD = "promotion_observed_write_audit_account_record"
 _DOMAIN_MUTATION_BOUNDARY_PROOF_ACCOUNT_RECORD = (
@@ -1784,6 +1789,363 @@ class ObservedWriteAuditAccountRecord:
         )
 
 
+class LandedWriteAccountRecordIdentityStale(ValueError):
+    """A landed-write account envelope disagrees with its detached capture."""
+
+
+def _preflight_capture_text(value: object, field_name: str, consumed: int) -> int:
+    if type(value) is not str:
+        raise TypeError(f"{field_name} must be exactly str")
+    if len(value) > _MAX_LANDED_EVIDENCE_TEXT_LENGTH:
+        raise ValueError(f"{field_name} exceeds its text-length bound")
+    consumed += len(value)
+    if consumed > _MAX_LANDED_EVIDENCE_TOTAL_TEXT:
+        raise ValueError("landed-write evidence exceeds its aggregate text budget")
+    return consumed
+
+
+def _preflight_capture_path(path: object, field_name: str, consumed: int) -> int:
+    if type(path) is not tuple:
+        raise TypeError(f"{field_name} must be exactly tuple")
+    if len(path) > _MAX_RESOLVER_PATH_DEPTH:
+        raise ValueError(f"{field_name} exceeds its path-depth bound")
+    for index, step in enumerate(path):
+        if type(step) is not tuple or len(step) != 2:
+            raise TypeError(f"{field_name}[{index}] must be exactly a string pair")
+        consumed = _preflight_capture_text(
+            step[0], f"{field_name}[{index}].kind", consumed
+        )
+        consumed = _preflight_capture_text(
+            step[1], f"{field_name}[{index}].label", consumed
+        )
+    return consumed
+
+
+def _owned_tree_paths(paths: TreePaths, field_name: str) -> TreePaths:
+    if type(paths) is not tuple:
+        raise TypeError(f"{field_name} must be exactly a tuple")
+    if len(paths) > _MAX_WRITE_RECEIPT_PATHS:
+        raise ValueError(f"{field_name} exceeds its path-count bound")
+    _validate_tree_paths(paths, field_name)
+    return tuple(tuple(step) for step in paths)
+
+
+def _owned_rule_ids(values: tuple[str, ...], field_name: str) -> tuple[str, ...]:
+    if type(values) is not tuple:
+        raise TypeError(f"{field_name} must be exactly a tuple")
+    if len(values) > _MAX_WRITE_RECEIPT_RULE_IDS:
+        raise ValueError(f"{field_name} exceeds its item-count bound")
+    _validate_string_tuple(values, field_name)
+    return tuple(values)
+
+
+def _preflight_write_receipt_capture_bounds(receipt: WriteReceipt) -> None:
+    if type(receipt) is not WriteReceipt:
+        raise TypeError("receipt must be exactly WriteReceipt")
+    consumed = 0
+    for field_name, value in (
+        ("op_id", receipt.op_id),
+        ("helper", receipt.helper),
+        ("action", receipt.action),
+    ):
+        consumed = _preflight_capture_text(
+            value, f"WriteReceipt.{field_name}", consumed
+        )
+    for field_name, path in (
+        ("bound_target_path", receipt.bound_target_path),
+        ("landed_primary_path", receipt.landed_primary_path),
+    ):
+        if path is not None and type(path) is not tuple:
+            raise TypeError(f"WriteReceipt.{field_name} must be exactly tuple or None")
+        if path is not None:
+            consumed = _preflight_capture_path(
+                path, f"WriteReceipt.{field_name}", consumed
+            )
+    for field_name, paths in (
+        ("created_paths", receipt.created_paths),
+        ("replaced_paths", receipt.replaced_paths),
+        ("removed_paths", receipt.removed_paths),
+        ("consumed_paths", receipt.consumed_paths),
+        ("placeholder_created_paths", receipt.placeholder_created_paths),
+        ("placeholder_consumed_paths", receipt.placeholder_consumed_paths),
+    ):
+        if type(paths) is not tuple:
+            raise TypeError(f"WriteReceipt.{field_name} must be exactly tuple")
+        if len(paths) > _MAX_WRITE_RECEIPT_PATHS:
+            raise ValueError(f"WriteReceipt.{field_name} exceeds its path-count bound")
+        for index, path in enumerate(paths):
+            consumed = _preflight_capture_path(
+                path, f"WriteReceipt.{field_name}[{index}]", consumed
+            )
+    if type(receipt.renumbered_paths) is not tuple:
+        raise TypeError("WriteReceipt.renumbered_paths must be exactly tuple")
+    if len(receipt.renumbered_paths) > _MAX_WRITE_RECEIPT_PATHS:
+        raise ValueError("WriteReceipt.renumbered_paths exceeds its path-count bound")
+    for index, pair in enumerate(receipt.renumbered_paths):
+        if type(pair) is not tuple or len(pair) != 2:
+            raise TypeError(
+                f"WriteReceipt.renumbered_paths[{index}] must be exactly a path pair"
+            )
+        consumed = _preflight_capture_path(
+            pair[0], f"WriteReceipt.renumbered_paths[{index}].from", consumed
+        )
+        consumed = _preflight_capture_path(
+            pair[1], f"WriteReceipt.renumbered_paths[{index}].to", consumed
+        )
+    for field_name, values in (
+        ("recovery_rule_ids", receipt.recovery_rule_ids),
+        ("migration_rule_ids", receipt.migration_rule_ids),
+        ("fallback_rule_ids", receipt.fallback_rule_ids),
+    ):
+        if type(values) is not tuple:
+            raise TypeError(f"WriteReceipt.{field_name} must be exactly tuple")
+        if len(values) > _MAX_WRITE_RECEIPT_RULE_IDS:
+            raise ValueError(f"WriteReceipt.{field_name} exceeds its item-count bound")
+        for index, value in enumerate(values):
+            consumed = _preflight_capture_text(
+                value, f"WriteReceipt.{field_name}[{index}]", consumed
+            )
+    for field_name, values in (
+        ("pre_hashes", receipt.pre_hashes),
+        ("post_hashes", receipt.post_hashes),
+    ):
+        if type(values) is not FrozenDict:
+            raise TypeError(f"WriteReceipt.{field_name} must be exactly FrozenDict")
+        if len(values) > _MAX_WRITE_RECEIPT_HASHES:
+            raise ValueError(f"WriteReceipt.{field_name} exceeds its item-count bound")
+        for key, value in values.items():
+            consumed = _preflight_capture_text(
+                key, f"WriteReceipt.{field_name}.key", consumed
+            )
+            consumed = _preflight_capture_text(
+                value, f"WriteReceipt.{field_name}[{key!r}]", consumed
+            )
+    if receipt.source_anchor is not None:
+        if type(receipt.source_anchor) is not SourceAnchor:
+            raise TypeError("WriteReceipt.source_anchor must be exactly SourceAnchor or None")
+        for field_name, value in (
+            ("byte_offset", receipt.source_anchor.byte_offset),
+            ("byte_len", receipt.source_anchor.byte_len),
+        ):
+            if type(value) is not int:
+                raise TypeError(
+                    f"WriteReceipt.source_anchor.{field_name} must be exactly int"
+                )
+            if not 0 <= value <= 2**63 - 1:
+                raise ValueError(
+                    f"WriteReceipt.source_anchor.{field_name} exceeds its integer bound"
+                )
+        consumed = _preflight_capture_text(
+            receipt.source_anchor.source_artifact_id,
+            "WriteReceipt.source_anchor.source_artifact_id",
+            consumed,
+        )
+        _preflight_capture_text(
+            receipt.source_anchor.quote_hash,
+            "WriteReceipt.source_anchor.quote_hash",
+            consumed,
+        )
+
+
+def _preflight_observed_audit_capture_bounds(audit: ObservedWriteAudit) -> None:
+    if type(audit) is not ObservedWriteAudit:
+        raise TypeError("audit must be exactly ObservedWriteAudit")
+    consumed = _preflight_capture_text(
+        audit.op_id, "ObservedWriteAudit.op_id", 0
+    )
+    consumed = _preflight_capture_text(
+        audit.audit_status, "ObservedWriteAudit.audit_status", consumed
+    )
+    for field_name, paths in (
+        ("observed_changed_paths", audit.observed_changed_paths),
+        ("receipt_declared_paths", audit.receipt_declared_paths),
+        ("undeclared_paths", audit.undeclared_paths),
+        ("unobserved_declared_paths", audit.unobserved_declared_paths),
+    ):
+        if type(paths) is not tuple:
+            raise TypeError(f"ObservedWriteAudit.{field_name} must be exactly tuple")
+        if len(paths) > _MAX_WRITE_RECEIPT_PATHS:
+            raise ValueError(
+                f"ObservedWriteAudit.{field_name} exceeds its path-count bound"
+            )
+        for index, path in enumerate(paths):
+            consumed = _preflight_capture_path(
+                path, f"ObservedWriteAudit.{field_name}[{index}]", consumed
+            )
+    if type(audit.matched_rule_ids) is not tuple:
+        raise TypeError("ObservedWriteAudit.matched_rule_ids must be exactly tuple")
+    if len(audit.matched_rule_ids) > _MAX_WRITE_RECEIPT_RULE_IDS:
+        raise ValueError(
+            "ObservedWriteAudit.matched_rule_ids exceeds its item-count bound"
+        )
+    for index, value in enumerate(audit.matched_rule_ids):
+        consumed = _preflight_capture_text(
+            value, f"ObservedWriteAudit.matched_rule_ids[{index}]", consumed
+        )
+
+
+def capture_write_receipt_account_record(
+    record: WriteReceiptAccountRecord,
+) -> WriteReceiptAccountRecord:
+    """Deeply own one bounded receipt occurrence and reject stale identity."""
+
+    if type(record) is not WriteReceiptAccountRecord:
+        raise TypeError("record must be exactly WriteReceiptAccountRecord")
+    if type(record.member_ordinal) is not int or not (
+        0 <= record.member_ordinal < _MAX_RESOLVER_ACCOUNT_MEMBERS
+    ):
+        raise TypeError("member_ordinal must be an exact bounded non-negative int")
+    if type(record.receipt_ordinal) is not int or not (
+        0 <= record.receipt_ordinal < _MAX_WRITE_RECEIPT_PATHS
+    ):
+        raise TypeError("receipt_ordinal must be an exact bounded non-negative int")
+    if type(record.subject_leaf_hash) is not str:
+        raise TypeError("subject_leaf_hash must be exactly str")
+    _require_hash(record.subject_leaf_hash, "subject_leaf_hash")
+    _preflight_write_receipt_capture_bounds(record.receipt)
+    live_leaf = record.recompute_leaf_hash()
+    receipt = record.receipt
+    source_anchor = receipt.source_anchor
+    owned_anchor = (
+        SourceAnchor(
+            source_artifact_id=source_anchor.source_artifact_id,
+            byte_offset=source_anchor.byte_offset,
+            byte_len=source_anchor.byte_len,
+            quote_hash=source_anchor.quote_hash,
+        )
+        if source_anchor is not None
+        else None
+    )
+    owned_receipt = WriteReceipt(
+        op_id=receipt.op_id,
+        helper=receipt.helper,
+        action=receipt.action,
+        bound_target_path=(
+            tuple(receipt.bound_target_path)
+            if receipt.bound_target_path is not None
+            else None
+        ),
+        landed_primary_path=(
+            tuple(receipt.landed_primary_path)
+            if receipt.landed_primary_path is not None
+            else None
+        ),
+        created_paths=_owned_tree_paths(
+            receipt.created_paths, "WriteReceipt.created_paths"
+        ),
+        replaced_paths=_owned_tree_paths(
+            receipt.replaced_paths, "WriteReceipt.replaced_paths"
+        ),
+        removed_paths=_owned_tree_paths(
+            receipt.removed_paths, "WriteReceipt.removed_paths"
+        ),
+        consumed_paths=_owned_tree_paths(
+            receipt.consumed_paths, "WriteReceipt.consumed_paths"
+        ),
+        renumbered_paths=tuple(
+            (tuple(before), tuple(after))
+            for before, after in receipt.renumbered_paths
+        ),
+        placeholder_created_paths=_owned_tree_paths(
+            receipt.placeholder_created_paths,
+            "WriteReceipt.placeholder_created_paths",
+        ),
+        placeholder_consumed_paths=_owned_tree_paths(
+            receipt.placeholder_consumed_paths,
+            "WriteReceipt.placeholder_consumed_paths",
+        ),
+        recovery_rule_ids=_owned_rule_ids(
+            receipt.recovery_rule_ids, "WriteReceipt.recovery_rule_ids"
+        ),
+        migration_rule_ids=_owned_rule_ids(
+            receipt.migration_rule_ids, "WriteReceipt.migration_rule_ids"
+        ),
+        fallback_rule_ids=_owned_rule_ids(
+            receipt.fallback_rule_ids, "WriteReceipt.fallback_rule_ids"
+        ),
+        pre_hashes=dict(receipt.pre_hashes),
+        post_hashes=dict(receipt.post_hashes),
+        divergence_kind=receipt.divergence_kind,
+        source_anchor=owned_anchor,
+    )
+    owned_record = WriteReceiptAccountRecord(
+        member_ordinal=record.member_ordinal,
+        receipt_ordinal=record.receipt_ordinal,
+        subject_leaf_hash=record.subject_leaf_hash,
+        receipt=owned_receipt,
+    )
+    if (
+        type(record.write_receipt_account_leaf_hash) is not str
+        or record.write_receipt_account_leaf_hash != live_leaf
+        or owned_record.write_receipt_account_leaf_hash != live_leaf
+    ):
+        raise LandedWriteAccountRecordIdentityStale(
+            "write-receipt account envelope cached identity is stale"
+        )
+    return owned_record
+
+
+def capture_observed_write_audit_account_record(
+    record: ObservedWriteAuditAccountRecord,
+) -> ObservedWriteAuditAccountRecord:
+    """Deeply own one bounded audit occurrence and reject stale identity."""
+
+    if type(record) is not ObservedWriteAuditAccountRecord:
+        raise TypeError("record must be exactly ObservedWriteAuditAccountRecord")
+    if type(record.member_ordinal) is not int or not (
+        0 <= record.member_ordinal < _MAX_RESOLVER_ACCOUNT_MEMBERS
+    ):
+        raise TypeError("member_ordinal must be an exact bounded non-negative int")
+    if type(record.receipt_ordinal) is not int or not (
+        0 <= record.receipt_ordinal < _MAX_WRITE_RECEIPT_PATHS
+    ):
+        raise TypeError("receipt_ordinal must be an exact bounded non-negative int")
+    if type(record.subject_leaf_hash) is not str:
+        raise TypeError("subject_leaf_hash must be exactly str")
+    _require_hash(record.subject_leaf_hash, "subject_leaf_hash")
+    _preflight_observed_audit_capture_bounds(record.audit)
+    live_leaf = record.recompute_leaf_hash()
+    audit = record.audit
+    owned_audit = ObservedWriteAudit(
+        op_id=audit.op_id,
+        observed_changed_paths=_owned_tree_paths(
+            audit.observed_changed_paths,
+            "ObservedWriteAudit.observed_changed_paths",
+        ),
+        receipt_declared_paths=_owned_tree_paths(
+            audit.receipt_declared_paths,
+            "ObservedWriteAudit.receipt_declared_paths",
+        ),
+        undeclared_paths=_owned_tree_paths(
+            audit.undeclared_paths,
+            "ObservedWriteAudit.undeclared_paths",
+        ),
+        unobserved_declared_paths=_owned_tree_paths(
+            audit.unobserved_declared_paths,
+            "ObservedWriteAudit.unobserved_declared_paths",
+        ),
+        audit_status=audit.audit_status,
+        matched_rule_ids=_owned_rule_ids(
+            audit.matched_rule_ids, "ObservedWriteAudit.matched_rule_ids"
+        ),
+    )
+    owned_record = ObservedWriteAuditAccountRecord(
+        member_ordinal=record.member_ordinal,
+        receipt_ordinal=record.receipt_ordinal,
+        subject_leaf_hash=record.subject_leaf_hash,
+        audit=owned_audit,
+    )
+    if (
+        type(record.observed_write_audit_account_leaf_hash) is not str
+        or record.observed_write_audit_account_leaf_hash != live_leaf
+        or owned_record.observed_write_audit_account_leaf_hash != live_leaf
+    ):
+        raise LandedWriteAccountRecordIdentityStale(
+            "observed-write-audit account envelope cached identity is stale"
+        )
+    return owned_record
+
+
 @dataclass(frozen=True, slots=True)
 class MutationBoundaryProofAccountRecord:
     """Member-occurrence envelope over one mutation-boundary proof."""
@@ -2486,6 +2848,9 @@ __all__ = [
     "capture_resolver_binding_account_record",
     "WriteReceiptAccountRecord",
     "ObservedWriteAuditAccountRecord",
+    "LandedWriteAccountRecordIdentityStale",
+    "capture_write_receipt_account_record",
+    "capture_observed_write_audit_account_record",
     "MutationBoundaryProofAccountRecord",
     "ImmutableIRStateSnapshot",
     "UnvalidatedTransitionAccountDraft",
