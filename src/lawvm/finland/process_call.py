@@ -6,6 +6,10 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Dict, Iterable, Literal, Optional, Set
 
 if TYPE_CHECKING:
+    from lawvm.finland.pilot_authorization_assessment import (
+        FiPilotAuthorizationAssessmentResult,
+        FiPilotPromotionAssessmentPolicy,
+    )
     from lawvm.core.stage_result import StageResult
     from lawvm.finland.pilot_candidate_account import FiPilotCandidateAccountResult
     from lawvm.finland.pilot_candidate_population_qualification import (
@@ -84,6 +88,9 @@ class ResolvedProcessAmendmentCall:
     pilot_candidate_accounts_out: Optional[list["FiPilotCandidateAccountResult"]]
     pilot_label_trust_policy: Optional["FiPilotLabelTrustPolicy"]
     pilot_closed_label_attestation: Optional["FiPilotClosedLabelAttestation"]
+    pilot_promotion_assessment_policy: Optional[
+        "FiPilotPromotionAssessmentPolicy"
+    ]
     pilot_closed_label_accounts_out: Optional[
         list["FiPilotClosedLabelAccountResult"]
     ]
@@ -97,6 +104,9 @@ class ResolvedProcessAmendmentCall:
         list["FiPilotCandidateApplyJoinResult"]
     ]
     pilot_repeated_shadows_out: Optional[list["FiPilotRepeatedShadowResult"]]
+    pilot_authorization_assessments_out: Optional[
+        list["FiPilotAuthorizationAssessmentResult"]
+    ]
 
 
 def resolve_process_amendment_call(
@@ -141,6 +151,9 @@ def resolve_process_amendment_call(
         pilot_candidate_accounts_out=sinks.pilot_candidate_accounts_out,
         pilot_label_trust_policy=request.pilot_label_trust_policy,
         pilot_closed_label_attestation=request.pilot_closed_label_attestation,
+        pilot_promotion_assessment_policy=(
+            request.pilot_promotion_assessment_policy
+        ),
         pilot_closed_label_accounts_out=sinks.pilot_closed_label_accounts_out,
         pilot_label_attestation_verifications_out=(
             sinks.pilot_label_attestation_verifications_out
@@ -150,4 +163,7 @@ def resolve_process_amendment_call(
         ),
         pilot_candidate_apply_joins_out=sinks.pilot_candidate_apply_joins_out,
         pilot_repeated_shadows_out=sinks.pilot_repeated_shadows_out,
+        pilot_authorization_assessments_out=(
+            sinks.pilot_authorization_assessments_out
+        ),
     )

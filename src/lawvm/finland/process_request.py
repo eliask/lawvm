@@ -6,6 +6,9 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Dict, Literal, Optional, Set
 
 if TYPE_CHECKING:
+    from lawvm.finland.pilot_authorization_assessment import (
+        FiPilotPromotionAssessmentPolicy,
+    )
     from lawvm.finland.pilot_closed_label_account import (
         FiPilotClosedLabelAttestation,
         FiPilotLabelTrustPolicy,
@@ -46,4 +49,7 @@ class ProcessAmendmentRequest:
     pilot_label_trust_policy: Optional["FiPilotLabelTrustPolicy"] = None
     pilot_closed_label_attestation: Optional[
         "FiPilotClosedLabelAttestation"
+    ] = None
+    pilot_promotion_assessment_policy: Optional[
+        "FiPilotPromotionAssessmentPolicy"
     ] = None
