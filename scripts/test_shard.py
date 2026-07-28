@@ -296,6 +296,8 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         # existing internal_lawvm_handoff/v0 payload+account consumer above.
         # Pro step 5: derive a separately rooted, non-authorizing operation proposal
         # set from the validated documentary package, with exact fact grounding.
+        # Consumer-operational census over the real emitter/receiver/proposal seam;
+        # remains nonauthorizing and keeps proposal refusals typed.
         
         # SourceValidationProjectionV2 (content + four structural dimensions) — the
         # XML→DF projection→policy→issued authorization envelope→content+structure
