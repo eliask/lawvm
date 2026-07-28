@@ -567,26 +567,29 @@ class FiPilotLabelAttestationVerification:
         object.__setattr__(
             self,
             "verification_root",
-            content_address(
-                _VERIFICATION_DOMAIN,
-                {
-                    "authority_plane": "evidence",
-                    "authorizes_mutation": False,
-                    "grants_execution_permit": False,
-                    "proves_candidate_population_complete": False,
-                    "effect_execution_authorization": False,
-                    "establishes_policy_admission": False,
-                    "establishes_adjudicator_identity": False,
-                    "establishes_trusted_human_closure": False,
-                    "requires_live_reverification_for_promotion": True,
-                    "verification_status": self.verification_status.value,
-                    "account_root": self.account_root,
-                    "trust_policy_root": self.trust_policy_root,
-                    "attestation_id": self.attestation_id,
-                    "reason_code": self.reason_code,
-                    "reason": self.reason,
-                },
-            ),
+            self.recompute_verification_root(),
+        )
+
+    def recompute_verification_root(self) -> str:
+        return content_address(
+            _VERIFICATION_DOMAIN,
+            {
+                "authority_plane": "evidence",
+                "authorizes_mutation": False,
+                "grants_execution_permit": False,
+                "proves_candidate_population_complete": False,
+                "effect_execution_authorization": False,
+                "establishes_policy_admission": False,
+                "establishes_adjudicator_identity": False,
+                "establishes_trusted_human_closure": False,
+                "requires_live_reverification_for_promotion": True,
+                "verification_status": self.verification_status.value,
+                "account_root": self.account_root,
+                "trust_policy_root": self.trust_policy_root,
+                "attestation_id": self.attestation_id,
+                "reason_code": self.reason_code,
+                "reason": self.reason,
+            },
         )
 
     @property

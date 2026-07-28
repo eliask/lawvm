@@ -8,6 +8,9 @@ from typing import TYPE_CHECKING, Any, Dict, Iterable, Literal, Optional, Set
 if TYPE_CHECKING:
     from lawvm.core.stage_result import StageResult
     from lawvm.finland.pilot_candidate_account import FiPilotCandidateAccountResult
+    from lawvm.finland.pilot_candidate_population_qualification import (
+        FiPilotCandidatePopulationQualificationResult,
+    )
     from lawvm.finland.pilot_closed_label_account import (
         FiPilotClosedLabelAccountResult,
         FiPilotClosedLabelAttestation,
@@ -83,6 +86,9 @@ class ResolvedProcessAmendmentCall:
     pilot_label_attestation_verifications_out: Optional[
         list["FiPilotLabelAttestationVerificationResult"]
     ]
+    pilot_candidate_population_qualifications_out: Optional[
+        list["FiPilotCandidatePopulationQualificationResult"]
+    ]
 
 
 def resolve_process_amendment_call(
@@ -130,5 +136,8 @@ def resolve_process_amendment_call(
         pilot_closed_label_accounts_out=sinks.pilot_closed_label_accounts_out,
         pilot_label_attestation_verifications_out=(
             sinks.pilot_label_attestation_verifications_out
+        ),
+        pilot_candidate_population_qualifications_out=(
+            sinks.pilot_candidate_population_qualifications_out
         ),
     )

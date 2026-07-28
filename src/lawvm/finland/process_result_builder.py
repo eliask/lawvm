@@ -14,6 +14,9 @@ from typing import TYPE_CHECKING, Any, List, Optional, Sequence
 if TYPE_CHECKING:
     from lawvm.core.stage_result import StageResult
     from lawvm.finland.pilot_candidate_account import FiPilotCandidateAccountResult
+    from lawvm.finland.pilot_candidate_population_qualification import (
+        FiPilotCandidatePopulationQualificationResult,
+    )
     from lawvm.finland.pilot_closed_label_account import (
         FiPilotClosedLabelAccountResult,
         FiPilotLabelAttestationVerificationResult,
@@ -161,6 +164,11 @@ class ProcessAmendmentSinks:
     ] = None
     pilot_label_attestation_verifications_out: Optional[
         List["FiPilotLabelAttestationVerificationResult"]
+    ] = None
+    # Evidence-only join of the real candidate account and exact label account.
+    # Its current carrier is deliberately incomplete and never read by replay.
+    pilot_candidate_population_qualifications_out: Optional[
+        List["FiPilotCandidatePopulationQualificationResult"]
     ] = None
 
 
