@@ -1251,7 +1251,10 @@ def process_muutoslaki_resolved(
         apply_write_receipts = (
             write_receipts_out if write_receipts_out is not None else []
         )
-        mutation_event_start = len(mutation_events_out or ())
+        apply_mutation_events = (
+            mutation_events_out if mutation_events_out is not None else []
+        )
+        mutation_event_start = len(apply_mutation_events)
         write_audit_start = len(apply_write_audits)
         write_receipt_start = len(apply_write_receipts)
         migration_event_start = len(migration_events_out or ())
@@ -1282,7 +1285,7 @@ def process_muutoslaki_resolved(
                 lo_ops_out=amendment_timeline_candidates,
                 failed_ops_out=compat_failed_ops,
                 source_pathologies_out=compat_source_pathologies,
-                mutation_events_out=mutation_events_out,
+                mutation_events_out=apply_mutation_events,
                 migration_ledger=migration_ledger,
                 restructure_plans_out=effective_restructure_plans_out,
                 observations_out=compat_elaboration_observations,
@@ -1372,7 +1375,7 @@ def process_muutoslaki_resolved(
         if final_candidate_admission.rejected_items:
             attempted_state = final_state
             attempted_mutation_events = tuple(
-                (mutation_events_out or ())[mutation_event_start:]
+                apply_mutation_events[mutation_event_start:]
             )
             attempted_write_audits = tuple(
                 apply_write_audits[write_audit_start:]
@@ -1389,8 +1392,7 @@ def process_muutoslaki_resolved(
                 write_receipts=attempted_write_receipts,
                 migration_events=rolled_back_migrations,
             )
-            if mutation_events_out is not None:
-                del mutation_events_out[mutation_event_start:]
+            del apply_mutation_events[mutation_event_start:]
             del apply_write_audits[write_audit_start:]
             del apply_write_receipts[write_receipt_start:]
             if migration_events_out is not None:

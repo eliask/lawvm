@@ -1723,11 +1723,16 @@ def test_process_muutoslaki_projects_resolver_binding_contract_error(monkeypatch
 
 
 @pytest.mark.parametrize(
-    ("candidate_op_id", "rolls_back", "expose_candidate_sink"),
     (
-        ("", True, True),
-        ("", True, False),
-        ("valid-final-candidate", False, True),
+        "candidate_op_id",
+        "rolls_back",
+        "expose_candidate_sink",
+        "expose_mutation_sink",
+    ),
+    (
+        ("", True, True, True),
+        ("", True, False, False),
+        ("valid-final-candidate", False, True, True),
     ),
 )
 def test_process_muutoslaki_candidate_identity_gate_is_transactional(
@@ -1735,6 +1740,7 @@ def test_process_muutoslaki_candidate_identity_gate_is_transactional(
     candidate_op_id: str,
     rolls_back: bool,
     expose_candidate_sink: bool,
+    expose_mutation_sink: bool,
 ) -> None:
     state = _replay_state(IRNode(kind=IRNodeKind.BODY))
     ctx = _statute_context(state.ir)
@@ -1766,6 +1772,10 @@ def test_process_muutoslaki_candidate_identity_gate_is_transactional(
             LegalAddress(path=(("section", "8"),)),
             LegalAddress(path=(("section", "9"),)),
             source_statute="1996/1261",
+            witness={
+                "rule_id": "synthetic_transactional_migration",
+                "reason_code": "candidate_identity_rollback_test",
+            },
         )
         assert sinks.mutation_events_out is not None
         sinks.mutation_events_out.append(
@@ -1830,7 +1840,7 @@ def test_process_muutoslaki_candidate_identity_gate_is_transactional(
         ),
         lo_ops_out=published if expose_candidate_sink else None,
         migration_events_out=migration_events,
-        mutation_events_out=mutation_events,
+        mutation_events_out=mutation_events if expose_mutation_sink else None,
         write_audits_out=write_audits,
         write_receipts_out=write_receipts,
     )
@@ -1870,6 +1880,19 @@ def test_process_muutoslaki_candidate_identity_gate_is_transactional(
                 "event_id"
             ]
             == "mig:1996/1261:section:8→section:9"
+        )
+        migration_witness_entries = findings[0].detail["rollback_account"][
+            "migration_events"
+        ][0]["witness"]["entries"]
+        assert migration_witness_entries == (
+            {
+                "key": "reason_code",
+                "value": "candidate_identity_rollback_test",
+            },
+            {
+                "key": "rule_id",
+                "value": "synthetic_transactional_migration",
+            },
         )
         assert (
             findings[0].detail["rollback_account"]["mutation_events"][0][

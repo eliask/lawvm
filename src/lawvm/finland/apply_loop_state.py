@@ -18,8 +18,10 @@ caller — they close over the live ``state`` and many sinks — so this object 
 """
 from __future__ import annotations
 
-from dataclasses import dataclass, field, replace
-from typing import List, Optional, Tuple
+from collections.abc import Mapping
+from dataclasses import dataclass, field, fields, is_dataclass, replace
+from enum import Enum
+from typing import List, Optional, Tuple, cast
 
 from lawvm.core.observed_write_audit import ObservedWriteAudit
 from lawvm.core.mutation_events import MutationEvent
@@ -41,6 +43,7 @@ from lawvm.finland.promotion_apply_occurrence import (
     FiLandedPathState,
     FiMutationBoundaryAccount,
 )
+from lawvm.substrate.canonical_json import canonical_json_bytes
 
 PathHint = Tuple[Tuple[str, str], ...]
 
@@ -54,6 +57,42 @@ class AmendmentOpIdPopulationAccount:
     duplicate_ids: tuple[tuple[str, tuple[int, ...]], ...] = ()
 
     def __post_init__(self) -> None:
+        if (
+            type(self.op_ids) is not tuple
+            or any(type(op_id) is not str for op_id in self.op_ids)
+        ):
+            raise TypeError(
+                "amendment operation-ID account op_ids must be an exact string tuple"
+            )
+        if (
+            type(self.blank_positions) is not tuple
+            or any(
+                type(position) is not int or position < 0
+                for position in self.blank_positions
+            )
+        ):
+            raise TypeError(
+                "amendment operation-ID blank positions must be an exact "
+                "nonnegative-int tuple"
+            )
+        if (
+            type(self.duplicate_ids) is not tuple
+            or any(
+                type(row) is not tuple
+                or len(row) != 2
+                or type(row[0]) is not str
+                or type(row[1]) is not tuple
+                or any(
+                    type(position) is not int or position < 0
+                    for position in row[1]
+                )
+                for row in self.duplicate_ids
+            )
+        ):
+            raise TypeError(
+                "amendment operation-ID duplicates must be exact "
+                "(string, positions) tuples"
+            )
         expected_blank_positions = tuple(
             index
             for index, op_id in enumerate(self.op_ids)
@@ -124,6 +163,26 @@ class TimelineCandidateIdentityRejection:
     item: LegalOperation
     candidate_position: int
     reason_code: str = "timeline_candidate_identity_population_unresolved"
+
+    def __post_init__(self) -> None:
+        if type(self.item) is not LegalOperation:
+            raise TypeError(
+                "timeline candidate identity rejection item must be LegalOperation"
+            )
+        if (
+            type(self.candidate_position) is not int
+            or self.candidate_position < 0
+        ):
+            raise ValueError(
+                "timeline candidate identity rejection position is invalid"
+            )
+        if type(self.reason_code) is not str or (
+            self.reason_code
+            != "timeline_candidate_identity_population_unresolved"
+        ):
+            raise ValueError(
+                "timeline candidate identity rejection reason is not canonical"
+            )
 
 
 def _mutation_event_projection(event: MutationEvent) -> dict[str, JsonValue]:
@@ -221,6 +280,128 @@ def _write_receipt_projection(receipt: WriteReceipt) -> dict[str, JsonValue]:
     }
 
 
+def _qualified_type_name(value: object) -> str:
+    return f"{type(value).__module__}.{type(value).__qualname__}"
+
+
+def _migration_witness_projection(value: object, *, path: str) -> JsonValue:
+    """Detach the complete typed witness as canonical evidence-only JSON.
+
+    This is local projection plumbing, not a semantic interpreter: field names,
+    enum values, container order, and exact runtime type tags are retained.
+    Unsupported shapes fail loud rather than degrading to a type-name residual.
+    """
+
+    if value is None:
+        return None
+    if type(value) is str:
+        return value
+    if type(value) is int:
+        return value
+    if type(value) is bool:
+        return value
+    if isinstance(value, Enum):
+        enum_value = value.value
+        if type(enum_value) not in {str, int, bool}:
+            raise TypeError(
+                f"migration witness enum at {path} has non-scalar value"
+            )
+        return {
+            "projection_kind": "enum",
+            "runtime_type": _qualified_type_name(value),
+            "value": enum_value,
+        }
+    if isinstance(value, Mapping):
+        raw_keys = tuple(value.keys())
+        if any(type(key) is not str for key in raw_keys):
+            raise TypeError(
+                f"migration witness mapping at {path} has non-string key"
+            )
+        string_keys = cast(tuple[str, ...], raw_keys)
+        string_mapping = cast("Mapping[str, object]", value)
+        projected_entries: list[JsonValue] = []
+        for key in sorted(string_keys):
+            projected_entries.append(
+                {
+                    "key": key,
+                    "value": _migration_witness_projection(
+                        string_mapping[key],
+                        path=f"{path}.{key}",
+                    ),
+                }
+            )
+        return {
+            "projection_kind": "mapping",
+            "runtime_type": _qualified_type_name(value),
+            "entries": projected_entries,
+        }
+    if type(value) is tuple:
+        sequence = cast(tuple[object, ...], value)
+        return {
+            "projection_kind": "tuple",
+            "items": [
+                _migration_witness_projection(
+                    item,
+                    path=f"{path}[{index}]",
+                )
+                for index, item in enumerate(sequence)
+            ],
+        }
+    if type(value) is list:
+        sequence = cast(list[object], value)
+        return {
+            "projection_kind": "list",
+            "items": [
+                _migration_witness_projection(
+                    item,
+                    path=f"{path}[{index}]",
+                )
+                for index, item in enumerate(sequence)
+            ],
+        }
+    if type(value) is set:
+        unordered = cast(set[object], value)
+        projected_items = [
+            _migration_witness_projection(item, path=f"{path}{{item}}")
+            for item in unordered
+        ]
+        projected_items.sort(key=canonical_json_bytes)
+        return {
+            "projection_kind": "set",
+            "items": projected_items,
+        }
+    if type(value) is frozenset:
+        unordered = cast(frozenset[object], value)
+        projected_items = [
+            _migration_witness_projection(item, path=f"{path}{{item}}")
+            for item in unordered
+        ]
+        projected_items.sort(key=canonical_json_bytes)
+        return {
+            "projection_kind": "frozenset",
+            "items": projected_items,
+        }
+    if is_dataclass(value) and not isinstance(value, type):
+        return {
+            "projection_kind": "dataclass",
+            "runtime_type": _qualified_type_name(value),
+            "fields": [
+                {
+                    "name": field_info.name,
+                    "value": _migration_witness_projection(
+                        getattr(value, field_info.name),
+                        path=f"{path}.{field_info.name}",
+                    ),
+                }
+                for field_info in fields(value)
+            ],
+        }
+    raise TypeError(
+        "FI_ROLLBACK_MIGRATION_WITNESS_UNREPRESENTABLE: "
+        f"{path} carries {_qualified_type_name(value)}"
+    )
+
+
 @dataclass(frozen=True, slots=True)
 class AmendmentTransactionRollback:
     """Typed evidence moved out of authoritative sinks on amendment rollback."""
@@ -269,9 +450,9 @@ class AmendmentTransactionRollback:
                     },
                     "effective": event.effective,
                     "source_statute": event.source_statute,
-                    "witness_present": event.witness is not None,
-                    "witness_type": (
-                        "" if event.witness is None else type(event.witness).__name__
+                    "witness": _migration_witness_projection(
+                        event.witness,
+                        path=f"migration_event[{event.event_id}].witness",
                     ),
                 }
                 for event in self.migration_events
@@ -288,9 +469,45 @@ class TimelineCandidateIdentityAdmission:
     rejected_items: tuple[TimelineCandidateIdentityRejection, ...]
     identity_account: AmendmentOpIdPopulationAccount
     findings: tuple[Finding, ...]
+    amendment_id: str
     input_count: int
 
     def __post_init__(self) -> None:
+        if (
+            type(self.input_items) is not tuple
+            or any(type(item) is not LegalOperation for item in self.input_items)
+            or type(self.accepted_items) is not tuple
+            or any(
+                type(item) is not LegalOperation
+                for item in self.accepted_items
+            )
+            or type(self.rejected_items) is not tuple
+            or any(
+                type(item) is not TimelineCandidateIdentityRejection
+                for item in self.rejected_items
+            )
+            or type(self.identity_account)
+            is not AmendmentOpIdPopulationAccount
+            or type(self.findings) is not tuple
+            or any(type(finding) is not Finding for finding in self.findings)
+        ):
+            raise TypeError(
+                "timeline candidate identity admission requires exact typed "
+                "tuple carriers"
+            )
+        if type(self.input_count) is not int or self.input_count < 0:
+            raise TypeError(
+                "timeline candidate identity admission input_count must be "
+                "an exact nonnegative int"
+            )
+        if (
+            type(self.amendment_id) is not str
+            or not self.amendment_id.strip()
+            or self.amendment_id != self.amendment_id.strip()
+        ):
+            raise ValueError(
+                "timeline candidate identity admission requires amendment_id"
+            )
         if self.input_count != len(self.input_items):
             raise ValueError(
                 "timeline candidate identity admission input count is not exact"
@@ -322,6 +539,15 @@ class TimelineCandidateIdentityAdmission:
             ) != tuple(range(self.input_count)):
                 raise ValueError(
                     "invalid timeline candidate identity rejection changed positions"
+                )
+            expected_finding = _candidate_identity_finding(
+                account=self.identity_account,
+                rejected=self.rejected_items,
+                amendment_id=self.amendment_id,
+            )
+            if self.findings != (expected_finding,):
+                raise ValueError(
+                    "invalid timeline candidate identity finding is not canonical"
                 )
         if self.identity_account.op_ids != tuple(
             operation.op_id for operation in self.input_items
@@ -361,33 +587,13 @@ def _rejected_candidate_projection(operation: LegalOperation) -> dict[str, JsonV
     return projection
 
 
-def admit_final_timeline_candidates(
-    candidates: tuple[LegalOperation, ...],
+def _candidate_identity_finding(
     *,
+    account: AmendmentOpIdPopulationAccount,
+    rejected: tuple[TimelineCandidateIdentityRejection, ...],
     amendment_id: str,
-) -> TimelineCandidateIdentityAdmission:
-    """Admit all candidates only when their complete identity population closes."""
-
-    account = AmendmentOpIdPopulationAccount.from_operation_ids(
-        tuple(operation.op_id for operation in candidates)
-    )
-    if account.valid:
-        return TimelineCandidateIdentityAdmission(
-            input_items=candidates,
-            accepted_items=candidates,
-            rejected_items=(),
-            identity_account=account,
-            findings=(),
-            input_count=len(candidates),
-        )
-    rejected = tuple(
-        TimelineCandidateIdentityRejection(
-            item=operation,
-            candidate_position=position,
-        )
-        for position, operation in enumerate(candidates)
-    )
-    finding = Finding(
+) -> Finding:
+    return Finding(
         kind="TIME.CANDIDATE_IDENTITY_UNRESOLVED",
         role="obligation",
         stage="temporal_postprocessing",
@@ -418,12 +624,47 @@ def admit_final_timeline_candidates(
             ),
         },
     )
+
+
+def admit_final_timeline_candidates(
+    candidates: tuple[LegalOperation, ...],
+    *,
+    amendment_id: str,
+) -> TimelineCandidateIdentityAdmission:
+    """Admit all candidates only when their complete identity population closes."""
+
+    account = AmendmentOpIdPopulationAccount.from_operation_ids(
+        tuple(operation.op_id for operation in candidates)
+    )
+    if account.valid:
+        return TimelineCandidateIdentityAdmission(
+            input_items=candidates,
+            accepted_items=candidates,
+            rejected_items=(),
+            identity_account=account,
+            findings=(),
+            amendment_id=amendment_id,
+            input_count=len(candidates),
+        )
+    rejected = tuple(
+        TimelineCandidateIdentityRejection(
+            item=operation,
+            candidate_position=position,
+        )
+        for position, operation in enumerate(candidates)
+    )
+    finding = _candidate_identity_finding(
+        account=account,
+        rejected=rejected,
+        amendment_id=amendment_id,
+    )
     return TimelineCandidateIdentityAdmission(
         input_items=candidates,
         accepted_items=(),
         rejected_items=rejected,
         identity_account=account,
         findings=(finding,),
+        amendment_id=amendment_id,
         input_count=len(candidates),
     )
 

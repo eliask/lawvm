@@ -7,21 +7,28 @@ barrier, the live path-hint slot, and the per-op typed audit trail.
 """
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 import pytest
 
+from lawvm.core.compile_result import SourcePathology
 from lawvm.core.ir import (
     IRNode,
     LegalAddress,
     LegalOperation,
     StructuralAction,
 )
+from lawvm.core.phase_result import Finding
+from lawvm.core.provenance import MigrationEvent
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.finland.apply_loop_state import (
     ApplyGroupState,
     ApplyOpAudit,
+    AmendmentTransactionRollback,
     AmendmentOpIdPopulationAccount,
     PrimaryTimelineOwnership,
     TimelineCandidateIdentityAdmission,
+    TimelineCandidateIdentityRejection,
     admit_final_timeline_candidates,
 )
 from lawvm.finland.ops import OpType, AmendmentOp, ResolvedGroupKeyView, ResolvedOp
@@ -246,6 +253,7 @@ def test_final_timeline_candidate_identity_admission_cannot_be_forged() -> None:
                 (other.op_id,)
             ),
             findings=(),
+            amendment_id="2099/3",
             input_count=1,
         )
 
@@ -260,3 +268,159 @@ def test_amendment_operation_id_account_cannot_forge_derived_validity() -> None:
             blank_positions=(),
             duplicate_ids=(),
         )
+
+
+def test_amendment_operation_id_account_rejects_mutable_op_ids() -> None:
+    with pytest.raises(
+        TypeError,
+        match="op_ids must be an exact string tuple",
+    ):
+        AmendmentOpIdPopulationAccount(
+            op_ids=[],  # type: ignore[arg-type]
+            blank_positions=(),
+            duplicate_ids=(),
+        )
+
+
+def test_candidate_admission_rejects_duck_typed_identity_account() -> None:
+    candidate = LegalOperation(
+        op_id="candidate-typed",
+        sequence=0,
+        action=StructuralAction.REPEAL,
+        target=LegalAddress(path=(("section", "1"),)),
+    )
+
+    with pytest.raises(
+        TypeError,
+        match="requires exact typed tuple carriers",
+    ):
+        TimelineCandidateIdentityAdmission(
+            input_items=(candidate,),
+            accepted_items=(candidate,),
+            rejected_items=(),
+            identity_account=SimpleNamespace(
+                valid=True,
+                op_ids=(candidate.op_id,),
+            ),  # type: ignore[arg-type]
+            findings=(),
+            amendment_id="2099/6",
+            input_count=1,
+        )
+
+
+def test_invalid_candidate_admission_rejects_noncanonical_finding() -> None:
+    candidate = LegalOperation(
+        op_id="",
+        sequence=0,
+        action=StructuralAction.REPEAL,
+        target=LegalAddress(path=(("section", "1"),)),
+    )
+    account = AmendmentOpIdPopulationAccount.from_operation_ids(("",))
+
+    with pytest.raises(
+        ValueError,
+        match="finding is not canonical",
+    ):
+        TimelineCandidateIdentityAdmission(
+            input_items=(candidate,),
+            accepted_items=(),
+            rejected_items=(
+                TimelineCandidateIdentityRejection(
+                    item=candidate,
+                    candidate_position=0,
+                ),
+            ),
+            identity_account=account,
+            findings=(
+                Finding(
+                    kind="APPLY.KUMOTAAN_LIVE_UNIQUE_SCOPE",
+                    role="observation",
+                    stage="replay_apply",
+                    detail={"rule_id": "forged"},
+                    source_statute="2099/4",
+                    blocking=False,
+                ),
+            ),
+            amendment_id="2099/4",
+            input_count=1,
+        )
+
+
+def test_candidate_identity_rejection_reason_cannot_be_forged() -> None:
+    candidate = LegalOperation(
+        op_id="",
+        sequence=0,
+        action=StructuralAction.REPEAL,
+        target=LegalAddress(path=(("section", "1"),)),
+    )
+
+    with pytest.raises(
+        ValueError,
+        match="reason is not canonical",
+    ):
+        TimelineCandidateIdentityRejection(
+            item=candidate,
+            candidate_position=0,
+            reason_code="accepted",
+        )
+
+
+def test_candidate_identity_rejection_rejects_string_subclass_reason() -> None:
+    class ForgedReason(str):
+        def __eq__(self, other: object) -> bool:
+            return True
+
+        def __ne__(self, other: object) -> bool:
+            return False
+
+    candidate = LegalOperation(
+        op_id="",
+        sequence=0,
+        action=StructuralAction.REPEAL,
+        target=LegalAddress(path=(("section", "1"),)),
+    )
+
+    with pytest.raises(
+        ValueError,
+        match="reason is not canonical",
+    ):
+        TimelineCandidateIdentityRejection(
+            item=candidate,
+            candidate_position=0,
+            reason_code=ForgedReason("accepted"),
+        )
+
+
+def test_rollback_projection_preserves_typed_migration_witness_fields() -> None:
+    witness = SourcePathology(
+        code="synthetic_migration_rule",
+        message="typed migration witness",
+        source_statute="2099/5",
+        detail={"rule_id": "fi.synthetic.migration"},
+    )
+    event = MigrationEvent(
+        event_id="mig:2099/5:section:1→section:2",
+        kind="renumber",
+        from_address=LegalAddress(path=(("section", "1"),)),
+        to_address=LegalAddress(path=(("section", "2"),)),
+        source_statute="2099/5",
+        witness=witness,
+    )
+
+    detail = AmendmentTransactionRollback(
+        mutation_events=(),
+        write_audits=(),
+        write_receipts=(),
+        migration_events=(event,),
+    ).as_detail()
+
+    projection = detail["migration_events"][0]["witness"]
+    assert projection["projection_kind"] == "dataclass"
+    assert projection["runtime_type"].endswith(".SourcePathology")
+    projected_fields = {
+        row["name"]: row["value"] for row in projection["fields"]
+    }
+    assert projected_fields["code"] == "synthetic_migration_rule"
+    assert projected_fields["detail"]["entries"] == [
+        {"key": "rule_id", "value": "fi.synthetic.migration"}
+    ]
