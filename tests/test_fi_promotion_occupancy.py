@@ -24,6 +24,7 @@ from lawvm.core.occupancy import (
     OccupancyClass,
     OccupancyTransition,
 )
+from lawvm.core.observed_write_audit import build_observed_write_audit
 from lawvm.core.phase_result import Finding
 from lawvm.core.parse_witness import ParseWitness
 from lawvm.core.mutation_events import MutationEvent
@@ -110,6 +111,7 @@ from lawvm.finland.promotion_occupancy import (
     assess_fi_promotion_preapply_occupancy as _assess_occupancy,
 )
 from lawvm.finland.promotion_apply_occurrence import (
+    FiLandedPathState,
     FiMigrationWitnessDisposition,
     FiPromotionApplyExceptionPhase,
     FiPromotionApplyOccurrence,
@@ -1889,6 +1891,38 @@ def test_apply_batch_accepts_unchanged_terminal_without_mutation_event() -> None
     assert type(result) is FiPromotionApplyBatchClosed
 
 
+def test_apply_batch_marks_touched_event_without_receipt_incomplete() -> None:
+    subject, population, resolver_evidence, occurrence = _single_batch_inputs()
+    assert occurrence.apply_audit is not None
+    unchanged = dc_replace(
+        occurrence,
+        terminal_status=FiPromotionApplyTerminalStatus.NO_APPLY_PASS,
+        after_state=occurrence.before_state,
+        apply_audit=dc_replace(
+            occurrence.apply_audit,
+            disposition=FiPromotionApplyTerminalStatus.NO_APPLY_PASS,
+        ),
+        state_identity_changed=False,
+        landed_write_evidence=None,
+    )
+
+    result = finalize_fi_promotion_apply_batch(
+        execution_subject=subject,
+        occurrence_population=population,
+        resolver_evidence=resolver_evidence,
+        expected_batch_before=unchanged.before_state,
+        occurrences=(unchanged,),
+        terminal_residuals=(),
+    )
+
+    assert type(result) is FiPromotionApplyBatchIncomplete
+    assert (
+        FiPromotionBatchIncompleteReason.MUTATION_EVENT_RECEIPT_PARITY_UNPROVEN
+        in result.reasons
+    )
+    assert result.coverage.residual == 1
+
+
 def test_apply_batch_rejects_foreign_operation_mutation_event() -> None:
     subject, population, resolver_evidence, occurrence = _single_batch_inputs()
     event = occurrence.mutation_events[0]
@@ -2067,6 +2101,131 @@ def test_apply_batch_preserves_multiple_mutation_events_in_order() -> None:
 
     assert type(result) is FiPromotionApplyBatchClosed
     assert result.ordered_occurrences[0].mutation_events == (first, second)
+
+
+def test_apply_batch_marks_unrelated_event_receipt_paths_incomplete() -> None:
+    subject, population, resolver_evidence, occurrence = _single_batch_inputs()
+    event = dc_replace(
+        occurrence.mutation_events[0],
+        replaced_paths=((("section", "999"),),),
+    )
+
+    result = finalize_fi_promotion_apply_batch(
+        execution_subject=subject,
+        occurrence_population=population,
+        resolver_evidence=resolver_evidence,
+        expected_batch_before=occurrence.before_state,
+        occurrences=(dc_replace(occurrence, mutation_events=(event,)),),
+        terminal_residuals=(),
+    )
+
+    assert type(result) is FiPromotionApplyBatchIncomplete
+    assert (
+        FiPromotionBatchIncompleteReason.MUTATION_EVENT_RECEIPT_PARITY_UNPROVEN
+        in result.reasons
+    )
+    assert result.coverage.owned == 0
+    assert result.coverage.residual == 1
+
+
+def test_apply_batch_does_not_treat_root_event_path_as_wildcard() -> None:
+    subject, population, resolver_evidence, occurrence = _single_batch_inputs()
+    event = dc_replace(
+        occurrence.mutation_events[0],
+        replaced_paths=((),),
+    )
+
+    result = finalize_fi_promotion_apply_batch(
+        execution_subject=subject,
+        occurrence_population=population,
+        resolver_evidence=resolver_evidence,
+        expected_batch_before=occurrence.before_state,
+        occurrences=(dc_replace(occurrence, mutation_events=(event,)),),
+        terminal_residuals=(),
+    )
+
+    assert type(result) is FiPromotionApplyBatchIncomplete
+    assert (
+        FiPromotionBatchIncompleteReason.MUTATION_EVENT_RECEIPT_PARITY_UNPROVEN
+        in result.reasons
+    )
+
+
+def test_apply_batch_does_not_qualify_a_violating_receipt_audit() -> None:
+    subject, population, resolver_evidence, occurrence = _single_batch_inputs()
+    evidence = occurrence.landed_write_evidence
+    assert evidence is not None
+    unrelated_path = (("section", "999"),)
+    receipt = dc_replace(
+        evidence.receipt,
+        replaced_paths=(unrelated_path,),
+    )
+    before_tree = evidence.full_tree_before
+    after_tree = evidence.full_tree_after
+    assert before_tree is not None
+    assert after_tree is not None
+    audit = build_observed_write_audit(
+        before_tree,
+        after_tree,
+        receipt,
+    )
+    assert audit.audit_status == "violation"
+    event = dc_replace(
+        occurrence.mutation_events[0],
+        replaced_paths=(unrelated_path,),
+    )
+    tampered = dc_replace(
+        occurrence,
+        mutation_events=(event,),
+        landed_write_evidence=dc_replace(
+            evidence,
+            receipt=receipt,
+            audit=audit,
+            path_states=(
+                FiLandedPathState(
+                    path=unrelated_path,
+                    before_node=None,
+                    after_node=None,
+                ),
+            ),
+        ),
+    )
+
+    result = finalize_fi_promotion_apply_batch(
+        execution_subject=subject,
+        occurrence_population=population,
+        resolver_evidence=resolver_evidence,
+        expected_batch_before=occurrence.before_state,
+        occurrences=(tampered,),
+        terminal_residuals=(),
+    )
+
+    assert type(result) is FiPromotionApplyBatchIncomplete
+    assert (
+        FiPromotionBatchIncompleteReason.MUTATION_EVENT_RECEIPT_PARITY_UNPROVEN
+        in result.reasons
+    )
+
+
+def test_apply_batch_accepts_event_descendant_of_receipt_path() -> None:
+    subject, population, resolver_evidence, occurrence = _single_batch_inputs()
+    event = dc_replace(
+        occurrence.mutation_events[0],
+        replaced_paths=(
+            (("section", "1"), ("subsection", "1")),
+        ),
+    )
+
+    result = finalize_fi_promotion_apply_batch(
+        execution_subject=subject,
+        occurrence_population=population,
+        resolver_evidence=resolver_evidence,
+        expected_batch_before=occurrence.before_state,
+        occurrences=(dc_replace(occurrence, mutation_events=(event,)),),
+        terminal_residuals=(),
+    )
+
+    assert type(result) is FiPromotionApplyBatchClosed
 
 
 def test_apply_batch_finalizer_reports_exact_missing_denominator() -> None:

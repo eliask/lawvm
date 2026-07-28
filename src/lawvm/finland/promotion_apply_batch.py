@@ -55,8 +55,15 @@ from lawvm.core.promotion_chain_carriers.transition_account_validation import (
     preflight_transition_account_inputs,
 )
 from lawvm.core.stage_result import CoverageCertificate
-from lawvm.core.write_receipt import receipt_address_string
-from lawvm.finland._receipt_path_norm import _resolve_canonical_receipt_path
+from lawvm.core.write_receipt import (
+    WriteReceipt,
+    _paths_consistent_under_prefix,
+    receipt_address_string,
+)
+from lawvm.finland._receipt_path_norm import (
+    _normalize_receipt_path_for_comparison,
+    _resolve_canonical_receipt_path,
+)
 from lawvm.finland.execution_subject_adapter import (
     FI_PROMOTION_MUTATION_BOUNDARY_STRIP_ROOT_PREFIX,
     extract_closed_executable_operation,
@@ -131,6 +138,9 @@ class FiPromotionBatchIncompleteReason(StrEnum):
     TERMINAL_RESIDUAL_PRESENT = "terminal_residual_present"
     TERMINAL_AFTER_STATE_MISSING = "terminal_after_state_missing"
     MUTATION_EVENT_EVIDENCE_MISSING = "mutation_event_evidence_missing"
+    MUTATION_EVENT_RECEIPT_PARITY_UNPROVEN = (
+        "mutation_event_receipt_parity_unproven"
+    )
 
 
 class FiPromotionBatchRejectionCode(StrEnum):
@@ -545,6 +555,40 @@ def _validate_mutation_event(
     return ""
 
 
+def _mutation_events_cover_receipt(
+    events: tuple[MutationEvent, ...],
+    receipt: WriteReceipt,
+) -> bool:
+    """Check symmetric normalized prefix coverage without granting authority."""
+
+    event_paths = tuple(
+        dict.fromkeys(
+            _normalize_receipt_path_for_comparison(path)
+            for event in events
+            for path in mutation_event_touched_paths(event)
+        )
+    )
+    receipt_paths = tuple(
+        _normalize_receipt_path_for_comparison(path)
+        for path in receipt.declared_footprint
+    )
+
+    def covered(path: tuple[tuple[str, str], ...], candidates: tuple[tuple[tuple[str, str], ...], ...]) -> bool:
+        return any(
+            path == candidate
+            or (
+                bool(path)
+                and bool(candidate)
+                and _paths_consistent_under_prefix(path, candidate)
+            )
+            for candidate in candidates
+        )
+
+    return bool(event_paths) and bool(receipt_paths) and all(
+        covered(path, receipt_paths) for path in event_paths
+    ) and all(covered(path, event_paths) for path in receipt_paths)
+
+
 def finalize_fi_promotion_apply_batch(
     *,
     execution_subject: ExecutionSubjectDescriptor,
@@ -883,6 +927,7 @@ def finalize_fi_promotion_apply_batch(
     projection_residual_count = 0
     landed_before_failure = False
     mutation_event_missing_member_ordinals: set[int] = set()
+    mutation_event_parity_unproven_member_ordinals: set[int] = set()
     for sequence_ordinal in range(len(members)):
         terminal = terminal_by_sequence.get(sequence_ordinal)
         if terminal is None:
@@ -1007,6 +1052,14 @@ def finalize_fi_promotion_apply_batch(
                 "changed terminal state has no exact landed receipt/audit pair",
                 path=f"terminals[{sequence_ordinal}].landed_write_evidence",
             )
+        if evidence is None and has_touched_mutation_event:
+            incomplete_reasons.add(
+                FiPromotionBatchIncompleteReason
+                .MUTATION_EVENT_RECEIPT_PARITY_UNPROVEN
+            )
+            mutation_event_parity_unproven_member_ordinals.add(
+                member.member_ordinal
+            )
         if evidence is not None:
             if (
                 evidence.receipt.op_id != member.operation_id
@@ -1128,6 +1181,20 @@ def finalize_fi_promotion_apply_batch(
                     "stored observed-write audit disagrees with independent reconstruction",
                     path=f"terminals[{sequence_ordinal}].landed_write_evidence.audit",
                 )
+            if (
+                rebuilt_audit.audit_status == "violation"
+                or not _mutation_events_cover_receipt(
+                    occurrence.mutation_events,
+                    evidence.receipt,
+                )
+            ):
+                incomplete_reasons.add(
+                    FiPromotionBatchIncompleteReason
+                    .MUTATION_EVENT_RECEIPT_PARITY_UNPROVEN
+                )
+                mutation_event_parity_unproven_member_ordinals.add(
+                    member.member_ordinal
+                )
             receipt_ordinal = len(receipt_records)
             try:
                 receipt_record = WriteReceiptAccountRecord(
@@ -1187,7 +1254,10 @@ def finalize_fi_promotion_apply_batch(
             is FiPreApplyOccupancyAssessmentStatus.PREDICTED_INCOMPATIBLE
         ):
             violation_count += 1
-        elif occurrence.member_ordinal in mutation_event_missing_member_ordinals:
+        elif occurrence.member_ordinal in (
+            mutation_event_missing_member_ordinals
+            | mutation_event_parity_unproven_member_ordinals
+        ):
             residual_count += 1
         elif (
             occurrence.projection_residuals
