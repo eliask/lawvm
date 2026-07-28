@@ -32,6 +32,7 @@ from lawvm.finland.ops import (
     FailedOp,
     ReplayProfile,
     ResolvedOp,
+    SectionPathResolution,
     SectionPathResolutionReason,
     _assert_intent_compat,
 )
@@ -474,19 +475,25 @@ def _whole_section_move_rebind_allowances(
 
 
 def _intent_targets_section(intent: "CanonicalIntent") -> bool:
-    from lawvm.core.canonical_intent import FacetTarget, Insert, NodeTarget, Relabel, Repeal, Replace
+    from lawvm.core.canonical_intent import (
+        FacetTarget,
+        Insert,
+        NodeTarget,
+        Relabel,
+        Repeal,
+        Replace,
+    )
 
     match intent:
-        case Replace(target=NodeTarget(address=addr)) if _address_leaf_kind(addr) == "section":
-            return True
-        case Replace(target=FacetTarget(host=host)) if _address_leaf_kind(host) == "section":
-            return True
-        case Insert(target=NodeTarget(address=addr)) if _address_leaf_kind(addr) == "section":
-            return True
-        case Repeal(target=NodeTarget(address=addr)) if _address_leaf_kind(addr) == "section":
-            return True
-        case Relabel(source=source) if _address_leaf_kind(source.address) == "section":
-            return True
+        case (Replace() | Insert() | Repeal()) as structural:
+            target = structural.target
+            if isinstance(target, NodeTarget):
+                return any(kind == "section" for kind, _label in target.address.path)
+            if isinstance(target, FacetTarget):
+                return any(kind == "section" for kind, _label in target.host.path)
+            return False
+        case Relabel(source=source):
+            return _address_leaf_kind(source.address) == "section"
         case _:
             return False
 
@@ -1034,6 +1041,7 @@ def _apply_intent_section_level(
     ctx_label: str,
     muutos_ir: Optional[IRNode],
     *,
+    section_resolution: SectionPathResolution,
     cross_ir: Optional[IRNode] = None,
     failed_ops_out: Optional[List[FailedOp]] = None,
     source_pathologies_out: Optional[List[SourcePathology]] = None,
@@ -1075,14 +1083,10 @@ def _apply_intent_section_level(
             reason_code=reason_code,
         )
 
-    section_resolution = _resolve_section_path_with_fallbacks(
-        state,
-        rop,
-        muutos_ir,
-        path_hint,
-        ctx_label,
-        migration_ledger=migration_ledger,
-    )
+    if type(section_resolution) is not SectionPathResolution:
+        raise TypeError(
+            "section_resolution must be the exact canonical resolver result"
+        )
     # Passive binding provenance (apply contract vertical rollout, step 1-2):
     # record which ladder rung bound the target. A contract violation here is
     # a mapping bug in our instrumentation, never a replay failure — surface
@@ -1801,6 +1805,7 @@ def _apply_intent_replace(
     profile: ReplayProfile,
     ctx_label: str,
     *,
+    section_resolution: SectionPathResolution | None = None,
     cross_ir: Optional[IRNode] = None,
     failed_ops_out: Optional[List[FailedOp]] = None,
     source_pathologies_out: Optional[List[SourcePathology]] = None,
@@ -1844,6 +1849,9 @@ def _apply_intent_replace(
                 profile,
                 ctx_label,
                 muutos_ir,
+                section_resolution=_required_section_resolution(
+                    section_resolution
+                ),
                 cross_ir=cross_ir,
                 failed_ops_out=failed_ops_out,
                 source_pathologies_out=source_pathologies_out,
@@ -1863,6 +1871,9 @@ def _apply_intent_replace(
                 profile,
                 ctx_label,
                 muutos_ir,
+                section_resolution=_required_section_resolution(
+                    section_resolution
+                ),
                 cross_ir=cross_ir,
                 failed_ops_out=failed_ops_out,
                 source_pathologies_out=source_pathologies_out,
@@ -1882,6 +1893,9 @@ def _apply_intent_replace(
                 profile,
                 ctx_label,
                 muutos_ir,
+                section_resolution=_required_section_resolution(
+                    section_resolution
+                ),
                 cross_ir=cross_ir,
                 failed_ops_out=failed_ops_out,
                 source_pathologies_out=source_pathologies_out,
@@ -1945,6 +1959,19 @@ def _apply_intent_replace(
             return state
 
 
+def _required_section_resolution(
+    resolution: SectionPathResolution | None,
+) -> SectionPathResolution:
+    """Require the one canonical prefix-state result for a section lane."""
+
+    if type(resolution) is not SectionPathResolution:
+        raise RuntimeError(
+            "FI_SECTION_RESOLUTION_REQUIRED: section intent reached apply "
+            "without the canonical prefix-state resolver result"
+        )
+    return resolution
+
+
 def _apply_intent_insert(
     state: "ReplayState",
     rop: ResolvedOp,
@@ -1954,6 +1981,7 @@ def _apply_intent_insert(
     profile: ReplayProfile,
     ctx_label: str,
     *,
+    section_resolution: SectionPathResolution | None = None,
     cross_ir: Optional[IRNode] = None,
     failed_ops_out: Optional[List[FailedOp]] = None,
     source_pathologies_out: Optional[List[SourcePathology]] = None,
@@ -1979,6 +2007,9 @@ def _apply_intent_insert(
                 profile,
                 ctx_label,
                 muutos_ir,
+                section_resolution=_required_section_resolution(
+                    section_resolution
+                ),
                 cross_ir=cross_ir,
                 failed_ops_out=failed_ops_out,
                 source_pathologies_out=source_pathologies_out,
@@ -1998,6 +2029,9 @@ def _apply_intent_insert(
                 profile,
                 ctx_label,
                 muutos_ir,
+                section_resolution=_required_section_resolution(
+                    section_resolution
+                ),
                 cross_ir=cross_ir,
                 failed_ops_out=failed_ops_out,
                 source_pathologies_out=source_pathologies_out,
@@ -2070,6 +2104,7 @@ def _apply_intent_repeal(
     profile: ReplayProfile,
     ctx_label: str,
     *,
+    section_resolution: SectionPathResolution | None = None,
     failed_ops_out: Optional[List[FailedOp]] = None,
     source_pathologies_out: Optional[List[SourcePathology]] = None,
     mutation_events_out: Optional[List[ApplyMutationEvent]] = None,
@@ -2093,6 +2128,9 @@ def _apply_intent_repeal(
                 profile,
                 ctx_label,
                 muutos_ir,
+                section_resolution=_required_section_resolution(
+                    section_resolution
+                ),
                 failed_ops_out=failed_ops_out,
                 source_pathologies_out=source_pathologies_out,
                 mutation_events_out=mutation_events_out,
@@ -2111,6 +2149,9 @@ def _apply_intent_repeal(
                 profile,
                 ctx_label,
                 muutos_ir,
+                section_resolution=_required_section_resolution(
+                    section_resolution
+                ),
                 failed_ops_out=failed_ops_out,
                 source_pathologies_out=source_pathologies_out,
                 mutation_events_out=mutation_events_out,
@@ -3300,6 +3341,7 @@ def _apply_canonical_intent(
                 ctx,
                 profile,
                 ctx_label,
+                section_resolution=occupancy_resolution,
                 cross_ir=cross_ir,
                 failed_ops_out=failed_ops_out,
                 source_pathologies_out=source_pathologies_out,
@@ -3322,6 +3364,7 @@ def _apply_canonical_intent(
                 ctx,
                 profile,
                 ctx_label,
+                section_resolution=occupancy_resolution,
                 cross_ir=cross_ir,
                 failed_ops_out=failed_ops_out,
                 source_pathologies_out=source_pathologies_out,
@@ -3344,6 +3387,7 @@ def _apply_canonical_intent(
                 ctx,
                 profile,
                 ctx_label,
+                section_resolution=occupancy_resolution,
                 failed_ops_out=failed_ops_out,
                 source_pathologies_out=source_pathologies_out,
                 mutation_events_out=mutation_events_out,

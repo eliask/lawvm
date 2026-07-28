@@ -11730,10 +11730,14 @@ def test_apply_op_uses_apply_fallback_tag_not_source_pathology_for_live_unique_s
     ctx = _ctx(_body())
     source_pathologies: list[SourcePathology] = []
     mutation_events: list[ApplyMutationEvent] = []
+    resolver_calls = 0
 
     def fake_resolve(*_args, **_kwargs) -> SectionPathResolution:
+        nonlocal resolver_calls
+        resolver_calls += 1
         return SectionPathResolution(
             path=(("section", "23"),),
+            rung_id="unique_global_fallback",
             reason_code=SectionPathResolutionReason.LIVE_UNIQUE_GLOBAL_FALLBACK,
         )
 
@@ -11762,6 +11766,7 @@ def test_apply_op_uses_apply_fallback_tag_not_source_pathology_for_live_unique_s
         "APPLY.SCOPE_CONFIDENCE_GLOBAL_FALLBACK",
         "live_unique_global_fallback",
     )
+    assert resolver_calls == 1
 
 
 def test_apply_op_emits_event_when_section_resolver_binding_contract_breaks(monkeypatch) -> None:
@@ -17557,6 +17562,13 @@ def test_typed_insert_subsection_with_carried_section_shell_uses_descendant_disp
         _LEGAL_PIT,
         "6 § 2 mom insert",
         payload,
+        section_resolution=_resolve_section_path_with_fallbacks(
+            state,
+            rop,
+            payload,
+            None,
+            "6 § 2 mom insert",
+        ),
         mutation_events_out=mutation_events,
     )
 
@@ -17628,6 +17640,13 @@ def test_typed_insert_subsection_uses_unique_live_section_path_in_nested_tree() 
         _LEGAL_PIT,
         "145f § 2 mom insert",
         payload,
+        section_resolution=_resolve_section_path_with_fallbacks(
+            state,
+            rop,
+            payload,
+            None,
+            "145f § 2 mom insert",
+        ),
         mutation_events_out=mutation_events,
     )
 
@@ -17897,6 +17916,13 @@ def test_whole_section_move_replace_event_reports_allowed_non_target_touch() -> 
         _LEGAL_PIT,
         "test",
         rop.muutos_ir,
+        section_resolution=_resolve_section_path_with_fallbacks(
+            state,
+            rop,
+            rop.muutos_ir,
+            None,
+            "test",
+        ),
         mutation_events_out=mutation_events,
     )
 
