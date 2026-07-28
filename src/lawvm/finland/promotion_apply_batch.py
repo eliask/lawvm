@@ -70,6 +70,7 @@ from lawvm.finland._receipt_path_norm import (
 from lawvm.finland.apply_policy import (
     FiOccupancyPolicyEvaluationDisposition,
     evaluate_fi_occupancy_policy,
+    observe_fi_section_occupancy,
 )
 from lawvm.finland.execution_subject_adapter import (
     FI_PROMOTION_MUTATION_BOUNDARY_STRIP_ROOT_PREFIX,
@@ -1196,6 +1197,36 @@ def finalize_fi_promotion_apply_batch(
                 "terminal after-state cached root is stale",
                 path=f"terminals[{sequence_ordinal}].after_state",
             )
+        assessment = occurrence.assessment
+        if (
+            occurrence.terminal_status is FiPromotionApplyTerminalStatus.APPLIED
+            and type(assessment) is FiPreApplyOccupancyAssessed
+            and assessment.assessment_status
+            is FiPreApplyOccupancyAssessmentStatus.COMPATIBLE
+        ):
+            predicted = assessment.predicted_transition
+            assert predicted is not None
+            try:
+                landed_occupancy = observe_fi_section_occupancy(
+                    ReplayState(ir=after.to_ir_node()),
+                    assessment.target_path,
+                )
+            except (AttributeError, TypeError, ValueError) as error:
+                return _rejected(
+                    FiPromotionBatchRejectionCode
+                    .OCCUPANCY_ASSESSMENT_CONTRADICTION,
+                    str(error).strip() or type(error).__name__,
+                    path=f"terminals[{sequence_ordinal}].after_state",
+                )
+            if landed_occupancy is not predicted.to_state:
+                return _rejected(
+                    FiPromotionBatchRejectionCode
+                    .OCCUPANCY_ASSESSMENT_CONTRADICTION,
+                    "landed target occupancy disagrees with the predicted transition",
+                    path=f"terminals[{sequence_ordinal}].after_state",
+                    expected=predicted.to_state.value,
+                    actual=landed_occupancy.value,
+                )
         if (
             occurrence.terminal_status is FiPromotionApplyTerminalStatus.NO_APPLY_PASS
             and after_root != occurrence.before_state.snapshot_root

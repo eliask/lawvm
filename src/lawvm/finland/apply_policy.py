@@ -198,8 +198,11 @@ def _resolve_carried_chapter_unique_global_fallback(
     return None, None
 
 
-def _section_occupancy(state: "ReplayState", sec_path: Path | None) -> OccupancyClass:
-    """Determine the current occupancy class of a section slot."""
+def observe_fi_section_occupancy(
+    state: "ReplayState",
+    sec_path: Path | None,
+) -> OccupancyClass:
+    """Observe one exact FI section slot without authorizing mutation."""
     if sec_path is None:
         return OccupancyClass.ABSENT
     node = _tops.resolve(state.ir, sec_path)
@@ -223,7 +226,7 @@ def _observe_occupancy_transition(
     if op.target_cols.target_unit_kind != "section" or op.target_cols.target_paragraph or op.target_cols.target_item:
         return
 
-    current = _section_occupancy(state, sec_path)
+    current = observe_fi_section_occupancy(state, sec_path)
     try:
         validate_transition(OccupancyAction(action), current)
     except InvalidOccupancyTransition as exc:
@@ -1029,7 +1032,7 @@ def evaluate_fi_occupancy_policy(
     if intent is None:
         return FiOccupancyPolicyEvaluation(
             FiOccupancyPolicyEvaluationDisposition.UNRESOLVED,
-            _section_occupancy(state, sec_path),
+            observe_fi_section_occupancy(state, sec_path),
             "typed_intent_absent",
             sec_path,
         )
@@ -1056,7 +1059,7 @@ def evaluate_fi_occupancy_policy(
             )
 
     evaluated_path = sec_path
-    current = _section_occupancy(state, evaluated_path)
+    current = observe_fi_section_occupancy(state, evaluated_path)
     if (
         current is OccupancyClass.ABSENT
         and (sec_path is None or require_exception_closure)
@@ -1067,7 +1070,7 @@ def evaluate_fi_occupancy_policy(
         origin_path = _move_rider_origin_path(state, rop)
         if origin_path is not None:
             evaluated_path = origin_path
-            current = _section_occupancy(state, origin_path)
+            current = observe_fi_section_occupancy(state, origin_path)
             return FiOccupancyPolicyEvaluation(
                 FiOccupancyPolicyEvaluationDisposition.CHECKABLE,
                 current,

@@ -16,6 +16,7 @@ from lawvm.core.canonical_intent import (
     OccupancyPolicy,
     Relabel,
     Replace,
+    Repeal,
 )
 from lawvm.core.filter_result import FilterResult
 from lawvm.core.ir import IRNode, LegalAddress, LegalOperation, OperationSource
@@ -233,6 +234,25 @@ def _insert_rop() -> ResolvedOp:
             contract=ExecutionContract(
                 occupancy=OccupancyPolicy.fresh_insert(),
                 insert_order=InsertOrder.SORTED_FAMILY,
+            ),
+        ),
+    )
+    return rop
+
+
+def _repeal_rop() -> ResolvedOp:
+    rop = _base_rop(
+        op_type=OpType.REPEAL,
+        action=StructuralAction.REPEAL,
+        payload=None,
+    )
+    rop.intent = cast(
+        "Any",
+        Repeal(
+            kind=IntentKind.REPEAL,
+            target=NodeTarget(_address("1")),
+            contract=ExecutionContract(
+                occupancy=OccupancyPolicy.repeal_to_tombstone(),
             ),
         ),
     )
@@ -1248,6 +1268,7 @@ def _single_batch_inputs(
     *,
     state: ReplayState | None = None,
     rop: ResolvedOp | None = None,
+    family: FiClaimActionFamily = FiClaimActionFamily.REPLACE,
     resolver_target_path: tuple[tuple[str, str], ...] | None = None,
 ) -> tuple[
     ExecutionSubjectDescriptor,
@@ -1259,7 +1280,7 @@ def _single_batch_inputs(
     resolved = rop or _replace_rop()
     promotion_input = _promotion_input(
         resolved,
-        FiClaimActionFamily.REPLACE,
+        family,
         resolver_target_path=resolver_target_path,
     )
     subject = ExecutionSubjectDescriptor(
@@ -2127,6 +2148,85 @@ def test_apply_batch_reconstructs_real_predicted_incompatible_assessment() -> No
     assert type(result) is FiPromotionApplyBatchClosed
     assert result.coverage.violation == 1
     assert result.proves_occupancy_transition is False
+
+
+@pytest.mark.parametrize(
+    ("state", "rop", "family", "expected_occupancy"),
+    (
+        (
+            _state(occupancy=OccupancyClass.SUBSTANTIVE),
+            _repeal_rop(),
+            FiClaimActionFamily.REPEAL,
+            OccupancyClass.TOMBSTONE,
+        ),
+    ),
+)
+def test_apply_batch_reconstructs_landed_occupancy_for_applied_families(
+    state: ReplayState,
+    rop: ResolvedOp,
+    family: FiClaimActionFamily,
+    expected_occupancy: OccupancyClass,
+) -> None:
+    subject, population, resolver_evidence, occurrence = _single_batch_inputs(
+        state=state,
+        rop=rop,
+        family=family,
+    )
+    assessment = occurrence.assessment
+    assert type(assessment) is FiPreApplyOccupancyAssessed
+    assert assessment.predicted_transition is not None
+    assert assessment.predicted_transition.to_state is expected_occupancy
+    assert occurrence.terminal_status is FiPromotionApplyTerminalStatus.APPLIED
+
+    result = finalize_fi_promotion_apply_batch(
+        execution_subject=subject,
+        occurrence_population=population,
+        resolver_evidence=resolver_evidence,
+        expected_batch_before=occurrence.before_state,
+        occurrences=(occurrence,),
+        terminal_residuals=(),
+    )
+
+    assert type(result) is FiPromotionApplyBatchClosed
+    assert result.proves_occupancy_transition is False
+
+
+@pytest.mark.parametrize(
+    "wrong_target",
+    (
+        IRNode(
+            kind=IRNodeKind.SECTION,
+            label="1",
+            attrs={"lawvm_repeal_placeholder": "1"},
+        ),
+        IRNode(kind=IRNodeKind.SECTION, label="2", text="matching sibling"),
+    ),
+)
+def test_apply_batch_rejects_landed_target_occupancy_contradiction(
+    wrong_target: IRNode,
+) -> None:
+    subject, population, resolver_evidence, occurrence = _single_batch_inputs()
+    forged_after = ImmutableIRStateSnapshot(
+        exclusively_owned_root=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(wrong_target,),
+        )
+    )
+
+    result = finalize_fi_promotion_apply_batch(
+        execution_subject=subject,
+        occurrence_population=population,
+        resolver_evidence=resolver_evidence,
+        expected_batch_before=occurrence.before_state,
+        occurrences=(dc_replace(occurrence, after_state=forged_after),),
+        terminal_residuals=(),
+    )
+
+    assert type(result) is FiPromotionApplyBatchRejected
+    assert result.code is (
+        FiPromotionBatchRejectionCode.OCCUPANCY_ASSESSMENT_CONTRADICTION
+    )
+    assert result.carrier_path == "terminals[0].after_state"
 
 
 def test_apply_batch_marks_changed_state_without_mutation_event_incomplete() -> None:
