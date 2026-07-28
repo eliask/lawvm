@@ -83,6 +83,7 @@ _TRANSITION_OCCURRENCE_PENDING_CODE = "transition_occurrence_pending"
 _MAX_ACCOUNT_LOCAL_SUBJECT_MEMBERS = 100_000
 _MAX_ACCOUNT_LOCAL_PENDING_MIRRORS = 100_000
 _MAX_OCCURRENCE_METADATA_LENGTH = 400
+_MAX_COVERAGE_UNIT_LENGTH = 100
 _MAX_ACCOUNT_LOCAL_LANDED_WRITES = 100_000
 _MAX_ACCOUNT_LOCAL_LANDED_STATE_NODES = 1_000_000
 
@@ -534,6 +535,8 @@ class TransitionAccountPreflightRejectionCode(StrEnum):
     ACCEPTED_ITEM_IDENTITY_STALE = "accepted_item_identity_stale"
     ACCEPTED_ITEM_POPULATION_MISMATCH = "accepted_item_population_mismatch"
     ACCEPTED_ITEM_MEMBER_MISMATCH = "accepted_item_member_mismatch"
+    COVERAGE_SHAPE_INVALID = "coverage_shape_invalid"
+    COVERAGE_POPULATION_MISMATCH = "coverage_population_mismatch"
     EXECUTION_SUBJECT_ADAPTER_RECONSTRUCTION_UNPROVEN = (
         "execution_subject_adapter_reconstruction_unproven"
     )
@@ -784,6 +787,7 @@ class _CoupledCapture:
     mutation_boundary_evidence: _MutationBoundaryEvidenceCapture
     occupancy_proofs: tuple[_OccupancyProofCapture, ...]
     accepted_items: tuple[_AcceptedItemCapture, ...]
+    coverage: CoverageCertificate
 
 
 def _capture_selection(selection: TransitionSelectionCoordinates) -> TransitionSelectionCoordinates:
@@ -1477,6 +1481,44 @@ def _capture_population(population: AccountLocalSubjectPopulation) -> _Populatio
     )
 
 
+def _capture_transition_coverage(coverage: CoverageCertificate) -> CoverageCertificate:
+    if type(coverage) is not CoverageCertificate:
+        raise _CaptureRejected(
+            TransitionAccountPreflightRejectionCode.COVERAGE_SHAPE_INVALID,
+            "transition coverage has the wrong exact carrier type",
+            carrier_path="coverage",
+        )
+    try:
+        unit = _canonical_required(coverage.unit, "coverage.unit")
+        if len(unit) > _MAX_COVERAGE_UNIT_LENGTH:
+            raise ValueError("coverage.unit exceeds its resource bound")
+        counts: list[int] = []
+        for field_name in ("total", "owned", "benign", "residual", "violation"):
+            value = getattr(coverage, field_name)
+            if type(value) is not int:
+                raise TypeError(f"coverage.{field_name} must be exactly int")
+            if value > _MAX_ACCOUNT_LOCAL_SUBJECT_MEMBERS:
+                raise ValueError(f"coverage.{field_name} exceeds its resource bound")
+            counts.append(value)
+        if type(coverage.totality_claimed) is not bool:
+            raise TypeError("coverage.totality_claimed must be exactly bool")
+        return CoverageCertificate(
+            unit=unit,
+            total=counts[0],
+            owned=counts[1],
+            benign=counts[2],
+            residual=counts[3],
+            violation=counts[4],
+            totality_claimed=coverage.totality_claimed,
+        )
+    except (AttributeError, TypeError, ValueError) as exc:
+        raise _CaptureRejected(
+            TransitionAccountPreflightRejectionCode.COVERAGE_SHAPE_INVALID,
+            "transition coverage violates its closed carrier grammar",
+            carrier_path="coverage",
+        ) from exc
+
+
 def _capture_resolver_evidence(
     evidence: AccountLocalResolverEvidence,
 ) -> _ResolverEvidenceCapture:
@@ -1891,6 +1933,7 @@ def _capture_all_inputs(
     mutation_boundary_evidence: AccountLocalMutationBoundaryEvidence,
     occupancy_proofs: tuple[OccupancyProofRecord, ...],
     accepted_items: tuple[AcceptedAccountItem, ...],
+    coverage: CoverageCertificate,
 ) -> _CoupledCapture:
     return _CoupledCapture(
         subject=_capture_subject(execution_subject),
@@ -1906,6 +1949,7 @@ def _capture_all_inputs(
         ),
         occupancy_proofs=_capture_occupancy_proofs(occupancy_proofs),
         accepted_items=_capture_accepted_items(accepted_items),
+        coverage=_capture_transition_coverage(coverage),
     )
 
 
@@ -1922,6 +1966,7 @@ def preflight_transition_account_inputs(
     mutation_boundary_evidence: AccountLocalMutationBoundaryEvidence,
     occupancy_proofs: tuple[OccupancyProofRecord, ...],
     accepted_items: tuple[AcceptedAccountItem, ...],
+    coverage: CoverageCertificate,
 ) -> TransitionAccountPreflightResult:
     """Preflight exact partial joins without emitting an account value.
 
@@ -2006,6 +2051,7 @@ def preflight_transition_account_inputs(
                 mutation_boundary_evidence=mutation_boundary_evidence,
                 occupancy_proofs=occupancy_proofs,
                 accepted_items=accepted_items,
+                coverage=coverage,
             )
             captured = _capture_all_inputs(
                 execution_subject=execution_subject,
@@ -2019,6 +2065,7 @@ def preflight_transition_account_inputs(
                 mutation_boundary_evidence=mutation_boundary_evidence,
                 occupancy_proofs=occupancy_proofs,
                 accepted_items=accepted_items,
+                coverage=coverage,
             )
         except _CaptureRejected as rejection:
             return rejection.to_result()
@@ -2268,6 +2315,33 @@ def preflight_transition_account_inputs(
                 TransitionAccountPreflightRejectionCode.ACCEPTED_ITEM_POPULATION_MISMATCH,
                 "accepted items do not exactly conserve the accepted population in order",
                 carrier_path="accepted_items",
+            )
+        if not population.rejected and not population.pending:
+            expected_clean_coverage = CoverageCertificate(
+                unit=_ACCOUNT_LOCAL_SUBJECT_COVERAGE_UNIT,
+                total=len(captured.subject.members),
+                owned=len(captured_accepted_items),
+                benign=0,
+                residual=0,
+                violation=0,
+                totality_claimed=True,
+            )
+            if (
+                captured.coverage != population.coverage
+                or captured.coverage != expected_clean_coverage
+                or not captured.coverage.is_partition()
+            ):
+                return _rejected(
+                    TransitionAccountPreflightRejectionCode.COVERAGE_POPULATION_MISMATCH,
+                    "transition coverage does not equal the clean conserved "
+                    "occurrence-population denominator",
+                    carrier_path="coverage",
+                )
+        elif captured.coverage != population.coverage:
+            return _rejected(
+                TransitionAccountPreflightRejectionCode.COVERAGE_POPULATION_MISMATCH,
+                "transition coverage does not equal the captured occurrence-population coverage",
+                carrier_path="coverage",
             )
 
         resolver_records = captured.resolver_evidence.records

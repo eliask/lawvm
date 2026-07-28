@@ -1915,6 +1915,36 @@ def test_transition_preflight_rejects_tampered_retained_accepted_item_without_re
     assert accepted.accepted_account_item_leaf_hash == stale_leaf
 
 
+def test_transition_preflight_rejects_tampered_retained_coverage_without_repair() -> None:
+    subject, population, resolver_evidence, _, batch, context, selection = (
+        _closed_transition_preflight_inputs()
+    )
+    tampered_coverage = CoverageCertificate(
+        unit=batch.coverage.unit,
+        total=batch.coverage.total,
+        owned=0,
+        benign=batch.coverage.total,
+        residual=0,
+        violation=0,
+        totality_claimed=True,
+    )
+    tampered_batch = dc_replace(batch, coverage=tampered_coverage)
+
+    result = finalize_fi_promotion_transition_preflight(
+        execution_subject=subject,
+        transition_context=context,
+        selection=selection,
+        occurrence_population=population,
+        resolver_evidence=resolver_evidence,
+        closed_batch=tampered_batch,
+    )
+
+    assert result.rejection.code is (
+        TransitionAccountPreflightRejectionCode.EXECUTION_SUBJECT_ADAPTER_RECONSTRUCTION_UNPROVEN
+    )
+    assert tampered_batch.coverage == tampered_coverage
+
+
 def test_transition_preflight_rejects_live_operation_changed_after_batch_close() -> None:
     subject, population, resolver_evidence, occurrence, batch, context, selection = (
         _closed_transition_preflight_inputs()

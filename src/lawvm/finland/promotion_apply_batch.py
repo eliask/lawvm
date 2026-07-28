@@ -113,7 +113,7 @@ from lawvm.finland.promotion_occupancy import (
 from lawvm.finland.statute import ReplayState
 from lawvm.substrate.canonical_json import nfc
 
-_COVERAGE_UNIT = "fi_promotion_apply_subject_members"
+_COVERAGE_UNIT = "account_local_execution_subject_members"
 _MAX_BATCH_MEMBERS = 100_000
 
 
@@ -1823,6 +1823,7 @@ def finalize_fi_promotion_transition_preflight(
         mutation_boundary_evidence=first.mutation_boundary_evidence,
         occupancy_proofs=first.occupancy_proofs,
         accepted_items=first.accepted_items,
+        coverage=first.coverage,
     )
     if (
         core_result.rejection.code

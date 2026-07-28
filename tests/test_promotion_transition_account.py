@@ -1900,6 +1900,7 @@ def _preflight(
     mutation_boundary_evidence: object | None = None,
     occupancy_proofs: object | None = None,
     accepted_items: object | None = None,
+    coverage: object | None = None,
 ):
     before = before_state or _state(attrs={"marker": "before"})
     resolved_context = context or _preflight_context(before)
@@ -1950,6 +1951,15 @@ def _preflight(
                 _accepted_items(population)
                 if type(population) is AccountLocalSubjectPopulation
                 else ()
+            )
+        ),  # ty: ignore[invalid-argument-type]
+        coverage=(
+            coverage
+            if coverage is not None
+            else (
+                population.coverage
+                if type(population) is AccountLocalSubjectPopulation
+                else CoverageCertificate()
             )
         ),  # ty: ignore[invalid-argument-type]
     )
@@ -2329,6 +2339,123 @@ def test_v2_preflight_detects_accepted_item_change_between_complete_captures(
     monkeypatch.setattr(
         transition_account_validation_module,
         "_capture_accepted_items",
+        changed_second_capture,
+    )
+    result = _preflight()
+    assert result.rejection.code is (
+        TransitionAccountPreflightRejectionCode.MIXED_ERA_INPUT
+    )
+
+
+@pytest.mark.parametrize(
+    "coverage",
+    (
+        CoverageCertificate(
+            unit="wrong_unit",
+            total=1,
+            owned=1,
+        ),
+        CoverageCertificate(
+            unit="account_local_execution_subject_members",
+            total=2,
+            owned=1,
+        ),
+        CoverageCertificate(
+            unit="account_local_execution_subject_members",
+            total=1,
+            owned=0,
+        ),
+        CoverageCertificate(
+            unit="account_local_execution_subject_members",
+            total=1,
+            owned=1,
+            benign=1,
+        ),
+        CoverageCertificate(
+            unit="account_local_execution_subject_members",
+            total=1,
+            owned=1,
+            residual=1,
+        ),
+        CoverageCertificate(
+            unit="account_local_execution_subject_members",
+            total=1,
+            owned=1,
+            violation=1,
+        ),
+        CoverageCertificate(
+            unit="account_local_execution_subject_members",
+            total=1,
+            owned=1,
+            totality_claimed=False,
+        ),
+        CoverageCertificate(
+            unit="account_local_execution_subject_members",
+            total=1,
+            owned=0,
+            benign=1,
+        ),
+    ),
+)
+def test_v2_preflight_rejects_each_changed_or_balanced_wrong_transition_coverage(
+    coverage: CoverageCertificate,
+) -> None:
+    result = _preflight(coverage=coverage)
+    assert result.rejection.code is (
+        TransitionAccountPreflightRejectionCode.COVERAGE_POPULATION_MISMATCH
+    )
+
+
+def test_v2_preflight_rejects_hostile_transition_coverage_shape() -> None:
+    class CoverageSubclass(CoverageCertificate):
+        pass
+
+    hostile_bool = CoverageCertificate(
+        unit="account_local_execution_subject_members",
+        total=1,
+        owned=1,
+    )
+    object.__setattr__(hostile_bool, "total", True)
+    hostile_overflow = CoverageCertificate(
+        unit="account_local_execution_subject_members",
+        total=1,
+        owned=1,
+    )
+    object.__setattr__(hostile_overflow, "owned", 100_001)
+    supplied = (
+        hostile_bool,
+        hostile_overflow,
+        CoverageSubclass(
+            unit="account_local_execution_subject_members",
+            total=1,
+            owned=1,
+        ),
+        "not-coverage",
+    )
+    for coverage in supplied:
+        result = _preflight(coverage=coverage)
+        assert result.rejection.code is (
+            TransitionAccountPreflightRejectionCode.COVERAGE_SHAPE_INVALID
+        )
+
+
+def test_v2_preflight_detects_coverage_change_between_complete_captures(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    original = transition_account_validation_module._capture_transition_coverage
+    calls = 0
+
+    def changed_second_capture(coverage):
+        nonlocal calls
+        calls += 1
+        captured = original(coverage)
+        if calls == 2:
+            return dc_replace(captured, unit="changed_between_captures")
+        return captured
+
+    monkeypatch.setattr(
+        transition_account_validation_module,
+        "_capture_transition_coverage",
         changed_second_capture,
     )
     result = _preflight()
@@ -3506,6 +3633,7 @@ def test_v2_preflight_rejects_stale_member_leaf_identity() -> None:
         ),
         occupancy_proofs=_occupancy_proofs(_subject()),
         accepted_items=_accepted_items(_occurrence_population(_subject())),
+        coverage=_occurrence_population(_subject()).coverage,
     )
     assert result.rejection.code is (
         TransitionAccountPreflightRejectionCode.SUBJECT_MEMBER_IDENTITY_STALE
@@ -3531,6 +3659,7 @@ def test_v2_preflight_rejects_stale_subject_member_root() -> None:
         ),
         occupancy_proofs=_occupancy_proofs(_subject()),
         accepted_items=_accepted_items(_occurrence_population(_subject())),
+        coverage=_occurrence_population(_subject()).coverage,
     )
     assert result.rejection.code is (
         TransitionAccountPreflightRejectionCode.SUBJECT_MEMBER_ROOT_STALE
@@ -3560,6 +3689,7 @@ def test_v2_preflight_rejects_stale_nested_candidate_claim_identity() -> None:
         ),
         occupancy_proofs=_occupancy_proofs(_subject()),
         accepted_items=_accepted_items(_occurrence_population(_subject())),
+        coverage=_occurrence_population(_subject()).coverage,
     )
     assert result.rejection.code is (
         TransitionAccountPreflightRejectionCode.SUBJECT_MEMBER_IDENTITY_STALE
@@ -3585,6 +3715,7 @@ def test_v2_preflight_rejects_forged_single_subject_shape_before_outer_root() ->
         ),
         occupancy_proofs=_occupancy_proofs(_subject()),
         accepted_items=_accepted_items(_occurrence_population(_subject())),
+        coverage=_occurrence_population(_subject()).coverage,
     )
     assert result.rejection.code is TransitionAccountPreflightRejectionCode.INPUT_SHAPE_INVALID
 
@@ -3713,6 +3844,7 @@ def test_v2_preflight_rejects_stale_claim_target_region_commitment() -> None:
         ),
         occupancy_proofs=_occupancy_proofs(_subject()),
         accepted_items=_accepted_items(_occurrence_population(_subject())),
+        coverage=_occurrence_population(_subject()).coverage,
     )
     assert result.rejection.code is (
         TransitionAccountPreflightRejectionCode.SUBJECT_MEMBER_IDENTITY_STALE
@@ -3744,6 +3876,7 @@ def test_v2_preflight_reconstructs_member_and_rejects_invalid_resolver_text() ->
         ),
         occupancy_proofs=_occupancy_proofs(_subject()),
         accepted_items=_accepted_items(_occurrence_population(_subject())),
+        coverage=_occurrence_population(_subject()).coverage,
     )
     assert result.rejection.code is TransitionAccountPreflightRejectionCode.INPUT_SHAPE_INVALID
 
