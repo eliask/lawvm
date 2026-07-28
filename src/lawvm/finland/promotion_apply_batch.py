@@ -22,6 +22,9 @@ from lawvm.core.promotion_chain_carriers.execution_subject import (
     closed_legal_operation_projection,
 )
 from lawvm.core.promotion_chain_carriers.hashing import canonical_json_hash
+from lawvm.core.promotion_chain_carriers.commitments import (
+    TransitionContextDescriptorV2,
+)
 from lawvm.core.promotion_chain_carriers.state_snapshot import ImmutableIRStateSnapshot
 from lawvm.core.promotion_chain_carriers.transition_account import (
     ClosedOperationSubjectRecord,
@@ -36,6 +39,11 @@ from lawvm.core.promotion_chain_carriers.transition_account_validation import (
     AccountLocalSubjectPopulation,
     LandedWriteValidationFrame,
     MutationBoundaryValidationFrame,
+    TransitionAccountPreflightRejection,
+    TransitionAccountPreflightRejectionCode,
+    TransitionAccountPreflightResult,
+    TransitionSelectionCoordinates,
+    preflight_transition_account_inputs,
 )
 from lawvm.core.stage_result import CoverageCertificate
 from lawvm.core.write_receipt import receipt_address_string
@@ -64,6 +72,8 @@ from lawvm.substrate.canonical_json import nfc
 
 _COVERAGE_UNIT = "fi_promotion_apply_subject_members"
 _MAX_BATCH_MEMBERS = 100_000
+
+
 def _equal_outside_exact_replaced_pair(
     before: IRNode,
     after: IRNode,
@@ -222,6 +232,27 @@ FiPromotionApplyBatchResult: TypeAlias = (
     | FiPromotionApplyBatchIncomplete
     | FiPromotionApplyBatchRejected
 )
+
+
+def _transition_preflight_rejected(
+    code: TransitionAccountPreflightRejectionCode,
+    message: str,
+    *,
+    path: str = "",
+    expected: str = "",
+    actual: str = "",
+) -> TransitionAccountPreflightResult:
+    """Construct one bounded rejection without importing core-private helpers."""
+
+    return TransitionAccountPreflightResult(
+        rejection=TransitionAccountPreflightRejection(
+            code=code,
+            message=nfc(message.strip())[:400],
+            carrier_path=nfc(path.strip())[:400],
+            expected_commitment=nfc(expected.strip())[:400],
+            actual_commitment=nfc(actual.strip())[:400],
+        )
+    )
 
 
 def _rejected(
@@ -1063,6 +1094,120 @@ def finalize_fi_promotion_apply_batch(
     )
 
 
+def finalize_fi_promotion_transition_preflight(
+    *,
+    execution_subject: ExecutionSubjectDescriptor,
+    transition_context: TransitionContextDescriptorV2,
+    selection: TransitionSelectionCoordinates,
+    occurrence_population: AccountLocalSubjectPopulation,
+    resolver_evidence: AccountLocalResolverEvidence,
+    closed_batch: FiPromotionApplyBatchClosed,
+) -> TransitionAccountPreflightResult:
+    """Run the FI adapter proof immediately around neutral account preflight.
+
+    The result intentionally remains rejection-only.  Only the neutral
+    ``EXECUTION_SUBJECT_ADAPTER_RECONSTRUCTION_UNPROVEN`` terminal may advance,
+    and only after two equal fresh reconstructions around the core verifier.
+    """
+
+    if type(execution_subject) is not ExecutionSubjectDescriptor:
+        return _transition_preflight_rejected(
+            TransitionAccountPreflightRejectionCode.INPUT_SHAPE_INVALID,
+            "execution subject has the wrong exact carrier type",
+            path="execution_subject",
+        )
+    if type(closed_batch) is not FiPromotionApplyBatchClosed:
+        return _transition_preflight_rejected(
+            TransitionAccountPreflightRejectionCode.INPUT_SHAPE_INVALID,
+            "closed batch has the wrong exact carrier type",
+            path="closed_batch",
+        )
+    try:
+        live_subject_root = execution_subject.recompute_root()
+    except (AttributeError, RecursionError, TypeError, ValueError) as error:
+        return _transition_preflight_rejected(
+            TransitionAccountPreflightRejectionCode.SUBJECT_ROOT_STALE,
+            str(error).strip() or type(error).__name__,
+            path="execution_subject",
+        )
+    if (
+        live_subject_root != execution_subject.execution_subject_root
+        or closed_batch.execution_subject_root != live_subject_root
+    ):
+        return _transition_preflight_rejected(
+            TransitionAccountPreflightRejectionCode.SUBJECT_ROOT_STALE,
+            "closed FI batch does not bind the live execution-subject root",
+            path="closed_batch.execution_subject_root",
+            expected=live_subject_root,
+            actual=closed_batch.execution_subject_root,
+        )
+
+    first: FiPromotionApplyBatchResult | None = None
+    try:
+        first = finalize_fi_promotion_apply_batch(
+            execution_subject=execution_subject,
+            occurrence_population=occurrence_population,
+            resolver_evidence=resolver_evidence,
+            expected_batch_before=closed_batch.batch_before,
+            occurrences=closed_batch.ordered_occurrences,
+            terminal_residuals=(),
+        )
+        first_matches_supplied = (
+            type(first) is FiPromotionApplyBatchClosed and first == closed_batch
+        )
+    except (AttributeError, RecursionError, TypeError, ValueError):
+        first_matches_supplied = False
+    if not first_matches_supplied:
+        return _transition_preflight_rejected(
+            TransitionAccountPreflightRejectionCode.EXECUTION_SUBJECT_ADAPTER_RECONSTRUCTION_UNPROVEN,
+            "fresh FI batch reconstruction did not exactly reproduce the supplied batch",
+            path="closed_batch",
+        )
+    assert type(first) is FiPromotionApplyBatchClosed
+    core_result = preflight_transition_account_inputs(
+        execution_subject=execution_subject,
+        transition_context=transition_context,
+        before_state=first.batch_before,
+        after_state=first.batch_after,
+        selection=selection,
+        occurrence_population=occurrence_population,
+        resolver_evidence=resolver_evidence,
+        landed_evidence=first.landed_evidence,
+        mutation_boundary_evidence=first.mutation_boundary_evidence,
+    )
+    if (
+        core_result.rejection.code
+        is not TransitionAccountPreflightRejectionCode.EXECUTION_SUBJECT_ADAPTER_RECONSTRUCTION_UNPROVEN
+    ):
+        return core_result
+    try:
+        second = finalize_fi_promotion_apply_batch(
+            execution_subject=execution_subject,
+            occurrence_population=occurrence_population,
+            resolver_evidence=resolver_evidence,
+            expected_batch_before=closed_batch.batch_before,
+            occurrences=closed_batch.ordered_occurrences,
+            terminal_residuals=(),
+        )
+        second_matches_first = (
+            type(second) is FiPromotionApplyBatchClosed and second == first
+        )
+    except (AttributeError, RecursionError, TypeError, ValueError):
+        second_matches_first = False
+    if not second_matches_first:
+        return _transition_preflight_rejected(
+            TransitionAccountPreflightRejectionCode.MIXED_ERA_INPUT,
+            "FI batch reconstruction changed across neutral preflight",
+            path="closed_batch",
+        )
+    return _transition_preflight_rejected(
+        TransitionAccountPreflightRejectionCode.ACCOUNT_VALUE_EMISSION_DISABLED,
+        "FI adapter reconstruction and neutral transition preflight agree; "
+        "transition-account value emission remains disabled",
+        path="transition_account",
+    )
+
+
 __all__ = [
     "FI_PROMOTION_MUTATION_BOUNDARY_STRIP_ROOT_PREFIX",
     "FiPromotionApplyBatchClosed",
@@ -1075,4 +1220,5 @@ __all__ = [
     "FiPromotionBatchIncompleteReason",
     "FiPromotionBatchRejectionCode",
     "finalize_fi_promotion_apply_batch",
+    "finalize_fi_promotion_transition_preflight",
 ]

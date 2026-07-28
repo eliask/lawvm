@@ -28,6 +28,12 @@ from lawvm.core.phase_result import Finding
 from lawvm.core.parse_witness import ParseWitness
 from lawvm.core.provenance import MigrationEvent
 from lawvm.core.promotion_chain_carriers.candidate import CandidateClaim
+from lawvm.core.promotion_chain_carriers.commitments import (
+    PinnedStateCheckpointV2,
+    SemanticRegistrySnapshot,
+    StableCaptureBoundary,
+    TransitionContextDescriptorV2,
+)
 from lawvm.core.promotion_chain_carriers.execution_subject import (
     ExecutionSubjectDescriptor,
     ExecutionSubjectMember,
@@ -35,21 +41,35 @@ from lawvm.core.promotion_chain_carriers.execution_subject import (
     applicability_extent_commitment,
     elaborated_payload_commitment,
 )
-from lawvm.core.promotion_chain_carriers.hashing import canonical_json_hash
-from lawvm.core.promotion_chain_carriers.state_snapshot import ImmutableIRStateSnapshot
+from lawvm.core.promotion_chain_carriers.hashing import (
+    SCHEMA_PINNED_STATE_CHECKPOINT_V2,
+    SCHEMA_SEMANTIC_REGISTRY_SNAPSHOT,
+    SCHEMA_TRANSITION_CONTEXT_V2,
+    canonical_json_hash,
+)
+from lawvm.core.promotion_chain_carriers.state_snapshot import (
+    SCHEMA_IR_STATE_SNAPSHOT,
+    ImmutableIRStateSnapshot,
+)
 from lawvm.core.promotion_chain_carriers.transition_account import (
     ClosedOperationSubjectRecord,
     ResolverBindingAccountRecord,
 )
 from lawvm.core.promotion_chain_carriers.transition_account_validation import (
+    AccountLocalLandedEvidence,
+    AccountLocalMutationBoundaryEvidence,
     AccountLocalResolverEvidence,
     AccountLocalSubjectPopulation,
+    TransitionAccountPreflightRejectionCode,
+    TransitionSelectionCoordinates,
 )
+from lawvm.finland import promotion_apply_batch as promotion_apply_batch_module
 from lawvm.core.promotion_chain_carriers.types import (
     EffectiveTimeScope,
     PayloadMaterialityKind,
 )
 from lawvm.core.resolver_binding import ResolverBinding, binding_id_for
+from lawvm.core.provenance_graph import ArtifactRef
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction
 from lawvm.core.stage_result import CoverageCertificate
 from lawvm.finland.apply_resolved_op import (
@@ -102,6 +122,7 @@ from lawvm.finland.promotion_apply_batch import (
     FiPromotionBatchAtomicStatus,
     FiPromotionBatchRejectionCode,
     finalize_fi_promotion_apply_batch,
+    finalize_fi_promotion_transition_preflight,
 )
 from lawvm.finland.promotion_shadow_batch import (
     FiPromotionShadowApplyBinding,
@@ -113,6 +134,7 @@ from lawvm.finland.promotion_shadow_batch import (
 )
 from lawvm.finland.statute import ReplayState, StatuteContext
 from lawvm.substrate.canonical_json import nfc
+from lawvm.substrate.selection import SCHEMA_SELECTION_PROFILE, SelectionProfile
 
 
 def _address(label: str) -> LegalAddress:
@@ -1568,6 +1590,210 @@ def test_shadow_batch_detaches_migration_seed_witness() -> None:
         ("rule_id", "test.seed"),
     )
     assert result.environment.proves_full_runner_equivalence is False
+
+
+def _fi_transition_context(
+    before: ImmutableIRStateSnapshot,
+) -> tuple[TransitionContextDescriptorV2, TransitionSelectionCoordinates]:
+    def ref(artifact_type: str, artifact_id: str, digit: str) -> ArtifactRef:
+        return ArtifactRef(
+            artifact_type=artifact_type,
+            artifact_id=artifact_id,
+            content_hash="sha256:" + digit * 64,
+        )
+
+    boundary = StableCaptureBoundary()
+    account_ref = ref("account_version", "fi:test:account", "1")
+    scope_ref = ref("scope_query", "lawvm.scope.all.v1", "2")
+    checkpoint = PinnedStateCheckpointV2(
+        before_state=before,
+        state_namespace_id="fi:test:state:actual",
+        head_generation=0,
+        work_id="fi:act:test",
+        branch_id="actual",
+        account_version_ref=account_ref,
+        scope_query_ref=scope_ref,
+        capture_boundary=boundary,
+        as_of="2020-01-01",
+    )
+    runner_ref = ref("deterministic_runner", "lawvm.apply.v2", "3")
+    apply_ref = ref("apply_code", "lawvm.apply.code.v2", "4")
+    schema_refs = (
+        ref("schema", SCHEMA_TRANSITION_CONTEXT_V2, "5"),
+        ref("schema", SCHEMA_IR_STATE_SNAPSHOT, "6"),
+        ref("schema", SCHEMA_PINNED_STATE_CHECKPOINT_V2, "7"),
+        ref("schema", SCHEMA_SEMANTIC_REGISTRY_SNAPSHOT, "8"),
+        ref("schema", SCHEMA_SELECTION_PROFILE, "9"),
+    )
+    policy_ref = ref("policy", "fi.strict.v2", "a")
+    checker_ref = ref("checker", "lawvm.transition-account-checker.v1", "b")
+    registry = SemanticRegistrySnapshot(
+        refs=(
+            runner_ref,
+            apply_ref,
+            *schema_refs,
+            policy_ref,
+            checker_ref,
+            account_ref,
+            scope_ref,
+        ),
+        capture_boundary=boundary,
+    )
+    context = TransitionContextDescriptorV2(
+        checkpoint=checkpoint,
+        deterministic_runner_ref=runner_ref,
+        apply_code_ref=apply_ref,
+        schema_refs=schema_refs,
+        policy_ref=policy_ref,
+        checker_ref=checker_ref,
+        semantic_registry=registry,
+        capture_boundary=boundary,
+        temporal_selection_profile=SelectionProfile(
+            profile_id="lawvm.selection.in_force.v1",
+            effect_date_axis="effective",
+            account_axis="in_force",
+            branch_axis="main",
+            scope_policy="explicit_then_confidence",
+            contingency_policy="block_unknown",
+            retroactivity_policy="honour_relates_back",
+            ultra_activity_policy="none",
+        ),
+    )
+    return context, TransitionSelectionCoordinates(
+        work_id=checkpoint.work_id,
+        branch_id=checkpoint.branch_id,
+        as_of=checkpoint.as_of,
+        account_version_ref=checkpoint.account_version_ref,
+        scope_query_ref=checkpoint.scope_query_ref,
+    )
+
+
+def _closed_transition_preflight_inputs():
+    subject, population, resolver_evidence, occurrence = _single_batch_inputs()
+    batch = finalize_fi_promotion_apply_batch(
+        execution_subject=subject,
+        occurrence_population=population,
+        resolver_evidence=resolver_evidence,
+        expected_batch_before=occurrence.before_state,
+        occurrences=(occurrence,),
+        terminal_residuals=(),
+    )
+    assert type(batch) is FiPromotionApplyBatchClosed
+    context, selection = _fi_transition_context(batch.batch_before)
+    return subject, population, resolver_evidence, occurrence, batch, context, selection
+
+
+def test_transition_preflight_advances_only_to_account_emission_disabled() -> None:
+    subject, population, resolver_evidence, _, batch, context, selection = (
+        _closed_transition_preflight_inputs()
+    )
+
+    result = finalize_fi_promotion_transition_preflight(
+        execution_subject=subject,
+        transition_context=context,
+        selection=selection,
+        occurrence_population=population,
+        resolver_evidence=resolver_evidence,
+        closed_batch=batch,
+    )
+
+    assert result.rejection.code is (
+        TransitionAccountPreflightRejectionCode.ACCOUNT_VALUE_EMISSION_DISABLED
+    )
+    assert result.authorizes_mutation is False
+    assert not hasattr(result, "account")
+    assert not hasattr(result, "is_valid")
+
+
+def test_transition_preflight_rejects_live_operation_changed_after_batch_close() -> None:
+    subject, population, resolver_evidence, occurrence, batch, context, selection = (
+        _closed_transition_preflight_inputs()
+    )
+    operation = occurrence.resolved_op.op.lo
+    assert operation is not None and operation.payload is not None
+    occurrence.resolved_op.op.lo = dc_replace(
+        operation,
+        payload=dc_replace(operation.payload, text="changed after close"),
+    )
+
+    result = finalize_fi_promotion_transition_preflight(
+        execution_subject=subject,
+        transition_context=context,
+        selection=selection,
+        occurrence_population=population,
+        resolver_evidence=resolver_evidence,
+        closed_batch=batch,
+    )
+
+    assert result.rejection.code is (
+        TransitionAccountPreflightRejectionCode.EXECUTION_SUBJECT_ADAPTER_RECONSTRUCTION_UNPROVEN
+    )
+
+
+def test_transition_preflight_rejects_alternate_batch_transition() -> None:
+    subject, population, resolver_evidence, _, batch, context, selection = (
+        _closed_transition_preflight_inputs()
+    )
+    frame = batch.mutation_boundary_evidence.frames[0]
+    forged = dc_replace(
+        batch,
+        batch_after=batch.batch_before,
+        landed_evidence=AccountLocalLandedEvidence(frames=()),
+        mutation_boundary_evidence=AccountLocalMutationBoundaryEvidence(
+            frames=(dc_replace(frame, after_state=batch.batch_before),)
+        ),
+    )
+
+    result = finalize_fi_promotion_transition_preflight(
+        execution_subject=subject,
+        transition_context=context,
+        selection=selection,
+        occurrence_population=population,
+        resolver_evidence=resolver_evidence,
+        closed_batch=forged,
+    )
+
+    assert result.rejection.code is (
+        TransitionAccountPreflightRejectionCode.EXECUTION_SUBJECT_ADAPTER_RECONSTRUCTION_UNPROVEN
+    )
+
+
+def test_transition_preflight_detects_operation_change_across_core_call(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    subject, population, resolver_evidence, occurrence, batch, context, selection = (
+        _closed_transition_preflight_inputs()
+    )
+    original = promotion_apply_batch_module.preflight_transition_account_inputs
+
+    def mutate_after_core(**kwargs):
+        result = original(**kwargs)
+        operation = occurrence.resolved_op.op.lo
+        assert operation is not None and operation.payload is not None
+        occurrence.resolved_op.op.lo = dc_replace(
+            operation,
+            payload=dc_replace(operation.payload, text="mixed era"),
+        )
+        return result
+
+    monkeypatch.setattr(
+        promotion_apply_batch_module,
+        "preflight_transition_account_inputs",
+        mutate_after_core,
+    )
+    result = finalize_fi_promotion_transition_preflight(
+        execution_subject=subject,
+        transition_context=context,
+        selection=selection,
+        occurrence_population=population,
+        resolver_evidence=resolver_evidence,
+        closed_batch=batch,
+    )
+
+    assert (
+        result.rejection.code
+        is TransitionAccountPreflightRejectionCode.MIXED_ERA_INPUT
+    )
 
 
 def test_apply_batch_finalizer_closes_real_production_occurrence() -> None:
