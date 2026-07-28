@@ -866,7 +866,10 @@ def test_full_apply_boundary_preserves_preapply_assessment_when_apply_soft_fails
     def fail_apply(*_args: Any, **_kwargs: Any) -> ReplayState:
         raise RuntimeError("synthetic apply refusal")
 
-    monkeypatch.setattr("lawvm.finland.apply_resolved_op.apply_op", fail_apply)
+    monkeypatch.setattr(
+        "lawvm.finland.apply_resolved_op._apply_op_with_attempt_recorder",
+        fail_apply,
+    )
     result = apply_resolved_op_with_audit(
         ApplyResolvedOpRequest(
             state=state,
@@ -913,7 +916,10 @@ def test_full_apply_boundary_records_terminal_exception_before_reraising(
     def fail_loud(*_args: Any, **_kwargs: Any) -> ReplayState:
         raise TypeError("synthetic programming defect")
 
-    monkeypatch.setattr("lawvm.finland.apply_resolved_op.apply_op", fail_loud)
+    monkeypatch.setattr(
+        "lawvm.finland.apply_resolved_op._apply_op_with_attempt_recorder",
+        fail_loud,
+    )
     with pytest.raises(TypeError, match="synthetic programming defect"):
         apply_resolved_op_with_audit(
             ApplyResolvedOpRequest(
@@ -1031,7 +1037,10 @@ def test_witnessed_migration_is_detached_without_losing_terminal_occurrence(
             )
         )
 
-    monkeypatch.setattr("lawvm.finland.apply_resolved_op.apply_op", apply_with_migration)
+    monkeypatch.setattr(
+        "lawvm.finland.apply_resolved_op._apply_op_with_attempt_recorder",
+        apply_with_migration,
+    )
     monkeypatch.setattr(
         "lawvm.finland.apply_resolved_op._enforce_per_op_apply_authority",
         lambda *_args, **_kwargs: None,
@@ -3001,7 +3010,10 @@ def test_landed_then_failed_occurrence_keeps_pair_and_blocking_finding(
             )
         )
 
-    monkeypatch.setattr("lawvm.finland.apply_resolved_op.apply_op", land_and_fail)
+    monkeypatch.setattr(
+        "lawvm.finland.apply_resolved_op._apply_op_with_attempt_recorder",
+        land_and_fail,
+    )
     result = apply_resolved_op_with_audit(
         ApplyResolvedOpRequest(
             state=state,
@@ -3052,7 +3064,10 @@ def test_promotion_input_without_required_sink_fails_before_apply(
         applied = True
         return state
 
-    monkeypatch.setattr("lawvm.finland.apply_resolved_op.apply_op", should_not_apply)
+    monkeypatch.setattr(
+        "lawvm.finland.apply_resolved_op._apply_op_with_attempt_recorder",
+        should_not_apply,
+    )
     with pytest.raises(ValueError, match="requires exact occurrence-local list"):
         apply_resolved_op_with_audit(
             ApplyResolvedOpRequest(
@@ -3091,7 +3106,10 @@ def test_dropping_list_subclass_is_rejected_before_apply(
         applied = True
         return state
 
-    monkeypatch.setattr("lawvm.finland.apply_resolved_op.apply_op", should_not_apply)
+    monkeypatch.setattr(
+        "lawvm.finland.apply_resolved_op._apply_op_with_attempt_recorder",
+        should_not_apply,
+    )
     with pytest.raises(ValueError, match="requires exact occurrence-local list"):
         apply_resolved_op_with_audit(
             ApplyResolvedOpRequest(
