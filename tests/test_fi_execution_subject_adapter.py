@@ -3,7 +3,7 @@
 `extract_closed_executable_operation(rop)` projects one fully-elaborated `ResolvedOp`
 into the closed mapping the FROZEN neutral `ExecutionSubjectDescriptor` binds. These
 tests prove (a) a plain-node Replace projection is ACCEPTED by the neutral carrier
-end-to-end (so the adapter's grammar matches the frozen v2 contract), and (b) the
+end-to-end (so the adapter's grammar matches the frozen v3 contract), and (b) the
 adapter FAILS CLOSED with EXECUTION_SUBJECT_UNPROJECTED_RUNNER_INPUT when a required
 runner read is absent — an incomplete op yields no subject, never a degraded one.
 """
@@ -24,6 +24,7 @@ from lawvm.core.canonical_intent import (
     Replace,
 )
 from lawvm.core.ir import IRNode, LegalAddress, LegalOperation, OperationSource
+from lawvm.core.execution_authorization import ExecutionAuthorization
 from lawvm.core.parse_witness import ParseWitness
 from lawvm.core.promotion_chain_carriers import (
     CandidateClaim,
@@ -34,12 +35,17 @@ from lawvm.core.promotion_chain_carriers import (
     UnrepresentableSubjectError,
     applicability_extent_commitment,
     canonical_json_hash,
+    closed_legal_operation_projection,
     elaborated_payload_commitment,
+)
+from lawvm.core.mutation_boundary_proof import (
+    PER_OP_MUTATION_BOUNDARY_VERIFIER_RECIPE_ID,
 )
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction
 from lawvm.finland.execution_subject_adapter import (
     FI_EXECUTION_SUBJECT_ADAPTER_VERSION,
     FI_EXECUTION_SUBJECT_READ_SET_MANIFEST_ID,
+    FI_PROMOTION_MUTATION_BOUNDARY_STRIP_ROOT_PREFIX,
     extract_closed_executable_operation,
     project_closed_elaboration_bundle,
 )
@@ -157,11 +163,22 @@ def test_projection_shape_and_key_fields():
     rop, _address, _payload = _replace_rop()
     closed = extract_closed_executable_operation(rop)
     assert _d(closed["projection_schema"])["adapter_id"] == "fi.execution_subject_adapter"
-    assert FI_EXECUTION_SUBJECT_ADAPTER_VERSION == "v5"
-    assert FI_EXECUTION_SUBJECT_READ_SET_MANIFEST_ID == "fi.execution_subject_read_set.v4"
-    assert _d(closed["projection_schema"])["adapter_version"] == "v5"
+    assert FI_EXECUTION_SUBJECT_ADAPTER_VERSION == "v6"
+    assert FI_EXECUTION_SUBJECT_READ_SET_MANIFEST_ID == "fi.execution_subject_read_set.v5"
+    assert _d(closed["projection_schema"])["adapter_version"] == "v6"
     assert _d(closed["projection_schema"])["read_set_manifest_id"] == (
-        "fi.execution_subject_read_set.v4"
+        "fi.execution_subject_read_set.v5"
+    )
+    boundary_binding = _d(closed["mutation_boundary_binding"])
+    assert boundary_binding["legal_operation_projection_hash"] == canonical_json_hash(
+        closed_legal_operation_projection(rop.op.lo)
+    )
+    assert boundary_binding["strip_root_prefix"] == [
+        list(step) for step in FI_PROMOTION_MUTATION_BOUNDARY_STRIP_ROOT_PREFIX
+    ]
+    assert (
+        boundary_binding["recipe_id"]
+        == PER_OP_MUTATION_BOUNDARY_VERIFIER_RECIPE_ID
     )
     identity = _d(closed["operation_identity"])
     assert identity["op_id"] == "op:fi:1"
@@ -1081,6 +1098,58 @@ def test_manifest_covers_every_resolved_op_field():
     from lawvm.finland.ops import ResolvedOp
 
     assert {f.name for f in dc.fields(ResolvedOp)} == set(_RESOLVED_OP_DISPOSITIONS)
+
+
+def test_boundary_manifest_covers_every_legal_operation_field():
+    import dataclasses as dc
+
+    from lawvm.finland.execution_subject_adapter import (
+        _LEGAL_OPERATION_BOUNDARY_READ_SET,
+    )
+
+    assert {field.name for field in dc.fields(LegalOperation)} == set(
+        _LEGAL_OPERATION_BOUNDARY_READ_SET
+    )
+
+
+@pytest.mark.parametrize(
+    ("field_name", "forged_value"),
+    (
+        ("action", "replace"),
+        ("payload", object()),
+    ),
+)
+def test_boundary_projection_totalizes_forged_legal_operation_lane(
+    field_name: str,
+    forged_value: object,
+) -> None:
+    rop, _, _ = _replace_rop()
+    operation = rop.op.lo
+    assert type(operation) is LegalOperation
+    object.__setattr__(operation, field_name, forged_value)
+    with pytest.raises(UnrepresentableSubjectError) as exc:
+        extract_closed_executable_operation(rop)
+    assert exc.value.code is _UNPROJECTED
+
+
+def test_boundary_projection_totalizes_noncanonical_authorization_detail() -> None:
+    rop, _, _ = _replace_rop()
+    operation = rop.op.lo
+    assert type(operation) is LegalOperation
+    authorization = ExecutionAuthorization(
+        executable=True,
+        effect_execution_authorization=True,
+        authorization_status="authorized",
+        authorization_rule_id="test.authorization.v1",
+        owner_phase="test",
+        strict_disposition="allow",
+        safe_default="block",
+    )
+    object.__setattr__(authorization, "detail", {"bad": object()})
+    object.__setattr__(operation, "execution_authorization", authorization)
+    with pytest.raises(UnrepresentableSubjectError) as exc:
+        extract_closed_executable_operation(rop)
+    assert exc.value.code is _UNPROJECTED
 
 
 def test_target_norm_mismatch_fails_closed():

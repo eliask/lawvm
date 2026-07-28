@@ -76,6 +76,9 @@ from typing import cast
 from lawvm.core.frozen_values import freeze_mapping
 from lawvm.core.ir import IRNode, LegalAddress, LegalOperation, ScopePredicate
 from lawvm.core.parse_witness import ParseWitness, ResolutionWitness
+from lawvm.core.mutation_boundary_proof import (
+    PER_OP_MUTATION_BOUNDARY_VERIFIER_RECIPE_ID,
+)
 from lawvm.core.provenance import ExpiryOverride, OperationSource
 from lawvm.core.semantic_types import FacetKind, IRNodeKind
 from lawvm.substrate.canonical_json import CanonicalJsonError, canonical_json_bytes
@@ -180,6 +183,11 @@ _REQUIRED_CLOSED_OP_GROUPS: dict[str, tuple[str, ...]] = {
         "qualification_residual_code",
     ),
     "execution_action": ("action",),
+    "mutation_boundary_binding": (
+        "legal_operation_projection_hash",
+        "strip_root_prefix",
+        "recipe_id",
+    ),
     "resolved_target": ("address", "target_unit_kind", "effective_special_mode"),
     "resolved_relocation": ("destination_address", "move_destination"),
     "routing_intent": (
@@ -634,7 +642,7 @@ def _validate_applicability(value: JsonValue) -> None:
 
 
 def _validate_closed_operation(projection: JsonValue) -> dict[str, JsonValue]:
-    """Validate the full v2 grammar of the closed executable projection (§1.1)."""
+    """Validate the full v3 grammar of the closed executable projection (§1.1)."""
 
     try:
         _validate_exact_json_tree(projection)
@@ -689,6 +697,48 @@ def _validate_closed_operation(projection: JsonValue) -> dict[str, JsonValue]:
     _require_nonempty_str(
         _as_mapping(mapping["execution_action"], "execution_action")["action"], "action"
     )
+    boundary_binding = _as_mapping(
+        mapping["mutation_boundary_binding"],
+        "mutation_boundary_binding",
+    )
+    operation_projection_hash = _require_str(
+        boundary_binding["legal_operation_projection_hash"],
+        "mutation_boundary_binding.legal_operation_projection_hash",
+    )
+    if not is_content_hash(operation_projection_hash):
+        raise _reject(
+            _UNREPRESENTABLE,
+            "mutation_boundary_binding.legal_operation_projection_hash must be "
+            "a canonical content hash",
+        )
+    recipe_id = _require_nonempty_str(
+        boundary_binding["recipe_id"], "mutation_boundary_binding.recipe_id"
+    )
+    if recipe_id != PER_OP_MUTATION_BOUNDARY_VERIFIER_RECIPE_ID:
+        raise _reject(
+            _UNREPRESENTABLE,
+            "mutation_boundary_binding.recipe_id is not the exact core per-op "
+            "mutation-boundary verifier recipe",
+        )
+    strip_root_prefix = boundary_binding["strip_root_prefix"]
+    if type(strip_root_prefix) is not list:
+        raise _reject(
+            _UNREPRESENTABLE,
+            "mutation_boundary_binding.strip_root_prefix must be an exact list",
+        )
+    for index, step in enumerate(cast("list[JsonValue]", strip_root_prefix)):
+        if (
+            type(step) is not list
+            or len(step) != 2
+            or type(step[0]) is not str
+            or not step[0].strip()
+            or type(step[1]) is not str
+        ):
+            raise _reject(
+                _UNREPRESENTABLE,
+                "mutation_boundary_binding.strip_root_prefix"
+                f"[{index}] must be [non-empty kind, string label]",
+            )
 
     target = _as_mapping(mapping["resolved_target"], "resolved_target")
     _validate_address(target["address"], "resolved_target.address", nullable=False)

@@ -12,11 +12,12 @@ from datetime import date
 from collections import Counter
 from dataclasses import dataclass, field
 from enum import StrEnum
-from typing import ClassVar
+from typing import ClassVar, cast
 
 from lawvm.core.filter_result import FilterResult, PendingItem, RejectedItem
 from lawvm.core.ir import IRNode, LegalOperation
 from lawvm.core.mutation_boundary import TreePath, validate_tree_path
+from lawvm.core.mutation_boundary_proof import verify_per_op
 from lawvm.core.observed_write_audit import build_observed_write_audit
 from lawvm.core.provenance_graph import ArtifactRef
 from lawvm.core.stage_result import CoverageCertificate
@@ -486,8 +487,15 @@ class TransitionAccountPreflightRejectionCode(StrEnum):
     MUTATION_BOUNDARY_EVIDENCE_FRAME_CHAIN_MISMATCH = (
         "mutation_boundary_evidence_frame_chain_mismatch"
     )
-    MUTATION_BOUNDARY_OPERATION_BINDING_UNPROVEN = (
-        "mutation_boundary_operation_binding_unproven"
+    MUTATION_BOUNDARY_EVIDENCE_RECIPE_MISMATCH = (
+        "mutation_boundary_evidence_recipe_mismatch"
+    )
+    MUTATION_BOUNDARY_VIOLATION = "mutation_boundary_violation"
+    MUTATION_BOUNDARY_DECLARED_PATHS_UNTYPED = (
+        "mutation_boundary_declared_paths_untyped"
+    )
+    EXECUTION_SUBJECT_ADAPTER_RECONSTRUCTION_UNPROVEN = (
+        "execution_subject_adapter_reconstruction_unproven"
     )
     MIXED_ERA_INPUT = "mixed_era_input"
     ACCOUNT_VALUE_EMISSION_DISABLED = "account_value_emission_disabled"
@@ -606,6 +614,11 @@ class _MemberCapture:
     resolver_binding_id: str
     operation_id: str
     operation_commitment: str
+    mutation_boundary_operation_projection_hash: str
+    mutation_boundary_strip_root_prefix: TreePath
+    expected_migration_paths: tuple[str, ...]
+    expected_recovery_paths: tuple[str, ...]
+    expected_editorial_projection_paths: tuple[str, ...]
 
 
 @dataclass(frozen=True, slots=True)
@@ -664,6 +677,10 @@ class _MutationBoundaryFrameCapture:
     operation_projection_hash: str
     before_state_root: str
     after_state_root: str
+    operation: LegalOperation
+    before_state: IRNode
+    after_state: IRNode
+    strip_root_prefix: TreePath
 
 
 @dataclass(frozen=True, slots=True)
@@ -915,6 +932,25 @@ def _capture_subject(subject: ExecutionSubjectDescriptor) -> _SubjectCapture:
                 resolver_binding_id=resolver_binding_id,
                 closed_executable_operation=member._parsed_operation(),
             )
+            parsed_operation = cast(
+                "dict[str, JsonValue]",
+                owned_member._parsed_operation(),
+            )
+            mutation_boundary_binding = cast(
+                "dict[str, JsonValue]",
+                parsed_operation["mutation_boundary_binding"],
+            )
+            raw_strip_root_prefix = cast(
+                "list[JsonValue]",
+                mutation_boundary_binding["strip_root_prefix"],
+            )
+            mutation_boundary_strip_root_prefix: TreePath = tuple(
+                (
+                    cast("str", cast("list[JsonValue]", step)[0]),
+                    cast("str", cast("list[JsonValue]", step)[1]),
+                )
+                for step in raw_strip_root_prefix
+            )
             live_claim_id = owned_claim.candidate_claim_id
             live_member_leaf = owned_member.member_leaf_hash
             branch_id = owned_claim.branch_id
@@ -966,6 +1002,20 @@ def _capture_subject(subject: ExecutionSubjectDescriptor) -> _SubjectCapture:
                 operation_id=owned_member.operation_id,
                 operation_commitment=canonical_json_hash(
                     owned_member._parsed_operation()
+                ),
+                mutation_boundary_operation_projection_hash=cast(
+                    "str",
+                    mutation_boundary_binding[
+                        "legal_operation_projection_hash"
+                    ],
+                ),
+                mutation_boundary_strip_root_prefix=(
+                    mutation_boundary_strip_root_prefix
+                ),
+                expected_migration_paths=owned_claim.expected_migration_paths,
+                expected_recovery_paths=owned_claim.expected_recovery_paths,
+                expected_editorial_projection_paths=(
+                    owned_claim.expected_editorial_projection_paths
                 ),
             )
         )
@@ -1639,6 +1689,10 @@ def _capture_mutation_boundary_evidence(
                 operation_projection_hash=operation_projection_hash,
                 before_state_root=before.snapshot_root,
                 after_state_root=after.snapshot_root,
+                operation=operation,
+                before_state=_before_ir,
+                after_state=_after_ir,
+                strip_root_prefix=frame.strip_root_prefix,
             )
         )
     return _MutationBoundaryEvidenceCapture(frames=tuple(captured))
@@ -2069,6 +2123,65 @@ def preflight_transition_account_inputs(
                     carrier_path=f"mutation_boundary_evidence.frames[{index}].operation",
                 )
             if (
+                frame.operation_projection_hash
+                != member.mutation_boundary_operation_projection_hash
+            ):
+                return _rejected(
+                    TransitionAccountPreflightRejectionCode.MUTATION_BOUNDARY_EVIDENCE_OPERATION_MISMATCH,
+                    "mutation-boundary operation projection differs from the "
+                    "subject-committed projection",
+                    carrier_path=(
+                        f"mutation_boundary_evidence.frames[{index}]"
+                        ".operation_projection_hash"
+                    ),
+                    expected=member.mutation_boundary_operation_projection_hash,
+                    actual=frame.operation_projection_hash,
+                )
+            if (
+                frame.strip_root_prefix
+                != member.mutation_boundary_strip_root_prefix
+            ):
+                return _rejected(
+                    TransitionAccountPreflightRejectionCode.MUTATION_BOUNDARY_EVIDENCE_RECIPE_MISMATCH,
+                    "mutation-boundary root-prefix recipe differs from the "
+                    "subject-committed recipe",
+                    carrier_path=(
+                        f"mutation_boundary_evidence.frames[{index}]"
+                        ".strip_root_prefix"
+                    ),
+                )
+            if (
+                member.expected_migration_paths
+                or member.expected_recovery_paths
+                or member.expected_editorial_projection_paths
+            ):
+                return _rejected(
+                    TransitionAccountPreflightRejectionCode.MUTATION_BOUNDARY_DECLARED_PATHS_UNTYPED,
+                    "declared non-target mutation paths remain diagnostic strings "
+                    "rather than typed tree paths",
+                    carrier_path=(
+                        f"execution_subject.members[{member.ordinal}]"
+                        ".candidate_claim"
+                    ),
+                )
+            verdict = verify_per_op(
+                frame.before_state,
+                frame.after_state,
+                frame.operation,
+                op_id=frame.operation_id,
+                strip_root_prefix=frame.strip_root_prefix,
+            )
+            if not verdict.within_boundary:
+                return _rejected(
+                    TransitionAccountPreflightRejectionCode.MUTATION_BOUNDARY_VIOLATION,
+                    "independent before/after diff escaped the operation mutation boundary",
+                    carrier_path=f"mutation_boundary_evidence.frames[{index}]",
+                    expected="within_boundary",
+                    actual=_bounded_diagnostic(
+                        ", ".join(verdict.out_of_boundary_paths)
+                    ),
+                )
+            if (
                 index > 0
                 and boundary_frames[index - 1].after_state_root
                 != frame.before_state_root
@@ -2167,10 +2280,10 @@ def preflight_transition_account_inputs(
                 carrier_path="occurrence_population.dispositions.pending_items",
             )
         return _rejected(
-            TransitionAccountPreflightRejectionCode.MUTATION_BOUNDARY_OPERATION_BINDING_UNPROVEN,
-            "the subject does not yet independently commit the neutral operation "
-            "projection and canonical root-prefix recipe",
-            carrier_path="mutation_boundary_evidence.frames",
+            TransitionAccountPreflightRejectionCode.EXECUTION_SUBJECT_ADAPTER_RECONSTRUCTION_UNPROVEN,
+            "the neutral preflight cannot prove that the named frontend adapter "
+            "produced the subject-committed operation binding",
+            carrier_path="execution_subject.members",
         )
 
     try:

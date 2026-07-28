@@ -95,7 +95,7 @@
     "sparse_slot_candidate_certificate",
     "sparse_slot_candidate_certificates"
   ],
-  "public_schema_count": 193,
+  "public_schema_count": 194,
   "public_schemas": [
     "lawvm.address_id.v1",
     "lawvm.address_node.v1",
@@ -150,6 +150,7 @@
     "lawvm.execution_permit.v1",
     "lawvm.execution_subject.v1",
     "lawvm.execution_subject.v2",
+    "lawvm.execution_subject.v3",
     "lawvm.expected_transition_account_draft.v0",
     "lawvm.extraction_correction_assertion.v1",
     "lawvm.facade.v0",

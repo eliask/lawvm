@@ -39,6 +39,10 @@ MutationBoundaryProofStatus = Literal[
     "violated",
 ]
 
+PER_OP_MUTATION_BOUNDARY_VERIFIER_RECIPE_ID = (
+    "lawvm.mutation_boundary.verify_per_op.v1"
+)
+
 _VALID_STATUSES = frozenset(MutationBoundaryProofStatus.__args__)
 _UNRESOLVED_RESULT_CODES = frozenset(
     {

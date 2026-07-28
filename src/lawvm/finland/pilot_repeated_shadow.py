@@ -28,6 +28,9 @@ from lawvm.core.promotion_chain_carriers.execution_subject import (
     ExecutionSubjectMember,
     SubjectKind,
 )
+from lawvm.core.mutation_boundary_proof import (
+    PER_OP_MUTATION_BOUNDARY_VERIFIER_RECIPE_ID,
+)
 from lawvm.core.promotion_chain_carriers.hashing import content_address, is_content_hash
 from lawvm.core.promotion_chain_carriers.state_snapshot import (
     ImmutableIRStateSnapshot,
@@ -48,6 +51,9 @@ from lawvm.finland.pilot_apply_capture import (
     FiPilotSectionApplyExecutionInput,
 )
 from lawvm.finland.pilot_candidate_apply_join import FiPilotCandidateApplyJoin
+from lawvm.finland.execution_subject_adapter import (
+    FI_PROMOTION_MUTATION_BOUNDARY_STRIP_ROOT_PREFIX,
+)
 from lawvm.finland.promotion_shadow_batch import (
     FiPromotionShadowApplyBinding,
     FiPromotionShadowRequest,
@@ -76,6 +82,7 @@ _EXPECTED_TOP_LEVEL_KEYS = frozenset(
         "elaboration_bundle",
         "execution_action",
         "execution_provenance",
+        "mutation_boundary_binding",
         "operation_identity",
         "projection_schema",
         "resolved_relocation",
@@ -178,7 +185,7 @@ class FiPilotClosedProjectionReconstruction:
     reconstructed_payload_snapshot: ImmutableIRStateSnapshot
     reconstructed_candidate_snapshot: ImmutableIRStateSnapshot
 
-    status: ClassVar[str] = "RECONSTRUCTED_EVIDENCE_ONLY"
+    reconstruction_status: ClassVar[str] = "RECONSTRUCTED_EVIDENCE_ONLY"
     authorizes_mutation: ClassVar[bool] = False
     replay_authorized: ClassVar[bool] = False
     proves_closed_projection_denotation_reconstruction: ClassVar[bool] = True
@@ -286,7 +293,7 @@ class FiPilotRepeatedShadowAgreed:
 
     authorizes_mutation: ClassVar[bool] = False
     replay_authorized: ClassVar[bool] = False
-    status: ClassVar[str] = "MATCHED_WITH_OPEN_PREREQUISITES"
+    agreement_status: ClassVar[str] = "MATCHED_WITH_OPEN_PREREQUISITES"
     proves_successful_result_repeatability: ClassVar[bool] = True
     proves_closed_projection_denotation_reconstruction: ClassVar[bool] = True
     proves_dry_run_transition: ClassVar[bool] = False
@@ -625,10 +632,38 @@ def _derive_closed_projection_denotation(
         raise ValueError("closed projection bytes are not canonical")
     if operation["projection_schema"] != {
         "adapter_id": "fi.execution_subject_adapter",
-        "adapter_version": "v5",
-        "read_set_manifest_id": "fi.execution_subject_read_set.v4",
+        "adapter_version": "v6",
+        "read_set_manifest_id": "fi.execution_subject_read_set.v5",
     }:
         raise ValueError("closed projection uses an unsupported adapter/read-set profile")
+    boundary_binding = _exact_mapping(
+        operation["mutation_boundary_binding"],
+        frozenset(
+            {
+                "legal_operation_projection_hash",
+                "strip_root_prefix",
+                "recipe_id",
+            }
+        ),
+        "mutation_boundary_binding",
+    )
+    boundary_operation_hash = boundary_binding[
+        "legal_operation_projection_hash"
+    ]
+    if (
+        type(boundary_operation_hash) is not str
+        or not is_content_hash(boundary_operation_hash)
+        or boundary_binding["strip_root_prefix"]
+        != [
+            list(step)
+            for step in FI_PROMOTION_MUTATION_BOUNDARY_STRIP_ROOT_PREFIX
+        ]
+        or boundary_binding["recipe_id"]
+        != PER_OP_MUTATION_BOUNDARY_VERIFIER_RECIPE_ID
+    ):
+        raise ValueError(
+            "closed projection carries an unsupported mutation-boundary binding"
+        )
     if operation["execution_action"] != {"action": "REPLACE"}:
         raise ValueError("closed projection is not the exact REPLACE action")
     if operation["resolved_relocation"] != {

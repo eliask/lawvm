@@ -2,7 +2,7 @@
 `closed_executable_operation` mapping the `ExecutionSubjectDescriptor` binds.
 
 This is step 3.2b-i of the promotion-spine consolidation. The neutral carrier
-(`lawvm.core.promotion_chain_carriers.execution_subject`) is a FROZEN v2 contract
+(`lawvm.core.promotion_chain_carriers.execution_subject`) is a FROZEN v3 contract
 (sol 2026-07-16, six adversarial passes); it validates the generic-typed lanes it
 owns and delegates the FI-local subrecord grammar to the adapter named in the
 projection's `projection_schema` tag — this module. `ResolvedOp` and every
@@ -65,9 +65,13 @@ from lawvm.core.promotion_chain_carriers.execution_subject import (
     UnrepresentableSubjectError,
     closed_address_projection,
     closed_ir_projection,
+    closed_legal_operation_projection,
     closed_scope_predicate_projection,
 )
-from lawvm.core.promotion_chain_carriers.hashing import JsonValue
+from lawvm.core.mutation_boundary_proof import (
+    PER_OP_MUTATION_BOUNDARY_VERIFIER_RECIPE_ID,
+)
+from lawvm.core.promotion_chain_carriers.hashing import JsonValue, canonical_json_hash
 from lawvm.core.provenance import OperationSource, SourceAnchor
 from lawvm.core.semantic_types import FacetKind, IRNodeKind, StructuralAction
 from lawvm.finland.op_provenance import (
@@ -120,6 +124,10 @@ _STRUCTURAL_ACTION_TO_OPTYPE: dict[StructuralAction, OpType] = {
 
 # The pinned projection-schema identity the neutral carrier records so a consumer
 # can tie the FI-local subrecords to THIS adapter grammar + read-set (sol req #1).
+# v6 (was v5): the adapter commits the neutral LegalOperation projection and
+# canonical FI materialization-wrapper recipe used by independent mutation-
+# boundary validation.  The read set grows because every core-owned
+# LegalOperation projection lane now participates in this binding.
 # v5 (was v4): a non-empty raw source clause is representable when ``cross_ir``
 # is absent, because the only mutation-driving raw-text predicate is then
 # unreachable and the descendant-scope carrier commits the exact source-text
@@ -136,8 +144,9 @@ _STRUCTURAL_ACTION_TO_OPTYPE: dict[StructuralAction, OpType] = {
 # and the FI subrecord carriers are now typed-total before projection (sol HIGH 1/2). The
 # READ SET (which ResolvedOp fields are read) is unchanged, so the read-set manifest id holds.
 FI_EXECUTION_SUBJECT_ADAPTER_ID = "fi.execution_subject_adapter"
-FI_EXECUTION_SUBJECT_ADAPTER_VERSION = "v5"
-FI_EXECUTION_SUBJECT_READ_SET_MANIFEST_ID = "fi.execution_subject_read_set.v4"
+FI_EXECUTION_SUBJECT_ADAPTER_VERSION = "v6"
+FI_EXECUTION_SUBJECT_READ_SET_MANIFEST_ID = "fi.execution_subject_read_set.v5"
+FI_PROMOTION_MUTATION_BOUNDARY_STRIP_ROOT_PREFIX = (("hcontainer", ""),)
 _FI_INTRINSIC_OPERATION_ID_ROLE = (
     "source_local_evidence_not_replay_or_public_join_key"
 )
@@ -463,6 +472,33 @@ _RESOLVED_OP_DISPOSITIONS: dict[str, str] = {
     "_stamped_recognizers": _DERIVED,
     "_from_fallback": _DERIVED,
 }
+
+# Exact core-owned LegalOperation lanes newly read by the v6 boundary binding.
+# Keep this static and ratchet it against dataclasses.fields(LegalOperation):
+# adding a core lane must force an adapter/read-set version decision instead of
+# silently changing the hash recipe.
+_LEGAL_OPERATION_BOUNDARY_READ_SET = frozenset(
+    {
+        "op_id",
+        "sequence",
+        "action",
+        "target",
+        "payload",
+        "anchor",
+        "destination",
+        "source",
+        "applicability",
+        "provenance_tags",
+        "text_patch",
+        "group_id",
+        "witness_rule_id",
+        "parse_witness",
+        "scope_confidence",
+        "move_destination",
+        "raw_text",
+        "execution_authorization",
+    }
+)
 
 # OperationSource lanes: these six are projected in the source slice; ``raw_text`` is
 # committed by the lowering-owned descendant-scope result and is blocked when a
@@ -923,6 +959,7 @@ def _enforce_typed_carriers(rop: ResolvedOp, lo: LegalOperation) -> None:
     _require_ir_node(rop.muutos_ir, "ResolvedOp.muutos_ir")
     _require_ir_node(rop.cross_ir, "ResolvedOp.cross_ir")
     _require_ir_node(rop.amend_sub_ir, "ResolvedOp.amend_sub_ir")
+    _require_ir_node(lo.payload, "LegalOperation.payload")
     # Target/relocation addresses — deep owned grammar + genuine FacetKind special.
     _require_legal_address(rop.resolved_target_address, "ResolvedOp.resolved_target_address")
     _require_legal_address(
@@ -1170,6 +1207,32 @@ def _projection_schema() -> dict[str, JsonValue]:
     }
 
 
+def _project_mutation_boundary_binding(
+    operation: LegalOperation,
+) -> dict[str, JsonValue]:
+    try:
+        projection = closed_legal_operation_projection(operation)
+        operation_projection_hash = canonical_json_hash(projection)
+    except (AttributeError, RecursionError, TypeError, ValueError) as error:
+        raise _block(
+            "LegalOperation cannot be projected into the closed mutation-boundary "
+            f"read set: {str(error).strip() or type(error).__name__}"
+        ) from error
+    if frozenset(projection) != _LEGAL_OPERATION_BOUNDARY_READ_SET:
+        raise _block(
+            "core LegalOperation projection fields differ from the pinned FI "
+            "mutation-boundary read set; bump and review the adapter recipe"
+        )
+    return {
+        "legal_operation_projection_hash": operation_projection_hash,
+        "strip_root_prefix": [
+            [kind, label]
+            for kind, label in FI_PROMOTION_MUTATION_BOUNDARY_STRIP_ROOT_PREFIX
+        ],
+        "recipe_id": PER_OP_MUTATION_BOUNDARY_VERIFIER_RECIPE_ID,
+    }
+
+
 def extract_closed_executable_operation(rop: ResolvedOp) -> dict[str, JsonValue]:
     """Project one fully-elaborated `ResolvedOp` into the closed executable mapping.
 
@@ -1205,10 +1268,16 @@ def extract_closed_executable_operation(rop: ResolvedOp) -> dict[str, JsonValue]
 
     resolved_destination = rop.resolved_destination_address
 
-    intrinsic_operation_id = intrinsic_operation_id_v1(
-        lo,
-        source_statute=rop.resolved_source_statute,
-    )
+    try:
+        intrinsic_operation_id = intrinsic_operation_id_v1(
+            lo,
+            source_statute=rop.resolved_source_statute,
+        )
+    except (AttributeError, RecursionError, TypeError, ValueError) as error:
+        raise _block(
+            "LegalOperation cannot be projected into the intrinsic operation "
+            f"identity: {str(error).strip() or type(error).__name__}"
+        ) from error
     if not intrinsic_operation_id:
         raise _block(
             "LegalOperation has no provable FI intrinsic operation id; "
@@ -1232,6 +1301,7 @@ def extract_closed_executable_operation(rop: ResolvedOp) -> dict[str, JsonValue]
         # compatibility-shell lo.action which folds HEADING_REPLACE/META/TEXT_PATCH into
         # REPLACE (sol 3.2b-i HIGH 2). Typed action<->intent<->claim reconciliation is 3.2b-ii.
         "execution_action": {"action": rop.resolved_action_type.value},
+        "mutation_boundary_binding": _project_mutation_boundary_binding(lo),
         "resolved_target": {
             "address": closed_address_projection(address),
             "target_unit_kind": rop.target_unit_kind,

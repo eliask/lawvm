@@ -41,6 +41,7 @@ from lawvm.core.stage_result import CoverageCertificate
 from lawvm.core.write_receipt import receipt_address_string
 from lawvm.finland._receipt_path_norm import _resolve_canonical_receipt_path
 from lawvm.finland.execution_subject_adapter import (
+    FI_PROMOTION_MUTATION_BOUNDARY_STRIP_ROOT_PREFIX,
     extract_closed_executable_operation,
 )
 from lawvm.finland.execution_subject_reconcile import (
@@ -63,9 +64,6 @@ from lawvm.substrate.canonical_json import nfc
 
 _COVERAGE_UNIT = "fi_promotion_apply_subject_members"
 _MAX_BATCH_MEMBERS = 100_000
-FI_PROMOTION_MUTATION_BOUNDARY_STRIP_ROOT_PREFIX = (("hcontainer", ""),)
-
-
 def _equal_outside_exact_replaced_pair(
     before: IRNode,
     after: IRNode,

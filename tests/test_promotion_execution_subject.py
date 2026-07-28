@@ -113,6 +113,11 @@ def _closed_op(
             "qualification_residual_code": "SOURCE_ARTIFACT_DIGEST_UNBOUND",
         },
         "execution_action": {"action": "set_subtree"},
+        "mutation_boundary_binding": {
+            "legal_operation_projection_hash": _hash("legal-operation"),
+            "strip_root_prefix": [],
+            "recipe_id": "lawvm.mutation_boundary.verify_per_op.v1",
+        },
         "resolved_target": {
             "address": _addr(
                 path=target_path, special=target_special, ordinals=target_ordinals, root=target_root
@@ -221,7 +226,7 @@ def _root(**closed_kwargs):
 
 
 def test_schema_id_frozen():
-    assert SCHEMA_EXECUTION_SUBJECT == "lawvm.execution_subject.v2"
+    assert SCHEMA_EXECUTION_SUBJECT == "lawvm.execution_subject.v3"
 
 
 def test_closed_legal_operation_projection_binds_every_core_owned_lane():
@@ -301,6 +306,19 @@ def test_surplus_top_level_key_rejected():
     assert exc.value.code is _UNREPRESENTABLE
 
 
+def test_v2_projection_without_boundary_binding_has_no_automatic_crosswalk() -> None:
+    closed = _closed_op()
+    del closed["mutation_boundary_binding"]
+    closed["projection_schema"]["adapter_version"] = "v5"
+    closed["projection_schema"]["read_set_manifest_id"] = (
+        "fi.execution_subject_read_set.v4"
+    )
+    with pytest.raises(UnrepresentableSubjectError) as exc:
+        _member(closed=closed)
+    assert exc.value.code is _UNREPRESENTABLE
+    assert "missing keys ['mutation_boundary_binding']" in str(exc.value)
+
+
 def test_surplus_nested_key_rejected():
     closed = _closed_op()
     closed["elaboration_bundle"]["mystery"] = None
@@ -321,6 +339,22 @@ def test_empty_projection_schema_value_rejected():
     closed["projection_schema"]["adapter_id"] = "  "
     with pytest.raises(UnrepresentableSubjectError):
         _member(closed=closed)
+
+
+def test_unknown_mutation_boundary_recipe_rejected() -> None:
+    closed = _closed_op()
+    closed["mutation_boundary_binding"]["recipe_id"] = "fi.decorative-recipe"
+    with pytest.raises(UnrepresentableSubjectError) as exc:
+        _member(closed=closed)
+    assert exc.value.code is _UNREPRESENTABLE
+
+
+def test_malformed_mutation_boundary_prefix_rejected() -> None:
+    closed = _closed_op()
+    closed["mutation_boundary_binding"]["strip_root_prefix"] = [["   ", "label"]]
+    with pytest.raises(UnrepresentableSubjectError) as exc:
+        _member(closed=closed)
+    assert exc.value.code is _UNREPRESENTABLE
 
 
 # ---------------------------------------------------- deep grammar closure (HIGH 2)

@@ -141,6 +141,16 @@ def _profile() -> SelectionProfile:
     )
 
 
+def _boundary_operation() -> LegalOperation:
+    return LegalOperation(
+        op_id="op:fi:1",
+        sequence=0,
+        action=StructuralAction.REPLACE,
+        target=LegalAddress(path=(("section", "1"),)),
+        payload=IRNode(kind=IRNodeKind.SECTION, label="1", text="after"),
+    )
+
+
 def _checkpoint() -> PinnedCheckpoint:
     return PinnedCheckpoint(
         work_id="fi:act:301/2004", as_of="2020-01-01", before_state_root=_ROOT, node_count=12
@@ -184,6 +194,13 @@ def _closed_op() -> dict:
             "qualification_residual_code": "SOURCE_ARTIFACT_DIGEST_UNBOUND",
         },
         "execution_action": {"action": "set_subtree"},
+        "mutation_boundary_binding": {
+            "legal_operation_projection_hash": canonical_json_hash(
+                closed_legal_operation_projection(_boundary_operation())
+            ),
+            "strip_root_prefix": [],
+            "recipe_id": "lawvm.mutation_boundary.verify_per_op.v1",
+        },
         "resolved_target": {
             "address": {
                 "path": [["section", "1"]],
@@ -1818,13 +1835,7 @@ def _mutation_boundary_evidence(
 ) -> AccountLocalMutationBoundaryEvidence:
     frames: list[MutationBoundaryValidationFrame] = []
     for member in subject.members:
-        operation = LegalOperation(
-            op_id=member.operation_id,
-            sequence=member.member_ordinal,
-            action=StructuralAction.REPLACE,
-            target=LegalAddress(path=(("section", "1"),)),
-            payload=IRNode(kind=IRNodeKind.SECTION, label="1", text="after"),
-        )
+        operation = _boundary_operation()
         frames.append(
             MutationBoundaryValidationFrame(
                 member_ordinal=member.member_ordinal,
@@ -1953,7 +1964,7 @@ def _landed_frame(
 def test_v2_preflight_clean_input_still_emits_only_disabled_rejection() -> None:
     result = _preflight()
     assert result.rejection.code is (
-        TransitionAccountPreflightRejectionCode.MUTATION_BOUNDARY_OPERATION_BINDING_UNPROVEN
+        TransitionAccountPreflightRejectionCode.EXECUTION_SUBJECT_ADAPTER_RECONSTRUCTION_UNPROVEN
     )
     assert result.authorizes_mutation is False
     assert result.rejection.authorizes_mutation is False
@@ -1976,7 +1987,7 @@ def test_v2_preflight_reconstructs_one_landed_write_frame() -> None:
         ),
     )
     assert result.rejection.code is (
-        TransitionAccountPreflightRejectionCode.MUTATION_BOUNDARY_OPERATION_BINDING_UNPROVEN
+        TransitionAccountPreflightRejectionCode.EXECUTION_SUBJECT_ADAPTER_RECONSTRUCTION_UNPROVEN
     )
     assert result.authorizes_mutation is False
 
@@ -2040,7 +2051,93 @@ def test_v2_preflight_does_not_trust_substituted_operation_target() -> None:
         mutation_boundary_evidence=evidence,
     )
     assert result.rejection.code is (
-        TransitionAccountPreflightRejectionCode.MUTATION_BOUNDARY_OPERATION_BINDING_UNPROVEN
+        TransitionAccountPreflightRejectionCode.MUTATION_BOUNDARY_EVIDENCE_OPERATION_MISMATCH
+    )
+
+
+def test_v2_preflight_rejects_adapter_bound_operation_boundary_escape() -> None:
+    before = ImmutableIRStateSnapshot(
+        exclusively_owned_root=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(kind=IRNodeKind.SECTION, label="1", text="unchanged"),
+                IRNode(kind=IRNodeKind.SECTION, label="2", text="before"),
+            ),
+        )
+    )
+    after = ImmutableIRStateSnapshot(
+        exclusively_owned_root=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(kind=IRNodeKind.SECTION, label="1", text="unchanged"),
+                IRNode(kind=IRNodeKind.SECTION, label="2", text="after"),
+            ),
+        )
+    )
+    subject = _subject()
+    result = _preflight(
+        before_state=before,
+        after_state=after,
+        execution_subject=subject,
+        landed_evidence=AccountLocalLandedEvidence(
+            frames=(
+                _landed_frame(
+                    subject,
+                    before,
+                    after,
+                    path=(("section", "2"),),
+                ),
+            )
+        ),
+    )
+    assert result.rejection.code is (
+        TransitionAccountPreflightRejectionCode.MUTATION_BOUNDARY_VIOLATION
+    )
+    assert "section:2" in result.rejection.actual_commitment
+
+
+def test_v2_preflight_rejects_unbound_root_prefix_recipe() -> None:
+    before = _state(attrs={"marker": "before"})
+    subject = _subject()
+    evidence = _mutation_boundary_evidence(subject, before, before)
+    object.__setattr__(
+        evidence.frames[0],
+        "strip_root_prefix",
+        (("hcontainer", ""),),
+    )
+    result = _preflight(
+        before_state=before,
+        execution_subject=subject,
+        mutation_boundary_evidence=evidence,
+    )
+    assert result.rejection.code is (
+        TransitionAccountPreflightRejectionCode.MUTATION_BOUNDARY_EVIDENCE_RECIPE_MISMATCH
+    )
+
+
+def test_v2_preflight_blocks_string_form_declared_mutation_paths() -> None:
+    before = _state(attrs={"marker": "before"})
+    base_member = _subject().members[0]
+    claim = dc_replace(
+        base_member.candidate_claim,
+        expected_migration_paths=("section:1",),
+    )
+    member = ExecutionSubjectMember(
+        member_ordinal=0,
+        candidate_claim=claim,
+        resolver_binding_id=base_member.resolver_binding_id,
+        closed_executable_operation=base_member._parsed_operation(),
+    )
+    subject = ExecutionSubjectDescriptor(
+        kind=SubjectKind.SINGLE,
+        members=(member,),
+    )
+    result = _preflight(
+        before_state=before,
+        execution_subject=subject,
+    )
+    assert result.rejection.code is (
+        TransitionAccountPreflightRejectionCode.MUTATION_BOUNDARY_DECLARED_PATHS_UNTYPED
     )
 
 
