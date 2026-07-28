@@ -115,20 +115,25 @@ class FiDateMatch:
 # are offered: the strict ``\s+`` (the temporal/effect-lowering legacy shape) and
 # a ``\.?\s*`` variant that additionally tolerates the dotted-ordinal day
 # ``15.päivänä`` accepted by the fixed-term commencement regexes.
+_PARTITIVE_MONTH_TOKEN = r"[a-zäöå]+(?:-[a-zäöå]+)?"
 _ESSIVE_DATE_RE = re.compile(
-    r"(?P<day>\d{1,2})\s+päivän[aä]\s+(?P<month>[a-zäöå]+)\s+(?P<year>\d{4})",
+    rf"(?P<day>\d{{1,2}})\s+päivän[aä]\s+"
+    rf"(?P<month>{_PARTITIVE_MONTH_TOKEN})\s+(?P<year>\d{{4}})",
     re.IGNORECASE,
 )
 _ALLATIVE_DATE_RE = re.compile(
-    r"(?P<day>\d{1,2})\s+päivä[äa]n\s+(?P<month>[a-zäöå]+)\s+(?P<year>\d{4})",
+    rf"(?P<day>\d{{1,2}})\s+päivä[äa]n\s+"
+    rf"(?P<month>{_PARTITIVE_MONTH_TOKEN})\s+(?P<year>\d{{4}})",
     re.IGNORECASE,
 )
 _ESSIVE_DATE_DOTTED_DAY_RE = re.compile(
-    r"(?P<day>\d{1,2})\.?\s*päivän[aä]\s+(?P<month>[a-zäöå]+)\s+(?P<year>\d{4})",
+    rf"(?P<day>\d{{1,2}})\.?\s*päivän[aä]\s+"
+    rf"(?P<month>{_PARTITIVE_MONTH_TOKEN})\s+(?P<year>\d{{4}})",
     re.IGNORECASE,
 )
 _ALLATIVE_DATE_DOTTED_DAY_RE = re.compile(
-    r"(?P<day>\d{1,2})\.?\s*päivä[äa]n\s+(?P<month>[a-zäöå]+)\s+(?P<year>\d{4})",
+    rf"(?P<day>\d{{1,2}})\.?\s*päivä[äa]n\s+"
+    rf"(?P<month>{_PARTITIVE_MONTH_TOKEN})\s+(?P<year>\d{{4}})",
     re.IGNORECASE,
 )
 _DOTTED_DATE_RE = re.compile(

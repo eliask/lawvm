@@ -72,6 +72,26 @@ def test_dotted_day_tolerance_opt_in() -> None:
     assert m.value == dt.date(1992, 12, 15)
 
 
+def test_hyphenated_month_compound_tolerance_is_bounded_and_opt_in() -> None:
+    text = "tulee voimaan 1 päivänä tammi-kuuta 2002"
+
+    assert match_fi_date(text, forms={FiDateForm.ESSIVE}) is None
+    match = match_fi_date(
+        text,
+        forms={FiDateForm.ESSIVE},
+        tolerate_finlex_typos=True,
+    )
+
+    assert match is not None
+    assert match.value == dt.date(2002, 1, 1)
+    assert match.form is FiDateForm.ESSIVE
+    assert match_fi_date(
+        "1 päivänä tam-mi-kuuta 2002",
+        forms={FiDateForm.ESSIVE},
+        tolerate_finlex_typos=True,
+    ) is None
+
+
 def test_no_date_returns_none() -> None:
     assert match_fi_date("tämä laki tulee voimaan myöhemmin säädettävänä ajankohtana") is None
 
