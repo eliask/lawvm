@@ -1897,6 +1897,8 @@ def _preflight(
     occurrence_population: object | None = None,
     resolver_evidence: object | None = None,
     landed_evidence: object | None = None,
+    write_receipts: object | None = None,
+    write_audits: object | None = None,
     mutation_boundary_evidence: object | None = None,
     occupancy_proofs: object | None = None,
     accepted_items: object | None = None,
@@ -1920,6 +1922,11 @@ def _preflight(
         if resolver_evidence is not None
         else _resolver_evidence(subject)
     )
+    landed = (
+        landed_evidence
+        if landed_evidence is not None
+        else AccountLocalLandedEvidence(frames=())
+    )
     after = after_state or before
     return preflight_transition_account_inputs(
         execution_subject=subject,
@@ -1929,10 +1936,24 @@ def _preflight(
         selection=resolved_selection,  # ty: ignore[invalid-argument-type]
         occurrence_population=population,  # ty: ignore[invalid-argument-type]
         resolver_evidence=evidence,  # ty: ignore[invalid-argument-type]
-        landed_evidence=(
-            landed_evidence
-            if landed_evidence is not None
-            else AccountLocalLandedEvidence(frames=())
+        landed_evidence=landed,  # ty: ignore[invalid-argument-type]
+        write_receipts=(
+            write_receipts
+            if write_receipts is not None
+            else (
+                tuple(frame.receipt for frame in landed.frames)
+                if type(landed) is AccountLocalLandedEvidence
+                else ()
+            )
+        ),  # ty: ignore[invalid-argument-type]
+        write_audits=(
+            write_audits
+            if write_audits is not None
+            else (
+                tuple(frame.audit for frame in landed.frames)
+                if type(landed) is AccountLocalLandedEvidence
+                else ()
+            )
         ),  # ty: ignore[invalid-argument-type]
         mutation_boundary_evidence=(
             mutation_boundary_evidence
@@ -2017,6 +2038,27 @@ def _landed_frame(
         ),
         before_state=before,
         after_state=after,
+    )
+
+
+def _two_member_landed_inputs():
+    subject = _atomic_subject()
+    before, middle = _landed_states("before", "middle")
+    _, after = _landed_states("middle", "after")
+    frames = (
+        _landed_frame(subject, before, middle, member_ordinal=0, receipt_ordinal=0),
+        _landed_frame(subject, middle, after, member_ordinal=1, receipt_ordinal=1),
+    )
+    first_boundary = _mutation_boundary_evidence(subject, before, middle).frames[0]
+    second_boundary = _mutation_boundary_evidence(subject, middle, after).frames[1]
+    return (
+        subject,
+        before,
+        after,
+        AccountLocalLandedEvidence(frames=frames),
+        AccountLocalMutationBoundaryEvidence(
+            frames=(first_boundary, second_boundary)
+        ),
     )
 
 
@@ -2481,6 +2523,221 @@ def test_v2_preflight_reconstructs_one_landed_write_frame() -> None:
         TransitionAccountPreflightRejectionCode.EXECUTION_SUBJECT_ADAPTER_RECONSTRUCTION_UNPROVEN
     )
     assert result.authorizes_mutation is False
+
+
+def test_v2_preflight_conserves_ordered_receipt_and_audit_lanes() -> None:
+    subject, before, after, landed, boundary = _two_member_landed_inputs()
+    result = _preflight(
+        before_state=before,
+        after_state=after,
+        execution_subject=subject,
+        occurrence_population=_occurrence_population(subject),
+        resolver_evidence=_resolver_evidence(subject),
+        landed_evidence=landed,
+        mutation_boundary_evidence=boundary,
+    )
+    assert result.rejection.code is (
+        TransitionAccountPreflightRejectionCode.EXECUTION_SUBJECT_ADAPTER_RECONSTRUCTION_UNPROVEN
+    )
+
+
+def test_v2_preflight_rejects_reordered_duplicate_short_and_surplus_write_lanes() -> None:
+    subject, before, after, landed, boundary = _two_member_landed_inputs()
+    receipts = tuple(frame.receipt for frame in landed.frames)
+    audits = tuple(frame.audit for frame in landed.frames)
+    receipt_surplus = dc_replace(receipts[-1], receipt_ordinal=2)
+    audit_surplus = dc_replace(audits[-1], receipt_ordinal=2)
+    cases = (
+        (tuple(reversed(receipts)), audits),
+        ((receipts[0], receipts[0]), audits),
+        (receipts[:1], audits),
+        ((*receipts, receipt_surplus), audits),
+        (receipts, tuple(reversed(audits))),
+        (receipts, (audits[0], audits[0])),
+        (receipts, audits[:1]),
+        (receipts, (*audits, audit_surplus)),
+    )
+    for write_receipts, write_audits in cases:
+        result = _preflight(
+            before_state=before,
+            after_state=after,
+            execution_subject=subject,
+            occurrence_population=_occurrence_population(subject),
+            resolver_evidence=_resolver_evidence(subject),
+            landed_evidence=landed,
+            mutation_boundary_evidence=boundary,
+            write_receipts=write_receipts,
+            write_audits=write_audits,
+        )
+        assert result.rejection.code is (
+            TransitionAccountPreflightRejectionCode.WRITE_ACCOUNT_LANES_MISMATCH
+        )
+
+
+def test_v2_preflight_rejects_valid_but_different_write_lane_records() -> None:
+    subject = _subject()
+    before, after = _landed_states()
+    frame = _landed_frame(subject, before, after)
+    changed_receipt = WriteReceiptAccountRecord(
+        member_ordinal=frame.receipt.member_ordinal,
+        receipt_ordinal=frame.receipt.receipt_ordinal,
+        subject_leaf_hash=frame.receipt.subject_leaf_hash,
+        receipt=dc_replace(frame.receipt.receipt, helper="different-helper"),
+    )
+    changed_audit = ObservedWriteAuditAccountRecord(
+        member_ordinal=frame.audit.member_ordinal,
+        receipt_ordinal=frame.audit.receipt_ordinal,
+        subject_leaf_hash=frame.audit.subject_leaf_hash,
+        audit=dc_replace(frame.audit.audit, matched_rule_ids=("different-rule",)),
+    )
+    wrong_header_receipt = dc_replace(
+        frame.receipt,
+        member_ordinal=frame.receipt.member_ordinal + 1,
+    )
+    wrong_operation_audit = ObservedWriteAuditAccountRecord(
+        member_ordinal=frame.audit.member_ordinal,
+        receipt_ordinal=frame.audit.receipt_ordinal,
+        subject_leaf_hash=frame.audit.subject_leaf_hash,
+        audit=dc_replace(frame.audit.audit, op_id="different-operation"),
+    )
+    landed = AccountLocalLandedEvidence(frames=(frame,))
+    for receipts, audits in (
+        ((changed_receipt,), (frame.audit,)),
+        ((frame.receipt,), (changed_audit,)),
+        ((wrong_header_receipt,), (frame.audit,)),
+        ((frame.receipt,), (wrong_operation_audit,)),
+    ):
+        result = _preflight(
+            before_state=before,
+            after_state=after,
+            execution_subject=subject,
+            landed_evidence=landed,
+            write_receipts=receipts,
+            write_audits=audits,
+        )
+        assert result.rejection.code is (
+            TransitionAccountPreflightRejectionCode.WRITE_ACCOUNT_LANES_MISMATCH
+        )
+
+
+def test_v2_preflight_rejects_stale_write_lane_identities_without_repair() -> None:
+    subject = _subject()
+    before, after = _landed_states()
+    frame = _landed_frame(subject, before, after)
+    stale_receipt = dc_replace(frame.receipt)
+    stale_audit = dc_replace(frame.audit)
+    stale_leaf = _hash("stale write lane")
+    object.__setattr__(stale_receipt, "write_receipt_account_leaf_hash", stale_leaf)
+    object.__setattr__(
+        stale_audit,
+        "observed_write_audit_account_leaf_hash",
+        stale_leaf,
+    )
+    for receipts, audits, expected in (
+        (
+            (stale_receipt,),
+            (frame.audit,),
+            TransitionAccountPreflightRejectionCode.WRITE_RECEIPT_LANE_IDENTITY_STALE,
+        ),
+        (
+            (frame.receipt,),
+            (stale_audit,),
+            TransitionAccountPreflightRejectionCode.WRITE_AUDIT_LANE_IDENTITY_STALE,
+        ),
+    ):
+        result = _preflight(
+            before_state=before,
+            after_state=after,
+            execution_subject=subject,
+            landed_evidence=AccountLocalLandedEvidence(frames=(frame,)),
+            write_receipts=receipts,
+            write_audits=audits,
+        )
+        assert result.rejection.code is expected
+    assert stale_receipt.write_receipt_account_leaf_hash == stale_leaf
+    assert stale_audit.observed_write_audit_account_leaf_hash == stale_leaf
+
+
+def test_v2_preflight_rejects_write_lane_subclasses_wrong_objects_and_lists() -> None:
+    class ReceiptSubclass(WriteReceiptAccountRecord):
+        pass
+
+    class AuditSubclass(ObservedWriteAuditAccountRecord):
+        pass
+
+    subject = _subject()
+    before, after = _landed_states()
+    frame = _landed_frame(subject, before, after)
+    receipt_subclass = ReceiptSubclass(
+        member_ordinal=frame.receipt.member_ordinal,
+        receipt_ordinal=frame.receipt.receipt_ordinal,
+        subject_leaf_hash=frame.receipt.subject_leaf_hash,
+        receipt=frame.receipt.receipt,
+    )
+    audit_subclass = AuditSubclass(
+        member_ordinal=frame.audit.member_ordinal,
+        receipt_ordinal=frame.audit.receipt_ordinal,
+        subject_leaf_hash=frame.audit.subject_leaf_hash,
+        audit=frame.audit.audit,
+    )
+    cases = (
+        ([frame.receipt], (frame.audit,), TransitionAccountPreflightRejectionCode.WRITE_RECEIPT_LANE_SHAPE_INVALID),
+        (("wrong",), (frame.audit,), TransitionAccountPreflightRejectionCode.WRITE_RECEIPT_LANE_SHAPE_INVALID),
+        ((receipt_subclass,), (frame.audit,), TransitionAccountPreflightRejectionCode.WRITE_RECEIPT_LANE_SHAPE_INVALID),
+        ((frame.receipt,), [frame.audit], TransitionAccountPreflightRejectionCode.WRITE_AUDIT_LANE_SHAPE_INVALID),
+        ((frame.receipt,), ("wrong",), TransitionAccountPreflightRejectionCode.WRITE_AUDIT_LANE_SHAPE_INVALID),
+        ((frame.receipt,), (audit_subclass,), TransitionAccountPreflightRejectionCode.WRITE_AUDIT_LANE_SHAPE_INVALID),
+    )
+    for receipts, audits, expected in cases:
+        result = _preflight(write_receipts=receipts, write_audits=audits)
+        assert result.rejection.code is expected
+
+
+@pytest.mark.parametrize(
+    ("capture_name", "leaf_field"),
+    (
+        ("_capture_write_receipt_lane", "receipt_leaf_hash"),
+        ("_capture_write_audit_lane", "audit_leaf_hash"),
+    ),
+)
+def test_v2_preflight_detects_write_lane_change_between_complete_captures(
+    monkeypatch: pytest.MonkeyPatch,
+    capture_name: str,
+    leaf_field: str,
+) -> None:
+    original = getattr(transition_account_validation_module, capture_name)
+    calls = 0
+
+    def changed_second_capture(records):
+        nonlocal calls
+        calls += 1
+        captured = original(records)
+        if calls == 2:
+            return (
+                dc_replace(
+                    captured[0],
+                    **{leaf_field: _hash("changed write capture")},
+                ),
+            )
+        return captured
+
+    subject = _subject()
+    before, after = _landed_states()
+    frame = _landed_frame(subject, before, after)
+    monkeypatch.setattr(
+        transition_account_validation_module,
+        capture_name,
+        changed_second_capture,
+    )
+    result = _preflight(
+        before_state=before,
+        after_state=after,
+        execution_subject=subject,
+        landed_evidence=AccountLocalLandedEvidence(frames=(frame,)),
+    )
+    assert result.rejection.code is (
+        TransitionAccountPreflightRejectionCode.MIXED_ERA_INPUT
+    )
 
 
 def test_v2_preflight_rejects_changed_state_without_landed_frame() -> None:
@@ -3634,6 +3891,8 @@ def test_v2_preflight_rejects_stale_member_leaf_identity() -> None:
         occupancy_proofs=_occupancy_proofs(_subject()),
         accepted_items=_accepted_items(_occurrence_population(_subject())),
         coverage=_occurrence_population(_subject()).coverage,
+        write_receipts=(),
+        write_audits=(),
     )
     assert result.rejection.code is (
         TransitionAccountPreflightRejectionCode.SUBJECT_MEMBER_IDENTITY_STALE
@@ -3660,6 +3919,8 @@ def test_v2_preflight_rejects_stale_subject_member_root() -> None:
         occupancy_proofs=_occupancy_proofs(_subject()),
         accepted_items=_accepted_items(_occurrence_population(_subject())),
         coverage=_occurrence_population(_subject()).coverage,
+        write_receipts=(),
+        write_audits=(),
     )
     assert result.rejection.code is (
         TransitionAccountPreflightRejectionCode.SUBJECT_MEMBER_ROOT_STALE
@@ -3690,6 +3951,8 @@ def test_v2_preflight_rejects_stale_nested_candidate_claim_identity() -> None:
         occupancy_proofs=_occupancy_proofs(_subject()),
         accepted_items=_accepted_items(_occurrence_population(_subject())),
         coverage=_occurrence_population(_subject()).coverage,
+        write_receipts=(),
+        write_audits=(),
     )
     assert result.rejection.code is (
         TransitionAccountPreflightRejectionCode.SUBJECT_MEMBER_IDENTITY_STALE
@@ -3716,6 +3979,8 @@ def test_v2_preflight_rejects_forged_single_subject_shape_before_outer_root() ->
         occupancy_proofs=_occupancy_proofs(_subject()),
         accepted_items=_accepted_items(_occurrence_population(_subject())),
         coverage=_occurrence_population(_subject()).coverage,
+        write_receipts=(),
+        write_audits=(),
     )
     assert result.rejection.code is TransitionAccountPreflightRejectionCode.INPUT_SHAPE_INVALID
 
@@ -3845,6 +4110,8 @@ def test_v2_preflight_rejects_stale_claim_target_region_commitment() -> None:
         occupancy_proofs=_occupancy_proofs(_subject()),
         accepted_items=_accepted_items(_occurrence_population(_subject())),
         coverage=_occurrence_population(_subject()).coverage,
+        write_receipts=(),
+        write_audits=(),
     )
     assert result.rejection.code is (
         TransitionAccountPreflightRejectionCode.SUBJECT_MEMBER_IDENTITY_STALE
@@ -3877,6 +4144,8 @@ def test_v2_preflight_reconstructs_member_and_rejects_invalid_resolver_text() ->
         occupancy_proofs=_occupancy_proofs(_subject()),
         accepted_items=_accepted_items(_occurrence_population(_subject())),
         coverage=_occurrence_population(_subject()).coverage,
+        write_receipts=(),
+        write_audits=(),
     )
     assert result.rejection.code is TransitionAccountPreflightRejectionCode.INPUT_SHAPE_INVALID
 

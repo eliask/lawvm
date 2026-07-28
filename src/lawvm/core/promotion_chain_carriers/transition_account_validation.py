@@ -497,6 +497,11 @@ class TransitionAccountPreflightRejectionCode(StrEnum):
         "landed_evidence_audit_recomputation_mismatch"
     )
     LANDED_EVIDENCE_AUDIT_VIOLATION = "landed_evidence_audit_violation"
+    WRITE_RECEIPT_LANE_SHAPE_INVALID = "write_receipt_lane_shape_invalid"
+    WRITE_RECEIPT_LANE_IDENTITY_STALE = "write_receipt_lane_identity_stale"
+    WRITE_AUDIT_LANE_SHAPE_INVALID = "write_audit_lane_shape_invalid"
+    WRITE_AUDIT_LANE_IDENTITY_STALE = "write_audit_lane_identity_stale"
+    WRITE_ACCOUNT_LANES_MISMATCH = "write_account_lanes_mismatch"
     MUTATION_BOUNDARY_EVIDENCE_SHAPE_INVALID = (
         "mutation_boundary_evidence_shape_invalid"
     )
@@ -713,6 +718,24 @@ class _LandedEvidenceCapture:
 
 
 @dataclass(frozen=True, slots=True)
+class _WriteReceiptLaneCapture:
+    member_ordinal: int
+    receipt_ordinal: int
+    subject_leaf_hash: str
+    operation_id: str
+    receipt_leaf_hash: str
+
+
+@dataclass(frozen=True, slots=True)
+class _WriteAuditLaneCapture:
+    member_ordinal: int
+    receipt_ordinal: int
+    subject_leaf_hash: str
+    operation_id: str
+    audit_leaf_hash: str
+
+
+@dataclass(frozen=True, slots=True)
 class _MutationBoundaryFrameCapture:
     member_ordinal: int
     subject_leaf_hash: str
@@ -784,6 +807,8 @@ class _CoupledCapture:
     population: _PopulationCapture
     resolver_evidence: _ResolverEvidenceCapture
     landed_evidence: _LandedEvidenceCapture
+    write_receipts: tuple[_WriteReceiptLaneCapture, ...]
+    write_audits: tuple[_WriteAuditLaneCapture, ...]
     mutation_boundary_evidence: _MutationBoundaryEvidenceCapture
     occupancy_proofs: tuple[_OccupancyProofCapture, ...]
     accepted_items: tuple[_AcceptedItemCapture, ...]
@@ -1519,6 +1544,98 @@ def _capture_transition_coverage(coverage: CoverageCertificate) -> CoverageCerti
         ) from exc
 
 
+def _capture_write_receipt_lane(
+    records: tuple[WriteReceiptAccountRecord, ...],
+) -> tuple[_WriteReceiptLaneCapture, ...]:
+    if type(records) is not tuple or len(records) > _MAX_ACCOUNT_LOCAL_LANDED_WRITES:
+        raise _CaptureRejected(
+            TransitionAccountPreflightRejectionCode.WRITE_RECEIPT_LANE_SHAPE_INVALID,
+            "write-receipt account lane must be an exact resource-bounded tuple",
+            carrier_path="write_receipts",
+        )
+    captured: list[_WriteReceiptLaneCapture] = []
+    for index, record in enumerate(records):
+        path = f"write_receipts[{index}]"
+        if type(record) is not WriteReceiptAccountRecord:
+            raise _CaptureRejected(
+                TransitionAccountPreflightRejectionCode.WRITE_RECEIPT_LANE_SHAPE_INVALID,
+                "write-receipt lane record has the wrong exact carrier type",
+                carrier_path=path,
+            )
+        try:
+            owned = capture_write_receipt_account_record(record)
+        except LandedWriteAccountRecordIdentityStale as exc:
+            raise _CaptureRejected(
+                TransitionAccountPreflightRejectionCode.WRITE_RECEIPT_LANE_IDENTITY_STALE,
+                "write-receipt lane cached identity disagrees with reconstruction",
+                carrier_path=f"{path}.write_receipt_account_leaf_hash",
+                actual=_bounded_diagnostic(record.write_receipt_account_leaf_hash),
+            ) from exc
+        except (AttributeError, RecursionError, TypeError, ValueError) as exc:
+            raise _CaptureRejected(
+                TransitionAccountPreflightRejectionCode.WRITE_RECEIPT_LANE_SHAPE_INVALID,
+                "write-receipt lane record violates its closed carrier grammar",
+                carrier_path=path,
+            ) from exc
+        captured.append(
+            _WriteReceiptLaneCapture(
+                member_ordinal=owned.member_ordinal,
+                receipt_ordinal=owned.receipt_ordinal,
+                subject_leaf_hash=owned.subject_leaf_hash,
+                operation_id=owned.receipt.op_id,
+                receipt_leaf_hash=owned.write_receipt_account_leaf_hash,
+            )
+        )
+    return tuple(captured)
+
+
+def _capture_write_audit_lane(
+    records: tuple[ObservedWriteAuditAccountRecord, ...],
+) -> tuple[_WriteAuditLaneCapture, ...]:
+    if type(records) is not tuple or len(records) > _MAX_ACCOUNT_LOCAL_LANDED_WRITES:
+        raise _CaptureRejected(
+            TransitionAccountPreflightRejectionCode.WRITE_AUDIT_LANE_SHAPE_INVALID,
+            "write-audit account lane must be an exact resource-bounded tuple",
+            carrier_path="write_audits",
+        )
+    captured: list[_WriteAuditLaneCapture] = []
+    for index, record in enumerate(records):
+        path = f"write_audits[{index}]"
+        if type(record) is not ObservedWriteAuditAccountRecord:
+            raise _CaptureRejected(
+                TransitionAccountPreflightRejectionCode.WRITE_AUDIT_LANE_SHAPE_INVALID,
+                "write-audit lane record has the wrong exact carrier type",
+                carrier_path=path,
+            )
+        try:
+            owned = capture_observed_write_audit_account_record(record)
+        except LandedWriteAccountRecordIdentityStale as exc:
+            raise _CaptureRejected(
+                TransitionAccountPreflightRejectionCode.WRITE_AUDIT_LANE_IDENTITY_STALE,
+                "write-audit lane cached identity disagrees with reconstruction",
+                carrier_path=f"{path}.observed_write_audit_account_leaf_hash",
+                actual=_bounded_diagnostic(
+                    record.observed_write_audit_account_leaf_hash
+                ),
+            ) from exc
+        except (AttributeError, RecursionError, TypeError, ValueError) as exc:
+            raise _CaptureRejected(
+                TransitionAccountPreflightRejectionCode.WRITE_AUDIT_LANE_SHAPE_INVALID,
+                "write-audit lane record violates its closed carrier grammar",
+                carrier_path=path,
+            ) from exc
+        captured.append(
+            _WriteAuditLaneCapture(
+                member_ordinal=owned.member_ordinal,
+                receipt_ordinal=owned.receipt_ordinal,
+                subject_leaf_hash=owned.subject_leaf_hash,
+                operation_id=owned.audit.op_id,
+                audit_leaf_hash=owned.observed_write_audit_account_leaf_hash,
+            )
+        )
+    return tuple(captured)
+
+
 def _capture_resolver_evidence(
     evidence: AccountLocalResolverEvidence,
 ) -> _ResolverEvidenceCapture:
@@ -1930,6 +2047,8 @@ def _capture_all_inputs(
     occurrence_population: AccountLocalSubjectPopulation,
     resolver_evidence: AccountLocalResolverEvidence,
     landed_evidence: AccountLocalLandedEvidence,
+    write_receipts: tuple[WriteReceiptAccountRecord, ...],
+    write_audits: tuple[ObservedWriteAuditAccountRecord, ...],
     mutation_boundary_evidence: AccountLocalMutationBoundaryEvidence,
     occupancy_proofs: tuple[OccupancyProofRecord, ...],
     accepted_items: tuple[AcceptedAccountItem, ...],
@@ -1944,6 +2063,8 @@ def _capture_all_inputs(
         population=_capture_population(occurrence_population),
         resolver_evidence=_capture_resolver_evidence(resolver_evidence),
         landed_evidence=_capture_landed_evidence(landed_evidence),
+        write_receipts=_capture_write_receipt_lane(write_receipts),
+        write_audits=_capture_write_audit_lane(write_audits),
         mutation_boundary_evidence=_capture_mutation_boundary_evidence(
             mutation_boundary_evidence
         ),
@@ -1963,6 +2084,8 @@ def preflight_transition_account_inputs(
     occurrence_population: AccountLocalSubjectPopulation,
     resolver_evidence: AccountLocalResolverEvidence,
     landed_evidence: AccountLocalLandedEvidence,
+    write_receipts: tuple[WriteReceiptAccountRecord, ...],
+    write_audits: tuple[ObservedWriteAuditAccountRecord, ...],
     mutation_boundary_evidence: AccountLocalMutationBoundaryEvidence,
     occupancy_proofs: tuple[OccupancyProofRecord, ...],
     accepted_items: tuple[AcceptedAccountItem, ...],
@@ -2048,6 +2171,8 @@ def preflight_transition_account_inputs(
                 occurrence_population=occurrence_population,
                 resolver_evidence=resolver_evidence,
                 landed_evidence=landed_evidence,
+                write_receipts=write_receipts,
+                write_audits=write_audits,
                 mutation_boundary_evidence=mutation_boundary_evidence,
                 occupancy_proofs=occupancy_proofs,
                 accepted_items=accepted_items,
@@ -2062,6 +2187,8 @@ def preflight_transition_account_inputs(
                 occurrence_population=occurrence_population,
                 resolver_evidence=resolver_evidence,
                 landed_evidence=landed_evidence,
+                write_receipts=write_receipts,
+                write_audits=write_audits,
                 mutation_boundary_evidence=mutation_boundary_evidence,
                 occupancy_proofs=occupancy_proofs,
                 accepted_items=accepted_items,
@@ -2578,6 +2705,36 @@ def preflight_transition_account_inputs(
             )
 
         landed_frames = captured.landed_evidence.frames
+        expected_receipt_lane = tuple(
+            _WriteReceiptLaneCapture(
+                member_ordinal=frame.member_ordinal,
+                receipt_ordinal=frame.receipt_ordinal,
+                subject_leaf_hash=frame.subject_leaf_hash,
+                operation_id=frame.operation_id,
+                receipt_leaf_hash=frame.receipt_leaf_hash,
+            )
+            for frame in landed_frames
+        )
+        expected_audit_lane = tuple(
+            _WriteAuditLaneCapture(
+                member_ordinal=frame.member_ordinal,
+                receipt_ordinal=frame.receipt_ordinal,
+                subject_leaf_hash=frame.subject_leaf_hash,
+                operation_id=frame.operation_id,
+                audit_leaf_hash=frame.audit_leaf_hash,
+            )
+            for frame in landed_frames
+        )
+        if (
+            captured.write_receipts != expected_receipt_lane
+            or captured.write_audits != expected_audit_lane
+        ):
+            return _rejected(
+                TransitionAccountPreflightRejectionCode.WRITE_ACCOUNT_LANES_MISMATCH,
+                "standalone write-receipt and audit lanes do not exactly equal "
+                "the validated landed-evidence frames",
+                carrier_path="write_receipts/write_audits",
+            )
         receipt_ordinals = tuple(frame.receipt_ordinal for frame in landed_frames)
         if receipt_ordinals != tuple(range(len(landed_frames))):
             return _rejected(

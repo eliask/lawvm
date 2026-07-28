@@ -1820,6 +1820,8 @@ def finalize_fi_promotion_transition_preflight(
         occurrence_population=occurrence_population,
         resolver_evidence=resolver_evidence,
         landed_evidence=first.landed_evidence,
+        write_receipts=first.write_receipts,
+        write_audits=first.write_audits,
         mutation_boundary_evidence=first.mutation_boundary_evidence,
         occupancy_proofs=first.occupancy_proofs,
         accepted_items=first.accepted_items,
