@@ -32,13 +32,14 @@ from lawvm.finland.ops import (
     FailedOp,
     ReplayProfile,
     ResolvedOp,
-    SectionPathResolution,
     SectionPathResolutionReason,
     _assert_intent_compat,
 )
 from lawvm.finland.standalone_targets import StandaloneSectionTargetsInput
 from lawvm.finland.totalization_table import FI_TOTALIZATION_TABLE
 from lawvm.finland.apply_policy import (
+    FiSectionResolverAttempt,
+    FiSectionResolverAttemptRecorder,
     _check_occupancy_policy,
     _resolve_section_path_with_fallbacks,
     section_resolver_binding,
@@ -78,6 +79,7 @@ from lawvm.finland.apply_events import (
 from lawvm.finland._receipt_path_norm import (
     _normalize_receipt_path_for_comparison,
 )
+from lawvm.substrate.canonical_json import nfc
 
 
 # ---------------------------------------------------------------------------
@@ -1041,7 +1043,7 @@ def _apply_intent_section_level(
     ctx_label: str,
     muutos_ir: Optional[IRNode],
     *,
-    section_resolution: SectionPathResolution,
+    section_attempt: FiSectionResolverAttempt,
     cross_ir: Optional[IRNode] = None,
     failed_ops_out: Optional[List[FailedOp]] = None,
     source_pathologies_out: Optional[List[SourcePathology]] = None,
@@ -1094,34 +1096,24 @@ def _apply_intent_section_level(
             reason_code=reason_code,
         )
 
-    if type(section_resolution) is not SectionPathResolution:
+    if type(section_attempt) is not FiSectionResolverAttempt:
         raise TypeError(
-            "section_resolution must be the exact canonical resolver result"
+            "section_attempt must be the exact canonical resolver attempt"
         )
-    # Project the canonical resolver result before the first write. A binding
-    # contract violation means the authority-bearing target account cannot be
-    # constructed, so the operation fails closed instead of mutating with an
-    # unaccounted resolution.
-    try:
-        _binding = section_resolver_binding(rop, section_resolution, ctx_label)
-        logger.debug(
-            "  %s → resolver binding %s rung=%s status=%s candidates=%s",
-            ctx_label,
-            _binding.binding_id,
-            _binding.rung_id,
-            _binding.binding_status,
-            _binding.candidate_count,
-        )
-    except ValueError as exc:
+    section_resolution = section_attempt.resolution
+    binding = section_attempt.binding
+    if binding is None:
         logger.warning(
-            "  %s → APPLY.RESOLVER_BINDING_CONTRACT_ERROR: %s", ctx_label, exc
+            "  %s → APPLY.RESOLVER_BINDING_CONTRACT_ERROR: %s",
+            ctx_label,
+            section_attempt.rejection_diagnostic,
         )
         used_fallback_tags = (
             "APPLY.RESOLVER_BINDING_CONTRACT_ERROR",
             "resolver_binding_contract_error",
         )
         _fail(
-            str(exc),
+            section_attempt.rejection_diagnostic,
             reason_code="resolver_binding_contract_error",
             helper="section_resolver_binding",
             resolved_target_path=(
@@ -1135,6 +1127,14 @@ def _apply_intent_section_level(
             use_resolved_target_path=True,
         )
         return state
+    logger.debug(
+        "  %s → resolver binding %s rung=%s status=%s candidates=%s",
+        ctx_label,
+        binding.binding_id,
+        binding.rung_id,
+        binding.binding_status,
+        binding.candidate_count,
+    )
     sec_path = section_resolution.path
     if section_resolution.used_live_unique_global_fallback:
         used_fallback_tags = (
@@ -1812,7 +1812,7 @@ def _apply_intent_replace(
     profile: ReplayProfile,
     ctx_label: str,
     *,
-    section_resolution: SectionPathResolution | None = None,
+    section_attempt: FiSectionResolverAttempt | None = None,
     cross_ir: Optional[IRNode] = None,
     failed_ops_out: Optional[List[FailedOp]] = None,
     source_pathologies_out: Optional[List[SourcePathology]] = None,
@@ -1856,9 +1856,7 @@ def _apply_intent_replace(
                 profile,
                 ctx_label,
                 muutos_ir,
-                section_resolution=_required_section_resolution(
-                    section_resolution
-                ),
+                section_attempt=_required_section_attempt(section_attempt),
                 cross_ir=cross_ir,
                 failed_ops_out=failed_ops_out,
                 source_pathologies_out=source_pathologies_out,
@@ -1878,9 +1876,7 @@ def _apply_intent_replace(
                 profile,
                 ctx_label,
                 muutos_ir,
-                section_resolution=_required_section_resolution(
-                    section_resolution
-                ),
+                section_attempt=_required_section_attempt(section_attempt),
                 cross_ir=cross_ir,
                 failed_ops_out=failed_ops_out,
                 source_pathologies_out=source_pathologies_out,
@@ -1900,9 +1896,7 @@ def _apply_intent_replace(
                 profile,
                 ctx_label,
                 muutos_ir,
-                section_resolution=_required_section_resolution(
-                    section_resolution
-                ),
+                section_attempt=_required_section_attempt(section_attempt),
                 cross_ir=cross_ir,
                 failed_ops_out=failed_ops_out,
                 source_pathologies_out=source_pathologies_out,
@@ -1966,17 +1960,17 @@ def _apply_intent_replace(
             return state
 
 
-def _required_section_resolution(
-    resolution: SectionPathResolution | None,
-) -> SectionPathResolution:
-    """Require the one canonical prefix-state result for a section lane."""
+def _required_section_attempt(
+    attempt: FiSectionResolverAttempt | None,
+) -> FiSectionResolverAttempt:
+    """Require the one canonical prefix-state resolver attempt."""
 
-    if type(resolution) is not SectionPathResolution:
+    if type(attempt) is not FiSectionResolverAttempt:
         raise RuntimeError(
             "FI_SECTION_RESOLUTION_REQUIRED: section intent reached apply "
-            "without the canonical prefix-state resolver result"
+            "without the canonical prefix-state resolver attempt"
         )
-    return resolution
+    return attempt
 
 
 def _apply_intent_insert(
@@ -1988,7 +1982,7 @@ def _apply_intent_insert(
     profile: ReplayProfile,
     ctx_label: str,
     *,
-    section_resolution: SectionPathResolution | None = None,
+    section_attempt: FiSectionResolverAttempt | None = None,
     cross_ir: Optional[IRNode] = None,
     failed_ops_out: Optional[List[FailedOp]] = None,
     source_pathologies_out: Optional[List[SourcePathology]] = None,
@@ -2014,9 +2008,7 @@ def _apply_intent_insert(
                 profile,
                 ctx_label,
                 muutos_ir,
-                section_resolution=_required_section_resolution(
-                    section_resolution
-                ),
+                section_attempt=_required_section_attempt(section_attempt),
                 cross_ir=cross_ir,
                 failed_ops_out=failed_ops_out,
                 source_pathologies_out=source_pathologies_out,
@@ -2036,9 +2028,7 @@ def _apply_intent_insert(
                 profile,
                 ctx_label,
                 muutos_ir,
-                section_resolution=_required_section_resolution(
-                    section_resolution
-                ),
+                section_attempt=_required_section_attempt(section_attempt),
                 cross_ir=cross_ir,
                 failed_ops_out=failed_ops_out,
                 source_pathologies_out=source_pathologies_out,
@@ -2111,7 +2101,7 @@ def _apply_intent_repeal(
     profile: ReplayProfile,
     ctx_label: str,
     *,
-    section_resolution: SectionPathResolution | None = None,
+    section_attempt: FiSectionResolverAttempt | None = None,
     failed_ops_out: Optional[List[FailedOp]] = None,
     source_pathologies_out: Optional[List[SourcePathology]] = None,
     mutation_events_out: Optional[List[ApplyMutationEvent]] = None,
@@ -2135,9 +2125,7 @@ def _apply_intent_repeal(
                 profile,
                 ctx_label,
                 muutos_ir,
-                section_resolution=_required_section_resolution(
-                    section_resolution
-                ),
+                section_attempt=_required_section_attempt(section_attempt),
                 failed_ops_out=failed_ops_out,
                 source_pathologies_out=source_pathologies_out,
                 mutation_events_out=mutation_events_out,
@@ -2156,9 +2144,7 @@ def _apply_intent_repeal(
                 profile,
                 ctx_label,
                 muutos_ir,
-                section_resolution=_required_section_resolution(
-                    section_resolution
-                ),
+                section_attempt=_required_section_attempt(section_attempt),
                 failed_ops_out=failed_ops_out,
                 source_pathologies_out=source_pathologies_out,
                 mutation_events_out=mutation_events_out,
@@ -3274,6 +3260,7 @@ def _apply_canonical_intent(
     replay_history_ops: Optional[List[_LegalOperation]] = None,
     strict_profile: Optional[StrictProfile] = None,
     write_audits_out: Optional[List[ObservedWriteAudit]] = None,
+    section_attempt_recorder: FiSectionResolverAttemptRecorder | None = None,
 ) -> "ReplayState":
     from lawvm.core.canonical_intent import Replace, Insert, Repeal, Relabel, Move, TextPatch
 
@@ -3325,6 +3312,32 @@ def _apply_canonical_intent(
         if _intent_targets_section(intent)
         else None
     )
+    section_attempt: FiSectionResolverAttempt | None = None
+    if occupancy_resolution is not None and isinstance(
+        intent,
+        (Replace, Insert, Repeal),
+    ):
+        try:
+            binding = section_resolver_binding(
+                rop,
+                occupancy_resolution,
+                ctx_label,
+            )
+        except ValueError as error:
+            section_attempt = FiSectionResolverAttempt(
+                resolution=occupancy_resolution,
+                binding=None,
+                rejection_diagnostic=(
+                    nfc(str(error).strip())[:400] or type(error).__name__
+                ),
+            )
+        else:
+            section_attempt = FiSectionResolverAttempt(
+                resolution=occupancy_resolution,
+                binding=binding,
+            )
+        if section_attempt_recorder is not None:
+            section_attempt_recorder.record(state, rop, section_attempt)
     sec_path = occupancy_resolution.path if occupancy_resolution is not None else None
     _check_occupancy_policy(
         state,
@@ -3348,7 +3361,7 @@ def _apply_canonical_intent(
                 ctx,
                 profile,
                 ctx_label,
-                section_resolution=occupancy_resolution,
+                section_attempt=section_attempt,
                 cross_ir=cross_ir,
                 failed_ops_out=failed_ops_out,
                 source_pathologies_out=source_pathologies_out,
@@ -3371,7 +3384,7 @@ def _apply_canonical_intent(
                 ctx,
                 profile,
                 ctx_label,
-                section_resolution=occupancy_resolution,
+                section_attempt=section_attempt,
                 cross_ir=cross_ir,
                 failed_ops_out=failed_ops_out,
                 source_pathologies_out=source_pathologies_out,
@@ -3394,7 +3407,7 @@ def _apply_canonical_intent(
                 ctx,
                 profile,
                 ctx_label,
-                section_resolution=occupancy_resolution,
+                section_attempt=section_attempt,
                 failed_ops_out=failed_ops_out,
                 source_pathologies_out=source_pathologies_out,
                 mutation_events_out=mutation_events_out,

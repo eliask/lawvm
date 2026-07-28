@@ -20,6 +20,7 @@ from lawvm.finland.apply_loop_state import (
 from lawvm.finland.future_repeal import RepealTargetRef
 from lawvm.finland.migration_ledger import MigrationLedger
 from lawvm.finland.ops import AmendmentOp, FailedOp, ResolvedOp
+from lawvm.finland.apply_policy import FiSectionResolverAttemptRecorder
 from lawvm.finland.restructure_plan import StructuralTransformPlan
 from lawvm.finland.source_model import AmendmentSourceModel
 from lawvm.finland.statute import ReplayState, StatuteContext
@@ -86,3 +87,4 @@ class ApplyOpsSinks:
     amendment_op_id_accounts_out: List[
         AmendmentOpIdPopulationAccount
     ] = field(default_factory=list)
+    section_attempt_recorder: Optional[FiSectionResolverAttemptRecorder] = None

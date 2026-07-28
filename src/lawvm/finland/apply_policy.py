@@ -6,7 +6,7 @@ import logging
 from dataclasses import dataclass
 from datetime import date
 from enum import StrEnum
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Protocol
 
 from lawvm.core import tree_ops as _tops
 from lawvm.core.tree_ops import Path, normalized_label_key
@@ -43,6 +43,7 @@ from lawvm.finland.ops import (
 from lawvm.finland.apply_runtime_support import _valid_target_path_hint
 from lawvm.finland.migration_ledger import migration_lower_bound_for_op
 from lawvm.finland.replay_notices import replay_verbose_enabled
+from lawvm.substrate.canonical_json import nfc
 
 if TYPE_CHECKING:
     from lawvm.finland.statute import ReplayState
@@ -55,6 +56,42 @@ _OP_TYPE_TO_ACTION: dict[str, str] = {
     "INSERT": "insert",
     "REPEAL": "repeal",
 }
+
+
+@dataclass(frozen=True, slots=True)
+class FiSectionResolverAttempt:
+    """One canonical resolver result and its single binding projection."""
+
+    resolution: SectionPathResolution
+    binding: ResolverBinding | None
+    rejection_diagnostic: str = ""
+
+    def __post_init__(self) -> None:
+        if type(self.resolution) is not SectionPathResolution:
+            raise TypeError("resolution must be exactly SectionPathResolution")
+        if (self.binding is None) == (not self.rejection_diagnostic):
+            raise ValueError(
+                "resolver attempt requires exactly one binding or rejection diagnostic"
+            )
+        if self.binding is not None and type(self.binding) is not ResolverBinding:
+            raise TypeError("binding must be exactly ResolverBinding or None")
+        if self.rejection_diagnostic:
+            diagnostic = nfc(self.rejection_diagnostic.strip())[:400]
+            if diagnostic != self.rejection_diagnostic:
+                raise ValueError(
+                    "rejection_diagnostic must be bounded canonical NFC text"
+                )
+
+
+class FiSectionResolverAttemptRecorder(Protocol):
+    """Output-only observer of the canonical section resolver attempt."""
+
+    def record(
+        self,
+        state: ReplayState,
+        rop: ResolvedOp,
+        attempt: FiSectionResolverAttempt,
+    ) -> None: ...
 
 
 def _chapter_from_section_path(path: Path) -> str | None:

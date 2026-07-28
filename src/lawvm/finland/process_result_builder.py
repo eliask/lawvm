@@ -17,6 +17,9 @@ if TYPE_CHECKING:
     from lawvm.finland.pilot_candidate_population_qualification import (
         FiPilotCandidatePopulationQualificationResult,
     )
+    from lawvm.finland.pilot_candidate_apply_join import (
+        FiPilotCandidateApplyJoinResult,
+    )
     from lawvm.finland.pilot_closed_label_account import (
         FiPilotClosedLabelAccountResult,
         FiPilotLabelAttestationVerificationResult,
@@ -170,6 +173,11 @@ class ProcessAmendmentSinks:
     # Its current carrier is deliberately incomplete and never read by replay.
     pilot_candidate_population_qualifications_out: Optional[
         List["FiPilotCandidatePopulationQualificationResult"]
+    ] = None
+    # Evidence-only join reconstructed from the exact production prefix-state
+    # resolver attempt and the real pilot candidate account.
+    pilot_candidate_apply_joins_out: Optional[
+        List["FiPilotCandidateApplyJoinResult"]
     ] = None
 
 

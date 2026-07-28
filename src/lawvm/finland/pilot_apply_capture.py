@@ -1,0 +1,218 @@
+"""Exact production-apply evidence for the pinned Finland pilot.
+
+This module is an output-only seam.  It records the prefix state, canonical
+section resolver result, detached binding, and closed executable projection
+that the real FI apply path used.  Nothing here authorizes or selects a write.
+"""
+
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass
+from enum import StrEnum
+from typing import ClassVar, TypeAlias, cast
+
+from lawvm.core.promotion_chain_carriers.execution_subject import (
+    validate_closed_executable_projection,
+)
+from lawvm.core.promotion_chain_carriers.state_snapshot import (
+    ImmutableIRStateSnapshot,
+)
+from lawvm.core.resolver_binding import ResolverBinding
+from lawvm.finland.execution_subject_adapter import (
+    extract_closed_executable_operation,
+)
+from lawvm.finland.apply_policy import FiSectionResolverAttempt
+from lawvm.finland.ops import ResolvedOp, SectionPathResolution
+from lawvm.finland.statute import ReplayState
+from lawvm.substrate.canonical_json import JsonValue, canonical_json_bytes, nfc
+
+
+class FiPilotSectionApplyCaptureRejectionCode(StrEnum):
+    """Closed reasons why the exact pilot apply evidence could not be captured."""
+
+    OUT_OF_SCOPE = "out_of_scope"
+    RESOLVER_BINDING_REJECTED = "resolver_binding_rejected"
+    PREFIX_SNAPSHOT_REJECTED = "prefix_snapshot_rejected"
+    CLOSED_OPERATION_REJECTED = "closed_operation_rejected"
+    CANDIDATE_JOIN_REJECTED = "candidate_join_rejected"
+    CAPTURE_CARDINALITY_REJECTED = "capture_cardinality_rejected"
+
+
+@dataclass(frozen=True, slots=True)
+class FiPilotSectionApplyCaptured:
+    """Detached evidence emitted at the real canonical section-apply boundary."""
+
+    prefix_state: ImmutableIRStateSnapshot
+    resolution: SectionPathResolution
+    binding: ResolverBinding
+    closed_operation_canonical_json: str
+    intrinsic_operation_id: str
+
+    authorizes_mutation: ClassVar[bool] = False
+    replay_authorized: ClassVar[bool] = False
+    grants_execution_permit: ClassVar[bool] = False
+
+    def __post_init__(self) -> None:
+        if type(self.prefix_state) is not ImmutableIRStateSnapshot:
+            raise TypeError("prefix_state must be exactly ImmutableIRStateSnapshot")
+        if self.prefix_state.snapshot_root != self.prefix_state.recompute_root():
+            raise ValueError("prefix_state cached identity is stale")
+        if type(self.resolution) is not SectionPathResolution:
+            raise TypeError("resolution must be exactly SectionPathResolution")
+        if type(self.binding) is not ResolverBinding:
+            raise TypeError("binding must be exactly ResolverBinding")
+        if self.binding.target_path != self.resolution.path:
+            raise ValueError("binding target path differs from the canonical resolution")
+        if type(self.closed_operation_canonical_json) is not str:
+            raise TypeError("closed_operation_canonical_json must be exactly str")
+        parsed = cast("dict[str, JsonValue]", json.loads(self.closed_operation_canonical_json))
+        if canonical_json_bytes(parsed).decode("utf-8") != self.closed_operation_canonical_json:
+            raise ValueError("closed operation is not canonical JSON")
+        identity = cast("dict[str, JsonValue]", parsed["operation_identity"])
+        if identity["intrinsic_operation_id"] != self.intrinsic_operation_id:
+            raise ValueError("intrinsic operation id differs from the closed projection")
+
+    def closed_operation(self) -> JsonValue:
+        """Return a fresh parse of the immutable canonical operation bytes."""
+
+        return cast("JsonValue", json.loads(self.closed_operation_canonical_json))
+
+
+@dataclass(frozen=True, slots=True)
+class FiPilotSectionApplyCaptureRejected:
+    """Typed preservation of an unavailable or contradictory capture."""
+
+    code: FiPilotSectionApplyCaptureRejectionCode
+    diagnostic: str
+
+    authorizes_mutation: ClassVar[bool] = False
+    replay_authorized: ClassVar[bool] = False
+    grants_execution_permit: ClassVar[bool] = False
+
+    def __post_init__(self) -> None:
+        if type(self.code) is not FiPilotSectionApplyCaptureRejectionCode:
+            raise TypeError("code must be a registered capture rejection")
+        diagnostic = nfc(self.diagnostic.strip())[:400]
+        if not diagnostic or diagnostic != self.diagnostic:
+            raise ValueError("diagnostic must be bounded non-empty canonical NFC text")
+
+
+FiPilotSectionApplyCaptureResult: TypeAlias = (
+    FiPilotSectionApplyCaptured | FiPilotSectionApplyCaptureRejected
+)
+
+
+class FiPilotSectionApplyRecorder:
+    """Process-owned append-only recorder for canonical section attempts."""
+
+    __slots__ = ("_out",)
+
+    authorizes_mutation: ClassVar[bool] = False
+
+    def __init__(self, out: list[FiPilotSectionApplyCaptureResult]) -> None:
+        if type(out) is not list:
+            raise TypeError("capture output must be exactly list")
+        self._out = out
+
+    def record(
+        self,
+        state: ReplayState,
+        rop: ResolvedOp,
+        attempt: FiSectionResolverAttempt,
+    ) -> None:
+        if type(state) is not ReplayState:
+            raise TypeError("state must be exactly ReplayState")
+        if type(rop) is not ResolvedOp:
+            raise TypeError("rop must be exactly ResolvedOp")
+        if type(attempt) is not FiSectionResolverAttempt:
+            raise TypeError("attempt must be exactly FiSectionResolverAttempt")
+        if attempt.binding is None:
+            self._out.append(
+                FiPilotSectionApplyCaptureRejected(
+                    code=(
+                        FiPilotSectionApplyCaptureRejectionCode.RESOLVER_BINDING_REJECTED
+                    ),
+                    diagnostic=attempt.rejection_diagnostic,
+                )
+            )
+            return
+        try:
+            snapshot = ImmutableIRStateSnapshot(exclusively_owned_root=state.ir)
+        except (TypeError, ValueError) as error:
+            self._out.append(
+                FiPilotSectionApplyCaptureRejected(
+                    code=(
+                        FiPilotSectionApplyCaptureRejectionCode.PREFIX_SNAPSHOT_REJECTED
+                    ),
+                    diagnostic=_diagnostic(error),
+                )
+            )
+            return
+        try:
+            projection = validate_closed_executable_projection(
+                extract_closed_executable_operation(rop)
+            )
+            canonical = canonical_json_bytes(projection).decode("utf-8")
+            identity = cast("dict[str, JsonValue]", projection["operation_identity"])
+            intrinsic_operation_id = cast("str", identity["intrinsic_operation_id"])
+            captured = FiPilotSectionApplyCaptured(
+                prefix_state=snapshot,
+                resolution=SectionPathResolution(
+                    path=(
+                        tuple(attempt.resolution.path)
+                        if attempt.resolution.path is not None
+                        else None
+                    ),
+                    reason_code=attempt.resolution.reason_code,
+                    rung_id=attempt.resolution.rung_id,
+                    global_candidate_count=attempt.resolution.global_candidate_count,
+                ),
+                binding=_owned_binding(attempt.binding),
+                closed_operation_canonical_json=canonical,
+                intrinsic_operation_id=intrinsic_operation_id,
+            )
+        except (KeyError, TypeError, ValueError) as error:
+            self._out.append(
+                FiPilotSectionApplyCaptureRejected(
+                    code=(
+                        FiPilotSectionApplyCaptureRejectionCode.CLOSED_OPERATION_REJECTED
+                    ),
+                    diagnostic=_diagnostic(error),
+                )
+            )
+            return
+        self._out.append(captured)
+
+
+def _diagnostic(error: Exception) -> str:
+    return nfc(str(error).strip())[:400] or type(error).__name__
+
+
+def _owned_binding(binding: ResolverBinding) -> ResolverBinding:
+    return ResolverBinding(
+        binding_id=binding.binding_id,
+        op_label=binding.op_label,
+        target_text=binding.target_text,
+        target_path=(
+            tuple(binding.target_path) if binding.target_path is not None else None
+        ),
+        binding_status=binding.binding_status,
+        policy_id=binding.policy_id,
+        rung_id=binding.rung_id,
+        candidate_count=binding.candidate_count,
+        fallback_used=binding.fallback_used,
+        fallback_rule_id=binding.fallback_rule_id,
+        rejection_reasons=tuple(binding.rejection_reasons),
+        finding_refs=tuple(binding.finding_refs),
+        detail=dict(binding.detail),
+    )
+
+
+__all__ = [
+    "FiPilotSectionApplyCaptureRejected",
+    "FiPilotSectionApplyCaptureRejectionCode",
+    "FiPilotSectionApplyCaptureResult",
+    "FiPilotSectionApplyCaptured",
+    "FiPilotSectionApplyRecorder",
+]

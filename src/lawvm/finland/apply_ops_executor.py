@@ -613,6 +613,7 @@ def _apply_ops_to_tree_typed(
                 mutation_events_out=mutation_events_out,
                 findings_out=findings_out,
                 observed_touch_results_out=observed_touch_results_out,
+                section_attempt_recorder=sinks.section_attempt_recorder,
             ),
         )
         _new_receipts = write_receipts_out[_receipt_cursor:]

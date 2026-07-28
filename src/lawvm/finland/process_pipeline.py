@@ -382,6 +382,7 @@ def process_muutoslaki_resolved(
     pilot_candidate_population_qualifications_out = (
         process_call.pilot_candidate_population_qualifications_out
     )
+    pilot_candidate_apply_joins_out = process_call.pilot_candidate_apply_joins_out
     runtime = build_process_runtime(process_call)
     amendment_temporal_events = runtime.amendment_temporal_events
     process_findings = runtime.process_findings
@@ -411,6 +412,11 @@ def process_muutoslaki_resolved(
     pilot_candidate_sink_start = (
         len(pilot_candidate_accounts_out)
         if pilot_candidate_accounts_out is not None
+        else 0
+    )
+    pilot_candidate_apply_join_sink_start = (
+        len(pilot_candidate_apply_joins_out)
+        if pilot_candidate_apply_joins_out is not None
         else 0
     )
     pilot_closed_label_sink_start = (
@@ -466,6 +472,7 @@ def process_muutoslaki_resolved(
         pilot_label_verification_sink = (
             pilot_label_attestation_verifications_out
         )
+        pilot_candidate_apply_join_sink = pilot_candidate_apply_joins_out
         pilot_sink_requested = False
         if (
             pilot_sink is not None
@@ -474,14 +481,36 @@ def process_muutoslaki_resolved(
             or pilot_closed_label_sink is not None
             or pilot_label_verification_sink is not None
             or pilot_qualification_sink is not None
+            or pilot_candidate_apply_join_sink is not None
         ):
             from lawvm.finland.pilot_text_occurrence import FI_PILOT_AMENDING_WORK_ID
 
             pilot_sink_requested = amendment_id == FI_PILOT_AMENDING_WORK_ID
+            if (
+                pilot_candidate_apply_join_sink is not None
+                and not pilot_sink_requested
+            ):
+                from lawvm.finland.pilot_apply_capture import (
+                    FiPilotSectionApplyCaptureRejected,
+                    FiPilotSectionApplyCaptureRejectionCode,
+                )
+
+                pilot_candidate_apply_join_sink.append(
+                    FiPilotSectionApplyCaptureRejected(
+                        code=(
+                            FiPilotSectionApplyCaptureRejectionCode.OUT_OF_SCOPE
+                        ),
+                        diagnostic=(
+                            "candidate/apply join is scoped only to the exact "
+                            "FI 2000/1021 pilot"
+                        ),
+                    )
+                )
         pilot_occurrence_result: FiPilotOccurrenceResult | None = None
         pilot_parse_result: ClauseParseResult | None = None
         pilot_closed_label_result = None
         pilot_label_verification_result = None
+        pilot_candidate_result = None
 
         def append_pilot_candidate_rejection(
             code: str,
@@ -1054,6 +1083,7 @@ def process_muutoslaki_resolved(
             if (
                 pilot_candidate_sink is not None
                 or pilot_qualification_sink is not None
+                or pilot_candidate_apply_join_sink is not None
             )
             and pilot_sink_requested
             else PARSE_TOTALITY_SAMPLED
@@ -1155,6 +1185,7 @@ def process_muutoslaki_resolved(
             if (
                 pilot_candidate_sink is not None
                 or pilot_qualification_sink is not None
+                or pilot_candidate_apply_join_sink is not None
             )
             and pilot_sink_requested
             else None
@@ -1187,6 +1218,7 @@ def process_muutoslaki_resolved(
         if (
             pilot_candidate_sink is not None
             or pilot_qualification_sink is not None
+            or pilot_candidate_apply_join_sink is not None
         ) and pilot_sink_requested:
             from lawvm.finland.pilot_candidate_account import (
                 build_fi_2000_1021_candidate_account,
@@ -1260,6 +1292,20 @@ def process_muutoslaki_resolved(
         migration_event_start = len(migration_events_out or ())
         migration_ledger_apply_start = len(migration_ledger)
         before_apply_ir = state.ir
+        pilot_section_apply_captures = None
+        pilot_section_attempt_recorder = None
+        if (
+            pilot_candidate_apply_join_sink is not None
+            and pilot_sink_requested
+        ):
+            from lawvm.finland.pilot_apply_capture import (
+                FiPilotSectionApplyRecorder,
+            )
+
+            pilot_section_apply_captures = []
+            pilot_section_attempt_recorder = FiPilotSectionApplyRecorder(
+                pilot_section_apply_captures
+            )
         final_state = _apply_ops_to_tree_typed(
             ApplyOpsRequest(
                 state=state,
@@ -1301,8 +1347,62 @@ def process_muutoslaki_resolved(
                 # cross-check covering-state transitions against them.
                 write_audits_out=apply_write_audits,
                 write_receipts_out=apply_write_receipts,
+                section_attempt_recorder=pilot_section_attempt_recorder,
             ),
         )
+        if (
+            pilot_candidate_apply_join_sink is not None
+            and pilot_sink_requested
+            and len(pilot_candidate_apply_join_sink)
+            == pilot_candidate_apply_join_sink_start
+        ):
+            from lawvm.finland.pilot_apply_capture import (
+                FiPilotSectionApplyCaptured,
+                FiPilotSectionApplyCaptureRejected,
+                FiPilotSectionApplyCaptureRejectionCode,
+            )
+            from lawvm.finland.pilot_candidate_apply_join import (
+                build_fi_pilot_candidate_apply_join,
+            )
+            from lawvm.finland.pilot_candidate_account import (
+                FiPilotCandidateAccount,
+            )
+
+            captures = pilot_section_apply_captures or []
+            if len(captures) != 1:
+                pilot_candidate_apply_join_sink.append(
+                    FiPilotSectionApplyCaptureRejected(
+                        code=(
+                            FiPilotSectionApplyCaptureRejectionCode.CAPTURE_CARDINALITY_REJECTED
+                        ),
+                        diagnostic=(
+                            "exact FI pilot requires one canonical section "
+                            f"apply capture; observed {len(captures)}"
+                        ),
+                    )
+                )
+            elif type(captures[0]) is FiPilotSectionApplyCaptureRejected:
+                pilot_candidate_apply_join_sink.append(captures[0])
+            elif type(pilot_candidate_result) is not FiPilotCandidateAccount:
+                pilot_candidate_apply_join_sink.append(
+                    FiPilotSectionApplyCaptureRejected(
+                        code=(
+                            FiPilotSectionApplyCaptureRejectionCode.CANDIDATE_JOIN_REJECTED
+                        ),
+                        diagnostic=(
+                            "candidate account or canonical section capture "
+                            "remained unresolved"
+                        ),
+                    )
+                )
+            else:
+                assert type(captures[0]) is FiPilotSectionApplyCaptured
+                pilot_candidate_apply_join_sink.append(
+                    build_fi_pilot_candidate_apply_join(
+                        pilot_candidate_result,
+                        captures[0],
+                    )
+                )
         if len(amendment_op_id_accounts) != 1:
             raise RuntimeError(
                 "FI_AMENDMENT_OP_ID_ACCOUNT_CARDINALITY: apply must "

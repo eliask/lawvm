@@ -71,7 +71,7 @@ from lawvm.finland.apply_events import (
     ApplyMutationEvent,
     _emit_apply_mutation_event_for_rop,
 )
-from lawvm.finland.apply import apply_op
+from lawvm.finland.apply import _apply_op_with_attempt_recorder
 from lawvm.finland.apply_policy import (
     FiOccupancyPolicyEvaluation,
     FiOccupancyPolicyEvaluationDisposition,
@@ -101,6 +101,7 @@ from lawvm.finland.promotion_occupancy import (
     FiPromotionPreApplyOccupancyInput,
     assess_fi_promotion_preapply_occupancy,
 )
+from lawvm.finland.apply_policy import FiSectionResolverAttemptRecorder
 from lawvm.finland.promotion_apply_occurrence import (
     FiPromotionApplyExceptionPhase,
     FiFailedApplyRecord,
@@ -299,6 +300,7 @@ class ApplyResolvedOpSinks:
     promotion_apply_terminal_residuals_out: list[FiPromotionApplyTerminalResidual] = field(
         default_factory=list
     )
+    section_attempt_recorder: FiSectionResolverAttemptRecorder | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -1062,11 +1064,12 @@ def _apply_required_resolved_op(
                 migration_ledger=request.migration_ledger,
             )
         else:
-            state = apply_op(
+            state = _apply_op_with_attempt_recorder(
                 state,
                 None,
                 request.ctx,
                 None,
+                recorder=sinks.section_attempt_recorder,
                 replay_mode=request.replay_mode,
                 failed_ops_out=sinks.failed_ops_out,
                 source_pathologies_out=sinks.source_pathologies_out,

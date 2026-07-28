@@ -99,7 +99,11 @@ from lawvm.finland.apply_subsection_ops import (
     _resolve_subsection_index,
     _strip_context_carried_omission_for_complete_numbered_replace,
 )
-from lawvm.finland.apply_policy import _resolve_section_path_with_fallbacks
+from lawvm.finland.apply_policy import (
+    FiSectionResolverAttempt,
+    _resolve_section_path_with_fallbacks,
+    section_resolver_binding,
+)
 from lawvm.finland.apply_subsection_dispatch import (
     _apply_deterministic_subsection_op,
     classify_subsection_dispatch_failure,
@@ -436,6 +440,25 @@ def _modified(state: ReplayState, result: Optional[ReplayState]) -> ReplayState:
     """Return the modified state and fail fast if the operation did not modify it."""
     assert result is not None and result is not state
     return result
+
+
+def _section_attempt(
+    state: ReplayState,
+    rop: ResolvedOp,
+    payload: IRNode | None,
+    ctx_label: str,
+) -> FiSectionResolverAttempt:
+    resolution = _resolve_section_path_with_fallbacks(
+        state,
+        rop,
+        payload,
+        None,
+        ctx_label,
+    )
+    return FiSectionResolverAttempt(
+        resolution=resolution,
+        binding=section_resolver_binding(rop, resolution, ctx_label),
+    )
 
 
 def _unchanged(state: ReplayState, result: Optional[ReplayState]) -> bool:
@@ -17605,11 +17628,10 @@ def test_typed_insert_subsection_with_carried_section_shell_uses_descendant_disp
         _LEGAL_PIT,
         "6 § 2 mom insert",
         payload,
-        section_resolution=_resolve_section_path_with_fallbacks(
+        section_attempt=_section_attempt(
             state,
             rop,
             payload,
-            None,
             "6 § 2 mom insert",
         ),
         mutation_events_out=mutation_events,
@@ -17683,11 +17705,10 @@ def test_typed_insert_subsection_uses_unique_live_section_path_in_nested_tree() 
         _LEGAL_PIT,
         "145f § 2 mom insert",
         payload,
-        section_resolution=_resolve_section_path_with_fallbacks(
+        section_attempt=_section_attempt(
             state,
             rop,
             payload,
-            None,
             "145f § 2 mom insert",
         ),
         mutation_events_out=mutation_events,
@@ -17959,11 +17980,10 @@ def test_whole_section_move_replace_event_reports_allowed_non_target_touch() -> 
         _LEGAL_PIT,
         "test",
         rop.muutos_ir,
-        section_resolution=_resolve_section_path_with_fallbacks(
+        section_attempt=_section_attempt(
             state,
             rop,
             rop.muutos_ir,
-            None,
             "test",
         ),
         mutation_events_out=mutation_events,
