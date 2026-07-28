@@ -39,6 +39,7 @@ from lawvm.core.promotion_chain_carriers.transition_account import (
     ClosedOperationSubjectRecord,
     ObservedWriteAuditAccountRecord,
     WriteReceiptAccountRecord,
+    _validate_legal_address,
     capture_resolver_binding_account_record,
 )
 from lawvm.core.promotion_chain_carriers.transition_account_validation import (
@@ -74,6 +75,9 @@ from lawvm.finland.execution_subject_reconcile import (
 )
 from lawvm.finland.promotion_apply_occurrence import (
     FiAppliedOperationValidationFrame,
+    FiMigrationEventRecord,
+    FiMigrationWitnessDisposition,
+    FiMigrationWitnessRecord,
     FiPromotionApplyOccurrence,
     FiPromotionApplyTerminalResidual,
     FiPromotionApplyTerminalStatus,
@@ -141,6 +145,7 @@ class FiPromotionBatchIncompleteReason(StrEnum):
     MUTATION_EVENT_RECEIPT_PARITY_UNPROVEN = (
         "mutation_event_receipt_parity_unproven"
     )
+    MIGRATION_EVENT_EVIDENCE_UNPROVEN = "migration_event_evidence_unproven"
 
 
 class FiPromotionBatchRejectionCode(StrEnum):
@@ -160,6 +165,9 @@ class FiPromotionBatchRejectionCode(StrEnum):
     LANDED_EVIDENCE_CONTRADICTION = "landed_evidence_contradiction"
     MUTATION_EVENT_EVIDENCE_CONTRADICTION = (
         "mutation_event_evidence_contradiction"
+    )
+    MIGRATION_EVENT_EVIDENCE_CONTRADICTION = (
+        "migration_event_evidence_contradiction"
     )
 
 
@@ -555,6 +563,52 @@ def _validate_mutation_event(
     return ""
 
 
+def _validate_migration_event_record(
+    event: FiMigrationEventRecord,
+    *,
+    expected_source_statute: str | None,
+) -> str:
+    if type(event) is not FiMigrationEventRecord:
+        return "migration event has the wrong exact carrier type"
+    witness = event.witness
+    if type(witness) is not FiMigrationWitnessRecord:
+        return "migration witness has the wrong exact carrier type"
+    try:
+        _validate_legal_address(event.from_address, "migration from_address")
+        _validate_legal_address(event.to_address, "migration to_address")
+        rebuilt_witness = FiMigrationWitnessRecord(
+            disposition=witness.disposition,
+            string_map_entries=witness.string_map_entries,
+            residual_type=witness.residual_type,
+        )
+        rebuilt = FiMigrationEventRecord(
+            event_id=event.event_id,
+            kind=event.kind,
+            from_address=event.from_address,
+            to_address=event.to_address,
+            effective=event.effective,
+            source_statute=event.source_statute,
+            witness=rebuilt_witness,
+        )
+    except (AttributeError, TypeError, ValueError) as error:
+        return str(error).strip() or type(error).__name__
+    if rebuilt != event:
+        return "migration event does not round-trip through its exact carrier"
+    entries = witness.string_map_entries
+    if len({key for key, _ in entries}) != len(entries):
+        return "migration witness string map contains duplicate keys"
+    if len(witness.residual_type) > 400:
+        return "migration witness residual type exceeds the accounting bound"
+    if (
+        expected_source_statute is not None
+        and event.source_statute != expected_source_statute
+    ):
+        return "migration source_statute disagrees with its apply occurrence"
+    if event.from_address == event.to_address:
+        return "migration event does not change legal address"
+    return ""
+
+
 def _mutation_events_cover_receipt(
     events: tuple[MutationEvent, ...],
     receipt: WriteReceipt,
@@ -928,6 +982,8 @@ def finalize_fi_promotion_apply_batch(
     landed_before_failure = False
     mutation_event_missing_member_ordinals: set[int] = set()
     mutation_event_parity_unproven_member_ordinals: set[int] = set()
+    migration_event_unproven_member_ordinals: set[int] = set()
+    seen_migration_event_ids: set[str] = set()
     for sequence_ordinal in range(len(members)):
         terminal = terminal_by_sequence.get(sequence_ordinal)
         if terminal is None:
@@ -1046,6 +1102,65 @@ def finalize_fi_promotion_apply_batch(
                 FiPromotionBatchIncompleteReason.MUTATION_EVENT_EVIDENCE_MISSING
             )
             mutation_event_missing_member_ordinals.add(member.member_ordinal)
+        operation_source = operation_frame.legal_operation.source
+        expected_migration_source = (
+            operation_source.statute_id
+            if operation_source is not None and operation_source.statute_id
+            else None
+        )
+        if occurrence.migration_events and occurrence.apply_audit is None:
+            incomplete_reasons.add(
+                FiPromotionBatchIncompleteReason
+                .MIGRATION_EVENT_EVIDENCE_UNPROVEN
+            )
+            migration_event_unproven_member_ordinals.add(
+                member.member_ordinal
+            )
+        for event_index, migration_event in enumerate(occurrence.migration_events):
+            if expected_migration_source is None:
+                incomplete_reasons.add(
+                    FiPromotionBatchIncompleteReason
+                    .MIGRATION_EVENT_EVIDENCE_UNPROVEN
+                )
+                migration_event_unproven_member_ordinals.add(
+                    member.member_ordinal
+                )
+            migration_issue = _validate_migration_event_record(
+                migration_event,
+                expected_source_statute=expected_migration_source,
+            )
+            if migration_issue:
+                return _rejected(
+                    FiPromotionBatchRejectionCode
+                    .MIGRATION_EVENT_EVIDENCE_CONTRADICTION,
+                    migration_issue,
+                    path=(
+                        f"terminals[{sequence_ordinal}]"
+                        f".migration_events[{event_index}]"
+                    ),
+                )
+            if migration_event.event_id in seen_migration_event_ids:
+                return _rejected(
+                    FiPromotionBatchRejectionCode
+                    .MIGRATION_EVENT_EVIDENCE_CONTRADICTION,
+                    "duplicate migration event_id in the closed apply batch",
+                    path=(
+                        f"terminals[{sequence_ordinal}]"
+                        f".migration_events[{event_index}].event_id"
+                    ),
+                )
+            seen_migration_event_ids.add(migration_event.event_id)
+            if (
+                migration_event.witness.disposition
+                is FiMigrationWitnessDisposition.UNREPRESENTABLE_TYPED_RESIDUAL
+            ):
+                incomplete_reasons.add(
+                    FiPromotionBatchIncompleteReason
+                    .MIGRATION_EVENT_EVIDENCE_UNPROVEN
+                )
+                migration_event_unproven_member_ordinals.add(
+                    member.member_ordinal
+                )
         if state_root_changed and evidence is None:
             return _rejected(
                 FiPromotionBatchRejectionCode.LANDED_EVIDENCE_MISSING,
@@ -1257,6 +1372,7 @@ def finalize_fi_promotion_apply_batch(
         elif occurrence.member_ordinal in (
             mutation_event_missing_member_ordinals
             | mutation_event_parity_unproven_member_ordinals
+            | migration_event_unproven_member_ordinals
         ):
             residual_count += 1
         elif (

@@ -112,6 +112,8 @@ from lawvm.finland.promotion_occupancy import (
 )
 from lawvm.finland.promotion_apply_occurrence import (
     FiLandedPathState,
+    FiMigrationEventRecord,
+    FiMigrationWitnessRecord,
     FiMigrationWitnessDisposition,
     FiPromotionApplyExceptionPhase,
     FiPromotionApplyOccurrence,
@@ -2101,6 +2103,167 @@ def test_apply_batch_preserves_multiple_mutation_events_in_order() -> None:
 
     assert type(result) is FiPromotionApplyBatchClosed
     assert result.ordered_occurrences[0].mutation_events == (first, second)
+
+
+def _migration_record(
+    event_id: str,
+    from_label: str,
+    to_label: str,
+    *,
+    source_statute: str = "1234/2020",
+    witness: FiMigrationWitnessRecord | None = None,
+) -> FiMigrationEventRecord:
+    return FiMigrationEventRecord(
+        event_id=event_id,
+        kind="renumber",
+        from_address=_address(from_label),
+        to_address=_address(to_label),
+        effective="2020-01-01",
+        source_statute=source_statute,
+        witness=(
+            witness
+            if witness is not None
+            else FiMigrationWitnessRecord(FiMigrationWitnessDisposition.ABSENT)
+        ),
+    )
+
+
+def test_apply_batch_preserves_unique_migration_events_in_order() -> None:
+    subject, population, resolver_evidence, occurrence = _single_batch_inputs()
+    first = _migration_record("migration:first", "1", "2")
+    second = _migration_record("migration:second", "2", "3")
+    with_migrations = dc_replace(
+        occurrence,
+        migration_events=(first, second),
+    )
+
+    result = finalize_fi_promotion_apply_batch(
+        execution_subject=subject,
+        occurrence_population=population,
+        resolver_evidence=resolver_evidence,
+        expected_batch_before=occurrence.before_state,
+        occurrences=(with_migrations,),
+        terminal_residuals=(),
+    )
+
+    assert type(result) is FiPromotionApplyBatchClosed
+    assert result.ordered_occurrences[0].migration_events == (first, second)
+
+
+def test_apply_batch_rejects_duplicate_migration_event_id() -> None:
+    subject, population, resolver_evidence, occurrence = _single_batch_inputs()
+    first = _migration_record("migration:duplicate", "1", "2")
+    second = _migration_record("migration:duplicate", "2", "3")
+
+    result = finalize_fi_promotion_apply_batch(
+        execution_subject=subject,
+        occurrence_population=population,
+        resolver_evidence=resolver_evidence,
+        expected_batch_before=occurrence.before_state,
+        occurrences=(
+            dc_replace(occurrence, migration_events=(first, second)),
+        ),
+        terminal_residuals=(),
+    )
+
+    assert type(result) is FiPromotionApplyBatchRejected
+    assert result.code is (
+        FiPromotionBatchRejectionCode.MIGRATION_EVENT_EVIDENCE_CONTRADICTION
+    )
+
+
+def test_apply_batch_rejects_foreign_migration_source() -> None:
+    subject, population, resolver_evidence, occurrence = _single_batch_inputs()
+    assert occurrence.apply_audit is not None
+    foreign = _migration_record(
+        "migration:foreign",
+        "1",
+        "2",
+        source_statute="999/2020",
+    )
+
+    result = finalize_fi_promotion_apply_batch(
+        execution_subject=subject,
+        occurrence_population=population,
+        resolver_evidence=resolver_evidence,
+        expected_batch_before=occurrence.before_state,
+        occurrences=(
+            dc_replace(
+                occurrence,
+                apply_audit=dc_replace(
+                    occurrence.apply_audit,
+                    source_statute="999/2020",
+                ),
+                migration_events=(foreign,),
+            ),
+        ),
+        terminal_residuals=(),
+    )
+
+    assert type(result) is FiPromotionApplyBatchRejected
+    assert result.code is (
+        FiPromotionBatchRejectionCode.MIGRATION_EVENT_EVIDENCE_CONTRADICTION
+    )
+
+
+def test_apply_batch_keeps_unrepresentable_migration_witness_incomplete() -> None:
+    subject, population, resolver_evidence, occurrence = _single_batch_inputs()
+    migration = _migration_record(
+        "migration:open-witness",
+        "1",
+        "2",
+        witness=FiMigrationWitnessRecord(
+            FiMigrationWitnessDisposition.UNREPRESENTABLE_TYPED_RESIDUAL,
+            residual_type="lawvm.test.OpenWitness",
+        ),
+    )
+
+    result = finalize_fi_promotion_apply_batch(
+        execution_subject=subject,
+        occurrence_population=population,
+        resolver_evidence=resolver_evidence,
+        expected_batch_before=occurrence.before_state,
+        occurrences=(dc_replace(occurrence, migration_events=(migration,)),),
+        terminal_residuals=(),
+    )
+
+    assert type(result) is FiPromotionApplyBatchIncomplete
+    assert (
+        FiPromotionBatchIncompleteReason.MIGRATION_EVENT_EVIDENCE_UNPROVEN
+        in result.reasons
+    )
+    assert result.coverage.residual == 1
+
+
+def test_apply_batch_keeps_exception_migration_without_audit_incomplete() -> None:
+    subject, population, resolver_evidence, occurrence = _single_batch_inputs()
+    migration = _migration_record("migration:exception", "1", "2")
+    exceptional = dc_replace(
+        occurrence,
+        terminal_status=FiPromotionApplyTerminalStatus.APPLY_EXCEPTION,
+        apply_audit=None,
+        migration_events=(migration,),
+        exception_phase=FiPromotionApplyExceptionPhase.POST_WRITE_AUDIT,
+        exception_type="builtins.RuntimeError",
+        exception_diagnostic="synthetic post-write exception",
+    )
+
+    result = finalize_fi_promotion_apply_batch(
+        execution_subject=subject,
+        occurrence_population=population,
+        resolver_evidence=resolver_evidence,
+        expected_batch_before=occurrence.before_state,
+        occurrences=(exceptional,),
+        terminal_residuals=(),
+    )
+
+    assert type(result) is FiPromotionApplyBatchIncomplete
+    assert (
+        FiPromotionBatchIncompleteReason.MIGRATION_EVENT_EVIDENCE_UNPROVEN
+        in result.reasons
+    )
+    assert result.coverage.violation == 1
+    assert result.coverage.residual == 0
 
 
 def test_apply_batch_marks_unrelated_event_receipt_paths_incomplete() -> None:
