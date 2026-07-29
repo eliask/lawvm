@@ -279,6 +279,31 @@ def _repeal_rop() -> ResolvedOp:
     return rop
 
 
+def _subsection_repeal_rop() -> ResolvedOp:
+    target = LegalAddress(
+        path=(("section", "1"), ("subsection", "1")),
+    )
+    rop = _base_rop(
+        op_type=OpType.REPEAL,
+        action=StructuralAction.REPEAL,
+        payload=None,
+        op_id="op:fi:occupancy:subsection-repeal",
+        target_label="1",
+        target_address=target,
+    )
+    rop.intent = cast(
+        "Any",
+        Repeal(
+            kind=IntentKind.REPEAL,
+            target=NodeTarget(target),
+            contract=ExecutionContract(
+                occupancy=OccupancyPolicy.repeal_to_tombstone(),
+            ),
+        ),
+    )
+    return rop
+
+
 def _relabel_rop() -> ResolvedOp:
     rop = _base_rop(
         op_type=OpType.RENUMBER,
@@ -1431,10 +1456,11 @@ def _single_shadow_request(
     *,
     state: ReplayState | None = None,
     rop: ResolvedOp | None = None,
+    family: FiClaimActionFamily = FiClaimActionFamily.REPLACE,
 ) -> FiPromotionShadowRequest:
     before = state or _state(occupancy=OccupancyClass.SUBSTANTIVE)
     resolved = rop or _replace_rop()
-    promotion_input = _promotion_input(resolved, FiClaimActionFamily.REPLACE)
+    promotion_input = _promotion_input(resolved, family)
     subject = ExecutionSubjectDescriptor(
         kind=SubjectKind.SINGLE,
         members=(promotion_input.member,),
@@ -1677,6 +1703,126 @@ def test_shadow_batch_returns_unpublished_complete_candidate() -> None:
     assert result.authorizes_mutation is False
     assert result.publishes_state is False
     assert result.proves_atomic_commit is False
+
+
+def test_shadow_batch_accounts_whole_section_repeal_candidate() -> None:
+    result = run_fi_promotion_shadow_batch(
+        _single_shadow_request(
+            rop=_repeal_rop(),
+            family=FiClaimActionFamily.REPEAL,
+        )
+    )
+
+    assert type(result) is FiPromotionShadowExecuted
+    assert (
+        result.disposition
+        is FiPromotionShadowDisposition.RESOLVED_OP_CANDIDATE_COMPLETE
+    )
+    assert type(result.batch_result) is FiPromotionApplyBatchClosed
+    assert result.candidate_snapshot is result.batch_result.batch_after
+    repealed = result.candidate_snapshot.to_ir_node().children[0]
+    assert repealed.kind is IRNodeKind.SECTION
+    assert repealed.label == "1"
+    assert repealed.attrs.get("lawvm_repeal_placeholder") == "1"
+    assert (
+        result.batch_result.ordered_occurrences[0].terminal_status
+        is FiPromotionApplyTerminalStatus.APPLIED
+    )
+    assert len(result.artifacts.write_receipts) == 1
+    assert len(result.artifacts.write_audits) == 1
+    assert len(result.batch_result.mutation_boundary_proofs) == 1
+
+
+def test_shadow_batch_accounts_real_idempotent_repeal_noop_without_candidate() -> None:
+    request = _single_shadow_request(
+        state=_state(occupancy=OccupancyClass.ABSENT),
+        rop=_subsection_repeal_rop(),
+        family=FiClaimActionFamily.REPEAL,
+    )
+    before_root = ImmutableIRStateSnapshot(
+        exclusively_owned_root=request.starting_state.ir
+    ).snapshot_root
+
+    result = run_fi_promotion_shadow_batch(request)
+
+    assert type(result) is FiPromotionShadowExecuted
+    assert (
+        result.disposition
+        is FiPromotionShadowDisposition.ACCOUNTED_NOT_CANDIDATE
+    )
+    assert result.candidate_snapshot is None
+    assert type(result.batch_result) is FiPromotionApplyBatchClosed
+    occurrence = result.batch_result.ordered_occurrences[0]
+    assert (
+        occurrence.terminal_status
+        is FiPromotionApplyTerminalStatus.NO_APPLY_PASS
+    )
+    assert occurrence.after_state is not None
+    assert occurrence.after_state.snapshot_root == before_root
+    assert result.batch_result.batch_after.snapshot_root == before_root
+    assert result.artifacts.write_receipts == ()
+    assert result.artifacts.write_audits == ()
+    assert tuple(
+        finding.detail.get("reason_code")
+        for finding in occurrence.findings
+        if finding.kind == "APPLY.OP_SKIPPED_WITNESSED"
+    ) == ("idempotent_repeal_parent_section_absent",)
+
+    context, selection = _fi_transition_context(result.batch_result.batch_before)
+    preflight = finalize_fi_promotion_transition_preflight(
+        execution_subject=request.execution_subject,
+        transition_context=context,
+        selection=selection,
+        occurrence_population=request.occurrence_population,
+        resolver_evidence=request.resolver_evidence,
+        closed_batch=result.batch_result,
+    )
+    assert preflight.rejection.code is (
+        TransitionAccountPreflightRejectionCode
+        .AUTHORIZED_NOOP_CLASSIFICATION_UNAVAILABLE
+    )
+    assert preflight.authorizes_mutation is False
+    assert not hasattr(preflight, "account")
+
+
+def test_shadow_batch_withholds_candidate_for_landed_subsection_repeal() -> None:
+    before = ReplayState(
+        IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(
+                    kind=IRNodeKind.SECTION,
+                    label="1",
+                    children=(
+                        IRNode(
+                            kind=IRNodeKind.SUBSECTION,
+                            label="1",
+                            text="old subsection",
+                        ),
+                    ),
+                ),
+            ),
+        )
+    )
+    result = run_fi_promotion_shadow_batch(
+        _single_shadow_request(
+            state=before,
+            rop=_subsection_repeal_rop(),
+            family=FiClaimActionFamily.REPEAL,
+        )
+    )
+
+    assert type(result) is FiPromotionShadowExecuted
+    assert (
+        result.disposition
+        is FiPromotionShadowDisposition.ACCOUNTED_NOT_CANDIDATE
+    )
+    assert result.candidate_snapshot is None
+    assert type(result.batch_result) is FiPromotionApplyBatchClosed
+    assert (
+        result.batch_result.ordered_occurrences[0].terminal_status
+        is FiPromotionApplyTerminalStatus.APPLIED
+    )
 
 
 def test_shadow_batch_rechecks_single_member_pre_run_occupancy_before_write() -> None:

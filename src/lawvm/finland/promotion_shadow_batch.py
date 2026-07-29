@@ -548,6 +548,12 @@ def _shadow_candidate_reconciliation_failure(
         and occurrence.landed_write_evidence.audit.audit_status != "violation"
         for occurrence in batch.ordered_occurrences
     )
+    whole_section_subject = all(
+        occurrence.operation_frame.legal_operation.target.path
+        and occurrence.operation_frame.legal_operation.target.path[-1][0]
+        == "section"
+        for occurrence in batch.ordered_occurrences
+    )
     if (
         execution_failures
         or artifacts.aggregate_failed_records
@@ -561,6 +567,7 @@ def _shadow_candidate_reconciliation_failure(
         )
         or any(audit.audit_status == "violation" for audit in artifacts.write_audits)
         or not occurrence_authority_clean
+        or not whole_section_subject
         or artifacts.occurrences != batch.ordered_occurrences
         or batch.execution_status
         is not FiPromotionBatchExecutionStatus.ALL_MEMBERS_APPLIED
@@ -866,10 +873,19 @@ def _validate_bindings(
                 FiPromotionShadowRejectionCode.OPERATION_RECONCILIATION_FAILED,
                 "the first FI shadow vertical accepts only whole-section replace or repeal",
             )
-        if not binding.resolved_op.targets_whole_unit("section"):
+        is_whole_section = binding.resolved_op.targets_whole_unit("section")
+        is_accounted_single_subsection_repeal = (
+            subject.kind is SubjectKind.SINGLE
+            and family is FiClaimActionFamily.REPEAL
+            and binding.resolved_op.targets_subsection_only()
+        )
+        if not (
+            is_whole_section or is_accounted_single_subsection_repeal
+        ):
             return _rejected(
                 FiPromotionShadowRejectionCode.OPERATION_RECONCILIATION_FAILED,
-                "the first FI shadow vertical accepts only whole-section operations",
+                "the FI shadow vertical accepts whole-section operations and "
+                "single-member subsection repeal only for accounted falsification",
             )
         if subject.kind is SubjectKind.ATOMIC_GROUP:
             resolver_target = resolver.binding.target_path
