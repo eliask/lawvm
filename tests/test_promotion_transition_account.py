@@ -2837,6 +2837,8 @@ def test_v2_preflight_conserves_canonical_nonblocking_finding_set() -> None:
     )
 
     assert type(result) is CoreTransitionAccountChecksPassed
+    assert result._captured_content.findings == findings
+    assert result._captured_content.findings[0] is not findings[0]
 
 
 def test_v2_preflight_rejects_duplicate_and_reordered_finding_sets() -> None:
@@ -3437,6 +3439,121 @@ def test_v2_preflight_conserves_apply_ordered_boundary_proof_lane() -> None:
     assert type(result) is CoreTransitionAccountChecksPassed
     assert tuple(record.apply_sequence_ordinal for record in proofs) == (0, 1)
     assert tuple(record.member_ordinal for record in proofs) == (0, 1)
+
+
+def test_v2_checked_content_is_detached_and_has_no_account_identity(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    capture_all = transition_account_validation_module._capture_all_inputs
+    captured_resolvers: list[ResolverBindingAccountRecord] = []
+
+    def capture_twice_only(**kwargs):
+        if len(captured_resolvers) == 2:
+            raise AssertionError("checked content must not trigger a third capture")
+        captured = capture_all(**kwargs)
+        captured_resolvers.append(captured.resolver_evidence.records[0].record)
+        return captured
+
+    monkeypatch.setattr(
+        transition_account_validation_module,
+        "_capture_all_inputs",
+        capture_twice_only,
+    )
+    subject, before, after, landed, boundary = _two_member_landed_inputs()
+    population = _occurrence_population(subject)
+    resolver_evidence = _resolver_evidence(subject)
+    occupancy_proofs = _occupancy_proofs(subject)
+    accepted_items = _accepted_items(population)
+    result = _preflight(
+        before_state=before,
+        after_state=after,
+        execution_subject=subject,
+        occurrence_population=population,
+        resolver_evidence=resolver_evidence,
+        landed_evidence=landed,
+        mutation_boundary_evidence=boundary,
+        occupancy_proofs=occupancy_proofs,
+        accepted_items=accepted_items,
+    )
+
+    assert type(result) is CoreTransitionAccountChecksPassed
+    content = result._captured_content
+    assert len(captured_resolvers) == 2
+    assert content.resolver_bindings[0] is captured_resolvers[1]
+    assert content.resolver_bindings[0] is not captured_resolvers[0]
+    assert content.execution_subject_root == result.execution_subject_root
+    assert content.transition_context_root == result.transition_context_root
+    assert content.before_state_root == before.snapshot_root
+    assert content.after_state_root == after.snapshot_root
+    assert len(content.closed_operation_subjects) == len(subject.members)
+    assert len(content.resolver_bindings) == len(subject.members)
+    assert len(content.write_receipts) == len(landed.frames)
+    assert len(content.observed_write_audits) == len(landed.frames)
+    assert len(content.mutation_boundary_proofs) == len(subject.members)
+    assert len(content.occupancy_proofs) == len(subject.members)
+    assert len(content.accepted_items) == len(subject.members)
+    assert content.rejected_items == ()
+    assert content.residuals == ()
+    assert content.migrations == ()
+    assert content.authorized_noops == ()
+    assert content.coverage == population.coverage
+    assert content.authorizes_mutation is False
+    for forbidden in (
+        "schema",
+        "root",
+        "account_root",
+        "content_root",
+        "content_id",
+        "portable",
+        "to_canonical_dict",
+        "recompute_root",
+    ):
+        assert not hasattr(content, forbidden)
+
+    owned_resolver = content.resolver_bindings[0]
+    caller_resolver = resolver_evidence.resolver_bindings[0]
+    assert owned_resolver is not caller_resolver
+    assert owned_resolver.binding is not caller_resolver.binding
+    owned_resolver_leaf = owned_resolver.recompute_leaf_hash()
+    object.__setattr__(caller_resolver.binding, "detail", {"caller": "tampered"})
+    assert owned_resolver.recompute_leaf_hash() == owned_resolver_leaf
+
+    owned_occupancy = content.occupancy_proofs[0]
+    caller_occupancy = occupancy_proofs[0]
+    assert owned_occupancy is not caller_occupancy
+    assert owned_occupancy.slot_identity is not caller_occupancy.slot_identity
+    assert owned_occupancy.observed_before is not caller_occupancy.observed_before
+    assert owned_occupancy.contract is not caller_occupancy.contract
+    assert (
+        owned_occupancy.validated_transition
+        is not caller_occupancy.validated_transition
+    )
+    owned_occupancy_leaf = owned_occupancy.recompute_leaf_hash()
+    object.__setattr__(
+        caller_occupancy.observed_before,
+        "tombstone_text",
+        "caller tamper",
+    )
+    assert owned_occupancy.recompute_leaf_hash() == owned_occupancy_leaf
+
+    owned_accepted = content.accepted_items[0]
+    assert owned_accepted is not accepted_items[0]
+    owned_accepted_leaf = owned_accepted.recompute_leaf_hash()
+    object.__setattr__(accepted_items[0], "subject_leaf_hash", _ROOT_B)
+    assert owned_accepted.recompute_leaf_hash() == owned_accepted_leaf
+
+    owned_receipt = content.write_receipts[0]
+    owned_audit = content.observed_write_audits[0]
+    caller_receipt = landed.frames[0].receipt
+    caller_audit = landed.frames[0].audit
+    assert owned_receipt is not caller_receipt
+    assert owned_audit is not caller_audit
+    owned_receipt_leaf = owned_receipt.recompute_leaf_hash()
+    owned_audit_leaf = owned_audit.recompute_leaf_hash()
+    object.__setattr__(caller_receipt.receipt, "action", "insert")
+    object.__setattr__(caller_audit.audit, "audit_status", "violation")
+    assert owned_receipt.recompute_leaf_hash() == owned_receipt_leaf
+    assert owned_audit.recompute_leaf_hash() == owned_audit_leaf
 
 
 def test_v2_preflight_rejects_noncontiguous_boundary_apply_schedules() -> None:

@@ -1,8 +1,11 @@
-"""Rejection-only preflight for the v2 transition-account input seam.
+"""Fail-closed preflight for the v2 transition-account input seam.
 
-This module deliberately cannot emit an account, an account root, a success
-status, or replay authority.  It closes the checkpoint/context/state selection
-join first; later account-local checks extend the same fail-closed result.
+This module cannot emit an account, account root, serializer, or replay
+authority.  Its clean process-local receipt privately retains the detached
+typed content already checked by the second stable capture so a later formal
+dry-run verifier can consume it without rereading caller objects.  It closes
+the checkpoint/context/state selection join first; later account-local checks
+extend the same fail-closed result.
 """
 
 from __future__ import annotations
@@ -668,6 +671,97 @@ class TransitionAccountPreflightResult:
 
 
 @dataclass(frozen=True, slots=True)
+class _CapturedTransitionContent:
+    """Detached, identity-less inventory of one clean checked transition.
+
+    Bank only the detached in-memory facts already checked by this real seam.
+    Stop if the next step needs a schema/hash/domain/serializer, a nonempty
+    migration/no-op/residual/rejected lane, a third capture, or any
+    runner/admission/commit use.  This deliberately has no expected/actual
+    status or authority.  Replace it when the falsified and ratified account
+    owner consumes these lanes at this same boundary; retain the detachment
+    and full-path tests against that owner.
+    """
+
+    execution_subject_root: str
+    transition_context_root: str
+    before_state_root: str
+    after_state_root: str
+    closed_operation_subjects: tuple[ClosedOperationSubjectRecord, ...]
+    resolver_bindings: tuple[ResolverBindingAccountRecord, ...]
+    write_receipts: tuple[WriteReceiptAccountRecord, ...]
+    observed_write_audits: tuple[ObservedWriteAuditAccountRecord, ...]
+    mutation_boundary_proofs: tuple[MutationBoundaryProofAccountRecord, ...]
+    occupancy_proofs: tuple[OccupancyProofRecord, ...]
+    migrations: tuple[MigrationAccountRecord, ...]
+    findings: tuple[Finding, ...]
+    accepted_items: tuple[AcceptedAccountItem, ...]
+    rejected_items: tuple[RejectedItem[ClosedOperationSubjectRecord], ...]
+    residuals: tuple[PromotionResidual, ...]
+    coverage: CoverageCertificate
+    authorized_noops: tuple[AuthorizedNoOpDisposition, ...]
+
+    authorizes_mutation: ClassVar[bool] = False
+
+    def __post_init__(self) -> None:
+        for field_name, value in (
+            ("execution_subject_root", self.execution_subject_root),
+            ("transition_context_root", self.transition_context_root),
+            ("before_state_root", self.before_state_root),
+            ("after_state_root", self.after_state_root),
+        ):
+            if not is_content_hash(value):
+                raise ValueError(f"{field_name} must be a canonical content hash")
+        typed_lanes = (
+            (
+                "closed_operation_subjects",
+                self.closed_operation_subjects,
+                ClosedOperationSubjectRecord,
+            ),
+            ("resolver_bindings", self.resolver_bindings, ResolverBindingAccountRecord),
+            ("write_receipts", self.write_receipts, WriteReceiptAccountRecord),
+            (
+                "observed_write_audits",
+                self.observed_write_audits,
+                ObservedWriteAuditAccountRecord,
+            ),
+            (
+                "mutation_boundary_proofs",
+                self.mutation_boundary_proofs,
+                MutationBoundaryProofAccountRecord,
+            ),
+            ("occupancy_proofs", self.occupancy_proofs, OccupancyProofRecord),
+            ("migrations", self.migrations, MigrationAccountRecord),
+            ("findings", self.findings, Finding),
+            ("accepted_items", self.accepted_items, AcceptedAccountItem),
+            ("residuals", self.residuals, PromotionResidual),
+            ("authorized_noops", self.authorized_noops, AuthorizedNoOpDisposition),
+        )
+        for field_name, values, expected_type in typed_lanes:
+            if type(values) is not tuple or any(
+                type(value) is not expected_type for value in values
+            ):
+                raise TypeError(
+                    f"{field_name} must be an exact tuple of {expected_type.__name__}"
+                )
+        if type(self.rejected_items) is not tuple or any(
+            type(value) is not RejectedItem for value in self.rejected_items
+        ):
+            raise TypeError("rejected_items must be an exact tuple of RejectedItem")
+        if type(self.coverage) is not CoverageCertificate:
+            raise TypeError("coverage must be exactly CoverageCertificate")
+        if (
+            self.rejected_items
+            or self.residuals
+            or self.migrations
+            or self.authorized_noops
+        ):
+            raise ValueError(
+                "the current all-write profile requires clean empty frontier lanes"
+            )
+
+
+@dataclass(frozen=True, slots=True)
 class CoreTransitionAccountChecksPassed:
     """Process-local proof that the current narrow core profile passed.
 
@@ -680,6 +774,7 @@ class CoreTransitionAccountChecksPassed:
     transition_context_root: str
     before_state_root: str
     after_state_root: str
+    _captured_content: _CapturedTransitionContent = field(repr=False)
 
     authorizes_mutation: ClassVar[bool] = False
     proves_runner_provenance: ClassVar[bool] = False
@@ -691,14 +786,27 @@ class CoreTransitionAccountChecksPassed:
     def __post_init__(self) -> None:
         if self.validation_profile_id != TRANSITION_ACCOUNT_PREFLIGHT_PROFILE_ID:
             raise ValueError("validation_profile_id is not the current closed profile")
-        for field_name in (
-            "execution_subject_root",
-            "transition_context_root",
-            "before_state_root",
-            "after_state_root",
+        for field_name, value in (
+            ("execution_subject_root", self.execution_subject_root),
+            ("transition_context_root", self.transition_context_root),
+            ("before_state_root", self.before_state_root),
+            ("after_state_root", self.after_state_root),
         ):
-            if not is_content_hash(getattr(self, field_name)):
+            if not is_content_hash(value):
                 raise ValueError(f"{field_name} must be a canonical content hash")
+        if type(self._captured_content) is not _CapturedTransitionContent:
+            raise TypeError(
+                "_captured_content must be exactly _CapturedTransitionContent"
+            )
+        if (
+            self.execution_subject_root
+            != self._captured_content.execution_subject_root
+            or self.transition_context_root
+            != self._captured_content.transition_context_root
+            or self.before_state_root != self._captured_content.before_state_root
+            or self.after_state_root != self._captured_content.after_state_root
+        ):
+            raise ValueError("checked roots disagree with captured transition content")
 
 
 CoreTransitionAccountPreflightOutcome = (
@@ -796,6 +904,7 @@ class _ResolverRecordCapture:
     binding_id: str
     target_path: TreePath | None
     record_leaf_hash: str
+    record: ResolverBindingAccountRecord
 
 
 @dataclass(frozen=True, slots=True)
@@ -831,6 +940,7 @@ class _WriteReceiptLaneCapture:
     subject_leaf_hash: str
     operation_id: str
     receipt_leaf_hash: str
+    record: WriteReceiptAccountRecord
 
 
 @dataclass(frozen=True, slots=True)
@@ -840,6 +950,7 @@ class _WriteAuditLaneCapture:
     subject_leaf_hash: str
     operation_id: str
     audit_leaf_hash: str
+    record: ObservedWriteAuditAccountRecord
 
 
 @dataclass(frozen=True, slots=True)
@@ -891,6 +1002,7 @@ class _OccupancyProofCapture:
     subject_leaf_hash: str
     slot_identity: SlotIdentity
     occupancy_proof_leaf_hash: str
+    record: OccupancyProofRecord
 
 
 @dataclass(frozen=True, slots=True)
@@ -898,6 +1010,7 @@ class _AcceptedItemCapture:
     member_ordinal: int
     subject_leaf_hash: str
     accepted_item_leaf_hash: str
+    record: AcceptedAccountItem
 
 
 @dataclass(frozen=True, slots=True)
@@ -1719,6 +1832,7 @@ def _capture_write_receipt_lane(
                 subject_leaf_hash=owned.subject_leaf_hash,
                 operation_id=owned.receipt.op_id,
                 receipt_leaf_hash=owned.write_receipt_account_leaf_hash,
+                record=owned,
             )
         )
     return tuple(captured)
@@ -1766,6 +1880,7 @@ def _capture_write_audit_lane(
                 subject_leaf_hash=owned.subject_leaf_hash,
                 operation_id=owned.audit.op_id,
                 audit_leaf_hash=owned.observed_write_audit_account_leaf_hash,
+                record=owned,
             )
         )
     return tuple(captured)
@@ -1958,6 +2073,7 @@ def _capture_resolver_evidence(
                 binding_id=owned_record.binding.binding_id,
                 target_path=owned_record.binding.target_path,
                 record_leaf_hash=live_leaf,
+                record=owned_record,
             )
         )
     return _ResolverEvidenceCapture(records=tuple(captured))
@@ -1988,13 +2104,11 @@ def _capture_occupancy_proofs(
                 carrier_path=path,
             )
         try:
+            owned_record = deepcopy(record)
             live_leaf = record.recompute_leaf_hash()
-            slot_identity = SlotIdentity(
-                parent_path=tuple(record.slot_identity.parent_path),
-                kind=record.slot_identity.kind,
-                label=record.slot_identity.label,
-            )
-        except (TypeError, ValueError) as exc:
+            owned_leaf = owned_record.recompute_leaf_hash()
+            slot_identity = owned_record.slot_identity
+        except (RecursionError, TypeError, ValueError) as exc:
             raise _CaptureRejected(
                 TransitionAccountPreflightRejectionCode.OCCUPANCY_PROOF_SHAPE_INVALID,
                 "occupancy proof violates its closed carrier grammar",
@@ -2003,6 +2117,8 @@ def _capture_occupancy_proofs(
         if (
             type(record.occupancy_proof_leaf_hash) is not str
             or record.occupancy_proof_leaf_hash != live_leaf
+            or owned_record.occupancy_proof_leaf_hash != owned_leaf
+            or owned_leaf != live_leaf
         ):
             raise _CaptureRejected(
                 TransitionAccountPreflightRejectionCode.OCCUPANCY_PROOF_IDENTITY_STALE,
@@ -2012,8 +2128,8 @@ def _capture_occupancy_proofs(
                 actual=_bounded_diagnostic(record.occupancy_proof_leaf_hash),
             )
         if (
-            record.disposition is not ProofCheckStatus.CLEAN
-            or record.validated_transition is None
+            owned_record.disposition is not ProofCheckStatus.CLEAN
+            or owned_record.validated_transition is None
         ):
             raise _CaptureRejected(
                 TransitionAccountPreflightRejectionCode.OCCUPANCY_PROOF_NOT_CLEAN,
@@ -2022,10 +2138,11 @@ def _capture_occupancy_proofs(
             )
         captured.append(
             _OccupancyProofCapture(
-                member_ordinal=record.member_ordinal,
-                subject_leaf_hash=record.subject_leaf_hash,
+                member_ordinal=owned_record.member_ordinal,
+                subject_leaf_hash=owned_record.subject_leaf_hash,
                 slot_identity=slot_identity,
                 occupancy_proof_leaf_hash=live_leaf,
+                record=owned_record,
             )
         )
     return tuple(captured)
@@ -2056,6 +2173,10 @@ def _capture_accepted_items(
                 carrier_path=path,
             )
         try:
+            owned_item = AcceptedAccountItem(
+                member_ordinal=item.member_ordinal,
+                subject_leaf_hash=item.subject_leaf_hash,
+            )
             live_leaf = item.recompute_leaf_hash()
         except (TypeError, ValueError) as exc:
             raise _CaptureRejected(
@@ -2066,6 +2187,7 @@ def _capture_accepted_items(
         if (
             type(item.accepted_account_item_leaf_hash) is not str
             or item.accepted_account_item_leaf_hash != live_leaf
+            or owned_item.accepted_account_item_leaf_hash != live_leaf
         ):
             raise _CaptureRejected(
                 TransitionAccountPreflightRejectionCode.ACCEPTED_ITEM_IDENTITY_STALE,
@@ -2076,9 +2198,10 @@ def _capture_accepted_items(
             )
         captured.append(
             _AcceptedItemCapture(
-                member_ordinal=item.member_ordinal,
-                subject_leaf_hash=item.subject_leaf_hash,
+                member_ordinal=owned_item.member_ordinal,
+                subject_leaf_hash=owned_item.subject_leaf_hash,
                 accepted_item_leaf_hash=live_leaf,
+                record=owned_item,
             )
         )
     return tuple(captured)
@@ -2353,6 +2476,38 @@ def _capture_all_inputs(
         occupancy_proofs=_capture_occupancy_proofs(occupancy_proofs),
         accepted_items=_capture_accepted_items(accepted_items),
         coverage=_capture_transition_coverage(coverage),
+    )
+
+
+def _content_from_capture(
+    captured: _CoupledCapture,
+) -> _CapturedTransitionContent:
+    """Project only the already-owned second stable capture into private content."""
+
+    return _CapturedTransitionContent(
+        execution_subject_root=captured.subject.subject_root,
+        transition_context_root=captured.context.context_root,
+        before_state_root=captured.before_state.snapshot_root,
+        after_state_root=captured.after_state.snapshot_root,
+        closed_operation_subjects=tuple(
+            item.record for item in captured.population.accepted
+        ),
+        resolver_bindings=tuple(
+            item.record for item in captured.resolver_evidence.records
+        ),
+        write_receipts=tuple(item.record for item in captured.write_receipts),
+        observed_write_audits=tuple(item.record for item in captured.write_audits),
+        mutation_boundary_proofs=tuple(
+            item.record for item in captured.mutation_boundary_proofs
+        ),
+        occupancy_proofs=tuple(item.record for item in captured.occupancy_proofs),
+        migrations=captured.migrations.records,
+        findings=tuple(item.finding for item in captured.findings),
+        accepted_items=tuple(item.record for item in captured.accepted_items),
+        rejected_items=captured.population.rejected_items,
+        residuals=captured.population.pending_residual_mirrors,
+        coverage=captured.coverage,
+        authorized_noops=captured.authorized_noops.records,
     )
 
 
@@ -3080,6 +3235,7 @@ def preflight_transition_account_inputs(
                 subject_leaf_hash=frame.subject_leaf_hash,
                 operation_id=frame.operation_id,
                 receipt_leaf_hash=frame.receipt_leaf_hash,
+                record=frame.receipt,
             )
             for frame in landed_frames
         )
@@ -3090,6 +3246,7 @@ def preflight_transition_account_inputs(
                 subject_leaf_hash=frame.subject_leaf_hash,
                 operation_id=frame.operation_id,
                 audit_leaf_hash=frame.audit_leaf_hash,
+                record=frame.audit,
             )
             for frame in landed_frames
         )
@@ -3260,6 +3417,7 @@ def preflight_transition_account_inputs(
             transition_context_root=captured.context.context_root,
             before_state_root=captured.before_state.snapshot_root,
             after_state_root=captured.after_state.snapshot_root,
+            _captured_content=_content_from_capture(captured),
         )
 
     try:
