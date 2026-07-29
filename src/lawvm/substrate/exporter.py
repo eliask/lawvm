@@ -85,6 +85,11 @@ from lawvm.substrate.selection import (
     TemporalBasis,
     v0_profiles,
 )
+from lawvm.substrate.selection_certification_rc import (
+    SELECTION_CANDIDATE_UNIVERSE_ROOT_NAME_RC0,
+    SelectionCandidateUniverseMemberRC0,
+    build_selection_candidate_universe_root_rc0,
+)
 from lawvm.substrate.source import (
     InitialStateEvent,
 )
@@ -809,6 +814,9 @@ def export_work_pack(
     n_node_versions = 0
     n_selection_rows = 0
     expected_selection_keys: dict[str, str] = {}
+    selection_candidate_universe_members_rc0: list[
+        SelectionCandidateUniverseMemberRC0
+    ] = []
 
     # Universe boundary roots (the address/effect/account/scope structural keys
     # the universe commits to — used so the universe object is well-formed).
@@ -891,18 +899,19 @@ def export_work_pack(
             scope_predicate_id=scope_predicate_id,
             eligible=True,
         )
+        cell = SelectionCellCoordinateRC0(
+            work_id=work_id,
+            query_profile_id=_PROFILE_ID,
+            profile_content_id=governing_profile.profile_content_id,
+            branch_id=_BRANCH_ID,
+            address_id=struct_id,
+            scope_query_id=scope_predicate_id,
+            effect_interval=_interval(span.effective, end_date),
+            account_interval=(corpus_version, None),
+            source_policy_id="archival_exact",
+        )
         cset = SelectionCandidateSet(
-            selection_key=SelectionCellCoordinateRC0(
-                work_id=work_id,
-                query_profile_id=_PROFILE_ID,
-                profile_content_id=governing_profile.profile_content_id,
-                branch_id=_BRANCH_ID,
-                address_id=struct_id,
-                scope_query_id=scope_predicate_id,
-                effect_interval=_interval(span.effective, end_date),
-                account_interval=(corpus_version, None),
-                source_policy_id="archival_exact",
-            ).cell_id,
+            selection_key=cell.cell_id,
             candidates=(cand,),
             complete=True,
             completion_basis=SELECTION_CELL_EXACT_FACT_RC0_RULE_ID,
@@ -940,6 +949,16 @@ def export_work_pack(
         row_object_hash = state_w.write(row_body)
         selection_row_hashes.append(row_object_hash)
         expected_selection_keys[selection_key] = row_object_hash
+        selection_candidate_universe_members_rc0.append(
+            SelectionCandidateUniverseMemberRC0(
+                cell_id=cell.cell_id,
+                fact_id=fact.fact_id,
+                node_version_id=fact.node_version_id,
+                rail=fact.rail,
+                effect_interval=fact.effect_interval,
+                scope_predicate_id=fact.scope_predicate_id,
+            )
+        )
         n_selection_rows += 1
 
     prev_struct: dict[str, str] = {}
@@ -1236,6 +1255,11 @@ def export_work_pack(
         selection_row_hashes=selection_row_hashes,
         trace_hashes=trace_w.hashes,
         source_refs=(source_ref,),
+    )
+    roots[SELECTION_CANDIDATE_UNIVERSE_ROOT_NAME_RC0] = (
+        build_selection_candidate_universe_root_rc0(
+            tuple(selection_candidate_universe_members_rc0)
+        )
     )
     materialization_root = roots["materialization_root"]
     selection_index_root = roots["selection_index_root"]

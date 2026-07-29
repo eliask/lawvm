@@ -74,9 +74,17 @@ from lawvm.substrate.selection import (
     SELECTION_CELL_EXACT_FACT_RC0_RULE_ID,
     ScopePredicate,
     SelectionCellCoordinateRC0,
+    applicability_fact_id_from_canonical_dict,
     build_selection_index_roots,
     build_state_selection_roots,
     v0_profiles,
+)
+from lawvm.substrate.selection_certification_rc import (
+    SELECTION_CANDIDATE_UNIVERSE_ROOT_NAME_RC0,
+    SELECTION_CANDIDATE_UNIVERSE_RULE_ID_RC0,
+    SelectionCandidateUniverseMemberRC0,
+    SelectionCompletenessTrustAnchorRC0,
+    build_selection_candidate_universe_root_rc0,
 )
 from lawvm.substrate.totality import (
     TotalityResult,
@@ -207,6 +215,9 @@ class ViolationCode(enum.Enum):
     CANDIDATE_PARITY_VERIFIED = "CANDIDATE_PARITY_VERIFIED"
     CANDIDATE_PARITY_MISMATCH = "CANDIDATE_PARITY_MISMATCH"
     CANDIDATE_PARITY_NOT_COMPUTED = "CANDIDATE_PARITY_NOT_COMPUTED"
+    CANDIDATE_UNIVERSE_VERIFIED = "CANDIDATE_UNIVERSE_VERIFIED"
+    CANDIDATE_UNIVERSE_MISMATCH = "CANDIDATE_UNIVERSE_MISMATCH"
+    CANDIDATE_UNIVERSE_NOT_COMPUTED = "CANDIDATE_UNIVERSE_NOT_COMPUTED"
     PROFILE_MISMATCH = "PROFILE_MISMATCH"
     SCOPE_AMBIGUITY_UNMARKED = "SCOPE_AMBIGUITY_UNMARKED"
     SCOPE_AMBIGUITY_UNWITNESSED = "SCOPE_AMBIGUITY_UNWITNESSED"
@@ -258,6 +269,14 @@ class _CandidateProjectionRC0:
     rail: str
     effect_interval: tuple[str, str | None]
     scope_predicate_id: str
+
+
+@dataclass(frozen=True, slots=True)
+class _CandidateParityBatchRC0:
+    members: tuple[SelectionCandidateUniverseMemberRC0, ...]
+    consumed_fact_ids: tuple[str, ...]
+    referenced_candidate_set_hashes: tuple[str, ...]
+    all_rows_verified: bool
 
 
 @dataclass(frozen=True, slots=True)
@@ -641,10 +660,16 @@ class Checker:
         level: CheckLevel = CheckLevel.L0_L1,
         *,
         certification_trust_anchor: CertificationTrustAnchorRC0 | None = None,
+        selection_completeness_trust_anchor: (
+            SelectionCompletenessTrustAnchorRC0 | None
+        ) = None,
     ):
         self.mode = mode
         self.level = level
         self.certification_trust_anchor = certification_trust_anchor
+        self.selection_completeness_trust_anchor = (
+            selection_completeness_trust_anchor
+        )
 
     # -- public entrypoint -------------------------------------------------- #
 
@@ -1402,6 +1427,13 @@ class Checker:
             if (body := _row_object(row)) is not None
             and body.get("schema") == "lawvm.selection_profile.v1"
         ]
+        profile_object_hashes = [
+            object_hash
+            for row in state.rows
+            if (body := _row_object(row)) is not None
+            and body.get("schema") == "lawvm.selection_profile.v1"
+            and isinstance((object_hash := row.get("object_hash")), str)
+        ]
         scope_predicates = [
             body
             for row in state.rows
@@ -1417,13 +1449,21 @@ class Checker:
 
         self._l1_facts_well_formed(facts, violations)
         self._l1_candidate_completeness(rows, candidate_sets, violations)
-        self._l1_candidate_fact_parity_rc0(
+        parity_batch = self._l1_candidate_fact_parity_rc0(
             rows,
             facts,
             candidate_sets,
             profiles,
             scope_predicates,
             violations,
+        )
+        self._l1_candidate_universe_rc0(
+            parity_batch=parity_batch,
+            facts=facts,
+            candidate_sets=candidate_sets,
+            profile_object_hashes=profile_object_hashes,
+            manifest_roots=pack.manifest.roots,
+            violations=violations,
         )
         self._l1_scope_marking(rows, candidate_sets, violations)
         self._l1_blocked_cite(rows, residuals, violations)
@@ -1590,7 +1630,7 @@ class Checker:
         profiles: Sequence[Mapping[str, JsonValue]],
         scope_predicates: Sequence[Mapping[str, JsonValue]],
         violations: list[TypedViolation],
-    ) -> None:
+    ) -> _CandidateParityBatchRC0:
         """Observation-only parity for one deliberately narrow selection lane.
 
         This does not prove a global fact/cell universe: deleting both a fact
@@ -1618,13 +1658,19 @@ class Checker:
         total_scope = ScopePredicate(dimensions={})
         expected_scope_body = total_scope.to_canonical_dict()
         total_scope_is_pinned = (
-            sum(dict(scope) == expected_scope_body for scope in scope_predicates) == 1
+            len(scope_predicates) == 1
+            and dict(scope_predicates[0]) == expected_scope_body
         )
+        members: list[SelectionCandidateUniverseMemberRC0] = []
+        consumed_fact_ids: list[str] = []
+        referenced_candidate_set_hashes: list[str] = []
+        all_rows_verified = True
 
         for row in rows:
             row_subject = str(row.get("selection_key", "<unknown-row>"))
             cs_hash = row.get("candidate_set_hash")
             if not isinstance(cs_hash, str):
+                all_rows_verified = False
                 self._candidate_parity_not_computed(
                     violations,
                     row_subject,
@@ -1633,6 +1679,7 @@ class Checker:
                 continue
             candidate_set = candidate_sets.get(cs_hash)
             if candidate_set is None:
+                all_rows_verified = False
                 self._candidate_parity_not_computed(
                     violations,
                     row_subject,
@@ -1643,6 +1690,7 @@ class Checker:
                 candidate_set.get("completion_basis")
                 != SELECTION_CELL_EXACT_FACT_RC0_RULE_ID
             ):
+                all_rows_verified = False
                 # Legacy keys are opaque and unverifiable, not failures, but
                 # conservation requires an explicit disposition.
                 self._candidate_parity_not_computed(
@@ -1652,8 +1700,10 @@ class Checker:
                 )
                 continue
             subject = str(candidate_set.get("selection_key", cs_hash))
+            referenced_candidate_set_hashes.append(cs_hash)
 
             if not profile_is_pinned:
+                all_rows_verified = False
                 self._candidate_parity_not_computed(
                     violations,
                     subject,
@@ -1661,6 +1711,7 @@ class Checker:
                 )
                 continue
             if not total_scope_is_pinned:
+                all_rows_verified = False
                 self._candidate_parity_not_computed(
                     violations,
                     subject,
@@ -1668,6 +1719,7 @@ class Checker:
                 )
                 continue
             if row.get("query_profile_id") != PROFILE_GOVERNING_TEXT:
+                all_rows_verified = False
                 self._candidate_parity_not_computed(
                     violations,
                     subject,
@@ -1689,6 +1741,7 @@ class Checker:
                 or account_interval is None
                 or not all(isinstance(value, str) for value in coordinate_fields)
             ):
+                all_rows_verified = False
                 self._candidate_parity_not_computed(
                     violations,
                     subject,
@@ -1699,6 +1752,7 @@ class Checker:
                 tuple[str, str, str, str, str], coordinate_fields
             )
             if scope_query_id != total_scope.scope_predicate_id:
+                all_rows_verified = False
                 self._candidate_parity_not_computed(
                     violations,
                     subject,
@@ -1718,6 +1772,7 @@ class Checker:
                 source_policy_id=source_policy_id,
             ).cell_id
             if candidate_set.get("selection_key") != cell_id:
+                all_rows_verified = False
                 violations.append(
                     TypedViolation(
                         code=ViolationCode.CANDIDATE_PARITY_MISMATCH,
@@ -1745,6 +1800,7 @@ class Checker:
                 and _as_interval(fact.get("account_interval")) == account_interval
             ]
             if len(matching_facts) != 1:
+                all_rows_verified = False
                 self._candidate_parity_not_computed(
                     violations,
                     subject,
@@ -1754,6 +1810,7 @@ class Checker:
             fact = matching_facts[0]
             expected = self._candidate_projection_from_fact_rc0(fact)
             if expected is None:
+                all_rows_verified = False
                 self._candidate_parity_not_computed(
                     violations,
                     subject,
@@ -1781,6 +1838,7 @@ class Checker:
             ):
                 actual = []
             if actual != [expected]:
+                all_rows_verified = False
                 violations.append(
                     TypedViolation(
                         code=ViolationCode.CANDIDATE_PARITY_MISMATCH,
@@ -1795,6 +1853,67 @@ class Checker:
                     )
                 )
                 continue
+            if (
+                row.get("selection_status") != "selected"
+                or row.get("selected_node_version_id") != expected.node_version_id
+            ):
+                all_rows_verified = False
+                violations.append(
+                    TypedViolation(
+                        code=ViolationCode.CANDIDATE_PARITY_MISMATCH,
+                        level="L1-RC0",
+                        layer="state",
+                        subject=subject,
+                        detail=(
+                            "cached selection-row outcome differs from the "
+                            "checker-derived singleton fact outcome; row status and "
+                            "selected id were compared only after derivation"
+                        ),
+                    )
+                )
+                continue
+            fact_id = applicability_fact_id_from_canonical_dict(fact)
+            expected_decision_basis: dict[str, JsonValue] = {
+                "selection_rule_id": PROFILE_GOVERNING_TEXT,
+                "applicability_fact_refs": [fact_id],
+                "transition_refs": [],
+                "finding_refs": [],
+            }
+            decision_basis = row.get("decision_basis")
+            if (
+                not isinstance(decision_basis, Mapping)
+                or dict(decision_basis) != expected_decision_basis
+                or row.get("required_scope_dimensions") != []
+                or row.get("block_reason") is not None
+            ):
+                all_rows_verified = False
+                violations.append(
+                    TypedViolation(
+                        code=ViolationCode.CANDIDATE_PARITY_MISMATCH,
+                        level="L1-RC0",
+                        layer="state",
+                        subject=subject,
+                        detail=(
+                            "cached selection-row evidence/compatibility fields "
+                            "differ from the checker-derived singleton fact: RC0 "
+                            "requires the exact governing rule, sole fact ref, no "
+                            "transition/finding refs, no missing-scope dimensions, "
+                            "and no block reason"
+                        ),
+                    )
+                )
+                continue
+            members.append(
+                SelectionCandidateUniverseMemberRC0(
+                    cell_id=cell_id,
+                    fact_id=fact_id,
+                    node_version_id=expected.node_version_id,
+                    rail=expected.rail,
+                    effect_interval=expected.effect_interval,
+                    scope_predicate_id=expected.scope_predicate_id,
+                )
+            )
+            consumed_fact_ids.append(fact_id)
             violations.append(
                 TypedViolation(
                     code=ViolationCode.CANDIDATE_PARITY_VERIFIED,
@@ -1808,6 +1927,14 @@ class Checker:
                     ),
                 )
             )
+        return _CandidateParityBatchRC0(
+            members=tuple(members),
+            consumed_fact_ids=tuple(consumed_fact_ids),
+            referenced_candidate_set_hashes=tuple(
+                referenced_candidate_set_hashes
+            ),
+            all_rows_verified=all_rows_verified,
+        )
 
     @staticmethod
     def _candidate_parity_not_computed(
@@ -1820,6 +1947,175 @@ class Checker:
                 layer="state",
                 subject=subject,
                 detail=f"candidate/fact parity not computed: {reason}",
+            )
+        )
+
+    def _l1_candidate_universe_rc0(
+        self,
+        *,
+        parity_batch: _CandidateParityBatchRC0,
+        facts: Sequence[Mapping[str, JsonValue]],
+        candidate_sets: Mapping[str, Mapping[str, JsonValue]],
+        profile_object_hashes: Sequence[str],
+        manifest_roots: Mapping[str, str],
+        violations: list[TypedViolation],
+    ) -> None:
+        """Verify a pinned exact-cell population without activating certification."""
+
+        subject = SELECTION_CANDIDATE_UNIVERSE_ROOT_NAME_RC0
+        all_fact_ids = tuple(
+            applicability_fact_id_from_canonical_dict(fact) for fact in facts
+        )
+        exact_population_owned = (
+            bool(parity_batch.members)
+            and parity_batch.all_rows_verified
+            and sorted(parity_batch.consumed_fact_ids) == sorted(all_fact_ids)
+            and len(set(parity_batch.consumed_fact_ids))
+            == len(parity_batch.consumed_fact_ids)
+            and set(parity_batch.referenced_candidate_set_hashes)
+            == set(candidate_sets)
+            and len(parity_batch.referenced_candidate_set_hashes)
+            == len(candidate_sets)
+        )
+        if not exact_population_owned:
+            self._candidate_universe_not_computed(
+                violations,
+                "RC0 does not own a non-empty exact one-row/one-set/one-fact "
+                "population with equal domains",
+            )
+            return
+
+        try:
+            recomputed = build_selection_candidate_universe_root_rc0(
+                parity_batch.members
+            )
+        except ValueError as exc:
+            violations.append(
+                TypedViolation(
+                    code=ViolationCode.CANDIDATE_UNIVERSE_MISMATCH,
+                    level="L1-RC0",
+                    layer="state",
+                    subject=subject,
+                    detail=(
+                        "candidate-universe population cannot form a unique cell "
+                        f"map: {exc}"
+                    ),
+                )
+            )
+            return
+
+        declared = manifest_roots.get(subject)
+        if declared is None:
+            self._candidate_universe_not_computed(
+                violations,
+                "manifest omits the private RC0 candidate-universe declaration",
+            )
+            return
+        if declared != recomputed:
+            violations.append(
+                TypedViolation(
+                    code=ViolationCode.CANDIDATE_UNIVERSE_MISMATCH,
+                    level="L1-RC0",
+                    layer="manifest",
+                    subject=subject,
+                    detail=(
+                        "manifest candidate-universe declaration differs from the "
+                        "checker-recomputed exact fact population"
+                    ),
+                    expected=recomputed,
+                    actual=declared,
+                )
+            )
+            return
+
+        anchor = self.selection_completeness_trust_anchor
+        if anchor is None:
+            self._candidate_universe_not_computed(
+                violations,
+                "checker-local selection-completeness trust anchor is absent; "
+                "the matching pack root remains an author declaration",
+            )
+            return
+        if (
+            anchor.derivation_rule_id
+            != SELECTION_CANDIDATE_UNIVERSE_RULE_ID_RC0
+        ):
+            self._candidate_universe_anchor_mismatch(
+                violations,
+                "checker-local anchor names a different derivation rule",
+            )
+            return
+
+        selection_profile_root = set_root(
+            "selection_profile", profile_object_hashes
+        )
+        if anchor.expected_selection_profile_root != selection_profile_root:
+            self._candidate_universe_anchor_mismatch(
+                violations,
+                "checker-local anchor selection-profile root differs from the "
+                "committed profile population",
+            )
+            return
+        source_bundle_root = manifest_roots.get("source_bundle_root")
+        if (
+            source_bundle_root is None
+            or anchor.expected_source_bundle_root != source_bundle_root
+        ):
+            self._candidate_universe_anchor_mismatch(
+                violations,
+                "checker-local anchor source-bundle root differs from the "
+                "committed source scope",
+            )
+            return
+        if anchor.expected_universe_root != recomputed:
+            self._candidate_universe_anchor_mismatch(
+                violations,
+                "checker-local expected universe root differs from the "
+                "checker-recomputed population",
+            )
+            return
+
+        violations.append(
+            TypedViolation(
+                code=ViolationCode.CANDIDATE_UNIVERSE_VERIFIED,
+                level="L1-RC0",
+                layer="state",
+                subject=subject,
+                detail=(
+                    "observation only: the exact fact-bearing candidate-cell "
+                    "population matches the manifest declaration and an out-of-pack "
+                    "checker anchor; clean/qualified certification remains disabled"
+                ),
+                expected=anchor.expected_universe_root,
+                actual=recomputed,
+            )
+        )
+
+    @staticmethod
+    def _candidate_universe_not_computed(
+        violations: list[TypedViolation], reason: str
+    ) -> None:
+        violations.append(
+            TypedViolation(
+                code=ViolationCode.CANDIDATE_UNIVERSE_NOT_COMPUTED,
+                level="L1-RC0",
+                layer="state",
+                subject=SELECTION_CANDIDATE_UNIVERSE_ROOT_NAME_RC0,
+                detail=f"selection candidate universe not computed: {reason}",
+            )
+        )
+
+    @staticmethod
+    def _candidate_universe_anchor_mismatch(
+        violations: list[TypedViolation], reason: str
+    ) -> None:
+        violations.append(
+            TypedViolation(
+                code=ViolationCode.CANDIDATE_UNIVERSE_MISMATCH,
+                level="L1-RC0",
+                layer="state",
+                subject=SELECTION_CANDIDATE_UNIVERSE_ROOT_NAME_RC0,
+                detail=f"selection candidate universe anchor mismatch: {reason}",
             )
         )
 

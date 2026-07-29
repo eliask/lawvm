@@ -56,7 +56,15 @@ from lawvm.substrate.selection import (
     ScopePredicate,
     SelectionCellCoordinateRC0,
     SelectionRow,
+    applicability_fact_id_from_canonical_dict,
     v0_profiles,
+)
+from lawvm.substrate.selection_certification_rc import (
+    SELECTION_CANDIDATE_UNIVERSE_ROOT_NAME_RC0,
+    SelectionCandidateUniverseMemberRC0,
+    SelectionCandidateUniverseRC0Error,
+    SelectionCompletenessTrustAnchorRC0,
+    build_selection_candidate_universe_root_rc0,
 )
 
 
@@ -165,6 +173,55 @@ def test_synthetic_pack_is_valid(synthetic_pack: Path) -> None:
         (synthetic_pack / "cert" / "certificate.json").read_text(encoding="utf-8")
     )["object"]
     assert "certification_status" not in certificate
+
+
+def test_rc0_candidate_universe_requires_and_matches_external_anchor(
+    synthetic_pack: Path,
+) -> None:
+    loaded = load_pack_for_check(synthetic_pack)
+    unanchored = check_pack(loaded, mode=CheckMode.BROWSE)
+    assert unanchored.has_code(ViolationCode.CANDIDATE_UNIVERSE_NOT_COMPUTED)
+    assert not unanchored.has_code(ViolationCode.CANDIDATE_UNIVERSE_VERIFIED)
+
+    anchored = Checker(
+        selection_completeness_trust_anchor=_selection_completeness_anchor(
+            synthetic_pack
+        )
+    ).check(loaded)
+    assert anchored.integrity is IntegrityVerdict.VALID
+    assert anchored.has_code(ViolationCode.CANDIDATE_UNIVERSE_VERIFIED)
+    assert anchored.certification is CertificationVerdict.NOT_COMPUTED
+    assert (
+        anchored.top_line_verdict
+        is TopLineVerdict.CERTIFICATION_NOT_COMPUTED
+    )
+
+    wrong_source = Checker(
+        selection_completeness_trust_anchor=dataclasses.replace(
+            _selection_completeness_anchor(synthetic_pack),
+            expected_source_bundle_root="sha256:wrong-source-scope",
+        )
+    ).check(loaded)
+    assert wrong_source.has_code(ViolationCode.CANDIDATE_UNIVERSE_MISMATCH)
+    assert not wrong_source.has_code(ViolationCode.CANDIDATE_UNIVERSE_VERIFIED)
+
+
+def test_rc0_candidate_universe_root_binds_fact_identity_and_unique_cell() -> None:
+    member = SelectionCandidateUniverseMemberRC0(
+        cell_id="sha256:cell",
+        fact_id="sha256:fact-a",
+        node_version_id="node:1",
+        rail="permanent",
+        effect_interval=("2000-01-01", None),
+        scope_predicate_id="sha256:scope",
+    )
+    original = build_selection_candidate_universe_root_rc0((member,))
+    changed_fact = build_selection_candidate_universe_root_rc0(
+        (dataclasses.replace(member, fact_id="sha256:fact-b"),)
+    )
+    assert original != changed_fact
+    with pytest.raises(SelectionCandidateUniverseRC0Error, match="duplicate"):
+        build_selection_candidate_universe_root_rc0((member, member))
 
 
 def test_content_leaf_dedup(synthetic_pack: Path) -> None:
@@ -359,6 +416,167 @@ def _rederive_layer_descriptor_root(
             layer["row_count"] = len(rows)
 
 
+def _candidate_universe_root_from_state_rows(
+    state_rows: list[dict[str, Any]],
+) -> str:
+    """Hostile-producer rebuild of the declared fact population root."""
+    facts = [
+        row["object"]
+        for row in state_rows
+        if row["object"].get("schema") == "lawvm.applicability_fact.v1"
+    ]
+    candidate_sets = {
+        row["object_hash"]: row["object"]
+        for row in state_rows
+        if row["object"].get("schema") == "lawvm.selection_candidate_set.v1"
+    }
+    members: list[SelectionCandidateUniverseMemberRC0] = []
+    for wrapped in state_rows:
+        row = wrapped["object"]
+        if row.get("schema") != "lawvm.selection_row.v1":
+            continue
+        candidate_set = candidate_sets.get(row.get("candidate_set_hash"))
+        if candidate_set is None:
+            continue
+        matches = [
+            fact
+            for fact in facts
+            if fact["work_id"] == row["work_id"]
+            and fact["branch_id"] == row["branch_id"]
+            and fact["address_id"] == row["address_id"]
+            and fact["scope_predicate_id"] == row["scope_query_id"]
+            and fact["effect_interval"] == row["effect_interval"]
+            and fact["account_interval"] == row["account_interval"]
+        ]
+        if len(matches) != 1:
+            continue
+        fact = matches[0]
+        members.append(
+            SelectionCandidateUniverseMemberRC0(
+                cell_id=str(candidate_set["selection_key"]),
+                fact_id=applicability_fact_id_from_canonical_dict(fact),
+                node_version_id=str(fact["node_version_id"]),
+                rail=str(fact["rail"]),
+                effect_interval=(
+                    str(fact["effect_interval"][0]),
+                    (
+                        str(fact["effect_interval"][1])
+                        if fact["effect_interval"][1] is not None
+                        else None
+                    ),
+                ),
+                scope_predicate_id=str(fact["scope_predicate_id"]),
+            )
+        )
+    return build_selection_candidate_universe_root_rc0(tuple(members))
+
+
+_SYNTHETIC_CANDIDATE_UNIVERSE_ROOT_RC0 = (
+    "sha256:96fa115a524fa42f5459af14e9a188c6cb33a8fa279bc87e6318a149a360b415"
+)
+_SYNTHETIC_SELECTION_PROFILE_ROOT = (
+    "sha256:ee8f60f6aebfec07517ea37c8ff96c6c4a8b9d1c31d2f731b402bb1819de9f55"
+)
+_SYNTHETIC_SOURCE_BUNDLE_ROOT = (
+    "sha256:54f2df0c305718793457b9513402c24251d972cec81d6a92e143990c96dc4c46"
+)
+
+
+def _selection_completeness_anchor(pack: Path) -> SelectionCompletenessTrustAnchorRC0:
+    """Load the fixture but anchor it to independently frozen expected roots."""
+    loaded = load_pack_for_check(pack)
+    state = loaded.layers["state"]
+    profile_hashes = [
+        str(row["object_hash"])
+        for row in state.rows
+        if row["object"].get("schema") == "lawvm.selection_profile.v1"
+    ]
+    observed_profile_root = set_root("selection_profile", profile_hashes)
+    assert (
+        loaded.manifest.roots[SELECTION_CANDIDATE_UNIVERSE_ROOT_NAME_RC0]
+        == _SYNTHETIC_CANDIDATE_UNIVERSE_ROOT_RC0
+    )
+    assert observed_profile_root == _SYNTHETIC_SELECTION_PROFILE_ROOT
+    assert (
+        loaded.manifest.roots["source_bundle_root"]
+        == _SYNTHETIC_SOURCE_BUNDLE_ROOT
+    )
+    return SelectionCompletenessTrustAnchorRC0(
+        expected_universe_root=_SYNTHETIC_CANDIDATE_UNIVERSE_ROOT_RC0,
+        expected_selection_profile_root=_SYNTHETIC_SELECTION_PROFILE_ROOT,
+        expected_source_bundle_root=_SYNTHETIC_SOURCE_BUNDLE_ROOT,
+    )
+
+
+def _reroot_pack_after_state_rewrite(
+    pack: Path, state_rows: list[dict[str, Any]]
+) -> None:
+    """Rebuild every pack commitment downstream of rewritten state rows."""
+    state_path = pack / "state" / "state.jsonl"
+    _write_layer(state_path, state_rows)
+    manifest_row = _load_manifest(pack)
+    manifest_body = manifest_row["object"]
+    _rederive_layer_descriptor_root(manifest_body, "state", state_rows)
+
+    loaded = load_pack_for_check(pack)
+    grouped: dict[str, list[str]] = {tag: [] for tag in ROOT_GROUP_SCHEMAS}
+    schema_to_tag = {schema: tag for tag, schema in ROOT_GROUP_SCHEMAS.items()}
+    for layer in loaded.layers.values():
+        for row in layer.rows:
+            body = row.get("object")
+            object_hash = row.get("object_hash")
+            if not isinstance(body, dict) or not isinstance(object_hash, str):
+                continue
+            tag = schema_to_tag.get(body.get("schema"))
+            if tag is not None:
+                grouped[tag].append(object_hash)
+    trace_hashes = [
+        str(row["object_hash"])
+        for row in loaded.layers["trace"].rows
+        if isinstance(row.get("object_hash"), str)
+    ]
+    roots = assemble_manifest_roots(
+        content_leaf_hashes=grouped["content_leaf"],
+        node_version_hashes=grouped["node_version"],
+        selection_profile_hashes=grouped["selection_profile"],
+        selection_universe_hashes=grouped["selection_universe"],
+        scope_predicate_hashes=grouped["scope_predicate"],
+        applicability_fact_hashes=grouped["applicability_fact"],
+        candidate_set_hashes=grouped["candidate_set"],
+        selection_row_hashes=grouped["selection_row"],
+        trace_hashes=trace_hashes,
+        source_refs=loaded.source_refs,
+    )
+    roots[SELECTION_CANDIDATE_UNIVERSE_ROOT_NAME_RC0] = (
+        _candidate_universe_root_from_state_rows(state_rows)
+    )
+    # This helper mutates only state. The loader intentionally lacks enough
+    # source bytes to re-derive the original bundle root, so preserve the
+    # unchanged source-plane commitment rather than fabricate an empty bundle.
+    roots["source_bundle_root"] = manifest_body["roots"]["source_bundle_root"]
+    manifest_body["roots"] = roots
+
+    cert_path = pack / "cert" / "certificate.json"
+    cert_row = json.loads(cert_path.read_text(encoding="utf-8"))
+    cert_body = cert_row["object"]
+    cert_body["materialization_root"] = roots["materialization_root"]
+    cert_body["selection_index_root"] = roots["selection_index_root"]
+    cert_body["certificate_root"] = roots["certificate_root"]
+    cert_path.write_text(
+        json.dumps(
+            wrap_row(cert_body),
+            ensure_ascii=True,
+            sort_keys=True,
+            separators=(",", ":"),
+        ),
+        encoding="utf-8",
+    )
+
+    rebuilt = exporter_mod._manifest_from_body(manifest_body)
+    manifest_body["pack_id"] = rebuilt.pack_id
+    _write_manifest(pack, wrap_row(manifest_body))
+
+
 def _fully_reroot_selection_candidate_mutation(
     pack: Path,
     mutate_candidates: Any | None = None,
@@ -428,62 +646,7 @@ def _fully_reroot_selection_candidate_mutation(
         "selection_universe", expected
     )
     universe_rows[0]["object_hash"] = semantic_hash(universe_rows[0]["object"])
-    _write_layer(state_path, state_rows)
-
-    manifest_row = _load_manifest(pack)
-    manifest_body = manifest_row["object"]
-    _rederive_layer_descriptor_root(manifest_body, "state", state_rows)
-
-    loaded = load_pack_for_check(pack)
-    grouped: dict[str, list[str]] = {tag: [] for tag in ROOT_GROUP_SCHEMAS}
-    schema_to_tag = {schema: tag for tag, schema in ROOT_GROUP_SCHEMAS.items()}
-    for layer in loaded.layers.values():
-        for row in layer.rows:
-            body = row.get("object")
-            object_hash = row.get("object_hash")
-            if not isinstance(body, dict) or not isinstance(object_hash, str):
-                continue
-            tag = schema_to_tag.get(body.get("schema"))
-            if tag is not None:
-                grouped[tag].append(object_hash)
-    trace_hashes = [
-        str(row["object_hash"])
-        for row in loaded.layers["trace"].rows
-        if isinstance(row.get("object_hash"), str)
-    ]
-    roots = assemble_manifest_roots(
-        content_leaf_hashes=grouped["content_leaf"],
-        node_version_hashes=grouped["node_version"],
-        selection_profile_hashes=grouped["selection_profile"],
-        selection_universe_hashes=grouped["selection_universe"],
-        scope_predicate_hashes=grouped["scope_predicate"],
-        applicability_fact_hashes=grouped["applicability_fact"],
-        candidate_set_hashes=grouped["candidate_set"],
-        selection_row_hashes=grouped["selection_row"],
-        trace_hashes=trace_hashes,
-        source_refs=loaded.source_refs,
-    )
-    manifest_body["roots"] = roots
-
-    cert_path = pack / "cert" / "certificate.json"
-    cert_row = json.loads(cert_path.read_text(encoding="utf-8"))
-    cert_body = cert_row["object"]
-    cert_body["materialization_root"] = roots["materialization_root"]
-    cert_body["selection_index_root"] = roots["selection_index_root"]
-    cert_body["certificate_root"] = roots["certificate_root"]
-    cert_path.write_text(
-        json.dumps(
-            wrap_row(cert_body),
-            ensure_ascii=True,
-            sort_keys=True,
-            separators=(",", ":"),
-        ),
-        encoding="utf-8",
-    )
-
-    rebuilt = exporter_mod._manifest_from_body(manifest_body)
-    manifest_body["pack_id"] = rebuilt.pack_id
-    _write_manifest(pack, wrap_row(manifest_body))
+    _reroot_pack_after_state_rewrite(pack, state_rows)
 
 
 @pytest.mark.parametrize("mutation", ["missing", "surplus", "transplanted"])
@@ -517,10 +680,160 @@ def test_rc0_candidate_fact_parity_survives_fully_rerooted_hostile_pack(
     )
 
 
+@pytest.mark.parametrize(
+    "attack",
+    ["coherent_cell_deletion", "coherent_cell_addition", "fact_identity_rewrite"],
+)
+def test_rc0_external_candidate_universe_anchor_catches_fully_rerooted_population(
+    synthetic_pack: Path,
+    attack: str,
+) -> None:
+    """A pack cannot coherently rewrite the population behind a frozen anchor."""
+    anchor = _selection_completeness_anchor(synthetic_pack)
+    state_path = synthetic_pack / "state" / "state.jsonl"
+    state_rows = _read_layer(state_path)
+    selection_rows = [
+        row
+        for row in state_rows
+        if row["object"].get("schema") == "lawvm.selection_row.v1"
+    ]
+    target_row = selection_rows[0]
+    target = target_row["object"]
+    matching_facts = [
+        row
+        for row in state_rows
+        if row["object"].get("schema") == "lawvm.applicability_fact.v1"
+        and row["object"]["work_id"] == target["work_id"]
+        and row["object"]["branch_id"] == target["branch_id"]
+        and row["object"]["address_id"] == target["address_id"]
+        and row["object"]["scope_predicate_id"] == target["scope_query_id"]
+        and row["object"]["effect_interval"] == target["effect_interval"]
+        and row["object"]["account_interval"] == target["account_interval"]
+    ]
+    assert len(matching_facts) == 1
+
+    if attack == "coherent_cell_deletion":
+        removed_hashes = {
+            target_row["object_hash"],
+            target["candidate_set_hash"],
+            matching_facts[0]["object_hash"],
+        }
+        state_rows = [
+            row for row in state_rows if row["object_hash"] not in removed_hashes
+        ]
+    elif attack == "coherent_cell_addition":
+        new_address = f"{target['address_id']}:hostile"
+        new_node_version = f"{target['selected_node_version_id']}:hostile"
+
+        fact_body = dict(matching_facts[0]["object"])
+        fact_body["address_id"] = new_address
+        fact_body["node_version_id"] = new_node_version
+        fact_body["produced_by_transition_id"] = "hostile:addition"
+        fact_wrapped = wrap_row(fact_body)
+
+        old_candidate = next(
+            row
+            for row in state_rows
+            if row["object_hash"] == target["candidate_set_hash"]
+        )
+        candidate_body = dict(old_candidate["object"])
+        candidates = [dict(item) for item in candidate_body["candidates"]]
+        candidates[0]["node_version_id"] = new_node_version
+        candidate_body["candidates"] = candidates
+        governing = next(
+            profile
+            for profile in v0_profiles()
+            if profile.profile_id == PROFILE_GOVERNING_TEXT
+        )
+        candidate_body["selection_key"] = SelectionCellCoordinateRC0(
+            work_id=str(target["work_id"]),
+            query_profile_id=PROFILE_GOVERNING_TEXT,
+            profile_content_id=governing.profile_content_id,
+            branch_id=str(target["branch_id"]),
+            address_id=new_address,
+            scope_query_id=str(target["scope_query_id"]),
+            effect_interval=(
+                str(target["effect_interval"][0]),
+                (
+                    str(target["effect_interval"][1])
+                    if target["effect_interval"][1] is not None
+                    else None
+                ),
+            ),
+            account_interval=(
+                str(target["account_interval"][0]),
+                (
+                    str(target["account_interval"][1])
+                    if target["account_interval"][1] is not None
+                    else None
+                ),
+            ),
+            source_policy_id=str(target["source_policy_id"]),
+        ).cell_id
+        candidate_wrapped = wrap_row(candidate_body)
+
+        row_body = dict(target)
+        row_body["address_id"] = new_address
+        row_body["candidate_set_hash"] = candidate_wrapped["object_hash"]
+        row_body["selected_node_version_id"] = new_node_version
+        decision_basis = dict(row_body["decision_basis"])
+        decision_basis["applicability_fact_refs"] = [
+            applicability_fact_id_from_canonical_dict(fact_body)
+        ]
+        row_body["decision_basis"] = decision_basis
+        row_body.pop("selection_key")
+        row_body["selection_key"] = leaf_hash("selection_row", row_body)
+        row_wrapped = wrap_row(row_body)
+        state_rows.extend([fact_wrapped, candidate_wrapped, row_wrapped])
+    else:
+        assert attack == "fact_identity_rewrite"
+        fact_body = matching_facts[0]["object"]
+        fact_body["produced_by_transition_id"] += ":hostile"
+        matching_facts[0]["object_hash"] = semantic_hash(fact_body)
+        basis = dict(target["decision_basis"])
+        basis["applicability_fact_refs"] = [
+            applicability_fact_id_from_canonical_dict(fact_body)
+        ]
+        target["decision_basis"] = basis
+        target.pop("selection_key")
+        target["selection_key"] = leaf_hash("selection_row", target)
+        target_row["object_hash"] = semantic_hash(target)
+
+    present_rows = [
+        row
+        for row in state_rows
+        if row["object"].get("schema") == "lawvm.selection_row.v1"
+    ]
+    expected_rows = {
+        str(row["object"]["selection_key"]): str(row["object_hash"])
+        for row in present_rows
+    }
+    universe_rows = [
+        row
+        for row in state_rows
+        if row["object"].get("schema") == "lawvm.selection_universe.v1"
+    ]
+    assert len(universe_rows) == 1
+    universe_rows[0]["object"]["selection_key_root"] = map_root(
+        "selection_universe", expected_rows
+    )
+    universe_rows[0]["object_hash"] = semantic_hash(universe_rows[0]["object"])
+    _reroot_pack_after_state_rewrite(synthetic_pack, state_rows)
+
+    verdict = Checker(
+        selection_completeness_trust_anchor=anchor
+    ).check(load_pack_for_check(synthetic_pack))
+    assert verdict.integrity is IntegrityVerdict.VALID, verdict.to_canonical_dict()
+    assert verdict.has_code(ViolationCode.CANDIDATE_UNIVERSE_MISMATCH)
+    assert not verdict.has_code(ViolationCode.CANDIDATE_UNIVERSE_VERIFIED)
+    assert verdict.certification is CertificationVerdict.NOT_COMPUTED
+
+
 def test_rc0_candidate_fact_parity_ignores_author_eligibility_fields(
     synthetic_pack: Path,
 ) -> None:
     """Eligibility prose cannot alter the checker-owned fact projection."""
+    anchor = _selection_completeness_anchor(synthetic_pack)
 
     def mutate(
         original: list[dict[str, Any]],
@@ -532,10 +845,68 @@ def test_rc0_candidate_fact_parity_ignores_author_eligibility_fields(
         return [rewritten]
 
     _fully_reroot_selection_candidate_mutation(synthetic_pack, mutate)
-    verdict = check_pack(load_pack_for_check(synthetic_pack), mode=CheckMode.BROWSE)
+    rewritten = load_pack_for_check(synthetic_pack)
+    assert (
+        anchor.expected_source_bundle_root
+        == rewritten.manifest.roots["source_bundle_root"]
+    )
+    verdict = Checker(
+        selection_completeness_trust_anchor=anchor
+    ).check(rewritten)
     assert verdict.integrity is IntegrityVerdict.VALID, verdict.to_canonical_dict()
     assert verdict.has_code(ViolationCode.CANDIDATE_PARITY_VERIFIED)
     assert not verdict.has_code(ViolationCode.CANDIDATE_PARITY_MISMATCH)
+    assert verdict.has_code(ViolationCode.CANDIDATE_UNIVERSE_VERIFIED)
+
+
+def test_rc0_candidate_universe_ignores_author_complete_assertion(
+    synthetic_pack: Path,
+) -> None:
+    anchor = _selection_completeness_anchor(synthetic_pack)
+
+    def clear_complete(candidate_set: dict[str, Any]) -> None:
+        candidate_set["complete"] = False
+
+    _fully_reroot_selection_candidate_mutation(
+        synthetic_pack, mutate_candidate_set=clear_complete
+    )
+    complete_verdict = Checker(
+        selection_completeness_trust_anchor=anchor
+    ).check(load_pack_for_check(synthetic_pack))
+    assert complete_verdict.has_code(ViolationCode.CANDIDATE_INCOMPLETE)
+    assert complete_verdict.has_code(ViolationCode.CANDIDATE_UNIVERSE_VERIFIED)
+    assert complete_verdict.certification is CertificationVerdict.NOT_COMPUTED
+
+
+@pytest.mark.parametrize("row_attack", ["decision_basis", "scope_compatibility"])
+def test_rc0_candidate_universe_rejects_rerooted_row_evidence_rewrite(
+    synthetic_pack: Path,
+    row_attack: str,
+) -> None:
+    anchor = _selection_completeness_anchor(synthetic_pack)
+
+    def rewrite_row(row: dict[str, Any]) -> None:
+        if row_attack == "decision_basis":
+            basis = dict(row["decision_basis"])
+            basis["selection_rule_id"] = "hostile:rule"
+            basis["applicability_fact_refs"] = ["sha256:wrong-fact"]
+            basis["transition_refs"] = ["hostile:transition"]
+            row["decision_basis"] = basis
+        else:
+            assert row_attack == "scope_compatibility"
+            row["required_scope_dimensions"] = ["territory"]
+
+    _fully_reroot_selection_candidate_mutation(
+        synthetic_pack, mutate_referring_row=rewrite_row
+    )
+    verdict = Checker(
+        selection_completeness_trust_anchor=anchor
+    ).check(load_pack_for_check(synthetic_pack))
+    assert verdict.integrity is IntegrityVerdict.VALID, verdict.to_canonical_dict()
+    assert verdict.has_code(ViolationCode.CANDIDATE_PARITY_MISMATCH)
+    assert verdict.has_code(ViolationCode.CANDIDATE_UNIVERSE_NOT_COMPUTED)
+    assert not verdict.has_code(ViolationCode.CANDIDATE_UNIVERSE_VERIFIED)
+    assert verdict.certification is CertificationVerdict.NOT_COMPUTED
 
 
 @pytest.mark.parametrize("opt_out", ["marker", "candidate_link"])

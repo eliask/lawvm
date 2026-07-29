@@ -331,7 +331,15 @@ class ApplicabilityFact:
 
     @property
     def fact_id(self) -> str:
-        return leaf_hash(_DOMAIN_APPLICABILITY_FACT, self.to_canonical_dict())
+        return applicability_fact_id_from_canonical_dict(self.to_canonical_dict())
+
+
+def applicability_fact_id_from_canonical_dict(
+    body: Mapping[str, JsonValue],
+) -> str:
+    """Recompute the exact canonical fact identity from its committed body."""
+
+    return leaf_hash(_DOMAIN_APPLICABILITY_FACT, dict(body))
 
 
 # --------------------------------------------------------------------------- #
