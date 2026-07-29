@@ -912,6 +912,17 @@ def _validate_bindings(
                     raise ValueError(
                         "atomic-group target has no unique live FI section resolution"
                     )
+                normalized_live_section_path = (
+                    _normalize_receipt_path_for_comparison(live_section_path)
+                )
+                if (
+                    normalized_live_section_path
+                    != target_equivalence.normalized_legal_path
+                ):
+                    raise ValueError(
+                        "atomic-group nominal target would rekey a distinct "
+                        "live FI section slot"
+                    )
                 member_boundaries = tuple(
                     dict.fromkeys(
                         _normalize_receipt_path_for_comparison(path)
@@ -919,7 +930,7 @@ def _validate_bindings(
                             *operation_storage_boundary_prefixes(
                                 executable_operation
                             ),
-                            live_section_path,
+                            normalized_live_section_path,
                         )
                     )
                 )

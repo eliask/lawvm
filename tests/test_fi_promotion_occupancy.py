@@ -1487,6 +1487,7 @@ def _single_shadow_request(
 
 def _atomic_shadow_request(
     *,
+    first_target_label: str = "1",
     first_target_address: LegalAddress | None = None,
     first_executable_payload_label: str | None = None,
     second_target_label: str = "2",
@@ -1513,8 +1514,8 @@ def _atomic_shadow_request(
     first_rop = _replace_rop(
         text="new one",
         op_id="op:fi:atomic-shadow:1",
-        target_label="1",
-        target_address=first_target_address,
+        target_label=first_target_label,
+        target_address=first_target_address or _address(first_target_label),
     )
     if first_executable_payload_label is not None:
         first_rop = dc_replace(
@@ -1952,8 +1953,7 @@ def test_shadow_batch_rejects_live_fi_section_label_alias_before_apply(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     request = _atomic_shadow_request(
-        second_target_label="1 §",
-        second_live_label="2",
+        first_target_label="1 §",
     )
     applied = False
 
