@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Callable, Iterable, Sequence, Tuple, TypeAlias
+from typing import Callable, Iterable, Sequence, Tuple, TypeAlias, cast
 
 from lawvm.core.ir import IRNode, LegalAddress, LegalOperation
 from lawvm.core.ir_helpers import _kind_str
@@ -23,6 +23,60 @@ class NodeShapeSignature:
     label: str | None
     text: str
     attrs: tuple[tuple[str, object], ...]
+
+
+@dataclass(frozen=True, slots=True)
+class TreePathPrefixProjection:
+    """Total result of projecting changed paths into one root coordinate frame."""
+
+    projected_paths: TreePaths
+    unprojectable_paths: TreePaths
+
+    def __post_init__(self) -> None:
+        for field_name, paths in (
+            ("projected_paths", self.projected_paths),
+            ("unprojectable_paths", self.unprojectable_paths),
+        ):
+            if type(paths) is not tuple:
+                raise TypeError(f"{field_name} must be exactly tuple")
+            issues = tuple(
+                issue
+                for index, path in enumerate(paths)
+                for issue in _exact_tree_path_issues(
+                    path,
+                    field_name=f"{field_name}[{index}]",
+                )
+            )
+            if issues:
+                raise ValueError("; ".join(issues))
+
+
+def _exact_tree_path_issues(
+    path: object,
+    *,
+    field_name: str,
+) -> tuple[str, ...]:
+    if type(path) is not tuple:
+        return (f"{field_name} must be exactly tuple",)
+    issues: list[str] = []
+    for index, step in enumerate(path):
+        if (
+            type(step) is not tuple
+            or len(step) != 2
+            or type(step[0]) is not str
+            or type(step[1]) is not str
+        ):
+            issues.append(
+                f"{field_name}[{index}] must be an exact pair of strings"
+            )
+            continue
+        kind, label = cast("tuple[str, str]", step)
+        if not kind or kind != kind.strip():
+            issues.append(f"{field_name}[{index}] kind must be canonical")
+        if label != label.strip():
+            issues.append(f"{field_name}[{index}] label must be canonical")
+    return tuple(issues)
+
 
 
 def validate_tree_path(
@@ -290,6 +344,95 @@ def normalize_tree_path_for_relation(
     if issues:
         raise ValueError("; ".join(issues))
     return tuple(step for step in path if step[0] not in ignored_kinds)
+
+
+def project_tree_paths_through_prefix(
+    paths: TreePaths,
+    prefix: TreePath,
+    *,
+    before: IRNode,
+    after: IRNode,
+) -> TreePathPrefixProjection:
+    """Project a complete changed-path set through one exact leading prefix.
+
+    An empty prefix is identity. A nonempty prefix denotes an optional root
+    coordinate. A path is projectable only when its direct and prefixed
+    spellings do not coexist anywhere in either state and its selected spelling
+    resolves at most once per state. Mixed coordinate sets are likewise
+    unprojectable. This frame-aware rule prevents a changed path from
+    collapsing onto an unchanged alias that the diff set alone cannot expose.
+    """
+
+    if type(before) is not IRNode or type(after) is not IRNode:
+        raise TypeError("before and after must be exactly IRNode")
+    if type(paths) is not tuple:
+        raise TypeError("paths must be exactly tuple")
+    if type(prefix) is not tuple:
+        raise TypeError("prefix must be exactly tuple")
+    issues = _exact_tree_path_issues(prefix, field_name="prefix")
+    for index, path in enumerate(paths):
+        issues = (
+            *issues,
+            *_exact_tree_path_issues(path, field_name=f"paths[{index}]"),
+        )
+    if issues:
+        raise ValueError("; ".join(issues))
+    if not prefix:
+        return TreePathPrefixProjection(
+            projected_paths=paths,
+            unprojectable_paths=(),
+        )
+    matching = tuple(
+        path[: len(prefix)] == prefix
+        for path in paths
+    )
+    mixed_coordinates = any(matching) and not all(matching)
+    projected: list[TreePath] = []
+    unprojectable: list[TreePath] = []
+    for path, matches in zip(paths, matching, strict=True):
+        if matches:
+            candidate = path[len(prefix) :]
+            direct_alias_exists = (
+                _tree_path_occurrence_count(before, candidate) > 0
+                or _tree_path_occurrence_count(after, candidate) > 0
+            )
+            selected_is_ambiguous = (
+                _tree_path_occurrence_count(before, path) > 1
+                or _tree_path_occurrence_count(after, path) > 1
+            )
+            if direct_alias_exists or selected_is_ambiguous:
+                unprojectable.append(path)
+            else:
+                projected.append(candidate)
+        else:
+            prefixed_alias = prefix + path
+            prefixed_alias_exists = (
+                _tree_path_occurrence_count(before, prefixed_alias) > 0
+                or _tree_path_occurrence_count(after, prefixed_alias) > 0
+            )
+            selected_is_ambiguous = (
+                _tree_path_occurrence_count(before, path) > 1
+                or _tree_path_occurrence_count(after, path) > 1
+            )
+            if mixed_coordinates or prefixed_alias_exists or selected_is_ambiguous:
+                unprojectable.append(path)
+            else:
+                projected.append(path)
+    return TreePathPrefixProjection(
+        projected_paths=tuple(projected),
+        unprojectable_paths=tuple(unprojectable),
+    )
+
+
+def _tree_path_occurrence_count(node: IRNode, path: TreePath) -> int:
+    if not path:
+        return 1
+    step = path[0]
+    return sum(
+        _tree_path_occurrence_count(child, path[1:])
+        for child in node.children
+        if (_kind_str(child.kind), child.label or "") == step
+    )
 
 
 def paths_related(

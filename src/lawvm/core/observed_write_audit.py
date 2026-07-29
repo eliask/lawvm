@@ -12,6 +12,7 @@ from lawvm.core.mutation_boundary import (
     dedupe_tree_paths,
     diff_ir_paths_identity_pruned,
     paths_related,
+    project_tree_paths_through_prefix,
     validate_tree_path,
 )
 from lawvm.core.write_receipt import WriteReceipt
@@ -53,26 +54,62 @@ def build_observed_write_audit(
     receipt: WriteReceipt,
     *,
     observed_paths: TreePaths | None = None,
+    strip_root_prefix: TreePath = (),
 ) -> ObservedWriteAudit:
     """Build a passive receipt audit from an actual before/after IR diff.
 
     ``observed_paths`` lets a caller reuse a diff already computed for this
     before/after pair while preserving the same audit checks.
+    ``strip_root_prefix`` projects an independently computed raw diff into a
+    subject-bound coordinate surface. A caller may supply one or the other,
+    never both.
     """
 
-    observed = (
+    if type(strip_root_prefix) is not tuple:
+        raise TypeError("strip_root_prefix must be exactly tuple")
+    prefix_issues = validate_tree_path(
+        strip_root_prefix,
+        field_name="strip_root_prefix",
+    )
+    if prefix_issues:
+        raise ValueError("; ".join(prefix_issues))
+    if observed_paths is not None and strip_root_prefix:
+        raise ValueError(
+            "observed_paths and a non-empty strip_root_prefix are mutually exclusive"
+        )
+    raw_observed = (
         observed_paths
         if observed_paths is not None
         else diff_ir_paths_identity_pruned(before, after)
     )
+    projection = project_tree_paths_through_prefix(
+        raw_observed,
+        strip_root_prefix,
+        before=before,
+        after=after,
+    )
+    observed = (
+        *projection.projected_paths,
+        *projection.unprojectable_paths,
+    )
     declared = receipt.declared_footprint
-    undeclared = _unrelated_observed_paths(observed, declared)
+    undeclared = dedupe_tree_paths(
+        (
+            *_unrelated_observed_paths(observed, declared),
+            *projection.unprojectable_paths,
+        )
+    )
     unobserved_declared = _unrelated_declared_paths(declared, observed)
     exact_clean = dedupe_tree_paths(observed) == dedupe_tree_paths(declared)
-    if exact_clean:
+    if exact_clean and not projection.unprojectable_paths:
         audit_status: ObservedWriteAuditStatus = "clean"
         matched_rule_ids: tuple[str, ...] = ()
-    elif not undeclared and not unobserved_declared and receipt.named_rule_ids:
+    elif (
+        not projection.unprojectable_paths
+        and not undeclared
+        and not unobserved_declared
+        and receipt.named_rule_ids
+    ):
         audit_status = "qualified"
         matched_rule_ids = receipt.named_rule_ids
     else:

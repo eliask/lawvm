@@ -25,9 +25,11 @@ from lawvm.core.ir import IRNode, LegalOperation
 from lawvm.core.mutation_boundary import (
     TreePath,
     TreePaths,
+    dedupe_tree_paths,
     diff_ir_paths_identity_pruned,
     operation_storage_boundary_prefixes,
     partition_changed_paths,
+    project_tree_paths_through_prefix,
     tree_path_to_diagnostic_string,
     validate_tree_path,
 )
@@ -328,16 +330,29 @@ def _typed_per_op_boundary_partition(
         if observed_paths is not None
         else diff_ir_paths_identity_pruned(before, after)
     )
-    changed_paths = tuple(
-        _strip_leading_prefix(path, strip_root_prefix)
-        for path in raw_changed_paths
+    projection = project_tree_paths_through_prefix(
+        raw_changed_paths,
+        strip_root_prefix,
+        before=before,
+        after=after,
     )
-    partition = partition_changed_paths(changed_paths, allowed_prefixes)
+    partition = partition_changed_paths(
+        projection.projected_paths,
+        allowed_prefixes,
+    )
     return _TypedPerOpBoundaryPartition(
         allowed_prefixes=allowed_prefixes,
-        changed_paths=changed_paths,
+        changed_paths=(
+            *projection.projected_paths,
+            *projection.unprojectable_paths,
+        ),
         covered_changed_paths=partition.covered_changed_paths,
-        unexplained_changed_paths=partition.unexplained_changed_paths,
+        unexplained_changed_paths=dedupe_tree_paths(
+            (
+                *partition.unexplained_changed_paths,
+                *projection.unprojectable_paths,
+            )
+        ),
     )
 
 
@@ -565,13 +580,6 @@ def verify_per_op(
         ),
         out_of_boundary_paths=out_of_boundary,
     )
-
-
-def _strip_leading_prefix(path: TreePath, prefix: TreePath) -> TreePath:
-    """Drop a leading wrapper prefix from a tree path when present."""
-    if prefix and path[: len(prefix)] == prefix:
-        return path[len(prefix):]
-    return path
 
 
 @dataclass(frozen=True, slots=True)

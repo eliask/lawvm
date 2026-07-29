@@ -812,6 +812,10 @@ class _LandedWriteFrameCapture:
     audit_leaf_hash: str
     before_state_root: str
     after_state_root: str
+    receipt: WriteReceiptAccountRecord
+    audit: ObservedWriteAuditAccountRecord
+    before_state: IRNode
+    after_state: IRNode
 
 
 @dataclass(frozen=True, slots=True)
@@ -2192,23 +2196,6 @@ def _capture_landed_evidence(
                 "landed evidence exceeds its aggregate state-node bound",
                 carrier_path="landed_evidence.frames",
             )
-        recomputed_audit = build_observed_write_audit(
-            before_ir,
-            after_ir,
-            receipt.receipt,
-        )
-        if audit.audit != recomputed_audit:
-            raise _CaptureRejected(
-                TransitionAccountPreflightRejectionCode.LANDED_EVIDENCE_AUDIT_RECOMPUTATION_MISMATCH,
-                "landed audit disagrees with an independent before/after reconstruction",
-                carrier_path=f"{path}.audit",
-            )
-        if recomputed_audit.audit_status == "violation":
-            raise _CaptureRejected(
-                TransitionAccountPreflightRejectionCode.LANDED_EVIDENCE_AUDIT_VIOLATION,
-                "independently reconstructed landed audit reports a write violation",
-                carrier_path=f"{path}.audit",
-            )
         captured.append(
             _LandedWriteFrameCapture(
                 member_ordinal=receipt.member_ordinal,
@@ -2219,6 +2206,10 @@ def _capture_landed_evidence(
                 audit_leaf_hash=audit.observed_write_audit_account_leaf_hash,
                 before_state_root=before.snapshot_root,
                 after_state_root=after.snapshot_root,
+                receipt=receipt,
+                audit=audit,
+                before_state=before_ir,
+                after_state=after_ir,
             )
         )
     return _LandedEvidenceCapture(frames=tuple(captured))
@@ -3077,6 +3068,9 @@ def preflight_transition_account_inputs(
                 carrier_path="mutation_boundary_evidence.frames",
             )
 
+        boundary_by_key = {
+            frame.subject_leaf_hash: frame for frame in boundary_frames
+        }
         landed_frames = captured.landed_evidence.frames
         expected_receipt_lane = tuple(
             _WriteReceiptLaneCapture(
@@ -3130,6 +3124,32 @@ def preflight_transition_account_inputs(
                     carrier_path=f"landed_evidence.frames[{index}].receipt.receipt.op_id",
                     expected=member.operation_id,
                     actual=frame.operation_id,
+                )
+            boundary_frame = boundary_by_key.get(frame.subject_leaf_hash)
+            if boundary_frame is None:
+                return _rejected(
+                    TransitionAccountPreflightRejectionCode.LANDED_BOUNDARY_FRAME_MISMATCH,
+                    "landed write has no exact subject-bound mutation-boundary frame",
+                    carrier_path=f"landed_evidence.frames[{index}]",
+                )
+            recomputed_audit = build_observed_write_audit(
+                frame.before_state,
+                frame.after_state,
+                frame.receipt.receipt,
+                strip_root_prefix=boundary_frame.strip_root_prefix,
+            )
+            if frame.audit.audit != recomputed_audit:
+                return _rejected(
+                    TransitionAccountPreflightRejectionCode.LANDED_EVIDENCE_AUDIT_RECOMPUTATION_MISMATCH,
+                    "landed audit disagrees with the subject-bound independent "
+                    "before/after reconstruction",
+                    carrier_path=f"landed_evidence.frames[{index}].audit",
+                )
+            if recomputed_audit.audit_status == "violation":
+                return _rejected(
+                    TransitionAccountPreflightRejectionCode.LANDED_EVIDENCE_AUDIT_VIOLATION,
+                    "independently reconstructed landed audit reports a write violation",
+                    carrier_path=f"landed_evidence.frames[{index}].audit",
                 )
             if (
                 index > 0

@@ -15,6 +15,7 @@ leaves.
 from __future__ import annotations
 
 import sys
+from copy import deepcopy
 from dataclasses import replace as dc_replace
 
 import pytest
@@ -86,6 +87,7 @@ from lawvm.core.promotion_chain_carriers.transition_account_validation import (
     MutationBoundaryValidationFrame,
     TransitionAccountPreflightRejection,
     TransitionAccountPreflightRejectionCode,
+    TransitionAccountPreflightResult,
     AccountLocalSubjectPopulation,
     LandedWriteValidationFrame,
     TransitionSelectionCoordinates,
@@ -296,6 +298,22 @@ def _member(ordinal: int = 0) -> ExecutionSubjectMember:
 
 def _subject() -> ExecutionSubjectDescriptor:
     return ExecutionSubjectDescriptor(kind=SubjectKind.SINGLE, members=(_member(),))
+
+
+def _subject_with_strip_root_prefix(
+    strip_root_prefix: tuple[tuple[str, str], ...],
+) -> ExecutionSubjectDescriptor:
+    closed = deepcopy(_closed_op())
+    closed["mutation_boundary_binding"]["strip_root_prefix"] = [
+        list(step) for step in strip_root_prefix
+    ]
+    member = ExecutionSubjectMember(
+        member_ordinal=0,
+        candidate_claim=_claim(closed),
+        resolver_binding_id=_RESOLVER_BINDING_ID,
+        closed_executable_operation=closed,
+    )
+    return ExecutionSubjectDescriptor(kind=SubjectKind.SINGLE, members=(member,))
 
 
 def _closed_operation_subject_record(member: ExecutionSubjectMember, claim: CandidateClaim) -> ClosedOperationSubjectRecord:
@@ -2040,6 +2058,8 @@ def _mutation_boundary_evidence(
     subject: ExecutionSubjectDescriptor,
     before: ImmutableIRStateSnapshot,
     after: ImmutableIRStateSnapshot,
+    *,
+    strip_root_prefix: tuple[tuple[str, str], ...] = (),
 ) -> AccountLocalMutationBoundaryEvidence:
     frames: list[MutationBoundaryValidationFrame] = []
     for apply_sequence_ordinal, member in enumerate(subject.members):
@@ -2058,6 +2078,7 @@ def _mutation_boundary_evidence(
                 ),
                 before_state=before,
                 after_state=after,
+                strip_root_prefix=strip_root_prefix,
             )
         )
     return AccountLocalMutationBoundaryEvidence(frames=tuple(frames))
@@ -2247,6 +2268,7 @@ def _landed_frame(
     receipt_ordinal: int = 0,
     member_ordinal: int = 0,
     path: tuple[tuple[str, str], ...] = (("section", "1"),),
+    audit_strip_root_prefix: tuple[tuple[str, str], ...] = (),
 ) -> LandedWriteValidationFrame:
     member = subject.members[member_ordinal]
     receipt = dc_replace(
@@ -2258,6 +2280,7 @@ def _landed_frame(
         before.to_ir_node(),
         after.to_ir_node(),
         receipt,
+        strip_root_prefix=audit_strip_root_prefix,
     )
     return LandedWriteValidationFrame(
         receipt=WriteReceiptAccountRecord(
@@ -3623,6 +3646,119 @@ def test_v2_preflight_detects_boundary_proof_change_between_complete_captures(
     assert result.rejection.code is (
         TransitionAccountPreflightRejectionCode.MIXED_ERA_INPUT
     )
+
+
+def test_v2_preflight_recomputes_audit_in_subject_bound_coordinates() -> None:
+    prefix = (("hcontainer", ""),)
+
+    def snapshot(text: str) -> ImmutableIRStateSnapshot:
+        return ImmutableIRStateSnapshot(
+            exclusively_owned_root=IRNode(
+                kind=IRNodeKind.BODY,
+                children=(
+                    IRNode(
+                        kind=IRNodeKind.HCONTAINER,
+                        children=(
+                            IRNode(
+                                kind=IRNodeKind.SECTION,
+                                label="1",
+                                text=text,
+                            ),
+                        ),
+                    ),
+                ),
+            )
+        )
+
+    subject = _subject_with_strip_root_prefix(prefix)
+    before = snapshot("before")
+    after = snapshot("after")
+    boundary = _mutation_boundary_evidence(
+        subject,
+        before,
+        after,
+        strip_root_prefix=prefix,
+    )
+    result = _preflight(
+        before_state=before,
+        after_state=after,
+        execution_subject=subject,
+        landed_evidence=AccountLocalLandedEvidence(
+            frames=(
+                _landed_frame(
+                    subject,
+                    before,
+                    after,
+                    audit_strip_root_prefix=prefix,
+                ),
+            )
+        ),
+        mutation_boundary_evidence=boundary,
+    )
+
+    assert type(result) is CoreTransitionAccountChecksPassed
+    assert result.authorizes_mutation is False
+    assert result.emits_transition_account is False
+
+
+def test_v2_preflight_rejects_direct_wrapped_prefix_alias_collision() -> None:
+    prefix = (("hcontainer", ""),)
+
+    def snapshot(direct_text: str, wrapped_text: str) -> ImmutableIRStateSnapshot:
+        return ImmutableIRStateSnapshot(
+            exclusively_owned_root=IRNode(
+                kind=IRNodeKind.BODY,
+                children=(
+                    IRNode(
+                        kind=IRNodeKind.SECTION,
+                        label="1",
+                        text=direct_text,
+                    ),
+                    IRNode(
+                        kind=IRNodeKind.HCONTAINER,
+                        children=(
+                            IRNode(
+                                kind=IRNodeKind.SECTION,
+                                label="1",
+                                text=wrapped_text,
+                            ),
+                        ),
+                    ),
+                ),
+            )
+        )
+
+    subject = _subject_with_strip_root_prefix(prefix)
+    before = snapshot("direct before", "wrapped before")
+    after = snapshot("direct after", "wrapped before")
+    boundary = _mutation_boundary_evidence(
+        subject,
+        before,
+        after,
+        strip_root_prefix=prefix,
+    )
+    result = _preflight(
+        before_state=before,
+        after_state=after,
+        execution_subject=subject,
+        landed_evidence=AccountLocalLandedEvidence(
+            frames=(
+                _landed_frame(
+                    subject,
+                    before,
+                    after,
+                    audit_strip_root_prefix=prefix,
+                ),
+            )
+        ),
+        mutation_boundary_evidence=boundary,
+    )
+
+    assert type(result) is TransitionAccountPreflightResult
+    assert result.rejection.code is (
+        TransitionAccountPreflightRejectionCode.MUTATION_BOUNDARY_VIOLATION
+    )
+    assert "section:1" in result.rejection.actual_commitment
 
 
 def test_v2_preflight_rejects_nonrecomputed_landed_audit() -> None:

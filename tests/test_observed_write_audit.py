@@ -19,6 +19,28 @@ def _body(*children: IRNode) -> IRNode:
     return IRNode(kind=IRNodeKind.BODY, children=children)
 
 
+def _wrapped(*children: IRNode, attrs: dict[str, str] | None = None) -> IRNode:
+    return _body(
+        IRNode(
+            kind=IRNodeKind.HCONTAINER,
+            attrs=attrs or {},
+            children=children,
+        )
+    )
+
+
+def _replace_receipt(op_id: str = "wrapped_replace") -> WriteReceipt:
+    path = (("section", "1"),)
+    return WriteReceipt(
+        op_id=op_id,
+        helper="test",
+        action="replace",
+        bound_target_path=path,
+        landed_primary_path=path,
+        replaced_paths=(path,),
+    )
+
+
 def test_observed_write_audit_clean_when_observed_and_receipt_paths_match() -> None:
     before = _body(_section("1", "old"))
     after = _body(_section("1", "new"))
@@ -33,6 +55,12 @@ def test_observed_write_audit_clean_when_observed_and_receipt_paths_match() -> N
 
     audit = build_observed_write_audit(before, after, receipt)
 
+    assert audit == build_observed_write_audit(
+        before,
+        after,
+        receipt,
+        strip_root_prefix=(),
+    )
     assert audit.audit_status == "clean"
     assert audit.observed_changed_paths == ((("section", "1"),),)
     assert audit.receipt_declared_paths == ((("section", "1"),),)
@@ -103,6 +131,230 @@ def test_observed_write_audit_flags_observed_write_outside_receipt() -> None:
     assert audit.observed_changed_paths == ((("section", "2"),),)
     assert audit.undeclared_paths == ((("section", "2"),),)
     assert audit.unobserved_declared_paths == ((("section", "1"),),)
+
+
+def test_observed_write_audit_projects_one_exact_leading_prefix() -> None:
+    before = _wrapped(_section("1", "old"))
+    after = _wrapped(_section("1", "new"))
+    receipt = _replace_receipt()
+
+    raw = build_observed_write_audit(before, after, receipt)
+    projected = build_observed_write_audit(
+        before,
+        after,
+        receipt,
+        strip_root_prefix=(("hcontainer", ""),),
+    )
+
+    assert raw.audit_status == "violation"
+    assert raw.observed_changed_paths == (
+        (("hcontainer", ""), ("section", "1")),
+    )
+    assert projected.audit_status == "clean"
+    assert projected.observed_changed_paths == ((("section", "1"),),)
+
+
+def test_observed_write_audit_preserves_unmatched_or_named_prefix() -> None:
+    before = _wrapped(_section("1", "old"))
+    after = _wrapped(_section("1", "new"))
+    receipt = _replace_receipt()
+
+    audit = build_observed_write_audit(
+        before,
+        after,
+        receipt,
+        strip_root_prefix=(("hcontainer", "named"),),
+    )
+
+    assert audit.audit_status == "violation"
+    assert audit.observed_changed_paths == (
+        (("hcontainer", ""), ("section", "1")),
+    )
+
+
+def test_observed_write_audit_preserves_uniform_direct_coordinate_set() -> None:
+    before = _body(_section("1", "old"))
+    after = _body(_section("1", "new"))
+    receipt = _replace_receipt("direct_replace")
+
+    audit = build_observed_write_audit(
+        before,
+        after,
+        receipt,
+        strip_root_prefix=(("hcontainer", ""),),
+    )
+
+    assert audit.audit_status == "clean"
+    assert audit.observed_changed_paths == ((("section", "1"),),)
+    assert audit.undeclared_paths == ()
+
+
+def test_observed_write_audit_rejects_direct_wrapped_alias_collision() -> None:
+    before = _body(
+        _section("1", "direct old"),
+        IRNode(
+            kind=IRNodeKind.HCONTAINER,
+            children=(_section("1", "wrapped old"),),
+        ),
+    )
+    after = _body(
+        _section("1", "direct new"),
+        IRNode(
+            kind=IRNodeKind.HCONTAINER,
+            children=(_section("1", "wrapped new"),),
+        ),
+    )
+    receipt = _replace_receipt()
+
+    audit = build_observed_write_audit(
+        before,
+        after,
+        receipt,
+        strip_root_prefix=(("hcontainer", ""),),
+    )
+
+    assert audit.audit_status == "violation"
+    assert audit.observed_changed_paths == (
+        (("section", "1"),),
+        (("hcontainer", ""), ("section", "1")),
+    )
+    assert set(audit.undeclared_paths) == set(audit.observed_changed_paths)
+
+
+def test_observed_write_audit_rejects_unchanged_coordinate_alias() -> None:
+    receipt = _replace_receipt()
+    before = _body(
+        _section("1", "direct old"),
+        IRNode(
+            kind=IRNodeKind.HCONTAINER,
+            children=(_section("1", "wrapped old"),),
+        ),
+    )
+    after_states = (
+        _body(
+            _section("1", "direct new"),
+            IRNode(
+                kind=IRNodeKind.HCONTAINER,
+                children=(_section("1", "wrapped old"),),
+            ),
+        ),
+        _body(
+            _section("1", "direct old"),
+            IRNode(
+                kind=IRNodeKind.HCONTAINER,
+                children=(_section("1", "wrapped new"),),
+            ),
+        ),
+    )
+
+    for after in after_states:
+        audit = build_observed_write_audit(
+            before,
+            after,
+            receipt,
+            strip_root_prefix=(("hcontainer", ""),),
+        )
+        assert audit.audit_status == "violation"
+        assert audit.undeclared_paths
+        assert all(
+            path in audit.observed_changed_paths
+            for path in audit.undeclared_paths
+        )
+
+
+def test_observed_write_audit_totals_mixed_nonalias_coordinates() -> None:
+    before = _body(
+        _section("2", "direct old"),
+        IRNode(
+            kind=IRNodeKind.HCONTAINER,
+            children=(_section("1", "wrapped old"),),
+        ),
+    )
+    after = _body(
+        _section("2", "direct new"),
+        IRNode(
+            kind=IRNodeKind.HCONTAINER,
+            children=(_section("1", "wrapped new"),),
+        ),
+    )
+    audit = build_observed_write_audit(
+        before,
+        after,
+        _replace_receipt(),
+        strip_root_prefix=(("hcontainer", ""),),
+    )
+
+    assert audit.audit_status == "violation"
+    assert len(audit.observed_changed_paths) == 2
+    assert all(
+        path in audit.observed_changed_paths
+        for path in audit.undeclared_paths
+    )
+
+
+def test_observed_write_audit_prefix_does_not_hide_sibling_change() -> None:
+    before = _wrapped(_section("1", "old"), _section("2", "old"))
+    after = _wrapped(_section("1", "new"), _section("2", "changed outside"))
+    receipt = _replace_receipt()
+
+    audit = build_observed_write_audit(
+        before,
+        after,
+        receipt,
+        strip_root_prefix=(("hcontainer", ""),),
+    )
+
+    assert audit.audit_status == "violation"
+    assert audit.observed_changed_paths == (
+        (("section", "1"),),
+        (("section", "2"),),
+    )
+    assert audit.undeclared_paths == ((("section", "2"),),)
+
+
+def test_observed_write_audit_prefix_does_not_hide_wrapper_change() -> None:
+    before = _wrapped(_section("1", "old"), attrs={"role": "before"})
+    after = _wrapped(_section("1", "new"), attrs={"role": "after"})
+    receipt = _replace_receipt()
+
+    audit = build_observed_write_audit(
+        before,
+        after,
+        receipt,
+        strip_root_prefix=(("hcontainer", ""),),
+    )
+
+    assert audit.audit_status == "violation"
+    assert audit.observed_changed_paths == ((("hcontainer", ""),),)
+
+
+def test_observed_write_audit_rejects_double_path_projection() -> None:
+    before = _wrapped(_section("1", "old"))
+    after = _wrapped(_section("1", "new"))
+    receipt = _replace_receipt()
+
+    with pytest.raises(ValueError, match="mutually exclusive"):
+        build_observed_write_audit(
+            before,
+            after,
+            receipt,
+            observed_paths=((("section", "1"),),),
+            strip_root_prefix=(("hcontainer", ""),),
+        )
+
+
+def test_observed_write_audit_rejects_noncanonical_prefix_shape() -> None:
+    before = _wrapped(_section("1", "old"))
+    after = _wrapped(_section("1", "new"))
+    receipt = _replace_receipt()
+
+    with pytest.raises(ValueError, match="exact pair of strings"):
+        build_observed_write_audit(
+            before,
+            after,
+            receipt,
+            strip_root_prefix=(["hcontainer", ""],),  # type: ignore[arg-type]
+        )
 
 
 def test_observed_write_audit_validates_qualified_rule_ids() -> None:
