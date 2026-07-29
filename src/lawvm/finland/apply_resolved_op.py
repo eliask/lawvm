@@ -2972,6 +2972,7 @@ def _collect_op_write_receipt(
         if (
             len(normalized_renumbered_paths) != 1
             or len(migration_allowances) != 1
+            or len(relabel_event.declared_allowances) != 1
             or relabel_event.resolved_target_path is None
             or relabel_event.parent_path is None
             or relabel_event.created_paths
@@ -2986,6 +2987,19 @@ def _collect_op_write_receipt(
         ):
             raise RuntimeError("FI_RELABEL_RECEIPT_EVENT_ACCOUNT_INVALID")
         source_path, destination_path = normalized_renumbered_paths[0]
+        relabel_leaf_kind = source_path[-1][0] if source_path else ""
+        if relabel_leaf_kind == "section":
+            expected_migration_rule_id = "section_relabel_renumber"
+        elif relabel_leaf_kind == "subsection":
+            expected_migration_rule_id = "subsection_relabel_renumber"
+        elif relabel_leaf_kind == "paragraph":
+            expected_migration_rule_id = "item_relabel_renumber"
+        elif relabel_leaf_kind == "chapter":
+            expected_migration_rule_id = "chapter_relabel_renumber"
+        elif relabel_leaf_kind == "part":
+            expected_migration_rule_id = "part_relabel_renumber"
+        else:
+            raise RuntimeError("FI_RELABEL_RECEIPT_LEAF_KIND_UNSUPPORTED")
         normalized_allowance_paths = tuple(
             _normalize_receipt_path_for_comparison(path)
             for path in migration_allowances[0].paths
@@ -3001,7 +3015,8 @@ def _collect_op_write_receipt(
             )
             != destination_path[:-1]
             or normalized_allowance_paths != (source_path, destination_path)
-            or not migration_allowances[0].rule_id
+            or migration_allowances[0].rule_id
+            != expected_migration_rule_id
             or not _proves_exact_relabel_transition(
                 prev_state.ir,
                 new_state.ir,
