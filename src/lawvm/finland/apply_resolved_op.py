@@ -2961,7 +2961,16 @@ def _collect_op_write_receipt(
             },
         )
         exact_descendant_receipt_refined = True
-    if isinstance(rop.intent, Relabel) and rop.resolved_action_type == "RENUMBER":
+    atomic_terminal_rule = (
+        RecoveryKind
+        .SUBSECTION_RELABEL_EXPIRED_TEMPORARY_DESTINATION_CONSUME
+        .value
+    )
+    if (
+        isinstance(rop.intent, Relabel)
+        and rop.resolved_action_type == "RENUMBER"
+        and atomic_terminal_rule not in recovery_rule_ids
+    ):
         matching_relabel_events = tuple(
             event
             for event in mutation_events
@@ -3061,11 +3070,6 @@ def _collect_op_write_receipt(
             migration_rule_ids=(migration_allowances[0].rule_id,),
             fallback_rule_ids=(),
         )
-    atomic_terminal_rule = (
-        RecoveryKind
-        .SUBSECTION_RELABEL_EXPIRED_TEMPORARY_DESTINATION_CONSUME
-        .value
-    )
     if atomic_terminal_rule in recovery_rule_ids:
         matching_atomic_events = tuple(
             event

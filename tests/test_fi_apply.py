@@ -23032,6 +23032,7 @@ def test_atomic_subsection_wave_emits_one_mutation_and_migration_per_relabel() -
 
     receipts_without_mutation_sink = []
     audits_without_mutation_sink = []
+    findings_without_mutation_sink = []
     migrations_without_mutation_sink = MigrationLedger()
     result_without_mutation_sink = _apply_ops_to_tree_typed(
         dc_replace(request, state=_make_state(initial_ir)),
@@ -23041,7 +23042,7 @@ def test_atomic_subsection_wave_emits_one_mutation_and_migration_per_relabel() -
             source_pathologies_out=[],
             mutation_events_out=None,
             migration_ledger=migrations_without_mutation_sink,
-            findings_out=[],
+            findings_out=findings_without_mutation_sink,
             write_receipts_out=receipts_without_mutation_sink,
             write_audits_out=audits_without_mutation_sink,
         ),
@@ -23064,4 +23065,8 @@ def test_atomic_subsection_wave_emits_one_mutation_and_migration_per_relabel() -
             parent_path + (("subsection", "5"),),
             parent_path + (("subsection", "6"),),
         ),
+    )
+    assert not any(finding.blocking for finding in findings_without_mutation_sink)
+    assert len(audits_without_mutation_sink) == len(
+        receipts_without_mutation_sink
     )
