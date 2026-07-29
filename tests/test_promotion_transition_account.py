@@ -25,7 +25,10 @@ from lawvm.core.promotion_chain_carriers import (
 )
 from lawvm.core.canonical_intent import ExecutionContract, OccupancyPolicy
 from lawvm.core.filter_result import FilterResult, PendingItem, RejectedItem
-from lawvm.core.mutation_boundary_proof import MutationBoundaryProof
+from lawvm.core.mutation_boundary_proof import (
+    MutationBoundaryProof,
+    build_per_op_transition_boundary_proof,
+)
 from lawvm.core.observed_write_audit import (
     ObservedWriteAudit,
     build_observed_write_audit,
@@ -394,6 +397,92 @@ def _boundary_proof() -> MutationBoundaryProof:
         safe_default="block",
         forbidden_shortcuts=("mutation_boundary_proof_as_replay_authorization",),
     )
+
+
+def test_transition_boundary_proof_factory_is_typed_deterministic_and_nonpositional() -> None:
+    before, after = _landed_states()
+    operation = _boundary_operation()
+    operation_hash = canonical_json_hash(
+        closed_legal_operation_projection(operation)
+    )
+    inputs = {
+        "before": before.to_ir_node(),
+        "after": after.to_ir_node(),
+        "before_state_root": before.snapshot_root,
+        "after_state_root": after.snapshot_root,
+        "operation": operation,
+        "operation_id": operation.op_id,
+        "operation_projection_hash": operation_hash,
+        "jurisdiction": "fi",
+    }
+    first = build_per_op_transition_boundary_proof(**inputs)
+    second = build_per_op_transition_boundary_proof(**inputs)
+    assert first == second
+    assert first.boundary_proof_status == "proved"
+    assert first.path_set_invariant_holds is True
+    assert first.detail["operation_projection_hash"] == operation_hash
+    assert first.detail["before_state_root"] == before.snapshot_root
+    assert "member_ordinal" not in first.detail
+
+    variants = (
+        {**inputs, "before_state_root": _hash("other before")},
+        {**inputs, "after_state_root": _hash("other after")},
+        {**inputs, "operation_projection_hash": _hash("other operation")},
+        {**inputs, "jurisdiction": "se"},
+        {**inputs, "strip_root_prefix": (("wrapper", ""),)},
+        {
+            **inputs,
+            "before": inputs["after"],
+            "after": inputs["before"],
+            "before_state_root": inputs["after_state_root"],
+            "after_state_root": inputs["before_state_root"],
+        },
+    )
+    assert all(
+        build_per_op_transition_boundary_proof(**variant).proof_id
+        != first.proof_id
+        for variant in variants
+    )
+
+
+def test_transition_boundary_proof_factory_preserves_adversarial_typed_labels() -> None:
+    path = (("section", "1/chapter:2"),)
+    before = IRNode(
+        kind=IRNodeKind.BODY,
+        children=(
+            IRNode(kind=IRNodeKind.SECTION, label="1/chapter:2", text="before"),
+        ),
+    )
+    after = IRNode(
+        kind=IRNodeKind.BODY,
+        children=(
+            IRNode(kind=IRNodeKind.SECTION, label="1/chapter:2", text="after"),
+        ),
+    )
+    operation = dc_replace(
+        _boundary_operation(),
+        target=LegalAddress(path=path),
+        payload=IRNode(
+            kind=IRNodeKind.SECTION,
+            label="1/chapter:2",
+            text="after",
+        ),
+    )
+    proof = build_per_op_transition_boundary_proof(
+        before=before,
+        after=after,
+        before_state_root=_hash("adversarial before"),
+        after_state_root=_hash("adversarial after"),
+        operation=operation,
+        operation_id=operation.op_id,
+        operation_projection_hash=canonical_json_hash(
+            closed_legal_operation_projection(operation)
+        ),
+        jurisdiction="fi",
+    )
+    assert proof.selected_target_paths == (path,)
+    assert proof.changed_paths == (path,)
+    assert proof.unexplained_changed_paths == ()
 
 
 def _account(**overrides) -> UnvalidatedTransitionAccountDraft:
@@ -1887,6 +1976,32 @@ def _mutation_boundary_evidence(
     return AccountLocalMutationBoundaryEvidence(frames=tuple(frames))
 
 
+def _mutation_boundary_proofs(
+    subject: ExecutionSubjectDescriptor,
+    evidence: AccountLocalMutationBoundaryEvidence,
+) -> tuple[MutationBoundaryProofAccountRecord, ...]:
+    return tuple(
+        MutationBoundaryProofAccountRecord(
+            member_ordinal=frame.member_ordinal,
+            subject_leaf_hash=frame.subject_leaf_hash,
+            proof=build_per_op_transition_boundary_proof(
+                before=frame.before_state.to_ir_node(),
+                after=frame.after_state.to_ir_node(),
+                before_state_root=frame.before_state.snapshot_root,
+                after_state_root=frame.after_state.snapshot_root,
+                operation=frame.operation,
+                operation_id=frame.operation.op_id,
+                operation_projection_hash=frame.operation_projection_hash,
+                jurisdiction=subject.members[
+                    frame.member_ordinal
+                ].candidate_claim.jurisdiction,
+                strip_root_prefix=frame.strip_root_prefix,
+            ),
+        )
+        for frame in evidence.frames
+    )
+
+
 def _preflight(
     *,
     before_state: ImmutableIRStateSnapshot | None = None,
@@ -1900,6 +2015,7 @@ def _preflight(
     write_receipts: object | None = None,
     write_audits: object | None = None,
     mutation_boundary_evidence: object | None = None,
+    mutation_boundary_proofs: object | None = None,
     occupancy_proofs: object | None = None,
     accepted_items: object | None = None,
     coverage: object | None = None,
@@ -1928,6 +2044,33 @@ def _preflight(
         else AccountLocalLandedEvidence(frames=())
     )
     after = after_state or before
+    boundary = (
+        mutation_boundary_evidence
+        if mutation_boundary_evidence is not None
+        else _mutation_boundary_evidence(subject, before, after)
+    )
+    if mutation_boundary_proofs is None and type(
+        boundary
+    ) is AccountLocalMutationBoundaryEvidence:
+        try:
+            resolved_boundary_proofs: object = _mutation_boundary_proofs(
+                subject,
+                boundary,
+            )
+        except (
+            AttributeError,
+            IRStateSnapshotError,
+            RecursionError,
+            TypeError,
+            ValueError,
+        ):
+            resolved_boundary_proofs = ()
+    else:
+        resolved_boundary_proofs = (
+            mutation_boundary_proofs
+            if mutation_boundary_proofs is not None
+            else ()
+        )
     return preflight_transition_account_inputs(
         execution_subject=subject,
         transition_context=resolved_context,  # ty: ignore[invalid-argument-type]
@@ -1955,11 +2098,8 @@ def _preflight(
                 else ()
             )
         ),  # ty: ignore[invalid-argument-type]
-        mutation_boundary_evidence=(
-            mutation_boundary_evidence
-            if mutation_boundary_evidence is not None
-            else _mutation_boundary_evidence(subject, before, after)
-        ),  # ty: ignore[invalid-argument-type]
+        mutation_boundary_evidence=boundary,  # ty: ignore[invalid-argument-type]
+        mutation_boundary_proofs=resolved_boundary_proofs,  # ty: ignore[invalid-argument-type]
         occupancy_proofs=(
             occupancy_proofs
             if occupancy_proofs is not None
@@ -2920,6 +3060,203 @@ def test_v2_preflight_totalizes_forged_boundary_operation_shape() -> None:
     )
     assert result.rejection.code is (
         TransitionAccountPreflightRejectionCode.MUTATION_BOUNDARY_EVIDENCE_SHAPE_INVALID
+    )
+
+
+def test_v2_preflight_conserves_subject_ordered_boundary_proof_lane() -> None:
+    subject, before, after, landed, boundary = _two_member_landed_inputs()
+    proofs = _mutation_boundary_proofs(subject, boundary)
+    result = _preflight(
+        before_state=before,
+        after_state=after,
+        execution_subject=subject,
+        occurrence_population=_occurrence_population(subject),
+        resolver_evidence=_resolver_evidence(subject),
+        landed_evidence=landed,
+        mutation_boundary_evidence=boundary,
+        mutation_boundary_proofs=proofs,
+    )
+    assert result.rejection.code is (
+        TransitionAccountPreflightRejectionCode.EXECUTION_SUBJECT_ADAPTER_RECONSTRUCTION_UNPROVEN
+    )
+    assert tuple(record.member_ordinal for record in proofs) == (0, 1)
+
+
+def test_v2_preflight_rejects_duplicate_short_surplus_and_reordered_boundary_proofs() -> None:
+    subject, before, after, landed, boundary = _two_member_landed_inputs()
+    proofs = _mutation_boundary_proofs(subject, boundary)
+    surplus = dc_replace(proofs[-1], member_ordinal=2)
+    for supplied in (
+        (proofs[0], proofs[0]),
+        proofs[:1],
+        (*proofs, surplus),
+        tuple(reversed(proofs)),
+    ):
+        result = _preflight(
+            before_state=before,
+            after_state=after,
+            execution_subject=subject,
+            occurrence_population=_occurrence_population(subject),
+            resolver_evidence=_resolver_evidence(subject),
+            landed_evidence=landed,
+            mutation_boundary_evidence=boundary,
+            mutation_boundary_proofs=supplied,
+        )
+        assert result.rejection.code is (
+            TransitionAccountPreflightRejectionCode.MUTATION_BOUNDARY_PROOF_LANE_MISMATCH
+        )
+
+
+def test_v2_preflight_rejects_valid_but_wrong_boundary_proof_semantics() -> None:
+    subject = _subject()
+    before, after = _landed_states()
+    boundary = _mutation_boundary_evidence(subject, before, after)
+    record = _mutation_boundary_proofs(subject, boundary)[0]
+    supplied_records = (
+        MutationBoundaryProofAccountRecord(
+            member_ordinal=record.member_ordinal,
+            subject_leaf_hash=record.subject_leaf_hash,
+            proof=dc_replace(record.proof, jurisdiction="se"),
+        ),
+        MutationBoundaryProofAccountRecord(
+            member_ordinal=record.member_ordinal,
+            subject_leaf_hash=record.subject_leaf_hash,
+            proof=dc_replace(
+                record.proof,
+                changed_paths=(),
+                covered_changed_paths=(),
+            ),
+        ),
+        dc_replace(record, member_ordinal=1),
+        MutationBoundaryProofAccountRecord(
+            member_ordinal=record.member_ordinal,
+            subject_leaf_hash=record.subject_leaf_hash,
+            proof=dc_replace(record.proof, operation_id="different-operation"),
+        ),
+    )
+    for supplied in supplied_records:
+        result = _preflight(
+            before_state=before,
+            after_state=after,
+            execution_subject=subject,
+            landed_evidence=AccountLocalLandedEvidence(
+                frames=(_landed_frame(subject, before, after),)
+            ),
+            mutation_boundary_evidence=boundary,
+            mutation_boundary_proofs=(supplied,),
+        )
+        assert result.rejection.code is (
+            TransitionAccountPreflightRejectionCode.MUTATION_BOUNDARY_PROOF_LANE_MISMATCH
+        )
+
+
+def test_v2_preflight_rejects_stale_boundary_proof_identity_without_repair() -> None:
+    subject = _subject()
+    before, after = _landed_states()
+    boundary = _mutation_boundary_evidence(subject, before, after)
+    record, stale_proof_id, stale_detail = (
+        _mutation_boundary_proofs(subject, boundary)[0]
+        for _ in range(3)
+    )
+    stale_leaf = _hash("stale boundary proof record")
+    object.__setattr__(
+        record,
+        "mutation_boundary_proof_account_leaf_hash",
+        stale_leaf,
+    )
+    object.__setattr__(
+        stale_proof_id,
+        "proof",
+        dc_replace(stale_proof_id.proof, proof_id=_hash("tampered proof id")),
+    )
+    object.__setattr__(
+        stale_detail,
+        "proof",
+        dc_replace(stale_detail.proof, detail={"tampered": True}),
+    )
+    for supplied in (record, stale_proof_id, stale_detail):
+        result = _preflight(
+            before_state=before,
+            after_state=after,
+            execution_subject=subject,
+            landed_evidence=AccountLocalLandedEvidence(
+                frames=(_landed_frame(subject, before, after),)
+            ),
+            mutation_boundary_evidence=boundary,
+            mutation_boundary_proofs=(supplied,),
+        )
+        assert result.rejection.code is (
+            TransitionAccountPreflightRejectionCode.MUTATION_BOUNDARY_PROOF_LANE_IDENTITY_STALE
+        )
+    assert record.mutation_boundary_proof_account_leaf_hash == stale_leaf
+
+
+def test_v2_preflight_rejects_boundary_proof_lane_wrong_shapes() -> None:
+    class ProofRecordSubclass(MutationBoundaryProofAccountRecord):
+        pass
+
+    subject = _subject()
+    before, after = _landed_states()
+    boundary = _mutation_boundary_evidence(subject, before, after)
+    record = _mutation_boundary_proofs(subject, boundary)[0]
+    subclass = ProofRecordSubclass(
+        member_ordinal=record.member_ordinal,
+        subject_leaf_hash=record.subject_leaf_hash,
+        proof=record.proof,
+    )
+    for supplied in (
+        [record],
+        ("wrong",),
+        (subclass,),
+        (record,) * 100_001,
+    ):
+        result = _preflight(mutation_boundary_proofs=supplied)
+        assert result.rejection.code is (
+            TransitionAccountPreflightRejectionCode.MUTATION_BOUNDARY_PROOF_LANE_SHAPE_INVALID
+        )
+
+
+def test_v2_preflight_detects_boundary_proof_change_between_complete_captures(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    original = (
+        transition_account_validation_module
+        ._capture_mutation_boundary_proof_lane
+    )
+    calls = 0
+
+    def changed_second_capture(records):
+        nonlocal calls
+        calls += 1
+        captured = original(records)
+        if calls == 2:
+            return (
+                dc_replace(
+                    captured[0],
+                    record_leaf_hash=_hash("changed proof capture"),
+                ),
+            )
+        return captured
+
+    monkeypatch.setattr(
+        transition_account_validation_module,
+        "_capture_mutation_boundary_proof_lane",
+        changed_second_capture,
+    )
+    subject = _subject()
+    before, after = _landed_states()
+    boundary = _mutation_boundary_evidence(subject, before, after)
+    result = _preflight(
+        before_state=before,
+        after_state=after,
+        execution_subject=subject,
+        landed_evidence=AccountLocalLandedEvidence(
+            frames=(_landed_frame(subject, before, after),)
+        ),
+        mutation_boundary_evidence=boundary,
+    )
+    assert result.rejection.code is (
+        TransitionAccountPreflightRejectionCode.MIXED_ERA_INPUT
     )
 
 
@@ -3917,6 +4254,7 @@ def test_v2_preflight_rejects_stale_member_leaf_identity() -> None:
         mutation_boundary_evidence=_mutation_boundary_evidence(
             _subject(), before, before
         ),
+        mutation_boundary_proofs=(),
         occupancy_proofs=_occupancy_proofs(_subject()),
         accepted_items=_accepted_items(_occurrence_population(_subject())),
         coverage=_occurrence_population(_subject()).coverage,
@@ -3945,6 +4283,7 @@ def test_v2_preflight_rejects_stale_subject_member_root() -> None:
         mutation_boundary_evidence=_mutation_boundary_evidence(
             _subject(), before, before
         ),
+        mutation_boundary_proofs=(),
         occupancy_proofs=_occupancy_proofs(_subject()),
         accepted_items=_accepted_items(_occurrence_population(_subject())),
         coverage=_occurrence_population(_subject()).coverage,
@@ -3977,6 +4316,7 @@ def test_v2_preflight_rejects_stale_nested_candidate_claim_identity() -> None:
         mutation_boundary_evidence=_mutation_boundary_evidence(
             _subject(), before, before
         ),
+        mutation_boundary_proofs=(),
         occupancy_proofs=_occupancy_proofs(_subject()),
         accepted_items=_accepted_items(_occurrence_population(_subject())),
         coverage=_occurrence_population(_subject()).coverage,
@@ -4005,6 +4345,7 @@ def test_v2_preflight_rejects_forged_single_subject_shape_before_outer_root() ->
         mutation_boundary_evidence=_mutation_boundary_evidence(
             _subject(), before, before
         ),
+        mutation_boundary_proofs=(),
         occupancy_proofs=_occupancy_proofs(_subject()),
         accepted_items=_accepted_items(_occurrence_population(_subject())),
         coverage=_occurrence_population(_subject()).coverage,
@@ -4136,6 +4477,7 @@ def test_v2_preflight_rejects_stale_claim_target_region_commitment() -> None:
         mutation_boundary_evidence=_mutation_boundary_evidence(
             _subject(), before, before
         ),
+        mutation_boundary_proofs=(),
         occupancy_proofs=_occupancy_proofs(_subject()),
         accepted_items=_accepted_items(_occurrence_population(_subject())),
         coverage=_occurrence_population(_subject()).coverage,
@@ -4170,6 +4512,7 @@ def test_v2_preflight_reconstructs_member_and_rejects_invalid_resolver_text() ->
         mutation_boundary_evidence=_mutation_boundary_evidence(
             _subject(), before, before
         ),
+        mutation_boundary_proofs=(),
         occupancy_proofs=_occupancy_proofs(_subject()),
         accepted_items=_accepted_items(_occurrence_population(_subject())),
         coverage=_occurrence_population(_subject()).coverage,

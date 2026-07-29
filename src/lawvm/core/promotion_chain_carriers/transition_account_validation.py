@@ -18,9 +18,12 @@ from lawvm.core.filter_result import FilterResult, PendingItem, RejectedItem
 from lawvm.core.ir import IRNode, LegalOperation
 from lawvm.core.mutation_boundary import (
     TreePath,
+    tree_path_to_diagnostic_string,
     validate_tree_path,
 )
-from lawvm.core.mutation_boundary_proof import verify_per_op
+from lawvm.core.mutation_boundary_proof import (
+    build_per_op_transition_boundary_proof,
+)
 from lawvm.core.observed_write_audit import build_observed_write_audit
 from lawvm.core.occupancy import SlotIdentity
 from lawvm.core.provenance_graph import ArtifactRef
@@ -57,6 +60,7 @@ from .transition_account import (
     AcceptedAccountItem,
     ClosedOperationSubjectRecord,
     LandedWriteAccountRecordIdentityStale,
+    MutationBoundaryProofAccountRecord,
     ObservedWriteAuditAccountRecord,
     OccupancyProofRecord,
     ResolverBindingAccountRecord,
@@ -502,6 +506,15 @@ class TransitionAccountPreflightRejectionCode(StrEnum):
     WRITE_AUDIT_LANE_SHAPE_INVALID = "write_audit_lane_shape_invalid"
     WRITE_AUDIT_LANE_IDENTITY_STALE = "write_audit_lane_identity_stale"
     WRITE_ACCOUNT_LANES_MISMATCH = "write_account_lanes_mismatch"
+    MUTATION_BOUNDARY_PROOF_LANE_SHAPE_INVALID = (
+        "mutation_boundary_proof_lane_shape_invalid"
+    )
+    MUTATION_BOUNDARY_PROOF_LANE_IDENTITY_STALE = (
+        "mutation_boundary_proof_lane_identity_stale"
+    )
+    MUTATION_BOUNDARY_PROOF_LANE_MISMATCH = (
+        "mutation_boundary_proof_lane_mismatch"
+    )
     MUTATION_BOUNDARY_EVIDENCE_SHAPE_INVALID = (
         "mutation_boundary_evidence_shape_invalid"
     )
@@ -658,6 +671,7 @@ class _MemberCapture:
     ordinal: int
     live_leaf: str
     branch_id: str
+    jurisdiction: str
     candidate_claim_id: str
     candidate_id: str
     resolver_binding_id: str
@@ -757,6 +771,12 @@ class _MutationBoundaryEvidenceCapture:
 
 
 @dataclass(frozen=True, slots=True)
+class _MutationBoundaryProofLaneCapture:
+    record: MutationBoundaryProofAccountRecord
+    record_leaf_hash: str
+
+
+@dataclass(frozen=True, slots=True)
 class _OccupancyProofCapture:
     member_ordinal: int
     subject_leaf_hash: str
@@ -811,6 +831,7 @@ class _CoupledCapture:
     write_receipts: tuple[_WriteReceiptLaneCapture, ...]
     write_audits: tuple[_WriteAuditLaneCapture, ...]
     mutation_boundary_evidence: _MutationBoundaryEvidenceCapture
+    mutation_boundary_proofs: tuple[_MutationBoundaryProofLaneCapture, ...]
     occupancy_proofs: tuple[_OccupancyProofCapture, ...]
     accepted_items: tuple[_AcceptedItemCapture, ...]
     coverage: CoverageCertificate
@@ -1084,6 +1105,7 @@ def _capture_subject(subject: ExecutionSubjectDescriptor) -> _SubjectCapture:
                 ordinal=member.member_ordinal,
                 live_leaf=live_member_leaf,
                 branch_id=branch_id,
+                jurisdiction=owned_claim.jurisdiction,
                 candidate_claim_id=owned_claim.candidate_claim_id,
                 candidate_id=owned_claim.candidate_id,
                 resolver_binding_id=resolver_binding_id,
@@ -1637,6 +1659,60 @@ def _capture_write_audit_lane(
     return tuple(captured)
 
 
+def _capture_mutation_boundary_proof_lane(
+    records: tuple[MutationBoundaryProofAccountRecord, ...],
+) -> tuple[_MutationBoundaryProofLaneCapture, ...]:
+    if type(records) is not tuple or len(records) > _MAX_ACCOUNT_LOCAL_SUBJECT_MEMBERS:
+        raise _CaptureRejected(
+            TransitionAccountPreflightRejectionCode.MUTATION_BOUNDARY_PROOF_LANE_SHAPE_INVALID,
+            "mutation-boundary proof lane must be an exact resource-bounded tuple",
+            carrier_path="mutation_boundary_proofs",
+        )
+    captured: list[_MutationBoundaryProofLaneCapture] = []
+    for index, record in enumerate(records):
+        path = f"mutation_boundary_proofs[{index}]"
+        if type(record) is not MutationBoundaryProofAccountRecord:
+            raise _CaptureRejected(
+                TransitionAccountPreflightRejectionCode.MUTATION_BOUNDARY_PROOF_LANE_SHAPE_INVALID,
+                "mutation-boundary proof record has the wrong exact carrier type",
+                carrier_path=path,
+            )
+        try:
+            live_leaf = record.recompute_leaf_hash()
+            owned = deepcopy(record)
+            owned_leaf = owned.recompute_leaf_hash()
+        except (AttributeError, RecursionError, TypeError, ValueError) as exc:
+            raise _CaptureRejected(
+                TransitionAccountPreflightRejectionCode.MUTATION_BOUNDARY_PROOF_LANE_SHAPE_INVALID,
+                "mutation-boundary proof record violates its closed carrier grammar",
+                carrier_path=path,
+            ) from exc
+        if (
+            type(record.mutation_boundary_proof_account_leaf_hash) is not str
+            or record.mutation_boundary_proof_account_leaf_hash != live_leaf
+            or owned.mutation_boundary_proof_account_leaf_hash != owned_leaf
+            or owned_leaf != live_leaf
+        ):
+            raise _CaptureRejected(
+                TransitionAccountPreflightRejectionCode.MUTATION_BOUNDARY_PROOF_LANE_IDENTITY_STALE,
+                "mutation-boundary proof record cached identity is stale",
+                carrier_path=(
+                    f"{path}.mutation_boundary_proof_account_leaf_hash"
+                ),
+                expected=owned_leaf,
+                actual=_bounded_diagnostic(
+                    record.mutation_boundary_proof_account_leaf_hash
+                ),
+            )
+        captured.append(
+            _MutationBoundaryProofLaneCapture(
+                record=owned,
+                record_leaf_hash=live_leaf,
+            )
+        )
+    return tuple(captured)
+
+
 def _capture_resolver_evidence(
     evidence: AccountLocalResolverEvidence,
 ) -> _ResolverEvidenceCapture:
@@ -2051,6 +2127,7 @@ def _capture_all_inputs(
     write_receipts: tuple[WriteReceiptAccountRecord, ...],
     write_audits: tuple[ObservedWriteAuditAccountRecord, ...],
     mutation_boundary_evidence: AccountLocalMutationBoundaryEvidence,
+    mutation_boundary_proofs: tuple[MutationBoundaryProofAccountRecord, ...],
     occupancy_proofs: tuple[OccupancyProofRecord, ...],
     accepted_items: tuple[AcceptedAccountItem, ...],
     coverage: CoverageCertificate,
@@ -2068,6 +2145,9 @@ def _capture_all_inputs(
         write_audits=_capture_write_audit_lane(write_audits),
         mutation_boundary_evidence=_capture_mutation_boundary_evidence(
             mutation_boundary_evidence
+        ),
+        mutation_boundary_proofs=_capture_mutation_boundary_proof_lane(
+            mutation_boundary_proofs
         ),
         occupancy_proofs=_capture_occupancy_proofs(occupancy_proofs),
         accepted_items=_capture_accepted_items(accepted_items),
@@ -2088,6 +2168,7 @@ def preflight_transition_account_inputs(
     write_receipts: tuple[WriteReceiptAccountRecord, ...],
     write_audits: tuple[ObservedWriteAuditAccountRecord, ...],
     mutation_boundary_evidence: AccountLocalMutationBoundaryEvidence,
+    mutation_boundary_proofs: tuple[MutationBoundaryProofAccountRecord, ...],
     occupancy_proofs: tuple[OccupancyProofRecord, ...],
     accepted_items: tuple[AcceptedAccountItem, ...],
     coverage: CoverageCertificate,
@@ -2175,6 +2256,7 @@ def preflight_transition_account_inputs(
                 write_receipts=write_receipts,
                 write_audits=write_audits,
                 mutation_boundary_evidence=mutation_boundary_evidence,
+                mutation_boundary_proofs=mutation_boundary_proofs,
                 occupancy_proofs=occupancy_proofs,
                 accepted_items=accepted_items,
                 coverage=coverage,
@@ -2191,6 +2273,7 @@ def preflight_transition_account_inputs(
                 write_receipts=write_receipts,
                 write_audits=write_audits,
                 mutation_boundary_evidence=mutation_boundary_evidence,
+                mutation_boundary_proofs=mutation_boundary_proofs,
                 occupancy_proofs=occupancy_proofs,
                 accepted_items=accepted_items,
                 coverage=coverage,
@@ -2598,6 +2681,7 @@ def preflight_transition_account_inputs(
                 "mutation-boundary frames must follow execution-subject member order",
                 carrier_path="mutation_boundary_evidence.frames",
             )
+        expected_boundary_proofs: list[MutationBoundaryProofAccountRecord] = []
         for index, frame in enumerate(boundary_frames):
             member = subject_by_leaf[frame.subject_leaf_hash]
             if frame.member_ordinal != member.ordinal:
@@ -2660,21 +2744,43 @@ def preflight_transition_account_inputs(
                         ".candidate_claim"
                     ),
                 )
-            verdict = verify_per_op(
-                frame.before_state,
-                frame.after_state,
-                frame.operation,
-                op_id=frame.operation_id,
-                strip_root_prefix=frame.strip_root_prefix,
-            )
-            if not verdict.within_boundary:
+            try:
+                proof = build_per_op_transition_boundary_proof(
+                    before=frame.before_state,
+                    after=frame.after_state,
+                    before_state_root=frame.before_state_root,
+                    after_state_root=frame.after_state_root,
+                    operation=frame.operation,
+                    operation_id=frame.operation_id,
+                    operation_projection_hash=frame.operation_projection_hash,
+                    jurisdiction=member.jurisdiction,
+                    strip_root_prefix=frame.strip_root_prefix,
+                )
+                expected_boundary_proofs.append(
+                    MutationBoundaryProofAccountRecord(
+                        member_ordinal=frame.member_ordinal,
+                        subject_leaf_hash=frame.subject_leaf_hash,
+                        proof=proof,
+                    )
+                )
+            except (AttributeError, RecursionError, TypeError, ValueError) as exc:
+                return _rejected(
+                    TransitionAccountPreflightRejectionCode.MUTATION_BOUNDARY_PROOF_LANE_SHAPE_INVALID,
+                    "typed transition mutation-boundary proof projection failed",
+                    carrier_path=f"mutation_boundary_evidence.frames[{index}]",
+                    actual=type(exc).__name__,
+                )
+            if proof.unexplained_changed_paths:
                 return _rejected(
                     TransitionAccountPreflightRejectionCode.MUTATION_BOUNDARY_VIOLATION,
                     "independent before/after diff escaped the operation mutation boundary",
                     carrier_path=f"mutation_boundary_evidence.frames[{index}]",
                     expected="within_boundary",
                     actual=_bounded_diagnostic(
-                        ", ".join(verdict.out_of_boundary_paths)
+                        ", ".join(
+                            tree_path_to_diagnostic_string(path)
+                            for path in proof.unexplained_changed_paths
+                        )
                     ),
                 )
             if (
@@ -2689,6 +2795,16 @@ def preflight_transition_account_inputs(
                     expected=boundary_frames[index - 1].after_state_root,
                     actual=frame.before_state_root,
                 )
+        supplied_boundary_proofs = tuple(
+            item.record for item in captured.mutation_boundary_proofs
+        )
+        if supplied_boundary_proofs != tuple(expected_boundary_proofs):
+            return _rejected(
+                TransitionAccountPreflightRejectionCode.MUTATION_BOUNDARY_PROOF_LANE_MISMATCH,
+                "mutation-boundary proof lane is not the exact subject-ordered "
+                "projection of independently verified frames",
+                carrier_path="mutation_boundary_proofs",
+            )
         if boundary_frames:
             boundary_before_root = boundary_frames[0].before_state_root
             boundary_after_root = boundary_frames[-1].after_state_root

@@ -19,6 +19,9 @@ from lawvm.core.filter_result import FilterResult
 from lawvm.core.ir import IRNode, LegalOperation
 from lawvm.core.ir_helpers import structural_subtree_hash
 from lawvm.core.mutation_accounting import mutation_event_outcome_family
+from lawvm.core.mutation_boundary_proof import (
+    build_per_op_transition_boundary_proof,
+)
 from lawvm.core.occupancy import (
     InvalidOccupancyTransition,
     SlotState,
@@ -46,6 +49,7 @@ from lawvm.core.promotion_chain_carriers.state_snapshot import ImmutableIRStateS
 from lawvm.core.promotion_chain_carriers.transition_account import (
     AcceptedAccountItem,
     ClosedOperationSubjectRecord,
+    MutationBoundaryProofAccountRecord,
     ObservedWriteAuditAccountRecord,
     OccupancyProofRecord,
     ResolverBindingAccountRecord,
@@ -194,6 +198,9 @@ class FiPromotionBatchRejectionCode(StrEnum):
     MIGRATION_EVENT_EVIDENCE_CONTRADICTION = (
         "migration_event_evidence_contradiction"
     )
+    MUTATION_BOUNDARY_PROOF_CONTRADICTION = (
+        "mutation_boundary_proof_contradiction"
+    )
 
 
 class FiPromotionBatchExecutionStatus(StrEnum):
@@ -219,6 +226,7 @@ class FiPromotionApplyBatchClosed:
     write_audits: tuple[ObservedWriteAuditAccountRecord, ...]
     landed_evidence: AccountLocalLandedEvidence
     mutation_boundary_evidence: AccountLocalMutationBoundaryEvidence
+    mutation_boundary_proofs: tuple[MutationBoundaryProofAccountRecord, ...]
     occupancy_proofs: tuple[OccupancyProofRecord, ...]
     accepted_items: tuple[AcceptedAccountItem, ...]
     coverage: CoverageCertificate
@@ -1710,6 +1718,42 @@ def finalize_fi_promotion_apply_batch(
             )
         if proof is not None:
             occupancy_proofs.append(proof)
+    mutation_boundary_proofs: list[MutationBoundaryProofAccountRecord] = []
+    for index, frame in enumerate(mutation_boundary_frames):
+        try:
+            member = member_by_ordinal[frame.member_ordinal]
+            proof = build_per_op_transition_boundary_proof(
+                before=frame.before_state.to_ir_node(),
+                after=frame.after_state.to_ir_node(),
+                before_state_root=frame.before_state.snapshot_root,
+                after_state_root=frame.after_state.snapshot_root,
+                operation=frame.operation,
+                operation_id=frame.operation.op_id,
+                operation_projection_hash=frame.operation_projection_hash,
+                jurisdiction=member.candidate_claim.jurisdiction,
+                strip_root_prefix=frame.strip_root_prefix,
+            )
+            if proof.boundary_proof_status != "proved":
+                raise ValueError("mutation-boundary proof is not proved")
+            mutation_boundary_proofs.append(
+                MutationBoundaryProofAccountRecord(
+                    member_ordinal=member.member_ordinal,
+                    subject_leaf_hash=member.member_leaf_hash,
+                    proof=proof,
+                )
+            )
+        except (
+            AttributeError,
+            KeyError,
+            RecursionError,
+            TypeError,
+            ValueError,
+        ) as error:
+            return _rejected(
+                FiPromotionBatchRejectionCode.MUTATION_BOUNDARY_PROOF_CONTRADICTION,
+                str(error).strip() or type(error).__name__,
+                path=f"mutation_boundary_evidence.frames[{index}]",
+            )
     return FiPromotionApplyBatchClosed(
         execution_subject_root=live_subject_root,
         ordered_occurrences=tuple(ordered_occurrences),
@@ -1721,6 +1765,7 @@ def finalize_fi_promotion_apply_batch(
         mutation_boundary_evidence=AccountLocalMutationBoundaryEvidence(
             frames=tuple(mutation_boundary_frames)
         ),
+        mutation_boundary_proofs=tuple(mutation_boundary_proofs),
         occupancy_proofs=tuple(occupancy_proofs),
         accepted_items=accepted_items,
         coverage=coverage,
@@ -1823,6 +1868,7 @@ def finalize_fi_promotion_transition_preflight(
         write_receipts=first.write_receipts,
         write_audits=first.write_audits,
         mutation_boundary_evidence=first.mutation_boundary_evidence,
+        mutation_boundary_proofs=first.mutation_boundary_proofs,
         occupancy_proofs=first.occupancy_proofs,
         accepted_items=first.accepted_items,
         coverage=first.coverage,

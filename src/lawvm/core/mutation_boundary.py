@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Iterable, Sequence, Tuple, TypeAlias
+from typing import Callable, Iterable, Sequence, Tuple, TypeAlias
 
 from lawvm.core.ir import IRNode, LegalAddress, LegalOperation
 from lawvm.core.ir_helpers import _kind_str
@@ -328,7 +328,17 @@ def _diff_ir_paths(before: IRNode, after: IRNode, path: TreePath) -> list[TreePa
     if before_keys != after_keys:
         return [path]
     if not _child_identity_keys_are_unique(before_keys):
-        return [] if before == after else [path]
+        if before == after:
+            return []
+        if not _duplicate_path_keys_have_stable_unique_shapes(before, after):
+            return [path]
+        duplicate_out = _diff_stably_distinct_duplicate_children(
+            before,
+            after,
+            path,
+            recurse=_diff_ir_paths,
+        )
+        return [path] if duplicate_out is None else duplicate_out
     out: list[TreePath] = []
     for before_child, after_child, key in zip(before.children, after.children, before_keys, strict=True):
         out.extend(_diff_ir_paths(before_child, after_child, path + (key,)))
@@ -345,7 +355,17 @@ def _diff_ir_paths_identity_pruned(before: IRNode, after: IRNode, path: TreePath
     if before_keys != after_keys:
         return [path]
     if not _child_identity_keys_are_unique(before_keys):
-        return [] if before == after else [path]
+        if before == after:
+            return []
+        if not _duplicate_path_keys_have_stable_unique_shapes(before, after):
+            return [path]
+        duplicate_out = _diff_stably_distinct_duplicate_children(
+            before,
+            after,
+            path,
+            recurse=_diff_ir_paths_identity_pruned,
+        )
+        return [path] if duplicate_out is None else duplicate_out
     out: list[TreePath] = []
     for before_child, after_child, key in zip(before.children, after.children, before_keys, strict=True):
         out.extend(_diff_ir_paths_identity_pruned(before_child, after_child, path + (key,)))
@@ -358,6 +378,108 @@ def _child_identity_keys_are_unique(
     """Whether unordinaled child paths identify exactly one sibling."""
 
     return len(keys) == len(set(keys))
+
+
+def _duplicate_path_keys_have_stable_unique_shapes(
+    before: IRNode,
+    after: IRNode,
+) -> bool:
+    """Prove duplicate path-key children pair without positional identity.
+
+    Some source wrappers share the same ``(kind, label)`` path step while
+    carrying distinct stable node metadata (for example, named body and
+    conclusions containers).  Independently reconstructed snapshots do not
+    preserve Python object identity, so use the full child shape excluding
+    descendants only when it is unchanged across the transition and uniquely
+    identifies every sibling.  Otherwise the conservative parent-path result
+    remains mandatory.
+    """
+
+    before_identities = tuple(
+        (
+            (_kind_str(child.kind), child.label or ""),
+            _node_without_children(child),
+        )
+        for child in before.children
+    )
+    after_identities = tuple(
+        (
+            (_kind_str(child.kind), child.label or ""),
+            _node_without_children(child),
+        )
+        for child in after.children
+    )
+    if before_identities != after_identities:
+        return False
+    return all(
+        identity not in before_identities[:index]
+        for index, identity in enumerate(before_identities)
+    )
+
+
+_DiffFunction: TypeAlias = Callable[[IRNode, IRNode, TreePath], list[TreePath]]
+
+
+def _diff_stably_distinct_duplicate_children(
+    before: IRNode,
+    after: IRNode,
+    path: TreePath,
+    *,
+    recurse: _DiffFunction,
+) -> list[TreePath] | None:
+    """Descend only when every emitted suffix identifies one duplicate sibling.
+
+    Stable wrapper metadata can pair child snapshots, but that metadata is not
+    carried in ``TreePath``.  A relative changed path is therefore usable only
+    when no other sibling with the same emitted path step contains that suffix.
+    Returning ``None`` preserves the conservative parent-path finding.
+    """
+
+    primary_keys = tuple(
+        (_kind_str(child.kind), child.label or "") for child in before.children
+    )
+    relative_by_index = tuple(
+        tuple(recurse(before_child, after_child, ()))
+        for before_child, after_child in zip(
+            before.children,
+            after.children,
+            strict=True,
+        )
+    )
+    for index, relative_paths in enumerate(relative_by_index):
+        for relative_path in relative_paths:
+            if any(
+                other_index != index
+                and primary_keys[other_index] == primary_keys[index]
+                and (
+                    _tree_contains_relative_path(
+                        before.children[other_index],
+                        relative_path,
+                    )
+                    or _tree_contains_relative_path(
+                        after.children[other_index],
+                        relative_path,
+                    )
+                )
+                for other_index in range(len(primary_keys))
+            ):
+                return None
+    return [
+        path + (primary_keys[index],) + relative_path
+        for index, relative_paths in enumerate(relative_by_index)
+        for relative_path in relative_paths
+    ]
+
+
+def _tree_contains_relative_path(node: IRNode, path: TreePath) -> bool:
+    if not path:
+        return True
+    step = path[0]
+    return any(
+        (_kind_str(child.kind), child.label or "") == step
+        and _tree_contains_relative_path(child, path[1:])
+        for child in node.children
+    )
 
 
 def _node_without_children(node: IRNode) -> NodeShapeSignature:

@@ -15,6 +15,7 @@ from lawvm.core.mutation_boundary import (
     build_mutation_boundary_report,
     dedupe_tree_paths,
     diff_ir_paths,
+    diff_ir_paths_identity_pruned,
     operation_storage_boundary_prefixes,
     partition_changed_paths,
     path_has_prefix,
@@ -204,6 +205,101 @@ def test_diff_ir_paths_reports_parent_shape_change() -> None:
     )
 
     assert diff_ir_paths(before, after) == ((),)
+
+
+def test_diff_ir_paths_descends_through_stably_distinct_duplicate_wrappers() -> None:
+    unchanged = IRNode(
+        kind=IRNodeKind.HCONTAINER,
+        attrs={"name": "conclusions"},
+        children=(IRNode(kind=IRNodeKind.CONTENT, text="same"),),
+    )
+    before = IRNode(
+        kind=IRNodeKind.HCONTAINER,
+        children=(
+            IRNode(
+                kind=IRNodeKind.HCONTAINER,
+                attrs={"name": "body"},
+                children=(IRNode(kind=IRNodeKind.SECTION, label="1", text="old"),),
+            ),
+            unchanged,
+        ),
+    )
+    after = IRNode(
+        kind=IRNodeKind.HCONTAINER,
+        children=(
+            IRNode(
+                kind=IRNodeKind.HCONTAINER,
+                attrs={"name": "body"},
+                children=(IRNode(kind=IRNodeKind.SECTION, label="1", text="new"),),
+            ),
+            unchanged,
+        ),
+    )
+
+    expected = (
+        (("hcontainer", ""), ("section", "1")),
+    )
+    assert diff_ir_paths(before, after) == expected
+    assert diff_ir_paths_identity_pruned(before, after) == expected
+
+
+def test_diff_ir_paths_keeps_parent_for_indistinguishable_duplicate_wrappers() -> None:
+    before = IRNode(
+        kind=IRNodeKind.HCONTAINER,
+        children=(
+            IRNode(
+                kind=IRNodeKind.HCONTAINER,
+                children=(IRNode(kind=IRNodeKind.SECTION, label="1", text="old"),),
+            ),
+            IRNode(
+                kind=IRNodeKind.HCONTAINER,
+                children=(IRNode(kind=IRNodeKind.SECTION, label="2", text="same"),),
+            ),
+        ),
+    )
+    after = IRNode(
+        kind=IRNodeKind.HCONTAINER,
+        children=(
+            IRNode(
+                kind=IRNodeKind.HCONTAINER,
+                children=(IRNode(kind=IRNodeKind.SECTION, label="1", text="new"),),
+            ),
+            IRNode(
+                kind=IRNodeKind.HCONTAINER,
+                children=(IRNode(kind=IRNodeKind.SECTION, label="2", text="same"),),
+            ),
+        ),
+    )
+
+    assert diff_ir_paths(before, after) == ((),)
+    assert diff_ir_paths_identity_pruned(before, after) == ((),)
+
+
+def test_diff_ir_paths_keeps_parent_when_distinct_wrappers_alias_changed_suffix() -> None:
+    def wrapper(name: str, text: str) -> IRNode:
+        return IRNode(
+            kind=IRNodeKind.HCONTAINER,
+            attrs={"name": name},
+            children=(IRNode(kind=IRNodeKind.SECTION, label="1", text=text),),
+        )
+
+    before = IRNode(
+        kind=IRNodeKind.HCONTAINER,
+        children=(
+            wrapper("body", "same body"),
+            wrapper("conclusions", "old conclusion"),
+        ),
+    )
+    after = IRNode(
+        kind=IRNodeKind.HCONTAINER,
+        children=(
+            wrapper("body", "same body"),
+            wrapper("conclusions", "new conclusion"),
+        ),
+    )
+
+    assert diff_ir_paths(before, after) == ((),)
+    assert diff_ir_paths_identity_pruned(before, after) == ((),)
 
 
 def test_unexplained_changed_paths_filters_allowed_prefixes() -> None:

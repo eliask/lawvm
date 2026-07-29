@@ -1844,6 +1844,11 @@ def test_transition_preflight_advances_only_to_account_emission_disabled() -> No
     accepted = batch.accepted_items[0]
     assert accepted.member_ordinal == subject.members[0].member_ordinal
     assert accepted.subject_leaf_hash == subject.members[0].member_leaf_hash
+    assert len(batch.mutation_boundary_proofs) == 1
+    boundary_proof = batch.mutation_boundary_proofs[0]
+    assert boundary_proof.member_ordinal == subject.members[0].member_ordinal
+    assert boundary_proof.subject_leaf_hash == subject.members[0].member_leaf_hash
+    assert boundary_proof.proof.boundary_proof_status == "proved"
 
 
 def test_transition_preflight_occupancy_guard_is_live_on_real_fi_path() -> None:
@@ -1967,6 +1972,27 @@ def test_transition_preflight_rejects_tampered_retained_write_lane_without_repai
         TransitionAccountPreflightRejectionCode.EXECUTION_SUBJECT_ADAPTER_RECONSTRUCTION_UNPROVEN
     )
     assert getattr(tampered_batch, lane_name) == ()
+
+
+def test_transition_preflight_rejects_tampered_retained_boundary_proof_without_repair() -> None:
+    subject, population, resolver_evidence, _, batch, context, selection = (
+        _closed_transition_preflight_inputs()
+    )
+    tampered_batch = dc_replace(batch, mutation_boundary_proofs=())
+
+    result = finalize_fi_promotion_transition_preflight(
+        execution_subject=subject,
+        transition_context=context,
+        selection=selection,
+        occurrence_population=population,
+        resolver_evidence=resolver_evidence,
+        closed_batch=tampered_batch,
+    )
+
+    assert result.rejection.code is (
+        TransitionAccountPreflightRejectionCode.EXECUTION_SUBJECT_ADAPTER_RECONSTRUCTION_UNPROVEN
+    )
+    assert tampered_batch.mutation_boundary_proofs == ()
 
 
 def test_transition_preflight_rejects_live_operation_changed_after_batch_close() -> None:

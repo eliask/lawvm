@@ -31,6 +31,9 @@ from lawvm.core.mutation_boundary import (
     tree_path_to_diagnostic_string,
     validate_tree_path,
 )
+from lawvm.core.provenance import OperationSource
+from lawvm.core.semantic_types import StructuralAction
+from lawvm.substrate.roots import leaf_hash
 
 MutationBoundaryProofStatus = Literal[
     "proved",
@@ -42,6 +45,12 @@ MutationBoundaryProofStatus = Literal[
 PER_OP_MUTATION_BOUNDARY_VERIFIER_RECIPE_ID = (
     "lawvm.mutation_boundary.verify_per_op.v1"
 )
+TRANSITION_BOUNDARY_PROOF_ID_DOMAIN = (
+    "promotion_transition_per_op_boundary_proof.v1"
+)
+TRANSITION_BOUNDARY_MATERIALIZATION_SURFACE = "lawvm.core.ir.IRNode"
+TRANSITION_BOUNDARY_OWNER_PHASE = "transition_account_preflight"
+TRANSITION_BOUNDARY_SAFE_DEFAULT = "block"
 
 _VALID_STATUSES = frozenset(MutationBoundaryProofStatus.__args__)
 _UNRESOLVED_RESULT_CODES = frozenset(
@@ -293,6 +302,211 @@ class PerOpMutationBoundaryVerdict:
         return self.boundary_status == "within_boundary"
 
 
+@dataclass(frozen=True, slots=True)
+class _TypedPerOpBoundaryPartition:
+    allowed_prefixes: TreePaths
+    changed_paths: TreePaths
+    covered_changed_paths: TreePaths
+    unexplained_changed_paths: TreePaths
+
+
+def _typed_per_op_boundary_partition(
+    before: IRNode,
+    after: IRNode,
+    operation: LegalOperation,
+    *,
+    strip_root_prefix: TreePath,
+    declared_extra_prefixes: Sequence[TreePath] = (),
+    observed_paths: TreePaths | None = None,
+) -> _TypedPerOpBoundaryPartition:
+    allowed_prefixes = operation_storage_boundary_prefixes(
+        operation,
+        declared_extra_prefixes,
+    )
+    raw_changed_paths = (
+        observed_paths
+        if observed_paths is not None
+        else diff_ir_paths_identity_pruned(before, after)
+    )
+    changed_paths = tuple(
+        _strip_leading_prefix(path, strip_root_prefix)
+        for path in raw_changed_paths
+    )
+    partition = partition_changed_paths(changed_paths, allowed_prefixes)
+    return _TypedPerOpBoundaryPartition(
+        allowed_prefixes=allowed_prefixes,
+        changed_paths=changed_paths,
+        covered_changed_paths=partition.covered_changed_paths,
+        unexplained_changed_paths=partition.unexplained_changed_paths,
+    )
+
+
+def _boundary_path_identity(paths: TreePaths) -> list[list[list[str]]]:
+    return [
+        [[kind, label] for kind, label in path]
+        for path in paths
+    ]
+
+
+def _required_content_hash(value: object, field_name: str) -> str:
+    if (
+        type(value) is not str
+        or not value.startswith("sha256:")
+        or len(value) != 71
+        or any(character not in "0123456789abcdef" for character in value[7:])
+    ):
+        raise ValueError(f"{field_name} must be a canonical sha256 content hash")
+    return value
+
+
+def _factory_required_text(value: object, field_name: str) -> str:
+    if type(value) is not str or not value or value != value.strip():
+        raise ValueError(f"{field_name} must be exact non-empty canonical text")
+    return value
+
+
+def _factory_optional_text(value: object, field_name: str) -> str:
+    if type(value) is not str or value != value.strip():
+        raise ValueError(f"{field_name} must be exact canonical text")
+    return value
+
+
+def build_per_op_transition_boundary_proof(
+    *,
+    before: IRNode,
+    after: IRNode,
+    before_state_root: str,
+    after_state_root: str,
+    operation: LegalOperation,
+    operation_id: str,
+    operation_projection_hash: str,
+    jurisdiction: str,
+    strip_root_prefix: TreePath = (),
+) -> MutationBoundaryProof:
+    """Build one deterministic passive proof from the typed per-op verifier.
+
+    The factory owns all proof-policy metadata and identity. Callers supply
+    only already-bound semantic inputs; no caller-provided status, paths,
+    proof id, rule, surface, or safe default can influence the result.
+    """
+
+    if type(before) is not IRNode or type(after) is not IRNode:
+        raise TypeError("before and after must be exactly IRNode")
+    if type(operation) is not LegalOperation:
+        raise TypeError("operation must be exactly LegalOperation")
+    if type(operation.action) is not StructuralAction:
+        raise TypeError("LegalOperation.action must be exactly StructuralAction")
+    operation_id = _factory_required_text(operation_id, "operation_id")
+    if operation_id != operation.op_id:
+        raise ValueError("operation_id must equal LegalOperation.op_id")
+    jurisdiction = _factory_required_text(jurisdiction, "jurisdiction")
+    before_state_root = _required_content_hash(
+        before_state_root,
+        "before_state_root",
+    )
+    after_state_root = _required_content_hash(
+        after_state_root,
+        "after_state_root",
+    )
+    operation_projection_hash = _required_content_hash(
+        operation_projection_hash,
+        "operation_projection_hash",
+    )
+    if type(strip_root_prefix) is not tuple:
+        raise TypeError("strip_root_prefix must be exactly tuple")
+    for index, step in enumerate(strip_root_prefix):
+        if (
+            type(step) is not tuple
+            or len(step) != 2
+            or type(step[0]) is not str
+            or type(step[1]) is not str
+            or not step[0]
+            or step[0] != step[0].strip()
+            or step[1] != step[1].strip()
+        ):
+            raise ValueError(
+                f"strip_root_prefix[{index}] must be an exact canonical path step"
+            )
+    strip_issues = validate_tree_path(
+        strip_root_prefix,
+        field_name="strip_root_prefix",
+    )
+    if strip_issues:
+        raise ValueError("; ".join(strip_issues))
+    typed = _typed_per_op_boundary_partition(
+        before,
+        after,
+        operation,
+        strip_root_prefix=strip_root_prefix,
+    )
+    status: MutationBoundaryProofStatus = (
+        "violated" if typed.unexplained_changed_paths else "proved"
+    )
+    identity_body = {
+        "recipe_id": PER_OP_MUTATION_BOUNDARY_VERIFIER_RECIPE_ID,
+        "jurisdiction": jurisdiction,
+        "operation_id": operation_id,
+        "operation_projection_hash": operation_projection_hash,
+        "before_state_root": before_state_root,
+        "after_state_root": after_state_root,
+        "strip_root_prefix": _boundary_path_identity((strip_root_prefix,))[0],
+        "allowed_prefixes": _boundary_path_identity(typed.allowed_prefixes),
+        "changed_paths": _boundary_path_identity(typed.changed_paths),
+        "covered_changed_paths": _boundary_path_identity(
+            typed.covered_changed_paths
+        ),
+        "unexplained_changed_paths": _boundary_path_identity(
+            typed.unexplained_changed_paths
+        ),
+        "boundary_proof_status": status,
+    }
+    source = operation.source
+    if source is not None and type(source) is not OperationSource:
+        raise TypeError("LegalOperation.source must be exactly OperationSource or None")
+    source_artifact_id = (
+        _factory_optional_text(
+            source.statute_id,
+            "LegalOperation.source.statute_id",
+        )
+        if source is not None
+        else ""
+    )
+    return MutationBoundaryProof(
+        proof_id=leaf_hash(TRANSITION_BOUNDARY_PROOF_ID_DOMAIN, identity_body),
+        jurisdiction=jurisdiction,
+        materialization_surface=TRANSITION_BOUNDARY_MATERIALIZATION_SURFACE,
+        operation_id=operation_id,
+        owner_phase=TRANSITION_BOUNDARY_OWNER_PHASE,
+        rule_id=PER_OP_MUTATION_BOUNDARY_VERIFIER_RECIPE_ID,
+        boundary_proof_status=status,
+        source_artifact_id=source_artifact_id,
+        action=operation.action.value,
+        operation_parse_witness=operation.parse_witness,
+        selected_target_paths=typed.allowed_prefixes,
+        allowed_mutation_regions=typed.allowed_prefixes,
+        changed_paths=typed.changed_paths,
+        covered_changed_paths=typed.covered_changed_paths,
+        unexplained_changed_paths=typed.unexplained_changed_paths,
+        result_codes=(
+            ("REPLAY_APPLY_BOUNDARY_TOUCH_OUTSIDE_TARGET",)
+            if typed.unexplained_changed_paths
+            else ()
+        ),
+        path_set_invariant_holds=not typed.unexplained_changed_paths,
+        safe_default=TRANSITION_BOUNDARY_SAFE_DEFAULT,
+        forbidden_shortcuts=_MUTATION_BOUNDARY_REPORT_FORBIDDEN_SHORTCUTS,
+        detail={
+            "recipe_id": PER_OP_MUTATION_BOUNDARY_VERIFIER_RECIPE_ID,
+            "before_state_root": before_state_root,
+            "after_state_root": after_state_root,
+            "operation_projection_hash": operation_projection_hash,
+            "strip_root_prefix": _boundary_path_identity(
+                (strip_root_prefix,)
+            )[0],
+        },
+    )
+
+
 def verify_per_op(
     before: IRNode,
     after: IRNode,
@@ -330,31 +544,24 @@ def verify_per_op(
         *declared_recovery_prefixes,
         *declared_editorial_projection_prefixes,
     )
-    allowed_prefixes = operation_storage_boundary_prefixes(op, declared_extra)
-    # MUST use the identity-pruned diff: verify_per_op runs on EVERY op of every
-    # statute, and replay IR is CoW-persistent so untouched subtrees are identity-
-    # shared and legitimately short-circuit. The non-pruned diff_ir_paths walks the
-    # whole tree per op (~+30% FI bench wall; regression re-homed here 2026-06-30 in
-    # e6f217e1a, fixed 2026-07-01). Every other consumer already uses the pruned twin.
-    raw_changed_paths = (
-        observed_paths
-        if observed_paths is not None
-        else diff_ir_paths_identity_pruned(before, after)
+    typed = _typed_per_op_boundary_partition(
+        before,
+        after,
+        op,
+        strip_root_prefix=strip_root_prefix,
+        declared_extra_prefixes=declared_extra,
+        observed_paths=observed_paths,
     )
-    changed_paths = tuple(
-        _strip_leading_prefix(path, strip_root_prefix)
-        for path in raw_changed_paths
-    )
-    partition = partition_changed_paths(changed_paths, allowed_prefixes)
     out_of_boundary = tuple(
         _cached_tree_path_to_diagnostic_string(path)
-        for path in partition.unexplained_changed_paths
+        for path in typed.unexplained_changed_paths
     )
     return PerOpMutationBoundaryVerdict(
         op_id=str(op_id or ""),
         boundary_status="out_of_boundary" if out_of_boundary else "within_boundary",
         changed_paths=tuple(
-            _cached_tree_path_to_diagnostic_string(path) for path in changed_paths
+            _cached_tree_path_to_diagnostic_string(path)
+            for path in typed.changed_paths
         ),
         out_of_boundary_paths=out_of_boundary,
     )
