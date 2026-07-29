@@ -17,6 +17,7 @@ A marked slow e2e replays a real FI statute end to end.
 from __future__ import annotations
 
 import json
+import dataclasses
 from pathlib import Path
 from typing import Any
 
@@ -25,16 +26,29 @@ import pytest
 from lawvm.core.ir import IRNode
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.substrate import exporter as exporter_mod
-from lawvm.substrate.canonical_json import semantic_hash
+from lawvm.substrate.canonical_json import JsonValue, semantic_hash, wrap_row
+from lawvm.substrate.certification_rc import (
+    SCHEMA_DIAGNOSTIC_REGISTRY_RC0,
+    SCHEMA_DISPOSITION_MATRIX_RC0,
+    SCHEMA_RESIDUAL_HEAD_MAP_RC0,
+    SCHEMA_RESIDUAL_UNIVERSE_RC0,
+    CertificationTrustAnchorRC0,
+    PolicyBindingsRC0,
+    ResidualDispositionRC0,
+    ResidualEffectRC0,
+    ResidualFactRC0,
+)
 from lawvm.substrate.checker import (
+    CertificationVerdict,
     CheckMode,
+    Checker,
     IntegrityVerdict,
     TopLineVerdict,
     ViolationCode,
     check_pack,
 )
 from lawvm.substrate.exporter import export_work_pack, load_pack_for_check
-from lawvm.substrate.roots import set_root
+from lawvm.substrate.roots import leaf_hash, map_root, set_root
 
 
 # --------------------------------------------------------------------------- #
@@ -475,6 +489,151 @@ def test_drill_empty_present_population_keeps_committed_universe_live(
         for violation in verdict.violations
         if violation.code is ViolationCode.INVALID_ROOT
     )
+
+
+@pytest.mark.parametrize(
+    ("matrix_effect", "expected_certification"),
+    [
+        ("blocks", CertificationVerdict.VALID_BLOCKED),
+        ("qualifies", CertificationVerdict.NOT_COMPUTED),
+    ],
+)
+def test_rc0_residual_verification_survives_real_pack_load(
+    synthetic_pack: Path,
+    matrix_effect: str,
+    expected_certification: CertificationVerdict,
+) -> None:
+    """RC0 derives BLOCKED only; no-blocker proof cannot claim qualified/clean."""
+    proof_path = synthetic_pack / "proof" / "proof.jsonl"
+    proof_rows = _read_layer(proof_path)
+    # A producer-authored legacy flag remains transport evidence only.
+    for row in proof_rows:
+        body = row["object"]
+        if body.get("schema") == "lawvm.residual.v1":
+            body["blocking"] = False
+            row["object_hash"] = semantic_hash(body)
+
+    registry: dict[str, JsonValue] = {
+        "schema": SCHEMA_DIAGNOSTIC_REGISTRY_RC0,
+        "codes": ["TEST.BLOCKER"],
+    }
+    registry_root = leaf_hash("diagnostic_registry_rc0", registry)
+    matrix: dict[str, JsonValue] = {
+        "schema": SCHEMA_DISPOSITION_MATRIX_RC0,
+        "effects": {"TEST.BLOCKER": matrix_effect},
+    }
+    matrix_root = leaf_hash("disposition_matrix_rc0", matrix)
+    bindings = PolicyBindingsRC0(
+        diagnostic_registry_root=registry_root,
+        profile_manifest_root=None,
+        disposition_matrix_root=matrix_root,
+        source_policy_root=None,
+        selection_profile_root=None,
+    )
+    bindings_root = bindings.policy_bindings_root
+    source_rows = _read_layer(synthetic_pack / "base" / "base.jsonl")
+    origin_ref = next(
+        str(row["object_hash"])
+        for row in source_rows
+        if row["object"].get("schema") == "lawvm.source_artifact.v1"
+    )
+    fact_seed = ResidualFactRC0(
+        code="TEST.BLOCKER",
+        subject_id="fi:act:1/2000",
+        detail_hash="sha256:detail",
+        origin_ref=origin_ref,
+        residual_id="",
+    )
+    fact = dataclasses.replace(
+        fact_seed, residual_id=fact_seed.computed_residual_id
+    )
+    fact_body = fact.identity_body()
+    fact_body["residual_id"] = fact.residual_id
+    disposition_seed = ResidualDispositionRC0(
+        residual_id=fact.residual_id,
+        policy_bindings_root=bindings_root,
+        evaluation_head=bindings_root,
+        cached_effect=ResidualEffectRC0(matrix_effect),
+        state="open",
+        resolving_proof_ids=(),
+        supersedes_id=None,
+        disposition_id="",
+    )
+    disposition = dataclasses.replace(
+        disposition_seed,
+        disposition_id=disposition_seed.computed_disposition_id,
+    )
+    disposition_body = disposition.identity_body()
+    disposition_body["disposition_id"] = disposition.disposition_id
+    heads = {fact.residual_id: disposition.disposition_id}
+    residual_roots = {
+        "residual_fact_root_rc0": set_root(
+            "residual_fact_root_rc0", [fact.residual_id]
+        ),
+        "residual_disposition_root_rc0": set_root(
+            "residual_disposition_root_rc0", [disposition.disposition_id]
+        ),
+        "residual_current_head_map_root_rc0": map_root(
+            "residual_current_head_map_root_rc0", heads
+        ),
+        "residual_evaluation_head_root_rc0": set_root(
+            "residual_evaluation_head_rc0", [bindings_root]
+        ),
+    }
+    rc0_bodies: tuple[dict[str, JsonValue], ...] = (
+        fact_body,
+        disposition_body,
+        {
+            "schema": SCHEMA_RESIDUAL_HEAD_MAP_RC0,
+            "current_heads": heads,
+        },
+        {
+            "schema": SCHEMA_RESIDUAL_UNIVERSE_RC0,
+            "fact_root": residual_roots["residual_fact_root_rc0"],
+            "disposition_root": residual_roots["residual_disposition_root_rc0"],
+            "current_head_map_root": residual_roots[
+                "residual_current_head_map_root_rc0"
+            ],
+            "evaluation_head_root": residual_roots[
+                "residual_evaluation_head_root_rc0"
+            ],
+        },
+        registry,
+        matrix,
+        bindings.to_canonical_dict(),
+    )
+    proof_rows.extend(wrap_row(body) for body in rc0_bodies)
+    _write_layer(proof_path, proof_rows)
+
+    manifest_row = _load_manifest(synthetic_pack)
+    manifest_body = manifest_row["object"]
+    _rederive_layer_descriptor_root(manifest_body, "proof", proof_rows)
+    manifest_body["roots"].update(
+        residual_roots
+        | {
+            "diagnostic_registry_root_rc0": registry_root,
+            "disposition_matrix_root_rc0": matrix_root,
+            "policy_bindings_root_rc0": bindings_root,
+        }
+    )
+    rebuilt = exporter_mod._manifest_from_body(manifest_body)
+    manifest_body["pack_id"] = rebuilt.pack_id
+    _write_manifest(synthetic_pack, wrap_row(manifest_body))
+
+    loaded = load_pack_for_check(synthetic_pack)
+    verdict = Checker(
+        certification_trust_anchor=CertificationTrustAnchorRC0(bindings_root)
+    ).check(loaded)
+    assert verdict.integrity is IntegrityVerdict.VALID
+    assert verdict.certification is expected_certification
+    if expected_certification is CertificationVerdict.VALID_BLOCKED:
+        assert verdict.top_line_verdict is TopLineVerdict.VALID_BLOCKED
+    else:
+        assert (
+            verdict.top_line_verdict
+            is TopLineVerdict.CERTIFICATION_NOT_COMPUTED
+        )
+        assert verdict.has_code(ViolationCode.CERTIFICATION_INPUTS_MISSING)
 
 
 def test_drill_tampered_cert_layer(synthetic_pack: Path) -> None:

@@ -50,6 +50,12 @@ from lawvm.substrate.canonical_json import (
     JsonValue,
     semantic_hash,
 )
+from lawvm.substrate.certification_rc import (
+    CertificationTrustAnchorRC0,
+    ResidualVerificationCodeRC0,
+    ResidualVerificationStatusRC0,
+    verify_residual_dispositions,
+)
 from lawvm.substrate.manifest import PackManifest
 from lawvm.substrate.relation_edge import (
     SCHEMA_RELATION_EDGE,
@@ -145,9 +151,10 @@ class TopLineVerdict(enum.Enum):
 class CheckMode(enum.Enum):
     """``--mode browse | audit`` (contract §6.1).
 
-    ``BROWSE`` renders text from ``required_layers_for_browse`` only and never
-    requires source manifestation bytes. ``AUDIT`` additionally requires source
-    bytes (else ``UNCHECKABLE_MISSING_SOURCE``) and runs the proof layer.
+    ``BROWSE`` never requires source-manifestation bytes and therefore makes no
+    source-availability claim. An explicit checker-local certification trust
+    anchor may still opt into proof evaluation. ``AUDIT`` additionally requires
+    declared source bytes (else ``UNCHECKABLE_MISSING_SOURCE``).
     """
 
     BROWSE = "browse"
@@ -194,6 +201,9 @@ class ViolationCode(enum.Enum):
     SCOPE_AMBIGUITY_UNWITNESSED = "SCOPE_AMBIGUITY_UNWITNESSED"
     BLOCKED_ROW_UNCITED = "BLOCKED_ROW_UNCITED"
     CERTIFICATION_INPUTS_MISSING = "CERTIFICATION_INPUTS_MISSING"
+    CERTIFICATION_PROOF_INPUTS_MISSING = "CERTIFICATION_PROOF_INPUTS_MISSING"
+    CERTIFICATION_PROOF_INVALID = "CERTIFICATION_PROOF_INVALID"
+    CERTIFICATION_POLICY_UNTRUSTED = "CERTIFICATION_POLICY_UNTRUSTED"
 
 
 @dataclass(frozen=True, slots=True)
@@ -380,6 +390,14 @@ _DIGEST_ONLY_OFFLINE: frozenset[str] = frozenset(
         SourceAvailability.digest_only,
         SourceAvailability.unknown,
         SourceAvailability.lost,
+    }
+)
+_RESIDUAL_ORIGIN_SCHEMAS = frozenset(
+    {
+        "lawvm.source_artifact.v1",
+        "lawvm.source_record.v1",
+        "lawvm.source_manifestation.v1",
+        "lawvm.source_unit.v1",
     }
 )
 
@@ -596,9 +614,16 @@ class Checker:
     hash / root recompute. Construct once, call :meth:`check`.
     """
 
-    def __init__(self, mode: CheckMode = CheckMode.BROWSE, level: CheckLevel = CheckLevel.L0_L1):
+    def __init__(
+        self,
+        mode: CheckMode = CheckMode.BROWSE,
+        level: CheckLevel = CheckLevel.L0_L1,
+        *,
+        certification_trust_anchor: CertificationTrustAnchorRC0 | None = None,
+    ):
         self.mode = mode
         self.level = level
+        self.certification_trust_anchor = certification_trust_anchor
 
     # -- public entrypoint -------------------------------------------------- #
 
@@ -1717,21 +1742,92 @@ class Checker:
         committed registry/policy/fact/disposition/universe proof is available,
         none may control the certification axis.
         """
-        violations.append(
-            TypedViolation(
-                code=ViolationCode.CERTIFICATION_INPUTS_MISSING,
-                level="CERT",
-                layer="cert",
-                subject=pack.manifest.pack_id,
-                detail=(
-                    "certification not computed: pack lacks independently "
-                    "checkable registry/policy residual dispositions and "
-                    "declared candidate/selection universes; author-carried "
-                    "status fields were ignored"
-                ),
+        if self.certification_trust_anchor is None:
+            violations.append(
+                TypedViolation(
+                    code=ViolationCode.CERTIFICATION_INPUTS_MISSING,
+                    level="CERT",
+                    layer="cert",
+                    subject=pack.manifest.pack_id,
+                    detail=(
+                        "certification not computed: no checker-local policy trust "
+                        "anchor or independently checkable residual/candidate proof "
+                        "inputs; author-carried status fields were ignored"
+                    ),
+                )
             )
+            return source_verdict or CertificationVerdict.NOT_COMPUTED
+
+        proof = pack.layers.get("proof")
+        residual_result = verify_residual_dispositions(
+            proof_rows=proof.rows if proof is not None else (),
+            manifest_roots=pack.manifest.roots,
+            trust_anchor=self.certification_trust_anchor,
+            available_origin_refs=self._committed_residual_origin_refs(pack),
         )
-        return source_verdict or CertificationVerdict.NOT_COMPUTED
+        for issue in residual_result.issues:
+            if issue.code is ResidualVerificationCodeRC0.INPUT_MISSING:
+                code = ViolationCode.CERTIFICATION_PROOF_INPUTS_MISSING
+            elif issue.code is ResidualVerificationCodeRC0.TRUST_ANCHOR_MISMATCH:
+                code = ViolationCode.CERTIFICATION_POLICY_UNTRUSTED
+            else:
+                code = ViolationCode.CERTIFICATION_PROOF_INVALID
+            violations.append(
+                TypedViolation(
+                    code=code,
+                    level="CERT",
+                    layer="proof",
+                    subject=issue.subject,
+                    detail=f"{issue.code.value}: {issue.detail}",
+                )
+            )
+        if source_verdict is not None:
+            return source_verdict
+        if (
+            residual_result.status
+            is ResidualVerificationStatusRC0.VERIFIED_BLOCKED
+        ):
+            return CertificationVerdict.VALID_BLOCKED
+
+        # A verified residual population with no blocker is necessary but not
+        # sufficient for clean/qualified certification: candidate/selection
+        # completeness remains independently underived.
+        if (
+            residual_result.status
+            is ResidualVerificationStatusRC0.VERIFIED_NO_BLOCKER
+        ):
+            violations.append(
+                TypedViolation(
+                    code=ViolationCode.CERTIFICATION_INPUTS_MISSING,
+                    level="CERT",
+                    layer="state",
+                    subject=pack.manifest.pack_id,
+                    detail=(
+                        "residual universe verified without a blocker, but "
+                        "candidate/selection completeness is not independently "
+                        "derived; clean and qualified certification remain disabled"
+                    ),
+                )
+            )
+        return CertificationVerdict.NOT_COMPUTED
+
+    @staticmethod
+    def _committed_residual_origin_refs(pack: Pack) -> frozenset[str]:
+        """Object hashes of typed source-plane rows already sealed by L0."""
+
+        refs: set[str] = set()
+        for layer in pack.layers.values():
+            for row in layer.rows:
+                body = _row_object(row)
+                if (
+                    body is None
+                    or body.get("schema") not in _RESIDUAL_ORIGIN_SCHEMAS
+                ):
+                    continue
+                object_hash = row.get("object_hash")
+                if isinstance(object_hash, str):
+                    refs.add(object_hash)
+        return frozenset(refs)
 
 
 # Integrity precedence rank (lower = dominant, contract §1.1). Clean states get

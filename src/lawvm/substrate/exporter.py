@@ -51,6 +51,7 @@ from lawvm.substrate.canonical_json import (
     nfc,
     wrap_row,
 )
+from lawvm.substrate.certification_rc import RC0_SCHEMAS
 from lawvm.substrate.checker import assemble_manifest_roots
 from lawvm.substrate.manifest import (
     PackLayer,
@@ -1799,6 +1800,7 @@ _KNOWN_SCHEMAS = frozenset(
         "lawvm.selection_universe.v1",
         "lawvm.initial_state_event.v1",
     }
+    | RC0_SCHEMAS
 )
 
 
