@@ -20,20 +20,31 @@ state-store shape has survived heterogeneous frontend falsification.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass, is_dataclass
 from enum import StrEnum
 import hashlib
 from threading import RLock
 from typing import ClassVar, TypeAlias
 
-from lawvm.core.compile_result import StrictProfile
+from lawvm.core.compile_result import SourcePathology, StrictProfile
+from lawvm.core.ir import LegalOperation
+from lawvm.core.mutation_accounting import MutationAccountingResult
+from lawvm.core.observed_write_audit import ObservedWriteAudit
+from lawvm.core.phase_result import Finding
 from lawvm.core.promotion_chain_carriers.commitments import (
     PinnedStateCheckpointV2,
     StableCaptureBoundary,
 )
-from lawvm.core.promotion_chain_carriers.hashing import is_content_hash
+from lawvm.core.promotion_chain_carriers.hashing import (
+    canonical_json_hash,
+    content_address,
+    is_content_hash,
+)
 from lawvm.core.promotion_chain_carriers.state_snapshot import (
     ImmutableIRStateSnapshot,
+)
+from lawvm.core.promotion_chain_carriers.execution_subject import (
+    closed_legal_operation_projection,
 )
 from lawvm.core.promotion_chain_carriers.transition_account import (
     MutationBoundaryProofAccountRecord,
@@ -43,6 +54,8 @@ from lawvm.core.promotion_chain_carriers.transition_account_validation import (
     TransitionAccountPreflightResult,
 )
 from lawvm.core.provenance_graph import ArtifactRef
+from lawvm.core.write_receipt import WriteReceipt
+from lawvm.finland.apply_events import ApplyMutationEvent
 from lawvm.finland.pilot_repeated_shadow import (
     FiPilotDryRunTransitionVerified,
     _build_fi_pilot_shadow_request,
@@ -70,6 +83,12 @@ FI_PILOT_LOCAL_ADMISSION_POLICY_ID = (
 
 _MATCHED_SEAL = object()
 _COMMITTED_SEAL = object()
+_MAIN_FOLD_PREPARATION_SEAL = object()
+_MAIN_FOLD_PUBLICATION_SEAL = object()
+
+FI_PILOT_MAIN_FOLD_PUBLICATION_RULE_ID = (
+    "fi.2000_1021.main_fold_exact_terminal_publication.v0"
+)
 
 
 class FiPilotLocalAdmissionRejectionCode(StrEnum):
@@ -514,6 +533,514 @@ FiPilotLocalCommitResult: TypeAlias = (
     | FiPilotLocalCommitRejected
     | FiPilotLocalAdmissionRejected
 )
+
+
+def _fi_pilot_typed_lane_root(
+    domain: str,
+    items: tuple[object, ...],
+) -> str:
+    projections: list[object] = []
+    for item in items:
+        if not is_dataclass(item) or isinstance(item, type):
+            raise TypeError(
+                f"{domain} entries must be exact typed dataclass carriers"
+            )
+        projections.append(asdict(item))
+    return content_address(domain, projections)  # type: ignore[arg-type]
+
+
+def _fi_pilot_main_fold_artifact_delta_root(
+    local_commit: FiPilotLocalNamespaceTransitionCommitted,
+) -> str:
+    local_commit.recompute_validation()
+    admitted = local_commit.admitted_attempt
+    artifacts = admitted.actual_result.artifacts
+    batch = admitted.actual_result.batch_result
+    if type(batch) is not FiPromotionApplyBatchClosed:
+        raise TypeError("FI pilot publication requires one closed transition account")
+    account = admitted.actual_checks.core_checks.provisional_account_value
+    return canonical_json_hash(
+        {
+            "schema": "lawvm.fi.pilot.main_fold_artifact_delta.v0",
+            "transition_account_root": account.transition_account_root,
+            "execution_subject_root": batch.execution_subject_root,
+            "operation_id": batch.ordered_occurrences[0].resolved_op.op_id,
+            "closed_operation_commitment": (
+                admitted.verification.agreement.reconstruction
+                .closed_operation_commitment
+            ),
+            "lane_counts": {
+                "legal_operations": len(artifacts.emitted_legal_operations),
+                "failed_records": len(artifacts.aggregate_failed_records),
+                "source_pathologies": len(artifacts.source_pathologies),
+                "mutation_events": len(artifacts.mutation_events),
+                "findings": len(artifacts.findings),
+                "observed_touch_results": len(
+                    artifacts.observed_touch_results
+                ),
+                "write_receipts": len(artifacts.write_receipts),
+                "write_audits": len(artifacts.write_audits),
+                "migration_events": len(artifacts.emitted_migration_records),
+            },
+            "legal_operation_lane_root": content_address(
+                "fi_pilot_main_fold_legal_operations",
+                [
+                    canonical_json_hash(
+                        closed_legal_operation_projection(operation)
+                    )
+                    for operation in artifacts.emitted_legal_operations
+                ],
+            ),
+            "failed_record_lane_root": _fi_pilot_typed_lane_root(
+                "fi_pilot_main_fold_failed_records",
+                artifacts.aggregate_failed_records,
+            ),
+            "source_pathology_lane_root": _fi_pilot_typed_lane_root(
+                "fi_pilot_main_fold_source_pathologies",
+                artifacts.source_pathologies,
+            ),
+            "mutation_event_lane_root": _fi_pilot_typed_lane_root(
+                "fi_pilot_main_fold_mutation_events",
+                artifacts.mutation_events,
+            ),
+            "finding_lane_root": _fi_pilot_typed_lane_root(
+                "fi_pilot_main_fold_findings",
+                artifacts.findings,
+            ),
+            "touch_result_lane_root": _fi_pilot_typed_lane_root(
+                "fi_pilot_main_fold_touch_results",
+                artifacts.observed_touch_results,
+            ),
+            "write_receipt_lane_root": content_address(
+                "fi_pilot_main_fold_write_receipts",
+                [
+                    record.write_receipt_account_leaf_hash
+                    for record in batch.write_receipts
+                ],
+            ),
+            "write_audit_lane_root": content_address(
+                "fi_pilot_main_fold_write_audits",
+                [
+                    record.observed_write_audit_account_leaf_hash
+                    for record in batch.write_audits
+                ],
+            ),
+            "migration_lane_root": _fi_pilot_typed_lane_root(
+                "fi_pilot_main_fold_migrations",
+                artifacts.emitted_migration_records,
+            ),
+            "write_receipt_leaf_hashes": [
+                record.write_receipt_account_leaf_hash
+                for record in batch.write_receipts
+            ],
+            "write_audit_leaf_hashes": [
+                record.observed_write_audit_account_leaf_hash
+                for record in batch.write_audits
+            ],
+            "mutation_boundary_proof_leaf_hashes": [
+                record.mutation_boundary_proof_account_leaf_hash
+                for record in batch.mutation_boundary_proofs
+            ],
+        }
+    )
+
+
+@dataclass(frozen=True, slots=True, init=False)
+class FiPilotMainFoldPublicationPrepared:
+    """Slot-scoped authority for one exact retained terminal before rebind."""
+
+    local_commit: FiPilotLocalNamespaceTransitionCommitted
+    amendment_id: str
+    scheduled_op_id: str
+    executor_before_state_root: str
+    executor_after_state_root: str
+    executor_before_revision: int
+    executor_after_revision: int
+    artifact_delta_root: str
+
+    rule_id: ClassVar[str] = FI_PILOT_MAIN_FOLD_PUBLICATION_RULE_ID
+    authorizes_mutation: ClassVar[bool] = False
+    grants_execution_permit: ClassVar[bool] = False
+    replay_authorized: ClassVar[bool] = True
+    publishes_state: ClassVar[bool] = False
+    authorizes_exact_terminal_publication: ClassVar[bool] = True
+    proves_main_fold_authorized: ClassVar[bool] = True
+    proves_atomic_commit: ClassVar[bool] = False
+    proves_history_inclusion: ClassVar[bool] = False
+    proves_finality: ClassVar[bool] = False
+
+    def __init__(
+        self,
+        *,
+        local_commit: FiPilotLocalNamespaceTransitionCommitted,
+        amendment_id: str,
+        scheduled_op_id: str,
+        executor_before_state_root: str,
+        executor_after_state_root: str,
+        executor_before_revision: int,
+        executor_after_revision: int,
+        artifact_delta_root: str,
+        _seal: object,
+    ) -> None:
+        if _seal is not _MAIN_FOLD_PREPARATION_SEAL:
+            raise TypeError(
+                "FI pilot publication authority is prepared only for the "
+                "executor's exact live substitution slot"
+            )
+        object.__setattr__(self, "local_commit", local_commit)
+        object.__setattr__(self, "amendment_id", amendment_id)
+        object.__setattr__(self, "scheduled_op_id", scheduled_op_id)
+        object.__setattr__(
+            self, "executor_before_state_root", executor_before_state_root
+        )
+        object.__setattr__(
+            self, "executor_after_state_root", executor_after_state_root
+        )
+        object.__setattr__(
+            self, "executor_before_revision", executor_before_revision
+        )
+        object.__setattr__(
+            self, "executor_after_revision", executor_after_revision
+        )
+        object.__setattr__(self, "artifact_delta_root", artifact_delta_root)
+        self.recompute_validation()
+
+    def recompute_validation(self) -> None:
+        if type(self.local_commit) is not FiPilotLocalNamespaceTransitionCommitted:
+            raise TypeError("local_commit has the wrong exact type")
+        self.local_commit.recompute_validation()
+        admitted = self.local_commit.admitted_attempt
+        artifacts = admitted.actual_result.artifacts
+        if len(artifacts.apply_results) != 1:
+            raise ValueError("prepared publication requires one exact terminal")
+        terminal = artifacts.apply_results[0]
+        prefix_revision = (
+            admitted.verification.agreement.upstream_join.capture.prefix_revision
+        )
+        if (
+            self.amendment_id != admitted.actual_result.environment.amendment_id
+            or self.scheduled_op_id != terminal.audit.op_id
+            or self.executor_before_state_root != self.local_commit.before_state_root
+            or self.executor_after_state_root != self.local_commit.after_state_root
+            or self.executor_before_revision != prefix_revision
+            or self.executor_after_revision != terminal.state.revision
+            or self.executor_after_revision != self.executor_before_revision + 1
+            or self.artifact_delta_root
+            != _fi_pilot_main_fold_artifact_delta_root(self.local_commit)
+        ):
+            raise ValueError(
+                "prepared FI pilot publication differs from its exact live "
+                "slot, captured prefix, or retained terminal"
+            )
+
+
+def prepare_fi_pilot_main_fold_publication(
+    *,
+    local_commit: FiPilotLocalNamespaceTransitionCommitted,
+    amendment_id: str,
+    scheduled_op_id: str,
+    executor_before_state_root: str,
+    executor_before_revision: int,
+) -> FiPilotMainFoldPublicationPrepared:
+    """Authorize only the exact already-validated terminal for this live slot."""
+
+    local_commit.recompute_validation()
+    terminal = local_commit.admitted_attempt.actual_result.artifacts.apply_results[0]
+    return FiPilotMainFoldPublicationPrepared(
+        local_commit=local_commit,
+        amendment_id=amendment_id,
+        scheduled_op_id=scheduled_op_id,
+        executor_before_state_root=executor_before_state_root,
+        executor_after_state_root=local_commit.after_state_root,
+        executor_before_revision=executor_before_revision,
+        executor_after_revision=terminal.state.revision,
+        artifact_delta_root=_fi_pilot_main_fold_artifact_delta_root(
+            local_commit
+        ),
+        _seal=_MAIN_FOLD_PREPARATION_SEAL,
+    )
+
+
+@dataclass(frozen=True, slots=True, init=False)
+class FiPilotMainFoldPublicationReceipt:
+    """Sealed postcondition for the admitted terminal published by the FI fold."""
+
+    publication_authorization: FiPilotMainFoldPublicationPrepared
+    local_commit: FiPilotLocalNamespaceTransitionCommitted
+    amendment_id: str
+    execution_subject_root: str
+    scheduled_op_id: str
+    closed_operation_commitment: str
+    owner_before_checkpoint_id: str
+    owner_after_checkpoint_id: str
+    executor_before_state_root: str
+    executor_after_state_root: str
+    executor_before_revision: int
+    executor_after_revision: int
+    terminal_disposition: str
+    transition_account_root: str
+    write_receipt_leaf_hashes: tuple[str, ...]
+    write_audit_leaf_hashes: tuple[str, ...]
+    mutation_boundary_proof_leaf_hashes: tuple[str, ...]
+    artifact_delta_root: str
+
+    rule_id: ClassVar[str] = FI_PILOT_MAIN_FOLD_PUBLICATION_RULE_ID
+    authorizes_mutation: ClassVar[bool] = False
+    grants_execution_permit: ClassVar[bool] = False
+    replay_authorized: ClassVar[bool] = True
+    publishes_state: ClassVar[bool] = True
+    proves_main_fold_authorized: ClassVar[bool] = True
+    proves_exact_terminal_substitution: ClassVar[bool] = True
+    commits_state: ClassVar[bool] = False
+    proves_atomic_commit: ClassVar[bool] = False
+    proves_history_inclusion: ClassVar[bool] = False
+    proves_finality: ClassVar[bool] = False
+    proves_timeline: ClassVar[bool] = False
+    proves_pit_materialization: ClassVar[bool] = False
+    proves_full_runner_equivalence: ClassVar[bool] = False
+    proves_current_owner_head: ClassVar[bool] = False
+
+    def __init__(
+        self,
+        *,
+        publication_authorization: FiPilotMainFoldPublicationPrepared,
+        amendment_id: str,
+        executor_before_state_root: str,
+        executor_after_state_root: str,
+        executor_before_revision: int,
+        executor_after_revision: int,
+        terminal_disposition: str,
+        artifact_delta_root: str,
+        _seal: object,
+    ) -> None:
+        if _seal is not _MAIN_FOLD_PUBLICATION_SEAL:
+            raise TypeError(
+                "FI pilot publication receipts are created only at the "
+                "executor's successful return boundary"
+            )
+        publication_authorization.recompute_validation()
+        local_commit = publication_authorization.local_commit
+        admitted = local_commit.admitted_attempt
+        batch = admitted.actual_result.batch_result
+        if type(batch) is not FiPromotionApplyBatchClosed:
+            raise TypeError("published FI pilot transition must retain a closed batch")
+        occurrence = batch.ordered_occurrences[0]
+        account = admitted.actual_checks.core_checks.provisional_account_value
+        object.__setattr__(
+            self,
+            "publication_authorization",
+            publication_authorization,
+        )
+        object.__setattr__(self, "local_commit", local_commit)
+        object.__setattr__(self, "amendment_id", amendment_id)
+        object.__setattr__(
+            self, "execution_subject_root", batch.execution_subject_root
+        )
+        object.__setattr__(
+            self, "scheduled_op_id", occurrence.resolved_op.op_id
+        )
+        object.__setattr__(
+            self,
+            "closed_operation_commitment",
+            admitted.verification.agreement.reconstruction.closed_operation_commitment,
+        )
+        object.__setattr__(
+            self,
+            "owner_before_checkpoint_id",
+            local_commit.before_checkpoint_id,
+        )
+        object.__setattr__(
+            self,
+            "owner_after_checkpoint_id",
+            local_commit.after_checkpoint_id,
+        )
+        object.__setattr__(
+            self, "executor_before_state_root", executor_before_state_root
+        )
+        object.__setattr__(
+            self, "executor_after_state_root", executor_after_state_root
+        )
+        object.__setattr__(
+            self, "executor_before_revision", executor_before_revision
+        )
+        object.__setattr__(
+            self, "executor_after_revision", executor_after_revision
+        )
+        object.__setattr__(self, "terminal_disposition", terminal_disposition)
+        object.__setattr__(
+            self, "transition_account_root", account.transition_account_root
+        )
+        object.__setattr__(
+            self,
+            "write_receipt_leaf_hashes",
+            tuple(
+                record.write_receipt_account_leaf_hash
+                for record in batch.write_receipts
+            ),
+        )
+        object.__setattr__(
+            self,
+            "write_audit_leaf_hashes",
+            tuple(
+                record.observed_write_audit_account_leaf_hash
+                for record in batch.write_audits
+            ),
+        )
+        object.__setattr__(
+            self,
+            "mutation_boundary_proof_leaf_hashes",
+            tuple(
+                record.mutation_boundary_proof_account_leaf_hash
+                for record in batch.mutation_boundary_proofs
+            ),
+        )
+        object.__setattr__(self, "artifact_delta_root", artifact_delta_root)
+        self.recompute_validation()
+
+    def recompute_validation(self) -> None:
+        if type(self.publication_authorization) is not FiPilotMainFoldPublicationPrepared:
+            raise TypeError("publication_authorization has the wrong exact type")
+        self.publication_authorization.recompute_validation()
+        if type(self.local_commit) is not FiPilotLocalNamespaceTransitionCommitted:
+            raise TypeError("local_commit has the wrong exact type")
+        self.local_commit.recompute_validation()
+        admitted = self.local_commit.admitted_attempt
+        batch = admitted.actual_result.batch_result
+        if (
+            type(batch) is not FiPromotionApplyBatchClosed
+            or len(batch.ordered_occurrences) != 1
+        ):
+            raise ValueError("publication requires one exact closed batch occurrence")
+        occurrence = batch.ordered_occurrences[0]
+        account = admitted.actual_checks.core_checks.provisional_account_value
+        artifacts = admitted.actual_result.artifacts
+        apply_result = artifacts.apply_results[0]
+        if (
+            self.local_commit is not self.publication_authorization.local_commit
+            or self.executor_before_state_root
+            != self.publication_authorization.executor_before_state_root
+            or self.executor_after_state_root
+            != self.publication_authorization.executor_after_state_root
+            or self.executor_before_revision
+            != self.publication_authorization.executor_before_revision
+            or self.executor_after_revision
+            != self.publication_authorization.executor_after_revision
+            or self.artifact_delta_root
+            != self.publication_authorization.artifact_delta_root
+            or
+            self.amendment_id != admitted.actual_result.environment.amendment_id
+            or self.execution_subject_root != batch.execution_subject_root
+            or self.scheduled_op_id != occurrence.resolved_op.op_id
+            or self.closed_operation_commitment
+            != admitted.verification.agreement.reconstruction.closed_operation_commitment
+            or self.owner_before_checkpoint_id
+            != self.local_commit.before_checkpoint_id
+            or self.owner_after_checkpoint_id
+            != self.local_commit.after_checkpoint_id
+            or self.executor_before_state_root != self.local_commit.before_state_root
+            or self.executor_after_state_root != self.local_commit.after_state_root
+            or self.executor_after_revision != self.executor_before_revision + 1
+            or self.executor_after_revision != apply_result.state.revision
+            or self.terminal_disposition != str(apply_result.disposition)
+            or self.transition_account_root != account.transition_account_root
+            or account.recompute_root() != account.transition_account_root
+            or self.write_receipt_leaf_hashes
+            != tuple(record.recompute_leaf_hash() for record in batch.write_receipts)
+            or self.write_audit_leaf_hashes
+            != tuple(record.recompute_leaf_hash() for record in batch.write_audits)
+            or self.mutation_boundary_proof_leaf_hashes
+            != tuple(
+                record.recompute_leaf_hash()
+                for record in batch.mutation_boundary_proofs
+            )
+            or self.artifact_delta_root
+            != _fi_pilot_main_fold_artifact_delta_root(self.local_commit)
+        ):
+            raise ValueError(
+                "FI pilot publication differs from its live admission, "
+                "transition account, or executor coordinates"
+            )
+        for field_name, value in (
+            ("execution_subject_root", self.execution_subject_root),
+            ("closed_operation_commitment", self.closed_operation_commitment),
+            ("owner_before_checkpoint_id", self.owner_before_checkpoint_id),
+            ("owner_after_checkpoint_id", self.owner_after_checkpoint_id),
+            ("executor_before_state_root", self.executor_before_state_root),
+            ("executor_after_state_root", self.executor_after_state_root),
+            ("transition_account_root", self.transition_account_root),
+            ("artifact_delta_root", self.artifact_delta_root),
+        ):
+            if not is_content_hash(value):
+                raise ValueError(f"{field_name} must be a canonical content hash")
+        if (
+            type(self.executor_before_revision) is not int
+            or self.executor_before_revision < 0
+            or type(self.executor_after_revision) is not int
+            or type(self.terminal_disposition) is not str
+            or not self.terminal_disposition
+            or self.terminal_disposition != nfc(self.terminal_disposition)
+        ):
+            raise ValueError("executor revisions or terminal disposition are invalid")
+
+
+def build_fi_pilot_main_fold_publication_receipt(
+    *,
+    publication_authorization: FiPilotMainFoldPublicationPrepared,
+    amendment_id: str,
+    executor_before_state_root: str,
+    executor_after_state_root: str,
+    executor_before_revision: int,
+    executor_after_revision: int,
+    terminal_disposition: str,
+    emitted_legal_operations: tuple[LegalOperation, ...],
+    source_pathologies: tuple[SourcePathology, ...],
+    mutation_events: tuple[ApplyMutationEvent, ...],
+    findings: tuple[Finding, ...],
+    observed_touch_results: tuple[MutationAccountingResult, ...],
+    write_receipts: tuple[WriteReceipt, ...],
+    write_audits: tuple[ObservedWriteAudit, ...],
+) -> FiPilotMainFoldPublicationReceipt:
+    """Validate exact per-op sink slices and seal their checked account root."""
+
+    publication_authorization.recompute_validation()
+    local_commit = publication_authorization.local_commit
+    artifacts = local_commit.admitted_attempt.actual_result.artifacts
+    if (
+        emitted_legal_operations != artifacts.emitted_legal_operations
+        or source_pathologies != artifacts.source_pathologies
+        or mutation_events != artifacts.mutation_events
+        or findings != artifacts.findings
+        or observed_touch_results != artifacts.observed_touch_results
+        or write_receipts != artifacts.write_receipts
+        or write_audits != artifacts.write_audits
+    ):
+        raise ValueError(
+            "FI pilot executor artifact slices differ from the admitted terminal"
+        )
+    if (
+        artifacts.aggregate_failed_records
+        or artifacts.emitted_migration_records
+        or artifacts.terminal_residuals
+        or artifacts.projection_residuals
+        or local_commit.admitted_attempt.actual_result.execution_failures
+    ):
+        raise ValueError("FI pilot publication cannot hide unsupported residual lanes")
+    batch = local_commit.admitted_attempt.actual_result.batch_result
+    if type(batch) is not FiPromotionApplyBatchClosed:
+        raise TypeError("FI pilot publication requires one closed transition account")
+    return FiPilotMainFoldPublicationReceipt(
+        publication_authorization=publication_authorization,
+        amendment_id=amendment_id,
+        executor_before_state_root=executor_before_state_root,
+        executor_after_state_root=executor_after_state_root,
+        executor_before_revision=executor_before_revision,
+        executor_after_revision=executor_after_revision,
+        terminal_disposition=terminal_disposition,
+        artifact_delta_root=_fi_pilot_main_fold_artifact_delta_root(
+            local_commit
+        ),
+        _seal=_MAIN_FOLD_PUBLICATION_SEAL,
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -1139,6 +1666,7 @@ def try_admit_and_commit_fi_pilot_transition(
 
 __all__ = [
     "FI_PILOT_LOCAL_ADMISSION_POLICY_ID",
+    "FI_PILOT_MAIN_FOLD_PUBLICATION_RULE_ID",
     "FiPilotAdmittedTransitionMatched",
     "FiPilotLocalAdmissionRejected",
     "FiPilotLocalAdmissionRejectionCode",
@@ -1148,6 +1676,10 @@ __all__ = [
     "FiPilotLocalCommitRejectionCode",
     "FiPilotLocalNamespaceHeadOwner",
     "FiPilotLocalNamespaceTransitionCommitted",
+    "FiPilotMainFoldPublicationPrepared",
+    "FiPilotMainFoldPublicationReceipt",
+    "build_fi_pilot_main_fold_publication_receipt",
+    "prepare_fi_pilot_main_fold_publication",
     "try_admit_and_commit_fi_pilot_transition",
     "try_admit_fi_pilot_transition",
 ]

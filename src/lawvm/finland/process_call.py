@@ -31,6 +31,7 @@ if TYPE_CHECKING:
         FiPilotLocalAdmissionResult,
         FiPilotLocalCommitResult,
         FiPilotLocalNamespaceHeadOwner,
+        FiPilotMainFoldPublicationReceipt,
     )
     from lawvm.finland.pilot_closed_label_account import (
         FiPilotClosedLabelAccountResult,
@@ -126,6 +127,9 @@ class ResolvedProcessAmendmentCall:
     pilot_local_transition_commits_out: Optional[
         list["FiPilotLocalCommitResult"]
     ]
+    pilot_main_fold_publications_out: Optional[
+        list["FiPilotMainFoldPublicationReceipt"]
+    ]
     pilot_authorization_assessments_out: Optional[
         list["FiPilotAuthorizationAssessmentResult"]
     ]
@@ -191,6 +195,9 @@ def resolve_process_amendment_call(
         pilot_admitted_attempts_out=sinks.pilot_admitted_attempts_out,
         pilot_local_transition_commits_out=(
             sinks.pilot_local_transition_commits_out
+        ),
+        pilot_main_fold_publications_out=(
+            sinks.pilot_main_fold_publications_out
         ),
         pilot_authorization_assessments_out=(
             sinks.pilot_authorization_assessments_out

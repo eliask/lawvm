@@ -29,6 +29,7 @@ if TYPE_CHECKING:
     from lawvm.finland.pilot_execution_admission import (
         FiPilotLocalAdmissionResult,
         FiPilotLocalCommitResult,
+        FiPilotMainFoldPublicationReceipt,
     )
     from lawvm.finland.pilot_closed_label_account import (
         FiPilotClosedLabelAccountResult,
@@ -204,6 +205,11 @@ class ProcessAmendmentSinks:
     # authorized/public replay commit and does not mutate the main fold.
     pilot_local_transition_commits_out: Optional[
         List["FiPilotLocalCommitResult"]
+    ] = None
+    # Sealed postcondition that the executor published the exact admitted
+    # terminal after ordinary group finalization and supplemental recovery.
+    pilot_main_fold_publications_out: Optional[
+        List["FiPilotMainFoldPublicationReceipt"]
     ] = None
     # Evidence-only policy assessment for entry into the pilot's isolated dry
     # run. It never grants replay authority or an execution permit.

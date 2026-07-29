@@ -26,7 +26,25 @@ from lawvm.finland.source_model import AmendmentSourceModel
 from lawvm.finland.statute import ReplayState, StatuteContext
 
 if TYPE_CHECKING:
+    from lawvm.core.promotion_chain_carriers.transition_account_validation import (
+        TransitionSelectionCoordinates,
+    )
+    from lawvm.core.promotion_chain_carriers.commitments import (
+        TransitionContextDescriptorV2,
+    )
     from lawvm.finland.apply_group_replay import SameEffectiveTargetPartition
+    from lawvm.finland.pilot_authorization_assessment import (
+        FiPilotAuthorizationAssessmentResult,
+        FiPilotPromotionAssessmentPolicy,
+    )
+    from lawvm.finland.pilot_candidate_population_qualification import (
+        FiPilotCandidatePopulationQualificationResult,
+    )
+    from lawvm.finland.pilot_execution_admission import (
+        FiPilotLocalCommitResult,
+        FiPilotLocalNamespaceHeadOwner,
+        FiPilotMainFoldPublicationReceipt,
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -53,6 +71,21 @@ class ApplyOpsRequest:
     future_repeals: Optional[Set[RepealTargetRef]] = None
     source_pathologies: tuple[SourcePathology, ...] = ()
     replay_history_ops: Optional[List[LegalOperation]] = None
+    pilot_prewrite_required: bool = False
+    pilot_candidate_population_qualification: Optional[
+        "FiPilotCandidatePopulationQualificationResult"
+    ] = None
+    pilot_authorization_assessment: Optional[
+        "FiPilotAuthorizationAssessmentResult"
+    ] = None
+    pilot_promotion_assessment_policy: Optional[
+        "FiPilotPromotionAssessmentPolicy"
+    ] = None
+    pilot_transition_context: Optional["TransitionContextDescriptorV2"] = None
+    pilot_transition_selection: Optional["TransitionSelectionCoordinates"] = None
+    pilot_local_namespace_owner: Optional[
+        "FiPilotLocalNamespaceHeadOwner"
+    ] = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -88,3 +121,9 @@ class ApplyOpsSinks:
         AmendmentOpIdPopulationAccount
     ] = field(default_factory=list)
     section_attempt_recorder: Optional[FiSectionResolverAttemptRecorder] = None
+    pilot_prewrite_commit_results_out: Optional[
+        List["FiPilotLocalCommitResult"]
+    ] = None
+    pilot_main_fold_publications_out: Optional[
+        List["FiPilotMainFoldPublicationReceipt"]
+    ] = None

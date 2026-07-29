@@ -20,6 +20,7 @@ if TYPE_CHECKING:
     from lawvm.finland.pilot_execution_admission import (
         FiPilotLocalAdmissionResult,
         FiPilotLocalCommitResult,
+        FiPilotMainFoldPublicationReceipt,
     )
     from lawvm.finland.pilot_repeated_shadow import (
         FiPilotDryRunTransitionVerificationResult,
@@ -36,6 +37,9 @@ from lawvm.core.mutation_accounting import MutationAccountingResult
 from lawvm.core.phase_result import Finding, PhaseResult
 from lawvm.core.promotion_chain_carriers.execution_subject import (
     closed_ir_projection,
+)
+from lawvm.core.promotion_chain_carriers.state_snapshot import (
+    ImmutableIRStateSnapshot,
 )
 from lawvm.core.promotion_chain_carriers.hashing import canonical_json_hash
 from lawvm.core.source_acquisition import SourceBundleAdmission
@@ -396,6 +400,9 @@ def process_muutoslaki_resolved(
     pilot_local_transition_commits_out = (
         process_call.pilot_local_transition_commits_out
     )
+    pilot_main_fold_publications_out = (
+        process_call.pilot_main_fold_publications_out
+    )
     pilot_repeated_shadows_out: (
         list[FiPilotDryRunTransitionVerificationResult] | None
     ) = (
@@ -403,6 +410,7 @@ def process_muutoslaki_resolved(
         if (
             pilot_admitted_attempts_out is not None
             or pilot_local_transition_commits_out is not None
+            or pilot_main_fold_publications_out is not None
         )
         else pilot_repeated_shadow_output_sink
     )
@@ -549,6 +557,7 @@ def process_muutoslaki_resolved(
             or pilot_repeated_shadows_out is not None
             or pilot_admitted_attempts_out is not None
             or pilot_local_transition_commits_out is not None
+            or pilot_main_fold_publications_out is not None
             or pilot_authorization_assessment_sink is not None
         )
         else pilot_qualification_output_sink
@@ -613,6 +622,7 @@ def process_muutoslaki_resolved(
             or pilot_candidate_apply_join_sink is not None
             or pilot_repeated_shadows_out is not None
             or pilot_authorization_assessment_sink is not None
+            or pilot_main_fold_publications_out is not None
         ):
             from lawvm.finland.pilot_text_occurrence import FI_PILOT_AMENDING_WORK_ID
 
@@ -725,6 +735,8 @@ def process_muutoslaki_resolved(
         pilot_closed_label_result = None
         pilot_label_verification_result = None
         pilot_candidate_result = None
+        pilot_qualification_result = None
+        pilot_authorization_assessment_result = None
 
         def append_pilot_candidate_rejection(
             code: str,
@@ -1473,6 +1485,7 @@ def process_muutoslaki_resolved(
                         process_call.pilot_closed_label_attestation,
                     )
                 )
+                pilot_qualification_result = qualification_result
                 pilot_qualification_sink.append(qualification_result)
                 if (
                     pilot_qualification_output_sink is not None
@@ -1490,6 +1503,7 @@ def process_muutoslaki_resolved(
                         qualification_result,
                         process_call.pilot_promotion_assessment_policy,
                     )
+                    pilot_authorization_assessment_result = assessment_result
                     pilot_authorization_assessment_sink.append(
                         assessment_result
                     )
@@ -1553,6 +1567,21 @@ def process_muutoslaki_resolved(
             list[FiPilotSectionApplyObservation] | None
         ) = None
         pilot_section_attempt_recorder = None
+        pilot_prewrite_commit_results = (
+            []
+            if (
+                pilot_main_fold_publications_out is not None
+                and pilot_sink_requested
+            )
+            else None
+        )
+        pilot_main_fold_publications: (
+            list[FiPilotMainFoldPublicationReceipt] | None
+        ) = (
+            []
+            if pilot_prewrite_commit_results is not None
+            else None
+        )
         if (
             pilot_candidate_apply_join_sink is not None
             and pilot_sink_requested
@@ -1584,6 +1613,23 @@ def process_muutoslaki_resolved(
                 future_repeals=future_repeals,
                 source_pathologies=tuple(compat_source_pathologies),
                 replay_history_ops=lo_ops_out,
+                pilot_prewrite_required=(
+                    pilot_prewrite_commit_results is not None
+                ),
+                pilot_candidate_population_qualification=(
+                    pilot_qualification_result
+                ),
+                pilot_authorization_assessment=(
+                    pilot_authorization_assessment_result
+                ),
+                pilot_promotion_assessment_policy=(
+                    process_call.pilot_promotion_assessment_policy
+                ),
+                pilot_transition_context=pilot_transition_context,
+                pilot_transition_selection=pilot_transition_selection,
+                pilot_local_namespace_owner=(
+                    process_call.pilot_local_namespace_owner
+                ),
             ),
             ApplyOpsSinks(
                 compiled_ops_out=compiled_ops_out,
@@ -1607,8 +1653,53 @@ def process_muutoslaki_resolved(
                 write_audits_out=apply_write_audits,
                 write_receipts_out=apply_write_receipts,
                 section_attempt_recorder=pilot_section_attempt_recorder,
+                pilot_prewrite_commit_results_out=(
+                    pilot_prewrite_commit_results
+                ),
+                pilot_main_fold_publications_out=(
+                    pilot_main_fold_publications
+                ),
             ),
         )
+        if pilot_main_fold_publications is not None:
+            if len(pilot_main_fold_publications) > 1:
+                raise RuntimeError(
+                    "FI_PILOT_MAIN_FOLD_PUBLICATION_CARDINALITY: executor "
+                    "emitted more than one publication receipt"
+                )
+        if pilot_prewrite_commit_results is not None:
+            from lawvm.finland.pilot_execution_admission import (
+                FiPilotLocalAdmissionRejected,
+                FiPilotLocalCommitRejected,
+                FiPilotLocalNamespaceTransitionCommitted,
+            )
+
+            if len(pilot_prewrite_commit_results) != 1:
+                raise RuntimeError(
+                    "FI_PILOT_PREWRITE_TERMINAL_CARDINALITY: required "
+                    "pre-write admission emitted anything other than one terminal"
+                )
+            prewrite_terminal = pilot_prewrite_commit_results[0]
+            if type(prewrite_terminal) is FiPilotLocalNamespaceTransitionCommitted:
+                verification = prewrite_terminal.admitted_attempt.verification
+                if pilot_candidate_apply_join_sink is not None:
+                    pilot_candidate_apply_join_sink.append(
+                        verification.agreement.upstream_join
+                    )
+                append_pilot_repeated_shadow(verification)
+                append_pilot_admission_terminal(
+                    prewrite_terminal.admitted_attempt
+                )
+                append_pilot_local_commit_terminal(prewrite_terminal)
+            elif type(prewrite_terminal) is FiPilotLocalCommitRejected:
+                append_pilot_admission_terminal(
+                    prewrite_terminal.admitted_attempt
+                )
+                append_pilot_local_commit_terminal(prewrite_terminal)
+            else:
+                assert type(prewrite_terminal) is FiPilotLocalAdmissionRejected
+                append_pilot_admission_terminal(prewrite_terminal)
+                append_pilot_local_commit_terminal(prewrite_terminal)
         if (
             pilot_section_apply_observations is not None
             and len(pilot_section_apply_observations) == 1
@@ -1805,6 +1896,7 @@ def process_muutoslaki_resolved(
                 or pilot_local_transition_commits_out is not None
             )
             and pilot_sink_requested
+            and not pilot_local_commit_terminal_emitted
         ):
             from lawvm.finland.pilot_execution_admission import (
                 FiPilotLocalAdmissionRejected,
@@ -2086,6 +2178,22 @@ def process_muutoslaki_resolved(
             parent_id=parent_id,
             amendment_id=amendment_id,
         )
+        if (
+            pilot_main_fold_publications is not None
+            and len(pilot_main_fold_publications) == 1
+            and pilot_main_fold_publications_out is not None
+        ):
+            publication = pilot_main_fold_publications[0]
+            returned_snapshot = ImmutableIRStateSnapshot(
+                exclusively_owned_root=final_state.ir
+            )
+            if (
+                returned_snapshot.snapshot_root
+                == publication.executor_after_state_root
+                and final_state.revision
+                == publication.executor_after_revision
+            ):
+                pilot_main_fold_publications_out.append(publication)
         process_findings.extend(
             payload_realization_findings(
                 resolved_ops=tuple(resolved),
