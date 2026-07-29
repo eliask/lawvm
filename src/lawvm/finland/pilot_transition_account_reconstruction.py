@@ -624,7 +624,6 @@ def build_fi_2000_1021_transition_primitive_manifest_rc0(
     checkpoint = transition_context.checkpoint
     if (
         before_state.snapshot_root != before_state.recompute_root()
-        or observed_input.capture.prefix_revision != 0
         or transition_context.recompute_root()
         != transition_context.transition_context_root
         or checkpoint.before_state_snapshot_root != before_state.snapshot_root
@@ -635,6 +634,11 @@ def build_fi_2000_1021_transition_primitive_manifest_rc0(
         raise ValueError(
             "before-state and transition context are outside the exact pilot"
         )
+    # ReplayState.revision is an ambient process-fold ordinal, not intrinsic
+    # legal-state identity (§2.8). The exact prefix tree is already bound by the
+    # snapshot/checkpoint roots above, and the unpublished runner preserves the
+    # captured non-negative revision. Do not make "first amendment in a fresh
+    # process" a semantic precondition of this account-local transition.
     # Ambient replay/migration history seeds describe already-landed history,
     # not a lane emitted by this account-local transition.  The later neutral
     # validation still requires this transition's migration/no-op lanes empty.
