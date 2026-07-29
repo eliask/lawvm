@@ -1739,7 +1739,11 @@ def load_pack_for_check(pack_dir: str | Path) -> Any:
                 root = typed.get("selection_key_root")
                 if isinstance(root, str):
                     committed_key_root = root
-        if present_map:
+        # A committed universe remains live even when the present row
+        # population is empty.  Treating ``{}`` as "no universe" would let an
+        # all-rows-removed pack bypass the omission check instead of comparing
+        # MapRoot(empty) with the committed selection-key root.
+        if present_map or committed_key_root is not None:
             selection_universe = present_map
             # Authoritative root = the COMMITTED universe row's sealed MapRoot;
             # fall back to recompute only if the pack predates the universe row.

@@ -1,7 +1,7 @@
 """LawVM distributable-substrate prototype — P0 primitives.
 
 This package is the isolated, import-light home of the substrate object-model
-primitives frozen in ``notes_internal/OBJECT_MODEL_AND_PACK_V0.md``:
+primitives frozen:
 
 * :mod:`lawvm.substrate.canonical_json` — the ``lawvm.canonical_json.v1``
   identity encoding, NFC-at-construction normalization, and the
@@ -26,8 +26,8 @@ Phase-3 layers built on those primitives:
 * :mod:`lawvm.substrate.selection` — the five-axis ``StateSelectionIndex``
   (applicability facts, selection rows, mandatory candidate sets, the closed
   ``ScopePredicate``, the selection universe, and the multi-root build).
-* :mod:`lawvm.substrate.checker` — the L0/L1 checker and the two-axis
-  (integrity × certification) verdict algebra.
+* :mod:`lawvm.substrate.checker` — the L0/L1 checker and the three-axis
+  (integrity × certification × totality) verdict algebra.
 """
 
 from __future__ import annotations

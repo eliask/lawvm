@@ -440,6 +440,43 @@ def test_drill_shrunken_universe(synthetic_pack: Path) -> None:
     )
 
 
+def test_drill_empty_present_population_keeps_committed_universe_live(
+    synthetic_pack: Path,
+) -> None:
+    """Dropping ALL selection rows must not turn a committed universe into None.
+
+    This drives the real loader/checker seam.  The universe singleton retains
+    the non-empty MapRoot the producer committed, while the present population
+    is empty; L0 must compare those facts and emit the specific omission-root
+    failure rather than skipping L0.6 on falsey ``{}``.
+    """
+    state_path = synthetic_pack / "state" / "state.jsonl"
+    state_rows = _read_layer(state_path)
+    kept = [
+        row
+        for row in state_rows
+        if row["object"].get("schema") != "lawvm.selection_row.v1"
+    ]
+    assert len(kept) < len(state_rows), "expected selection rows to remove"
+    _write_layer(state_path, kept)
+
+    manifest_row = _load_manifest(synthetic_pack)
+    _rederive_layer_descriptor_root(manifest_row["object"], "state", kept)
+    _write_manifest(synthetic_pack, manifest_row)
+
+    loaded = load_pack_for_check(synthetic_pack)
+    assert loaded.selection_universe == {}
+    assert loaded.selection_universe_root is not None
+
+    verdict = check_pack(loaded, mode=CheckMode.BROWSE)
+    assert verdict.has_code(ViolationCode.INVALID_ROOT)
+    assert any(
+        violation.subject == "selection_universe_root"
+        for violation in verdict.violations
+        if violation.code is ViolationCode.INVALID_ROOT
+    )
+
+
 def test_drill_tampered_cert_layer(synthetic_pack: Path) -> None:
     """(e) FIX-3 partial: tamper cert/certificate.json's committed root. The cert
     layer used to be never read; now it is re-rooted and a disagreement bites."""
