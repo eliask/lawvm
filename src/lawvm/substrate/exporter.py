@@ -75,9 +75,11 @@ from lawvm.substrate.selection import (
     ApplicabilityFact,
     DecisionBasis,
     PROFILE_GOVERNING_TEXT,
+    SELECTION_CELL_EXACT_FACT_RC0_RULE_ID,
     ScopePredicate,
     SelectionCandidate,
     SelectionCandidateSet,
+    SelectionCellCoordinateRC0,
     SelectionRow,
     SelectionUniverse,
     TemporalBasis,
@@ -890,9 +892,20 @@ def export_work_pack(
             eligible=True,
         )
         cset = SelectionCandidateSet(
-            selection_key=f"{struct_id}:{span.effective}",
+            selection_key=SelectionCellCoordinateRC0(
+                work_id=work_id,
+                query_profile_id=_PROFILE_ID,
+                profile_content_id=governing_profile.profile_content_id,
+                branch_id=_BRANCH_ID,
+                address_id=struct_id,
+                scope_query_id=scope_predicate_id,
+                effect_interval=_interval(span.effective, end_date),
+                account_interval=(corpus_version, None),
+                source_policy_id="archival_exact",
+            ).cell_id,
             candidates=(cand,),
             complete=True,
+            completion_basis=SELECTION_CELL_EXACT_FACT_RC0_RULE_ID,
         )
         cs_object_hash = state_w.write(cset.to_canonical_dict())
         candidate_set_hashes.append(cs_object_hash)

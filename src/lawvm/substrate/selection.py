@@ -141,6 +141,13 @@ V0_PROFILE_IDS: tuple[str, ...] = (
     PROFILE_VIEWER_DEFAULT,
 )
 
+# Private observation-only migration rule.  A marked candidate set uses an
+# outcome-neutral cell coordinate; it does not claim a complete global cell
+# universe or authorize certification.
+SELECTION_CELL_EXACT_FACT_RC0_RULE_ID = (
+    "lawvm.selection_cell.exact_fact_projection.rc0"
+)
+
 
 # --------------------------------------------------------------------------- #
 # Helpers                                                                      #
@@ -366,12 +373,54 @@ class SelectionCandidate:
 
 
 @dataclass(frozen=True, slots=True)
+class SelectionCellCoordinateRC0:
+    """Outcome-neutral query coordinate for RC0 candidate-parity checking.
+
+    ``cell_id`` deliberately excludes the candidate set, selected result,
+    status, and decision basis.  The existing ``SelectionRow.selection_key``
+    remains the outcome-derived legacy row identity.
+    """
+
+    work_id: str
+    query_profile_id: str
+    profile_content_id: str
+    branch_id: str
+    address_id: str
+    scope_query_id: str
+    effect_interval: Interval
+    account_interval: Interval
+    source_policy_id: str
+
+    def to_identity_dict(self) -> dict[str, JsonValue]:
+        return {
+            "rule_id": SELECTION_CELL_EXACT_FACT_RC0_RULE_ID,
+            "work_id": self.work_id,
+            "query_profile_id": self.query_profile_id,
+            "profile_content_id": self.profile_content_id,
+            "branch_id": self.branch_id,
+            "address_id": self.address_id,
+            "scope_query_id": self.scope_query_id,
+            "effect_interval": _interval(
+                self.effect_interval, field_name="effect_interval"
+            ),
+            "account_interval": _interval(
+                self.account_interval, field_name="account_interval"
+            ),
+            "source_policy_id": self.source_policy_id,
+        }
+
+    @property
+    def cell_id(self) -> str:
+        return leaf_hash("selection_cell_rc0", self.to_identity_dict())
+
+
+@dataclass(frozen=True, slots=True)
 class SelectionCandidateSet:
     """``lawvm.selection_candidate_set.v1`` — the auditable alternatives (§3.3).
 
-    ``complete=true`` + the full candidate list turn a bare selection claim into
-    an auditable decision. This is ``build_new`` (the seam's
-    ``VersionSelectionTie`` does not provide a complete candidate set, §15.2).
+    ``selection_key`` is a legacy opaque label unless ``completion_basis`` is
+    :data:`SELECTION_CELL_EXACT_FACT_RC0_RULE_ID`; marked new rows carry the
+    outcome-neutral RC0 cell id. ``complete`` remains a producer assertion.
     """
 
     selection_key: str
@@ -519,10 +568,11 @@ class SelectionRow:
 
     @property
     def selection_key(self) -> str:
-        """Content-addressed id of the row (the ``selection_key`` of §3.2).
+        """Content-addressed legacy row id (wire name ``selection_key``).
 
         Keyed by the full query coordinate + the selected/blocked outcome, so a
         checker can detect a missing or surplus row against the universe (§6).
+        This is not the outcome-neutral RC0 cell id and remains byte-compatible.
         """
         return leaf_hash(_DOMAIN_SELECTION_ROW, self.to_canonical_dict())
 

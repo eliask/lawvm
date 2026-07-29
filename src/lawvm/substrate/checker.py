@@ -70,8 +70,13 @@ from lawvm.substrate.roots import (
     set_root,
 )
 from lawvm.substrate.selection import (
+    PROFILE_GOVERNING_TEXT,
+    SELECTION_CELL_EXACT_FACT_RC0_RULE_ID,
+    ScopePredicate,
+    SelectionCellCoordinateRC0,
     build_selection_index_roots,
     build_state_selection_roots,
+    v0_profiles,
 )
 from lawvm.substrate.totality import (
     TotalityResult,
@@ -196,6 +201,12 @@ class ViolationCode(enum.Enum):
     INVALID_INTERVAL = "INVALID_INTERVAL"
     SINGLE_RAIL_OVERLAP = "SINGLE_RAIL_OVERLAP"
     CANDIDATE_INCOMPLETE = "CANDIDATE_INCOMPLETE"
+    # Observation-only RC0 fact→candidate parity. These codes do not alter the
+    # integrity or certification axes; in particular VERIFIED is not a
+    # completeness or replay-authority claim.
+    CANDIDATE_PARITY_VERIFIED = "CANDIDATE_PARITY_VERIFIED"
+    CANDIDATE_PARITY_MISMATCH = "CANDIDATE_PARITY_MISMATCH"
+    CANDIDATE_PARITY_NOT_COMPUTED = "CANDIDATE_PARITY_NOT_COMPUTED"
     PROFILE_MISMATCH = "PROFILE_MISMATCH"
     SCOPE_AMBIGUITY_UNMARKED = "SCOPE_AMBIGUITY_UNMARKED"
     SCOPE_AMBIGUITY_UNWITNESSED = "SCOPE_AMBIGUITY_UNWITNESSED"
@@ -237,6 +248,16 @@ class TypedViolation:
         if self.actual is not None:
             body["actual"] = self.actual
         return body
+
+
+@dataclass(frozen=True, slots=True, order=True)
+class _CandidateProjectionRC0:
+    """Checker-owned projection of one fact/candidate in the bounded RC0 lane."""
+
+    node_version_id: str
+    rail: str
+    effect_interval: tuple[str, str | None]
+    scope_predicate_id: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -1375,6 +1396,18 @@ class Checker:
             and body.get("schema") == "lawvm.selection_candidate_set.v1"
             and isinstance((cs_hash := row.get("object_hash")), str)
         }
+        profiles = [
+            body
+            for row in state.rows
+            if (body := _row_object(row)) is not None
+            and body.get("schema") == "lawvm.selection_profile.v1"
+        ]
+        scope_predicates = [
+            body
+            for row in state.rows
+            if (body := _row_object(row)) is not None
+            and body.get("schema") == "lawvm.scope_predicate.v1"
+        ]
         residuals = [
             body
             for row in state.rows
@@ -1384,6 +1417,14 @@ class Checker:
 
         self._l1_facts_well_formed(facts, violations)
         self._l1_candidate_completeness(rows, candidate_sets, violations)
+        self._l1_candidate_fact_parity_rc0(
+            rows,
+            facts,
+            candidate_sets,
+            profiles,
+            scope_predicates,
+            violations,
+        )
         self._l1_scope_marking(rows, candidate_sets, violations)
         self._l1_blocked_cite(rows, residuals, violations)
         overlap = self._l1_no_selected_overlap(rows, violations)
@@ -1540,6 +1581,307 @@ class Checker:
                     if isinstance(nv, str):
                         ids.add(nv)
         return ids
+
+    def _l1_candidate_fact_parity_rc0(
+        self,
+        rows: Sequence[Mapping[str, JsonValue]],
+        facts: Sequence[Mapping[str, JsonValue]],
+        candidate_sets: Mapping[str, Mapping[str, JsonValue]],
+        profiles: Sequence[Mapping[str, JsonValue]],
+        scope_predicates: Sequence[Mapping[str, JsonValue]],
+        violations: list[TypedViolation],
+    ) -> None:
+        """Observation-only parity for one deliberately narrow selection lane.
+
+        This does not prove a global fact/cell universe: deleting both a fact
+        and its candidate and then re-rooting remains outside RC0. It therefore
+        never changes integrity or certification and never reads producer
+        ``complete``, candidate ``eligible``/``rejected_reason``, or row
+        ``selection_status`` as authority.
+        """
+        governing_profile = next(
+            profile
+            for profile in v0_profiles()
+            if profile.profile_id == PROFILE_GOVERNING_TEXT
+        )
+        expected_profile_body = governing_profile.to_canonical_dict()
+        governing_profiles = [
+            profile
+            for profile in profiles
+            if profile.get("profile_id") == PROFILE_GOVERNING_TEXT
+        ]
+        profile_is_pinned = (
+            len(governing_profiles) == 1
+            and dict(governing_profiles[0]) == expected_profile_body
+        )
+
+        total_scope = ScopePredicate(dimensions={})
+        expected_scope_body = total_scope.to_canonical_dict()
+        total_scope_is_pinned = (
+            sum(dict(scope) == expected_scope_body for scope in scope_predicates) == 1
+        )
+
+        for row in rows:
+            row_subject = str(row.get("selection_key", "<unknown-row>"))
+            cs_hash = row.get("candidate_set_hash")
+            if not isinstance(cs_hash, str):
+                self._candidate_parity_not_computed(
+                    violations,
+                    row_subject,
+                    "selection row carries no candidate-set link",
+                )
+                continue
+            candidate_set = candidate_sets.get(cs_hash)
+            if candidate_set is None:
+                self._candidate_parity_not_computed(
+                    violations,
+                    row_subject,
+                    "selection row cites a candidate set absent from the state layer",
+                )
+                continue
+            if (
+                candidate_set.get("completion_basis")
+                != SELECTION_CELL_EXACT_FACT_RC0_RULE_ID
+            ):
+                # Legacy keys are opaque and unverifiable, not failures, but
+                # conservation requires an explicit disposition.
+                self._candidate_parity_not_computed(
+                    violations,
+                    row_subject,
+                    "candidate set has no RC0 cell/fact-parity marker",
+                )
+                continue
+            subject = str(candidate_set.get("selection_key", cs_hash))
+
+            if not profile_is_pinned:
+                self._candidate_parity_not_computed(
+                    violations,
+                    subject,
+                    "the exact pinned governing selection-profile body is not present once",
+                )
+                continue
+            if not total_scope_is_pinned:
+                self._candidate_parity_not_computed(
+                    violations,
+                    subject,
+                    "the exact total-wildcard scope-predicate body is not present once",
+                )
+                continue
+            if row.get("query_profile_id") != PROFILE_GOVERNING_TEXT:
+                self._candidate_parity_not_computed(
+                    violations,
+                    subject,
+                    "RC0 supports only the pinned governing-text query profile",
+                )
+                continue
+
+            effect_interval = _as_interval(row.get("effect_interval"))
+            account_interval = _as_interval(row.get("account_interval"))
+            coordinate_fields = (
+                row.get("work_id"),
+                row.get("branch_id"),
+                row.get("address_id"),
+                row.get("scope_query_id"),
+                row.get("source_policy_id"),
+            )
+            if (
+                effect_interval is None
+                or account_interval is None
+                or not all(isinstance(value, str) for value in coordinate_fields)
+            ):
+                self._candidate_parity_not_computed(
+                    violations,
+                    subject,
+                    "selection-row coordinates are malformed",
+                )
+                continue
+            work_id, branch_id, address_id, scope_query_id, source_policy_id = cast(
+                tuple[str, str, str, str, str], coordinate_fields
+            )
+            if scope_query_id != total_scope.scope_predicate_id:
+                self._candidate_parity_not_computed(
+                    violations,
+                    subject,
+                    "RC0 supports only the exact total-wildcard scope query",
+                )
+                continue
+
+            cell_id = SelectionCellCoordinateRC0(
+                work_id=work_id,
+                query_profile_id=PROFILE_GOVERNING_TEXT,
+                profile_content_id=governing_profile.profile_content_id,
+                branch_id=branch_id,
+                address_id=address_id,
+                scope_query_id=scope_query_id,
+                effect_interval=effect_interval,
+                account_interval=account_interval,
+                source_policy_id=source_policy_id,
+            ).cell_id
+            if candidate_set.get("selection_key") != cell_id:
+                violations.append(
+                    TypedViolation(
+                        code=ViolationCode.CANDIDATE_PARITY_MISMATCH,
+                        level="L1-RC0",
+                        layer="state",
+                        subject=subject,
+                        detail=(
+                            "marked candidate set carries a selection-cell id "
+                            "different from the checker-recomputed query coordinate"
+                        ),
+                        expected=cell_id,
+                        actual=str(candidate_set.get("selection_key")),
+                    )
+                )
+                continue
+
+            matching_facts = [
+                fact
+                for fact in facts
+                if fact.get("work_id") == work_id
+                and fact.get("branch_id") == branch_id
+                and fact.get("address_id") == address_id
+                and fact.get("scope_predicate_id") == scope_query_id
+                and _as_interval(fact.get("effect_interval")) == effect_interval
+                and _as_interval(fact.get("account_interval")) == account_interval
+            ]
+            if len(matching_facts) != 1:
+                self._candidate_parity_not_computed(
+                    violations,
+                    subject,
+                    "RC0 requires exactly one retained applicability fact at the exact cell",
+                )
+                continue
+            fact = matching_facts[0]
+            expected = self._candidate_projection_from_fact_rc0(fact)
+            if expected is None:
+                self._candidate_parity_not_computed(
+                    violations,
+                    subject,
+                    "fact is outside the permanent/fixed-date/no-residual RC0 lane",
+                )
+                continue
+
+            actual_raw = candidate_set.get("candidates")
+            actual = (
+                [
+                    projection
+                    for item in actual_raw
+                    if (
+                        projection := self._candidate_projection_from_candidate_rc0(
+                            item
+                        )
+                    )
+                    is not None
+                ]
+                if isinstance(actual_raw, (list, tuple))
+                else []
+            )
+            if not isinstance(actual_raw, (list, tuple)) or len(actual) != len(
+                actual_raw
+            ):
+                actual = []
+            if actual != [expected]:
+                violations.append(
+                    TypedViolation(
+                        code=ViolationCode.CANDIDATE_PARITY_MISMATCH,
+                        level="L1-RC0",
+                        layer="state",
+                        subject=subject,
+                        detail=(
+                            "candidate projection differs from the independently "
+                            "retained exact-cell applicability fact (missing, surplus, "
+                            "transplanted, or malformed candidate)"
+                        ),
+                    )
+                )
+                continue
+            violations.append(
+                TypedViolation(
+                    code=ViolationCode.CANDIDATE_PARITY_VERIFIED,
+                    level="L1-RC0",
+                    layer="state",
+                    subject=subject,
+                    detail=(
+                        "observation only: exact candidate projection matches one "
+                        "retained applicability fact; this does not prove a global "
+                        "cell/fact universe, certification, or replay authority"
+                    ),
+                )
+            )
+
+    @staticmethod
+    def _candidate_parity_not_computed(
+        violations: list[TypedViolation], subject: str, reason: str
+    ) -> None:
+        violations.append(
+            TypedViolation(
+                code=ViolationCode.CANDIDATE_PARITY_NOT_COMPUTED,
+                level="L1-RC0",
+                layer="state",
+                subject=subject,
+                detail=f"candidate/fact parity not computed: {reason}",
+            )
+        )
+
+    @staticmethod
+    def _candidate_projection_from_fact_rc0(
+        fact: Mapping[str, JsonValue],
+    ) -> _CandidateProjectionRC0 | None:
+        node_version_id = fact.get("node_version_id")
+        rail = fact.get("rail")
+        effect_interval = _as_interval(fact.get("effect_interval"))
+        temporal_basis = fact.get("temporal_basis")
+        scope_predicate_id = fact.get("scope_predicate_id")
+        residual_refs = fact.get("residual_refs")
+        typed_temporal_basis = (
+            cast(Mapping[str, JsonValue], temporal_basis)
+            if isinstance(temporal_basis, Mapping)
+            else None
+        )
+        if (
+            not isinstance(node_version_id, str)
+            or rail != "permanent"
+            or effect_interval is None
+            or not isinstance(scope_predicate_id, str)
+            or fact.get("precedence_class") != "same_rail_latest"
+            or typed_temporal_basis is None
+            or typed_temporal_basis.get("kind") != "fixed_date"
+            or typed_temporal_basis.get("event_refs") != []
+            or typed_temporal_basis.get("finding_refs") != []
+            or residual_refs != []
+        ):
+            return None
+        return _CandidateProjectionRC0(
+            node_version_id=node_version_id,
+            rail=cast(str, rail),
+            effect_interval=effect_interval,
+            scope_predicate_id=scope_predicate_id,
+        )
+
+    @staticmethod
+    def _candidate_projection_from_candidate_rc0(
+        candidate: JsonValue,
+    ) -> _CandidateProjectionRC0 | None:
+        if not isinstance(candidate, Mapping):
+            return None
+        typed = cast(Mapping[str, JsonValue], candidate)
+        node_version_id = typed.get("node_version_id")
+        rail = typed.get("rail")
+        effect_interval = _as_interval(typed.get("effect_interval"))
+        scope_predicate_id = typed.get("scope_predicate_id")
+        if (
+            not isinstance(node_version_id, str)
+            or not isinstance(rail, str)
+            or effect_interval is None
+            or not isinstance(scope_predicate_id, str)
+        ):
+            return None
+        return _CandidateProjectionRC0(
+            node_version_id=node_version_id,
+            rail=rail,
+            effect_interval=effect_interval,
+            scope_predicate_id=scope_predicate_id,
+        )
 
     def _l1_scope_marking(
         self,
