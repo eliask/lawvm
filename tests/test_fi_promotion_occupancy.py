@@ -58,6 +58,7 @@ from lawvm.core.promotion_chain_carriers.state_snapshot import (
 from lawvm.core.promotion_chain_carriers.transition_account import (
     ClosedOperationSubjectRecord,
     ResolverBindingAccountRecord,
+    capture_finding_account_projection,
 )
 from lawvm.core.promotion_chain_carriers.transition_account_validation import (
     AccountLocalLandedEvidence,
@@ -1849,6 +1850,40 @@ def test_transition_preflight_advances_only_to_account_emission_disabled() -> No
     assert boundary_proof.member_ordinal == subject.members[0].member_ordinal
     assert boundary_proof.subject_leaf_hash == subject.members[0].member_leaf_hash
     assert boundary_proof.proof.boundary_proof_status == "proved"
+    expected_findings = sorted(
+        (
+            capture_finding_account_projection(finding)
+            for finding in batch.ordered_occurrences[0].findings
+        ),
+        key=lambda projection: projection.finding_leaf_hash,
+    )
+    assert batch.findings == tuple(
+        projection.finding for projection in expected_findings
+    )
+
+
+def test_apply_batch_rejects_duplicate_occurrence_finding_leaf() -> None:
+    subject, population, resolver_evidence, occurrence = _single_batch_inputs()
+    assert occurrence.findings
+    duplicated = dc_replace(
+        occurrence,
+        findings=(
+            *occurrence.findings,
+            occurrence.findings[0],
+        ),
+    )
+
+    result = finalize_fi_promotion_apply_batch(
+        execution_subject=subject,
+        occurrence_population=population,
+        resolver_evidence=resolver_evidence,
+        expected_batch_before=occurrence.before_state,
+        occurrences=(duplicated,),
+        terminal_residuals=(),
+    )
+
+    assert type(result) is FiPromotionApplyBatchRejected
+    assert result.code is FiPromotionBatchRejectionCode.FINDING_ACCOUNT_CONTRADICTION
 
 
 def test_transition_preflight_occupancy_guard_is_live_on_real_fi_path() -> None:
@@ -1890,6 +1925,46 @@ def test_transition_preflight_occupancy_guard_is_live_on_real_fi_path() -> None:
         TransitionAccountPreflightRejectionCode.OCCUPANCY_PROOF_SHAPE_INVALID
     )
     assert contradictory_assessment.action_family is FiClaimActionFamily.INSERT
+
+
+def test_transition_preflight_blocking_finding_guard_is_live_on_real_fi_path() -> None:
+    subject, population, resolver_evidence, occurrence = _single_batch_inputs()
+    blocking = Finding(
+        kind="APPLY.MUTATION_BOUNDARY_VIOLATION_AT_OP",
+        role="violation",
+        stage="apply",
+        source_statute="1234/2020",
+        blocking=True,
+        detail={"marker": "production-path-block"},
+    )
+    occurrence_with_block = dc_replace(
+        occurrence,
+        findings=(*occurrence.findings, blocking),
+    )
+    batch = finalize_fi_promotion_apply_batch(
+        execution_subject=subject,
+        occurrence_population=population,
+        resolver_evidence=resolver_evidence,
+        expected_batch_before=occurrence.before_state,
+        occurrences=(occurrence_with_block,),
+        terminal_residuals=(),
+    )
+    assert type(batch) is FiPromotionApplyBatchClosed
+    context, selection = _fi_transition_context(batch.batch_before)
+
+    result = finalize_fi_promotion_transition_preflight(
+        execution_subject=subject,
+        transition_context=context,
+        selection=selection,
+        occurrence_population=population,
+        resolver_evidence=resolver_evidence,
+        closed_batch=batch,
+    )
+
+    assert result.rejection.code is (
+        TransitionAccountPreflightRejectionCode.FINDING_BLOCKING_PRESENT
+    )
+    assert result.rejection.actual_commitment == blocking.kind
 
 
 def test_transition_preflight_rejects_tampered_retained_accepted_item_without_repair() -> None:
@@ -1993,6 +2068,28 @@ def test_transition_preflight_rejects_tampered_retained_boundary_proof_without_r
         TransitionAccountPreflightRejectionCode.EXECUTION_SUBJECT_ADAPTER_RECONSTRUCTION_UNPROVEN
     )
     assert tampered_batch.mutation_boundary_proofs == ()
+
+
+def test_transition_preflight_rejects_tampered_retained_finding_lane_without_repair() -> None:
+    subject, population, resolver_evidence, _, batch, context, selection = (
+        _closed_transition_preflight_inputs()
+    )
+    assert batch.findings
+    tampered_batch = dc_replace(batch, findings=())
+
+    result = finalize_fi_promotion_transition_preflight(
+        execution_subject=subject,
+        transition_context=context,
+        selection=selection,
+        occurrence_population=population,
+        resolver_evidence=resolver_evidence,
+        closed_batch=tampered_batch,
+    )
+
+    assert result.rejection.code is (
+        TransitionAccountPreflightRejectionCode.EXECUTION_SUBJECT_ADAPTER_RECONSTRUCTION_UNPROVEN
+    )
+    assert tampered_batch.findings == ()
 
 
 def test_transition_preflight_rejects_live_operation_changed_after_batch_close() -> None:
@@ -3442,6 +3539,17 @@ def test_apply_batch_finalizer_keeps_member_and_actual_apply_order_independent()
     )
     assert batch.atomic_status is (
         FiPromotionBatchAtomicStatus.ALL_MEMBERS_SEQUENTIALLY_ACCOUNTED
+    )
+    expected_finding_projections = sorted(
+        (
+            capture_finding_account_projection(finding)
+            for occurrence in batch.ordered_occurrences
+            for finding in occurrence.findings
+        ),
+        key=lambda projection: projection.finding_leaf_hash,
+    )
+    assert batch.findings == tuple(
+        projection.finding for projection in expected_finding_projections
     )
     assert batch.proves_atomic_commit is False
 

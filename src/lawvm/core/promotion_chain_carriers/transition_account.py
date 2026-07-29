@@ -63,7 +63,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
-from enum import StrEnum
+from enum import Enum, StrEnum
 from itertools import islice
 from typing import ClassVar, cast
 
@@ -213,6 +213,9 @@ _MAX_WRITE_RECEIPT_RULE_IDS = 100_000
 _MAX_WRITE_RECEIPT_HASHES = 100_000
 _MAX_LANDED_EVIDENCE_TEXT_LENGTH = 400
 _MAX_LANDED_EVIDENCE_TOTAL_TEXT = 1_000_000
+_MAX_FINDING_DETAIL_DEPTH = 64
+_MAX_FINDING_DETAIL_NODES = 10_000
+_MAX_FINDING_DETAIL_TEXT = 1_000_000
 _DOMAIN_WRITE_RECEIPT_ACCOUNT_RECORD = "promotion_write_receipt_account_record"
 _DOMAIN_OBSERVED_WRITE_AUDIT_ACCOUNT_RECORD = "promotion_observed_write_audit_account_record"
 _DOMAIN_MUTATION_BOUNDARY_PROOF_ACCOUNT_RECORD = (
@@ -432,6 +435,14 @@ def _capture_detail_value(value: object, field_name: str) -> JsonValue:
         return "float:" + repr(value)
     if type(value) is bytes:
         return "bytes:" + value.hex()
+    if isinstance(value, Enum):
+        return {
+            "enum_type": type(value).__module__ + "." + type(value).__qualname__,
+            "value": _capture_detail_value(
+                value.value,
+                f"{field_name}.enum_value",
+            ),
+        }
     if type(value) is dict or type(value) is FrozenDict:
         captured: dict[str, JsonValue] = {}
         for key, inner in dict(value).items():
@@ -886,6 +897,130 @@ def _finding_leaf_hash(finding: Finding) -> str:
         "registry_role": spec.role,
     }
     return leaf_hash(_DOMAIN_FINDING_ELEMENT, body)
+
+
+@dataclass(frozen=True, slots=True)
+class FindingAccountProjection:
+    """Deep-owned finding plus its existing account-set leaf identity."""
+
+    finding: Finding
+    finding_leaf_hash: str = field(init=False)
+
+    def __post_init__(self) -> None:
+        if type(self.finding) is not Finding:
+            raise TypeError("finding must be exactly Finding")
+        object.__setattr__(
+            self,
+            "finding_leaf_hash",
+            _finding_leaf_hash(self.finding),
+        )
+
+
+def _finding_detail_size(value: object, *, depth: int) -> tuple[int, int]:
+    if depth > _MAX_FINDING_DETAIL_DEPTH:
+        raise ValueError("Finding.detail exceeds the maximum nesting depth")
+    if value is None or type(value) in {bool, int, float}:
+        return 1, 0
+    if type(value) is str:
+        return 1, len(value)
+    if type(value) is bytes:
+        return 1, len(value)
+    if isinstance(value, Enum):
+        enum_nodes, enum_text = _finding_detail_size(
+            value.value,
+            depth=depth + 1,
+        )
+        return (
+            enum_nodes + 1,
+            enum_text + len(type(value).__module__) + len(type(value).__qualname__),
+        )
+    if type(value) is FrozenDict:
+        nodes = 1
+        text = 0
+        for key, inner in value.items():
+            canonical_key = _require_canonical_string(
+                key,
+                "Finding.detail.key",
+                required=True,
+            )
+            inner_nodes, inner_text = _finding_detail_size(
+                inner,
+                depth=depth + 1,
+            )
+            nodes += inner_nodes
+            text += len(canonical_key) + inner_text
+            if (
+                nodes > _MAX_FINDING_DETAIL_NODES
+                or text > _MAX_FINDING_DETAIL_TEXT
+            ):
+                raise ValueError("Finding.detail exceeds its resource bounds")
+        return nodes, text
+    if type(value) is tuple or type(value) is frozenset:
+        nodes = 1
+        text = 0
+        for inner in value:
+            inner_nodes, inner_text = _finding_detail_size(
+                inner,
+                depth=depth + 1,
+            )
+            nodes += inner_nodes
+            text += inner_text
+            if (
+                nodes > _MAX_FINDING_DETAIL_NODES
+                or text > _MAX_FINDING_DETAIL_TEXT
+            ):
+                raise ValueError("Finding.detail exceeds its resource bounds")
+        return nodes, text
+    raise TypeError(
+        "Finding.detail contains an unsupported or dynamic value "
+        f"{type(value).__name__}"
+    )
+
+
+def _own_finding_detail_value(value: object) -> object:
+    if value is None or type(value) in {str, bool, int, float, bytes}:
+        return value
+    if isinstance(value, Enum):
+        return value
+    if type(value) is FrozenDict:
+        return FrozenDict(
+            {
+                key: _own_finding_detail_value(inner)
+                for key, inner in value.items()
+            }
+        )
+    if type(value) is tuple:
+        return tuple(_own_finding_detail_value(inner) for inner in value)
+    if type(value) is frozenset:
+        return frozenset(_own_finding_detail_value(inner) for inner in value)
+    raise TypeError(
+        "Finding.detail contains an unsupported or dynamic value "
+        f"{type(value).__name__}"
+    )
+
+
+def capture_finding_account_projection(
+    finding: Finding,
+) -> FindingAccountProjection:
+    """Reconstruct one exact registered finding for the account set."""
+
+    if type(finding) is not Finding:
+        raise TypeError("finding must be exactly Finding")
+    if type(finding.detail) is not FrozenDict:
+        raise TypeError("Finding.detail must be exactly FrozenDict")
+    _finding_detail_size(finding.detail, depth=0)
+    owned = Finding(
+        kind=finding.kind,
+        role=finding.role,
+        stage=finding.stage,
+        detail=cast(
+            FrozenDict,
+            _own_finding_detail_value(finding.detail),
+        ),
+        source_statute=finding.source_statute,
+        blocking=finding.blocking,
+    )
+    return FindingAccountProjection(finding=owned)
 
 
 def _coverage_certificate_leaf_hash(coverage: CoverageCertificate) -> str:
@@ -2852,6 +2987,8 @@ __all__ = [
     "capture_write_receipt_account_record",
     "capture_observed_write_audit_account_record",
     "MutationBoundaryProofAccountRecord",
+    "FindingAccountProjection",
+    "capture_finding_account_projection",
     "ImmutableIRStateSnapshot",
     "UnvalidatedTransitionAccountDraft",
     "build_transition_account_draft",

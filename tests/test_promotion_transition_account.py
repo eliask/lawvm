@@ -105,6 +105,7 @@ from lawvm.core.promotion_chain_carriers.transition_account import (
     AuthorizedNoOpDisposition,
     ClosedOperationSubjectRecord,
     DeferredCrossCategoryInvariant,
+    FindingAccountProjection,
     LandedWriteAccountRecordIdentityStale,
     MigrationAccountRecord,
     MigrationWitnessDisposition,
@@ -116,6 +117,7 @@ from lawvm.core.promotion_chain_carriers.transition_account import (
     UnvalidatedTransitionAccountDraft,
     WriteReceiptAccountRecord,
     build_transition_account_draft,
+    capture_finding_account_projection,
     capture_observed_write_audit_account_record,
     capture_write_receipt_account_record,
 )
@@ -1754,6 +1756,64 @@ def test_finding_with_registered_kind_included() -> None:
     assert account.expected_transition_account_root != _account().expected_transition_account_root
 
 
+def test_finding_account_projection_commits_enum_value_not_only_type() -> None:
+    replace_finding = Finding(
+        kind="APPLY.SCOPE_CONFIDENCE_EVIDENCE_AT_OP",
+        role="observation",
+        stage="apply",
+        detail={"action": StructuralAction.REPLACE},
+    )
+    insert_finding = dc_replace(
+        replace_finding,
+        detail={"action": StructuralAction.INSERT},
+    )
+
+    replace_projection = capture_finding_account_projection(replace_finding)
+    insert_projection = capture_finding_account_projection(insert_finding)
+
+    assert replace_projection.finding_leaf_hash != insert_projection.finding_leaf_hash
+
+
+def test_finding_account_projection_commits_all_governed_finding_fields() -> None:
+    base = Finding(
+        kind="APPLY.SCOPE_CONFIDENCE_EVIDENCE_AT_OP",
+        role="observation",
+        stage="apply",
+        source_statute="1234/2020",
+        blocking=False,
+        detail={"marker": "base"},
+    )
+    alternatives = (
+        dc_replace(base, stage="normalize"),
+        dc_replace(base, source_statute="1235/2020"),
+        dc_replace(base, detail={"marker": "changed"}),
+        Finding(
+            kind="APPLY.MUTATION_BOUNDARY_VIOLATION_AT_OP",
+            role="violation",
+            stage=base.stage,
+            source_statute=base.source_statute,
+            blocking=True,
+            detail=base.detail,
+        ),
+    )
+    hashes = {
+        capture_finding_account_projection(finding).finding_leaf_hash
+        for finding in (base, *alternatives)
+    }
+
+    assert len(hashes) == 1 + len(alternatives)
+
+
+def test_finding_account_projection_identity_is_not_caller_supplied() -> None:
+    finding = _account_observation("derived-identity")
+
+    with pytest.raises(TypeError):
+        FindingAccountProjection(
+            finding=finding,
+            finding_leaf_hash=_hash("forged"),  # ty: ignore[unknown-argument]
+        )
+
+
 def test_write_receipt_and_observed_audit_ordinal_distinguishes_equal_content() -> None:
     receipt = _receipt()
     first = WriteReceiptAccountRecord(
@@ -2016,6 +2076,7 @@ def _preflight(
     write_audits: object | None = None,
     mutation_boundary_evidence: object | None = None,
     mutation_boundary_proofs: object | None = None,
+    findings: object | None = None,
     occupancy_proofs: object | None = None,
     accepted_items: object | None = None,
     coverage: object | None = None,
@@ -2100,6 +2161,7 @@ def _preflight(
         ),  # ty: ignore[invalid-argument-type]
         mutation_boundary_evidence=boundary,  # ty: ignore[invalid-argument-type]
         mutation_boundary_proofs=resolved_boundary_proofs,  # ty: ignore[invalid-argument-type]
+        findings=findings if findings is not None else (),  # ty: ignore[invalid-argument-type]
         occupancy_proofs=(
             occupancy_proofs
             if occupancy_proofs is not None
@@ -2679,6 +2741,131 @@ def test_v2_preflight_conserves_ordered_receipt_and_audit_lanes() -> None:
     assert result.rejection.code is (
         TransitionAccountPreflightRejectionCode.EXECUTION_SUBJECT_ADAPTER_RECONSTRUCTION_UNPROVEN
     )
+
+
+def _account_observation(marker: str) -> Finding:
+    return Finding(
+        kind="APPLY.SCOPE_CONFIDENCE_EVIDENCE_AT_OP",
+        role="observation",
+        stage="apply",
+        source_statute="1234/2020",
+        blocking=False,
+        detail={"marker": marker},
+    )
+
+
+def _canonical_findings(*findings: Finding) -> tuple[Finding, ...]:
+    projections = [
+        capture_finding_account_projection(finding) for finding in findings
+    ]
+    projections.sort(key=lambda projection: projection.finding_leaf_hash)
+    return tuple(projection.finding for projection in projections)
+
+
+def test_v2_preflight_conserves_canonical_nonblocking_finding_set() -> None:
+    subject = _subject()
+    before, after = _landed_states()
+    findings = _canonical_findings(
+        _account_observation("second"),
+        _account_observation("first"),
+    )
+    result = _preflight(
+        before_state=before,
+        after_state=after,
+        execution_subject=subject,
+        occurrence_population=_occurrence_population(subject),
+        resolver_evidence=_resolver_evidence(subject),
+        landed_evidence=AccountLocalLandedEvidence(
+            frames=(_landed_frame(subject, before, after),)
+        ),
+        findings=findings,
+    )
+
+    assert result.rejection.code is (
+        TransitionAccountPreflightRejectionCode.EXECUTION_SUBJECT_ADAPTER_RECONSTRUCTION_UNPROVEN
+    )
+
+
+def test_v2_preflight_rejects_duplicate_and_reordered_finding_sets() -> None:
+    first, second = _canonical_findings(
+        _account_observation("first"),
+        _account_observation("second"),
+    )
+    duplicate = _preflight(findings=(first, first))
+    reordered = _preflight(findings=(second, first))
+
+    assert duplicate.rejection.code is (
+        TransitionAccountPreflightRejectionCode.FINDING_LANE_DUPLICATE
+    )
+    assert reordered.rejection.code is (
+        TransitionAccountPreflightRejectionCode.FINDING_LANE_ORDER_MISMATCH
+    )
+
+
+def test_v2_preflight_rejects_blocking_finding_before_account_frontier() -> None:
+    finding = Finding(
+        kind="APPLY.MUTATION_BOUNDARY_VIOLATION_AT_OP",
+        role="violation",
+        stage="apply",
+        source_statute="1234/2020",
+        blocking=True,
+        detail={"marker": "blocking"},
+    )
+    result = _preflight(findings=(finding,))
+
+    assert result.rejection.code is (
+        TransitionAccountPreflightRejectionCode.FINDING_BLOCKING_PRESENT
+    )
+    assert result.rejection.actual_commitment == finding.kind
+
+
+def test_v2_preflight_rejects_malformed_and_oversized_finding_lanes() -> None:
+    class FindingSubclass(Finding):
+        pass
+
+    base = _account_observation("base")
+    subclass = FindingSubclass(
+        kind=base.kind,
+        role=base.role,
+        stage=base.stage,
+        source_statute=base.source_statute,
+        blocking=base.blocking,
+        detail=base.detail,
+    )
+    oversized = _account_observation("x" * 1_000_001)
+    mutable_detail = _account_observation("mutable")
+    object.__setattr__(mutable_detail, "detail", {"marker": "mutable"})
+
+    for lane in ([base], (subclass,), (oversized,), (mutable_detail,)):
+        result = _preflight(findings=lane)
+        assert result.rejection.code is (
+            TransitionAccountPreflightRejectionCode.FINDING_LANE_SHAPE_INVALID
+        )
+
+
+def test_v2_preflight_detects_finding_change_between_capture_passes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    finding = _account_observation("stable")
+    original = transition_account_validation_module._capture_finding_lane
+    calls = 0
+
+    def mutate_between_captures(findings):
+        nonlocal calls
+        captured = original(findings)
+        calls += 1
+        if calls == 1:
+            object.__setattr__(finding, "stage", "changed-between-captures")
+        return captured
+
+    monkeypatch.setattr(
+        transition_account_validation_module,
+        "_capture_finding_lane",
+        mutate_between_captures,
+    )
+    result = _preflight(findings=(finding,))
+
+    assert result.rejection.code is TransitionAccountPreflightRejectionCode.MIXED_ERA_INPUT
 
 
 def test_v2_preflight_rejects_reordered_duplicate_short_and_surplus_write_lanes() -> None:
@@ -4255,6 +4442,7 @@ def test_v2_preflight_rejects_stale_member_leaf_identity() -> None:
             _subject(), before, before
         ),
         mutation_boundary_proofs=(),
+        findings=(),
         occupancy_proofs=_occupancy_proofs(_subject()),
         accepted_items=_accepted_items(_occurrence_population(_subject())),
         coverage=_occurrence_population(_subject()).coverage,
@@ -4284,6 +4472,7 @@ def test_v2_preflight_rejects_stale_subject_member_root() -> None:
             _subject(), before, before
         ),
         mutation_boundary_proofs=(),
+        findings=(),
         occupancy_proofs=_occupancy_proofs(_subject()),
         accepted_items=_accepted_items(_occurrence_population(_subject())),
         coverage=_occurrence_population(_subject()).coverage,
@@ -4317,6 +4506,7 @@ def test_v2_preflight_rejects_stale_nested_candidate_claim_identity() -> None:
             _subject(), before, before
         ),
         mutation_boundary_proofs=(),
+        findings=(),
         occupancy_proofs=_occupancy_proofs(_subject()),
         accepted_items=_accepted_items(_occurrence_population(_subject())),
         coverage=_occurrence_population(_subject()).coverage,
@@ -4346,6 +4536,7 @@ def test_v2_preflight_rejects_forged_single_subject_shape_before_outer_root() ->
             _subject(), before, before
         ),
         mutation_boundary_proofs=(),
+        findings=(),
         occupancy_proofs=_occupancy_proofs(_subject()),
         accepted_items=_accepted_items(_occurrence_population(_subject())),
         coverage=_occurrence_population(_subject()).coverage,
@@ -4478,6 +4669,7 @@ def test_v2_preflight_rejects_stale_claim_target_region_commitment() -> None:
             _subject(), before, before
         ),
         mutation_boundary_proofs=(),
+        findings=(),
         occupancy_proofs=_occupancy_proofs(_subject()),
         accepted_items=_accepted_items(_occurrence_population(_subject())),
         coverage=_occurrence_population(_subject()).coverage,
@@ -4513,6 +4705,7 @@ def test_v2_preflight_reconstructs_member_and_rejects_invalid_resolver_text() ->
             _subject(), before, before
         ),
         mutation_boundary_proofs=(),
+        findings=(),
         occupancy_proofs=_occupancy_proofs(_subject()),
         accepted_items=_accepted_items(_occurrence_population(_subject())),
         coverage=_occurrence_population(_subject()).coverage,

@@ -35,6 +35,7 @@ from lawvm.core.mutation_events import (
     validate_mutation_event_paths,
 )
 from lawvm.core.parse_witness import ParseWitness
+from lawvm.core.phase_result import Finding
 from lawvm.core.observed_write_audit import build_observed_write_audit
 from lawvm.core.promotion_chain_carriers.execution_subject import (
     ExecutionSubjectDescriptor,
@@ -55,6 +56,7 @@ from lawvm.core.promotion_chain_carriers.transition_account import (
     ResolverBindingAccountRecord,
     WriteReceiptAccountRecord,
     _validate_legal_address,
+    capture_finding_account_projection,
     capture_resolver_binding_account_record,
 )
 from lawvm.core.promotion_chain_carriers.transition_account_validation import (
@@ -201,6 +203,7 @@ class FiPromotionBatchRejectionCode(StrEnum):
     MUTATION_BOUNDARY_PROOF_CONTRADICTION = (
         "mutation_boundary_proof_contradiction"
     )
+    FINDING_ACCOUNT_CONTRADICTION = "finding_account_contradiction"
 
 
 class FiPromotionBatchExecutionStatus(StrEnum):
@@ -227,6 +230,7 @@ class FiPromotionApplyBatchClosed:
     landed_evidence: AccountLocalLandedEvidence
     mutation_boundary_evidence: AccountLocalMutationBoundaryEvidence
     mutation_boundary_proofs: tuple[MutationBoundaryProofAccountRecord, ...]
+    findings: tuple[Finding, ...]
     occupancy_proofs: tuple[OccupancyProofRecord, ...]
     accepted_items: tuple[AcceptedAccountItem, ...]
     coverage: CoverageCertificate
@@ -1706,6 +1710,30 @@ def finalize_fi_promotion_apply_batch(
         atomic_status = FiPromotionBatchAtomicStatus.PARTIAL_LANDING_OBSERVED
     else:
         atomic_status = FiPromotionBatchAtomicStatus.ALL_MEMBERS_SEQUENTIALLY_ACCOUNTED
+    finding_projections = []
+    try:
+        for occurrence in ordered_occurrences:
+            finding_projections.extend(
+                capture_finding_account_projection(finding)
+                for finding in occurrence.findings
+            )
+    except (AttributeError, RecursionError, TypeError, ValueError) as error:
+        return _rejected(
+            FiPromotionBatchRejectionCode.FINDING_ACCOUNT_CONTRADICTION,
+            str(error).strip() or type(error).__name__,
+            path="ordered_occurrences.findings",
+        )
+    finding_hashes = tuple(
+        projection.finding_leaf_hash for projection in finding_projections
+    )
+    if len(finding_hashes) != len(set(finding_hashes)):
+        return _rejected(
+            FiPromotionBatchRejectionCode.FINDING_ACCOUNT_CONTRADICTION,
+            "occurrence findings contain duplicate account-set leaf identities",
+            path="ordered_occurrences.findings",
+        )
+    finding_projections.sort(key=lambda projection: projection.finding_leaf_hash)
+    findings = tuple(projection.finding for projection in finding_projections)
     occupancy_proofs: list[OccupancyProofRecord] = []
     for index, occurrence in enumerate(ordered_occurrences):
         try:
@@ -1766,6 +1794,7 @@ def finalize_fi_promotion_apply_batch(
             frames=tuple(mutation_boundary_frames)
         ),
         mutation_boundary_proofs=tuple(mutation_boundary_proofs),
+        findings=findings,
         occupancy_proofs=tuple(occupancy_proofs),
         accepted_items=accepted_items,
         coverage=coverage,
@@ -1869,6 +1898,7 @@ def finalize_fi_promotion_transition_preflight(
         write_audits=first.write_audits,
         mutation_boundary_evidence=first.mutation_boundary_evidence,
         mutation_boundary_proofs=first.mutation_boundary_proofs,
+        findings=first.findings,
         occupancy_proofs=first.occupancy_proofs,
         accepted_items=first.accepted_items,
         coverage=first.coverage,

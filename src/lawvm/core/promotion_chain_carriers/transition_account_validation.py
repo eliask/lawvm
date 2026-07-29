@@ -26,6 +26,7 @@ from lawvm.core.mutation_boundary_proof import (
 )
 from lawvm.core.observed_write_audit import build_observed_write_audit
 from lawvm.core.occupancy import SlotIdentity
+from lawvm.core.phase_result import Finding
 from lawvm.core.provenance_graph import ArtifactRef
 from lawvm.core.stage_result import CoverageCertificate
 from lawvm.substrate.canonical_json import canonical_json_bytes, nfc
@@ -59,6 +60,7 @@ from .state_snapshot import (
 from .transition_account import (
     AcceptedAccountItem,
     ClosedOperationSubjectRecord,
+    FindingAccountProjection,
     LandedWriteAccountRecordIdentityStale,
     MutationBoundaryProofAccountRecord,
     ObservedWriteAuditAccountRecord,
@@ -67,6 +69,7 @@ from .transition_account import (
     ResolverBindingAccountRecordIdentityStale,
     WriteReceiptAccountRecord,
     capture_observed_write_audit_account_record,
+    capture_finding_account_projection,
     capture_resolver_binding_account_record,
     capture_write_receipt_account_record,
 )
@@ -90,6 +93,7 @@ _MAX_OCCURRENCE_METADATA_LENGTH = 400
 _MAX_COVERAGE_UNIT_LENGTH = 100
 _MAX_ACCOUNT_LOCAL_LANDED_WRITES = 100_000
 _MAX_ACCOUNT_LOCAL_LANDED_STATE_NODES = 1_000_000
+_MAX_ACCOUNT_LOCAL_FINDINGS = 100_000
 
 
 def occupancy_slot_identity_for_resolver_path(target_path: TreePath) -> SlotIdentity:
@@ -515,6 +519,10 @@ class TransitionAccountPreflightRejectionCode(StrEnum):
     MUTATION_BOUNDARY_PROOF_LANE_MISMATCH = (
         "mutation_boundary_proof_lane_mismatch"
     )
+    FINDING_LANE_SHAPE_INVALID = "finding_lane_shape_invalid"
+    FINDING_LANE_DUPLICATE = "finding_lane_duplicate"
+    FINDING_LANE_ORDER_MISMATCH = "finding_lane_order_mismatch"
+    FINDING_BLOCKING_PRESENT = "finding_blocking_present"
     MUTATION_BOUNDARY_EVIDENCE_SHAPE_INVALID = (
         "mutation_boundary_evidence_shape_invalid"
     )
@@ -777,6 +785,12 @@ class _MutationBoundaryProofLaneCapture:
 
 
 @dataclass(frozen=True, slots=True)
+class _FindingLaneCapture:
+    finding: Finding
+    finding_leaf_hash: str
+
+
+@dataclass(frozen=True, slots=True)
 class _OccupancyProofCapture:
     member_ordinal: int
     subject_leaf_hash: str
@@ -832,6 +846,7 @@ class _CoupledCapture:
     write_audits: tuple[_WriteAuditLaneCapture, ...]
     mutation_boundary_evidence: _MutationBoundaryEvidenceCapture
     mutation_boundary_proofs: tuple[_MutationBoundaryProofLaneCapture, ...]
+    findings: tuple[_FindingLaneCapture, ...]
     occupancy_proofs: tuple[_OccupancyProofCapture, ...]
     accepted_items: tuple[_AcceptedItemCapture, ...]
     coverage: CoverageCertificate
@@ -1713,6 +1728,37 @@ def _capture_mutation_boundary_proof_lane(
     return tuple(captured)
 
 
+def _capture_finding_lane(
+    findings: tuple[Finding, ...],
+) -> tuple[_FindingLaneCapture, ...]:
+    if type(findings) is not tuple or len(findings) > _MAX_ACCOUNT_LOCAL_FINDINGS:
+        raise _CaptureRejected(
+            TransitionAccountPreflightRejectionCode.FINDING_LANE_SHAPE_INVALID,
+            "findings must be an exact resource-bounded tuple",
+            carrier_path="findings",
+        )
+    captured: list[_FindingLaneCapture] = []
+    for index, finding in enumerate(findings):
+        path = f"findings[{index}]"
+        try:
+            projection: FindingAccountProjection = (
+                capture_finding_account_projection(finding)
+            )
+        except (AttributeError, RecursionError, TypeError, ValueError) as exc:
+            raise _CaptureRejected(
+                TransitionAccountPreflightRejectionCode.FINDING_LANE_SHAPE_INVALID,
+                "finding violates the closed account finding grammar",
+                carrier_path=path,
+            ) from exc
+        captured.append(
+            _FindingLaneCapture(
+                finding=projection.finding,
+                finding_leaf_hash=projection.finding_leaf_hash,
+            )
+        )
+    return tuple(captured)
+
+
 def _capture_resolver_evidence(
     evidence: AccountLocalResolverEvidence,
 ) -> _ResolverEvidenceCapture:
@@ -2128,6 +2174,7 @@ def _capture_all_inputs(
     write_audits: tuple[ObservedWriteAuditAccountRecord, ...],
     mutation_boundary_evidence: AccountLocalMutationBoundaryEvidence,
     mutation_boundary_proofs: tuple[MutationBoundaryProofAccountRecord, ...],
+    findings: tuple[Finding, ...],
     occupancy_proofs: tuple[OccupancyProofRecord, ...],
     accepted_items: tuple[AcceptedAccountItem, ...],
     coverage: CoverageCertificate,
@@ -2149,6 +2196,7 @@ def _capture_all_inputs(
         mutation_boundary_proofs=_capture_mutation_boundary_proof_lane(
             mutation_boundary_proofs
         ),
+        findings=_capture_finding_lane(findings),
         occupancy_proofs=_capture_occupancy_proofs(occupancy_proofs),
         accepted_items=_capture_accepted_items(accepted_items),
         coverage=_capture_transition_coverage(coverage),
@@ -2169,6 +2217,7 @@ def preflight_transition_account_inputs(
     write_audits: tuple[ObservedWriteAuditAccountRecord, ...],
     mutation_boundary_evidence: AccountLocalMutationBoundaryEvidence,
     mutation_boundary_proofs: tuple[MutationBoundaryProofAccountRecord, ...],
+    findings: tuple[Finding, ...],
     occupancy_proofs: tuple[OccupancyProofRecord, ...],
     accepted_items: tuple[AcceptedAccountItem, ...],
     coverage: CoverageCertificate,
@@ -2257,6 +2306,7 @@ def preflight_transition_account_inputs(
                 write_audits=write_audits,
                 mutation_boundary_evidence=mutation_boundary_evidence,
                 mutation_boundary_proofs=mutation_boundary_proofs,
+                findings=findings,
                 occupancy_proofs=occupancy_proofs,
                 accepted_items=accepted_items,
                 coverage=coverage,
@@ -2274,6 +2324,7 @@ def preflight_transition_account_inputs(
                 write_audits=write_audits,
                 mutation_boundary_evidence=mutation_boundary_evidence,
                 mutation_boundary_proofs=mutation_boundary_proofs,
+                findings=findings,
                 occupancy_proofs=occupancy_proofs,
                 accepted_items=accepted_items,
                 coverage=coverage,
@@ -2286,6 +2337,30 @@ def preflight_transition_account_inputs(
                 "transition inputs changed between the two complete capture passes",
                 carrier_path="transition_inputs",
             )
+
+        finding_hashes = tuple(
+            item.finding_leaf_hash for item in captured.findings
+        )
+        if len(finding_hashes) != len(set(finding_hashes)):
+            return _rejected(
+                TransitionAccountPreflightRejectionCode.FINDING_LANE_DUPLICATE,
+                "finding lane contains duplicate account-set leaf identities",
+                carrier_path="findings",
+            )
+        if finding_hashes != tuple(sorted(finding_hashes)):
+            return _rejected(
+                TransitionAccountPreflightRejectionCode.FINDING_LANE_ORDER_MISMATCH,
+                "finding lane must follow canonical account-set leaf order",
+                carrier_path="findings",
+            )
+        for index, item in enumerate(captured.findings):
+            if item.finding.blocking:
+                return _rejected(
+                    TransitionAccountPreflightRejectionCode.FINDING_BLOCKING_PRESENT,
+                    "blocking finding cannot advance to the clean account frontier",
+                    carrier_path=f"findings[{index}]",
+                    actual=item.finding.kind,
+                )
 
         checkpoint = captured.context
         captured_before = captured.before_state
