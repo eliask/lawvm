@@ -764,14 +764,16 @@ def _validate_bindings(
             "the FI shadow driver received an unregistered execution-subject kind",
         )
     if subject.kind is SubjectKind.ATOMIC_GROUP and (
-        request.migration_history_seed or request.replay_history_seed
+        request.migration_history_seed
+        or request.replay_history_seed
+        or request.path_hint is not None
     ):
         return _rejected(
             FiPromotionShadowRejectionCode
             .ATOMIC_TARGET_DISJOINTNESS_UNPROVEN,
-            "atomic-group shadow execution is scoped to an empty migration "
-            "and replay-history seed; historical rerouting and recovery "
-            "boundaries are not scheduled here",
+            "atomic-group shadow execution is scoped to no path hint and "
+            "empty migration and replay-history seeds; rerouting and "
+            "historical recovery boundaries are not scheduled here",
         )
     try:
         live_root = subject.recompute_root()

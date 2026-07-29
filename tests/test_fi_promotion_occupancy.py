@@ -2076,6 +2076,36 @@ def test_shadow_batch_rejects_migration_rebasable_group_before_apply(
     assert applied is False
 
 
+def test_shadow_batch_rejects_atomic_path_hint_before_apply(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    request = dc_replace(
+        _atomic_shadow_request(),
+        path_hint=(("section", "1"),),
+    )
+    applied = False
+
+    def should_not_apply(*args: Any, **kwargs: Any) -> None:
+        nonlocal applied
+        applied = True
+        raise AssertionError("hint-reroutable atomic group reached apply")
+
+    monkeypatch.setattr(
+        promotion_shadow_batch_module,
+        "apply_resolved_op_with_audit",
+        should_not_apply,
+    )
+
+    result = run_fi_promotion_shadow_batch(request)
+
+    assert type(result) is FiPromotionShadowRejected
+    assert (
+        result.code
+        is FiPromotionShadowRejectionCode.ATOMIC_TARGET_DISJOINTNESS_UNPROVEN
+    )
+    assert applied is False
+
+
 def test_atomic_boundary_disjointness_gate_is_bounded_at_driver_limit() -> None:
     boundaries = [
         (("section", f"{index:06d}"),)
