@@ -16,6 +16,7 @@ with an explicit identity crosswalk and semantic-equivalence gate.
 
 from __future__ import annotations
 
+import enum
 from dataclasses import dataclass
 
 from lawvm.substrate.canonical_json import JsonValue
@@ -36,6 +37,84 @@ IntervalRC0 = tuple[str, str | None]
 
 class SelectionCandidateUniverseRC0Error(ValueError):
     """The producer attempted to build a non-map candidate universe."""
+
+
+class SelectionUniverseVerificationStatusRC0(enum.Enum):
+    VERIFIED_EXACT = "VERIFIED_EXACT"
+    MISMATCH = "MISMATCH"
+    NOT_COMPUTED = "NOT_COMPUTED"
+
+
+class SelectionUniverseVerificationCodeRC0(enum.Enum):
+    INPUT_MISSING = "INPUT_MISSING"
+    UNSUPPORTED_LANE = "UNSUPPORTED_LANE"
+    POPULATION_MISMATCH = "POPULATION_MISMATCH"
+    DECLARATION_MISMATCH = "DECLARATION_MISMATCH"
+    TRUST_ANCHOR_MISMATCH = "TRUST_ANCHOR_MISMATCH"
+
+
+@dataclass(frozen=True, slots=True)
+class SelectionUniverseVerificationIssueRC0:
+    code: SelectionUniverseVerificationCodeRC0
+    subject: str
+    detail: str
+
+    def __post_init__(self) -> None:
+        if type(self.code) is not SelectionUniverseVerificationCodeRC0:
+            raise TypeError("selection-universe issue code must be the exact RC0 enum")
+        if not isinstance(self.subject, str) or not self.subject:
+            raise ValueError("selection-universe issue subject must be non-empty")
+        if not isinstance(self.detail, str) or not self.detail:
+            raise ValueError("selection-universe issue detail must be non-empty")
+
+
+@dataclass(frozen=True, slots=True)
+class SelectionUniverseVerificationResultRC0:
+    selection_universe_status: SelectionUniverseVerificationStatusRC0
+    derived_universe_root: str | None
+    derivation_rule_id: str
+    issues: tuple[SelectionUniverseVerificationIssueRC0, ...]
+
+    def __post_init__(self) -> None:
+        if (
+            type(self.selection_universe_status)
+            is not SelectionUniverseVerificationStatusRC0
+        ):
+            raise TypeError("selection-universe status must be the exact RC0 enum")
+        if self.derivation_rule_id != SELECTION_CANDIDATE_UNIVERSE_RULE_ID_RC0:
+            raise ValueError("selection-universe result names the wrong derivation rule")
+        if type(self.issues) is not tuple or any(
+            type(issue) is not SelectionUniverseVerificationIssueRC0
+            for issue in self.issues
+        ):
+            raise TypeError("selection-universe issues must be exact typed RC0 issues")
+        if self.derived_universe_root is not None:
+            if type(self.derived_universe_root) is not str:
+                raise TypeError("derived selection-universe root must be an exact string")
+            if not _is_canonical_sha256(self.derived_universe_root):
+                raise ValueError(
+                    "derived selection-universe root must be canonical lowercase sha256"
+                )
+        if (
+            self.selection_universe_status
+            is SelectionUniverseVerificationStatusRC0.VERIFIED_EXACT
+        ):
+            if self.derived_universe_root is None or self.issues:
+                raise ValueError(
+                    "VERIFIED_EXACT requires one canonical root and zero issues"
+                )
+        elif not self.issues:
+            raise ValueError(
+                "non-verified selection-universe result requires a typed issue"
+            )
+
+
+def _is_canonical_sha256(value: str) -> bool:
+    prefix = "sha256:"
+    digest = value[len(prefix) :] if value.startswith(prefix) else ""
+    return len(digest) == 64 and all(
+        character in "0123456789abcdef" for character in digest
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -108,5 +187,9 @@ __all__ = [
     "SelectionCandidateUniverseMemberRC0",
     "SelectionCandidateUniverseRC0Error",
     "SelectionCompletenessTrustAnchorRC0",
+    "SelectionUniverseVerificationCodeRC0",
+    "SelectionUniverseVerificationIssueRC0",
+    "SelectionUniverseVerificationResultRC0",
+    "SelectionUniverseVerificationStatusRC0",
     "build_selection_candidate_universe_root_rc0",
 ]

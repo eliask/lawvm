@@ -44,6 +44,7 @@ from lawvm.substrate.checker import (
     CheckMode,
     Checker,
     IntegrityVerdict,
+    SourceAvailability,
     TopLineVerdict,
     ViolationCode,
     assemble_manifest_roots,
@@ -904,7 +905,7 @@ def test_rc0_candidate_universe_rejects_rerooted_row_evidence_rewrite(
     ).check(load_pack_for_check(synthetic_pack))
     assert verdict.integrity is IntegrityVerdict.VALID, verdict.to_canonical_dict()
     assert verdict.has_code(ViolationCode.CANDIDATE_PARITY_MISMATCH)
-    assert verdict.has_code(ViolationCode.CANDIDATE_UNIVERSE_NOT_COMPUTED)
+    assert verdict.has_code(ViolationCode.CANDIDATE_UNIVERSE_MISMATCH)
     assert not verdict.has_code(ViolationCode.CANDIDATE_UNIVERSE_VERIFIED)
     assert verdict.certification is CertificationVerdict.NOT_COMPUTED
 
@@ -1120,18 +1121,36 @@ def test_drill_empty_present_population_keeps_committed_universe_live(
 
 
 @pytest.mark.parametrize(
-    ("matrix_effect", "expected_certification"),
+    (
+        "matrix_effect",
+        "selection_anchor_mode",
+        "source_mode",
+        "expected_certification",
+    ),
     [
-        ("blocks", CertificationVerdict.VALID_BLOCKED),
-        ("qualifies", CertificationVerdict.NOT_COMPUTED),
+        ("blocks", "absent", "available", CertificationVerdict.VALID_BLOCKED),
+        ("blocks", "valid", "available", CertificationVerdict.VALID_BLOCKED),
+        ("blocks", "wrong", "available", CertificationVerdict.VALID_BLOCKED),
+        (
+            "blocks",
+            "valid",
+            "audit_digest_only",
+            CertificationVerdict.UNCHECKABLE_DIGEST_ONLY,
+        ),
+        ("qualifies", "absent", "available", CertificationVerdict.NOT_COMPUTED),
+        ("qualifies", "valid", "available", CertificationVerdict.NOT_COMPUTED),
+        ("qualifies", "wrong", "available", CertificationVerdict.NOT_COMPUTED),
     ],
 )
 def test_rc0_residual_verification_survives_real_pack_load(
     synthetic_pack: Path,
     matrix_effect: str,
+    selection_anchor_mode: str,
+    source_mode: str,
     expected_certification: CertificationVerdict,
 ) -> None:
     """RC0 derives BLOCKED only; no-blocker proof cannot claim qualified/clean."""
+    selection_anchor = _selection_completeness_anchor(synthetic_pack)
     proof_path = synthetic_pack / "proof" / "proof.jsonl"
     proof_rows = _read_layer(proof_path)
     # A producer-authored legacy flag remains transport evidence only.
@@ -1249,19 +1268,71 @@ def test_rc0_residual_verification_survives_real_pack_load(
     _write_manifest(synthetic_pack, wrap_row(manifest_body))
 
     loaded = load_pack_for_check(synthetic_pack)
+    if source_mode == "audit_digest_only":
+        loaded = dataclasses.replace(
+            loaded,
+            source_availability={origin_ref: SourceAvailability.digest_only},
+            audited_source_refs=(origin_ref,),
+        )
+    assert source_mode in {"available", "audit_digest_only"}
+    checker_selection_anchor = (
+        None
+        if selection_anchor_mode == "absent"
+        else (
+            selection_anchor
+            if selection_anchor_mode == "valid"
+            else dataclasses.replace(
+                selection_anchor,
+                expected_universe_root="sha256:wrong-selection-universe",
+            )
+        )
+    )
+    assert selection_anchor_mode in {"absent", "valid", "wrong"}
     verdict = Checker(
-        certification_trust_anchor=CertificationTrustAnchorRC0(bindings_root)
+        mode=(
+            CheckMode.AUDIT
+            if source_mode == "audit_digest_only"
+            else CheckMode.BROWSE
+        ),
+        certification_trust_anchor=CertificationTrustAnchorRC0(bindings_root),
+        selection_completeness_trust_anchor=checker_selection_anchor,
     ).check(loaded)
     assert verdict.integrity is IntegrityVerdict.VALID
     assert verdict.certification is expected_certification
-    if expected_certification is CertificationVerdict.VALID_BLOCKED:
+    if expected_certification is CertificationVerdict.UNCHECKABLE_DIGEST_ONLY:
+        assert verdict.has_code(ViolationCode.CANDIDATE_UNIVERSE_VERIFIED)
+        assert (
+            verdict.top_line_verdict
+            is TopLineVerdict.UNCHECKABLE_MISSING_SOURCE
+        )
+        assert verdict.has_code(ViolationCode.UNCHECKABLE_MISSING_SOURCE)
+        assert not verdict.has_code(
+            ViolationCode.CERTIFICATION_ACTIVATION_DEFERRED
+        )
+    elif expected_certification is CertificationVerdict.VALID_BLOCKED:
         assert verdict.top_line_verdict is TopLineVerdict.VALID_BLOCKED
+        assert not verdict.has_code(
+            ViolationCode.CERTIFICATION_ACTIVATION_DEFERRED
+        )
     else:
         assert (
             verdict.top_line_verdict
             is TopLineVerdict.CERTIFICATION_NOT_COMPUTED
         )
-        assert verdict.has_code(ViolationCode.CERTIFICATION_INPUTS_MISSING)
+        if selection_anchor_mode == "valid":
+            assert verdict.has_code(
+                ViolationCode.CERTIFICATION_ACTIVATION_DEFERRED
+            )
+            assert not verdict.has_code(
+                ViolationCode.CERTIFICATION_INPUTS_MISSING
+            )
+        elif selection_anchor_mode == "absent":
+            assert verdict.has_code(ViolationCode.CERTIFICATION_INPUTS_MISSING)
+        else:
+            assert verdict.has_code(ViolationCode.CERTIFICATION_PROOF_INVALID)
+            assert not verdict.has_code(
+                ViolationCode.CERTIFICATION_ACTIVATION_DEFERRED
+            )
 
 
 def test_drill_tampered_cert_layer(synthetic_pack: Path) -> None:

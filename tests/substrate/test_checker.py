@@ -18,7 +18,13 @@ from typing import cast
 
 import pytest
 
+import lawvm.substrate.checker as checker_module
 from lawvm.substrate.canonical_json import JsonValue, semantic_hash, wrap_row
+from lawvm.substrate.certification_rc import (
+    CertificationTrustAnchorRC0,
+    ResidualVerificationResultRC0,
+    ResidualVerificationStatusRC0,
+)
 from lawvm.substrate.checker import (
     CertificationVerdict,
     CheckLevel,
@@ -30,12 +36,20 @@ from lawvm.substrate.checker import (
     PackLayerData,
     SourceAvailability,
     TopLineVerdict,
+    TypedViolation,
     ViolationCode,
     check_pack,
     fold_top_line,
 )
 from lawvm.substrate.manifest import PackLayer, PackManifest, PackProvenance
 from lawvm.substrate.roots import map_root, set_root
+from lawvm.substrate.selection_certification_rc import (
+    SELECTION_CANDIDATE_UNIVERSE_RULE_ID_RC0,
+    SelectionUniverseVerificationCodeRC0,
+    SelectionUniverseVerificationIssueRC0,
+    SelectionUniverseVerificationResultRC0,
+    SelectionUniverseVerificationStatusRC0,
+)
 from lawvm.substrate.totality import TotalityResult, TotalityVerdict
 
 # --------------------------------------------------------------------------- #
@@ -429,6 +443,154 @@ def test_legacy_pack_integrity_is_valid_but_certification_is_not_computed() -> N
     )
     assert verdict.has_code(ViolationCode.CERTIFICATION_INPUTS_MISSING)
     assert verdict.checked_levels == ("L0", "L1", "CERT")
+
+
+@pytest.mark.parametrize("typed_selection_verified", [False, True])
+def test_certification_fold_consumes_typed_selection_result_not_observation_codes(
+    monkeypatch: pytest.MonkeyPatch,
+    typed_selection_verified: bool,
+) -> None:
+    """Diagnostic injection/removal cannot change the certification fold."""
+
+    def verified_no_blocker(**_kwargs):
+        return ResidualVerificationResultRC0(
+            status=ResidualVerificationStatusRC0.VERIFIED_NO_BLOCKER,
+            issues=(),
+        )
+
+    def selection_result(_self, **kwargs):
+        violations = kwargs["violations"]
+        if not typed_selection_verified:
+            # Hostile/inconsistent diagnostic says VERIFIED while the typed
+            # channel says NOT_COMPUTED. The fold must ignore this code.
+            violations.append(
+                TypedViolation(
+                    code=ViolationCode.CANDIDATE_UNIVERSE_VERIFIED,
+                    level="L1-RC0",
+                    layer="state",
+                    subject="injected",
+                    detail="injected observation must not control certification",
+                )
+            )
+            return SelectionUniverseVerificationResultRC0(
+                selection_universe_status=(
+                    SelectionUniverseVerificationStatusRC0.NOT_COMPUTED
+                ),
+                derived_universe_root=None,
+                derivation_rule_id=SELECTION_CANDIDATE_UNIVERSE_RULE_ID_RC0,
+                issues=(
+                    SelectionUniverseVerificationIssueRC0(
+                        code=SelectionUniverseVerificationCodeRC0.INPUT_MISSING,
+                        subject="selection_candidate_universe_root_rc0",
+                        detail="typed result remains not computed",
+                    ),
+                ),
+            )
+        # Conversely, omit the VERIFIED observation while returning the typed
+        # verified result. The fold must still reach activation-deferred.
+        return SelectionUniverseVerificationResultRC0(
+            selection_universe_status=(
+                SelectionUniverseVerificationStatusRC0.VERIFIED_EXACT
+            ),
+            derived_universe_root="sha256:" + ("a" * 64),
+            derivation_rule_id=SELECTION_CANDIDATE_UNIVERSE_RULE_ID_RC0,
+            issues=(),
+        )
+
+    monkeypatch.setattr(
+        checker_module, "verify_residual_dispositions", verified_no_blocker
+    )
+    monkeypatch.setattr(
+        Checker, "_l1_candidate_universe_rc0", selection_result
+    )
+    verdict = Checker(
+        certification_trust_anchor=CertificationTrustAnchorRC0(
+            "sha256:test-policy"
+        )
+    ).check(good_pack())
+
+    assert verdict.certification is CertificationVerdict.NOT_COMPUTED
+    assert (
+        verdict.has_code(ViolationCode.CERTIFICATION_ACTIVATION_DEFERRED)
+        is typed_selection_verified
+    )
+    if not typed_selection_verified:
+        assert verdict.has_code(ViolationCode.CERTIFICATION_INPUTS_MISSING)
+
+
+def test_l0_only_cannot_supply_typed_selection_verification(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        checker_module,
+        "verify_residual_dispositions",
+        lambda **_kwargs: ResidualVerificationResultRC0(
+            status=ResidualVerificationStatusRC0.VERIFIED_NO_BLOCKER,
+            issues=(),
+        ),
+    )
+    verdict = Checker(
+        level=CheckLevel.L0,
+        certification_trust_anchor=CertificationTrustAnchorRC0(
+            "sha256:test-policy"
+        ),
+    ).check(good_pack())
+    assert verdict.certification is CertificationVerdict.NOT_COMPUTED
+    assert verdict.has_code(ViolationCode.CERTIFICATION_INPUTS_MISSING)
+    assert not verdict.has_code(
+        ViolationCode.CERTIFICATION_ACTIVATION_DEFERRED
+    )
+
+
+@pytest.mark.parametrize(
+    ("updates", "expected_exception"),
+    [
+        ({"derived_universe_root": None}, ValueError),
+        ({"derived_universe_root": 1}, TypeError),
+        ({"derived_universe_root": "sha256:not-a-canonical-root"}, ValueError),
+        (
+            {"derivation_rule_id": "lawvm.selection_candidate_universe.wrong"},
+            ValueError,
+        ),
+        (
+            {
+                "issues": (
+                    SelectionUniverseVerificationIssueRC0(
+                        code=SelectionUniverseVerificationCodeRC0.INPUT_MISSING,
+                        subject="selection_candidate_universe_root_rc0",
+                        detail="inconsistent verified issue",
+                    ),
+                )
+            },
+            ValueError,
+        ),
+        ({"selection_universe_status": "VERIFIED_EXACT"}, TypeError),
+        ({"issues": []}, TypeError),
+        (
+            {
+                "selection_universe_status": (
+                    SelectionUniverseVerificationStatusRC0.NOT_COMPUTED
+                )
+            },
+            ValueError,
+        ),
+    ],
+)
+def test_verified_selection_result_rejects_malformed_proof_state(
+    updates: dict[str, object],
+    expected_exception: type[Exception],
+) -> None:
+    kwargs: dict[str, object] = {
+        "selection_universe_status": (
+            SelectionUniverseVerificationStatusRC0.VERIFIED_EXACT
+        ),
+        "derived_universe_root": "sha256:" + ("a" * 64),
+        "derivation_rule_id": SELECTION_CANDIDATE_UNIVERSE_RULE_ID_RC0,
+        "issues": (),
+    }
+    kwargs.update(updates)
+    with pytest.raises(expected_exception):
+        SelectionUniverseVerificationResultRC0(**kwargs)  # type: ignore[arg-type]
 
 
 # --------------------------------------------------------------------------- #
