@@ -24,6 +24,11 @@ shared parser.
 
 SCOPE (a deliberate clean vertical slice — there is NO requirement that all 578 promote)
 ----------------------------------------------------------------------------------------
+The owner-qualified proof lane remains frozen at behavior b3. A separately identified b4
+candidate lane expands bounded list/range and chapter target reading for LawVM proposal
+construction only. Candidate b4 output cannot enter :func:`independent_promotion`; changing the
+proof-qualified behavior and its frozen census is a separate authority decision.
+
 The unambiguous ``replace`` / ``insert`` / ``repeal`` slice is lowered, INCLUDING coordinated
 multi-verb enacting clauses (task #40):
 
@@ -59,7 +64,7 @@ from __future__ import annotations
 
 import hashlib
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Optional
 
 from lxml import etree
@@ -95,6 +100,7 @@ from lawvm.finland.op_equivalence import (
 )
 
 __all__ = [
+    "CANDIDATE_LOWERING_ID",
     "LOWERING_ID",
     "DUAL_APPLY_ROLE",
     "INDEPENDENT_AKN_LINEAGE",
@@ -103,6 +109,7 @@ __all__ = [
     "LoweringResidual",
     "LoweringResult",
     "legal_address_for",
+    "lower_xml_reference_for_proposals",
     "lower_xml_reference_independently",
     "independent_equivalence_id",
     "independent_promotion",
@@ -127,10 +134,11 @@ _AKN_NS = "http://docs.oasis-open.org/legaldocml/ns/akn/3.0"
 # b3: wrapper sections nested beneath AKN chapters are enumerated and receive chapter-qualified
 # LegalAddresses. Mixed-action clauses refuse repeated section labels until the clause grammar can
 # bind their chapter scope; they are never associated by a bare label across chapters.
-_LOWERING_BEHAVIOR_VERSION = 3
-LOWERING_ID = (
-    f"lawvm.finland.he_independent_lowering.akn_structural@b{_LOWERING_BEHAVIOR_VERSION}"
-)
+# b4 expands bounded shared-sign lists/ranges and chapter targets for NONAUTHORIZING proposal
+# construction. It is deliberately not proof-qualified: the owner-ratified ReferenceExact lane
+# remains frozen on b3 until the measured authority expansion receives a separate ruling.
+LOWERING_ID = "lawvm.finland.he_independent_lowering.akn_structural@b3"
+CANDIDATE_LOWERING_ID = "lawvm.finland.he_independent_lowering.akn_structural@b4"
 
 
 # --------------------------------------------------------------------------- #
@@ -226,7 +234,8 @@ class LoweringResidual:
     ``code`` is the machine reason (``no_governing_verb`` / ``no_governing_cite`` /
     ``unparsable_section_header`` / ``no_repeal_targets`` / ``duplicate_target`` /
     ``unclaimed_section`` / ``ambiguous_span_segmentation`` / ``span_target_unresolved`` /
-    ``chapter_scope_required`` / ``unparsable_chapter_header`` /
+    ``unsupported_target_granularity`` / ``chapter_scope_required`` /
+    ``unparsable_chapter_header`` /
     ``no_wrapper_sections`` / ``no_modern_enacting_clause`` / ``xml_parse_error``);
     ``source_span`` the AKN span; ``detail`` a human note.
     """
@@ -283,8 +292,57 @@ _CHAPTER_HEADER_RE = re.compile(
     re.IGNORECASE,
 )
 
-#: A "N §" provision label anywhere (used to enumerate a repeal clause's targets).
+#: Frozen b3 whole-section reader. Kept only for the proof-qualified lane.
 _PROVISION_LABEL_RE = re.compile(r"(\d{1,4})\s{0,4}([a-zä]?)\s{0,4}§")
+
+#: A bounded Finnish section/chapter target-list expression. The unit marker is outside the
+#: expression: ``4–9, 11–15 §`` and ``2 ja 3 luku`` share this closed lexical grammar.
+_TARGET_LABEL_TOKEN = r"\d{1,4}(?:\s{0,3}[a-zä])?"
+_TARGET_RANGE_TOKEN = (
+    rf"{_TARGET_LABEL_TOKEN}"
+    rf"(?:\s{{0,3}}[-–—−]\s{{0,3}}(?:{_TARGET_LABEL_TOKEN}|[a-zä]))?"
+)
+_TARGET_LIST_SEPARATOR = (
+    r"(?:\s{0,3},\s{0,3}(?:(?:ja|sekä)\s{1,3})?"
+    r"|\s{1,3}(?:ja|sekä)\s{1,3})"
+)
+_SECTION_TARGET_LIST_RE = re.compile(
+    rf"(?<![\w/–—−-])(?P<items>{_TARGET_RANGE_TOKEN}"
+    rf"(?:{_TARGET_LIST_SEPARATOR}{_TARGET_RANGE_TOKEN})*)\s{{0,4}}§"
+    r"(?!\s{0,3}:)",
+    re.IGNORECASE,
+)
+_SECTION_HOST_RE = re.compile(
+    rf"(?<![\w/–—−-])(?P<label>{_TARGET_LABEL_TOKEN})\s{{0,4}}§\s{{0,3}}:",
+    re.IGNORECASE,
+)
+_WHOLE_CHAPTER_TARGET_LIST_RE = re.compile(
+    rf"(?<![\w/–—−-])(?P<items>{_TARGET_RANGE_TOKEN}"
+    rf"(?:{_TARGET_LIST_SEPARATOR}{_TARGET_RANGE_TOKEN})*)\s{{1,4}}luku\b",
+    re.IGNORECASE,
+)
+_CHAPTER_QUALIFIER_RE = re.compile(
+    rf"(?<![\w/])(?P<chapter>{_TARGET_LABEL_TOKEN})\s{{1,4}}(?:luvun|lukuun)\b",
+    re.IGNORECASE,
+)
+_CHAPTER_IMPLICIT_SECTIONS_RE = re.compile(
+    rf"(?<![\w/])(?P<chapter>{_TARGET_LABEL_TOKEN})\s{{1,4}}lukuun"
+    rf"\s{{1,4}}uusi\s{{1,4}}(?P<items>{_TARGET_RANGE_TOKEN}"
+    rf"(?:{_TARGET_LIST_SEPARATOR}{_TARGET_RANGE_TOKEN})*)"
+    rf"(?=\s{{1,4}}(?:ja|sekä)\s{{1,4}}{_TARGET_LABEL_TOKEN}\s{{1,4}}luvun"
+    r"|\s{1,4}seuraavasti|[,.:]|$)",
+    re.IGNORECASE,
+)
+_TARGET_ATOM_RE = re.compile(
+    r"^\s{0,3}(?P<start_number>\d{1,4})\s{0,3}(?P<start_letter>[a-zä]?)"
+    r"(?:\s{0,3}[-–—−]\s{0,3}"
+    r"(?:(?P<end_number>\d{1,4})\s{0,3})?(?P<end_letter>[a-zä]?))?\s{0,3}$",
+    re.IGNORECASE,
+)
+_TARGET_LIST_SPLIT_RE = re.compile(
+    r"\s{0,3},\s{0,3}(?:(?:ja|sekä)\s{1,3})?|\s{1,3}(?:ja|sekä)\s{1,3}",
+    re.IGNORECASE,
+)
 
 #: A chapter-qualified target signal. The current independent repeal grammar cannot yet bind
 #: chapter scope to each enumerated section, so this routes to a typed residual rather than
@@ -354,15 +412,24 @@ def _governing_statute_id(clause_text: str) -> str:
 class _VerbSpan:
     """One VERB-GOVERNED SPAN of a coordinated enacting clause (task #40, module-internal).
 
-    ``action`` is the span's verb (replace / insert / repeal); ``target_labels`` the ordered,
-    de-duplicated whole-section labels its own ``N §`` target list names (this module's OWN
-    :data:`_PROVISION_LABEL_RE`, never a shared recognizer); ``text`` the span's raw target-list
-    text (for residual detail).
+    ``action`` is the span's verb (replace / insert / repeal); ``section_targets`` and
+    ``chapter_targets`` are the ordered, de-duplicated targets read by this module's OWN bounded
+    grammar (never a shared recognizer); ``text`` is the raw target-list text.
     """
 
     action: str
-    target_labels: tuple[str, ...]
+    section_targets: tuple["_SectionTarget", ...]
+    chapter_targets: tuple[str, ...]
+    finer_section_hosts: tuple[str, ...]
     text: str
+
+
+@dataclass(frozen=True, slots=True)
+class _SectionTarget:
+    """One explicit whole-section target, optionally bound to a clause-stated chapter."""
+
+    section_label: str
+    chapter_label: Optional[str]
 
 
 #: The governing verbs paired with their action, scanned to SEGMENT an operative part into spans.
@@ -373,24 +440,145 @@ _VERB_ACTIONS: tuple[tuple[re.Pattern[str], str], ...] = (
 )
 
 
-def _section_labels(text: str) -> tuple[str, ...]:
-    """Ordered, de-duplicated whole-section labels named by the ``N §`` refs in ``text``.
+def _canonical_target_token(token: str) -> str:
+    match = re.fullmatch(r"\s{0,3}(\d{1,4})\s{0,3}([a-zä]?)\s{0,3}", token, re.I)
+    if match is None:
+        return ""
+    return _canon_section_label(match.group(1), match.group(2))
 
-    This module's OWN :data:`_PROVISION_LABEL_RE` — a "N §" (optionally "N a §") reader; a finer
-    reference ("67 §:n 1 momentti") contributes only its SECTION label ("67"), which is exactly the
-    granularity the whole-section slice associates on.
-    """
+
+def _expand_target_atom(atom: str, *, max_members: int = 128) -> tuple[str, ...]:
+    """Expand one closed label or range; malformed/open/descending/huge ranges return empty."""
+    match = _TARGET_ATOM_RE.fullmatch(atom)
+    if match is None:
+        return ()
+    start_number = int(match.group("start_number"))
+    start_letter = (match.group("start_letter") or "").lower()
+    end_number_raw = match.group("end_number")
+    end_letter = (match.group("end_letter") or "").lower()
+    has_range = any(dash in atom for dash in "-–—−")
+    if not has_range:
+        return (_canon_section_label(str(start_number), start_letter),)
+
+    if end_number_raw is None:
+        if not start_letter or not end_letter:
+            return ()
+        end_number = start_number
+    else:
+        end_number = int(end_number_raw)
+
+    if start_letter or end_letter:
+        if end_number != start_number or not start_letter or not end_letter:
+            return ()
+        if not ("a" <= start_letter <= end_letter <= "z"):
+            return ()
+        size = ord(end_letter) - ord(start_letter) + 1
+        if size > max_members:
+            return ()
+        return tuple(
+            f"{start_number}{chr(code)}"
+            for code in range(ord(start_letter), ord(end_letter) + 1)
+        )
+
+    if end_number < start_number:
+        return ()
+    size = end_number - start_number + 1
+    if size > max_members:
+        return ()
+    return tuple(str(number) for number in range(start_number, end_number + 1))
+
+
+def _expand_target_list(expression: str) -> tuple[str, ...]:
+    """Expand a bounded comma/conjunction list of section-like labels and closed ranges."""
     seen: set[str] = set()
-    out: list[str] = []
-    for m in _PROVISION_LABEL_RE.finditer(text):
-        label = _canon_section_label(m.group(1), m.group(2))
+    labels: list[str] = []
+    for atom in _TARGET_LIST_SPLIT_RE.split(expression):
+        expanded = _expand_target_atom(atom)
+        if not expanded:
+            return ()
+        for label in expanded:
+            if label not in seen:
+                seen.add(label)
+                labels.append(label)
+    return tuple(labels)
+
+
+def _chapter_scope_at(text: str, offset: int) -> Optional[str]:
+    """Last explicit non-title chapter qualifier before ``offset``, reset by ``lakiin``."""
+    active: Optional[str] = None
+    active_end = 0
+    for match in _CHAPTER_QUALIFIER_RE.finditer(text, 0, offset):
+        suffix = text[match.end() : match.end() + 12].lstrip().lower()
+        if suffix.startswith("otsik"):
+            continue
+        active = _canonical_target_token(match.group("chapter"))
+        active_end = match.end()
+    if active is not None and re.search(r"\blakiin\b", text[active_end:offset], re.I):
+        return None
+    return active or None
+
+
+def _section_targets(text: str) -> tuple[_SectionTarget, ...]:
+    """Read explicit bounded whole-section lists with any clause-stated chapter scope."""
+    seen: set[_SectionTarget] = set()
+    targets: list[_SectionTarget] = []
+    for match in _SECTION_TARGET_LIST_RE.finditer(text):
+        chapter = _chapter_scope_at(text, match.start())
+        for label in _expand_target_list(match.group("items")):
+            target = _SectionTarget(label, chapter)
+            if target not in seen:
+                seen.add(target)
+                targets.append(target)
+    for match in _CHAPTER_IMPLICIT_SECTIONS_RE.finditer(text):
+        chapter = _canonical_target_token(match.group("chapter"))
+        for label in _expand_target_list(match.group("items")):
+            target = _SectionTarget(label, chapter)
+            if target not in seen:
+                seen.add(target)
+                targets.append(target)
+    return tuple(targets)
+
+
+def _b3_section_targets(text: str) -> tuple[_SectionTarget, ...]:
+    """Frozen b3 ``N §`` enumeration, without list/range or chapter interpretation."""
+    seen: set[str] = set()
+    targets: list[_SectionTarget] = []
+    for match in _PROVISION_LABEL_RE.finditer(text):
+        label = _canon_section_label(match.group(1), match.group(2))
         if label not in seen:
             seen.add(label)
-            out.append(label)
-    return tuple(out)
+            targets.append(_SectionTarget(label, None))
+    return tuple(targets)
 
 
-def _segment_verb_spans(clause_text: str) -> list[_VerbSpan]:
+def _whole_chapter_targets(text: str) -> tuple[str, ...]:
+    """Read explicit whole-chapter lists; ``N luvun otsikko`` is intentionally outside grammar."""
+    seen: set[str] = set()
+    targets: list[str] = []
+    for match in _WHOLE_CHAPTER_TARGET_LIST_RE.finditer(text):
+        for label in _expand_target_list(match.group("items")):
+            if label not in seen:
+                seen.add(label)
+                targets.append(label)
+    return tuple(targets)
+
+
+def _finer_section_targets(text: str) -> tuple[_SectionTarget, ...]:
+    """Section hosts for a finer target (moment/point/title/etc.), with explicit chapter scope."""
+    seen: set[_SectionTarget] = set()
+    targets: list[_SectionTarget] = []
+    for match in _SECTION_HOST_RE.finditer(text):
+        label = _canonical_target_token(match.group("label"))
+        target = _SectionTarget(label, _chapter_scope_at(text, match.start()))
+        if label and target not in seen:
+            seen.add(target)
+            targets.append(target)
+    return tuple(targets)
+
+
+def _segment_verb_spans(
+    clause_text: str, *, candidate_grammar: bool = False
+) -> list[_VerbSpan]:
     """Segment the OPERATIVE part of ``clause_text`` into one span per governing-verb occurrence.
 
     The operative part is the text before the "… seuraavasti:" terminator. Each governing verb
@@ -403,7 +591,7 @@ def _segment_verb_spans(clause_text: str) -> list[_VerbSpan]:
     does follow the first span's provenance clause (e.g. "muutetaan A:n 5 §, sellaisina kuin … , ja
     lisätään uusi 6 §"), and truncating would swallow the ``lisätään`` span. A prior-amending-act
     reference inside a "sellaisena/sellaisina kuin …" clause is written "laissa N/Y" (a statute id,
-    no ``§``) so it contributes NO section label to :func:`_section_labels`; the section numbers a
+    no ``§``) so it contributes NO section label to :func:`_section_targets`; the section numbers a
     history clause does repeat are the span's OWN targets, so including them never mis-claims.
     """
     term = _TERMINATOR_RE.search(clause_text)
@@ -418,7 +606,37 @@ def _segment_verb_spans(clause_text: str) -> list[_VerbSpan]:
     for i, (_start, end, action) in enumerate(hits):
         nxt = hits[i + 1][0] if i + 1 < len(hits) else len(operative)
         text = operative[end:nxt]
-        spans.append(_VerbSpan(action, _section_labels(text), text.strip()))
+        target_text = text
+        if candidate_grammar and action in ("replace", "repeal"):
+            history = _HISTORY_MARKER_RE.search(target_text)
+            if history is not None:
+                target_text = target_text[: history.start()]
+        section_targets = (
+            _section_targets(target_text)
+            if candidate_grammar
+            else _b3_section_targets(text)
+        )
+        finer_targets = (
+            _finer_section_targets(target_text) if candidate_grammar else ()
+        )
+        if candidate_grammar and action == "replace":
+            # A replace of a finer unit is safely representable by the wrapper's complete
+            # post-amendment section snapshot. Insert/repeal of a finer unit is not: retaining
+            # those verbs at whole-section granularity would change the operation.
+            section_targets = tuple(dict.fromkeys((*section_targets, *finer_targets)))
+        spans.append(
+            _VerbSpan(
+                action,
+                section_targets,
+                _whole_chapter_targets(text) if candidate_grammar else (),
+                (
+                    tuple(target.section_label for target in finer_targets)
+                    if candidate_grammar and action != "replace"
+                    else ()
+                ),
+                text.strip(),
+            )
+        )
     return spans
 
 
@@ -529,6 +747,8 @@ def _lower_wrapper_spans(
     statute_id: str,
     wrapper: Optional[etree._Element],
     span: str,
+    *,
+    candidate_grammar: bool = False,
 ) -> tuple[list[ExecutableHEOp], list[LoweringResidual]]:
     """Associate each ``statuteProvisionsWrapper`` section body to the replace/insert ACTION that
     governs it, and lower it under that action (task #40).
@@ -550,6 +770,16 @@ def _lower_wrapper_spans(
     residuals: list[LoweringResidual] = []
     if not ris_spans:
         return ops, residuals
+    if candidate_grammar:
+        for verb_span in ris_spans:
+            for label in verb_span.finer_section_hosts:
+                residuals.append(
+                    LoweringResidual(
+                        "unsupported_target_granularity",
+                        span,
+                        f"{verb_span.action} {label} § host",
+                    )
+                )
     if wrapper is None:
         residuals.append(
             LoweringResidual("no_wrapper_sections", span, "replace/insert: no bodies")
@@ -560,10 +790,44 @@ def _lower_wrapper_spans(
     sole_action = next(iter(distinct_actions)) if len(distinct_actions) == 1 else None
     wrapper_sections = _wrapper_sections(wrapper)
     label_counts: dict[str, int] = {}
+    wrapper_keys: set[tuple[Optional[str], str]] = set()
+    wrapper_chapters: set[str] = set()
     for row in wrapper_sections:
         if row.section_label:
             label_counts[row.section_label] = label_counts.get(row.section_label, 0) + 1
-    wrapper_labels = set(label_counts)
+            wrapper_keys.add((row.chapter_label, row.section_label))
+        if row.chapter_label is not None:
+            wrapper_chapters.add(row.chapter_label)
+
+    ambiguous_bare_labels = (
+        {
+            target.section_label
+            for verb_span in ris_spans
+            for target in verb_span.section_targets
+            if target.chapter_label is None and label_counts.get(target.section_label, 0) > 1
+        }
+        if candidate_grammar
+        else {label for label, count in label_counts.items() if count > 1}
+    )
+
+    def span_claims_row(verb_span: _VerbSpan, row: _WrapperSection) -> bool:
+        if not candidate_grammar:
+            return any(
+                target.section_label == row.section_label
+                for target in verb_span.section_targets
+            )
+        if row.chapter_label in verb_span.chapter_targets:
+            return True
+        for target in verb_span.section_targets:
+            if target.section_label != row.section_label:
+                continue
+            if target.chapter_label is not None:
+                if target.chapter_label == row.chapter_label:
+                    return True
+            elif label_counts.get(row.section_label, 0) == 1:
+                return True
+        return False
+
     for row in wrapper_sections:
         if row.residual_code is not None:
             residuals.append(
@@ -577,7 +841,7 @@ def _lower_wrapper_spans(
         if sole_action is not None:
             action = sole_action
         else:
-            if label_counts[row.section_label] > 1:
+            if row.section_label in ambiguous_bare_labels:
                 residuals.append(
                     LoweringResidual(
                         "chapter_scope_required",
@@ -587,7 +851,9 @@ def _lower_wrapper_spans(
                 )
                 continue
             claiming = {
-                sp.action for sp in ris_spans if row.section_label in sp.target_labels
+                verb_span.action
+                for verb_span in ris_spans
+                if span_claims_row(verb_span, row)
             }
             if not claiming:
                 residuals.append(
@@ -626,19 +892,42 @@ def _lower_wrapper_spans(
     # dropped. Only checked when the actions are genuinely mixed; a single-action verb list governs
     # the whole wrapper regardless of what its target list happened to enumerate (pre-#40 behaviour).
     if sole_action is None:
-        for sp in ris_spans:
-            for label in sp.target_labels:
-                if label not in wrapper_labels:
+        for verb_span in ris_spans:
+            for target in verb_span.section_targets:
+                if not candidate_grammar:
+                    resolved = target.section_label in label_counts
+                elif target.chapter_label is not None:
+                    resolved = (target.chapter_label, target.section_label) in wrapper_keys
+                else:
+                    resolved = label_counts.get(target.section_label, 0) == 1
+                if not resolved and target.section_label not in ambiguous_bare_labels:
                     residuals.append(
                         LoweringResidual(
-                            "span_target_unresolved", span, f"{sp.action} {label}: no body"
+                            "span_target_unresolved",
+                            span,
+                            f"{verb_span.action} "
+                            f"{target.chapter_label + '/' if target.chapter_label else ''}"
+                            f"{target.section_label}: no body",
+                        )
+                    )
+            for chapter_label in verb_span.chapter_targets if candidate_grammar else ():
+                if chapter_label not in wrapper_chapters:
+                    residuals.append(
+                        LoweringResidual(
+                            "span_target_unresolved",
+                            span,
+                            f"{verb_span.action} chapter {chapter_label}: no body",
                         )
                     )
     return ops, residuals
 
 
 def _lower_repeal_span(
-    sp: _VerbSpan, statute_id: str, span: str
+    sp: _VerbSpan,
+    statute_id: str,
+    span: str,
+    *,
+    candidate_grammar: bool = False,
 ) -> tuple[list[ExecutableHEOp], list[LoweringResidual]]:
     """Lower one ``kumotaan`` span into a repeal op per whole-section target (no body).
 
@@ -656,21 +945,36 @@ def _lower_repeal_span(
                 target_text[:120],
             )
         ]
+    targets = (
+        _section_targets(target_text)
+        if candidate_grammar
+        else _b3_section_targets(target_text)
+    )
+    if any(target.chapter_label is not None for target in targets):
+        return [], [
+            LoweringResidual(
+                "chapter_scope_required",
+                span,
+                target_text[:120],
+            )
+        ]
     ops: list[ExecutableHEOp] = [
         ExecutableHEOp(
             action="repeal",
-            target=legal_address_for(statute_id, label),
+            target=legal_address_for(statute_id, target.section_label),
             payload=None,
             source_span=span,
         )
-        for label in _section_labels(target_text)
+        for target in targets
     ]
     if not ops:
         return ops, [LoweringResidual("no_repeal_targets", span, sp.text[:80])]
     return ops, []
 
 
-def lower_xml_reference_independently(xml_bytes: bytes) -> LoweringResult:
+def _lower_xml_reference(
+    xml_bytes: bytes, *, candidate_grammar: bool
+) -> LoweringResult:
     """Lower an HE's XML/AKN reference into executable ops INDEPENDENTLY (see the module docstring).
 
     Parses the modern bills / bill / enactingClause + statuteProvisionsWrapper structure with
@@ -701,7 +1005,9 @@ def lower_xml_reference_independently(xml_bytes: bytes) -> LoweringResult:
         bill = ec.getparent()
         span = (bill.attrib.get("eId", "") if bill is not None else "") or "enactingClause"
         clause_text = _norm_text(ec)
-        spans = _segment_verb_spans(clause_text)
+        spans = _segment_verb_spans(
+            clause_text, candidate_grammar=candidate_grammar
+        )
         if not spans:
             residuals.append(
                 LoweringResidual("no_governing_verb", span, clause_text[:120])
@@ -715,12 +1021,23 @@ def lower_xml_reference_independently(xml_bytes: bytes) -> LoweringResult:
             continue
         wrapper = _wrapper_of(bill) if bill is not None else None
         ris_spans = [sp for sp in spans if sp.action in ("replace", "insert")]
-        ops, res = _lower_wrapper_spans(ris_spans, statute_id, wrapper, span)
+        ops, res = _lower_wrapper_spans(
+            ris_spans,
+            statute_id,
+            wrapper,
+            span,
+            candidate_grammar=candidate_grammar,
+        )
         all_ops.extend(ops)
         residuals.extend(res)
         for sp in spans:
             if sp.action == "repeal":
-                r_ops, r_res = _lower_repeal_span(sp, statute_id, span)
+                r_ops, r_res = _lower_repeal_span(
+                    sp,
+                    statute_id,
+                    span,
+                    candidate_grammar=candidate_grammar,
+                )
                 all_ops.extend(r_ops)
                 residuals.extend(r_res)
 
@@ -738,6 +1055,26 @@ def lower_xml_reference_independently(xml_bytes: bytes) -> LoweringResult:
         else:
             kept.append(op)
     return LoweringResult(tuple(kept), tuple(residuals))
+
+
+def lower_xml_reference_independently(xml_bytes: bytes) -> LoweringResult:
+    """Run the frozen b3 proof-qualified independent AKN lowering."""
+    return _lower_xml_reference(xml_bytes, candidate_grammar=False)
+
+
+def lower_xml_reference_for_proposals(xml_bytes: bytes) -> LoweringResult:
+    """Run b4 for nonauthorizing LawVM proposal construction.
+
+    This lane may reduce typed proposal residuals, but it is deliberately not an accepted
+    ``ReferenceExact`` proof basis. Its distinct ID prevents proposal progress from silently
+    widening the frozen b3 reliance census.
+    """
+    result = _lower_xml_reference(xml_bytes, candidate_grammar=True)
+    return LoweringResult(
+        tuple(replace(operation, lowering_id=CANDIDATE_LOWERING_ID) for operation in result.ops),
+        result.residuals,
+        CANDIDATE_LOWERING_ID,
+    )
 
 
 # --------------------------------------------------------------------------- #
@@ -859,6 +1196,10 @@ def independent_promotion(
         if lowering_result is not None
         else lower_xml_reference_independently(xml_bytes)
     )
+    if lr.lowering_id != LOWERING_ID or any(
+        operation.lowering_id != LOWERING_ID for operation in lr.ops
+    ):
+        return unavailable
     ref_op = lr.op_for(address)
     if ref_op is None:
         return unavailable

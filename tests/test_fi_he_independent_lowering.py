@@ -8,6 +8,7 @@ the real chapter-nested structure that motivated behaviour version b3.
 """
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -19,9 +20,12 @@ from lawvm.core.source_document.disposition import (
     UnresolvedReason,
 )
 from lawvm.finland.he_independent_lowering import (
+    CANDIDATE_LOWERING_ID,
     LOWERING_ID,
     ExecutableHEOp,
+    LoweringResult,
     legal_address_for,
+    lower_xml_reference_for_proposals,
     lower_xml_reference_independently,
     independent_promotion,
 )
@@ -389,7 +393,7 @@ class TestChapterScopedWrapperLowering:
             ),
         }
 
-    def test_mixed_actions_refuse_repeated_bare_label_across_chapters(self) -> None:
+    def test_mixed_actions_bind_repeated_label_by_explicit_chapter(self) -> None:
         clause = (
             "Eduskunnan päätöksen mukaisesti muutetaan testilain (123/2020) "
             f"1 luvun 5 {_SEC} ja lisätään 2 lukuun uusi 5 {_SEC} seuraavasti:"
@@ -402,15 +406,49 @@ class TestChapterScopedWrapperLowering:
             },
         )
 
+        result = lower_xml_reference_for_proposals(xml)
+
+        assert result.residuals == ()
+        assert {(operation.action, operation.target) for operation in result.ops} == {
+            (
+                "replace",
+                legal_address_for("123/2020", "5", chapter_label="1"),
+            ),
+            (
+                "insert",
+                legal_address_for("123/2020", "5", chapter_label="2"),
+            ),
+        }
+
+    def test_mixed_actions_refuse_repeated_bare_label_across_chapters(self) -> None:
+        clause = (
+            "Eduskunnan päätöksen mukaisesti muutetaan testilain (123/2020) "
+            f"5 {_SEC} ja lisätään uusi 6 {_SEC} seuraavasti:"
+        )
+        xml = _modern_chaptered_xml(
+            clause,
+            {
+                "1": {"5": f"5 {_SEC} ensimmäisen luvun viides"},
+                "2": {
+                    "5": f"5 {_SEC} toisen luvun viides",
+                    "6": f"6 {_SEC} toisen luvun kuudes",
+                },
+            },
+        )
+
         result = lower_xml_reference_independently(xml)
 
-        assert result.ops == ()
-        assert len(result.residuals) == 2
-        assert {row.code for row in result.residuals} == {"chapter_scope_required"}
-        assert {row.source_span for row in result.residuals} == {
+        assert {
+            row.source_span
+            for row in result.residuals
+            if row.code == "chapter_scope_required"
+        } == {
             "bill_1__chp_1__sec_5",
             "bill_1__chp_2__sec_5",
         }
+        assert result.op_for(
+            legal_address_for("123/2020", "6", chapter_label="2")
+        ) is not None
 
     def test_unreadable_chapter_num_is_typed_not_erased(self) -> None:
         clause = (
@@ -427,6 +465,273 @@ class TestChapterScopedWrapperLowering:
         assert result.ops == ()
         assert len(result.residuals) == 1
         assert result.residuals[0].code == "unparsable_chapter_header"
+
+
+class TestBoundedTargetListGrammar:
+    """Shared-sign lists/ranges and whole chapters are exact, bounded, and non-masking."""
+
+    def test_shared_section_sign_lists_bind_each_action(self) -> None:
+        clause = (
+            "Eduskunnan päätöksen mukaisesti muutetaan testilain (123/2020) "
+            f"4 ja 5 {_SEC} sekä lisätään uusi 6, 7 ja 8 {_SEC} seuraavasti:"
+        )
+        xml = _modern_xml(
+            clause,
+            bodies={
+                str(label): f"{label} {_SEC} sisältö {label}"
+                for label in range(4, 9)
+            },
+        )
+
+        result = lower_xml_reference_for_proposals(xml)
+
+        assert result.residuals == ()
+        assert {(operation.action, operation.target.path[-1][1]) for operation in result.ops} == {
+            ("replace", "4"),
+            ("replace", "5"),
+            ("insert", "6"),
+            ("insert", "7"),
+            ("insert", "8"),
+        }
+
+    def test_numeric_and_abbreviated_letter_ranges_expand(self) -> None:
+        clause = (
+            "Eduskunnan päätöksen mukaisesti muutetaan testilain (123/2020) "
+            f"4–6 {_SEC} ja lisätään uusi 41 a–c {_SEC} seuraavasti:"
+        )
+        xml = _modern_xml(
+            clause,
+            bodies={
+                "4": f"4 {_SEC} neljä",
+                "5": f"5 {_SEC} viisi",
+                "6": f"6 {_SEC} kuusi",
+                "41a": f"41 a {_SEC} a",
+                "41b": f"41 b {_SEC} b",
+                "41c": f"41 c {_SEC} c",
+            },
+        )
+
+        result = lower_xml_reference_for_proposals(xml)
+
+        assert result.residuals == ()
+        assert {(operation.action, operation.target.path[-1][1]) for operation in result.ops} == {
+            ("replace", "4"),
+            ("replace", "5"),
+            ("replace", "6"),
+            ("insert", "41a"),
+            ("insert", "41b"),
+            ("insert", "41c"),
+        }
+
+    def test_point_range_never_becomes_section_targets(self) -> None:
+        clause = (
+            "Eduskunnan päätöksen mukaisesti muutetaan testilain (123/2020) "
+            f"5 {_SEC} ja lisätään 5 {_SEC}:ään uusi 12–19 kohta seuraavasti:"
+        )
+        xml = _modern_xml(clause, bodies={"5": f"5 {_SEC} viides"})
+
+        result = lower_xml_reference_for_proposals(xml)
+
+        operation = result.op_for(legal_address_for("123/2020", "5"))
+        assert operation is not None and operation.action == "replace"
+        assert {row.code for row in result.residuals} == {
+            "unsupported_target_granularity"
+        }
+        assert all(label not in row.detail for row in result.residuals for label in ("12", "19"))
+
+    def test_finer_replace_uses_complete_section_snapshot_without_changing_action(self) -> None:
+        clause = (
+            "Eduskunnan päätöksen mukaisesti muutetaan testilain (123/2020) "
+            f"5 {_SEC}:n 2 momentti ja lisätään uusi 6 {_SEC} seuraavasti:"
+        )
+        xml = _modern_xml(
+            clause,
+            bodies={
+                "5": f"5 {_SEC} viidennen koko uusi snapshot",
+                "6": f"6 {_SEC} kuudes",
+            },
+        )
+
+        result = lower_xml_reference_for_proposals(xml)
+
+        assert result.residuals == ()
+        assert {
+            (operation.action, operation.target.path[-1][1])
+            for operation in result.ops
+        } == {("replace", "5"), ("insert", "6")}
+
+    def test_reversed_range_does_not_match_its_end_as_a_section(self) -> None:
+        clause = (
+            "Eduskunnan päätöksen mukaisesti muutetaan testilain (123/2020) "
+            f"9–4 {_SEC} ja lisätään uusi 8 {_SEC} seuraavasti:"
+        )
+        xml = _modern_xml(
+            clause,
+            bodies={
+                "4": f"4 {_SEC} neljä",
+                "8": f"8 {_SEC} kahdeksan",
+            },
+        )
+
+        result = lower_xml_reference_for_proposals(xml)
+
+        assert result.op_for(legal_address_for("123/2020", "4")) is None
+        assert result.op_for(legal_address_for("123/2020", "8")) is not None
+        assert any(
+            row.code == "unclaimed_section" and row.detail == "4"
+            for row in result.residuals
+        )
+
+    def test_missing_range_member_is_explicit_not_partial_silent(self) -> None:
+        clause = (
+            "Eduskunnan päätöksen mukaisesti muutetaan testilain (123/2020) "
+            f"4–6 {_SEC} ja lisätään uusi 8 {_SEC} seuraavasti:"
+        )
+        xml = _modern_xml(
+            clause,
+            bodies={
+                "4": f"4 {_SEC} neljä",
+                "6": f"6 {_SEC} kuusi",
+                "8": f"8 {_SEC} kahdeksan",
+            },
+        )
+
+        result = lower_xml_reference_for_proposals(xml)
+
+        assert any(
+            row.code == "span_target_unresolved" and "replace 5" in row.detail
+            for row in result.residuals
+        )
+
+    def test_explicit_chapter_mismatch_never_falls_back_to_unique_label(self) -> None:
+        clause = (
+            "Eduskunnan päätöksen mukaisesti muutetaan testilain (123/2020) "
+            f"1 luvun 5 {_SEC} ja lisätään 2 lukuun uusi 6 {_SEC} seuraavasti:"
+        )
+        xml = _modern_chaptered_xml(
+            clause,
+            {"2": {"5": f"5 {_SEC} väärä luku", "6": f"6 {_SEC} kuudes"}},
+        )
+
+        result = lower_xml_reference_for_proposals(xml)
+
+        assert result.op_for(
+            legal_address_for("123/2020", "5", chapter_label="2")
+        ) is None
+        assert any(
+            row.code == "span_target_unresolved" and "replace 1/5" in row.detail
+            for row in result.residuals
+        )
+
+    def test_chapter_title_does_not_claim_descendants(self) -> None:
+        clause = (
+            "Eduskunnan päätöksen mukaisesti muutetaan testilain (123/2020) "
+            "2 luvun otsikko ja lisätään uusi 3 luku seuraavasti:"
+        )
+        xml = _modern_chaptered_xml(
+            clause,
+            {
+                "2": {"5": f"5 {_SEC} toisen luvun viides"},
+                "3": {"6": f"6 {_SEC} kolmannen luvun kuudes"},
+            },
+        )
+
+        result = lower_xml_reference_for_proposals(xml)
+
+        assert result.op_for(
+            legal_address_for("123/2020", "5", chapter_label="2")
+        ) is None
+        inserted = result.op_for(
+            legal_address_for("123/2020", "6", chapter_label="3")
+        )
+        assert inserted is not None and inserted.action == "insert"
+        assert any(
+            row.code == "unclaimed_section" and row.detail == "5"
+            for row in result.residuals
+        )
+
+    def test_whole_chapter_lists_claim_exact_structural_descendants(self) -> None:
+        clause = (
+            "Eduskunnan päätöksen mukaisesti muutetaan testilain (123/2020) "
+            "2 ja 3 luku sekä lisätään uusi 4 luku seuraavasti:"
+        )
+        xml = _modern_chaptered_xml(
+            clause,
+            {
+                "2": {"5": f"5 {_SEC} toinen"},
+                "3": {"6": f"6 {_SEC} kolmas"},
+                "4": {"7": f"7 {_SEC} neljäs"},
+            },
+        )
+
+        result = lower_xml_reference_for_proposals(xml)
+
+        assert result.residuals == ()
+        assert {(operation.action, operation.target.path[1][1]) for operation in result.ops} == {
+            ("replace", "2"),
+            ("replace", "3"),
+            ("insert", "4"),
+        }
+
+    def test_chapter_receives_implicit_new_section_range(self) -> None:
+        clause = (
+            "Eduskunnan päätöksen mukaisesti lisätään testilain (123/2020) "
+            "3 lukuun uusi 4 a–4 c seuraavasti:"
+        )
+        xml = _modern_chaptered_xml(
+            clause,
+            {
+                "3": {
+                    "4a": f"4 a {_SEC} a",
+                    "4b": f"4 b {_SEC} b",
+                    "4c": f"4 c {_SEC} c",
+                },
+            },
+        )
+
+        result = lower_xml_reference_for_proposals(xml)
+
+        assert result.residuals == ()
+        assert {
+            (operation.action, operation.target.path[-1][1])
+            for operation in result.ops
+        } == {
+            ("insert", "4a"),
+            ("insert", "4b"),
+            ("insert", "4c"),
+        }
+
+    def test_replace_history_labels_do_not_become_new_targets(self) -> None:
+        clause = (
+            "Eduskunnan päätöksen mukaisesti muutetaan testilain (123/2020) "
+            f"1 luvun 5 {_SEC}, sellaisena kuin se on laissa 456/2021, "
+            f"2 luvun 6 {_SEC}, ja lisätään 3 lukuun uusi 7 {_SEC} seuraavasti:"
+        )
+        xml = _modern_chaptered_xml(
+            clause,
+            {
+                "1": {"5": f"5 {_SEC} viides"},
+                "2": {"6": f"6 {_SEC} kuudes"},
+                "3": {"7": f"7 {_SEC} seitsemäs"},
+            },
+        )
+
+        result = lower_xml_reference_for_proposals(xml)
+
+        assert result.op_for(
+            legal_address_for("123/2020", "5", chapter_label="1")
+        ) is not None
+        assert result.op_for(
+            legal_address_for("123/2020", "6", chapter_label="2")
+        ) is None
+        inserted = result.op_for(
+            legal_address_for("123/2020", "7", chapter_label="3")
+        )
+        assert inserted is not None and inserted.action == "insert"
+        assert any(
+            row.code == "unclaimed_section" and row.detail == "6"
+            for row in result.residuals
+        )
 
 
 class TestMultiVerbPromotionMutations:
@@ -534,6 +839,67 @@ class TestPromotionPositive:
             xml, "repeal", "123/2020/5", None, source_lowering_id=_SRC_PARSER
         )
         assert isinstance(d, ReferenceExact)
+
+    def test_candidate_lowering_result_cannot_enter_proof_promotion(self) -> None:
+        xml = _replace_xml()
+        candidate = lower_xml_reference_for_proposals(xml)
+
+        disposition = independent_promotion(
+            xml,
+            "replace",
+            "123/2020/5",
+            _BODY5,
+            source_lowering_id=_SRC_PARSER,
+            lowering_result=candidate,
+        )
+
+        assert isinstance(disposition, Unresolved)
+        assert disposition.reason is UnresolvedReason.INDEPENDENT_PATH_UNAVAILABLE
+
+    def test_result_operation_identity_mismatch_cannot_enter_promotion(self) -> None:
+        xml = _replace_xml()
+        proof = lower_xml_reference_independently(xml)
+        forged = LoweringResult(
+            proof.ops,
+            proof.residuals,
+            CANDIDATE_LOWERING_ID,
+        )
+
+        disposition = independent_promotion(
+            xml,
+            "replace",
+            "123/2020/5",
+            _BODY5,
+            source_lowering_id=_SRC_PARSER,
+            lowering_result=forged,
+        )
+
+        assert isinstance(disposition, Unresolved)
+        assert disposition.reason is UnresolvedReason.INDEPENDENT_PATH_UNAVAILABLE
+
+    def test_operation_identity_mismatch_cannot_enter_promotion(self) -> None:
+        xml = _replace_xml()
+        proof = lower_xml_reference_independently(xml)
+        forged = LoweringResult(
+            tuple(
+                replace(operation, lowering_id=CANDIDATE_LOWERING_ID)
+                for operation in proof.ops
+            ),
+            proof.residuals,
+            LOWERING_ID,
+        )
+
+        disposition = independent_promotion(
+            xml,
+            "replace",
+            "123/2020/5",
+            _BODY5,
+            source_lowering_id=_SRC_PARSER,
+            lowering_result=forged,
+        )
+
+        assert isinstance(disposition, Unresolved)
+        assert disposition.reason is UnresolvedReason.INDEPENDENT_PATH_UNAVAILABLE
 
 
 class TestPromotionNearestWrong:
@@ -819,9 +1185,10 @@ class TestIndependenceImportFirewall:
         )
 
     def test_behavior_version_id_reflects_the_chapter_aware_grammar(self) -> None:
-        # Chapter-qualified addressing changes operation identity and therefore must re-key every
-        # independence claim produced by this grammar.
         assert LOWERING_ID == "lawvm.finland.he_independent_lowering.akn_structural@b3"
+        assert CANDIDATE_LOWERING_ID == (
+            "lawvm.finland.he_independent_lowering.akn_structural@b4"
+        )
 
 
 # --------------------------------------------------------------------------- #
