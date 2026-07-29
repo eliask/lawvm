@@ -746,6 +746,11 @@ def _wrappers_of(bill: etree._Element) -> tuple[etree._Element, ...]:
     )
 
 
+def _wrapper_of(bill: etree._Element) -> Optional[etree._Element]:
+    """Frozen b3 behavior: return the first provisions wrapper."""
+    return next(iter(_wrappers_of(bill)), None)
+
+
 @dataclass(frozen=True, slots=True)
 class _WrapperSection:
     """One structurally owned wrapper section and its optional chapter scope."""
@@ -788,6 +793,8 @@ def _chapter_label(chapter: etree._Element) -> Optional[str]:
 
 def _wrapper_sections(
     wrapper: Optional[etree._Element],
+    *,
+    candidate_grammar: bool,
 ) -> list[_WrapperSection]:
     """Parse every wrapper-owned section, including sections nested beneath AKN chapters.
 
@@ -811,76 +818,77 @@ def _wrapper_sections(
             )
         )
 
-    # Element-only traversal is not a census of XML mixed content: text immediately inside the
-    # wrapper and tails after its direct children are owned source units too. No current proposal
-    # carrier assigns those units semantics, so any non-whitespace occurrence must remain a typed
-    # residual rather than disappearing beside an otherwise valid section.
-    containers = [wrapper]
-    containers.extend(
-        child for child in wrapper if _localname(child) == "chapter"
-    )
-    for container in containers:
-        if container.text is not None and container.text.strip():
-            residual_row(
-                container,
-                "unsupported_target_granularity",
-                f"unowned wrapper text: {container.text.strip()[:160]}",
-            )
-        for child in container:
-            if child.tail is not None and child.tail.strip():
-                residual_row(
-                    child,
-                    "unsupported_target_granularity",
-                    f"unowned wrapper tail: {child.tail.strip()[:160]}",
-                )
-
-    for node in wrapper.iter():
-        if node is wrapper:
-            continue
-        name = node.attrib.get("name")
-        section_ancestor = next(
-            (
-                ancestor
-                for ancestor in node.iterancestors()
-                if ancestor is not wrapper and _localname(ancestor) == "section"
-            ),
-            None,
+    if candidate_grammar:
+        # Element-only traversal is not a census of XML mixed content: text immediately inside
+        # the wrapper and tails after its direct children are owned source units too.
+        containers = [wrapper]
+        containers.extend(
+            child for child in wrapper if _localname(child) == "chapter"
         )
-        if name in {"entryIntoForce", "entryIntoForceStart"}:
-            residual_row(
-                node,
-                "ambiguous_wrapper_boundary",
-                f"misplaced {name}: {_norm_text(node)[:160]}",
-            )
-        elif name == "omission" and section_ancestor is None:
-            residual_row(
-                node,
-                "unsupported_target_granularity",
-                f"wrapper-level omission: {_norm_text(node)[:160]}",
-            )
-
-    for child in wrapper:
-        if _localname(child) not in {"section", "chapter"}:
-            if child.attrib.get("name") not in {
-                "omission",
-                "entryIntoForce",
-                "entryIntoForceStart",
-            }:
+        for container in containers:
+            if container.text is not None and container.text.strip():
                 residual_row(
-                    child,
+                    container,
                     "unsupported_target_granularity",
-                    f"unsupported wrapper unit {_localname(child)}: {_norm_text(child)[:160]}",
+                    f"unowned wrapper text: {container.text.strip()[:160]}",
                 )
-            continue
-        if _localname(child) == "chapter":
-            for chapter_child in child:
-                if _localname(chapter_child) not in {"num", "heading", "section"}:
+            for child in container:
+                if child.tail is not None and child.tail.strip():
                     residual_row(
-                        chapter_child,
+                        child,
                         "unsupported_target_granularity",
-                        "unsupported chapter wrapper unit "
-                        f"{_localname(chapter_child)}: {_norm_text(chapter_child)[:160]}",
+                        f"unowned wrapper tail: {child.tail.strip()[:160]}",
                     )
+
+        for node in wrapper.iter():
+            if node is wrapper:
+                continue
+            name = node.attrib.get("name")
+            section_ancestor = next(
+                (
+                    ancestor
+                    for ancestor in node.iterancestors()
+                    if ancestor is not wrapper and _localname(ancestor) == "section"
+                ),
+                None,
+            )
+            if name in {"entryIntoForce", "entryIntoForceStart"}:
+                residual_row(
+                    node,
+                    "ambiguous_wrapper_boundary",
+                    f"misplaced {name}: {_norm_text(node)[:160]}",
+                )
+            elif name == "omission" and section_ancestor is None:
+                residual_row(
+                    node,
+                    "unsupported_target_granularity",
+                    f"wrapper-level omission: {_norm_text(node)[:160]}",
+                )
+
+        for child in wrapper:
+            if _localname(child) not in {"section", "chapter"}:
+                if child.attrib.get("name") not in {
+                    "omission",
+                    "entryIntoForce",
+                    "entryIntoForceStart",
+                }:
+                    residual_row(
+                        child,
+                        "unsupported_target_granularity",
+                        f"unsupported wrapper unit {_localname(child)}: "
+                        f"{_norm_text(child)[:160]}",
+                    )
+                continue
+            if _localname(child) == "chapter":
+                for chapter_child in child:
+                    if _localname(chapter_child) not in {"num", "heading", "section"}:
+                        residual_row(
+                            chapter_child,
+                            "unsupported_target_granularity",
+                            "unsupported chapter wrapper unit "
+                            f"{_localname(chapter_child)}: "
+                            f"{_norm_text(chapter_child)[:160]}",
+                        )
 
     for section in wrapper.iter():
         if section is wrapper or _localname(section) != "section":
@@ -914,7 +922,7 @@ def _wrapper_sections(
                 )
             )
             continue
-        if any(
+        if candidate_grammar and any(
             descendant.attrib.get("name") == "omission"
             for descendant in section.iter()
         ):
@@ -932,7 +940,7 @@ def _wrapper_sections(
                 )
             )
             continue
-        if _UNTYPED_OMISSION_RE.search(text) is not None:
+        if candidate_grammar and _UNTYPED_OMISSION_RE.search(text) is not None:
             rows.append(
                 _WrapperSection(
                     section_label=_canon_section_label(hm.group(1), hm.group(2)),
@@ -944,7 +952,7 @@ def _wrapper_sections(
                 )
             )
             continue
-        if _COMMENCEMENT_PLACEHOLDER_RE.search(text) is not None:
+        if candidate_grammar and _COMMENCEMENT_PLACEHOLDER_RE.search(text) is not None:
             rows.append(
                 _WrapperSection(
                     section_label=_canon_section_label(hm.group(1), hm.group(2)),
@@ -1025,7 +1033,9 @@ def _lower_wrapper_spans(
 
     distinct_actions = {sp.action for sp in ris_spans}
     sole_action = next(iter(distinct_actions)) if len(distinct_actions) == 1 else None
-    wrapper_sections = _wrapper_sections(wrapper)
+    wrapper_sections = _wrapper_sections(
+        wrapper, candidate_grammar=candidate_grammar
+    )
     label_counts: dict[str, int] = {}
     wrapper_keys: set[tuple[Optional[str], str]] = set()
     wrapper_chapters: set[str] = set()
@@ -1284,19 +1294,22 @@ def _lower_xml_reference(
                 LoweringResidual("no_governing_cite", span, clause_text[:120])
             )
             continue
-        wrappers = _wrappers_of(bill) if bill is not None else ()
-        if len(wrappers) > 1:
-            residuals.extend(
-                LoweringResidual(
-                    "ambiguous_wrapper_boundary",
-                    wrapper.attrib.get("eId", "") or span,
-                    f"duplicate statuteProvisionsWrapper {index}: "
-                    f"{_norm_text(wrapper)[:160]}",
+        if candidate_grammar:
+            wrappers = _wrappers_of(bill) if bill is not None else ()
+            if len(wrappers) > 1:
+                residuals.extend(
+                    LoweringResidual(
+                        "ambiguous_wrapper_boundary",
+                        wrapper.attrib.get("eId", "") or span,
+                        f"duplicate statuteProvisionsWrapper {index}: "
+                        f"{_norm_text(wrapper)[:160]}",
+                    )
+                    for index, wrapper in enumerate(wrappers, start=1)
                 )
-                for index, wrapper in enumerate(wrappers, start=1)
-            )
-            continue
-        wrapper = wrappers[0] if wrappers else None
+                continue
+            wrapper = wrappers[0] if wrappers else None
+        else:
+            wrapper = _wrapper_of(bill) if bill is not None else None
         ris_spans = [sp for sp in spans if sp.action in ("replace", "insert")]
         ops, res = _lower_wrapper_spans(
             ris_spans,
