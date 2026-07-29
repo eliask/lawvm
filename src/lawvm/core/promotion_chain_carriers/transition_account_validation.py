@@ -1,11 +1,13 @@
 """Fail-closed preflight for the v2 transition-account input seam.
 
-This module cannot emit an account, account root, serializer, or replay
-authority.  Its clean process-local receipt privately retains the detached
-typed content already checked by the second stable capture so a later formal
-dry-run verifier can consume it without rereading caller objects.  It closes
-the checkpoint/context/state selection join first; later account-local checks
-extend the same fail-closed result.
+This module cannot emit replay authority.  Its clean process-local receipt
+passes the detached typed content from the second stable capture to the
+canonical account owner, which emits a private RC compact commitment with a
+bounded codec. The commitment is not a self-contained proof and contains no
+validation provenance; the receipt remains process-local. This seam closes the
+checkpoint/context/state
+selection join first; later account-local checks extend the same fail-closed
+result.
 """
 
 from __future__ import annotations
@@ -74,6 +76,8 @@ from .transition_account import (
     OccupancyProofRecord,
     ResolverBindingAccountRecord,
     ResolverBindingAccountRecordIdentityStale,
+    _TransitionAccountContentRC0,
+    _TransitionAccountContentValueRC0,
     WriteReceiptAccountRecord,
     capture_observed_write_audit_account_record,
     capture_finding_account_projection,
@@ -733,160 +737,12 @@ class TransitionAccountPreflightResult:
 
 
 @dataclass(frozen=True, slots=True)
-class _CapturedTransitionContent:
-    """Detached, identity-less inventory of one clean checked transition.
-
-    Bank only the detached in-memory facts already checked by this real seam.
-    Stop if the next step needs a schema/hash/domain/serializer, a nonempty
-    migration/no-op/residual/rejected lane, a third capture, or any
-    runner/admission/commit use.  This deliberately has no expected/actual
-    status or authority.  Replace it when the falsified and ratified account
-    owner consumes these lanes at this same boundary; retain the detachment
-    and full-path tests against that owner.
-    """
-
-    execution_subject: ExecutionSubjectDescriptor
-    transition_context: _ContextCapture
-    before_state: ImmutableIRStateSnapshot
-    after_state: ImmutableIRStateSnapshot
-    closed_operation_subjects: tuple[ClosedOperationSubjectRecord, ...]
-    resolver_bindings: tuple[ResolverBindingAccountRecord, ...]
-    write_receipts: tuple[WriteReceiptAccountRecord, ...]
-    observed_write_audits: tuple[ObservedWriteAuditAccountRecord, ...]
-    mutation_boundary_proofs: tuple[MutationBoundaryProofAccountRecord, ...]
-    occupancy_proofs: tuple[OccupancyProofRecord, ...]
-    migrations: tuple[MigrationAccountRecord, ...]
-    findings: tuple[Finding, ...]
-    accepted_items: tuple[AcceptedAccountItem, ...]
-    rejected_items: tuple[RejectedItem[ClosedOperationSubjectRecord], ...]
-    residuals: tuple[PromotionResidual, ...]
-    coverage: CoverageCertificate
-    authorized_noops: tuple[AuthorizedNoOpDisposition, ...]
-
-    authorizes_mutation: ClassVar[bool] = False
-
-    @property
-    def execution_subject_root(self) -> str:
-        return self.execution_subject.recompute_root()
-
-    @property
-    def transition_context_root(self) -> str:
-        return self._rebuilt_transition_context().recompute_root()
-
-    def _rebuilt_transition_context(self) -> TransitionContextDescriptorV2:
-        return _rebuild_context_from_capture(
-            self.transition_context,
-            self.before_state,
-        )
-
-    @property
-    def before_state_root(self) -> str:
-        return self.before_state.recompute_root()
-
-    @property
-    def after_state_root(self) -> str:
-        return self.after_state.recompute_root()
-
-    def __post_init__(self) -> None:
-        if type(self.execution_subject) is not ExecutionSubjectDescriptor:
-            raise TypeError(
-                "execution_subject must be exactly ExecutionSubjectDescriptor"
-            )
-        if type(self.transition_context) is not _ContextCapture:
-            raise TypeError("transition_context must be exactly _ContextCapture")
-        if type(self.before_state) is not ImmutableIRStateSnapshot:
-            raise TypeError("before_state must be exactly ImmutableIRStateSnapshot")
-        if type(self.after_state) is not ImmutableIRStateSnapshot:
-            raise TypeError("after_state must be exactly ImmutableIRStateSnapshot")
-        if self.transition_context.state_snapshot_schema != SCHEMA_IR_STATE_SNAPSHOT:
-            raise ValueError(
-                "retained transition context checkpoint has an unsupported "
-                "state snapshot schema"
-            )
-        live_before_root = self.before_state.recompute_root()
-        if (
-            self.transition_context.before_state_snapshot_root
-            != live_before_root
-        ):
-            raise ValueError(
-                "retained transition context checkpoint disagrees with "
-                "retained before-state root"
-            )
-        if self.transition_context.node_count != self.before_state.node_count:
-            raise ValueError(
-                "retained transition context checkpoint disagrees with "
-                "retained before-state node count"
-            )
-        rebuilt_context = self._rebuilt_transition_context()
-        live_context_root = rebuilt_context.recompute_root()
-        if self.transition_context.context_root != live_context_root:
-            raise ValueError(
-                "retained transition context cached root disagrees with "
-                "its typed content"
-            )
-        for field_name, value in (
-            ("execution_subject_root", self.execution_subject_root),
-            ("transition_context_root", self.transition_context_root),
-            ("before_state_root", self.before_state_root),
-            ("after_state_root", self.after_state_root),
-        ):
-            if not is_content_hash(value):
-                raise ValueError(f"{field_name} must be a canonical content hash")
-        typed_lanes = (
-            (
-                "closed_operation_subjects",
-                self.closed_operation_subjects,
-                ClosedOperationSubjectRecord,
-            ),
-            ("resolver_bindings", self.resolver_bindings, ResolverBindingAccountRecord),
-            ("write_receipts", self.write_receipts, WriteReceiptAccountRecord),
-            (
-                "observed_write_audits",
-                self.observed_write_audits,
-                ObservedWriteAuditAccountRecord,
-            ),
-            (
-                "mutation_boundary_proofs",
-                self.mutation_boundary_proofs,
-                MutationBoundaryProofAccountRecord,
-            ),
-            ("occupancy_proofs", self.occupancy_proofs, OccupancyProofRecord),
-            ("migrations", self.migrations, MigrationAccountRecord),
-            ("findings", self.findings, Finding),
-            ("accepted_items", self.accepted_items, AcceptedAccountItem),
-            ("residuals", self.residuals, PromotionResidual),
-            ("authorized_noops", self.authorized_noops, AuthorizedNoOpDisposition),
-        )
-        for field_name, values, expected_type in typed_lanes:
-            if type(values) is not tuple or any(
-                type(value) is not expected_type for value in values
-            ):
-                raise TypeError(
-                    f"{field_name} must be an exact tuple of {expected_type.__name__}"
-                )
-        if type(self.rejected_items) is not tuple or any(
-            type(value) is not RejectedItem for value in self.rejected_items
-        ):
-            raise TypeError("rejected_items must be an exact tuple of RejectedItem")
-        if type(self.coverage) is not CoverageCertificate:
-            raise TypeError("coverage must be exactly CoverageCertificate")
-        if (
-            self.rejected_items
-            or self.residuals
-            or self.migrations
-            or self.authorized_noops
-        ):
-            raise ValueError(
-                "the current all-write profile requires clean empty frontier lanes"
-            )
-
-
-@dataclass(frozen=True, slots=True)
 class CoreTransitionAccountChecksPassed:
     """Process-local proof that the current narrow core profile passed.
 
-    This is neither a portable account nor adapter/runner provenance.  It has
-    no serializer or content identity and grants no mutation authority.
+    Validation provenance stays process-local.  Its detached content owns one
+    compact provisional commitment value, but that value carries no BUILT
+    bit, validation claim, adapter/runner provenance, or mutation authority.
     """
 
     validation_profile_id: str
@@ -894,7 +750,7 @@ class CoreTransitionAccountChecksPassed:
     transition_context_root: str
     before_state_root: str
     after_state_root: str
-    _captured_content: _CapturedTransitionContent = field(repr=False)
+    _captured_content: _TransitionAccountContentRC0 = field(repr=False)
 
     authorizes_mutation: ClassVar[bool] = False
     proves_runner_provenance: ClassVar[bool] = False
@@ -902,6 +758,7 @@ class CoreTransitionAccountChecksPassed:
     proves_target_work_selection: ClassVar[bool] = False
     proves_temporal_selection: ClassVar[bool] = False
     emits_transition_account: ClassVar[bool] = False
+    emits_provisional_account_commitment: ClassVar[bool] = True
 
     def __post_init__(self) -> None:
         if self.validation_profile_id != TRANSITION_ACCOUNT_PREFLIGHT_PROFILE_ID:
@@ -914,9 +771,9 @@ class CoreTransitionAccountChecksPassed:
         ):
             if not is_content_hash(value):
                 raise ValueError(f"{field_name} must be a canonical content hash")
-        if type(self._captured_content) is not _CapturedTransitionContent:
+        if type(self._captured_content) is not _TransitionAccountContentRC0:
             raise TypeError(
-                "_captured_content must be exactly _CapturedTransitionContent"
+                "_captured_content must be exactly _TransitionAccountContentRC0"
             )
         if (
             self.execution_subject_root
@@ -927,6 +784,24 @@ class CoreTransitionAccountChecksPassed:
             or self.after_state_root != self._captured_content.after_state_root
         ):
             raise ValueError("checked roots disagree with captured transition content")
+        if (
+            self._captured_content.account_value
+            != self._captured_content.recompute_value()
+        ):
+            raise ValueError(
+                "provisional account value disagrees with retained checked content"
+            )
+
+    @property
+    def provisional_account_value(self) -> _TransitionAccountContentValueRC0:
+        """Return the inert RC value after a live retained-content cross-check."""
+
+        live = self._captured_content.recompute_value()
+        if live != self._captured_content.account_value:
+            raise ValueError(
+                "provisional account value disagrees with retained checked content"
+            )
+        return self._captured_content.account_value
 
 
 CoreTransitionAccountPreflightOutcome = (
@@ -2749,12 +2624,15 @@ def _capture_all_inputs(
 
 def _content_from_capture(
     captured: _CoupledCapture,
-) -> _CapturedTransitionContent:
-    """Project only the already-owned second stable capture into private content."""
+) -> _TransitionAccountContentRC0:
+    """Emit RC content only from the already-owned second stable capture."""
 
-    return _CapturedTransitionContent(
+    return _TransitionAccountContentRC0(
         execution_subject=captured.subject.subject,
-        transition_context=captured.context,
+        transition_context=_rebuild_context_from_capture(
+            captured.context,
+            captured.before_state.snapshot,
+        ),
         before_state=captured.before_state.snapshot,
         after_state=captured.after_state.snapshot,
         closed_operation_subjects=tuple(
@@ -2800,13 +2678,14 @@ def preflight_transition_account_inputs(
     accepted_items: tuple[AcceptedAccountItem, ...],
     coverage: CoverageCertificate,
 ) -> CoreTransitionAccountPreflightOutcome:
-    """Preflight exact partial joins without emitting an account value.
+    """Preflight exact partial joins and emit only a compact RC commitment.
 
     This proves snapshot-to-checkpoint equality, claimed-selection-to-checkpoint
     equality, and member-branch-to-checkpoint equality. It does not prove that
     the committed runner materialized that selection; the dry-run verifier owns
-    that question. A clean result is an exact process-local core-check receipt;
-    it is not a portable account, adapter proof, or authority grant.
+    that question. A clean result is an exact process-local core-check receipt.
+    Its compact commitment is not a validated account, self-contained proof,
+    adapter proof, or authority grant.
     """
 
     exact_types = (

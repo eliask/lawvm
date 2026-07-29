@@ -1036,8 +1036,8 @@ def _check_fi_pilot_transition_results(
     if (
         first_checks is second_checks
         or first_checks.core_checks is second_checks.core_checks
-        or first_checks.core_checks._captured_content
-        is second_checks.core_checks._captured_content
+        or first_checks.core_checks.provisional_account_value
+        is second_checks.core_checks.provisional_account_value
         or first_checks != second_checks
     ):
         return _pilot_transition_preflight_rejected(
@@ -1252,8 +1252,8 @@ class FiPilotDryRunTransitionVerified:
         if (
             self.first_checks is self.second_checks
             or self.first_checks.core_checks is self.second_checks.core_checks
-            or self.first_checks.core_checks._captured_content
-            is self.second_checks.core_checks._captured_content
+            or self.first_checks.core_checks.provisional_account_value
+            is self.second_checks.core_checks.provisional_account_value
         ):
             raise ValueError("dry-run proof requires distinct checked objects")
         if self.first_checks != self.second_checks:

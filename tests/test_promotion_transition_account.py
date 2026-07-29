@@ -2,14 +2,16 @@
 (sol permit design 2026-07-16 §2.3/§3; readiness note
 ``subagent_tailchain_readiness_2026-07-17.md`` Step B).
 
-These tests cover exactly the SKELETON surface this commit builds: the closed
+These tests cover the legacy SKELETON plus the private RC0 compact commitment:
+the closed
 enum, the new nested records' recomputed leaf hashes, the account's
 deterministic root + every-key-present ``map_root``, and that nothing here
 reads as replay authority. They do NOT exercise the ten cross-category
 invariants sol §3 lines 343-354 require — those are explicitly deferred (see
 ``DeferredCrossCategoryInvariant`` in the module under test) pending Step-A
 execution-subject member-population inputs and the T3a dry-run's dynamic
-leaves.
+leaves. RC0 is not a self-contained proof and must be deleted or replaced when
+heterogeneous qualification ratifies a final grammar.
 """
 
 from __future__ import annotations
@@ -45,6 +47,7 @@ from lawvm.core.phase_result import Finding
 from lawvm.core.provenance import MigrationEvent, SourceAnchor
 from lawvm.core.resolver_binding import ResolverBinding, binding_id_for
 from lawvm.core.stage_result import CoverageCertificate
+from lawvm.substrate.canonical_json import canonical_json_bytes
 from lawvm.core.totalization import NoopIdempotent
 from lawvm.core.write_receipt import WriteReceipt
 from lawvm.core.ir import IRNode, LegalAddress, LegalOperation
@@ -3441,7 +3444,7 @@ def test_v2_preflight_conserves_apply_ordered_boundary_proof_lane() -> None:
     assert tuple(record.member_ordinal for record in proofs) == (0, 1)
 
 
-def test_v2_checked_content_is_detached_and_has_no_account_identity(
+def test_v2_checked_content_is_detached_and_emits_rc_account_value(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     capture_all = transition_account_validation_module._capture_all_inputs
@@ -3488,8 +3491,11 @@ def test_v2_checked_content_is_detached_and_has_no_account_identity(
     assert content.execution_subject is captured_inputs[1].subject.subject
     assert content.execution_subject is not captured_inputs[0].subject.subject
     assert content.execution_subject is not subject
-    assert content.transition_context is captured_inputs[1].context
-    assert content.transition_context is not captured_inputs[0].context
+    assert (
+        content.transition_context_root
+        == captured_inputs[1].context.context_root
+    )
+    assert content.transition_context is not context
     assert content.before_state is captured_inputs[1].before_state.snapshot
     assert content.before_state is not captured_inputs[0].before_state.snapshot
     assert content.before_state is not before
@@ -3513,86 +3519,137 @@ def test_v2_checked_content_is_detached_and_has_no_account_identity(
     assert content.authorized_noops == ()
     assert content.coverage == population.coverage
     assert content.authorizes_mutation is False
+    assert result.emits_transition_account is False
+    assert result.emits_provisional_account_commitment is True
+    value = content.account_value
+    assert value.authorizes_mutation is False
+    assert value.proves_validation is False
+    assert value.recompute_root() == value.transition_account_root
+    assert (
+        value.to_canonical_dict()["before_state"]
+        == before.snapshot_root
+    )
+    assert (
+        value.to_canonical_dict()["after_state"]
+        == after.snapshot_root
+    )
+    assert (
+        type(value).from_canonical_bytes(value.to_canonical_bytes())
+        == value
+    )
     for forbidden in (
-        "schema",
-        "root",
-        "account_root",
-        "content_root",
-        "content_id",
-        "portable",
+        "built",
+        "status",
+        "expected",
+        "actual",
+        "validation_profile_id",
+        "replay_authorized",
+        "publishes_state",
+        "commits_state",
+        "grants_execution_permit",
         "to_canonical_dict",
         "recompute_root",
     ):
         assert not hasattr(content, forbidden)
 
     original_context = content.transition_context
-    changed_runner = dc_replace(
-        original_context.deterministic_runner_ref,
-        artifact_id="lawvm.apply.v2.changed",
+
+    def rebuilt_context():
+        return transition_account_validation_module._rebuild_context_from_capture(
+            captured_inputs[1].context,
+            content.before_state,
+        )
+
+    forged_context = rebuilt_context()
+    object.__setattr__(
+        forged_context.deterministic_runner_ref,
+        "artifact_id",
+        "lawvm.apply.v2.changed",
     )
-    changed_registry_refs = tuple(
-        changed_runner
-        if reference == original_context.deterministic_runner_ref
-        else reference
-        for reference in original_context.semantic_registry_refs
+    with pytest.raises(
+        ValueError,
+        match="semantic_registry",
+    ):
+        dc_replace(
+            content,
+            transition_context=forged_context,
+        )
+
+    forged_context = rebuilt_context()
+    object.__setattr__(
+        forged_context.checkpoint,
+        "before_state_snapshot_root",
+        _hash("forged-retained-checkpoint-state"),
     )
     with pytest.raises(
         ValueError,
-        match="cached root disagrees with its typed content",
+        match="before_state_snapshot_root",
     ):
         dc_replace(
             content,
-            transition_context=dc_replace(
-                original_context,
-                deterministic_runner_ref=changed_runner,
-                semantic_registry_refs=changed_registry_refs,
-            ),
+            transition_context=forged_context,
         )
+
+    forged_context = rebuilt_context()
+    object.__setattr__(
+        forged_context.checkpoint,
+        "node_count",
+        forged_context.checkpoint.node_count + 1,
+    )
     with pytest.raises(
         ValueError,
-        match="cached root disagrees with its typed content",
+        match="node_count",
     ):
         dc_replace(
             content,
-            transition_context=dc_replace(
-                original_context,
-                context_root=_hash("forged-retained-context-root"),
-            ),
+            transition_context=forged_context,
         )
+
+    forged_context = rebuilt_context()
+    object.__setattr__(
+        forged_context.checkpoint,
+        "state_snapshot_schema",
+        "lawvm.ir_state_snapshot.forged",
+    )
     with pytest.raises(
         ValueError,
-        match="checkpoint disagrees with retained before-state root",
+        match="state_snapshot_schema|unsupported state snapshot schema",
     ):
         dc_replace(
             content,
-            transition_context=dc_replace(
-                original_context,
-                before_state_snapshot_root=_hash(
-                    "forged-retained-checkpoint-state"
-                ),
-            ),
+            transition_context=forged_context,
         )
+
+    live_account_root = content.account_value.transition_account_root
+    object.__setattr__(
+        content.account_value,
+        "transition_account_root",
+        _hash("forged-live-provisional-account-root"),
+    )
     with pytest.raises(
         ValueError,
-        match="checkpoint disagrees with retained before-state node count",
+        match="provisional account value disagrees",
     ):
-        dc_replace(
-            content,
-            transition_context=dc_replace(
-                original_context,
-                node_count=original_context.node_count + 1,
-            ),
-        )
+        _ = result.provisional_account_value
+    object.__setattr__(
+        content.account_value,
+        "transition_account_root",
+        live_account_root,
+    )
+
+    forged_content = dc_replace(content)
+    object.__setattr__(
+        forged_content.account_value,
+        "transition_account_root",
+        _hash("forged-provisional-account-root"),
+    )
     with pytest.raises(
         ValueError,
-        match="unsupported state snapshot schema",
+        match="provisional account value disagrees",
     ):
         dc_replace(
-            content,
-            transition_context=dc_replace(
-                original_context,
-                state_snapshot_schema="lawvm.ir_state_snapshot.forged",
-            ),
+            result,
+            _captured_content=forged_content,
         )
     owned_resolver = content.resolver_bindings[0]
     caller_resolver = resolver_evidence.resolver_bindings[0]
@@ -3659,6 +3716,156 @@ def test_v2_checked_content_is_detached_and_has_no_account_identity(
     object.__setattr__(caller_audit.audit, "audit_status", "violation")
     assert owned_receipt.recompute_leaf_hash() == owned_receipt_leaf
     assert owned_audit.recompute_leaf_hash() == owned_audit_leaf
+
+
+def test_rc_account_value_codec_is_exact_bounded_and_tamper_evident(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    subject, before, after, landed, boundary = _two_member_landed_inputs()
+    result = _preflight(
+        before_state=before,
+        after_state=after,
+        execution_subject=subject,
+        occurrence_population=_occurrence_population(subject),
+        resolver_evidence=_resolver_evidence(subject),
+        landed_evidence=landed,
+        mutation_boundary_evidence=boundary,
+    )
+    assert type(result) is CoreTransitionAccountChecksPassed
+    content = result._captured_content
+    value = content.account_value
+    value_type = type(value)
+    payload = value.to_canonical_bytes()
+
+    assert value_type.from_canonical_bytes(payload) == value
+    assert value_type.from_canonical_bytes(payload).to_canonical_bytes() == payload
+
+    class LaunderedSchemaValue(value_type):
+        schema = "lawvm.transition_account_content.v1"
+
+    assert (
+        LaunderedSchemaValue(
+            execution_subject_root=value.execution_subject_root,
+            transition_context_root=value.transition_context_root,
+            category_roots=value.category_roots,
+        ).to_canonical_dict()["schema"]
+        == "lawvm.transition_account_content.rc0"
+    )
+    with pytest.raises(ValueError, match="exact RC0 value type"):
+        LaunderedSchemaValue.from_canonical_bytes(payload)
+
+    class HashSubclass(str):
+        pass
+
+    with pytest.raises(TypeError, match="execution_subject_root must be exactly str"):
+        value_type(
+            execution_subject_root=HashSubclass(value.execution_subject_root),
+            transition_context_root=value.transition_context_root,
+            category_roots=value.category_roots,
+        )
+
+    duplicate = payload.replace(
+        b'"schema":',
+        b'"schema":"lawvm.transition_account_content.rc0","schema":',
+        1,
+    )
+    with pytest.raises(ValueError, match="duplicates field"):
+        value_type.from_canonical_bytes(duplicate)
+
+    missing = value.to_canonical_dict()
+    del missing["finding"]
+    with pytest.raises(ValueError, match="missing or unknown"):
+        value_type.from_canonical_bytes(canonical_json_bytes(missing))
+
+    unknown = value.to_canonical_dict()
+    unknown["unknown"] = "sha256:" + "0" * 64
+    with pytest.raises(ValueError, match="missing or unknown"):
+        value_type.from_canonical_bytes(canonical_json_bytes(unknown))
+
+    stale = value.to_canonical_dict()
+    stale["write_receipt"] = _hash("different-write-receipt-root")
+    with pytest.raises(ValueError, match="stale account root"):
+        value_type.from_canonical_bytes(canonical_json_bytes(stale))
+
+    with pytest.raises(ValueError, match="byte bound"):
+        value_type.from_canonical_bytes(b"x" * 32_769)
+    huge_integer = b'{"schema":' + b"9" * 5_000 + b',"leaf_vocabulary":[]}'
+    assert len(huge_integer) < 32_768
+    with pytest.raises(ValueError, match="not valid bounded JSON"):
+        value_type.from_canonical_bytes(huge_integer)
+    with pytest.raises(ValueError, match="not canonical"):
+        value_type.from_canonical_bytes(b" " + payload)
+
+    captured_domains: list[str] = []
+    for function_name in (
+        "leaf_hash",
+        "detail_commitment",
+        "seq_root",
+        "set_root",
+        "map_root",
+    ):
+        original = getattr(transition_account_module, function_name)
+
+        def capture_domain(domain, *args, _original=original, **kwargs):
+            captured_domains.append(domain)
+            return _original(domain, *args, **kwargs)
+
+        monkeypatch.setattr(
+            transition_account_module,
+            function_name,
+            capture_domain,
+        )
+    captured_domains.clear()
+    with_finding = dc_replace(
+        content,
+        findings=(_account_observation("rc-domain-capture"),),
+    )
+    assert with_finding.account_value.recompute_root() == (
+        with_finding.account_value.transition_account_root
+    )
+    assert captured_domains
+    assert all(
+        domain.startswith("promotion_transition_account_content.rc0")
+        for domain in captured_domains
+    )
+    assert all(
+        "expected" not in domain and "draft" not in domain
+        for domain in captured_domains
+    )
+
+    first_set_leaf = _hash("rc-set-first")
+    second_set_leaf = _hash("rc-set-second")
+    assert transition_account_module._rc0_set_root(
+        TransitionAccountLeafKind.FINDING,
+        (first_set_leaf, second_set_leaf),
+    ) == transition_account_module._rc0_set_root(
+        TransitionAccountLeafKind.FINDING,
+        (second_set_leaf, first_set_leaf),
+    )
+    with pytest.raises(ValueError, match="duplicate leaf"):
+        transition_account_module._rc0_set_root(
+            TransitionAccountLeafKind.FINDING,
+            (first_set_leaf, first_set_leaf),
+        )
+
+    reordered = dc_replace(
+        content,
+        write_receipts=tuple(reversed(content.write_receipts)),
+        observed_write_audits=tuple(reversed(content.observed_write_audits)),
+    )
+    assert (
+        reordered.account_value.transition_account_root
+        != value.transition_account_root
+    )
+    with pytest.raises(ValueError, match="duplicate leaf"):
+        dc_replace(
+            content,
+            write_receipts=content.write_receipts + (content.write_receipts[0],),
+            observed_write_audits=(
+                content.observed_write_audits
+                + (content.observed_write_audits[0],)
+            ),
+        )
 
 
 def test_v2_preflight_rejects_noncontiguous_boundary_apply_schedules() -> None:

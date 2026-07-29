@@ -316,10 +316,10 @@ class FiPilotAdmittedTransitionMatched:
             is self.verification.first_checks.core_checks
             or self.actual_checks.core_checks
             is self.verification.second_checks.core_checks
-            or self.actual_checks.core_checks._captured_content
-            is self.verification.first_checks.core_checks._captured_content
-            or self.actual_checks.core_checks._captured_content
-            is self.verification.second_checks.core_checks._captured_content
+            or self.actual_checks.core_checks.provisional_account_value
+            is self.verification.first_checks.core_checks.provisional_account_value
+            or self.actual_checks.core_checks.provisional_account_value
+            is self.verification.second_checks.core_checks.provisional_account_value
         ):
             raise ValueError(
                 "actual checked transition graph is aliased or differs from the "

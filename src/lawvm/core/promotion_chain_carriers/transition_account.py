@@ -1,19 +1,21 @@
-"""Closed 15-leaf expected-transition-account UNVALIDATED DRAFT SKELETON (sol permit
-design 2026-07-16 §2.3/§3; readiness note ``subagent_tailchain_readiness_2026-07-17.md``
-Step B).
+"""Transition-account records, legacy draft, and private RC0 content owner.
+
+The public surface in this module remains the closed 15-leaf
+expected-transition-account UNVALIDATED DRAFT SKELETON (sol permit design
+2026-07-16 §2.3/§3; readiness note
+``subagent_tailchain_readiness_2026-07-17.md`` Step B).
 
 ⚠️ UNVALIDATED DRAFT — DO NOT CONSUME AS A CHECKED ACCOUNT. sol wave-review 2026-07-17b
  ruled the ten cross-category
 invariants are DEFERRED here, so this builder does NOT prove the account is a total expected
 account. It therefore emits the DRAFT schema ``lawvm.expected_transition_account_draft.v0``
 (NOT the real ``lawvm.expected_transition_account.v1``) so dry-run v2 / permit v2 / VERIFIER_V0
-structurally cannot bind it. A future validating builder will own the real v1 schema only
-after it enforces every account-local invariant and returns no account on structural failure;
-dry-run v2 separately owns cross-carrier compatibility with legacy predicted roots.
+structurally cannot bind it. This is an inert historical compatibility
+scaffold with no current consumer; final names, schema version, and permit
+topology remain deliberately unfrozen.
 
-``UnvalidatedTransitionAccountDraft`` is an inert closed-shape precursor to the future
-validated account that a later four-root ``ExecutionPermit`` v2 may bind. No permit binds
-this draft. Its shape commits before/after state, every closed
+``UnvalidatedTransitionAccountDraft`` is an inert closed-shape historical
+precursor. No permit binds this draft. Its shape commits before/after state, every closed
 operation subject, resolver binding, write receipt, observed write audit,
 mutation-boundary proof, occupancy proof, migration event, finding, accepted
 item, rejected item, residual, the coverage certificate, and every authorized
@@ -57,6 +59,18 @@ cross-check invariants need Step-A subjects and the T3a dynamic leaves").
 those ten deferred checks; nothing in this module consumes it as an
 authority gate — it exists so the gap is documented in code, not only in
 notes.
+
+The draft is deleted when its remaining fixtures have been migrated to the
+qualified neutral owner, or retained only by an explicit compatibility
+decision backed by a real consumer. It must not teach a future authority
+topology merely because older design notes named one.
+
+PRIVATE RC0 SCOPE. The V2 preflight also hands its second stable capture to a
+private, role-neutral content owner here. That owner emits a bounded compact
+commitment, not a validated account or self-contained proof. It supports only
+the current clean all-write frontier, has no replay consumer, and must be
+deleted or replaced when heterogeneous qualification ratifies a final
+grammar. It deliberately does not reuse the legacy draft's hash domains.
 """
 
 from __future__ import annotations
@@ -65,6 +79,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from enum import Enum, StrEnum
 from itertools import islice
+import json
 from typing import ClassVar, cast
 
 from lawvm.core.canonical_intent import (
@@ -105,7 +120,11 @@ from lawvm.substrate.roots import leaf_hash, map_root, seq_root, set_root
 from lawvm.substrate.selection import SelectionProfile
 
 from .candidate import CandidateClaim
-from .commitments import PinnedCheckpoint, TransitionContextDescriptor
+from .commitments import (
+    PinnedCheckpoint,
+    TransitionContextDescriptor,
+    TransitionContextDescriptorV2,
+)
 from .execution_subject import (
     ExecutionSubjectDescriptor,
     ExecutionSubjectMember,
@@ -120,7 +139,7 @@ from .hashing import (
     canonical_json_bytes,
     detail_commitment,
 )
-from .state_snapshot import ImmutableIRStateSnapshot
+from .state_snapshot import SCHEMA_IR_STATE_SNAPSHOT, ImmutableIRStateSnapshot
 from .types import (
     DependencyHead,
     DependencyStatus,
@@ -141,21 +160,34 @@ from .types import (
 #: the final ``lawvm.expected_transition_account.v1`` schema/root while the ten
 #: cross-category invariants are DEFERRED is a false-completeness/laundering surface: a
 #: consumer cannot distinguish a checked account from a checks-deferred one. Per sol's
-#: required closure, this SKELETON emits an explicitly-unvalidated DRAFT schema that can
-#: NEVER satisfy the permit contract. A future validating builder (which runs every
-#: required account-local check and returns no account on failure) will own the real
-#: ``lawvm.expected_transition_account.v1``; dry-run v2 / permit v2 / VERIFIER_V0 must
-#: require that v1 schema and reject this draft.
+#: required closure, this SKELETON emits an explicitly-unvalidated DRAFT schema
+#: that cannot satisfy any current authority contract. Final account names,
+#: versions, and permit topology remain deliberately unfrozen.
 SCHEMA_EXPECTED_TRANSITION_ACCOUNT = "lawvm.expected_transition_account_draft.v0"
 
-#: The ``map_root`` domain for the DRAFT account. Distinct from the future validated
-#: ``promotion_expected_transition_account.v1`` domain so a draft root can never collide
-#: with (be mistaken for) a validated account root over the same leaf material.
+#: The ``map_root`` domain for the DRAFT account. Distinct from every qualified
+#: neutral-owner domain so the compatibility scaffold cannot collide with a
+#: ratified account over the same leaf material.
 _DOMAIN_TRANSITION_ACCOUNT = "promotion_expected_transition_account_draft.v0"
 _DOMAIN_TRANSITION_ACCOUNT_META = "promotion_expected_transition_account.meta"
 _DOMAIN_TRANSITION_ACCOUNT_BEFORE_STATE = "promotion_expected_transition_account.before_state"
 _DOMAIN_TRANSITION_ACCOUNT_AFTER_STATE = "promotion_expected_transition_account.after_state"
 _DOMAIN_TRANSITION_ACCOUNT_COVERAGE = "promotion_expected_transition_account.coverage"
+
+# Private release-candidate identity for the checked V2 all-write profile.
+# It is intentionally neither the draft identity above nor the reserved final
+# v1 identity.  Nothing outside this module/validation seam may consume it as
+# a stable public schema until the heterogeneous qualification matrix and a
+# fresh owner review ratify the concrete wire grammar.
+_SCHEMA_TRANSITION_ACCOUNT_CONTENT_RC0 = (
+    "lawvm.transition_account_content.rc0"
+)
+_DOMAIN_TRANSITION_ACCOUNT_CONTENT_RC0 = (
+    "promotion_transition_account_content.rc0"
+)
+_DOMAIN_TRANSITION_ACCOUNT_CONTENT_RC0_META = (
+    "promotion_transition_account_content.rc0.meta"
+)
 
 # Per-category sequence/set roots (the "seq_root/set_root of leaf hashes"
 # layer, one level below the top map_root).
@@ -551,7 +583,12 @@ def _source_anchor_projection(anchor: SourceAnchor | None) -> JsonValue:
     return anchor.as_jsonable()
 
 
-def _resolver_binding_leaf_hash(binding: ResolverBinding) -> str:
+def _resolver_binding_leaf_hash(
+    binding: ResolverBinding,
+    *,
+    schema: str = SCHEMA_EXPECTED_TRANSITION_ACCOUNT,
+    domain: str = _DOMAIN_RESOLVER_BINDING_ELEMENT,
+) -> str:
     if type(binding) is not ResolverBinding:
         raise TypeError("resolver_bindings entries must be exactly ResolverBinding")
     for field_name, value, required in (
@@ -620,7 +657,7 @@ def _resolver_binding_leaf_hash(binding: ResolverBinding) -> str:
             f"binding_id_for(...) ({binding.binding_id!r} != {recomputed_id!r})"
         )
     body: dict[str, JsonValue] = {
-        "schema": SCHEMA_EXPECTED_TRANSITION_ACCOUNT,
+        "schema": schema,
         "record": "resolver_binding",
         "binding_id": binding.binding_id,
         "op_label": binding.op_label,
@@ -636,10 +673,16 @@ def _resolver_binding_leaf_hash(binding: ResolverBinding) -> str:
         "finding_refs": list(binding.finding_refs),
         "detail": detail,
     }
-    return leaf_hash(_DOMAIN_RESOLVER_BINDING_ELEMENT, body)
+    return leaf_hash(domain, body)
 
 
-def _write_receipt_leaf_hash(receipt: WriteReceipt, receipt_ordinal: int) -> str:
+def _write_receipt_leaf_hash(
+    receipt: WriteReceipt,
+    receipt_ordinal: int,
+    *,
+    schema: str = SCHEMA_EXPECTED_TRANSITION_ACCOUNT,
+    domain: str = _DOMAIN_WRITE_RECEIPT_ELEMENT,
+) -> str:
     if type(receipt) is not WriteReceipt:
         raise TypeError("write_receipts entries must be exactly WriteReceipt")
     for field_name, value in (
@@ -693,7 +736,7 @@ def _write_receipt_leaf_hash(receipt: WriteReceipt, receipt_ordinal: int) -> str
     # the explicit ordinal gives occurrence-distinctness independently of
     # Python sequence position.
     body: dict[str, JsonValue] = {
-        "schema": SCHEMA_EXPECTED_TRANSITION_ACCOUNT,
+        "schema": schema,
         "record": "write_receipt",
         "receipt_ordinal": receipt_ordinal,
         "op_id": receipt.op_id,
@@ -720,10 +763,16 @@ def _write_receipt_leaf_hash(receipt: WriteReceipt, receipt_ordinal: int) -> str
         ),
         "source_anchor": _source_anchor_projection(receipt.source_anchor),
     }
-    return leaf_hash(_DOMAIN_WRITE_RECEIPT_ELEMENT, body)
+    return leaf_hash(domain, body)
 
 
-def _observed_write_audit_leaf_hash(audit: ObservedWriteAudit, audit_ordinal: int) -> str:
+def _observed_write_audit_leaf_hash(
+    audit: ObservedWriteAudit,
+    audit_ordinal: int,
+    *,
+    schema: str = SCHEMA_EXPECTED_TRANSITION_ACCOUNT,
+    domain: str = _DOMAIN_OBSERVED_WRITE_AUDIT_ELEMENT,
+) -> str:
     if type(audit) is not ObservedWriteAudit:
         raise TypeError("observed_write_audits entries must be exactly ObservedWriteAudit")
     _require_canonical_string(audit.op_id, "ObservedWriteAudit.op_id", required=True)
@@ -744,7 +793,7 @@ def _observed_write_audit_leaf_hash(audit: ObservedWriteAudit, audit_ordinal: in
     if audit.audit_status == "qualified" and not audit.matched_rule_ids:
         raise ValueError("ObservedWriteAudit.qualified requires matched_rule_ids")
     body: dict[str, JsonValue] = {
-        "schema": SCHEMA_EXPECTED_TRANSITION_ACCOUNT,
+        "schema": schema,
         "record": "observed_write_audit",
         "audit_ordinal": audit_ordinal,
         "op_id": audit.op_id,
@@ -755,10 +804,16 @@ def _observed_write_audit_leaf_hash(audit: ObservedWriteAudit, audit_ordinal: in
         "audit_status": audit.audit_status,
         "matched_rule_ids": list(audit.matched_rule_ids),
     }
-    return leaf_hash(_DOMAIN_OBSERVED_WRITE_AUDIT_ELEMENT, body)
+    return leaf_hash(domain, body)
 
 
-def _mutation_boundary_proof_leaf_hash(proof: MutationBoundaryProof) -> str:
+def _mutation_boundary_proof_leaf_hash(
+    proof: MutationBoundaryProof,
+    *,
+    schema: str = SCHEMA_EXPECTED_TRANSITION_ACCOUNT,
+    domain: str = _DOMAIN_MUTATION_BOUNDARY_PROOF_ELEMENT,
+    detail_domain: str = _DOMAIN_MUTATION_BOUNDARY_PROOF_DETAIL,
+) -> str:
     if type(proof) is not MutationBoundaryProof:
         raise TypeError("mutation_boundary_proofs entries must be exactly MutationBoundaryProof")
     for field_name, value in (
@@ -807,7 +862,7 @@ def _mutation_boundary_proof_leaf_hash(proof: MutationBoundaryProof) -> str:
         raise TypeError("MutationBoundaryProof.detail must be exactly FrozenDict")
     proof_detail = _capture_detail_mapping(proof.detail, "MutationBoundaryProof.detail")
     body: dict[str, JsonValue] = {
-        "schema": SCHEMA_EXPECTED_TRANSITION_ACCOUNT,
+        "schema": schema,
         "record": "mutation_boundary_proof",
         "proof_id": proof.proof_id,
         "jurisdiction": proof.jurisdiction,
@@ -847,12 +902,18 @@ def _mutation_boundary_proof_leaf_hash(proof: MutationBoundaryProof) -> str:
         "path_set_invariant_holds": proof.path_set_invariant_holds,
         "safe_default": proof.safe_default,
         "forbidden_shortcuts": list(proof.forbidden_shortcuts),
-        "detail": detail_commitment(_DOMAIN_MUTATION_BOUNDARY_PROOF_DETAIL, proof_detail),
+        "detail": detail_commitment(detail_domain, proof_detail),
     }
-    return leaf_hash(_DOMAIN_MUTATION_BOUNDARY_PROOF_ELEMENT, body)
+    return leaf_hash(domain, body)
 
 
-def _finding_leaf_hash(finding: Finding) -> str:
+def _finding_leaf_hash(
+    finding: Finding,
+    *,
+    schema: str = SCHEMA_EXPECTED_TRANSITION_ACCOUNT,
+    domain: str = _DOMAIN_FINDING_ELEMENT,
+    detail_domain: str = _DOMAIN_FINDING_DETAIL,
+) -> str:
     if type(finding) is not Finding:
         raise TypeError("findings entries must be exactly Finding")
     _require_canonical_string(finding.kind, "Finding.kind", required=True)
@@ -882,21 +943,21 @@ def _finding_leaf_hash(finding: Finding) -> str:
             "account leaf (sol permit design 2026-07-16 §3)"
         )
     body: dict[str, JsonValue] = {
-        "schema": SCHEMA_EXPECTED_TRANSITION_ACCOUNT,
+        "schema": schema,
         "record": "finding",
         "kind": finding.kind,
         "role": finding.role,
         "stage": finding.stage,
         "source_statute": finding.source_statute,
         "blocking": finding.blocking,
-        "detail_commitment": detail_commitment(_DOMAIN_FINDING_DETAIL, finding_detail),
+        "detail_commitment": detail_commitment(detail_domain, finding_detail),
         "registry_phase": spec.phase,
         "registry_family": spec.family,
         "registry_default_enforcement": spec.default_enforcement,
         "registry_owner": spec.owner,
         "registry_role": spec.role,
     }
-    return leaf_hash(_DOMAIN_FINDING_ELEMENT, body)
+    return leaf_hash(domain, body)
 
 
 @dataclass(frozen=True, slots=True)
@@ -1023,7 +1084,12 @@ def capture_finding_account_projection(
     return FindingAccountProjection(finding=owned)
 
 
-def _coverage_certificate_leaf_hash(coverage: CoverageCertificate) -> str:
+def _coverage_certificate_leaf_hash(
+    coverage: CoverageCertificate,
+    *,
+    schema: str = SCHEMA_EXPECTED_TRANSITION_ACCOUNT,
+    domain: str = _DOMAIN_TRANSITION_ACCOUNT_COVERAGE,
+) -> str:
     if type(coverage) is not CoverageCertificate:
         raise TypeError("coverage must be exactly CoverageCertificate")
     _require_canonical_string(coverage.unit, "CoverageCertificate.unit", required=False)
@@ -1036,7 +1102,7 @@ def _coverage_certificate_leaf_hash(coverage: CoverageCertificate) -> str:
     if type(coverage.totality_claimed) is not bool:
         raise TypeError("CoverageCertificate.totality_claimed must be exactly a bool")
     body: dict[str, JsonValue] = {
-        "schema": SCHEMA_EXPECTED_TRANSITION_ACCOUNT,
+        "schema": schema,
         "record": "coverage",
         "unit": coverage.unit,
         "total": coverage.total,
@@ -1046,7 +1112,7 @@ def _coverage_certificate_leaf_hash(coverage: CoverageCertificate) -> str:
         "violation": coverage.violation,
         "totality_claimed": coverage.totality_claimed,
     }
-    return leaf_hash(_DOMAIN_TRANSITION_ACCOUNT_COVERAGE, body)
+    return leaf_hash(domain, body)
 
 
 # ---------------------------------------------------------------------------
@@ -1190,7 +1256,12 @@ def _migration_event_dict(event: MigrationEvent) -> dict[str, JsonValue]:
     }
 
 
-def _rejected_item_leaf_hash(rejected: RejectedItem) -> str:
+def _rejected_item_leaf_hash(
+    rejected: RejectedItem,
+    *,
+    schema: str = SCHEMA_EXPECTED_TRANSITION_ACCOUNT,
+    domain: str = _DOMAIN_REJECTED_ITEM_ELEMENT,
+) -> str:
     if type(rejected) is not RejectedItem:
         raise TypeError("rejected_items entries must be exactly RejectedItem")
     _require_exact_string(rejected.reason, "RejectedItem.reason", required=True)
@@ -1208,14 +1279,14 @@ def _rejected_item_leaf_hash(rejected: RejectedItem) -> str:
         "closed_operation_subject_leaf_hash": item.recompute_leaf_hash(),
     }
     body: dict[str, JsonValue] = {
-        "schema": SCHEMA_EXPECTED_TRANSITION_ACCOUNT,
+        "schema": schema,
         "record": "rejected_item",
         "item": item_projection,
         "reason": rejected.reason,
         "reason_code": rejected.reason_code,
         "blocking": rejected.blocking,
     }
-    return leaf_hash(_DOMAIN_REJECTED_ITEM_ELEMENT, body)
+    return leaf_hash(domain, body)
 
 
 def _promotion_residual_live_id(residual: PromotionResidual) -> str:
@@ -1301,21 +1372,40 @@ class ClosedOperationSubjectRecord:
         }
 
     def recompute_leaf_hash(self) -> str:
-        _require_ordinal(self.member_ordinal, "member_ordinal")
-        if type(self.member_leaf_hash) is not str:
-            raise TypeError("member_leaf_hash must be exactly a str")
-        _require_hash(self.member_leaf_hash, "member_leaf_hash")
-        _require_exact_normalized_string(self.candidate_claim_id, "candidate_claim_id")
-        _require_exact_normalized_string(self.candidate_id, "candidate_id")
-        _require_exact_normalized_string(self.op_id_trace, "op_id_trace")
-        _require_exact_normalized_string(self.resolver_binding_id, "resolver_binding_id")
-        return leaf_hash(_DOMAIN_CLOSED_OPERATION_SUBJECT_RECORD, self._identity_body())
+        return leaf_hash(
+            _DOMAIN_CLOSED_OPERATION_SUBJECT_RECORD,
+            _validated_closed_operation_subject_body(
+                self,
+                schema=SCHEMA_EXPECTED_TRANSITION_ACCOUNT,
+            ),
+        )
 
     def to_canonical_dict(self) -> dict[str, JsonValue]:
         return {
             **self._identity_body(),
             "closed_operation_subject_leaf_hash": self.closed_operation_subject_leaf_hash,
         }
+
+
+def _validated_closed_operation_subject_body(
+    record: ClosedOperationSubjectRecord,
+    *,
+    schema: str,
+) -> dict[str, JsonValue]:
+    if type(record) is not ClosedOperationSubjectRecord:
+        raise TypeError("record must be exactly ClosedOperationSubjectRecord")
+    _require_ordinal(record.member_ordinal, "member_ordinal")
+    if type(record.member_leaf_hash) is not str:
+        raise TypeError("member_leaf_hash must be exactly a str")
+    _require_hash(record.member_leaf_hash, "member_leaf_hash")
+    _require_exact_normalized_string(record.candidate_claim_id, "candidate_claim_id")
+    _require_exact_normalized_string(record.candidate_id, "candidate_id")
+    _require_exact_normalized_string(record.op_id_trace, "op_id_trace")
+    _require_exact_normalized_string(record.resolver_binding_id, "resolver_binding_id")
+    return {
+        **record._identity_body(),
+        "schema": schema,
+    }
 
 
 @dataclass(frozen=True, slots=True)
@@ -2970,6 +3060,638 @@ def build_transition_account_draft(
         coverage=coverage,
         authorized_noops=tuple(authorized_noops),
     )
+
+
+# ---------------------------------------------------------------------------
+# Private V2 release-candidate account-content owner.
+# ---------------------------------------------------------------------------
+
+
+class _TransitionAccountContentCodecError(ValueError):
+    """The private RC account commitment does not satisfy its closed codec."""
+
+
+_RC0_CODEC_MAX_BYTES = 32_768
+def _rc0_category_domain(kind: TransitionAccountLeafKind, algebra: str) -> str:
+    return f"{_DOMAIN_TRANSITION_ACCOUNT_CONTENT_RC0}.{kind.value}.{algebra}"
+
+
+def _rc0_nested_domain(record: str) -> str:
+    return f"{_DOMAIN_TRANSITION_ACCOUNT_CONTENT_RC0}.{record}"
+
+
+def _rc0_body(
+    body: dict[str, JsonValue],
+) -> dict[str, JsonValue]:
+    return {
+        **body,
+        "schema": _SCHEMA_TRANSITION_ACCOUNT_CONTENT_RC0,
+    }
+
+
+def _rc0_record_leaf_hash(record: object) -> str:
+    """Recompute one nested account leaf under the coherent RC0 recipe."""
+
+    schema = _SCHEMA_TRANSITION_ACCOUNT_CONTENT_RC0
+    if type(record) is ClosedOperationSubjectRecord:
+        return leaf_hash(
+            _rc0_nested_domain("closed_operation_subject.record"),
+            _validated_closed_operation_subject_body(
+                record,
+                schema=_SCHEMA_TRANSITION_ACCOUNT_CONTENT_RC0,
+            ),
+        )
+    if type(record) is ResolverBindingAccountRecord:
+        return leaf_hash(
+            _rc0_nested_domain("resolver_binding.account_record"),
+            {
+                "schema": schema,
+                "record": "resolver_binding_account_record",
+                "member_ordinal": record.member_ordinal,
+                "subject_leaf_hash": record.subject_leaf_hash,
+                "binding_leaf_hash": _resolver_binding_leaf_hash(
+                    record.binding,
+                    schema=schema,
+                    domain=_rc0_nested_domain("resolver_binding.element"),
+                ),
+            },
+        )
+    if type(record) is WriteReceiptAccountRecord:
+        return leaf_hash(
+            _rc0_nested_domain("write_receipt.account_record"),
+            {
+                "schema": schema,
+                "record": "write_receipt_account_record",
+                "member_ordinal": record.member_ordinal,
+                "receipt_ordinal": record.receipt_ordinal,
+                "subject_leaf_hash": record.subject_leaf_hash,
+                "receipt_leaf_hash": _write_receipt_leaf_hash(
+                    record.receipt,
+                    record.receipt_ordinal,
+                    schema=schema,
+                    domain=_rc0_nested_domain("write_receipt.element"),
+                ),
+            },
+        )
+    if type(record) is ObservedWriteAuditAccountRecord:
+        return leaf_hash(
+            _rc0_nested_domain("observed_write_audit.account_record"),
+            {
+                "schema": schema,
+                "record": "observed_write_audit_account_record",
+                "member_ordinal": record.member_ordinal,
+                "receipt_ordinal": record.receipt_ordinal,
+                "subject_leaf_hash": record.subject_leaf_hash,
+                "audit_leaf_hash": _observed_write_audit_leaf_hash(
+                    record.audit,
+                    record.receipt_ordinal,
+                    schema=schema,
+                    domain=_rc0_nested_domain("observed_write_audit.element"),
+                ),
+            },
+        )
+    if type(record) is MutationBoundaryProofAccountRecord:
+        return leaf_hash(
+            _rc0_nested_domain("mutation_boundary_proof.account_record"),
+            {
+                "schema": schema,
+                "record": "mutation_boundary_proof_account_record",
+                "member_ordinal": record.member_ordinal,
+                "apply_sequence_ordinal": record.apply_sequence_ordinal,
+                "subject_leaf_hash": record.subject_leaf_hash,
+                "proof_leaf_hash": _mutation_boundary_proof_leaf_hash(
+                    record.proof,
+                    schema=schema,
+                    domain=_rc0_nested_domain("mutation_boundary_proof.element"),
+                    detail_domain=_rc0_nested_domain(
+                        "mutation_boundary_proof.detail"
+                    ),
+                ),
+            },
+        )
+    if type(record) is OccupancyProofRecord:
+        return leaf_hash(
+            _rc0_nested_domain("occupancy_proof.record"),
+            _rc0_body(record._identity_body()),
+        )
+    if type(record) is AcceptedAccountItem:
+        return leaf_hash(
+            _rc0_nested_domain("accepted_item.record"),
+            _rc0_body(record._identity_body()),
+        )
+    raise TypeError(
+        f"unsupported RC0 transition-account record type {type(record).__name__}"
+    )
+
+
+def _rc0_sequence_root(
+    kind: TransitionAccountLeafKind,
+    records: tuple[object, ...],
+) -> str:
+    return seq_root(
+        _rc0_category_domain(kind, "sequence"),
+        [_rc0_record_leaf_hash(record) for record in records],
+    )
+
+
+def _rc0_set_root(
+    kind: TransitionAccountLeafKind,
+    leaf_hashes: tuple[str, ...],
+) -> str:
+    return set_root(
+        _rc0_category_domain(kind, "set"),
+        leaf_hashes,
+    )
+
+
+def _rc0_meta_leaf(
+    *,
+    execution_subject_root: str,
+    transition_context_root: str,
+) -> str:
+    return leaf_hash(
+        _DOMAIN_TRANSITION_ACCOUNT_CONTENT_RC0_META,
+        {
+            "schema": _SCHEMA_TRANSITION_ACCOUNT_CONTENT_RC0,
+            "record": _META_KEY,
+            "leaf_vocabulary": [
+                kind.value for kind in TransitionAccountLeafKind
+            ],
+            "execution_subject_root": execution_subject_root,
+            "transition_context_root": transition_context_root,
+        },
+    )
+
+
+def _rc0_account_root(
+    *,
+    execution_subject_root: str,
+    transition_context_root: str,
+    category_roots: tuple[tuple[str, str], ...],
+) -> str:
+    leaves = dict(category_roots)
+    leaves[_META_KEY] = _rc0_meta_leaf(
+        execution_subject_root=execution_subject_root,
+        transition_context_root=transition_context_root,
+    )
+    return map_root(_DOMAIN_TRANSITION_ACCOUNT_CONTENT_RC0, leaves)
+
+
+@dataclass(frozen=True, slots=True)
+class _TransitionAccountContentValueRC0:
+    """Compact RC commitment only; it is not a self-contained proof.
+
+    RC0 is deleted or replaced when heterogeneous qualification ratifies the
+    final account grammar. It never acquires replay authority by longevity.
+    """
+
+    execution_subject_root: str
+    transition_context_root: str
+    category_roots: tuple[tuple[str, str], ...]
+    transition_account_root: str = field(init=False)
+
+    authorizes_mutation: ClassVar[bool] = False
+    proves_validation: ClassVar[bool] = False
+    schema: ClassVar[str] = _SCHEMA_TRANSITION_ACCOUNT_CONTENT_RC0
+
+    def __post_init__(self) -> None:
+        for field_name, value in (
+            ("execution_subject_root", self.execution_subject_root),
+            ("transition_context_root", self.transition_context_root),
+        ):
+            if type(value) is not str:
+                raise TypeError(f"{field_name} must be exactly str")
+            _require_hash(value, field_name)
+        if type(self.category_roots) is not tuple:
+            raise TypeError("category_roots must be exactly tuple")
+        expected_keys = tuple(kind.value for kind in TransitionAccountLeafKind)
+        actual_keys: list[str] = []
+        for index, pair in enumerate(self.category_roots):
+            if (
+                type(pair) is not tuple
+                or len(pair) != 2
+                or type(pair[0]) is not str
+                or type(pair[1]) is not str
+            ):
+                raise TypeError(
+                    f"category_roots[{index}] must be an exact (str, str) pair"
+                )
+            actual_keys.append(pair[0])
+            _require_hash(pair[1], f"category_roots[{index}].root")
+        if tuple(actual_keys) != expected_keys:
+            raise ValueError(
+                "category_roots must contain the exact ordered closed vocabulary"
+            )
+        object.__setattr__(
+            self,
+            "transition_account_root",
+            _rc0_account_root(
+                execution_subject_root=self.execution_subject_root,
+                transition_context_root=self.transition_context_root,
+                category_roots=self.category_roots,
+            ),
+        )
+
+    def recompute_root(self) -> str:
+        return _rc0_account_root(
+            execution_subject_root=self.execution_subject_root,
+            transition_context_root=self.transition_context_root,
+            category_roots=self.category_roots,
+        )
+
+    def to_canonical_dict(self) -> dict[str, JsonValue]:
+        return {
+            "schema": _SCHEMA_TRANSITION_ACCOUNT_CONTENT_RC0,
+            "leaf_vocabulary": [
+                kind.value for kind in TransitionAccountLeafKind
+            ],
+            "execution_subject_root": self.execution_subject_root,
+            "transition_context_root": self.transition_context_root,
+            **dict(self.category_roots),
+            "transition_account_root": self.transition_account_root,
+        }
+
+    def to_canonical_bytes(self) -> bytes:
+        return canonical_json_bytes(self.to_canonical_dict())
+
+    @classmethod
+    def from_canonical_bytes(
+        cls,
+        payload: bytes,
+    ) -> "_TransitionAccountContentValueRC0":
+        if cls is not _TransitionAccountContentValueRC0:
+            raise _TransitionAccountContentCodecError(
+                "RC0 account decoder requires the exact RC0 value type"
+            )
+        if type(payload) is not bytes:
+            raise _TransitionAccountContentCodecError(
+                "RC0 account payload must be exactly bytes"
+            )
+        if not payload or len(payload) > _RC0_CODEC_MAX_BYTES:
+            raise _TransitionAccountContentCodecError(
+                "RC0 account payload is empty or exceeds its byte bound"
+            )
+        try:
+            text = payload.decode("utf-8")
+        except UnicodeDecodeError as exc:
+            raise _TransitionAccountContentCodecError(
+                "RC0 account payload is not UTF-8"
+            ) from exc
+
+        def unique_object(
+            pairs: list[tuple[str, object]],
+        ) -> dict[str, object]:
+            result: dict[str, object] = {}
+            for key, value in pairs:
+                if key in result:
+                    raise _TransitionAccountContentCodecError(
+                        f"RC0 account payload duplicates field {key!r}"
+                    )
+                result[key] = value
+            return result
+
+        try:
+            decoded = json.loads(text, object_pairs_hook=unique_object)
+        except _TransitionAccountContentCodecError:
+            raise
+        except ValueError as exc:
+            raise _TransitionAccountContentCodecError(
+                "RC0 account payload is not valid bounded JSON"
+            ) from exc
+        if type(decoded) is not dict:
+            raise _TransitionAccountContentCodecError(
+                "RC0 account payload must be an exact object"
+            )
+        mapping = cast(dict[str, object], decoded)
+        category_keys = tuple(kind.value for kind in TransitionAccountLeafKind)
+        expected_keys = {
+            "schema",
+            "leaf_vocabulary",
+            "execution_subject_root",
+            "transition_context_root",
+            *category_keys,
+            "transition_account_root",
+        }
+        if set(mapping) != expected_keys:
+            raise _TransitionAccountContentCodecError(
+                "RC0 account payload has missing or unknown fields"
+            )
+        if mapping["schema"] != _SCHEMA_TRANSITION_ACCOUNT_CONTENT_RC0:
+            raise _TransitionAccountContentCodecError(
+                "RC0 account payload has the wrong schema"
+            )
+        if mapping["leaf_vocabulary"] != list(category_keys):
+            raise _TransitionAccountContentCodecError(
+                "RC0 account payload has the wrong closed vocabulary"
+            )
+        execution_subject_root = mapping["execution_subject_root"]
+        transition_context_root = mapping["transition_context_root"]
+        if (
+            type(execution_subject_root) is not str
+            or type(transition_context_root) is not str
+        ):
+            raise _TransitionAccountContentCodecError(
+                "RC0 account subject/context roots must be exact strings"
+            )
+        category_roots: list[tuple[str, str]] = []
+        for key in category_keys:
+            value = mapping[key]
+            if type(value) is not str:
+                raise _TransitionAccountContentCodecError(
+                    f"RC0 account category {key!r} must be an exact string"
+                )
+            category_roots.append((key, value))
+        try:
+            value = _TransitionAccountContentValueRC0(
+                execution_subject_root=execution_subject_root,
+                transition_context_root=transition_context_root,
+                category_roots=tuple(category_roots),
+            )
+        except (TypeError, ValueError) as exc:
+            raise _TransitionAccountContentCodecError(
+                "RC0 account payload contains a malformed commitment"
+            ) from exc
+        if mapping["transition_account_root"] != value.transition_account_root:
+            raise _TransitionAccountContentCodecError(
+                "RC0 account payload carries a stale account root"
+            )
+        if value.to_canonical_bytes() != payload:
+            raise _TransitionAccountContentCodecError(
+                "RC0 account payload is not canonical"
+            )
+        return value
+
+
+@dataclass(frozen=True, slots=True)
+class _TransitionAccountContentRC0:
+    """Detached typed owner for the narrow checked V2 account content.
+
+    This replaces the validation module's identity-less scaffold.  It banks
+    only content from the second stable capture and emits an inert RC
+    commitment value.  It is not a validation receipt, verifier result,
+    permit, admission, or publication record.
+    """
+
+    execution_subject: ExecutionSubjectDescriptor
+    transition_context: TransitionContextDescriptorV2 = field(
+        compare=False,
+        repr=False,
+    )
+    before_state: ImmutableIRStateSnapshot
+    after_state: ImmutableIRStateSnapshot
+    closed_operation_subjects: tuple[ClosedOperationSubjectRecord, ...]
+    resolver_bindings: tuple[ResolverBindingAccountRecord, ...]
+    write_receipts: tuple[WriteReceiptAccountRecord, ...]
+    observed_write_audits: tuple[ObservedWriteAuditAccountRecord, ...]
+    mutation_boundary_proofs: tuple[MutationBoundaryProofAccountRecord, ...]
+    occupancy_proofs: tuple[OccupancyProofRecord, ...]
+    migrations: tuple[MigrationAccountRecord, ...]
+    findings: tuple[Finding, ...]
+    accepted_items: tuple[AcceptedAccountItem, ...]
+    rejected_items: tuple[RejectedItem[ClosedOperationSubjectRecord], ...]
+    residuals: tuple[PromotionResidual, ...]
+    coverage: CoverageCertificate
+    authorized_noops: tuple[AuthorizedNoOpDisposition, ...]
+    account_value: _TransitionAccountContentValueRC0 = field(init=False)
+
+    authorizes_mutation: ClassVar[bool] = False
+    proves_validation: ClassVar[bool] = False
+
+    def __post_init__(self) -> None:
+        if type(self.execution_subject) is not ExecutionSubjectDescriptor:
+            raise TypeError(
+                "execution_subject must be exactly ExecutionSubjectDescriptor"
+            )
+        if type(self.transition_context) is not TransitionContextDescriptorV2:
+            raise TypeError(
+                "transition_context must be exactly TransitionContextDescriptorV2"
+            )
+        if (
+            self.execution_subject.execution_subject_root
+            != self.execution_subject.recompute_root()
+        ):
+            raise ValueError("execution subject carries a stale root")
+        if (
+            self.transition_context.transition_context_root
+            != self.transition_context.recompute_root()
+        ):
+            raise ValueError("transition context carries a stale root")
+        for field_name, snapshot in (
+            ("before_state", self.before_state),
+            ("after_state", self.after_state),
+        ):
+            if type(snapshot) is not ImmutableIRStateSnapshot:
+                raise TypeError(
+                    f"{field_name} must be exactly ImmutableIRStateSnapshot"
+                )
+            if snapshot.snapshot_root != snapshot.recompute_root():
+                raise ValueError(f"{field_name} carries a stale snapshot root")
+        checkpoint = self.transition_context.checkpoint
+        if checkpoint.state_snapshot_schema != SCHEMA_IR_STATE_SNAPSHOT:
+            raise ValueError(
+                "transition context checkpoint has an unsupported state snapshot schema"
+            )
+        if checkpoint.before_state_snapshot_root != self.before_state.snapshot_root:
+            raise ValueError(
+                "transition context checkpoint disagrees with before-state root"
+            )
+        if checkpoint.node_count != self.before_state.node_count:
+            raise ValueError(
+                "transition context checkpoint disagrees with before-state node count"
+            )
+        typed_lanes = (
+            (
+                "closed_operation_subjects",
+                self.closed_operation_subjects,
+                ClosedOperationSubjectRecord,
+            ),
+            ("resolver_bindings", self.resolver_bindings, ResolverBindingAccountRecord),
+            ("write_receipts", self.write_receipts, WriteReceiptAccountRecord),
+            (
+                "observed_write_audits",
+                self.observed_write_audits,
+                ObservedWriteAuditAccountRecord,
+            ),
+            (
+                "mutation_boundary_proofs",
+                self.mutation_boundary_proofs,
+                MutationBoundaryProofAccountRecord,
+            ),
+            ("occupancy_proofs", self.occupancy_proofs, OccupancyProofRecord),
+            ("migrations", self.migrations, MigrationAccountRecord),
+            ("findings", self.findings, Finding),
+            ("accepted_items", self.accepted_items, AcceptedAccountItem),
+            ("residuals", self.residuals, PromotionResidual),
+            ("authorized_noops", self.authorized_noops, AuthorizedNoOpDisposition),
+        )
+        for field_name, values, expected_type in typed_lanes:
+            if type(values) is not tuple or any(
+                type(value) is not expected_type for value in values
+            ):
+                raise TypeError(
+                    f"{field_name} must be an exact tuple of {expected_type.__name__}"
+                )
+        if type(self.rejected_items) is not tuple or any(
+            type(value) is not RejectedItem for value in self.rejected_items
+        ):
+            raise TypeError("rejected_items must be an exact tuple of RejectedItem")
+        if type(self.coverage) is not CoverageCertificate:
+            raise TypeError("coverage must be exactly CoverageCertificate")
+        if (
+            self.rejected_items
+            or self.residuals
+            or self.migrations
+            or self.authorized_noops
+        ):
+            raise ValueError(
+                "RC0 emission requires the current clean all-write frontier"
+            )
+        object.__setattr__(self, "account_value", self.recompute_value())
+
+    @property
+    def execution_subject_root(self) -> str:
+        return self.execution_subject.recompute_root()
+
+    @property
+    def transition_context_root(self) -> str:
+        return self.transition_context.recompute_root()
+
+    @property
+    def before_state_root(self) -> str:
+        return self.before_state.recompute_root()
+
+    @property
+    def after_state_root(self) -> str:
+        return self.after_state.recompute_root()
+
+    def recompute_value(self) -> _TransitionAccountContentValueRC0:
+        finding_hashes = tuple(
+            _finding_leaf_hash(
+                finding,
+                schema=_SCHEMA_TRANSITION_ACCOUNT_CONTENT_RC0,
+                domain=_rc0_nested_domain("finding.element"),
+                detail_domain=_rc0_nested_domain("finding.detail"),
+            )
+            for finding in self.findings
+        )
+        rejected_hashes = tuple(
+            _rejected_item_leaf_hash(
+                rejected,
+                schema=_SCHEMA_TRANSITION_ACCOUNT_CONTENT_RC0,
+                domain=_rc0_nested_domain("rejected_item.element"),
+            )
+            for rejected in self.rejected_items
+        )
+        residual_hashes = tuple(
+            _promotion_residual_live_id(residual) for residual in self.residuals
+        )
+        category_roots = (
+            (
+                TransitionAccountLeafKind.BEFORE_STATE.value,
+                self.before_state_root,
+            ),
+            (
+                TransitionAccountLeafKind.AFTER_STATE.value,
+                self.after_state_root,
+            ),
+            (
+                TransitionAccountLeafKind.CLOSED_OPERATION_SUBJECT.value,
+                _rc0_sequence_root(
+                    TransitionAccountLeafKind.CLOSED_OPERATION_SUBJECT,
+                    cast(tuple[object, ...], self.closed_operation_subjects),
+                ),
+            ),
+            (
+                TransitionAccountLeafKind.RESOLVER_BINDING.value,
+                _rc0_sequence_root(
+                    TransitionAccountLeafKind.RESOLVER_BINDING,
+                    cast(tuple[object, ...], self.resolver_bindings),
+                ),
+            ),
+            (
+                TransitionAccountLeafKind.WRITE_RECEIPT.value,
+                _rc0_sequence_root(
+                    TransitionAccountLeafKind.WRITE_RECEIPT,
+                    cast(tuple[object, ...], self.write_receipts),
+                ),
+            ),
+            (
+                TransitionAccountLeafKind.OBSERVED_WRITE_AUDIT.value,
+                _rc0_sequence_root(
+                    TransitionAccountLeafKind.OBSERVED_WRITE_AUDIT,
+                    cast(tuple[object, ...], self.observed_write_audits),
+                ),
+            ),
+            (
+                TransitionAccountLeafKind.MUTATION_BOUNDARY_PROOF.value,
+                _rc0_sequence_root(
+                    TransitionAccountLeafKind.MUTATION_BOUNDARY_PROOF,
+                    cast(tuple[object, ...], self.mutation_boundary_proofs),
+                ),
+            ),
+            (
+                TransitionAccountLeafKind.OCCUPANCY_PROOF.value,
+                _rc0_sequence_root(
+                    TransitionAccountLeafKind.OCCUPANCY_PROOF,
+                    cast(tuple[object, ...], self.occupancy_proofs),
+                ),
+            ),
+            (
+                TransitionAccountLeafKind.MIGRATION_LINEAGE_EVENT.value,
+                _rc0_sequence_root(
+                    TransitionAccountLeafKind.MIGRATION_LINEAGE_EVENT,
+                    cast(tuple[object, ...], self.migrations),
+                ),
+            ),
+            (
+                TransitionAccountLeafKind.FINDING.value,
+                _rc0_set_root(
+                    TransitionAccountLeafKind.FINDING,
+                    finding_hashes,
+                ),
+            ),
+            (
+                TransitionAccountLeafKind.ACCEPTED_ITEM.value,
+                _rc0_sequence_root(
+                    TransitionAccountLeafKind.ACCEPTED_ITEM,
+                    cast(tuple[object, ...], self.accepted_items),
+                ),
+            ),
+            (
+                TransitionAccountLeafKind.REJECTED_ITEM.value,
+                _rc0_set_root(
+                    TransitionAccountLeafKind.REJECTED_ITEM,
+                    rejected_hashes,
+                ),
+            ),
+            (
+                TransitionAccountLeafKind.RESIDUAL_ITEM.value,
+                _rc0_set_root(
+                    TransitionAccountLeafKind.RESIDUAL_ITEM,
+                    residual_hashes,
+                ),
+            ),
+            (
+                TransitionAccountLeafKind.COVERAGE.value,
+                _coverage_certificate_leaf_hash(
+                    self.coverage,
+                    schema=_SCHEMA_TRANSITION_ACCOUNT_CONTENT_RC0,
+                    domain=_rc0_nested_domain("coverage"),
+                ),
+            ),
+            (
+                TransitionAccountLeafKind.AUTHORIZED_NOOP_DISPOSITION.value,
+                _rc0_sequence_root(
+                    TransitionAccountLeafKind.AUTHORIZED_NOOP_DISPOSITION,
+                    cast(tuple[object, ...], self.authorized_noops),
+                ),
+            ),
+        )
+        return _TransitionAccountContentValueRC0(
+            execution_subject_root=self.execution_subject_root,
+            transition_context_root=self.transition_context_root,
+            category_roots=category_roots,
+        )
 
 
 __all__ = [
