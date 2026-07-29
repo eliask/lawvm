@@ -68,6 +68,9 @@ from lawvm.finland.promotion_apply_occurrence import (
 )
 from lawvm.finland.promotion_occupancy import (
     FiPreApplyOccupancyAssessment,
+    FiPreApplyOccupancyAssessed,
+    FiPreApplyOccupancyNotApplicable,
+    FiPreApplyOccupancyUnresolved,
     FiPromotionApplySequencer,
     FiPromotionPreApplyOccupancyInput,
 )
@@ -143,6 +146,7 @@ class FiPromotionShadowRequest:
     standalone_section_targets: frozenset[StandaloneSectionTarget] = frozenset()
     migration_history_seed: tuple[MigrationEvent, ...] = ()
     replay_history_seed: tuple[LegalOperation, ...] = ()
+    expected_preapply_occupancy: FiPreApplyOccupancyAssessment | None = None
 
     authorizes_mutation: ClassVar[bool] = False
 
@@ -200,6 +204,19 @@ class FiPromotionShadowRequest:
             type(operation) is not LegalOperation for operation in self.replay_history_seed
         ):
             raise TypeError("replay_history_seed must be an exact tuple of LegalOperation")
+        if self.expected_preapply_occupancy is not None:
+            if type(self.expected_preapply_occupancy) not in {
+                FiPreApplyOccupancyAssessed,
+                FiPreApplyOccupancyNotApplicable,
+                FiPreApplyOccupancyUnresolved,
+            }:
+                raise TypeError(
+                    "expected_preapply_occupancy has the wrong exact carrier type"
+                )
+            if len(self.execution_subject.members) != 1:
+                raise ValueError(
+                    "pre-run occupancy expectation is scoped only to one member"
+                )
 
 
 class FiPromotionExcludedRunnerLane(StrEnum):
@@ -1104,6 +1121,9 @@ def run_fi_promotion_shadow_batch(
                     migration_ledger=migration_ledger,
                     strict_profile=environment.strict_profile,
                     promotion_preapply_occupancy_input=promotion_input,
+                    promotion_expected_preapply_occupancy_assessment=(
+                        request.expected_preapply_occupancy
+                    ),
                 ),
                 sinks,
             )

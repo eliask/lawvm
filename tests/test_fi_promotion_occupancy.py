@@ -82,6 +82,7 @@ from lawvm.finland import promotion_occupancy as promotion_occupancy_module
 from lawvm.finland.apply_resolved_op import (
     ApplyResolvedOpRequest,
     ApplyResolvedOpSinks,
+    FiPreApplyOccupancyExpectationMismatch,
     apply_resolved_op_with_audit,
     run_fi_promotion_shadow_batch,
 )
@@ -103,6 +104,7 @@ from lawvm.finland.migration_ledger import MigrationLedger
 from lawvm.finland.ops import AmendmentOp, FailedOp, OpType, ResolvedOp
 from lawvm.finland.promotion_occupancy import (
     FI_PROMOTION_RESOLVER_LEGAL_PATH_EQUIVALENCE_RULE_ID,
+    FiPreApplyOccupancyAssessment,
     FiPreApplyOccupancyAssessed,
     FiPreApplyOccupancyAssessmentReason,
     FiPreApplyOccupancyAssessmentStatus,
@@ -1468,6 +1470,21 @@ def _single_shadow_request(
     )
 
 
+def _expected_shadow_occupancy(
+    request: FiPromotionShadowRequest,
+) -> FiPreApplyOccupancyAssessment:
+    binding = request.ordered_bindings[0]
+    return assess_fi_promotion_preapply_occupancy_at_apply_boundary(
+        request.starting_state,
+        binding.resolved_op,
+        FiPromotionPreApplyOccupancyInput(
+            member=binding.member,
+            resolver_record=binding.resolver_record,
+            sequencer=FiPromotionApplySequencer(request.execution_subject),
+        ),
+    )
+
+
 def test_shadow_batch_returns_unpublished_complete_candidate() -> None:
     request = _single_shadow_request()
     original_root = ImmutableIRStateSnapshot(
@@ -1511,6 +1528,53 @@ def test_shadow_batch_returns_unpublished_complete_candidate() -> None:
     assert result.authorizes_mutation is False
     assert result.publishes_state is False
     assert result.proves_atomic_commit is False
+
+
+def test_shadow_batch_rechecks_single_member_pre_run_occupancy_before_write() -> None:
+    request = _single_shadow_request()
+    expected = _expected_shadow_occupancy(request)
+
+    result = run_fi_promotion_shadow_batch(
+        dc_replace(request, expected_preapply_occupancy=expected)
+    )
+
+    assert type(result) is FiPromotionShadowExecuted
+    assert (
+        result.disposition
+        is FiPromotionShadowDisposition.RESOLVED_OP_CANDIDATE_COMPLETE
+    )
+    assert result.artifacts.assessments == (expected,)
+    assert result.artifacts.assessments[0] is not expected
+    assert len(result.artifacts.write_receipts) == 1
+    assert len(result.artifacts.write_audits) == 1
+
+
+def test_shadow_batch_occupancy_mismatch_stops_before_any_write_evidence() -> None:
+    occupied_request = _single_shadow_request()
+    expected = _expected_shadow_occupancy(occupied_request)
+    absent_request = _single_shadow_request(
+        state=_state(occupancy=OccupancyClass.ABSENT)
+    )
+
+    result = run_fi_promotion_shadow_batch(
+        dc_replace(
+            absent_request,
+            expected_preapply_occupancy=expected,
+        )
+    )
+
+    assert type(result) is FiPromotionShadowExecuted
+    assert result.disposition is FiPromotionShadowDisposition.EXECUTION_INTERRUPTED
+    assert result.candidate_snapshot is None
+    assert len(result.artifacts.assessments) == 1
+    assert result.artifacts.assessments[0] != expected
+    assert result.artifacts.write_receipts == ()
+    assert result.artifacts.write_audits == ()
+    assert len(result.execution_failures) == 1
+    assert result.execution_failures[0].exception_type == (
+        f"{FiPreApplyOccupancyExpectationMismatch.__module__}."
+        f"{FiPreApplyOccupancyExpectationMismatch.__qualname__}"
+    )
 
 
 def test_shadow_batch_withholds_candidate_for_post_occurrence_migration(
@@ -1636,6 +1700,12 @@ def test_shadow_batch_rejects_atomic_group_until_scheduling_is_owned() -> None:
 
     assert type(result) is FiPromotionShadowRejected
     assert result.code is FiPromotionShadowRejectionCode.SUBJECT_KIND_UNSUPPORTED
+    with pytest.raises(ValueError, match="scoped only to one member"):
+        dc_replace(
+            request,
+            execution_subject=atomic_subject,
+            expected_preapply_occupancy=_expected_shadow_occupancy(request),
+        )
 
 
 def test_shadow_batch_accounts_apply_exception_and_withholds_candidate(

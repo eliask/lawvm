@@ -769,6 +769,9 @@ def _run_admitted_attempt_unlocked(
         amendment_id=verification.agreement.first_result.environment.amendment_id,
         replay_mode=verification.agreement.first_result.environment.replay_mode,
         strict_profile=strict_profile,
+        expected_preapply_occupancy=(
+            verification.agreement.expected_preapply_occupancy
+        ),
     )
     actual = _invoke_admitted_fi_pilot_attempt(request)
     if (

@@ -106,6 +106,9 @@ from lawvm.finland.op_provenance import (
 from lawvm.finland.ops import FailedOp, ResolvedOp, SectionPathResolutionReason
 from lawvm.finland.promotion_occupancy import (
     FiPreApplyOccupancyAssessment,
+    FiPreApplyOccupancyAssessed,
+    FiPreApplyOccupancyNotApplicable,
+    FiPreApplyOccupancyUnresolved,
     FiPromotionPreApplyOccupancyInput,
     assess_fi_promotion_preapply_occupancy_at_apply_boundary,
 )
@@ -271,6 +274,9 @@ class ApplyResolvedOpRequest:
     error_prefix: str = ""
     force_apply_pass: bool = False
     promotion_preapply_occupancy_input: FiPromotionPreApplyOccupancyInput | None = None
+    promotion_expected_preapply_occupancy_assessment: (
+        FiPreApplyOccupancyAssessment | None
+    ) = None
     atomic_subsection_wave_authorization: (
         AtomicSubsectionRelabelAuthorization | None
     ) = None
@@ -341,6 +347,10 @@ class _PromotionPostWriteError(Exception):
         self.original = original
         self.state = state
         self.landed_evidence = landed_evidence
+
+
+class FiPreApplyOccupancyExpectationMismatch(ValueError):
+    """The actual immediate-before-write assessment differs from its preview."""
 
 
 def _capture_promotion_operation_frame(
@@ -495,6 +505,9 @@ def apply_resolved_op_with_audit(
             "atomic subsection wave member cannot be both authorized and blocked"
         )
     promotion_input = request.promotion_preapply_occupancy_input
+    expected_assessment = (
+        request.promotion_expected_preapply_occupancy_assessment
+    )
     assessment: FiPreApplyOccupancyAssessment | None = None
     before_snapshot: ImmutableIRStateSnapshot | None = None
     operation_frame: FiAppliedOperationValidationFrame | None = None
@@ -502,6 +515,19 @@ def apply_resolved_op_with_audit(
     failed_cursor = 0
     mutation_cursor = 0
     migration_cursor = 0
+    exact_assessment_types = {
+        FiPreApplyOccupancyAssessed,
+        FiPreApplyOccupancyNotApplicable,
+        FiPreApplyOccupancyUnresolved,
+    }
+    if expected_assessment is not None and (
+        promotion_input is None
+        or type(expected_assessment) not in exact_assessment_types
+    ):
+        raise ValueError(
+            "an expected pre-apply occupancy assessment requires one exact "
+            "promotion occupancy input and carrier"
+        )
     if promotion_input is not None:
         assessments = sinks.promotion_preapply_occupancy_assessments_out
         occurrences = sinks.promotion_apply_occurrences_out
@@ -542,6 +568,14 @@ def apply_resolved_op_with_audit(
             promotion_input,
         )
         assessments.append(assessment)
+        if (
+            expected_assessment is not None
+            and assessment != expected_assessment
+        ):
+            raise FiPreApplyOccupancyExpectationMismatch(
+                "actual immediate-before-write occupancy assessment differs "
+                "from the single-member pre-run expectation"
+            )
     disposition: ApplyDisposition = "NO_APPLY_PASS"
     landed_evidence: FiLandedWriteEvidence | None = None
     try:

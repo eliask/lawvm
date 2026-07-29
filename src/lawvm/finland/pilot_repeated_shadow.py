@@ -97,8 +97,12 @@ from lawvm.finland.promotion_apply_batch import (
     finalize_fi_promotion_transition_preflight,
 )
 from lawvm.finland.promotion_occupancy import (
+    FiPreApplyOccupancyAssessment,
     FiPreApplyOccupancyAssessed,
     FiPreApplyOccupancyAssessmentStatus,
+    FiPromotionApplySequencer,
+    FiPromotionPreApplyOccupancyInput,
+    assess_fi_promotion_preapply_occupancy_at_apply_boundary,
 )
 from lawvm.finland.statute import ReplayState, StatuteContext
 from lawvm.substrate.canonical_json import JsonValue, canonical_json_bytes, nfc
@@ -370,6 +374,7 @@ class FiPilotRepeatedShadowAgreed:
     authorization_assessment: AuthorizationAssessment
     assessment_policy: FiPilotPromotionAssessmentPolicy | None
     reconstruction: FiPilotClosedProjectionReconstruction
+    expected_preapply_occupancy: FiPreApplyOccupancyAssessment
 
     authorizes_mutation: ClassVar[bool] = False
     replay_authorized: ClassVar[bool] = False
@@ -399,6 +404,10 @@ class FiPilotRepeatedShadowAgreed:
         if type(self.reconstruction) is not FiPilotClosedProjectionReconstruction:
             raise TypeError(
                 "reconstruction must be exactly FiPilotClosedProjectionReconstruction"
+            )
+        if type(self.expected_preapply_occupancy) is not FiPreApplyOccupancyAssessed:
+            raise TypeError(
+                "pilot expectation must be exactly FiPreApplyOccupancyAssessed"
             )
         if type(self.upstream_join) is not FiPilotCandidateApplyJoin:
             raise TypeError("upstream_join must be exactly FiPilotCandidateApplyJoin")
@@ -493,6 +502,7 @@ class FiPilotRepeatedShadowAgreed:
                 != self.reconstruction.execution_subject_member.member_leaf_hash
                 or occurrence.assessment.resolver_binding_account_leaf_hash
                 != validation.resolver_binding_account_leaf_hash
+                or occurrence.assessment != self.expected_preapply_occupancy
                 or type(occurrence.assessment)
                 is not FiPreApplyOccupancyAssessed
                 or occurrence.assessment.assessment_status
@@ -568,6 +578,44 @@ def _fi_pilot_transition_inputs(
     )
 
 
+def _predict_fi_pilot_preapply_occupancy(
+    *,
+    observed_input: FiPilotSectionApplyExecutionInput,
+    join: FiPilotCandidateApplyJoin,
+) -> FiPreApplyOccupancyAssessment:
+    """Classify the exact single-member initial slot before either shadow run."""
+
+    inputs = _fi_pilot_transition_inputs(join)
+    dispositions = inputs.occurrence_population.dispositions
+    if (
+        inputs.execution_subject.kind is not SubjectKind.SINGLE
+        or len(inputs.execution_subject.members) != 1
+        or len(dispositions.accepted_items) != 1
+        or dispositions.rejected_items
+        or dispositions.pending_items
+        or inputs.occurrence_population.pending_residual_mirrors
+        or not observed_input.resolved_op.replay_requires_apply_pass
+    ):
+        raise ValueError(
+            "pilot pre-run occupancy prediction requires one accepted all-write "
+            "member with no rejected, pending, or no-op lane"
+        )
+    sequencer = FiPromotionApplySequencer(inputs.execution_subject)
+    prediction_input = FiPromotionPreApplyOccupancyInput(
+        member=join.member,
+        resolver_record=join.resolver_record,
+        sequencer=sequencer,
+    )
+    return assess_fi_promotion_preapply_occupancy_at_apply_boundary(
+        ReplayState(
+            ir=observed_input.capture.prefix_state.to_ir_node(),
+            revision=observed_input.capture.prefix_revision,
+        ),
+        observed_input.resolved_op,
+        prediction_input,
+    )
+
+
 def _build_fi_pilot_shadow_request(
     *,
     observed_input: FiPilotSectionApplyExecutionInput,
@@ -577,6 +625,7 @@ def _build_fi_pilot_shadow_request(
     amendment_id: str,
     replay_mode: Literal["official_consolidation", "legal_pit"],
     strict_profile: StrictProfile | None,
+    expected_preapply_occupancy: FiPreApplyOccupancyAssessment,
 ) -> FiPromotionShadowRequest:
     """Build the one maintained FI pilot request from exact typed owners."""
 
@@ -621,6 +670,7 @@ def _build_fi_pilot_shadow_request(
         standalone_section_targets=observed_input.standalone_section_targets,
         migration_history_seed=observed_input.migration_history_seed,
         replay_history_seed=observed_input.replay_history_seed,
+        expected_preapply_occupancy=expected_preapply_occupancy,
     )
 
 
@@ -1020,6 +1070,10 @@ def _run_fi_pilot_repeated_shadow(
             authorization_assessment,
         )
         reconstruction = _reconstruct_closed_projection_denotation(join)
+        expected_preapply_occupancy = _predict_fi_pilot_preapply_occupancy(
+            observed_input=observed_input,
+            join=join,
+        )
     except (AttributeError, KeyError, TypeError, ValueError) as error:
         return _rejected(
             FiPilotRepeatedShadowRejectionCode.RECONSTRUCTION_REJECTED,
@@ -1039,6 +1093,7 @@ def _run_fi_pilot_repeated_shadow(
             amendment_id=amendment_id,
             replay_mode=replay_mode,
             strict_profile=strict_profile,
+            expected_preapply_occupancy=expected_preapply_occupancy,
         )
     except (AttributeError, TypeError, ValueError) as error:
         return _rejected(
@@ -1056,6 +1111,7 @@ def _run_fi_pilot_repeated_shadow(
                 amendment_id=amendment_id,
                 replay_mode=replay_mode,
                 strict_profile=strict_profile,
+                expected_preapply_occupancy=expected_preapply_occupancy,
             )
         )
 
@@ -1108,6 +1164,7 @@ def _run_fi_pilot_repeated_shadow(
         authorization_assessment=authorization_assessment,
         assessment_policy=assessment_policy,
         reconstruction=reconstruction,
+        expected_preapply_occupancy=expected_preapply_occupancy,
     )
 
 
@@ -1166,6 +1223,18 @@ class FiPilotDryRunTransitionVerified:
                 "both checks must be exactly FiTransitionAccountPreflightChecked"
             )
         self.agreement.recompute_validation()
+        live_expected_occupancy = _predict_fi_pilot_preapply_occupancy(
+            observed_input=self.observed_input,
+            join=self.agreement.upstream_join,
+        )
+        if (
+            live_expected_occupancy
+            != self.agreement.expected_preapply_occupancy
+        ):
+            raise ValueError(
+                "retained pilot occupancy expectation differs from the live "
+                "single-member initial-slot classification"
+            )
         context_rejection = _validate_fi_pilot_invocation_context(
             observed_input=self.observed_input,
             join=self.agreement.upstream_join,
