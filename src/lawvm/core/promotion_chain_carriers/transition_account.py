@@ -3238,7 +3238,7 @@ def _rc0_account_root(
 
 
 @dataclass(frozen=True, slots=True)
-class _TransitionAccountContentValueRC0:
+class _TransitionAccountRC0:
     """Compact RC commitment only; it is not a self-contained proof.
 
     RC0 is deleted or replaced when heterogeneous qualification ratifies the
@@ -3318,8 +3318,8 @@ class _TransitionAccountContentValueRC0:
     def from_canonical_bytes(
         cls,
         payload: bytes,
-    ) -> "_TransitionAccountContentValueRC0":
-        if cls is not _TransitionAccountContentValueRC0:
+    ) -> "_TransitionAccountRC0":
+        if cls is not _TransitionAccountRC0:
             raise _TransitionAccountContentCodecError(
                 "RC0 account decoder requires the exact RC0 value type"
             )
@@ -3402,7 +3402,7 @@ class _TransitionAccountContentValueRC0:
                 )
             category_roots.append((key, value))
         try:
-            value = _TransitionAccountContentValueRC0(
+            value = _TransitionAccountRC0(
                 execution_subject_root=execution_subject_root,
                 transition_context_root=transition_context_root,
                 category_roots=tuple(category_roots),
@@ -3452,7 +3452,7 @@ class _TransitionAccountContentRC0:
     residuals: tuple[PromotionResidual, ...]
     coverage: CoverageCertificate
     authorized_noops: tuple[AuthorizedNoOpDisposition, ...]
-    account_value: _TransitionAccountContentValueRC0 = field(init=False)
+    account_value: _TransitionAccountRC0 = field(init=False)
 
     authorizes_mutation: ClassVar[bool] = False
     proves_validation: ClassVar[bool] = False
@@ -3564,7 +3564,7 @@ class _TransitionAccountContentRC0:
     def after_state_root(self) -> str:
         return self.after_state.recompute_root()
 
-    def recompute_value(self) -> _TransitionAccountContentValueRC0:
+    def recompute_value(self) -> _TransitionAccountRC0:
         finding_hashes = tuple(
             _finding_leaf_hash(
                 finding,
@@ -3687,7 +3687,7 @@ class _TransitionAccountContentRC0:
                 ),
             ),
         )
-        return _TransitionAccountContentValueRC0(
+        return _TransitionAccountRC0(
             execution_subject_root=self.execution_subject_root,
             transition_context_root=self.transition_context_root,
             category_roots=category_roots,

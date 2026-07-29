@@ -77,7 +77,7 @@ from .transition_account import (
     ResolverBindingAccountRecord,
     ResolverBindingAccountRecordIdentityStale,
     _TransitionAccountContentRC0,
-    _TransitionAccountContentValueRC0,
+    _TransitionAccountRC0,
     WriteReceiptAccountRecord,
     capture_observed_write_audit_account_record,
     capture_finding_account_projection,
@@ -108,6 +108,9 @@ _MAX_ACCOUNT_LOCAL_LANDED_STATE_NODES = 1_000_000
 _MAX_ACCOUNT_LOCAL_FINDINGS = 100_000
 TRANSITION_ACCOUNT_PREFLIGHT_PROFILE_ID = (
     "lawvm.transition_account_preflight.all_write_no_migration_no_noop.v0"
+)
+TRANSITION_ACCOUNT_VALIDATION_PROFILE_RC0 = (
+    "lawvm.transition_account_validation.singleton_all_write.rc0"
 )
 
 
@@ -793,7 +796,7 @@ class CoreTransitionAccountChecksPassed:
             )
 
     @property
-    def provisional_account_value(self) -> _TransitionAccountContentValueRC0:
+    def provisional_account_value(self) -> _TransitionAccountRC0:
         """Return the inert RC value after a live retained-content cross-check."""
 
         live = self._captured_content.recompute_value()
@@ -807,6 +810,277 @@ class CoreTransitionAccountChecksPassed:
 CoreTransitionAccountPreflightOutcome = (
     TransitionAccountPreflightResult | CoreTransitionAccountChecksPassed
 )
+
+
+def _rc0_profile_mismatch(
+    content: _TransitionAccountContentRC0,
+) -> tuple[str, str] | None:
+    """Return the first deterministic mismatch with the private RC0 profile."""
+
+    singleton_lanes = (
+        ("execution_subject.members", content.execution_subject.members),
+        ("closed_operation_subjects", content.closed_operation_subjects),
+        ("resolver_bindings", content.resolver_bindings),
+        ("write_receipts", content.write_receipts),
+        ("observed_write_audits", content.observed_write_audits),
+        ("mutation_boundary_proofs", content.mutation_boundary_proofs),
+        ("occupancy_proofs", content.occupancy_proofs),
+        ("accepted_items", content.accepted_items),
+    )
+    for carrier_path, lane in singleton_lanes:
+        if len(lane) != 1:
+            return (
+                carrier_path,
+                f"RC0 requires exactly one {carrier_path} entry",
+            )
+    empty_lanes = (
+        ("migrations", content.migrations),
+        ("authorized_noops", content.authorized_noops),
+        ("rejected_items", content.rejected_items),
+        ("residuals", content.residuals),
+    )
+    for carrier_path, lane in empty_lanes:
+        if lane:
+            return (
+                carrier_path,
+                f"RC0 requires an empty {carrier_path} lane",
+            )
+    return None
+
+
+class TransitionAccountValidationStatusRC0(StrEnum):
+    VERIFIED = "VERIFIED"
+    REJECTED = "REJECTED"
+    UNSUPPORTED = "UNSUPPORTED"
+    UNCHECKABLE = "UNCHECKABLE"
+
+
+class TransitionAccountValidationIssueCodeRC0(StrEnum):
+    PREFLIGHT_REJECTED = "PREFLIGHT_REJECTED"
+    PROFILE_UNSUPPORTED = "PROFILE_UNSUPPORTED"
+    REQUIRED_PRIMITIVE_UNAVAILABLE = "REQUIRED_PRIMITIVE_UNAVAILABLE"
+
+
+_UNCHECKABLE_PREFLIGHT_CODES_RC0 = frozenset(
+    {
+        TransitionAccountPreflightRejectionCode.MIGRATION_ACCOUNT_SOURCE_WITNESS_UNAVAILABLE,
+        TransitionAccountPreflightRejectionCode.AUTHORIZED_NOOP_CLASSIFICATION_UNAVAILABLE,
+    }
+)
+_UNSUPPORTED_PREFLIGHT_CODES_RC0 = frozenset(
+    {
+        TransitionAccountPreflightRejectionCode.MIGRATION_ACCOUNT_LANE_NOT_ADMITTED,
+        TransitionAccountPreflightRejectionCode.AUTHORIZED_NOOP_LANE_NOT_ADMITTED,
+    }
+)
+
+
+@dataclass(frozen=True, slots=True)
+class TransitionAccountValidationIssueRC0:
+    code: TransitionAccountValidationIssueCodeRC0
+    carrier_path: str
+    detail: str
+    preflight_rejection: TransitionAccountPreflightRejection | None = None
+
+    def __post_init__(self) -> None:
+        if type(self.code) is not TransitionAccountValidationIssueCodeRC0:
+            raise TypeError(
+                "validation issue code must be exactly "
+                "TransitionAccountValidationIssueCodeRC0"
+            )
+        for field_name, value in (
+            ("carrier_path", self.carrier_path),
+            ("detail", self.detail),
+        ):
+            if (
+                type(value) is not str
+                or value != value.strip()
+                or value != nfc(value)
+                or len(value) > _MAX_DIAGNOSTIC_LENGTH
+            ):
+                raise ValueError(
+                    f"{field_name} must be bounded canonical NFC text"
+                )
+        if not self.carrier_path:
+            raise ValueError("validation issue carrier_path must be non-empty")
+        if not self.detail:
+            raise ValueError("validation issue detail must be non-empty")
+        if self.preflight_rejection is not None:
+            if type(self.preflight_rejection) is not TransitionAccountPreflightRejection:
+                raise TypeError(
+                    "preflight_rejection must be exactly "
+                    "TransitionAccountPreflightRejection or None"
+                )
+            rejection = self.preflight_rejection
+            expected_path = nfc(rejection.carrier_path.strip())[
+                :_MAX_DIAGNOSTIC_LENGTH
+            ]
+            expected_detail = nfc(
+                f"{rejection.code.value}: {rejection.message}".strip()
+            )[:_MAX_DIAGNOSTIC_LENGTH]
+            if (
+                self.carrier_path != expected_path
+                or self.detail != expected_detail
+            ):
+                raise ValueError(
+                    "validation issue projection differs from its typed "
+                    "preflight rejection"
+                )
+            expected_code = (
+                TransitionAccountValidationIssueCodeRC0.REQUIRED_PRIMITIVE_UNAVAILABLE
+                if rejection.code in _UNCHECKABLE_PREFLIGHT_CODES_RC0
+                else (
+                    TransitionAccountValidationIssueCodeRC0.PROFILE_UNSUPPORTED
+                    if rejection.code in _UNSUPPORTED_PREFLIGHT_CODES_RC0
+                    else TransitionAccountValidationIssueCodeRC0.PREFLIGHT_REJECTED
+                )
+            )
+            if self.code is not expected_code:
+                raise ValueError(
+                    "validation issue code misclassifies its typed preflight rejection"
+                )
+        if (
+            self.code is TransitionAccountValidationIssueCodeRC0.PREFLIGHT_REJECTED
+            and self.preflight_rejection is None
+        ):
+            raise ValueError(
+                "PREFLIGHT_REJECTED requires the typed preflight rejection"
+            )
+
+
+@dataclass(frozen=True, slots=True)
+class TransitionAccountValidationResultRC0:
+    """Total private validation status over one neutral RC0 account value.
+
+    This is validation provenance, not account content, replay authority, or
+    portable proof.  The account retains the same semantic identity before
+    and after validation.
+    """
+
+    validation_status: TransitionAccountValidationStatusRC0
+    validation_profile_id: str
+    account: _TransitionAccountRC0 | None
+    _core_checks: CoreTransitionAccountChecksPassed | None = field(
+        repr=False,
+        compare=False,
+    )
+    issues: tuple[TransitionAccountValidationIssueRC0, ...]
+
+    authorizes_mutation: ClassVar[bool] = False
+    proves_independent_reconstruction: ClassVar[bool] = False
+
+    def __post_init__(self) -> None:
+        if type(self.validation_status) is not TransitionAccountValidationStatusRC0:
+            raise TypeError(
+                "status must be exactly TransitionAccountValidationStatusRC0"
+            )
+        if type(self.validation_profile_id) is not str:
+            raise TypeError("validation_profile_id must be exactly str")
+        if self.validation_profile_id != TRANSITION_ACCOUNT_VALIDATION_PROFILE_RC0:
+            raise ValueError("validation result names the wrong RC0 profile")
+        if type(self.issues) is not tuple or any(
+            type(issue) is not TransitionAccountValidationIssueRC0
+            for issue in self.issues
+        ):
+            raise TypeError(
+                "issues must be an exact tuple of TransitionAccountValidationIssueRC0"
+            )
+        issue_keys = tuple((issue.code, issue.carrier_path) for issue in self.issues)
+        if len(set(issue_keys)) != len(issue_keys):
+            raise ValueError("validation issues must not duplicate code/path pairs")
+        if self.validation_status is TransitionAccountValidationStatusRC0.VERIFIED:
+            if (
+                type(self.account) is not _TransitionAccountRC0
+                or type(self._core_checks) is not CoreTransitionAccountChecksPassed
+                or self.issues
+            ):
+                raise ValueError(
+                    "VERIFIED requires one exact neutral RC0 account, its "
+                    "process-local checks, and zero issues"
+                )
+            account = self.account
+            if account.recompute_root() != account.transition_account_root:
+                raise ValueError("VERIFIED account carries a stale root")
+            if self._core_checks.provisional_account_value != account:
+                raise ValueError(
+                    "VERIFIED account differs from its process-local checks"
+                )
+            profile_mismatch = _rc0_profile_mismatch(
+                self._core_checks._captured_content
+            )
+            if profile_mismatch is not None:
+                carrier_path, _detail = profile_mismatch
+                raise ValueError(
+                    "VERIFIED content violates the private RC0 profile at "
+                    f"{carrier_path}"
+                )
+        elif (
+            self.account is not None
+            or self._core_checks is not None
+            or not self.issues
+        ):
+            raise ValueError(
+                "non-VERIFIED validation requires no account/checks and at least "
+                "one issue"
+            )
+        expected_issue_code = {
+            TransitionAccountValidationStatusRC0.REJECTED: (
+                TransitionAccountValidationIssueCodeRC0.PREFLIGHT_REJECTED
+            ),
+            TransitionAccountValidationStatusRC0.UNSUPPORTED: (
+                TransitionAccountValidationIssueCodeRC0.PROFILE_UNSUPPORTED
+            ),
+            TransitionAccountValidationStatusRC0.UNCHECKABLE: (
+                TransitionAccountValidationIssueCodeRC0.REQUIRED_PRIMITIVE_UNAVAILABLE
+            ),
+        }.get(self.validation_status)
+        if expected_issue_code is not None and any(
+            issue.code is not expected_issue_code for issue in self.issues
+        ):
+            raise ValueError("validation status and issue codes disagree")
+
+    @classmethod
+    def uncheckable_required_primitive(
+        cls,
+        *,
+        carrier_path: str,
+        detail: str,
+    ) -> TransitionAccountValidationResultRC0:
+        """Own a genuinely absent primitive without inventing account content."""
+
+        if cls is not TransitionAccountValidationResultRC0:
+            raise TypeError(
+                "uncheckable_required_primitive requires the exact RC0 result type"
+            )
+        return _transition_account_validation_issue_result(
+            TransitionAccountValidationStatusRC0.UNCHECKABLE,
+            TransitionAccountValidationIssueCodeRC0.REQUIRED_PRIMITIVE_UNAVAILABLE,
+            carrier_path,
+            detail,
+        )
+
+    @classmethod
+    def verified_from_core_checks(
+        cls,
+        core_checks: CoreTransitionAccountChecksPassed,
+    ) -> TransitionAccountValidationResultRC0:
+        """Mint VERIFIED only from the live retained core-check snapshot."""
+
+        if cls is not TransitionAccountValidationResultRC0:
+            raise TypeError(
+                "verified_from_core_checks requires the exact RC0 result type"
+            )
+        if type(core_checks) is not CoreTransitionAccountChecksPassed:
+            raise TypeError(
+                "core_checks must be exactly CoreTransitionAccountChecksPassed"
+            )
+        return cls(
+            validation_status=TransitionAccountValidationStatusRC0.VERIFIED,
+            validation_profile_id=TRANSITION_ACCOUNT_VALIDATION_PROFILE_RC0,
+            account=core_checks.provisional_account_value,
+            _core_checks=core_checks,
+            issues=(),
+        )
 
 
 def _rejected(
@@ -3575,6 +3849,118 @@ def preflight_transition_account_inputs(
             "the shared capture generation changed during transition input capture",
             carrier_path="transition_inputs",
         )
+
+
+def validate_transition_account_rc0(
+    *,
+    execution_subject: ExecutionSubjectDescriptor,
+    transition_context: TransitionContextDescriptorV2,
+    before_state: ImmutableIRStateSnapshot,
+    after_state: ImmutableIRStateSnapshot,
+    selection: TransitionSelectionCoordinates,
+    occurrence_population: AccountLocalSubjectPopulation,
+    resolver_evidence: AccountLocalResolverEvidence,
+    landed_evidence: AccountLocalLandedEvidence,
+    write_receipts: tuple[WriteReceiptAccountRecord, ...],
+    write_audits: tuple[ObservedWriteAuditAccountRecord, ...],
+    mutation_boundary_evidence: AccountLocalMutationBoundaryEvidence,
+    mutation_boundary_proofs: tuple[MutationBoundaryProofAccountRecord, ...],
+    findings: tuple[Finding, ...],
+    migrations: tuple[MigrationAccountRecord, ...],
+    authorized_noops: tuple[AuthorizedNoOpDisposition, ...],
+    occupancy_proofs: tuple[OccupancyProofRecord, ...],
+    accepted_items: tuple[AcceptedAccountItem, ...],
+    coverage: CoverageCertificate,
+) -> TransitionAccountValidationResultRC0:
+    """Return the total private RC0 status over the maintained real preflight.
+
+    RC0 deliberately supports one all-write member and no migrations or
+    authorized no-ops.  Unsupported shapes are classified before invoking the
+    broader maintained preflight; all supported semantics are still decided by
+    that preflight over its one stable captured snapshot.
+    """
+
+    outcome = preflight_transition_account_inputs(
+        execution_subject=execution_subject,
+        transition_context=transition_context,
+        before_state=before_state,
+        after_state=after_state,
+        selection=selection,
+        occurrence_population=occurrence_population,
+        resolver_evidence=resolver_evidence,
+        landed_evidence=landed_evidence,
+        write_receipts=write_receipts,
+        write_audits=write_audits,
+        mutation_boundary_evidence=mutation_boundary_evidence,
+        mutation_boundary_proofs=mutation_boundary_proofs,
+        findings=findings,
+        migrations=migrations,
+        authorized_noops=authorized_noops,
+        occupancy_proofs=occupancy_proofs,
+        accepted_items=accepted_items,
+        coverage=coverage,
+    )
+    if type(outcome) is CoreTransitionAccountChecksPassed:
+        profile_mismatch = _rc0_profile_mismatch(outcome._captured_content)
+        if profile_mismatch is not None:
+            carrier_path, detail = profile_mismatch
+            return _transition_account_validation_issue_result(
+                TransitionAccountValidationStatusRC0.UNSUPPORTED,
+                TransitionAccountValidationIssueCodeRC0.PROFILE_UNSUPPORTED,
+                carrier_path,
+                detail,
+            )
+        return TransitionAccountValidationResultRC0.verified_from_core_checks(
+            outcome
+        )
+
+    if type(outcome) is not TransitionAccountPreflightResult:
+        raise TypeError(
+            "transition-account preflight returned an unregistered outcome type"
+        )
+    rejection = outcome.rejection
+    if rejection.code in _UNCHECKABLE_PREFLIGHT_CODES_RC0:
+        status = TransitionAccountValidationStatusRC0.UNCHECKABLE
+        issue_code = (
+            TransitionAccountValidationIssueCodeRC0.REQUIRED_PRIMITIVE_UNAVAILABLE
+        )
+    elif rejection.code in _UNSUPPORTED_PREFLIGHT_CODES_RC0:
+        status = TransitionAccountValidationStatusRC0.UNSUPPORTED
+        issue_code = TransitionAccountValidationIssueCodeRC0.PROFILE_UNSUPPORTED
+    else:
+        status = TransitionAccountValidationStatusRC0.REJECTED
+        issue_code = TransitionAccountValidationIssueCodeRC0.PREFLIGHT_REJECTED
+    return _transition_account_validation_issue_result(
+        status,
+        issue_code,
+        rejection.carrier_path,
+        f"{rejection.code.value}: {rejection.message}",
+        preflight_rejection=rejection,
+    )
+
+
+def _transition_account_validation_issue_result(
+    validation_status: TransitionAccountValidationStatusRC0,
+    issue_code: TransitionAccountValidationIssueCodeRC0,
+    carrier_path: str,
+    detail: str,
+    *,
+    preflight_rejection: TransitionAccountPreflightRejection | None = None,
+) -> TransitionAccountValidationResultRC0:
+    return TransitionAccountValidationResultRC0(
+        validation_status=validation_status,
+        validation_profile_id=TRANSITION_ACCOUNT_VALIDATION_PROFILE_RC0,
+        account=None,
+        _core_checks=None,
+        issues=(
+            TransitionAccountValidationIssueRC0(
+                code=issue_code,
+                carrier_path=nfc(carrier_path.strip())[:_MAX_DIAGNOSTIC_LENGTH],
+                detail=nfc(detail.strip())[:_MAX_DIAGNOSTIC_LENGTH],
+                preflight_rejection=preflight_rejection,
+            ),
+        ),
+    )
 
 
 __all__ = [

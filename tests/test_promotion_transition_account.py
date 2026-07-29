@@ -19,6 +19,7 @@ from __future__ import annotations
 import sys
 from copy import deepcopy
 from dataclasses import replace as dc_replace
+from typing import cast
 
 import pytest
 
@@ -91,12 +92,17 @@ from lawvm.core.promotion_chain_carriers.transition_account_validation import (
     TransitionAccountPreflightRejection,
     TransitionAccountPreflightRejectionCode,
     TransitionAccountPreflightResult,
+    TransitionAccountValidationIssueCodeRC0,
+    TransitionAccountValidationIssueRC0,
+    TransitionAccountValidationResultRC0,
+    TransitionAccountValidationStatusRC0,
     AccountLocalSubjectPopulation,
     LandedWriteValidationFrame,
     TransitionSelectionCoordinates,
     occupancy_slot_identity_for_resolver_path,
     preflight_transition_account_inputs,
     transition_occurrence_pending_detail_hash,
+    validate_transition_account_rc0,
 )
 from lawvm.core.provenance_graph import ArtifactRef
 from lawvm.core.promotion_chain_carriers.types import (
@@ -2134,6 +2140,7 @@ def _preflight(
     occupancy_proofs: object | None = None,
     accepted_items: object | None = None,
     coverage: object | None = None,
+    rc0_validation: bool = False,
 ):
     before = before_state or _state(attrs={"marker": "before"})
     resolved_context = context or _preflight_context(before)
@@ -2186,7 +2193,12 @@ def _preflight(
             if mutation_boundary_proofs is not None
             else ()
         )
-    return preflight_transition_account_inputs(
+    validator = (
+        validate_transition_account_rc0
+        if rc0_validation
+        else preflight_transition_account_inputs
+    )
+    return validator(
         execution_subject=subject,
         transition_context=resolved_context,  # ty: ignore[invalid-argument-type]
         before_state=before,
@@ -2785,6 +2797,227 @@ def test_v2_preflight_reconstructs_one_landed_write_frame() -> None:
     assert result.authorizes_mutation is False
     assert result.proves_adapter_reconstruction is False
     assert result.emits_transition_account is False
+
+
+def test_rc0_validation_returns_neutral_account_only_for_verified_singleton() -> None:
+    subject = _subject()
+    before, after = _landed_states()
+    result = _preflight(
+        before_state=before,
+        after_state=after,
+        execution_subject=subject,
+        occurrence_population=_occurrence_population(subject),
+        resolver_evidence=_resolver_evidence(subject),
+        landed_evidence=AccountLocalLandedEvidence(
+            frames=(_landed_frame(subject, before, after),)
+        ),
+        rc0_validation=True,
+    )
+    assert type(result) is TransitionAccountValidationResultRC0
+    assert (
+        result.validation_status
+        is TransitionAccountValidationStatusRC0.VERIFIED
+    )
+    assert result.account is not None
+    assert result.account.recompute_root() == result.account.transition_account_root
+    assert result.issues == ()
+    assert result.authorizes_mutation is False
+    assert result.proves_independent_reconstruction is False
+
+
+def test_rc0_validation_distinguishes_rejected_and_unsupported() -> None:
+    rejected = _preflight(rc0_validation=True)
+    assert type(rejected) is TransitionAccountValidationResultRC0
+    assert (
+        rejected.validation_status
+        is TransitionAccountValidationStatusRC0.REJECTED
+    )
+    assert rejected.account is None
+    assert rejected.issues[0].code is (
+        TransitionAccountValidationIssueCodeRC0.PREFLIGHT_REJECTED
+    )
+    assert rejected.issues[0].preflight_rejection is not None
+    assert dc_replace(rejected.issues[0].preflight_rejection) == (
+        rejected.issues[0].preflight_rejection
+    )
+
+    subject, before, after, landed, boundary = _two_member_landed_inputs()
+    unsupported = _preflight(
+        before_state=before,
+        after_state=after,
+        execution_subject=subject,
+        occurrence_population=_occurrence_population(subject),
+        resolver_evidence=_resolver_evidence(subject),
+        landed_evidence=landed,
+        mutation_boundary_evidence=boundary,
+        rc0_validation=True,
+    )
+    assert type(unsupported) is TransitionAccountValidationResultRC0
+    assert (
+        unsupported.validation_status
+        is TransitionAccountValidationStatusRC0.UNSUPPORTED
+    )
+    assert unsupported.account is None
+    assert unsupported.issues[0].code is (
+        TransitionAccountValidationIssueCodeRC0.PROFILE_UNSUPPORTED
+    )
+    multi_member_checks = _preflight(
+        before_state=before,
+        after_state=after,
+        execution_subject=subject,
+        occurrence_population=_occurrence_population(subject),
+        resolver_evidence=_resolver_evidence(subject),
+        landed_evidence=landed,
+        mutation_boundary_evidence=boundary,
+    )
+    assert type(multi_member_checks) is CoreTransitionAccountChecksPassed
+    with pytest.raises(ValueError, match="violates the private RC0 profile"):
+        TransitionAccountValidationResultRC0(
+            validation_status=TransitionAccountValidationStatusRC0.VERIFIED,
+            validation_profile_id=(
+                transition_account_validation_module
+                .TRANSITION_ACCOUNT_VALIDATION_PROFILE_RC0
+            ),
+            account=multi_member_checks.provisional_account_value,
+            _core_checks=multi_member_checks,
+            issues=(),
+        )
+
+
+@pytest.mark.parametrize(
+    ("lane_name", "carrier_path"),
+    (
+        ("migrations", "migrations[0]"),
+        ("authorized_noops", "authorized_noops[0]"),
+    ),
+)
+def test_rc0_validation_rejects_malformed_records_before_profile_classification(
+    lane_name: str,
+    carrier_path: str,
+) -> None:
+    result = _preflight(
+        migrations=(object(),) if lane_name == "migrations" else (),
+        authorized_noops=(
+            (object(),) if lane_name == "authorized_noops" else ()
+        ),
+        rc0_validation=True,
+    )
+
+    assert type(result) is TransitionAccountValidationResultRC0
+    assert (
+        result.validation_status
+        is TransitionAccountValidationStatusRC0.REJECTED
+    )
+    assert result.issues[0].code is (
+        TransitionAccountValidationIssueCodeRC0.PREFLIGHT_REJECTED
+    )
+    assert result.issues[0].carrier_path == carrier_path
+    assert result.issues[0].preflight_rejection is not None
+    assert result.issues[0].preflight_rejection.carrier_path == carrier_path
+
+
+def test_rc0_validation_rejects_unstable_shared_capture_as_contradiction(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    finding = _account_observation("stable")
+    original = transition_account_validation_module._capture_finding_lane
+    calls = 0
+
+    def mutate_between_captures(findings):
+        nonlocal calls
+        captured = original(findings)
+        calls += 1
+        if calls == 1:
+            object.__setattr__(finding, "stage", "changed-between-captures")
+        return captured
+
+    monkeypatch.setattr(
+        transition_account_validation_module,
+        "_capture_finding_lane",
+        mutate_between_captures,
+    )
+    result = _preflight(
+        findings=(finding,),
+        rc0_validation=True,
+    )
+
+    assert type(result) is TransitionAccountValidationResultRC0
+    assert (
+        result.validation_status
+        is TransitionAccountValidationStatusRC0.REJECTED
+    )
+    assert result.issues[0].code is (
+        TransitionAccountValidationIssueCodeRC0.PREFLIGHT_REJECTED
+    )
+    assert result.issues[0].preflight_rejection is not None
+    assert result.issues[0].preflight_rejection.code is (
+        TransitionAccountPreflightRejectionCode.MIXED_ERA_INPUT
+    )
+
+
+def test_rc0_validation_result_enforces_total_status_shape() -> None:
+    uncheckable = (
+        TransitionAccountValidationResultRC0.uncheckable_required_primitive(
+            carrier_path="primitive_manifest.before_state",
+            detail="required primitive state bytes are unavailable",
+        )
+    )
+    issue = uncheckable.issues[0]
+    assert issue == TransitionAccountValidationIssueRC0(
+        code=TransitionAccountValidationIssueCodeRC0.REQUIRED_PRIMITIVE_UNAVAILABLE,
+        carrier_path="primitive_manifest.before_state",
+        detail="required primitive state bytes are unavailable",
+    )
+    assert (
+        uncheckable.validation_status
+        is TransitionAccountValidationStatusRC0.UNCHECKABLE
+    )
+    with pytest.raises(ValueError, match="status and issue"):
+        dc_replace(
+            uncheckable,
+            validation_status=TransitionAccountValidationStatusRC0.REJECTED,
+        )
+    with pytest.raises(ValueError, match="at least one issue"):
+        dc_replace(uncheckable, issues=())
+    with pytest.raises(TypeError, match="validation_profile_id must be exactly str"):
+        dc_replace(
+            uncheckable,
+            validation_profile_id=cast(str, object()),
+        )
+    with pytest.raises(ValueError, match="must not duplicate"):
+        dc_replace(uncheckable, issues=(issue, issue))
+    with pytest.raises(ValueError, match="carrier_path must be non-empty"):
+        TransitionAccountValidationIssueRC0(
+            code=(
+                TransitionAccountValidationIssueCodeRC0
+                .REQUIRED_PRIMITIVE_UNAVAILABLE
+            ),
+            carrier_path="",
+            detail="required primitive state bytes are unavailable",
+        )
+    with pytest.raises(ValueError, match="requires the typed preflight"):
+        TransitionAccountValidationIssueRC0(
+            code=TransitionAccountValidationIssueCodeRC0.PREFLIGHT_REJECTED,
+            carrier_path="before_state",
+            detail="snapshot_root_stale: stale before state",
+        )
+    typed_rejection = TransitionAccountPreflightRejection(
+        code=TransitionAccountPreflightRejectionCode.INPUT_SHAPE_INVALID,
+        message="input has the wrong exact carrier type",
+        carrier_path="execution_subject",
+    )
+    with pytest.raises(ValueError, match="misclassifies"):
+        TransitionAccountValidationIssueRC0(
+            code=(
+                TransitionAccountValidationIssueCodeRC0
+                .REQUIRED_PRIMITIVE_UNAVAILABLE
+            ),
+            carrier_path=typed_rejection.carrier_path,
+            detail=(
+                f"{typed_rejection.code.value}: {typed_rejection.message}"
+            ),
+            preflight_rejection=typed_rejection,
+        )
 
 
 def test_v2_preflight_conserves_ordered_receipt_and_audit_lanes() -> None:
