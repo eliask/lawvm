@@ -548,10 +548,12 @@ def _shadow_candidate_reconciliation_failure(
         and occurrence.landed_write_evidence.audit.audit_status != "violation"
         for occurrence in batch.ordered_occurrences
     )
-    whole_section_subject = all(
+    candidate_subject_supported = all(
         occurrence.operation_frame.legal_operation.target.path
         and occurrence.operation_frame.legal_operation.target.path[-1][0]
         == "section"
+        and occurrence.operation_frame.legal_operation.action
+        in {StructuralAction.REPLACE, StructuralAction.REPEAL}
         for occurrence in batch.ordered_occurrences
     )
     if (
@@ -567,7 +569,7 @@ def _shadow_candidate_reconciliation_failure(
         )
         or any(audit.audit_status == "violation" for audit in artifacts.write_audits)
         or not occurrence_authority_clean
-        or not whole_section_subject
+        or not candidate_subject_supported
         or artifacts.occurrences != batch.ordered_occurrences
         or batch.execution_status
         is not FiPromotionBatchExecutionStatus.ALL_MEMBERS_APPLIED
@@ -868,10 +870,19 @@ def _validate_bindings(
                 FiPromotionShadowRejectionCode.OPERATION_RECONCILIATION_FAILED,
                 str(error) or type(error).__name__,
             )
-        if family not in {FiClaimActionFamily.REPLACE, FiClaimActionFamily.REPEAL}:
+        is_accounted_single_relabel = (
+            subject.kind is SubjectKind.SINGLE
+            and family is FiClaimActionFamily.RELABEL
+        )
+        if (
+            family
+            not in {FiClaimActionFamily.REPLACE, FiClaimActionFamily.REPEAL}
+            and not is_accounted_single_relabel
+        ):
             return _rejected(
                 FiPromotionShadowRejectionCode.OPERATION_RECONCILIATION_FAILED,
-                "the first FI shadow vertical accepts only whole-section replace or repeal",
+                "the FI shadow vertical accepts replace/repeal plus SINGLE "
+                "relabel only for accounted migration falsification",
             )
         is_whole_section = binding.resolved_op.targets_whole_unit("section")
         is_accounted_single_subsection_repeal = (

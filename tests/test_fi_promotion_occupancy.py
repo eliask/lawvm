@@ -1513,6 +1513,8 @@ def _single_shadow_request(
 
 def _atomic_shadow_request(
     *,
+    first_resolved_op: ResolvedOp | None = None,
+    first_family: FiClaimActionFamily = FiClaimActionFamily.REPLACE,
     first_target_label: str = "1",
     first_target_address: LegalAddress | None = None,
     first_executable_payload_label: str | None = None,
@@ -1537,7 +1539,7 @@ def _atomic_shadow_request(
             ),
         )
     )
-    first_rop = _replace_rop(
+    first_rop = first_resolved_op or _replace_rop(
         text="new one",
         op_id="op:fi:atomic-shadow:1",
         target_label=first_target_label,
@@ -1558,7 +1560,7 @@ def _atomic_shadow_request(
         target_label=second_target_label,
         target_address=second_address,
     )
-    first_base = _promotion_input(first_rop, FiClaimActionFamily.REPLACE)
+    first_base = _promotion_input(first_rop, first_family)
     second_base = _promotion_input(
         second_rop,
         FiClaimActionFamily.REPLACE,
@@ -1783,6 +1785,90 @@ def test_shadow_batch_accounts_real_idempotent_repeal_noop_without_candidate() -
     )
     assert preflight.authorizes_mutation is False
     assert not hasattr(preflight, "account")
+
+
+def test_shadow_batch_accounts_single_relabel_migration_without_candidate() -> None:
+    request = _single_shadow_request(
+        rop=_relabel_rop(),
+        family=FiClaimActionFamily.RELABEL,
+    )
+    caller_root = ImmutableIRStateSnapshot(
+        exclusively_owned_root=request.starting_state.ir
+    ).snapshot_root
+
+    result = run_fi_promotion_shadow_batch(request)
+
+    assert type(result) is FiPromotionShadowExecuted
+    assert (
+        result.disposition
+        is FiPromotionShadowDisposition.ACCOUNTED_NOT_CANDIDATE
+    )
+    assert result.candidate_snapshot is None
+    assert type(result.batch_result) is FiPromotionApplyBatchClosed
+    assert result.batch_result.batch_before.snapshot_root == caller_root
+    assert result.batch_result.batch_after.snapshot_root != caller_root
+    assert ImmutableIRStateSnapshot(
+        exclusively_owned_root=request.starting_state.ir
+    ).snapshot_root == caller_root
+    occurrence = result.batch_result.ordered_occurrences[0]
+    assert (
+        occurrence.terminal_status
+        is FiPromotionApplyTerminalStatus.APPLIED
+    )
+    assert len(result.artifacts.write_receipts) == 1
+    assert len(result.artifacts.write_audits) == 1
+    assert len(occurrence.migration_events) == 1
+    assert occurrence.migration_events == result.artifacts.emitted_migration_records
+    migration = occurrence.migration_events[0]
+    assert migration.kind == "renumber"
+    assert migration.from_address == _address("1")
+    assert migration.to_address == _address("2")
+
+    context, selection = _fi_transition_context(result.batch_result.batch_before)
+    preflight = finalize_fi_promotion_transition_preflight(
+        execution_subject=request.execution_subject,
+        transition_context=context,
+        selection=selection,
+        occurrence_population=request.occurrence_population,
+        resolver_evidence=request.resolver_evidence,
+        closed_batch=result.batch_result,
+    )
+    assert preflight.rejection.code is (
+        TransitionAccountPreflightRejectionCode
+        .MIGRATION_ACCOUNT_SOURCE_WITNESS_UNAVAILABLE
+    )
+    assert preflight.authorizes_mutation is False
+    assert not hasattr(preflight, "account")
+
+
+def test_shadow_batch_rejects_atomic_relabel_before_apply(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    request = _atomic_shadow_request(
+        first_resolved_op=_relabel_rop(),
+        first_family=FiClaimActionFamily.RELABEL,
+    )
+    applied = False
+
+    def should_not_apply(*args: Any, **kwargs: Any) -> None:
+        nonlocal applied
+        applied = True
+        raise AssertionError("atomic relabel reached the shadow apply seam")
+
+    monkeypatch.setattr(
+        promotion_shadow_batch_module,
+        "apply_resolved_op_with_audit",
+        should_not_apply,
+    )
+
+    result = run_fi_promotion_shadow_batch(request)
+
+    assert type(result) is FiPromotionShadowRejected
+    assert (
+        result.code
+        is FiPromotionShadowRejectionCode.OPERATION_RECONCILIATION_FAILED
+    )
+    assert applied is False
 
 
 def test_shadow_batch_withholds_candidate_for_landed_subsection_repeal() -> None:

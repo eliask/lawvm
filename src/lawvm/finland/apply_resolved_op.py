@@ -52,6 +52,7 @@ from lawvm.core.stage_result import (
 )
 from lawvm.core.source_witness import DigestWitness, SourceWitness
 from lawvm.core.tree_ops import (
+    insert_sorted,
     normalized_label_key,
     receipt_from_diff,
     remove_at,
@@ -2231,6 +2232,41 @@ def _proves_exact_descendant_transition(
     return expected_before == before_parent
 
 
+def _proves_exact_relabel_transition(
+    before_ir: IRNode,
+    after_ir: IRNode,
+    *,
+    source_path: TreePath,
+    destination_path: TreePath,
+) -> bool:
+    """Prove that the full landed tree is exactly one source→destination move."""
+
+    if (
+        not source_path
+        or not destination_path
+        or source_path == destination_path
+        or source_path[-1][0] != destination_path[-1][0]
+    ):
+        return False
+    source_before = _resolve_canonical_ir_path(before_ir, source_path)
+    destination_before = _resolve_canonical_ir_path(before_ir, destination_path)
+    source_after = _resolve_canonical_ir_path(after_ir, source_path)
+    destination_after = _resolve_canonical_ir_path(after_ir, destination_path)
+    if (
+        source_before is None
+        or destination_before is not None
+        or source_after is not None
+        or destination_after is None
+    ):
+        return False
+    expected_after = insert_sorted(
+        remove_at(before_ir, source_path),
+        destination_path[:-1],
+        destination_after,
+    )
+    return expected_after == after_ir
+
+
 def _proves_exact_full_tree_transition(
     before_ir: IRNode,
     after_ir: IRNode,
@@ -2904,6 +2940,91 @@ def _collect_op_write_receipt(
             },
         )
         exact_descendant_receipt_refined = True
+    if isinstance(rop.intent, Relabel) and rop.resolved_action_type == "RENUMBER":
+        matching_relabel_events = tuple(
+            event
+            for event in mutation_events
+            if (
+                event.op_id == (rop.op_id or "")
+                and event.helper == "_apply_intent_relabel"
+                and event.action == "renumber"
+                and event.outcome == "applied"
+            )
+        )
+        if len(matching_relabel_events) != 1:
+            raise RuntimeError(
+                "FI_RELABEL_RECEIPT_EVENT_MISSING_OR_AMBIGUOUS"
+            )
+        relabel_event = matching_relabel_events[0]
+        normalized_renumbered_paths = tuple(
+            (
+                _normalize_receipt_path_for_comparison(source_path),
+                _normalize_receipt_path_for_comparison(destination_path),
+            )
+            for source_path, destination_path
+            in relabel_event.renumbered_paths
+        )
+        migration_allowances = tuple(
+            allowance
+            for allowance in relabel_event.declared_allowances
+            if allowance.kind == "migration_path"
+        )
+        if (
+            len(normalized_renumbered_paths) != 1
+            or len(migration_allowances) != 1
+            or relabel_event.resolved_target_path is None
+            or relabel_event.parent_path is None
+            or relabel_event.created_paths
+            or relabel_event.replaced_paths
+            or relabel_event.removed_paths
+            or relabel_event.consumed_paths
+            or relabel_event.placeholder_created_paths
+            or relabel_event.placeholder_consumed_paths
+            or relabel_event.used_fallback_tags
+            or relabel_event.failure_reason
+            or relabel_event.reason_code
+        ):
+            raise RuntimeError("FI_RELABEL_RECEIPT_EVENT_ACCOUNT_INVALID")
+        source_path, destination_path = normalized_renumbered_paths[0]
+        normalized_allowance_paths = tuple(
+            _normalize_receipt_path_for_comparison(path)
+            for path in migration_allowances[0].paths
+        )
+        if (
+            normalized_bound_path != source_path
+            or _normalize_receipt_path_for_comparison(
+                relabel_event.resolved_target_path
+            )
+            != destination_path
+            or _normalize_receipt_path_for_comparison(
+                relabel_event.parent_path
+            )
+            != destination_path[:-1]
+            or normalized_allowance_paths != (source_path, destination_path)
+            or not migration_allowances[0].rule_id
+            or not _proves_exact_relabel_transition(
+                prev_state.ir,
+                new_state.ir,
+                source_path=source_path,
+                destination_path=destination_path,
+            )
+        ):
+            raise RuntimeError("FI_RELABEL_RECEIPT_TRANSITION_INVALID")
+        receipt = dc_replace(
+            receipt,
+            bound_target_path=source_path,
+            landed_primary_path=destination_path,
+            created_paths=(),
+            replaced_paths=(),
+            removed_paths=(),
+            consumed_paths=(),
+            renumbered_paths=((source_path, destination_path),),
+            placeholder_created_paths=(),
+            placeholder_consumed_paths=(),
+            recovery_rule_ids=(),
+            migration_rule_ids=(migration_allowances[0].rule_id,),
+            fallback_rule_ids=(),
+        )
     atomic_terminal_rule = (
         RecoveryKind
         .SUBSECTION_RELABEL_EXPIRED_TEMPORARY_DESTINATION_CONSUME
@@ -3339,8 +3460,7 @@ def _collect_op_write_receipt(
         )
     audit_observed_paths = (
         (exact_target_path,)
-        if exact_descendant_receipt_refined
-        and exact_target_path is not None
+        if exact_descendant_receipt_refined and exact_target_path is not None
         else tuple(
             _normalize_receipt_path_for_comparison(path)
             for path in observed_paths
