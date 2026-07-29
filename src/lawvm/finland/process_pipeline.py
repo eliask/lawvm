@@ -17,6 +17,10 @@ from typing import TYPE_CHECKING, TypeVar
 if TYPE_CHECKING:
     from lawvm.finland.johtolause.api import ClauseParseResult
     from lawvm.finland.pilot_apply_capture import FiPilotSectionApplyObservation
+    from lawvm.finland.pilot_execution_admission import (
+        FiPilotLocalAdmissionResult,
+        FiPilotLocalCommitResult,
+    )
     from lawvm.finland.pilot_repeated_shadow import (
         FiPilotDryRunTransitionVerificationResult,
     )
@@ -448,16 +452,26 @@ def process_muutoslaki_resolved(
         if pilot_repeated_shadows_out is not None
         else 0
     )
-    pilot_admitted_attempt_sink_start = (
-        len(pilot_admitted_attempts_out)
-        if pilot_admitted_attempts_out is not None
-        else 0
-    )
-    pilot_local_commit_sink_start = (
-        len(pilot_local_transition_commits_out)
-        if pilot_local_transition_commits_out is not None
-        else 0
-    )
+    pilot_admission_terminal_emitted = False
+    pilot_local_commit_terminal_emitted = False
+
+    def append_pilot_admission_terminal(
+        result: FiPilotLocalAdmissionResult,
+    ) -> None:
+        nonlocal pilot_admission_terminal_emitted
+        if pilot_admitted_attempts_out is None:
+            return
+        pilot_admitted_attempts_out.append(result)
+        pilot_admission_terminal_emitted = True
+
+    def append_pilot_local_commit_terminal(
+        result: FiPilotLocalCommitResult,
+    ) -> None:
+        nonlocal pilot_local_commit_terminal_emitted
+        if pilot_local_transition_commits_out is None:
+            return
+        pilot_local_transition_commits_out.append(result)
+        pilot_local_commit_terminal_emitted = True
 
     def append_pilot_execution_terminal_if_unowned(diagnostic: str) -> None:
         """Conserve each requested S6/S7 sink across every production exit."""
@@ -478,22 +492,10 @@ def process_muutoslaki_resolved(
             ),
             diagnostic=diagnostic[:400],
         )
-        admission_unowned = (
-            pilot_admitted_attempts_out is not None
-            and len(pilot_admitted_attempts_out)
-            == pilot_admitted_attempt_sink_start
-        )
-        commit_unowned = (
-            pilot_local_transition_commits_out is not None
-            and len(pilot_local_transition_commits_out)
-            == pilot_local_commit_sink_start
-        )
-        if admission_unowned:
-            assert pilot_admitted_attempts_out is not None
-            pilot_admitted_attempts_out.append(rejection)
-        if commit_unowned:
-            assert pilot_local_transition_commits_out is not None
-            pilot_local_transition_commits_out.append(rejection)
+        if not pilot_admission_terminal_emitted:
+            append_pilot_admission_terminal(rejection)
+        if not pilot_local_commit_terminal_emitted:
+            append_pilot_local_commit_terminal(rejection)
 
     def append_pilot_repeated_shadow(
         result: FiPilotDryRunTransitionVerificationResult,
@@ -662,7 +664,7 @@ def process_muutoslaki_resolved(
                     FiPilotLocalAdmissionRejectionCode,
                 )
 
-                pilot_admitted_attempts_out.append(
+                append_pilot_admission_terminal(
                     FiPilotLocalAdmissionRejected(
                         code=FiPilotLocalAdmissionRejectionCode.OUT_OF_SCOPE,
                         diagnostic=(
@@ -680,7 +682,7 @@ def process_muutoslaki_resolved(
                     FiPilotLocalAdmissionRejectionCode,
                 )
 
-                pilot_local_transition_commits_out.append(
+                append_pilot_local_commit_terminal(
                     FiPilotLocalAdmissionRejected(
                         code=FiPilotLocalAdmissionRejectionCode.OUT_OF_SCOPE,
                         diagnostic=(
@@ -1806,9 +1808,9 @@ def process_muutoslaki_resolved(
                     ),
                 )
                 if pilot_admitted_attempts_out is not None:
-                    pilot_admitted_attempts_out.append(rejection)
+                    append_pilot_admission_terminal(rejection)
                 if pilot_local_transition_commits_out is not None:
-                    pilot_local_transition_commits_out.append(rejection)
+                    append_pilot_local_commit_terminal(rejection)
             elif pilot_local_transition_commits_out is not None:
                 committed = try_admit_and_commit_fi_pilot_transition(
                     owner=process_call.pilot_local_namespace_owner,
@@ -1816,22 +1818,22 @@ def process_muutoslaki_resolved(
                     context=ctx,
                     strict_profile=strict_profile,
                 )
-                pilot_local_transition_commits_out.append(committed)
+                append_pilot_local_commit_terminal(committed)
                 if pilot_admitted_attempts_out is not None:
                     if type(committed) is FiPilotLocalNamespaceTransitionCommitted:
-                        pilot_admitted_attempts_out.append(
+                        append_pilot_admission_terminal(
                             committed.admitted_attempt
                         )
                     elif type(committed) is FiPilotLocalCommitRejected:
-                        pilot_admitted_attempts_out.append(
+                        append_pilot_admission_terminal(
                             committed.admitted_attempt
                         )
                     else:
                         assert type(committed) is FiPilotLocalAdmissionRejected
-                        pilot_admitted_attempts_out.append(committed)
+                        append_pilot_admission_terminal(committed)
             else:
                 assert pilot_admitted_attempts_out is not None
-                pilot_admitted_attempts_out.append(
+                append_pilot_admission_terminal(
                     try_admit_fi_pilot_transition(
                         owner=process_call.pilot_local_namespace_owner,
                         verification=verification_rows[0],
