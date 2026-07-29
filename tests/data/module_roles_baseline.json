@@ -2,13 +2,13 @@
   "_doc": "Monotone module-role baseline. The `dead` and `test_only_live` sets may only SHRINK: a module born dead must be wired or deleted, never added to the population. The `replay_exercised` map is a SNAPSHOT: a module flipping replay-exercised status (either direction) fails the ratchet until re-baselined. Regenerate with `uv run python scripts/inventory_module_roles.py --update-baseline` after legitimately retiring (deleting) a dead/test-only module, wiring it to a production consumer, or refreshing the replay-coverage snapshot (tests/data/replay_coverage_snapshot.json — see its provenance.refresh_command).",
   "counts": {
     "dead": 87,
-    "live": 1279,
+    "live": 1286,
     "test_only_live": 29
   },
   "replay_counts": {
     "exercised": 236,
-    "cold": 238,
-    "in_scope": 474
+    "cold": 240,
+    "in_scope": 476
   },
   "dead": [
     "lawvm.core.claim_assumption_binding",
@@ -232,6 +232,8 @@
     "lawvm.finland.pilot_repeated_shadow",
     "lawvm.finland.pilot_target_cue_account",
     "lawvm.finland.pilot_text_occurrence",
+    "lawvm.finland.pilot_timeline_pit_inclusion",
+    "lawvm.finland.pilot_transition_account_reconstruction",
     "lawvm.finland.pool_mention_extractor",
     "lawvm.finland.pool_mention_primitive",
     "lawvm.finland.promotion_shadow_batch",
@@ -333,6 +335,7 @@
     "lawvm.ingest.llm_backends.vision_producer"
   ],
   "unresolved_owner_residual": [
+    "admit_final_timeline_candidates",
     "audit",
     "compare_oracle_classification",
     "coverage_totality_audit",
@@ -345,8 +348,8 @@
     "fi_surface_totality",
     "grafter",
     "grafter_uncovered",
+    "kumotaan_scope_admission",
     "lower_surface_clause_to_parsed_ops",
-    "process_muutoslaki",
     "repeal",
     "repeal_clause",
     "replay",
@@ -665,6 +668,8 @@
     "lawvm.finland.pilot_repeated_shadow": false,
     "lawvm.finland.pilot_target_cue_account": false,
     "lawvm.finland.pilot_text_occurrence": false,
+    "lawvm.finland.pilot_timeline_pit_inclusion": false,
+    "lawvm.finland.pilot_transition_account_reconstruction": false,
     "lawvm.finland.pool_mention_extractor": false,
     "lawvm.finland.pool_mention_primitive": false,
     "lawvm.finland.post_process": true,

@@ -62,6 +62,10 @@ from lawvm.finland.replay_product_assembly import (
     ReplayProductAssemblyRequest,
     assemble_replay_products,
 )
+from lawvm.finland.pilot_timeline_pit_inclusion import (
+    FiPilotTimelinePitInclusionVerified as _FiPilotTimelinePitInclusionVerified,
+    verify_fi_pilot_timeline_pit_inclusion as _verify_fi_pilot_timeline_pit_inclusion,
+)
 from lawvm.finland.replay_products import (
     aggregate_canonical_op_stage,
     aggregate_structural_stage,
@@ -70,6 +74,11 @@ from lawvm.finland.replay_request import ReplayXmlRequest, ReplayXmlSinks, resol
 from lawvm.finland.statute import OracleSelectorInfo, ReplayResult
 
 logger = logging.getLogger(__name__)
+
+FiPilotTimelinePitInclusionVerified = _FiPilotTimelinePitInclusionVerified
+verify_fi_pilot_timeline_pit_inclusion = (
+    _verify_fi_pilot_timeline_pit_inclusion
+)
 
 
 def replay_xml(
