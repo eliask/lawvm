@@ -45,6 +45,7 @@ from lawvm.core.promotion_chain_carriers.transition_account_validation import (
 )
 from lawvm.core.provenance import MigrationEvent
 from lawvm.core.semantic_types import StructuralAction
+from lawvm.core.tree_ops import normalized_label_key
 from lawvm.core.write_receipt import WriteReceipt
 from lawvm.finland.apply_events import ApplyMutationEvent
 from lawvm.finland._receipt_path_norm import (
@@ -924,6 +925,20 @@ def _validate_bindings(
                     raise ValueError(
                         "atomic-group nominal target would rekey a distinct "
                         "live FI section slot"
+                    )
+                live_label_paths = request.starting_state.provision_index.get(
+                    (
+                        "section",
+                        normalized_label_key(
+                            target_equivalence.normalized_legal_path[-1][1]
+                        ),
+                    ),
+                    (),
+                )
+                if len(live_label_paths) != 1:
+                    raise ValueError(
+                        "atomic-group target label is not unique in the live "
+                        "FI section index"
                     )
                 member_boundaries = tuple(
                     dict.fromkeys(

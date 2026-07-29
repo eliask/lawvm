@@ -2106,6 +2106,62 @@ def test_shadow_batch_rejects_atomic_path_hint_before_apply(
     assert applied is False
 
 
+def test_shadow_batch_rejects_placeholder_shadow_fallback_before_apply(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    request = _atomic_shadow_request()
+    reroutable_state = ReplayState(
+        IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(
+                    kind=IRNodeKind.SECTION,
+                    label="1",
+                    attrs={"lawvm_repeal_placeholder": "1"},
+                ),
+                IRNode(kind=IRNodeKind.SECTION, label="2", text="old two"),
+                IRNode(
+                    kind=IRNodeKind.CHAPTER,
+                    label="9",
+                    children=(
+                        IRNode(
+                            kind=IRNodeKind.SECTION,
+                            label="1",
+                            text="substantive duplicate",
+                        ),
+                    ),
+                ),
+            ),
+        )
+    )
+    request = dc_replace(
+        request,
+        starting_state=reroutable_state,
+        context=dc_replace(request.context, base_ir=reroutable_state.ir),
+    )
+    applied = False
+
+    def should_not_apply(*args: Any, **kwargs: Any) -> None:
+        nonlocal applied
+        applied = True
+        raise AssertionError("placeholder-shadow fallback reached atomic apply")
+
+    monkeypatch.setattr(
+        promotion_shadow_batch_module,
+        "apply_resolved_op_with_audit",
+        should_not_apply,
+    )
+
+    result = run_fi_promotion_shadow_batch(request)
+
+    assert type(result) is FiPromotionShadowRejected
+    assert (
+        result.code
+        is FiPromotionShadowRejectionCode.ATOMIC_TARGET_DISJOINTNESS_UNPROVEN
+    )
+    assert applied is False
+
+
 def test_atomic_boundary_disjointness_gate_is_bounded_at_driver_limit() -> None:
     boundaries = [
         (("section", f"{index:06d}"),)
