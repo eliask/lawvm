@@ -53,6 +53,7 @@ from lawvm.core.timeline import materialize_pit_ex
 from lawvm.core.timeline import select_active_version
 from lawvm.core.timeline import materialize_pit
 from lawvm.core.timeline_results import MaterializationLineagePlan
+from lawvm.core.write_receipt import DivergenceKind
 from lawvm.tools.section_keys import extract_ir_sections
 from lawvm.finland.replay_products import ReplayProducts
 from lawvm.finland.replay_products import FinlandLineageBridgeClassification
@@ -4963,6 +4964,88 @@ def test_replay_xml_1951_83_ignores_self_relabel_bridge_from_1982_601() -> None:
         and finding.detail.get("reason_code") == "self_relabel_noop"
     ]
     assert relabel_skips
+
+
+def test_replay_xml_2023_127_pins_two_member_all_write_falsifier() -> None:
+    """The real source group is two ordered, disjoint whole-section writes.
+
+    This is source/apply evidence for an ordered multi-member account, not yet
+    proof that the source group has been admitted as one atomic execution
+    subject.
+    """
+
+    lo_ops: list[LegalOperation] = []
+    migrations: list[MigrationEvent] = []
+    replay = replay_xml_for_test(
+        "2023/127",
+        mode="legal_pit",
+        quiet=True,
+        lo_ops_out=lo_ops,
+        migration_ledger=migrations,
+    )
+    source_ops = tuple(
+        op
+        for op in lo_ops
+        if op.source is not None and op.source.statute_id == "2026/87"
+    )
+
+    assert tuple(
+        (
+            op.sequence,
+            op.action,
+            op.target.path,
+            op.group_id,
+        )
+        for op in source_ops
+    ) == (
+        (
+            1,
+            StructuralAction.REPLACE,
+            (("section", "3"),),
+            "finland-johto:2026/87",
+        ),
+        (
+            2,
+            StructuralAction.REPLACE,
+            (("section", "4"),),
+            "finland-johto:2026/87",
+        ),
+    )
+    # This replay has one affecting amendment, so its complete write population
+    # is the apply-side owner for the two source-projected timeline operations.
+    # Do not infer the receipt identity from the projection's
+    # ``landed_exact_timeline_*`` display ids.
+    source_receipts = replay.write_receipts
+    assert tuple(
+        (
+            receipt.op_id,
+            receipt.action,
+            receipt.bound_target_path,
+            receipt.landed_primary_path,
+            receipt.divergence_kind,
+        )
+        for receipt in source_receipts
+    ) == (
+        (
+            "op_0",
+            StructuralAction.REPLACE.value,
+            (("section", "3"),),
+            (("section", "3"),),
+            DivergenceKind.EXACT_MATCH,
+        ),
+        (
+            "op_1",
+            StructuralAction.REPLACE.value,
+            (("section", "4"),),
+            (("section", "4"),),
+            DivergenceKind.EXACT_MATCH,
+        ),
+    )
+    assert not [
+        event
+        for event in migrations
+        if event.source_statute == "2026/87"
+    ]
 
 
 def test_replay_xml_recycle_rename_kumotaan_muutetaan_preserves_new_section_2010_128() -> None:

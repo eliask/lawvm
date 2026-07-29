@@ -112,6 +112,9 @@ TRANSITION_ACCOUNT_PREFLIGHT_PROFILE_ID = (
 TRANSITION_ACCOUNT_VALIDATION_PROFILE_RC0 = (
     "lawvm.transition_account_validation.singleton_all_write.rc0"
 )
+TRANSITION_ACCOUNT_VALIDATION_ORDERED_MULTI_MEMBER_ALL_WRITE_PROFILE_RC0 = (
+    "lawvm.transition_account_validation.ordered_multi_member_all_write.rc0"
+)
 
 
 def occupancy_slot_identity_for_resolver_path(target_path: TreePath) -> SlotIdentity:
@@ -812,27 +815,32 @@ CoreTransitionAccountPreflightOutcome = (
 )
 
 
-def _rc0_profile_mismatch(
+def _validated_rc0_validation_profile_id(value: object) -> str:
+    if type(value) is not str:
+        raise TypeError("validation_profile_id must be exactly str")
+    if (
+        not value
+        or value != value.strip()
+        or value != nfc(value)
+        or len(value) > _MAX_DIAGNOSTIC_LENGTH
+    ):
+        raise ValueError(
+            "validation_profile_id must be bounded canonical NFC text"
+        )
+    return value
+
+
+def _is_supported_rc0_validation_profile(validation_profile_id: str) -> bool:
+    return (
+        validation_profile_id == TRANSITION_ACCOUNT_VALIDATION_PROFILE_RC0
+        or validation_profile_id
+        == TRANSITION_ACCOUNT_VALIDATION_ORDERED_MULTI_MEMBER_ALL_WRITE_PROFILE_RC0
+    )
+
+
+def _empty_all_write_profile_lane_mismatch(
     content: _TransitionAccountContentRC0,
 ) -> tuple[str, str] | None:
-    """Return the first deterministic mismatch with the private RC0 profile."""
-
-    singleton_lanes = (
-        ("execution_subject.members", content.execution_subject.members),
-        ("closed_operation_subjects", content.closed_operation_subjects),
-        ("resolver_bindings", content.resolver_bindings),
-        ("write_receipts", content.write_receipts),
-        ("observed_write_audits", content.observed_write_audits),
-        ("mutation_boundary_proofs", content.mutation_boundary_proofs),
-        ("occupancy_proofs", content.occupancy_proofs),
-        ("accepted_items", content.accepted_items),
-    )
-    for carrier_path, lane in singleton_lanes:
-        if len(lane) != 1:
-            return (
-                carrier_path,
-                f"RC0 requires exactly one {carrier_path} entry",
-            )
     empty_lanes = (
         ("migrations", content.migrations),
         ("authorized_noops", content.authorized_noops),
@@ -846,6 +854,63 @@ def _rc0_profile_mismatch(
                 f"RC0 requires an empty {carrier_path} lane",
             )
     return None
+
+
+def _rc0_profile_mismatch(
+    content: _TransitionAccountContentRC0,
+    validation_profile_id: str,
+) -> tuple[str, str] | None:
+    """Return the first mismatch with exactly the caller-selected RC0 profile."""
+
+    profile_id = _validated_rc0_validation_profile_id(validation_profile_id)
+    correlated_lanes = (
+        ("closed_operation_subjects", content.closed_operation_subjects),
+        ("resolver_bindings", content.resolver_bindings),
+        ("write_receipts", content.write_receipts),
+        ("observed_write_audits", content.observed_write_audits),
+        ("mutation_boundary_proofs", content.mutation_boundary_proofs),
+        ("occupancy_proofs", content.occupancy_proofs),
+        ("accepted_items", content.accepted_items),
+    )
+    if profile_id == TRANSITION_ACCOUNT_VALIDATION_PROFILE_RC0:
+        singleton_lanes = (
+            ("execution_subject.members", content.execution_subject.members),
+            *correlated_lanes,
+        )
+        for carrier_path, lane in singleton_lanes:
+            if len(lane) != 1:
+                return (
+                    carrier_path,
+                    f"RC0 requires exactly one {carrier_path} entry",
+                )
+    elif (
+        profile_id
+        == TRANSITION_ACCOUNT_VALIDATION_ORDERED_MULTI_MEMBER_ALL_WRITE_PROFILE_RC0
+    ):
+        if content.execution_subject.kind is not SubjectKind.ATOMIC_GROUP:
+            return (
+                "execution_subject.kind",
+                "ordered-multi-member RC0 requires an ATOMIC_GROUP subject",
+            )
+        member_count = len(content.execution_subject.members)
+        if member_count < 2:
+            return (
+                "execution_subject.members",
+                "ordered-multi-member RC0 requires at least two subject members",
+            )
+        for carrier_path, lane in correlated_lanes:
+            if len(lane) != member_count:
+                return (
+                    carrier_path,
+                    "ordered-multi-member RC0 requires exactly one "
+                    f"{carrier_path} entry per subject member",
+                )
+    else:
+        return (
+            "validation_profile_id",
+            f"unsupported private RC0 validation profile: {profile_id}",
+        )
+    return _empty_all_write_profile_lane_mismatch(content)
 
 
 class TransitionAccountValidationStatusRC0(StrEnum):
@@ -974,10 +1039,9 @@ class TransitionAccountValidationResultRC0:
             raise TypeError(
                 "status must be exactly TransitionAccountValidationStatusRC0"
             )
-        if type(self.validation_profile_id) is not str:
-            raise TypeError("validation_profile_id must be exactly str")
-        if self.validation_profile_id != TRANSITION_ACCOUNT_VALIDATION_PROFILE_RC0:
-            raise ValueError("validation result names the wrong RC0 profile")
+        profile_id = _validated_rc0_validation_profile_id(
+            self.validation_profile_id
+        )
         if type(self.issues) is not tuple or any(
             type(issue) is not TransitionAccountValidationIssueRC0
             for issue in self.issues
@@ -989,6 +1053,8 @@ class TransitionAccountValidationResultRC0:
         if len(set(issue_keys)) != len(issue_keys):
             raise ValueError("validation issues must not duplicate code/path pairs")
         if self.validation_status is TransitionAccountValidationStatusRC0.VERIFIED:
+            if not _is_supported_rc0_validation_profile(profile_id):
+                raise ValueError("VERIFIED names an unsupported RC0 profile")
             if (
                 type(self.account) is not _TransitionAccountRC0
                 or type(self._core_checks) is not CoreTransitionAccountChecksPassed
@@ -1006,12 +1072,13 @@ class TransitionAccountValidationResultRC0:
                     "VERIFIED account differs from its process-local checks"
                 )
             profile_mismatch = _rc0_profile_mismatch(
-                self._core_checks._captured_content
+                self._core_checks._captured_content,
+                profile_id,
             )
             if profile_mismatch is not None:
                 carrier_path, _detail = profile_mismatch
                 raise ValueError(
-                    "VERIFIED content violates the private RC0 profile at "
+                    "VERIFIED content violates the selected private RC0 profile at "
                     f"{carrier_path}"
                 )
         elif (
@@ -1038,6 +1105,20 @@ class TransitionAccountValidationResultRC0:
             issue.code is not expected_issue_code for issue in self.issues
         ):
             raise ValueError("validation status and issue codes disagree")
+        if not _is_supported_rc0_validation_profile(profile_id) and not (
+            self.validation_status
+            is TransitionAccountValidationStatusRC0.UNSUPPORTED
+            and all(
+                issue.code
+                is TransitionAccountValidationIssueCodeRC0.PROFILE_UNSUPPORTED
+                and issue.carrier_path == "validation_profile_id"
+                for issue in self.issues
+            )
+        ):
+            raise ValueError(
+                "an unknown RC0 profile is valid only as its explicit "
+                "PROFILE_UNSUPPORTED result"
+            )
 
     @classmethod
     def uncheckable_required_primitive(
@@ -1063,6 +1144,8 @@ class TransitionAccountValidationResultRC0:
     def verified_from_core_checks(
         cls,
         core_checks: CoreTransitionAccountChecksPassed,
+        *,
+        validation_profile_id: str = TRANSITION_ACCOUNT_VALIDATION_PROFILE_RC0,
     ) -> TransitionAccountValidationResultRC0:
         """Mint VERIFIED only from the live retained core-check snapshot."""
 
@@ -1074,9 +1157,12 @@ class TransitionAccountValidationResultRC0:
             raise TypeError(
                 "core_checks must be exactly CoreTransitionAccountChecksPassed"
             )
+        profile_id = _validated_rc0_validation_profile_id(
+            validation_profile_id
+        )
         return cls(
             validation_status=TransitionAccountValidationStatusRC0.VERIFIED,
-            validation_profile_id=TRANSITION_ACCOUNT_VALIDATION_PROFILE_RC0,
+            validation_profile_id=profile_id,
             account=core_checks.provisional_account_value,
             _core_checks=core_checks,
             issues=(),
@@ -3871,15 +3957,28 @@ def validate_transition_account_rc0(
     occupancy_proofs: tuple[OccupancyProofRecord, ...],
     accepted_items: tuple[AcceptedAccountItem, ...],
     coverage: CoverageCertificate,
+    validation_profile_id: str = TRANSITION_ACCOUNT_VALIDATION_PROFILE_RC0,
 ) -> TransitionAccountValidationResultRC0:
     """Return the total private RC0 status over the maintained real preflight.
 
-    RC0 deliberately supports one all-write member and no migrations or
-    authorized no-ops.  Unsupported shapes are classified before invoking the
-    broader maintained preflight; all supported semantics are still decided by
-    that preflight over its one stable captured snapshot.
+    The caller selects exactly one sealed profile.  The default preserves the
+    singleton all-write profile; ordered multi-member all-write validation must
+    pin its distinct profile explicitly.  No profile fallback or trial occurs.
+    All supported semantics are decided by the maintained preflight over its
+    one stable captured snapshot.
     """
 
+    profile_id = _validated_rc0_validation_profile_id(
+        validation_profile_id
+    )
+    if not _is_supported_rc0_validation_profile(profile_id):
+        return _transition_account_validation_issue_result(
+            TransitionAccountValidationStatusRC0.UNSUPPORTED,
+            TransitionAccountValidationIssueCodeRC0.PROFILE_UNSUPPORTED,
+            "validation_profile_id",
+            f"unsupported private RC0 validation profile: {profile_id}",
+            validation_profile_id=profile_id,
+        )
     outcome = preflight_transition_account_inputs(
         execution_subject=execution_subject,
         transition_context=transition_context,
@@ -3901,7 +4000,10 @@ def validate_transition_account_rc0(
         coverage=coverage,
     )
     if type(outcome) is CoreTransitionAccountChecksPassed:
-        profile_mismatch = _rc0_profile_mismatch(outcome._captured_content)
+        profile_mismatch = _rc0_profile_mismatch(
+            outcome._captured_content,
+            profile_id,
+        )
         if profile_mismatch is not None:
             carrier_path, detail = profile_mismatch
             return _transition_account_validation_issue_result(
@@ -3909,9 +4011,11 @@ def validate_transition_account_rc0(
                 TransitionAccountValidationIssueCodeRC0.PROFILE_UNSUPPORTED,
                 carrier_path,
                 detail,
+                validation_profile_id=profile_id,
             )
         return TransitionAccountValidationResultRC0.verified_from_core_checks(
-            outcome
+            outcome,
+            validation_profile_id=profile_id,
         )
 
     if type(outcome) is not TransitionAccountPreflightResult:
@@ -3935,6 +4039,7 @@ def validate_transition_account_rc0(
         issue_code,
         rejection.carrier_path,
         f"{rejection.code.value}: {rejection.message}",
+        validation_profile_id=profile_id,
         preflight_rejection=rejection,
     )
 
@@ -3945,11 +4050,12 @@ def _transition_account_validation_issue_result(
     carrier_path: str,
     detail: str,
     *,
+    validation_profile_id: str = TRANSITION_ACCOUNT_VALIDATION_PROFILE_RC0,
     preflight_rejection: TransitionAccountPreflightRejection | None = None,
 ) -> TransitionAccountValidationResultRC0:
     return TransitionAccountValidationResultRC0(
         validation_status=validation_status,
-        validation_profile_id=TRANSITION_ACCOUNT_VALIDATION_PROFILE_RC0,
+        validation_profile_id=validation_profile_id,
         account=None,
         _core_checks=None,
         issues=(

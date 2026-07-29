@@ -19,6 +19,7 @@ from __future__ import annotations
 import sys
 from copy import deepcopy
 from dataclasses import replace as dc_replace
+from functools import partial
 from typing import cast
 
 import pytest
@@ -2141,6 +2142,7 @@ def _preflight(
     accepted_items: object | None = None,
     coverage: object | None = None,
     rc0_validation: bool = False,
+    rc0_validation_profile_id: str | None = None,
 ):
     before = before_state or _state(attrs={"marker": "before"})
     resolved_context = context or _preflight_context(before)
@@ -2193,11 +2195,17 @@ def _preflight(
             if mutation_boundary_proofs is not None
             else ()
         )
-    validator = (
-        validate_transition_account_rc0
-        if rc0_validation
-        else preflight_transition_account_inputs
-    )
+    if rc0_validation and rc0_validation_profile_id is not None:
+        validator = partial(
+            validate_transition_account_rc0,
+            validation_profile_id=rc0_validation_profile_id,
+        )
+    else:
+        validator = (
+            validate_transition_account_rc0
+            if rc0_validation
+            else preflight_transition_account_inputs
+        )
     return validator(
         execution_subject=subject,
         transition_context=resolved_context,  # ty: ignore[invalid-argument-type]
@@ -2861,6 +2869,10 @@ def test_rc0_validation_distinguishes_rejected_and_unsupported() -> None:
     assert unsupported.issues[0].code is (
         TransitionAccountValidationIssueCodeRC0.PROFILE_UNSUPPORTED
     )
+    assert unsupported.validation_profile_id == (
+        transition_account_validation_module
+        .TRANSITION_ACCOUNT_VALIDATION_PROFILE_RC0
+    )
     multi_member_checks = _preflight(
         before_state=before,
         after_state=after,
@@ -2871,7 +2883,10 @@ def test_rc0_validation_distinguishes_rejected_and_unsupported() -> None:
         mutation_boundary_evidence=boundary,
     )
     assert type(multi_member_checks) is CoreTransitionAccountChecksPassed
-    with pytest.raises(ValueError, match="violates the private RC0 profile"):
+    with pytest.raises(
+        ValueError,
+        match="violates the selected private RC0 profile",
+    ):
         TransitionAccountValidationResultRC0(
             validation_status=TransitionAccountValidationStatusRC0.VERIFIED,
             validation_profile_id=(
@@ -2880,6 +2895,205 @@ def test_rc0_validation_distinguishes_rejected_and_unsupported() -> None:
             ),
             account=multi_member_checks.provisional_account_value,
             _core_checks=multi_member_checks,
+            issues=(),
+        )
+
+
+def test_rc0_validation_requires_explicit_ordered_multi_member_profile() -> None:
+    subject, before, after, landed, boundary = _two_member_landed_inputs()
+    profile_id = (
+        transition_account_validation_module
+        .TRANSITION_ACCOUNT_VALIDATION_ORDERED_MULTI_MEMBER_ALL_WRITE_PROFILE_RC0
+    )
+    population = _occurrence_population(subject)
+    resolver_evidence = _resolver_evidence(subject)
+    default_result = _preflight(
+        before_state=before,
+        after_state=after,
+        execution_subject=subject,
+        occurrence_population=population,
+        resolver_evidence=resolver_evidence,
+        landed_evidence=landed,
+        mutation_boundary_evidence=boundary,
+        rc0_validation=True,
+    )
+    assert type(default_result) is TransitionAccountValidationResultRC0
+    assert (
+        default_result.validation_status
+        is TransitionAccountValidationStatusRC0.UNSUPPORTED
+    )
+    assert default_result.validation_profile_id == (
+        transition_account_validation_module
+        .TRANSITION_ACCOUNT_VALIDATION_PROFILE_RC0
+    )
+
+    selected_result = _preflight(
+        before_state=before,
+        after_state=after,
+        execution_subject=subject,
+        occurrence_population=population,
+        resolver_evidence=resolver_evidence,
+        landed_evidence=landed,
+        mutation_boundary_evidence=boundary,
+        rc0_validation=True,
+        rc0_validation_profile_id=profile_id,
+    )
+    assert type(selected_result) is TransitionAccountValidationResultRC0
+    assert (
+        selected_result.validation_status
+        is TransitionAccountValidationStatusRC0.VERIFIED
+    )
+    assert selected_result.validation_profile_id == profile_id
+    assert selected_result.account is not None
+    assert (
+        selected_result.account.recompute_root()
+        == selected_result.account.transition_account_root
+    )
+
+
+def test_rc0_ordered_multi_member_profile_rejects_singleton_without_fallback() -> None:
+    subject = _subject()
+    before, after = _landed_states()
+    profile_id = (
+        transition_account_validation_module
+        .TRANSITION_ACCOUNT_VALIDATION_ORDERED_MULTI_MEMBER_ALL_WRITE_PROFILE_RC0
+    )
+    result = _preflight(
+        before_state=before,
+        after_state=after,
+        execution_subject=subject,
+        occurrence_population=_occurrence_population(subject),
+        resolver_evidence=_resolver_evidence(subject),
+        landed_evidence=AccountLocalLandedEvidence(
+            frames=(_landed_frame(subject, before, after),)
+        ),
+        rc0_validation=True,
+        rc0_validation_profile_id=profile_id,
+    )
+
+    assert type(result) is TransitionAccountValidationResultRC0
+    assert (
+        result.validation_status
+        is TransitionAccountValidationStatusRC0.UNSUPPORTED
+    )
+    assert result.validation_profile_id == profile_id
+    assert result.issues == (
+        TransitionAccountValidationIssueRC0(
+            code=TransitionAccountValidationIssueCodeRC0.PROFILE_UNSUPPORTED,
+            carrier_path="execution_subject.kind",
+            detail=(
+                "ordered-multi-member RC0 requires an ATOMIC_GROUP subject"
+            ),
+        ),
+    )
+
+
+def test_rc0_validation_owns_unknown_and_rejects_malformed_profile_ids() -> None:
+    unknown_profile_id = (
+        "lawvm.transition_account_validation.unregistered.rc0"
+    )
+    result = _preflight(
+        rc0_validation=True,
+        rc0_validation_profile_id=unknown_profile_id,
+    )
+    assert type(result) is TransitionAccountValidationResultRC0
+    assert (
+        result.validation_status
+        is TransitionAccountValidationStatusRC0.UNSUPPORTED
+    )
+    assert result.validation_profile_id == unknown_profile_id
+    assert result.issues[0].code is (
+        TransitionAccountValidationIssueCodeRC0.PROFILE_UNSUPPORTED
+    )
+    assert result.issues[0].carrier_path == "validation_profile_id"
+
+    with pytest.raises(
+        TypeError,
+        match="validation_profile_id must be exactly str",
+    ):
+        _preflight(
+            rc0_validation=True,
+            rc0_validation_profile_id=cast(str, object()),
+        )
+    with pytest.raises(
+        ValueError,
+        match="bounded canonical NFC text",
+    ):
+        _preflight(
+            rc0_validation=True,
+            rc0_validation_profile_id=" malformed ",
+        )
+
+
+def test_rc0_validation_constructor_rechecks_the_selected_profile() -> None:
+    singleton_subject = _subject()
+    singleton_before, singleton_after = _landed_states()
+    singleton_checks = _preflight(
+        before_state=singleton_before,
+        after_state=singleton_after,
+        execution_subject=singleton_subject,
+        occurrence_population=_occurrence_population(singleton_subject),
+        resolver_evidence=_resolver_evidence(singleton_subject),
+        landed_evidence=AccountLocalLandedEvidence(
+            frames=(
+                _landed_frame(
+                    singleton_subject,
+                    singleton_before,
+                    singleton_after,
+                ),
+            )
+        ),
+    )
+    assert type(singleton_checks) is CoreTransitionAccountChecksPassed
+    multi_profile_id = (
+        transition_account_validation_module
+        .TRANSITION_ACCOUNT_VALIDATION_ORDERED_MULTI_MEMBER_ALL_WRITE_PROFILE_RC0
+    )
+    with pytest.raises(
+        ValueError,
+        match="violates the selected private RC0 profile",
+    ):
+        TransitionAccountValidationResultRC0.verified_from_core_checks(
+            singleton_checks,
+            validation_profile_id=multi_profile_id,
+        )
+
+    multi_subject, before, after, landed, boundary = _two_member_landed_inputs()
+    multi_checks = _preflight(
+        before_state=before,
+        after_state=after,
+        execution_subject=multi_subject,
+        occurrence_population=_occurrence_population(multi_subject),
+        resolver_evidence=_resolver_evidence(multi_subject),
+        landed_evidence=landed,
+        mutation_boundary_evidence=boundary,
+    )
+    assert type(multi_checks) is CoreTransitionAccountChecksPassed
+    with pytest.raises(
+        ValueError,
+        match="violates the selected private RC0 profile",
+    ):
+        TransitionAccountValidationResultRC0(
+            validation_status=TransitionAccountValidationStatusRC0.VERIFIED,
+            validation_profile_id=(
+                transition_account_validation_module
+                .TRANSITION_ACCOUNT_VALIDATION_PROFILE_RC0
+            ),
+            account=multi_checks.provisional_account_value,
+            _core_checks=multi_checks,
+            issues=(),
+        )
+    with pytest.raises(
+        ValueError,
+        match="unsupported RC0 profile",
+    ):
+        TransitionAccountValidationResultRC0(
+            validation_status=TransitionAccountValidationStatusRC0.VERIFIED,
+            validation_profile_id=(
+                "lawvm.transition_account_validation.unregistered.rc0"
+            ),
+            account=multi_checks.provisional_account_value,
+            _core_checks=multi_checks,
             issues=(),
         )
 
