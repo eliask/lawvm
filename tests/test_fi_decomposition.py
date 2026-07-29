@@ -237,6 +237,32 @@ def test_call_replay_xml_prefers_typed_surface() -> None:
     assert captured["sinks"] == ReplayXmlSinks(compiled_ops_out=compiled_ops)
 
 
+def test_call_replay_xml_legacy_fallback_rejects_pilot_terminal_sink() -> None:
+    def legacy_replay_xml(
+        sid: str,
+        *,
+        mode: str,
+        quiet: bool = False,
+    ) -> str:
+        return f"{sid}:{mode}:{quiet}"
+
+    with pytest.raises(
+        TypeError,
+        match="typed replay_xml boundary",
+    ):
+        call_replay_xml(
+            legacy_replay_xml,
+            request=ReplayXmlRequest(
+                parent_id="1995/283",
+                mode="legal_pit",
+                quiet=True,
+            ),
+            sinks=ReplayXmlSinks(
+                pilot_timeline_pit_inclusions_out=[],
+            ),
+        )
+
+
 def test_call_replay_xml_legacy_fallback_propagates_sinks() -> None:
     compiled_ops: list[dict[str, object]] = []
     failed_ops: list[Any] = []

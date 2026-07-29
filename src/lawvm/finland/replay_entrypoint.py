@@ -12,6 +12,7 @@ import logging
 
 from typing import Optional, cast
 
+from lawvm.core.ir import LegalOperation
 from lawvm.core.tree_ops import check_invariants as _check_tree_invariants
 from lawvm.core.ir_helpers import irnode_to_text
 from lawvm.core.payload_realization import drop_materialized_payload_realization_false_positives
@@ -63,8 +64,16 @@ from lawvm.finland.replay_product_assembly import (
     assemble_replay_products,
 )
 from lawvm.finland.pilot_timeline_pit_inclusion import (
+    FiPilotReplayEntrypointInclusionRejectionCode,
+    FiPilotReplayEntrypointInclusionRejected,
     FiPilotTimelinePitInclusionVerified as _FiPilotTimelinePitInclusionVerified,
+    reject_fi_pilot_replay_entrypoint_inclusion,
+    verify_fi_pilot_replay_entrypoint_inclusion,
     verify_fi_pilot_timeline_pit_inclusion as _verify_fi_pilot_timeline_pit_inclusion,
+)
+from lawvm.finland.pilot_text_occurrence import (
+    FI_PILOT_AMENDING_WORK_ID,
+    FI_PILOT_TARGET_WORK_ID,
 )
 from lawvm.finland.replay_products import (
     aggregate_canonical_op_stage,
@@ -116,6 +125,13 @@ def replay_xml(
     strict_johto_temporal = replay_call.strict_johto_temporal
     oracle_selector = replay_call.oracle_selector
     source_pathologies_out = replay_call.source_pathologies_out
+    pilot_inclusions_out = replay_call.pilot_timeline_pit_inclusions_out
+    pilot_inputs = replay_call.pilot_evidence_inputs
+    if pilot_inputs is not None and pilot_inclusions_out is None:
+        raise TypeError(
+            "FI pilot replay evidence inputs require the typed inclusion "
+            "terminal sink"
+        )
 
     verbose_token = _set_replay_verbose(not quiet)
     try:
@@ -185,6 +201,16 @@ def replay_xml(
             plan.oracle_version_amendment_id or "-",
         )
         _replay_print(f"Applying {len(plan.amendment_ids)} muutoslait...")
+        pilot_execution_inputs = (
+            pilot_inputs
+            if (
+                plan.parent_id == FI_PILOT_TARGET_WORK_ID
+                and mode == "legal_pit"
+                and build_full_products
+                and FI_PILOT_AMENDING_WORK_ID in plan.amendment_ids
+            )
+            else None
+        )
 
         replay_fold_state = execute_replay_plan(
             plan,
@@ -202,6 +228,7 @@ def replay_xml(
             logger=logger,
             checkpoint_callback=checkpoint_callback,
             signal_buffers=signals,
+            pilot_evidence_inputs=pilot_execution_inputs,
         )
         if temporal_events_out is not None:
             temporal_events_out.extend(signals.temporal_events)
@@ -334,7 +361,7 @@ def replay_xml(
             tuple(signals.canonical_op_stages),
         )
 
-        return ReplayResult(
+        result = ReplayResult(
             ctx=plan.ctx,
             products=products,
             findings=findings,
@@ -345,6 +372,56 @@ def replay_xml(
             ),
             write_receipts=tuple(signals.write_receipts),
         )
+        if pilot_inclusions_out is not None:
+            if pilot_inputs is None:
+                pilot_terminal = reject_fi_pilot_replay_entrypoint_inclusion(
+                    code=(
+                        FiPilotReplayEntrypointInclusionRejectionCode
+                        .INPUTS_MISSING
+                    ),
+                    diagnostic=(
+                        "FI pilot replay inclusion was requested without the "
+                        "caller-owned evidence inputs"
+                    ),
+                    parent_id=parent_id,
+                )
+            else:
+                pilot_terminal = verify_fi_pilot_replay_entrypoint_inclusion(
+                    parent_id=plan.parent_id,
+                    replay_mode=mode,
+                    build_full_products=build_full_products,
+                    amendment_ids=tuple(plan.amendment_ids),
+                    execution_terminals=tuple(
+                        signals.pilot_local_transition_commits
+                    ),
+                    publications=tuple(
+                        signals.pilot_main_fold_publications
+                    ),
+                    operations=cast(
+                        tuple[LegalOperation, ...],
+                        tuple(capture_sinks.legal_operations or ()),
+                    ),
+                    products=products,
+                )
+            pilot_inclusions_out.append(pilot_terminal)
+            if (
+                type(pilot_terminal)
+                is FiPilotReplayEntrypointInclusionRejected
+                and pilot_terminal.code
+                in {
+                    FiPilotReplayEntrypointInclusionRejectionCode
+                    .EXECUTION_TERMINAL_NOT_UNIQUE,
+                    FiPilotReplayEntrypointInclusionRejectionCode
+                    .EXECUTION_REJECTED,
+                    FiPilotReplayEntrypointInclusionRejectionCode
+                    .PUBLICATION_NOT_ESTABLISHED,
+                }
+            ):
+                raise RuntimeError(
+                    "FI pilot replay execution rejected after emitting its "
+                    f"typed terminal: {pilot_terminal.code.value}"
+                )
+        return result
     finally:
         _reset_replay_verbose(verbose_token)
 

@@ -6,7 +6,28 @@ import contextlib
 import io
 from dataclasses import dataclass
 from inspect import Parameter, signature
-from typing import Any, Callable, Dict, Literal, Optional
+from typing import TYPE_CHECKING, Any, Callable, Dict, Literal, Optional
+
+if TYPE_CHECKING:
+    from lawvm.core.promotion_chain_carriers.commitments import (
+        TransitionContextDescriptorV2,
+    )
+    from lawvm.core.promotion_chain_carriers.transition_account_validation import (
+        TransitionSelectionCoordinates,
+    )
+    from lawvm.finland.pilot_authorization_assessment import (
+        FiPilotPromotionAssessmentPolicy,
+    )
+    from lawvm.finland.pilot_closed_label_account import (
+        FiPilotClosedLabelAttestation,
+        FiPilotLabelTrustPolicy,
+    )
+    from lawvm.finland.pilot_execution_admission import (
+        FiPilotLocalNamespaceHeadOwner,
+    )
+    from lawvm.finland.pilot_timeline_pit_inclusion import (
+        FiPilotReplayEntrypointInclusionResult,
+    )
 
 from lawvm.corpus_store import CorpusStore
 from lawvm.core.compile_result import SourcePathology, StrictProfile
@@ -14,6 +35,24 @@ from lawvm.core.ir import LegalOperation
 from lawvm.core.replay_contracts import ReplayCheckpointCallback
 from lawvm.finland.consolidated_artifacts import ConsolidatedArtifactSelector
 from lawvm.finland.ops import FailedOp
+
+
+@dataclass(frozen=True, slots=True)
+class FiPilotReplayEvidenceInputs:
+    """Caller-owned inputs for the temporary FI production-entrypoint proof.
+
+    This aggregate only transports the already maintained pilot inputs through
+    ``replay_xml``. It never supplies defaults or grants authority. Delete it
+    when a shared product-inclusion seam has survived the heterogeneous cases
+    named in ``pilot_timeline_pit_inclusion``.
+    """
+
+    label_trust_policy: "FiPilotLabelTrustPolicy"
+    closed_label_attestation: "FiPilotClosedLabelAttestation"
+    promotion_assessment_policy: "FiPilotPromotionAssessmentPolicy"
+    transition_context: "TransitionContextDescriptorV2"
+    transition_selection: "TransitionSelectionCoordinates"
+    local_namespace_owner: "FiPilotLocalNamespaceHeadOwner"
 
 
 @dataclass(frozen=True, slots=True)
@@ -31,6 +70,7 @@ class ReplayXmlRequest:
     as_of: str = ""
     strict_johto_temporal: bool = False
     oracle_selector: ConsolidatedArtifactSelector | None = None
+    pilot_evidence_inputs: FiPilotReplayEvidenceInputs | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -50,6 +90,9 @@ class ReplayXmlSinks:
     findings_out: Optional[list[Any]] = None
     observed_touch_results_out: Optional[list[Any]] = None
     write_audits_out: Optional[list[Any]] = None
+    pilot_timeline_pit_inclusions_out: Optional[
+        list["FiPilotReplayEntrypointInclusionResult"]
+    ] = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -71,6 +114,7 @@ class ResolvedReplayXmlCall:
     as_of: str
     strict_johto_temporal: bool
     oracle_selector: ConsolidatedArtifactSelector | None
+    pilot_evidence_inputs: FiPilotReplayEvidenceInputs | None
     compiled_ops_out: Optional[list[dict[str, object]]]
     replay_meta_out: Optional[Dict[str, object]]
     lo_ops_out: Optional[list[LegalOperation]]
@@ -84,6 +128,9 @@ class ResolvedReplayXmlCall:
     findings_out: Optional[list[Any]]
     observed_touch_results_out: Optional[list[Any]]
     write_audits_out: Optional[list[Any]]
+    pilot_timeline_pit_inclusions_out: Optional[
+        list["FiPilotReplayEntrypointInclusionResult"]
+    ]
 
 
 def _callable_accepts_typed_replay_call(fn: Callable[..., Any]) -> bool:
@@ -139,6 +186,14 @@ def _call_replay_xml_unsuppressed(
         return replay_xml_func(request=request, sinks=sinks)
 
     sinks = sinks or ReplayXmlSinks()
+    if (
+        request.pilot_evidence_inputs is not None
+        or sinks.pilot_timeline_pit_inclusions_out is not None
+    ):
+        raise TypeError(
+            "FI pilot replay evidence requires the typed replay_xml boundary; "
+            "legacy replay adapters cannot preserve its inputs or terminal"
+        )
     legacy_kwargs: dict[str, object] = {"mode": request.mode}
     if request.stop_before:
         legacy_kwargs["stop_before"] = request.stop_before
@@ -209,6 +264,7 @@ def resolve_replay_xml_request(
         as_of=request.as_of,
         strict_johto_temporal=request.strict_johto_temporal,
         oracle_selector=request.oracle_selector,
+        pilot_evidence_inputs=request.pilot_evidence_inputs,
         compiled_ops_out=sinks.compiled_ops_out,
         replay_meta_out=sinks.replay_meta_out,
         lo_ops_out=sinks.lo_ops_out,
@@ -222,4 +278,7 @@ def resolve_replay_xml_request(
         findings_out=sinks.findings_out,
         observed_touch_results_out=sinks.observed_touch_results_out,
         write_audits_out=sinks.write_audits_out,
+        pilot_timeline_pit_inclusions_out=(
+            sinks.pilot_timeline_pit_inclusions_out
+        ),
     )

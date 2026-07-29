@@ -7,6 +7,11 @@ from typing import TYPE_CHECKING, Any, Callable, Dict, List, Literal, Optional
 
 if TYPE_CHECKING:
     from lawvm.core.stage_result import StageResult
+    from lawvm.finland.pilot_execution_admission import (
+        FiPilotLocalCommitResult,
+        FiPilotMainFoldPublicationReceipt,
+    )
+    from lawvm.finland.replay_request import FiPilotReplayEvidenceInputs
 
 from lawvm.corpus_store import CorpusStore
 from lawvm.core.effect_lifecycle import (
@@ -47,6 +52,7 @@ from lawvm.finland.future_repeal_prescan import (
 from lawvm.finland.helpers import _parse_iso_date
 from lawvm.finland.process_request import ProcessAmendmentRequest
 from lawvm.finland.process_result_builder import ProcessAmendmentSinks
+from lawvm.finland.pilot_text_occurrence import FI_PILOT_AMENDING_WORK_ID
 from lawvm.finland.restructure_plan import StructuralTransformPlan
 from lawvm.finland.source_model import SourceMetadataSeed
 from lawvm.finland.effective_date_authority import (
@@ -144,6 +150,8 @@ class ReplaySignalBuffers:
     # appended by ``compile_amendment_ops`` (via the process sinks). Aggregated at
     # replay assembly into ``ReplayProducts.canonical_op_stage``.
     canonical_op_stages: list["StageResult[Any]"]
+    pilot_local_transition_commits: list["FiPilotLocalCommitResult"]
+    pilot_main_fold_publications: list["FiPilotMainFoldPublicationReceipt"]
 
     @classmethod
     def empty(cls) -> "ReplaySignalBuffers":
@@ -166,6 +174,8 @@ class ReplaySignalBuffers:
             effect_lifecycle_events=[],
             restructure_plans=[],
             canonical_op_stages=[],
+            pilot_local_transition_commits=[],
+            pilot_main_fold_publications=[],
         )
 
     @classmethod
@@ -225,6 +235,8 @@ class ReplaySignalBuffers:
                 restructure_plans_out if restructure_plans_out is not None else []
             ),
             canonical_op_stages=[],
+            pilot_local_transition_commits=[],
+            pilot_main_fold_publications=[],
         )
 
     def process_sinks(
@@ -234,6 +246,12 @@ class ReplaySignalBuffers:
         lo_ops_out: Optional[List[Any]],
         failed_ops_out: Optional[List[Any]],
         migration_events_out: Optional[List[MigrationEvent]],
+        pilot_local_transition_commits_out: Optional[
+            List["FiPilotLocalCommitResult"]
+        ] = None,
+        pilot_main_fold_publications_out: Optional[
+            List["FiPilotMainFoldPublicationReceipt"]
+        ] = None,
     ) -> ProcessAmendmentSinks:
         return ProcessAmendmentSinks(
             compiled_ops_out=compiled_ops_out,
@@ -252,6 +270,12 @@ class ReplaySignalBuffers:
             migration_events_out=migration_events_out,
             restructure_plans_out=self.restructure_plans,
             canonical_op_stages_out=self.canonical_op_stages,
+            pilot_local_transition_commits_out=(
+                pilot_local_transition_commits_out
+            ),
+            pilot_main_fold_publications_out=(
+                pilot_main_fold_publications_out
+            ),
         )
 
 
@@ -737,6 +761,7 @@ def execute_replay_plan(
     checkpoint_callback: Optional[ReplayCheckpointCallback] = None,
     restructure_plans_out: Optional[List[Any]] = None,
     signal_buffers: Optional[ReplaySignalBuffers] = None,
+    pilot_evidence_inputs: Optional["FiPilotReplayEvidenceInputs"] = None,
 ) -> ReplayState:
     """Execute the replay fold for a prepared plan."""
     state = plan.initial_state
@@ -847,6 +872,10 @@ def execute_replay_plan(
     }
     record_metadata = _selection_metadata_by_amendment_record(plan.amendment_records)
     for idx, mid in enumerate(plan.amendment_ids):
+        pilot_active = (
+            pilot_evidence_inputs is not None
+            and mid == FI_PILOT_AMENDING_WORK_ID
+        )
         future_repeals = repeal_suffix[idx] if idx < len(repeal_suffix) else set()
         _pm_result = process_muutoslaki(
             ProcessAmendmentRequest(
@@ -863,12 +892,52 @@ def execute_replay_plan(
                 processed_amendment_titles=processed_amendment_titles,
                 selection_metadata=record_metadata.get(str(mid)),
                 amendment_edge_kind=record_edge_kinds.get(str(mid), "oracle_amendedBy"),
+                pilot_label_trust_policy=(
+                    pilot_evidence_inputs.label_trust_policy
+                    if pilot_active
+                    else None
+                ),
+                pilot_closed_label_attestation=(
+                    pilot_evidence_inputs.closed_label_attestation
+                    if pilot_active
+                    else None
+                ),
+                pilot_promotion_assessment_policy=(
+                    pilot_evidence_inputs.promotion_assessment_policy
+                    if pilot_active
+                    else None
+                ),
+                pilot_transition_context=(
+                    pilot_evidence_inputs.transition_context
+                    if pilot_active
+                    else None
+                ),
+                pilot_transition_selection=(
+                    pilot_evidence_inputs.transition_selection
+                    if pilot_active
+                    else None
+                ),
+                pilot_local_namespace_owner=(
+                    pilot_evidence_inputs.local_namespace_owner
+                    if pilot_active
+                    else None
+                ),
             ),
             signals.process_sinks(
                 compiled_ops_out=compiled_ops_out,
                 lo_ops_out=lo_ops_out,
                 failed_ops_out=failed_ops_out,
                 migration_events_out=effective_migration_events_out,
+                pilot_local_transition_commits_out=(
+                    signals.pilot_local_transition_commits
+                    if pilot_active
+                    else None
+                ),
+                pilot_main_fold_publications_out=(
+                    signals.pilot_main_fold_publications
+                    if pilot_active
+                    else None
+                ),
             ),
         )
         state = _pm_result.output

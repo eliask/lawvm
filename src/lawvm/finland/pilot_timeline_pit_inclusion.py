@@ -1,9 +1,11 @@
 """Exact FI pilot inclusion through the production timeline/PIT product seam.
 
 AGENTS.md §2.6a lifecycle: stop at the pinned singleton section replacement,
-one fixed commencement, and no migrations. Bank proof that the exact published
-terminal is present in ``build_replay_products`` output. This is not full-runner
-equivalence, history inclusion, finality, adjudication, or current reliance.
+one fixed pilot-group commencement, and no migrations. Earlier unrelated
+commencement groups may remain in the same replay history. Bank proof that the
+exact published terminal is present in ``build_replay_products`` output. This
+is not full-runner equivalence, history inclusion, finality, adjudication, or
+current reliance.
 Delete this FI-local composition when a shared replay-product inclusion receipt
 has survived heterogeneous migration, collision, repeal/no-op, and branch cases.
 """
@@ -11,7 +13,8 @@ has survived heterogeneous migration, collision, repeal/no-op, and branch cases.
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
-from typing import ClassVar
+from enum import StrEnum
+from typing import ClassVar, TypeAlias
 
 from lawvm.core.ir import (
     IRNode,
@@ -30,20 +33,109 @@ from lawvm.core.promotion_chain_carriers.state_snapshot import (
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction
 from lawvm.core.temporal import TemporalEvent, TemporalEventBindingMode
 from lawvm.finland.pilot_execution_admission import (
+    FiPilotLocalAdmissionRejected,
+    FiPilotLocalCommitRejected,
+    FiPilotLocalCommitResult,
+    FiPilotLocalNamespaceTransitionCommitted,
     FiPilotMainFoldPublicationReceipt,
 )
 from lawvm.finland.promotion_apply_batch import FiPromotionApplyBatchClosed
 from lawvm.finland.process_compile_signals import (
     lower_typed_amendment_commencement_event,
 )
-from lawvm.finland.pilot_text_occurrence import FI_PILOT_AMENDING_WORK_ID
+from lawvm.finland.pilot_text_occurrence import (
+    FI_PILOT_AMENDING_WORK_ID,
+    FI_PILOT_TARGET_WORK_ID,
+)
 from lawvm.finland.replay_products import ReplayProducts
+from lawvm.substrate.canonical_json import nfc
 
 FI_PILOT_TIMELINE_PIT_INCLUSION_RULE_ID = (
     "fi.2000_1021.timeline_pit_exact_inclusion.v0"
 )
 _PILOT_TIMELINE_PIT_SEAL = object()
 _PILOT_TARGET = LegalAddress(path=(("section", "2"),))
+
+
+class FiPilotReplayEntrypointInclusionRejectionCode(StrEnum):
+    INPUTS_MISSING = "inputs_missing"
+    PARENT_OUT_OF_SCOPE = "parent_out_of_scope"
+    MODE_OUT_OF_SCOPE = "mode_out_of_scope"
+    FULL_PRODUCTS_REQUIRED = "full_products_required"
+    AMENDMENT_NOT_IN_LINEAGE = "amendment_not_in_lineage"
+    EXECUTION_TERMINAL_NOT_UNIQUE = "execution_terminal_not_unique"
+    EXECUTION_REJECTED = "execution_rejected"
+    PUBLICATION_NOT_ESTABLISHED = "publication_not_established"
+    OPERATION_NOT_UNIQUE = "operation_not_unique"
+    TEMPORAL_EVENT_NOT_UNIQUE = "temporal_event_not_unique"
+    PRODUCT_INCLUSION_REJECTED = "product_inclusion_rejected"
+
+
+@dataclass(frozen=True, slots=True)
+class FiPilotReplayEntrypointInclusionRejected:
+    """One typed terminal when the production entrypoint proof cannot close."""
+
+    code: FiPilotReplayEntrypointInclusionRejectionCode
+    diagnostic: str
+    parent_id: str
+    amendment_id: str = FI_PILOT_AMENDING_WORK_ID
+    execution_terminal: FiPilotLocalCommitResult | None = None
+    publication: FiPilotMainFoldPublicationReceipt | None = None
+
+    authorizes_mutation: ClassVar[bool] = False
+    grants_execution_permit: ClassVar[bool] = False
+    replay_authorized: ClassVar[bool] = False
+    publishes_state: ClassVar[bool] = False
+    proves_timeline_inclusion: ClassVar[bool] = False
+    proves_pit_target_inclusion: ClassVar[bool] = False
+    proves_pit_materialization: ClassVar[bool] = False
+    proves_full_runner_equivalence: ClassVar[bool] = False
+    proves_history_inclusion: ClassVar[bool] = False
+    proves_finality: ClassVar[bool] = False
+    proves_current_reliance: ClassVar[bool] = False
+    proves_adjudication: ClassVar[bool] = False
+
+    def __post_init__(self) -> None:
+        if type(self.code) is not FiPilotReplayEntrypointInclusionRejectionCode:
+            raise TypeError("code must be an exact FI replay inclusion rejection")
+        if (
+            type(self.diagnostic) is not str
+            or not self.diagnostic
+            or self.diagnostic != self.diagnostic.strip()
+            or self.diagnostic != nfc(self.diagnostic)
+            or len(self.diagnostic) > 400
+        ):
+            raise ValueError("diagnostic must be bounded canonical NFC text")
+        if (
+            type(self.parent_id) is not str
+            or not self.parent_id
+            or self.parent_id != self.parent_id.strip()
+            or self.parent_id != nfc(self.parent_id)
+        ):
+            raise ValueError("parent_id must be canonical non-empty text")
+        if self.amendment_id != FI_PILOT_AMENDING_WORK_ID:
+            raise ValueError("amendment_id must be the pinned FI pilot amendment")
+        if self.execution_terminal is not None and type(
+            self.execution_terminal
+        ) not in (
+            FiPilotLocalNamespaceTransitionCommitted,
+            FiPilotLocalCommitRejected,
+            FiPilotLocalAdmissionRejected,
+        ):
+            raise TypeError("execution_terminal has the wrong exact type")
+        if self.publication is not None:
+            if type(self.publication) is not FiPilotMainFoldPublicationReceipt:
+                raise TypeError("publication has the wrong exact type")
+            self.publication.recompute_validation()
+            if (
+                type(self.execution_terminal)
+                is not FiPilotLocalNamespaceTransitionCommitted
+                or self.publication.local_commit != self.execution_terminal
+            ):
+                raise ValueError(
+                    "publication must retain the carried successful execution "
+                    "terminal"
+                )
 
 
 def _resolve_pilot_target(root: IRNode) -> IRNode | None:
@@ -152,6 +244,19 @@ def _matching_pilot_versions(
         and tuple(version.applicability) == operation.applicability
         and version.content == expected_target
         and version.content_hash == irnode_content_hash(expected_target)
+    )
+
+
+def _pilot_group_temporal_events(
+    products: ReplayProducts,
+    operation: LegalOperation,
+) -> tuple[TemporalEvent, ...]:
+    """Return the exact production events bound to the pilot operation group."""
+
+    return tuple(
+        event
+        for event in products.temporal_events
+        if event.group_id == operation.group_id
     )
 
 
@@ -326,7 +431,8 @@ class FiPilotTimelinePitInclusionVerified:
             or self.operation.target != _PILOT_TARGET
             or self.operation.source is None
             or self.operation.source.statute_id != FI_PILOT_AMENDING_WORK_ID
-            or self.products.temporal_events != (self.temporal_event,)
+            or _pilot_group_temporal_events(self.products, self.operation)
+            != (self.temporal_event,)
             or self.temporal_event != expected_temporal_event
             or self.temporal_event.kind != "commence"
             or self.temporal_event.binding_mode
@@ -471,8 +577,241 @@ def verify_fi_pilot_timeline_pit_inclusion(
     )
 
 
+FiPilotReplayEntrypointInclusionResult: TypeAlias = (
+    FiPilotTimelinePitInclusionVerified
+    | FiPilotReplayEntrypointInclusionRejected
+)
+
+
+def reject_fi_pilot_replay_entrypoint_inclusion(
+    *,
+    code: FiPilotReplayEntrypointInclusionRejectionCode,
+    diagnostic: str,
+    parent_id: str,
+    execution_terminal: FiPilotLocalCommitResult | None = None,
+    publication: FiPilotMainFoldPublicationReceipt | None = None,
+) -> FiPilotReplayEntrypointInclusionResult:
+    if type(code) is not FiPilotReplayEntrypointInclusionRejectionCode:
+        raise TypeError("code must be an exact FI replay inclusion rejection")
+    if (
+        type(diagnostic) is not str
+        or not diagnostic
+        or diagnostic != diagnostic.strip()
+    ):
+        raise ValueError("diagnostic must be exact non-empty text")
+    if type(parent_id) is not str or not parent_id or parent_id != parent_id.strip():
+        raise ValueError("parent_id must be exact non-empty text")
+    bounded_diagnostic = nfc(diagnostic)
+    if len(bounded_diagnostic) > 400:
+        bounded_diagnostic = f"{bounded_diagnostic[:397].rstrip()}..."
+    return FiPilotReplayEntrypointInclusionRejected(
+        code=code,
+        diagnostic=bounded_diagnostic,
+        parent_id=parent_id,
+        execution_terminal=execution_terminal,
+        publication=publication,
+    )
+
+
+def verify_fi_pilot_replay_entrypoint_inclusion(
+    *,
+    parent_id: str,
+    replay_mode: str,
+    build_full_products: bool,
+    amendment_ids: tuple[str, ...],
+    execution_terminals: tuple[FiPilotLocalCommitResult, ...],
+    publications: tuple[FiPilotMainFoldPublicationReceipt, ...],
+    operations: tuple[LegalOperation, ...],
+    products: ReplayProducts,
+) -> FiPilotReplayEntrypointInclusionResult:
+    """Bind the real replay entrypoint's exact pilot artifacts post-products.
+
+    Stop at the existing singleton, fixed-date, no-migration pilot. This
+    sidecar observes replay; it never changes plan selection, folding, product
+    assembly, or authority. Delete it once a shared inclusion receipt survives
+    atomic-group, repeal/no-op, migration, temporal, collision, and branch
+    cases.
+    """
+
+    if parent_id != FI_PILOT_TARGET_WORK_ID:
+        return reject_fi_pilot_replay_entrypoint_inclusion(
+            code=(
+                FiPilotReplayEntrypointInclusionRejectionCode
+                .PARENT_OUT_OF_SCOPE
+            ),
+            diagnostic="replay parent is outside the pinned FI pilot work",
+            parent_id=parent_id,
+        )
+    if replay_mode != "legal_pit":
+        return reject_fi_pilot_replay_entrypoint_inclusion(
+            code=FiPilotReplayEntrypointInclusionRejectionCode.MODE_OUT_OF_SCOPE,
+            diagnostic="FI pilot entrypoint proof requires legal_pit replay",
+            parent_id=parent_id,
+        )
+    if not build_full_products:
+        return reject_fi_pilot_replay_entrypoint_inclusion(
+            code=(
+                FiPilotReplayEntrypointInclusionRejectionCode
+                .FULL_PRODUCTS_REQUIRED
+            ),
+            diagnostic="FI pilot entrypoint proof requires full replay products",
+            parent_id=parent_id,
+        )
+    if FI_PILOT_AMENDING_WORK_ID not in amendment_ids:
+        return reject_fi_pilot_replay_entrypoint_inclusion(
+            code=(
+                FiPilotReplayEntrypointInclusionRejectionCode
+                .AMENDMENT_NOT_IN_LINEAGE
+            ),
+            diagnostic="pinned FI pilot amendment is absent from replay lineage",
+            parent_id=parent_id,
+        )
+    if len(execution_terminals) != 1:
+        return reject_fi_pilot_replay_entrypoint_inclusion(
+            code=(
+                FiPilotReplayEntrypointInclusionRejectionCode
+                .EXECUTION_TERMINAL_NOT_UNIQUE
+            ),
+            diagnostic=(
+                "replay did not emit exactly one FI pilot execution terminal"
+            ),
+            parent_id=parent_id,
+        )
+    execution_terminal = execution_terminals[0]
+    if type(execution_terminal) is not FiPilotLocalNamespaceTransitionCommitted:
+        if type(execution_terminal) is FiPilotLocalCommitRejected:
+            detail = execution_terminal.code.value
+        elif type(execution_terminal) is FiPilotLocalAdmissionRejected:
+            detail = execution_terminal.code.value
+        else:
+            detail = type(execution_terminal).__name__
+        return reject_fi_pilot_replay_entrypoint_inclusion(
+            code=(
+                FiPilotReplayEntrypointInclusionRejectionCode
+                .EXECUTION_REJECTED
+            ),
+            diagnostic=(
+                "FI pilot execution did not commit its isolated namespace "
+                f"transition: {detail}"
+            ),
+            parent_id=parent_id,
+            execution_terminal=execution_terminal,
+        )
+    if len(publications) != 1:
+        return reject_fi_pilot_replay_entrypoint_inclusion(
+            code=(
+                FiPilotReplayEntrypointInclusionRejectionCode
+                .PUBLICATION_NOT_ESTABLISHED
+            ),
+            diagnostic=(
+                "replay did not emit exactly one admitted FI pilot publication"
+            ),
+            parent_id=parent_id,
+            execution_terminal=execution_terminal,
+        )
+    publication = publications[0]
+    if publication.local_commit != execution_terminal:
+        return reject_fi_pilot_replay_entrypoint_inclusion(
+            code=(
+                FiPilotReplayEntrypointInclusionRejectionCode
+                .PUBLICATION_NOT_ESTABLISHED
+            ),
+            diagnostic=(
+                "FI pilot publication does not retain the exact successful "
+                "execution terminal"
+            ),
+            parent_id=parent_id,
+            execution_terminal=execution_terminal,
+        )
+    try:
+        expected_operation = _expected_landed_timeline_operation(publication)
+    except (TypeError, ValueError) as error:
+        return reject_fi_pilot_replay_entrypoint_inclusion(
+            code=(
+                FiPilotReplayEntrypointInclusionRejectionCode
+                .PUBLICATION_NOT_ESTABLISHED
+            ),
+            diagnostic=(
+                "FI pilot publication cannot reconstruct its exact operation: "
+                f"{str(error) or type(error).__name__}"
+            ),
+            parent_id=parent_id,
+            execution_terminal=execution_terminal,
+            publication=publication,
+        )
+    matching_operations = tuple(
+        operation
+        for operation in operations
+        if operation == expected_operation
+    )
+    if len(matching_operations) != 1:
+        return reject_fi_pilot_replay_entrypoint_inclusion(
+            code=(
+                FiPilotReplayEntrypointInclusionRejectionCode
+                .OPERATION_NOT_UNIQUE
+            ),
+            diagnostic=(
+                "replay did not retain exactly one canonical operation for "
+                "the FI pilot publication"
+            ),
+            parent_id=parent_id,
+            execution_terminal=execution_terminal,
+            publication=publication,
+        )
+    operation = matching_operations[0]
+    matching_events = tuple(
+        event
+        for event in products.temporal_events
+        if event.kind == "commence"
+        and event.group_id == operation.group_id
+        and event.source is not None
+        and event.source.statute_id == FI_PILOT_AMENDING_WORK_ID
+    )
+    if len(matching_events) != 1:
+        return reject_fi_pilot_replay_entrypoint_inclusion(
+            code=(
+                FiPilotReplayEntrypointInclusionRejectionCode
+                .TEMPORAL_EVENT_NOT_UNIQUE
+            ),
+            diagnostic=(
+                "replay did not retain exactly one typed commencement event "
+                "for the FI pilot operation"
+            ),
+            parent_id=parent_id,
+            execution_terminal=execution_terminal,
+            publication=publication,
+        )
+    try:
+        verified = verify_fi_pilot_timeline_pit_inclusion(
+            publication=publication,
+            operation=operation,
+            temporal_event=matching_events[0],
+            products=products,
+        )
+        return verified
+    except (TypeError, ValueError) as error:
+        return reject_fi_pilot_replay_entrypoint_inclusion(
+            code=(
+                FiPilotReplayEntrypointInclusionRejectionCode
+                .PRODUCT_INCLUSION_REJECTED
+            ),
+            diagnostic=(
+                "FI pilot replay-product inclusion rejected: "
+                f"{str(error) or type(error).__name__}"
+            ),
+            parent_id=parent_id,
+            execution_terminal=execution_terminal,
+            publication=publication,
+        )
+
+
 __all__ = [
     "FI_PILOT_TIMELINE_PIT_INCLUSION_RULE_ID",
+    "FiPilotReplayEntrypointInclusionRejectionCode",
+    "FiPilotReplayEntrypointInclusionRejected",
+    "FiPilotReplayEntrypointInclusionResult",
     "FiPilotTimelinePitInclusionVerified",
+    "reject_fi_pilot_replay_entrypoint_inclusion",
+    "verify_fi_pilot_replay_entrypoint_inclusion",
     "verify_fi_pilot_timeline_pit_inclusion",
 ]
