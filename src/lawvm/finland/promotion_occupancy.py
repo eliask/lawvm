@@ -213,6 +213,7 @@ class FiPromotionApplySequencer:
             token.execution_subject_root != self.execution_subject_root
             or token.apply_sequence_ordinal != self._next - 1
             or token.subject_leaf_hash not in self._seen
+            or self._active.get(token.subject_leaf_hash) is not token
         ):
             raise ValueError("only the latest un-emitted assessment claim can roll back")
         self._seen.remove(token.subject_leaf_hash)
@@ -935,6 +936,41 @@ def assess_fi_promotion_preapply_occupancy(
     )
 
 
+def assess_fi_promotion_preapply_occupancy_at_apply_boundary(
+    state: ReplayState,
+    rop: ResolvedOp,
+    promotion_input: FiPromotionPreApplyOccupancyInput,
+) -> FiPreApplyOccupancyAssessment:
+    """Mint, consume, and close one run-local assessment ordinal.
+
+    This is the production owner of the sequencer lifecycle.  The lower-level
+    assessor remains token-gated so a caller cannot choose an ordinal, while
+    this boundary restores the ordinal only when assessment emitted no typed
+    result.  A completed assessment remains consumed even if the later write
+    fails.
+    """
+
+    if type(promotion_input) is not FiPromotionPreApplyOccupancyInput:
+        raise TypeError(
+            "promotion_input must be exactly FiPromotionPreApplyOccupancyInput"
+        )
+    token = promotion_input.sequencer._claim_at_apply_boundary(
+        promotion_input.member
+    )
+    try:
+        assessment = assess_fi_promotion_preapply_occupancy(
+            state,
+            rop,
+            promotion_input,
+            _sequence_token=token,
+        )
+    except Exception:
+        promotion_input.sequencer._rollback_failed_assessment(token)
+        raise
+    promotion_input.sequencer._complete_assessment_claim(token)
+    return assessment
+
+
 __all__ = [
     "FI_PROMOTION_RESOLVER_LEGAL_PATH_EQUIVALENCE_RULE_ID",
     "FiPreApplyOccupancyAssessment",
@@ -950,4 +986,5 @@ __all__ = [
     "FiPromotionApplySequencer",
     "FiResolverLegalPathEquivalenceWitness",
     "assess_fi_promotion_preapply_occupancy",
+    "assess_fi_promotion_preapply_occupancy_at_apply_boundary",
 ]

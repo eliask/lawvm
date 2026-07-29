@@ -107,7 +107,7 @@ from lawvm.finland.ops import FailedOp, ResolvedOp, SectionPathResolutionReason
 from lawvm.finland.promotion_occupancy import (
     FiPreApplyOccupancyAssessment,
     FiPromotionPreApplyOccupancyInput,
-    assess_fi_promotion_preapply_occupancy,
+    assess_fi_promotion_preapply_occupancy_at_apply_boundary,
 )
 from lawvm.finland.apply_policy import FiSectionResolverAttemptRecorder
 from lawvm.finland.execution_subject_adapter import (
@@ -536,19 +536,11 @@ def apply_resolved_op_with_audit(
         failed_cursor = len(sinks.failed_ops_out)
         mutation_cursor = len(sinks.mutation_events_out)
         migration_cursor = len(request.migration_ledger)
-        sequence_token = promotion_input.sequencer._claim_at_apply_boundary(
-            promotion_input.member
+        assessment = assess_fi_promotion_preapply_occupancy_at_apply_boundary(
+            state,
+            rop,
+            promotion_input,
         )
-        try:
-            assessment = assess_fi_promotion_preapply_occupancy(
-                state, rop, promotion_input, _sequence_token=sequence_token
-            )
-            promotion_input.sequencer._complete_assessment_claim(sequence_token)
-        except Exception:
-            # Assessment emitted nothing, so the run-local ordinal must remain
-            # available to the next actual apply invocation.
-            promotion_input.sequencer._rollback_failed_assessment(sequence_token)
-            raise
         assessments.append(assessment)
     disposition: ApplyDisposition = "NO_APPLY_PASS"
     landed_evidence: FiLandedWriteEvidence | None = None

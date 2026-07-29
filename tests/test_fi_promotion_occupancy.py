@@ -78,6 +78,7 @@ from lawvm.core.resolver_binding import ResolverBinding, binding_id_for
 from lawvm.core.provenance_graph import ArtifactRef
 from lawvm.core.semantic_types import FacetKind, IRNodeKind, StructuralAction
 from lawvm.core.stage_result import CoverageCertificate
+from lawvm.finland import promotion_occupancy as promotion_occupancy_module
 from lawvm.finland.apply_resolved_op import (
     ApplyResolvedOpRequest,
     ApplyResolvedOpSinks,
@@ -113,6 +114,7 @@ from lawvm.finland.promotion_occupancy import (
     FiPromotionApplySequencer,
     FiResolverLegalPathEquivalenceWitness,
     assess_fi_promotion_preapply_occupancy as _assess_occupancy,
+    assess_fi_promotion_preapply_occupancy_at_apply_boundary,
 )
 from lawvm.finland.promotion_apply_occurrence import (
     FiLandedPathState,
@@ -420,6 +422,76 @@ def test_apply_sequencer_mints_actual_invocation_order_and_rejects_duplicates() 
     sequencer._validate_active_claim(first, first_token)
     with pytest.raises(ValueError, match="already claimed"):
         sequencer._claim_at_apply_boundary(second)
+
+
+def test_apply_sequencer_rejects_forged_rollback_without_reusing_ordinal() -> None:
+    rop = _replace_rop()
+    promotion_input = _promotion_input(rop, FiClaimActionFamily.REPLACE)
+    sequencer = promotion_input.sequencer
+    member = promotion_input.member
+    real_token = sequencer._claim_at_apply_boundary(member)
+    forged_token = dc_replace(real_token)
+
+    with pytest.raises(ValueError, match="latest un-emitted"):
+        sequencer._rollback_failed_assessment(forged_token)
+
+    sequencer._validate_active_claim(member, real_token)
+    sequencer._rollback_failed_assessment(real_token)
+    reclaimed = sequencer._claim_at_apply_boundary(member)
+    assert reclaimed.apply_sequence_ordinal == 0
+    assert reclaimed is not real_token
+
+
+def test_apply_boundary_assessment_owner_closes_and_rolls_back_tokens(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    state = _state(occupancy=OccupancyClass.SUBSTANTIVE)
+    rop = _replace_rop()
+    completed_input = _promotion_input(rop, FiClaimActionFamily.REPLACE)
+
+    completed = assess_fi_promotion_preapply_occupancy_at_apply_boundary(
+        state,
+        rop,
+        completed_input,
+    )
+
+    assert completed.apply_sequence_ordinal == 0
+    with pytest.raises(ValueError, match="already claimed"):
+        assess_fi_promotion_preapply_occupancy_at_apply_boundary(
+            state,
+            rop,
+            completed_input,
+        )
+
+    retry_input = _promotion_input(rop, FiClaimActionFamily.REPLACE)
+    real_assessor = promotion_occupancy_module.assess_fi_promotion_preapply_occupancy
+
+    def fail_before_emission(*_args: Any, **_kwargs: Any):
+        raise RuntimeError("synthetic pre-emission failure")
+
+    monkeypatch.setattr(
+        promotion_occupancy_module,
+        "assess_fi_promotion_preapply_occupancy",
+        fail_before_emission,
+    )
+    with pytest.raises(RuntimeError, match="pre-emission"):
+        assess_fi_promotion_preapply_occupancy_at_apply_boundary(
+            state,
+            rop,
+            retry_input,
+        )
+    monkeypatch.setattr(
+        promotion_occupancy_module,
+        "assess_fi_promotion_preapply_occupancy",
+        real_assessor,
+    )
+
+    retried = assess_fi_promotion_preapply_occupancy_at_apply_boundary(
+        state,
+        rop,
+        retry_input,
+    )
+    assert retried.apply_sequence_ordinal == 0
 
 
 def test_apply_boundary_reclaims_ordinal_when_assessment_raises(
