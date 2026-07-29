@@ -3,9 +3,14 @@
 :mod:`lawvm.finland.he_independent_lowering` lowers the trusted XML reference through a SECOND,
 independent path (never ``he_branch_parser``) and — with the pure sentinel dual-applier —
 promotes a matched op to a two-independent-paths ``ReferenceExact`` ONLY when both lower and a
-dual application agrees. Hermetic: scripted modern-HE AKN, no farchive.
+dual application agrees. Most cases are hermetic scripted AKN; one corpus-gated regression pins
+the real chapter-nested structure that motivated behaviour version b3.
 """
 from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
 
 from lawvm.core.ir import LegalAddress
 from lawvm.core.source_document.disposition import (
@@ -23,6 +28,7 @@ from lawvm.finland.he_independent_lowering import (
 
 _SEC = "§"
 _SRC_PARSER = "lawvm.finland.he_branch_parser._parse_one_clause@b1"  # a distinct (shared) id
+_HE_ARCHIVE = Path("data/fi_government_proposal.farchive")
 
 
 def _modern_xml(clause: str, bodies: dict[str, str] | None = None) -> bytes:
@@ -159,6 +165,28 @@ class TestLowering:
         lr = lower_xml_reference_independently(b"<not-xml")
         assert lr.ops == ()
         assert any(r.code == "xml_parse_error" for r in lr.residuals)
+
+    @pytest.mark.skipif(not _HE_ARCHIVE.exists(), reason="HE farchive not present")
+    def test_he_101_2023_preserves_real_chapter_scope(self) -> None:
+        """HE 101/2023's nested AKN sections retain their structural chapter address."""
+        from farchive import Farchive
+
+        archive = Farchive(str(_HE_ARCHIVE), readonly=True)
+        try:
+            xml = archive.get("akn/fi/doc/government-proposal/2023/101/fin@/main.xml")
+        finally:
+            archive.close()
+
+        assert xml is not None
+        result = lower_xml_reference_independently(xml)
+        chapter_target = legal_address_for("447/2016", "10b", chapter_label="3")
+
+        assert result.op_for(chapter_target) is not None
+        assert not any(r.code == "span_target_unresolved" for r in result.residuals)
+        assert all(
+            op.target != legal_address_for("447/2016", "10b")
+            for op in result.ops
+        )
 
 
 # --------------------------------------------------------------------------- #

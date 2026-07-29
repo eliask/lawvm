@@ -76,6 +76,7 @@ from lawvm.core.op_dual_apply import (
     DERIVED_OPERATION_PROJECTION_CONSISTENT,
     dual_apply_equivalent,
 )
+from lawvm.core.regex_safety import compile_classifier_regex
 from lawvm.core.xml_parse import parse_corpus_xml
 from lawvm.core.source_document.disposition import (
     Disposition,
@@ -288,9 +289,10 @@ _PROVISION_LABEL_RE = re.compile(r"(\d{1,4})\s{0,4}([a-zä]?)\s{0,4}§")
 #: A chapter-qualified target signal. The current independent repeal grammar cannot yet bind
 #: chapter scope to each enumerated section, so this routes to a typed residual rather than
 #: erasing the chapter and emitting an ambiguous act/section address.
-_CHAPTER_SCOPE_SIGNAL_RE = re.compile(
+_CHAPTER_SCOPE_SIGNAL_RE = compile_classifier_regex(
     r"\b\d{1,4}\s{0,4}[a-zä]?\s{0,4}luvun\b",
     re.IGNORECASE,
+    classifier_id="fi.he_independent_lowering.chapter_scope_signal",
 )
 
 #: A clean source ``target_provision_ref`` in the promotable slice: STATUTE(num/year) + a
