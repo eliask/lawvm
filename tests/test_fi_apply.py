@@ -100,6 +100,7 @@ from lawvm.finland.apply_subsection_ops import (
     _strip_context_carried_omission_for_complete_numbered_replace,
 )
 from lawvm.finland.apply_policy import (
+    FiSectionResolutionPreparation,
     FiSectionResolverAttempt,
     _resolve_section_path_with_fallbacks,
     section_resolver_binding,
@@ -114,6 +115,7 @@ from lawvm.finland.apply_typed_dispatch import (
     _apply_intent_section_level,
     _materialization_root_move_allowances,
     _whole_section_move_rebind_allowances,
+    prepare_section_resolution,
 )
 from lawvm.finland.compile_group_elaboration import _source_complete_container_replacement_witness
 from lawvm.finland.migration_ledger import MigrationLedger
@@ -459,6 +461,45 @@ def _section_attempt(
         resolution=resolution,
         binding=section_resolver_binding(rop, resolution, ctx_label),
     )
+
+
+def test_section_resolution_preparation_is_inert_and_self_consistent() -> None:
+    from lawvm.finland.ops import SectionPathResolution
+
+    state = _make_state(_body(_sec("4", _content("old"))))
+    rop = ResolvedOp.from_amendment_op(
+        _op(op_type=OpType.REPLACE, target_section="4"),
+        muutos_ir=_sec("4", _content("new")),
+        cross_ir=None,
+        target_unit_kind="section",
+        target_norm="4",
+        target_chapter=None,
+    )
+    assert rop.intent is not None
+
+    preparation = prepare_section_resolution(
+        state,
+        rop,
+        rop.intent,
+        path_hint=None,
+        ctx_label="[test] replace section 4",
+        migration_ledger=None,
+    )
+
+    assert type(preparation) is FiSectionResolutionPreparation
+    assert preparation.authorizes_mutation is False
+    assert preparation.replay_authorized is False
+    assert preparation.attempt is not None
+    assert preparation.resolution == preparation.attempt.resolution
+    assert preparation.attempt.binding is not None
+    assert preparation.attempt.binding.target_path == preparation.resolution.path
+    with pytest.raises(ValueError, match="differs from its resolution"):
+        dc_replace(
+            preparation,
+            resolution=SectionPathResolution(
+                path=(("section", "synthetic"),),
+            ),
+        )
 
 
 def _unchanged(state: ReplayState, result: Optional[ReplayState]) -> bool:

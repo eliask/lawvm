@@ -38,6 +38,7 @@ from lawvm.finland.ops import (
 from lawvm.finland.standalone_targets import StandaloneSectionTargetsInput
 from lawvm.finland.totalization_table import FI_TOTALIZATION_TABLE
 from lawvm.finland.apply_policy import (
+    FiSectionResolutionPreparation,
     FiSectionResolverAttempt,
     FiSectionResolverAttemptRecorder,
     _check_occupancy_policy,
@@ -498,6 +499,61 @@ def _intent_targets_section(intent: "CanonicalIntent") -> bool:
             return _address_leaf_kind(source.address) == "section"
         case _:
             return False
+
+
+def prepare_section_resolution(
+    state: "ReplayState",
+    rop: ResolvedOp,
+    intent: "CanonicalIntent",
+    *,
+    path_hint: Path | None,
+    ctx_label: str,
+    migration_ledger: MigrationLedger | None,
+) -> FiSectionResolutionPreparation:
+    """Prepare the canonical section binding before any apply mutation."""
+    from lawvm.core.canonical_intent import Insert, Repeal, Replace
+
+    if not _intent_targets_section(intent):
+        return FiSectionResolutionPreparation(
+            resolution=None,
+            attempt=None,
+        )
+    resolution = _resolve_section_path_with_fallbacks(
+        state,
+        rop,
+        rop.muutos_ir,
+        path_hint,
+        ctx_label,
+        migration_ledger=migration_ledger,
+    )
+    if not isinstance(intent, (Replace, Insert, Repeal)):
+        return FiSectionResolutionPreparation(
+            resolution=resolution,
+            attempt=None,
+        )
+    try:
+        binding = section_resolver_binding(
+            rop,
+            resolution,
+            ctx_label,
+        )
+    except ValueError as error:
+        attempt = FiSectionResolverAttempt(
+            resolution=resolution,
+            binding=None,
+            rejection_diagnostic=(
+                nfc(str(error).strip())[:400] or type(error).__name__
+            ),
+        )
+    else:
+        attempt = FiSectionResolverAttempt(
+            resolution=resolution,
+            binding=binding,
+        )
+    return FiSectionResolutionPreparation(
+        resolution=resolution,
+        attempt=attempt,
+    )
 
 
 def _parent_path(path: TreePath | None) -> TreePath | None:
@@ -3307,44 +3363,21 @@ def _apply_canonical_intent(
     # / live-unique-global slots the op actually resolves and writes — producing
     # large numbers of false occupancy_violation findings. Use the same ladder so
     # the observation tracks the binding instead of a separate, narrower lookup.
-    occupancy_resolution = (
-        _resolve_section_path_with_fallbacks(
-            state,
-            rop,
-            rop.muutos_ir,
-            path_hint,
-            ctx_label,
-            migration_ledger=migration_ledger,
-        )
-        if _intent_targets_section(intent)
-        else None
-    )
-    section_attempt: FiSectionResolverAttempt | None = None
-    if occupancy_resolution is not None and isinstance(
+    section_preparation = prepare_section_resolution(
+        state,
+        rop,
         intent,
-        (Replace, Insert, Repeal),
+        path_hint=path_hint,
+        ctx_label=ctx_label,
+        migration_ledger=migration_ledger,
+    )
+    occupancy_resolution = section_preparation.resolution
+    section_attempt = section_preparation.attempt
+    if (
+        section_attempt_recorder is not None
+        and section_attempt is not None
     ):
-        try:
-            binding = section_resolver_binding(
-                rop,
-                occupancy_resolution,
-                ctx_label,
-            )
-        except ValueError as error:
-            section_attempt = FiSectionResolverAttempt(
-                resolution=occupancy_resolution,
-                binding=None,
-                rejection_diagnostic=(
-                    nfc(str(error).strip())[:400] or type(error).__name__
-                ),
-            )
-        else:
-            section_attempt = FiSectionResolverAttempt(
-                resolution=occupancy_resolution,
-                binding=binding,
-            )
-        if section_attempt_recorder is not None:
-            section_attempt_recorder.record(state, rop, section_attempt)
+        section_attempt_recorder.record(state, rop, section_attempt)
     sec_path = occupancy_resolution.path if occupancy_resolution is not None else None
     _check_occupancy_policy(
         state,

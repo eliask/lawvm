@@ -6,7 +6,7 @@ import logging
 from dataclasses import dataclass
 from datetime import date
 from enum import StrEnum
-from typing import TYPE_CHECKING, Protocol
+from typing import TYPE_CHECKING, ClassVar, Protocol
 
 from lawvm.core import tree_ops as _tops
 from lawvm.core.tree_ops import Path, normalized_label_key
@@ -85,6 +85,38 @@ class FiSectionResolverAttempt:
                 raise ValueError(
                     "rejection_diagnostic must be bounded canonical NFC text"
                 )
+
+
+@dataclass(frozen=True, slots=True)
+class FiSectionResolutionPreparation:
+    """One pre-write section resolution and its optional structural binding."""
+
+    resolution: SectionPathResolution | None
+    attempt: FiSectionResolverAttempt | None
+
+    authorizes_mutation: ClassVar[bool] = False
+    replay_authorized: ClassVar[bool] = False
+
+    def __post_init__(self) -> None:
+        if self.resolution is not None and type(
+            self.resolution
+        ) is not SectionPathResolution:
+            raise TypeError(
+                "resolution must be exactly SectionPathResolution or None"
+            )
+        if self.attempt is not None:
+            if type(self.attempt) is not FiSectionResolverAttempt:
+                raise TypeError(
+                    "attempt must be exactly FiSectionResolverAttempt or None"
+                )
+            if self.resolution != self.attempt.resolution:
+                raise ValueError(
+                    "section preparation attempt differs from its resolution"
+                )
+        if self.resolution is None and self.attempt is not None:
+            raise ValueError(
+                "section preparation cannot carry an attempt without resolution"
+            )
 
 
 class FiSectionResolverAttemptRecorder(Protocol):
