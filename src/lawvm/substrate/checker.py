@@ -93,7 +93,7 @@ from lawvm.substrate.selection_certification_rc import (
 from lawvm.substrate.totality import (
     TotalityResult,
     TotalityVerdict,
-    compute_totality,
+    _compute_totality_observation,
 )
 
 # --------------------------------------------------------------------------- #
@@ -287,6 +287,7 @@ class _CandidateParityBatchRC0:
     members: tuple[SelectionCandidateUniverseMemberRC0, ...]
     consumed_fact_ids: tuple[str, ...]
     referenced_candidate_set_hashes: tuple[str, ...]
+    selected_address_ids: tuple[str, ...]
     parity_status: _CandidateParityStatusRC0
 
 
@@ -729,7 +730,10 @@ class Checker:
         # certification. Computed from the pack's own rows (base address tree,
         # state selection rows, proof residuals/coverage); it answers "is this a
         # complete account of the work's OWN declared universe", never "all law".
-        totality = self._compute_totality(pack)
+        totality = self._compute_totality(
+            pack,
+            selection_universe_result,
+        )
 
         return CheckerVerdict(
             integrity=integrity,
@@ -741,15 +745,17 @@ class Checker:
         )
 
     @staticmethod
-    def _compute_totality(pack: Pack) -> TotalityResult:
+    def _compute_totality(
+        pack: Pack,
+        selection_universe_result: SelectionUniverseVerificationResultRC0,
+    ) -> TotalityResult:
         """Run the within-work totality lens over the pack's base/state/proof rows."""
         base = pack.layers.get("base")
-        state = pack.layers.get("state")
         proof = pack.layers.get("proof")
-        return compute_totality(
+        return _compute_totality_observation(
             base_rows=base.rows if base is not None else (),
-            state_rows=state.rows if state is not None else (),
             proof_rows=proof.rows if proof is not None else (),
+            selection_universe_verification=selection_universe_result,
         )
 
     @staticmethod
@@ -1706,6 +1712,7 @@ class Checker:
         members: list[SelectionCandidateUniverseMemberRC0] = []
         consumed_fact_ids: list[str] = []
         referenced_candidate_set_hashes: list[str] = []
+        selected_address_ids: list[str] = []
         parity_status = _CandidateParityStatusRC0.VERIFIED
 
         for row in rows:
@@ -1976,6 +1983,7 @@ class Checker:
                 )
             )
             consumed_fact_ids.append(fact_id)
+            selected_address_ids.append(address_id)
             violations.append(
                 TypedViolation(
                     code=ViolationCode.CANDIDATE_PARITY_VERIFIED,
@@ -1995,6 +2003,7 @@ class Checker:
             referenced_candidate_set_hashes=tuple(
                 referenced_candidate_set_hashes
             ),
+            selected_address_ids=tuple(sorted(set(selected_address_ids))),
             parity_status=parity_status,
         )
 
@@ -2224,6 +2233,9 @@ class Checker:
             derived_universe_root=recomputed,
             derivation_rule_id=SELECTION_CANDIDATE_UNIVERSE_RULE_ID_RC0,
             issues=(),
+            checker_derived_selected_address_ids=(
+                parity_batch.selected_address_ids
+            ),
         )
 
     @classmethod

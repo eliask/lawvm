@@ -70,10 +70,18 @@ class SelectionUniverseVerificationIssueRC0:
 
 @dataclass(frozen=True, slots=True)
 class SelectionUniverseVerificationResultRC0:
+    """Checker-owned exact-population result and its derived ownership.
+
+    Address ownership is deliberately absent unless the exact universe
+    verifies. Downstream totality must consume these fields, never re-read
+    producer ``selection_status`` strings as authority.
+    """
+
     selection_universe_status: SelectionUniverseVerificationStatusRC0
     derived_universe_root: str | None
     derivation_rule_id: str
     issues: tuple[SelectionUniverseVerificationIssueRC0, ...]
+    checker_derived_selected_address_ids: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         if (
@@ -88,6 +96,21 @@ class SelectionUniverseVerificationResultRC0:
             for issue in self.issues
         ):
             raise TypeError("selection-universe issues must be exact typed RC0 issues")
+        for field_name in (
+            "checker_derived_selected_address_ids",
+        ):
+            values = getattr(self, field_name)
+            if (
+                type(values) is not tuple
+                or any(
+                    type(value) is not str or not value or value != value.strip()
+                    for value in values
+                )
+                or values != tuple(sorted(set(values)))
+            ):
+                raise ValueError(
+                    f"{field_name} must be a sorted unique tuple of exact addresses"
+                )
         if self.derived_universe_root is not None:
             if type(self.derived_universe_root) is not str:
                 raise TypeError("derived selection-universe root must be an exact string")
@@ -106,6 +129,12 @@ class SelectionUniverseVerificationResultRC0:
         elif not self.issues:
             raise ValueError(
                 "non-verified selection-universe result requires a typed issue"
+            )
+        elif (
+            self.checker_derived_selected_address_ids
+        ):
+            raise ValueError(
+                "non-verified selection-universe result cannot carry ownership"
             )
 
 

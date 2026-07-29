@@ -568,9 +568,26 @@ def test_l0_only_cannot_supply_typed_selection_verification(
         ({"issues": []}, TypeError),
         (
             {
+                "checker_derived_selected_address_ids": (
+                    "section:1",
+                    "section:1",
+                )
+            },
+            ValueError,
+        ),
+        (
+            {
                 "selection_universe_status": (
                     SelectionUniverseVerificationStatusRC0.NOT_COMPUTED
-                )
+                ),
+                "issues": (
+                    SelectionUniverseVerificationIssueRC0(
+                        code=SelectionUniverseVerificationCodeRC0.INPUT_MISSING,
+                        subject="selection_candidate_universe_root_rc0",
+                        detail="not computed cannot carry ownership",
+                    ),
+                ),
+                "checker_derived_selected_address_ids": ("section:1",),
             },
             ValueError,
         ),
@@ -590,7 +607,9 @@ def test_verified_selection_result_rejects_malformed_proof_state(
     }
     kwargs.update(updates)
     with pytest.raises(expected_exception):
-        SelectionUniverseVerificationResultRC0(**kwargs)  # type: ignore[arg-type]
+        SelectionUniverseVerificationResultRC0(
+            **kwargs  # ty: ignore[invalid-argument-type]
+        )
 
 
 # --------------------------------------------------------------------------- #

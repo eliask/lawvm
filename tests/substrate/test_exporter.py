@@ -67,6 +67,7 @@ from lawvm.substrate.selection_certification_rc import (
     SelectionCompletenessTrustAnchorRC0,
     build_selection_candidate_universe_root_rc0,
 )
+from lawvm.substrate.totality import TotalityShortfallCode, TotalityVerdict
 
 
 # --------------------------------------------------------------------------- #
@@ -170,6 +171,7 @@ def test_synthetic_pack_is_valid(synthetic_pack: Path) -> None:
     ), verdict.to_canonical_dict()
     assert verdict.has_code(ViolationCode.CANDIDATE_PARITY_VERIFIED)
     assert not verdict.has_code(ViolationCode.CANDIDATE_PARITY_MISMATCH)
+    assert verdict.totality.verdict is TotalityVerdict.NOT_COMPUTED
     certificate = json.loads(
         (synthetic_pack / "cert" / "certificate.json").read_text(encoding="utf-8")
     )["object"]
@@ -183,6 +185,7 @@ def test_rc0_candidate_universe_requires_and_matches_external_anchor(
     unanchored = check_pack(loaded, mode=CheckMode.BROWSE)
     assert unanchored.has_code(ViolationCode.CANDIDATE_UNIVERSE_NOT_COMPUTED)
     assert not unanchored.has_code(ViolationCode.CANDIDATE_UNIVERSE_VERIFIED)
+    assert unanchored.totality.verdict is TotalityVerdict.NOT_COMPUTED
 
     anchored = Checker(
         selection_completeness_trust_anchor=_selection_completeness_anchor(
@@ -192,6 +195,7 @@ def test_rc0_candidate_universe_requires_and_matches_external_anchor(
     assert anchored.integrity is IntegrityVerdict.VALID
     assert anchored.has_code(ViolationCode.CANDIDATE_UNIVERSE_VERIFIED)
     assert anchored.certification is CertificationVerdict.NOT_COMPUTED
+    assert anchored.totality.verdict is TotalityVerdict.NOT_COMPUTED
     assert (
         anchored.top_line_verdict
         is TopLineVerdict.CERTIFICATION_NOT_COMPUTED
@@ -205,6 +209,66 @@ def test_rc0_candidate_universe_requires_and_matches_external_anchor(
     ).check(loaded)
     assert wrong_source.has_code(ViolationCode.CANDIDATE_UNIVERSE_MISMATCH)
     assert not wrong_source.has_code(ViolationCode.CANDIDATE_UNIVERSE_VERIFIED)
+    assert wrong_source.totality.verdict is TotalityVerdict.NOT_COMPUTED
+
+
+def test_totality_rejects_rerooted_selection_status_as_ownership(
+    synthetic_pack: Path,
+) -> None:
+    """Producer status rewrites cannot produce a positive totality verdict."""
+
+    anchor = _selection_completeness_anchor(synthetic_pack)
+
+    def rewrite_row(row: dict[str, Any]) -> None:
+        row["selection_status"] = "absent"
+        row["selected_node_version_id"] = None
+
+    _fully_reroot_selection_candidate_mutation(
+        synthetic_pack,
+        mutate_referring_row=rewrite_row,
+    )
+    verdict = Checker(
+        selection_completeness_trust_anchor=anchor
+    ).check(load_pack_for_check(synthetic_pack))
+
+    assert verdict.integrity is IntegrityVerdict.VALID
+    assert verdict.has_code(ViolationCode.CANDIDATE_PARITY_MISMATCH)
+    assert not verdict.has_code(ViolationCode.CANDIDATE_UNIVERSE_VERIFIED)
+    assert verdict.totality.verdict is TotalityVerdict.NOT_COMPUTED
+    assert verdict.certification is CertificationVerdict.NOT_COMPUTED
+
+
+def test_totality_rejects_rerooted_base_address_deletion(
+    synthetic_pack: Path,
+) -> None:
+    """Anchored selection ownership exposes a deleted base address."""
+
+    anchor = _selection_completeness_anchor(synthetic_pack)
+    base_rows = _read_layer(synthetic_pack / "base" / "base.jsonl")
+    address_rows = [
+        row
+        for row in base_rows
+        if row["object"].get("schema") == "lawvm.address_node.v1"
+    ]
+    assert len(address_rows) > 1
+    deleted_id = address_rows[0]["object"]["struct_node_id"]
+    rewritten = [row for row in base_rows if row is not address_rows[0]]
+    _reroot_pack_after_base_rewrite(synthetic_pack, rewritten)
+
+    verdict = Checker(
+        selection_completeness_trust_anchor=anchor
+    ).check(load_pack_for_check(synthetic_pack))
+
+    assert verdict.integrity is IntegrityVerdict.VALID
+    assert verdict.has_code(ViolationCode.CANDIDATE_UNIVERSE_VERIFIED)
+    assert verdict.totality.verdict is TotalityVerdict.INCOMPLETE
+    shortfall = next(
+        item
+        for item in verdict.totality.shortfalls
+        if item.code is TotalityShortfallCode.OWNED_ADDRESS_NOT_ADDRESSABLE
+    )
+    assert shortfall.subject == deleted_id
+    assert verdict.certification is CertificationVerdict.NOT_COMPUTED
 
 
 def test_rc0_candidate_universe_root_binds_fact_identity_and_unique_cell() -> None:
@@ -573,6 +637,21 @@ def _reroot_pack_after_state_rewrite(
         encoding="utf-8",
     )
 
+    rebuilt = exporter_mod._manifest_from_body(manifest_body)
+    manifest_body["pack_id"] = rebuilt.pack_id
+    _write_manifest(pack, wrap_row(manifest_body))
+
+
+def _reroot_pack_after_base_rewrite(
+    pack: Path,
+    base_rows: list[dict[str, Any]],
+) -> None:
+    """Rebuild the pack identity after a hostile base-row deletion."""
+
+    _write_layer(pack / "base" / "base.jsonl", base_rows)
+    manifest_row = _load_manifest(pack)
+    manifest_body = manifest_row["object"]
+    _rederive_layer_descriptor_root(manifest_body, "base", base_rows)
     rebuilt = exporter_mod._manifest_from_body(manifest_body)
     manifest_body["pack_id"] = rebuilt.pack_id
     _write_manifest(pack, wrap_row(manifest_body))

@@ -5,11 +5,13 @@ whose base address tree, state selection rows, and proof residuals/coverage are
 hand-constructed, run it through the production ``check`` path, and assert the
 exact :class:`TotalityVerdict` + that the silent-gap fire drill fires.
 
-Three criteria, three drills:
+The direct lens tests supply the checker-owned exact-universe prerequisite.
+The production-path tests prove that pack-authored rows alone cannot satisfy
+that prerequisite.
 
-* a complete pack (every node owned, no residuals) → ``TOTAL``;
-* the same pack + one typed residual → ``TOTAL_WITH_RESIDUALS`` (qualified,
-  never silently ``TOTAL``);
+* exact selected-address ownership still awaits an independently owned proof
+  universe → ``NOT_COMPUTED``;
+* observed typed residuals cannot self-prove their population complete;
 * a node missing its selection entry → ``INCOMPLETE`` (the silent-gap drill).
 """
 
@@ -22,10 +24,17 @@ from lawvm.substrate.canonical_json import JsonValue, wrap_row
 from lawvm.substrate.checker import Checker, Pack, PackLayerData
 from lawvm.substrate.manifest import PackLayer, PackManifest, PackProvenance
 from lawvm.substrate.roots import set_root
+from lawvm.substrate.selection_certification_rc import (
+    SELECTION_CANDIDATE_UNIVERSE_RULE_ID_RC0,
+    SelectionUniverseVerificationCodeRC0,
+    SelectionUniverseVerificationIssueRC0,
+    SelectionUniverseVerificationResultRC0,
+    SelectionUniverseVerificationStatusRC0,
+)
 from lawvm.substrate.totality import (
     TotalityShortfallCode,
     TotalityVerdict,
-    compute_totality,
+    _compute_totality_observation,
 )
 
 # --------------------------------------------------------------------------- #
@@ -144,33 +153,67 @@ def _pack(
     return Pack(manifest=_manifest(layers), layers=layers)
 
 
-# --------------------------------------------------------------------------- #
-# The three lens tests (direct compute_totality).                            #
-# --------------------------------------------------------------------------- #
-
-
-def test_complete_pack_is_total() -> None:
-    """Every addressable node owned + no residuals → TOTAL."""
-    result = compute_totality(
-        base_rows=_wrapped([_address_node("nid:1", "section:1"), _address_node("nid:2", "section:2")]),
-        state_rows=_wrapped([_selection_row("nid:1"), _selection_row("nid:2")]),
-        proof_rows=_wrapped([_coverage("owned")]),
+def _verified_exact_ownership(
+    *,
+    selected: tuple[str, ...] = ("nid:1",),
+) -> SelectionUniverseVerificationResultRC0:
+    return SelectionUniverseVerificationResultRC0(
+        selection_universe_status=(
+            SelectionUniverseVerificationStatusRC0.VERIFIED_EXACT
+        ),
+        derived_universe_root="sha256:" + ("a" * 64),
+        derivation_rule_id=SELECTION_CANDIDATE_UNIVERSE_RULE_ID_RC0,
+        issues=(),
+        checker_derived_selected_address_ids=selected,
     )
-    assert result.verdict is TotalityVerdict.TOTAL
+
+
+def _ownership_not_computed() -> SelectionUniverseVerificationResultRC0:
+    return SelectionUniverseVerificationResultRC0(
+        selection_universe_status=(
+            SelectionUniverseVerificationStatusRC0.NOT_COMPUTED
+        ),
+        derived_universe_root=None,
+        derivation_rule_id=SELECTION_CANDIDATE_UNIVERSE_RULE_ID_RC0,
+        issues=(
+            SelectionUniverseVerificationIssueRC0(
+                code=SelectionUniverseVerificationCodeRC0.INPUT_MISSING,
+                subject="selection_candidate_universe_root_rc0",
+                detail="checker-local exact ownership was not established",
+            ),
+        ),
+    )
+
+
+# --------------------------------------------------------------------------- #
+# Private row-analysis tests; only Checker.check is authoritative.            #
+# --------------------------------------------------------------------------- #
+
+
+def test_exact_address_ownership_awaits_proof_universe() -> None:
+    """Exact address ownership alone cannot establish overall totality."""
+    result = _compute_totality_observation(
+        base_rows=_wrapped([_address_node("nid:1", "section:1"), _address_node("nid:2", "section:2")]),
+        proof_rows=_wrapped([_coverage("owned")]),
+        selection_universe_verification=_verified_exact_ownership(
+            selected=("nid:1", "nid:2"),
+        ),
+    )
+    assert result.verdict is TotalityVerdict.NOT_COMPUTED
     assert result.addressable_nodes == 2
     assert result.owned_nodes == 2
     assert result.residual_count == 0
     assert result.shortfalls == ()
 
 
-def test_typed_residual_qualifies_to_total_with_residuals() -> None:
-    """Complete coverage + a TYPED residual → TOTAL_WITH_RESIDUALS, never silently TOTAL."""
-    result = compute_totality(
+def test_observed_typed_residual_does_not_self_prove_complete() -> None:
+    """Observed typed residuals do not prove that none were omitted."""
+    result = _compute_totality_observation(
         base_rows=_wrapped([_address_node("nid:1", "section:1")]),
-        state_rows=_wrapped([_selection_row("nid:1")]),
         proof_rows=_wrapped([_residual("source_pathology", "res:1"), _coverage("residual")]),
+        selection_universe_verification=_verified_exact_ownership(),
     )
-    assert result.verdict is TotalityVerdict.TOTAL_WITH_RESIDUALS
+    assert result.verdict is TotalityVerdict.NOT_COMPUTED
     assert result.residual_count == 1
     assert result.residual_kinds == ("source_pathology",)
     assert result.shortfalls == ()
@@ -178,12 +221,12 @@ def test_typed_residual_qualifies_to_total_with_residuals() -> None:
 
 def test_missing_selection_entry_is_incomplete_silent_gap() -> None:
     """A node with no selection entry AND no typed reason → INCOMPLETE (the fire drill)."""
-    result = compute_totality(
+    result = _compute_totality_observation(
         base_rows=_wrapped(
             [_address_node("nid:1", "section:1"), _address_node("nid:ORPHAN", "section:99")]
         ),
-        state_rows=_wrapped([_selection_row("nid:1")]),  # nid:ORPHAN has NO row
         proof_rows=_wrapped([_coverage("owned")]),
+        selection_universe_verification=_verified_exact_ownership(),
     )
     assert result.verdict is TotalityVerdict.INCOMPLETE
     codes = {s.code for s in result.shortfalls}
@@ -193,24 +236,40 @@ def test_missing_selection_entry_is_incomplete_silent_gap() -> None:
     assert "section:99" in orphan.detail
 
 
-def test_typed_non_selection_reason_owns_node() -> None:
-    """A node covered by a TYPED non-selection status (e.g. absent) is owned, not a gap."""
-    result = compute_totality(
+def test_typed_non_selection_is_deferred_without_checker_owned_lane() -> None:
+    """No raw non-selection status can fill the missing ownership proof."""
+    result = _compute_totality_observation(
         base_rows=_wrapped([_address_node("nid:1", "section:1")]),
-        state_rows=_wrapped([_selection_row("nid:1", status="absent")]),
         proof_rows=(),
+        selection_universe_verification=_verified_exact_ownership(selected=()),
     )
-    assert result.verdict is TotalityVerdict.TOTAL
-    assert result.typed_non_selection_nodes == 1
+    assert result.verdict is TotalityVerdict.INCOMPLETE
+    assert result.typed_non_selection_nodes == 0
     assert result.owned_nodes == 0
+
+
+def test_checker_owned_address_missing_from_base_is_incomplete() -> None:
+    result = _compute_totality_observation(
+        base_rows=_wrapped([_address_node("nid:1", "section:1")]),
+        proof_rows=(),
+        selection_universe_verification=_verified_exact_ownership(
+            selected=("nid:1", "nid:deleted"),
+        ),
+    )
+    assert result.verdict is TotalityVerdict.INCOMPLETE
+    assert any(
+        shortfall.code
+        is TotalityShortfallCode.OWNED_ADDRESS_NOT_ADDRESSABLE
+        for shortfall in result.shortfalls
+    )
 
 
 def test_untyped_residual_is_incomplete() -> None:
     """A residual with no ``kind`` is a silent drop → INCOMPLETE."""
-    result = compute_totality(
+    result = _compute_totality_observation(
         base_rows=_wrapped([_address_node("nid:1", "section:1")]),
-        state_rows=_wrapped([_selection_row("nid:1")]),
         proof_rows=_wrapped([_residual(None, "res:untyped")]),
+        selection_universe_verification=_verified_exact_ownership(),
     )
     assert result.verdict is TotalityVerdict.INCOMPLETE
     assert any(
@@ -220,10 +279,10 @@ def test_untyped_residual_is_incomplete() -> None:
 
 def test_unclassified_coverage_remainder_is_incomplete() -> None:
     """A coverage_class outside the four closed classes → INCOMPLETE."""
-    result = compute_totality(
+    result = _compute_totality_observation(
         base_rows=_wrapped([_address_node("nid:1", "section:1")]),
-        state_rows=_wrapped([_selection_row("nid:1")]),
         proof_rows=_wrapped([_coverage("mystery_class")]),
+        selection_universe_verification=_verified_exact_ownership(),
     )
     assert result.verdict is TotalityVerdict.INCOMPLETE
     assert any(
@@ -234,8 +293,35 @@ def test_unclassified_coverage_remainder_is_incomplete() -> None:
 
 def test_no_address_tree_is_not_computed() -> None:
     """A pack with no address tree (e.g. corpus shared-leaf pack) → NOT_COMPUTED."""
-    result = compute_totality(base_rows=(), state_rows=(), proof_rows=())
+    result = _compute_totality_observation(
+        base_rows=(),
+        proof_rows=(),
+        selection_universe_verification=_ownership_not_computed(),
+    )
     assert result.verdict is TotalityVerdict.NOT_COMPUTED
+
+
+def test_verified_owned_address_cannot_disappear_with_entire_base_tree() -> None:
+    result = _compute_totality_observation(
+        base_rows=(),
+        proof_rows=(),
+        selection_universe_verification=_verified_exact_ownership(),
+    )
+    assert result.verdict is TotalityVerdict.INCOMPLETE
+    assert result.shortfalls[0].code is (
+        TotalityShortfallCode.OWNED_ADDRESS_NOT_ADDRESSABLE
+    )
+
+
+def test_unverified_ownership_cannot_produce_positive_totality() -> None:
+    result = _compute_totality_observation(
+        base_rows=_wrapped([_address_node("nid:1", "section:1")]),
+        proof_rows=_wrapped([_coverage("owned")]),
+        selection_universe_verification=_ownership_not_computed(),
+    )
+    assert result.verdict is TotalityVerdict.NOT_COMPUTED
+    assert result.shortfalls == ()
+    assert result.addressable_nodes == 1
 
 
 # --------------------------------------------------------------------------- #
@@ -243,8 +329,8 @@ def test_no_address_tree_is_not_computed() -> None:
 # --------------------------------------------------------------------------- #
 
 
-def test_totality_reaches_checker_verdict() -> None:
-    """The lens is wired into ``CheckerVerdict.totality`` via the production check()."""
+def test_unverified_totality_reaches_checker_as_not_computed() -> None:
+    """Pack rows alone cannot make the production totality axis positive."""
     pack = _pack(
         address_nodes=[_address_node("nid:1", "section:1")],
         selection_rows=[_selection_row("nid:1")],
@@ -252,16 +338,16 @@ def test_totality_reaches_checker_verdict() -> None:
         coverage=[_coverage("owned"), _coverage("residual")],
     )
     verdict = Checker().check(pack)
-    assert verdict.totality.verdict is TotalityVerdict.TOTAL_WITH_RESIDUALS
+    assert verdict.totality.verdict is TotalityVerdict.NOT_COMPUTED
     # The totality axis is reported in the wire format.
     totality_wire = verdict.to_canonical_dict()["totality"]
     assert isinstance(totality_wire, Mapping)
     totality_wire = cast("Mapping[str, JsonValue]", totality_wire)
-    assert totality_wire["verdict"] == "TOTAL_WITH_RESIDUALS"
+    assert totality_wire["verdict"] == "NOT_COMPUTED"
 
 
-def test_incomplete_reaches_checker_verdict() -> None:
-    """An INCOMPLETE pack surfaces through the production checker (the silent-gap drill)."""
+def test_unverified_incomplete_pack_stays_not_computed() -> None:
+    """Silent-gap analysis waits for independently verified ownership."""
     pack = _pack(
         address_nodes=[_address_node("nid:1", "section:1"), _address_node("nid:2", "section:2")],
         selection_rows=[_selection_row("nid:1")],  # nid:2 orphaned
@@ -269,5 +355,22 @@ def test_incomplete_reaches_checker_verdict() -> None:
         coverage=[_coverage("owned")],
     )
     verdict = Checker().check(pack)
+    assert verdict.totality.verdict is TotalityVerdict.NOT_COMPUTED
+    assert verdict.totality.shortfalls == ()
+
+
+def test_unverified_ownership_does_not_hide_malformed_proof_rows() -> None:
+    pack = _pack(
+        address_nodes=[_address_node("nid:1", "section:1")],
+        selection_rows=[_selection_row("nid:1")],
+        residuals=[_residual(None, "res:untyped")],
+        coverage=[_coverage("mystery_class")],
+    )
+    verdict = Checker().check(pack)
     assert verdict.totality.verdict is TotalityVerdict.INCOMPLETE
-    assert verdict.totality.shortfalls
+    assert {
+        shortfall.code for shortfall in verdict.totality.shortfalls
+    } == {
+        TotalityShortfallCode.UNCLASSIFIED_COVERAGE_REMAINDER,
+        TotalityShortfallCode.UNTYPED_RESIDUAL,
+    }
