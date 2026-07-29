@@ -145,27 +145,69 @@ FI_PILOT_APPLY_CODE_REF = ArtifactRef(
 
 @dataclass(frozen=True, slots=True)
 class FiPilotTransitionPreflightChecked:
-    """Pilot-local proof of declared-profile compatibility and FI/core checks.
+    """Pilot-local two-run checked-content repeatability receipt.
 
-    This process-local carrier is retired when the formal dry-run verifier
-    owns runner provenance.  It proves neither source-byte attestation nor
-    mutation authority.
+    Both separately allocated shadow batches traverse the maintained FI/core
+    preflight independently and yield distinct but value-equal checked
+    contents.  This remains repeatability evidence, not a dry-run proof,
+    independent legal verification, runner provenance, or mutation authority.
+    Delete/replace it when the formal FI runner verifier owns invocation-time
+    context/selection and resolves the declared artifacts to the callable run.
     """
 
-    fi_checks: FiTransitionAccountPreflightChecked
+    first_checks: FiTransitionAccountPreflightChecked
+    second_checks: FiTransitionAccountPreflightChecked
+    execution_subject_root: str
+    prefix_state_root: str
+    reconstructed_after_state_root: str
 
     authorizes_mutation: ClassVar[bool] = False
     proves_runner_provenance: ClassVar[bool] = False
     proves_context_profile_compatibility: ClassVar[bool] = True
+    proves_two_run_checked_content_repeatability: ClassVar[bool] = True
+    proves_dry_run_transition: ClassVar[bool] = False
+    proves_independent_verification: ClassVar[bool] = False
     proves_target_work_selection: ClassVar[bool] = False
     proves_temporal_selection: ClassVar[bool] = False
     emits_transition_account: ClassVar[bool] = False
 
     def __post_init__(self) -> None:
-        if type(self.fi_checks) is not FiTransitionAccountPreflightChecked:
+        if (
+            type(self.first_checks) is not FiTransitionAccountPreflightChecked
+            or type(self.second_checks) is not FiTransitionAccountPreflightChecked
+        ):
             raise TypeError(
-                "fi_checks must be exactly FiTransitionAccountPreflightChecked"
+                "both checks must be exactly FiTransitionAccountPreflightChecked"
             )
+        if (
+            self.first_checks is self.second_checks
+            or self.first_checks.core_checks is self.second_checks.core_checks
+            or self.first_checks.core_checks._captured_content
+            is self.second_checks.core_checks._captured_content
+        ):
+            raise ValueError("two-run receipt requires distinct checked objects")
+        if self.first_checks != self.second_checks:
+            raise ValueError("two-run checked contents differ")
+        for field_name, value in (
+            ("execution_subject_root", self.execution_subject_root),
+            ("prefix_state_root", self.prefix_state_root),
+            (
+                "reconstructed_after_state_root",
+                self.reconstructed_after_state_root,
+            ),
+        ):
+            if not is_content_hash(value):
+                raise ValueError(f"{field_name} must be a canonical content hash")
+        for checks in (self.first_checks, self.second_checks):
+            core = checks.core_checks
+            if (
+                core.execution_subject_root != self.execution_subject_root
+                or core.before_state_root != self.prefix_state_root
+                or core.after_state_root != self.reconstructed_after_state_root
+            ):
+                raise ValueError(
+                    "checked roots differ from the reconstructed pilot transition"
+                )
 
 
 FiPilotTransitionPreflightResult: TypeAlias = (
@@ -601,6 +643,28 @@ def _pilot_transition_preflight_rejected(
     )
 
 
+def _qualify_pilot_lane_rejection(
+    *,
+    lane_path: str,
+    result: TransitionAccountPreflightResult,
+) -> TransitionAccountPreflightResult:
+    rejection = result.rejection
+    carrier_path = (
+        f"{lane_path}/{rejection.carrier_path}"
+        if rejection.carrier_path
+        else lane_path
+    )
+    return TransitionAccountPreflightResult(
+        rejection=TransitionAccountPreflightRejection(
+            code=rejection.code,
+            message=rejection.message,
+            carrier_path=nfc(carrier_path)[:400],
+            expected_commitment=rejection.expected_commitment,
+            actual_commitment=rejection.actual_commitment,
+        )
+    )
+
+
 def finalize_fi_pilot_transition_preflight(
     *,
     agreement: FiPilotRepeatedShadowAgreed,
@@ -669,25 +733,65 @@ def finalize_fi_pilot_transition_preflight(
                 "pilot context does not match the declared FI apply profile reference",
                 carrier_path="transition_context.apply_code_ref",
             )
-    closed_batch = agreement.first_result.batch_result
-    if type(closed_batch) is not FiPromotionApplyBatchClosed:
+    first_batch = agreement.first_result.batch_result
+    second_batch = agreement.second_result.batch_result
+    if (
+        type(first_batch) is not FiPromotionApplyBatchClosed
+        or type(second_batch) is not FiPromotionApplyBatchClosed
+    ):
         return _pilot_transition_preflight_rejected(
             TransitionAccountPreflightRejectionCode.INPUT_SHAPE_INVALID,
-            "pilot agreement has no exact closed transition batch",
-            carrier_path="agreement.first_result.batch_result",
+            "pilot agreement does not carry two exact closed transition batches",
+            carrier_path="agreement.first_result/second_result.batch_result",
         )
-    result = finalize_fi_promotion_transition_preflight(
-        execution_subject=transition_inputs.execution_subject,
-        transition_context=transition_context,
-        selection=selection,
-        occurrence_population=transition_inputs.occurrence_population,
-        resolver_evidence=transition_inputs.resolver_evidence,
-        closed_batch=closed_batch,
+    if first_batch is second_batch:
+        return _pilot_transition_preflight_rejected(
+            TransitionAccountPreflightRejectionCode.FRONTEND_CHECKED_CONTENT_REPEATABILITY_UNPROVEN,
+            "pilot agreement aliases one closed batch across both execution lanes",
+            carrier_path="agreement.second_result.batch_result",
+        )
+
+    checked_results: list[FiTransitionAccountPreflightChecked] = []
+    for lane_path, closed_batch in (
+        ("agreement.first_result.batch_result", first_batch),
+        ("agreement.second_result.batch_result", second_batch),
+    ):
+        result = finalize_fi_promotion_transition_preflight(
+            execution_subject=transition_inputs.execution_subject,
+            transition_context=transition_context,
+            selection=selection,
+            occurrence_population=transition_inputs.occurrence_population,
+            resolver_evidence=transition_inputs.resolver_evidence,
+            closed_batch=closed_batch,
+        )
+        if type(result) is TransitionAccountPreflightResult:
+            return _qualify_pilot_lane_rejection(
+                lane_path=lane_path,
+                result=result,
+            )
+        assert type(result) is FiTransitionAccountPreflightChecked
+        checked_results.append(result)
+    first_checks, second_checks = checked_results
+    if (
+        first_checks is second_checks
+        or first_checks.core_checks is second_checks.core_checks
+        or first_checks.core_checks._captured_content
+        is second_checks.core_checks._captured_content
+        or first_checks != second_checks
+    ):
+        return _pilot_transition_preflight_rejected(
+            TransitionAccountPreflightRejectionCode.FRONTEND_CHECKED_CONTENT_REPEATABILITY_UNPROVEN,
+            "two FI/core preflights did not yield distinct value-equal checked contents",
+            carrier_path="agreement.first_result/second_result.batch_result",
+        )
+    reconstruction = agreement.reconstruction.recompute_validation()
+    return FiPilotTransitionPreflightChecked(
+        first_checks=first_checks,
+        second_checks=second_checks,
+        execution_subject_root=reconstruction.execution_subject_root,
+        prefix_state_root=agreement.prefix_snapshot_root,
+        reconstructed_after_state_root=reconstruction.candidate_root,
     )
-    if type(result) is TransitionAccountPreflightResult:
-        return result
-    assert type(result) is FiTransitionAccountPreflightChecked
-    return FiPilotTransitionPreflightChecked(fi_checks=result)
 
 
 def run_fi_pilot_repeated_shadow(

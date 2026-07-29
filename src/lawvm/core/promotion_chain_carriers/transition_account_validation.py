@@ -608,6 +608,9 @@ class TransitionAccountPreflightRejectionCode(StrEnum):
     FRONTEND_TARGET_WORK_MISMATCH = "frontend_target_work_mismatch"
     FRONTEND_EFFECTIVE_TIME_MISMATCH = "frontend_effective_time_mismatch"
     FRONTEND_EXECUTION_PROFILE_MISMATCH = "frontend_execution_profile_mismatch"
+    FRONTEND_CHECKED_CONTENT_REPEATABILITY_UNPROVEN = (
+        "frontend_checked_content_repeatability_unproven"
+    )
     EXECUTION_SUBJECT_ADAPTER_RECONSTRUCTION_UNPROVEN = (
         "execution_subject_adapter_reconstruction_unproven"
     )
