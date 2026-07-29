@@ -96,6 +96,9 @@ _MAX_COVERAGE_UNIT_LENGTH = 100
 _MAX_ACCOUNT_LOCAL_LANDED_WRITES = 100_000
 _MAX_ACCOUNT_LOCAL_LANDED_STATE_NODES = 1_000_000
 _MAX_ACCOUNT_LOCAL_FINDINGS = 100_000
+TRANSITION_ACCOUNT_PREFLIGHT_PROFILE_ID = (
+    "lawvm.transition_account_preflight.all_write_no_migration_no_noop.v0"
+)
 
 
 def occupancy_slot_identity_for_resolver_path(target_path: TreePath) -> SlotIdentity:
@@ -599,6 +602,8 @@ class TransitionAccountPreflightRejectionCode(StrEnum):
     ACCEPTED_MEMBER_OUTCOME_UNOWNED = "accepted_member_outcome_unowned"
     COVERAGE_SHAPE_INVALID = "coverage_shape_invalid"
     COVERAGE_POPULATION_MISMATCH = "coverage_population_mismatch"
+    FRONTEND_TARGET_WORK_MISMATCH = "frontend_target_work_mismatch"
+    FRONTEND_EFFECTIVE_TIME_MISMATCH = "frontend_effective_time_mismatch"
     EXECUTION_SUBJECT_ADAPTER_RECONSTRUCTION_UNPROVEN = (
         "execution_subject_adapter_reconstruction_unproven"
     )
@@ -651,7 +656,7 @@ class TransitionAccountPreflightRejection:
 
 @dataclass(frozen=True, slots=True)
 class TransitionAccountPreflightResult:
-    """A rejection-only result.  There is intentionally no success arm."""
+    """One typed rejection from the neutral transition-account preflight."""
 
     rejection: TransitionAccountPreflightRejection
     authorizes_mutation: ClassVar[bool] = False
@@ -659,6 +664,45 @@ class TransitionAccountPreflightResult:
     def __post_init__(self) -> None:
         if type(self.rejection) is not TransitionAccountPreflightRejection:
             raise TypeError("rejection must be exactly TransitionAccountPreflightRejection")
+
+
+@dataclass(frozen=True, slots=True)
+class CoreTransitionAccountChecksPassed:
+    """Process-local proof that the current narrow core profile passed.
+
+    This is neither a portable account nor adapter/runner provenance.  It has
+    no serializer or content identity and grants no mutation authority.
+    """
+
+    validation_profile_id: str
+    execution_subject_root: str
+    transition_context_root: str
+    before_state_root: str
+    after_state_root: str
+
+    authorizes_mutation: ClassVar[bool] = False
+    proves_runner_provenance: ClassVar[bool] = False
+    proves_adapter_reconstruction: ClassVar[bool] = False
+    proves_target_work_selection: ClassVar[bool] = False
+    proves_temporal_selection: ClassVar[bool] = False
+    emits_transition_account: ClassVar[bool] = False
+
+    def __post_init__(self) -> None:
+        if self.validation_profile_id != TRANSITION_ACCOUNT_PREFLIGHT_PROFILE_ID:
+            raise ValueError("validation_profile_id is not the current closed profile")
+        for field_name in (
+            "execution_subject_root",
+            "transition_context_root",
+            "before_state_root",
+            "after_state_root",
+        ):
+            if not is_content_hash(getattr(self, field_name)):
+                raise ValueError(f"{field_name} must be a canonical content hash")
+
+
+CoreTransitionAccountPreflightOutcome = (
+    TransitionAccountPreflightResult | CoreTransitionAccountChecksPassed
+)
 
 
 def _rejected(
@@ -2340,15 +2384,14 @@ def preflight_transition_account_inputs(
     occupancy_proofs: tuple[OccupancyProofRecord, ...],
     accepted_items: tuple[AcceptedAccountItem, ...],
     coverage: CoverageCertificate,
-) -> TransitionAccountPreflightResult:
+) -> CoreTransitionAccountPreflightOutcome:
     """Preflight exact partial joins without emitting an account value.
 
     This proves snapshot-to-checkpoint equality, claimed-selection-to-checkpoint
     equality, and member-branch-to-checkpoint equality. It does not prove that
     the committed runner materialized that selection; the dry-run verifier owns
-    that question. A clean result is still the typed
-    ``ACCOUNT_VALUE_EMISSION_DISABLED`` rejection. The remaining account-local
-    categories are added behind this terminal guard.
+    that question. A clean result is an exact process-local core-check receipt;
+    it is not a portable account, adapter proof, or authority grant.
     """
 
     exact_types = (
@@ -2410,7 +2453,7 @@ def preflight_transition_account_inputs(
             carrier_path="transition_context.capture_boundary",
         )
 
-    def validate_coupled_inputs() -> TransitionAccountPreflightResult:
+    def validate_coupled_inputs() -> CoreTransitionAccountPreflightOutcome:
         try:
             first = _capture_all_inputs(
                 execution_subject=execution_subject,
@@ -3190,11 +3233,12 @@ def preflight_transition_account_inputs(
                 "the fully accounted occurrence population contains temporally pending members",
                 carrier_path="occurrence_population.dispositions.pending_items",
             )
-        return _rejected(
-            TransitionAccountPreflightRejectionCode.EXECUTION_SUBJECT_ADAPTER_RECONSTRUCTION_UNPROVEN,
-            "the neutral preflight cannot prove that the named frontend adapter "
-            "produced the subject-committed operation binding",
-            carrier_path="execution_subject.members",
+        return CoreTransitionAccountChecksPassed(
+            validation_profile_id=TRANSITION_ACCOUNT_PREFLIGHT_PROFILE_ID,
+            execution_subject_root=captured.subject.subject_root,
+            transition_context_root=captured.context.context_root,
+            before_state_root=captured.before_state.snapshot_root,
+            after_state_root=captured.after_state.snapshot_root,
         )
 
     try:
@@ -3214,6 +3258,9 @@ __all__ = [
     "AccountLocalSubjectPopulation",
     "LandedWriteValidationFrame",
     "MutationBoundaryValidationFrame",
+    "CoreTransitionAccountChecksPassed",
+    "CoreTransitionAccountPreflightOutcome",
+    "TRANSITION_ACCOUNT_PREFLIGHT_PROFILE_ID",
     "TransitionSelectionCoordinates",
     "TransitionAccountPreflightRejectionCode",
     "TransitionAccountPreflightRejection",

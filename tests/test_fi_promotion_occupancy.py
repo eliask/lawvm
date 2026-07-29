@@ -133,6 +133,7 @@ from lawvm.finland.promotion_apply_batch import (
     FiPromotionBatchAtomicStatus,
     FiPromotionBatchIncompleteReason,
     FiPromotionBatchRejectionCode,
+    FiTransitionAccountPreflightChecked,
     finalize_fi_promotion_apply_batch,
     finalize_fi_promotion_transition_preflight,
 )
@@ -1815,7 +1816,7 @@ def _closed_transition_preflight_inputs():
     return subject, population, resolver_evidence, occurrence, batch, context, selection
 
 
-def test_transition_preflight_advances_only_to_account_emission_disabled() -> None:
+def test_transition_preflight_advances_only_to_process_local_checked() -> None:
     subject, population, resolver_evidence, _, batch, context, selection = (
         _closed_transition_preflight_inputs()
     )
@@ -1829,11 +1830,12 @@ def test_transition_preflight_advances_only_to_account_emission_disabled() -> No
         closed_batch=batch,
     )
 
-    assert result.rejection.code is (
-        TransitionAccountPreflightRejectionCode.ACCOUNT_VALUE_EMISSION_DISABLED
-    )
+    assert type(result) is FiTransitionAccountPreflightChecked
     assert result.authorizes_mutation is False
+    assert result.proves_adapter_reconstruction is True
+    assert result.emits_transition_account is False
     assert not hasattr(result, "account")
+    assert not hasattr(result, "account_root")
     assert not hasattr(result, "is_valid")
     assert len(batch.occupancy_proofs) == 1
     occupancy = batch.occupancy_proofs[0]
@@ -3660,9 +3662,8 @@ def test_apply_batch_finalizer_keeps_member_and_actual_apply_order_independent()
         ),
         closed_batch=batch,
     )
-    assert all_write_preflight.rejection.code is (
-        TransitionAccountPreflightRejectionCode.ACCOUNT_VALUE_EMISSION_DISABLED
-    )
+    assert type(all_write_preflight) is FiTransitionAccountPreflightChecked
+    assert all_write_preflight.emits_transition_account is False
 
     assert occurrences[1].apply_audit is not None
     write_then_unclassified_noop = (

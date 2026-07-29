@@ -64,6 +64,7 @@ from lawvm.core.promotion_chain_carriers.transition_account_validation import (
     AccountLocalMutationBoundaryEvidence,
     AccountLocalResolverEvidence,
     AccountLocalSubjectPopulation,
+    CoreTransitionAccountChecksPassed,
     LandedWriteValidationFrame,
     MutationBoundaryValidationFrame,
     TransitionAccountPreflightRejection,
@@ -334,6 +335,31 @@ FiPromotionApplyBatchResult: TypeAlias = (
     FiPromotionApplyBatchClosed
     | FiPromotionApplyBatchIncomplete
     | FiPromotionApplyBatchRejected
+)
+
+
+@dataclass(frozen=True, slots=True)
+class FiTransitionAccountPreflightChecked:
+    """Process-local FI adapter check around one core-checked transition."""
+
+    core_checks: CoreTransitionAccountChecksPassed
+
+    authorizes_mutation: ClassVar[bool] = False
+    proves_runner_provenance: ClassVar[bool] = False
+    proves_adapter_reconstruction: ClassVar[bool] = True
+    proves_target_work_selection: ClassVar[bool] = False
+    proves_temporal_selection: ClassVar[bool] = False
+    emits_transition_account: ClassVar[bool] = False
+
+    def __post_init__(self) -> None:
+        if type(self.core_checks) is not CoreTransitionAccountChecksPassed:
+            raise TypeError(
+                "core_checks must be exactly CoreTransitionAccountChecksPassed"
+            )
+
+
+FiPromotionTransitionPreflightResult: TypeAlias = (
+    TransitionAccountPreflightResult | FiTransitionAccountPreflightChecked
 )
 
 
@@ -1814,12 +1840,12 @@ def finalize_fi_promotion_transition_preflight(
     occurrence_population: AccountLocalSubjectPopulation,
     resolver_evidence: AccountLocalResolverEvidence,
     closed_batch: FiPromotionApplyBatchClosed,
-) -> TransitionAccountPreflightResult:
+) -> FiPromotionTransitionPreflightResult:
     """Run the FI adapter proof immediately around neutral account preflight.
 
     The result intentionally remains rejection-only.  Only the neutral
-    ``EXECUTION_SUBJECT_ADAPTER_RECONSTRUCTION_UNPROVEN`` terminal may advance,
-    and only after two equal fresh reconstructions around the core verifier.
+    An exact core-check receipt may advance, and only after two equal fresh
+    reconstructions around the core verifier.
     """
 
     if type(execution_subject) is not ExecutionSubjectDescriptor:
@@ -1933,11 +1959,9 @@ def finalize_fi_promotion_transition_preflight(
         accepted_items=first.accepted_items,
         coverage=first.coverage,
     )
-    if (
-        core_result.rejection.code
-        is not TransitionAccountPreflightRejectionCode.EXECUTION_SUBJECT_ADAPTER_RECONSTRUCTION_UNPROVEN
-    ):
+    if type(core_result) is TransitionAccountPreflightResult:
         return core_result
+    assert type(core_result) is CoreTransitionAccountChecksPassed
     try:
         second = finalize_fi_promotion_apply_batch(
             execution_subject=execution_subject,
@@ -1958,11 +1982,8 @@ def finalize_fi_promotion_transition_preflight(
             "FI batch reconstruction changed across neutral preflight",
             path="closed_batch",
         )
-    return _transition_preflight_rejected(
-        TransitionAccountPreflightRejectionCode.ACCOUNT_VALUE_EMISSION_DISABLED,
-        "FI adapter reconstruction and neutral transition preflight agree; "
-        "transition-account value emission remains disabled",
-        path="transition_account",
+    return FiTransitionAccountPreflightChecked(
+        core_checks=core_result,
     )
 
 
@@ -1972,6 +1993,8 @@ __all__ = [
     "FiPromotionApplyBatchIncomplete",
     "FiPromotionApplyBatchRejected",
     "FiPromotionApplyBatchResult",
+    "FiPromotionTransitionPreflightResult",
+    "FiTransitionAccountPreflightChecked",
     "FiPromotionBatchAtomicStatus",
     "FiPromotionBatchDisposition",
     "FiPromotionBatchExecutionStatus",

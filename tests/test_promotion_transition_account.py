@@ -82,6 +82,7 @@ from lawvm.core.promotion_chain_carriers.transition_account_validation import (
     AccountLocalLandedEvidence,
     AccountLocalMutationBoundaryEvidence,
     AccountLocalResolverEvidence,
+    CoreTransitionAccountChecksPassed,
     MutationBoundaryValidationFrame,
     TransitionAccountPreflightRejection,
     TransitionAccountPreflightRejectionCode,
@@ -2754,10 +2755,10 @@ def test_v2_preflight_reconstructs_one_landed_write_frame() -> None:
             frames=(_landed_frame(subject, before, after),)
         ),
     )
-    assert result.rejection.code is (
-        TransitionAccountPreflightRejectionCode.EXECUTION_SUBJECT_ADAPTER_RECONSTRUCTION_UNPROVEN
-    )
+    assert type(result) is CoreTransitionAccountChecksPassed
     assert result.authorizes_mutation is False
+    assert result.proves_adapter_reconstruction is False
+    assert result.emits_transition_account is False
 
 
 def test_v2_preflight_conserves_ordered_receipt_and_audit_lanes() -> None:
@@ -2771,9 +2772,7 @@ def test_v2_preflight_conserves_ordered_receipt_and_audit_lanes() -> None:
         landed_evidence=landed,
         mutation_boundary_evidence=boundary,
     )
-    assert result.rejection.code is (
-        TransitionAccountPreflightRejectionCode.EXECUTION_SUBJECT_ADAPTER_RECONSTRUCTION_UNPROVEN
-    )
+    assert type(result) is CoreTransitionAccountChecksPassed
 
 
 def _account_observation(marker: str) -> Finding:
@@ -2814,9 +2813,7 @@ def test_v2_preflight_conserves_canonical_nonblocking_finding_set() -> None:
         findings=findings,
     )
 
-    assert result.rejection.code is (
-        TransitionAccountPreflightRejectionCode.EXECUTION_SUBJECT_ADAPTER_RECONSTRUCTION_UNPROVEN
-    )
+    assert type(result) is CoreTransitionAccountChecksPassed
 
 
 def test_v2_preflight_rejects_duplicate_and_reordered_finding_sets() -> None:
@@ -3414,9 +3411,7 @@ def test_v2_preflight_conserves_apply_ordered_boundary_proof_lane() -> None:
         mutation_boundary_evidence=boundary,
         mutation_boundary_proofs=proofs,
     )
-    assert result.rejection.code is (
-        TransitionAccountPreflightRejectionCode.EXECUTION_SUBJECT_ADAPTER_RECONSTRUCTION_UNPROVEN
-    )
+    assert type(result) is CoreTransitionAccountChecksPassed
     assert tuple(record.apply_sequence_ordinal for record in proofs) == (0, 1)
     assert tuple(record.member_ordinal for record in proofs) == (0, 1)
 
@@ -3883,9 +3878,7 @@ def test_v2_preflight_accepts_multiple_receipts_spanning_one_boundary_frame() ->
         ),
     )
 
-    assert result.rejection.code is (
-        TransitionAccountPreflightRejectionCode.EXECUTION_SUBJECT_ADAPTER_RECONSTRUCTION_UNPROVEN
-    )
+    assert type(result) is CoreTransitionAccountChecksPassed
 
 
 def test_v2_preflight_does_not_let_one_members_receipt_own_another_member() -> None:
