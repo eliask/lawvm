@@ -24,9 +24,11 @@ module into a generic carrier codec or compiler.
 
 from __future__ import annotations
 
+import hashlib
 import json
-from dataclasses import dataclass
-from typing import cast
+from dataclasses import dataclass, field
+from enum import StrEnum
+from typing import ClassVar, cast
 
 from lawvm.core.branch_authority import AuthorityLayer, LegalStatus
 from lawvm.core.canonical_intent import (
@@ -62,7 +64,9 @@ from lawvm.core.promotion_chain_carriers.execution_subject import (
     closed_legal_operation_projection,
     execution_subject_root_from_canonical_projection,
 )
-from lawvm.core.promotion_chain_carriers.hashing import canonical_json_hash
+from lawvm.core.promotion_chain_carriers.hashing import (
+    canonical_json_hash,
+)
 from lawvm.core.promotion_chain_carriers.state_snapshot import (
     SCHEMA_IR_STATE_SNAPSHOT,
     ImmutableIRStateSnapshot,
@@ -81,7 +85,16 @@ from lawvm.core.promotion_chain_carriers.transition_account import (
     capture_resolver_binding_account_record,
 )
 from lawvm.core.promotion_chain_carriers.transition_account_validation import (
+    TRANSITION_ACCOUNT_VALIDATION_PROFILE_RC0,
+    TransitionAccountValidationResultRC0,
+    TransitionAccountValidationStatusRC0,
     occupancy_slot_identity_for_resolver_path,
+)
+from lawvm.core.promotion_chain_carriers.transition_account_reconstruction import (
+    TRANSITION_ACCOUNT_RECONSTRUCTION_PROFILE_ID_RC0,
+    TransitionAccountReconstructionResultRC0,
+    TransitionAccountReconstructionStatusRC0,
+    compare_transition_account_reconstruction_rc0,
 )
 from lawvm.core.promotion_chain_carriers.types import ProofCheckStatus
 from lawvm.core.provenance import OperationSource
@@ -132,6 +145,9 @@ from lawvm.substrate.canonical_json import (
 FI_PILOT_TRANSITION_PRIMITIVE_RECONSTRUCTION_PROFILE_RC0 = (
     "fi.2000_1021.singleton_all_write_replace.transition_primitive.rc0"
 )
+FI_PILOT_TRANSITION_RECONSTRUCTION_VERIFIER_PROTOCOL_RC0 = (
+    "fi.2000_1021.transition_reconstruction_verifier.rc0"
+)
 
 _MANIFEST_SCHEMA = "lawvm.fi.pilot.transition_primitive_manifest.rc0"
 _RUNTIME_STATUTE_ID = "283/1995"
@@ -146,6 +162,253 @@ _MAX_MANIFEST_BYTES = 512 * 1024
 _MAX_MANIFEST_DEPTH = 96
 _MAX_STRUCTURAL_TOKENS = 100_000
 _MAX_STATE_NODES = 2_000
+_MAX_VERIFICATION_DIAGNOSTIC = 400
+_MAX_SOURCE_EXCERPT = 180
+
+
+class FiTransitionPrimitiveErrorCodeRC0(StrEnum):
+    """Closed reasons canonical FI primitive reconstruction cannot run."""
+
+    MANIFEST_REJECTED = "MANIFEST_REJECTED"
+    MANIFEST_PROFILE_UNSUPPORTED = "MANIFEST_PROFILE_UNSUPPORTED"
+    MANIFEST_SCHEMA_UNSUPPORTED = "MANIFEST_SCHEMA_UNSUPPORTED"
+    REQUESTED_PROFILE_UNSUPPORTED = "REQUESTED_PROFILE_UNSUPPORTED"
+    VALIDATION_PROFILE_UNSUPPORTED = "VALIDATION_PROFILE_UNSUPPORTED"
+
+
+_MANIFEST_ERROR_CODES = frozenset(
+    {
+        FiTransitionPrimitiveErrorCodeRC0.MANIFEST_REJECTED,
+        FiTransitionPrimitiveErrorCodeRC0.MANIFEST_PROFILE_UNSUPPORTED,
+        FiTransitionPrimitiveErrorCodeRC0.MANIFEST_SCHEMA_UNSUPPORTED,
+    }
+)
+_PRIMITIVE_ERROR_STATUS = {
+    FiTransitionPrimitiveErrorCodeRC0.MANIFEST_REJECTED: (
+        TransitionAccountReconstructionStatusRC0.REJECTED
+    ),
+    FiTransitionPrimitiveErrorCodeRC0.MANIFEST_PROFILE_UNSUPPORTED: (
+        TransitionAccountReconstructionStatusRC0.UNSUPPORTED
+    ),
+    FiTransitionPrimitiveErrorCodeRC0.MANIFEST_SCHEMA_UNSUPPORTED: (
+        TransitionAccountReconstructionStatusRC0.UNSUPPORTED
+    ),
+    FiTransitionPrimitiveErrorCodeRC0.REQUESTED_PROFILE_UNSUPPORTED: (
+        TransitionAccountReconstructionStatusRC0.UNSUPPORTED
+    ),
+    FiTransitionPrimitiveErrorCodeRC0.VALIDATION_PROFILE_UNSUPPORTED: (
+        TransitionAccountReconstructionStatusRC0.UNSUPPORTED
+    ),
+}
+
+
+class FiTransitionPrimitiveErrorRC0(ValueError):
+    """Typed public-boundary failure from canonical primitive reconstruction."""
+
+    def __init__(
+        self,
+        code: FiTransitionPrimitiveErrorCodeRC0,
+        diagnostic: str,
+        *,
+        source_excerpt: str,
+    ) -> None:
+        if type(code) is not FiTransitionPrimitiveErrorCodeRC0:
+            raise TypeError("primitive error code must be the exact RC0 enum")
+        if code not in _MANIFEST_ERROR_CODES:
+            raise ValueError("primitive reconstruction exception requires manifest code")
+        if type(diagnostic) is not str or type(source_excerpt) is not str:
+            raise TypeError(
+                "primitive error diagnostic and source_excerpt must be exactly str"
+            )
+        bounded = nfc(diagnostic.strip())[:_MAX_VERIFICATION_DIAGNOSTIC]
+        excerpt = nfc(source_excerpt.strip())[:_MAX_SOURCE_EXCERPT]
+        if not bounded or not excerpt:
+            raise ValueError(
+                "primitive error diagnostic and source_excerpt must be non-empty"
+            )
+        self.code = code
+        self.diagnostic = bounded
+        self.source_excerpt = excerpt
+        super().__init__(bounded)
+
+
+@dataclass(frozen=True, slots=True)
+class FiTransitionReconstructionVerificationResultRC0:
+    """Total result for one exact FI primitive-byte reconstruction protocol.
+
+    This is inert verification evidence. ``VERIFIED`` proves only that the
+    pinned FI byte/denotation protocol freshly reconstructed the exact account
+    already owned by the supplied neutral validation result.
+    """
+
+    verification_status: TransitionAccountReconstructionStatusRC0
+    primitive_manifest_bytes: bytes = field(repr=False)
+    validation_result: TransitionAccountValidationResultRC0 = field(repr=False)
+    reconstruction_profile_id: str
+    comparison_result: TransitionAccountReconstructionResultRC0 | None
+    primitive_error_code: FiTransitionPrimitiveErrorCodeRC0 | None = None
+    diagnostic: str = ""
+    source_excerpt: str = ""
+
+    authorizes_mutation: ClassVar[bool] = False
+    replay_authorized: ClassVar[bool] = False
+    proves_independent_legal_interpretation: ClassVar[bool] = False
+    proves_portable_reliance: ClassVar[bool] = False
+    verifier_protocol_id: ClassVar[str] = (
+        FI_PILOT_TRANSITION_RECONSTRUCTION_VERIFIER_PROTOCOL_RC0
+    )
+
+    @property
+    def proves_independent_reconstruction(self) -> bool:
+        return (
+            self.verification_status
+            is TransitionAccountReconstructionStatusRC0.VERIFIED
+        )
+
+    @property
+    def primitive_manifest_hash(self) -> str:
+        return _primitive_manifest_hash(self.primitive_manifest_bytes)
+
+    @property
+    def validation_profile_id(self) -> str:
+        return self.validation_result.validation_profile_id
+
+    @property
+    def proposed_account_root(self) -> str | None:
+        return (
+            self.comparison_result.proposed_account_root
+            if self.comparison_result is not None
+            else None
+        )
+
+    @property
+    def reconstructed_account_root(self) -> str | None:
+        comparison = self.comparison_result
+        return comparison.reconstructed_account_root if comparison is not None else None
+
+    def __post_init__(self) -> None:
+        if (
+            type(self.verification_status)
+            is not TransitionAccountReconstructionStatusRC0
+        ):
+            raise TypeError("verification_status must be the exact RC0 enum")
+        if type(self.primitive_manifest_bytes) is not bytes:
+            raise TypeError("primitive_manifest_bytes must be exactly bytes")
+        if type(self.validation_result) is not TransitionAccountValidationResultRC0:
+            raise TypeError("validation_result must be exactly RC0")
+        if (
+            type(self.reconstruction_profile_id) is not str
+            or not self.reconstruction_profile_id
+            or self.reconstruction_profile_id
+            != nfc(self.reconstruction_profile_id.strip())
+        ):
+            raise ValueError(
+                "reconstruction_profile_id must be non-empty canonical text"
+            )
+        if (
+            self.primitive_error_code is not None
+            and type(self.primitive_error_code)
+            is not FiTransitionPrimitiveErrorCodeRC0
+        ):
+            raise TypeError("primitive_error_code must be exact RC0 or None")
+        for field_name, value, limit in (
+            ("diagnostic", self.diagnostic, _MAX_VERIFICATION_DIAGNOSTIC),
+            ("source_excerpt", self.source_excerpt, _MAX_SOURCE_EXCERPT),
+        ):
+            if (
+                type(value) is not str
+                or value != nfc(value.strip())
+                or len(value) > limit
+            ):
+                raise ValueError(f"{field_name} must be bounded canonical text")
+        comparison = self.comparison_result
+        if (
+            self.verification_status
+            is TransitionAccountReconstructionStatusRC0.VERIFIED
+        ):
+            if (
+                type(comparison) is not TransitionAccountReconstructionResultRC0
+                or comparison.reconstruction_status
+                is not TransitionAccountReconstructionStatusRC0.VERIFIED
+                or self.primitive_error_code is not None
+                or self.diagnostic
+                or self.source_excerpt
+                or self.validation_profile_id
+                != TRANSITION_ACCOUNT_VALIDATION_PROFILE_RC0
+                or self.reconstruction_profile_id
+                != FI_PILOT_TRANSITION_PRIMITIVE_RECONSTRUCTION_PROFILE_RC0
+            ):
+                raise ValueError(
+                    "VERIFIED requires pinned profiles and an exact core comparison"
+                )
+            account = self.validation_result.account
+            if (
+                self.validation_result.validation_status
+                is not TransitionAccountValidationStatusRC0.VERIFIED
+                or type(account) is not _TransitionAccountRC0
+            ):
+                raise ValueError(
+                    "VERIFIED reconstruction requires the exact VERIFIED account"
+                )
+            proposed = _TransitionAccountRC0.from_canonical_bytes(
+                account.to_canonical_bytes()
+            )
+            reconstructed = reconstruct_fi_2000_1021_transition_account_rc0(
+                self.primitive_manifest_bytes
+            )
+            live = compare_transition_account_reconstruction_rc0(
+                proposed_account=proposed,
+                reconstructed_account=reconstructed,
+                reconstruction_profile_id=(
+                    TRANSITION_ACCOUNT_RECONSTRUCTION_PROFILE_ID_RC0
+                ),
+            )
+            if live != comparison:
+                raise ValueError(
+                    "VERIFIED result does not reproduce from retained exact inputs"
+                )
+            return
+        if comparison is not None:
+            if type(comparison) is not TransitionAccountReconstructionResultRC0:
+                raise TypeError("comparison_result must be exact RC0 or None")
+            if comparison.reconstruction_status is not self.verification_status:
+                raise ValueError("comparison and verification statuses disagree")
+            if (
+                self.primitive_error_code is not None
+                or self.diagnostic
+                or self.source_excerpt
+            ):
+                raise ValueError(
+                    "core comparison non-success uses its core typed issues"
+                )
+            return
+        if self.primitive_error_code is not None:
+            if not self.diagnostic:
+                raise ValueError("primitive error requires a diagnostic")
+            expected_status = _PRIMITIVE_ERROR_STATUS[self.primitive_error_code]
+            if self.verification_status is not expected_status:
+                raise ValueError("primitive error code and status disagree")
+            manifest_origin = self.primitive_error_code in _MANIFEST_ERROR_CODES
+            if manifest_origin != bool(self.source_excerpt):
+                raise ValueError(
+                    "only manifest-origin errors require a source excerpt"
+                )
+            return
+        expected = {
+            TransitionAccountValidationStatusRC0.REJECTED: (
+                TransitionAccountReconstructionStatusRC0.REJECTED
+            ),
+            TransitionAccountValidationStatusRC0.UNSUPPORTED: (
+                TransitionAccountReconstructionStatusRC0.UNSUPPORTED
+            ),
+            TransitionAccountValidationStatusRC0.UNCHECKABLE: (
+                TransitionAccountReconstructionStatusRC0.UNCHECKABLE
+            ),
+        }.get(self.validation_result.validation_status)
+        if expected is not self.verification_status or self.diagnostic or self.source_excerpt:
+            raise ValueError(
+                "pre-comparison result must preserve its exact validation status"
+            )
 
 _TOP_LEVEL_KEYS = frozenset(
     {
@@ -436,40 +699,77 @@ def build_fi_2000_1021_transition_primitive_manifest_rc0(
 def reconstruct_fi_2000_1021_transition_account_rc0(
     manifest_bytes: bytes,
 ) -> _TransitionAccountRC0:
-    """Strictly decode primitive bytes and freshly reconstruct the inert RC0."""
+    """Strictly decode primitive bytes and freshly reconstruct the inert RC0.
 
-    manifest = _decode_manifest_bytes(manifest_bytes)
-    before_state = _decode_before_state(manifest["before_state"])
-    subject_projection = cast("JsonValue", manifest["execution_subject"])
-    subject_root = execution_subject_root_from_canonical_projection(
-        subject_projection
+    Every malformed or semantically inconsistent byte payload is re-emitted as
+    one typed boundary error with a bounded source-byte witness. The owned
+    decode/denotation input boundaries convert their declared failure families;
+    later account-construction defects fail loud.
+    """
+
+    if type(manifest_bytes) is not bytes:
+        raise TypeError("primitive manifest must be exactly bytes")
+    return _reconstruct_fi_2000_1021_transition_account_rc0(
+        manifest_bytes
     )
-    subject, closed_projection = _subject_facts(
-        manifest["execution_subject"],
-        recomputed_root=subject_root,
+
+
+def _primitive_input_error(
+    payload: bytes,
+    error: Exception,
+) -> FiTransitionPrimitiveErrorRC0:
+    return FiTransitionPrimitiveErrorRC0(
+        FiTransitionPrimitiveErrorCodeRC0.MANIFEST_REJECTED,
+        str(error).strip() or type(error).__name__,
+        source_excerpt=repr(payload[:160]),
     )
-    context_root = transition_context_root_from_canonical_projection(
-        cast("JsonValue", manifest["transition_context"])
-    )
-    legal_operation = _decode_legal_operation(manifest["legal_operation"])
-    execution_contract = _decode_execution_contract(
-        manifest["execution_contract"]
-    )
-    resolver_record = _decode_resolver(
-        manifest["resolver_source"],
-        subject=subject,
-    )
-    denotation = _derive_closed_projection_denotation_from_projection(
-        projection=closed_projection,
-        prefix_snapshot=before_state,
-        target_path=_RESOLVER_TARGET_PATH,
-    )
-    scope_finding = _validate_closed_bindings_and_derive_finding(
-        closed_projection=closed_projection,
-        subject=subject,
-        legal_operation=legal_operation,
-        reconstructed_payload=denotation.reconstructed_payload_snapshot,
-    )
+
+
+def _reconstruct_fi_2000_1021_transition_account_rc0(
+    manifest_bytes: bytes,
+) -> _TransitionAccountRC0:
+    """Decode one already exact-typed byte payload under the pinned protocol."""
+
+    try:
+        manifest = _decode_manifest_bytes(manifest_bytes)
+        before_state = _decode_before_state(manifest["before_state"])
+        subject_projection = cast("JsonValue", manifest["execution_subject"])
+        subject_root = execution_subject_root_from_canonical_projection(
+            subject_projection
+        )
+        subject, closed_projection = _subject_facts(
+            manifest["execution_subject"],
+            recomputed_root=subject_root,
+        )
+        context_root = transition_context_root_from_canonical_projection(
+            cast("JsonValue", manifest["transition_context"])
+        )
+        legal_operation = _decode_legal_operation(manifest["legal_operation"])
+        execution_contract = _decode_execution_contract(
+            manifest["execution_contract"]
+        )
+        resolver_record = _decode_resolver(
+            manifest["resolver_source"],
+            subject=subject,
+        )
+    except FiTransitionPrimitiveErrorRC0:
+        raise
+    except (RecursionError, TypeError, ValueError) as error:
+        raise _primitive_input_error(manifest_bytes, error) from error
+    try:
+        denotation = _derive_closed_projection_denotation_from_projection(
+            projection=closed_projection,
+            prefix_snapshot=before_state,
+            target_path=_RESOLVER_TARGET_PATH,
+        )
+        scope_finding = _validate_closed_bindings_and_derive_finding(
+            closed_projection=closed_projection,
+            subject=subject,
+            legal_operation=legal_operation,
+            reconstructed_payload=denotation.reconstructed_payload_snapshot,
+        )
+    except ValueError as error:
+        raise _primitive_input_error(manifest_bytes, error) from error
     decoded = _DecodedPrimitives(
         before_state=before_state,
         after_state=denotation.reconstructed_candidate_snapshot,
@@ -482,6 +782,160 @@ def reconstruct_fi_2000_1021_transition_account_rc0(
         scope_confidence_finding=scope_finding,
     )
     return _reconstruct_account(decoded)
+
+
+def _primitive_manifest_hash(payload: bytes) -> str:
+    return "sha256:" + hashlib.sha256(payload).hexdigest()
+
+
+def _boundary_verification_result(
+    *,
+    status: TransitionAccountReconstructionStatusRC0,
+    primitive_manifest_bytes: bytes,
+    validation_result: TransitionAccountValidationResultRC0,
+    reconstruction_profile_id: str,
+    primitive_error_code: FiTransitionPrimitiveErrorCodeRC0 | None = None,
+    diagnostic: str = "",
+    source_excerpt: str = "",
+) -> FiTransitionReconstructionVerificationResultRC0:
+    return FiTransitionReconstructionVerificationResultRC0(
+        verification_status=status,
+        primitive_manifest_bytes=primitive_manifest_bytes,
+        validation_result=validation_result,
+        reconstruction_profile_id=reconstruction_profile_id,
+        comparison_result=None,
+        primitive_error_code=primitive_error_code,
+        diagnostic=diagnostic,
+        source_excerpt=source_excerpt,
+    )
+
+
+def verify_fi_2000_1021_transition_reconstruction_rc0(
+    *,
+    primitive_manifest_bytes: bytes,
+    validation_result: TransitionAccountValidationResultRC0,
+    reconstruction_profile_id: str = (
+        FI_PILOT_TRANSITION_PRIMITIVE_RECONSTRUCTION_PROFILE_RC0
+    ),
+) -> FiTransitionReconstructionVerificationResultRC0:
+    """Totally verify one validated account against fresh FI primitive bytes.
+
+    The boundary accepts no proposed account object and no callback. The
+    neutral account is read only from the exact validation carrier, round-trips
+    through its canonical byte decoder, and is compared with a fresh account
+    reconstructed by the pinned FI denotation protocol.
+    """
+
+    if type(primitive_manifest_bytes) is not bytes:
+        raise TypeError("primitive_manifest_bytes must be exactly bytes")
+    if type(validation_result) is not TransitionAccountValidationResultRC0:
+        raise TypeError(
+            "validation_result must be exactly TransitionAccountValidationResultRC0"
+        )
+    if type(reconstruction_profile_id) is not str:
+        raise TypeError("reconstruction_profile_id must be exactly str")
+    profile_id = nfc(reconstruction_profile_id.strip())
+    if not profile_id or profile_id != reconstruction_profile_id:
+        raise ValueError(
+            "reconstruction_profile_id must be non-empty canonical text"
+        )
+
+    validation_profile_id = validation_result.validation_profile_id
+    if (
+        profile_id
+        != FI_PILOT_TRANSITION_PRIMITIVE_RECONSTRUCTION_PROFILE_RC0
+    ):
+        return _boundary_verification_result(
+            status=TransitionAccountReconstructionStatusRC0.UNSUPPORTED,
+            primitive_manifest_bytes=primitive_manifest_bytes,
+            validation_result=validation_result,
+            reconstruction_profile_id=profile_id,
+            primitive_error_code=(
+                FiTransitionPrimitiveErrorCodeRC0.REQUESTED_PROFILE_UNSUPPORTED
+            ),
+            diagnostic=(
+                "unsupported FI primitive reconstruction profile: "
+                f"{profile_id}"
+            ),
+        )
+
+    if (
+        validation_result.validation_status
+        is not TransitionAccountValidationStatusRC0.VERIFIED
+    ):
+        status = {
+            TransitionAccountValidationStatusRC0.REJECTED: (
+                TransitionAccountReconstructionStatusRC0.REJECTED
+            ),
+            TransitionAccountValidationStatusRC0.UNSUPPORTED: (
+                TransitionAccountReconstructionStatusRC0.UNSUPPORTED
+            ),
+            TransitionAccountValidationStatusRC0.UNCHECKABLE: (
+                TransitionAccountReconstructionStatusRC0.UNCHECKABLE
+            ),
+        }[validation_result.validation_status]
+        return _boundary_verification_result(
+            status=status,
+            primitive_manifest_bytes=primitive_manifest_bytes,
+            validation_result=validation_result,
+            reconstruction_profile_id=profile_id,
+        )
+
+    if validation_profile_id != TRANSITION_ACCOUNT_VALIDATION_PROFILE_RC0:
+        return _boundary_verification_result(
+            status=TransitionAccountReconstructionStatusRC0.UNSUPPORTED,
+            primitive_manifest_bytes=primitive_manifest_bytes,
+            validation_result=validation_result,
+            reconstruction_profile_id=profile_id,
+            primitive_error_code=(
+                FiTransitionPrimitiveErrorCodeRC0.VALIDATION_PROFILE_UNSUPPORTED
+            ),
+            diagnostic=(
+                "FI primitive reconstruction supports only the singleton "
+                f"validation profile, got {validation_profile_id}"
+            ),
+        )
+
+    account = validation_result.account
+    if type(account) is not _TransitionAccountRC0:
+        raise RuntimeError(
+            "VERIFIED transition validation lost its exact neutral account"
+        )
+    proposed_account = _TransitionAccountRC0.from_canonical_bytes(
+        account.to_canonical_bytes()
+    )
+
+    try:
+        reconstructed_account = (
+            reconstruct_fi_2000_1021_transition_account_rc0(
+                primitive_manifest_bytes
+            )
+        )
+    except FiTransitionPrimitiveErrorRC0 as error:
+        return _boundary_verification_result(
+            status=_PRIMITIVE_ERROR_STATUS[error.code],
+            primitive_manifest_bytes=primitive_manifest_bytes,
+            validation_result=validation_result,
+            reconstruction_profile_id=profile_id,
+            primitive_error_code=error.code,
+            diagnostic=error.diagnostic,
+            source_excerpt=error.source_excerpt,
+        )
+
+    comparison = compare_transition_account_reconstruction_rc0(
+        proposed_account=proposed_account,
+        reconstructed_account=reconstructed_account,
+        reconstruction_profile_id=(
+            TRANSITION_ACCOUNT_RECONSTRUCTION_PROFILE_ID_RC0
+        ),
+    )
+    return FiTransitionReconstructionVerificationResultRC0(
+        verification_status=comparison.reconstruction_status,
+        primitive_manifest_bytes=primitive_manifest_bytes,
+        validation_result=validation_result,
+        reconstruction_profile_id=profile_id,
+        comparison_result=comparison,
+    )
 
 
 def _decode_manifest_bytes(payload: bytes) -> dict[str, object]:
@@ -516,21 +970,44 @@ def _decode_manifest_bytes(payload: bytes) -> dict[str, object]:
         )
     except (RecursionError, ValueError) as error:
         raise ValueError("primitive manifest is not bounded JSON") from error
-    mapping = _mapping(decoded, _TOP_LEVEL_KEYS, "manifest")
+    if type(decoded) is not dict:
+        raise ValueError("manifest must be an exact JSON object")
+    raw_mapping = cast("dict[str, object]", decoded)
     try:
-        canonical = canonical_json_bytes(cast("JsonValue", mapping))
+        canonical = canonical_json_bytes(cast("JsonValue", raw_mapping))
     except CanonicalJsonError as error:
         raise ValueError("primitive manifest contains noncanonical JSON") from error
     if canonical != payload:
         raise ValueError("primitive manifest bytes are not canonical")
-    _reject_forbidden_keys(mapping, path="manifest")
-    if mapping["schema"] != _MANIFEST_SCHEMA:
-        raise ValueError("primitive manifest has the wrong private schema")
+    if "schema" not in raw_mapping or type(raw_mapping["schema"]) is not str:
+        raise ValueError("primitive manifest requires a string schema")
+    if raw_mapping["schema"] != _MANIFEST_SCHEMA:
+        raise FiTransitionPrimitiveErrorRC0(
+            FiTransitionPrimitiveErrorCodeRC0.MANIFEST_SCHEMA_UNSUPPORTED,
+            (
+                "primitive manifest schema is unsupported: "
+                f"{raw_mapping['schema']!r}"
+            ),
+            source_excerpt=repr(payload[:160]),
+        )
     if (
-        mapping["profile_id"]
-        != FI_PILOT_TRANSITION_PRIMITIVE_RECONSTRUCTION_PROFILE_RC0
+        "profile_id" not in raw_mapping
+        or type(raw_mapping["profile_id"]) is not str
     ):
-        raise ValueError("primitive manifest uses an unsupported profile")
+        raise ValueError("primitive manifest requires a string profile_id")
+    if raw_mapping["profile_id"] != (
+        FI_PILOT_TRANSITION_PRIMITIVE_RECONSTRUCTION_PROFILE_RC0
+    ):
+        raise FiTransitionPrimitiveErrorRC0(
+            FiTransitionPrimitiveErrorCodeRC0.MANIFEST_PROFILE_UNSUPPORTED,
+            (
+                "primitive manifest uses an unsupported profile; "
+                f"profile_id={raw_mapping['profile_id']!r}"
+            ),
+            source_excerpt=repr(payload[:160]),
+        )
+    mapping = _mapping(raw_mapping, _TOP_LEVEL_KEYS, "manifest")
+    _reject_forbidden_keys(mapping, path="manifest")
     return mapping
 
 

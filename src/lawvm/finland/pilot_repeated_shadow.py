@@ -22,7 +22,12 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass, replace
 from enum import StrEnum
-from typing import ClassVar, Literal, TypeAlias, cast
+from typing import TYPE_CHECKING, ClassVar, Literal, TypeAlias, cast
+
+if TYPE_CHECKING:
+    from lawvm.finland.pilot_transition_account_reconstruction import (
+        FiTransitionReconstructionVerificationResultRC0,
+    )
 
 from lawvm.core.compile_result import StrictProfile
 from lawvm.core.filter_result import FilterResult
@@ -52,9 +57,7 @@ from lawvm.core.promotion_chain_carriers.transition_account import (
     _TransitionAccountRC0,
 )
 from lawvm.core.promotion_chain_carriers.transition_account_reconstruction import (
-    TransitionAccountReconstructionResultRC0,
     TransitionAccountReconstructionStatusRC0,
-    compare_transition_account_reconstruction_rc0,
 )
 from lawvm.core.promotion_chain_carriers.transition_account_validation import (
     AccountLocalResolverEvidence,
@@ -1194,7 +1197,9 @@ class FiPilotDryRunTransitionVerified:
     second_checks: FiTransitionAccountPreflightChecked
     transition_primitive_manifest: bytes
     transition_account_validation: TransitionAccountValidationResultRC0
-    transition_account_reconstruction: TransitionAccountReconstructionResultRC0
+    transition_account_reconstruction: (
+        "FiTransitionReconstructionVerificationResultRC0"
+    )
 
     authorizes_mutation: ClassVar[bool] = False
     replay_authorized: ClassVar[bool] = False
@@ -1224,6 +1229,12 @@ class FiPilotDryRunTransitionVerified:
     def recompute_validation(self) -> None:
         """Re-run every process-local verification check from retained inputs."""
 
+        from lawvm.finland.pilot_transition_account_reconstruction import (
+            FiTransitionReconstructionVerificationResultRC0,
+            build_fi_2000_1021_transition_primitive_manifest_rc0,
+            verify_fi_2000_1021_transition_reconstruction_rc0,
+        )
+
         if type(self.agreement) is not FiPilotRepeatedShadowAgreed:
             raise TypeError("agreement must be exactly FiPilotRepeatedShadowAgreed")
         if (
@@ -1245,11 +1256,11 @@ class FiPilotDryRunTransitionVerified:
             )
         if (
             type(self.transition_account_reconstruction)
-            is not TransitionAccountReconstructionResultRC0
+            is not FiTransitionReconstructionVerificationResultRC0
         ):
             raise TypeError(
                 "transition_account_reconstruction must be exactly "
-                "TransitionAccountReconstructionResultRC0"
+                "FiTransitionReconstructionVerificationResultRC0"
             )
         self.agreement.recompute_validation()
         live_expected_occupancy = _predict_fi_pilot_preapply_occupancy(
@@ -1309,11 +1320,6 @@ class FiPilotDryRunTransitionVerified:
                 raise ValueError(
                     "checked contents differ from the invoked reconstructed transition"
                 )
-        from lawvm.finland.pilot_transition_account_reconstruction import (
-            build_fi_2000_1021_transition_primitive_manifest_rc0,
-            reconstruct_fi_2000_1021_transition_account_rc0,
-        )
-
         live_manifest = build_fi_2000_1021_transition_primitive_manifest_rc0(
             observed_input=self.observed_input,
             join=self.agreement.upstream_join,
@@ -1337,18 +1343,12 @@ class FiPilotDryRunTransitionVerified:
             raise ValueError(
                 "retained neutral transition-account validation is not live VERIFIED"
             )
-        proposed_account = _TransitionAccountRC0.from_canonical_bytes(
-            live_validation.account.to_canonical_bytes()
-        )
-        reconstructed_account = (
-            reconstruct_fi_2000_1021_transition_account_rc0(live_manifest)
-        )
-        live_comparison = compare_transition_account_reconstruction_rc0(
-            proposed_account=proposed_account,
-            reconstructed_account=reconstructed_account,
+        live_comparison = verify_fi_2000_1021_transition_reconstruction_rc0(
+            primitive_manifest_bytes=live_manifest,
+            validation_result=live_validation,
         )
         if (
-            live_comparison.reconstruction_status
+            live_comparison.verification_status
             is not TransitionAccountReconstructionStatusRC0.VERIFIED
             or live_comparison != self.transition_account_reconstruction
         ):
@@ -1442,7 +1442,7 @@ def verify_fi_pilot_dry_run_transition(
     assert type(assessment_policy) is FiPilotPromotionAssessmentPolicy
     from lawvm.finland.pilot_transition_account_reconstruction import (
         build_fi_2000_1021_transition_primitive_manifest_rc0,
-        reconstruct_fi_2000_1021_transition_account_rc0,
+        verify_fi_2000_1021_transition_reconstruction_rc0,
     )
 
     try:
@@ -1502,20 +1502,14 @@ def verify_fi_pilot_dry_run_transition(
             first_result=result.first_result,
             second_result=result.second_result,
         )
-    proposed_account = _TransitionAccountRC0.from_canonical_bytes(
-        transition_account_validation.account.to_canonical_bytes()
-    )
-    reconstructed_account = reconstruct_fi_2000_1021_transition_account_rc0(
-        transition_primitive_manifest
-    )
     transition_account_reconstruction = (
-        compare_transition_account_reconstruction_rc0(
-            proposed_account=proposed_account,
-            reconstructed_account=reconstructed_account,
+        verify_fi_2000_1021_transition_reconstruction_rc0(
+            primitive_manifest_bytes=transition_primitive_manifest,
+            validation_result=transition_account_validation,
         )
     )
     if (
-        transition_account_reconstruction.reconstruction_status
+        transition_account_reconstruction.verification_status
         is not TransitionAccountReconstructionStatusRC0.VERIFIED
     ):
         return FiPilotRepeatedShadowRejected(
