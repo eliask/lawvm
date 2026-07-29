@@ -120,6 +120,40 @@ def test_real_selection_title_seed_rebinds_to_same_xml_fact(monkeypatch) -> None
     assert model.metadata_surface().source_title == candidate.title
 
 
+@pytest.mark.parametrize(
+    ("parent_id", "amendment_id", "expected_date"),
+    (
+        ("2008/400", "2011/574", dt.date(2011, 6, 1)),
+        ("2021/153", "2022/509", dt.date(2022, 8, 1)),
+    ),
+)
+def test_closed_cross_act_opening_variant_is_selected_with_residual(
+    monkeypatch,
+    parent_id: str,
+    amendment_id: str,
+    expected_date: dt.date,
+) -> None:
+    corpus = get_corpus_store()
+    monkeypatch.setattr(
+        sel,
+        "amendment_children_by_parent",
+        lambda: {parent_id: [amendment_id]},
+    )
+    monkeypatch.setattr(sel, "amendment_child_edges_by_parent", lambda: {})
+
+    candidates, residuals = sel._read_amendment_candidates(parent_id, corpus)
+
+    assert residuals == ()
+    assert len(candidates) == 1
+    candidate = candidates[0]
+    assert candidate.amendment_id == amendment_id
+    assert candidate.effective_date == expected_date
+    qualification = candidate.effective_date_qualification
+    assert qualification is not None
+    assert qualification.cross_act_commencement_change is None
+    assert qualification.cross_act_commencement_residual is not None
+
+
 def test_selection_qualifies_corrected_source_before_ordering(monkeypatch) -> None:
     amendment_id = "2021/1331"
     parent_id = "test/correction-aware-selection"

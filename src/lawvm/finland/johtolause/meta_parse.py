@@ -244,6 +244,7 @@ class EnactingFormulaOpeningKind(StrEnum):
     PARLIAMENT_DECISION = "parliament_decision"
     GOVERNMENT_DECISION = "government_decision"
     GOVERNMENT_PRESENTATION = "government_presentation"
+    MINISTRY_DECISION = "ministry_decision"
     MINISTRY_ASSERTION = "ministry_assertion"
 
 
@@ -277,6 +278,9 @@ class EnactingFormulaOpening:
             EnactingFormulaOpeningKind.GOVERNMENT_PRESENTATION: (
                 "meta_parse:enacting_opening_government_presentation_v1"
             ),
+            EnactingFormulaOpeningKind.MINISTRY_DECISION: (
+                "meta_parse:enacting_opening_ministry_decision_v1"
+            ),
             EnactingFormulaOpeningKind.MINISTRY_ASSERTION: (
                 "meta_parse:enacting_opening_ministry_assertion_v1"
             ),
@@ -285,6 +289,26 @@ class EnactingFormulaOpening:
             raise ValueError(
                 "enacting formula opening kind and rule id disagree"
             )
+
+
+def _is_closed_ministry_genitive(text: str) -> bool:
+    """Recognize one bounded ministry name, not an arbitrary word sequence."""
+
+    if not text or len(text) > 80:
+        return False
+    words = tuple(text.split())
+    if len(words) == 1:
+        word = words[0]
+        return word.endswith("ministeriön") and word.isalpha()
+    if len(words) != 3 or words[1] != "ja":
+        return False
+    first, _, last = words
+    return (
+        first.endswith("-")
+        and first[:-1].isalpha()
+        and last.endswith("ministeriön")
+        and last.isalpha()
+    )
 
 
 def recognize_enacting_formula_opening(
@@ -298,30 +322,37 @@ def recognize_enacting_formula_opening(
     if normalized == "Eduskunnan päätöksen mukaisesti":
         kind = EnactingFormulaOpeningKind.PARLIAMENT_DECISION
         rule_id = "meta_parse:enacting_opening_parliament_decision_v1"
-    elif normalized == "Valtioneuvoston päätöksen mukaisesti":
+    elif normalized in {
+        "Valtioneuvoston päätöksen mukaisesti",
+        "Valtioneuvoston päätöksen mukaisesti:",
+    }:
         kind = EnactingFormulaOpeningKind.GOVERNMENT_DECISION
         rule_id = "meta_parse:enacting_opening_government_decision_v1"
     elif (
         normalized.startswith(
             "Valtioneuvoston päätöksen mukaisesti, joka on tehty "
         )
-        and normalized.endswith(" esittelystä")
+        and (
+            normalized.endswith(" esittelystä")
+            or normalized.endswith(" esittelystä,")
+        )
     ):
-        presenter = normalized.removeprefix(
+        normalized_presentation = normalized.removesuffix(",")
+        presenter = normalized_presentation.removeprefix(
             "Valtioneuvoston päätöksen mukaisesti, joka on tehty "
         ).removesuffix(" esittelystä")
         if (
-            not presenter
-            or len(presenter) > 120
-            or not presenter.endswith("ministeriön")
-            or any(
-                not (char.isalpha() or char in {"-", " "})
-                for char in presenter
-            )
+            not _is_closed_ministry_genitive(presenter)
         ):
             return None
         kind = EnactingFormulaOpeningKind.GOVERNMENT_PRESENTATION
         rule_id = "meta_parse:enacting_opening_government_presentation_v1"
+    elif normalized.endswith("ministeriön päätöksen mukaisesti"):
+        ministry = normalized.removesuffix(" päätöksen mukaisesti")
+        if not _is_closed_ministry_genitive(ministry):
+            return None
+        kind = EnactingFormulaOpeningKind.MINISTRY_DECISION
+        rule_id = "meta_parse:enacting_opening_ministry_decision_v1"
     elif normalized.endswith(" on"):
         ministry = normalized.removesuffix(" on")
         ministry_words = tuple(ministry.split())

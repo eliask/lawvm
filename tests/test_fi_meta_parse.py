@@ -56,6 +56,19 @@ from lawvm.finland.johtolause.api import parse_clause, ClauseParseResult
             EnactingFormulaOpeningKind.GOVERNMENT_PRESENTATION,
         ),
         (
+            "Valtioneuvoston päätöksen mukaisesti, joka on tehty "
+            "liikenne- ja viestintäministeriön esittelystä,",
+            EnactingFormulaOpeningKind.GOVERNMENT_PRESENTATION,
+        ),
+        (
+            "Valtioneuvoston päätöksen mukaisesti:",
+            EnactingFormulaOpeningKind.GOVERNMENT_DECISION,
+        ),
+        (
+            "Maa- ja metsätalousministeriön päätöksen mukaisesti",
+            EnactingFormulaOpeningKind.MINISTRY_DECISION,
+        ),
+        (
             "Liikenneministeriö on",
             EnactingFormulaOpeningKind.MINISTRY_ASSERTION,
         ),
@@ -84,6 +97,15 @@ def test_enacting_formula_opening_is_typed_and_full_span(
         "Tämä laki astuu voimaan 23 päivänä lokakuuta 2018.",
         "Eduskunnan päätöksen mukaisesti ylimääräinen",
         "Valtioneuvoston päätöksen mukaisesti, joka on tehty esittelystä",
+        "Valtioneuvoston päätöksen mukaisesti;",
+        "Ministeriön päätöksen mukaisesti ylimääräinen",
+        "Päätämme maa- ja metsätalousministeriön päätöksen mukaisesti",
+        (
+            "Valtioneuvoston päätöksen mukaisesti, joka on tehty presidentti "
+            "päätti maa- ja metsätalousministeriön esittelystä,"
+        ),
+        f"{'A' * 70}ministeriön päätöksen mukaisesti",
+        "Maa-, ja metsätalousministeriön päätöksen mukaisesti",
         "Ministeriö ehkä on",
     ),
 )

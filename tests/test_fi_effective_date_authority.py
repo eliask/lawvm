@@ -2970,6 +2970,153 @@ def test_real_2020_92_multi_target_schedule_stays_typed_residual() -> None:
 
 
 @pytest.mark.parametrize(
+    ("source_ref", "expected_date"),
+    (
+        ("2011/574", dt.date(2011, 6, 1)),
+        ("2022/509", dt.date(2022, 8, 1)),
+        ("2023/1074", dt.date(2023, 12, 15)),
+        ("2024/750", dt.date(2025, 1, 1)),
+        ("2025/41", dt.date(2025, 4, 1)),
+        ("2018/512", dt.date(2018, 7, 2)),
+        ("2021/519", dt.date(2021, 6, 29)),
+        ("2004/778", dt.date(2004, 8, 25)),
+    ),
+)
+def test_real_closed_opening_variant_preserves_only_own_date(
+    source_ref: str,
+    expected_date: dt.date,
+) -> None:
+    source_bytes = get_corpus_store().read_source(source_ref)
+    assert source_bytes is not None
+    tree = etree.fromstring(source_bytes)
+
+    qualification = qualify_fixed_entry_into_force_authority(
+        tree,
+        source_ref=source_ref,
+        source_bytes=source_bytes,
+    )
+
+    assert (
+        qualification.qualification_status
+        is FixedEntryIntoForceQualificationStatus.QUALIFIED
+    )
+    assert qualification.authority is not None
+    assert qualification.authority.effective_date == expected_date
+    assert qualification.cross_act_commencement_change is None
+    residual = qualification.cross_act_commencement_residual
+    assert residual is not None
+    assert residual.reason_code == (
+        "fi_cross_act_commencement_preamble_unqualified"
+    )
+
+
+@pytest.mark.parametrize(
+    "opening",
+    (
+        "Valtioneuvoston päätöksen mukaisesti:",
+        (
+            "Valtioneuvoston päätöksen mukaisesti, joka on tehty "
+            "maa- ja metsätalousministeriön esittelystä,"
+        ),
+        "Maa- ja metsätalousministeriön päätöksen mukaisesti",
+    ),
+)
+def test_closed_opening_variant_cannot_authorize_foreign_schedule(
+    opening: str,
+) -> None:
+    source_bytes = _cross_act_xml().replace(
+        b'<formula name="enactingClause"><blockContainer>',
+        (
+            b'<formula name="enactingClause"><p>'
+            + opening.encode()
+            + b"</p><blockContainer>"
+        ),
+    )
+
+    qualification = qualify_fixed_entry_into_force_authority(
+        etree.fromstring(source_bytes),
+        source_ref="2018/826",
+        source_bytes=source_bytes,
+    )
+
+    assert (
+        qualification.qualification_status
+        is FixedEntryIntoForceQualificationStatus.QUALIFIED
+    )
+    assert qualification.authority is not None
+    assert qualification.authority.effective_date == dt.date(2018, 10, 22)
+    assert qualification.cross_act_commencement_change is None
+    residual = qualification.cross_act_commencement_residual
+    assert residual is not None
+    assert residual.reason_code == (
+        "fi_cross_act_commencement_preamble_unqualified"
+    )
+
+
+@pytest.mark.parametrize(
+    "opening",
+    (
+        "Päätämme maa- ja metsätalousministeriön päätöksen mukaisesti",
+        (
+            "Valtioneuvoston päätöksen mukaisesti, joka on tehty presidentti "
+            "päätti maa- ja metsätalousministeriön esittelystä,"
+        ),
+        f"{'A' * 70}ministeriön päätöksen mukaisesti",
+        "Maa-, ja metsätalousministeriön päätöksen mukaisesti",
+    ),
+)
+def test_unclosed_opening_variant_cannot_authorize_own_or_foreign_state(
+    opening: str,
+) -> None:
+    source_bytes = _cross_act_xml().replace(
+        b'<formula name="enactingClause"><blockContainer>',
+        (
+            b'<formula name="enactingClause"><p>'
+            + opening.encode()
+            + b"</p><blockContainer>"
+        ),
+    )
+
+    qualification = qualify_fixed_entry_into_force_authority(
+        etree.fromstring(source_bytes),
+        source_ref="2018/826",
+        source_bytes=source_bytes,
+    )
+
+    assert (
+        qualification.qualification_status
+        is FixedEntryIntoForceQualificationStatus.UNRESOLVED
+    )
+    assert qualification.authority is None
+    assert qualification.cross_act_commencement_change is None
+    residual = qualification.cross_act_commencement_residual
+    assert residual is not None
+    assert residual.reason_code == (
+        "fi_cross_act_commencement_preamble_unqualified"
+    )
+
+
+def test_flat_cross_act_schedule_stays_blocked_after_opening_extension() -> None:
+    source_ref = "2014/1083"
+    source_bytes = get_corpus_store().read_source(source_ref)
+    assert source_bytes is not None
+
+    qualification = qualify_fixed_entry_into_force_authority(
+        etree.fromstring(source_bytes),
+        source_ref=source_ref,
+        source_bytes=source_bytes,
+    )
+
+    assert (
+        qualification.qualification_status
+        is FixedEntryIntoForceQualificationStatus.UNRESOLVED
+    )
+    assert qualification.authority is None
+    assert qualification.cross_act_commencement_change is None
+    assert qualification.cross_act_commencement_residual is not None
+
+
+@pytest.mark.parametrize(
     ("source_ref", "expected_date", "expected_residual_reason"),
     (
         (
