@@ -677,6 +677,8 @@ def apply_resolved_op_with_audit(
             error=None,
             exception_phase=None,
         )
+    if sinks.section_attempt_recorder is not None:
+        sinks.section_attempt_recorder.record_terminal(result)
     return result
 
 

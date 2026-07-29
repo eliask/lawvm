@@ -48,6 +48,7 @@ from lawvm.substrate.canonical_json import nfc
 if TYPE_CHECKING:
     from lawvm.core.ir import LegalOperation
     from lawvm.core.provenance import MigrationEvent
+    from lawvm.finland.apply_resolved_op import ApplyResolvedOpResult
     from lawvm.finland.statute import ReplayState
     from lawvm.core.canonical_intent import CanonicalIntent
     from lawvm.finland.standalone_targets import StandaloneSectionTarget
@@ -106,6 +107,10 @@ class FiSectionResolverAttemptRecorder(Protocol):
         rop: ResolvedOp,
         attempt: FiSectionResolverAttempt,
     ) -> None: ...
+
+    def record_terminal(self, result: ApplyResolvedOpResult) -> None:
+        """Observe the typed terminal after apply has made every audit."""
+        ...
 
 
 def _chapter_from_section_path(path: Path) -> str | None:

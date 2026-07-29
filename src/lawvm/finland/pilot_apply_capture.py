@@ -13,7 +13,8 @@ the real promotion runner owns detached executable inputs.
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass
+from copy import deepcopy
+from dataclasses import dataclass, replace
 from enum import StrEnum
 from typing import ClassVar, TypeAlias, cast
 
@@ -29,6 +30,7 @@ from lawvm.core.resolver_binding import ResolverBinding
 from lawvm.finland.execution_subject_adapter import (
     extract_closed_executable_operation,
 )
+from lawvm.finland.apply_resolved_op import ApplyResolvedOpResult
 from lawvm.finland.apply_policy import FiSectionResolverAttempt
 from lawvm.finland.ops import ResolvedOp, SectionPathResolution
 from lawvm.finland.standalone_targets import StandaloneSectionTarget
@@ -45,6 +47,7 @@ class FiPilotSectionApplyCaptureRejectionCode(StrEnum):
     CLOSED_OPERATION_REJECTED = "closed_operation_rejected"
     CANDIDATE_JOIN_REJECTED = "candidate_join_rejected"
     CAPTURE_CARDINALITY_REJECTED = "capture_cardinality_rejected"
+    TERMINAL_RESULT_REJECTED = "terminal_result_rejected"
 
 
 @dataclass(frozen=True, slots=True)
@@ -116,11 +119,12 @@ FiPilotSectionApplyCaptureResult: TypeAlias = (
 
 @dataclass(frozen=True, slots=True)
 class FiPilotSectionApplyExecutionInput:
-    """Process-private pair of detached evidence and the exact scheduled op.
+    """Process-private assembly of detached input and typed terminal evidence.
 
     This transient is consumed before ``process_muutoslaki`` returns.  It is not
     a persistence or projection carrier; keeping the values together prevents a
-    caller from correlating two positional lists.
+    caller from correlating two positional lists.  ``apply_result`` is output
+    evidence only: it cannot authorize mutation or reseed replay state.
     """
 
     capture: FiPilotSectionApplyCaptured
@@ -131,6 +135,7 @@ class FiPilotSectionApplyExecutionInput:
     atomic_subsection_wave_block_present: bool
     migration_history_seed: tuple[MigrationEvent, ...]
     replay_history_seed: tuple[LegalOperation, ...]
+    apply_result: ApplyResolvedOpResult | None = None
 
     authorizes_mutation: ClassVar[bool] = False
     replay_authorized: ClassVar[bool] = False
@@ -166,6 +171,19 @@ class FiPilotSectionApplyExecutionInput:
             for operation in self.replay_history_seed
         ):
             raise TypeError("replay_history_seed must be an exact typed tuple")
+        if self.apply_result is not None:
+            if type(self.apply_result) is not ApplyResolvedOpResult:
+                raise TypeError(
+                    "apply_result must be exactly ApplyResolvedOpResult or None"
+                )
+            if self.apply_result.audit.op_id != (self.resolved_op.op_id or ""):
+                raise ValueError(
+                    "apply terminal op id differs from the scheduled operation"
+                )
+            if self.apply_result.audit.disposition != self.apply_result.disposition:
+                raise ValueError(
+                    "apply terminal audit disposition differs from its result"
+                )
         projection = validate_closed_executable_projection(
             extract_closed_executable_operation(self.resolved_op)
         )
@@ -322,6 +340,53 @@ class FiPilotSectionApplyRecorder:
             )
             return
         self._out.append(observed)
+
+    def record_terminal(self, result: ApplyResolvedOpResult) -> None:
+        """Attach the exact typed apply terminal without influencing apply."""
+        if type(result) is not ApplyResolvedOpResult:
+            raise TypeError("apply terminal must be exactly ApplyResolvedOpResult")
+        if not self._out:
+            self._out.append(
+                FiPilotSectionApplyCaptureRejected(
+                    code=(
+                        FiPilotSectionApplyCaptureRejectionCode.TERMINAL_RESULT_REJECTED
+                    ),
+                    diagnostic="apply terminal arrived without a resolver capture",
+                )
+            )
+            return
+        pending = self._out[-1]
+        if type(pending) is FiPilotSectionApplyCaptureRejected:
+            # The resolver/capture lane already has one exact typed owner.
+            # A successful apply terminal cannot repair or supersede it.
+            return
+        if (
+            type(pending) is not FiPilotSectionApplyExecutionInput
+            or pending.apply_result is not None
+        ):
+            self._out.append(
+                FiPilotSectionApplyCaptureRejected(
+                    code=(
+                        FiPilotSectionApplyCaptureRejectionCode.TERMINAL_RESULT_REJECTED
+                    ),
+                    diagnostic=(
+                        "apply terminal did not have one unresolved execution input"
+                    ),
+                )
+            )
+            return
+        try:
+            self._out[-1] = replace(
+                pending,
+                apply_result=deepcopy(result),
+            )
+        except (TypeError, ValueError) as error:
+            self._out[-1] = FiPilotSectionApplyCaptureRejected(
+                code=(
+                    FiPilotSectionApplyCaptureRejectionCode.TERMINAL_RESULT_REJECTED
+                ),
+                diagnostic=_diagnostic(error),
+            )
 
 
 def _diagnostic(error: Exception) -> str:

@@ -1610,6 +1610,32 @@ def process_muutoslaki_resolved(
             ),
         )
         if (
+            pilot_section_apply_observations is not None
+            and len(pilot_section_apply_observations) == 1
+        ):
+            from lawvm.finland.pilot_apply_capture import (
+                FiPilotSectionApplyCaptureRejected,
+                FiPilotSectionApplyCaptureRejectionCode,
+                FiPilotSectionApplyExecutionInput,
+            )
+
+            observed_apply = pilot_section_apply_observations[0]
+            if (
+                type(observed_apply) is FiPilotSectionApplyExecutionInput
+                and observed_apply.apply_result is None
+            ):
+                pilot_section_apply_observations[0] = (
+                    FiPilotSectionApplyCaptureRejected(
+                        code=(
+                            FiPilotSectionApplyCaptureRejectionCode.TERMINAL_RESULT_REJECTED
+                        ),
+                        diagnostic=(
+                            "canonical section apply returned without one "
+                            "correlated typed terminal"
+                        ),
+                    )
+                )
+        if (
             pilot_candidate_apply_join_sink
             is pilot_qualification_output_sink
             or pilot_candidate_apply_join_sink
