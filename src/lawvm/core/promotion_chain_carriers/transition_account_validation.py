@@ -479,6 +479,7 @@ class TransitionAccountPreflightRejectionCode(StrEnum):
     OCCURRENCE_CROSS_LANE_OVERLAP = "occurrence_cross_lane_overlap"
     OCCURRENCE_SUBJECT_SHORTFALL = "occurrence_subject_shortfall"
     OCCURRENCE_SUBJECT_SURPLUS = "occurrence_subject_surplus"
+    OCCURRENCE_SUBJECT_ORDER_MISMATCH = "occurrence_subject_order_mismatch"
     OCCURRENCE_SUBJECT_BINDING_MISMATCH = "occurrence_subject_binding_mismatch"
     OCCURRENCE_COVERAGE_MISMATCH = "occurrence_coverage_mismatch"
     OCCURRENCE_PENDING_RESIDUAL_MISSING = "occurrence_pending_residual_missing"
@@ -2587,6 +2588,19 @@ def preflight_transition_account_inputs(
                 TransitionAccountPreflightRejectionCode.OCCURRENCE_SUBJECT_SURPLUS,
                 "the occurrence population contains a member outside the execution subject",
                 carrier_path="occurrence_population.dispositions",
+            )
+        if (
+            not population.rejected
+            and not population.pending
+            and lane_keys["accepted_items"]
+            != tuple(member.live_leaf for member in captured.subject.members)
+        ):
+            return _rejected(
+                TransitionAccountPreflightRejectionCode.OCCURRENCE_SUBJECT_ORDER_MISMATCH,
+                "clean accepted occurrences must follow execution-subject member order",
+                carrier_path=(
+                    "occurrence_population.dispositions.accepted_items"
+                ),
             )
 
         for member_leaf, occurrence in population_by_leaf.items():

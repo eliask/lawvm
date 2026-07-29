@@ -4191,6 +4191,25 @@ def test_v2_preflight_rejects_occurrence_subject_surplus() -> None:
     )
 
 
+def test_v2_preflight_rejects_reordered_clean_occurrence_population() -> None:
+    subject = _atomic_subject()
+    population = _occurrence_population(subject)
+    reordered = _occurrence_population(
+        subject,
+        accepted=tuple(reversed(population.dispositions.accepted_items)),
+    )
+
+    result = _preflight(
+        execution_subject=subject,
+        occurrence_population=reordered,
+    )
+
+    assert result.rejection.code is (
+        TransitionAccountPreflightRejectionCode.OCCURRENCE_SUBJECT_ORDER_MISMATCH
+    )
+    assert result.rejection.carrier_path.endswith(".accepted_items")
+
+
 def test_v2_preflight_rejects_occurrence_member_binding_mismatch() -> None:
     subject = _subject()
     member = subject.members[0]
