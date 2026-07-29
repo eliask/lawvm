@@ -28,6 +28,10 @@ from lawvm.core.promotion_chain_carriers.execution_subject import (
     ExecutionSubjectMember,
     SubjectKind,
 )
+from lawvm.core.promotion_chain_carriers.commitments import (
+    PinnedStateCheckpointV2,
+    TransitionContextDescriptorV2,
+)
 from lawvm.core.promotion_chain_carriers.evidence import AuthorizationAssessment
 from lawvm.core.mutation_boundary_proof import (
     PER_OP_MUTATION_BOUNDARY_VERIFIER_RECIPE_ID,
@@ -43,6 +47,10 @@ from lawvm.core.promotion_chain_carriers.transition_account import (
 from lawvm.core.promotion_chain_carriers.transition_account_validation import (
     AccountLocalResolverEvidence,
     AccountLocalSubjectPopulation,
+    TransitionAccountPreflightRejection,
+    TransitionAccountPreflightRejectionCode,
+    TransitionAccountPreflightResult,
+    TransitionSelectionCoordinates,
 )
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.core.stage_result import CoverageCertificate
@@ -51,6 +59,7 @@ from lawvm.finland.pilot_apply_capture import (
     FiPilotSectionApplyCaptureRejected,
     FiPilotSectionApplyExecutionInput,
 )
+from lawvm.finland.pilot_text_occurrence import FI_PILOT_TARGET_WORK_ID
 from lawvm.finland.pilot_candidate_apply_join import FiPilotCandidateApplyJoin
 from lawvm.finland.pilot_authorization_assessment import (
     FiPilotPromotionAssessmentPolicy,
@@ -72,6 +81,8 @@ from lawvm.finland.promotion_shadow_batch import (
 from lawvm.finland.promotion_apply_batch import (
     FiPromotionApplyBatchClosed,
     FiPromotionBatchAtomicStatus,
+    FiPromotionTransitionPreflightResult,
+    finalize_fi_promotion_transition_preflight,
 )
 from lawvm.finland.promotion_occupancy import (
     FiPreApplyOccupancyAssessed,
@@ -310,6 +321,11 @@ class FiPilotRepeatedShadowAgreed:
     proves_full_runner_equivalence: ClassVar[bool] = False
 
     def __post_init__(self) -> None:
+        self.recompute_validation()
+
+    def recompute_validation(self) -> None:
+        """Re-run every agreement check live before a later seam consumes it."""
+
         if (
             type(self.first_result) is not FiPromotionShadowExecuted
             or type(self.second_result) is not FiPromotionShadowExecuted
@@ -444,6 +460,137 @@ FiPilotRepeatedShadowResult: TypeAlias = (
 )
 
 
+@dataclass(frozen=True, slots=True)
+class _FiPilotTransitionInputs:
+    execution_subject: ExecutionSubjectDescriptor
+    occurrence_population: AccountLocalSubjectPopulation
+    resolver_evidence: AccountLocalResolverEvidence
+
+
+def _fi_pilot_transition_inputs(
+    join: FiPilotCandidateApplyJoin,
+) -> _FiPilotTransitionInputs:
+    if type(join) is not FiPilotCandidateApplyJoin:
+        raise TypeError("join must be exactly FiPilotCandidateApplyJoin")
+    join.recompute_validation()
+    member = join.member
+    subject = ExecutionSubjectDescriptor(
+        kind=SubjectKind.SINGLE,
+        members=(member,),
+    )
+    population = AccountLocalSubjectPopulation(
+        dispositions=FilterResult(
+            accepted_items=(
+                ClosedOperationSubjectRecord(
+                    member_ordinal=member.member_ordinal,
+                    member_leaf_hash=member.member_leaf_hash,
+                    candidate_claim_id=member.candidate_claim.candidate_claim_id,
+                    candidate_id=member.candidate_claim.candidate_id,
+                    op_id_trace=member.operation_id,
+                    resolver_binding_id=member.resolver_binding_id,
+                ),
+            )
+        ),
+        pending_residual_mirrors=(),
+        coverage=CoverageCertificate(
+            unit="account_local_execution_subject_members",
+            total=1,
+            owned=1,
+        ),
+    )
+    return _FiPilotTransitionInputs(
+        execution_subject=subject,
+        occurrence_population=population,
+        resolver_evidence=AccountLocalResolverEvidence(
+            resolver_bindings=(join.resolver_record,)
+        ),
+    )
+
+
+def _pilot_transition_preflight_rejected(
+    code: TransitionAccountPreflightRejectionCode,
+    message: str,
+    *,
+    carrier_path: str,
+) -> TransitionAccountPreflightResult:
+    return TransitionAccountPreflightResult(
+        rejection=TransitionAccountPreflightRejection(
+            code=code,
+            message=nfc(message.strip())[:400],
+            carrier_path=carrier_path,
+        )
+    )
+
+
+def finalize_fi_pilot_transition_preflight(
+    *,
+    agreement: FiPilotRepeatedShadowAgreed,
+    transition_context: TransitionContextDescriptorV2,
+    selection: TransitionSelectionCoordinates,
+) -> FiPromotionTransitionPreflightResult:
+    """Drive the real pilot agreement through the maintained V2 account seam.
+
+    The caller owns the checkpoint, semantic-registry references, capture
+    boundary, and selection.  This adapter neither synthesizes those facts nor
+    emits an account or authority; it propagates the neutral/FI preflight
+    terminal unchanged.
+    """
+
+    if type(agreement) is not FiPilotRepeatedShadowAgreed:
+        return _pilot_transition_preflight_rejected(
+            TransitionAccountPreflightRejectionCode.INPUT_SHAPE_INVALID,
+            "pilot agreement has the wrong exact carrier type",
+            carrier_path="agreement",
+        )
+    try:
+        agreement.recompute_validation()
+        transition_inputs = _fi_pilot_transition_inputs(
+            agreement.upstream_join
+        )
+    except (AttributeError, TypeError, ValueError) as error:
+        return _pilot_transition_preflight_rejected(
+            TransitionAccountPreflightRejectionCode.INPUT_SHAPE_INVALID,
+            str(error).strip() or type(error).__name__,
+            carrier_path="agreement",
+        )
+    checkpoint = (
+        transition_context.checkpoint
+        if type(transition_context) is TransitionContextDescriptorV2
+        else None
+    )
+    if type(checkpoint) is PinnedStateCheckpointV2:
+        if checkpoint.work_id != FI_PILOT_TARGET_WORK_ID:
+            return _pilot_transition_preflight_rejected(
+                TransitionAccountPreflightRejectionCode.FRONTEND_TARGET_WORK_MISMATCH,
+                "pilot checkpoint work differs from the source-proven target work",
+                carrier_path="transition_context.checkpoint.work_id",
+            )
+        valid_from = (
+            agreement.upstream_join.member.candidate_claim.effective_time_scope.valid_from
+        )
+        if checkpoint.as_of != valid_from:
+            return _pilot_transition_preflight_rejected(
+                TransitionAccountPreflightRejectionCode.FRONTEND_EFFECTIVE_TIME_MISMATCH,
+                "pilot checkpoint date differs from the source-proven effective date",
+                carrier_path="transition_context.checkpoint.as_of",
+            )
+    closed_batch = agreement.first_result.batch_result
+    if type(closed_batch) is not FiPromotionApplyBatchClosed:
+        return _pilot_transition_preflight_rejected(
+            TransitionAccountPreflightRejectionCode.INPUT_SHAPE_INVALID,
+            "pilot agreement has no exact closed transition batch",
+            carrier_path="agreement.first_result.batch_result",
+        )
+    return finalize_fi_promotion_transition_preflight(
+        execution_subject=transition_inputs.execution_subject,
+        transition_context=transition_context,
+        selection=selection,
+        occurrence_population=transition_inputs.occurrence_population,
+        resolver_evidence=transition_inputs.resolver_evidence,
+        closed_batch=closed_batch,
+    )
+
+
 def run_fi_pilot_repeated_shadow(
     *,
     observed_input: FiPilotSectionApplyExecutionInput,
@@ -477,34 +624,8 @@ def run_fi_pilot_repeated_shadow(
             raise TypeError("observed_input must be the exact process-private carrier")
         if observed_input.capture != join.capture:
             raise ValueError("candidate/apply join does not own the observed capture")
+        transition_inputs = _fi_pilot_transition_inputs(join)
         member = join.member
-        subject = ExecutionSubjectDescriptor(
-            kind=SubjectKind.SINGLE,
-            members=(member,),
-        )
-        population = AccountLocalSubjectPopulation(
-            dispositions=FilterResult(
-                accepted_items=(
-                    ClosedOperationSubjectRecord(
-                        member_ordinal=member.member_ordinal,
-                        member_leaf_hash=member.member_leaf_hash,
-                        candidate_claim_id=member.candidate_claim.candidate_claim_id,
-                        candidate_id=member.candidate_claim.candidate_id,
-                        op_id_trace=member.operation_id,
-                        resolver_binding_id=member.resolver_binding_id,
-                    ),
-                )
-            ),
-            pending_residual_mirrors=(),
-            coverage=CoverageCertificate(
-                unit="account_local_execution_subject_members",
-                total=1,
-                owned=1,
-            ),
-        )
-        resolver_evidence = AccountLocalResolverEvidence(
-            resolver_bindings=(join.resolver_record,)
-        )
         binding = FiPromotionShadowApplyBinding(
             member=member,
             resolver_record=join.resolver_record,
@@ -526,9 +647,9 @@ def run_fi_pilot_repeated_shadow(
     def execute_once() -> FiPromotionShadowResult:
         return run_fi_promotion_shadow_batch(
             FiPromotionShadowRequest(
-                execution_subject=subject,
-                occurrence_population=population,
-                resolver_evidence=resolver_evidence,
+                execution_subject=transition_inputs.execution_subject,
+                occurrence_population=transition_inputs.occurrence_population,
+                resolver_evidence=transition_inputs.resolver_evidence,
                 ordered_bindings=(binding,),
                 starting_state=ReplayState(
                     ir=observed_input.capture.prefix_state.to_ir_node(),
@@ -880,5 +1001,6 @@ __all__ = [
     "FiPilotRepeatedShadowRejected",
     "FiPilotRepeatedShadowRejectionCode",
     "FiPilotRepeatedShadowResult",
+    "finalize_fi_pilot_transition_preflight",
     "run_fi_pilot_repeated_shadow",
 ]
