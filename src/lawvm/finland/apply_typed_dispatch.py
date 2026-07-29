@@ -1376,14 +1376,21 @@ def _apply_intent_section_level(
                 failure_reason="parent section already absent (idempotent repeal)",
                 clause_text=f"repeal target subsection label={rop.resolved_target_subsection_label}",
             )
+            idempotent_target_path = _target_address_path_for_rop_event(rop)
             _emit_apply_mutation_event_for_rop(
                 mutation_events_out,
                 rop=rop,
                 helper="apply_op",
                 outcome="skipped",
-                resolved_target_path=_target_address_path_for_rop_event(rop),
+                resolved_target_path=idempotent_target_path,
+                parent_path=(
+                    idempotent_target_path[:-1]
+                    if idempotent_target_path
+                    else None
+                ),
                 used_fallback_tags=used_fallback_tags,
                 failure_reason="parent section already absent (idempotent repeal)",
+                reason_code=_idempotent_repeal_disp.code,
             )
             return state
         _fail(

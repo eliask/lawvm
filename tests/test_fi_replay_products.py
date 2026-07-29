@@ -5048,6 +5048,49 @@ def test_replay_xml_2023_127_pins_two_member_all_write_falsifier() -> None:
     ]
 
 
+def test_replay_xml_1868_31_pins_real_idempotent_repeal_observation() -> None:
+    """A real absent-parent repeal carries its typed FI totalization code.
+
+    This is a source/apply observation only.  It does not establish independent
+    no-op authorization or transition-account admission.
+    """
+
+    replay_meta: dict[str, object] = {}
+    pinned_replay(
+        "1868/31-000",
+        mode="official_consolidation",
+        quiet=True,
+        build_full_products=False,
+        stop_before="1993/1027",
+        replay_meta_out=replay_meta,
+    )
+    mutation_events = cast(
+        list[dict[str, object]],
+        replay_meta.get("apply_mutation_events") or [],
+    )
+
+    assert [
+        (
+            event.get("action"),
+            event.get("outcome"),
+            event.get("reason_code"),
+            event.get("resolved_target_path"),
+            event.get("parent_path"),
+        )
+        for event in mutation_events
+        if event.get("source_statute") == "1992/1585"
+        and event.get("op_id") == "op_0"
+    ] == [
+        (
+            "repeal",
+            "skipped",
+            "idempotent_repeal_parent_section_absent",
+            (("section", "45"), ("subsection", "3")),
+            (("section", "45"),),
+        )
+    ]
+
+
 def test_replay_xml_recycle_rename_kumotaan_muutetaan_preserves_new_section_2010_128() -> None:
     """§44 amended-only (muutetaan) after Finlex corrigendum 2019/1330 #0.
 

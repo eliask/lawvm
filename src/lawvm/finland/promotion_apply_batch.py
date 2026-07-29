@@ -101,6 +101,7 @@ from lawvm.finland.execution_subject_reconcile import (
 )
 from lawvm.finland.promotion_apply_occurrence import (
     FiAppliedOperationValidationFrame,
+    FiIdempotentNoWriteObserved,
     FiMigrationEventRecord,
     FiMigrationWitnessDisposition,
     FiMigrationWitnessRecord,
@@ -109,6 +110,7 @@ from lawvm.finland.promotion_apply_occurrence import (
     FiPromotionApplyTerminalResidual,
     FiPromotionApplyTerminalStatus,
     _execution_contract_hash,
+    observe_fi_idempotent_no_write,
 )
 from lawvm.finland.promotion_occupancy import (
     FiPreApplyOccupancyAssessed,
@@ -205,6 +207,9 @@ class FiPromotionBatchRejectionCode(StrEnum):
         "mutation_boundary_proof_contradiction"
     )
     FINDING_ACCOUNT_CONTRADICTION = "finding_account_contradiction"
+    IDEMPOTENT_NO_WRITE_EVIDENCE_CONTRADICTION = (
+        "idempotent_no_write_evidence_contradiction"
+    )
 
 
 class FiPromotionBatchExecutionStatus(StrEnum):
@@ -231,6 +236,9 @@ class FiPromotionApplyBatchClosed:
     landed_evidence: AccountLocalLandedEvidence
     mutation_boundary_evidence: AccountLocalMutationBoundaryEvidence
     mutation_boundary_proofs: tuple[MutationBoundaryProofAccountRecord, ...]
+    idempotent_no_write_observations: tuple[
+        FiIdempotentNoWriteObserved, ...
+    ]
     findings: tuple[Finding, ...]
     occupancy_proofs: tuple[OccupancyProofRecord, ...]
     accepted_items: tuple[AcceptedAccountItem, ...]
@@ -1224,6 +1232,9 @@ def finalize_fi_promotion_apply_batch(
     audit_records: list[ObservedWriteAuditAccountRecord] = []
     landed_frames: list[LandedWriteValidationFrame] = []
     mutation_boundary_frames: list[MutationBoundaryValidationFrame] = []
+    idempotent_no_write_observations: list[
+        FiIdempotentNoWriteObserved
+    ] = []
     incomplete_reasons: set[FiPromotionBatchIncompleteReason] = set()
     if missing_sequence or missing_member_ordinals:
         incomplete_reasons.add(
@@ -1381,6 +1392,92 @@ def finalize_fi_promotion_apply_batch(
             has_touched_mutation_event = (
                 has_touched_mutation_event
                 or bool(mutation_event_touched_paths(event))
+            )
+        expected_no_write_observation = None
+        if type(occurrence.state_identity_changed) is bool:
+            try:
+                expected_no_write_observation = observe_fi_idempotent_no_write(
+                    member_ordinal=member.member_ordinal,
+                    subject_leaf_hash=member.member_leaf_hash,
+                    resolver_binding_account_leaf_hash=(
+                        occurrence.resolver_binding_account_leaf_hash
+                    ),
+                    assessment=occurrence.assessment,
+                    operation_frame=operation_frame,
+                    terminal_status=occurrence.terminal_status,
+                    before_state=occurrence.before_state,
+                    after_state=after,
+                    state_identity_changed=occurrence.state_identity_changed,
+                    landed_write_evidence=occurrence.landed_write_evidence,
+                    failed_records=occurrence.failed_records,
+                    mutation_events=occurrence.mutation_events,
+                    migration_events=occurrence.migration_events,
+                )
+            except (AttributeError, RecursionError, TypeError, ValueError) as error:
+                return _rejected(
+                    FiPromotionBatchRejectionCode
+                    .IDEMPOTENT_NO_WRITE_EVIDENCE_CONTRADICTION,
+                    str(error).strip() or type(error).__name__,
+                    path=(
+                        f"terminals[{sequence_ordinal}]"
+                        ".idempotent_no_write_observation"
+                    ),
+                )
+        if (
+            occurrence.idempotent_no_write_observation
+            != expected_no_write_observation
+        ):
+            return _rejected(
+                FiPromotionBatchRejectionCode
+                .IDEMPOTENT_NO_WRITE_EVIDENCE_CONTRADICTION,
+                "stored idempotent no-write observation does not reproduce "
+                "from the exact occurrence-local typed frame",
+                path=(
+                    f"terminals[{sequence_ordinal}]"
+                    ".idempotent_no_write_observation"
+                ),
+            )
+        if expected_no_write_observation is not None:
+            no_write_assessment = occurrence.assessment
+            if (
+                type(no_write_assessment)
+                is not FiPreApplyOccupancyNotApplicable
+            ):
+                return _rejected(
+                    FiPromotionBatchRejectionCode
+                    .IDEMPOTENT_NO_WRITE_EVIDENCE_CONTRADICTION,
+                    "idempotent no-write observation requires the exact "
+                    "not-applicable occupancy assessment",
+                    path=f"terminals[{sequence_ordinal}].assessment",
+                )
+            live_resolver_record = resolver_by_member_ordinal[
+                member.member_ordinal
+            ]
+            equivalence = no_write_assessment.target_equivalence
+            if (
+                equivalence is None
+                or live_resolver_record.binding.target_path
+                != equivalence.resolver_target_path
+                or equivalence.legal_target_path
+                != tuple(operation_frame.legal_operation.target.path)
+                or live_resolver_record.resolver_binding_account_leaf_hash
+                != (
+                    expected_no_write_observation
+                    .resolver_binding_account_leaf_hash
+                )
+            ):
+                return _rejected(
+                    FiPromotionBatchRejectionCode
+                    .IDEMPOTENT_NO_WRITE_EVIDENCE_CONTRADICTION,
+                    "idempotent no-write observation does not bind the live "
+                    "resolver record and its exact target path",
+                    path=(
+                        f"terminals[{sequence_ordinal}]"
+                        ".assessment.target_equivalence"
+                    ),
+                )
+            idempotent_no_write_observations.append(
+                expected_no_write_observation
             )
         if state_root_changed and not has_touched_mutation_event:
             incomplete_reasons.add(
@@ -1811,6 +1908,99 @@ def finalize_fi_promotion_apply_batch(
                 str(error).strip() or type(error).__name__,
                 path=f"mutation_boundary_evidence.frames[{index}]",
             )
+    proof_by_occurrence = {
+        (record.member_ordinal, record.apply_sequence_ordinal): record
+        for record in mutation_boundary_proofs
+    }
+    occurrence_by_member = {
+        occurrence.member_ordinal: occurrence
+        for occurrence in ordered_occurrences
+    }
+    for observation_index, observation in enumerate(
+        idempotent_no_write_observations
+    ):
+        occurrence = occurrence_by_member.get(observation.member_ordinal)
+        record = (
+            proof_by_occurrence.get(
+                (
+                    observation.member_ordinal,
+                    occurrence.apply_sequence_ordinal,
+                )
+            )
+            if occurrence is not None
+            else None
+        )
+        if occurrence is None or record is None:
+            return _rejected(
+                FiPromotionBatchRejectionCode
+                .IDEMPOTENT_NO_WRITE_EVIDENCE_CONTRADICTION,
+                "idempotent no-write observation has no independently "
+                "generated mutation-boundary proof record",
+                path=(
+                    "idempotent_no_write_observations"
+                    f"[{observation_index}]"
+                ),
+            )
+        try:
+            rebuilt_proof = build_per_op_transition_boundary_proof(
+                before=occurrence.before_state.to_ir_node(),
+                after=cast(
+                    ImmutableIRStateSnapshot,
+                    occurrence.after_state,
+                ).to_ir_node(),
+                before_state_root=observation.before_state_root,
+                after_state_root=observation.after_state_root,
+                operation=occurrence.operation_frame.legal_operation,
+                operation_id=occurrence.operation_frame.legal_operation.op_id,
+                operation_projection_hash=(
+                    observation.legal_operation_projection_hash
+                ),
+                jurisdiction=member_by_ordinal[
+                    observation.member_ordinal
+                ].candidate_claim.jurisdiction,
+                strip_root_prefix=(
+                    FI_PROMOTION_MUTATION_BOUNDARY_STRIP_ROOT_PREFIX
+                ),
+            )
+        except (
+            AttributeError,
+            KeyError,
+            RecursionError,
+            TypeError,
+            ValueError,
+        ) as error:
+            return _rejected(
+                FiPromotionBatchRejectionCode
+                .IDEMPOTENT_NO_WRITE_EVIDENCE_CONTRADICTION,
+                str(error).strip() or type(error).__name__,
+                path=(
+                    "idempotent_no_write_observations"
+                    f"[{observation_index}]"
+                ),
+            )
+        proof = record.proof
+        if (
+            record.member_ordinal != observation.member_ordinal
+            or record.subject_leaf_hash != observation.subject_leaf_hash
+            or proof != rebuilt_proof
+            or proof.operation_id
+            != occurrence.operation_frame.legal_operation.op_id
+            or proof.action != observation.action.value
+            or proof.boundary_proof_status != "proved"
+            or proof.changed_paths
+            or proof.covered_changed_paths
+            or proof.unexplained_changed_paths
+        ):
+            return _rejected(
+                FiPromotionBatchRejectionCode
+                .IDEMPOTENT_NO_WRITE_EVIDENCE_CONTRADICTION,
+                "idempotent no-write observation disagrees with its "
+                "independently generated zero-diff mutation-boundary proof",
+                path=(
+                    "idempotent_no_write_observations"
+                    f"[{observation_index}]"
+                ),
+            )
     return FiPromotionApplyBatchClosed(
         execution_subject_root=live_subject_root,
         ordered_occurrences=tuple(ordered_occurrences),
@@ -1823,6 +2013,9 @@ def finalize_fi_promotion_apply_batch(
             frames=tuple(mutation_boundary_frames)
         ),
         mutation_boundary_proofs=tuple(mutation_boundary_proofs),
+        idempotent_no_write_observations=tuple(
+            idempotent_no_write_observations
+        ),
         findings=findings,
         occupancy_proofs=tuple(occupancy_proofs),
         accepted_items=accepted_items,

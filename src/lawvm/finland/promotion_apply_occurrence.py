@@ -29,7 +29,11 @@ from lawvm.core.promotion_chain_carriers.transition_account import (
     _execution_contract_dict,
 )
 from lawvm.core.mutation_boundary import TreePath
+from lawvm.core.mutation_events import mutation_event_touched_paths
 from lawvm.core.provenance import MigrationEvent
+from lawvm.core.semantic_types import StructuralAction
+from lawvm.core.totalization import FailureClass, NoopIdempotent
+from lawvm.core.tree_ops import resolve
 from lawvm.core.write_receipt import WriteReceipt
 from lawvm.finland.ops import ResolvedOp
 from lawvm.finland.promotion_occupancy import (
@@ -38,6 +42,8 @@ from lawvm.finland.promotion_occupancy import (
     FiPreApplyOccupancyNotApplicable,
     FiPreApplyOccupancyUnresolved,
 )
+from lawvm.finland.execution_subject_reconcile import FiClaimActionFamily
+from lawvm.finland.totalization_table import FI_TOTALIZATION_TABLE
 from lawvm.substrate.canonical_json import nfc
 
 
@@ -46,6 +52,198 @@ class FiPromotionApplyTerminalStatus(StrEnum):
     APPLY_FAILED = "apply_failed"
     NO_APPLY_PASS = "no_apply_pass"
     APPLY_EXCEPTION = "apply_exception"
+
+
+@dataclass(frozen=True, slots=True)
+class FiIdempotentNoWriteObserved:
+    """Evidence-only observation of FI's exact absent-parent repeal cell.
+
+    This carrier records a completed deterministic check.  It is not the
+    core ``AuthorizedNoOpDisposition`` and cannot authorize replay or satisfy
+    transition-account preflight.
+    """
+
+    member_ordinal: int
+    subject_leaf_hash: str
+    subject_operation_commitment: str
+    legal_operation_projection_hash: str
+    resolver_binding_account_leaf_hash: str
+    action: StructuralAction
+    failure_class: FailureClass
+    noop_code: str
+    target_path: TreePath
+    parent_path: TreePath
+    before_state_root: str
+    after_state_root: str
+
+    authorizes_mutation: ClassVar[bool] = False
+
+    def __post_init__(self) -> None:
+        if type(self.member_ordinal) is not int or self.member_ordinal < 0:
+            raise TypeError("member_ordinal must be an exact non-negative int")
+        for field_name, value in (
+            ("subject_leaf_hash", self.subject_leaf_hash),
+            (
+                "subject_operation_commitment",
+                self.subject_operation_commitment,
+            ),
+            (
+                "legal_operation_projection_hash",
+                self.legal_operation_projection_hash,
+            ),
+            (
+                "resolver_binding_account_leaf_hash",
+                self.resolver_binding_account_leaf_hash,
+            ),
+            ("before_state_root", self.before_state_root),
+            ("after_state_root", self.after_state_root),
+        ):
+            if type(value) is not str or not is_content_hash(value):
+                raise ValueError(f"{field_name} must be a canonical content hash")
+        if type(self.action) is not StructuralAction:
+            raise TypeError("action must be exactly StructuralAction")
+        if type(self.failure_class) is not FailureClass:
+            raise TypeError("failure_class must be exactly FailureClass")
+        if (
+            self.action is not StructuralAction.REPEAL
+            or self.failure_class is not FailureClass.TARGET_ABSENT
+        ):
+            raise ValueError(
+                "FI idempotent no-write observation is limited to the exact "
+                "(REPEAL, TARGET_ABSENT) cell"
+            )
+        if (
+            type(self.noop_code) is not str
+            or not self.noop_code
+            or self.noop_code != self.noop_code.strip()
+            or self.noop_code != nfc(self.noop_code)
+        ):
+            raise ValueError("noop_code must be non-empty canonical NFC text")
+        for field_name, path in (
+            ("target_path", self.target_path),
+            ("parent_path", self.parent_path),
+        ):
+            if (
+                type(path) is not tuple
+                or not path
+                or any(
+                    type(step) is not tuple
+                    or len(step) != 2
+                    or type(step[0]) is not str
+                    or not step[0]
+                    or type(step[1]) is not str
+                    for step in path
+                )
+            ):
+                raise TypeError(f"{field_name} must be an exact non-empty TreePath")
+        if self.target_path[-1][0] != "subsection":
+            raise ValueError("target_path must name a subsection leaf")
+        if self.parent_path != self.target_path[:-1]:
+            raise ValueError("parent_path must be the exact target parent")
+        if self.before_state_root != self.after_state_root:
+            raise ValueError("idempotent no-write observation requires unchanged roots")
+        disposition = FI_TOTALIZATION_TABLE.lookup(self.action, self.failure_class)
+        if (
+            not isinstance(disposition, NoopIdempotent)
+            or disposition.code != self.noop_code
+        ):
+            raise ValueError("noop_code disagrees with the exact FI totalization cell")
+
+
+def observe_fi_idempotent_no_write(
+    *,
+    member_ordinal: int,
+    subject_leaf_hash: str,
+    resolver_binding_account_leaf_hash: str,
+    assessment: FiPreApplyOccupancyAssessment,
+    operation_frame: FiAppliedOperationValidationFrame,
+    terminal_status: FiPromotionApplyTerminalStatus,
+    before_state: ImmutableIRStateSnapshot,
+    after_state: ImmutableIRStateSnapshot,
+    state_identity_changed: bool,
+    landed_write_evidence: FiLandedWriteEvidence | None,
+    failed_records: tuple[FiFailedApplyRecord, ...],
+    mutation_events: tuple[MutationEvent, ...],
+    migration_events: tuple[FiMigrationEventRecord, ...],
+) -> FiIdempotentNoWriteObserved | None:
+    """Recognize only the typed FI ``(REPEAL, TARGET_ABSENT)`` skip.
+
+    Every check is over occurrence-local typed values.  Findings and source
+    prose are deliberately absent from this interface.
+    """
+
+    if (
+        terminal_status is not FiPromotionApplyTerminalStatus.NO_APPLY_PASS
+        or type(assessment) is not FiPreApplyOccupancyNotApplicable
+        or assessment.action_family is not FiClaimActionFamily.REPEAL
+        or assessment.target_equivalence is None
+        or type(operation_frame) is not FiAppliedOperationValidationFrame
+        or operation_frame.member_ordinal != member_ordinal
+        or operation_frame.subject_leaf_hash != subject_leaf_hash
+        or assessment.member_ordinal != member_ordinal
+        or assessment.subject_leaf_hash != subject_leaf_hash
+        or assessment.resolver_binding_account_leaf_hash
+        != resolver_binding_account_leaf_hash
+        or operation_frame.legal_operation.action is not StructuralAction.REPEAL
+        or operation_frame.legal_operation.target.leaf_kind() != "subsection"
+        or operation_frame.legal_operation_projection_hash
+        != canonical_json_hash(
+            closed_legal_operation_projection(operation_frame.legal_operation)
+        )
+        or operation_frame.before_state_root != before_state.snapshot_root
+        or state_identity_changed
+        or landed_write_evidence is not None
+        or failed_records
+        or migration_events
+        or len(mutation_events) != 1
+        or before_state.snapshot_root != after_state.snapshot_root
+        or before_state.recompute_root() != before_state.snapshot_root
+        or after_state.recompute_root() != after_state.snapshot_root
+    ):
+        return None
+    event = mutation_events[0]
+    disposition = FI_TOTALIZATION_TABLE.lookup(
+        StructuralAction.REPEAL,
+        FailureClass.TARGET_ABSENT,
+    )
+    if not isinstance(disposition, NoopIdempotent):
+        return None
+    target_path = tuple(operation_frame.legal_operation.target.path)
+    parent_path = target_path[:-1]
+    equivalence = assessment.target_equivalence
+    if (
+        event.op_id != operation_frame.legal_operation.op_id
+        or event.action != "repeal"
+        or event.helper != "apply_op"
+        or event.outcome != "skipped"
+        or event.reason_code != disposition.code
+        or event.resolved_target_path != target_path
+        or event.parent_path != parent_path
+        or mutation_event_touched_paths(event)
+        or event.declared_allowances
+        or equivalence.normalized_legal_path != target_path
+        or equivalence.normalized_resolver_path != target_path
+        or resolve(before_state.to_ir_node(), parent_path) is not None
+    ):
+        return None
+    return FiIdempotentNoWriteObserved(
+        member_ordinal=member_ordinal,
+        subject_leaf_hash=subject_leaf_hash,
+        subject_operation_commitment=(
+            operation_frame.closed_executable_operation_hash
+        ),
+        legal_operation_projection_hash=(
+            operation_frame.legal_operation_projection_hash
+        ),
+        resolver_binding_account_leaf_hash=resolver_binding_account_leaf_hash,
+        action=StructuralAction.REPEAL,
+        failure_class=FailureClass.TARGET_ABSENT,
+        noop_code=disposition.code,
+        target_path=target_path,
+        parent_path=parent_path,
+        before_state_root=before_state.snapshot_root,
+        after_state_root=after_state.snapshot_root,
+    )
 
 
 class FiPromotionApplyExceptionPhase(StrEnum):
@@ -455,6 +653,7 @@ class FiPromotionApplyOccurrence:
     findings: tuple[Finding, ...]
     mutation_events: tuple[MutationEvent, ...]
     migration_events: tuple[FiMigrationEventRecord, ...]
+    idempotent_no_write_observation: FiIdempotentNoWriteObserved | None = None
     exception_phase: FiPromotionApplyExceptionPhase | None = None
     exception_type: str = ""
     exception_diagnostic: str = ""
@@ -536,7 +735,20 @@ class FiPromotionApplyOccurrence:
             raise ValueError("occurrence member and resolver identities must be content hashes")
         if len(self.exception_diagnostic) > 400:
             raise ValueError("exception_diagnostic must be at most 400 characters")
+        observation = self.idempotent_no_write_observation
+        if observation is not None and type(
+            observation
+        ) is not FiIdempotentNoWriteObserved:
+            raise TypeError(
+                "idempotent_no_write_observation must be exact "
+                "FiIdempotentNoWriteObserved or None"
+            )
         if self.terminal_status is FiPromotionApplyTerminalStatus.APPLY_EXCEPTION:
+            if observation is not None:
+                raise ValueError(
+                    "exception occurrence cannot carry an idempotent no-write "
+                    "observation"
+                )
             if type(self.exception_phase) is not FiPromotionApplyExceptionPhase:
                 raise TypeError("exception occurrence requires an exact exception phase")
             if not self.exception_type or not self.exception_diagnostic:
@@ -605,6 +817,23 @@ class FiPromotionApplyOccurrence:
             and self.state_identity_changed
         ):
             raise ValueError("NO_APPLY_PASS cannot claim a changed state")
+        if observation is not None and (
+            self.terminal_status
+            is not FiPromotionApplyTerminalStatus.NO_APPLY_PASS
+            or observation.member_ordinal != self.member_ordinal
+            or observation.subject_leaf_hash != self.subject_leaf_hash
+            or observation.subject_operation_commitment
+            != self.operation_frame.closed_executable_operation_hash
+            or observation.legal_operation_projection_hash
+            != self.operation_frame.legal_operation_projection_hash
+            or observation.resolver_binding_account_leaf_hash
+            != self.resolver_binding_account_leaf_hash
+            or observation.before_state_root != self.before_state.snapshot_root
+            or observation.after_state_root != self.after_state.snapshot_root
+        ):
+            raise ValueError(
+                "idempotent no-write observation disagrees with occurrence frame"
+            )
 
 
 @dataclass(frozen=True, slots=True)

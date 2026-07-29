@@ -133,6 +133,7 @@ from lawvm.finland.promotion_apply_occurrence import (
     FiPromotionApplyTerminalStatus,
     _execution_contract_hash,
     capture_fi_migration_event,
+    observe_fi_idempotent_no_write,
 )
 # Public companion accounting seam for callers that already depend on this
 # apply boundary.  The explicit same-name alias is a deliberate re-export; the
@@ -942,6 +943,23 @@ def _build_and_append_promotion_apply_occurrence(
             after_snapshot = ImmutableIRStateSnapshot(
                 exclusively_owned_root=after_state.ir
             )
+            idempotent_no_write_observation = observe_fi_idempotent_no_write(
+                member_ordinal=assessment.member_ordinal,
+                subject_leaf_hash=assessment.subject_leaf_hash,
+                resolver_binding_account_leaf_hash=(
+                    assessment.resolver_binding_account_leaf_hash
+                ),
+                assessment=assessment,
+                operation_frame=operation_frame,
+                terminal_status=terminal_status,
+                before_state=before_snapshot,
+                after_state=after_snapshot,
+                state_identity_changed=after_state.ir is not request.state.ir,
+                landed_write_evidence=landed_evidence,
+                failed_records=failure_records,
+                mutation_events=local_mutation_events,
+                migration_events=local_migration_events,
+            )
             occurrence = FiPromotionApplyOccurrence(
                 member_ordinal=assessment.member_ordinal,
                 apply_sequence_ordinal=assessment.apply_sequence_ordinal,
@@ -978,6 +996,9 @@ def _build_and_append_promotion_apply_occurrence(
                 findings=local_findings,
                 mutation_events=local_mutation_events,
                 migration_events=local_migration_events,
+                idempotent_no_write_observation=(
+                    idempotent_no_write_observation
+                ),
                 projection_residuals=tuple(projection_residuals),
             )
         except Exception as capture_error:
