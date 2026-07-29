@@ -9,6 +9,8 @@ separation, and that nothing here reads as authority.
 
 from __future__ import annotations
 
+import copy
+
 import pytest
 
 from lawvm.core.promotion_chain_carriers import commitments as commitments_module
@@ -29,6 +31,9 @@ from lawvm.core.promotion_chain_carriers.state_snapshot import (
     ImmutableIRStateSnapshot,
 )
 from lawvm.core.promotion_chain_carriers.types import DependencyHead, DependencyStatus
+from lawvm.core.promotion_chain_carriers.commitments import (
+    transition_context_root_from_canonical_projection,
+)
 from lawvm.core.ir import IRNode
 from lawvm.core.provenance_graph import ArtifactRef
 from lawvm.core.semantic_types import IRNodeKind
@@ -181,6 +186,20 @@ def test_transition_context_root_is_deterministic_and_recomputes() -> None:
     assert left.recompute_root() == left.transition_context_root
     assert left.to_canonical_dict()["schema"] == SCHEMA_TRANSITION_CONTEXT
     assert left.to_canonical_dict()["authorizes_mutation"] is False
+
+
+def test_detached_v2_projection_recomputes_context_root_without_trusting_cache() -> None:
+    context = _context_v2()
+    projection = context.to_canonical_dict()
+
+    assert transition_context_root_from_canonical_projection(projection) == (
+        context.transition_context_root
+    )
+
+    stale = copy.deepcopy(projection)
+    stale["transition_context_root"] = "sha256:" + "f" * 64
+    with pytest.raises(ValueError, match="stale root"):
+        transition_context_root_from_canonical_projection(stale)
 
 
 def test_transition_context_binds_every_element() -> None:

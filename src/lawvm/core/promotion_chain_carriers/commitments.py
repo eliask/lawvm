@@ -29,7 +29,7 @@ from datetime import date
 from dataclasses import dataclass, field
 from collections.abc import Callable
 from threading import RLock
-from typing import TypeVar
+from typing import TypeVar, cast
 
 from lawvm.substrate.exporter import SCHEMA_CHECKPOINT
 from lawvm.substrate.canonical_json import nfc
@@ -1173,3 +1173,55 @@ class TransitionContextDescriptorV2:
             **body,
             "transition_context_root": leaf_hash(_DOMAIN_TRANSITION_CONTEXT_V2, body),
         }
+
+
+_TRANSITION_CONTEXT_V2_PROJECTION_KEYS = frozenset(
+    {
+        "schema",
+        "authority_plane",
+        "authorizes_mutation",
+        "checkpoint",
+        "deterministic_runner_ref",
+        "apply_code_ref",
+        "schema_refs",
+        "policy_ref",
+        "profile_id",
+        "policy_profile_fingerprint",
+        "checker_ref",
+        "semantic_registry_root",
+        "temporal_selection_profile",
+        "temporal_selection_profile_content_id",
+        "dependency_heads",
+        "revocation_heads",
+        "transition_context_root",
+    }
+)
+
+
+def transition_context_root_from_canonical_projection(
+    projection: JsonValue,
+) -> str:
+    """Recompute the V2 context owner root from detached canonical content.
+
+    The validated proposed side owns nested context semantics. This narrow
+    byte-verification helper owns only exact outer shape and the canonical
+    commitment recipe; it never accepts the carried root as the result.
+    """
+
+    if type(projection) is not dict:
+        raise TypeError("transition-context projection must be exactly dict")
+    mapping = cast("dict[str, JsonValue]", projection)
+    if frozenset(mapping) != _TRANSITION_CONTEXT_V2_PROJECTION_KEYS:
+        raise ValueError("transition-context projection has missing or unknown keys")
+    body = {
+        key: value
+        for key, value in mapping.items()
+        if key != "transition_context_root"
+    }
+    computed_root = leaf_hash(
+        _DOMAIN_TRANSITION_CONTEXT_V2,
+        cast("dict[str, JsonValue]", body),
+    )
+    if mapping["transition_context_root"] != computed_root:
+        raise ValueError("transition-context projection carries a stale root")
+    return computed_root

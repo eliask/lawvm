@@ -40,6 +40,9 @@ from lawvm.core.promotion_chain_carriers import (
     closed_scope_predicate_projection,
     elaborated_payload_commitment,
 )
+from lawvm.core.promotion_chain_carriers.execution_subject import (
+    execution_subject_root_from_canonical_projection,
+)
 
 _UNREPRESENTABLE = ExecutionSubjectRejectionCode.EXECUTION_SUBJECT_UNREPRESENTABLE_PROJECTION
 _UNREPR_ADDR = ExecutionSubjectRejectionCode.CANDIDATE_TARGET_ADDRESS_UNREPRESENTABLE
@@ -223,6 +226,25 @@ def _root(**closed_kwargs):
 
 
 # --------------------------------------------------------------------------- basics
+
+
+def test_detached_projection_recomputes_subject_root_without_trusting_caches() -> None:
+    subject = _single()
+    projection = subject.to_canonical_dict()
+
+    assert execution_subject_root_from_canonical_projection(projection) == (
+        subject.execution_subject_root
+    )
+
+    stale_root = copy.deepcopy(projection)
+    stale_root["execution_subject_root"] = _hash("stale-subject")
+    with pytest.raises(ValueError, match="root is stale"):
+        execution_subject_root_from_canonical_projection(stale_root)
+
+    stale_member = copy.deepcopy(projection)
+    stale_member["members"][0]["candidate_id"] = "forged-candidate"
+    with pytest.raises(ValueError, match="stale leaf hash"):
+        execution_subject_root_from_canonical_projection(stale_member)
 
 
 def test_schema_id_frozen():

@@ -138,6 +138,7 @@ from .hashing import (
     _require_hash,
     canonical_json_bytes,
     detail_commitment,
+    is_content_hash,
 )
 from .state_snapshot import SCHEMA_IR_STATE_SNAPSHOT, ImmutableIRStateSnapshot
 from .types import (
@@ -3422,6 +3423,174 @@ class _TransitionAccountRC0:
         return value
 
 
+def _build_transition_account_rc0_from_reconstructed_lanes(
+    *,
+    execution_subject_root: str,
+    transition_context_root: str,
+    before_state_root: str,
+    after_state_root: str,
+    closed_operation_subjects: tuple[ClosedOperationSubjectRecord, ...],
+    resolver_bindings: tuple[ResolverBindingAccountRecord, ...],
+    write_receipts: tuple[WriteReceiptAccountRecord, ...],
+    observed_write_audits: tuple[ObservedWriteAuditAccountRecord, ...],
+    mutation_boundary_proofs: tuple[MutationBoundaryProofAccountRecord, ...],
+    occupancy_proofs: tuple[OccupancyProofRecord, ...],
+    migrations: tuple[MigrationAccountRecord, ...],
+    findings: tuple[Finding, ...],
+    accepted_items: tuple[AcceptedAccountItem, ...],
+    rejected_items: tuple[RejectedItem[ClosedOperationSubjectRecord], ...],
+    residuals: tuple[PromotionResidual, ...],
+    coverage: CoverageCertificate,
+    authorized_noops: tuple[AuthorizedNoOpDisposition, ...],
+) -> _TransitionAccountRC0:
+    """Canonical RC0 value builder for independently reconstructed typed lanes."""
+
+    for field_name, root in (
+        ("execution_subject_root", execution_subject_root),
+        ("transition_context_root", transition_context_root),
+        ("before_state_root", before_state_root),
+        ("after_state_root", after_state_root),
+    ):
+        if type(root) is not str or not is_content_hash(root):
+            raise ValueError(f"{field_name} must be a canonical content hash")
+    exact_lanes: tuple[tuple[str, object, type[object]], ...] = (
+        ("closed_operation_subjects", closed_operation_subjects, ClosedOperationSubjectRecord),
+        ("resolver_bindings", resolver_bindings, ResolverBindingAccountRecord),
+        ("write_receipts", write_receipts, WriteReceiptAccountRecord),
+        ("observed_write_audits", observed_write_audits, ObservedWriteAuditAccountRecord),
+        ("mutation_boundary_proofs", mutation_boundary_proofs, MutationBoundaryProofAccountRecord),
+        ("occupancy_proofs", occupancy_proofs, OccupancyProofRecord),
+        ("migrations", migrations, MigrationAccountRecord),
+        ("findings", findings, Finding),
+        ("accepted_items", accepted_items, AcceptedAccountItem),
+        ("rejected_items", rejected_items, RejectedItem),
+        ("residuals", residuals, PromotionResidual),
+        ("authorized_noops", authorized_noops, AuthorizedNoOpDisposition),
+    )
+    for field_name, lane, item_type in exact_lanes:
+        if type(lane) is not tuple or any(
+            type(item) is not item_type for item in cast("tuple[object, ...]", lane)
+        ):
+            raise TypeError(
+                f"{field_name} must be an exact tuple of {item_type.__name__}"
+            )
+    if type(coverage) is not CoverageCertificate:
+        raise TypeError("coverage must be exactly CoverageCertificate")
+
+    finding_hashes = tuple(
+        _finding_leaf_hash(
+            finding,
+            schema=_SCHEMA_TRANSITION_ACCOUNT_CONTENT_RC0,
+            domain=_rc0_nested_domain("finding.element"),
+            detail_domain=_rc0_nested_domain("finding.detail"),
+        )
+        for finding in findings
+    )
+    rejected_hashes = tuple(
+        _rejected_item_leaf_hash(
+            rejected,
+            schema=_SCHEMA_TRANSITION_ACCOUNT_CONTENT_RC0,
+            domain=_rc0_nested_domain("rejected_item.element"),
+        )
+        for rejected in rejected_items
+    )
+    residual_hashes = tuple(
+        _promotion_residual_live_id(residual) for residual in residuals
+    )
+    category_roots = (
+        (TransitionAccountLeafKind.BEFORE_STATE.value, before_state_root),
+        (TransitionAccountLeafKind.AFTER_STATE.value, after_state_root),
+        (
+            TransitionAccountLeafKind.CLOSED_OPERATION_SUBJECT.value,
+            _rc0_sequence_root(
+                TransitionAccountLeafKind.CLOSED_OPERATION_SUBJECT,
+                cast(tuple[object, ...], closed_operation_subjects),
+            ),
+        ),
+        (
+            TransitionAccountLeafKind.RESOLVER_BINDING.value,
+            _rc0_sequence_root(
+                TransitionAccountLeafKind.RESOLVER_BINDING,
+                cast(tuple[object, ...], resolver_bindings),
+            ),
+        ),
+        (
+            TransitionAccountLeafKind.WRITE_RECEIPT.value,
+            _rc0_sequence_root(
+                TransitionAccountLeafKind.WRITE_RECEIPT,
+                cast(tuple[object, ...], write_receipts),
+            ),
+        ),
+        (
+            TransitionAccountLeafKind.OBSERVED_WRITE_AUDIT.value,
+            _rc0_sequence_root(
+                TransitionAccountLeafKind.OBSERVED_WRITE_AUDIT,
+                cast(tuple[object, ...], observed_write_audits),
+            ),
+        ),
+        (
+            TransitionAccountLeafKind.MUTATION_BOUNDARY_PROOF.value,
+            _rc0_sequence_root(
+                TransitionAccountLeafKind.MUTATION_BOUNDARY_PROOF,
+                cast(tuple[object, ...], mutation_boundary_proofs),
+            ),
+        ),
+        (
+            TransitionAccountLeafKind.OCCUPANCY_PROOF.value,
+            _rc0_sequence_root(
+                TransitionAccountLeafKind.OCCUPANCY_PROOF,
+                cast(tuple[object, ...], occupancy_proofs),
+            ),
+        ),
+        (
+            TransitionAccountLeafKind.MIGRATION_LINEAGE_EVENT.value,
+            _rc0_sequence_root(
+                TransitionAccountLeafKind.MIGRATION_LINEAGE_EVENT,
+                cast(tuple[object, ...], migrations),
+            ),
+        ),
+        (
+            TransitionAccountLeafKind.FINDING.value,
+            _rc0_set_root(TransitionAccountLeafKind.FINDING, finding_hashes),
+        ),
+        (
+            TransitionAccountLeafKind.ACCEPTED_ITEM.value,
+            _rc0_sequence_root(
+                TransitionAccountLeafKind.ACCEPTED_ITEM,
+                cast(tuple[object, ...], accepted_items),
+            ),
+        ),
+        (
+            TransitionAccountLeafKind.REJECTED_ITEM.value,
+            _rc0_set_root(TransitionAccountLeafKind.REJECTED_ITEM, rejected_hashes),
+        ),
+        (
+            TransitionAccountLeafKind.RESIDUAL_ITEM.value,
+            _rc0_set_root(TransitionAccountLeafKind.RESIDUAL_ITEM, residual_hashes),
+        ),
+        (
+            TransitionAccountLeafKind.COVERAGE.value,
+            _coverage_certificate_leaf_hash(
+                coverage,
+                schema=_SCHEMA_TRANSITION_ACCOUNT_CONTENT_RC0,
+                domain=_rc0_nested_domain("coverage"),
+            ),
+        ),
+        (
+            TransitionAccountLeafKind.AUTHORIZED_NOOP_DISPOSITION.value,
+            _rc0_sequence_root(
+                TransitionAccountLeafKind.AUTHORIZED_NOOP_DISPOSITION,
+                cast(tuple[object, ...], authorized_noops),
+            ),
+        ),
+    )
+    return _TransitionAccountRC0(
+        execution_subject_root=execution_subject_root,
+        transition_context_root=transition_context_root,
+        category_roots=category_roots,
+    )
+
+
 @dataclass(frozen=True, slots=True)
 class _TransitionAccountContentRC0:
     """Detached typed owner for the narrow checked V2 account content.
@@ -3565,132 +3734,24 @@ class _TransitionAccountContentRC0:
         return self.after_state.recompute_root()
 
     def recompute_value(self) -> _TransitionAccountRC0:
-        finding_hashes = tuple(
-            _finding_leaf_hash(
-                finding,
-                schema=_SCHEMA_TRANSITION_ACCOUNT_CONTENT_RC0,
-                domain=_rc0_nested_domain("finding.element"),
-                detail_domain=_rc0_nested_domain("finding.detail"),
-            )
-            for finding in self.findings
-        )
-        rejected_hashes = tuple(
-            _rejected_item_leaf_hash(
-                rejected,
-                schema=_SCHEMA_TRANSITION_ACCOUNT_CONTENT_RC0,
-                domain=_rc0_nested_domain("rejected_item.element"),
-            )
-            for rejected in self.rejected_items
-        )
-        residual_hashes = tuple(
-            _promotion_residual_live_id(residual) for residual in self.residuals
-        )
-        category_roots = (
-            (
-                TransitionAccountLeafKind.BEFORE_STATE.value,
-                self.before_state_root,
-            ),
-            (
-                TransitionAccountLeafKind.AFTER_STATE.value,
-                self.after_state_root,
-            ),
-            (
-                TransitionAccountLeafKind.CLOSED_OPERATION_SUBJECT.value,
-                _rc0_sequence_root(
-                    TransitionAccountLeafKind.CLOSED_OPERATION_SUBJECT,
-                    cast(tuple[object, ...], self.closed_operation_subjects),
-                ),
-            ),
-            (
-                TransitionAccountLeafKind.RESOLVER_BINDING.value,
-                _rc0_sequence_root(
-                    TransitionAccountLeafKind.RESOLVER_BINDING,
-                    cast(tuple[object, ...], self.resolver_bindings),
-                ),
-            ),
-            (
-                TransitionAccountLeafKind.WRITE_RECEIPT.value,
-                _rc0_sequence_root(
-                    TransitionAccountLeafKind.WRITE_RECEIPT,
-                    cast(tuple[object, ...], self.write_receipts),
-                ),
-            ),
-            (
-                TransitionAccountLeafKind.OBSERVED_WRITE_AUDIT.value,
-                _rc0_sequence_root(
-                    TransitionAccountLeafKind.OBSERVED_WRITE_AUDIT,
-                    cast(tuple[object, ...], self.observed_write_audits),
-                ),
-            ),
-            (
-                TransitionAccountLeafKind.MUTATION_BOUNDARY_PROOF.value,
-                _rc0_sequence_root(
-                    TransitionAccountLeafKind.MUTATION_BOUNDARY_PROOF,
-                    cast(tuple[object, ...], self.mutation_boundary_proofs),
-                ),
-            ),
-            (
-                TransitionAccountLeafKind.OCCUPANCY_PROOF.value,
-                _rc0_sequence_root(
-                    TransitionAccountLeafKind.OCCUPANCY_PROOF,
-                    cast(tuple[object, ...], self.occupancy_proofs),
-                ),
-            ),
-            (
-                TransitionAccountLeafKind.MIGRATION_LINEAGE_EVENT.value,
-                _rc0_sequence_root(
-                    TransitionAccountLeafKind.MIGRATION_LINEAGE_EVENT,
-                    cast(tuple[object, ...], self.migrations),
-                ),
-            ),
-            (
-                TransitionAccountLeafKind.FINDING.value,
-                _rc0_set_root(
-                    TransitionAccountLeafKind.FINDING,
-                    finding_hashes,
-                ),
-            ),
-            (
-                TransitionAccountLeafKind.ACCEPTED_ITEM.value,
-                _rc0_sequence_root(
-                    TransitionAccountLeafKind.ACCEPTED_ITEM,
-                    cast(tuple[object, ...], self.accepted_items),
-                ),
-            ),
-            (
-                TransitionAccountLeafKind.REJECTED_ITEM.value,
-                _rc0_set_root(
-                    TransitionAccountLeafKind.REJECTED_ITEM,
-                    rejected_hashes,
-                ),
-            ),
-            (
-                TransitionAccountLeafKind.RESIDUAL_ITEM.value,
-                _rc0_set_root(
-                    TransitionAccountLeafKind.RESIDUAL_ITEM,
-                    residual_hashes,
-                ),
-            ),
-            (
-                TransitionAccountLeafKind.COVERAGE.value,
-                _coverage_certificate_leaf_hash(
-                    self.coverage,
-                    schema=_SCHEMA_TRANSITION_ACCOUNT_CONTENT_RC0,
-                    domain=_rc0_nested_domain("coverage"),
-                ),
-            ),
-            (
-                TransitionAccountLeafKind.AUTHORIZED_NOOP_DISPOSITION.value,
-                _rc0_sequence_root(
-                    TransitionAccountLeafKind.AUTHORIZED_NOOP_DISPOSITION,
-                    cast(tuple[object, ...], self.authorized_noops),
-                ),
-            ),
-        )
-        return _TransitionAccountRC0(
+        return _build_transition_account_rc0_from_reconstructed_lanes(
             execution_subject_root=self.execution_subject_root,
             transition_context_root=self.transition_context_root,
-            category_roots=category_roots,
+            before_state_root=self.before_state_root,
+            after_state_root=self.after_state_root,
+            closed_operation_subjects=self.closed_operation_subjects,
+            resolver_bindings=self.resolver_bindings,
+            write_receipts=self.write_receipts,
+            observed_write_audits=self.observed_write_audits,
+            mutation_boundary_proofs=self.mutation_boundary_proofs,
+            occupancy_proofs=self.occupancy_proofs,
+            migrations=self.migrations,
+            findings=self.findings,
+            accepted_items=self.accepted_items,
+            rejected_items=self.rejected_items,
+            residuals=self.residuals,
+            coverage=self.coverage,
+            authorized_noops=self.authorized_noops,
         )
 
 

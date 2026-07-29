@@ -1231,3 +1231,122 @@ class ExecutionSubjectDescriptor:
             "members": [member.to_canonical_dict() for member in self.members],
             "execution_subject_root": self.execution_subject_root,
         }
+
+
+_EXECUTION_SUBJECT_PROJECTION_KEYS = frozenset(
+    {
+        "schema",
+        "record",
+        "authority_plane",
+        "authorizes_mutation",
+        "kind",
+        "atomic_group_id",
+        "member_count",
+        "member_root",
+        "members",
+        "execution_subject_root",
+    }
+)
+_EXECUTION_SUBJECT_MEMBER_PROJECTION_KEYS = frozenset(
+    {
+        "schema",
+        "record",
+        "authority_plane",
+        "authorizes_mutation",
+        "member_ordinal",
+        "candidate_claim_id",
+        "candidate_id",
+        "operation_materiality_commitment",
+        "resolver_binding_id",
+        "effective_time_scope",
+        "jurisdiction",
+        "branch_id",
+        "authority_regime",
+        "target_region",
+        "expected_migration_paths",
+        "expected_recovery_paths",
+        "expected_editorial_projection_paths",
+        "closed_executable_operation",
+        "member_leaf_hash",
+    }
+)
+
+
+def execution_subject_root_from_canonical_projection(
+    projection: JsonValue,
+) -> str:
+    """Recompute the owner root from detached canonical projection content.
+
+    This is commitment checking, not a second semantic validation of the
+    candidate claim. The caller must separately establish that the projection
+    came from a validated subject; this function rejects shape drift, validates
+    the closed executable-operation grammar, and never trusts carried roots.
+    """
+
+    if type(projection) is not dict:
+        raise TypeError("execution-subject projection must be exactly dict")
+    mapping = cast("dict[str, JsonValue]", projection)
+    if frozenset(mapping) != _EXECUTION_SUBJECT_PROJECTION_KEYS:
+        raise ValueError("execution-subject projection has missing or unknown keys")
+    members_value = mapping["members"]
+    if type(members_value) is not list or not members_value:
+        raise ValueError("execution-subject members must be a non-empty exact list")
+    member_hashes: list[str] = []
+    ordinals: list[int] = []
+    for index, member_value in enumerate(members_value):
+        if type(member_value) is not dict:
+            raise TypeError(f"execution-subject members[{index}] must be exactly dict")
+        member = cast("dict[str, JsonValue]", member_value)
+        if frozenset(member) != _EXECUTION_SUBJECT_MEMBER_PROJECTION_KEYS:
+            raise ValueError(
+                f"execution-subject members[{index}] has missing or unknown keys"
+            )
+        ordinal = member["member_ordinal"]
+        if type(ordinal) is not int or ordinal < 0:
+            raise ValueError(
+                f"execution-subject members[{index}].member_ordinal is invalid"
+            )
+        validate_closed_executable_projection(
+            member["closed_executable_operation"]
+        )
+        carried_leaf = member["member_leaf_hash"]
+        if type(carried_leaf) is not str or not is_content_hash(carried_leaf):
+            raise ValueError(
+                f"execution-subject members[{index}].member_leaf_hash is invalid"
+            )
+        member_body = {
+            key: value
+            for key, value in member.items()
+            if key != "member_leaf_hash"
+        }
+        computed_leaf = leaf_hash(
+            _DOMAIN_EXECUTION_SUBJECT_MEMBER,
+            cast("dict[str, JsonValue]", member_body),
+        )
+        if carried_leaf != computed_leaf:
+            raise ValueError(
+                f"execution-subject members[{index}] carries a stale leaf hash"
+            )
+        ordinals.append(ordinal)
+        member_hashes.append(computed_leaf)
+    if ordinals != list(range(len(ordinals))):
+        raise ValueError(
+            "execution-subject members must be ordered by contiguous ordinal"
+        )
+    member_root = seq_root(_DOMAIN_EXECUTION_SUBJECT_MEMBER, member_hashes)
+    if mapping["member_count"] != len(member_hashes):
+        raise ValueError("execution-subject member_count is stale")
+    if mapping["member_root"] != member_root:
+        raise ValueError("execution-subject member_root is stale")
+    subject_body = {
+        key: value
+        for key, value in mapping.items()
+        if key not in {"members", "execution_subject_root"}
+    }
+    computed_root = leaf_hash(
+        _DOMAIN_EXECUTION_SUBJECT,
+        cast("dict[str, JsonValue]", subject_body),
+    )
+    if mapping["execution_subject_root"] != computed_root:
+        raise ValueError("execution-subject root is stale")
+    return computed_root
