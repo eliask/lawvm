@@ -20,7 +20,7 @@ import sys
 from copy import deepcopy
 from dataclasses import replace as dc_replace
 from functools import partial
-from typing import cast
+from typing import Any, cast
 
 import pytest
 
@@ -436,7 +436,7 @@ def test_transition_boundary_proof_factory_is_typed_deterministic_and_nonpositio
     operation_hash = canonical_json_hash(
         closed_legal_operation_projection(operation)
     )
-    inputs = {
+    inputs: dict[str, Any] = {
         "before": before.to_ir_node(),
         "after": after.to_ir_node(),
         "before_state_root": before.snapshot_root,
@@ -455,7 +455,7 @@ def test_transition_boundary_proof_factory_is_typed_deterministic_and_nonpositio
     assert first.detail["before_state_root"] == before.snapshot_root
     assert "member_ordinal" not in first.detail
 
-    variants = (
+    variants: tuple[dict[str, Any], ...] = (
         {**inputs, "before_state_root": _hash("other before")},
         {**inputs, "after_state_root": _hash("other after")},
         {**inputs, "operation_projection_hash": _hash("other operation")},
@@ -1244,13 +1244,13 @@ def test_landed_write_capture_checks_nested_depth_before_live_hash(
         receipt = _receipt()
         record = WriteReceiptAccountRecord(0, 0, _MEMBER_LEAF, receipt)
         object.__setattr__(receipt, "created_paths", (deep_path,))
-        capture = capture_write_receipt_account_record
+        capture = cast(Any, capture_write_receipt_account_record)
         hash_name = "_write_receipt_leaf_hash"
     else:
         audit = _audit()
         record = ObservedWriteAuditAccountRecord(0, 0, _MEMBER_LEAF, audit)
         object.__setattr__(audit, "observed_changed_paths", (deep_path,))
-        capture = capture_observed_write_audit_account_record
+        capture = cast(Any, capture_observed_write_audit_account_record)
         hash_name = "_observed_write_audit_leaf_hash"
 
     def should_not_hash(*_args, **_kwargs):
@@ -5672,6 +5672,7 @@ def test_v2_preflight_rejects_stale_member_leaf_identity() -> None:
         write_receipts=(),
         write_audits=(),
     )
+    assert type(result) is TransitionAccountPreflightResult
     assert result.rejection.code is (
         TransitionAccountPreflightRejectionCode.SUBJECT_MEMBER_IDENTITY_STALE
     )
@@ -5704,6 +5705,7 @@ def test_v2_preflight_rejects_stale_subject_member_root() -> None:
         write_receipts=(),
         write_audits=(),
     )
+    assert type(result) is TransitionAccountPreflightResult
     assert result.rejection.code is (
         TransitionAccountPreflightRejectionCode.SUBJECT_MEMBER_ROOT_STALE
     )
@@ -5740,6 +5742,7 @@ def test_v2_preflight_rejects_stale_nested_candidate_claim_identity() -> None:
         write_receipts=(),
         write_audits=(),
     )
+    assert type(result) is TransitionAccountPreflightResult
     assert result.rejection.code is (
         TransitionAccountPreflightRejectionCode.SUBJECT_MEMBER_IDENTITY_STALE
     )
@@ -5772,6 +5775,7 @@ def test_v2_preflight_rejects_forged_single_subject_shape_before_outer_root() ->
         write_receipts=(),
         write_audits=(),
     )
+    assert type(result) is TransitionAccountPreflightResult
     assert result.rejection.code is TransitionAccountPreflightRejectionCode.INPUT_SHAPE_INVALID
 
 
@@ -5907,6 +5911,7 @@ def test_v2_preflight_rejects_stale_claim_target_region_commitment() -> None:
         write_receipts=(),
         write_audits=(),
     )
+    assert type(result) is TransitionAccountPreflightResult
     assert result.rejection.code is (
         TransitionAccountPreflightRejectionCode.SUBJECT_MEMBER_IDENTITY_STALE
     )
@@ -5945,6 +5950,7 @@ def test_v2_preflight_reconstructs_member_and_rejects_invalid_resolver_text() ->
         write_receipts=(),
         write_audits=(),
     )
+    assert type(result) is TransitionAccountPreflightResult
     assert result.rejection.code is TransitionAccountPreflightRejectionCode.INPUT_SHAPE_INVALID
 
 

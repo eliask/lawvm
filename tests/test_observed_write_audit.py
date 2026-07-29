@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from typing import Any, cast
+
 import pytest
 
 from lawvm.core.ir import IRNode
@@ -353,7 +355,7 @@ def test_observed_write_audit_rejects_noncanonical_prefix_shape() -> None:
             before,
             after,
             receipt,
-            strip_root_prefix=(["hcontainer", ""],),  # type: ignore[arg-type]
+            strip_root_prefix=cast(Any, (["hcontainer", ""],)),
         )
 
 

@@ -31,6 +31,7 @@ from lawvm.core.observed_write_audit import build_observed_write_audit
 from lawvm.core.phase_result import Finding
 from lawvm.core.parse_witness import ParseWitness
 from lawvm.core.mutation_events import MutationEvent
+from lawvm.core.mutation_boundary import TreePath
 from lawvm.core.provenance import MigrationEvent
 from lawvm.core.promotion_chain_carriers.candidate import CandidateClaim
 from lawvm.core.promotion_chain_carriers.commitments import (
@@ -66,6 +67,7 @@ from lawvm.core.promotion_chain_carriers.transition_account_validation import (
     AccountLocalMutationBoundaryEvidence,
     AccountLocalResolverEvidence,
     AccountLocalSubjectPopulation,
+    TransitionAccountPreflightResult,
     TransitionAccountPreflightRejectionCode,
     TransitionSelectionCoordinates,
 )
@@ -1846,6 +1848,7 @@ def test_shadow_batch_production_path_accounts_idempotent_repeal_noop() -> None:
         resolver_evidence=request.resolver_evidence,
         closed_batch=result.batch_result,
     )
+    assert type(preflight) is TransitionAccountPreflightResult
     assert preflight.rejection.code is (
         TransitionAccountPreflightRejectionCode
         .AUTHORIZED_NOOP_CLASSIFICATION_UNAVAILABLE
@@ -2505,6 +2508,7 @@ def test_shadow_batch_accounts_single_relabel_migration_without_candidate() -> N
         resolver_evidence=request.resolver_evidence,
         closed_batch=result.batch_result,
     )
+    assert type(preflight) is TransitionAccountPreflightResult
     assert preflight.rejection.code is (
         TransitionAccountPreflightRejectionCode
         .MIGRATION_ACCOUNT_SOURCE_WITNESS_UNAVAILABLE
@@ -2613,6 +2617,7 @@ def test_shadow_batch_accounts_occupied_relabel_destination_as_violation() -> No
         resolver_evidence=request.resolver_evidence,
         closed_batch=batch,
     )
+    assert type(preflight) is TransitionAccountPreflightResult
     assert preflight.rejection.code is (
         TransitionAccountPreflightRejectionCode.COVERAGE_POPULATION_MISMATCH
     )
@@ -3175,7 +3180,7 @@ def test_shadow_batch_rejects_placeholder_shadow_fallback_before_apply(
 
 
 def test_atomic_boundary_disjointness_gate_is_bounded_at_driver_limit() -> None:
-    boundaries = [
+    boundaries: list[TreePath] = [
         (("section", f"{index:06d}"),)
         for index in range(100_000, 0, -1)
     ]
@@ -3593,6 +3598,7 @@ def test_transition_preflight_occupancy_guard_is_live_on_real_fi_path() -> None:
         closed_batch=contradictory_batch,
     )
 
+    assert type(result) is TransitionAccountPreflightResult
     assert result.rejection.code is (
         TransitionAccountPreflightRejectionCode.OCCUPANCY_PROOF_SHAPE_INVALID
     )
@@ -3633,6 +3639,7 @@ def test_transition_preflight_blocking_finding_guard_is_live_on_real_fi_path() -
         closed_batch=batch,
     )
 
+    assert type(result) is TransitionAccountPreflightResult
     assert result.rejection.code is (
         TransitionAccountPreflightRejectionCode.FINDING_BLOCKING_PRESENT
     )
@@ -3661,6 +3668,7 @@ def test_transition_preflight_rejects_tampered_retained_accepted_item_without_re
         closed_batch=tampered_batch,
     )
 
+    assert type(result) is TransitionAccountPreflightResult
     assert result.rejection.code is (
         TransitionAccountPreflightRejectionCode.EXECUTION_SUBJECT_ADAPTER_RECONSTRUCTION_UNPROVEN
     )
@@ -3691,6 +3699,7 @@ def test_transition_preflight_rejects_tampered_retained_coverage_without_repair(
         closed_batch=tampered_batch,
     )
 
+    assert type(result) is TransitionAccountPreflightResult
     assert result.rejection.code is (
         TransitionAccountPreflightRejectionCode.EXECUTION_SUBJECT_ADAPTER_RECONSTRUCTION_UNPROVEN
     )
@@ -3715,6 +3724,7 @@ def test_transition_preflight_rejects_tampered_retained_write_lane_without_repai
         closed_batch=tampered_batch,
     )
 
+    assert type(result) is TransitionAccountPreflightResult
     assert result.rejection.code is (
         TransitionAccountPreflightRejectionCode.EXECUTION_SUBJECT_ADAPTER_RECONSTRUCTION_UNPROVEN
     )
@@ -3736,6 +3746,7 @@ def test_transition_preflight_rejects_tampered_retained_boundary_proof_without_r
         closed_batch=tampered_batch,
     )
 
+    assert type(result) is TransitionAccountPreflightResult
     assert result.rejection.code is (
         TransitionAccountPreflightRejectionCode.EXECUTION_SUBJECT_ADAPTER_RECONSTRUCTION_UNPROVEN
     )
@@ -3758,6 +3769,7 @@ def test_transition_preflight_rejects_tampered_retained_finding_lane_without_rep
         closed_batch=tampered_batch,
     )
 
+    assert type(result) is TransitionAccountPreflightResult
     assert result.rejection.code is (
         TransitionAccountPreflightRejectionCode.EXECUTION_SUBJECT_ADAPTER_RECONSTRUCTION_UNPROVEN
     )
@@ -3784,6 +3796,7 @@ def test_transition_preflight_rejects_live_operation_changed_after_batch_close()
         closed_batch=batch,
     )
 
+    assert type(result) is TransitionAccountPreflightResult
     assert result.rejection.code is (
         TransitionAccountPreflightRejectionCode.EXECUTION_SUBJECT_ADAPTER_RECONSTRUCTION_UNPROVEN
     )
@@ -3812,6 +3825,7 @@ def test_transition_preflight_rejects_alternate_batch_transition() -> None:
         closed_batch=forged,
     )
 
+    assert type(result) is TransitionAccountPreflightResult
     assert result.rejection.code is (
         TransitionAccountPreflightRejectionCode.EXECUTION_SUBJECT_ADAPTER_RECONSTRUCTION_UNPROVEN
     )
@@ -3849,6 +3863,7 @@ def test_transition_preflight_detects_operation_change_across_core_call(
         closed_batch=batch,
     )
 
+    assert type(result) is TransitionAccountPreflightResult
     assert (
         result.rejection.code
         is TransitionAccountPreflightRejectionCode.MIXED_ERA_INPUT
@@ -4218,6 +4233,7 @@ def test_apply_batch_accepts_unchanged_terminal_without_mutation_event() -> None
         resolver_evidence=resolver_evidence,
         closed_batch=result,
     )
+    assert type(preflight) is TransitionAccountPreflightResult
     assert preflight.rejection.code is (
         TransitionAccountPreflightRejectionCode.AUTHORIZED_NOOP_CLASSIFICATION_UNAVAILABLE
     )
@@ -4525,6 +4541,7 @@ def test_transition_preflight_blocks_nonempty_fi_migration_account_without_sourc
         closed_batch=batch,
     )
 
+    assert type(result) is TransitionAccountPreflightResult
     assert result.rejection.code is (
         TransitionAccountPreflightRejectionCode.MIGRATION_ACCOUNT_SOURCE_WITNESS_UNAVAILABLE
     )
@@ -4574,6 +4591,7 @@ def test_transition_preflight_rejects_nonexact_fi_migration_lane(
         closed_batch=batch,
     )
 
+    assert type(result) is TransitionAccountPreflightResult
     assert result.rejection.code is (
         TransitionAccountPreflightRejectionCode.EXECUTION_SUBJECT_ADAPTER_RECONSTRUCTION_UNPROVEN
     )
@@ -5386,6 +5404,7 @@ def test_apply_batch_finalizer_keeps_member_and_actual_apply_order_independent()
         ),
         closed_batch=heterogeneous_batch,
     )
+    assert type(preflight) is TransitionAccountPreflightResult
     assert preflight.rejection.code is (
         TransitionAccountPreflightRejectionCode.AUTHORIZED_NOOP_CLASSIFICATION_UNAVAILABLE
     )

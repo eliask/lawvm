@@ -8,6 +8,7 @@ barrier, the live path-hint slot, and the per-op typed audit trail.
 from __future__ import annotations
 
 from types import SimpleNamespace
+from typing import Any, cast
 
 import pytest
 
@@ -276,7 +277,7 @@ def test_amendment_operation_id_account_rejects_mutable_op_ids() -> None:
         match="op_ids must be an exact string tuple",
     ):
         AmendmentOpIdPopulationAccount(
-            op_ids=[],  # type: ignore[arg-type]
+            op_ids=cast(Any, []),
             blank_positions=(),
             duplicate_ids=(),
         )
@@ -298,10 +299,13 @@ def test_candidate_admission_rejects_duck_typed_identity_account() -> None:
             input_items=(candidate,),
             accepted_items=(candidate,),
             rejected_items=(),
-            identity_account=SimpleNamespace(
-                valid=True,
-                op_ids=(candidate.op_id,),
-            ),  # type: ignore[arg-type]
+            identity_account=cast(
+                Any,
+                SimpleNamespace(
+                    valid=True,
+                    op_ids=(candidate.op_id,),
+                ),
+            ),
             findings=(),
             amendment_id="2099/6",
             input_count=1,
@@ -414,7 +418,8 @@ def test_rollback_projection_preserves_typed_migration_witness_fields() -> None:
         migration_events=(event,),
     ).as_detail()
 
-    projection = detail["migration_events"][0]["witness"]
+    migration_events = cast(tuple[dict[str, Any], ...], detail["migration_events"])
+    projection = cast(dict[str, Any], migration_events[0]["witness"])
     assert projection["projection_kind"] == "dataclass"
     assert projection["runtime_type"].endswith(".SourcePathology")
     projected_fields = {

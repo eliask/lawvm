@@ -11819,7 +11819,7 @@ def test_apply_op_emits_event_when_section_resolver_binding_contract_breaks(
     op = _op(
         op_type=OpType.REPLACE,
         target_section="23",
-        target_unit_kind="subsection",
+        target_unit_kind="section",
         target_paragraph=2,
     )
     intent = Replace(
