@@ -132,8 +132,10 @@ def test_synthetic_pack_is_valid(synthetic_pack: Path) -> None:
     assert verdict.integrity is IntegrityVerdict.VALID, [
         v.to_canonical_dict() for v in verdict.violations
     ]
-    # A residual-free synthetic pack folds to a clean certification.
-    assert verdict.top_line_verdict.value == "VALID_CLEAN", verdict.to_canonical_dict()
+    # The legacy pack has no independent certification proof inputs.
+    assert (
+        verdict.top_line_verdict.value == "CERTIFICATION_NOT_COMPUTED"
+    ), verdict.to_canonical_dict()
 
 
 def test_content_leaf_dedup(synthetic_pack: Path) -> None:
@@ -286,8 +288,8 @@ def test_e2e_real_statute(tmp_path: Path) -> None:
 # L0.3, and prove the checker STILL catches them via the roots-of-roots        #
 # recompute (FIX-1) and the now-live closure / omission checks (FIX-2). Each   #
 # runs through the REAL production lane (on-disk pack → load_pack_for_check →   #
-# check_pack), and each is shown to BITE: VALID_CLEAN before the bytes are      #
-# tampered, a violation after.                                                  #
+# check_pack), and each is shown to BITE: valid integrity before the bytes are #
+# tampered, a typed integrity violation after.                                 #
 # --------------------------------------------------------------------------- #
 
 
@@ -328,10 +330,16 @@ def _rederive_layer_descriptor_root(
             layer["row_count"] = len(rows)
 
 
-def test_baseline_real_pack_is_valid_clean(synthetic_pack: Path) -> None:
-    """Sanity anchor for the drills: the untouched real pack is VALID_CLEAN."""
+def test_baseline_real_pack_integrity_valid_certification_uncomputed(
+    synthetic_pack: Path,
+) -> None:
+    """Sanity anchor: the untouched pack is valid but not certified."""
     verdict = check_pack(load_pack_for_check(synthetic_pack), mode=CheckMode.BROWSE)
-    assert verdict.top_line_verdict is TopLineVerdict.VALID_CLEAN, verdict.to_canonical_dict()
+    assert (
+        verdict.top_line_verdict
+        is TopLineVerdict.CERTIFICATION_NOT_COMPUTED
+    ), verdict.to_canonical_dict()
+    assert verdict.integrity is IntegrityVerdict.VALID
 
 
 def test_drill_bogus_manifest_roots_entry(synthetic_pack: Path) -> None:
@@ -344,9 +352,7 @@ def test_drill_bogus_manifest_roots_entry(synthetic_pack: Path) -> None:
     _write_manifest(synthetic_pack, manifest_row)
 
     verdict = check_pack(load_pack_for_check(synthetic_pack), mode=CheckMode.BROWSE)
-    assert verdict.top_line_verdict is not TopLineVerdict.VALID_CLEAN, (
-        "Hole A NOT closed: a bogus roots-of-roots map still passes VALID_CLEAN"
-    )
+    assert verdict.integrity is not IntegrityVerdict.VALID
     assert verdict.has_code(ViolationCode.INVALID_MANIFEST_ROOT)
     subjects = {v.subject for v in verdict.violations if v.code is ViolationCode.INVALID_MANIFEST_ROOT}
     assert {"materialization_root", "certificate_root"} <= subjects
@@ -377,9 +383,7 @@ def test_drill_rederived_content_forge(synthetic_pack: Path) -> None:
     _write_manifest(synthetic_pack, manifest_row)
 
     verdict = check_pack(load_pack_for_check(synthetic_pack), mode=CheckMode.BROWSE)
-    assert verdict.top_line_verdict is not TopLineVerdict.VALID_CLEAN, (
-        "Hole B NOT closed: a re-derived content forge still passes VALID_CLEAN"
-    )
+    assert verdict.integrity is not IntegrityVerdict.VALID
     assert verdict.has_code(ViolationCode.INVALID_MANIFEST_ROOT)
     subjects = {v.subject for v in verdict.violations if v.code is ViolationCode.INVALID_MANIFEST_ROOT}
     # The forged content propagates into content_leaf_root → selection_index_root,
@@ -401,9 +405,7 @@ def test_drill_referential_closure_break(synthetic_pack: Path) -> None:
     _write_manifest(synthetic_pack, manifest_row)
 
     verdict = check_pack(load_pack_for_check(synthetic_pack), mode=CheckMode.BROWSE)
-    assert verdict.top_line_verdict is not TopLineVerdict.VALID_CLEAN, (
-        "FIX-2 closure NOT live: a dropped content leaf still passes VALID_CLEAN"
-    )
+    assert verdict.integrity is not IntegrityVerdict.VALID
     assert verdict.has_code(ViolationCode.INVALID_MISSING_OBJECT) or verdict.has_code(
         ViolationCode.INVALID_MANIFEST_ROOT
     )
@@ -426,9 +428,7 @@ def test_drill_shrunken_universe(synthetic_pack: Path) -> None:
     _write_manifest(synthetic_pack, manifest_row)
 
     verdict = check_pack(load_pack_for_check(synthetic_pack), mode=CheckMode.BROWSE)
-    assert verdict.top_line_verdict is not TopLineVerdict.VALID_CLEAN, (
-        "FIX-2 omission honesty NOT live: a dropped selection row still passes"
-    )
+    assert verdict.integrity is not IntegrityVerdict.VALID
     # The committed universe MapRoot no longer matches the present rows, and the
     # selection_index_root (over the shrunken selection_row family) shifts too.
     assert verdict.has_code(ViolationCode.INVALID_ROOT) or verdict.has_code(
@@ -450,9 +450,7 @@ def test_drill_tampered_cert_layer(synthetic_pack: Path) -> None:
         encoding="utf-8",
     )
     verdict = check_pack(load_pack_for_check(synthetic_pack), mode=CheckMode.BROWSE)
-    assert verdict.top_line_verdict is not TopLineVerdict.VALID_CLEAN, (
-        "FIX-3 cert re-root NOT live: a tampered cert layer still passes"
-    )
+    assert verdict.integrity is not IntegrityVerdict.VALID
     assert verdict.has_code(ViolationCode.INVALID_MANIFEST_ROOT)
 
 
@@ -812,17 +810,20 @@ def test_unknown_act_transition_attributes_honestly(
     assert len(arts) == 1 and arts[0]["kind"] == "statute"
 
 
-def test_attributed_pack_still_valid_clean(
+def test_attributed_pack_integrity_valid_certification_uncomputed(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A pack with real per-transition attribution still passes check-pack VALID."""
+    """Real attribution does not substitute for certification proof inputs."""
     out = tmp_path / "valid"
     _export_with_adapter(_AmendmentAdapter(_amendment_ops()), out, monkeypatch)
     verdict = check_pack(load_pack_for_check(out), mode=CheckMode.AUDIT)
     assert verdict.integrity is IntegrityVerdict.VALID, [
         v.to_canonical_dict() for v in verdict.violations
     ]
-    assert verdict.top_line_verdict is TopLineVerdict.VALID_CLEAN, verdict.to_canonical_dict()
+    assert (
+        verdict.top_line_verdict
+        is TopLineVerdict.CERTIFICATION_NOT_COMPUTED
+    ), verdict.to_canonical_dict()
 
 
 # --------------------------------------------------------------------------- #

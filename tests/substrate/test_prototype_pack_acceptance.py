@@ -2,8 +2,9 @@
 
 Implements §17 of the distributable-substrate design.  Three acceptance gates:
 
-(a) Checker L0+L1 — the committed on-disk artifact passes the offline trustless
-    checker with VALID_CLEAN / INTEGRITY_VALID and zero violations.
+(a) Checker L0+L1 — the committed on-disk artifact passes offline integrity and
+    selection checking, while certification is honestly NOT_COMPUTED because
+    the prototype predates independent certification proof inputs.
 
 (b) Byte-identical round-trip — re-exporting from the live farchive produces
     layer files that are byte-identical to the committed artifact (requires the
@@ -37,6 +38,7 @@ from lawvm.substrate.checker import (
     CheckMode,
     IntegrityVerdict,
     TopLineVerdict,
+    ViolationCode,
     check_pack,
 )
 from lawvm.substrate.exporter import export_work_pack, load_pack_for_check
@@ -68,7 +70,7 @@ def _has_farchive() -> bool:
 
 
 def test_committed_pack_passes_checker_l0_l1() -> None:
-    """The committed prototype pack passes checker L0+L1 with VALID_CLEAN.
+    """The committed prototype pack passes L0+L1 without false certification.
 
     Does NOT require the farchive — verifies only the on-disk committed bytes.
     """
@@ -84,16 +86,17 @@ def test_committed_pack_passes_checker_l0_l1() -> None:
         f"Checker L0 integrity is not VALID: {verdict.integrity.value}\n"
         f"violations: {[v.to_canonical_dict() for v in verdict.violations]}"
     )
-    assert verdict.top_line_verdict is TopLineVerdict.VALID_CLEAN, (
-        f"Checker top-line verdict is not VALID_CLEAN: {verdict.top_line_verdict.value}\n"
+    assert (
+        verdict.top_line_verdict
+        is TopLineVerdict.CERTIFICATION_NOT_COMPUTED
+    ), (
+        f"Checker top-line verdict is not CERTIFICATION_NOT_COMPUTED: "
+        f"{verdict.top_line_verdict.value}\n"
         f"violations: {[v.to_canonical_dict() for v in verdict.violations]}"
     )
     assert "L0" in verdict.checked_levels, "L0 must be in checked_levels"
     assert "L1" in verdict.checked_levels, "L1 must be in checked_levels"
-    assert len(verdict.violations) == 0, (
-        f"Expected zero violations; got {len(verdict.violations)}:\n"
-        + "\n".join(json.dumps(v.to_canonical_dict()) for v in verdict.violations)
-    )
+    assert verdict.has_code(ViolationCode.CERTIFICATION_INPUTS_MISSING)
 
 
 def test_committed_pack_has_expected_pack_id() -> None:

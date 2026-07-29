@@ -8,8 +8,8 @@ milliseconds. They assert the load-bearing invariants:
   the markdown ``#`` depth is irrelevant, and un-inducible headers (titles,
   subsection markers, ``§``-style numbers, nulls) yield ``None`` (→ a typed
   residual, never a silent drop);
-* a synthetic work packs → ``check-pack`` ``VALID_WITH_UNSUPPORTED_LAYERS`` (the
-  analytical overlay is an optional layer) + ``VALID_CLEAN`` certification +
+* a synthetic work packs with valid integrity (the analytical overlay is an
+  optional unsupported layer) + honestly uncomputed certification +
   ``TOTAL_WITH_RESIDUALS`` / ``TOTAL`` totality (every addressable node owned,
   every gap typed);
 * the analytical scores are an OVERLAY anchored to ``content_leaf_hash`` and
@@ -204,8 +204,11 @@ def test_snapshot_pack_is_valid_and_total(synthetic_pack: Path) -> None:
     assert verdict.integrity is IntegrityVerdict.VALID_WITH_UNSUPPORTED_LAYERS, [
         v.to_canonical_dict() for v in verdict.violations
     ]
-    assert verdict.top_line_verdict is TopLineVerdict.VALID_WITH_UNSUPPORTED_LAYERS
-    assert verdict.certification.value == "VALID_CLEAN"
+    assert (
+        verdict.top_line_verdict
+        is TopLineVerdict.CERTIFICATION_NOT_COMPUTED
+    )
+    assert verdict.certification.value == "NOT_COMPUTED"
     # Totality: every addressable node owned (selected leaf or typed-reason
     # container); the two typed residuals qualify it to TOTAL_WITH_RESIDUALS,
     # never silently TOTAL and never INCOMPLETE (no silent gap).
@@ -332,7 +335,10 @@ def test_no_overlay_flag_excludes_overlay(tmp_path: Path) -> None:
     assert verdict.integrity is IntegrityVerdict.VALID, [
         v.to_canonical_dict() for v in verdict.violations
     ]
-    assert verdict.top_line_verdict is TopLineVerdict.VALID_CLEAN
+    assert (
+        verdict.top_line_verdict
+        is TopLineVerdict.CERTIFICATION_NOT_COMPUTED
+    )
 
 
 def test_county_work_key() -> None:

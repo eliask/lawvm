@@ -100,10 +100,11 @@ SIGNATURE_PROFILES: frozenset[str] = frozenset(
     }
 )
 
-# The lifecycle status of an attestation (design §24).
-ATTESTATION_STATUSES: frozenset[str] = frozenset(
-    {"active", "superseded", "revoked", "expired", "unverifiable"}
-)
+# Schema-only v0 has no cryptographic verifier. Its sole honest status is
+# therefore ``unverifiable``. A later verifier emits a separate typed
+# verification result; it does not mutate or strengthen this author-carried
+# attestation object.
+ATTESTATION_STATUSES: frozenset[str] = frozenset({"unverifiable"})
 
 
 # --------------------------------------------------------------------------- #
@@ -174,8 +175,9 @@ class SignatureAttestation:
 
     v0 carries no verification logic: ``signature_bytes_ref`` /
     ``verification_material_refs`` / ``timestamp_refs`` are opaque locators a
-    future verifier resolves. ``attestation_status`` defaults to ``unverifiable``
-    because v0 cannot verify (honest — never claim ``active`` without checking).
+    future verifier resolves. ``attestation_status`` is fixed to
+    ``unverifiable`` because v0 cannot verify. A later cryptographic result is
+    a separate object, never an author-selected status on this schema.
     """
 
     subject: AttestationSubject

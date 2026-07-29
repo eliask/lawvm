@@ -284,7 +284,11 @@ def test_c_corpus_pack_with_edges_is_accepted(two_work_packs: tuple[Path, Path])
     assert verdict.integrity is IntegrityVerdict.VALID_WITH_UNSUPPORTED_LAYERS, [
         v.to_canonical_dict() for v in verdict.violations
     ]
-    assert verdict.violations == ()
+    assert verdict.has_code(ViolationCode.CERTIFICATION_INPUTS_MISSING)
+    assert (
+        verdict.top_line_verdict
+        is TopLineVerdict.CERTIFICATION_NOT_COMPUTED
+    )
     assert "edges" in verdict.unsupported_layers
 
 

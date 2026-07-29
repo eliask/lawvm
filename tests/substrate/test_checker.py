@@ -1,8 +1,9 @@
 """Pins for the trustless pack checker (CHECKER_CONTRACT_V0.md §2 L0, §3 L1, §6).
 
-Strategy: hand-construct a tiny synthetic-but-conforming pack (wrapped rows +
-a ``PackManifest``) whose roots are computed with the P0 kernel so the GOOD pack
-verifies ``VALID_CLEAN``, then corrupt one cell per fire drill and assert the
+Strategy: hand-construct a tiny synthetic-but-conforming legacy pack (wrapped
+rows + a ``PackManifest``) whose roots are computed with the P0 kernel so the
+pack verifies integrity and selection but honestly returns
+``CERTIFICATION_NOT_COMPUTED``, then corrupt one cell per fire drill and assert the
 exact top-line verdict + that the violation appears in ``violations[]`` — driven
 through the production ``check`` path (guard-liveness, memory
 ``feedback_witness_must_reach_production_consumer``).
@@ -15,12 +16,15 @@ import dataclasses
 from collections.abc import Mapping
 from typing import cast
 
+import pytest
+
 from lawvm.substrate.canonical_json import JsonValue, semantic_hash, wrap_row
 from lawvm.substrate.checker import (
     CertificationVerdict,
     CheckLevel,
     CheckMode,
     Checker,
+    CheckerVerdict,
     IntegrityVerdict,
     Pack,
     PackLayerData,
@@ -414,13 +418,16 @@ def _state_row_hash(pack: Pack, *, schema: str, key_field: str, key_value: str) 
 # --------------------------------------------------------------------------- #
 
 
-def test_good_pack_is_valid_clean() -> None:
+def test_legacy_pack_integrity_is_valid_but_certification_is_not_computed() -> None:
     verdict = check_pack(good_pack())
     assert verdict.integrity is IntegrityVerdict.VALID
-    assert verdict.certification is CertificationVerdict.VALID_CLEAN
-    assert verdict.top_line_verdict is TopLineVerdict.VALID_CLEAN
-    assert verdict.violations == ()
-    assert verdict.checked_levels == ("L0", "L1")
+    assert verdict.certification is CertificationVerdict.NOT_COMPUTED
+    assert (
+        verdict.top_line_verdict
+        is TopLineVerdict.CERTIFICATION_NOT_COMPUTED
+    )
+    assert verdict.has_code(ViolationCode.CERTIFICATION_INPUTS_MISSING)
+    assert verdict.checked_levels == ("L0", "L1", "CERT")
 
 
 # --------------------------------------------------------------------------- #
@@ -624,9 +631,12 @@ def test_drill_6_flip_block_reason_row_to_selected() -> None:
     pack = _rewrap_state(pack)
     verdict = Checker().check(pack)
     assert verdict.has_code(ViolationCode.BLOCKED_ROW_UNCITED)
-    # The row is blocked with no citing residual → certification VALID_BLOCKED.
-    assert verdict.certification is CertificationVerdict.VALID_BLOCKED
-    assert verdict.top_line_verdict is TopLineVerdict.VALID_BLOCKED
+    # Author-carried blocked status cannot control certification.
+    assert verdict.certification is CertificationVerdict.NOT_COMPUTED
+    assert (
+        verdict.top_line_verdict
+        is TopLineVerdict.CERTIFICATION_NOT_COMPUTED
+    )
 
 
 def test_drill_7_drop_candidate_from_candidate_set() -> None:
@@ -726,6 +736,25 @@ def test_fold_uncheckable_source_over_clean_integrity() -> None:
     )
 
 
+def test_fold_not_computed_never_upgrades_to_clean() -> None:
+    assert (
+        fold_top_line(
+            IntegrityVerdict.VALID,
+            CertificationVerdict.NOT_COMPUTED,
+        )
+        is TopLineVerdict.CERTIFICATION_NOT_COMPUTED
+    )
+
+
+def test_checker_verdict_top_line_cannot_be_caller_supplied() -> None:
+    with pytest.raises(TypeError):
+        CheckerVerdict(
+            integrity=IntegrityVerdict.VALID,
+            certification=CertificationVerdict.NOT_COMPUTED,
+            top_line_verdict=TopLineVerdict.VALID_CLEAN,  # ty: ignore[unknown-argument]
+        )
+
+
 def test_unsupported_schema_in_required_layer() -> None:
     # Rename a NON-universe-keyed row (an applicability fact) to an unknown
     # schema so UNSUPPORTED_SCHEMA fires without also tripping the universe-domain
@@ -802,7 +831,29 @@ def test_browse_mode_does_not_require_source() -> None:
         known_schemas=base.known_schemas,
     )
     verdict = Checker(mode=CheckMode.BROWSE).check(pack)
-    assert verdict.certification is CertificationVerdict.VALID_CLEAN
+    assert verdict.certification is CertificationVerdict.NOT_COMPUTED
+    assert (
+        verdict.top_line_verdict
+        is TopLineVerdict.CERTIFICATION_NOT_COMPUTED
+    )
+
+
+def test_author_carried_complete_and_blocking_fields_cannot_certify() -> None:
+    pack = _clone(good_pack())
+    _mutate_state_row(
+        pack,
+        schema="lawvm.selection_candidate_set.v1",
+        key_field="selection_key",
+        key_value="sha256:key_a",
+        updates={"complete": True, "completion_basis": "author_claimed_complete"},
+    )
+    pack = _rewrap_state(pack)
+
+    verdict = Checker().check(pack)
+
+    assert verdict.integrity is IntegrityVerdict.VALID
+    assert verdict.certification is CertificationVerdict.NOT_COMPUTED
+    assert verdict.has_code(ViolationCode.CERTIFICATION_INPUTS_MISSING)
 
 
 # --------------------------------------------------------------------------- #
@@ -856,5 +907,5 @@ def test_verdict_to_canonical_dict_roundtrips() -> None:
 
 def test_level_l0_skips_l1() -> None:
     verdict = check_pack(good_pack(), level=CheckLevel.L0)
-    assert verdict.checked_levels == ("L0",)
+    assert verdict.checked_levels == ("L0", "CERT")
     assert verdict.integrity is IntegrityVerdict.VALID

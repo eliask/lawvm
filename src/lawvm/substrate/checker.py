@@ -1,4 +1,4 @@
-"""The trustless pack checker + two-axis verdict algebra (P4).
+"""The offline pack integrity/selection checker + certification boundary.
 
 This is the whole point of the distribution layer (design §0 "attest", §12;
 ``CHECKER_CONTRACT_V0.md``): a small, **offline, deterministic**, read-only
@@ -8,8 +8,12 @@ closed enum plus a list of typed violations — recomputing **L0** (inclusion /
 integrity) and **L1** (finite-interval selection algebra) WITHOUT ever running
 the source-language replay kernel (that is L2, explicitly out of v0).
 
-It is the *product*: a party who does not trust the host (or LawVM, or Python)
-re-derives every committed hash from the bytes alone and gets the same answer.
+It is part of the product: a party who does not trust the host (or LawVM, or
+Python) re-derives every committed hash from the bytes alone and gets the same
+answer. Certification is computed only when the pack carries the separately
+committed registry, policy, fact, disposition, and universe proofs required to
+derive it. Legacy packs that carry only author assertions remain integrity- and
+selection-checked but return ``CERTIFICATION_NOT_COMPUTED``.
 The checker therefore:
 
 * **reuses the P0 verification kernel verbatim** — ``semantic_hash`` /
@@ -100,9 +104,8 @@ class CertificationVerdict(enum.Enum):
     """Certification axis (design §12): the legal quality of a clean pass.
 
     ``NOT_COMPUTED`` is emitted when integrity already failed hard (the cert
-    status would be meaningless over inconsistent bytes), or when browse mode
-    carries no residual detail to fold (contract §9.3 ``NOT_COMPUTED`` is an
-    acceptable browse top-line).
+    status would be meaningless over inconsistent bytes), or when the pack
+    lacks the committed proof inputs needed to derive certification.
     """
 
     VALID_CLEAN = "VALID_CLEAN"
@@ -116,9 +119,9 @@ class CertificationVerdict(enum.Enum):
 class TopLineVerdict(enum.Enum):
     """The single dominant verdict a one-cell UI shows (contract §1.1).
 
-    Derived from the (integrity, certification) pair by the strict precedence
-    in :data:`_TOP_LINE_PRECEDENCE` — first match wins. ``VALID`` is the alias
-    of ``VALID_CLEAN`` (plan §4 ``VALID`` ≡ design §12 ``VALID_CLEAN``).
+    Derived from the (integrity, certification) pair by strict precedence.
+    ``CERTIFICATION_NOT_COMPUTED`` is a first-class honest result, never an
+    alias for clean.
     """
 
     INVALID_HASH = "INVALID_HASH"
@@ -132,6 +135,7 @@ class TopLineVerdict(enum.Enum):
     VALID_BLOCKED = "VALID_BLOCKED"
     VALID_QUALIFIED = "VALID_QUALIFIED"
     VALID_WITH_UNSUPPORTED_LAYERS = "VALID_WITH_UNSUPPORTED_LAYERS"
+    CERTIFICATION_NOT_COMPUTED = "CERTIFICATION_NOT_COMPUTED"
     VALID_CLEAN = "VALID_CLEAN"
 
 
@@ -186,6 +190,7 @@ class ViolationCode(enum.Enum):
     SCOPE_AMBIGUITY_UNMARKED = "SCOPE_AMBIGUITY_UNMARKED"
     SCOPE_AMBIGUITY_UNWITNESSED = "SCOPE_AMBIGUITY_UNWITNESSED"
     BLOCKED_ROW_UNCITED = "BLOCKED_ROW_UNCITED"
+    CERTIFICATION_INPUTS_MISSING = "CERTIFICATION_INPUTS_MISSING"
 
 
 @dataclass(frozen=True, slots=True)
@@ -232,13 +237,18 @@ class CheckerVerdict:
 
     integrity: IntegrityVerdict
     certification: CertificationVerdict
-    top_line_verdict: TopLineVerdict
     violations: tuple[TypedViolation, ...] = ()
     checked_levels: tuple[str, ...] = ()
     unsupported_layers: tuple[str, ...] = ()
     totality: TotalityResult = field(
         default_factory=lambda: TotalityResult(verdict=TotalityVerdict.NOT_COMPUTED)
     )
+
+    @property
+    def top_line_verdict(self) -> TopLineVerdict:
+        """Derive the top line; callers cannot supply or cache this control value."""
+
+        return fold_top_line(self.integrity, self.certification)
 
     def to_canonical_dict(self) -> dict[str, JsonValue]:
         return {
@@ -283,8 +293,8 @@ def fold_top_line(
     Strict precedence (contract §1.1): every hard-integrity failure dominates
     any certification state (the bytes lie ⇒ the cert is meaningless); above the
     integrity line, ``UNCHECKABLE_MISSING_SOURCE`` dominates a blocked/qualified
-    cert; then ``VALID_BLOCKED > VALID_QUALIFIED > VALID_WITH_UNSUPPORTED_LAYERS
-    > VALID_CLEAN``.
+    cert; then an independently derived blocked/qualified/clean result.
+    ``NOT_COMPUTED`` remains explicit even when integrity is clean.
     """
     if integrity in _INTEGRITY_TO_TOP:
         return _INTEGRITY_TO_TOP[integrity]
@@ -303,10 +313,11 @@ def fold_top_line(
         ):
             return TopLineVerdict.VALID_WITH_UNSUPPORTED_LAYERS
         return top
-    # certification == NOT_COMPUTED over clean integrity → treat as clean valid.
-    if integrity is IntegrityVerdict.VALID_WITH_UNSUPPORTED_LAYERS:
-        return TopLineVerdict.VALID_WITH_UNSUPPORTED_LAYERS
-    return TopLineVerdict.VALID_CLEAN
+    if certification is CertificationVerdict.NOT_COMPUTED:
+        return TopLineVerdict.CERTIFICATION_NOT_COMPUTED
+    # Defensive exhaustiveness: an unknown future certification state must
+    # never be upgraded to clean merely because integrity passed.
+    return TopLineVerdict.CERTIFICATION_NOT_COMPUTED
 
 
 # --------------------------------------------------------------------------- #
@@ -608,6 +619,7 @@ class Checker:
             # integrity stayed clean through L1.
             if self._integrity_is_clean(integrity):
                 src = self._check_source_availability(pack, violations)
+                checked_levels.append("CERT")
                 certification = self._fold_certification(pack, violations, src)
             else:
                 certification = CertificationVerdict.NOT_COMPUTED
@@ -618,11 +630,9 @@ class Checker:
         # complete account of the work's OWN declared universe", never "all law".
         totality = self._compute_totality(pack)
 
-        top = fold_top_line(integrity, certification)
         return CheckerVerdict(
             integrity=integrity,
             certification=certification,
-            top_line_verdict=top,
             violations=tuple(violations),
             checked_levels=tuple(checked_levels),
             unsupported_layers=tuple(unsupported_layers),
@@ -1419,7 +1429,14 @@ class Checker:
         candidate_sets: Mapping[str, Mapping[str, JsonValue]],
         violations: list[TypedViolation],
     ) -> None:
-        """L1.2 — every nontrivial row's candidate set is present + complete."""
+        """L1.2 — structural candidate-set checks only.
+
+        ``complete`` and ``completion_basis`` are producer assertions. A false
+        assertion remains a structural inconsistency, but ``complete=True``
+        does not prove population completeness without a committed candidate
+        universe. The certification boundary remains NOT_COMPUTED until that
+        universe is present and checked.
+        """
         for row in rows:
             status = row.get("selection_status")
             if status in ("absent", "out_of_scope", "unsupported_profile"):
@@ -1460,8 +1477,10 @@ class Checker:
                         layer="state",
                         subject=key,
                         detail=(
-                            f"candidate set for {key} is marked complete!=true "
-                            f"(an incomplete candidate set cannot back a selection)"
+                            f"candidate set for {key} carries complete!=true; "
+                            "this is an assertion-consistency failure, while "
+                            "complete=true would still require a committed "
+                            "candidate universe to certify"
                         ),
                     )
                 )
@@ -1554,7 +1573,13 @@ class Checker:
         residuals: Sequence[Mapping[str, JsonValue]],
         violations: list[TypedViolation],
     ) -> None:
-        """L1.5 — a blocked row cites a block_reason AND a blocking residual."""
+        """L1.5 — a blocked assertion cites a residual fact of the same kind.
+
+        This is referential consistency only. A carried ``blocking=True`` is
+        required to make the row's own assertion internally coherent, but it
+        cannot control certification; that requires an independently
+        recomputed disposition under pinned policy.
+        """
         blocking_kinds = {
             str(r.get("kind"))
             for r in residuals
@@ -1585,7 +1610,7 @@ class Checker:
                         subject=key,
                         detail=(
                             f"row {key} status=blocked with block_reason {reason!r} but no "
-                            f"blocking residual of that kind is present"
+                            f"carried blocking residual assertion of that kind is present"
                         ),
                     )
                 )
@@ -1683,48 +1708,30 @@ class Checker:
         violations: list[TypedViolation],
         source_verdict: CertificationVerdict | None,
     ) -> CertificationVerdict:
-        """L1.7 — fold selection-row statuses + residuals to the cert axis.
+        """L1.7 — refuse certification without independently checkable inputs.
 
-        ``blocked`` ⇒ ``VALID_BLOCKED``; a qualifying (non-blocking) residual on
-        a live row ⇒ ``VALID_QUALIFIED``; else ``VALID_CLEAN``. A source
-        uncheckability dominates only if it is worse than the legal status (a
-        blocked legal state is a more specific honest answer than digest-only).
-        If browse mode omits the state/proof bodies → ``NOT_COMPUTED``.
+        Legacy selection rows, candidate sets, residuals, and certificate
+        singletons carry producer assertions (``selection_status``,
+        ``complete``, ``blocking``, ``certification_status``). Hash integrity
+        proves only that those assertions were transported unchanged. Until a
+        committed registry/policy/fact/disposition/universe proof is available,
+        none may control the certification axis.
         """
-        state = pack.layers.get("state")
-        if state is None:
-            # No legal-state detail to fold (browse-minimal). NOT_COMPUTED is an
-            # acceptable browse top-line (contract §9.3).
-            return source_verdict or CertificationVerdict.NOT_COMPUTED
-
-        rows = [
-            body
-            for row in state.rows
-            if (body := _row_object(row)) is not None
-            and body.get("schema") == "lawvm.selection_row.v1"
-        ]
-        residuals = [
-            body
-            for row in state.rows
-            if (body := _row_object(row)) is not None
-            and body.get("schema") == "lawvm.residual.v1"
-        ]
-        has_blocked = any(r.get("selection_status") == "blocked" for r in rows)
-        has_qualifying = any(
-            r.get("blocking") is False for r in residuals
+        violations.append(
+            TypedViolation(
+                code=ViolationCode.CERTIFICATION_INPUTS_MISSING,
+                level="CERT",
+                layer="cert",
+                subject=pack.manifest.pack_id,
+                detail=(
+                    "certification not computed: pack lacks independently "
+                    "checkable registry/policy residual dispositions and "
+                    "declared candidate/selection universes; author-carried "
+                    "status fields were ignored"
+                ),
+            )
         )
-
-        if has_blocked:
-            legal = CertificationVerdict.VALID_BLOCKED
-        elif has_qualifying:
-            legal = CertificationVerdict.VALID_QUALIFIED
-        else:
-            legal = CertificationVerdict.VALID_CLEAN
-
-        if source_verdict is None:
-            return legal
-        # Both present — the more specific honest answer wins by cert rank.
-        return legal if _CERT_RANK[legal] <= _CERT_RANK[source_verdict] else source_verdict
+        return source_verdict or CertificationVerdict.NOT_COMPUTED
 
 
 # Integrity precedence rank (lower = dominant, contract §1.1). Clean states get

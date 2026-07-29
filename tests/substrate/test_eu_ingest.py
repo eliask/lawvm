@@ -327,7 +327,8 @@ def test_ingest_pack_checks_valid(tmp_path: Path) -> None:
     assert verdict.integrity is IntegrityVerdict.VALID, [
         v.to_canonical_dict() for v in verdict.violations
     ]
-    assert verdict.certification.value == "VALID_CLEAN"
+    assert verdict.certification.value == "NOT_COMPUTED"
+    assert verdict.top_line_verdict.value == "CERTIFICATION_NOT_COMPUTED"
 
 
 def test_ingest_address_nodes_carry_entity_id(tmp_path: Path) -> None:

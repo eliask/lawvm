@@ -32,12 +32,18 @@ def _att(**kw) -> SignatureAttestation:
         signature_profile=kw.pop("signature_profile", "lawvm.dsse.v1"),
         signed_at=kw.pop("signed_at", "2026-06-22T00:00:00Z"),
         signature_bytes_ref=kw.pop("signature_bytes_ref", "sha256:sigref"),
+        attestation_status=kw.pop("attestation_status", "unverifiable"),
     )
 
 
 def test_default_status_is_unverifiable() -> None:
     """v0 cannot verify → it must NOT claim ``active`` (honest default)."""
     assert _att().attestation_status == "unverifiable"
+
+
+def test_schema_only_attestation_cannot_claim_active() -> None:
+    with pytest.raises(SignatureAttestationError):
+        _att(attestation_status="active")
 
 
 def test_subject_must_be_a_signable_root() -> None:

@@ -7,7 +7,8 @@ The codec sits BENEATH the content address. Exporting the same work under
   address never moves — OBJECT_MODEL §3 three-hash split);
 * a DIFFERENT ``storage_sha256`` per layer (the blob framing changed);
 * an EXACT round-trip on read (``load_pack_for_check`` decodes the ``.zst`` blob
-  back to the canonical bytes and both packs verify VALID_CLEAN);
+  back to canonical bytes and both packs verify integrity while certification
+  remains honestly uncomputed);
 * a strictly smaller on-disk footprint for the redundant JSONL layers.
 
 Uses the same synthetic adapter as ``test_exporter.py`` so it runs in ms.
@@ -122,11 +123,16 @@ def test_identity_default_writes_plain_jsonl(_patched_adapter: None, tmp_path: P
         assert layer.storage_sha256 == layer.uncompressed_sha256
 
 
-def test_identity_pack_still_valid_clean(_patched_adapter: None, tmp_path: Path) -> None:
+def test_identity_pack_integrity_valid_certification_uncomputed(
+    _patched_adapter: None, tmp_path: Path
+) -> None:
     out = _export(tmp_path / "ident", codec.IDENTITY_CODEC)
     verdict = check_pack(load_pack_for_check(out), mode=CheckMode.AUDIT)
     assert verdict.integrity is IntegrityVerdict.VALID
-    assert verdict.top_line_verdict is TopLineVerdict.VALID_CLEAN
+    assert (
+        verdict.top_line_verdict
+        is TopLineVerdict.CERTIFICATION_NOT_COMPUTED
+    )
 
 
 # --------------------------------------------------------------------------- #
@@ -151,7 +157,9 @@ def test_zstd_writes_zst_blobs_not_plaintext(_patched_adapter: None, tmp_path: P
 
 
 @zstd_only
-def test_zstd_pack_valid_clean_via_roundtrip(_patched_adapter: None, tmp_path: Path) -> None:
+def test_zstd_pack_integrity_valid_via_roundtrip(
+    _patched_adapter: None, tmp_path: Path
+) -> None:
     # load_pack_for_check must decode the blobs back to canonical bytes; if the
     # round-trip were lossy the layer-root recompute in the checker would fail.
     out = _export(tmp_path / "zst", codec.ZSTD_CODEC)
@@ -159,7 +167,10 @@ def test_zstd_pack_valid_clean_via_roundtrip(_patched_adapter: None, tmp_path: P
     assert verdict.integrity is IntegrityVerdict.VALID, [
         v.to_canonical_dict() for v in verdict.violations
     ]
-    assert verdict.top_line_verdict is TopLineVerdict.VALID_CLEAN
+    assert (
+        verdict.top_line_verdict
+        is TopLineVerdict.CERTIFICATION_NOT_COMPUTED
+    )
 
 
 @zstd_only
