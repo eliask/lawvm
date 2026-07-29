@@ -4,9 +4,10 @@ REVERSIBLE-NOW containment. It hardens the existing forge-able / backwards autho
 surfaces against authorizing a future strict consolidated-law write, without changing
 FI replay/reconstruction behaviour.
 
-The binding invariant: replay authority exists ONLY at an explicit permit
-boundary; ``effect_execution_authorization`` defaults false; a landed write NEVER mints
-authority; the canonical minter stays terminally ``VERIFIER_ABSENT``.
+The binding invariant: mutation permission is evaluated only at an exact-subject,
+exact-state phase-local admission boundary; ``effect_execution_authorization`` defaults
+false; a landed write NEVER mints authority; the legacy minter stays terminally
+``VERIFIER_ABSENT``.
 
 WHAT IS LOAD-BEARING vs BEST-EFFORT (honest scope, P5-S0-02/03). The guarantee that no
 op mints replay authority does NOT rest on total AST coverage. It rests on two
@@ -73,6 +74,7 @@ from lawvm.finland.apply_replay_authorization import (
 )
 
 _SRC_ROOT = Path(__file__).resolve().parent.parent / "src" / "lawvm"
+_REPO_ROOT = _SRC_ROOT.parent.parent
 
 
 def _src(module_relpath: str) -> str:
@@ -95,6 +97,36 @@ def test_execution_permit_and_permit_status_not_public() -> None:
     # The old public names are not even importable attributes of the package.
     assert not hasattr(pcc, "ExecutionPermit")
     assert not hasattr(pcc, "PermitStatus")
+
+
+def test_current_normative_authority_vocabulary_is_non_granting() -> None:
+    """Current contracts must not regress to the superseded portable-permit design."""
+
+    paths = (
+        "AGENTS.md",
+        "notes/LAWVM_PIPELINE_CONTRACT.md",
+        "notes/LAWVM_CONSTITUTION.md",
+        "notes/PROMOTION_CHAIN_AUTHORIZATION_SUBJECT.md",
+    )
+    documents = {
+        path: (_REPO_ROOT / path).read_text(encoding="utf-8")
+        for path in paths
+    }
+    combined = "\n".join(documents.values())
+    forbidden = (
+        "Replay authorization is conferred ONLY by an `ExecutionAuthorization`",
+        "only an explicit `ExecutionAuthorization` (or satisfied replay gate) may confer",
+        "# Promotion-chain authorization subject and final replay permit",
+        "-> ExecutionPermit\n  -> Replay",
+        "This is the only pre-replay object with mutation authority.",
+    )
+
+    assert all(fragment not in combined for fragment in forbidden)
+    assert "ExecutionAuthorization` is a non-granting" in combined
+    assert "exact-subject, exact-state phase-local admission" in combined
+    assert "No current serialized object is a mutation capability." in (
+        documents["notes/PROMOTION_CHAIN_AUTHORIZATION_SUBJECT.md"]
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -528,7 +560,7 @@ def test_apply_and_certificate_paths_do_not_import_legacy_permit() -> None:
 # Names that a strict consolidated-law PUBLISHER would plausibly carry. TODAY no
 # such function exists — the whole vertical is dry-run only. This ratchet pins the
 # non-existence: adding a strict consolidated-law write forces a conscious update
-# here (and routing it through an explicit permit boundary), not a silent slip.
+# here (and routing it through an exact-subject/state admission boundary), not a silent slip.
 _FORBIDDEN_STRICT_PUBLISHER_DEFS = (
     "publish_strict_consolidated",
     "publish_consolidated_law",
@@ -563,8 +595,8 @@ def test_no_strict_consolidated_law_publisher_exists() -> None:
                     found.append(f"{_module_key(path)}::{node.name}")
     assert found == [], (
         "a strict consolidated-law publisher appeared: "
-        f"{found}; such a write must be gated at an explicit permit-acceptance "
-        "boundary (not a landed-result authority), and this ratchet must be "
+        f"{found}; such a write must be gated at an exact-subject/state phase-local "
+        "admission boundary (not landed-result authority), and this ratchet must be "
         "consciously updated when that boundary is designed (authority containment §1.7)"
     )
 
@@ -1631,8 +1663,8 @@ def test_no_strict_consolidated_law_write_exists() -> None:
         )
     assert found == [], (
         "a strict-consolidated-law write appeared: "
-        f"{found}; such a write must be gated at an explicit permit-acceptance "
-        "boundary, not landed as a file write (authority containment S0-03/§1.7)"
+        f"{found}; such a write must be gated at an exact-subject/state phase-local "
+        "admission boundary, not landed as a file write (authority containment S0-03/§1.7)"
     )
 
 
@@ -1704,8 +1736,8 @@ def test_no_strict_consolidated_law_publisher_symbol_exists() -> None:
         )
     assert found == [], (
         "a strict consolidated-law publisher symbol (callable/object/reference) "
-        f"appeared: {found}; a strict write must be gated at an explicit permit "
-        "boundary, and this ratchet must be consciously updated when that boundary "
+        f"appeared: {found}; a strict write must be gated at an exact-subject/state "
+        "phase-local admission boundary, and this ratchet must be consciously updated when that boundary "
         "is designed (authority containment §1.7)"
     )
 

@@ -1,4 +1,4 @@
-> **Status (2026-06-22):** Current. Kind: Normative (the canonical vocabulary owner for pipeline terms). Backlog measured against it lives in ARCHITECTURE_LEAK_LEDGER.md. Cross-refs verified (AGENTS.md §3.1 = 11-step verbs). NB: the fi_refs effect_execution_authorization leak called out in §2/§7 was addressed by a later witnessed-fix; treat those '(LEAK)/(current violation)' parentheticals as ledger-tracked, possibly closed.
+> **Status (2026-07-29):** Current. Kind: Normative (the canonical vocabulary owner for pipeline terms). Backlog measured against it lives in ARCHITECTURE_LEAK_LEDGER.md. Cross-refs verified (AGENTS.md §3.1 = 11-step verbs).
 
 # LAWVM_PIPELINE_CONTRACT.md
 
@@ -13,7 +13,7 @@ Stages are **forward-only**: a later stage MAY cite earlier/lower representation
 
 Every transform is **total in the accounting sense**: input material is accepted, rejected, residualized, or marked benign — never silently dropped.
 
-The six planes (source, surface, legal-state, evidence, projection, overlay — enumerated in §3) are **type-distinct**. Authority is not a plane but a firewall surface carried across them (§7). Evidence and overlays do not authorize replay unless a separate execution-authorization/proof path promotes them.
+The six planes (source, surface, legal-state, evidence, projection, overlay — enumerated in §3) are **type-distinct**. Authority is not a plane but a firewall surface carried across them (§7). Evidence and overlays do not authorize replay. Crossing into legal-state mutation requires typed validation plus exact-subject, exact-state phase-local admission.
 
 All public outputs are **projections from checkable dossiers**. Clean claims are forbidden when scoped blocking residue exists. The checker contract — not the generator's confidence — is the public trust boundary.
 
@@ -27,7 +27,7 @@ This splits into four sub-invariants. A violation of any is a defect, ranked by 
 
 1. **No silent drop.** Every input unit/token/candidate/op/row is accepted, rejected-with-reason, residualized, or marked benign.
 2. **No silent guess.** Any heuristic/positional/fallback decision emits a typed Finding or Residual carrying its rationale.
-3. **No silent authority promotion.** No stage sets/derives `effect_execution_authorization=True` or mutates legal state except through a named ExecutionAuthorization / phase-local replay gate.
+3. **No silent authority promotion.** No stage derives mutation permission from an `effect_execution_authorization` or `ExecutionAuthorization` flag alone, nor from evidence or outcome flags. Mutation requires an owning named phase-local validation/admission gate over the exact operation subject and state head; that validated gate may project its result into an `ExecutionAuthorization` compatibility carrier.
 4. **No silent representation regression.** See §4.
 
 ## 2. The waist list (canonical input/output types)
@@ -41,11 +41,11 @@ Each waist MUST eventually return `StageResult[T] = {value, evidence, residuals,
 | surface_syntax | (SurfaceGraphSubject, source_units, body) + TokenTape | SourceSyntaxGraph → LegalSurfaceGraph | SyntaxCoverage (4-class union partition) | surface_only=True (firewalled, RAISES) |
 | surface_families | SourceSurfaceBundle (TODAY public entry is `bytes`+`str`) | LegalSurfaceGraph (closed NODE/EDGE_KINDS) | TokenPartitionCertificate + certify_graph_coverage | surface_only=True (firewalled) |
 | canonical_op | ResolvedSurfaceClause | ClauseAST + LegalOperation (+ TemporalEvent) | PartitionResult (TODAY: untyped residual bag) | surface-derived, NO authority field |
-| apply_receipt | ApplyResolvedOpRequest (ResolvedOp) | ReplayState + WriteReceipt + ObservedWriteAudit + MutationAccountingResult | MutationBoundaryProof (TODAY: ~3 of N writes) | ExecutionAuthorization (TODAY: never checked) |
+| apply_receipt | ApplyResolvedOpRequest (ResolvedOp) | ReplayState + WriteReceipt + ObservedWriteAudit + MutationAccountingResult | MutationBoundaryProof (TODAY: partial producer coverage) | exact-subject/state phase-local admission; no portable capability (TODAY: FI strict gate accepts nothing; exact-head admission remains pilot-local) |
 | timeline_materialization | Timelines + MaterializationLineagePlan + base IRStatute | MaterializationResult (status, IRStatute, certificate) | MaterializationCertificate (TODAY discarded on FI raising path) | legal-state plane (no firewall type read) |
-| certificate | StageResult bundle (TODAY: sid `str` → engine replay internals) | lawvm.certificate.v0 envelope (8 named roots) | coverage_root (declared-only, doc-granularity) | derived-not-author-set; NOT checked (no checker v0) |
-| projection | LegalSurfaceGraph / SourceSyntaxGraph | rows + projection_root + projection_coverage + verifier_status (TODAY: `dict[str,Any]` rows) | UnionOwnershipResult (standalone, not attached) | surface_only — BUT fi_refs stamps effect_execution_authorization=True (LEAK) |
-| overlay | ProvenanceAssertion / FetchedSource / surface `str` | AuthorizationResult/ExecutionAuthorization / MorphCandidate / RegistryResult | per-item status (no waist aggregate) | composer-derived only (best-disciplined waist) |
+| certificate | StageResult bundle (TODAY: sid `str` → engine replay internals) | lawvm.certificate.v0 envelope (8 named roots) | coverage_root (declared-only, doc-granularity) | substrate L0/L1 checking exists; full source→transition/L2 checking remains absent |
+| projection | LegalSurfaceGraph / SourceSyntaxGraph | rows + projection_root + projection_coverage + verifier_status (TODAY: `dict[str,Any]` rows) | UnionOwnershipResult (standalone, not attached) | surface_only; truthy author-set authority fields are rejected |
+| overlay | ProvenanceAssertion / FetchedSource / surface `str` | AuthorizationResult / ExecutionAuthorization (non-granting projection) / MorphCandidate / RegistryResult | per-item status (no waist aggregate) | non-granting, composer-derived evidence only |
 
 ## 3. The six planes — one-line rule each
 
@@ -98,10 +98,12 @@ Enforcement: every code in `FINDING_REGISTRY` with `default_enforcement in {hard
 ## 7. Authority firewall (in types, not prose)
 
 - Surface nodes/edges default `surface_only=True, effect_execution_authorization=False`; the assembler RAISES `AuthorityFirewallError` on any violation.
-- Replay authorization is conferred ONLY by an `ExecutionAuthorization` (`executable=True` AND explicit opt-in) or a satisfied `PhaseLocalReplayGate`; `forbidden_shortcuts` strings ban evidence/admission/recovery/candidate-set promotion.
+- `ExecutionAuthorization` is a non-granting assessment/reporting carrier. It is never a portable capability and is insufficient to permit mutation.
+- Legal-state mutation crosses the firewall only through typed validation plus a satisfied phase-local admission/gate bound to the exact operation subject, state head, profile, and transaction.
+- No current portable permit, lease, serialized capability, or post-write outcome grants replay authority. `ApplyOutcomeConsistency` and head-swap receipts are evidence after the fact.
 - Manual claims NEVER author-set `effect_execution_authorization=True`; the decision is composer-derived from state+profile+gate.
 - `confidence` MUST NOT branch replay/legal-state control flow.
-- Projection rows MUST NOT carry author-set `effect_execution_authorization=True` / review/validator-status minted at projection time from deterministic extraction (current fi_refs violation).
+- Projection rows MUST NOT carry author-set `effect_execution_authorization=True` / review/validator-status minted at projection time from deterministic extraction.
 - LegalOperation / AmendmentOp SHOULD carry an authority surface (today the surface-vs-authorized distinction is positional/by-producer convention).
 
 ## 8. Identity discipline

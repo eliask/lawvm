@@ -375,7 +375,7 @@ _MUST_PROJECTION_NO_AUTHORITY = MustClause(
     excerpt=(
         "Projection rows MUST NOT carry author-set `effect_execution_authorization=True` / "
         "review/validator-status minted at projection time from deterministic "
-        "extraction (current fi_refs violation)."
+        "extraction."
     ),
     mapping_kind="writer_refusal",
     target_ref="lawvm.core.legal_surface_assembler:AuthorityFirewallError",

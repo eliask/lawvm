@@ -1,36 +1,49 @@
-# Promotion-chain authorization subject and final replay permit
+# Promotion-chain subject, validation, and process-local admission
 
-> **Status (2026-07-29):** Normative target design; implementation migration required.
-> This resolves `LAWVM_A_PRIORI_HARD_QUESTION_REGISTER.md` G-EV-02 and D-CORE-01 at
-> the architectural level. Existing `ExecutionAuthorization` remains a transitional reporting
-> carrier until apply consumers migrate. Residual disposition follows the owner-ratified
-> monotone model reconciled on 2026-07-17: producer-authored `open`/`blocking` fields are
-> carried legacy assertions, never authority inputs.
+> **Status (2026-07-29):** Normative architecture and current migration
+> contract. This replaces the superseded portable-`ExecutionPermit` target.
+> `ExecutionAuthorization` is non-granting assessment/reporting evidence.
+> `LegacyExecutionPermitV1` is permanently non-authorizing compatibility
+> evidence. No current serialized object is a mutation capability.
 
-## 1. The problem
+## 1. The authority question
 
 The constitutional chain is:
 
 ```text
 source witness
   -> candidate claim
-  -> execution-authorization status
-  -> dry-run/replay proof
-  -> agreement or adjudication row
+  -> non-granting assessment
+  -> transition account and validation
+  -> independently scoped reconstruction result
+  -> dry-run proof
+  -> agreement or adjudication
+  -> process-local admission
+  -> isolated transition + receipts
 ```
 
-The middle link cannot be a final permission to mutate. If final authority exists before the
-dry-run and adjudication links, those later links are decorative. If “replay proof” means committed
-replay, requiring it before authority is circular.
+No intermediate evidence object grants permission merely by existing. A
+candidate assessment occurs before execution and cannot prove the transition.
+A dry run proves only its pinned runner, subject, and state. A landed write
+cannot retroactively prove permission to attempt that write.
 
-The resolution is to distinguish three concepts that the current name `ExecutionAuthorization`
-partly collapses:
+The mutation boundary is therefore a process-local predicate, evaluated at the
+transaction boundary:
 
-1. **authorization assessment** — non-granting evaluation of a candidate against a policy;
-2. **dry-run transition proof** — deterministic, non-committing execution over pinned state;
-3. **execution permit** — the final, dossier-bound capability actual replay may consume.
+```text
+exact typed operation subject
++ exact current state/namespace head
++ pinned validation and policy results
++ required dry-run/adjudication evidence
+-> ExecutionAdmission(accepted | rejected | unsupported | uncheckable)
+```
 
-Only the third authorizes mutation. The first two are evidence.
+Admission is not serialized authority. It is valid only for the exact subject,
+head, profile, and transaction in which it is evaluated. If the head changes,
+the prior result is invalid; a caller must begin a fresh attempt rather than
+retrying under that result. A future deployment may require leases, issuance,
+revocation, finality, or anti-equivocation, but those concepts are not part of
+the current compiler contract.
 
 ## 2. Canonical chain
 
@@ -41,153 +54,225 @@ SourceWitnessSet
   + ResidualFact
   -> ResidualDisposition(non-granting, proof-linked)
   -> AuthorizationAssessment(non-granting)
+  -> TransitionAccount(neutral content)
+  -> TransitionAccountValidationResult
+  -> ReconstructionVerificationResult
   -> DryRunTransitionProof(non-committing)
   -> AdjudicationDecision
   -> PromotionDossier
-  -> ExecutionPermit
-  -> Replay + WriteReceipt + ObservedWriteAudit
+  -> ExecutionAdmission(process-local, exact-head)
+  -> isolated replay / atomic head swap
+  -> WriteReceipt + ObservedWriteAudit + ApplyOutcomeConsistency
+  -> lineage/PIT products and scoped reliance-status evaluation
 ```
 
-The five constitutional links remain a compact description: candidate-set accounting is part of
-the candidate link; the assessment is the execution-authorization *status* link; dry run is the
-proof link; adjudication is the terminal evidence link; dossier sealing and permit minting are the
-explicit proof boundary after the chain is complete.
+The account's semantic identity does not change when validation succeeds.
+Validation and reconstruction are epistemic results over the same neutral
+account root. `ApplyOutcomeConsistency` is post-apply evidence, not authority.
+A local head-swap receipt proves one in-process reference change, not durable
+publication, history, finality, or current reliance.
 
-Actual replay is never used to prove its own permission. A replay proof before permit is always a
-dry-run transition in an isolated state value. Post-permit committed replay produces receipts that
-must match the dry-run transition or invalidate the result.
-
-## 3. Typed carriers
+## 3. Typed objects
 
 ### 3.1 `SourceWitnessSet`
 
-Required fields:
+It binds:
 
-- `source_witness_set_id`: content hash of the canonical record;
-- ordered `source_unit_ids` and manifestation/bundle roots;
-- source roles and acquisition lanes;
-- exact spans/loci used by the claim;
-- source-policy/profile fingerprint;
-- typed missing/pathology rows.
+- ordered source-unit identities and manifestation/bundle roots;
+- source roles, acquisition lanes, exact spans/loci, and source profile;
+- typed missing/pathology rows;
+- a stable content-derived identity.
 
-The ordered list is canonicalized by stable source identity, never discovery order. Missing source
-units make the set incomplete; they cannot be omitted from the hash population.
+Missing units stay in the account as residuals. Discovery order is not source
+identity.
 
 ### 3.2 `CandidateSet`
 
-Required fields:
+It binds:
 
-- `candidate_set_hash`;
-- construction family and scope id;
-- every proposed candidate id;
-- every rejected/residual candidate id and reason;
-- completeness status and its proof;
-- generator id/version/config fingerprint.
+- construction family, declared population, and scope;
+- every candidate and every rejected/residual candidate;
+- the claimed completeness dimension and evidence for it;
+- generator/parser identity and configuration.
 
-The hash covers accepted and rejected candidates. Hashing only the winner would allow a generator
-to hide a competing interpretation after authorization.
+`complete` is never an unqualified claim about all legal interpretations.
+Completeness is always relative to the named population, such as
+`compiler_emitted_interpretations`.
 
 ### 3.3 `CandidateClaim`
 
-Required fields:
+It binds:
 
-- `candidate_claim_id`;
-- `source_witness_set_id` and `candidate_set_hash`;
-- stable candidate id;
-- canonical action family;
-- exact typed target address and target-region commitment;
-- payload materiality commitment, including explicit no-payload/tombstone semantics;
+- the source-witness and candidate-set roots;
+- canonical action, exact typed target, and target-region commitment;
+- payload materiality, including explicit no-payload/tombstone semantics;
 - temporal, extent, branch, and authority-regime commitments;
-- expected migration/recovery/editorial-projection path commitments;
-- parser/elaborator/lowerer lineage ids;
-- residuals and forbidden shortcuts.
+- declared migration/recovery/editorial-projection paths;
+- parser/elaborator/lowerer lineage;
+- every residual and forbidden shortcut.
 
-Payload materiality is a digest plus semantic kind, not necessarily public payload text. Two claims
-whose visible text is equal but whose action, target, time, branch, or payload semantics differ have
-different claim ids.
+Two otherwise text-equal claims differ when action, target, time, branch,
+payload semantics, or expected mutation paths differ.
 
 ### 3.4 `AuthorizationAssessment`
 
-This carrier answers “is this candidate eligible to proceed to dry run under policy P?” It never
-answers “may committed replay mutate state?”
+This non-granting carrier answers whether the exact claim may proceed to the
+next proof stage under a named policy. Its statuses are:
 
-Required fields:
+```text
+eligible_for_dry_run | blocked | unresolved
+```
 
-- `assessment_id`;
-- exact `candidate_claim_id`;
-- `policy_id` and policy/profile fingerprint;
-- status: `eligible_for_dry_run | blocked | unresolved`;
-- satisfied, unsatisfied, and forbidden proof clauses;
-- strict and permissive dispositions;
-- safe default and forbidden shortcuts;
-- evidence bundle/root used by the assessment.
+It binds satisfied, unsatisfied, and forbidden proof clauses, strict/permissive
+dispositions, safe defaults, and the evidence root. It does not answer whether
+committed replay may mutate state. Any `ExecutionAuthorization` compatibility
+projection has the same non-granting meaning.
 
-It has no `effect_execution_authorization` boolean. Any serialization includes
-`grants_execution_permit=false` as a fixed schema fact.
+### 3.5 `TransitionAccount`
 
-### 3.5 `DryRunTransitionProof`
+The account is neutral canonical transition content. It commits to the exact
+execution subject, before/after state commitments, resolver evidence, receipts,
+observed-write and mutation-boundary evidence, migration/no-op lanes, findings,
+residuals, and total population accounting required by its profile.
 
-Required fields:
+The current implementation is private RC0, not a frozen public schema.
+Frontend-local legal denotation may produce account primitives, but shared
+validation semantics belong in core once cross-frontend shape is proven.
 
-- `dry_run_proof_id`;
-- `candidate_claim_id`, `assessment_id`, and policy/profile fingerprint;
-- pinned before-state root and isolated after-state root;
-- resolver binding and candidate-resolution proof;
-- predicted write receipts, migrations, findings, rejected items, and observed-write audit;
-- mutation-boundary and occupancy verdicts;
-- determinism replay: at least two equivalent executions or a checker-equivalent proof under the
-  declared deterministic runner;
-- status: `proved | failed | unresolved`.
+### 3.6 `TransitionAccountValidationResult`
 
-A dry run performs the real transition semantics without publishing/committing the after state. It
-may use copy-on-write, immutable trees, or a disposable store; isolation semantics are part of the
-runner profile.
+This is a total result over one unchanged account identity:
 
-### 3.6 `AdjudicationDecision`
+```text
+verified | rejected | unsupported | uncheckable
+```
 
-This link classifies the transition under the policy's comparison regime. Oracle equality is not
-universally required.
+The result binds the account root, validation profile, typed issues, and
+retained check inputs needed by the next proof seam. A producer-authored status
+does not substitute for recomputation by the validator.
 
-Closed statuses:
+### 3.7 `ReconstructionVerificationResult`
 
-- `source_proof_sufficient` — policy requires no external oracle;
-- `agreement_confirmed` — a commensurable independent witness agrees;
-- `oracle_suspect` — source proof supports LawVM and the comparison surface is classified suspect;
-- `manual_claim_validated` — governed external adjudication satisfies the policy;
-- `manual_frontier` — legal/source ambiguity remains;
-- `non_commensurable` — surfaces cannot support the requested comparison;
-- `rejected` — evidence contradicts the candidate;
-- `unresolved` — required adjudication evidence is missing.
+This result states whether an account was reconstructed from the canonical
+primitive representation under a pinned reconstruction profile:
 
-Required fields bind the candidate, dry-run proof, comparison manifestations, policy, adjudicator
-identity/protocol where external, findings, and dependencies/retractions. A `source_proof_sufficient`
-decision still exists as a typed row; absence of an oracle does not become absence of accounting.
+```text
+verified | rejected | unsupported | uncheckable
+```
 
-### 3.7 `PromotionDossier`
+A `verified` result retains or commits to the exact primitive bytes, validation
+result, proposed and reconstructed roots, and verifier protocol needed to
+recompute the claim. Account equality alone is not independent reconstruction.
+The verifier does not re-interpret raw legal prose after a typed parser owns it.
 
-The dossier is the canonical immutable aggregation of the preceding carriers. Its root commits to:
+The current FI RC0 verifies one exact `2000/1021` singleton all-write profile.
+It is production-used and non-authorizing, but remains FI-local pending
+heterogeneous qualification.
 
-- all carrier ids and schemas;
-- all dependency and retraction heads;
-- the exact code/checker/profile identities;
-- every residual and finding, including non-blocking ones;
-- the promotion policy and authority regime;
-- a completeness verdict over every required link.
+### 3.8 `DryRunTransitionProof`
 
-It is invalid if any referenced carrier cannot be loaded, any hash differs, any required link is
-missing, any residual lacks one exact independently verified current disposition under the pinned
-policy/profile, any such disposition blocks or remains unresolved, or any dependency is
-retracted/superseded incompatibly.
+The architectural target shape binds:
+
+- exact claim, assessment, account, validation, and reconstruction results;
+- pinned before state and isolated after state;
+- resolver/selection evidence and expected receipts/migrations/findings;
+- mutation-boundary, occupancy, conservation, and runner results;
+- the declared temporal and branch selection evidence;
+- `proved | failed | unresolved`.
+
+A dry run executes the real transition semantics without publishing the after
+state. Repeated runs are evidence only when their independence and retained
+inputs are stated. A shadow scaffold proves only its declared seam.
+
+The existing public `DryRunTransitionProof` is an incomplete legacy carrier. It
+binds claim/assessment ids, before/after roots, resolver and candidate-resolution
+proof roots, predicted receipts/migrations/findings, boundary/occupancy/
+conservation results, and deterministic-runner evidence. It does not yet carry
+the transition account, validation/reconstruction results, or typed temporal and
+branch selection proofs. The FI-local `FiPilotDryRunTransitionVerified` retains
+the account validation and reconstruction result process-locally; it is not the
+generic target proof and does not close the missing selection proofs.
+
+### 3.9 `AdjudicationDecision`
+
+This classifies the transition under a named policy. Closed statuses include:
+
+```text
+source_proof_sufficient
+agreement_confirmed
+oracle_suspect
+manual_claim_validated
+manual_frontier
+non_commensurable
+rejected
+unresolved
+```
+
+The row binds the claim and dry-run proof, comparison manifestations,
+adjudicator protocol where external, findings, and dependency/retraction
+heads. Oracle equality is neither universally required nor allowed to rewrite
+source-faithful replay.
+
+### 3.10 `PromotionDossier`
+
+The existing public `PromotionDossier` immutably aggregates the source witness
+set, candidate set/claim, assessment, legacy dry-run proof, adjudication
+decision, residuals, findings, and dependency heads. It does not yet aggregate
+the neutral transition account, validation/reconstruction results, or
+process-local admission, and FI production does not yet construct a complete
+dossier.
+
+The architectural target composition binds those existing carrier identities
+to the account/check results without changing the account's semantic identity.
+Missing links make the composition incomplete; they are not replaced with
+defaults.
+
+The dossier is evidence submitted to admission. It is not a permit and cannot
+be consumed as a capability.
+
+### 3.11 `ExecutionAdmission`
+
+Admission is evaluated immediately before mutation against:
+
+- the exact operation/group subject and materiality commitment;
+- the exact current state or namespace head;
+- the required dossier/check results under the named policy;
+- current occupancy, branch, temporal, and dependency conditions;
+- the isolated transaction that will perform the attempt.
+
+It returns an accepted, rejected, unsupported, or uncheckable process-local
+result. Acceptance cannot survive an ABA/head change, be replayed for another
+claim, or be serialized as future authority.
+
+### 3.12 Transition and outcome evidence
+
+The accepted transaction constructs the successor state in isolation. The
+current exact FI profile can install that state into an isolated process-local
+owner through one atomic local head change. The attempt emits:
+
+- actual `WriteReceipt` rows;
+- `ObservedWriteAudit`;
+- mutation-boundary and conservation results;
+- any operation-local migration/lineage events;
+- `ApplyOutcomeConsistency`;
+- a `LocalNamespaceHeadSwapReceipt`-meaning observation where applicable.
+
+These objects prove what happened and whether it matched the admitted
+transition. Timeline compilation and PIT materialization, when separately
+performed, produce later evidence; the local head swap does not prove either.
+None of these objects proves durable publication, finality, or reliance.
+
+## 4. Residual fact and disposition
 
 Residual fact and disposition are separate monotone records:
 
 ```text
 ResidualFact
+  residual_id
   code
   subject
   detail commitment
   origin
-  residual_id
 
 ResidualDisposition
   residual_id
@@ -198,146 +283,120 @@ ResidualDisposition
   evaluated-at head/time when applicable
 ```
 
-A later phase never closes a residual by omitting it, rebuilding it with
-`open=False`/`blocking=False`, or reissuing a claim without its original residual id. It emits a
-new disposition binding the exact old residual, exact resolving proof, exact policy/profile, and
-the bounded dimension resolved. The dossier retains the fact and every disposition needed to
-explain its current derived status.
+A later stage never closes a residual by omission or by rebuilding it with
+`open=False`/`blocking=False`. It appends a proof-linked disposition for the
+exact old residual and bounded dimension. The verifier derives control meaning
+from the fact, disposition, pinned registry/policy, and current head; author
+flags remain assertions, not control inputs.
 
-The strict verifier independently recomputes disposition from the supplied fact, proof, policy,
-and applicable head. Producer-authored `PromotionResidual.open` and `.blocking` values remain
-integrity-bound legacy assertions during migration, but they do not decide permission. Missing,
-surplus, duplicate-current, contradictory, stale-head, or unverified dispositions block. A
-supersession appends a new relation; it never erases the prior fact or disposition.
+Missing, surplus, duplicate-current, contradictory, stale-head, or unverified
+dispositions block the affected claim. Supersession appends history; it never
+erases the prior fact.
 
-### 3.8 `ExecutionPermit`
+## 5. Atomic groups, conflicts, and temporal identity
 
-This is the only pre-replay object with mutation authority.
+- A source-atomic group has one ordered subject/account/admission. A member
+  cannot execute through a singleton admission.
+- Independent operations may be planned separately, but each admission binds
+  the exact before-head sequence it consumes.
+- Same-moment incompatible operations remain ambiguous until an explicit
+  precedence/adjudication rule resolves them.
+- Moves, renumbers, same-label rebirths, and destination collisions emit
+  migration/lineage evidence and are verified through PIT materialization.
+- Repeal and authorized no-op lanes are distinct; zero writes alone never
+  proves a valid no-op.
+- Branch and temporal selections are part of the subject. A proof for `actual`
+  or one effective-time interpretation cannot gate another branch or time.
 
-Required fields:
+## 6. Current implementation boundary
 
-- `permit_id`;
-- `promotion_dossier_root`;
-- exact `candidate_claim_id` and operation materiality commitment;
-- pinned before-state root;
-- expected after-state root and predicted receipt-set root;
-- policy/profile/checker ids;
-- permitted mutation region and declared migration/recovery/projection paths;
-- branch, authority regime, effective-time scope, and jurisdiction;
-- issuance and dependency heads;
-- consumption semantics: `single_use` by default;
-- status: `valid | consumed | revoked | expired | invalid`.
+Landed:
 
-No free-form detail field participates in validity. Permit identity is content-addressed. Reusing a
-permit against a different state root, op, target, time, branch, profile, or receipt set fails
-before mutation.
+- content-addressed source/candidate/promotion carrier primitives;
+- non-granting assessment and permanently non-authorizing legacy permit;
+- neutral private transition-account RC0 plus process-local validation;
+- FI-local primitive-byte reconstruction verification for the real pilot;
+- exact-head process-local FI admission and one atomic local head swap;
+- actual receipts, observed-write, mutation-boundary, and outcome-consistency
+  evidence;
+- substrate L0 integrity and L1 finite-selection checking.
 
-## 4. Permit minting rule
+Not yet established:
 
-The deterministic permit minter accepts a `PromotionDossier` only when:
+- production composition of a complete FI dossier and adjudication row;
+- a portable/public transition-account schema or independent general verifier;
+- durable replay history, publication, finality, or current reliance proof;
+- complete source-to-operation or L2 transition checking in the substrate;
+- heterogeneous end-to-end qualification for atomic group, repeal/no-op,
+  migration, temporal, collision, and branch cases.
 
-1. every required carrier and dependency is present and hash-valid;
-2. candidate-set completeness satisfies the policy;
-3. assessment is `eligible_for_dry_run` for the exact claim;
-4. dry run is `proved` with clean required boundary/occupancy/conservation checks;
-5. adjudication status is allowed by the exact policy and authority regime;
-6. every residual has one independently verified current disposition under the exact
-   policy/profile, and no blocking, unresolved, contradictory, stale-head, retracted, or
-   incompatible supersession state remains;
-7. the independent checker verifies the dossier and transition leaf vocabulary.
+No current type may be described as supplying an item in the second list.
 
-The minter returns `PermitMintResult(permit | rejection)`; rejection is typed and conserved. It
-never returns `None`, never guesses missing fields, and never converts a rejected status.
+## 7. Migration and retirement
 
-## 5. Apply consumption rule
+1. Keep `ExecutionAuthorization` as non-granting compatibility/reporting
+   evidence; remove any control flow that treats its flags as permission.
+2. Keep `LegacyExecutionPermitV1` loadable and permanently non-authorizing;
+   any future strict consumer must reject it. No strict consolidated-law
+   consumer exists today, and the rejection helper has no production caller.
+3. Compose the existing FI source, candidate, account, validation,
+   reconstruction, admission, receipt, timeline, and adjudication objects into
+   one production vertical without adding another carrier family.
+4. Leave every missing link as a typed residual/incomplete dossier result.
+5. Falsify the account/admission grammar on heterogeneous real or
+   source-faithful cases before extracting a shared/public schema.
+6. Replace FI pilot modules with thin frontend adapters once a qualified
+   neutral owner consumes the real production seam; retain fixtures and
+   independent regressions.
 
-Committed replay takes `ClosedCanonicalOperation + ExecutionPermit + BeforeState`. Before the first
-write it verifies every binding. It then executes through `tree_ops`, collects actual receipts and
-observed writes, and compares their roots with the predicted dry-run roots.
+Do not introduce portable permits, leases, nonces, revocation, finality, or
+reliance-status scaffolding without a concrete deployment threat model and an
+independently reviewed authority protocol.
 
-Three outcomes are possible:
+## 8. Required proof matrix
 
-- exact transition/receipt match: commit and mark single-use permit consumed;
-- no write before mismatch detected: reject without state change;
-- mismatch discovered after provisional writes: discard the isolated transaction and emit a hard
-  promotion/replay violation. Partial publication is forbidden.
+The production path is incomplete until tests establish:
 
-The implementation therefore needs transactional or immutable-state semantics at the commit seam.
-“Write landed” can never mint or retroactively validate a permit.
+- claim A's results cannot gate claim B;
+- same op id with different target/action/payload/time/branch cannot collide;
+- adding a candidate invalidates candidate-population-dependent results;
+- missing source, account, proof, adjudication, or dependency remains visible;
+- primitive/account/receipt mutation invalidates reconstruction or admission;
+- profile, before-head, occupancy, branch, and temporal mismatch blocks before
+  write;
+- actual receipt/observed-write mismatch prevents process-local installation
+  and any later publication claim;
+- an atomic-group member cannot execute outside its group subject;
+- migration and same-label rebirth preserve lineage/PIT identity;
+- authorized no-op is distinguished from absence of writes;
+- projection, overlay, confidence, assessment, legacy permit, and post-write
+  outcome flags cannot authorize;
+- every nonpilot occurrence in the declared denominator has an explicit
+  conservative lifecycle row;
+- current reliance status, if emitted, is derived for a named head, policy,
+  time, and dependency set rather than read from a serialized boolean.
 
-## 6. Groups, conflicts, and multiple operations
+## 9. Resolved questions and open frontier
 
-- A source-atomic group has one group claim/dossier/permit committing to its ordered member set.
-  Member permits cannot bypass group atomicity.
-- Independent operations may have separate permits but the batch planner commits to the ordered
-  permit set and before-state sequence.
-- Same-moment incompatible ops require an explicit precedence/adjudication proof before either
-  permit is minted. Lexical or container order is not such a proof.
-- A candidate-set hash changes whenever a competing candidate is added, removed, or reclassified;
-  all dependent assessments/proofs/permits become stale.
+Resolved:
 
-## 7. Retraction and lifecycle
+- assessment before dry run is non-granting;
+- account content and validation status are separate;
+- reconstruction proof needs retained canonical inputs, not equal roots alone;
+- mutation admission is phase-local and exact-head, not a portable capability;
+- landed writes and local head swaps are evidence, not retroactive authority;
+- oracle agreement is policy-dependent evidence;
+- residual evidence is monotone; bounded RC0/checker-local lanes independently
+  verify dispositions, while general positive clean/qualified activation
+  remains open.
 
-Evidence is append-only, but permit validity is not monotone. A retraction/supersession event does
-not erase a dossier; it changes the dependency head and invalidates unconsumed permits. A consumed
-permit remains part of history, while its resulting legal state is marked affected and must be
-recompiled/re-adjudicated under the correction policy. Silent historical rewriting is forbidden.
+Open:
 
-Permit status is derived from the permit plus the current dependency/revocation ledger. A serialized
-`valid=true` bit without the ledger head is not authoritative.
-
-## 8. Migration from current `ExecutionAuthorization`
-
-The current carrier is explicitly documented as a reporting/evidence contract but also appears on
-apply-path operations. Migration proceeds without a flag day:
-
-1. introduce the new carriers observation-only and project current facts into incomplete dossiers;
-2. emit a named residual for every unbound field (`input_node_ids`, policy, candidate-set hash,
-   payload/time/branch materiality, dry-run, adjudication);
-3. make apply accept an optional permit in observe mode and compare it with current authorization;
-4. mint permits for a narrow synthetic + real-corpus family with complete proofs;
-5. strict mode requires permits for that family; permissive mode retains explicit legacy rejection
-   or recovery accounting;
-6. expand family by family;
-7. delete apply control flow based on the transitional `ExecutionAuthorization` booleans;
-8. retain `ExecutionAuthorization` only as a projection of assessment/permit status, or version and
-   retire the schema.
-
-At no point may missing dossier facts be filled from `detail`, raw text, oracle output, or a landed
-write receipt.
-
-## 9. Required proof matrix
-
-The implementation is not complete until production-path tests prove:
-
-- claim A assessment/permit cannot gate claim B;
-- same op id with different target/action/payload/time/branch does not collide;
-- adding a losing candidate invalidates candidate-set-dependent artifacts;
-- missing source unit, proof, adjudication, or dependency blocks permit minting;
-- dry-run after-state or receipt mutation is rejected;
-- checker/profile/before-state mismatch blocks before write;
-- actual receipt/observed-write mismatch rolls back without publication;
-- group member cannot execute outside its group permit;
-- retraction invalidates unconsumed permits and taints consumed history visibly;
-- projection/overlay/report booleans cannot be substituted for a permit;
-- strict mode blocks every incomplete-chain case through the full production lane;
-- permissive mode preserves the exact residual and never silently authorizes.
-
-## 10. Resolved architectural questions and remaining work
-
-Resolved here:
-
-- authorization status before dry run is non-granting;
-- final authority is a sealed, dossier-bound execution permit after proof/adjudication;
-- the permit subject includes the complete operation materiality and state context;
-- dry-run proof is isolated and cannot self-authorize committed replay;
-- oracle agreement is policy-dependent evidence, not universal authority;
-- retraction changes validity without erasing historical evidence.
-
-Still implementation/proof work:
-
-- exact dataclass/schema placement and compatibility versioning;
-- transactional/immutable commit adapter for every replay frontend;
-- small independent checker and closed transition vocabulary;
-- family-by-family permit promotion and removal of transitional boolean control flow;
-- corpus measurement of which current operations can produce complete dossiers.
+- production dossier/adjudication/current-status composition for the real FI
+  vertical;
+- the declared occurrence denominator beyond the singleton pilot source block;
+- heterogeneous qualification and the boundary of shared account semantics;
+- transactional/durable publication and reliance semantics, if the product
+  later requires them;
+- full independent source-to-transition checking and current reproducible
+  release evidence.
