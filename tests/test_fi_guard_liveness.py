@@ -3297,9 +3297,10 @@ def _drive_per_op_apply_gate(
     """Drive the PRODUCTION apply_resolved_op_with_audit and return its findings.
 
     The per-op gate (``_enforce_per_op_apply_authority``) runs from inside the
-    production ``apply_resolved_op_with_audit`` after a landed write; ``apply_op``
-    is stubbed only to land ``new_ir`` (the same pattern the boundary drills use),
-    so the GUARD being tested is production code, not a hand-built finding.
+    production ``apply_resolved_op_with_audit`` after a landed write; its actual
+    attempt-recorder seam is stubbed only to land ``new_ir`` (the same pattern
+    the boundary drills use), so the GUARD being tested is production code, not
+    a hand-built finding.
     """
     from unittest.mock import patch as _patch
 
@@ -3325,7 +3326,11 @@ def _drive_per_op_apply_gate(
         replay_mode="official_consolidation",
         strict_profile=_DRILL_STRICT_PROFILE if strict else None,
     )
-    with _patch.object(apply_resolved_op, "apply_op", _fake_apply_op):
+    with _patch.object(
+        apply_resolved_op,
+        "_apply_op_with_attempt_recorder",
+        _fake_apply_op,
+    ):
         apply_resolved_op_with_audit(request, sinks)
     return findings
 

@@ -910,7 +910,11 @@ def test_totality_error_in_apply_lane_propagates_not_swallowed(monkeypatch: Any)
     def _raise_totality(*args: Any, **kwargs: Any) -> None:
         raise WriteReceiptTotalityError("op 'x' landed a write but produced 0 receipts")
 
-    monkeypatch.setattr(_aro, "apply_op", _no_op_apply)
+    monkeypatch.setattr(
+        _aro,
+        "_apply_op_with_attempt_recorder",
+        _no_op_apply,
+    )
     monkeypatch.setattr(_aro, "_collect_op_write_receipt", _raise_totality)
 
     rop = _resolved_op("totality_op", "REPLACE")
@@ -948,7 +952,11 @@ def test_generic_apply_error_still_downgrades_to_apply_failed(monkeypatch: Any) 
     def _raise_value_error(*args: Any, **kwargs: Any) -> None:
         raise ValueError("some ordinary per-op apply failure")
 
-    monkeypatch.setattr(_aro, "apply_op", _no_op_apply)
+    monkeypatch.setattr(
+        _aro,
+        "_apply_op_with_attempt_recorder",
+        _no_op_apply,
+    )
     monkeypatch.setattr(_aro, "_collect_op_write_receipt", _raise_value_error)
 
     rop = _resolved_op("generic_op", "REPLACE")
