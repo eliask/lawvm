@@ -33,6 +33,8 @@ class ProposalAuthorityStatus(Enum):
     not this carrier). Every earlier status is a conditional overlay.
     """
 
+    UNVERIFIED_SOURCE_CLAIM = "unverified_source_claim"
+    """The supplied artifact describes a proposal, but lifecycle/authenticity is unverified."""
     CONSULTATION_DRAFT = "consultation_draft"
     """A lausuntokierros draft (HE luonnos) — the lowest, most tentative status."""
     MINISTRY_DRAFT = "ministry_draft"
@@ -75,7 +77,7 @@ class CandidateOperation:
     source_anchor: SourceAnchor
     assurance_tier: AssuranceTier
     raw_johtolause: str = ""
-    """The enacting-formula clause this op was parsed from (verbatim provenance)."""
+    """Exact codepoint projection of the enacting clause rooted by ``source_anchor``."""
 
     def __post_init__(self) -> None:
         if not self.action:

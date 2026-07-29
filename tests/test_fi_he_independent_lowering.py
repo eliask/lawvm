@@ -8,6 +8,7 @@ the real chapter-nested structure that motivated behaviour version b3.
 """
 from __future__ import annotations
 
+import gzip
 from dataclasses import replace
 from pathlib import Path
 
@@ -33,6 +34,7 @@ from lawvm.finland.he_independent_lowering import (
 _SEC = "§"
 _SRC_PARSER = "lawvm.finland.he_branch_parser._parse_one_clause@b1"  # a distinct (shared) id
 _HE_ARCHIVE = Path("data/fi_government_proposal.farchive")
+_REAL_RESIDUAL_FIXTURES = Path(__file__).parent / "fixtures" / "he_candidate_frontier_sources"
 
 
 def _modern_xml(clause: str, bodies: dict[str, str] | None = None) -> bytes:
@@ -50,6 +52,17 @@ def _modern_xml(clause: str, bodies: dict[str, str] | None = None) -> bytes:
         "<act><mainBody>"
         '<hcontainer name="bills"><hcontainer name="bill" eId="bill_1">'
         f'<hcontainer name="enactingClause"><p>{clause}</p></hcontainer>{wrapper}'
+        "</hcontainer></hcontainer></mainBody></act></akomaNtoso>"
+    ).encode("utf-8")
+
+
+def _modern_xml_with_raw_wrapper(clause: str, wrapper_xml: str) -> bytes:
+    return (
+        '<akomaNtoso xmlns="http://docs.oasis-open.org/legaldocml/ns/akn/3.0">'
+        "<act><mainBody>"
+        '<hcontainer name="bills"><hcontainer name="bill" eId="bill_1">'
+        f'<hcontainer name="enactingClause"><p>{clause}</p></hcontainer>'
+        f'<hcontainer name="statuteProvisionsWrapper">{wrapper_xml}</hcontainer>'
         "</hcontainer></hcontainer></mainBody></act></akomaNtoso>"
     ).encode("utf-8")
 
@@ -537,9 +550,12 @@ class TestBoundedTargetListGrammar:
         assert {row.code for row in result.residuals} == {
             "unsupported_target_granularity"
         }
-        assert all(label not in row.detail for row in result.residuals for label in ("12", "19"))
+        assert all(
+            operation.target.path[-1][1] not in {"12", "19"}
+            for operation in result.ops
+        )
 
-    def test_finer_replace_uses_complete_section_snapshot_without_changing_action(self) -> None:
+    def test_finer_replace_refuses_whole_section_escalation(self) -> None:
         clause = (
             "Eduskunnan päätöksen mukaisesti muutetaan testilain (123/2020) "
             f"5 {_SEC}:n 2 momentti ja lisätään uusi 6 {_SEC} seuraavasti:"
@@ -554,11 +570,292 @@ class TestBoundedTargetListGrammar:
 
         result = lower_xml_reference_for_proposals(xml)
 
-        assert result.residuals == ()
         assert {
             (operation.action, operation.target.path[-1][1])
             for operation in result.ops
-        } == {("replace", "5"), ("insert", "6")}
+        } == {("insert", "6")}
+        assert any(
+            row.code == "unsupported_target_granularity"
+            and row.detail.startswith("replace 5 § host:")
+            for row in result.residuals
+        )
+        assert any(
+            row.code == "unsupported_target_granularity"
+            and row.detail.startswith("replace unclosed target surface:")
+            for row in result.residuals
+        )
+        assert any(
+            row.code == "unclaimed_section" and row.detail == "5"
+            for row in result.residuals
+        )
+
+    def test_omission_marker_refuses_incomplete_whole_section_snapshot(self) -> None:
+        clause = (
+            "Eduskunnan päätöksen mukaisesti muutetaan testilain (123/2020) "
+            f"5 {_SEC}:n 2 momentti seuraavasti:"
+        )
+        xml = _modern_xml(
+            clause,
+            bodies={
+                "5": (
+                    f"5 {_SEC} uusi momentti"
+                    '<hcontainer name="omission"><p>— — —</p></hcontainer>'
+                )
+            },
+        )
+
+        result = lower_xml_reference_for_proposals(xml)
+
+        assert result.ops == ()
+        details = {row.detail for row in result.residuals}
+        assert any(detail.startswith("replace 5 § host:") for detail in details)
+        assert any(
+            detail.startswith(
+                "wrapper section contains an explicit omission marker:"
+            )
+            for detail in details
+        )
+        assert any(
+            detail.startswith("replace unclosed target surface:") for detail in details
+        )
+
+    def test_finer_repeal_is_accounted_as_unsupported(self) -> None:
+        clause = (
+            "Eduskunnan päätöksen mukaisesti kumotaan testilain (123/2020) "
+            f"5 {_SEC}:n 2 momentti ja 6 {_SEC}."
+        )
+
+        result = lower_xml_reference_for_proposals(_modern_xml(clause))
+
+        assert {
+            (operation.action, operation.target.path[-1][1])
+            for operation in result.ops
+        } == {("repeal", "6")}
+        assert any(
+            row.code == "unsupported_target_granularity"
+            and row.detail.startswith("repeal 5 § host:")
+            for row in result.residuals
+        )
+
+    @pytest.mark.parametrize(
+        ("target_text", "kind"),
+        (
+            ("nimike ja 5 §", "statute_title"),
+            ("5 § ja liite", "appendix"),
+            ("3 luvun otsikko ja 5 §", "chapter_heading"),
+            ("uusi 3 luku ja 5 §", "new_chapter"),
+            ("I osa ja 5 §", "part"),
+            ("5 § ja väliotsikko", "other_heading"),
+            ("5 § ja johtolause", "other_heading"),
+        ),
+    )
+    def test_unrepresentable_structural_target_is_typed_residual(
+        self, target_text: str, kind: str
+    ) -> None:
+        clause = (
+            "Eduskunnan päätöksen mukaisesti muutetaan testilain (123/2020) "
+            f"{target_text} seuraavasti:"
+        )
+
+        result = lower_xml_reference_for_proposals(
+            _modern_xml(clause, bodies={"5": f"5 {_SEC} viides"})
+        )
+
+        assert any(
+            row.code == "unsupported_target_granularity"
+            and row.detail.startswith(f"replace target kind {kind}:")
+            for row in result.residuals
+        )
+
+    def test_unresolved_commencement_placeholder_refuses_wrapper_boundary(self) -> None:
+        clause = (
+            "Eduskunnan päätöksen mukaisesti muutetaan testilain (123/2020) "
+            f"8 {_SEC} seuraavasti:"
+        )
+        xml = _modern_xml(
+            clause,
+            bodies={
+                "8": (
+                    f"8 {_SEC} Voimaantulo Tämä laki tulee voimaan 1 päivänä tammikuuta "
+                    "2027. Tämä laki tulee voimaan päivänä kuuta 20."
+                )
+            },
+        )
+
+        result = lower_xml_reference_for_proposals(xml)
+
+        assert result.ops == ()
+        assert len(result.residuals) == 1
+        assert result.residuals[0].code == "ambiguous_wrapper_boundary"
+        assert result.residuals[0].detail.startswith(
+            "wrapper section contains an unresolved commencement placeholder:"
+        )
+
+    def test_appendix_plural_cannot_be_consumed_as_section_numbers(self) -> None:
+        clause = (
+            "Eduskunnan päätöksen mukaisesti muutetaan testilain (123/2020) "
+            f"liitteet 1 ja 2 sekä 5 {_SEC} seuraavasti:"
+        )
+        result = lower_xml_reference_for_proposals(
+            _modern_xml(
+                clause,
+                bodies={
+                    "1": f"1 {_SEC} yksi",
+                    "2": f"2 {_SEC} kaksi",
+                    "5": f"5 {_SEC} viisi",
+                },
+            )
+        )
+
+        assert any(
+            row.code == "unsupported_target_granularity"
+            and row.detail.startswith("replace unclosed target surface:")
+            for row in result.residuals
+        )
+
+    @pytest.mark.parametrize(
+        "extra",
+        (
+            '<hcontainer name="omission"><p>— — —</p></hcontainer>',
+            '<hcontainer name="entryIntoForce">'
+            "<p>Tämä laki tulee voimaan päivänä kuuta 20.</p></hcontainer>",
+            "<tblock><p>unowned wrapper unit</p></tblock>",
+        ),
+    )
+    def test_wrapper_level_unit_never_disappears(self, extra: str) -> None:
+        clause = (
+            "Eduskunnan päätöksen mukaisesti muutetaan testilain (123/2020) "
+            f"5 {_SEC} seuraavasti:"
+        )
+        result = lower_xml_reference_for_proposals(
+            _modern_xml_with_raw_wrapper(
+                clause,
+                f'<section eId="bill_1__sec_5"><p>5 {_SEC} viisi</p></section>'
+                f"{extra}",
+            )
+        )
+
+        assert result.residuals
+        assert any(
+            row.code
+            in {"unsupported_target_granularity", "ambiguous_wrapper_boundary"}
+            for row in result.residuals
+        )
+
+    def test_untyped_omission_run_never_becomes_payload(self) -> None:
+        clause = (
+            "Eduskunnan päätöksen mukaisesti muutetaan testilain (123/2020) "
+            f"5 {_SEC} seuraavasti:"
+        )
+        result = lower_xml_reference_for_proposals(
+            _modern_xml(clause, bodies={"5": f"5 {_SEC} uusi — — — jatko"})
+        )
+
+        assert result.ops == ()
+        assert any(
+            row.code == "unsupported_target_granularity"
+            and row.detail.startswith(
+                "wrapper section contains an untyped omission:"
+            )
+            for row in result.residuals
+        )
+
+    @pytest.mark.parametrize(
+        "marker",
+        ("- - -", "− − −", "― ― ―", ". . .", "… … …"),
+    )
+    def test_known_untyped_omission_glyph_families_never_become_payload(
+        self, marker: str
+    ) -> None:
+        clause = (
+            "Eduskunnan päätöksen mukaisesti muutetaan testilain (123/2020) "
+            f"5 {_SEC} seuraavasti:"
+        )
+        result = lower_xml_reference_for_proposals(
+            _modern_xml(clause, bodies={"5": f"5 {_SEC} uusi {marker} jatko"})
+        )
+
+        assert result.ops == ()
+        assert any(
+            row.code == "unsupported_target_granularity"
+            and row.detail.startswith("wrapper section contains an untyped omission:")
+            for row in result.residuals
+        )
+
+    @pytest.mark.parametrize(
+        "wrapper_xml",
+        (
+            '— — —<section eId="bill_1__sec_5"><p>5 § viisi</p></section>',
+            '<section eId="bill_1__sec_5"><p>5 § viisi</p></section>— — —',
+            '<chapter eId="bill_1__chp_1">raw<num>1 luku</num>'
+            '<section eId="bill_1__chp_1__sec_5"><p>5 § viisi</p></section>'
+            "tail</chapter>",
+        ),
+    )
+    def test_non_whitespace_wrapper_text_and_tails_never_disappear(
+        self, wrapper_xml: str
+    ) -> None:
+        clause = (
+            "Eduskunnan päätöksen mukaisesti muutetaan testilain (123/2020) "
+            f"5 {_SEC} seuraavasti:"
+        )
+        result = lower_xml_reference_for_proposals(
+            _modern_xml_with_raw_wrapper(clause, wrapper_xml)
+        )
+
+        assert result.residuals
+        assert any(
+            row.code == "unsupported_target_granularity"
+            and row.detail.startswith(("unowned wrapper text:", "unowned wrapper tail:"))
+            for row in result.residuals
+        )
+
+    def test_duplicate_provisions_wrappers_are_all_residualized(self) -> None:
+        clause = (
+            "Eduskunnan päätöksen mukaisesti muutetaan testilain (123/2020) "
+            f"5 {_SEC} seuraavasti:"
+        )
+        xml = (
+            '<akomaNtoso xmlns="http://docs.oasis-open.org/legaldocml/ns/akn/3.0">'
+            "<act><mainBody>"
+            '<hcontainer name="bills"><hcontainer name="bill" eId="bill_1">'
+            f'<hcontainer name="enactingClause"><p>{clause}</p></hcontainer>'
+            '<hcontainer name="statuteProvisionsWrapper" eId="wrapper_1">'
+            '<section eId="bill_1__sec_5"><p>5 § viisi</p></section></hcontainer>'
+            '<hcontainer name="statuteProvisionsWrapper" eId="wrapper_2">'
+            '— — —<section eId="bill_1__sec_6"><p>6 § kuusi</p></section></hcontainer>'
+            "</hcontainer></hcontainer></mainBody></act></akomaNtoso>"
+        ).encode()
+
+        result = lower_xml_reference_for_proposals(xml)
+
+        assert result.ops == ()
+        duplicate_rows = [
+            row
+            for row in result.residuals
+            if row.code == "ambiguous_wrapper_boundary"
+            and row.detail.startswith("duplicate statuteProvisionsWrapper")
+        ]
+        assert [row.source_span for row in duplicate_rows] == ["wrapper_1", "wrapper_2"]
+        assert all(row.detail for row in duplicate_rows)
+
+    @pytest.mark.parametrize("action", ("muutetaan", "kumotaan"))
+    def test_new_modifier_is_not_accepted_for_replace_or_repeal(
+        self, action: str
+    ) -> None:
+        clause = (
+            f"Eduskunnan päätöksen mukaisesti {action} testilain (123/2020) "
+            f"uusi 5 {_SEC} seuraavasti:"
+        )
+        result = lower_xml_reference_for_proposals(
+            _modern_xml(clause, bodies={"5": f"5 {_SEC} viisi"})
+        )
+
+        assert any(
+            row.code == "unsupported_target_granularity"
+            and "unclosed target surface" in row.detail
+            for row in result.residuals
+        )
 
     def test_reversed_range_does_not_match_its_end_as_a_section(self) -> None:
         clause = (
@@ -641,14 +938,27 @@ class TestBoundedTargetListGrammar:
         assert result.op_for(
             legal_address_for("123/2020", "5", chapter_label="2")
         ) is None
-        inserted = result.op_for(
+        assert result.op_for(
             legal_address_for("123/2020", "6", chapter_label="3")
-        )
-        assert inserted is not None and inserted.action == "insert"
+        ) is None
         assert any(
             row.code == "unclaimed_section" and row.detail == "5"
             for row in result.residuals
         )
+        unsupported = [
+            row.detail
+            for row in result.residuals
+            if row.code == "unsupported_target_granularity"
+        ]
+        assert any(
+            detail.startswith("replace target kind chapter_heading:")
+            for detail in unsupported
+        )
+        assert any(
+            detail.startswith("insert target kind new_chapter:")
+            for detail in unsupported
+        )
+        assert any(detail.startswith("insert chapter 3:") for detail in unsupported)
 
     def test_whole_chapter_lists_claim_exact_structural_descendants(self) -> None:
         clause = (
@@ -666,12 +976,22 @@ class TestBoundedTargetListGrammar:
 
         result = lower_xml_reference_for_proposals(xml)
 
-        assert result.residuals == ()
-        assert {(operation.action, operation.target.path[1][1]) for operation in result.ops} == {
-            ("replace", "2"),
-            ("replace", "3"),
-            ("insert", "4"),
-        }
+        assert result.ops == ()
+        unsupported = [
+            row.detail
+            for row in result.residuals
+            if row.code == "unsupported_target_granularity"
+        ]
+        for prefix in (
+            "replace chapter 2:",
+            "replace chapter 3:",
+            "insert chapter 4:",
+            "insert target kind new_chapter:",
+        ):
+            assert any(detail.startswith(prefix) for detail in unsupported)
+        assert {
+            row.detail for row in result.residuals if row.code == "unclaimed_section"
+        } == {"5", "6", "7"}
 
     def test_chapter_receives_implicit_new_section_range(self) -> None:
         clause = (
@@ -732,6 +1052,31 @@ class TestBoundedTargetListGrammar:
             row.code == "unclaimed_section" and row.detail == "6"
             for row in result.residuals
         )
+
+
+@pytest.mark.parametrize(
+    ("he_number", "required_detail"),
+    (
+        (13, "insert target kind new_chapter:"),
+        (60, "repeal 32 § host:"),
+        (97, "wrapper section contains an unresolved commencement placeholder:"),
+        (100, "insert target kind appendix:"),
+        (104, "replace target kind statute_title:"),
+    ),
+)
+def test_real_he_candidate_frontier_is_fail_closed(
+    he_number: int, required_detail: str
+) -> None:
+    source = gzip.decompress(
+        (
+            _REAL_RESIDUAL_FIXTURES / f"he_{he_number}_2023_source.xml.gz"
+        ).read_bytes()
+    )
+
+    result = lower_xml_reference_for_proposals(source)
+
+    assert result.residuals
+    assert any(row.detail.startswith(required_detail) for row in result.residuals)
 
 
 class TestMultiVerbPromotionMutations:
@@ -1187,7 +1532,7 @@ class TestIndependenceImportFirewall:
     def test_behavior_version_id_reflects_the_chapter_aware_grammar(self) -> None:
         assert LOWERING_ID == "lawvm.finland.he_independent_lowering.akn_structural@b3"
         assert CANDIDATE_LOWERING_ID == (
-            "lawvm.finland.he_independent_lowering.akn_structural@b4"
+            "lawvm.finland.he_independent_lowering.akn_structural@b5"
         )
 
 

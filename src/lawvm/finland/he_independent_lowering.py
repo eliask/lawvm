@@ -134,11 +134,14 @@ _AKN_NS = "http://docs.oasis-open.org/legaldocml/ns/akn/3.0"
 # b3: wrapper sections nested beneath AKN chapters are enumerated and receive chapter-qualified
 # LegalAddresses. Mixed-action clauses refuse repeated section labels until the clause grammar can
 # bind their chapter scope; they are never associated by a bare label across chapters.
-# b4 expands bounded shared-sign lists/ranges and chapter targets for NONAUTHORIZING proposal
-# construction. It is deliberately not proof-qualified: the owner-ratified ReferenceExact lane
-# remains frozen on b3 until the measured authority expansion receives a separate ruling.
+# b4 expanded bounded shared-sign lists/ranges and chapter targets for NONAUTHORIZING proposal
+# construction.
+# b5 closes the candidate grammar over whole-section target surfaces and wrapper accounting:
+# finer/structural targets, omissions, commencement material, and unowned wrapper text remain
+# typed residuals. It is deliberately not proof-qualified: the owner-ratified ReferenceExact
+# lane remains frozen on b3 until the measured authority expansion receives a separate ruling.
 LOWERING_ID = "lawvm.finland.he_independent_lowering.akn_structural@b3"
-CANDIDATE_LOWERING_ID = "lawvm.finland.he_independent_lowering.akn_structural@b4"
+CANDIDATE_LOWERING_ID = "lawvm.finland.he_independent_lowering.akn_structural@b5"
 
 
 # --------------------------------------------------------------------------- #
@@ -235,7 +238,7 @@ class LoweringResidual:
     ``unparsable_section_header`` / ``no_repeal_targets`` / ``duplicate_target`` /
     ``unclaimed_section`` / ``ambiguous_span_segmentation`` / ``span_target_unresolved`` /
     ``unsupported_target_granularity`` / ``chapter_scope_required`` /
-    ``unparsable_chapter_header`` /
+    ``unparsable_chapter_header`` / ``ambiguous_wrapper_boundary`` /
     ``no_wrapper_sections`` / ``no_modern_enacting_clause`` / ``xml_parse_error``);
     ``source_span`` the AKN span; ``detail`` a human note.
     """
@@ -330,7 +333,7 @@ _CHAPTER_IMPLICIT_SECTIONS_RE = re.compile(
     rf"\s{{1,4}}uusi\s{{1,4}}(?P<items>{_TARGET_RANGE_TOKEN}"
     rf"(?:{_TARGET_LIST_SEPARATOR}{_TARGET_RANGE_TOKEN})*)"
     rf"(?=\s{{1,4}}(?:ja|sekä)\s{{1,4}}{_TARGET_LABEL_TOKEN}\s{{1,4}}luvun"
-    r"|\s{1,4}seuraavasti|[,.:]|$)",
+    r"|\s{1,4}seuraavasti|[,.:]|\s{0,4}$)",
     re.IGNORECASE,
 )
 _TARGET_ATOM_RE = re.compile(
@@ -351,6 +354,51 @@ _CHAPTER_SCOPE_SIGNAL_RE = compile_classifier_regex(
     r"\b\d{1,4}\s{0,4}[a-zä]?\s{0,4}luvun\b",
     re.IGNORECASE,
     classifier_id="fi.he_independent_lowering.chapter_scope_signal",
+)
+
+#: Candidate-only structural target signals which the whole-section carrier cannot own.
+#: These classifiers can only emit a typed residual; they never authorize an operation.
+_TITLE_TARGET_RE = compile_classifier_regex(
+    r"\bnimike\b",
+    re.IGNORECASE,
+    classifier_id="fi.he_independent_lowering.unsupported_title_target",
+)
+_APPENDIX_TARGET_RE = compile_classifier_regex(
+    r"\bliit(?:e|teen|että|teeseen)\b",
+    re.IGNORECASE,
+    classifier_id="fi.he_independent_lowering.unsupported_appendix_target",
+)
+_CHAPTER_HEADING_TARGET_RE = compile_classifier_regex(
+    r"\b\d{1,4}\s{1,4}[a-zä]?\s{0,4}luvun\s{1,4}(?:otsikko|nimike)\b",
+    re.IGNORECASE,
+    classifier_id="fi.he_independent_lowering.unsupported_chapter_heading_target",
+)
+_NEW_CHAPTER_TARGET_RE = compile_classifier_regex(
+    r"\buusi\s{1,4}\d{1,4}\s{1,4}[a-zä]?\s{0,4}luku\b",
+    re.IGNORECASE,
+    classifier_id="fi.he_independent_lowering.unsupported_new_chapter_target",
+)
+_PART_TARGET_RE = compile_classifier_regex(
+    r"\b(?:[ivxlcdm]{1,8}|\d{1,4})\s{1,4}"
+    r"(?:osa|osan|osaan|osassa|osasta)\b",
+    re.IGNORECASE,
+    classifier_id="fi.he_independent_lowering.unsupported_part_target",
+)
+_OTHER_HEADING_TARGET_RE = compile_classifier_regex(
+    r"\b(?:väliotsikko|johtolause)\b",
+    re.IGNORECASE,
+    classifier_id="fi.he_independent_lowering.unsupported_other_heading_target",
+)
+_COMMENCEMENT_PLACEHOLDER_RE = compile_classifier_regex(
+    r"\btulee\s{1,4}voimaan\s{1,4}päivänä\s{1,4}kuuta\s{1,4}20\b",
+    re.IGNORECASE,
+    classifier_id="fi.he_independent_lowering.commencement_placeholder",
+)
+_UNTYPED_OMISSION_RE = compile_classifier_regex(
+    r"[-–—−―]\s{0,4}[-–—−―]\s{0,4}[-–—−―]"
+    r"|\.\s{0,4}\.\s{0,4}\."
+    r"|…\s{0,4}…",
+    classifier_id="fi.he_independent_lowering.untyped_omission",
 )
 
 #: A clean source ``target_provision_ref`` in the promotable slice: STATUTE(num/year) + a
@@ -422,6 +470,60 @@ class _VerbSpan:
     chapter_targets: tuple[str, ...]
     finer_section_hosts: tuple[str, ...]
     text: str
+
+
+def _unsupported_structural_target_kinds(text: str) -> tuple[str, ...]:
+    """Classify target kinds not representable by the whole-section proposal carrier."""
+    patterns = (
+        ("statute_title", _TITLE_TARGET_RE),
+        ("appendix", _APPENDIX_TARGET_RE),
+        ("chapter_heading", _CHAPTER_HEADING_TARGET_RE),
+        ("new_chapter", _NEW_CHAPTER_TARGET_RE),
+        ("part", _PART_TARGET_RE),
+        ("other_heading", _OTHER_HEADING_TARGET_RE),
+    )
+    return tuple(kind for kind, pattern in patterns if pattern.search(text) is not None)
+
+
+def _candidate_target_surface_is_closed(action: str, text: str) -> bool:
+    """Admit only a fully accounted whole-section target surface.
+
+    The positive grammar starts after the governing statute citation. It removes only
+    recognized whole-section/qualified-section target spans, then requires every remaining
+    token to be a closed connector. Unsupported target numbers therefore cannot be consumed
+    accidentally as part of a later ``§`` list.
+    """
+    target_text = text
+    if action in {"replace", "repeal"}:
+        history = _HISTORY_MARKER_RE.search(target_text)
+        if history is not None:
+            target_text = target_text[: history.start()]
+    citation = _CITE_RE.search(target_text)
+    if citation is not None:
+        target_text = target_text[citation.end() :]
+    accepted_ranges = [
+        match.span() for match in _SECTION_TARGET_LIST_RE.finditer(target_text)
+    ]
+    accepted_ranges.extend(
+        match.span() for match in _CHAPTER_IMPLICIT_SECTIONS_RE.finditer(target_text)
+    )
+    if not accepted_ranges:
+        return False
+    accepted_ranges.extend(
+        match.span() for match in _CHAPTER_QUALIFIER_RE.finditer(target_text)
+    )
+    remaining = list(target_text)
+    for start, end in accepted_ranges:
+        remaining[start:end] = " " * (end - start)
+    tokens = (
+        "".join(remaining)
+        .translate(str.maketrans({char: " " for char in ",.;:()[]"}))
+        .split()
+    )
+    allowed_connectors = {"ja", "sekä"}
+    if action == "insert":
+        allowed_connectors.add("uusi")
+    return all(token.lower() in allowed_connectors for token in tokens)
 
 
 @dataclass(frozen=True, slots=True)
@@ -619,11 +721,6 @@ def _segment_verb_spans(
         finer_targets = (
             _finer_section_targets(target_text) if candidate_grammar else ()
         )
-        if candidate_grammar and action == "replace":
-            # A replace of a finer unit is safely representable by the wrapper's complete
-            # post-amendment section snapshot. Insert/repeal of a finer unit is not: retaining
-            # those verbs at whole-section granularity would change the operation.
-            section_targets = tuple(dict.fromkeys((*section_targets, *finer_targets)))
         spans.append(
             _VerbSpan(
                 action,
@@ -631,7 +728,7 @@ def _segment_verb_spans(
                 _whole_chapter_targets(text) if candidate_grammar else (),
                 (
                     tuple(target.section_label for target in finer_targets)
-                    if candidate_grammar and action != "replace"
+                    if candidate_grammar
                     else ()
                 ),
                 text.strip(),
@@ -640,11 +737,13 @@ def _segment_verb_spans(
     return spans
 
 
-def _wrapper_of(bill: etree._Element) -> Optional[etree._Element]:
-    for node in bill.iter():
-        if node.attrib.get("name") == "statuteProvisionsWrapper":
-            return node
-    return None
+def _wrappers_of(bill: etree._Element) -> tuple[etree._Element, ...]:
+    """Enumerate every provisions wrapper; callers must prove uniqueness before lowering."""
+    return tuple(
+        node
+        for node in bill.iter()
+        if node.attrib.get("name") == "statuteProvisionsWrapper"
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -699,6 +798,90 @@ def _wrapper_sections(
     rows: list[_WrapperSection] = []
     if wrapper is None:
         return rows
+
+    def residual_row(node: etree._Element, code: str, detail: str) -> None:
+        rows.append(
+            _WrapperSection(
+                section_label="",
+                chapter_label=None,
+                payload="",
+                source_span=node.attrib.get("eId", "") or "",
+                residual_code=code,
+                residual_detail=detail,
+            )
+        )
+
+    # Element-only traversal is not a census of XML mixed content: text immediately inside the
+    # wrapper and tails after its direct children are owned source units too. No current proposal
+    # carrier assigns those units semantics, so any non-whitespace occurrence must remain a typed
+    # residual rather than disappearing beside an otherwise valid section.
+    containers = [wrapper]
+    containers.extend(
+        child for child in wrapper if _localname(child) == "chapter"
+    )
+    for container in containers:
+        if container.text is not None and container.text.strip():
+            residual_row(
+                container,
+                "unsupported_target_granularity",
+                f"unowned wrapper text: {container.text.strip()[:160]}",
+            )
+        for child in container:
+            if child.tail is not None and child.tail.strip():
+                residual_row(
+                    child,
+                    "unsupported_target_granularity",
+                    f"unowned wrapper tail: {child.tail.strip()[:160]}",
+                )
+
+    for node in wrapper.iter():
+        if node is wrapper:
+            continue
+        name = node.attrib.get("name")
+        section_ancestor = next(
+            (
+                ancestor
+                for ancestor in node.iterancestors()
+                if ancestor is not wrapper and _localname(ancestor) == "section"
+            ),
+            None,
+        )
+        if name in {"entryIntoForce", "entryIntoForceStart"}:
+            residual_row(
+                node,
+                "ambiguous_wrapper_boundary",
+                f"misplaced {name}: {_norm_text(node)[:160]}",
+            )
+        elif name == "omission" and section_ancestor is None:
+            residual_row(
+                node,
+                "unsupported_target_granularity",
+                f"wrapper-level omission: {_norm_text(node)[:160]}",
+            )
+
+    for child in wrapper:
+        if _localname(child) not in {"section", "chapter"}:
+            if child.attrib.get("name") not in {
+                "omission",
+                "entryIntoForce",
+                "entryIntoForceStart",
+            }:
+                residual_row(
+                    child,
+                    "unsupported_target_granularity",
+                    f"unsupported wrapper unit {_localname(child)}: {_norm_text(child)[:160]}",
+                )
+            continue
+        if _localname(child) == "chapter":
+            for chapter_child in child:
+                if _localname(chapter_child) not in {"num", "heading", "section"}:
+                    residual_row(
+                        chapter_child,
+                        "unsupported_target_granularity",
+                        "unsupported chapter wrapper unit "
+                        f"{_localname(chapter_child)}: {_norm_text(chapter_child)[:160]}",
+                    )
+
     for section in wrapper.iter():
         if section is wrapper or _localname(section) != "section":
             continue
@@ -728,6 +911,51 @@ def _wrapper_sections(
                     source_span=span,
                     residual_code="unparsable_chapter_header",
                     residual_detail=chapter.attrib.get("eId", "") or _norm_text(chapter)[:80],
+                )
+            )
+            continue
+        if any(
+            descendant.attrib.get("name") == "omission"
+            for descendant in section.iter()
+        ):
+            rows.append(
+                _WrapperSection(
+                    section_label=_canon_section_label(hm.group(1), hm.group(2)),
+                    chapter_label=chapter_label,
+                    payload="",
+                    source_span=span,
+                    residual_code="unsupported_target_granularity",
+                    residual_detail=(
+                        "wrapper section contains an explicit omission marker: "
+                        f"{text[:160]}"
+                    ),
+                )
+            )
+            continue
+        if _UNTYPED_OMISSION_RE.search(text) is not None:
+            rows.append(
+                _WrapperSection(
+                    section_label=_canon_section_label(hm.group(1), hm.group(2)),
+                    chapter_label=chapter_label,
+                    payload="",
+                    source_span=span,
+                    residual_code="unsupported_target_granularity",
+                    residual_detail=f"wrapper section contains an untyped omission: {text[:160]}",
+                )
+            )
+            continue
+        if _COMMENCEMENT_PLACEHOLDER_RE.search(text) is not None:
+            rows.append(
+                _WrapperSection(
+                    section_label=_canon_section_label(hm.group(1), hm.group(2)),
+                    chapter_label=chapter_label,
+                    payload="",
+                    source_span=span,
+                    residual_code="ambiguous_wrapper_boundary",
+                    residual_detail=(
+                        "wrapper section contains an unresolved commencement placeholder: "
+                        f"{text[:160]}"
+                    ),
                 )
             )
             continue
@@ -777,7 +1005,16 @@ def _lower_wrapper_spans(
                     LoweringResidual(
                         "unsupported_target_granularity",
                         span,
-                        f"{verb_span.action} {label} § host",
+                        f"{verb_span.action} {label} § host: {verb_span.text[:160]}",
+                    )
+                )
+            for chapter_label in verb_span.chapter_targets:
+                residuals.append(
+                    LoweringResidual(
+                        "unsupported_target_granularity",
+                        span,
+                        f"{verb_span.action} chapter {chapter_label}: "
+                        f"{verb_span.text[:160]}",
                     )
                 )
     if wrapper is None:
@@ -816,8 +1053,6 @@ def _lower_wrapper_spans(
                 target.section_label == row.section_label
                 for target in verb_span.section_targets
             )
-        if row.chapter_label in verb_span.chapter_targets:
-            return True
         for target in verb_span.section_targets:
             if target.section_label != row.section_label:
                 continue
@@ -838,7 +1073,7 @@ def _lower_wrapper_spans(
                 )
             )
             continue
-        if sole_action is not None:
+        if sole_action is not None and not candidate_grammar:
             action = sole_action
         else:
             if row.section_label in ambiguous_bare_labels:
@@ -891,7 +1126,7 @@ def _lower_wrapper_spans(
     # A span target no wrapper section satisfies is a structural incompleteness — typed, not
     # dropped. Only checked when the actions are genuinely mixed; a single-action verb list governs
     # the whole wrapper regardless of what its target list happened to enumerate (pre-#40 behaviour).
-    if sole_action is None:
+    if sole_action is None or candidate_grammar:
         for verb_span in ris_spans:
             for target in verb_span.section_targets:
                 if not candidate_grammar:
@@ -967,9 +1202,17 @@ def _lower_repeal_span(
         )
         for target in targets
     ]
-    if not ops:
-        return ops, [LoweringResidual("no_repeal_targets", span, sp.text[:80])]
-    return ops, []
+    residuals = [
+        LoweringResidual(
+            "unsupported_target_granularity",
+            span,
+            f"repeal {label} § host: {sp.text[:160]}",
+        )
+        for label in sp.finer_section_hosts
+    ]
+    if not ops and not residuals:
+        residuals.append(LoweringResidual("no_repeal_targets", span, sp.text[:80]))
+    return ops, residuals
 
 
 def _lower_xml_reference(
@@ -1013,13 +1256,47 @@ def _lower_xml_reference(
                 LoweringResidual("no_governing_verb", span, clause_text[:120])
             )
             continue
+        if candidate_grammar:
+            for verb_span in spans:
+                if not _candidate_target_surface_is_closed(
+                    verb_span.action, verb_span.text
+                ):
+                    residuals.append(
+                        LoweringResidual(
+                            "unsupported_target_granularity",
+                            span,
+                            f"{verb_span.action} unclosed target surface: "
+                            f"{verb_span.text[:160]}",
+                        )
+                    )
+                for kind in _unsupported_structural_target_kinds(verb_span.text):
+                    residuals.append(
+                        LoweringResidual(
+                            "unsupported_target_granularity",
+                            span,
+                            f"{verb_span.action} target kind {kind}: "
+                            f"{verb_span.text[:160]}",
+                        )
+                    )
         statute_id = _governing_statute_id(clause_text)
         if not statute_id:
             residuals.append(
                 LoweringResidual("no_governing_cite", span, clause_text[:120])
             )
             continue
-        wrapper = _wrapper_of(bill) if bill is not None else None
+        wrappers = _wrappers_of(bill) if bill is not None else ()
+        if len(wrappers) > 1:
+            residuals.extend(
+                LoweringResidual(
+                    "ambiguous_wrapper_boundary",
+                    wrapper.attrib.get("eId", "") or span,
+                    f"duplicate statuteProvisionsWrapper {index}: "
+                    f"{_norm_text(wrapper)[:160]}",
+                )
+                for index, wrapper in enumerate(wrappers, start=1)
+            )
+            continue
+        wrapper = wrappers[0] if wrappers else None
         ris_spans = [sp for sp in spans if sp.action in ("replace", "insert")]
         ops, res = _lower_wrapper_spans(
             ris_spans,
