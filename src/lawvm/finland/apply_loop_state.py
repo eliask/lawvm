@@ -24,6 +24,11 @@ from enum import Enum
 from typing import List, Optional, Tuple, cast
 
 from lawvm.core.observed_write_audit import ObservedWriteAudit
+from lawvm.core.effect_lifecycle import (
+    EffectLifecycleEvent,
+    EffectRef,
+    EffectRelation,
+)
 from lawvm.core.mutation_events import MutationEvent
 from lawvm.core.promotion_chain_carriers.execution_subject import (
     closed_legal_operation_projection,
@@ -33,11 +38,16 @@ from lawvm.core.provenance import MigrationEvent
 from lawvm.core.write_receipt import WriteReceipt
 from lawvm.core.ir import IRNode, LegalAddress, LegalOperation
 from lawvm.core.phase_result import Finding
+from lawvm.core.temporal import TemporalEvent
 from lawvm.finland.ops import (
     OpType,
     ResolvedGroupKeyView,
     ResolvedOp,
     ScopeConfidence,
+)
+from lawvm.finland.effect_lifecycle_signals import (
+    EffectLifecycleOverride,
+    EffectRelationSignal,
 )
 from lawvm.finland.promotion_apply_occurrence import (
     FiLandedPathState,
@@ -284,7 +294,7 @@ def _qualified_type_name(value: object) -> str:
     return f"{type(value).__module__}.{type(value).__qualname__}"
 
 
-def _migration_witness_projection(value: object, *, path: str) -> JsonValue:
+def _rollback_evidence_projection(value: object, *, path: str) -> JsonValue:
     """Detach the complete typed witness as canonical evidence-only JSON.
 
     This is local projection plumbing, not a semantic interpreter: field names,
@@ -304,7 +314,7 @@ def _migration_witness_projection(value: object, *, path: str) -> JsonValue:
         enum_value = value.value
         if type(enum_value) not in {str, int, bool}:
             raise TypeError(
-                f"migration witness enum at {path} has non-scalar value"
+                f"rollback evidence enum at {path} has non-scalar value"
             )
         return {
             "projection_kind": "enum",
@@ -315,7 +325,7 @@ def _migration_witness_projection(value: object, *, path: str) -> JsonValue:
         raw_keys = tuple(value.keys())
         if any(type(key) is not str for key in raw_keys):
             raise TypeError(
-                f"migration witness mapping at {path} has non-string key"
+                f"rollback evidence mapping at {path} has non-string key"
             )
         string_keys = cast(tuple[str, ...], raw_keys)
         string_mapping = cast("Mapping[str, object]", value)
@@ -324,7 +334,7 @@ def _migration_witness_projection(value: object, *, path: str) -> JsonValue:
             projected_entries.append(
                 {
                     "key": key,
-                    "value": _migration_witness_projection(
+                    "value": _rollback_evidence_projection(
                         string_mapping[key],
                         path=f"{path}.{key}",
                     ),
@@ -340,7 +350,7 @@ def _migration_witness_projection(value: object, *, path: str) -> JsonValue:
         return {
             "projection_kind": "tuple",
             "items": [
-                _migration_witness_projection(
+                _rollback_evidence_projection(
                     item,
                     path=f"{path}[{index}]",
                 )
@@ -352,7 +362,7 @@ def _migration_witness_projection(value: object, *, path: str) -> JsonValue:
         return {
             "projection_kind": "list",
             "items": [
-                _migration_witness_projection(
+                _rollback_evidence_projection(
                     item,
                     path=f"{path}[{index}]",
                 )
@@ -362,7 +372,7 @@ def _migration_witness_projection(value: object, *, path: str) -> JsonValue:
     if type(value) is set:
         unordered = cast(set[object], value)
         projected_items = [
-            _migration_witness_projection(item, path=f"{path}{{item}}")
+            _rollback_evidence_projection(item, path=f"{path}{{item}}")
             for item in unordered
         ]
         projected_items.sort(key=canonical_json_bytes)
@@ -373,7 +383,7 @@ def _migration_witness_projection(value: object, *, path: str) -> JsonValue:
     if type(value) is frozenset:
         unordered = cast(frozenset[object], value)
         projected_items = [
-            _migration_witness_projection(item, path=f"{path}{{item}}")
+            _rollback_evidence_projection(item, path=f"{path}{{item}}")
             for item in unordered
         ]
         projected_items.sort(key=canonical_json_bytes)
@@ -388,7 +398,7 @@ def _migration_witness_projection(value: object, *, path: str) -> JsonValue:
             "fields": [
                 {
                     "name": field_info.name,
-                    "value": _migration_witness_projection(
+                    "value": _rollback_evidence_projection(
                         getattr(value, field_info.name),
                         path=f"{path}.{field_info.name}",
                     ),
@@ -397,7 +407,7 @@ def _migration_witness_projection(value: object, *, path: str) -> JsonValue:
             ],
         }
     raise TypeError(
-        "FI_ROLLBACK_MIGRATION_WITNESS_UNREPRESENTABLE: "
+        "FI_ROLLBACK_EVIDENCE_UNREPRESENTABLE: "
         f"{path} carries {_qualified_type_name(value)}"
     )
 
@@ -410,6 +420,13 @@ class AmendmentTransactionRollback:
     write_audits: tuple[ObservedWriteAudit, ...]
     write_receipts: tuple[WriteReceipt, ...]
     migration_events: tuple[MigrationEvent, ...]
+    temporal_events: tuple[TemporalEvent, ...] = ()
+    legal_operations: tuple[LegalOperation, ...] = ()
+    source_effects: tuple[EffectRef, ...] = ()
+    effect_relations: tuple[EffectRelation, ...] = ()
+    effect_lifecycle_events: tuple[EffectLifecycleEvent, ...] = ()
+    effect_relation_signals: tuple[EffectRelationSignal, ...] = ()
+    effect_lifecycle_overrides: tuple[EffectLifecycleOverride, ...] = ()
 
     def as_detail(self) -> dict[str, JsonValue]:
         return {
@@ -423,6 +440,70 @@ class AmendmentTransactionRollback:
             "write_receipts": tuple(
                 _write_receipt_projection(receipt)
                 for receipt in self.write_receipts
+            ),
+            "temporal_events": tuple(
+                {
+                    "event_id": event.event_id,
+                    "kind": event.kind,
+                    "evidence": _rollback_evidence_projection(
+                        event,
+                        path=f"temporal_event[{event.event_id}]",
+                    ),
+                }
+                for event in self.temporal_events
+            ),
+            "legal_operations": tuple(
+                _rejected_candidate_projection(operation)
+                for operation in self.legal_operations
+            ),
+            "source_effects": tuple(
+                {
+                    "effect_id": effect.effect_id,
+                    "evidence": _rollback_evidence_projection(
+                        effect,
+                        path=f"source_effect[{effect.effect_id}]",
+                    ),
+                }
+                for effect in self.source_effects
+            ),
+            "effect_relations": tuple(
+                {
+                    "relation_id": relation.relation_id,
+                    "evidence": _rollback_evidence_projection(
+                        relation,
+                        path=f"effect_relation[{relation.relation_id}]",
+                    ),
+                }
+                for relation in self.effect_relations
+            ),
+            "effect_lifecycle_events": tuple(
+                {
+                    "lifecycle_event_id": event.lifecycle_event_id,
+                    "evidence": _rollback_evidence_projection(
+                        event,
+                        path=(
+                            "effect_lifecycle_event"
+                            f"[{event.lifecycle_event_id}]"
+                        ),
+                    ),
+                }
+                for event in self.effect_lifecycle_events
+            ),
+            "effect_relation_signals": tuple(
+                _rollback_evidence_projection(
+                    signal,
+                    path=f"effect_relation_signal[{index}]",
+                )
+                for index, signal in enumerate(self.effect_relation_signals)
+            ),
+            "effect_lifecycle_overrides": tuple(
+                _rollback_evidence_projection(
+                    override,
+                    path=f"effect_lifecycle_override[{index}]",
+                )
+                for index, override in enumerate(
+                    self.effect_lifecycle_overrides
+                )
             ),
             "migration_events": tuple(
                 {
@@ -450,7 +531,7 @@ class AmendmentTransactionRollback:
                     },
                     "effective": event.effective,
                     "source_statute": event.source_statute,
-                    "witness": _migration_witness_projection(
+                    "witness": _rollback_evidence_projection(
                         event.witness,
                         path=f"migration_event[{event.event_id}].witness",
                     ),

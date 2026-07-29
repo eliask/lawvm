@@ -1949,6 +1949,21 @@ def process_muutoslaki_resolved(
             attempted_write_receipts = tuple(
                 apply_write_receipts[write_receipt_start:]
             )
+            attempted_temporal_events = tuple(amendment_temporal_events)
+            attempted_legal_operations = tuple(
+                amendment_timeline_candidates
+            )
+            attempted_source_effects = tuple(runtime.source_effects)
+            attempted_effect_relations = tuple(runtime.effect_relations)
+            attempted_effect_lifecycle_events = tuple(
+                runtime.effect_lifecycle_events
+            )
+            attempted_effect_relation_signals = tuple(
+                runtime.effect_relation_signals
+            )
+            attempted_effect_lifecycle_overrides = tuple(
+                commencement_expiry_override_notes
+            )
             rolled_back_migrations = migration_ledger.rollback_since(
                 migration_ledger_apply_start
             )
@@ -1957,12 +1972,27 @@ def process_muutoslaki_resolved(
                 write_audits=attempted_write_audits,
                 write_receipts=attempted_write_receipts,
                 migration_events=rolled_back_migrations,
+                temporal_events=attempted_temporal_events,
+                legal_operations=attempted_legal_operations,
+                source_effects=attempted_source_effects,
+                effect_relations=attempted_effect_relations,
+                effect_lifecycle_events=attempted_effect_lifecycle_events,
+                effect_relation_signals=attempted_effect_relation_signals,
+                effect_lifecycle_overrides=(
+                    attempted_effect_lifecycle_overrides
+                ),
             )
             del apply_mutation_events[mutation_event_start:]
             del apply_write_audits[write_audit_start:]
             del apply_write_receipts[write_receipt_start:]
             if migration_events_out is not None:
                 del migration_events_out[migration_event_start:]
+            amendment_temporal_events.clear()
+            runtime.source_effects.clear()
+            runtime.effect_relations.clear()
+            runtime.effect_lifecycle_events.clear()
+            runtime.effect_relation_signals.clear()
+            commencement_expiry_override_notes.clear()
             final_state = state
             process_findings.extend(
                 replace(

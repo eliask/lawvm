@@ -12,6 +12,13 @@ if TYPE_CHECKING:
 from lxml import etree
 
 from lawvm.core.ir import IRNode, LegalAddress, LegalOperation, OperationSource, StructuralAction
+from lawvm.core.effect_lifecycle import (
+    EffectLifecycleEvent,
+    EffectRef,
+    EffectRelation,
+    SourceInstrumentRef,
+    SourceProvisionRef,
+)
 from lawvm.core.ir_helpers import irnode_to_text
 from lawvm.core.observed_write_audit import ObservedWriteAudit
 from lawvm.core.tree_ops import normalized_label_key
@@ -69,7 +76,12 @@ from lawvm.finland.frontend_observations import (
     _semantic_collapse_move_or_renumber_observations,
 )
 from lawvm.finland.future_repeal import RepealTargetRef
-from lawvm.finland.effect_lifecycle_signals import EffectLifecycleOverride
+from lawvm.finland.effect_lifecycle_signals import (
+    EffectLifecycleOverride,
+    EffectLifecycleOverrideScope,
+    EffectRelationSignal,
+)
+from lawvm.finland import process_pipeline as process_pipeline_module
 from lawvm.finland.future_repeal_prescan import (
     PreScanRepealTargetsRequest,
     PreScanRepealTargetsSinks,
@@ -1744,6 +1756,69 @@ def test_process_muutoslaki_candidate_identity_gate_is_transactional(
 ) -> None:
     state = _replay_state(IRNode(kind=IRNodeKind.BODY))
     ctx = _statute_context(state.ir)
+    attempted_temporal_event = TemporalEvent(
+        event_id="synthetic:transactional:commencement",
+        kind="commence",
+        scope=TemporalScope(target_statute="1978/38"),
+        effective="1996-12-31",
+    )
+    attempted_instrument = SourceInstrumentRef(instrument_id="1996/1261")
+    attempted_provision = SourceProvisionRef(
+        instrument=attempted_instrument,
+        path=("synthetic", "transaction"),
+    )
+    attempted_effect = EffectRef(
+        effect_id="synthetic:transactional:effect",
+        source_instrument=attempted_instrument,
+        target_statute="1978/38",
+        source_provision=attempted_provision,
+    )
+    attempted_relation = EffectRelation(
+        relation_id="synthetic:transactional:relation",
+        kind="modifies_effect",
+        source_provision=attempted_provision,
+        target_instrument=attempted_instrument,
+        source_effect=attempted_effect,
+    )
+    attempted_lifecycle = EffectLifecycleEvent(
+        lifecycle_event_id="synthetic:transactional:lifecycle",
+        kind="unresolved_effect_target",
+        source_provision=attempted_provision,
+        relation=attempted_relation,
+        executable=False,
+    )
+    attempted_relation_signal = EffectRelationSignal.pending_amendment(
+        source_statute="1996/1261",
+        target_statute="1978/38",
+        target_resolution="target_instrument_resolved",
+    )
+    attempted_lifecycle_override = EffectLifecycleOverride(
+        source_statute="1996/1261",
+        target_statute="1978/38",
+        scope=EffectLifecycleOverrideScope.instrument(),
+        context="synthetic_transaction_rollback",
+        expiry="1997-01-01",
+    )
+    original_build_process_runtime = (
+        process_pipeline_module.build_process_runtime
+    )
+
+    def build_runtime_with_attempted_effect_signals(process_call):
+        runtime = original_build_process_runtime(process_call)
+        if rolls_back:
+            runtime.effect_relation_signals.append(
+                attempted_relation_signal
+            )
+            runtime.commencement_expiry_override_notes.append(
+                attempted_lifecycle_override
+            )
+        return runtime
+
+    monkeypatch.setattr(
+        process_pipeline_module,
+        "build_process_runtime",
+        build_runtime_with_attempted_effect_signals,
+    )
 
     monkeypatch.setattr(
         "lawvm.finland.process_pipeline.normalize_and_compile_ops",
@@ -1753,7 +1828,10 @@ def test_process_muutoslaki_candidate_identity_gate_is_transactional(
         "lawvm.finland.process_pipeline.compile_amendment_ops",
         lambda *_args, **_kwargs: PhaseResult(
             output=(),
-            temporal_events=(),
+            temporal_events=(attempted_temporal_event,),
+            source_effects=(attempted_effect,),
+            effect_relations=(attempted_relation,),
+            effect_lifecycle_events=(attempted_lifecycle,),
         ),
     )
 
@@ -1859,6 +1937,10 @@ def test_process_muutoslaki_candidate_identity_gate_is_transactional(
         assert write_audits == []
         assert write_receipts == []
         assert result.migration_events == ()
+        assert result.temporal_events == ()
+        assert result.source_effects == ()
+        assert result.effect_relations == ()
+        assert result.effect_lifecycle_events == ()
         assert len(findings) == 1
         assert findings[0].blocking
         assert findings[0].detail["blank_positions"] == (0,)
@@ -1906,6 +1988,44 @@ def test_process_muutoslaki_candidate_identity_gate_is_transactional(
             ]
             == "repeal"
         )
+        assert (
+            findings[0].detail["rollback_account"]["temporal_events"][0][
+                "event_id"
+            ]
+            == attempted_temporal_event.event_id
+        )
+        assert (
+            findings[0].detail["rollback_account"]["legal_operations"][0][
+                "op_id"
+            ]
+            == candidate_op_id
+        )
+        assert (
+            findings[0].detail["rollback_account"]["source_effects"][0][
+                "effect_id"
+            ]
+            == attempted_effect.effect_id
+        )
+        assert (
+            findings[0].detail["rollback_account"]["effect_relations"][0][
+                "relation_id"
+            ]
+            == attempted_relation.relation_id
+        )
+        assert (
+            findings[0].detail["rollback_account"]["effect_lifecycle_events"][0][
+                "lifecycle_event_id"
+            ]
+            == attempted_lifecycle.lifecycle_event_id
+        )
+        assert len(
+            findings[0].detail["rollback_account"]["effect_relation_signals"]
+        ) == 1
+        assert len(
+            findings[0].detail["rollback_account"][
+                "effect_lifecycle_overrides"
+            ]
+        ) == 1
         rejected = findings[0].detail["rejected_candidates"]
         assert rejected[0]["operation"]["action"] == "repeal"
         assert rejected[0]["operation"]["target"]["path"] == (
@@ -1918,6 +2038,12 @@ def test_process_muutoslaki_candidate_identity_gate_is_transactional(
         assert len(write_audits) == 1
         assert len(write_receipts) == 1
         assert len(result.migration_events) == 1
+        assert tuple(event.event_id for event in result.temporal_events) == (
+            attempted_temporal_event.event_id,
+        )
+        assert attempted_effect in result.source_effects
+        assert attempted_relation in result.effect_relations
+        assert attempted_lifecycle in result.effect_lifecycle_events
         assert result.output.ir.children[0].text == "attempted amendment mutation"
         assert result.output.revision == state.revision + 1
         assert findings == []
