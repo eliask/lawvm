@@ -15,9 +15,9 @@ status: normative draft; vertical slice landed for the chapter/part INSERT
 
 The epistemic plane already has its rule: no evidence row, diagnostic row,
 candidate row, or oracle row may authorize replay merely because it exists —
-replay authority requires explicit execution authorization
-(LAWVM_PROOF_SURFACES.md, `ExecutionAuthorization`). This contract states the
-symmetric rule for the **semantic apply plane**:
+legal-state mutation requires typed validation plus exact-subject, exact-state
+phase-local admission (`LAWVM_PIPELINE_CONTRACT.md` §7). This contract states
+the symmetric rule for the **semantic apply plane**:
 
 ```text
 No semantic write counts as properly executed unless the binding and the
@@ -342,23 +342,28 @@ neither widens any `allowed_from` set:
   occupant installer's op-level effective date from replay history), not as
   a violation. Overlapping windows still violate.
 
-## 7. Relationship to ExecutionAuthorization
+## 7. Relationship to process-local admission
 
 Unchanged and explicitly restated: the resolver and receipt do NOT authorize
-replay. `ResolverBinding` is pre-write authority over WHERE; a binding with
-`status="resolved"` still requires the op's execution authorization to run at
-all. `WriteReceipt.landed_*` paths MUST be contained within the
-authorization's allowed mutation region:
+replay. `ResolverBinding` is typed pre-write evidence about WHERE; a binding
+with `status="resolved"` still requires process-local admission bound to the
+exact operation subject and current state. `WriteReceipt.landed_*`
+paths MUST be contained within the operation's typed mutation frame:
 
 ```text
 ResolverBinding.target_path
     must equal or relate by named rule to
 WriteReceipt.landed paths
     which must be contained within
-ExecutionAuthorization allowed mutation region
+target_region(op)
+  + declared migration/recovery/editorial-projection paths
     and verified by
 ObservedWriteAudit / MutationBoundaryProof
 ```
+
+`ExecutionAuthorization` may report a legacy compatibility gate's bounded
+result, but its flags do not define the mutation region and cannot substitute
+for exact-state process-local admission.
 
 ## 8. Relationship to MutationBoundaryProof
 

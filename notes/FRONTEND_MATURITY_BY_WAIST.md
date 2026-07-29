@@ -1,6 +1,6 @@
 # Frontend maturity by typed waist
 
-> **Status (2026-07-15):** Current conservative implementation account. Descriptive, not an
+> **Status (2026-07-29):** Current conservative implementation account. Descriptive, not an
 > authority grant. A higher cell never overrides source-policy, residual, strict-mode, or
 > certificate requirements.
 
@@ -16,21 +16,34 @@ Cell vocabulary:
 - **RESIDUAL** — input population is at least honestly accounted with blockers;
 - **TYPED** — a typed carrier exists and is produced;
 - **CANDIDATE** — semantic candidates are produced but have no committed replay claim;
-- **DRY-RUN** — real transition semantics are exercised without a general mutation permit;
-- **REPLAY** — a bounded production family mutates IR through the declared apply lane with receipts
-  or the frontend's current authorization contract;
+- **DRY-RUN** — real transition semantics are exercised without installing/publishing the result;
+- **REPLAY** — a bounded production family mutates IR through the declared apply
+  lane with receipts; admission conformance is reported separately and may
+  remain a controlling limitation;
 - **PIT** — replay feeds point-in-time timeline/materialization with real witnesses;
-- **CHECKED** — an independent certificate checker verifies the stated claim. No frontend reaches
-  this level yet because checker v0 does not exist.
 
 These levels are not a universal linear ladder for source/projection/overlay waists. In those cells,
 the label means the nearest analogous production closure. The notes column is controlling.
+
+Checker maturity is not another scalar cell level. Report these scoped,
+orthogonal assurance axes separately:
+
+- `integrity_check_status`;
+- `selection_check_status`, qualified by the candidate/universe anchor;
+- `transition_application_check_status`;
+- `source_to_op_check_status`;
+- `documentary_reading_check_status`.
+
+Every axis names its subject/population, profile, checker revision, and residuals.
+The substrate currently reaches deterministic L0 integrity and L1 finite
+selection for its declared pack profiles. That does not imply source→operation,
+transition replay, or documentary-reading verification.
 
 ## 2. Current matrix
 
 | Frontend/domain | source identity | token / syntax | surface families | canonical op | apply receipt | timeline / PIT | certificate | projection | overlay | Controlling limitation |
 |---|---|---|---|---|---|---|---|---|---|---|
-| Finland enacted law | TYPED | TYPED | TYPED | REPLAY | REPLAY | PIT | RESIDUAL | REPLAY | TYPED | Deepest reference lane, but promotion subject, identity migration, temporal edge families, and 84,920 scope-confidence gaps remain. |
+| Finland enacted law | TYPED | TYPED | TYPED | REPLAY | REPLAY | PIT | RESIDUAL | REPLAY | TYPED | Deepest reference lane, but production dossier/adjudication/status composition, identity migration, temporal edge families, and remeasurement of the stale 84,920 scope-gap baseline remain. |
 | Finland HE/proposals | TYPED | TYPED | TYPED | CANDIDATE | DRY-RUN | RESIDUAL | RESIDUAL | TYPED | TYPED | Draft branch is not enacted state. Native operation equality and wire equality are separate; a wire cell is not visible-PDF exactness and that audit remains external. |
 | Estonia | TYPED | TYPED | TYPED | REPLAY | REPLAY | PIT | NONE | TYPED | RESIDUAL | Guard-liveness and source/identity/temporal corpus closure still bound claims. |
 | European Union | TYPED | TYPED | CANDIDATE | CANDIDATE | DRY-RUN | RESIDUAL | NONE | TYPED | RESIDUAL | Instrument/expression/language/corrigendum authority and temporal applicability need explicit closure before legal-state claims. |
@@ -41,7 +54,7 @@ the label means the nearest analogous production closure. The notes column is co
 | Sweden | TYPED | TYPED | TYPED | REPLAY | REPLAY | PIT | NONE | TYPED | RESIDUAL | PDF reading provenance, recovery strictness, receipt promotion, temporal witnesses, and sample representativeness remain. |
 | Open-law/starter | RESIDUAL | TYPED | RESIDUAL | RESIDUAL | NONE | NONE | NONE | TYPED | RESIDUAL | Framework/conformance surface, not a jurisdictional legal-state claim. |
 | Substrate/model derivation | TYPED | TYPED | CANDIDATE | NONE | NONE | NONE | NONE | TYPED | TYPED | Observations/proposals only; external model outputs never become replay authority directly. |
-| Cross-jurisdiction core | n/a | n/a | n/a | TYPED | TYPED | TYPED | RESIDUAL | TYPED | TYPED | Shared semantics exist, but full permit subject, checker, intrinsic identity migration, and schema-plane registry are not implemented. |
+| Cross-jurisdiction core | n/a | n/a | n/a | TYPED | TYPED | TYPED | RESIDUAL | TYPED | TYPED | Shared semantics exist, but complete dossier/admission composition, full L2/source checker, intrinsic identity migration, and schema-plane registry are not implemented. |
 
 `REPLAY` and `PIT` in this table mean at least one real bounded production lane exists. They do not
 mean all source families, time periods, or corpus rows are replay-authorized. Per-family residuals
@@ -62,16 +75,18 @@ Every cell promotion needs:
 9. schema/plane registration for new public artifacts;
 10. exact claim wording that does not imply the next maturity level.
 
-Certificate promotion additionally requires the independent checker. No amount of green compiler
-tests can relabel a self-emitted experimental bundle as `CHECKED`.
+Any checked claim additionally requires the corresponding scoped assurance
+axis. No amount of green compiler tests can relabel a self-emitted experimental
+bundle as independently checked.
 
 ## 4. Hardest next waist by domain
 
 ### Finland enacted law
 
-The next generalized waist is **execution permit**, not more replay heuristics. Bind full candidate
-materiality and proof chain, then address scope-confidence producer families and intrinsic identity
-without erasing current residuals.
+The next generalized waist is **production composition of the neutral account,
+validation/reconstruction, dossier/adjudication, and exact-head admission**,
+not more replay heuristics. Then address scope-confidence producer families and
+intrinsic identity without erasing current residuals.
 
 ### Finland HE/proposals
 
@@ -104,8 +119,9 @@ work are premature while target and effect populations remain overwhelmingly res
 
 ### New Zealand
 
-The next waist is **promotion from candidate/dry-run to a fully bound permit** for one source-complete
-history-note + `<amend>` family. Do not create a UK/NZ shared parser abstraction.
+The next waist is **promotion from candidate/dry-run to a fully bound,
+process-local admission input** for one source-complete history-note + `<amend>`
+family. Do not create a UK/NZ shared parser abstraction.
 
 ### Norway
 
@@ -127,9 +143,9 @@ pretend to be a complete jurisdiction.
 
 The next three waists are:
 
-1. promotion dossier + `ExecutionPermit`;
+1. neutral transition account + validation/reconstruction + dossier/admission composition;
 2. intrinsic identity/address-assignment temporal algebra;
-3. independent checker plus public schema plane registry.
+3. full source→transition checker plus public schema plane registry.
 
 Frontend promotion should consume those stable waists rather than growing local replacements.
 
@@ -140,7 +156,8 @@ Frontend promotion should consume those stable waists rather than growing local 
   overbroad. The evidence ledger remains monotone even when the maturity assessment changes.
 - A frontend may have per-family subcells. The table reports the strongest real lane while the
   limitation text prevents extrapolation; future machine form should report family distributions.
-- “No checker” is a shared architectural fact, not nine duplicated frontend bugs.
+- Absence of the full source→operation/L2 checker is shared architecture debt;
+  the substrate L0/L1 checker is real and separately scoped.
 - Jurisdictional source/legal-authority questions are local even when the carrier shape is shared.
 - No frontend is “done.” A resolved family shifts work to invariants, classification, and new source
   strata.
@@ -160,7 +177,18 @@ FrontendWaistStatus(
   evidence_ids,
   blocker_ids,
   authority_regime,
+  assurance_axes: tuple[AssuranceAxisStatus, ...],
   measured_at_revision,
+)
+
+AssuranceAxisStatus(
+  axis,  # integrity | selection | transition_application | source_to_op | documentary_reading
+  status,
+  subject_id,
+  population_id,
+  profile_id,
+  checker_revision,
+  residual_ids,
 )
 ```
 

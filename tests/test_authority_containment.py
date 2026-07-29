@@ -107,6 +107,16 @@ def test_current_normative_authority_vocabulary_is_non_granting() -> None:
         "notes/LAWVM_PIPELINE_CONTRACT.md",
         "notes/LAWVM_CONSTITUTION.md",
         "notes/PROMOTION_CHAIN_AUTHORIZATION_SUBJECT.md",
+        "notes/LAWVM_PROOF_SURFACES.md",
+        "notes/APPLY_RESOLUTION_AND_RECEIPT_CONTRACT.md",
+        "notes/PUBLIC_SCHEMA_PLANE_REGISTRY.md",
+        "notes/SPEC_INDEX.md",
+        "notes/LAWVM_ARCHITECTURE_INDEX.md",
+        "notes/FRONTEND_MATURITY_BY_WAIST.md",
+        "notes/CERTIFICATE_SCHEMA_V0.md",
+        "notes/DIFFICULT_QUESTIONS_EXECUTION.md",
+        "notes/ARCHITECTURE_LEAK_LEDGER.md",
+        "jurisdiction_starter/README.md",
     )
     documents = {
         path: (_REPO_ROOT / path).read_text(encoding="utf-8")
@@ -119,6 +129,14 @@ def test_current_normative_authority_vocabulary_is_non_granting() -> None:
         "# Promotion-chain authorization subject and final replay permit",
         "-> ExecutionPermit\n  -> Replay",
         "This is the only pre-replay object with mutation authority.",
+        "ExecutionAuthorization allowed mutation region",
+        "`ExecutionAuthorization` is the waist between",
+        "SourceWitness -> Claim/Assertion -> ExecutionAuthorization",
+        "promotion dossier + `ExecutionPermit`",
+        "final dossier-bound `ExecutionPermit`",
+        "Keep the two-flag promotion + forbidden_shortcuts as the canonical authority waist.",
+        "**CHECKED** —",
+        "NO certificate checker exists",
     )
 
     assert all(fragment not in combined for fragment in forbidden)

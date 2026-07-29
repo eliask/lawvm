@@ -47,7 +47,7 @@ The historical **five** hard waists are the **replay-core** subset; the **ten** 
 | Payload waist | canonical_op input (payload/elaboration) |
 | Canonical-op waist | canonical_op (CanonicalEffect / LegalOperation) |
 | Temporal waist | timeline_materialization (TemporalEvent / ProvisionTimeline) |
-| Authority waist | apply_receipt + certificate (ExecutionAuthorization / ResolverBinding / WriteReceipt / certificate_status) |
+| Authority waist | account validation + apply_receipt + certificate (non-granting assessment / phase-local admission / ResolverBinding / WriteReceipt / consistency evidence) |
 
 The fine waists the full list adds beyond the replay-core lens — **source_identity**, **token_structure**, **certificate**, **projection**, **overlay** — are exactly the boundaries where silent drops/guesses were found (see the leak ledger), which is why they were promoted to named waists.
 

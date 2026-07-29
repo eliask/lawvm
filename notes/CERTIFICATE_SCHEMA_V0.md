@@ -1,4 +1,4 @@
-> **Status (2026-06-22):** Current-with-noted-drift. Kind: Normative (spec-first, spec_version 0.4.1). Schema is authoritative; the only implementation is the EXPERIMENTAL `lawvm certificate-bundle` fixture writer ('NOT a checked certificate') and NO certificate checker exists yet — the doc says so. Cross-refs to SEAM_SPEC §5.1 + companion trace spec resolve.
+> **Status (2026-07-29):** Current-with-noted-drift. Kind: Normative (spec-first, spec_version 0.4.1). Schema is authoritative; the `lawvm certificate-bundle` path remains an experimental fixture writer and no full `lawvm.certificate.v0` source→operation/L2 transition checker exists. A separate substrate checker does perform deterministic L0 integrity and L1 finite-selection checks; those checks do not make this envelope a checked certificate. Cross-refs to SEAM_SPEC §5.1 + companion trace spec resolve.
 
 ---
 title: LawVM Certificate Schema v0 — Temporal Dossier and Checker Contract
@@ -1609,7 +1609,8 @@ for every checker MUST.
 - Experimental-writer boundary restated: closed_interval only, one work,
   all source bytes bundled, dump/graph projections inclusion-verified only
   unless verifier details exist, artifacts are "bundle writer fixtures" —
-  never "checked certificates" — until checker v0 exists.
+  never "checked certificates" — until the full source→operation/L2 checker
+  exists. The separate substrate L0/L1 checker does not close this claim.
 
 ### 11.4 Changes 0.4 → 0.4.1 (first-emission round)
 

@@ -54,8 +54,8 @@ the architecture, keep it explanatory.
 - CERTIFIED_TREE_TRANSITION_TRACE_V0.md — replayable transition grammar: base tree, content blobs, action semantics, state-root/checkpoint semantics
 - [APPLY_RESOLUTION_AND_RECEIPT_CONTRACT.md](APPLY_RESOLUTION_AND_RECEIPT_CONTRACT.md) — the semantic apply waist: ScopedTargetResolver/ResolverBinding, fallback rungs, WriteReceipt, ObservedWriteAudit, occupancy contract, transition-leaf production
 - [PROMOTION_CHAIN_AUTHORIZATION_SUBJECT.md](PROMOTION_CHAIN_AUTHORIZATION_SUBJECT.md) —
-  normative target separating non-granting authorization assessment, isolated dry-run proof,
-  sealed promotion dossier, and the final replay permit bound to full operation materiality
+  normative contract separating non-granting assessment, neutral account/validation/
+  reconstruction, isolated dry-run/adjudication evidence, and exact-head process-local admission
 - [IDENTITY_TEMPORAL_ALGEBRA.md](IDENTITY_TEMPORAL_ALGEBRA.md) — normative target for intrinsic
   entity/incarnation/version identity, time-varying address assignments, lifecycle/lineage events,
   contingent time, same-moment conflicts, PIT materialization, and schema crosswalks

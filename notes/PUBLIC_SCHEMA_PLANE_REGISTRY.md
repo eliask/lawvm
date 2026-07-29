@@ -199,7 +199,7 @@ status: active
 ```
 
 “Authorization” here means authorization to use the manifestation as a declared source input. It is
-not an execution permit and cannot authorize legal-state mutation.
+not process-local execution admission and cannot authorize legal-state mutation.
 
 ## 5. Certificate and projection relationship
 
@@ -239,7 +239,7 @@ one patch; migrate by schema family while blocking new unclassified roots immedi
 - projection store deletion/rebuild leaves canonical state roots unchanged;
 - overlay removal leaves deterministic state unchanged;
 - projection row substituted for legal-state/checker input is rejected;
-- evidence authorization assessment substituted for `ExecutionPermit` is rejected;
+- evidence authorization assessment substituted for legal-state validation/admission input is rejected;
 - same JSON shape under the wrong schema/plane is rejected;
 - missing or mismatched source root invalidates the instance;
 - coverage count/population mismatch invalidates completeness claims;
@@ -257,7 +257,7 @@ Resolved:
 - projections are pure rebuildable read models;
 - overlays are substitutable non-authoritative enrichments unless explicitly promoted through the
   separate promotion chain;
-- evidence assessments and legal-state values cannot masquerade as execution permits;
+- evidence assessments and legal-state values cannot masquerade as phase-local admission results;
 - the two new HE schema semantics are explicitly classified.
 
 Remaining proof work:

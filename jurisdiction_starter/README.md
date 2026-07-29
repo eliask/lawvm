@@ -39,22 +39,30 @@ this folder. They are the highest-leverage things to get right.
 
 ### 1. Reuse the shared core proof-surface objects before writing local ones
 
-`notes/LAWVM_PROOF_SURFACES.md` §2 defines the object grammar every frontend
-flows through:
+`notes/LAWVM_PROOF_SURFACES.md` §2 defines the architectural direction every
+frontend should converge toward:
 
 ```text
-SourceWitness -> Claim/Assertion -> ExecutionAuthorization -> Proof
-             -> Materialization -> Agreement -> Residual/FrontierWorkItem
+SourceWitness -> Candidate/Claim -> non-granting Assessment
+             -> neutral TransitionAccount + Validation/Reconstruction
+             -> DryRun/Adjudication -> process-local Admission
+             -> Materialization/Agreement -> Residual/FrontierWorkItem
 ```
 
-These are concrete shared modules under `src/lawvm/core/` (e.g.
+The landed reusable shared proof surfaces under `src/lawvm/core/` include
 `source_witness.py`, `evidence_surface_report.py`, `proof_surfaces.py`,
-`execution_authorization.py`, `mutation_boundary_proof.py`,
+`execution_authorization.py` (non-granting compatibility surface),
+`mutation_boundary_proof.py`,
 `agreement_residual.py`, `frontier_work_item.py`, `frontend_phase_surface.py`,
 `ir.py`, `temporal.py`, plus `comparison_normalization.py` and jurisdiction-
 neutral tools `tools/spec_ledger.py`, `tools/self_consistency.py`,
 `tools/_parallel_corpus.py`). NZ imports these directly. A new frontend should
 **reuse these objects before inventing local report/agreement/replay shapes**.
+The neutral transition account and validation are private RC0 surfaces;
+complete byte reconstruction and exact-head admission are currently FI-local.
+They are not shared starter APIs, and a new frontend must not copy the pilot
+scaffolding. Until heterogeneous qualification produces a shared owner, emit
+typed residuals at those missing links.
 `FILE_MAP.md`'s module layout is for the *jurisdiction-local plugin* on top of
 this core, not a license to rebuild the core.
 

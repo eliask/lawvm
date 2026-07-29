@@ -1,4 +1,4 @@
-> **Status (2026-06-22):** Largely-current, some stale refs. Kind: Normative. CandidateSetCertificate was renamed to CandidateSetCoverage (file `candidate_set_certificate.py` -> `candidate_set_coverage.py`); update §2 file list (line 72) and §7 type name. All other 19 core-file citations verified live.
+> **Status (2026-07-29):** Current. Kind: Normative. Proof surfaces are non-granting; mutation admission is process-local and governed by `LAWVM_PIPELINE_CONTRACT.md` §7.
 
 # LawVM Proof Surfaces
 
@@ -28,12 +28,10 @@ No evidence row, diagnostic row, candidate row, manual-claim row, source
 pathology row, score row, or oracle-comparison row may authorize replay merely
 because it exists.
 
-Replay authority requires an explicit execution authorization that says:
-
-```text
-executable=true
-effect_execution_authorization=true
-```
+An `ExecutionAuthorization` row is assessment/reporting evidence, even when it
+projects a satisfied owning gate. Mutation requires the owning typed validation
+and exact-subject, exact-state process-local admission. No proof-surface row is
+a portable mutation capability.
 
 Every other row is evidence, work, proof, residual, or presentation.
 
@@ -55,13 +53,20 @@ The proof-surface grammar is:
 
 ```text
 SourceWitness
--> Claim / Assertion
--> ExecutionAuthorization
--> Proof
+-> CandidateSet / Claim / Assertion
+-> AuthorizationAssessment / ExecutionAuthorization(non-granting projection)
+-> TransitionAccount + ValidationResult + ReconstructionResult
+-> DryRunProof + Adjudication
+-> exact-state process-local admission (architectural target; currently FI-local)
 -> Materialization
 -> Agreement
 -> Residual / FrontierWorkItem
 ```
+
+`PhaseLocalReplayGate` is a separate legacy compatibility surface. It binds a
+claim, kind, and frontier and can project a non-granting
+`ExecutionAuthorization`; it does **not** bind the state head, profile, or
+transaction needed for exact-state admission.
 
 The current core implementation centers are:
 
@@ -196,10 +201,11 @@ Rules:
 
 ---
 
-## 5. ExecutionAuthorization
+## 5. Execution assessment and phase-local admission
 
-`ExecutionAuthorization` is the waist between "this row exists" and "this row
-may mutate legal state."
+`ExecutionAuthorization` is a compatibility assessment/reporting surface. It
+does not by itself cross the mutation boundary and is not a serialized
+capability.
 
 It must state:
 
@@ -220,19 +226,28 @@ Rules:
 
 - `effect_execution_authorization=true` requires `executable=true`.
 - A non-authorized row must list required proofs.
+- A truthy compatibility row may be projected from a retained, validated owning
+  `PhaseLocalReplayGate`; that gate owns only its bounded claim/frontier
+  contract. It is not proof of exact-state admission, and reading the two
+  booleans alone is forbidden.
 - Satisfied evidence policy is not automatically replay authority.
 - Candidate-only, diagnostic-only, source-pathology, recovery, temporal, and
   agreement rows should normally be non-executable.
 - Recovery rows need mutation-boundary proof before promotion.
 
+Several non-FI frontends still construct truthy `ExecutionAuthorization`
+objects directly from source identity or local policy. Those are legacy
+conformance gaps, not precedent and not proof of general phase-local admission.
+
 The EvidenceKernel adapter follows the same rule: a satisfied declarative
-evidence policy remains non-replay-authorizing unless the caller explicitly
-sets the phase-local replay gate.
+evidence policy remains non-replay-authorizing. A legacy phase-local gate may
+project the bounded compatibility assessment, but only a separate exact-state
+process-local admission step can admit a mutation attempt.
 
 Graph-native manual-claim authorization uses the same adapter path. A manual
 claim assertion satisfying an evidence policy is report-visible, but it remains
-non-executable and non-replay-authorized unless a separate phase-local replay
-gate is supplied.
+non-executable and non-replay-authorized unless a separate exact-state
+process-local admission step accepts the mutation attempt.
 
 Legacy manual-claim composition has a StrictProfile-authoritative bridge. The
 v2.2 `ClaimCompositionDecision` still carries a deprecated compatibility
@@ -244,6 +259,21 @@ Execution-authorization evidence reports may carry explicit authorization rows.
 The report envelope's `replay_claims` bit must be derived from row-level
 `effect_execution_authorization=true`; evidence-policy success alone must still project as a
 non-authorizing row with required proofs.
+`replay_claims=true` is therefore a legacy compatibility/report-presence bit,
+not proof that any mutation attempt received exact-state admission.
+
+The promotion/account path is separate:
+
+```text
+neutral TransitionAccount
+-> TransitionAccountValidationResult
+-> honestly scoped ReconstructionVerificationResult
+-> DryRunTransitionProof / AdjudicationDecision / incomplete-or-complete dossier
+-> exact-head process-local admission
+```
+
+The current neutral account is private RC0 and the complete byte-reconstruction
+wrapper is FI-local. Neither is a frozen public proof-surface schema.
 
 ---
 
@@ -446,7 +476,7 @@ temporal resolution evidence
 source completeness status
 source-bundle admission rows
 mutation boundary proof rows
-recovery execution authorizations
+recovery assessments, legacy compatibility-gate evidence, and exact-state admission evidence
 government proposal branch diagnostics
 Finlex agreement residuals
 corrigendum source/manual/frontier rows
@@ -459,8 +489,9 @@ Rules:
   derived artifacts.
 - Payload elaboration owns live-state-dependent recovery; replay must not
   rediscover meaning.
-- Strict/quirks recovery rows should be visible as non-executable authorization
-  projections unless a phase-local gate proves execution authority.
+- Strict/quirks recovery rows should be visible as non-executable assessment
+  projections unless an exact-state process-local admission step accepts the
+  mutation attempt.
 - Government proposal branch rows are future-law diagnostics. They are not
   enacted-law authority, canonical operations, candidate effects, dry-run
   authority, or current-law agreement claims.
@@ -486,7 +517,11 @@ or diagnostic envelope, check whether it is one of:
 ```text
 EvidenceSurfaceReport
 ProofSurfaceRow
-ExecutionAuthorization
+ExecutionAuthorization (non-granting compatibility projection)
+AuthorizationAssessment
+TransitionAccountValidationResult
+PhaseLocalReplayGate (legacy bounded compatibility surface)
+FI-local exact-head admission / architectural process-local admission target
 FrontierWorkItem
 CandidateSetCoverage
 SourceWitness / DigestWitness
