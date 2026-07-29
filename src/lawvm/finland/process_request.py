@@ -6,6 +6,12 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Dict, Literal, Optional, Set
 
 if TYPE_CHECKING:
+    from lawvm.core.promotion_chain_carriers.commitments import (
+        TransitionContextDescriptorV2,
+    )
+    from lawvm.core.promotion_chain_carriers.transition_account_validation import (
+        TransitionSelectionCoordinates,
+    )
     from lawvm.finland.pilot_authorization_assessment import (
         FiPilotPromotionAssessmentPolicy,
     )
@@ -53,3 +59,8 @@ class ProcessAmendmentRequest:
     pilot_promotion_assessment_policy: Optional[
         "FiPilotPromotionAssessmentPolicy"
     ] = None
+    # Caller-owned, non-authorizing invocation context for the pinned FI dry-run
+    # verifier.  Both are required when the repeated-shadow output is requested;
+    # the process pipeline never synthesizes a checkpoint or selection.
+    pilot_transition_context: Optional["TransitionContextDescriptorV2"] = None
+    pilot_transition_selection: Optional["TransitionSelectionCoordinates"] = None

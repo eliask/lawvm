@@ -1,16 +1,20 @@
-"""Closed-projection reconstruction and shadow comparison for the FI pilot.
+"""Process-local dry-run verification for the pinned FI pilot.
 
-This evidence-only coordinator consumes the process-private exact scheduled
-operation immediately after the production fold.  Before either shadow runs,
-it independently reconstructs the one supported operation's expected state
-from immutable closed-operation bytes and the detached prefix snapshot.  It
-then requires two distinct ``ReplayState`` graphs to produce that exact state.
+The production verifier resolves one exact caller-declared runner/apply profile
+before execution, consumes the process-private scheduled operation, and binds
+the caller-owned context and selection to its detached prefix.  It independently
+reconstructs the one supported operation's expected state from immutable
+closed-operation bytes, requires two distinct unpublished ``ReplayState`` runs
+to produce it, and checks both complete results through the maintained FI/core
+transition-account seam.
 
-AGENTS.md §2.6a lifecycle: stop at the pinned single-operation pilot and add no
-public proof/authority schema; bank only the closed-projection denotation and
-comparison evidence; stop if another FI preparation rule is needed; replace
-this seam with the formal dry-run verifier and delete it when that verifier
-owns the same real process input.
+AGENTS.md §2.6a lifecycle: stop at this pinned single-operation, all-write,
+no-migration/no-noop profile and add no public proof/authority schema.  Bank
+only the process-local dry-run claim.  Delete the internal repeated-shadow
+carrier when the maintained runner can return the same verified terminal
+directly; replace this FI-local verifier only after a portable checker owns the
+closed transition vocabulary.  Stop if either step needs a generic runner
+registry or a second replay compiler.
 """
 
 from __future__ import annotations
@@ -33,6 +37,7 @@ from lawvm.core.promotion_chain_carriers.commitments import (
     TransitionContextDescriptorV2,
 )
 from lawvm.core.promotion_chain_carriers.evidence import AuthorizationAssessment
+from lawvm.core.promotion_chain_carriers.types import AssessmentStatus
 from lawvm.core.mutation_boundary_proof import (
     PER_OP_MUTATION_BOUNDARY_VERIFIER_RECIPE_ID,
 )
@@ -60,9 +65,15 @@ from lawvm.finland.pilot_apply_capture import (
     FiPilotSectionApplyCaptureRejected,
     FiPilotSectionApplyExecutionInput,
 )
-from lawvm.finland.pilot_text_occurrence import FI_PILOT_TARGET_WORK_ID
+from lawvm.finland.pilot_text_occurrence import (
+    FI_PILOT_AMENDING_WORK_ID,
+    FI_PILOT_TARGET_WORK_ID,
+)
 from lawvm.finland.pilot_candidate_apply_join import FiPilotCandidateApplyJoin
 from lawvm.finland.pilot_authorization_assessment import (
+    FI_PILOT_PROMOTION_POLICY_ID,
+    FI_PILOT_PROMOTION_POLICY_PROFILE_FINGERPRINT,
+    FI_PILOT_PROMOTION_PROFILE_ID,
     FiPilotPromotionAssessmentPolicy,
     validate_fi_pilot_authorization_assessment,
 )
@@ -95,13 +106,12 @@ from lawvm.substrate.canonical_json import JsonValue, canonical_json_bytes, nfc
 _CLOSED_PROJECTION_DOMAIN = "fi.pilot.closed_projection_denotation_input.v1"
 _RUNNER_PROFILE_MANIFEST_DOMAIN = "fi.pilot.runner_profile_manifest.v0"
 _APPLY_PROFILE_MANIFEST_DOMAIN = "fi.pilot.apply_profile_manifest.v0"
+_FI_PILOT_RUNTIME_STATUTE_ID = "283/1995"
 
-# Maintained semantic declarations for the narrow repeated-shadow pilot.
-# Bank only exact context-ref equality for this pinned pilot; stop before code
-# identity or full-runner equivalence.  Replace/delete these declarations and
-# the pilot receipt when a formal dry-run verifier resolves runner/apply
-# artifacts.  The named entrypoints describe the intended profile; they are
-# not source-byte, binary, callable-identity, or invocation attestations.
+# Maintained semantic declarations for the narrow process-local verifier.
+# The closed resolver below maps this exact pair to the invoked local runner.
+# The named entrypoints still do not attest source bytes, binaries, portable
+# callable identity, or full-runner equivalence.
 FI_PILOT_DETERMINISTIC_RUNNER_REF = ArtifactRef(
     artifact_type="deterministic_runner",
     artifact_id="lawvm.fi.pilot.repeated-shadow-profile.v0",
@@ -110,7 +120,7 @@ FI_PILOT_DETERMINISTIC_RUNNER_REF = ArtifactRef(
         {
             "entrypoint": (
                 "lawvm.finland.pilot_repeated_shadow:"
-                "run_fi_pilot_repeated_shadow"
+                "_run_fi_pilot_repeated_shadow"
             ),
             "executor_entrypoint": (
                 "lawvm.finland.promotion_shadow_batch:"
@@ -143,76 +153,6 @@ FI_PILOT_APPLY_CODE_REF = ArtifactRef(
 )
 
 
-@dataclass(frozen=True, slots=True)
-class FiPilotTransitionPreflightChecked:
-    """Pilot-local two-run checked-content repeatability receipt.
-
-    Both separately allocated shadow batches traverse the maintained FI/core
-    preflight independently and yield distinct but value-equal checked
-    contents.  This remains repeatability evidence, not a dry-run proof,
-    independent legal verification, runner provenance, or mutation authority.
-    Delete/replace it when the formal FI runner verifier owns invocation-time
-    context/selection and resolves the declared artifacts to the callable run.
-    """
-
-    first_checks: FiTransitionAccountPreflightChecked
-    second_checks: FiTransitionAccountPreflightChecked
-    execution_subject_root: str
-    prefix_state_root: str
-    reconstructed_after_state_root: str
-
-    authorizes_mutation: ClassVar[bool] = False
-    proves_runner_provenance: ClassVar[bool] = False
-    proves_context_profile_compatibility: ClassVar[bool] = True
-    proves_two_run_checked_content_repeatability: ClassVar[bool] = True
-    proves_dry_run_transition: ClassVar[bool] = False
-    proves_independent_verification: ClassVar[bool] = False
-    proves_target_work_selection: ClassVar[bool] = False
-    proves_temporal_selection: ClassVar[bool] = False
-    emits_transition_account: ClassVar[bool] = False
-
-    def __post_init__(self) -> None:
-        if (
-            type(self.first_checks) is not FiTransitionAccountPreflightChecked
-            or type(self.second_checks) is not FiTransitionAccountPreflightChecked
-        ):
-            raise TypeError(
-                "both checks must be exactly FiTransitionAccountPreflightChecked"
-            )
-        if (
-            self.first_checks is self.second_checks
-            or self.first_checks.core_checks is self.second_checks.core_checks
-            or self.first_checks.core_checks._captured_content
-            is self.second_checks.core_checks._captured_content
-        ):
-            raise ValueError("two-run receipt requires distinct checked objects")
-        if self.first_checks != self.second_checks:
-            raise ValueError("two-run checked contents differ")
-        for field_name, value in (
-            ("execution_subject_root", self.execution_subject_root),
-            ("prefix_state_root", self.prefix_state_root),
-            (
-                "reconstructed_after_state_root",
-                self.reconstructed_after_state_root,
-            ),
-        ):
-            if not is_content_hash(value):
-                raise ValueError(f"{field_name} must be a canonical content hash")
-        for checks in (self.first_checks, self.second_checks):
-            core = checks.core_checks
-            if (
-                core.execution_subject_root != self.execution_subject_root
-                or core.before_state_root != self.prefix_state_root
-                or core.after_state_root != self.reconstructed_after_state_root
-            ):
-                raise ValueError(
-                    "checked roots differ from the reconstructed pilot transition"
-                )
-
-
-FiPilotTransitionPreflightResult: TypeAlias = (
-    TransitionAccountPreflightResult | FiPilotTransitionPreflightChecked
-)
 _EXPECTED_TOP_LEVEL_KEYS = frozenset(
     {
         "applicability",
@@ -576,7 +516,7 @@ class FiPilotRepeatedShadowAgreed:
                 )
 
 
-FiPilotRepeatedShadowResult: TypeAlias = (
+_FiPilotRepeatedShadowExecutionResult: TypeAlias = (
     FiPilotRepeatedShadowAgreed | FiPilotRepeatedShadowRejected
 )
 
@@ -633,14 +573,222 @@ def _pilot_transition_preflight_rejected(
     message: str,
     *,
     carrier_path: str,
+    expected: str = "",
+    actual: str = "",
 ) -> TransitionAccountPreflightResult:
     return TransitionAccountPreflightResult(
         rejection=TransitionAccountPreflightRejection(
             code=code,
             message=nfc(message.strip())[:400],
-            carrier_path=carrier_path,
+            carrier_path=nfc(carrier_path.strip())[:400],
+            expected_commitment=nfc(expected.strip())[:400],
+            actual_commitment=nfc(actual.strip())[:400],
         )
     )
+
+
+def _validate_fi_pilot_invocation_context(
+    *,
+    observed_input: FiPilotSectionApplyExecutionInput,
+    join: FiPilotCandidateApplyJoin,
+    authorization_assessment: AuthorizationAssessment,
+    assessment_policy: FiPilotPromotionAssessmentPolicy | None,
+    amendment_id: str,
+    replay_mode: Literal["official_consolidation", "legal_pit"],
+    transition_context: TransitionContextDescriptorV2 | None,
+    selection: TransitionSelectionCoordinates | None,
+) -> TransitionAccountPreflightResult | None:
+    """Resolve the one closed FI runner profile before any shadow executes."""
+
+    if type(observed_input) is not FiPilotSectionApplyExecutionInput:
+        return _pilot_transition_preflight_rejected(
+            TransitionAccountPreflightRejectionCode.INPUT_SHAPE_INVALID,
+            "pilot runner input has the wrong exact carrier type",
+            carrier_path="observed_input",
+        )
+    if type(join) is not FiPilotCandidateApplyJoin:
+        return _pilot_transition_preflight_rejected(
+            TransitionAccountPreflightRejectionCode.INPUT_SHAPE_INVALID,
+            "pilot candidate/apply join has the wrong exact carrier type",
+            carrier_path="join",
+        )
+    if type(authorization_assessment) is not AuthorizationAssessment:
+        return _pilot_transition_preflight_rejected(
+            TransitionAccountPreflightRejectionCode.INPUT_SHAPE_INVALID,
+            "pilot authorization assessment has the wrong exact carrier type",
+            carrier_path="authorization_assessment",
+        )
+    if type(assessment_policy) is not FiPilotPromotionAssessmentPolicy:
+        return _pilot_transition_preflight_rejected(
+            TransitionAccountPreflightRejectionCode.FRONTEND_EXECUTION_PROFILE_MISMATCH,
+            "pilot dry run requires one exact promotion assessment policy",
+            carrier_path="assessment_policy",
+        )
+    if type(transition_context) is not TransitionContextDescriptorV2:
+        return _pilot_transition_preflight_rejected(
+            TransitionAccountPreflightRejectionCode.INPUT_SHAPE_INVALID,
+            "pilot transition context has the wrong exact carrier type",
+            carrier_path="transition_context",
+        )
+    if type(selection) is not TransitionSelectionCoordinates:
+        return _pilot_transition_preflight_rejected(
+            TransitionAccountPreflightRejectionCode.INPUT_SHAPE_INVALID,
+            "pilot transition selection has the wrong exact carrier type",
+            carrier_path="selection",
+        )
+    try:
+        join.recompute_validation()
+        validate_fi_pilot_authorization_assessment(
+            join.qualification,
+            assessment_policy,
+            authorization_assessment,
+        )
+        context_root = transition_context.recompute_root()
+        selection_id = selection.recompute_id()
+        checkpoint = transition_context.checkpoint
+        prefix = observed_input.capture.prefix_state
+    except (AttributeError, RecursionError, TypeError, ValueError) as error:
+        return _pilot_transition_preflight_rejected(
+            TransitionAccountPreflightRejectionCode.INPUT_SHAPE_INVALID,
+            str(error).strip() or type(error).__name__,
+            carrier_path="invocation_context",
+        )
+    claim = join.member.candidate_claim
+    if (
+        authorization_assessment.authorization_status
+        is not AssessmentStatus.ELIGIBLE_FOR_DRY_RUN
+    ):
+        return _pilot_transition_preflight_rejected(
+            TransitionAccountPreflightRejectionCode.FRONTEND_EXECUTION_PROFILE_MISMATCH,
+            "pilot authorization assessment is not eligible for dry run",
+            carrier_path="authorization_assessment.authorization_status",
+        )
+    if (
+        authorization_assessment.candidate_claim_id != claim.candidate_claim_id
+        or assessment_policy.candidate_claim_id != claim.candidate_claim_id
+        or assessment_policy.qualification_root != join.qualification_root
+    ):
+        return _pilot_transition_preflight_rejected(
+            TransitionAccountPreflightRejectionCode.FRONTEND_EXECUTION_PROFILE_MISMATCH,
+            "pilot assessment policy does not bind the joined candidate claim",
+            carrier_path="assessment_policy",
+        )
+    if (
+        amendment_id != FI_PILOT_AMENDING_WORK_ID
+        or replay_mode != "legal_pit"
+        or authorization_assessment.policy_id != FI_PILOT_PROMOTION_POLICY_ID
+        or authorization_assessment.profile_id != FI_PILOT_PROMOTION_PROFILE_ID
+        or authorization_assessment.policy_profile_fingerprint
+        != FI_PILOT_PROMOTION_POLICY_PROFILE_FINGERPRINT
+    ):
+        return _pilot_transition_preflight_rejected(
+            TransitionAccountPreflightRejectionCode.FRONTEND_EXECUTION_PROFILE_MISMATCH,
+            "pilot invocation differs from the admitted amendment or policy profile",
+            carrier_path="invocation_profile",
+        )
+    if observed_input.capture != join.capture:
+        return _pilot_transition_preflight_rejected(
+            TransitionAccountPreflightRejectionCode.INPUT_SHAPE_INVALID,
+            "pilot runner input and candidate/apply join bind different captures",
+            carrier_path="observed_input.capture",
+        )
+    if type(checkpoint) is not PinnedStateCheckpointV2:
+        return _pilot_transition_preflight_rejected(
+            TransitionAccountPreflightRejectionCode.INPUT_SHAPE_INVALID,
+            "pilot context has no exact V2 checkpoint",
+            carrier_path="transition_context.checkpoint",
+        )
+    if transition_context.transition_context_root != context_root:
+        return _pilot_transition_preflight_rejected(
+            TransitionAccountPreflightRejectionCode.CONTEXT_ROOT_INVALID,
+            "pilot transition context root is stale",
+            carrier_path="transition_context.transition_context_root",
+            expected=context_root,
+            actual=transition_context.transition_context_root,
+        )
+    if selection.selection_id != selection_id:
+        return _pilot_transition_preflight_rejected(
+            TransitionAccountPreflightRejectionCode.SELECTION_ID_STALE,
+            "pilot transition selection identity is stale",
+            carrier_path="selection.selection_id",
+            expected=selection_id,
+            actual=selection.selection_id,
+        )
+    if (
+        checkpoint.before_state_snapshot_root != prefix.snapshot_root
+        or checkpoint.node_count != prefix.node_count
+    ):
+        return _pilot_transition_preflight_rejected(
+            TransitionAccountPreflightRejectionCode.BEFORE_CHECKPOINT_ROOT_MISMATCH,
+            "pilot checkpoint does not bind the live unpublished prefix state",
+            carrier_path="transition_context.checkpoint.before_state",
+            expected=prefix.snapshot_root,
+            actual=checkpoint.before_state_snapshot_root,
+        )
+    coordinate_pairs = (
+        ("work_id", selection.work_id, checkpoint.work_id),
+        ("branch_id", selection.branch_id, checkpoint.branch_id),
+        ("as_of", selection.as_of, checkpoint.as_of),
+        (
+            "account_version_ref",
+            selection.account_version_ref,
+            checkpoint.account_version_ref,
+        ),
+        ("scope_query_ref", selection.scope_query_ref, checkpoint.scope_query_ref),
+    )
+    for field_name, selected, pinned in coordinate_pairs:
+        if selected != pinned:
+            return _pilot_transition_preflight_rejected(
+                TransitionAccountPreflightRejectionCode.SELECTION_CHECKPOINT_MISMATCH,
+                "pilot selection differs from its pinned checkpoint",
+                carrier_path=f"selection.{field_name}",
+            )
+    if checkpoint.work_id != FI_PILOT_TARGET_WORK_ID:
+        return _pilot_transition_preflight_rejected(
+            TransitionAccountPreflightRejectionCode.FRONTEND_TARGET_WORK_MISMATCH,
+            "pilot checkpoint work differs from the source-proven target work",
+            carrier_path="transition_context.checkpoint.work_id",
+        )
+    if checkpoint.branch_id != claim.branch_id:
+        return _pilot_transition_preflight_rejected(
+            TransitionAccountPreflightRejectionCode.MEMBER_BRANCH_MISMATCH,
+            "pilot checkpoint branch differs from the selected candidate claim",
+            carrier_path="transition_context.checkpoint.branch_id",
+        )
+    if checkpoint.as_of != claim.effective_time_scope.valid_from:
+        return _pilot_transition_preflight_rejected(
+            TransitionAccountPreflightRejectionCode.FRONTEND_EFFECTIVE_TIME_MISMATCH,
+            "pilot checkpoint date differs from the source-proven effective date",
+            carrier_path="transition_context.checkpoint.as_of",
+        )
+    if (
+        transition_context.deterministic_runner_ref
+        != FI_PILOT_DETERMINISTIC_RUNNER_REF
+    ):
+        return _pilot_transition_preflight_rejected(
+            TransitionAccountPreflightRejectionCode.FRONTEND_EXECUTION_PROFILE_MISMATCH,
+            "pilot context does not resolve to the maintained repeated-shadow runner",
+            carrier_path="transition_context.deterministic_runner_ref",
+        )
+    if transition_context.apply_code_ref != FI_PILOT_APPLY_CODE_REF:
+        return _pilot_transition_preflight_rejected(
+            TransitionAccountPreflightRejectionCode.FRONTEND_EXECUTION_PROFILE_MISMATCH,
+            "pilot context does not resolve to the maintained FI apply profile",
+            carrier_path="transition_context.apply_code_ref",
+        )
+    if (
+        transition_context.policy_ref.artifact_id
+        != authorization_assessment.policy_id
+        or transition_context.policy_ref.content_hash
+        != authorization_assessment.policy_profile_fingerprint
+        or transition_context.profile_id != authorization_assessment.profile_id
+    ):
+        return _pilot_transition_preflight_rejected(
+            TransitionAccountPreflightRejectionCode.FRONTEND_EXECUTION_PROFILE_MISMATCH,
+            "pilot context does not bind the admitted policy and execution profile",
+            carrier_path="transition_context.policy_ref",
+        )
+    return None
 
 
 def _qualify_pilot_lane_rejection(
@@ -665,18 +813,25 @@ def _qualify_pilot_lane_rejection(
     )
 
 
-def finalize_fi_pilot_transition_preflight(
+_FiPilotCheckedPair: TypeAlias = tuple[
+    FiTransitionAccountPreflightChecked,
+    FiTransitionAccountPreflightChecked,
+]
+_FiPilotCheckedPairResult: TypeAlias = (
+    TransitionAccountPreflightResult | _FiPilotCheckedPair
+)
+
+
+def _check_fi_pilot_transition_results(
     *,
     agreement: FiPilotRepeatedShadowAgreed,
     transition_context: TransitionContextDescriptorV2,
     selection: TransitionSelectionCoordinates,
-) -> FiPilotTransitionPreflightResult:
-    """Drive the real pilot agreement through the maintained V2 account seam.
+) -> _FiPilotCheckedPairResult:
+    """Check both invoked pilot results through the maintained V2 account seam.
 
-    The caller owns the checkpoint, semantic-registry references, capture
-    boundary, and selection.  This adapter neither synthesizes those facts nor
-    emits an account or authority; it propagates the neutral/FI preflight
-    terminal unchanged.
+    This is private verifier machinery, not a post-hoc public proof path.  The
+    invocation-owning verifier below is its only production caller.
     """
 
     if type(agreement) is not FiPilotRepeatedShadowAgreed:
@@ -784,17 +939,10 @@ def finalize_fi_pilot_transition_preflight(
             "two FI/core preflights did not yield distinct value-equal checked contents",
             carrier_path="agreement.first_result/second_result.batch_result",
         )
-    reconstruction = agreement.reconstruction.recompute_validation()
-    return FiPilotTransitionPreflightChecked(
-        first_checks=first_checks,
-        second_checks=second_checks,
-        execution_subject_root=reconstruction.execution_subject_root,
-        prefix_state_root=agreement.prefix_snapshot_root,
-        reconstructed_after_state_root=reconstruction.candidate_root,
-    )
+    return first_checks, second_checks
 
 
-def run_fi_pilot_repeated_shadow(
+def _run_fi_pilot_repeated_shadow(
     *,
     observed_input: FiPilotSectionApplyExecutionInput,
     join: FiPilotCandidateApplyJoin,
@@ -804,7 +952,7 @@ def run_fi_pilot_repeated_shadow(
     amendment_id: str,
     replay_mode: Literal["official_consolidation", "legal_pit"],
     strict_profile: StrictProfile | None,
-) -> FiPilotRepeatedShadowResult:
+) -> _FiPilotRepeatedShadowExecutionResult:
     """Reconstruct the expected state, then compare two existing shadow runs."""
 
     try:
@@ -920,6 +1068,219 @@ def run_fi_pilot_repeated_shadow(
         authorization_assessment=authorization_assessment,
         assessment_policy=assessment_policy,
         reconstruction=reconstruction,
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class FiPilotDryRunTransitionVerified:
+    """Process-local proof of one pinned, unpublished FI transition.
+
+    The verifier owned profile resolution and invocation before this terminal
+    existed.  The terminal retains enough live typed input to recheck every
+    binding, but it is deliberately identity-less, unserialized, non-portable,
+    and non-authorizing.
+    """
+
+    observed_input: FiPilotSectionApplyExecutionInput
+    agreement: FiPilotRepeatedShadowAgreed
+    transition_context: TransitionContextDescriptorV2
+    selection: TransitionSelectionCoordinates
+    first_checks: FiTransitionAccountPreflightChecked
+    second_checks: FiTransitionAccountPreflightChecked
+
+    authorizes_mutation: ClassVar[bool] = False
+    replay_authorized: ClassVar[bool] = False
+    publishes_state: ClassVar[bool] = False
+    commits_state: ClassVar[bool] = False
+    grants_execution_permit: ClassVar[bool] = False
+    emits_transition_account: ClassVar[bool] = False
+    emits_portable_dry_run_proof: ClassVar[bool] = False
+    proves_process_local_runner_resolution: ClassVar[bool] = True
+    proves_runner_provenance: ClassVar[bool] = False
+    proves_context_profile_compatibility: ClassVar[bool] = True
+    proves_two_run_checked_content_repeatability: ClassVar[bool] = True
+    proves_independently_reconstructed_transition: ClassVar[bool] = True
+    proves_dry_run_transition: ClassVar[bool] = True
+    proves_target_work_selection: ClassVar[bool] = False
+    proves_temporal_selection: ClassVar[bool] = False
+    proves_independent_verification: ClassVar[bool] = False
+    proves_independent_legal_interpretation: ClassVar[bool] = False
+    proves_full_runner_equivalence: ClassVar[bool] = False
+    proves_atomic_commit: ClassVar[bool] = False
+    proves_timeline: ClassVar[bool] = False
+    proves_pit_materialization: ClassVar[bool] = False
+
+    def __post_init__(self) -> None:
+        if type(self.agreement) is not FiPilotRepeatedShadowAgreed:
+            raise TypeError("agreement must be exactly FiPilotRepeatedShadowAgreed")
+        if (
+            type(self.first_checks) is not FiTransitionAccountPreflightChecked
+            or type(self.second_checks) is not FiTransitionAccountPreflightChecked
+        ):
+            raise TypeError(
+                "both checks must be exactly FiTransitionAccountPreflightChecked"
+            )
+        self.agreement.recompute_validation()
+        context_rejection = _validate_fi_pilot_invocation_context(
+            observed_input=self.observed_input,
+            join=self.agreement.upstream_join,
+            authorization_assessment=self.agreement.authorization_assessment,
+            assessment_policy=self.agreement.assessment_policy,
+            amendment_id=FI_PILOT_AMENDING_WORK_ID,
+            replay_mode="legal_pit",
+            transition_context=self.transition_context,
+            selection=self.selection,
+        )
+        if context_rejection is not None:
+            raise ValueError(
+                "verified terminal no longer satisfies its invocation context"
+            )
+        if (
+            self.first_checks is self.second_checks
+            or self.first_checks.core_checks is self.second_checks.core_checks
+            or self.first_checks.core_checks._captured_content
+            is self.second_checks.core_checks._captured_content
+        ):
+            raise ValueError("dry-run proof requires distinct checked objects")
+        if self.first_checks != self.second_checks:
+            raise ValueError("dry-run checked contents differ")
+        live_checks = _check_fi_pilot_transition_results(
+            agreement=self.agreement,
+            transition_context=self.transition_context,
+            selection=self.selection,
+        )
+        if type(live_checks) is TransitionAccountPreflightResult:
+            raise ValueError("verified terminal no longer passes transition preflight")
+        if live_checks != (self.first_checks, self.second_checks):
+            raise ValueError("verified terminal retains forged checked contents")
+        reconstruction = self.agreement.reconstruction.recompute_validation()
+        context_root = self.transition_context.recompute_root()
+        for checks in (self.first_checks, self.second_checks):
+            core = checks.core_checks
+            if (
+                core.execution_subject_root != reconstruction.execution_subject_root
+                or core.transition_context_root != context_root
+                or core.before_state_root != self.agreement.prefix_snapshot_root
+                or core.after_state_root != reconstruction.candidate_root
+            ):
+                raise ValueError(
+                    "checked contents differ from the invoked reconstructed transition"
+                )
+        for result in (
+            self.agreement.first_result,
+            self.agreement.second_result,
+        ):
+            environment = result.environment
+            if (
+                environment.statute_id != _FI_PILOT_RUNTIME_STATUTE_ID
+                or environment.amendment_id != FI_PILOT_AMENDING_WORK_ID
+                or environment.replay_mode != "legal_pit"
+            ):
+                raise ValueError(
+                    "dry-run environment differs from the admitted FI pilot profile: "
+                    f"{environment.statute_id!r}, {environment.amendment_id!r}, "
+                    f"{environment.replay_mode!r}"
+                )
+
+
+FiPilotDryRunTransitionVerificationResult: TypeAlias = (
+    FiPilotDryRunTransitionVerified
+    | FiPilotRepeatedShadowRejected
+    | TransitionAccountPreflightResult
+)
+
+
+def _invoke_registered_fi_pilot_runner(
+    *,
+    observed_input: FiPilotSectionApplyExecutionInput,
+    join: FiPilotCandidateApplyJoin,
+    authorization_assessment: AuthorizationAssessment,
+    assessment_policy: FiPilotPromotionAssessmentPolicy,
+    context: StatuteContext,
+    amendment_id: str,
+    replay_mode: Literal["official_consolidation", "legal_pit"],
+    strict_profile: StrictProfile | None,
+    _registered_runner=_run_fi_pilot_repeated_shadow,
+) -> _FiPilotRepeatedShadowExecutionResult:
+    """Invoke the closed FI-local binding captured when this module loaded."""
+
+    return _registered_runner(
+        observed_input=observed_input,
+        join=join,
+        authorization_assessment=authorization_assessment,
+        assessment_policy=assessment_policy,
+        context=context,
+        amendment_id=amendment_id,
+        replay_mode=replay_mode,
+        strict_profile=strict_profile,
+    )
+
+
+def verify_fi_pilot_dry_run_transition(
+    *,
+    observed_input: FiPilotSectionApplyExecutionInput,
+    join: FiPilotCandidateApplyJoin,
+    authorization_assessment: AuthorizationAssessment,
+    assessment_policy: FiPilotPromotionAssessmentPolicy | None,
+    context: StatuteContext,
+    amendment_id: str,
+    replay_mode: Literal["official_consolidation", "legal_pit"],
+    strict_profile: StrictProfile | None,
+    transition_context: TransitionContextDescriptorV2 | None,
+    selection: TransitionSelectionCoordinates | None,
+) -> FiPilotDryRunTransitionVerificationResult:
+    """Resolve, invoke, and verify the pinned FI unpublished transition.
+
+    The exact profile tuple is a closed FI-local resolver: mismatched refs or
+    coordinates reject before the maintained runner is called.  This function
+    never accepts a callback and never publishes the returned candidate state.
+    """
+
+    context_rejection = _validate_fi_pilot_invocation_context(
+        observed_input=observed_input,
+        join=join,
+        authorization_assessment=authorization_assessment,
+        assessment_policy=assessment_policy,
+        amendment_id=amendment_id,
+        replay_mode=replay_mode,
+        transition_context=transition_context,
+        selection=selection,
+    )
+    if context_rejection is not None:
+        return context_rejection
+    assert type(transition_context) is TransitionContextDescriptorV2
+    assert type(selection) is TransitionSelectionCoordinates
+    assert type(assessment_policy) is FiPilotPromotionAssessmentPolicy
+
+    result = _invoke_registered_fi_pilot_runner(
+        observed_input=observed_input,
+        join=join,
+        authorization_assessment=authorization_assessment,
+        assessment_policy=assessment_policy,
+        context=context,
+        amendment_id=amendment_id,
+        replay_mode=replay_mode,
+        strict_profile=strict_profile,
+    )
+    if type(result) is FiPilotRepeatedShadowRejected:
+        return result
+    assert type(result) is FiPilotRepeatedShadowAgreed
+    checked = _check_fi_pilot_transition_results(
+        agreement=result,
+        transition_context=transition_context,
+        selection=selection,
+    )
+    if type(checked) is TransitionAccountPreflightResult:
+        return checked
+    assert type(checked) is tuple
+    first_checks, second_checks = checked
+    return FiPilotDryRunTransitionVerified(
+        observed_input=observed_input,
+        agreement=result,
+        transition_context=transition_context,
+        selection=selection,
+        first_checks=first_checks,
+        second_checks=second_checks,
     )
 
 
@@ -1201,13 +1562,11 @@ def _rejected(
 __all__ = [
     "FI_PILOT_APPLY_CODE_REF",
     "FI_PILOT_DETERMINISTIC_RUNNER_REF",
-    "FiPilotTransitionPreflightChecked",
-    "FiPilotTransitionPreflightResult",
     "FiPilotClosedProjectionReconstruction",
+    "FiPilotDryRunTransitionVerificationResult",
+    "FiPilotDryRunTransitionVerified",
     "FiPilotRepeatedShadowAgreed",
     "FiPilotRepeatedShadowRejected",
     "FiPilotRepeatedShadowRejectionCode",
-    "FiPilotRepeatedShadowResult",
-    "finalize_fi_pilot_transition_preflight",
-    "run_fi_pilot_repeated_shadow",
+    "verify_fi_pilot_dry_run_transition",
 ]

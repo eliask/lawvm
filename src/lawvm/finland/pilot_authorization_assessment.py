@@ -103,6 +103,9 @@ def _policy_fingerprint() -> str:
     )
 
 
+FI_PILOT_PROMOTION_POLICY_PROFILE_FINGERPRINT = _policy_fingerprint()
+
+
 @dataclass(frozen=True, slots=True)
 class FiPilotPromotionAssessmentPolicy:
     """Explicit non-authorizing policy selection for one qualified claim."""
@@ -132,7 +135,7 @@ class FiPilotPromotionAssessmentPolicy:
         object.__setattr__(
             self,
             "policy_profile_fingerprint",
-            _policy_fingerprint(),
+            FI_PILOT_PROMOTION_POLICY_PROFILE_FINGERPRINT,
         )
         object.__setattr__(
             self,
@@ -241,7 +244,8 @@ def assess_fi_pilot_dry_run_eligibility(
             live_policy = replace(policy)
             if (
                 live_policy != policy
-                or policy.policy_profile_fingerprint != _policy_fingerprint()
+                or policy.policy_profile_fingerprint
+                != FI_PILOT_PROMOTION_POLICY_PROFILE_FINGERPRINT
                 or policy.policy_selection_root
                 != policy.recompute_policy_selection_root()
             ):
@@ -294,7 +298,9 @@ def assess_fi_pilot_dry_run_eligibility(
             candidate_claim_id=claim.candidate_claim_id,
             policy_id=FI_PILOT_PROMOTION_POLICY_ID,
             profile_id=FI_PILOT_PROMOTION_PROFILE_ID,
-            policy_profile_fingerprint=_policy_fingerprint(),
+            policy_profile_fingerprint=(
+                FI_PILOT_PROMOTION_POLICY_PROFILE_FINGERPRINT
+            ),
             authorization_status=(
                 AssessmentStatus.ELIGIBLE_FOR_DRY_RUN
                 if eligible
@@ -343,6 +349,7 @@ def validate_fi_pilot_authorization_assessment(
 
 __all__ = [
     "FI_PILOT_PROMOTION_POLICY_ID",
+    "FI_PILOT_PROMOTION_POLICY_PROFILE_FINGERPRINT",
     "FI_PILOT_PROMOTION_POLICY_RULE_ID",
     "FI_PILOT_PROMOTION_PROFILE_ID",
     "FiPilotAuthorizationAssessmentRejected",

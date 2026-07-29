@@ -385,6 +385,8 @@ def process_muutoslaki_resolved(
     )
     pilot_candidate_apply_joins_out = process_call.pilot_candidate_apply_joins_out
     pilot_repeated_shadows_out = process_call.pilot_repeated_shadows_out
+    pilot_transition_context = process_call.pilot_transition_context
+    pilot_transition_selection = process_call.pilot_transition_selection
     pilot_authorization_assessment_output_sink = (
         process_call.pilot_authorization_assessments_out
     )
@@ -1592,7 +1594,7 @@ def process_muutoslaki_resolved(
             from lawvm.finland.pilot_repeated_shadow import (
                 FiPilotRepeatedShadowRejected,
                 FiPilotRepeatedShadowRejectionCode,
-                run_fi_pilot_repeated_shadow,
+                verify_fi_pilot_dry_run_transition,
             )
 
             observations = pilot_section_apply_observations or []
@@ -1614,7 +1616,7 @@ def process_muutoslaki_resolved(
                     FiPilotRepeatedShadowRejected(
                         code=FiPilotRepeatedShadowRejectionCode.INPUT_MISMATCH,
                         diagnostic=(
-                            "exact FI pilot repeated shadow requires one live "
+                            "exact FI pilot dry-run verifier requires one live "
                             "execution input, one candidate/apply join, and one "
                             "authorization assessment"
                         ),
@@ -1625,7 +1627,7 @@ def process_muutoslaki_resolved(
                 )
             else:
                 pilot_repeated_shadows_out.append(
-                    run_fi_pilot_repeated_shadow(
+                    verify_fi_pilot_dry_run_transition(
                         observed_input=observations[0],
                         join=joined[0],
                         authorization_assessment=assessments[0],
@@ -1636,6 +1638,8 @@ def process_muutoslaki_resolved(
                         amendment_id=amendment_id,
                         replay_mode=replay_mode,
                         strict_profile=strict_profile,
+                        transition_context=pilot_transition_context,
+                        selection=pilot_transition_selection,
                     )
                 )
         if len(amendment_op_id_accounts) != 1:

@@ -6,6 +6,12 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Dict, Iterable, Literal, Optional, Set
 
 if TYPE_CHECKING:
+    from lawvm.core.promotion_chain_carriers.commitments import (
+        TransitionContextDescriptorV2,
+    )
+    from lawvm.core.promotion_chain_carriers.transition_account_validation import (
+        TransitionSelectionCoordinates,
+    )
     from lawvm.finland.pilot_authorization_assessment import (
         FiPilotAuthorizationAssessmentResult,
         FiPilotPromotionAssessmentPolicy,
@@ -18,7 +24,9 @@ if TYPE_CHECKING:
     from lawvm.finland.pilot_candidate_apply_join import (
         FiPilotCandidateApplyJoinResult,
     )
-    from lawvm.finland.pilot_repeated_shadow import FiPilotRepeatedShadowResult
+    from lawvm.finland.pilot_repeated_shadow import (
+        FiPilotDryRunTransitionVerificationResult,
+    )
     from lawvm.finland.pilot_closed_label_account import (
         FiPilotClosedLabelAccountResult,
         FiPilotClosedLabelAttestation,
@@ -91,6 +99,8 @@ class ResolvedProcessAmendmentCall:
     pilot_promotion_assessment_policy: Optional[
         "FiPilotPromotionAssessmentPolicy"
     ]
+    pilot_transition_context: Optional["TransitionContextDescriptorV2"]
+    pilot_transition_selection: Optional["TransitionSelectionCoordinates"]
     pilot_closed_label_accounts_out: Optional[
         list["FiPilotClosedLabelAccountResult"]
     ]
@@ -103,7 +113,9 @@ class ResolvedProcessAmendmentCall:
     pilot_candidate_apply_joins_out: Optional[
         list["FiPilotCandidateApplyJoinResult"]
     ]
-    pilot_repeated_shadows_out: Optional[list["FiPilotRepeatedShadowResult"]]
+    pilot_repeated_shadows_out: Optional[
+        list["FiPilotDryRunTransitionVerificationResult"]
+    ]
     pilot_authorization_assessments_out: Optional[
         list["FiPilotAuthorizationAssessmentResult"]
     ]
@@ -154,6 +166,8 @@ def resolve_process_amendment_call(
         pilot_promotion_assessment_policy=(
             request.pilot_promotion_assessment_policy
         ),
+        pilot_transition_context=request.pilot_transition_context,
+        pilot_transition_selection=request.pilot_transition_selection,
         pilot_closed_label_accounts_out=sinks.pilot_closed_label_accounts_out,
         pilot_label_attestation_verifications_out=(
             sinks.pilot_label_attestation_verifications_out

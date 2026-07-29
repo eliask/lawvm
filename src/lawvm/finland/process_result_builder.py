@@ -23,7 +23,9 @@ if TYPE_CHECKING:
     from lawvm.finland.pilot_candidate_apply_join import (
         FiPilotCandidateApplyJoinResult,
     )
-    from lawvm.finland.pilot_repeated_shadow import FiPilotRepeatedShadowResult
+    from lawvm.finland.pilot_repeated_shadow import (
+        FiPilotDryRunTransitionVerificationResult,
+    )
     from lawvm.finland.pilot_closed_label_account import (
         FiPilotClosedLabelAccountResult,
         FiPilotLabelAttestationVerificationResult,
@@ -183,9 +185,12 @@ class ProcessAmendmentSinks:
     pilot_candidate_apply_joins_out: Optional[
         List["FiPilotCandidateApplyJoinResult"]
     ] = None
-    # Evidence-only repeated unpublished execution from two separately
-    # reconstructed copies of the exact production prefix state.
-    pilot_repeated_shadows_out: Optional[List["FiPilotRepeatedShadowResult"]] = None
+    # Process-local dry-run verification for the pinned FI profile.  The
+    # production coordinator resolves caller-owned context/selection before
+    # invoking two unpublished executions; the sink remains evidence-only.
+    pilot_repeated_shadows_out: Optional[
+        List["FiPilotDryRunTransitionVerificationResult"]
+    ] = None
     # Evidence-only policy assessment for entry into the pilot's isolated dry
     # run. It never grants replay authority or an execution permit.
     pilot_authorization_assessments_out: Optional[
