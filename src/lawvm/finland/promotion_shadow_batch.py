@@ -16,7 +16,12 @@ from enum import StrEnum
 from typing import ClassVar, Literal, TypeAlias
 
 from lawvm.core.compile_result import SourcePathology, StrictProfile
-from lawvm.core.ir import LegalOperation
+from lawvm.core.ir import IRNode, LegalOperation
+from lawvm.core.mutation_boundary import (
+    TreePath,
+    operation_storage_boundary_prefixes,
+    path_is_strict_prefix,
+)
 from lawvm.core.mutation_accounting import MutationAccountingResult
 from lawvm.core.observed_write_audit import ObservedWriteAudit
 from lawvm.core.phase_result import Finding
@@ -39,8 +44,12 @@ from lawvm.core.promotion_chain_carriers.transition_account_validation import (
     MutationBoundaryValidationFrame,
 )
 from lawvm.core.provenance import MigrationEvent
+from lawvm.core.semantic_types import StructuralAction
 from lawvm.core.write_receipt import WriteReceipt
 from lawvm.finland.apply_events import ApplyMutationEvent
+from lawvm.finland._receipt_path_norm import (
+    _normalize_receipt_path_for_comparison,
+)
 from lawvm.finland.apply_resolved_op import (
     ApplyResolvedOpRequest,
     ApplyResolvedOpSinks,
@@ -73,6 +82,7 @@ from lawvm.finland.promotion_occupancy import (
     FiPreApplyOccupancyUnresolved,
     FiPromotionApplySequencer,
     FiPromotionPreApplyOccupancyInput,
+    FiResolverLegalPathEquivalenceWitness,
 )
 from lawvm.finland.statute import ReplayState, StatuteContext
 from lawvm.finland.execution_subject_reconcile import (
@@ -84,6 +94,16 @@ from lawvm.finland.standalone_targets import StandaloneSectionTarget
 from lawvm.substrate.canonical_json import nfc
 
 _MAX_SHADOW_MEMBERS = 100_000
+
+
+def _atomic_boundaries_overlap(boundaries: list[TreePath]) -> bool:
+    """Detect equal/prefix-aliasing boundaries in bounded O(n log n) time."""
+
+    ordered = tuple(sorted(boundaries))
+    return any(
+        left == right or path_is_strict_prefix(left, right)
+        for left, right in zip(ordered, ordered[1:], strict=False)
+    )
 
 
 class FiPromotionShadowDisposition(StrEnum):
@@ -101,6 +121,9 @@ class FiPromotionShadowRejectionCode(StrEnum):
     INPUT_SHAPE_INVALID = "input_shape_invalid"
     SUBJECT_IDENTITY_STALE = "subject_identity_stale"
     SUBJECT_KIND_UNSUPPORTED = "subject_kind_unsupported"
+    ATOMIC_TARGET_DISJOINTNESS_UNPROVEN = (
+        "atomic_target_disjointness_unproven"
+    )
     BINDING_COUNT_MISMATCH = "binding_count_mismatch"
     BINDING_MEMBER_MISMATCH = "binding_member_mismatch"
     BINDING_RESOLVER_MISMATCH = "binding_resolver_mismatch"
@@ -735,10 +758,20 @@ def _validate_bindings(
     request: FiPromotionShadowRequest,
 ) -> FiPromotionShadowRejected | None:
     subject = request.execution_subject
-    if subject.kind is not SubjectKind.SINGLE:
+    if subject.kind not in {SubjectKind.SINGLE, SubjectKind.ATOMIC_GROUP}:
         return _rejected(
             FiPromotionShadowRejectionCode.SUBJECT_KIND_UNSUPPORTED,
-            "the first FI shadow-driver version accepts only a SINGLE execution subject",
+            "the FI shadow driver received an unregistered execution-subject kind",
+        )
+    if subject.kind is SubjectKind.ATOMIC_GROUP and (
+        request.migration_history_seed or request.replay_history_seed
+    ):
+        return _rejected(
+            FiPromotionShadowRejectionCode
+            .ATOMIC_TARGET_DISJOINTNESS_UNPROVEN,
+            "atomic-group shadow execution is scoped to an empty migration "
+            "and replay-history seed; historical rerouting and recovery "
+            "boundaries are not scheduled here",
         )
     try:
         live_root = subject.recompute_root()
@@ -788,6 +821,7 @@ def _validate_bindings(
             FiPromotionShadowRejectionCode.BINDING_RESOLVER_MISMATCH,
             "resolver evidence contains duplicate subject-member envelopes",
         )
+    atomic_boundaries: list[tuple[tuple[str, str], ...]] = []
     for binding in bindings:
         member = binding.member
         live_leaf = member.recompute_leaf_hash()
@@ -833,6 +867,88 @@ def _validate_bindings(
             return _rejected(
                 FiPromotionShadowRejectionCode.OPERATION_RECONCILIATION_FAILED,
                 "the first FI shadow vertical accepts only whole-section operations",
+            )
+        if subject.kind is SubjectKind.ATOMIC_GROUP:
+            resolver_target = resolver.binding.target_path
+            legal_operation = binding.resolved_op.op.lo
+            if resolver_target is None or type(legal_operation) is not LegalOperation:
+                return _rejected(
+                    FiPromotionShadowRejectionCode
+                    .ATOMIC_TARGET_DISJOINTNESS_UNPROVEN,
+                    "atomic-group execution requires every detached resolver "
+                    "target to equal its freshly reconciled LegalOperation target",
+                )
+            try:
+                target_equivalence = FiResolverLegalPathEquivalenceWitness(
+                    resolver_target_path=resolver_target,
+                    legal_target_path=tuple(legal_operation.target.path),
+                )
+                if any(
+                    kind in {"chapter", "part"}
+                    for kind, _label in (
+                        target_equivalence.normalized_legal_path[:-1]
+                    )
+                ):
+                    raise ValueError(
+                        "scoped section replace can consume an unscoped "
+                        "duplicate through a named recovery lane"
+                    )
+                executable_payload = binding.resolved_op.muutos_ir
+                if (
+                    legal_operation.action is StructuralAction.REPLACE
+                    and type(executable_payload) is not IRNode
+                ):
+                    raise TypeError(
+                        "whole-section replace lacks an exact executable payload"
+                    )
+                executable_operation = dc_replace(
+                    legal_operation,
+                    payload=executable_payload,
+                )
+                live_section_path = request.starting_state.find_section_path(
+                    target_equivalence.normalized_legal_path[-1][1]
+                )
+                if live_section_path is None:
+                    raise ValueError(
+                        "atomic-group target has no unique live FI section resolution"
+                    )
+                member_boundaries = tuple(
+                    dict.fromkeys(
+                        _normalize_receipt_path_for_comparison(path)
+                        for path in (
+                            *operation_storage_boundary_prefixes(
+                                executable_operation
+                            ),
+                            live_section_path,
+                        )
+                    )
+                )
+            except (TypeError, ValueError):
+                return _rejected(
+                    FiPromotionShadowRejectionCode
+                    .ATOMIC_TARGET_DISJOINTNESS_UNPROVEN,
+                    "atomic-group resolver and live LegalOperation targets "
+                    "lack the named FI path-equivalence witness",
+                )
+            if (
+                not member_boundaries
+                or target_equivalence.normalized_legal_path
+                != target_equivalence.normalized_resolver_path
+            ):
+                return _rejected(
+                    FiPromotionShadowRejectionCode
+                    .ATOMIC_TARGET_DISJOINTNESS_UNPROVEN,
+                    "atomic-group member has no exact normalized typed "
+                    "mutation boundary",
+                )
+            atomic_boundaries.extend(member_boundaries)
+    if subject.kind is SubjectKind.ATOMIC_GROUP:
+        if _atomic_boundaries_overlap(atomic_boundaries):
+            return _rejected(
+                FiPromotionShadowRejectionCode
+                .ATOMIC_TARGET_DISJOINTNESS_UNPROVEN,
+                "atomic-group typed mutation boundaries overlap; the shadow "
+                "driver has no precedence or conflict-resolution authority",
             )
     return None
 

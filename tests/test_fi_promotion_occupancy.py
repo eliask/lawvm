@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import replace as dc_replace
+import time
 from typing import Any, cast
 
 import pytest
@@ -69,6 +70,7 @@ from lawvm.core.promotion_chain_carriers.transition_account_validation import (
     TransitionSelectionCoordinates,
 )
 from lawvm.finland import promotion_apply_batch as promotion_apply_batch_module
+from lawvm.finland import promotion_shadow_batch as promotion_shadow_batch_module
 from lawvm.core.promotion_chain_carriers.types import (
     EffectiveTimeScope,
     PayloadMaterialityKind,
@@ -165,8 +167,11 @@ def _base_rop(
     action: StructuralAction,
     payload: IRNode | None,
     op_id: str = "op:fi:occupancy:1",
+    target_label: str = "1",
+    target_address: LegalAddress | None = None,
 ) -> ResolvedOp:
-    target = _address("1")
+    target = target_address or _address(target_label)
+    target_label = target.path[-1][1]
     lo = LegalOperation(
         op_id=op_id,
         sequence=0,
@@ -195,7 +200,7 @@ def _base_rop(
         muutos_ir=payload,
         cross_ir=None,
         target_unit_kind="section",
-        target_norm="1",
+        target_norm=target_label,
         target_chapter=None,
         target_address=target,
     )
@@ -204,20 +209,28 @@ def _base_rop(
 
 
 def _replace_rop(
-    *, text: str = "new", op_id: str = "op:fi:occupancy:1"
+    *,
+    text: str = "new",
+    op_id: str = "op:fi:occupancy:1",
+    target_label: str = "1",
+    target_address: LegalAddress | None = None,
 ) -> ResolvedOp:
-    payload = IRNode(kind=IRNodeKind.SECTION, label="1", text=text)
+    target = target_address or _address(target_label)
+    target_label = target.path[-1][1]
+    payload = IRNode(kind=IRNodeKind.SECTION, label=target_label, text=text)
     rop = _base_rop(
         op_type=OpType.REPLACE,
         action=StructuralAction.REPLACE,
         payload=payload,
         op_id=op_id,
+        target_label=target_label,
+        target_address=target,
     )
     rop.intent = cast(
         "Any",
         Replace(
             kind=IntentKind.REPLACE,
-            target=NodeTarget(_address("1")),
+            target=NodeTarget(target),
             payload=cast("Any", payload),
             contract=ExecutionContract(occupancy=OccupancyPolicy.same_slot_replace()),
         ),
@@ -328,13 +341,14 @@ def _promotion_input(
     materiality = PayloadMaterialityKind(
         closed["elaboration_bundle"]["payload_materiality_kind"]
     )
+    target_label = target_path[-1][1]
     claim = CandidateClaim(
         source_witness_set_id=canonical_json_hash({"fixture": "source"}),
         candidate_set_hash=canonical_json_hash({"fixture": "candidates"}),
         candidate_id="candidate:fi:occupancy:1",
         action_family=family.value,
         target_address=target_path,
-        target_region=("section:1",),
+        target_region=(f"section:{target_label}",),
         payload_materiality_kind=materiality,
         payload_materiality_commitment=elaborated_payload_commitment(
             closed["elaboration_bundle"]
@@ -349,9 +363,10 @@ def _promotion_input(
         lowerer_lineage_id="lowerer:fi:test",
     )
     binding_target_path = resolver_target_path or target_path
+    target_text = f"{target_label} §"
     binding_id = binding_id_for(
-        op_label="1 §",
-        target_text="1 §",
+        op_label=target_text,
+        target_text=target_text,
         rung_id="scoped_find",
         target_path=binding_target_path,
     )
@@ -363,8 +378,8 @@ def _promotion_input(
     )
     binding = ResolverBinding(
         binding_id=binding_id,
-        op_label="1 §",
-        target_text="1 §",
+        op_label=target_text,
+        target_text=target_text,
         target_path=binding_target_path,
         binding_status="resolved",
         policy_id="fi.default.v1",
@@ -1470,6 +1485,139 @@ def _single_shadow_request(
     )
 
 
+def _atomic_shadow_request(
+    *,
+    first_target_address: LegalAddress | None = None,
+    first_executable_payload_label: str | None = None,
+    second_target_label: str = "2",
+    second_live_label: str | None = None,
+    second_resolver_target_label: str | None = None,
+    second_resolver_target_path: tuple[tuple[str, str], ...] | None = None,
+    second_target_address: LegalAddress | None = None,
+) -> FiPromotionShadowRequest:
+    second_address = second_target_address or _address(second_target_label)
+    second_target_label = second_address.path[-1][1]
+    before = ReplayState(
+        IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(kind=IRNodeKind.SECTION, label="1", text="old one"),
+                IRNode(
+                    kind=IRNodeKind.SECTION,
+                    label=second_live_label or second_target_label,
+                    text="old two",
+                ),
+            ),
+        )
+    )
+    first_rop = _replace_rop(
+        text="new one",
+        op_id="op:fi:atomic-shadow:1",
+        target_label="1",
+        target_address=first_target_address,
+    )
+    if first_executable_payload_label is not None:
+        first_rop = dc_replace(
+            first_rop,
+            muutos_ir=IRNode(
+                kind=IRNodeKind.SECTION,
+                label=first_executable_payload_label,
+                text="executable payload with divergent storage key",
+            ),
+        )
+    second_rop = _replace_rop(
+        text="new two",
+        op_id="op:fi:atomic-shadow:2",
+        target_label=second_target_label,
+        target_address=second_address,
+    )
+    first_base = _promotion_input(first_rop, FiClaimActionFamily.REPLACE)
+    second_base = _promotion_input(
+        second_rop,
+        FiClaimActionFamily.REPLACE,
+        resolver_target_path=(
+            second_resolver_target_path
+            or (
+                _address(second_resolver_target_label).path
+                if second_resolver_target_label is not None
+                else None
+            )
+        ),
+    )
+    first_member = first_base.member
+    second_member = ExecutionSubjectMember(
+        member_ordinal=1,
+        candidate_claim=second_base.member.candidate_claim,
+        resolver_binding_id=second_base.member.resolver_binding_id,
+        closed_executable_operation=cast(
+            "dict[str, Any]",
+            extract_closed_executable_operation(second_rop),
+        ),
+    )
+    subject = ExecutionSubjectDescriptor(
+        kind=SubjectKind.ATOMIC_GROUP,
+        members=(first_member, second_member),
+        atomic_group_id="test:fi:disjoint-shadow-falsifier",
+    )
+    first_resolver = ResolverBindingAccountRecord(
+        member_ordinal=0,
+        subject_leaf_hash=first_member.member_leaf_hash,
+        binding=first_base.resolver_record.binding,
+    )
+    second_resolver = ResolverBindingAccountRecord(
+        member_ordinal=1,
+        subject_leaf_hash=second_member.member_leaf_hash,
+        binding=second_base.resolver_record.binding,
+    )
+    population_records = tuple(
+        ClosedOperationSubjectRecord(
+            member_ordinal=member.member_ordinal,
+            member_leaf_hash=member.member_leaf_hash,
+            candidate_claim_id=member.candidate_claim.candidate_claim_id,
+            candidate_id=member.candidate_claim.candidate_id,
+            op_id_trace=member.operation_id,
+            resolver_binding_id=member.resolver_binding_id,
+        )
+        for member in subject.members
+    )
+    return FiPromotionShadowRequest(
+        execution_subject=subject,
+        occurrence_population=AccountLocalSubjectPopulation(
+            dispositions=FilterResult(accepted_items=population_records),
+            pending_residual_mirrors=(),
+            coverage=CoverageCertificate(
+                unit="account_local_execution_subject_members",
+                total=2,
+                owned=2,
+            ),
+        ),
+        resolver_evidence=AccountLocalResolverEvidence(
+            resolver_bindings=(first_resolver, second_resolver)
+        ),
+        ordered_bindings=(
+            FiPromotionShadowApplyBinding(
+                member=first_member,
+                resolver_record=first_resolver,
+                resolved_op=first_rop,
+            ),
+            FiPromotionShadowApplyBinding(
+                member=second_member,
+                resolver_record=second_resolver,
+                resolved_op=second_rop,
+            ),
+        ),
+        starting_state=before,
+        context=StatuteContext(
+            id="100/2010",
+            title="Synthetic atomic shadow",
+            base_ir=before.ir,
+            base_xml_bytes=b"<akn/>",
+        ),
+        amendment_id="1234/2020",
+        replay_mode="official_consolidation",
+    )
+
+
 def _expected_shadow_occupancy(
     request: FiPromotionShadowRequest,
 ) -> FiPreApplyOccupancyAssessment:
@@ -1676,36 +1824,317 @@ def test_shadow_batch_rejects_bad_population_before_apply(
     assert applied is False
 
 
-def test_shadow_batch_rejects_atomic_group_until_scheduling_is_owned() -> None:
-    request = _single_shadow_request()
-    first = request.execution_subject.members[0]
-    second = ExecutionSubjectMember(
-        member_ordinal=1,
-        candidate_claim=first.candidate_claim,
-        resolver_binding_id=first.resolver_binding_id,
-        closed_executable_operation=cast(
-            "dict[str, Any]",
-            extract_closed_executable_operation(request.ordered_bindings[0].resolved_op),
-        ),
+def test_shadow_batch_closes_disjoint_atomic_group_without_claiming_commit() -> None:
+    request = _atomic_shadow_request()
+    original_root = ImmutableIRStateSnapshot(
+        exclusively_owned_root=request.starting_state.ir
+    ).snapshot_root
+
+    result = run_fi_promotion_shadow_batch(request)
+
+    assert type(result) is FiPromotionShadowExecuted
+    assert (
+        result.disposition
+        is FiPromotionShadowDisposition.RESOLVED_OP_CANDIDATE_COMPLETE
     )
-    atomic_subject = ExecutionSubjectDescriptor(
-        kind=SubjectKind.ATOMIC_GROUP,
-        members=(first, second),
-        atomic_group_id="test:fi:shadow-scheduling-frontier",
+    assert type(result.batch_result) is FiPromotionApplyBatchClosed
+    assert len(result.batch_result.ordered_occurrences) == 2
+    assert len(result.batch_result.write_receipts) == 2
+    assert len(result.batch_result.mutation_boundary_proofs) == 2
+    assert (
+        result.batch_result.atomic_status
+        is FiPromotionBatchAtomicStatus.ALL_MEMBERS_SEQUENTIALLY_ACCOUNTED
+    )
+    assert result.batch_result.proves_atomic_commit is False
+    assert result.proves_atomic_commit is False
+    assert result.candidate_snapshot is result.batch_result.batch_after
+    assert ImmutableIRStateSnapshot(
+        exclusively_owned_root=request.starting_state.ir
+    ).snapshot_root == original_root
+
+
+def test_shadow_batch_rejects_overlapping_atomic_targets_before_apply(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    request = _atomic_shadow_request(second_target_label="1")
+    applied = False
+
+    def should_not_apply(*args: Any, **kwargs: Any) -> None:
+        nonlocal applied
+        applied = True
+        raise AssertionError("overlapping atomic targets reached apply")
+
+    monkeypatch.setattr(
+        promotion_shadow_batch_module,
+        "apply_resolved_op_with_audit",
+        should_not_apply,
     )
 
-    result = run_fi_promotion_shadow_batch(
-        dc_replace(request, execution_subject=atomic_subject)
-    )
+    result = run_fi_promotion_shadow_batch(request)
 
     assert type(result) is FiPromotionShadowRejected
-    assert result.code is FiPromotionShadowRejectionCode.SUBJECT_KIND_UNSUPPORTED
+    assert (
+        result.code
+        is FiPromotionShadowRejectionCode.ATOMIC_TARGET_DISJOINTNESS_UNPROVEN
+    )
+    assert applied is False
     with pytest.raises(ValueError, match="scoped only to one member"):
         dc_replace(
             request,
-            execution_subject=atomic_subject,
             expected_preapply_occupancy=_expected_shadow_occupancy(request),
         )
+
+
+def test_shadow_batch_rejects_decoy_disjoint_resolver_before_apply(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    request = _atomic_shadow_request(
+        second_target_label="1",
+        second_resolver_target_label="2",
+    )
+    applied = False
+
+    def should_not_apply(*args: Any, **kwargs: Any) -> None:
+        nonlocal applied
+        applied = True
+        raise AssertionError("decoy atomic resolver reached apply")
+
+    monkeypatch.setattr(
+        promotion_shadow_batch_module,
+        "apply_resolved_op_with_audit",
+        should_not_apply,
+    )
+
+    result = run_fi_promotion_shadow_batch(request)
+
+    assert type(result) is FiPromotionShadowRejected
+    assert (
+        result.code
+        is FiPromotionShadowRejectionCode.ATOMIC_TARGET_DISJOINTNESS_UNPROVEN
+    )
+    assert applied is False
+
+
+def test_shadow_batch_rejects_wrapped_resolver_alias_before_apply(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    request = _atomic_shadow_request(
+        second_target_label="1",
+        second_resolver_target_path=(
+            ("hcontainer", ""),
+            ("section", "1"),
+        ),
+    )
+    applied = False
+
+    def should_not_apply(*args: Any, **kwargs: Any) -> None:
+        nonlocal applied
+        applied = True
+        raise AssertionError("wrapped/plain atomic alias reached apply")
+
+    monkeypatch.setattr(
+        promotion_shadow_batch_module,
+        "apply_resolved_op_with_audit",
+        should_not_apply,
+    )
+
+    result = run_fi_promotion_shadow_batch(request)
+
+    assert type(result) is FiPromotionShadowRejected
+    assert (
+        result.code
+        is FiPromotionShadowRejectionCode.ATOMIC_TARGET_DISJOINTNESS_UNPROVEN
+    )
+    assert applied is False
+
+
+def test_shadow_batch_rejects_live_fi_section_label_alias_before_apply(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    request = _atomic_shadow_request(
+        second_target_label="1 §",
+        second_live_label="2",
+    )
+    applied = False
+
+    def should_not_apply(*args: Any, **kwargs: Any) -> None:
+        nonlocal applied
+        applied = True
+        raise AssertionError("live FI section-label alias reached apply")
+
+    monkeypatch.setattr(
+        promotion_shadow_batch_module,
+        "apply_resolved_op_with_audit",
+        should_not_apply,
+    )
+
+    result = run_fi_promotion_shadow_batch(request)
+
+    assert type(result) is FiPromotionShadowRejected
+    assert (
+        result.code
+        is FiPromotionShadowRejectionCode.ATOMIC_TARGET_DISJOINTNESS_UNPROVEN
+    )
+    assert applied is False
+
+
+def test_shadow_batch_rejects_executable_payload_key_decoy_before_apply(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    request = _atomic_shadow_request(first_executable_payload_label="2")
+    applied = False
+
+    def should_not_apply(*args: Any, **kwargs: Any) -> None:
+        nonlocal applied
+        applied = True
+        raise AssertionError("payload-key atomic conflict reached apply")
+
+    monkeypatch.setattr(
+        promotion_shadow_batch_module,
+        "apply_resolved_op_with_audit",
+        should_not_apply,
+    )
+
+    result = run_fi_promotion_shadow_batch(request)
+
+    assert type(result) is FiPromotionShadowRejected
+    assert (
+        result.code
+        is FiPromotionShadowRejectionCode.ATOMIC_TARGET_DISJOINTNESS_UNPROVEN
+    )
+    assert applied is False
+
+
+def test_shadow_batch_rejects_recovery_capable_scoped_member_before_apply(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    request = _atomic_shadow_request(
+        first_target_address=LegalAddress(
+            path=(("chapter", "1"), ("section", "1"))
+        )
+    )
+    applied = False
+
+    def should_not_apply(*args: Any, **kwargs: Any) -> None:
+        nonlocal applied
+        applied = True
+        raise AssertionError("recovery-capable atomic member reached apply")
+
+    monkeypatch.setattr(
+        promotion_shadow_batch_module,
+        "apply_resolved_op_with_audit",
+        should_not_apply,
+    )
+
+    result = run_fi_promotion_shadow_batch(request)
+
+    assert type(result) is FiPromotionShadowRejected
+    assert (
+        result.code
+        is FiPromotionShadowRejectionCode.ATOMIC_TARGET_DISJOINTNESS_UNPROVEN
+    )
+    assert applied is False
+
+
+def test_shadow_batch_rejects_migration_rebasable_group_before_apply(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    request = dc_replace(
+        _atomic_shadow_request(),
+        migration_history_seed=(
+            MigrationEvent(
+                event_id="migration:test:atomic-shadow-reroute",
+                kind="renumber",
+                from_address=_address("1"),
+                to_address=_address("2"),
+                effective="2019-01-01",
+                source_statute="9/2019",
+                witness={"rule_id": "test.atomic-shadow-reroute"},
+            ),
+        ),
+    )
+    applied = False
+
+    def should_not_apply(*args: Any, **kwargs: Any) -> None:
+        nonlocal applied
+        applied = True
+        raise AssertionError("migration-rebasable atomic group reached apply")
+
+    monkeypatch.setattr(
+        promotion_shadow_batch_module,
+        "apply_resolved_op_with_audit",
+        should_not_apply,
+    )
+
+    result = run_fi_promotion_shadow_batch(request)
+
+    assert type(result) is FiPromotionShadowRejected
+    assert (
+        result.code
+        is FiPromotionShadowRejectionCode.ATOMIC_TARGET_DISJOINTNESS_UNPROVEN
+    )
+    assert applied is False
+
+
+def test_atomic_boundary_disjointness_gate_is_bounded_at_driver_limit() -> None:
+    boundaries = [
+        (("section", f"{index:06d}"),)
+        for index in range(100_000, 0, -1)
+    ]
+
+    started = time.perf_counter()
+    overlaps = promotion_shadow_batch_module._atomic_boundaries_overlap(
+        boundaries
+    )
+    elapsed = time.perf_counter() - started
+
+    assert overlaps is False
+    assert elapsed < 3.0
+    boundaries.append(
+        (("section", "050000"), ("subsection", "1"))
+    )
+    assert promotion_shadow_batch_module._atomic_boundaries_overlap(boundaries)
+
+
+def test_shadow_batch_conserves_partial_atomic_execution_without_candidate(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    request = _atomic_shadow_request()
+    original_root = ImmutableIRStateSnapshot(
+        exclusively_owned_root=request.starting_state.ir
+    ).snapshot_root
+    real_apply = promotion_shadow_batch_module.apply_resolved_op_with_audit
+
+    def interrupt_before_second(request, sinks):
+        promotion_input = request.promotion_preapply_occupancy_input
+        assert promotion_input is not None
+        if promotion_input.member.member_ordinal == 1:
+            raise RuntimeError("synthetic second atomic member interruption")
+        return real_apply(request, sinks)
+
+    monkeypatch.setattr(
+        promotion_shadow_batch_module,
+        "apply_resolved_op_with_audit",
+        interrupt_before_second,
+    )
+
+    result = run_fi_promotion_shadow_batch(request)
+
+    assert type(result) is FiPromotionShadowExecuted
+    assert (
+        result.disposition
+        is FiPromotionShadowDisposition.EXECUTION_INTERRUPTED
+    )
+    assert type(result.batch_result) is FiPromotionApplyBatchIncomplete
+    assert result.batch_result.missing_member_ordinals == (1,)
+    assert len(result.artifacts.occurrences) == 1
+    assert len(result.artifacts.write_receipts) == 1
+    assert len(result.execution_failures) == 1
+    assert result.execution_failures[0].member_ordinal == 1
+    assert result.candidate_snapshot is None
+    assert ImmutableIRStateSnapshot(
+        exclusively_owned_root=request.starting_state.ir
+    ).snapshot_root == original_root
 
 
 def test_shadow_batch_accounts_apply_exception_and_withholds_candidate(
