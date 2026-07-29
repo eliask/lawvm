@@ -21,6 +21,7 @@ from lawvm.core.compile_result import StrictProfile, strict_fail_reasons_from_fi
 from lawvm.core.phase_result import Finding, PhaseResult
 from lawvm.core.quirks_disposition import QuirksDisposition
 from lawvm.core.temporal import (
+    ActivationRule,
     TemporalEvent,
     TemporalOperationSelector,
     TemporalScope,
@@ -48,6 +49,7 @@ from lawvm.finland.process_frontend_normalization import ProcessFrontendNormaliz
 from lawvm.finland.migration_ledger import MigrationLedger
 from lawvm.finland.ops import AmendmentOp, OpType, ResolvedOp
 from lawvm.finland.process_compile_signals import ProcessCompileSignalsContext
+from lawvm.finland.process_temporal_authority import AmendmentTemporalAuthority
 from lawvm.finland.process_result_builder import ProcessCompatSinks, ProcessResultBuilder, ProcessSignalBuffers
 from lawvm.finland.replay_capture import ReplayCaptureSinks
 from lawvm.finland.replay_pipeline import ReplaySignalBuffers
@@ -73,6 +75,17 @@ def _op() -> LegalOperation:
         target=LegalAddress(path=(("section", "4 a"),)),
         source=OperationSource(statute_id="2020/1", effective="2020-01-01"),
         group_id="g:2020/1:op-1",
+    )
+
+
+def _nonqualifying_temporal_authority() -> AmendmentTemporalAuthority:
+    return AmendmentTemporalAuthority(
+        effective_date=None,
+        expiry_date=None,
+        issue_date=None,
+        effective_step="test_no_fixed_authority",
+        primary_activation_rule=ActivationRule(kind="immediate"),
+        typed_contingent=False,
     )
 
 
@@ -2852,8 +2865,10 @@ def test_process_compile_signals_rejects_conflicting_source_effect_id() -> None:
     context = ProcessCompileSignalsContext(
         amendment_id="2024/1",
         parent_id="1990/1",
+        timeline_target_statute="1990/1",
         resolved=[],
         compile_result=PhaseResult(output=[], source_effects=(conflicting,)),
+        temporal_authority=_nonqualifying_temporal_authority(),
         amendment_temporal_events=[],
         source_effects=[existing],
         effect_relations=[],
@@ -2903,12 +2918,14 @@ def test_process_compile_signals_defers_temporal_lifecycle_until_canonical_ops()
     context = ProcessCompileSignalsContext(
         amendment_id="2020/1",
         parent_id="1990/1",
+        timeline_target_statute="1990/1",
         resolved=[],
         compile_result=PhaseResult(
             output=[],
             temporal_events=(temporal,),
             source_effects=(phase_effect,),
         ),
+        temporal_authority=_nonqualifying_temporal_authority(),
         amendment_temporal_events=[],
         source_effects=source_effects,
         effect_relations=[],

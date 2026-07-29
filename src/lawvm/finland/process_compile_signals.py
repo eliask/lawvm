@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Callable
 
 from lawvm.core.effect_lifecycle import (
@@ -15,20 +15,157 @@ from lawvm.core.effect_lifecycle import (
 )
 from lawvm.core.compile_result import SourcePathology
 from lawvm.core.phase_result import Finding, PhaseResult
-from lawvm.core.temporal import TemporalEvent
+from lawvm.core.provenance import OperationSource
+from lawvm.core.temporal import (
+    TemporalEvent,
+    TemporalEventBindingMode,
+    TemporalScope,
+)
 from lawvm.finland.ops import ResolvedOp
+from lawvm.finland.process_temporal_authority import AmendmentTemporalAuthority
 from lawvm.finland.temporal_rewrites import _normalize_frontend_temporal_events
 
 
 RecordProcessFinding = Callable[..., Finding]
+FI_TYPED_AMENDMENT_COMMENCEMENT_EVENT_RULE_ID = (
+    "fi.typed_fixed_entry_into_force.operation_group.v1"
+)
+
+
+class TypedAmendmentCommencementEventLoweringError(ValueError):
+    """A typed fixed authority cannot bind its exact canonical operation group."""
+
+
+def _equivalent_commencement_semantics(
+    left: TemporalEvent,
+    right: TemporalEvent,
+) -> bool:
+    """Compare executable commencement meaning, excluding carrier provenance."""
+
+    left_activation = left.activation_rule
+    right_activation = right.activation_rule
+    return (
+        left.kind == right.kind
+        and left.binding_mode is right.binding_mode
+        and left.group_id == right.group_id
+        and left.scope == right.scope
+        and left.effective == right.effective
+        and left.expires == right.expires
+        and left.target_operation == right.target_operation
+        and (
+            left_activation is None
+            and right_activation is None
+            or (
+                left_activation is not None
+                and right_activation is not None
+                and left_activation.kind == right_activation.kind
+                and left_activation.effective_date
+                == right_activation.effective_date
+                and left_activation.condition_ref
+                == right_activation.condition_ref
+            )
+        )
+    )
+
+
+def lower_typed_amendment_commencement_event(
+    authority: AmendmentTemporalAuthority,
+    *,
+    amendment_id: str,
+    target_statute: str,
+    resolved: tuple[ResolvedOp, ...],
+) -> TemporalEvent | None:
+    """Lower one byte-qualified law-wide fixed date onto its FI op group."""
+
+    if type(authority) is not AmendmentTemporalAuthority:
+        raise TypeError("authority must be exactly AmendmentTemporalAuthority")
+    if type(amendment_id) is not str or not amendment_id:
+        raise TypeError("amendment_id must be exact non-empty str")
+    if type(target_statute) is not str or not target_statute:
+        raise TypeError("target_statute must be exact non-empty str")
+    if type(resolved) is not tuple or any(
+        type(item) is not ResolvedOp for item in resolved
+    ):
+        raise TypeError("resolved must be an exact tuple of ResolvedOp values")
+
+    try:
+        live_authority = replace(authority)
+    except (TypeError, ValueError) as error:
+        raise TypedAmendmentCommencementEventLoweringError(
+            "typed amendment temporal authority no longer validates"
+        ) from error
+    fixed = live_authority.fixed_entry_into_force_authority
+    if fixed is None:
+        return None
+    try:
+        live_fixed = replace(fixed)
+    except (TypeError, ValueError) as error:
+        raise TypedAmendmentCommencementEventLoweringError(
+            "fixed entry-into-force authority no longer validates"
+        ) from error
+    if live_fixed != fixed:
+        raise TypedAmendmentCommencementEventLoweringError(
+            "fixed entry-into-force authority changed during validation"
+        )
+    if (
+        live_fixed.source_ref != amendment_id
+        or live_authority.effective_date != live_fixed.effective_date
+        or live_authority.primary_activation_rule != live_fixed.activation_rule
+        or live_authority.typed_contingent
+    ):
+        raise TypedAmendmentCommencementEventLoweringError(
+            "fixed authority does not bind this amendment's exact fixed date"
+        )
+
+    group_id = f"finland-johto:{amendment_id}"
+    group_members = tuple(
+        item
+        for item in resolved
+        if (
+            item.resolved_source_statute
+            or item.op.source_statute
+        )
+        == amendment_id
+    )
+    if not group_members:
+        return None
+    if any(
+        item.op.lo is None
+        or item.op.lo.source is None
+        or item.op.lo.source.statute_id != amendment_id
+        for item in group_members
+    ):
+        raise TypedAmendmentCommencementEventLoweringError(
+            "FI amendment operation group contains a foreign or unstamped member"
+        )
+
+    effective = live_fixed.effective_date.isoformat()
+    return TemporalEvent(
+        event_id=f"fi-temporal:{group_id}:commence",
+        kind="commence",
+        scope=TemporalScope(target_statute=target_statute),
+        effective=effective,
+        source=OperationSource(
+            statute_id=amendment_id,
+            effective=effective,
+            raw_text=live_fixed.clause_text,
+            source_anchor=live_fixed.source_anchor,
+        ),
+        activation_rule=live_fixed.activation_rule,
+        group_id=group_id,
+        target_operation=None,
+        binding_mode=TemporalEventBindingMode.OPERATION_GROUP,
+    )
 
 
 @dataclass(slots=True)
 class ProcessCompileSignalsContext:
     amendment_id: str
     parent_id: str
+    timeline_target_statute: str
     resolved: list[ResolvedOp]
     compile_result: PhaseResult[list[ResolvedOp]]
+    temporal_authority: AmendmentTemporalAuthority
     amendment_temporal_events: list[TemporalEvent]
     source_effects: list[EffectRef]
     effect_relations: list[EffectRelation]
@@ -47,6 +184,7 @@ class ProcessCompileSignalsContext:
             target_statute=self.parent_id,
         )
         self.amendment_temporal_events.extend(temporal_events)
+        self._promote_typed_amendment_commencement()
         append_unique_effect_refs(
             self.source_effects,
             self.compile_result.source_effects,
@@ -66,6 +204,90 @@ class ProcessCompileSignalsContext:
         self._project_observations()
         self._project_obligations_and_violations()
 
+    def _promote_typed_amendment_commencement(self) -> None:
+        event = lower_typed_amendment_commencement_event(
+            self.temporal_authority,
+            amendment_id=self.amendment_id,
+            target_statute=self.timeline_target_statute,
+            resolved=tuple(self.resolved),
+        )
+        if event is None:
+            return
+        fixed = self.temporal_authority.fixed_entry_into_force_authority
+        assert fixed is not None
+        existing = tuple(
+            candidate
+            for candidate in self.amendment_temporal_events
+            if candidate.kind == "commence"
+            and candidate.group_id == event.group_id
+        )
+        equivalent = tuple(
+            candidate
+            for candidate in existing
+            if _equivalent_commencement_semantics(candidate, event)
+        )
+        conflicting = tuple(
+            candidate
+            for candidate in existing
+            if not _equivalent_commencement_semantics(candidate, event)
+        )
+        if equivalent:
+            self.amendment_temporal_events[:] = [
+                candidate
+                for candidate in self.amendment_temporal_events
+                if candidate not in equivalent
+            ]
+            self.amendment_temporal_events.append(event)
+        else:
+            self.amendment_temporal_events.append(event)
+        detail = {
+            "rule_id": FI_TYPED_AMENDMENT_COMMENCEMENT_EVENT_RULE_ID,
+            "event_id": event.event_id,
+            "group_id": event.group_id or "",
+            "effective_date": event.effective,
+            "source_locator": fixed.source_locator,
+            "source_anchor": fixed.source_anchor.as_jsonable(),
+        }
+        if conflicting:
+            self.record_finding(
+                kind="TIME.CONFLICTING_EFFECTIVE_DATE_AUTHORITY",
+                role="obligation",
+                blocking=True,
+                message=(
+                    "The qualified law-wide commencement conflicts with an "
+                    "existing event for the same canonical operation group."
+                ),
+                source_statute=self.amendment_id,
+                detail={
+                    **detail,
+                    "conflicting_event_ids": tuple(
+                        candidate.event_id for candidate in conflicting
+                    ),
+                    "conflicting_effective_dates": tuple(
+                        candidate.effective for candidate in conflicting
+                    ),
+                },
+            )
+            return
+        self.record_finding(
+            kind=(
+                "TIME.TYPED_COMMENCEMENT_EVENT_DUPLICATE_EQUIVALENT"
+                if equivalent
+                else "TIME.TYPED_COMMENCEMENT_EVENT_PROMOTED"
+            ),
+            role="observation",
+            blocking=False,
+            message=(
+                "An equivalent typed commencement event already owns the "
+                "canonical operation group."
+                if equivalent
+                else "Byte-qualified law-wide commencement was lowered onto "
+                "the canonical operation group."
+            ),
+            source_statute=self.amendment_id,
+            detail=detail,
+        )
+
     def _cover_temporal_coverage(self) -> None:
         """Emit bounded, non-blocking telemetry for missing johto-level temporal coverage."""
         fi_johto_prefix = "finland-johto:"
@@ -80,9 +302,23 @@ class ProcessCompileSignalsContext:
             structural_groups.add(f"{fi_johto_prefix}{source_statute_for_group}")
 
         temporal_groups: set[str] = set()
-        for event in self.compile_result.temporal_events:
+        for event in self.amendment_temporal_events:
             group_id = event.group_id or ""
-            if group_id.startswith(fi_johto_prefix):
+            source_statute = (
+                event.source.statute_id
+                if event.source is not None
+                else ""
+            )
+            if (
+                group_id.startswith(fi_johto_prefix)
+                and event.kind == "commence"
+                and event.binding_mode
+                is TemporalEventBindingMode.OPERATION_GROUP
+                and event.scope.target_statute
+                == self.timeline_target_statute
+                and source_statute
+                == group_id.removeprefix(fi_johto_prefix)
+            ):
                 temporal_groups.add(group_id)
 
         missing_groups = tuple(sorted(structural_groups - temporal_groups))
