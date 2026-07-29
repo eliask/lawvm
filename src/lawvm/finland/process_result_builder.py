@@ -28,6 +28,7 @@ if TYPE_CHECKING:
     )
     from lawvm.finland.pilot_execution_admission import (
         FiPilotLocalAdmissionResult,
+        FiPilotLocalCommitResult,
     )
     from lawvm.finland.pilot_closed_label_account import (
         FiPilotClosedLabelAccountResult,
@@ -198,6 +199,11 @@ class ProcessAmendmentSinks:
     # This remains unpublished and grants no reusable capability.
     pilot_admitted_attempts_out: Optional[
         List["FiPilotLocalAdmissionResult"]
+    ] = None
+    # One isolated process-local namespace-head swap. This is not an
+    # authorized/public replay commit and does not mutate the main fold.
+    pilot_local_transition_commits_out: Optional[
+        List["FiPilotLocalCommitResult"]
     ] = None
     # Evidence-only policy assessment for entry into the pilot's isolated dry
     # run. It never grants replay authority or an execution permit.

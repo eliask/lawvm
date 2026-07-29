@@ -389,11 +389,17 @@ def process_muutoslaki_resolved(
     pilot_candidate_apply_joins_out = process_call.pilot_candidate_apply_joins_out
     pilot_repeated_shadow_output_sink = process_call.pilot_repeated_shadows_out
     pilot_admitted_attempts_out = process_call.pilot_admitted_attempts_out
+    pilot_local_transition_commits_out = (
+        process_call.pilot_local_transition_commits_out
+    )
     pilot_repeated_shadows_out: (
         list[FiPilotDryRunTransitionVerificationResult] | None
     ) = (
         []
-        if pilot_admitted_attempts_out is not None
+        if (
+            pilot_admitted_attempts_out is not None
+            or pilot_local_transition_commits_out is not None
+        )
         else pilot_repeated_shadow_output_sink
     )
     pilot_transition_context = process_call.pilot_transition_context
@@ -442,6 +448,52 @@ def process_muutoslaki_resolved(
         if pilot_repeated_shadows_out is not None
         else 0
     )
+    pilot_admitted_attempt_sink_start = (
+        len(pilot_admitted_attempts_out)
+        if pilot_admitted_attempts_out is not None
+        else 0
+    )
+    pilot_local_commit_sink_start = (
+        len(pilot_local_transition_commits_out)
+        if pilot_local_transition_commits_out is not None
+        else 0
+    )
+
+    def append_pilot_execution_terminal_if_unowned(diagnostic: str) -> None:
+        """Conserve each requested S6/S7 sink across every production exit."""
+
+        from lawvm.finland.pilot_text_occurrence import FI_PILOT_AMENDING_WORK_ID
+
+        if amendment_id != FI_PILOT_AMENDING_WORK_ID:
+            return
+        from lawvm.finland.pilot_execution_admission import (
+            FiPilotLocalAdmissionRejected,
+            FiPilotLocalAdmissionRejectionCode,
+        )
+
+        rejection = FiPilotLocalAdmissionRejected(
+            code=(
+                FiPilotLocalAdmissionRejectionCode
+                .UPSTREAM_VERIFICATION_REJECTED
+            ),
+            diagnostic=diagnostic[:400],
+        )
+        admission_unowned = (
+            pilot_admitted_attempts_out is not None
+            and len(pilot_admitted_attempts_out)
+            == pilot_admitted_attempt_sink_start
+        )
+        commit_unowned = (
+            pilot_local_transition_commits_out is not None
+            and len(pilot_local_transition_commits_out)
+            == pilot_local_commit_sink_start
+        )
+        if admission_unowned:
+            assert pilot_admitted_attempts_out is not None
+            pilot_admitted_attempts_out.append(rejection)
+        if commit_unowned:
+            assert pilot_local_transition_commits_out is not None
+            pilot_local_transition_commits_out.append(rejection)
 
     def append_pilot_repeated_shadow(
         result: FiPilotDryRunTransitionVerificationResult,
@@ -494,6 +546,7 @@ def process_muutoslaki_resolved(
             pilot_candidate_apply_joins_out is not None
             or pilot_repeated_shadows_out is not None
             or pilot_admitted_attempts_out is not None
+            or pilot_local_transition_commits_out is not None
             or pilot_authorization_assessment_sink is not None
         )
         else pilot_qualification_output_sink
@@ -615,6 +668,24 @@ def process_muutoslaki_resolved(
                         diagnostic=(
                             "exact-head admission is scoped only to the exact "
                             "FI 2000/1021 pilot"
+                        ),
+                    )
+                )
+            if (
+                pilot_local_transition_commits_out is not None
+                and not pilot_sink_requested
+            ):
+                from lawvm.finland.pilot_execution_admission import (
+                    FiPilotLocalAdmissionRejected,
+                    FiPilotLocalAdmissionRejectionCode,
+                )
+
+                pilot_local_transition_commits_out.append(
+                    FiPilotLocalAdmissionRejected(
+                        code=FiPilotLocalAdmissionRejectionCode.OUT_OF_SCOPE,
+                        diagnostic=(
+                            "isolated namespace commit is scoped only to the "
+                            "exact FI 2000/1021 pilot"
                         ),
                     )
                 )
@@ -818,6 +889,10 @@ def process_muutoslaki_resolved(
             )
 
             _replay_print(f"  [{amendment_id}] not found in corpus — skipping")
+            append_pilot_execution_terminal_if_unowned(
+                "pilot process ended before execution verification because "
+                "the staged source was unavailable"
+            )
             return _finish_process_amendment(
                 state,
                 result_builder=result_builder,
@@ -1095,6 +1170,9 @@ def process_muutoslaki_resolved(
                     source_root=f"sha256:{hashlib.sha256(xml_bytes).hexdigest()}",
                     source_snippet=johto,
                 )
+                append_pilot_execution_terminal_if_unowned(
+                    "pilot process route rejected before execution verification"
+                )
                 return _finish_process_amendment(
                     state,
                     result_builder=result_builder,
@@ -1145,6 +1223,9 @@ def process_muutoslaki_resolved(
                     "pilot route ended before canonical candidate compilation",
                     source_root=f"sha256:{hashlib.sha256(xml_bytes).hexdigest()}",
                     source_snippet=johto,
+                )
+                append_pilot_execution_terminal_if_unowned(
+                    "pilot citation route rejected before execution verification"
                 )
                 return _finish_process_amendment(
                     state,
@@ -1202,6 +1283,9 @@ def process_muutoslaki_resolved(
                 "pilot precompile selection ended before the canonical candidate stage",
                 source_root=f"sha256:{hashlib.sha256(xml_bytes).hexdigest()}",
                 source_snippet=johto,
+            )
+            append_pilot_execution_terminal_if_unowned(
+                "pilot precompile selection rejected before execution verification"
             )
             return _finish_process_amendment(
                 state,
@@ -1686,12 +1770,18 @@ def process_muutoslaki_resolved(
                     )
                 )
         if (
-            pilot_admitted_attempts_out is not None
+            (
+                pilot_admitted_attempts_out is not None
+                or pilot_local_transition_commits_out is not None
+            )
             and pilot_sink_requested
         ):
             from lawvm.finland.pilot_execution_admission import (
                 FiPilotLocalAdmissionRejected,
                 FiPilotLocalAdmissionRejectionCode,
+                FiPilotLocalCommitRejected,
+                FiPilotLocalNamespaceTransitionCommitted,
+                try_admit_and_commit_fi_pilot_transition,
                 try_admit_fi_pilot_transition,
             )
             from lawvm.finland.pilot_repeated_shadow import (
@@ -1706,18 +1796,41 @@ def process_muutoslaki_resolved(
                 or type(verification_rows[0])
                 is not FiPilotDryRunTransitionVerified
             ):
-                pilot_admitted_attempts_out.append(
-                    FiPilotLocalAdmissionRejected(
-                        code=(
-                            FiPilotLocalAdmissionRejectionCode.UPSTREAM_VERIFICATION_REJECTED
-                        ),
-                        diagnostic=(
-                            "exact-head admission requires one fresh verified "
-                            "FI dry-run transition"
-                        ),
-                    )
+                rejection = FiPilotLocalAdmissionRejected(
+                    code=(
+                        FiPilotLocalAdmissionRejectionCode.UPSTREAM_VERIFICATION_REJECTED
+                    ),
+                    diagnostic=(
+                        "exact-head admission or isolated commit requires one "
+                        "fresh verified FI dry-run transition"
+                    ),
                 )
+                if pilot_admitted_attempts_out is not None:
+                    pilot_admitted_attempts_out.append(rejection)
+                if pilot_local_transition_commits_out is not None:
+                    pilot_local_transition_commits_out.append(rejection)
+            elif pilot_local_transition_commits_out is not None:
+                committed = try_admit_and_commit_fi_pilot_transition(
+                    owner=process_call.pilot_local_namespace_owner,
+                    verification=verification_rows[0],
+                    context=ctx,
+                    strict_profile=strict_profile,
+                )
+                pilot_local_transition_commits_out.append(committed)
+                if pilot_admitted_attempts_out is not None:
+                    if type(committed) is FiPilotLocalNamespaceTransitionCommitted:
+                        pilot_admitted_attempts_out.append(
+                            committed.admitted_attempt
+                        )
+                    elif type(committed) is FiPilotLocalCommitRejected:
+                        pilot_admitted_attempts_out.append(
+                            committed.admitted_attempt
+                        )
+                    else:
+                        assert type(committed) is FiPilotLocalAdmissionRejected
+                        pilot_admitted_attempts_out.append(committed)
             else:
+                assert pilot_admitted_attempts_out is not None
                 pilot_admitted_attempts_out.append(
                     try_admit_fi_pilot_transition(
                         owner=process_call.pilot_local_namespace_owner,
@@ -1924,6 +2037,9 @@ def process_muutoslaki_resolved(
                 ),
             )
         )
+        append_pilot_execution_terminal_if_unowned(
+            "pilot process completed without producing the requested execution terminal"
+        )
         return _finish_process_amendment(
             final_state,
             result_builder=result_builder,
@@ -2025,6 +2141,9 @@ def process_muutoslaki_resolved(
                     )
                 pilot_authorization_assessment_emitted = True
         _replay_print(f"  [{amendment_id}] SKIPPED — not found in zip")
+        append_pilot_execution_terminal_if_unowned(
+            "pilot process ended on a missing source key before execution verification"
+        )
         return _finish_process_amendment(
             state,
             result_builder=result_builder,
