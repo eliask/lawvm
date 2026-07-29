@@ -1886,6 +1886,19 @@ def finalize_fi_promotion_transition_preflight(
         )
     assert type(first) is FiPromotionApplyBatchClosed
     for occurrence_index, occurrence in enumerate(first.ordered_occurrences):
+        if (
+            occurrence.terminal_status
+            is FiPromotionApplyTerminalStatus.NO_APPLY_PASS
+        ):
+            return _transition_preflight_rejected(
+                TransitionAccountPreflightRejectionCode.AUTHORIZED_NOOP_CLASSIFICATION_UNAVAILABLE,
+                "FI NO_APPLY_PASS does not identify an independently authorized "
+                "idempotent no-op disposition",
+                path=(
+                    f"closed_batch.ordered_occurrences[{occurrence_index}]"
+                    ".terminal_status"
+                ),
+            )
         migration_path = (
             f"closed_batch.ordered_occurrences[{occurrence_index}]"
             ".migration_events"
@@ -1912,6 +1925,7 @@ def finalize_fi_promotion_transition_preflight(
         mutation_boundary_proofs=first.mutation_boundary_proofs,
         findings=first.findings,
         migrations=(),
+        authorized_noops=(),
         occupancy_proofs=first.occupancy_proofs,
         accepted_items=first.accepted_items,
         coverage=first.coverage,

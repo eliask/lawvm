@@ -2078,6 +2078,7 @@ def _preflight(
     mutation_boundary_proofs: object | None = None,
     findings: object | None = None,
     migrations: object | None = None,
+    authorized_noops: object | None = None,
     occupancy_proofs: object | None = None,
     accepted_items: object | None = None,
     coverage: object | None = None,
@@ -2164,6 +2165,9 @@ def _preflight(
         mutation_boundary_proofs=resolved_boundary_proofs,  # ty: ignore[invalid-argument-type]
         findings=findings if findings is not None else (),  # ty: ignore[invalid-argument-type]
         migrations=migrations if migrations is not None else (),  # ty: ignore[invalid-argument-type]
+        authorized_noops=(  # ty: ignore[invalid-argument-type]
+            authorized_noops if authorized_noops is not None else ()
+        ),
         occupancy_proofs=(
             occupancy_proofs
             if occupancy_proofs is not None
@@ -2916,6 +2920,56 @@ def test_v2_preflight_detects_migration_lane_change_between_capture_passes(
         change_second_capture,
     )
     result = _preflight(migrations=())
+
+    assert result.rejection.code is TransitionAccountPreflightRejectionCode.MIXED_ERA_INPUT
+
+
+def test_v2_preflight_conserves_exact_empty_authorized_noop_lane() -> None:
+    result = _preflight(authorized_noops=())
+
+    assert result.rejection.code is (
+        TransitionAccountPreflightRejectionCode.ACCEPTED_MEMBER_OUTCOME_UNOWNED
+    )
+
+
+def test_v2_preflight_rejects_unadmitted_and_malformed_authorized_noop_lanes() -> None:
+    malformed_lane = _preflight(authorized_noops=[])
+    malformed_record = _preflight(authorized_noops=(object(),))
+    nonempty = _preflight(authorized_noops=(_authorized_noop(),))
+
+    assert malformed_lane.rejection.code is (
+        TransitionAccountPreflightRejectionCode.AUTHORIZED_NOOP_LANE_SHAPE_INVALID
+    )
+    assert malformed_record.rejection.code is (
+        TransitionAccountPreflightRejectionCode.AUTHORIZED_NOOP_RECORD_SHAPE_INVALID
+    )
+    assert nonempty.rejection.code is (
+        TransitionAccountPreflightRejectionCode.AUTHORIZED_NOOP_LANE_NOT_ADMITTED
+    )
+
+
+def test_v2_preflight_detects_authorized_noop_change_between_capture_passes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    original = transition_account_validation_module._capture_authorized_noop_lane
+    calls = 0
+
+    def change_second_capture(authorized_noops):
+        nonlocal calls
+        captured = original(authorized_noops)
+        calls += 1
+        if calls == 2:
+            return transition_account_validation_module._AuthorizedNoOpLaneCapture(
+                records=(_authorized_noop(),)
+            )
+        return captured
+
+    monkeypatch.setattr(
+        transition_account_validation_module,
+        "_capture_authorized_noop_lane",
+        change_second_capture,
+    )
+    result = _preflight(authorized_noops=())
 
     assert result.rejection.code is TransitionAccountPreflightRejectionCode.MIXED_ERA_INPUT
 
@@ -4496,6 +4550,7 @@ def test_v2_preflight_rejects_stale_member_leaf_identity() -> None:
         mutation_boundary_proofs=(),
         findings=(),
         migrations=(),
+        authorized_noops=(),
         occupancy_proofs=_occupancy_proofs(_subject()),
         accepted_items=_accepted_items(_occurrence_population(_subject())),
         coverage=_occurrence_population(_subject()).coverage,
@@ -4527,6 +4582,7 @@ def test_v2_preflight_rejects_stale_subject_member_root() -> None:
         mutation_boundary_proofs=(),
         findings=(),
         migrations=(),
+        authorized_noops=(),
         occupancy_proofs=_occupancy_proofs(_subject()),
         accepted_items=_accepted_items(_occurrence_population(_subject())),
         coverage=_occurrence_population(_subject()).coverage,
@@ -4562,6 +4618,7 @@ def test_v2_preflight_rejects_stale_nested_candidate_claim_identity() -> None:
         mutation_boundary_proofs=(),
         findings=(),
         migrations=(),
+        authorized_noops=(),
         occupancy_proofs=_occupancy_proofs(_subject()),
         accepted_items=_accepted_items(_occurrence_population(_subject())),
         coverage=_occurrence_population(_subject()).coverage,
@@ -4593,6 +4650,7 @@ def test_v2_preflight_rejects_forged_single_subject_shape_before_outer_root() ->
         mutation_boundary_proofs=(),
         findings=(),
         migrations=(),
+        authorized_noops=(),
         occupancy_proofs=_occupancy_proofs(_subject()),
         accepted_items=_accepted_items(_occurrence_population(_subject())),
         coverage=_occurrence_population(_subject()).coverage,
@@ -4727,6 +4785,7 @@ def test_v2_preflight_rejects_stale_claim_target_region_commitment() -> None:
         mutation_boundary_proofs=(),
         findings=(),
         migrations=(),
+        authorized_noops=(),
         occupancy_proofs=_occupancy_proofs(_subject()),
         accepted_items=_accepted_items(_occurrence_population(_subject())),
         coverage=_occurrence_population(_subject()).coverage,
@@ -4764,6 +4823,7 @@ def test_v2_preflight_reconstructs_member_and_rejects_invalid_resolver_text() ->
         mutation_boundary_proofs=(),
         findings=(),
         migrations=(),
+        authorized_noops=(),
         occupancy_proofs=_occupancy_proofs(_subject()),
         accepted_items=_accepted_items(_occurrence_population(_subject())),
         coverage=_occurrence_population(_subject()).coverage,

@@ -2545,8 +2545,10 @@ def test_apply_batch_accepts_unchanged_terminal_without_mutation_event() -> None
         closed_batch=result,
     )
     assert preflight.rejection.code is (
-        TransitionAccountPreflightRejectionCode.ACCEPTED_MEMBER_OUTCOME_UNOWNED
+        TransitionAccountPreflightRejectionCode.AUTHORIZED_NOOP_CLASSIFICATION_UNAVAILABLE
     )
+    assert preflight.rejection.carrier_path.endswith(".terminal_status")
+    assert preflight.authorizes_mutation is False
 
 
 def test_apply_batch_marks_touched_event_without_receipt_incomplete() -> None:
@@ -3638,6 +3640,54 @@ def test_apply_batch_finalizer_keeps_member_and_actual_apply_order_independent()
         projection.finding for projection in expected_finding_projections
     )
     assert batch.proves_atomic_commit is False
+
+    assert occurrences[1].apply_audit is not None
+    write_then_unclassified_noop = (
+        occurrences[0],
+        dc_replace(
+            occurrences[1],
+            terminal_status=FiPromotionApplyTerminalStatus.NO_APPLY_PASS,
+            after_state=occurrences[1].before_state,
+            apply_audit=dc_replace(
+                occurrences[1].apply_audit,
+                disposition=FiPromotionApplyTerminalStatus.NO_APPLY_PASS,
+            ),
+            state_identity_changed=False,
+            landed_write_evidence=None,
+            mutation_events=(),
+        ),
+    )
+    heterogeneous_batch = finalize_fi_promotion_apply_batch(
+        execution_subject=subject,
+        occurrence_population=population,
+        resolver_evidence=AccountLocalResolverEvidence(
+            resolver_bindings=(resolver_zero, resolver_one)
+        ),
+        expected_batch_before=write_then_unclassified_noop[0].before_state,
+        occurrences=write_then_unclassified_noop,
+        terminal_residuals=(),
+    )
+    assert type(heterogeneous_batch) is FiPromotionApplyBatchClosed
+    context, selection = _fi_transition_context(heterogeneous_batch.batch_before)
+    preflight = finalize_fi_promotion_transition_preflight(
+        execution_subject=subject,
+        transition_context=context,
+        selection=selection,
+        occurrence_population=population,
+        resolver_evidence=AccountLocalResolverEvidence(
+            resolver_bindings=(resolver_zero, resolver_one)
+        ),
+        closed_batch=heterogeneous_batch,
+    )
+    assert preflight.rejection.code is (
+        TransitionAccountPreflightRejectionCode.AUTHORIZED_NOOP_CLASSIFICATION_UNAVAILABLE
+    )
+    assert (
+        preflight.rejection.carrier_path
+        == "closed_batch.ordered_occurrences[1].terminal_status"
+    )
+    assert preflight.authorizes_mutation is False
+    assert not hasattr(preflight, "account")
 
 
 def test_landed_then_failed_occurrence_keeps_pair_and_blocking_finding(

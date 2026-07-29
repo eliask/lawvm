@@ -59,6 +59,7 @@ from .state_snapshot import (
 )
 from .transition_account import (
     AcceptedAccountItem,
+    AuthorizedNoOpDisposition,
     ClosedOperationSubjectRecord,
     FindingAccountProjection,
     LandedWriteAccountRecordIdentityStale,
@@ -536,6 +537,18 @@ class TransitionAccountPreflightRejectionCode(StrEnum):
     MIGRATION_ACCOUNT_SOURCE_WITNESS_UNAVAILABLE = (
         "migration_account_source_witness_unavailable"
     )
+    AUTHORIZED_NOOP_LANE_SHAPE_INVALID = (
+        "authorized_noop_lane_shape_invalid"
+    )
+    AUTHORIZED_NOOP_RECORD_SHAPE_INVALID = (
+        "authorized_noop_record_shape_invalid"
+    )
+    AUTHORIZED_NOOP_LANE_NOT_ADMITTED = (
+        "authorized_noop_lane_not_admitted"
+    )
+    AUTHORIZED_NOOP_CLASSIFICATION_UNAVAILABLE = (
+        "authorized_noop_classification_unavailable"
+    )
     MUTATION_BOUNDARY_EVIDENCE_SHAPE_INVALID = (
         "mutation_boundary_evidence_shape_invalid"
     )
@@ -809,6 +822,11 @@ class _MigrationAccountLaneCapture:
 
 
 @dataclass(frozen=True, slots=True)
+class _AuthorizedNoOpLaneCapture:
+    records: tuple[AuthorizedNoOpDisposition, ...]
+
+
+@dataclass(frozen=True, slots=True)
 class _OccupancyProofCapture:
     member_ordinal: int
     subject_leaf_hash: str
@@ -866,6 +884,7 @@ class _CoupledCapture:
     mutation_boundary_proofs: tuple[_MutationBoundaryProofLaneCapture, ...]
     findings: tuple[_FindingLaneCapture, ...]
     migrations: _MigrationAccountLaneCapture
+    authorized_noops: _AuthorizedNoOpLaneCapture
     occupancy_proofs: tuple[_OccupancyProofCapture, ...]
     accepted_items: tuple[_AcceptedItemCapture, ...]
     coverage: CoverageCertificate
@@ -1804,6 +1823,35 @@ def _capture_migration_account_lane(
     return _MigrationAccountLaneCapture(records=())
 
 
+def _capture_authorized_noop_lane(
+    authorized_noops: tuple[AuthorizedNoOpDisposition, ...],
+) -> _AuthorizedNoOpLaneCapture:
+    if (
+        type(authorized_noops) is not tuple
+        or len(authorized_noops) > _MAX_ACCOUNT_LOCAL_SUBJECT_MEMBERS
+    ):
+        raise _CaptureRejected(
+            TransitionAccountPreflightRejectionCode.AUTHORIZED_NOOP_LANE_SHAPE_INVALID,
+            "authorized no-ops must be an exact resource-bounded tuple",
+            carrier_path="authorized_noops",
+        )
+    for index, record in enumerate(authorized_noops):
+        if type(record) is not AuthorizedNoOpDisposition:
+            raise _CaptureRejected(
+                TransitionAccountPreflightRejectionCode.AUTHORIZED_NOOP_RECORD_SHAPE_INVALID,
+                "authorized no-op entry has the wrong exact carrier type",
+                carrier_path=f"authorized_noops[{index}]",
+            )
+    if authorized_noops:
+        raise _CaptureRejected(
+            TransitionAccountPreflightRejectionCode.AUTHORIZED_NOOP_LANE_NOT_ADMITTED,
+            "nonempty authorized no-ops require an independently reconstructed "
+            "frontend classification and exact member-proof joins",
+            carrier_path="authorized_noops",
+        )
+    return _AuthorizedNoOpLaneCapture(records=())
+
+
 def _capture_resolver_evidence(
     evidence: AccountLocalResolverEvidence,
 ) -> _ResolverEvidenceCapture:
@@ -2221,6 +2269,7 @@ def _capture_all_inputs(
     mutation_boundary_proofs: tuple[MutationBoundaryProofAccountRecord, ...],
     findings: tuple[Finding, ...],
     migrations: tuple[MigrationAccountRecord, ...],
+    authorized_noops: tuple[AuthorizedNoOpDisposition, ...],
     occupancy_proofs: tuple[OccupancyProofRecord, ...],
     accepted_items: tuple[AcceptedAccountItem, ...],
     coverage: CoverageCertificate,
@@ -2244,6 +2293,7 @@ def _capture_all_inputs(
         ),
         findings=_capture_finding_lane(findings),
         migrations=_capture_migration_account_lane(migrations),
+        authorized_noops=_capture_authorized_noop_lane(authorized_noops),
         occupancy_proofs=_capture_occupancy_proofs(occupancy_proofs),
         accepted_items=_capture_accepted_items(accepted_items),
         coverage=_capture_transition_coverage(coverage),
@@ -2266,6 +2316,7 @@ def preflight_transition_account_inputs(
     mutation_boundary_proofs: tuple[MutationBoundaryProofAccountRecord, ...],
     findings: tuple[Finding, ...],
     migrations: tuple[MigrationAccountRecord, ...],
+    authorized_noops: tuple[AuthorizedNoOpDisposition, ...],
     occupancy_proofs: tuple[OccupancyProofRecord, ...],
     accepted_items: tuple[AcceptedAccountItem, ...],
     coverage: CoverageCertificate,
@@ -2356,6 +2407,7 @@ def preflight_transition_account_inputs(
                 mutation_boundary_proofs=mutation_boundary_proofs,
                 findings=findings,
                 migrations=migrations,
+                authorized_noops=authorized_noops,
                 occupancy_proofs=occupancy_proofs,
                 accepted_items=accepted_items,
                 coverage=coverage,
@@ -2375,6 +2427,7 @@ def preflight_transition_account_inputs(
                 mutation_boundary_proofs=mutation_boundary_proofs,
                 findings=findings,
                 migrations=migrations,
+                authorized_noops=authorized_noops,
                 occupancy_proofs=occupancy_proofs,
                 accepted_items=accepted_items,
                 coverage=coverage,
