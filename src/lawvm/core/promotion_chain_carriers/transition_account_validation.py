@@ -355,6 +355,7 @@ class MutationBoundaryValidationFrame:
     """Detached per-member inputs for a later independent boundary verifier."""
 
     member_ordinal: int
+    apply_sequence_ordinal: int
     subject_leaf_hash: str
     subject_operation_commitment: str
     operation: LegalOperation
@@ -369,6 +370,13 @@ class MutationBoundaryValidationFrame:
     def __post_init__(self) -> None:
         if type(self.member_ordinal) is not int or self.member_ordinal < 0:
             raise TypeError("member_ordinal must be an exact non-negative int")
+        if (
+            type(self.apply_sequence_ordinal) is not int
+            or self.apply_sequence_ordinal < 0
+        ):
+            raise TypeError(
+                "apply_sequence_ordinal must be an exact non-negative int"
+            )
         for field_name, value in (
             ("subject_leaf_hash", self.subject_leaf_hash),
             ("subject_operation_commitment", self.subject_operation_commitment),
@@ -788,6 +796,7 @@ class _WriteAuditLaneCapture:
 @dataclass(frozen=True, slots=True)
 class _MutationBoundaryFrameCapture:
     member_ordinal: int
+    apply_sequence_ordinal: int
     subject_leaf_hash: str
     subject_operation_commitment: str
     operation_id: str
@@ -2229,6 +2238,15 @@ def _capture_mutation_boundary_evidence(
                 expected=operation_projection_hash,
                 actual=_bounded_diagnostic(frame.operation_projection_hash),
             )
+        if (
+            type(frame.apply_sequence_ordinal) is not int
+            or frame.apply_sequence_ordinal < 0
+        ):
+            raise _CaptureRejected(
+                TransitionAccountPreflightRejectionCode.MUTATION_BOUNDARY_EVIDENCE_SHAPE_INVALID,
+                "mutation-boundary apply ordinal must be an exact non-negative int",
+                carrier_path=f"{path}.apply_sequence_ordinal",
+            )
         state_node_count += before.node_count + after.node_count
         if state_node_count > _MAX_ACCOUNT_LOCAL_LANDED_STATE_NODES:
             raise _CaptureRejected(
@@ -2239,6 +2257,7 @@ def _capture_mutation_boundary_evidence(
         captured.append(
             _MutationBoundaryFrameCapture(
                 member_ordinal=frame.member_ordinal,
+                apply_sequence_ordinal=frame.apply_sequence_ordinal,
                 subject_leaf_hash=frame.subject_leaf_hash,
                 subject_operation_commitment=frame.subject_operation_commitment,
                 operation_id=operation.op_id,
@@ -2865,12 +2884,13 @@ def preflight_transition_account_inputs(
                 "mutation-boundary evidence does not equal the execution-subject denominator",
                 carrier_path="mutation_boundary_evidence.frames",
             )
-        if tuple(frame.member_ordinal for frame in boundary_frames) != tuple(
-            member.ordinal for member in captured.subject.members
-        ):
+        if tuple(
+            frame.apply_sequence_ordinal for frame in boundary_frames
+        ) != tuple(range(len(boundary_frames))):
             return _rejected(
                 TransitionAccountPreflightRejectionCode.MUTATION_BOUNDARY_EVIDENCE_ORDER_MISMATCH,
-                "mutation-boundary frames must follow execution-subject member order",
+                "mutation-boundary frames must follow one complete contiguous "
+                "apply schedule",
                 carrier_path="mutation_boundary_evidence.frames",
             )
         expected_boundary_proofs: list[MutationBoundaryProofAccountRecord] = []
@@ -2951,6 +2971,7 @@ def preflight_transition_account_inputs(
                 expected_boundary_proofs.append(
                     MutationBoundaryProofAccountRecord(
                         member_ordinal=frame.member_ordinal,
+                        apply_sequence_ordinal=frame.apply_sequence_ordinal,
                         subject_leaf_hash=frame.subject_leaf_hash,
                         proof=proof,
                     )
@@ -2993,7 +3014,7 @@ def preflight_transition_account_inputs(
         if supplied_boundary_proofs != tuple(expected_boundary_proofs):
             return _rejected(
                 TransitionAccountPreflightRejectionCode.MUTATION_BOUNDARY_PROOF_LANE_MISMATCH,
-                "mutation-boundary proof lane is not the exact subject-ordered "
+                "mutation-boundary proof lane is not the exact apply-ordered "
                 "projection of independently verified frames",
                 carrier_path="mutation_boundary_proofs",
             )

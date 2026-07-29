@@ -3640,6 +3640,29 @@ def test_apply_batch_finalizer_keeps_member_and_actual_apply_order_independent()
         projection.finding for projection in expected_finding_projections
     )
     assert batch.proves_atomic_commit is False
+    assert tuple(
+        (frame.apply_sequence_ordinal, frame.member_ordinal)
+        for frame in batch.mutation_boundary_evidence.frames
+    ) == ((0, 1), (1, 0))
+    assert tuple(
+        (record.apply_sequence_ordinal, record.member_ordinal)
+        for record in batch.mutation_boundary_proofs
+    ) == ((0, 1), (1, 0))
+    assert tuple(proof.member_ordinal for proof in batch.occupancy_proofs) == (0, 1)
+    context, selection = _fi_transition_context(batch.batch_before)
+    all_write_preflight = finalize_fi_promotion_transition_preflight(
+        execution_subject=subject,
+        transition_context=context,
+        selection=selection,
+        occurrence_population=population,
+        resolver_evidence=AccountLocalResolverEvidence(
+            resolver_bindings=(resolver_zero, resolver_one)
+        ),
+        closed_batch=batch,
+    )
+    assert all_write_preflight.rejection.code is (
+        TransitionAccountPreflightRejectionCode.ACCOUNT_VALUE_EMISSION_DISABLED
+    )
 
     assert occurrences[1].apply_audit is not None
     write_then_unclassified_noop = (
@@ -3668,6 +3691,13 @@ def test_apply_batch_finalizer_keeps_member_and_actual_apply_order_independent()
         terminal_residuals=(),
     )
     assert type(heterogeneous_batch) is FiPromotionApplyBatchClosed
+    assert tuple(
+        (frame.apply_sequence_ordinal, frame.member_ordinal)
+        for frame in heterogeneous_batch.mutation_boundary_evidence.frames
+    ) == ((0, 1), (1, 0))
+    assert tuple(
+        record.member_ordinal for record in heterogeneous_batch.write_receipts
+    ) == (1,)
     context, selection = _fi_transition_context(heterogeneous_batch.batch_before)
     preflight = finalize_fi_promotion_transition_preflight(
         execution_subject=subject,

@@ -1033,7 +1033,7 @@ def test_migration_account_requires_owned_legacy_witness_disposition() -> None:
         _migration_account_record(event=event)
 
 
-def test_member_occurrence_envelopes_bind_member_and_receipt_ordinals() -> None:
+def test_member_occurrence_envelopes_bind_member_receipt_and_apply_ordinals() -> None:
     resolver = ResolverBindingAccountRecord(
         member_ordinal=0,
         subject_leaf_hash=_MEMBER_LEAF,
@@ -1068,9 +1068,12 @@ def test_member_occurrence_envelopes_bind_member_and_receipt_ordinals() -> None:
     )
     proof = MutationBoundaryProofAccountRecord(
         member_ordinal=0,
+        apply_sequence_ordinal=0,
         subject_leaf_hash=_MEMBER_LEAF,
         proof=_boundary_proof(),
     )
+    later_proof = dc_replace(proof, apply_sequence_ordinal=1)
+    assert proof.recompute_leaf_hash() != later_proof.recompute_leaf_hash()
     account = _account(
         resolver_bindings=(resolver,),
         write_receipts=(receipt,),
@@ -1078,6 +1081,26 @@ def test_member_occurrence_envelopes_bind_member_and_receipt_ordinals() -> None:
         mutation_boundary_proofs=(proof,),
     )
     assert account.expected_transition_account_root != _account().expected_transition_account_root
+
+
+@pytest.mark.parametrize(
+    ("forged_ordinal", "expected_error"),
+    [(True, TypeError), (-1, ValueError), ("0", TypeError)],
+)
+def test_boundary_proof_record_live_hash_rejects_forged_apply_ordinal(
+    forged_ordinal: object,
+    expected_error: type[Exception],
+) -> None:
+    record = MutationBoundaryProofAccountRecord(
+        member_ordinal=0,
+        apply_sequence_ordinal=0,
+        subject_leaf_hash=_MEMBER_LEAF,
+        proof=_boundary_proof(),
+    )
+    object.__setattr__(record, "apply_sequence_ordinal", forged_ordinal)
+
+    with pytest.raises(expected_error, match="apply_sequence_ordinal"):
+        record.recompute_leaf_hash()
 
 
 def test_landed_write_account_capture_deeply_owns_receipt_and_audit() -> None:
@@ -1279,7 +1302,7 @@ def test_draft_recomputes_every_nested_leaf_instead_of_trusting_cached_hash() ->
         ),
         (
             "mutation_boundary_proofs",
-            MutationBoundaryProofAccountRecord(0, _MEMBER_LEAF, _boundary_proof()),
+            MutationBoundaryProofAccountRecord(0, 0, _MEMBER_LEAF, _boundary_proof()),
             None,
             "mutation_boundary_proof_account_leaf_hash",
         ),
@@ -1377,7 +1400,7 @@ def test_draft_revalidates_envelopes_after_post_construction_tamper() -> None:
         ),
         (
             "mutation_boundary_proofs",
-            MutationBoundaryProofAccountRecord(0, _MEMBER_LEAF, _boundary_proof()),
+            MutationBoundaryProofAccountRecord(0, 0, _MEMBER_LEAF, _boundary_proof()),
             "proof",
         ),
         ("migrations", _migration_account_record(), "event"),
@@ -1465,7 +1488,7 @@ def test_draft_rejects_post_construction_invalid_reused_carrier_semantics() -> N
         _account(observed_write_audits=(audit_record,))
 
     proof = _boundary_proof()
-    proof_record = MutationBoundaryProofAccountRecord(0, _MEMBER_LEAF, proof)
+    proof_record = MutationBoundaryProofAccountRecord(0, 0, _MEMBER_LEAF, proof)
     object.__setattr__(proof, "path_set_invariant_holds", 1)
     with pytest.raises(TypeError, match="exactly a bool"):
         _account(mutation_boundary_proofs=(proof_record,))
@@ -1614,7 +1637,7 @@ def test_live_root_rejects_dynamic_mapping_subclasses_before_iteration() -> None
         _account(write_receipts=(receipt_record,))
 
     proof = _boundary_proof()
-    proof_record = MutationBoundaryProofAccountRecord(0, _MEMBER_LEAF, proof)
+    proof_record = MutationBoundaryProofAccountRecord(0, 0, _MEMBER_LEAF, proof)
     object.__setattr__(proof, "detail", StatefulDict())
     with pytest.raises(TypeError, match="MutationBoundaryProof.detail must be exactly FrozenDict"):
         _account(mutation_boundary_proofs=(proof_record,))
@@ -1646,7 +1669,9 @@ def test_live_root_rejects_dynamic_mapping_subclasses_before_iteration() -> None
     from lawvm.core.frozen_values import FrozenDict
 
     nested_proof = _boundary_proof()
-    nested_proof_record = MutationBoundaryProofAccountRecord(0, _MEMBER_LEAF, nested_proof)
+    nested_proof_record = MutationBoundaryProofAccountRecord(
+        0, 0, _MEMBER_LEAF, nested_proof
+    )
     object.__setattr__(
         nested_proof,
         "detail",
@@ -2016,11 +2041,12 @@ def _mutation_boundary_evidence(
     after: ImmutableIRStateSnapshot,
 ) -> AccountLocalMutationBoundaryEvidence:
     frames: list[MutationBoundaryValidationFrame] = []
-    for member in subject.members:
+    for apply_sequence_ordinal, member in enumerate(subject.members):
         operation = _boundary_operation()
         frames.append(
             MutationBoundaryValidationFrame(
                 member_ordinal=member.member_ordinal,
+                apply_sequence_ordinal=apply_sequence_ordinal,
                 subject_leaf_hash=member.member_leaf_hash,
                 subject_operation_commitment=canonical_json_hash(
                     member._parsed_operation()
@@ -2043,6 +2069,7 @@ def _mutation_boundary_proofs(
     return tuple(
         MutationBoundaryProofAccountRecord(
             member_ordinal=frame.member_ordinal,
+            apply_sequence_ordinal=frame.apply_sequence_ordinal,
             subject_leaf_hash=frame.subject_leaf_hash,
             proof=build_per_op_transition_boundary_proof(
                 before=frame.before_state.to_ir_node(),
@@ -3356,7 +3383,25 @@ def test_v2_preflight_totalizes_forged_boundary_operation_shape() -> None:
     )
 
 
-def test_v2_preflight_conserves_subject_ordered_boundary_proof_lane() -> None:
+def test_v2_preflight_rejects_post_construction_boundary_apply_ordinal_tamper() -> None:
+    before = _state(attrs={"marker": "before"})
+    subject = _subject()
+    evidence = _mutation_boundary_evidence(subject, before, before)
+    object.__setattr__(evidence.frames[0], "apply_sequence_ordinal", True)
+
+    result = _preflight(
+        before_state=before,
+        execution_subject=subject,
+        mutation_boundary_evidence=evidence,
+    )
+
+    assert result.rejection.code is (
+        TransitionAccountPreflightRejectionCode.MUTATION_BOUNDARY_EVIDENCE_SHAPE_INVALID
+    )
+    assert result.rejection.carrier_path.endswith(".apply_sequence_ordinal")
+
+
+def test_v2_preflight_conserves_apply_ordered_boundary_proof_lane() -> None:
     subject, before, after, landed, boundary = _two_member_landed_inputs()
     proofs = _mutation_boundary_proofs(subject, boundary)
     result = _preflight(
@@ -3372,7 +3417,34 @@ def test_v2_preflight_conserves_subject_ordered_boundary_proof_lane() -> None:
     assert result.rejection.code is (
         TransitionAccountPreflightRejectionCode.EXECUTION_SUBJECT_ADAPTER_RECONSTRUCTION_UNPROVEN
     )
+    assert tuple(record.apply_sequence_ordinal for record in proofs) == (0, 1)
     assert tuple(record.member_ordinal for record in proofs) == (0, 1)
+
+
+def test_v2_preflight_rejects_noncontiguous_boundary_apply_schedules() -> None:
+    subject, before, after, landed, boundary = _two_member_landed_inputs()
+    first, second = boundary.frames
+    malformed_schedules = (
+        (first, dc_replace(second, apply_sequence_ordinal=0)),
+        (first, dc_replace(second, apply_sequence_ordinal=2)),
+        (second, first),
+    )
+
+    for frames in malformed_schedules:
+        result = _preflight(
+            before_state=before,
+            after_state=after,
+            execution_subject=subject,
+            occurrence_population=_occurrence_population(subject),
+            resolver_evidence=_resolver_evidence(subject),
+            landed_evidence=landed,
+            mutation_boundary_evidence=AccountLocalMutationBoundaryEvidence(
+                frames=frames
+            ),
+        )
+        assert result.rejection.code is (
+            TransitionAccountPreflightRejectionCode.MUTATION_BOUNDARY_EVIDENCE_ORDER_MISMATCH
+        )
 
 
 def test_v2_preflight_rejects_duplicate_short_surplus_and_reordered_boundary_proofs() -> None:
@@ -3408,11 +3480,13 @@ def test_v2_preflight_rejects_valid_but_wrong_boundary_proof_semantics() -> None
     supplied_records = (
         MutationBoundaryProofAccountRecord(
             member_ordinal=record.member_ordinal,
+            apply_sequence_ordinal=record.apply_sequence_ordinal,
             subject_leaf_hash=record.subject_leaf_hash,
             proof=dc_replace(record.proof, jurisdiction="se"),
         ),
         MutationBoundaryProofAccountRecord(
             member_ordinal=record.member_ordinal,
+            apply_sequence_ordinal=record.apply_sequence_ordinal,
             subject_leaf_hash=record.subject_leaf_hash,
             proof=dc_replace(
                 record.proof,
@@ -3421,8 +3495,10 @@ def test_v2_preflight_rejects_valid_but_wrong_boundary_proof_semantics() -> None
             ),
         ),
         dc_replace(record, member_ordinal=1),
+        dc_replace(record, apply_sequence_ordinal=1),
         MutationBoundaryProofAccountRecord(
             member_ordinal=record.member_ordinal,
+            apply_sequence_ordinal=record.apply_sequence_ordinal,
             subject_leaf_hash=record.subject_leaf_hash,
             proof=dc_replace(record.proof, operation_id="different-operation"),
         ),
@@ -3494,6 +3570,7 @@ def test_v2_preflight_rejects_boundary_proof_lane_wrong_shapes() -> None:
     record = _mutation_boundary_proofs(subject, boundary)[0]
     subclass = ProofRecordSubclass(
         member_ordinal=record.member_ordinal,
+        apply_sequence_ordinal=record.apply_sequence_ordinal,
         subject_leaf_hash=record.subject_leaf_hash,
         proof=record.proof,
     )
@@ -3741,6 +3818,7 @@ def test_v2_preflight_rejects_per_member_boundary_changes_without_receipts() -> 
     frames = tuple(
         MutationBoundaryValidationFrame(
             member_ordinal=member.member_ordinal,
+            apply_sequence_ordinal=apply_sequence_ordinal,
             subject_leaf_hash=member.member_leaf_hash,
             subject_operation_commitment=canonical_json_hash(
                 member._parsed_operation()
@@ -3752,9 +3830,15 @@ def test_v2_preflight_rejects_per_member_boundary_changes_without_receipts() -> 
             before_state=frame_before,
             after_state=frame_after,
         )
-        for member, frame_before, frame_after in (
-            (subject.members[0], before, middle),
-            (subject.members[1], middle, before),
+        for apply_sequence_ordinal, (
+            member,
+            frame_before,
+            frame_after,
+        ) in enumerate(
+            (
+                (subject.members[0], before, middle),
+                (subject.members[1], middle, before),
+            )
         )
     )
 
@@ -3842,6 +3926,7 @@ def test_v2_preflight_rejects_repeated_noncontiguous_member_receipt_run() -> Non
     boundary_frames = tuple(
         MutationBoundaryValidationFrame(
             member_ordinal=member.member_ordinal,
+            apply_sequence_ordinal=apply_sequence_ordinal,
             subject_leaf_hash=member.member_leaf_hash,
             subject_operation_commitment=canonical_json_hash(
                 member._parsed_operation()
@@ -3853,9 +3938,15 @@ def test_v2_preflight_rejects_repeated_noncontiguous_member_receipt_run() -> Non
             before_state=frame_before,
             after_state=frame_after,
         )
-        for member, frame_before, frame_after in (
-            (subject.members[0], state_0, state_1),
-            (subject.members[1], state_1, state_2),
+        for apply_sequence_ordinal, (
+            member,
+            frame_before,
+            frame_after,
+        ) in enumerate(
+            (
+                (subject.members[0], state_0, state_1),
+                (subject.members[1], state_1, state_2),
+            )
         )
     )
 

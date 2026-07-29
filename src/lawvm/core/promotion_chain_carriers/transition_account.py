@@ -2286,12 +2286,14 @@ class MutationBoundaryProofAccountRecord:
     """Member-occurrence envelope over one mutation-boundary proof."""
 
     member_ordinal: int
+    apply_sequence_ordinal: int
     subject_leaf_hash: str
     proof: MutationBoundaryProof
     mutation_boundary_proof_account_leaf_hash: str = field(init=False)
 
     def __post_init__(self) -> None:
         _require_ordinal(self.member_ordinal, "member_ordinal")
+        _require_ordinal(self.apply_sequence_ordinal, "apply_sequence_ordinal")
         object.__setattr__(
             self, "subject_leaf_hash", _require_hash(self.subject_leaf_hash, "subject_leaf_hash")
         )
@@ -2305,12 +2307,14 @@ class MutationBoundaryProofAccountRecord:
 
     def recompute_leaf_hash(self) -> str:
         _validate_occurrence_header(self.member_ordinal, self.subject_leaf_hash)
+        _require_ordinal(self.apply_sequence_ordinal, "apply_sequence_ordinal")
         return leaf_hash(
             _DOMAIN_MUTATION_BOUNDARY_PROOF_ACCOUNT_RECORD,
             {
                 "schema": SCHEMA_EXPECTED_TRANSITION_ACCOUNT,
                 "record": "mutation_boundary_proof_account_record",
                 "member_ordinal": self.member_ordinal,
+                "apply_sequence_ordinal": self.apply_sequence_ordinal,
                 "subject_leaf_hash": self.subject_leaf_hash,
                 "proof_leaf_hash": _mutation_boundary_proof_leaf_hash(self.proof),
             },

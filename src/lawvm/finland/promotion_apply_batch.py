@@ -1313,6 +1313,7 @@ def finalize_fi_promotion_apply_batch(
             mutation_boundary_frames.append(
                 MutationBoundaryValidationFrame(
                     member_ordinal=member.member_ordinal,
+                    apply_sequence_ordinal=occurrence.apply_sequence_ordinal,
                     subject_leaf_hash=member.member_leaf_hash,
                     subject_operation_commitment=(
                         operation_frame.closed_executable_operation_hash
@@ -1746,6 +1747,7 @@ def finalize_fi_promotion_apply_batch(
             )
         if proof is not None:
             occupancy_proofs.append(proof)
+    occupancy_proofs.sort(key=lambda proof: proof.member_ordinal)
     mutation_boundary_proofs: list[MutationBoundaryProofAccountRecord] = []
     for index, frame in enumerate(mutation_boundary_frames):
         try:
@@ -1766,6 +1768,7 @@ def finalize_fi_promotion_apply_batch(
             mutation_boundary_proofs.append(
                 MutationBoundaryProofAccountRecord(
                     member_ordinal=member.member_ordinal,
+                    apply_sequence_ordinal=frame.apply_sequence_ordinal,
                     subject_leaf_hash=member.member_leaf_hash,
                     proof=proof,
                 )
