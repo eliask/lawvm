@@ -15,6 +15,9 @@ if TYPE_CHECKING:
     from lawvm.finland.pilot_authorization_assessment import (
         FiPilotPromotionAssessmentPolicy,
     )
+    from lawvm.finland.pilot_execution_admission import (
+        FiPilotLocalNamespaceHeadOwner,
+    )
     from lawvm.finland.pilot_closed_label_account import (
         FiPilotClosedLabelAttestation,
         FiPilotLabelTrustPolicy,
@@ -64,3 +67,9 @@ class ProcessAmendmentRequest:
     # the process pipeline never synthesizes a checkpoint or selection.
     pilot_transition_context: Optional["TransitionContextDescriptorV2"] = None
     pilot_transition_selection: Optional["TransitionSelectionCoordinates"] = None
+    # Externally created owner for the disposable FI pilot namespace head.
+    # It is required only when an admitted isolated-attempt sink is requested;
+    # the process path never synthesizes current-head authority from a checkpoint.
+    pilot_local_namespace_owner: Optional[
+        "FiPilotLocalNamespaceHeadOwner"
+    ] = None

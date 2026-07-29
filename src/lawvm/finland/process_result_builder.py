@@ -26,6 +26,9 @@ if TYPE_CHECKING:
     from lawvm.finland.pilot_repeated_shadow import (
         FiPilotDryRunTransitionVerificationResult,
     )
+    from lawvm.finland.pilot_execution_admission import (
+        FiPilotLocalAdmissionResult,
+    )
     from lawvm.finland.pilot_closed_label_account import (
         FiPilotClosedLabelAccountResult,
         FiPilotLabelAttestationVerificationResult,
@@ -190,6 +193,11 @@ class ProcessAmendmentSinks:
     # invoking two unpublished executions; the sink remains evidence-only.
     pilot_repeated_shadows_out: Optional[
         List["FiPilotDryRunTransitionVerificationResult"]
+    ] = None
+    # Process-local exact-head admission plus one isolated checked attempt.
+    # This remains unpublished and grants no reusable capability.
+    pilot_admitted_attempts_out: Optional[
+        List["FiPilotLocalAdmissionResult"]
     ] = None
     # Evidence-only policy assessment for entry into the pilot's isolated dry
     # run. It never grants replay authority or an execution permit.

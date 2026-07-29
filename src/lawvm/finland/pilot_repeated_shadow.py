@@ -568,6 +568,62 @@ def _fi_pilot_transition_inputs(
     )
 
 
+def _build_fi_pilot_shadow_request(
+    *,
+    observed_input: FiPilotSectionApplyExecutionInput,
+    join: FiPilotCandidateApplyJoin,
+    starting_snapshot: ImmutableIRStateSnapshot,
+    context: StatuteContext,
+    amendment_id: str,
+    replay_mode: Literal["official_consolidation", "legal_pit"],
+    strict_profile: StrictProfile | None,
+) -> FiPromotionShadowRequest:
+    """Build the one maintained FI pilot request from exact typed owners."""
+
+    if type(observed_input) is not FiPilotSectionApplyExecutionInput:
+        raise TypeError("observed_input must be the exact process-private carrier")
+    if type(join) is not FiPilotCandidateApplyJoin:
+        raise TypeError("join must be exactly FiPilotCandidateApplyJoin")
+    if type(starting_snapshot) is not ImmutableIRStateSnapshot:
+        raise TypeError("starting_snapshot must be exactly ImmutableIRStateSnapshot")
+    if starting_snapshot.recompute_root() != starting_snapshot.snapshot_root:
+        raise ValueError("starting_snapshot carries a stale state root")
+    if observed_input.capture != join.capture:
+        raise ValueError("candidate/apply join does not own the observed capture")
+    if (
+        observed_input.atomic_subsection_wave_authorization_present
+        or observed_input.atomic_subsection_wave_block_present
+    ):
+        raise ValueError(
+            "the pilot shadow executor does not model atomic subsection wave inputs"
+        )
+    transition_inputs = _fi_pilot_transition_inputs(join)
+    return FiPromotionShadowRequest(
+        execution_subject=transition_inputs.execution_subject,
+        occurrence_population=transition_inputs.occurrence_population,
+        resolver_evidence=transition_inputs.resolver_evidence,
+        ordered_bindings=(
+            FiPromotionShadowApplyBinding(
+                member=join.member,
+                resolver_record=join.resolver_record,
+                resolved_op=observed_input.resolved_op,
+            ),
+        ),
+        starting_state=ReplayState(
+            ir=starting_snapshot.to_ir_node(),
+            revision=observed_input.capture.prefix_revision,
+        ),
+        context=context,
+        amendment_id=amendment_id,
+        replay_mode=replay_mode,
+        strict_profile=strict_profile,
+        path_hint=observed_input.path_hint,
+        standalone_section_targets=observed_input.standalone_section_targets,
+        migration_history_seed=observed_input.migration_history_seed,
+        replay_history_seed=observed_input.replay_history_seed,
+    )
+
+
 def _pilot_transition_preflight_rejected(
     code: TransitionAccountPreflightRejectionCode,
     message: str,
@@ -975,20 +1031,15 @@ def _run_fi_pilot_repeated_shadow(
             raise TypeError("observed_input must be the exact process-private carrier")
         if observed_input.capture != join.capture:
             raise ValueError("candidate/apply join does not own the observed capture")
-        transition_inputs = _fi_pilot_transition_inputs(join)
-        member = join.member
-        binding = FiPromotionShadowApplyBinding(
-            member=member,
-            resolver_record=join.resolver_record,
-            resolved_op=observed_input.resolved_op,
+        first_request = _build_fi_pilot_shadow_request(
+            observed_input=observed_input,
+            join=join,
+            starting_snapshot=observed_input.capture.prefix_state,
+            context=context,
+            amendment_id=amendment_id,
+            replay_mode=replay_mode,
+            strict_profile=strict_profile,
         )
-        if (
-            observed_input.atomic_subsection_wave_authorization_present
-            or observed_input.atomic_subsection_wave_block_present
-        ):
-            raise ValueError(
-                "the pilot shadow executor does not model atomic subsection wave inputs"
-            )
     except (AttributeError, TypeError, ValueError) as error:
         return _rejected(
             FiPilotRepeatedShadowRejectionCode.INPUT_MISMATCH,
@@ -997,29 +1048,18 @@ def _run_fi_pilot_repeated_shadow(
 
     def execute_once() -> FiPromotionShadowResult:
         return run_fi_promotion_shadow_batch(
-            FiPromotionShadowRequest(
-                execution_subject=transition_inputs.execution_subject,
-                occurrence_population=transition_inputs.occurrence_population,
-                resolver_evidence=transition_inputs.resolver_evidence,
-                ordered_bindings=(binding,),
-                starting_state=ReplayState(
-                    ir=observed_input.capture.prefix_state.to_ir_node(),
-                    revision=observed_input.capture.prefix_revision,
-                ),
+            _build_fi_pilot_shadow_request(
+                observed_input=observed_input,
+                join=join,
+                starting_snapshot=observed_input.capture.prefix_state,
                 context=context,
                 amendment_id=amendment_id,
                 replay_mode=replay_mode,
                 strict_profile=strict_profile,
-                path_hint=observed_input.path_hint,
-                standalone_section_targets=(
-                    observed_input.standalone_section_targets
-                ),
-                migration_history_seed=observed_input.migration_history_seed,
-                replay_history_seed=observed_input.replay_history_seed,
             )
         )
 
-    first = execute_once()
+    first = run_fi_promotion_shadow_batch(first_request)
     second = execute_once()
     if first != second:
         return FiPilotRepeatedShadowRejected(
@@ -1111,6 +1151,11 @@ class FiPilotDryRunTransitionVerified:
     proves_pit_materialization: ClassVar[bool] = False
 
     def __post_init__(self) -> None:
+        self.recompute_validation()
+
+    def recompute_validation(self) -> None:
+        """Re-run every process-local verification check from retained inputs."""
+
         if type(self.agreement) is not FiPilotRepeatedShadowAgreed:
             raise TypeError("agreement must be exactly FiPilotRepeatedShadowAgreed")
         if (

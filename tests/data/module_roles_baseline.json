@@ -7,8 +7,8 @@
   },
   "replay_counts": {
     "exercised": 236,
-    "cold": 237,
-    "in_scope": 473
+    "cold": 238,
+    "in_scope": 474
   },
   "dead": [
     "lawvm.core.claim_assumption_binding",
@@ -228,6 +228,7 @@
     "lawvm.finland.pilot_candidate_apply_join",
     "lawvm.finland.pilot_candidate_population_qualification",
     "lawvm.finland.pilot_closed_label_account",
+    "lawvm.finland.pilot_execution_admission",
     "lawvm.finland.pilot_repeated_shadow",
     "lawvm.finland.pilot_target_cue_account",
     "lawvm.finland.pilot_text_occurrence",
@@ -660,6 +661,7 @@
     "lawvm.finland.pilot_candidate_apply_join": false,
     "lawvm.finland.pilot_candidate_population_qualification": false,
     "lawvm.finland.pilot_closed_label_account": false,
+    "lawvm.finland.pilot_execution_admission": false,
     "lawvm.finland.pilot_repeated_shadow": false,
     "lawvm.finland.pilot_target_cue_account": false,
     "lawvm.finland.pilot_text_occurrence": false,

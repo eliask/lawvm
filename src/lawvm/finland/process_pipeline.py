@@ -17,6 +17,9 @@ from typing import TYPE_CHECKING, TypeVar
 if TYPE_CHECKING:
     from lawvm.finland.johtolause.api import ClauseParseResult
     from lawvm.finland.pilot_apply_capture import FiPilotSectionApplyObservation
+    from lawvm.finland.pilot_repeated_shadow import (
+        FiPilotDryRunTransitionVerificationResult,
+    )
     from lawvm.finland.pilot_text_occurrence import FiPilotOccurrenceResult
 
 from lawvm.core.compile_result import StrictProfile
@@ -384,7 +387,15 @@ def process_muutoslaki_resolved(
         process_call.pilot_candidate_population_qualifications_out
     )
     pilot_candidate_apply_joins_out = process_call.pilot_candidate_apply_joins_out
-    pilot_repeated_shadows_out = process_call.pilot_repeated_shadows_out
+    pilot_repeated_shadow_output_sink = process_call.pilot_repeated_shadows_out
+    pilot_admitted_attempts_out = process_call.pilot_admitted_attempts_out
+    pilot_repeated_shadows_out: (
+        list[FiPilotDryRunTransitionVerificationResult] | None
+    ) = (
+        []
+        if pilot_admitted_attempts_out is not None
+        else pilot_repeated_shadow_output_sink
+    )
     pilot_transition_context = process_call.pilot_transition_context
     pilot_transition_selection = process_call.pilot_transition_selection
     pilot_authorization_assessment_output_sink = (
@@ -431,6 +442,19 @@ def process_muutoslaki_resolved(
         if pilot_repeated_shadows_out is not None
         else 0
     )
+
+    def append_pilot_repeated_shadow(
+        result: FiPilotDryRunTransitionVerificationResult,
+    ) -> None:
+        if pilot_repeated_shadows_out is None:
+            return
+        pilot_repeated_shadows_out.append(result)
+        if (
+            pilot_repeated_shadow_output_sink is not None
+            and pilot_repeated_shadow_output_sink
+            is not pilot_repeated_shadows_out
+        ):
+            pilot_repeated_shadow_output_sink.append(result)
     pilot_closed_label_sink_start = (
         len(pilot_closed_label_accounts_out)
         if pilot_closed_label_accounts_out is not None
@@ -469,6 +493,7 @@ def process_muutoslaki_resolved(
         if (
             pilot_candidate_apply_joins_out is not None
             or pilot_repeated_shadows_out is not None
+            or pilot_admitted_attempts_out is not None
             or pilot_authorization_assessment_sink is not None
         )
         else pilot_qualification_output_sink
@@ -566,11 +591,29 @@ def process_muutoslaki_resolved(
                     FiPilotRepeatedShadowRejectionCode,
                 )
 
-                pilot_repeated_shadows_out.append(
+                append_pilot_repeated_shadow(
                     FiPilotRepeatedShadowRejected(
                         code=FiPilotRepeatedShadowRejectionCode.OUT_OF_SCOPE,
                         diagnostic=(
                             "repeated shadow is scoped only to the exact "
+                            "FI 2000/1021 pilot"
+                        ),
+                    )
+                )
+            if (
+                pilot_admitted_attempts_out is not None
+                and not pilot_sink_requested
+            ):
+                from lawvm.finland.pilot_execution_admission import (
+                    FiPilotLocalAdmissionRejected,
+                    FiPilotLocalAdmissionRejectionCode,
+                )
+
+                pilot_admitted_attempts_out.append(
+                    FiPilotLocalAdmissionRejected(
+                        code=FiPilotLocalAdmissionRejectionCode.OUT_OF_SCOPE,
+                        diagnostic=(
+                            "exact-head admission is scoped only to the exact "
                             "FI 2000/1021 pilot"
                         ),
                     )
@@ -1612,7 +1655,7 @@ def process_muutoslaki_resolved(
                 or len(assessments) != 1
                 or type(assessments[0]) is not AuthorizationAssessment
             ):
-                pilot_repeated_shadows_out.append(
+                append_pilot_repeated_shadow(
                     FiPilotRepeatedShadowRejected(
                         code=FiPilotRepeatedShadowRejectionCode.INPUT_MISMATCH,
                         diagnostic=(
@@ -1626,7 +1669,7 @@ def process_muutoslaki_resolved(
                     )
                 )
             else:
-                pilot_repeated_shadows_out.append(
+                append_pilot_repeated_shadow(
                     verify_fi_pilot_dry_run_transition(
                         observed_input=observations[0],
                         join=joined[0],
@@ -1640,6 +1683,47 @@ def process_muutoslaki_resolved(
                         strict_profile=strict_profile,
                         transition_context=pilot_transition_context,
                         selection=pilot_transition_selection,
+                    )
+                )
+        if (
+            pilot_admitted_attempts_out is not None
+            and pilot_sink_requested
+        ):
+            from lawvm.finland.pilot_execution_admission import (
+                FiPilotLocalAdmissionRejected,
+                FiPilotLocalAdmissionRejectionCode,
+                try_admit_fi_pilot_transition,
+            )
+            from lawvm.finland.pilot_repeated_shadow import (
+                FiPilotDryRunTransitionVerified,
+            )
+
+            verification_rows = (pilot_repeated_shadows_out or [])[
+                pilot_repeated_shadow_sink_start:
+            ]
+            if (
+                len(verification_rows) != 1
+                or type(verification_rows[0])
+                is not FiPilotDryRunTransitionVerified
+            ):
+                pilot_admitted_attempts_out.append(
+                    FiPilotLocalAdmissionRejected(
+                        code=(
+                            FiPilotLocalAdmissionRejectionCode.UPSTREAM_VERIFICATION_REJECTED
+                        ),
+                        diagnostic=(
+                            "exact-head admission requires one fresh verified "
+                            "FI dry-run transition"
+                        ),
+                    )
+                )
+            else:
+                pilot_admitted_attempts_out.append(
+                    try_admit_fi_pilot_transition(
+                        owner=process_call.pilot_local_namespace_owner,
+                        verification=verification_rows[0],
+                        context=ctx,
+                        strict_profile=strict_profile,
                     )
                 )
         if len(amendment_op_id_accounts) != 1:

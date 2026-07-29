@@ -27,6 +27,10 @@ if TYPE_CHECKING:
     from lawvm.finland.pilot_repeated_shadow import (
         FiPilotDryRunTransitionVerificationResult,
     )
+    from lawvm.finland.pilot_execution_admission import (
+        FiPilotLocalAdmissionResult,
+        FiPilotLocalNamespaceHeadOwner,
+    )
     from lawvm.finland.pilot_closed_label_account import (
         FiPilotClosedLabelAccountResult,
         FiPilotClosedLabelAttestation,
@@ -101,6 +105,7 @@ class ResolvedProcessAmendmentCall:
     ]
     pilot_transition_context: Optional["TransitionContextDescriptorV2"]
     pilot_transition_selection: Optional["TransitionSelectionCoordinates"]
+    pilot_local_namespace_owner: Optional["FiPilotLocalNamespaceHeadOwner"]
     pilot_closed_label_accounts_out: Optional[
         list["FiPilotClosedLabelAccountResult"]
     ]
@@ -116,6 +121,7 @@ class ResolvedProcessAmendmentCall:
     pilot_repeated_shadows_out: Optional[
         list["FiPilotDryRunTransitionVerificationResult"]
     ]
+    pilot_admitted_attempts_out: Optional[list["FiPilotLocalAdmissionResult"]]
     pilot_authorization_assessments_out: Optional[
         list["FiPilotAuthorizationAssessmentResult"]
     ]
@@ -168,6 +174,7 @@ def resolve_process_amendment_call(
         ),
         pilot_transition_context=request.pilot_transition_context,
         pilot_transition_selection=request.pilot_transition_selection,
+        pilot_local_namespace_owner=request.pilot_local_namespace_owner,
         pilot_closed_label_accounts_out=sinks.pilot_closed_label_accounts_out,
         pilot_label_attestation_verifications_out=(
             sinks.pilot_label_attestation_verifications_out
@@ -177,6 +184,7 @@ def resolve_process_amendment_call(
         ),
         pilot_candidate_apply_joins_out=sinks.pilot_candidate_apply_joins_out,
         pilot_repeated_shadows_out=sinks.pilot_repeated_shadows_out,
+        pilot_admitted_attempts_out=sinks.pilot_admitted_attempts_out,
         pilot_authorization_assessments_out=(
             sinks.pilot_authorization_assessments_out
         ),
