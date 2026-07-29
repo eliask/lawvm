@@ -34,9 +34,11 @@ from lawvm.core.provenance_graph import ArtifactRef
 from lawvm.core.stage_result import CoverageCertificate
 from lawvm.substrate.canonical_json import canonical_json_bytes, nfc
 from lawvm.substrate.roots import leaf_hash
+from lawvm.substrate.selection import SelectionProfile
 
 from .commitments import (
     PinnedStateCheckpointV2,
+    SemanticRegistrySnapshot,
     StableCaptureBoundary,
     StableCaptureGenerationChanged,
     TransitionContextDescriptorV2,
@@ -79,6 +81,7 @@ from .transition_account import (
     capture_write_receipt_account_record,
 )
 from .types import (
+    DependencyHead,
     EffectiveTimeScope,
     PayloadMaterialityKind,
     ProofCheckStatus,
@@ -177,6 +180,62 @@ def _owned_ref(value: object, field_name: str, artifact_type: str) -> ArtifactRe
         artifact_type=artifact_type,
         artifact_id=artifact_id,
         content_hash=content_hash,
+    )
+
+
+def _owned_untyped_ref(value: object, field_name: str) -> ArtifactRef:
+    if type(value) is not ArtifactRef:
+        raise TypeError(f"{field_name} must be exactly ArtifactRef")
+    artifact_type = _canonical_required(
+        value.artifact_type, f"{field_name}.artifact_type"
+    )
+    return _owned_ref(value, field_name, artifact_type)
+
+
+def _owned_profile(value: object, field_name: str) -> SelectionProfile:
+    if type(value) is not SelectionProfile:
+        raise TypeError(f"{field_name} must be exactly SelectionProfile")
+    return SelectionProfile(
+        profile_id=_canonical_required(value.profile_id, f"{field_name}.profile_id"),
+        effect_date_axis=_canonical_required(
+            value.effect_date_axis, f"{field_name}.effect_date_axis"
+        ),
+        account_axis=_canonical_required(
+            value.account_axis, f"{field_name}.account_axis"
+        ),
+        branch_axis=_canonical_required(
+            value.branch_axis, f"{field_name}.branch_axis"
+        ),
+        scope_policy=_canonical_required(
+            value.scope_policy, f"{field_name}.scope_policy"
+        ),
+        contingency_policy=_canonical_required(
+            value.contingency_policy, f"{field_name}.contingency_policy"
+        ),
+        retroactivity_policy=_canonical_required(
+            value.retroactivity_policy, f"{field_name}.retroactivity_policy"
+        ),
+        ultra_activity_policy=_canonical_required(
+            value.ultra_activity_policy, f"{field_name}.ultra_activity_policy"
+        ),
+        description=_canonical_optional(
+            value.description, f"{field_name}.description"
+        ),
+    )
+
+
+def _owned_dependency_head(value: object, field_name: str) -> DependencyHead:
+    if type(value) is not DependencyHead:
+        raise TypeError(f"{field_name} must be exactly DependencyHead")
+    return DependencyHead(
+        dependency_id=_canonical_required(
+            value.dependency_id, f"{field_name}.dependency_id"
+        ),
+        head_hash=_canonical_required(value.head_hash, f"{field_name}.head_hash"),
+        dependency_status=value.dependency_status,
+        superseded_by_head=_canonical_optional(
+            value.superseded_by_head, f"{field_name}.superseded_by_head"
+        ),
     )
 
 
@@ -686,10 +745,10 @@ class _CapturedTransitionContent:
     and full-path tests against that owner.
     """
 
-    execution_subject_root: str
-    transition_context_root: str
-    before_state_root: str
-    after_state_root: str
+    execution_subject: ExecutionSubjectDescriptor
+    transition_context: _ContextCapture
+    before_state: ImmutableIRStateSnapshot
+    after_state: ImmutableIRStateSnapshot
     closed_operation_subjects: tuple[ClosedOperationSubjectRecord, ...]
     resolver_bindings: tuple[ResolverBindingAccountRecord, ...]
     write_receipts: tuple[WriteReceiptAccountRecord, ...]
@@ -706,7 +765,65 @@ class _CapturedTransitionContent:
 
     authorizes_mutation: ClassVar[bool] = False
 
+    @property
+    def execution_subject_root(self) -> str:
+        return self.execution_subject.recompute_root()
+
+    @property
+    def transition_context_root(self) -> str:
+        return self._rebuilt_transition_context().recompute_root()
+
+    def _rebuilt_transition_context(self) -> TransitionContextDescriptorV2:
+        return _rebuild_context_from_capture(
+            self.transition_context,
+            self.before_state,
+        )
+
+    @property
+    def before_state_root(self) -> str:
+        return self.before_state.recompute_root()
+
+    @property
+    def after_state_root(self) -> str:
+        return self.after_state.recompute_root()
+
     def __post_init__(self) -> None:
+        if type(self.execution_subject) is not ExecutionSubjectDescriptor:
+            raise TypeError(
+                "execution_subject must be exactly ExecutionSubjectDescriptor"
+            )
+        if type(self.transition_context) is not _ContextCapture:
+            raise TypeError("transition_context must be exactly _ContextCapture")
+        if type(self.before_state) is not ImmutableIRStateSnapshot:
+            raise TypeError("before_state must be exactly ImmutableIRStateSnapshot")
+        if type(self.after_state) is not ImmutableIRStateSnapshot:
+            raise TypeError("after_state must be exactly ImmutableIRStateSnapshot")
+        if self.transition_context.state_snapshot_schema != SCHEMA_IR_STATE_SNAPSHOT:
+            raise ValueError(
+                "retained transition context checkpoint has an unsupported "
+                "state snapshot schema"
+            )
+        live_before_root = self.before_state.recompute_root()
+        if (
+            self.transition_context.before_state_snapshot_root
+            != live_before_root
+        ):
+            raise ValueError(
+                "retained transition context checkpoint disagrees with "
+                "retained before-state root"
+            )
+        if self.transition_context.node_count != self.before_state.node_count:
+            raise ValueError(
+                "retained transition context checkpoint disagrees with "
+                "retained before-state node count"
+            )
+        rebuilt_context = self._rebuilt_transition_context()
+        live_context_root = rebuilt_context.recompute_root()
+        if self.transition_context.context_root != live_context_root:
+            raise ValueError(
+                "retained transition context cached root disagrees with "
+                "its typed content"
+            )
         for field_name, value in (
             ("execution_subject_root", self.execution_subject_root),
             ("transition_context_root", self.transition_context_root),
@@ -1021,18 +1138,19 @@ class _SubjectCapture:
     subject_root: str
     member_root: str
     members: tuple[_MemberCapture, ...]
+    subject: ExecutionSubjectDescriptor
 
 
 @dataclass(frozen=True, slots=True)
 class _SnapshotCapture:
     snapshot_root: str
     node_count: int
+    snapshot: ImmutableIRStateSnapshot
 
 
 @dataclass(frozen=True, slots=True)
 class _ContextCapture:
     context_root: str
-    checkpoint_id: str
     state_snapshot_schema: str
     before_state_snapshot_root: str
     node_count: int
@@ -1041,6 +1159,56 @@ class _ContextCapture:
     as_of: str
     account_version_ref: ArtifactRef
     scope_query_ref: ArtifactRef
+    state_namespace_id: str
+    head_generation: int
+    parent_checkpoint_id: str
+    deterministic_runner_ref: ArtifactRef
+    apply_code_ref: ArtifactRef
+    schema_refs: tuple[ArtifactRef, ...]
+    policy_ref: ArtifactRef
+    checker_ref: ArtifactRef
+    semantic_registry_refs: tuple[ArtifactRef, ...]
+    temporal_selection_profile: SelectionProfile
+    dependency_heads: tuple[DependencyHead, ...]
+    revocation_heads: tuple[DependencyHead, ...]
+
+
+def _rebuild_context_from_capture(
+    captured: _ContextCapture,
+    before_state: ImmutableIRStateSnapshot,
+) -> TransitionContextDescriptorV2:
+    """Recompute one retained context through the existing typed commitment owner."""
+
+    boundary = StableCaptureBoundary()
+    checkpoint = PinnedStateCheckpointV2(
+        before_state=before_state,
+        state_namespace_id=captured.state_namespace_id,
+        head_generation=captured.head_generation,
+        parent_checkpoint_id=captured.parent_checkpoint_id,
+        work_id=captured.work_id,
+        branch_id=captured.branch_id,
+        account_version_ref=captured.account_version_ref,
+        scope_query_ref=captured.scope_query_ref,
+        capture_boundary=boundary,
+        as_of=captured.as_of,
+    )
+    registry = SemanticRegistrySnapshot(
+        refs=captured.semantic_registry_refs,
+        capture_boundary=boundary,
+    )
+    return TransitionContextDescriptorV2(
+        checkpoint=checkpoint,
+        deterministic_runner_ref=captured.deterministic_runner_ref,
+        apply_code_ref=captured.apply_code_ref,
+        schema_refs=captured.schema_refs,
+        policy_ref=captured.policy_ref,
+        checker_ref=captured.checker_ref,
+        semantic_registry=registry,
+        capture_boundary=boundary,
+        temporal_selection_profile=captured.temporal_selection_profile,
+        dependency_heads=captured.dependency_heads,
+        revocation_heads=captured.revocation_heads,
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -1420,6 +1588,7 @@ def _capture_subject(subject: ExecutionSubjectDescriptor) -> _SubjectCapture:
         subject_root=live_subject_root,
         member_root=rebuilt_subject.member_root,
         members=tuple(captured_members),
+        subject=rebuilt_subject,
     )
 
 
@@ -1441,7 +1610,11 @@ def _capture_snapshot(snapshot: ImmutableIRStateSnapshot, name: str) -> _Snapsho
             expected=owned.snapshot_root,
             actual=live_root,
         )
-    return _SnapshotCapture(snapshot_root=owned.snapshot_root, node_count=owned.node_count)
+    return _SnapshotCapture(
+        snapshot_root=owned.snapshot_root,
+        node_count=owned.node_count,
+        snapshot=owned,
+    )
 
 
 def _capture_context(context: TransitionContextDescriptorV2) -> _ContextCapture:
@@ -1454,7 +1627,6 @@ def _capture_context(context: TransitionContextDescriptorV2) -> _ContextCapture:
     try:
         context_root = context.recompute_root()
         checkpoint = context.checkpoint
-        checkpoint_id = checkpoint.recompute_id()
         state_snapshot_schema = _canonical_required(
             checkpoint.state_snapshot_schema,
             "transition_context.checkpoint.state_snapshot_schema",
@@ -1474,6 +1646,84 @@ def _capture_context(context: TransitionContextDescriptorV2) -> _ContextCapture:
             "transition_context.checkpoint.scope_query_ref",
             "scope_query",
         )
+        state_namespace_id = _canonical_required(
+            checkpoint.state_namespace_id,
+            "transition_context.checkpoint.state_namespace_id",
+        )
+        if type(checkpoint.head_generation) is not int:
+            raise TypeError(
+                "transition_context.checkpoint.head_generation must be exactly int"
+            )
+        head_generation = checkpoint.head_generation
+        parent_checkpoint_id = _canonical_optional(
+            checkpoint.parent_checkpoint_id,
+            "transition_context.checkpoint.parent_checkpoint_id",
+        )
+        deterministic_runner_ref = _owned_ref(
+            context.deterministic_runner_ref,
+            "transition_context.deterministic_runner_ref",
+            "deterministic_runner",
+        )
+        apply_code_ref = _owned_ref(
+            context.apply_code_ref,
+            "transition_context.apply_code_ref",
+            "apply_code",
+        )
+        if type(context.schema_refs) is not tuple:
+            raise TypeError("transition_context.schema_refs must be exactly tuple")
+        schema_refs = tuple(
+            _owned_ref(
+                reference,
+                f"transition_context.schema_refs[{index}]",
+                "schema",
+            )
+            for index, reference in enumerate(context.schema_refs)
+        )
+        policy_ref = _owned_ref(
+            context.policy_ref,
+            "transition_context.policy_ref",
+            "policy",
+        )
+        checker_ref = _owned_ref(
+            context.checker_ref,
+            "transition_context.checker_ref",
+            "checker",
+        )
+        profile = _owned_profile(
+            context.temporal_selection_profile,
+            "transition_context.temporal_selection_profile",
+        )
+        registry = context._semantic_registry
+        if type(registry) is not SemanticRegistrySnapshot:
+            raise TypeError(
+                "transition_context semantic registry must be exactly "
+                "SemanticRegistrySnapshot"
+            )
+        if type(registry.refs) is not tuple:
+            raise TypeError("transition_context semantic registry refs must be tuple")
+        semantic_registry_refs = tuple(
+            _owned_untyped_ref(
+                reference,
+                f"transition_context.semantic_registry.refs[{index}]",
+            )
+            for index, reference in enumerate(registry.refs)
+        )
+        if type(context.dependency_heads) is not tuple:
+            raise TypeError("transition_context.dependency_heads must be exactly tuple")
+        dependency_heads = tuple(
+            _owned_dependency_head(
+                head, f"transition_context.dependency_heads[{index}]"
+            )
+            for index, head in enumerate(context.dependency_heads)
+        )
+        if type(context.revocation_heads) is not tuple:
+            raise TypeError("transition_context.revocation_heads must be exactly tuple")
+        revocation_heads = tuple(
+            _owned_dependency_head(
+                head, f"transition_context.revocation_heads[{index}]"
+            )
+            for index, head in enumerate(context.revocation_heads)
+        )
     except StableCaptureGenerationChanged:
         raise
     except (TypeError, ValueError) as exc:
@@ -1484,7 +1734,6 @@ def _capture_context(context: TransitionContextDescriptorV2) -> _ContextCapture:
         ) from exc
     return _ContextCapture(
         context_root=context_root,
-        checkpoint_id=checkpoint_id,
         state_snapshot_schema=state_snapshot_schema,
         before_state_snapshot_root=checkpoint.before_state_snapshot_root,
         node_count=checkpoint.node_count,
@@ -1493,6 +1742,18 @@ def _capture_context(context: TransitionContextDescriptorV2) -> _ContextCapture:
         as_of=as_of,
         account_version_ref=account_version_ref,
         scope_query_ref=scope_query_ref,
+        state_namespace_id=state_namespace_id,
+        head_generation=head_generation,
+        parent_checkpoint_id=parent_checkpoint_id,
+        deterministic_runner_ref=deterministic_runner_ref,
+        apply_code_ref=apply_code_ref,
+        schema_refs=schema_refs,
+        policy_ref=policy_ref,
+        checker_ref=checker_ref,
+        semantic_registry_refs=semantic_registry_refs,
+        temporal_selection_profile=profile,
+        dependency_heads=dependency_heads,
+        revocation_heads=revocation_heads,
     )
 
 
@@ -2243,7 +2504,11 @@ def _capture_landed_frame_snapshot(
             actual=_bounded_diagnostic(snapshot.snapshot_root),
         )
     return (
-        _SnapshotCapture(snapshot_root=owned.snapshot_root, node_count=owned.node_count),
+        _SnapshotCapture(
+            snapshot_root=owned.snapshot_root,
+            node_count=owned.node_count,
+            snapshot=owned,
+        ),
         owned_ir,
     )
 
@@ -2488,10 +2753,10 @@ def _content_from_capture(
     """Project only the already-owned second stable capture into private content."""
 
     return _CapturedTransitionContent(
-        execution_subject_root=captured.subject.subject_root,
-        transition_context_root=captured.context.context_root,
-        before_state_root=captured.before_state.snapshot_root,
-        after_state_root=captured.after_state.snapshot_root,
+        execution_subject=captured.subject.subject,
+        transition_context=captured.context,
+        before_state=captured.before_state.snapshot,
+        after_state=captured.after_state.snapshot,
         closed_operation_subjects=tuple(
             item.record for item in captured.population.accepted
         ),

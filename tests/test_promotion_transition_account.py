@@ -3446,11 +3446,13 @@ def test_v2_checked_content_is_detached_and_has_no_account_identity(
 ) -> None:
     capture_all = transition_account_validation_module._capture_all_inputs
     captured_resolvers: list[ResolverBindingAccountRecord] = []
+    captured_inputs: list = []
 
     def capture_twice_only(**kwargs):
         if len(captured_resolvers) == 2:
             raise AssertionError("checked content must not trigger a third capture")
         captured = capture_all(**kwargs)
+        captured_inputs.append(captured)
         captured_resolvers.append(captured.resolver_evidence.records[0].record)
         return captured
 
@@ -3460,6 +3462,7 @@ def test_v2_checked_content_is_detached_and_has_no_account_identity(
         capture_twice_only,
     )
     subject, before, after, landed, boundary = _two_member_landed_inputs()
+    context = _preflight_context(before)
     population = _occurrence_population(subject)
     resolver_evidence = _resolver_evidence(subject)
     occupancy_proofs = _occupancy_proofs(subject)
@@ -3467,6 +3470,7 @@ def test_v2_checked_content_is_detached_and_has_no_account_identity(
     result = _preflight(
         before_state=before,
         after_state=after,
+        context=context,
         execution_subject=subject,
         occurrence_population=population,
         resolver_evidence=resolver_evidence,
@@ -3481,6 +3485,17 @@ def test_v2_checked_content_is_detached_and_has_no_account_identity(
     assert len(captured_resolvers) == 2
     assert content.resolver_bindings[0] is captured_resolvers[1]
     assert content.resolver_bindings[0] is not captured_resolvers[0]
+    assert content.execution_subject is captured_inputs[1].subject.subject
+    assert content.execution_subject is not captured_inputs[0].subject.subject
+    assert content.execution_subject is not subject
+    assert content.transition_context is captured_inputs[1].context
+    assert content.transition_context is not captured_inputs[0].context
+    assert content.before_state is captured_inputs[1].before_state.snapshot
+    assert content.before_state is not captured_inputs[0].before_state.snapshot
+    assert content.before_state is not before
+    assert content.after_state is captured_inputs[1].after_state.snapshot
+    assert content.after_state is not captured_inputs[0].after_state.snapshot
+    assert content.after_state is not after
     assert content.execution_subject_root == result.execution_subject_root
     assert content.transition_context_root == result.transition_context_root
     assert content.before_state_root == before.snapshot_root
@@ -3510,6 +3525,75 @@ def test_v2_checked_content_is_detached_and_has_no_account_identity(
     ):
         assert not hasattr(content, forbidden)
 
+    original_context = content.transition_context
+    changed_runner = dc_replace(
+        original_context.deterministic_runner_ref,
+        artifact_id="lawvm.apply.v2.changed",
+    )
+    changed_registry_refs = tuple(
+        changed_runner
+        if reference == original_context.deterministic_runner_ref
+        else reference
+        for reference in original_context.semantic_registry_refs
+    )
+    with pytest.raises(
+        ValueError,
+        match="cached root disagrees with its typed content",
+    ):
+        dc_replace(
+            content,
+            transition_context=dc_replace(
+                original_context,
+                deterministic_runner_ref=changed_runner,
+                semantic_registry_refs=changed_registry_refs,
+            ),
+        )
+    with pytest.raises(
+        ValueError,
+        match="cached root disagrees with its typed content",
+    ):
+        dc_replace(
+            content,
+            transition_context=dc_replace(
+                original_context,
+                context_root=_hash("forged-retained-context-root"),
+            ),
+        )
+    with pytest.raises(
+        ValueError,
+        match="checkpoint disagrees with retained before-state root",
+    ):
+        dc_replace(
+            content,
+            transition_context=dc_replace(
+                original_context,
+                before_state_snapshot_root=_hash(
+                    "forged-retained-checkpoint-state"
+                ),
+            ),
+        )
+    with pytest.raises(
+        ValueError,
+        match="checkpoint disagrees with retained before-state node count",
+    ):
+        dc_replace(
+            content,
+            transition_context=dc_replace(
+                original_context,
+                node_count=original_context.node_count + 1,
+            ),
+        )
+    with pytest.raises(
+        ValueError,
+        match="unsupported state snapshot schema",
+    ):
+        dc_replace(
+            content,
+            transition_context=dc_replace(
+                original_context,
+                state_snapshot_schema="lawvm.ir_state_snapshot.forged",
+            ),
+        )
     owned_resolver = content.resolver_bindings[0]
     caller_resolver = resolver_evidence.resolver_bindings[0]
     assert owned_resolver is not caller_resolver
@@ -3517,6 +3601,27 @@ def test_v2_checked_content_is_detached_and_has_no_account_identity(
     owned_resolver_leaf = owned_resolver.recompute_leaf_hash()
     object.__setattr__(caller_resolver.binding, "detail", {"caller": "tampered"})
     assert owned_resolver.recompute_leaf_hash() == owned_resolver_leaf
+
+    owned_subject_root = content.execution_subject.recompute_root()
+    object.__setattr__(
+        subject.members[0].candidate_claim,
+        "branch_id",
+        "caller-tampered-branch",
+    )
+    assert content.execution_subject.recompute_root() == owned_subject_root
+
+    owned_before_root = content.before_state.recompute_root()
+    object.__setattr__(before, "_canonical_json", "{}")
+    assert content.before_state.recompute_root() == owned_before_root
+
+    owned_runner_ref = content.transition_context.deterministic_runner_ref
+    assert owned_runner_ref is not context.deterministic_runner_ref
+    object.__setattr__(
+        context.deterministic_runner_ref,
+        "artifact_id",
+        "caller-tampered-runner",
+    )
+    assert content.transition_context.deterministic_runner_ref == owned_runner_ref
 
     owned_occupancy = content.occupancy_proofs[0]
     caller_occupancy = occupancy_proofs[0]
