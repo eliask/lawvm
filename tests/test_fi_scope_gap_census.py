@@ -25,8 +25,11 @@ from lawvm.finland.apply_op_closure_sweeps import (
     SCOPE_CONFIDENCE_TOTALITY_OWNER,
     ScopeConfidenceEvidenceReason,
     ScopeConfidenceResidualReason,
+    ScopeConfidenceTotalityFacts,
     ScopeGapProvenance,
+    scope_confidence_totality_facts,
     scope_confidence_totality_finding,
+    scope_confidence_totality_finding_from_facts,
 )
 from lawvm.finland.ops import AmendmentOp, OpType, ResolvedOp
 from lawvm.tools.fi_scope_confidence_gap_census import (
@@ -339,6 +342,25 @@ def test_grammar_canonical_target_passthrough_emits_real_evidence_not_gap() -> N
     assert evidence["canonical_target"] == evidence["resolved_target"]
     assert evidence["evidence_only"] is True
     assert evidence["authorizes_replay"] is False
+
+
+def test_detached_typed_facts_use_the_same_canonical_finding_owner() -> None:
+    target = LegalAddress(path=(("section", "5"),))
+    rop = _canonical_grammar_rop(canonical_target=target)
+    facts = scope_confidence_totality_facts(
+        rop=rop,
+        source_statute="2099/1",
+    )
+
+    assert type(facts) is ScopeConfidenceTotalityFacts
+    assert facts.canonical_target == target
+    assert facts.resolved_target == target
+    assert scope_confidence_totality_finding_from_facts(facts) == (
+        scope_confidence_totality_finding(
+            rop=rop,
+            source_statute="2099/1",
+        )
+    )
 
 
 def test_changed_target_remains_owned_typed_residual() -> None:

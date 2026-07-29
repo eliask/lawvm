@@ -400,12 +400,86 @@ class ScopeConfidenceTotalityAssessment:
             )
 
 
+@dataclass(frozen=True, slots=True)
+class ScopeConfidenceTotalityFacts:
+    """Typed, representation-neutral inputs to the canonical LS-05 rule."""
+
+    scope_confidence_present: bool
+    provenance: ScopeGapProvenance
+    op_id: str
+    op_type: str
+    target_unit_kind: str
+    target_norm: str
+    source_statute: str
+    legal_operation_present: bool
+    canonical_operation_id: str
+    bound_source_statute: str
+    canonical_target: LegalAddress | None
+    resolved_target: LegalAddress | None
+
+    def __post_init__(self) -> None:
+        if type(self.scope_confidence_present) is not bool:
+            raise TypeError("scope_confidence_present must be exactly bool")
+        if type(self.provenance) is not ScopeGapProvenance:
+            raise TypeError("provenance must be exactly ScopeGapProvenance")
+        if type(self.legal_operation_present) is not bool:
+            raise TypeError("legal_operation_present must be exactly bool")
+        for field_name in (
+            "op_id",
+            "op_type",
+            "target_unit_kind",
+            "target_norm",
+            "source_statute",
+            "canonical_operation_id",
+            "bound_source_statute",
+        ):
+            if type(getattr(self, field_name)) is not str:
+                raise TypeError(f"{field_name} must be exactly str")
+        for field_name in ("canonical_target", "resolved_target"):
+            value = getattr(self, field_name)
+            if value is not None and type(value) is not LegalAddress:
+                raise TypeError(f"{field_name} must be exactly LegalAddress or None")
+
+
+def scope_confidence_totality_facts(
+    *,
+    rop: ResolvedOp,
+    source_statute: str,
+) -> ScopeConfidenceTotalityFacts:
+    """Detach the production ``ResolvedOp`` into the canonical LS-05 waist."""
+
+    provenance = ScopeGapProvenance.for_op(rop)
+    amendment_op = rop.op
+    legal_op = amendment_op.lo if amendment_op is not None else None
+    operation_source = (
+        (legal_op.source or rop.resolved_op_source)
+        if legal_op is not None
+        else rop.resolved_op_source
+    )
+    return ScopeConfidenceTotalityFacts(
+        scope_confidence_present=rop.resolved_scope_confidence is not None,
+        provenance=provenance,
+        op_id=rop.op_id or "",
+        op_type=str(rop.resolved_action_type or ""),
+        target_unit_kind=str(rop.target_unit_kind or ""),
+        target_norm=str(rop.target_norm or ""),
+        source_statute=source_statute,
+        legal_operation_present=legal_op is not None,
+        canonical_operation_id=legal_op.op_id if legal_op is not None else "",
+        bound_source_statute=(
+            str(operation_source.statute_id or "")
+            if operation_source is not None
+            else ""
+        ),
+        canonical_target=legal_op.target if legal_op is not None else None,
+        resolved_target=rop.resolved_target_address,
+    )
+
+
 def _scope_residual(
     *,
     reason: ScopeConfidenceResidualReason,
-    provenance: ScopeGapProvenance,
-    rop: ResolvedOp,
-    source_statute: str,
+    facts: ScopeConfidenceTotalityFacts,
     canonical_target: LegalAddress | None = None,
     resolved_target: LegalAddress | None = None,
 ) -> ScopeConfidenceTotalityAssessment:
@@ -413,13 +487,108 @@ def _scope_residual(
         residual=ScopeConfidenceResidual(
             owner=SCOPE_CONFIDENCE_TOTALITY_OWNER,
             reason=reason,
-            producer_family=provenance.producer_family,
-            frontend_path=provenance.frontend_path,
-            scope_source=provenance.scope_source,
-            op_id=rop.op_id or "",
-            op_type=str(rop.resolved_action_type or ""),
-            target_unit_kind=str(rop.target_unit_kind or ""),
-            source_statute=source_statute,
+            producer_family=facts.provenance.producer_family,
+            frontend_path=facts.provenance.frontend_path,
+            scope_source=facts.provenance.scope_source,
+            op_id=facts.op_id,
+            op_type=facts.op_type,
+            target_unit_kind=facts.target_unit_kind,
+            source_statute=facts.source_statute,
+            canonical_target=canonical_target,
+            resolved_target=resolved_target,
+        )
+    )
+
+
+def assess_scope_confidence_totality_from_facts(
+    facts: ScopeConfidenceTotalityFacts,
+) -> ScopeConfidenceTotalityAssessment:
+    """Apply the canonical LS-05 rule to detached typed facts."""
+
+    if type(facts) is not ScopeConfidenceTotalityFacts:
+        raise TypeError("facts must be exactly ScopeConfidenceTotalityFacts")
+    if facts.provenance.producer_family != SCOPE_CONFIDENCE_SELECTED_FIX_FAMILY:
+        return _scope_residual(
+            reason=ScopeConfidenceResidualReason.PRODUCER_FAMILY_NOT_SELECTED,
+            facts=facts,
+            resolved_target=facts.resolved_target,
+        )
+
+    if not facts.legal_operation_present:
+        return _scope_residual(
+            reason=ScopeConfidenceResidualReason.CANONICAL_LEGAL_OPERATION_MISSING,
+            facts=facts,
+            resolved_target=facts.resolved_target,
+        )
+
+    if not facts.canonical_operation_id or not facts.op_id:
+        return _scope_residual(
+            reason=ScopeConfidenceResidualReason.CANONICAL_OPERATION_ID_MISSING,
+            facts=facts,
+            canonical_target=facts.canonical_target,
+            resolved_target=facts.resolved_target,
+        )
+    if facts.canonical_operation_id != facts.op_id:
+        return _scope_residual(
+            reason=ScopeConfidenceResidualReason.CANONICAL_OPERATION_ID_MISMATCH,
+            facts=facts,
+            canonical_target=facts.canonical_target,
+            resolved_target=facts.resolved_target,
+        )
+
+    if not facts.bound_source_statute:
+        return _scope_residual(
+            reason=ScopeConfidenceResidualReason.SOURCE_WITNESS_MISSING,
+            facts=facts,
+            canonical_target=facts.canonical_target,
+            resolved_target=facts.resolved_target,
+        )
+    if (
+        facts.source_statute
+        and facts.bound_source_statute != facts.source_statute
+    ):
+        return _scope_residual(
+            reason=ScopeConfidenceResidualReason.SOURCE_STATUTE_MISMATCH,
+            facts=facts,
+            canonical_target=facts.canonical_target,
+            resolved_target=facts.resolved_target,
+        )
+
+    canonical_target = facts.canonical_target
+    if canonical_target is None or not canonical_target.path:
+        return _scope_residual(
+            reason=ScopeConfidenceResidualReason.CANONICAL_TARGET_EMPTY,
+            facts=facts,
+            canonical_target=canonical_target,
+            resolved_target=facts.resolved_target,
+        )
+
+    resolved_target = facts.resolved_target
+    if resolved_target is None:
+        return _scope_residual(
+            reason=ScopeConfidenceResidualReason.RESOLVED_TARGET_MISSING,
+            facts=facts,
+            canonical_target=canonical_target,
+        )
+    if canonical_target != resolved_target:
+        return _scope_residual(
+            reason=ScopeConfidenceResidualReason.RESOLVED_TARGET_CHANGED,
+            facts=facts,
+            canonical_target=canonical_target,
+            resolved_target=resolved_target,
+        )
+
+    return ScopeConfidenceTotalityAssessment(
+        evidence=ScopeConfidenceEvidence(
+            owner=SCOPE_CONFIDENCE_TOTALITY_OWNER,
+            reason=ScopeConfidenceEvidenceReason.CANONICAL_TARGET_PASSTHROUGH,
+            producer_family=facts.provenance.producer_family,
+            frontend_path=facts.provenance.frontend_path,
+            scope_source=facts.provenance.scope_source,
+            op_id=facts.op_id,
+            op_type=facts.op_type,
+            target_unit_kind=facts.target_unit_kind,
+            source_statute=facts.bound_source_statute,
             canonical_target=canonical_target,
             resolved_target=resolved_target,
         )
@@ -431,146 +600,34 @@ def assess_scope_confidence_totality(
     rop: ResolvedOp,
     source_statute: str,
 ) -> ScopeConfidenceTotalityAssessment:
-    """Classify one missing-scope-witness op without changing replay.
+    """Classify one missing-scope-witness op without changing replay."""
 
-    T4b fixes only the highest-volume grammar_no_recovery producer family. Within
-    that family, evidence is minted only when the complete typed address carried
-    by the canonical LegalOperation is exactly the address consumed at apply, the
-    op identity matches, and a source-statute witness is present and bound. Every
-    other case remains a typed residual; no default confidence is invented.
-    """
-
-    provenance = ScopeGapProvenance.for_op(rop)
-    if provenance.producer_family != SCOPE_CONFIDENCE_SELECTED_FIX_FAMILY:
-        return _scope_residual(
-            reason=ScopeConfidenceResidualReason.PRODUCER_FAMILY_NOT_SELECTED,
-            provenance=provenance,
+    return assess_scope_confidence_totality_from_facts(
+        scope_confidence_totality_facts(
             rop=rop,
             source_statute=source_statute,
-            resolved_target=rop.resolved_target_address,
-        )
-
-    amendment_op = rop.op
-    legal_op = amendment_op.lo if amendment_op is not None else None
-    if legal_op is None:
-        return _scope_residual(
-            reason=ScopeConfidenceResidualReason.CANONICAL_LEGAL_OPERATION_MISSING,
-            provenance=provenance,
-            rop=rop,
-            source_statute=source_statute,
-            resolved_target=rop.resolved_target_address,
-        )
-
-    if not legal_op.op_id or not rop.op_id:
-        return _scope_residual(
-            reason=ScopeConfidenceResidualReason.CANONICAL_OPERATION_ID_MISSING,
-            provenance=provenance,
-            rop=rop,
-            source_statute=source_statute,
-            canonical_target=legal_op.target,
-            resolved_target=rop.resolved_target_address,
-        )
-    if legal_op.op_id != rop.op_id:
-        return _scope_residual(
-            reason=ScopeConfidenceResidualReason.CANONICAL_OPERATION_ID_MISMATCH,
-            provenance=provenance,
-            rop=rop,
-            source_statute=source_statute,
-            canonical_target=legal_op.target,
-            resolved_target=rop.resolved_target_address,
-        )
-
-    operation_source = legal_op.source or rop.resolved_op_source
-    bound_source_statute = (
-        str(operation_source.statute_id or "") if operation_source is not None else ""
-    )
-    if not bound_source_statute:
-        return _scope_residual(
-            reason=ScopeConfidenceResidualReason.SOURCE_WITNESS_MISSING,
-            provenance=provenance,
-            rop=rop,
-            source_statute=source_statute,
-            canonical_target=legal_op.target,
-            resolved_target=rop.resolved_target_address,
-        )
-    if source_statute and bound_source_statute != source_statute:
-        return _scope_residual(
-            reason=ScopeConfidenceResidualReason.SOURCE_STATUTE_MISMATCH,
-            provenance=provenance,
-            rop=rop,
-            source_statute=source_statute,
-            canonical_target=legal_op.target,
-            resolved_target=rop.resolved_target_address,
-        )
-
-    if not legal_op.target.path:
-        return _scope_residual(
-            reason=ScopeConfidenceResidualReason.CANONICAL_TARGET_EMPTY,
-            provenance=provenance,
-            rop=rop,
-            source_statute=source_statute,
-            canonical_target=legal_op.target,
-            resolved_target=rop.resolved_target_address,
-        )
-
-    resolved_target = rop.resolved_target_address
-    if resolved_target is None:
-        return _scope_residual(
-            reason=ScopeConfidenceResidualReason.RESOLVED_TARGET_MISSING,
-            provenance=provenance,
-            rop=rop,
-            source_statute=source_statute,
-            canonical_target=legal_op.target,
-        )
-    if legal_op.target != resolved_target:
-        return _scope_residual(
-            reason=ScopeConfidenceResidualReason.RESOLVED_TARGET_CHANGED,
-            provenance=provenance,
-            rop=rop,
-            source_statute=source_statute,
-            canonical_target=legal_op.target,
-            resolved_target=resolved_target,
-        )
-
-    return ScopeConfidenceTotalityAssessment(
-        evidence=ScopeConfidenceEvidence(
-            owner=SCOPE_CONFIDENCE_TOTALITY_OWNER,
-            reason=ScopeConfidenceEvidenceReason.CANONICAL_TARGET_PASSTHROUGH,
-            producer_family=provenance.producer_family,
-            frontend_path=provenance.frontend_path,
-            scope_source=provenance.scope_source,
-            op_id=rop.op_id,
-            op_type=str(rop.resolved_action_type or ""),
-            target_unit_kind=str(rop.target_unit_kind or ""),
-            source_statute=bound_source_statute,
-            canonical_target=legal_op.target,
-            resolved_target=resolved_target,
         )
     )
 
 
-def scope_confidence_totality_finding(
-    *,
-    rop: ResolvedOp,
-    source_statute: str,
+def scope_confidence_totality_finding_from_facts(
+    facts: ScopeConfidenceTotalityFacts,
 ) -> Finding | None:
-    """Project the typed T4b assessment onto the existing finding ledger."""
+    """Project detached typed facts through the one canonical LS-05 owner."""
 
-    if rop.resolved_scope_confidence is not None:
+    if type(facts) is not ScopeConfidenceTotalityFacts:
+        raise TypeError("facts must be exactly ScopeConfidenceTotalityFacts")
+    if facts.scope_confidence_present:
         return None
-    provenance = ScopeGapProvenance.for_op(rop)
-    assessment = assess_scope_confidence_totality(
-        rop=rop,
-        source_statute=source_statute,
-    )
+    assessment = assess_scope_confidence_totality_from_facts(facts)
     base_detail = {
-        "op_id": rop.op_id or "",
-        "op_type": str(rop.resolved_action_type or ""),
-        "target_unit_kind": str(rop.target_unit_kind or ""),
-        "target_norm": str(rop.target_norm or ""),
-        "producer_family": provenance.producer_family,
-        "frontend_path": provenance.frontend_path,
-        "scope_source": provenance.scope_source,
+        "op_id": facts.op_id,
+        "op_type": facts.op_type,
+        "target_unit_kind": facts.target_unit_kind,
+        "target_norm": facts.target_norm,
+        "producer_family": facts.provenance.producer_family,
+        "frontend_path": facts.provenance.frontend_path,
+        "scope_source": facts.provenance.scope_source,
     }
     if assessment.evidence is not None:
         return Finding(
@@ -578,7 +635,7 @@ def scope_confidence_totality_finding(
             role="observation",
             stage="apply",
             blocking=False,
-            source_statute=source_statute,
+            source_statute=facts.source_statute,
             detail={
                 "message": (
                     "A no-recovery state-mutating op carried its canonical typed "
@@ -598,7 +655,7 @@ def scope_confidence_totality_finding(
         role="observation",
         stage="apply",
         blocking=False,
-        source_statute=source_statute,
+        source_statute=facts.source_statute,
         detail={
             "message": (
                 "A state-mutating op landed with no typed scope-resolution "
@@ -608,6 +665,21 @@ def scope_confidence_totality_finding(
             **base_detail,
             "scope_residual": residual.as_detail(),
         },
+    )
+
+
+def scope_confidence_totality_finding(
+    *,
+    rop: ResolvedOp,
+    source_statute: str,
+) -> Finding | None:
+    """Project the production op through the canonical typed LS-05 waist."""
+
+    return scope_confidence_totality_finding_from_facts(
+        scope_confidence_totality_facts(
+            rop=rop,
+            source_statute=source_statute,
+        )
     )
 
 
