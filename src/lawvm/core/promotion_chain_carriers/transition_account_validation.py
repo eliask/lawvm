@@ -62,6 +62,7 @@ from .transition_account import (
     ClosedOperationSubjectRecord,
     FindingAccountProjection,
     LandedWriteAccountRecordIdentityStale,
+    MigrationAccountRecord,
     MutationBoundaryProofAccountRecord,
     ObservedWriteAuditAccountRecord,
     OccupancyProofRecord,
@@ -523,6 +524,18 @@ class TransitionAccountPreflightRejectionCode(StrEnum):
     FINDING_LANE_DUPLICATE = "finding_lane_duplicate"
     FINDING_LANE_ORDER_MISMATCH = "finding_lane_order_mismatch"
     FINDING_BLOCKING_PRESENT = "finding_blocking_present"
+    MIGRATION_ACCOUNT_LANE_SHAPE_INVALID = (
+        "migration_account_lane_shape_invalid"
+    )
+    MIGRATION_ACCOUNT_RECORD_SHAPE_INVALID = (
+        "migration_account_record_shape_invalid"
+    )
+    MIGRATION_ACCOUNT_LANE_NOT_ADMITTED = (
+        "migration_account_lane_not_admitted"
+    )
+    MIGRATION_ACCOUNT_SOURCE_WITNESS_UNAVAILABLE = (
+        "migration_account_source_witness_unavailable"
+    )
     MUTATION_BOUNDARY_EVIDENCE_SHAPE_INVALID = (
         "mutation_boundary_evidence_shape_invalid"
     )
@@ -791,6 +804,11 @@ class _FindingLaneCapture:
 
 
 @dataclass(frozen=True, slots=True)
+class _MigrationAccountLaneCapture:
+    records: tuple[MigrationAccountRecord, ...]
+
+
+@dataclass(frozen=True, slots=True)
 class _OccupancyProofCapture:
     member_ordinal: int
     subject_leaf_hash: str
@@ -847,6 +865,7 @@ class _CoupledCapture:
     mutation_boundary_evidence: _MutationBoundaryEvidenceCapture
     mutation_boundary_proofs: tuple[_MutationBoundaryProofLaneCapture, ...]
     findings: tuple[_FindingLaneCapture, ...]
+    migrations: _MigrationAccountLaneCapture
     occupancy_proofs: tuple[_OccupancyProofCapture, ...]
     accepted_items: tuple[_AcceptedItemCapture, ...]
     coverage: CoverageCertificate
@@ -1759,6 +1778,32 @@ def _capture_finding_lane(
     return tuple(captured)
 
 
+def _capture_migration_account_lane(
+    migrations: tuple[MigrationAccountRecord, ...],
+) -> _MigrationAccountLaneCapture:
+    if type(migrations) is not tuple or len(migrations) > _MAX_ACCOUNT_LOCAL_SUBJECT_MEMBERS:
+        raise _CaptureRejected(
+            TransitionAccountPreflightRejectionCode.MIGRATION_ACCOUNT_LANE_SHAPE_INVALID,
+            "migrations must be an exact resource-bounded tuple",
+            carrier_path="migrations",
+        )
+    for index, record in enumerate(migrations):
+        if type(record) is not MigrationAccountRecord:
+            raise _CaptureRejected(
+                TransitionAccountPreflightRejectionCode.MIGRATION_ACCOUNT_RECORD_SHAPE_INVALID,
+                "migration account entry has the wrong exact carrier type",
+                carrier_path=f"migrations[{index}]",
+            )
+    if migrations:
+        raise _CaptureRejected(
+            TransitionAccountPreflightRejectionCode.MIGRATION_ACCOUNT_LANE_NOT_ADMITTED,
+            "nonempty migration accounts require record-level source witness "
+            "resolution and registered witness normalization",
+            carrier_path="migrations",
+        )
+    return _MigrationAccountLaneCapture(records=())
+
+
 def _capture_resolver_evidence(
     evidence: AccountLocalResolverEvidence,
 ) -> _ResolverEvidenceCapture:
@@ -2175,6 +2220,7 @@ def _capture_all_inputs(
     mutation_boundary_evidence: AccountLocalMutationBoundaryEvidence,
     mutation_boundary_proofs: tuple[MutationBoundaryProofAccountRecord, ...],
     findings: tuple[Finding, ...],
+    migrations: tuple[MigrationAccountRecord, ...],
     occupancy_proofs: tuple[OccupancyProofRecord, ...],
     accepted_items: tuple[AcceptedAccountItem, ...],
     coverage: CoverageCertificate,
@@ -2197,6 +2243,7 @@ def _capture_all_inputs(
             mutation_boundary_proofs
         ),
         findings=_capture_finding_lane(findings),
+        migrations=_capture_migration_account_lane(migrations),
         occupancy_proofs=_capture_occupancy_proofs(occupancy_proofs),
         accepted_items=_capture_accepted_items(accepted_items),
         coverage=_capture_transition_coverage(coverage),
@@ -2218,6 +2265,7 @@ def preflight_transition_account_inputs(
     mutation_boundary_evidence: AccountLocalMutationBoundaryEvidence,
     mutation_boundary_proofs: tuple[MutationBoundaryProofAccountRecord, ...],
     findings: tuple[Finding, ...],
+    migrations: tuple[MigrationAccountRecord, ...],
     occupancy_proofs: tuple[OccupancyProofRecord, ...],
     accepted_items: tuple[AcceptedAccountItem, ...],
     coverage: CoverageCertificate,
@@ -2307,6 +2355,7 @@ def preflight_transition_account_inputs(
                 mutation_boundary_evidence=mutation_boundary_evidence,
                 mutation_boundary_proofs=mutation_boundary_proofs,
                 findings=findings,
+                migrations=migrations,
                 occupancy_proofs=occupancy_proofs,
                 accepted_items=accepted_items,
                 coverage=coverage,
@@ -2325,6 +2374,7 @@ def preflight_transition_account_inputs(
                 mutation_boundary_evidence=mutation_boundary_evidence,
                 mutation_boundary_proofs=mutation_boundary_proofs,
                 findings=findings,
+                migrations=migrations,
                 occupancy_proofs=occupancy_proofs,
                 accepted_items=accepted_items,
                 coverage=coverage,

@@ -2819,6 +2819,92 @@ def test_apply_batch_preserves_unique_migration_events_in_order() -> None:
     assert result.ordered_occurrences[0].migration_events == (first, second)
 
 
+def test_transition_preflight_blocks_nonempty_fi_migration_account_without_source_leaf() -> None:
+    subject, population, resolver_evidence, occurrence = _single_batch_inputs()
+    section_path = (("section", "1"),)
+    migration = dc_replace(
+        _migration_record("migration:preflight-block", "1", "2"),
+        from_address=LegalAddress(path=section_path),
+        to_address=LegalAddress(
+            path=section_path + (("subsection", "1"),),
+        ),
+    )
+    batch = finalize_fi_promotion_apply_batch(
+        execution_subject=subject,
+        occurrence_population=population,
+        resolver_evidence=resolver_evidence,
+        expected_batch_before=occurrence.before_state,
+        occurrences=(dc_replace(occurrence, migration_events=(migration,)),),
+        terminal_residuals=(),
+    )
+    assert type(batch) is FiPromotionApplyBatchClosed
+    context, selection = _fi_transition_context(batch.batch_before)
+
+    result = finalize_fi_promotion_transition_preflight(
+        execution_subject=subject,
+        transition_context=context,
+        selection=selection,
+        occurrence_population=population,
+        resolver_evidence=resolver_evidence,
+        closed_batch=batch,
+    )
+
+    assert result.rejection.code is (
+        TransitionAccountPreflightRejectionCode.MIGRATION_ACCOUNT_SOURCE_WITNESS_UNAVAILABLE
+    )
+    assert result.rejection.carrier_path.endswith(".migration_events[0]")
+    assert result.authorizes_mutation is False
+    assert not hasattr(result, "account")
+
+
+@pytest.mark.parametrize(
+    "malformed_lane",
+    (
+        [],
+        type(
+            "FalseyMigrationTuple",
+            (tuple,),
+            {"__bool__": lambda self: False},
+        )((_migration_record("migration:falsey", "1", "2"),)),
+    ),
+    ids=("empty-list", "falsey-nonempty-tuple-subclass"),
+)
+def test_transition_preflight_rejects_nonexact_fi_migration_lane(
+    malformed_lane: object,
+) -> None:
+    subject, population, resolver_evidence, occurrence = _single_batch_inputs()
+    batch = finalize_fi_promotion_apply_batch(
+        execution_subject=subject,
+        occurrence_population=population,
+        resolver_evidence=resolver_evidence,
+        expected_batch_before=occurrence.before_state,
+        occurrences=(occurrence,),
+        terminal_residuals=(),
+    )
+    assert type(batch) is FiPromotionApplyBatchClosed
+    object.__setattr__(
+        batch.ordered_occurrences[0],
+        "migration_events",
+        malformed_lane,
+    )
+    context, selection = _fi_transition_context(batch.batch_before)
+
+    result = finalize_fi_promotion_transition_preflight(
+        execution_subject=subject,
+        transition_context=context,
+        selection=selection,
+        occurrence_population=population,
+        resolver_evidence=resolver_evidence,
+        closed_batch=batch,
+    )
+
+    assert result.rejection.code is (
+        TransitionAccountPreflightRejectionCode.EXECUTION_SUBJECT_ADAPTER_RECONSTRUCTION_UNPROVEN
+    )
+    assert result.rejection.carrier_path == "closed_batch"
+    assert result.authorizes_mutation is False
+
+
 def test_apply_batch_rejects_duplicate_migration_event_id() -> None:
     subject, population, resolver_evidence, occurrence = _single_batch_inputs()
     first = _migration_record("migration:duplicate", "1", "2")

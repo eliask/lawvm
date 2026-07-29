@@ -1885,6 +1885,18 @@ def finalize_fi_promotion_transition_preflight(
             path="closed_batch",
         )
     assert type(first) is FiPromotionApplyBatchClosed
+    for occurrence_index, occurrence in enumerate(first.ordered_occurrences):
+        migration_path = (
+            f"closed_batch.ordered_occurrences[{occurrence_index}]"
+            ".migration_events"
+        )
+        if occurrence.migration_events != ():
+            return _transition_preflight_rejected(
+                TransitionAccountPreflightRejectionCode.MIGRATION_ACCOUNT_SOURCE_WITNESS_UNAVAILABLE,
+                "FI migration account cannot resolve an exact source-witness "
+                "record leaf or registered witness normalization",
+                path=f"{migration_path}[0]",
+            )
     core_result = preflight_transition_account_inputs(
         execution_subject=execution_subject,
         transition_context=transition_context,
@@ -1899,6 +1911,7 @@ def finalize_fi_promotion_transition_preflight(
         mutation_boundary_evidence=first.mutation_boundary_evidence,
         mutation_boundary_proofs=first.mutation_boundary_proofs,
         findings=first.findings,
+        migrations=(),
         occupancy_proofs=first.occupancy_proofs,
         accepted_items=first.accepted_items,
         coverage=first.coverage,
