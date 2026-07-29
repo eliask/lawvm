@@ -258,6 +258,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_fi_amendment_index.py",
         "test_fi_effective_date_authority.py",
         "test_fi_pilot_candidate_account.py",
+        "test_fi_pilot_transition_account_reconstruction.py",
         "test_fi_pilot_candidate_population_qualification.py",
         "test_fi_pilot_closed_label_account.py",
         "test_fi_pilot_target_cue_account.py",
@@ -763,6 +764,9 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         # TransitionAccountLeafKind closedness, nested record leaf hashes, deterministic
         # account root, every-vocabulary-key-present. Cross-category invariants deferred.
         "test_promotion_transition_account.py",
+        # Private RC0 neutral-account reconstruction comparison: exact decoded
+        # value equality with total rejected/unsupported/uncheckable outcomes.
+        "test_transition_account_reconstruction_rc0.py",
         "test_parse_totality_policy.py",
         "test_frozen_slots_discipline.py",
         "test_strict_profile_registry.py",

@@ -49,6 +49,12 @@ from lawvm.core.promotion_chain_carriers.state_snapshot import (
 from lawvm.core.promotion_chain_carriers.transition_account import (
     ClosedOperationSubjectRecord,
     ResolverBindingAccountRecord,
+    _TransitionAccountRC0,
+)
+from lawvm.core.promotion_chain_carriers.transition_account_reconstruction import (
+    TransitionAccountReconstructionResultRC0,
+    TransitionAccountReconstructionStatusRC0,
+    compare_transition_account_reconstruction_rc0,
 )
 from lawvm.core.promotion_chain_carriers.transition_account_validation import (
     AccountLocalResolverEvidence,
@@ -56,6 +62,8 @@ from lawvm.core.promotion_chain_carriers.transition_account_validation import (
     TransitionAccountPreflightRejection,
     TransitionAccountPreflightRejectionCode,
     TransitionAccountPreflightResult,
+    TransitionAccountValidationResultRC0,
+    TransitionAccountValidationStatusRC0,
     TransitionSelectionCoordinates,
 )
 from lawvm.core.semantic_types import IRNodeKind
@@ -1184,6 +1192,9 @@ class FiPilotDryRunTransitionVerified:
     selection: TransitionSelectionCoordinates
     first_checks: FiTransitionAccountPreflightChecked
     second_checks: FiTransitionAccountPreflightChecked
+    transition_primitive_manifest: bytes
+    transition_account_validation: TransitionAccountValidationResultRC0
+    transition_account_reconstruction: TransitionAccountReconstructionResultRC0
 
     authorizes_mutation: ClassVar[bool] = False
     replay_authorized: ClassVar[bool] = False
@@ -1221,6 +1232,24 @@ class FiPilotDryRunTransitionVerified:
         ):
             raise TypeError(
                 "both checks must be exactly FiTransitionAccountPreflightChecked"
+            )
+        if type(self.transition_primitive_manifest) is not bytes:
+            raise TypeError("transition_primitive_manifest must be exactly bytes")
+        if (
+            type(self.transition_account_validation)
+            is not TransitionAccountValidationResultRC0
+        ):
+            raise TypeError(
+                "transition_account_validation must be exactly "
+                "TransitionAccountValidationResultRC0"
+            )
+        if (
+            type(self.transition_account_reconstruction)
+            is not TransitionAccountReconstructionResultRC0
+        ):
+            raise TypeError(
+                "transition_account_reconstruction must be exactly "
+                "TransitionAccountReconstructionResultRC0"
             )
         self.agreement.recompute_validation()
         live_expected_occupancy = _predict_fi_pilot_preapply_occupancy(
@@ -1280,6 +1309,52 @@ class FiPilotDryRunTransitionVerified:
                 raise ValueError(
                     "checked contents differ from the invoked reconstructed transition"
                 )
+        from lawvm.finland.pilot_transition_account_reconstruction import (
+            build_fi_2000_1021_transition_primitive_manifest_rc0,
+            reconstruct_fi_2000_1021_transition_account_rc0,
+        )
+
+        live_manifest = build_fi_2000_1021_transition_primitive_manifest_rc0(
+            observed_input=self.observed_input,
+            join=self.agreement.upstream_join,
+            transition_context=self.transition_context,
+        )
+        if live_manifest != self.transition_primitive_manifest:
+            raise ValueError(
+                "retained transition primitives differ from the live preflight input"
+            )
+        live_validation = (
+            TransitionAccountValidationResultRC0.verified_from_core_checks(
+                self.first_checks.core_checks
+            )
+        )
+        if (
+            live_validation.validation_status
+            is not TransitionAccountValidationStatusRC0.VERIFIED
+            or live_validation != self.transition_account_validation
+            or type(live_validation.account) is not _TransitionAccountRC0
+        ):
+            raise ValueError(
+                "retained neutral transition-account validation is not live VERIFIED"
+            )
+        proposed_account = _TransitionAccountRC0.from_canonical_bytes(
+            live_validation.account.to_canonical_bytes()
+        )
+        reconstructed_account = (
+            reconstruct_fi_2000_1021_transition_account_rc0(live_manifest)
+        )
+        live_comparison = compare_transition_account_reconstruction_rc0(
+            proposed_account=proposed_account,
+            reconstructed_account=reconstructed_account,
+        )
+        if (
+            live_comparison.reconstruction_status
+            is not TransitionAccountReconstructionStatusRC0.VERIFIED
+            or live_comparison != self.transition_account_reconstruction
+        ):
+            raise ValueError(
+                "retained primitive reconstruction does not verify the live account"
+            )
         for result in (
             self.agreement.first_result,
             self.agreement.second_result,
@@ -1365,6 +1440,25 @@ def verify_fi_pilot_dry_run_transition(
     assert type(transition_context) is TransitionContextDescriptorV2
     assert type(selection) is TransitionSelectionCoordinates
     assert type(assessment_policy) is FiPilotPromotionAssessmentPolicy
+    from lawvm.finland.pilot_transition_account_reconstruction import (
+        build_fi_2000_1021_transition_primitive_manifest_rc0,
+        reconstruct_fi_2000_1021_transition_account_rc0,
+    )
+
+    try:
+        transition_primitive_manifest = (
+            build_fi_2000_1021_transition_primitive_manifest_rc0(
+                observed_input=observed_input,
+                join=join,
+                transition_context=transition_context,
+            )
+        )
+    except (AttributeError, RecursionError, TypeError, ValueError) as error:
+        return _pilot_transition_preflight_rejected(
+            TransitionAccountPreflightRejectionCode.INPUT_SHAPE_INVALID,
+            str(error).strip() or type(error).__name__,
+            carrier_path="transition_primitive_manifest",
+        )
 
     result = _invoke_registered_fi_pilot_runner(
         observed_input=observed_input,
@@ -1388,6 +1482,51 @@ def verify_fi_pilot_dry_run_transition(
         return checked
     assert type(checked) is tuple
     first_checks, second_checks = checked
+    transition_account_validation = (
+        TransitionAccountValidationResultRC0.verified_from_core_checks(
+            first_checks.core_checks
+        )
+    )
+    if (
+        transition_account_validation.validation_status
+        is not TransitionAccountValidationStatusRC0.VERIFIED
+        or type(transition_account_validation.account)
+        is not _TransitionAccountRC0
+    ):
+        return FiPilotRepeatedShadowRejected(
+            code=FiPilotRepeatedShadowRejectionCode.RECONSTRUCTION_REJECTED,
+            diagnostic=(
+                "neutral transition account did not reach the exact RC0 "
+                "validation profile"
+            ),
+            first_result=result.first_result,
+            second_result=result.second_result,
+        )
+    proposed_account = _TransitionAccountRC0.from_canonical_bytes(
+        transition_account_validation.account.to_canonical_bytes()
+    )
+    reconstructed_account = reconstruct_fi_2000_1021_transition_account_rc0(
+        transition_primitive_manifest
+    )
+    transition_account_reconstruction = (
+        compare_transition_account_reconstruction_rc0(
+            proposed_account=proposed_account,
+            reconstructed_account=reconstructed_account,
+        )
+    )
+    if (
+        transition_account_reconstruction.reconstruction_status
+        is not TransitionAccountReconstructionStatusRC0.VERIFIED
+    ):
+        return FiPilotRepeatedShadowRejected(
+            code=FiPilotRepeatedShadowRejectionCode.RECONSTRUCTION_REJECTED,
+            diagnostic=(
+                "detached transition primitives did not reconstruct the "
+                "validated neutral account"
+            ),
+            first_result=result.first_result,
+            second_result=result.second_result,
+        )
     return FiPilotDryRunTransitionVerified(
         observed_input=observed_input,
         agreement=result,
@@ -1395,6 +1534,9 @@ def verify_fi_pilot_dry_run_transition(
         selection=selection,
         first_checks=first_checks,
         second_checks=second_checks,
+        transition_primitive_manifest=transition_primitive_manifest,
+        transition_account_validation=transition_account_validation,
+        transition_account_reconstruction=transition_account_reconstruction,
     )
 
 
@@ -1451,16 +1593,10 @@ def _derive_closed_projection_denotation(
     prefix_snapshot: ImmutableIRStateSnapshot,
     target_path: tuple[tuple[str, str], ...],
 ) -> _FiPilotDenotationDerivation:
-    """Pure live derivation retained by the positive evidence carrier."""
+    """Parse canonical bytes once, then apply the typed projection denotation."""
 
     if type(canonical) is not str:
         raise TypeError("canonical closed projection must be exactly str")
-    if type(prefix_snapshot) is not ImmutableIRStateSnapshot:
-        raise TypeError("prefix_snapshot must be exactly ImmutableIRStateSnapshot")
-    if prefix_snapshot.snapshot_root != prefix_snapshot.recompute_root():
-        raise ValueError("prefix_snapshot carries a stale snapshot root")
-    if target_path != _RESOLVER_TARGET_PATH:
-        raise ValueError("denotation derivation is scoped only to the pilot target")
 
     def closed_object(pairs: list[tuple[str, object]]) -> dict[str, object]:
         result: dict[str, object] = {}
@@ -1474,6 +1610,32 @@ def _derive_closed_projection_denotation(
     operation = _exact_mapping(parsed, _EXPECTED_TOP_LEVEL_KEYS, "closed projection")
     if canonical_json_bytes(cast("JsonValue", operation)).decode("utf-8") != canonical:
         raise ValueError("closed projection bytes are not canonical")
+    return _derive_closed_projection_denotation_from_projection(
+        projection=cast("JsonValue", operation),
+        prefix_snapshot=prefix_snapshot,
+        target_path=target_path,
+    )
+
+
+def _derive_closed_projection_denotation_from_projection(
+    *,
+    projection: JsonValue,
+    prefix_snapshot: ImmutableIRStateSnapshot,
+    target_path: tuple[tuple[str, str], ...],
+) -> _FiPilotDenotationDerivation:
+    """Apply the one pilot denotation to an already-validated projection."""
+
+    if type(prefix_snapshot) is not ImmutableIRStateSnapshot:
+        raise TypeError("prefix_snapshot must be exactly ImmutableIRStateSnapshot")
+    if prefix_snapshot.snapshot_root != prefix_snapshot.recompute_root():
+        raise ValueError("prefix_snapshot carries a stale snapshot root")
+    if target_path != _RESOLVER_TARGET_PATH:
+        raise ValueError("denotation derivation is scoped only to the pilot target")
+    operation = _exact_mapping(
+        projection,
+        _EXPECTED_TOP_LEVEL_KEYS,
+        "closed projection",
+    )
     if operation["projection_schema"] != {
         "adapter_id": "fi.execution_subject_adapter",
         "adapter_version": "v6",
