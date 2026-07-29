@@ -1,9 +1,11 @@
 # Promotion-chain authorization subject and final replay permit
 
-> **Status (2026-07-15):** Normative target design; implementation migration required.
+> **Status (2026-07-29):** Normative target design; implementation migration required.
 > This resolves `LAWVM_A_PRIORI_HARD_QUESTION_REGISTER.md` G-EV-02 and D-CORE-01 at
 > the architectural level. Existing `ExecutionAuthorization` remains a transitional reporting
-> carrier until apply consumers migrate.
+> carrier until apply consumers migrate. Residual disposition follows the owner-ratified
+> monotone model reconciled on 2026-07-17: producer-authored `open`/`blocking` fields are
+> carried legacy assertions, never authority inputs.
 
 ## 1. The problem
 
@@ -36,6 +38,8 @@ Only the third authorizes mutation. The first two are evidence.
 SourceWitnessSet
   -> CandidateSet
   -> CandidateClaim
+  + ResidualFact
+  -> ResidualDisposition(non-granting, proof-linked)
   -> AuthorizationAssessment(non-granting)
   -> DryRunTransitionProof(non-committing)
   -> AdjudicationDecision
@@ -171,7 +175,40 @@ The dossier is the canonical immutable aggregation of the preceding carriers. It
 - a completeness verdict over every required link.
 
 It is invalid if any referenced carrier cannot be loaded, any hash differs, any required link is
-missing, any blocking residual is open, or any dependency is retracted/superseded incompatibly.
+missing, any residual lacks one exact independently verified current disposition under the pinned
+policy/profile, any such disposition blocks or remains unresolved, or any dependency is
+retracted/superseded incompatibly.
+
+Residual fact and disposition are separate monotone records:
+
+```text
+ResidualFact
+  code
+  subject
+  detail commitment
+  origin
+  residual_id
+
+ResidualDisposition
+  residual_id
+  policy/profile root
+  effect = blocks | qualifies | permits
+  state = open | resolved | superseded
+  resolving proof ids
+  evaluated-at head/time when applicable
+```
+
+A later phase never closes a residual by omitting it, rebuilding it with
+`open=False`/`blocking=False`, or reissuing a claim without its original residual id. It emits a
+new disposition binding the exact old residual, exact resolving proof, exact policy/profile, and
+the bounded dimension resolved. The dossier retains the fact and every disposition needed to
+explain its current derived status.
+
+The strict verifier independently recomputes disposition from the supplied fact, proof, policy,
+and applicable head. Producer-authored `PromotionResidual.open` and `.blocking` values remain
+integrity-bound legacy assertions during migration, but they do not decide permission. Missing,
+surplus, duplicate-current, contradictory, stale-head, or unverified dispositions block. A
+supersession appends a new relation; it never erases the prior fact or disposition.
 
 ### 3.8 `ExecutionPermit`
 
@@ -204,7 +241,9 @@ The deterministic permit minter accepts a `PromotionDossier` only when:
 3. assessment is `eligible_for_dry_run` for the exact claim;
 4. dry run is `proved` with clean required boundary/occupancy/conservation checks;
 5. adjudication status is allowed by the exact policy and authority regime;
-6. no blocking residual, contradiction, retraction, or supersession remains;
+6. every residual has one independently verified current disposition under the exact
+   policy/profile, and no blocking, unresolved, contradictory, stale-head, retracted, or
+   incompatible supersession state remains;
 7. the independent checker verifies the dossier and transition leaf vocabulary.
 
 The minter returns `PermitMintResult(permit | rejection)`; rejection is typed and conserved. It
