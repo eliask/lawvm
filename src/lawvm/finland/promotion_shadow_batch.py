@@ -11,6 +11,7 @@ transition, occupancy, atomicity, timeline, or PIT authority.
 from __future__ import annotations
 
 import hashlib
+from copy import deepcopy
 from dataclasses import dataclass, replace as dc_replace
 from enum import StrEnum
 from typing import ClassVar, Literal, TypeAlias
@@ -52,6 +53,7 @@ from lawvm.finland._receipt_path_norm import (
     _normalize_receipt_path_for_comparison,
 )
 from lawvm.finland.apply_resolved_op import (
+    ApplyResolvedOpResult,
     ApplyResolvedOpRequest,
     ApplyResolvedOpSinks,
     apply_resolved_op_with_audit,
@@ -71,6 +73,7 @@ from lawvm.finland.promotion_apply_occurrence import (
     FiFailedApplyRecord,
     FiMigrationEventRecord,
     FiMigrationWitnessDisposition,
+    FiPromotionApplyAudit,
     FiPromotionApplyOccurrence,
     FiPromotionApplyTerminalStatus,
     FiPromotionApplyTerminalResidual,
@@ -416,6 +419,7 @@ class FiPromotionShadowExecutionFailure:
 class FiPromotionShadowArtifacts:
     """Immutable snapshot of every driver-local evidence/artifact lane."""
 
+    apply_results: tuple[ApplyResolvedOpResult, ...]
     emitted_legal_operations: tuple[LegalOperation, ...]
     aggregate_failed_records: tuple[FiFailedApplyRecord, ...]
     source_pathologies: tuple[SourcePathology, ...]
@@ -558,6 +562,7 @@ def _shadow_candidate_reconciliation_failure(
     )
     if (
         execution_failures
+        or len(artifacts.apply_results) != len(batch.ordered_occurrences)
         or artifacts.aggregate_failed_records
         or artifacts.source_pathologies
         or artifacts.projection_residuals
@@ -579,6 +584,60 @@ def _shadow_candidate_reconciliation_failure(
         or batch.coverage.violation != 0
     ):
         return "shadow result fails the canonical clean-candidate predicate"
+    for result, occurrence in zip(
+        artifacts.apply_results,
+        batch.ordered_occurrences,
+        strict=True,
+    ):
+        if type(result) is not ApplyResolvedOpResult:
+            return "shadow canonical apply terminal has the wrong exact type"
+        try:
+            if type(result.state.revision) is not int or result.state.revision < 0:
+                raise TypeError(
+                    "shadow canonical apply terminal revision must be "
+                    "an exact non-negative int"
+                )
+            result_snapshot = ImmutableIRStateSnapshot(
+                exclusively_owned_root=result.state.ir
+            )
+            result_migrations = tuple(
+                capture_fi_migration_event(event)
+                for event in result.migration_events
+            )
+            expected_audit = FiPromotionApplyAudit(
+                source_statute=result.audit.source_statute,
+                source_effective=result.audit.source_effective,
+                source_expires=result.audit.source_expires,
+                op_id=result.audit.op_id,
+                action_type=result.audit.action_type,
+                description=result.audit.description,
+                target_unit_kind=result.audit.target_unit_kind,
+                target_norm=result.audit.target_norm,
+                target_chapter=result.audit.target_chapter,
+                target_part=result.audit.target_part,
+                target_paragraph=result.audit.target_paragraph,
+                target_item=result.audit.target_item,
+                target_special=result.audit.target_special,
+                disposition={
+                    "APPLIED": FiPromotionApplyTerminalStatus.APPLIED,
+                    "APPLY_FAILED": (
+                        FiPromotionApplyTerminalStatus.APPLY_FAILED
+                    ),
+                    "NO_APPLY_PASS": (
+                        FiPromotionApplyTerminalStatus.NO_APPLY_PASS
+                    ),
+                }[result.disposition],
+            )
+        except (AttributeError, KeyError, TypeError, ValueError):
+            return "shadow canonical apply terminal could not be revalidated"
+        if (
+            occurrence.after_state is None
+            or result_snapshot != occurrence.after_state
+            or result.landed_evidence != occurrence.landed_write_evidence
+            or result_migrations != occurrence.migration_events
+            or expected_audit != occurrence.apply_audit
+        ):
+            return "shadow canonical apply terminal differs from its occurrence"
     if (
         tuple(record.receipt for record in batch.write_receipts)
         != artifacts.write_receipts
@@ -1010,6 +1069,7 @@ def _validate_bindings(
 
 def _artifacts(
     *,
+    apply_results: list[ApplyResolvedOpResult],
     legal_operations: list[LegalOperation],
     failed_ops: list[FailedOp],
     source_pathologies: list[SourcePathology],
@@ -1070,6 +1130,7 @@ def _artifacts(
                 )
             )
     return FiPromotionShadowArtifacts(
+        apply_results=tuple(deepcopy(result) for result in apply_results),
         emitted_legal_operations=tuple(legal_operations[replay_history_seed_count:]),
         aggregate_failed_records=tuple(failed_records),
         source_pathologies=tuple(source_pathologies),
@@ -1241,6 +1302,7 @@ def run_fi_promotion_shadow_batch(
 
     legal_operations: list[LegalOperation] = list(environment.replay_history_seed)
     replay_history_seed_count = len(legal_operations)
+    apply_results: list[ApplyResolvedOpResult] = []
     failed_ops: list[FailedOp] = []
     source_pathologies: list[SourcePathology] = []
     mutation_events: list[ApplyMutationEvent] = []
@@ -1313,6 +1375,7 @@ def run_fi_promotion_shadow_batch(
             # factual evidence in the occurrence snapshot, never a state to
             # continue folding or publish.
             break
+        apply_results.append(applied)
         state = applied.state
 
     batch_result = finalize_fi_promotion_apply_batch(
@@ -1324,6 +1387,7 @@ def run_fi_promotion_shadow_batch(
         terminal_residuals=tuple(terminal_residuals),
     )
     artifacts = _artifacts(
+        apply_results=apply_results,
         legal_operations=legal_operations,
         failed_ops=failed_ops,
         source_pathologies=source_pathologies,

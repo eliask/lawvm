@@ -1688,8 +1688,20 @@ def test_shadow_batch_returns_unpublished_complete_candidate() -> None:
         exclusively_owned_root=request.starting_state.ir
     ).snapshot_root == original_root
     assert len(result.artifacts.occurrences) == 1
+    assert len(result.artifacts.apply_results) == 1
     assert len(result.artifacts.write_receipts) == 1
     assert len(result.artifacts.write_audits) == 1
+    apply_result = result.artifacts.apply_results[0]
+    assert apply_result.state.revision == request.starting_state.revision + 1
+    assert ImmutableIRStateSnapshot(
+        exclusively_owned_root=apply_result.state.ir
+    ) == result.candidate_snapshot
+    assert apply_result.audit.op_id == (
+        request.ordered_bindings[0].resolved_op.op_id
+    )
+    assert apply_result.landed_evidence == (
+        result.artifacts.occurrences[0].landed_write_evidence
+    )
     assert result.artifacts.assessments == tuple(
         occurrence.assessment for occurrence in result.artifacts.occurrences
     )
@@ -2492,6 +2504,8 @@ def test_shadow_batch_accounts_single_relabel_migration_without_candidate() -> N
     )
     assert len(result.artifacts.write_receipts) == 1
     assert len(result.artifacts.write_audits) == 1
+    assert len(result.artifacts.apply_results) == 1
+    assert result.artifacts.apply_results[0].migration_events
     assert len(occurrence.migration_events) == 1
     assert occurrence.migration_events == result.artifacts.emitted_migration_records
     migration = occurrence.migration_events[0]
@@ -2807,6 +2821,55 @@ def test_shadow_candidate_rejects_aggregate_occurrence_partition_tamper(
         match="aggregate evidence does not exactly partition by occurrence",
     ):
         validate_fi_promotion_shadow_candidate(tampered)
+
+
+def test_shadow_candidate_rejects_canonical_apply_terminal_tamper() -> None:
+    result = run_fi_promotion_shadow_batch(_single_shadow_request())
+    assert type(result) is FiPromotionShadowExecuted
+    assert len(result.artifacts.apply_results) == 1
+    terminal = result.artifacts.apply_results[0]
+    tampered_terminal = dc_replace(
+        terminal,
+        audit=dc_replace(terminal.audit, op_id="tampered-terminal-op"),
+    )
+    tampered = dc_replace(
+        result,
+        artifacts=dc_replace(
+            result.artifacts,
+            apply_results=(tampered_terminal,),
+        ),
+    )
+
+    with pytest.raises(
+        ValueError,
+        match="canonical apply terminal differs from its occurrence",
+    ):
+        validate_fi_promotion_shadow_candidate(tampered)
+
+
+def test_shadow_candidate_accounts_malformed_terminal_revision() -> None:
+    result = run_fi_promotion_shadow_batch(_single_shadow_request())
+    assert type(result) is FiPromotionShadowExecuted
+    terminal = result.artifacts.apply_results[0]
+    malformed_state = dc_replace(
+        terminal.state,
+        revision="not-an-int",  # ty: ignore[invalid-argument-type]
+    )
+    malformed = dc_replace(
+        result,
+        artifacts=dc_replace(
+            result.artifacts,
+            apply_results=(
+                dc_replace(terminal, state=malformed_state),
+            ),
+        ),
+    )
+
+    with pytest.raises(
+        ValueError,
+        match="canonical apply terminal could not be revalidated",
+    ):
+        validate_fi_promotion_shadow_candidate(malformed)
 
 
 def test_shadow_batch_rejects_bad_population_before_apply(
