@@ -76,6 +76,8 @@ from lawvm.core.promotion_chain_carriers.transition_account_validation import (
 )
 from lawvm.core.promotion_chain_carriers.types import ProofCheckStatus
 from lawvm.core.stage_result import CoverageCertificate
+from lawvm.core.semantic_types import StructuralAction
+from lawvm.core.totalization import FailureClass, NoopIdempotent
 from lawvm.core.write_receipt import (
     WriteReceipt,
     _paths_consistent_under_prefix,
@@ -118,8 +120,10 @@ from lawvm.finland.promotion_occupancy import (
     FiPreApplyOccupancyNotApplicable,
     FiPreApplyOccupancyUnresolved,
     FiResolverLegalPathEquivalenceWitness,
+    build_fi_repeal_target_absent_idempotent_proposition,
 )
 from lawvm.finland.statute import ReplayState
+from lawvm.finland.totalization_table import FI_TOTALIZATION_TABLE
 from lawvm.substrate.canonical_json import nfc
 
 _COVERAGE_UNIT = "account_local_execution_subject_members"
@@ -1374,6 +1378,82 @@ def finalize_fi_promotion_apply_batch(
             )
         evidence = occurrence.landed_write_evidence
         state_root_changed = after_root != occurrence.before_state.snapshot_root
+        try:
+            expected_prior_noop_proposition = (
+                build_fi_repeal_target_absent_idempotent_proposition(
+                    state=ReplayState(
+                        ir=occurrence.before_state.to_ir_node()
+                    ),
+                    rop=occurrence.resolved_op,
+                    member=member,
+                    resolver_record=resolver_by_member_ordinal[
+                        member.member_ordinal
+                    ],
+                    execution_subject_root=live_subject_root,
+                    apply_sequence_ordinal=(
+                        occurrence.apply_sequence_ordinal
+                    ),
+                )
+            )
+        except (
+            ActionReconciliationError,
+            AttributeError,
+            RecursionError,
+            TypeError,
+            ValueError,
+        ) as error:
+            return _rejected(
+                FiPromotionBatchRejectionCode
+                .IDEMPOTENT_NO_WRITE_EVIDENCE_CONTRADICTION,
+                str(error).strip() or type(error).__name__,
+                path=(
+                    f"terminals[{sequence_ordinal}]"
+                    ".prior_noop_proposition"
+                ),
+            )
+        if (
+            occurrence.prior_noop_proposition
+            != expected_prior_noop_proposition
+        ):
+            return _rejected(
+                FiPromotionBatchRejectionCode
+                .IDEMPOTENT_NO_WRITE_EVIDENCE_CONTRADICTION,
+                "stored prior no-op proposition does not reproduce from the "
+                "live subject/member/op/resolver/before-state frame",
+                path=(
+                    f"terminals[{sequence_ordinal}]"
+                    ".prior_noop_proposition"
+                ),
+            )
+        if (
+            expected_prior_noop_proposition is None
+            and isinstance(
+                repeal_target_absent_disposition := (
+                    FI_TOTALIZATION_TABLE.lookup(
+                        StructuralAction.REPEAL,
+                        FailureClass.TARGET_ABSENT,
+                    )
+                ),
+                NoopIdempotent,
+            )
+            and any(
+                event.action == "repeal"
+                and event.outcome == "skipped"
+                and event.reason_code
+                == repeal_target_absent_disposition.code
+                for event in occurrence.mutation_events
+            )
+        ):
+            return _rejected(
+                FiPromotionBatchRejectionCode
+                .IDEMPOTENT_NO_WRITE_EVIDENCE_CONTRADICTION,
+                "typed idempotent repeal event has no reproducible pre-state "
+                "proposition",
+                path=(
+                    f"terminals[{sequence_ordinal}]"
+                    ".prior_noop_proposition"
+                ),
+            )
         has_touched_mutation_event = False
         for event_index, event in enumerate(occurrence.mutation_events):
             event_issue = _validate_mutation_event(
@@ -1437,6 +1517,20 @@ def finalize_fi_promotion_apply_batch(
                     ".idempotent_no_write_observation"
                 ),
             )
+        if (
+            (expected_prior_noop_proposition is None)
+            != (expected_no_write_observation is None)
+        ):
+            return _rejected(
+                FiPromotionBatchRejectionCode
+                .IDEMPOTENT_NO_WRITE_EVIDENCE_CONTRADICTION,
+                "prior no-op proposition and post-apply observation must "
+                "form one exact joined pair",
+                path=(
+                    f"terminals[{sequence_ordinal}]"
+                    ".prior_noop_proposition"
+                ),
+            )
         if expected_no_write_observation is not None:
             no_write_assessment = occurrence.assessment
             if (
@@ -1454,8 +1548,19 @@ def finalize_fi_promotion_apply_batch(
                 member.member_ordinal
             ]
             equivalence = no_write_assessment.target_equivalence
+            prior_proposition = (
+                no_write_assessment.prior_noop_proposition
+            )
             if (
                 equivalence is None
+                or prior_proposition is None
+                or prior_proposition
+                != expected_prior_noop_proposition
+                or prior_proposition.recompute_root()
+                != prior_proposition.proposition_root
+                or expected_no_write_observation
+                .prior_noop_proposition_root
+                != prior_proposition.proposition_root
                 or live_resolver_record.binding.target_path
                 != equivalence.resolver_target_path
                 or equivalence.legal_target_path

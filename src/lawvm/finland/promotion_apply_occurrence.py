@@ -8,7 +8,7 @@ their entries cannot be joined back to an execution-subject member safely.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import ClassVar, cast
 
@@ -41,6 +41,7 @@ from lawvm.finland.promotion_occupancy import (
     FiPreApplyOccupancyAssessment,
     FiPreApplyOccupancyNotApplicable,
     FiPreApplyOccupancyUnresolved,
+    FiRepealTargetAbsentIdempotentProposition,
 )
 from lawvm.finland.execution_subject_reconcile import FiClaimActionFamily
 from lawvm.finland.totalization_table import FI_TOTALIZATION_TABLE
@@ -68,6 +69,7 @@ class FiIdempotentNoWriteObserved:
     subject_operation_commitment: str
     legal_operation_projection_hash: str
     resolver_binding_account_leaf_hash: str
+    prior_noop_proposition_root: str
     action: StructuralAction
     failure_class: FailureClass
     noop_code: str
@@ -94,6 +96,10 @@ class FiIdempotentNoWriteObserved:
             (
                 "resolver_binding_account_leaf_hash",
                 self.resolver_binding_account_leaf_hash,
+            ),
+            (
+                "prior_noop_proposition_root",
+                self.prior_noop_proposition_root,
             ),
             ("before_state_root", self.before_state_root),
             ("after_state_root", self.after_state_root),
@@ -184,6 +190,9 @@ def observe_fi_idempotent_no_write(
         or assessment.subject_leaf_hash != subject_leaf_hash
         or assessment.resolver_binding_account_leaf_hash
         != resolver_binding_account_leaf_hash
+        or assessment.prior_noop_proposition is None
+        or assessment.prior_noop_proposition.recompute_root()
+        != assessment.prior_noop_proposition.proposition_root
         or operation_frame.legal_operation.action is not StructuralAction.REPEAL
         or operation_frame.legal_operation.target.leaf_kind() != "subsection"
         or operation_frame.legal_operation_projection_hash
@@ -211,6 +220,8 @@ def observe_fi_idempotent_no_write(
     target_path = tuple(operation_frame.legal_operation.target.path)
     parent_path = target_path[:-1]
     equivalence = assessment.target_equivalence
+    proposition = assessment.prior_noop_proposition
+    assert proposition is not None
     if (
         event.op_id != operation_frame.legal_operation.op_id
         or event.action != "repeal"
@@ -223,7 +234,26 @@ def observe_fi_idempotent_no_write(
         or event.declared_allowances
         or equivalence.normalized_legal_path != target_path
         or equivalence.normalized_resolver_path != target_path
-        or resolve(before_state.to_ir_node(), parent_path) is not None
+        or proposition.member_ordinal != member_ordinal
+        or proposition.subject_leaf_hash != subject_leaf_hash
+        or proposition.subject_operation_commitment
+        != operation_frame.closed_executable_operation_hash
+        or proposition.legal_operation_projection_hash
+        != operation_frame.legal_operation_projection_hash
+        or proposition.resolver_binding_account_leaf_hash
+        != resolver_binding_account_leaf_hash
+        or proposition.before_state_root != before_state.snapshot_root
+        or proposition.expected_after_state_root != after_state.snapshot_root
+        or proposition.raw_target_path != equivalence.resolver_target_path
+        or proposition.normalized_target_path != target_path
+        or proposition.raw_parent_path
+        != equivalence.resolver_target_path[:-1]
+        or proposition.normalized_parent_path != parent_path
+        or resolve(
+            before_state.to_ir_node(),
+            proposition.raw_parent_path,
+        )
+        is not None
     ):
         return None
     return FiIdempotentNoWriteObserved(
@@ -236,6 +266,7 @@ def observe_fi_idempotent_no_write(
             operation_frame.legal_operation_projection_hash
         ),
         resolver_binding_account_leaf_hash=resolver_binding_account_leaf_hash,
+        prior_noop_proposition_root=proposition.proposition_root,
         action=StructuralAction.REPEAL,
         failure_class=FailureClass.TARGET_ABSENT,
         noop_code=disposition.code,
@@ -653,6 +684,9 @@ class FiPromotionApplyOccurrence:
     findings: tuple[Finding, ...]
     mutation_events: tuple[MutationEvent, ...]
     migration_events: tuple[FiMigrationEventRecord, ...]
+    prior_noop_proposition: FiRepealTargetAbsentIdempotentProposition | None = (
+        field(init=False)
+    )
     idempotent_no_write_observation: FiIdempotentNoWriteObserved | None = None
     exception_phase: FiPromotionApplyExceptionPhase | None = None
     exception_type: str = ""
@@ -664,6 +698,12 @@ class FiPromotionApplyOccurrence:
     proves_occupancy_transition: ClassVar[bool] = False
 
     def __post_init__(self) -> None:
+        proposition = (
+            self.assessment.prior_noop_proposition
+            if type(self.assessment) is FiPreApplyOccupancyNotApplicable
+            else None
+        )
+        object.__setattr__(self, "prior_noop_proposition", proposition)
         if type(self.member_ordinal) is not int or self.member_ordinal < 0:
             raise TypeError("member_ordinal must be an exact non-negative int")
         if type(self.apply_sequence_ordinal) is not int or self.apply_sequence_ordinal < 0:
@@ -735,6 +775,30 @@ class FiPromotionApplyOccurrence:
             raise ValueError("occurrence member and resolver identities must be content hashes")
         if len(self.exception_diagnostic) > 400:
             raise ValueError("exception_diagnostic must be at most 400 characters")
+        if proposition is not None and (
+            type(proposition)
+            is not FiRepealTargetAbsentIdempotentProposition
+            or proposition.recompute_root() != proposition.proposition_root
+            or proposition.execution_subject_root != self.execution_subject_root
+            or proposition.member_ordinal != self.member_ordinal
+            or proposition.apply_sequence_ordinal
+            != self.apply_sequence_ordinal
+            or proposition.subject_leaf_hash != self.subject_leaf_hash
+            or proposition.subject_operation_commitment
+            != self.operation_frame.closed_executable_operation_hash
+            or proposition.legal_operation_projection_hash
+            != self.operation_frame.legal_operation_projection_hash
+            or proposition.resolver_binding_account_leaf_hash
+            != self.resolver_binding_account_leaf_hash
+            or proposition.before_state_root != self.before_state.snapshot_root
+            or proposition.expected_after_state_root
+            != self.before_state.snapshot_root
+            or proposition.normalized_target_path
+            != tuple(self.operation_frame.legal_operation.target.path)
+        ):
+            raise ValueError(
+                "prior no-op proposition disagrees with occurrence pre-apply frame"
+            )
         observation = self.idempotent_no_write_observation
         if observation is not None and type(
             observation
@@ -828,6 +892,9 @@ class FiPromotionApplyOccurrence:
             != self.operation_frame.legal_operation_projection_hash
             or observation.resolver_binding_account_leaf_hash
             != self.resolver_binding_account_leaf_hash
+            or proposition is None
+            or observation.prior_noop_proposition_root
+            != proposition.proposition_root
             or observation.before_state_root != self.before_state.snapshot_root
             or observation.after_state_root != self.after_state.snapshot_root
         ):

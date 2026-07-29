@@ -1,6 +1,6 @@
 """Finland's θ totalization table — mixed routed / observation-based model (#186).
 
-Design reference: ``notes_internal/FABLE_UNIVERSAL_ALGEBRA.md`` §2.3. This module
+Design reference:  §2.3. This module
 extends the neutral θ TotalizationTable (``core/totalization.py``) to Finland.
 
 ROUTING STATUS (#206 tail). Three of FI's cells are now LOAD-BEARING — θ is their
@@ -96,7 +96,18 @@ from lawvm.core.totalization import (
     TotalizationTable,
 )
 
-__all__ = ["FI_TOTALIZATION_TABLE", "build_fi_totalization_table"]
+__all__ = [
+    "FI_REPEAL_TARGET_ABSENT_IDEMPOTENT_RULE_ID",
+    "FI_TOTALIZATION_TABLE",
+    "build_fi_totalization_table",
+]
+
+#: Stable FI policy/profile identifier for the only pre-apply proposition this
+#: frontend currently knows how to prove: a subsection REPEAL whose exact parent
+#: is absent at the committed pre-apply checkpoint.
+FI_REPEAL_TARGET_ABSENT_IDEMPOTENT_RULE_ID = (
+    "fi.totalization.repeal_target_absent_idempotent.v1"
+)
 
 #: The non-blocking occupancy-observation ``Finding.kind`` FI records when a
 #: slot's occupancy is outside the op's ``allowed_from`` (apply_policy.py). Both

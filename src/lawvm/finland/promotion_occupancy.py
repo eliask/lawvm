@@ -22,11 +22,19 @@ from lawvm.core.occupancy import (
     OccupancyTransition,
     validate_transition,
 )
+from lawvm.core.ir import LegalOperation
 from lawvm.core.promotion_chain_carriers.execution_subject import (
     ExecutionSubjectDescriptor,
     ExecutionSubjectMember,
+    closed_legal_operation_projection,
 )
-from lawvm.core.promotion_chain_carriers.hashing import is_content_hash
+from lawvm.core.promotion_chain_carriers.hashing import (
+    canonical_json_hash,
+    is_content_hash,
+)
+from lawvm.core.promotion_chain_carriers.state_snapshot import (
+    ImmutableIRStateSnapshot,
+)
 from lawvm.core.promotion_chain_carriers.transition_account import (
     ResolverBindingAccountRecord,
     capture_resolver_binding_account_record,
@@ -46,6 +54,14 @@ from lawvm.finland.execution_subject_reconcile import (
 from lawvm.finland.ops import ResolvedOp
 from lawvm.finland.statute import ReplayState
 from lawvm.substrate.canonical_json import nfc
+from lawvm.substrate.roots import leaf_hash
+from lawvm.core.semantic_types import StructuralAction
+from lawvm.core.totalization import FailureClass, NoopIdempotent
+from lawvm.core.tree_ops import resolve
+from lawvm.finland.totalization_table import (
+    FI_REPEAL_TARGET_ABSENT_IDEMPOTENT_RULE_ID,
+    FI_TOTALIZATION_TABLE,
+)
 
 
 class FiPreApplyOccupancyAssessmentDisposition(StrEnum):
@@ -71,6 +87,20 @@ class FiPreApplyOccupancyAssessmentReason(StrEnum):
 class FiPreApplyOccupancyNotApplicableReason(StrEnum):
     RELABEL_OWNED_BY_MIGRATION = "relabel_owned_by_migration"
     TARGET_OUTSIDE_SECTION_SLOT_MODEL = "target_outside_section_slot_model"
+
+
+class FiPriorNoopExpectedEffect(StrEnum):
+    """Closed effect classification expected by the FI pre-state proposition."""
+
+    ZERO_WRITE = "zero_write"
+
+
+_FI_PRIOR_NOOP_PROPOSITION_SCHEMA = (
+    "lawvm.fi.repeal_target_absent_idempotent_proposition.v1"
+)
+_FI_PRIOR_NOOP_PROPOSITION_DOMAIN = (
+    "fi_repeal_target_absent_idempotent_proposition.v1"
+)
 
 
 class FiPreApplyOccupancyUnresolvedReason(StrEnum):
@@ -350,6 +380,166 @@ class FiResolverLegalPathEquivalenceWitness:
 
 
 @dataclass(frozen=True, slots=True)
+class FiRepealTargetAbsentIdempotentProposition:
+    """FI pre-state proposition for one exact idempotent subsection repeal.
+
+    The production assessor constructs this before dispatch, but the canonical
+    root proves only the proposition over the pinned pre-state; it does not prove
+    wall-clock mint provenance and is deterministically reconstructible later.
+    This is neither a terminal observation nor replay authority.
+    """
+
+    execution_subject_root: str
+    member_ordinal: int
+    apply_sequence_ordinal: int
+    subject_leaf_hash: str
+    subject_operation_commitment: str
+    legal_operation_projection_hash: str
+    resolver_binding_account_leaf_hash: str
+    before_state_root: str
+    action: StructuralAction
+    failure_class: FailureClass
+    noop_code: str
+    raw_target_path: tuple[tuple[str, str], ...]
+    normalized_target_path: tuple[tuple[str, str], ...]
+    raw_parent_path: tuple[tuple[str, str], ...]
+    normalized_parent_path: tuple[tuple[str, str], ...]
+    expected_effect: FiPriorNoopExpectedEffect
+    expected_after_state_root: str
+    rule_id: str = field(
+        init=False,
+        default=FI_REPEAL_TARGET_ABSENT_IDEMPOTENT_RULE_ID,
+    )
+    proposition_root: str = field(init=False)
+
+    authorizes_mutation: ClassVar[bool] = False
+    proves_preapply_mint_provenance: ClassVar[bool] = False
+    expected_effect_classification: ClassVar[FiPriorNoopExpectedEffect] = (
+        FiPriorNoopExpectedEffect.ZERO_WRITE
+    )
+    root_recipe: ClassVar[str] = _FI_PRIOR_NOOP_PROPOSITION_DOMAIN
+
+    def __post_init__(self) -> None:
+        _validate_header(
+            self.member_ordinal,
+            self.apply_sequence_ordinal,
+            self.execution_subject_root,
+            self.subject_leaf_hash,
+            self.resolver_binding_account_leaf_hash,
+        )
+        for field_name, value in (
+            ("subject_operation_commitment", self.subject_operation_commitment),
+            (
+                "legal_operation_projection_hash",
+                self.legal_operation_projection_hash,
+            ),
+            ("before_state_root", self.before_state_root),
+            ("expected_after_state_root", self.expected_after_state_root),
+        ):
+            if type(value) is not str or not is_content_hash(value):
+                raise ValueError(f"{field_name} must be a canonical content hash")
+        if self.rule_id != FI_REPEAL_TARGET_ABSENT_IDEMPOTENT_RULE_ID:
+            raise ValueError("prior no-op proposition has an unknown rule id")
+        if (
+            type(self.action) is not StructuralAction
+            or self.action is not StructuralAction.REPEAL
+            or type(self.failure_class) is not FailureClass
+            or self.failure_class is not FailureClass.TARGET_ABSENT
+        ):
+            raise ValueError(
+                "prior no-op proposition is limited to typed "
+                "(REPEAL, TARGET_ABSENT)"
+            )
+        disposition = FI_TOTALIZATION_TABLE.lookup(
+            self.action,
+            self.failure_class,
+        )
+        if (
+            not isinstance(disposition, NoopIdempotent)
+            or type(self.noop_code) is not str
+            or self.noop_code != disposition.code
+        ):
+            raise ValueError("noop_code disagrees with the exact FI θ cell")
+        raw_target = _validate_exact_path(
+            self.raw_target_path,
+            "raw_target_path",
+        )
+        normalized_target = _validate_exact_path(
+            self.normalized_target_path,
+            "normalized_target_path",
+        )
+        raw_parent = _validate_exact_path(
+            self.raw_parent_path,
+            "raw_parent_path",
+        )
+        normalized_parent = _validate_exact_path(
+            self.normalized_parent_path,
+            "normalized_parent_path",
+        )
+        if (
+            normalized_target[-1][0] != "subsection"
+            or raw_parent != raw_target[:-1]
+            or normalized_parent != normalized_target[:-1]
+            or normalized_target != _strip_wrapper_root(raw_target)
+            or normalized_parent != _strip_wrapper_root(raw_parent)
+        ):
+            raise ValueError(
+                "prior no-op proposition paths do not denote one exact "
+                "normalized subsection and its parent"
+            )
+        if (
+            type(self.expected_effect) is not FiPriorNoopExpectedEffect
+            or self.expected_effect is not FiPriorNoopExpectedEffect.ZERO_WRITE
+            or self.expected_after_state_root != self.before_state_root
+        ):
+            raise ValueError(
+                "prior no-op proposition authorizes only expected ZERO_WRITE "
+                "with an unchanged root"
+            )
+        object.__setattr__(self, "proposition_root", self.recompute_root())
+
+    def _identity_body(self) -> dict[str, object]:
+        return {
+            "schema": _FI_PRIOR_NOOP_PROPOSITION_SCHEMA,
+            "authority_plane": "evidence",
+            "authorizes_mutation": False,
+            "expected_effect_classification": self.expected_effect.value,
+            "rule_id": self.rule_id,
+            "execution_subject_root": self.execution_subject_root,
+            "member_ordinal": self.member_ordinal,
+            "apply_sequence_ordinal": self.apply_sequence_ordinal,
+            "subject_leaf_hash": self.subject_leaf_hash,
+            "subject_operation_commitment": self.subject_operation_commitment,
+            "legal_operation_projection_hash": (
+                self.legal_operation_projection_hash
+            ),
+            "resolver_binding_account_leaf_hash": (
+                self.resolver_binding_account_leaf_hash
+            ),
+            "before_state_root": self.before_state_root,
+            "action": self.action.value,
+            "failure_class": self.failure_class.value,
+            "noop_code": self.noop_code,
+            "raw_target_path": [list(step) for step in self.raw_target_path],
+            "normalized_target_path": [
+                list(step) for step in self.normalized_target_path
+            ],
+            "raw_parent_path": [list(step) for step in self.raw_parent_path],
+            "normalized_parent_path": [
+                list(step) for step in self.normalized_parent_path
+            ],
+            "expected_effect": self.expected_effect.value,
+            "expected_after_state_root": self.expected_after_state_root,
+        }
+
+    def recompute_root(self) -> str:
+        return leaf_hash(
+            _FI_PRIOR_NOOP_PROPOSITION_DOMAIN,
+            self._identity_body(),
+        )
+
+
+@dataclass(frozen=True, slots=True)
 class FiPreApplyOccupancyAssessed:
     member_ordinal: int
     apply_sequence_ordinal: int
@@ -451,6 +641,9 @@ class FiPreApplyOccupancyNotApplicable:
     action_family: FiClaimActionFamily
     reason: FiPreApplyOccupancyNotApplicableReason
     target_equivalence: FiResolverLegalPathEquivalenceWitness | None = None
+    prior_noop_proposition: FiRepealTargetAbsentIdempotentProposition | None = (
+        None
+    )
 
     disposition: ClassVar[FiPreApplyOccupancyAssessmentDisposition] = (
         FiPreApplyOccupancyAssessmentDisposition.NOT_APPLICABLE
@@ -478,6 +671,7 @@ class FiPreApplyOccupancyNotApplicable:
             and (
                 self.action_family is not FiClaimActionFamily.RELABEL
                 or self.target_equivalence is not None
+                or self.prior_noop_proposition is not None
             )
         ):
             raise ValueError(
@@ -497,6 +691,36 @@ class FiPreApplyOccupancyNotApplicable:
                 "a non-section-slot result requires a non-relabel family "
                 "and an exact resolver-path witness"
             )
+        proposition = self.prior_noop_proposition
+        if proposition is not None:
+            if type(proposition) is not FiRepealTargetAbsentIdempotentProposition:
+                raise TypeError(
+                    "prior_noop_proposition must be exactly "
+                    "FiRepealTargetAbsentIdempotentProposition or None"
+                )
+            if (
+                self.reason
+                is not FiPreApplyOccupancyNotApplicableReason
+                .TARGET_OUTSIDE_SECTION_SLOT_MODEL
+                or self.action_family is not FiClaimActionFamily.REPEAL
+                or self.target_equivalence is None
+                or proposition.execution_subject_root
+                != self.execution_subject_root
+                or proposition.member_ordinal != self.member_ordinal
+                or proposition.apply_sequence_ordinal
+                != self.apply_sequence_ordinal
+                or proposition.subject_leaf_hash != self.subject_leaf_hash
+                or proposition.resolver_binding_account_leaf_hash
+                != self.resolver_binding_account_leaf_hash
+                or proposition.raw_target_path
+                != self.target_equivalence.resolver_target_path
+                or proposition.normalized_target_path
+                != self.target_equivalence.normalized_resolver_path
+            ):
+                raise ValueError(
+                    "prior no-op proposition disagrees with its exact "
+                    "not-applicable assessment"
+                )
 
 
 @dataclass(frozen=True, slots=True)
@@ -693,6 +917,123 @@ def _resolver_legal_path_equivalence(
     )
 
 
+def build_fi_repeal_target_absent_idempotent_proposition(
+    *,
+    state: ReplayState,
+    rop: ResolvedOp,
+    member: ExecutionSubjectMember,
+    resolver_record: ResolverBindingAccountRecord,
+    execution_subject_root: str,
+    apply_sequence_ordinal: int,
+) -> FiRepealTargetAbsentIdempotentProposition | None:
+    """Recompute the exact FI prior proposition from live typed inputs.
+
+    Returning ``None`` means the closed proposition profile is not satisfied;
+    it never means a generic ``NO_APPLY_PASS`` has been authorized.
+    """
+
+    if type(state) is not ReplayState:
+        raise TypeError("state must be exactly ReplayState")
+    if type(rop) is not ResolvedOp:
+        raise TypeError("rop must be exactly ResolvedOp")
+    if type(member) is not ExecutionSubjectMember:
+        raise TypeError("member must be exactly ExecutionSubjectMember")
+    if member.recompute_leaf_hash() != member.member_leaf_hash:
+        raise ValueError("execution-subject member cached identity is stale")
+    if type(resolver_record) is not ResolverBindingAccountRecord:
+        raise TypeError(
+            "resolver_record must be exactly ResolverBindingAccountRecord"
+        )
+    resolver = capture_resolver_binding_account_record(resolver_record)
+    if (
+        resolver.member_ordinal != member.member_ordinal
+        or resolver.subject_leaf_hash != member.member_leaf_hash
+        or resolver.binding.binding_id != member.resolver_binding_id
+    ):
+        return None
+    if (
+        type(execution_subject_root) is not str
+        or not is_content_hash(execution_subject_root)
+        or type(apply_sequence_ordinal) is not int
+        or apply_sequence_ordinal < 0
+    ):
+        raise ValueError(
+            "prior proposition requires an exact subject root and apply ordinal"
+        )
+    try:
+        action_family = reconcile_action_family(
+            rop,
+            presented_projection=member.closed_executable_operation,
+            presented_action_family=member.candidate_claim.action_family,
+        )
+    except ActionReconciliationError:
+        return None
+    binding = resolver.binding
+    legal_operation = rop.op.lo
+    if (
+        action_family is not FiClaimActionFamily.REPEAL
+        or type(legal_operation) is not LegalOperation
+    ):
+        return None
+    if (
+        legal_operation.action is not StructuralAction.REPEAL
+        or legal_operation.target.leaf_kind() != "subsection"
+        or binding.binding_status != "resolved"
+        or binding.target_path is None
+    ):
+        return None
+    equivalence = _resolver_legal_path_equivalence(
+        binding.target_path,
+        tuple(legal_operation.target.path),
+    )
+    if equivalence is None:
+        return None
+    normalized_target = equivalence.normalized_legal_path
+    raw_target = equivalence.resolver_target_path
+    normalized_parent = normalized_target[:-1]
+    raw_parent = raw_target[:-1]
+    if (
+        not normalized_parent
+        or not raw_parent
+        or resolve(state.ir, raw_parent) is not None
+    ):
+        return None
+    disposition = FI_TOTALIZATION_TABLE.lookup(
+        StructuralAction.REPEAL,
+        FailureClass.TARGET_ABSENT,
+    )
+    if not isinstance(disposition, NoopIdempotent):
+        return None
+    before_root = ImmutableIRStateSnapshot(
+        exclusively_owned_root=state.ir
+    ).snapshot_root
+    return FiRepealTargetAbsentIdempotentProposition(
+        execution_subject_root=execution_subject_root,
+        member_ordinal=member.member_ordinal,
+        apply_sequence_ordinal=apply_sequence_ordinal,
+        subject_leaf_hash=member.member_leaf_hash,
+        subject_operation_commitment=canonical_json_hash(
+            member.closed_executable_operation
+        ),
+        legal_operation_projection_hash=canonical_json_hash(
+            closed_legal_operation_projection(legal_operation)
+        ),
+        resolver_binding_account_leaf_hash=(
+            resolver.resolver_binding_account_leaf_hash
+        ),
+        before_state_root=before_root,
+        action=StructuralAction.REPEAL,
+        failure_class=FailureClass.TARGET_ABSENT,
+        noop_code=disposition.code,
+        raw_target_path=raw_target,
+        normalized_target_path=normalized_target,
+        raw_parent_path=raw_parent,
+        normalized_parent_path=normalized_parent,
+        expected_effect=FiPriorNoopExpectedEffect.ZERO_WRITE,
+        expected_after_state_root=before_root,
+    )
+
+
 def assess_fi_promotion_preapply_occupancy(
     state: ReplayState,
     rop: ResolvedOp,
@@ -805,6 +1146,16 @@ def assess_fi_promotion_preapply_occupancy(
             ),
         )
     if not rop.targets_whole_unit("section"):
+        prior_noop_proposition = (
+            build_fi_repeal_target_absent_idempotent_proposition(
+                state=state,
+                rop=rop,
+                member=member,
+                resolver_record=resolver,
+                execution_subject_root=execution_subject_root,
+                apply_sequence_ordinal=apply_sequence_ordinal,
+            )
+        )
         return FiPreApplyOccupancyNotApplicable(
             member_ordinal=member.member_ordinal,
             apply_sequence_ordinal=apply_sequence_ordinal,
@@ -814,6 +1165,7 @@ def assess_fi_promotion_preapply_occupancy(
             action_family=action_family,
             reason=FiPreApplyOccupancyNotApplicableReason.TARGET_OUTSIDE_SECTION_SLOT_MODEL,
             target_equivalence=target_equivalence,
+            prior_noop_proposition=prior_noop_proposition,
         )
 
     intent = rop.intent
@@ -984,7 +1336,10 @@ __all__ = [
     "FiPreApplyOccupancyUnresolvedReason",
     "FiPromotionPreApplyOccupancyInput",
     "FiPromotionApplySequencer",
+    "FiPriorNoopExpectedEffect",
+    "FiRepealTargetAbsentIdempotentProposition",
     "FiResolverLegalPathEquivalenceWitness",
     "assess_fi_promotion_preapply_occupancy",
     "assess_fi_promotion_preapply_occupancy_at_apply_boundary",
+    "build_fi_repeal_target_absent_idempotent_proposition",
 ]

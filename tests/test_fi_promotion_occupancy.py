@@ -116,6 +116,8 @@ from lawvm.finland.promotion_occupancy import (
     FiPreApplyOccupancyUnresolvedReason,
     FiPromotionPreApplyOccupancyInput,
     FiPromotionApplySequencer,
+    FiPriorNoopExpectedEffect,
+    FiRepealTargetAbsentIdempotentProposition,
     FiResolverLegalPathEquivalenceWitness,
     assess_fi_promotion_preapply_occupancy as _assess_occupancy,
     assess_fi_promotion_preapply_occupancy_at_apply_boundary,
@@ -1780,6 +1782,32 @@ def test_shadow_batch_production_path_accounts_idempotent_repeal_noop() -> None:
     assert observation.resolver_binding_account_leaf_hash == (
         occurrence.resolver_binding_account_leaf_hash
     )
+    proposition = occurrence.prior_noop_proposition
+    assert type(proposition) is FiRepealTargetAbsentIdempotentProposition
+    assert proposition.authorizes_mutation is False
+    assert proposition.proves_preapply_mint_provenance is False
+    assert proposition.expected_effect is FiPriorNoopExpectedEffect.ZERO_WRITE
+    assert proposition.execution_subject_root == occurrence.execution_subject_root
+    assert proposition.member_ordinal == occurrence.member_ordinal
+    assert proposition.apply_sequence_ordinal == occurrence.apply_sequence_ordinal
+    assert proposition.subject_leaf_hash == occurrence.subject_leaf_hash
+    assert proposition.subject_operation_commitment == (
+        occurrence.operation_frame.closed_executable_operation_hash
+    )
+    assert proposition.legal_operation_projection_hash == (
+        occurrence.operation_frame.legal_operation_projection_hash
+    )
+    assert proposition.resolver_binding_account_leaf_hash == (
+        occurrence.resolver_binding_account_leaf_hash
+    )
+    assert proposition.before_state_root == before_root
+    assert proposition.expected_after_state_root == before_root
+    assert proposition.raw_target_path == observation.target_path
+    assert proposition.normalized_target_path == observation.target_path
+    assert proposition.raw_parent_path == observation.parent_path
+    assert proposition.normalized_parent_path == observation.parent_path
+    assert proposition.recompute_root() == proposition.proposition_root
+    assert observation.prior_noop_proposition_root == proposition.proposition_root
     assert observation.action is StructuralAction.REPEAL
     assert observation.failure_class.value == "target_absent"
     assert observation.noop_code == "idempotent_repeal_parent_section_absent"
@@ -1824,6 +1852,329 @@ def test_shadow_batch_production_path_accounts_idempotent_repeal_noop() -> None:
     )
     assert preflight.authorizes_mutation is False
     assert not hasattr(preflight, "account")
+
+
+def test_apply_batch_rejects_prior_noop_proposition_omission() -> None:
+    request = _single_shadow_request(
+        state=_state(occupancy=OccupancyClass.ABSENT),
+        rop=_subsection_repeal_rop(),
+        family=FiClaimActionFamily.REPEAL,
+    )
+    shadow = run_fi_promotion_shadow_batch(request)
+    assert type(shadow) is FiPromotionShadowExecuted
+    assert type(shadow.batch_result) is FiPromotionApplyBatchClosed
+    occurrence = shadow.batch_result.ordered_occurrences[0]
+    assessment = occurrence.assessment
+    assert type(assessment) is FiPreApplyOccupancyNotApplicable
+    assert assessment.prior_noop_proposition is not None
+    omitted = dc_replace(
+        occurrence,
+        assessment=dc_replace(
+            assessment,
+            prior_noop_proposition=None,
+        ),
+        idempotent_no_write_observation=None,
+    )
+    assert omitted.prior_noop_proposition is None
+
+    result = finalize_fi_promotion_apply_batch(
+        execution_subject=request.execution_subject,
+        occurrence_population=request.occurrence_population,
+        resolver_evidence=request.resolver_evidence,
+        expected_batch_before=occurrence.before_state,
+        occurrences=(omitted,),
+        terminal_residuals=(),
+    )
+
+    assert type(result) is FiPromotionApplyBatchRejected
+    assert result.code is (
+        FiPromotionBatchRejectionCode
+        .IDEMPOTENT_NO_WRITE_EVIDENCE_CONTRADICTION
+    )
+    assert result.carrier_path.endswith(".prior_noop_proposition")
+
+
+def test_occurrence_rejects_mismatched_prior_noop_proposition_insertion() -> None:
+    absent_request = _single_shadow_request(
+        state=_state(occupancy=OccupancyClass.ABSENT),
+        rop=_subsection_repeal_rop(),
+        family=FiClaimActionFamily.REPEAL,
+    )
+    absent_shadow = run_fi_promotion_shadow_batch(absent_request)
+    assert type(absent_shadow) is FiPromotionShadowExecuted
+    assert type(absent_shadow.batch_result) is FiPromotionApplyBatchClosed
+    prior = absent_shadow.batch_result.ordered_occurrences[
+        0
+    ].prior_noop_proposition
+    assert type(prior) is FiRepealTargetAbsentIdempotentProposition
+
+    _, _, _, present_occurrence = _single_batch_inputs(
+        state=_state(occupancy=OccupancyClass.SUBSTANTIVE),
+        rop=_subsection_repeal_rop(),
+        family=FiClaimActionFamily.REPEAL,
+    )
+    assessment = present_occurrence.assessment
+    assert type(assessment) is FiPreApplyOccupancyNotApplicable
+    assert assessment.prior_noop_proposition is None
+    inserted_assessment = dc_replace(
+        assessment,
+        prior_noop_proposition=prior,
+    )
+    with pytest.raises(
+        ValueError,
+        match="occurrence pre-apply frame",
+    ):
+        dc_replace(
+            present_occurrence,
+            assessment=inserted_assessment,
+        )
+
+
+def test_prior_noop_proposition_rejects_wrong_typed_cell_and_paths() -> None:
+    request = _single_shadow_request(
+        state=_state(occupancy=OccupancyClass.ABSENT),
+        rop=_subsection_repeal_rop(),
+        family=FiClaimActionFamily.REPEAL,
+    )
+    shadow = run_fi_promotion_shadow_batch(request)
+    assert type(shadow) is FiPromotionShadowExecuted
+    assert type(shadow.batch_result) is FiPromotionApplyBatchClosed
+    proposition = shadow.batch_result.ordered_occurrences[
+        0
+    ].prior_noop_proposition
+    assert type(proposition) is FiRepealTargetAbsentIdempotentProposition
+
+    with pytest.raises(ValueError, match="θ cell"):
+        dc_replace(proposition, noop_code="self_relabel_noop")
+    with pytest.raises(ValueError, match="paths"):
+        dc_replace(
+            proposition,
+            raw_parent_path=(("section", "2"),),
+        )
+    with pytest.raises(ValueError, match="paths"):
+        dc_replace(
+            proposition,
+            normalized_target_path=(
+                ("section", "2"),
+                ("subsection", "1"),
+            ),
+        )
+    with pytest.raises(ValueError, match="ZERO_WRITE"):
+        dc_replace(
+            proposition,
+            expected_effect=cast("Any", "zero_write"),
+        )
+    with pytest.raises(TypeError, match="init=False"):
+        dc_replace(
+            proposition,
+            rule_id="fi.totalization.some_other_policy.v1",
+        )
+
+
+@pytest.mark.parametrize(
+    ("changes", "error_match"),
+    (
+        (
+            {
+                "subject_operation_commitment": canonical_json_hash(
+                    {"wrong": "op"}
+                )
+            },
+            "occurrence pre-apply frame",
+        ),
+        (
+            {
+                "legal_operation_projection_hash": canonical_json_hash(
+                    {"wrong": "legal-op"}
+                )
+            },
+            "occurrence pre-apply frame",
+        ),
+        (
+            {
+                "before_state_root": canonical_json_hash(
+                    {"wrong": "checkpoint"}
+                ),
+                "expected_after_state_root": canonical_json_hash(
+                    {"wrong": "checkpoint"}
+                ),
+            },
+            "occurrence pre-apply frame",
+        ),
+        (
+            {"member_ordinal": 1},
+            "prior no-op proposition disagrees",
+        ),
+        (
+            {"apply_sequence_ordinal": 1},
+            "prior no-op proposition disagrees",
+        ),
+        (
+            {
+                "resolver_binding_account_leaf_hash": canonical_json_hash(
+                    {"wrong": "resolver"}
+                )
+            },
+            "prior no-op proposition disagrees",
+        ),
+    ),
+)
+def test_prior_noop_proposition_rejects_wrong_member_frame(
+    changes: dict[str, object],
+    error_match: str,
+) -> None:
+    request = _single_shadow_request(
+        state=_state(occupancy=OccupancyClass.ABSENT),
+        rop=_subsection_repeal_rop(),
+        family=FiClaimActionFamily.REPEAL,
+    )
+    shadow = run_fi_promotion_shadow_batch(request)
+    assert type(shadow) is FiPromotionShadowExecuted
+    assert type(shadow.batch_result) is FiPromotionApplyBatchClosed
+    occurrence = shadow.batch_result.ordered_occurrences[0]
+    assessment = occurrence.assessment
+    assert type(assessment) is FiPreApplyOccupancyNotApplicable
+    proposition = assessment.prior_noop_proposition
+    assert type(proposition) is FiRepealTargetAbsentIdempotentProposition
+    changed = dc_replace(proposition, **changes)
+
+    if changed.member_ordinal != assessment.member_ordinal or (
+        changed.apply_sequence_ordinal
+        != assessment.apply_sequence_ordinal
+    ) or (
+        changed.resolver_binding_account_leaf_hash
+        != assessment.resolver_binding_account_leaf_hash
+    ):
+        with pytest.raises(ValueError, match=error_match):
+            dc_replace(
+                assessment,
+                prior_noop_proposition=changed,
+            )
+        return
+    changed_assessment = dc_replace(
+        assessment,
+        prior_noop_proposition=changed,
+    )
+    with pytest.raises(ValueError, match=error_match):
+        dc_replace(
+            occurrence,
+            assessment=changed_assessment,
+            idempotent_no_write_observation=None,
+        )
+
+
+def test_apply_batch_rejects_stale_prior_noop_proposition_root() -> None:
+    request = _single_shadow_request(
+        state=_state(occupancy=OccupancyClass.ABSENT),
+        rop=_subsection_repeal_rop(),
+        family=FiClaimActionFamily.REPEAL,
+    )
+    shadow = run_fi_promotion_shadow_batch(request)
+    assert type(shadow) is FiPromotionShadowExecuted
+    assert type(shadow.batch_result) is FiPromotionApplyBatchClosed
+    occurrence = shadow.batch_result.ordered_occurrences[0]
+    proposition = occurrence.prior_noop_proposition
+    assert type(proposition) is FiRepealTargetAbsentIdempotentProposition
+    object.__setattr__(
+        proposition,
+        "proposition_root",
+        occurrence.execution_subject_root,
+    )
+
+    result = finalize_fi_promotion_apply_batch(
+        execution_subject=request.execution_subject,
+        occurrence_population=request.occurrence_population,
+        resolver_evidence=request.resolver_evidence,
+        expected_batch_before=occurrence.before_state,
+        occurrences=(occurrence,),
+        terminal_residuals=(),
+    )
+
+    assert type(result) is FiPromotionApplyBatchRejected
+    assert result.code is FiPromotionBatchRejectionCode.TERMINAL_IDENTITY_STALE
+    assert result.carrier_path == "occurrences[0]"
+
+
+def test_prior_noop_proposition_is_unavailable_when_parent_is_present() -> None:
+    rop = _subsection_repeal_rop()
+    promotion_input = _promotion_input(
+        rop,
+        FiClaimActionFamily.REPEAL,
+    )
+    assessment = assess_fi_promotion_preapply_occupancy_at_apply_boundary(
+        _state(occupancy=OccupancyClass.SUBSTANTIVE),
+        rop,
+        promotion_input,
+    )
+
+    assert type(assessment) is FiPreApplyOccupancyNotApplicable
+    assert assessment.prior_noop_proposition is None
+
+
+def test_prior_noop_proposition_does_not_mint_for_present_wrapped_parent() -> None:
+    resolver_path = (
+        ("hcontainer", ""),
+        ("section", "1"),
+        ("subsection", "1"),
+    )
+    subject, population, resolver_evidence, occurrence = _single_batch_inputs(
+        state=_state(
+            occupancy=OccupancyClass.SUBSTANTIVE,
+            body_wrapper_label="",
+        ),
+        rop=_subsection_repeal_rop(),
+        family=FiClaimActionFamily.REPEAL,
+        resolver_target_path=resolver_path,
+    )
+
+    assert occurrence.prior_noop_proposition is None
+    result = finalize_fi_promotion_apply_batch(
+        execution_subject=subject,
+        occurrence_population=population,
+        resolver_evidence=resolver_evidence,
+        expected_batch_before=occurrence.before_state,
+        occurrences=(occurrence,),
+        terminal_residuals=(),
+    )
+
+    assert type(result) is FiPromotionApplyBatchClosed
+    assert result.idempotent_no_write_observations == ()
+
+
+def test_prior_noop_proposition_accepts_absent_parent_under_body_wrapper() -> None:
+    resolver_path = (
+        ("hcontainer", ""),
+        ("section", "1"),
+        ("subsection", "1"),
+    )
+    subject, population, resolver_evidence, occurrence = _single_batch_inputs(
+        state=_state(
+            occupancy=OccupancyClass.ABSENT,
+            body_wrapper_label="",
+        ),
+        rop=_subsection_repeal_rop(),
+        family=FiClaimActionFamily.REPEAL,
+        resolver_target_path=resolver_path,
+    )
+
+    proposition = occurrence.prior_noop_proposition
+    assert type(proposition) is FiRepealTargetAbsentIdempotentProposition
+    assert proposition.raw_parent_path == resolver_path[:-1]
+    assert proposition.normalized_parent_path == (("section", "1"),)
+    assert type(
+        occurrence.idempotent_no_write_observation
+    ) is FiIdempotentNoWriteObserved
+    result = finalize_fi_promotion_apply_batch(
+        execution_subject=subject,
+        occurrence_population=population,
+        resolver_evidence=resolver_evidence,
+        expected_batch_before=occurrence.before_state,
+        occurrences=(occurrence,),
+        terminal_residuals=(),
+    )
+
+    assert type(result) is FiPromotionApplyBatchClosed
+    assert len(result.idempotent_no_write_observations) == 1
 
 
 @pytest.mark.parametrize(
@@ -1968,6 +2319,7 @@ def test_apply_batch_rejects_no_write_forged_away_from_live_resolver() -> None:
     )
     forged = dc_replace(occurrence, assessment=forged_assessment)
     assert forged.after_state is not None
+    assert type(forged.state_identity_changed) is bool
     observation = observe_fi_idempotent_no_write(
         member_ordinal=forged.member_ordinal,
         subject_leaf_hash=forged.subject_leaf_hash,
@@ -1985,11 +2337,7 @@ def test_apply_batch_rejects_no_write_forged_away_from_live_resolver() -> None:
         mutation_events=forged.mutation_events,
         migration_events=forged.migration_events,
     )
-    assert type(observation) is FiIdempotentNoWriteObserved
-    forged = dc_replace(
-        forged,
-        idempotent_no_write_observation=observation,
-    )
+    assert observation is None
 
     result = finalize_fi_promotion_apply_batch(
         execution_subject=subject,
@@ -2005,9 +2353,7 @@ def test_apply_batch_rejects_no_write_forged_away_from_live_resolver() -> None:
         FiPromotionBatchRejectionCode
         .IDEMPOTENT_NO_WRITE_EVIDENCE_CONTRADICTION
     )
-    assert result.carrier_path.endswith(
-        ".assessment.target_equivalence"
-    )
+    assert result.carrier_path.endswith(".prior_noop_proposition")
 
 
 def test_apply_batch_rejects_no_write_forged_raw_legal_path() -> None:
@@ -2036,6 +2382,7 @@ def test_apply_batch_rejects_no_write_forged_raw_legal_path() -> None:
     )
     forged = dc_replace(occurrence, assessment=forged_assessment)
     assert forged.after_state is not None
+    assert type(forged.state_identity_changed) is bool
     observation = observe_fi_idempotent_no_write(
         member_ordinal=forged.member_ordinal,
         subject_leaf_hash=forged.subject_leaf_hash,

@@ -1,6 +1,6 @@
 """Conformance test for Finland's θ TotalizationTable (#186, §2.3).
 
-Design reference: ``notes_internal/FABLE_UNIVERSAL_ALGEBRA.md`` §2.3.
+Design reference:  §2.3.
 
 WHAT THIS GUARDS. ``finland/totalization_table.py`` models FI's off-domain
 (precondition-failure) dispositions. Unlike NO/SE/EE/UK — which partition every
@@ -55,6 +55,7 @@ from lawvm.core.totalization import (
 )
 from lawvm.finland.totalization_table import (
     FI_OCCUPANCY_OBSERVATION_KIND,
+    FI_REPEAL_TARGET_ABSENT_IDEMPOTENT_RULE_ID,
     FI_TOTALIZATION_TABLE,
     build_fi_totalization_table,
 )
@@ -146,6 +147,19 @@ def test_idempotent_skip_cells_are_noops() -> None:
     )
     assert isinstance(self_relabel, NoopIdempotent)
     assert self_relabel.code == "self_relabel_noop"
+
+
+def test_repeal_target_absent_prior_profile_id_is_stable_and_cell_specific() -> None:
+    assert (
+        FI_REPEAL_TARGET_ABSENT_IDEMPOTENT_RULE_ID
+        == "fi.totalization.repeal_target_absent_idempotent.v1"
+    )
+    disposition = FI_TOTALIZATION_TABLE.lookup(
+        StructuralAction.REPEAL,
+        FailureClass.TARGET_ABSENT,
+    )
+    assert isinstance(disposition, NoopIdempotent)
+    assert disposition.code == "idempotent_repeal_parent_section_absent"
 
 
 def test_destination_collision_is_the_one_genuine_reject() -> None:
