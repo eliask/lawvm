@@ -2384,6 +2384,32 @@ def test_real_2018_826_preserves_prior_state_without_producer_crosswalk() -> Non
     ] == "/akn/fi/act/statute/2018/414"
 
 
+def test_real_2015_711_binds_typed_commencement_to_column_only_ops() -> None:
+    result = pinned_replay(
+        "2015/238",
+        oracle_version="20150711",
+        mode="official_consolidation",
+        quiet=True,
+        build_full_products=False,
+    )
+
+    events = tuple(
+        event
+        for event in result.products.temporal_events
+        if event.group_id == "finland-johto:2015/711"
+    )
+    assert len(events) == 1
+    event = events[0]
+    assert event.event_id == (
+        "fi-temporal:finland-johto:2015/711:commence"
+    )
+    assert event.effective == "2015-06-16"
+    assert event.binding_mode.value == "operation_group"
+    assert event.source is not None
+    assert event.source.statute_id == "2015/711"
+    assert event.source.source_anchor is not None
+
+
 def test_real_2018_826_unresolved_receipt_survives_light_products() -> None:
     result = pinned_replay(
         "2010/1207",

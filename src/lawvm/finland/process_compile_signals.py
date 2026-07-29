@@ -118,22 +118,30 @@ def lower_typed_amendment_commencement_event(
         )
 
     group_id = f"finland-johto:{amendment_id}"
-    group_members = tuple(
-        item
-        for item in resolved
-        if (
-            item.resolved_source_statute
-            or item.op.source_statute
-        )
-        == amendment_id
-    )
-    if not group_members:
+    if not resolved:
         return None
     if any(
-        item.op.lo is None
-        or item.op.lo.source is None
-        or item.op.lo.source.statute_id != amendment_id
-        for item in group_members
+        item.resolved_source_statute != amendment_id
+        or (
+            bool(item.op.source_statute)
+            and item.op.source_statute
+            != item.resolved_source_statute
+        )
+        or (
+            item.resolved_op_source is not None
+            and item.resolved_op_source.statute_id
+            != item.resolved_source_statute
+        )
+        or (
+            item.op.lo is not None
+            and (
+                item.resolved_op_source is None
+                or item.op.lo.source is None
+                or item.op.lo.source.statute_id
+                != item.resolved_source_statute
+            )
+        )
+        for item in resolved
     ):
         raise TypedAmendmentCommencementEventLoweringError(
             "FI amendment operation group contains a foreign or unstamped member"
