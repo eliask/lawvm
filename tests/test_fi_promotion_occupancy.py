@@ -1841,6 +1841,114 @@ def test_shadow_batch_accounts_single_relabel_migration_without_candidate() -> N
     assert not hasattr(preflight, "account")
 
 
+def test_shadow_batch_accounts_occupied_relabel_destination_as_violation() -> None:
+    before = ReplayState(
+        IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(
+                    kind=IRNodeKind.SECTION,
+                    label="1",
+                    text="source section survives",
+                ),
+                IRNode(
+                    kind=IRNodeKind.SECTION,
+                    label="2",
+                    text="occupied destination survives",
+                ),
+            ),
+        )
+    )
+    request = _single_shadow_request(
+        state=before,
+        rop=_relabel_rop(),
+        family=FiClaimActionFamily.RELABEL,
+    )
+    caller_snapshot = ImmutableIRStateSnapshot(
+        exclusively_owned_root=request.starting_state.ir
+    )
+
+    result = run_fi_promotion_shadow_batch(request)
+
+    assert type(result) is FiPromotionShadowExecuted
+    assert (
+        result.disposition
+        is FiPromotionShadowDisposition.ACCOUNTED_NOT_CANDIDATE
+    )
+    assert result.candidate_snapshot is None
+    assert type(result.batch_result) is FiPromotionApplyBatchClosed
+    batch = result.batch_result
+    assert batch.batch_before.snapshot_root == caller_snapshot.snapshot_root
+    assert batch.batch_after.snapshot_root == caller_snapshot.snapshot_root
+    assert request.starting_state.ir == before.ir
+    assert tuple((node.label, node.text) for node in before.ir.children) == (
+        ("1", "source section survives"),
+        ("2", "occupied destination survives"),
+    )
+    assert batch.write_receipts == result.artifacts.write_receipts == ()
+    assert batch.write_audits == result.artifacts.write_audits == ()
+    assert result.artifacts.emitted_migration_records == ()
+    assert batch.coverage == CoverageCertificate(
+        unit="account_local_execution_subject_members",
+        total=1,
+        owned=0,
+        violation=1,
+    )
+
+    occurrence = batch.ordered_occurrences[0]
+    assert occurrence.terminal_status is FiPromotionApplyTerminalStatus.APPLY_FAILED
+    assert occurrence.state_identity_changed is False
+    assert occurrence.landed_write_evidence is None
+    assert occurrence.migration_events == ()
+    assert len(occurrence.failed_records) == 1
+    assert occurrence.failed_records[0].reason_code == "required_renumber_no_write"
+    assert len(occurrence.mutation_events) == 1
+    event = occurrence.mutation_events[0]
+    assert event.helper == "_apply_intent_relabel"
+    assert event.outcome == "skipped"
+    assert event.resolved_target_path == (("section", "1"),)
+    assert event.declared_allowances == ()
+    assert (
+        event.created_paths
+        == event.replaced_paths
+        == event.removed_paths
+        == event.consumed_paths
+        == event.renumbered_paths
+        == event.placeholder_created_paths
+        == event.placeholder_consumed_paths
+        == ()
+    )
+    assert event.used_fallback_tags == (
+        "APPLY.RELABEL_SKIPPED",
+        "destination_exists",
+    )
+    assert event.reason_code == "destination_exists"
+    assert event.failure_reason == "destination section 2 already exists"
+    assert len(occurrence.findings) == 1
+    finding = occurrence.findings[0]
+    assert finding.kind == "APPLY.OP_SKIPPED_WITNESSED"
+    assert finding.detail["reason_code"] == "destination_exists"
+    assert finding.detail["clause_text"] == (
+        "relabel source=1 reason_tag=destination_exists"
+    )
+
+    context, selection = _fi_transition_context(batch.batch_before)
+    preflight = finalize_fi_promotion_transition_preflight(
+        execution_subject=request.execution_subject,
+        transition_context=context,
+        selection=selection,
+        occurrence_population=request.occurrence_population,
+        resolver_evidence=request.resolver_evidence,
+        closed_batch=batch,
+    )
+    assert preflight.rejection.code is (
+        TransitionAccountPreflightRejectionCode.COVERAGE_POPULATION_MISMATCH
+    )
+    assert preflight.rejection.carrier_path == "coverage"
+    assert preflight.authorizes_mutation is False
+    assert not hasattr(preflight, "account")
+
+
 def test_shadow_batch_rejects_atomic_relabel_before_apply(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
