@@ -44,6 +44,32 @@ def _modern_xml(clause: str, bodies: dict[str, str] | None = None) -> bytes:
     ).encode("utf-8")
 
 
+def _modern_chaptered_xml(
+    clause: str,
+    chapters: dict[str, dict[str, str]],
+) -> bytes:
+    """Build a modern HE whose wrapper owns chapter-scoped section bodies."""
+    chapter_xml = ""
+    for chapter_label, bodies in chapters.items():
+        sections = "".join(
+            f'<section eId="bill_1__chp_{chapter_label}__sec_{key}">'
+            f"<p>{text}</p></section>"
+            for key, text in bodies.items()
+        )
+        chapter_xml += (
+            f'<chapter eId="bill_1__chp_{chapter_label}">'
+            f"<num>{chapter_label} luku</num>{sections}</chapter>"
+        )
+    return (
+        '<akomaNtoso xmlns="http://docs.oasis-open.org/legaldocml/ns/akn/3.0">'
+        "<act><mainBody>"
+        '<hcontainer name="bills"><hcontainer name="bill" eId="bill_1">'
+        f'<hcontainer name="enactingClause"><p>{clause}</p></hcontainer>'
+        f'<hcontainer name="statuteProvisionsWrapper">{chapter_xml}</hcontainer>'
+        "</hcontainer></hcontainer></mainBody></act></akomaNtoso>"
+    ).encode("utf-8")
+
+
 _REPLACE_CLAUSE = f"Eduskunnan päätöksen mukaisesti muutetaan testilain (123/2020) 5 {_SEC} seuraavasti:"
 _BODY5 = "Viidennen pykälän uusi teksti riittävän pitkänä vertailua varten."
 
@@ -82,6 +108,19 @@ class TestLowering:
         assert legal_address_for("123/2020", "5") in targets
         assert legal_address_for("123/2020", "7") in targets
         assert all(op.payload is None for op in lr.ops)
+
+    def test_chapter_scoped_repeal_refuses_bare_section_address(self) -> None:
+        clause = (
+            "Eduskunnan päätöksen mukaisesti kumotaan testilain (123/2020) "
+            f"2 luvun 5 {_SEC}."
+        )
+
+        result = lower_xml_reference_independently(_modern_xml(clause))
+
+        assert result.ops == ()
+        assert len(result.residuals) == 1
+        assert result.residuals[0].code == "chapter_scope_required"
+        assert "2 luvun 5 §" in result.residuals[0].detail
 
     def test_verbless_clause_is_a_typed_residual_not_a_fallback(self) -> None:
         # A clause with NO governing verb in its operative part lowers NOTHING — a typed residual,
@@ -261,6 +300,105 @@ class TestMultiVerbSpanSegmentation:
         ops = self._ops(lr)
         assert ("replace", legal_address_for("123/2020", "5")) in ops
         assert ("insert", legal_address_for("123/2020", "6")) in ops
+
+
+class TestChapterScopedWrapperLowering:
+    """AKN chapter structure must survive into candidate addresses.
+
+    A repeated bare section label in a mixed-action clause is not enough to select one chapter:
+    that case stays typed and unresolved until the clause grammar binds chapter scope.
+    """
+
+    def test_sole_action_lowers_repeated_labels_to_distinct_chapter_addresses(
+        self,
+    ) -> None:
+        clause = (
+            "Eduskunnan päätöksen mukaisesti muutetaan testilain (123/2020) "
+            f"1 luvun 5 {_SEC} ja 2 luvun 5 {_SEC} seuraavasti:"
+        )
+        xml = _modern_chaptered_xml(
+            clause,
+            {
+                "1": {"5": f"5 {_SEC} ensimmäisen luvun viides"},
+                "2": {"5": f"5 {_SEC} toisen luvun viides"},
+            },
+        )
+
+        result = lower_xml_reference_independently(xml)
+
+        assert result.residuals == ()
+        assert {op.target for op in result.ops} == {
+            legal_address_for("123/2020", "5", chapter_label="1"),
+            legal_address_for("123/2020", "5", chapter_label="2"),
+        }
+
+    def test_mixed_actions_lower_unique_labels_with_structural_chapter_scope(
+        self,
+    ) -> None:
+        clause = (
+            "Eduskunnan päätöksen mukaisesti muutetaan testilain (123/2020) "
+            f"1 luvun 5 {_SEC} ja lisätään 2 lukuun uusi 6 {_SEC} seuraavasti:"
+        )
+        xml = _modern_chaptered_xml(
+            clause,
+            {
+                "1": {"5": f"5 {_SEC} ensimmäisen luvun viides"},
+                "2": {"6": f"6 {_SEC} toisen luvun kuudes"},
+            },
+        )
+
+        result = lower_xml_reference_independently(xml)
+
+        assert result.residuals == ()
+        assert {(op.action, op.target) for op in result.ops} == {
+            (
+                "replace",
+                legal_address_for("123/2020", "5", chapter_label="1"),
+            ),
+            (
+                "insert",
+                legal_address_for("123/2020", "6", chapter_label="2"),
+            ),
+        }
+
+    def test_mixed_actions_refuse_repeated_bare_label_across_chapters(self) -> None:
+        clause = (
+            "Eduskunnan päätöksen mukaisesti muutetaan testilain (123/2020) "
+            f"1 luvun 5 {_SEC} ja lisätään 2 lukuun uusi 5 {_SEC} seuraavasti:"
+        )
+        xml = _modern_chaptered_xml(
+            clause,
+            {
+                "1": {"5": f"5 {_SEC} ensimmäisen luvun viides"},
+                "2": {"5": f"5 {_SEC} toisen luvun viides"},
+            },
+        )
+
+        result = lower_xml_reference_independently(xml)
+
+        assert result.ops == ()
+        assert len(result.residuals) == 2
+        assert {row.code for row in result.residuals} == {"chapter_scope_required"}
+        assert {row.source_span for row in result.residuals} == {
+            "bill_1__chp_1__sec_5",
+            "bill_1__chp_2__sec_5",
+        }
+
+    def test_unreadable_chapter_num_is_typed_not_erased(self) -> None:
+        clause = (
+            "Eduskunnan päätöksen mukaisesti muutetaan testilain (123/2020) "
+            f"5 {_SEC} seuraavasti:"
+        )
+        source = _modern_chaptered_xml(
+            clause,
+            {"1": {"5": f"5 {_SEC} viides"}},
+        ).replace(b"<num>1 luku</num>", b"<num>Tuntematon luku</num>")
+
+        result = lower_xml_reference_independently(source)
+
+        assert result.ops == ()
+        assert len(result.residuals) == 1
+        assert result.residuals[0].code == "unparsable_chapter_header"
 
 
 class TestMultiVerbPromotionMutations:
@@ -652,10 +790,10 @@ class TestIndependenceImportFirewall:
             for n in imported
         )
 
-    def test_behavior_version_id_reflects_the_multi_verb_grammar(self) -> None:
-        # The behaviour-versioned LOWERING_ID must have re-keyed for the #40 grammar change, so a
-        # promotion carries the NEW independence identity (the lineage identity honestly changes).
-        assert LOWERING_ID == "lawvm.finland.he_independent_lowering.akn_structural@b2"
+    def test_behavior_version_id_reflects_the_chapter_aware_grammar(self) -> None:
+        # Chapter-qualified addressing changes operation identity and therefore must re-key every
+        # independence claim produced by this grammar.
+        assert LOWERING_ID == "lawvm.finland.he_independent_lowering.akn_structural@b3"
 
 
 # --------------------------------------------------------------------------- #

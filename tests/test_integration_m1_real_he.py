@@ -27,10 +27,10 @@ _EXPECTED_XML_SHA256 = "db2195a3c608e9c60209259894955914274be664f7924d0cba4a6466
 
 # The toolchain identities recorded in the frozen integration artifact.
 _EXPECTED_PARSER_ID = "lawvm.finland.he_branch_parser._parse_one_clause@b1"
-_EXPECTED_LOWERER_ID = "lawvm.finland.he_independent_lowering.akn_structural@b2"
+_EXPECTED_LOWERER_ID = "lawvm.finland.he_independent_lowering.akn_structural@b3"
 _EXPECTED_EQUIVALENCE_DIGEST = (
     "strict_byte_identity:e3b0c44298fc1c14:"
-    "lawvm.finland.he_independent_lowering.akn_structural@b2"
+    "lawvm.finland.he_independent_lowering.akn_structural@b3"
 )
 
 # The two independently-declared statute sections HE 1/2023 amends (luonnonsuojelilaki 9/2023

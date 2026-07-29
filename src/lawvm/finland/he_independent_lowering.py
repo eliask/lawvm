@@ -122,9 +122,11 @@ _AKN_NS = "http://docs.oasis-open.org/legaldocml/ns/akn/3.0"
 #: ``PARSER_ID`` by construction — that distinctness is what makes the two paths independent.
 # b2 (task #40): the enacting clause is segmented into VERB-GOVERNED SPANS and each span lowered
 # independently, so a coordinated multi-verb clause yields one op per verb-governed target instead
-# of a whole-bill residual. A genuine grammar-behaviour change, hence the bump — the independence
-# identity honestly re-keys and any promotion under the new grammar carries the new id.
-_LOWERING_BEHAVIOR_VERSION = 2
+# of a whole-bill residual.
+# b3: wrapper sections nested beneath AKN chapters are enumerated and receive chapter-qualified
+# LegalAddresses. Mixed-action clauses refuse repeated section labels until the clause grammar can
+# bind their chapter scope; they are never associated by a bare label across chapters.
+_LOWERING_BEHAVIOR_VERSION = 3
 LOWERING_ID = (
     f"lawvm.finland.he_independent_lowering.akn_structural@b{_LOWERING_BEHAVIOR_VERSION}"
 )
@@ -202,8 +204,9 @@ SOURCE_SHARED_PARSER_LINEAGE = LoweringLineage(
 class ExecutableHEOp:
     """One amendment op INDEPENDENTLY lowered from the AKN reference (or from the source side).
 
-    ``target`` is the explicit :class:`~lawvm.core.ir.LegalAddress` (statute act + section) the
-    op acts on; ``payload`` the proposed body for replace/insert (``None`` for repeal);
+    ``target`` is the explicit :class:`~lawvm.core.ir.LegalAddress` (statute act + optional
+    chapter + section) the op acts on; ``payload`` the proposed body for replace/insert
+    (``None`` for repeal);
     ``source_span`` the AKN eId / bill span it was derived from; ``lowering_id`` the declared
     implementation that produced it (this module's :data:`LOWERING_ID` on the reference side).
     """
@@ -222,6 +225,7 @@ class LoweringResidual:
     ``code`` is the machine reason (``no_governing_verb`` / ``no_governing_cite`` /
     ``unparsable_section_header`` / ``no_repeal_targets`` / ``duplicate_target`` /
     ``unclaimed_section`` / ``ambiguous_span_segmentation`` / ``span_target_unresolved`` /
+    ``chapter_scope_required`` / ``unparsable_chapter_header`` /
     ``no_wrapper_sections`` / ``no_modern_enacting_clause`` / ``xml_parse_error``);
     ``source_span`` the AKN span; ``detail`` a human note.
     """
@@ -272,8 +276,22 @@ _HISTORY_MARKER_RE = re.compile(r"sellais(?:ena|ina)\s+kuin", re.IGNORECASE)
 #: Every quantifier is bounded (AGENTS.md §1.11 — no unbounded whitespace runs).
 _SECTION_HEADER_RE = re.compile(r"^\s{0,8}(\d{1,4})\s{0,4}([a-zä]?)\s{0,4}§")
 
+#: A chapter ``<num>`` opening ("5 luku", "2 a luku"). Anchored and bounded.
+_CHAPTER_HEADER_RE = re.compile(
+    r"^\s{0,8}(\d{1,4})\s{0,4}([a-zä]?)\s{0,4}luku\b",
+    re.IGNORECASE,
+)
+
 #: A "N §" provision label anywhere (used to enumerate a repeal clause's targets).
 _PROVISION_LABEL_RE = re.compile(r"(\d{1,4})\s{0,4}([a-zä]?)\s{0,4}§")
+
+#: A chapter-qualified target signal. The current independent repeal grammar cannot yet bind
+#: chapter scope to each enumerated section, so this routes to a typed residual rather than
+#: erasing the chapter and emitting an ambiguous act/section address.
+_CHAPTER_SCOPE_SIGNAL_RE = re.compile(
+    r"\b\d{1,4}\s{0,4}[a-zä]?\s{0,4}luvun\b",
+    re.IGNORECASE,
+)
 
 #: A clean source ``target_provision_ref`` in the promotable slice: STATUTE(num/year) + a
 #: whole-SECTION label, and nothing finer (no chapter ``luku_`` / momentti / ``kohta_``).
@@ -298,15 +316,28 @@ def _canon_section_label(number: str, letter: str) -> str:
     return f"{number}{letter.lower()}"
 
 
-def legal_address_for(statute_id: str, section_label: str) -> LegalAddress:
-    """The explicit :class:`LegalAddress` for a whole-section target (act + section).
+def legal_address_for(
+    statute_id: str,
+    section_label: str,
+    *,
+    chapter_label: Optional[str] = None,
+) -> LegalAddress:
+    """The explicit :class:`LegalAddress` for a whole-section target.
 
     Shared by the reference lowering AND the source-side adapter so the two independent ops
     address the SAME slot identically — the addressing FORMAT is trivial and neutral; the
     INDEPENDENCE lives in how each side derived (action + which sections + payload), which the
     dual-applier checks. Not a ``he_branch_parser`` helper.
+
+    A section nested under a source ``chapter`` receives ``act/chapter/section``. A direct
+    wrapper section retains the historical ``act/section`` address. A bare section label must
+    never erase an observed chapter scope.
     """
-    return LegalAddress(path=(("act", statute_id), ("section", section_label)))
+    path = [("act", statute_id)]
+    if chapter_label is not None:
+        path.append(("chapter", chapter_label))
+    path.append(("section", section_label))
+    return LegalAddress(path=tuple(path))
 
 
 def _governing_statute_id(clause_text: str) -> str:
@@ -396,28 +427,98 @@ def _wrapper_of(bill: etree._Element) -> Optional[etree._Element]:
     return None
 
 
+@dataclass(frozen=True, slots=True)
+class _WrapperSection:
+    """One structurally owned wrapper section and its optional chapter scope."""
+
+    section_label: str
+    chapter_label: Optional[str]
+    payload: str
+    source_span: str
+    residual_code: Optional[str] = None
+    residual_detail: str = ""
+
+
+def _direct_child(node: etree._Element, local_name: str) -> Optional[etree._Element]:
+    for child in node:
+        if _localname(child) == local_name:
+            return child
+    return None
+
+
+def _chapter_ancestor(
+    section: etree._Element, wrapper: etree._Element
+) -> Optional[etree._Element]:
+    parent = section.getparent()
+    while parent is not None and parent is not wrapper:
+        if _localname(parent) == "chapter":
+            return parent
+        parent = parent.getparent()
+    return None
+
+
+def _chapter_label(chapter: etree._Element) -> Optional[str]:
+    number = _direct_child(chapter, "num")
+    if number is None:
+        return None
+    match = _CHAPTER_HEADER_RE.match(_norm_text(number))
+    if match is None:
+        return None
+    return _canon_section_label(match.group(1), match.group(2))
+
+
 def _wrapper_sections(
     wrapper: Optional[etree._Element],
-) -> list[tuple[str, str, str]]:
-    """Parsed ``(label, payload, span)`` for each ``<section>`` body, plus header-parse residuals.
+) -> list[_WrapperSection]:
+    """Parse every wrapper-owned section, including sections nested beneath AKN chapters.
 
-    Returns the parsed rows; an unparsable header row carries an empty ``label`` and its text as
-    ``payload`` so the caller can type an ``unparsable_section_header`` residual.
+    Source structure owns chapter scope. A chapter that cannot be read from its direct ``<num>``
+    becomes an ``unparsable_chapter_header`` row; it never falls back to an eId or bare section.
+    An unparsable section header likewise remains a typed residual.
     """
-    rows: list[tuple[str, str, str]] = []
+    rows: list[_WrapperSection] = []
     if wrapper is None:
         return rows
-    for sec in wrapper:
-        if _localname(sec) != "section":
+    for section in wrapper.iter():
+        if section is wrapper or _localname(section) != "section":
             continue
-        text = _norm_text(sec)
-        span = sec.attrib.get("eId", "") or ""
+        text = _norm_text(section)
+        span = section.attrib.get("eId", "") or ""
         hm = _SECTION_HEADER_RE.match(text)
         if hm is None:
-            rows.append(("", text[:80], span))
+            rows.append(
+                _WrapperSection(
+                    section_label="",
+                    chapter_label=None,
+                    payload="",
+                    source_span=span,
+                    residual_code="unparsable_section_header",
+                    residual_detail=text[:80],
+                )
+            )
             continue
-        label = _canon_section_label(hm.group(1), hm.group(2))
-        rows.append((label, text[hm.end():].strip(), span))
+        chapter = _chapter_ancestor(section, wrapper)
+        chapter_label = _chapter_label(chapter) if chapter is not None else None
+        if chapter is not None and chapter_label is None:
+            rows.append(
+                _WrapperSection(
+                    section_label=_canon_section_label(hm.group(1), hm.group(2)),
+                    chapter_label=None,
+                    payload="",
+                    source_span=span,
+                    residual_code="unparsable_chapter_header",
+                    residual_detail=chapter.attrib.get("eId", "") or _norm_text(chapter)[:80],
+                )
+            )
+            continue
+        rows.append(
+            _WrapperSection(
+                section_label=_canon_section_label(hm.group(1), hm.group(2)),
+                chapter_label=chapter_label,
+                payload=text[hm.end():].strip(),
+                source_span=span,
+            )
+        )
     return rows
 
 
@@ -455,27 +556,53 @@ def _lower_wrapper_spans(
 
     distinct_actions = {sp.action for sp in ris_spans}
     sole_action = next(iter(distinct_actions)) if len(distinct_actions) == 1 else None
-    wrapper_labels: set[str] = set()
-    for label, payload, sec_span in _wrapper_sections(wrapper):
-        if not label:
-            residuals.append(LoweringResidual("unparsable_section_header", span, payload))
+    wrapper_sections = _wrapper_sections(wrapper)
+    label_counts: dict[str, int] = {}
+    for row in wrapper_sections:
+        if row.section_label:
+            label_counts[row.section_label] = label_counts.get(row.section_label, 0) + 1
+    wrapper_labels = set(label_counts)
+    for row in wrapper_sections:
+        if row.residual_code is not None:
+            residuals.append(
+                LoweringResidual(
+                    row.residual_code,
+                    row.source_span or span,
+                    row.residual_detail,
+                )
+            )
             continue
-        wrapper_labels.add(label)
         if sole_action is not None:
             action = sole_action
         else:
-            claiming = {sp.action for sp in ris_spans if label in sp.target_labels}
+            if label_counts[row.section_label] > 1:
+                residuals.append(
+                    LoweringResidual(
+                        "chapter_scope_required",
+                        row.source_span or span,
+                        f"{row.section_label} repeats across wrapper chapters",
+                    )
+                )
+                continue
+            claiming = {
+                sp.action for sp in ris_spans if row.section_label in sp.target_labels
+            }
             if not claiming:
                 residuals.append(
-                    LoweringResidual("unclaimed_section", sec_span or span, label)
+                    LoweringResidual(
+                        "unclaimed_section",
+                        row.source_span or span,
+                        row.section_label,
+                    )
                 )
                 continue
             if len(claiming) > 1:
                 residuals.append(
                     LoweringResidual(
                         "ambiguous_span_segmentation",
-                        sec_span or span,
-                        f"{label} claimed by {{{', '.join(sorted(claiming))}}}",
+                        row.source_span or span,
+                        f"{row.section_label} claimed by "
+                        f"{{{', '.join(sorted(claiming))}}}",
                     )
                 )
                 continue
@@ -483,9 +610,13 @@ def _lower_wrapper_spans(
         ops.append(
             ExecutableHEOp(
                 action=action,
-                target=legal_address_for(statute_id, label),
-                payload=payload,
-                source_span=sec_span or span,
+                target=legal_address_for(
+                    statute_id,
+                    row.section_label,
+                    chapter_label=row.chapter_label,
+                ),
+                payload=row.payload,
+                source_span=row.source_span or span,
             )
         )
 
@@ -515,6 +646,14 @@ def _lower_repeal_span(
     """
     hist = _HISTORY_MARKER_RE.search(sp.text)
     target_text = sp.text[: hist.start()] if hist is not None else sp.text
+    if _CHAPTER_SCOPE_SIGNAL_RE.search(target_text) is not None:
+        return [], [
+            LoweringResidual(
+                "chapter_scope_required",
+                span,
+                target_text[:120],
+            )
+        ]
     ops: list[ExecutableHEOp] = [
         ExecutableHEOp(
             action="repeal",
