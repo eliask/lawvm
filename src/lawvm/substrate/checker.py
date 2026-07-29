@@ -30,12 +30,12 @@ The checker therefore:
 * is **availability-honest** — missing / digest-only source bytes yield
   ``UNCHECKABLE_MISSING_SOURCE``, **never** ``INVALID`` (design §3.4, §12).
 
-Two verdict vocabularies collapse to **two orthogonal axes** (contract §1):
-integrity (did the bytes/roots/structure verify) × certification (is the legal
-assertion clean / qualified / blocked). A pack can be byte-perfect
-(``INTEGRITY_VALID``) and still carry a ``blocked`` certificate. The wire format
-is ``{integrity, certification, violations[], top_line_verdict}`` where
-``top_line_verdict`` is derived by the strict precedence in §1.1.
+Three orthogonal axes remain distinct (contract §1): integrity (did the
+bytes/roots/structure verify) × certification (is the legal assertion clean /
+qualified / blocked) × totality (is the declared work universe fully
+accounted). A pack can be byte-perfect and certification-clean while totality
+is incomplete. The wire format carries all three axes; ``top_line_verdict`` is
+derived by the strict precedence in §1.1.
 """
 
 from __future__ import annotations
@@ -74,7 +74,7 @@ from lawvm.substrate.totality import (
 )
 
 # --------------------------------------------------------------------------- #
-# Verdict enums (contract §1) — two orthogonal axes + a derived top line.
+# Verdict enums (contract §1) — three orthogonal axes + a derived top line.
 # --------------------------------------------------------------------------- #
 
 
@@ -119,9 +119,10 @@ class CertificationVerdict(enum.Enum):
 class TopLineVerdict(enum.Enum):
     """The single dominant verdict a one-cell UI shows (contract §1.1).
 
-    Derived from the (integrity, certification) pair by strict precedence.
+    Derived from the (integrity, certification, totality) triple by strict precedence.
     ``CERTIFICATION_NOT_COMPUTED`` is a first-class honest result, never an
-    alias for clean.
+    alias for clean.  The totality-specific states likewise prevent a clean
+    public claim without rewriting either independent axis.
     """
 
     INVALID_HASH = "INVALID_HASH"
@@ -136,6 +137,8 @@ class TopLineVerdict(enum.Enum):
     VALID_QUALIFIED = "VALID_QUALIFIED"
     VALID_WITH_UNSUPPORTED_LAYERS = "VALID_WITH_UNSUPPORTED_LAYERS"
     CERTIFICATION_NOT_COMPUTED = "CERTIFICATION_NOT_COMPUTED"
+    TOTALITY_INCOMPLETE = "TOTALITY_INCOMPLETE"
+    TOTALITY_NOT_COMPUTED = "TOTALITY_NOT_COMPUTED"
     VALID_CLEAN = "VALID_CLEAN"
 
 
@@ -228,27 +231,25 @@ class TypedViolation:
 
 @dataclass(frozen=True, slots=True)
 class CheckerVerdict:
-    """The unified two-axis verdict (contract §1) — the wire format.
+    """The unified three-axis verdict (contract §1) — the wire format.
 
-    ``{integrity, certification, violations[], top_line_verdict}`` per the
+    ``{integrity, certification, totality, violations[], top_line_verdict}`` per the
     RESOLVED cross-check: ``top_line_verdict`` is *derived* by the precedence
     fold, not an independent input.
     """
 
     integrity: IntegrityVerdict
     certification: CertificationVerdict
+    totality: TotalityResult
     violations: tuple[TypedViolation, ...] = ()
     checked_levels: tuple[str, ...] = ()
     unsupported_layers: tuple[str, ...] = ()
-    totality: TotalityResult = field(
-        default_factory=lambda: TotalityResult(verdict=TotalityVerdict.NOT_COMPUTED)
-    )
 
     @property
     def top_line_verdict(self) -> TopLineVerdict:
         """Derive the top line; callers cannot supply or cache this control value."""
 
-        return fold_top_line(self.integrity, self.certification)
+        return fold_top_line(self.integrity, self.certification, self.totality)
 
     def to_canonical_dict(self) -> dict[str, JsonValue]:
         return {
@@ -267,7 +268,7 @@ class CheckerVerdict:
 
 
 # Strict precedence — first match wins (contract §1.1 / §8). An entry maps a
-# (predicate over the verdict pair) → the dominant top line.
+# (predicate over the verdict triple) → the dominant top line.
 _INTEGRITY_TO_TOP: dict[IntegrityVerdict, TopLineVerdict] = {
     IntegrityVerdict.INVALID_HASH: TopLineVerdict.INVALID_HASH,
     IntegrityVerdict.INVALID_ROOT: TopLineVerdict.INVALID_ROOT,
@@ -278,23 +279,18 @@ _INTEGRITY_TO_TOP: dict[IntegrityVerdict, TopLineVerdict] = {
     IntegrityVerdict.UNSUPPORTED_SCHEMA: TopLineVerdict.UNSUPPORTED_SCHEMA,
     IntegrityVerdict.UNCHECKABLE_MISSING_SOURCE: TopLineVerdict.UNCHECKABLE_MISSING_SOURCE,
 }
-_CERTIFICATION_TO_TOP: dict[CertificationVerdict, TopLineVerdict] = {
-    CertificationVerdict.VALID_BLOCKED: TopLineVerdict.VALID_BLOCKED,
-    CertificationVerdict.VALID_QUALIFIED: TopLineVerdict.VALID_QUALIFIED,
-    CertificationVerdict.VALID_CLEAN: TopLineVerdict.VALID_CLEAN,
-}
-
-
 def fold_top_line(
-    integrity: IntegrityVerdict, certification: CertificationVerdict
+    integrity: IntegrityVerdict,
+    certification: CertificationVerdict,
+    totality: TotalityResult,
 ) -> TopLineVerdict:
-    """Derive the dominant top line from the (integrity, certification) pair.
+    """Derive the dominant top line from integrity × certification × totality.
 
     Strict precedence (contract §1.1): every hard-integrity failure dominates
     any certification state (the bytes lie ⇒ the cert is meaningless); above the
-    integrity line, ``UNCHECKABLE_MISSING_SOURCE`` dominates a blocked/qualified
-    cert; then an independently derived blocked/qualified/clean result.
-    ``NOT_COMPUTED`` remains explicit even when integrity is clean.
+    integrity line, ``UNCHECKABLE_MISSING_SOURCE`` dominates; then blocked
+    certification, incomplete/uncomputed totality, and qualified states.
+    Neither independent axis is rewritten to obtain the public result.
     """
     if integrity in _INTEGRITY_TO_TOP:
         return _INTEGRITY_TO_TOP[integrity]
@@ -304,17 +300,23 @@ def fold_top_line(
         CertificationVerdict.UNCHECKABLE_DIGEST_ONLY,
     ):
         return TopLineVerdict.UNCHECKABLE_MISSING_SOURCE
-    if certification in _CERTIFICATION_TO_TOP:
-        top = _CERTIFICATION_TO_TOP[certification]
-        # A clean cert over an unsupported-optional-layer pack is rank 10.
-        if (
-            top is TopLineVerdict.VALID_CLEAN
-            and integrity is IntegrityVerdict.VALID_WITH_UNSUPPORTED_LAYERS
-        ):
-            return TopLineVerdict.VALID_WITH_UNSUPPORTED_LAYERS
-        return top
+    if certification is CertificationVerdict.VALID_BLOCKED:
+        return TopLineVerdict.VALID_BLOCKED
     if certification is CertificationVerdict.NOT_COMPUTED:
         return TopLineVerdict.CERTIFICATION_NOT_COMPUTED
+    if totality.verdict is TotalityVerdict.INCOMPLETE:
+        return TopLineVerdict.TOTALITY_INCOMPLETE
+    if totality.verdict is TotalityVerdict.NOT_COMPUTED:
+        return TopLineVerdict.TOTALITY_NOT_COMPUTED
+    if (
+        certification is CertificationVerdict.VALID_QUALIFIED
+        or totality.verdict is TotalityVerdict.TOTAL_WITH_RESIDUALS
+    ):
+        return TopLineVerdict.VALID_QUALIFIED
+    if certification is CertificationVerdict.VALID_CLEAN:
+        if integrity is IntegrityVerdict.VALID_WITH_UNSUPPORTED_LAYERS:
+            return TopLineVerdict.VALID_WITH_UNSUPPORTED_LAYERS
+        return TopLineVerdict.VALID_CLEAN
     # Defensive exhaustiveness: an unknown future certification state must
     # never be upgraded to clean merely because integrity passed.
     return TopLineVerdict.CERTIFICATION_NOT_COMPUTED
@@ -427,9 +429,9 @@ class Pack:
     # from the cert body's own committed legal-state roots and rejects a cert file
     # whose internal ``certificate_root`` is inconsistent OR disagrees with the
     # recomputed manifest roots. NOTE — this verifies cert-layer INTEGRITY; the
-    # certification AXIS verdict is still folded from selection-row ``status`` (it
-    # is asserted, not re-derived from a re-rooted cert layer); see the honest
-    # gap note on :meth:`_check_certificate_layer`.
+    # certification axis remains ``NOT_COMPUTED`` until independently checkable
+    # registry, policy, disposition, and universe inputs are committed; see the
+    # honest gap note on :meth:`_check_certificate_layer`.
     certificate_body: Mapping[str, JsonValue] | None = None
 
 
@@ -601,7 +603,7 @@ class Checker:
     # -- public entrypoint -------------------------------------------------- #
 
     def check(self, pack: Pack) -> CheckerVerdict:
-        """Run L0 (+ L1 unless level==L0), fold to the two-axis verdict."""
+        """Run L0 (+ L1 unless level==L0), fold to the three-axis verdict."""
         violations: list[TypedViolation] = []
         unsupported_layers: list[str] = []
         checked_levels: list[str] = ["L0"]
@@ -633,10 +635,10 @@ class Checker:
         return CheckerVerdict(
             integrity=integrity,
             certification=certification,
+            totality=totality,
             violations=tuple(violations),
             checked_levels=tuple(checked_levels),
             unsupported_layers=tuple(unsupported_layers),
-            totality=totality,
         )
 
     @staticmethod
@@ -935,14 +937,13 @@ class Checker:
         file (its stated ``certificate_root`` ≠ the recompute) and (b) a cert body
         whose roots disagree with the manifest's roots-of-roots. Previously the
         ``cert/certificate.json`` file was never read by the checker at all, so a
-        tampered certificate (e.g. a flipped ``certification_status``) was silent.
+        tampered certificate root was silent.
 
-        HONEST GAP (the certification AXIS is still ASSERTED, not re-derived):
-        this verifies the cert layer's structural integrity, but the
-        ``certification`` verdict is still folded from selection-row ``status``
-        (:meth:`_fold_certification`), NOT re-derived from this re-rooted cert
-        layer. Fully sourcing the certification axis from the cert layer is the
-        remaining v0 deferral.
+        HONEST GAP: this verifies cert-layer structural integrity only. The
+        certificate body and legacy selection-row status have no certification
+        authority. ``_fold_certification`` returns ``NOT_COMPUTED`` until the
+        pack commits the typed registry, policy, disposition, and universe
+        inputs from which the checker can independently derive that axis.
         """
         body = pack.certificate_body
         assert body is not None
@@ -1710,9 +1711,8 @@ class Checker:
     ) -> CertificationVerdict:
         """L1.7 — refuse certification without independently checkable inputs.
 
-        Legacy selection rows, candidate sets, residuals, and certificate
-        singletons carry producer assertions (``selection_status``,
-        ``complete``, ``blocking``, ``certification_status``). Hash integrity
+        Legacy selection rows, candidate sets, and residuals carry producer
+        assertions (``selection_status``, ``complete``, ``blocking``). Hash integrity
         proves only that those assertions were transported unchanged. Until a
         committed registry/policy/fact/disposition/universe proof is available,
         none may control the certification axis.

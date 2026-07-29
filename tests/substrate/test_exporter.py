@@ -136,6 +136,10 @@ def test_synthetic_pack_is_valid(synthetic_pack: Path) -> None:
     assert (
         verdict.top_line_verdict.value == "CERTIFICATION_NOT_COMPUTED"
     ), verdict.to_canonical_dict()
+    certificate = json.loads(
+        (synthetic_pack / "cert" / "certificate.json").read_text(encoding="utf-8")
+    )["object"]
+    assert "certification_status" not in certificate
 
 
 def test_content_leaf_dedup(synthetic_pack: Path) -> None:

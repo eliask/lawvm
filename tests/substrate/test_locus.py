@@ -209,6 +209,10 @@ def test_snapshot_pack_is_valid_and_total(synthetic_pack: Path) -> None:
         is TopLineVerdict.CERTIFICATION_NOT_COMPUTED
     )
     assert verdict.certification.value == "NOT_COMPUTED"
+    certificate = json.loads(
+        (synthetic_pack / "cert" / "certificate.json").read_text(encoding="utf-8")
+    )["object"]
+    assert "certification_status" not in certificate
     # Totality: every addressable node owned (selected leaf or typed-reason
     # container); the two typed residuals qualify it to TOTAL_WITH_RESIDUALS,
     # never silently TOTAL and never INCOMPLETE (no silent gap).

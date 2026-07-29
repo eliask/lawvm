@@ -36,6 +36,7 @@ from lawvm.substrate.checker import (
 )
 from lawvm.substrate.manifest import PackLayer, PackManifest, PackProvenance
 from lawvm.substrate.roots import map_root, set_root
+from lawvm.substrate.totality import TotalityResult, TotalityVerdict
 
 # --------------------------------------------------------------------------- #
 # Fixture builders — a minimal conforming pack.
@@ -706,14 +707,22 @@ def test_drill_8_change_root_without_rederiving_manifest() -> None:
 def test_fold_integrity_dominates_certification() -> None:
     # A hard integrity failure dominates any certification state.
     assert (
-        fold_top_line(IntegrityVerdict.INVALID_HASH, CertificationVerdict.VALID_BLOCKED)
+        fold_top_line(
+            IntegrityVerdict.INVALID_HASH,
+            CertificationVerdict.VALID_BLOCKED,
+            TotalityResult(verdict=TotalityVerdict.NOT_COMPUTED),
+        )
         is TopLineVerdict.INVALID_HASH
     )
 
 
 def test_fold_blocked_over_clean_integrity() -> None:
     assert (
-        fold_top_line(IntegrityVerdict.VALID, CertificationVerdict.VALID_BLOCKED)
+        fold_top_line(
+            IntegrityVerdict.VALID,
+            CertificationVerdict.VALID_BLOCKED,
+            TotalityResult(verdict=TotalityVerdict.NOT_COMPUTED),
+        )
         is TopLineVerdict.VALID_BLOCKED
     )
 
@@ -721,7 +730,9 @@ def test_fold_blocked_over_clean_integrity() -> None:
 def test_fold_unsupported_layers_rank() -> None:
     assert (
         fold_top_line(
-            IntegrityVerdict.VALID_WITH_UNSUPPORTED_LAYERS, CertificationVerdict.VALID_CLEAN
+            IntegrityVerdict.VALID_WITH_UNSUPPORTED_LAYERS,
+            CertificationVerdict.VALID_CLEAN,
+            TotalityResult(verdict=TotalityVerdict.TOTAL),
         )
         is TopLineVerdict.VALID_WITH_UNSUPPORTED_LAYERS
     )
@@ -730,7 +741,9 @@ def test_fold_unsupported_layers_rank() -> None:
 def test_fold_uncheckable_source_over_clean_integrity() -> None:
     assert (
         fold_top_line(
-            IntegrityVerdict.VALID, CertificationVerdict.UNCHECKABLE_DIGEST_ONLY
+            IntegrityVerdict.VALID,
+            CertificationVerdict.UNCHECKABLE_DIGEST_ONLY,
+            TotalityResult(verdict=TotalityVerdict.NOT_COMPUTED),
         )
         is TopLineVerdict.UNCHECKABLE_MISSING_SOURCE
     )
@@ -741,9 +754,51 @@ def test_fold_not_computed_never_upgrades_to_clean() -> None:
         fold_top_line(
             IntegrityVerdict.VALID,
             CertificationVerdict.NOT_COMPUTED,
+            TotalityResult(verdict=TotalityVerdict.TOTAL),
         )
         is TopLineVerdict.CERTIFICATION_NOT_COMPUTED
     )
+
+
+def test_fold_incomplete_totality_never_upgrades_to_clean() -> None:
+    assert (
+        fold_top_line(
+            IntegrityVerdict.VALID,
+            CertificationVerdict.VALID_CLEAN,
+            TotalityResult(verdict=TotalityVerdict.INCOMPLETE),
+        )
+        is TopLineVerdict.TOTALITY_INCOMPLETE
+    )
+
+
+def test_fold_clean_certification_and_totality_is_clean() -> None:
+    assert (
+        fold_top_line(
+            IntegrityVerdict.VALID,
+            CertificationVerdict.VALID_CLEAN,
+            TotalityResult(verdict=TotalityVerdict.TOTAL),
+        )
+        is TopLineVerdict.VALID_CLEAN
+    )
+
+
+def test_fold_owned_residuals_qualify_clean_certification() -> None:
+    assert (
+        fold_top_line(
+            IntegrityVerdict.VALID,
+            CertificationVerdict.VALID_CLEAN,
+            TotalityResult(verdict=TotalityVerdict.TOTAL_WITH_RESIDUALS),
+        )
+        is TopLineVerdict.VALID_QUALIFIED
+    )
+
+
+def test_checker_verdict_requires_totality_axis() -> None:
+    with pytest.raises(TypeError):
+        CheckerVerdict(
+            integrity=IntegrityVerdict.VALID,
+            certification=CertificationVerdict.VALID_CLEAN,
+        )  # ty: ignore[missing-argument]
 
 
 def test_checker_verdict_top_line_cannot_be_caller_supplied() -> None:
@@ -751,6 +806,7 @@ def test_checker_verdict_top_line_cannot_be_caller_supplied() -> None:
         CheckerVerdict(
             integrity=IntegrityVerdict.VALID,
             certification=CertificationVerdict.NOT_COMPUTED,
+            totality=TotalityResult(verdict=TotalityVerdict.NOT_COMPUTED),
             top_line_verdict=TopLineVerdict.VALID_CLEAN,  # ty: ignore[unknown-argument]
         )
 
@@ -854,6 +910,22 @@ def test_author_carried_complete_and_blocking_fields_cannot_certify() -> None:
     assert verdict.integrity is IntegrityVerdict.VALID
     assert verdict.certification is CertificationVerdict.NOT_COMPUTED
     assert verdict.has_code(ViolationCode.CERTIFICATION_INPUTS_MISSING)
+
+
+def test_totality_not_computed_blocks_future_clean_fold(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        Checker,
+        "_fold_certification",
+        lambda *_args, **_kwargs: CertificationVerdict.VALID_CLEAN,
+    )
+
+    verdict = Checker().check(good_pack())
+
+    assert verdict.totality.verdict is TotalityVerdict.NOT_COMPUTED
+    assert verdict.certification is CertificationVerdict.VALID_CLEAN
+    assert verdict.top_line_verdict is TopLineVerdict.TOTALITY_NOT_COMPUTED
 
 
 # --------------------------------------------------------------------------- #

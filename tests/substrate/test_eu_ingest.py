@@ -25,6 +25,7 @@ prove the "effective Finnish law in one set" payoff on GDPR end to end.
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from typing import cast
 
@@ -329,6 +330,10 @@ def test_ingest_pack_checks_valid(tmp_path: Path) -> None:
     ]
     assert verdict.certification.value == "NOT_COMPUTED"
     assert verdict.top_line_verdict.value == "CERTIFICATION_NOT_COMPUTED"
+    certificate = json.loads(
+        (Path(res.out_dir) / "cert" / "certificate.json").read_text(encoding="utf-8")
+    )["object"]
+    assert "certification_status" not in certificate
 
 
 def test_ingest_address_nodes_carry_entity_id(tmp_path: Path) -> None:

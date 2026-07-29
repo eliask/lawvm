@@ -989,7 +989,6 @@ def _build_certificate(
         "selection_index_root": selection_index_root,
         "certificate_root": certificate_root,
         "residual_count": n_residuals,
-        "certification_status": "clean" if n_residuals == 0 else "qualified",
     }
     return certificate_root, body
 

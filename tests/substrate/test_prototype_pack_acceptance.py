@@ -97,6 +97,7 @@ def test_committed_pack_passes_checker_l0_l1() -> None:
     assert "L0" in verdict.checked_levels, "L0 must be in checked_levels"
     assert "L1" in verdict.checked_levels, "L1 must be in checked_levels"
     assert verdict.has_code(ViolationCode.CERTIFICATION_INPUTS_MISSING)
+    assert "certification_status" not in pack.certificate_body
 
 
 def test_committed_pack_has_expected_pack_id() -> None:
