@@ -252,62 +252,6 @@ class FiPilotSectionApplyRecorder:
             raise TypeError("attempt must be exactly FiSectionResolverAttempt")
         if self._environment is None:
             raise RuntimeError("apply environment was not recorded before resolution")
-        if attempt.binding is None:
-            self._out.append(
-                FiPilotSectionApplyCaptureRejected(
-                    code=(
-                        FiPilotSectionApplyCaptureRejectionCode.RESOLVER_BINDING_REJECTED
-                    ),
-                    diagnostic=attempt.rejection_diagnostic,
-                )
-            )
-            return
-        try:
-            snapshot = ImmutableIRStateSnapshot(exclusively_owned_root=state.ir)
-        except (TypeError, ValueError) as error:
-            self._out.append(
-                FiPilotSectionApplyCaptureRejected(
-                    code=(
-                        FiPilotSectionApplyCaptureRejectionCode.PREFIX_SNAPSHOT_REJECTED
-                    ),
-                    diagnostic=_diagnostic(error),
-                )
-            )
-            return
-        try:
-            projection = validate_closed_executable_projection(
-                extract_closed_executable_operation(rop)
-            )
-            canonical = canonical_json_bytes(projection).decode("utf-8")
-            identity = cast("dict[str, JsonValue]", projection["operation_identity"])
-            intrinsic_operation_id = cast("str", identity["intrinsic_operation_id"])
-            captured = FiPilotSectionApplyCaptured(
-                prefix_state=snapshot,
-                prefix_revision=state.revision,
-                resolution=SectionPathResolution(
-                    path=(
-                        tuple(attempt.resolution.path)
-                        if attempt.resolution.path is not None
-                        else None
-                    ),
-                    reason_code=attempt.resolution.reason_code,
-                    rung_id=attempt.resolution.rung_id,
-                    global_candidate_count=attempt.resolution.global_candidate_count,
-                ),
-                binding=_owned_binding(attempt.binding),
-                closed_operation_canonical_json=canonical,
-                intrinsic_operation_id=intrinsic_operation_id,
-            )
-        except (KeyError, TypeError, ValueError) as error:
-            self._out.append(
-                FiPilotSectionApplyCaptureRejected(
-                    code=(
-                        FiPilotSectionApplyCaptureRejectionCode.CLOSED_OPERATION_REJECTED
-                    ),
-                    diagnostic=_diagnostic(error),
-                )
-            )
-            return
         try:
             (
                 path_hint,
@@ -317,9 +261,22 @@ class FiPilotSectionApplyRecorder:
                 migration_history_seed,
                 replay_history_seed,
             ) = self._environment
-            observed = FiPilotSectionApplyExecutionInput(
-                capture=captured,
-                resolved_op=rop,
+        except (KeyError, TypeError, ValueError) as error:
+            self._out.append(
+                FiPilotSectionApplyCaptureRejected(
+                    code=(
+                        FiPilotSectionApplyCaptureRejectionCode
+                        .CLOSED_OPERATION_REJECTED
+                    ),
+                    diagnostic=_diagnostic(error),
+                )
+            )
+            return
+        self._out.append(
+            capture_fi_pilot_section_apply_input(
+                state=state,
+                rop=rop,
+                attempt=attempt,
                 path_hint=path_hint,
                 standalone_section_targets=standalone_section_targets,
                 atomic_subsection_wave_authorization_present=(
@@ -329,17 +286,7 @@ class FiPilotSectionApplyRecorder:
                 migration_history_seed=migration_history_seed,
                 replay_history_seed=replay_history_seed,
             )
-        except (KeyError, TypeError, ValueError) as error:
-            self._out.append(
-                FiPilotSectionApplyCaptureRejected(
-                    code=(
-                        FiPilotSectionApplyCaptureRejectionCode.CLOSED_OPERATION_REJECTED
-                    ),
-                    diagnostic=_diagnostic(error),
-                )
-            )
-            return
-        self._out.append(observed)
+        )
 
     def record_terminal(self, result: ApplyResolvedOpResult) -> None:
         """Attach the exact typed apply terminal without influencing apply."""
@@ -389,6 +336,89 @@ class FiPilotSectionApplyRecorder:
             )
 
 
+def capture_fi_pilot_section_apply_input(
+    *,
+    state: ReplayState,
+    rop: ResolvedOp,
+    attempt: FiSectionResolverAttempt,
+    path_hint: tuple[tuple[str, str], ...] | None,
+    standalone_section_targets: frozenset[StandaloneSectionTarget],
+    atomic_subsection_wave_authorization_present: bool,
+    atomic_subsection_wave_block_present: bool,
+    migration_history_seed: tuple[MigrationEvent, ...],
+    replay_history_seed: tuple[LegalOperation, ...],
+) -> FiPilotSectionApplyObservation:
+    """Detach the exact pre-write section input without authorizing mutation."""
+
+    if type(state) is not ReplayState:
+        raise TypeError("state must be exactly ReplayState")
+    if type(rop) is not ResolvedOp:
+        raise TypeError("rop must be exactly ResolvedOp")
+    if type(attempt) is not FiSectionResolverAttempt:
+        raise TypeError("attempt must be exactly FiSectionResolverAttempt")
+    if attempt.binding is None:
+        return FiPilotSectionApplyCaptureRejected(
+            code=(
+                FiPilotSectionApplyCaptureRejectionCode.RESOLVER_BINDING_REJECTED
+            ),
+            diagnostic=attempt.rejection_diagnostic,
+        )
+    try:
+        snapshot = ImmutableIRStateSnapshot(exclusively_owned_root=state.ir)
+    except (TypeError, ValueError) as error:
+        return FiPilotSectionApplyCaptureRejected(
+            code=(
+                FiPilotSectionApplyCaptureRejectionCode.PREFIX_SNAPSHOT_REJECTED
+            ),
+            diagnostic=_diagnostic(error),
+        )
+    try:
+        projection = validate_closed_executable_projection(
+            extract_closed_executable_operation(rop)
+        )
+        canonical = canonical_json_bytes(projection).decode("utf-8")
+        identity = cast("dict[str, JsonValue]", projection["operation_identity"])
+        intrinsic_operation_id = cast("str", identity["intrinsic_operation_id"])
+        captured = FiPilotSectionApplyCaptured(
+            prefix_state=snapshot,
+            prefix_revision=state.revision,
+            resolution=SectionPathResolution(
+                path=(
+                    tuple(attempt.resolution.path)
+                    if attempt.resolution.path is not None
+                    else None
+                ),
+                reason_code=attempt.resolution.reason_code,
+                rung_id=attempt.resolution.rung_id,
+                global_candidate_count=attempt.resolution.global_candidate_count,
+            ),
+            binding=_owned_binding(attempt.binding),
+            closed_operation_canonical_json=canonical,
+            intrinsic_operation_id=intrinsic_operation_id,
+        )
+        return FiPilotSectionApplyExecutionInput(
+            capture=captured,
+            resolved_op=rop,
+            path_hint=path_hint,
+            standalone_section_targets=standalone_section_targets,
+            atomic_subsection_wave_authorization_present=(
+                atomic_subsection_wave_authorization_present
+            ),
+            atomic_subsection_wave_block_present=(
+                atomic_subsection_wave_block_present
+            ),
+            migration_history_seed=migration_history_seed,
+            replay_history_seed=replay_history_seed,
+        )
+    except (KeyError, TypeError, ValueError) as error:
+        return FiPilotSectionApplyCaptureRejected(
+            code=(
+                FiPilotSectionApplyCaptureRejectionCode.CLOSED_OPERATION_REJECTED
+            ),
+            diagnostic=_diagnostic(error),
+        )
+
+
 def _diagnostic(error: Exception) -> str:
     return nfc(str(error).strip())[:400] or type(error).__name__
 
@@ -419,4 +449,5 @@ __all__ = [
     "FiPilotSectionApplyCaptureResult",
     "FiPilotSectionApplyCaptured",
     "FiPilotSectionApplyRecorder",
+    "capture_fi_pilot_section_apply_input",
 ]
