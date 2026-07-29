@@ -37,6 +37,7 @@ from lawvm.core.mutation_boundary_proof import (
     PER_OP_MUTATION_BOUNDARY_VERIFIER_RECIPE_ID,
 )
 from lawvm.core.promotion_chain_carriers.hashing import content_address, is_content_hash
+from lawvm.core.provenance_graph import ArtifactRef
 from lawvm.core.promotion_chain_carriers.state_snapshot import (
     ImmutableIRStateSnapshot,
 )
@@ -81,7 +82,7 @@ from lawvm.finland.promotion_shadow_batch import (
 from lawvm.finland.promotion_apply_batch import (
     FiPromotionApplyBatchClosed,
     FiPromotionBatchAtomicStatus,
-    FiPromotionTransitionPreflightResult,
+    FiTransitionAccountPreflightChecked,
     finalize_fi_promotion_transition_preflight,
 )
 from lawvm.finland.promotion_occupancy import (
@@ -92,6 +93,84 @@ from lawvm.finland.statute import ReplayState, StatuteContext
 from lawvm.substrate.canonical_json import JsonValue, canonical_json_bytes, nfc
 
 _CLOSED_PROJECTION_DOMAIN = "fi.pilot.closed_projection_denotation_input.v1"
+_RUNNER_PROFILE_MANIFEST_DOMAIN = "fi.pilot.runner_profile_manifest.v0"
+_APPLY_PROFILE_MANIFEST_DOMAIN = "fi.pilot.apply_profile_manifest.v0"
+
+# Maintained semantic declarations for the narrow repeated-shadow pilot.
+# Bank only exact context-ref equality for this pinned pilot; stop before code
+# identity or full-runner equivalence.  Replace/delete these declarations and
+# the pilot receipt when a formal dry-run verifier resolves runner/apply
+# artifacts.  The named entrypoints describe the intended profile; they are
+# not source-byte, binary, callable-identity, or invocation attestations.
+FI_PILOT_DETERMINISTIC_RUNNER_REF = ArtifactRef(
+    artifact_type="deterministic_runner",
+    artifact_id="lawvm.fi.pilot.repeated-shadow-profile.v0",
+    content_hash=content_address(
+        _RUNNER_PROFILE_MANIFEST_DOMAIN,
+        {
+            "entrypoint": (
+                "lawvm.finland.pilot_repeated_shadow:"
+                "run_fi_pilot_repeated_shadow"
+            ),
+            "executor_entrypoint": (
+                "lawvm.finland.promotion_shadow_batch:"
+                "run_fi_promotion_shadow_batch"
+            ),
+            "execution_count": 2,
+            "requires_distinct_state_graphs": True,
+            "source_byte_attestation": False,
+        },
+    ),
+)
+FI_PILOT_APPLY_CODE_REF = ArtifactRef(
+    artifact_type="apply_code",
+    artifact_id="lawvm.fi.promotion-shadow-apply-profile.v0",
+    content_hash=content_address(
+        _APPLY_PROFILE_MANIFEST_DOMAIN,
+        {
+            "entrypoint": (
+                "lawvm.finland.apply_resolved_op:"
+                "apply_resolved_op_with_audit"
+            ),
+            "batch_finalizer": (
+                "lawvm.finland.promotion_apply_batch:"
+                "finalize_fi_promotion_apply_batch"
+            ),
+            "profile": "all_write_no_migration_no_noop",
+            "source_byte_attestation": False,
+        },
+    ),
+)
+
+
+@dataclass(frozen=True, slots=True)
+class FiPilotTransitionPreflightChecked:
+    """Pilot-local proof of declared-profile compatibility and FI/core checks.
+
+    This process-local carrier is retired when the formal dry-run verifier
+    owns runner provenance.  It proves neither source-byte attestation nor
+    mutation authority.
+    """
+
+    fi_checks: FiTransitionAccountPreflightChecked
+
+    authorizes_mutation: ClassVar[bool] = False
+    proves_runner_provenance: ClassVar[bool] = False
+    proves_context_profile_compatibility: ClassVar[bool] = True
+    proves_target_work_selection: ClassVar[bool] = False
+    proves_temporal_selection: ClassVar[bool] = False
+    emits_transition_account: ClassVar[bool] = False
+
+    def __post_init__(self) -> None:
+        if type(self.fi_checks) is not FiTransitionAccountPreflightChecked:
+            raise TypeError(
+                "fi_checks must be exactly FiTransitionAccountPreflightChecked"
+            )
+
+
+FiPilotTransitionPreflightResult: TypeAlias = (
+    TransitionAccountPreflightResult | FiPilotTransitionPreflightChecked
+)
 _EXPECTED_TOP_LEVEL_KEYS = frozenset(
     {
         "applicability",
@@ -527,7 +606,7 @@ def finalize_fi_pilot_transition_preflight(
     agreement: FiPilotRepeatedShadowAgreed,
     transition_context: TransitionContextDescriptorV2,
     selection: TransitionSelectionCoordinates,
-) -> FiPromotionTransitionPreflightResult:
+) -> FiPilotTransitionPreflightResult:
     """Drive the real pilot agreement through the maintained V2 account seam.
 
     The caller owns the checkpoint, semantic-registry references, capture
@@ -574,6 +653,22 @@ def finalize_fi_pilot_transition_preflight(
                 "pilot checkpoint date differs from the source-proven effective date",
                 carrier_path="transition_context.checkpoint.as_of",
             )
+        if (
+            transition_context.deterministic_runner_ref
+            != FI_PILOT_DETERMINISTIC_RUNNER_REF
+        ):
+            return _pilot_transition_preflight_rejected(
+                TransitionAccountPreflightRejectionCode.FRONTEND_EXECUTION_PROFILE_MISMATCH,
+                "pilot context does not match the declared repeated-shadow "
+                "runner profile reference",
+                carrier_path="transition_context.deterministic_runner_ref",
+            )
+        if transition_context.apply_code_ref != FI_PILOT_APPLY_CODE_REF:
+            return _pilot_transition_preflight_rejected(
+                TransitionAccountPreflightRejectionCode.FRONTEND_EXECUTION_PROFILE_MISMATCH,
+                "pilot context does not match the declared FI apply profile reference",
+                carrier_path="transition_context.apply_code_ref",
+            )
     closed_batch = agreement.first_result.batch_result
     if type(closed_batch) is not FiPromotionApplyBatchClosed:
         return _pilot_transition_preflight_rejected(
@@ -581,7 +676,7 @@ def finalize_fi_pilot_transition_preflight(
             "pilot agreement has no exact closed transition batch",
             carrier_path="agreement.first_result.batch_result",
         )
-    return finalize_fi_promotion_transition_preflight(
+    result = finalize_fi_promotion_transition_preflight(
         execution_subject=transition_inputs.execution_subject,
         transition_context=transition_context,
         selection=selection,
@@ -589,6 +684,10 @@ def finalize_fi_pilot_transition_preflight(
         resolver_evidence=transition_inputs.resolver_evidence,
         closed_batch=closed_batch,
     )
+    if type(result) is TransitionAccountPreflightResult:
+        return result
+    assert type(result) is FiTransitionAccountPreflightChecked
+    return FiPilotTransitionPreflightChecked(fi_checks=result)
 
 
 def run_fi_pilot_repeated_shadow(
@@ -996,6 +1095,10 @@ def _rejected(
 
 
 __all__ = [
+    "FI_PILOT_APPLY_CODE_REF",
+    "FI_PILOT_DETERMINISTIC_RUNNER_REF",
+    "FiPilotTransitionPreflightChecked",
+    "FiPilotTransitionPreflightResult",
     "FiPilotClosedProjectionReconstruction",
     "FiPilotRepeatedShadowAgreed",
     "FiPilotRepeatedShadowRejected",

@@ -1831,6 +1831,7 @@ def test_transition_preflight_advances_only_to_process_local_checked() -> None:
     )
 
     assert type(result) is FiTransitionAccountPreflightChecked
+    assert not hasattr(result, "proves_context_profile_compatibility")
     assert result.authorizes_mutation is False
     assert result.proves_adapter_reconstruction is True
     assert result.emits_transition_account is False
@@ -3663,6 +3664,10 @@ def test_apply_batch_finalizer_keeps_member_and_actual_apply_order_independent()
         closed_batch=batch,
     )
     assert type(all_write_preflight) is FiTransitionAccountPreflightChecked
+    assert not hasattr(
+        all_write_preflight,
+        "proves_context_profile_compatibility",
+    )
     assert all_write_preflight.emits_transition_account is False
 
     assert occurrences[1].apply_audit is not None

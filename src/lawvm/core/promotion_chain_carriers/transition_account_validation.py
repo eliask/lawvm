@@ -604,6 +604,7 @@ class TransitionAccountPreflightRejectionCode(StrEnum):
     COVERAGE_POPULATION_MISMATCH = "coverage_population_mismatch"
     FRONTEND_TARGET_WORK_MISMATCH = "frontend_target_work_mismatch"
     FRONTEND_EFFECTIVE_TIME_MISMATCH = "frontend_effective_time_mismatch"
+    FRONTEND_EXECUTION_PROFILE_MISMATCH = "frontend_execution_profile_mismatch"
     EXECUTION_SUBJECT_ADAPTER_RECONSTRUCTION_UNPROVEN = (
         "execution_subject_adapter_reconstruction_unproven"
     )
