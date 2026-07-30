@@ -2576,8 +2576,8 @@ def test_apply_group_projects_numeric_replace_as_insert_without_mutating_intent(
             ApplyGroupSnapshotRequest(
                 state=ReplayState(ir=_body(after_section)),
                 group=ApplyGroupState(
-                    prev_group_key=rop.resolved_group_key_view,
-                    group_rops=[rop],
+                    prev_group_key=member.rop.resolved_group_key_view,
+                    group_rops=[member.rop],
                     group_path_hint=section_path,
                     member_evidence=[member],
                 ),
@@ -2717,6 +2717,44 @@ def test_real_2025_374_item_prefix_write_reaches_pit_timeline() -> None:
     assert section is not None
     assert "hyvinvointialueen" in irnode_to_text(section)
 
+    expected_subsection_rows = {
+        "op_9": (
+            (("section", "9b"), ("subsection", "2")),
+            StructuralAction.REPLACE,
+            "2 000 euroa",
+        ),
+        "op_10": (
+            (("section", "9b"), ("subsection", "3")),
+            StructuralAction.REPLACE,
+            "2 000 euroa",
+        ),
+        "op_18": (
+            (("section", "9b"), ("subsection", "4")),
+            StructuralAction.INSERT,
+            "lainan myöntäjä",
+        ),
+    }
+    for op_id, (expected_target, expected_action, expected_text) in (
+        expected_subsection_rows.items()
+    ):
+        matching = [
+            operation
+            for operation in operations
+            if operation.source is not None
+            and operation.source.statute_id == "2025/374"
+            and operation.target.path == expected_target
+            and operation.action is expected_action
+        ]
+        assert len(matching) == 1, op_id
+        assert matching[0].action is expected_action
+        assert matching[0].payload is not None
+        assert expected_text in irnode_to_text(matching[0].payload)
+        assert not any(
+            pathology.code == "FI_TIMELINE_EXPORT_AUTHORITY_UNRESOLVED"
+            and pathology.source_statute == "2025/374"
+            and pathology.detail.get("op_id") == op_id
+            for pathology in pathologies
+        )
 
 def test_real_1990_811_primary_repeals_export_without_raw_recovery() -> None:
     operations: list[LegalOperation] = []
@@ -4376,8 +4414,8 @@ def test_apply_group_exports_standalone_tail_recovery_from_exact_landed_state() 
             ApplyGroupSnapshotRequest(
                 state=ReplayState(ir=_body(after_section)),
                 group=ApplyGroupState(
-                    prev_group_key=rop.resolved_group_key_view,
-                    group_rops=[rop],
+                    prev_group_key=member.rop.resolved_group_key_view,
+                    group_rops=[member.rop],
                     group_path_hint=parent_path,
                     member_evidence=[member],
                 ),
@@ -4408,6 +4446,33 @@ def test_apply_group_exports_standalone_tail_recovery_from_exact_landed_state() 
     assert [
         item.detail["reason_code"] for item in blocked_pathologies
     ] == ["exact_recovery_target_state_missing"]
+
+    complete_slots = SubsectionSlotMap()
+    complete_slots.assign(op, landed_subsection)
+    complete_rop = ResolvedOp.from_amendment_op(
+        op,
+        muutos_ir=_section("19", landed_subsection),
+        cross_ir=None,
+        target_unit_kind="section",
+        target_norm="19",
+        target_chapter=None,
+        target_address=LegalAddress(path=target_path),
+        slot_assignment=SubsectionSlotAssignmentResult(
+            subsec_map=complete_slots,
+            sparse_slot_bindings=(),
+            used_subs=(0,),
+            unassigned_payload_slots=(),
+        ),
+        op_source=source,
+    )
+    complete_rows, complete_pathologies = _emit(
+        dc_replace(evidence, rop=complete_rop)
+    )
+    assert complete_pathologies == []
+    assert len(complete_rows) == 1
+    assert complete_rows[0].target.path == target_path
+    assert complete_rows[0].action is StructuralAction.REPLACE
+    assert complete_rows[0].payload == landed_subsection
 
 
 def test_exact_descendant_group_withholds_valid_peer_when_one_payload_is_missing() -> None:

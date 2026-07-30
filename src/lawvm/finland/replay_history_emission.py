@@ -635,6 +635,31 @@ def _granular_subsection_target_label(rop: ResolvedOp) -> str:
     return str(paragraph) if paragraph is not None else ""
 
 
+def _canonical_exact_subsection_payload(
+    rop: ResolvedOp,
+    target_path: tuple[tuple[str, str], ...],
+) -> IRNode | None:
+    """Resolve one subsection payload from the canonical structured parse."""
+
+    exact_target = resolve_exact_descendant_target(rop)
+    if (
+        exact_target is None
+        or exact_target.kind != "subsection"
+        or not target_path
+        or target_path[-1][0] != "subsection"
+        or exact_target.subsection_label != target_path[-1][1]
+    ):
+        return None
+    payload = rop.resolved_amend_sub_ir()
+    if payload is None:
+        return None
+    return (
+        payload
+        if payload.label == target_path[-1][1]
+        else _relabel_subsection_ir(payload, target_path[-1][1])
+    )
+
+
 def emit_granular_subsection_timeline_ops(
     state: "ReplayState",
     group_rops: list[ResolvedOp],
@@ -1189,6 +1214,40 @@ def emit_landed_recovery_timeline_ops(
         )
         if reason is None and any(state is None for state in path_states):
             reason = "landed_recovery_target_state_missing"
+        exact_standalone_tail_state: AppliedPathState | None = None
+        exact_standalone_tail_payload: IRNode | None = None
+        if (
+            reason is None
+            and receipt is not None
+            and receipt.recovery_rule_ids
+            == (
+                RecoveryKind
+                .SUBSECTION_REPLACE_STANDALONE_TAIL_APPEND.value,
+            )
+        ):
+            exact_standalone_tail_state = evidence.exact_target_state
+            if exact_standalone_tail_state is None:
+                reason = "landed_recovery_exact_target_state_missing"
+            else:
+                semantic_reason = _exact_recovery_semantic_failure_reason(
+                    rop,
+                    recovery_kind=(
+                        RecoveryKind
+                        .SUBSECTION_REPLACE_STANDALONE_TAIL_APPEND
+                    ),
+                    target_state=exact_standalone_tail_state,
+                )
+                if semantic_reason is not None:
+                    reason = f"landed_recovery_{semantic_reason}"
+                else:
+                    exact_standalone_tail_payload = (
+                        _canonical_exact_subsection_payload(
+                            rop,
+                            exact_standalone_tail_state.path,
+                        )
+                    )
+                    path_states = (exact_standalone_tail_state,)
+                    target_path = exact_standalone_tail_state.path
         is_repeal = rop.resolved_action_type == "REPEAL"
         if (
             reason is None
@@ -1209,7 +1268,12 @@ def emit_landed_recovery_timeline_ops(
                 rop.op.lo is None
                 or len(path_states) != 1
                 or path_states[0] is None
-                or rop.op.lo.payload != path_states[0].after_node
+                or (
+                    exact_standalone_tail_payload
+                    if exact_standalone_tail_state is not None
+                    else rop.op.lo.payload
+                )
+                != path_states[0].after_node
             )
         ):
             reason = "landed_recovery_payload_not_canonical_source"
@@ -1851,6 +1915,19 @@ def emit_landed_exact_timeline_ops(
             )
             continue
         target_path = receipt.bound_target_path or resolved_path
+        exact_target_contained_landing = (
+            receipt.divergence_kind is DivergenceKind.PREFIX_OF_LANDED
+            and receipt.bound_target_path == target_path
+            and receipt.landed_primary_path is not None
+            and len(receipt.landed_primary_path) > len(target_path)
+            and receipt.landed_primary_path[: len(target_path)] == target_path
+            and bool(receipt.declared_footprint)
+            and all(
+                len(path) > len(target_path)
+                and path[: len(target_path)] == target_path
+                for path in receipt.declared_footprint
+            )
+        )
         boundary_reason = _mutation_boundary_failure_reason(evidence)
         reason = (
             f"landed_exact_{boundary_reason}"
@@ -1899,15 +1976,22 @@ def emit_landed_exact_timeline_ops(
         elif reason is None and (
             not target_path
             or receipt.bound_target_path != target_path
-            or receipt.landed_primary_path != target_path
+            or (
+                receipt.landed_primary_path != target_path
+                and not exact_target_contained_landing
+            )
         ):
             reason = "landed_exact_target_mismatch"
-        elif reason is None and receipt.declared_footprint != (target_path,):
+        elif (
+            reason is None
+            and receipt.declared_footprint != (target_path,)
+            and not exact_target_contained_landing
+        ):
             reason = "landed_exact_footprint_not_single_target"
         elif reason is None and (
             len(evidence.path_states) != 1
             or evidence.path_states[0].path != target_path
-        ):
+        ) and not exact_target_contained_landing:
             reason = "landed_exact_path_state_account_incomplete"
         elif reason is None and audit.audit_status != "clean":
             reason = "landed_exact_audit_not_clean"
@@ -1934,7 +2018,7 @@ def emit_landed_exact_timeline_ops(
             and (rop.op.lo is None or rop.op.lo.parse_witness is None)
         ):
             reason = "landed_exact_canonical_operation_parse_witness_missing"
-        path_state = _unique_path_state(evidence, target_path)
+        path_state = _exact_target_state(evidence, target_path)
         if reason is None and path_state is None:
             reason = "landed_exact_target_state_missing"
         action = action_by_name.get(rop.resolved_action_type)
@@ -1949,6 +2033,16 @@ def emit_landed_exact_timeline_ops(
             and path_state.after_node is not None
         )
         if reason is None and path_state is not None:
+            canonical_payload = (
+                rop.op.lo.payload
+                if rop.op.lo is not None
+                else None
+            )
+            if canonical_payload is None:
+                canonical_payload = _canonical_exact_subsection_payload(
+                    rop,
+                    target_path,
+                )
             if action is StructuralAction.INSERT and (
                 path_state.before_node is not None
                 or path_state.after_node is None
@@ -1973,8 +2067,7 @@ def emit_landed_exact_timeline_ops(
                     StructuralAction.INSERT,
                     StructuralAction.REPLACE,
                 }
-                and rop.op.lo is not None
-                and rop.op.lo.payload != path_state.after_node
+                and canonical_payload != path_state.after_node
             ):
                 reason = "landed_exact_payload_not_canonical_source"
         if reason is not None:
@@ -2314,7 +2407,15 @@ def _exact_recovery_semantic_failure_reason(
             or target_state.after_node is None
         ):
             return "exact_standalone_tail_recovery_proof_missing"
-        return "exact_standalone_tail_attrs_complete_proof_missing"
+        expected = _canonical_exact_subsection_payload(
+            rop,
+            target_state.path,
+        )
+        if expected is None:
+            return "exact_standalone_tail_source_payload_missing"
+        if expected != target_state.after_node:
+            return "exact_standalone_tail_attrs_complete_proof_missing"
+        return None
     if (
         recovery_kind
         is RecoveryKind.SUBSECTION_REPLACE_OMISSION_MERGE_FALLBACK
