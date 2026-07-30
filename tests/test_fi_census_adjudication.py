@@ -1,4 +1,4 @@
-"""Unit tests for the content-based census adjudication predicates (P1/P2).
+"""Unit tests for the content-based census adjudication predicates (P1/P2/P3).
 
 Corpus-free: these build small synthetic ``SurfaceClause`` models directly and
 exercise the predicates' soundness, with NEGATIVE tests proving a synthetic
@@ -9,6 +9,7 @@ STAYS unclassified — the fail-loud invariant.
 from __future__ import annotations
 
 from lawvm.finland.johtolause.census_adjudication import (
+    is_old_exact_duplicate_only_delta,
     is_provenance_only_delta,
     is_source_witnessed_additive_recovery,
 )
@@ -230,3 +231,40 @@ def test_p2_rejects_span_out_of_bounds() -> None:
         consumed=10,
     )
     assert not is_source_witnessed_additive_recovery(old, new)
+
+
+# ---------------------------------------------------------------------------
+# P3 — OLD exact-duplicate-only correction.
+# ---------------------------------------------------------------------------
+def test_p3_accepts_only_excess_copy_of_retained_typed_target() -> None:
+    target = _ref("164", sub=SurfaceSubRef(momentti=2))
+    old = _clause(_vg(VerbKind.MUUTTAA, _ref("50"), target, target))
+    new = _clause(_vg(VerbKind.MUUTTAA, _ref("50"), target))
+
+    assert is_old_exact_duplicate_only_delta(old, new)
+
+
+def test_p3_rejects_unique_node_drop() -> None:
+    old = _clause(_vg(VerbKind.MUUTTAA, _ref("50"), _ref("164")))
+    new = _clause(_vg(VerbKind.MUUTTAA, _ref("50")))
+
+    assert not is_old_exact_duplicate_only_delta(old, new)
+
+
+def test_p3_rejects_relabel_or_addition() -> None:
+    repeated = _ref("164")
+    old = _clause(_vg(VerbKind.MUUTTAA, repeated, repeated))
+    new = _clause(_vg(VerbKind.MUUTTAA, repeated, _ref("165")))
+
+    assert not is_old_exact_duplicate_only_delta(old, new)
+
+
+def test_p3_rejects_verb_group_merge_even_when_nodes_match() -> None:
+    repeated = _ref("164")
+    old = _clause(
+        _vg(VerbKind.MUUTTAA, repeated),
+        _vg(VerbKind.MUUTTAA, repeated),
+    )
+    new = _clause(_vg(VerbKind.MUUTTAA, repeated))
+
+    assert not is_old_exact_duplicate_only_delta(old, new)

@@ -52,7 +52,7 @@ from lawvm.finland.johtolause.fallback_coverage_census import (
 #: >= 1 production op the grammar declines). Growth above this without a
 #: deliberate bump means a NEW shape started firing the fallback with real ops —
 #: a regression the typed-path goal must catch.
-FI_FALLBACK_LOAD_BEARING_CEILING: int = 649
+FI_FALLBACK_LOAD_BEARING_CEILING: int = 614
 
 #: The MIGRATABLE bucket must equal the pinned TODO size. Today 0: every
 #: op-bearing fallback firing is either genuinely LOAD_BEARING or already
@@ -156,6 +156,22 @@ def test_census_buckets_carry_op_witness(_census) -> None:
     # Every LOAD_BEARING reason has a spot-audit sample drawn from its own bucket.
     for reason in _census.load_bearing_reason_counts:
         assert ("LOAD_BEARING", reason) in _census.reason_samples
+    assert (
+        set(_census.load_bearing_reason_candidate_op_counts)
+        == set(_census.load_bearing_reason_counts)
+    )
+    assert all(
+        _census.load_bearing_reason_candidate_op_counts[reason] >= statute_count
+        for reason, statute_count in _census.load_bearing_reason_counts.items()
+    )
+    assert (
+        sum(_census.load_bearing_reason_candidate_op_counts.values())
+        == _census.load_bearing_candidate_op_count
+    )
+    assert (
+        sum(_census.load_bearing_candidate_op_kind_counts.values())
+        == _census.load_bearing_candidate_op_count
+    )
 
 
 @pytest.mark.skipif(
@@ -172,3 +188,11 @@ def test_census_json_is_deterministic_and_complete(_census) -> None:
     assert j1["partition_ok"] is True
     assert set(j1["buckets"]) == set(FALLBACK_COVERAGE_BUCKETS)
     assert sum(j1["buckets"].values()) == j1["total_fallback_firings"]
+    assert (
+        sum(j1["load_bearing_reason_candidate_op_counts"].values())
+        == j1["load_bearing_candidate_op_count"]
+    )
+    assert (
+        sum(j1["load_bearing_candidate_op_kind_counts"].values())
+        == j1["load_bearing_candidate_op_count"]
+    )

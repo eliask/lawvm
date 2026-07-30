@@ -30,6 +30,7 @@ from lawvm.finland.johtolause.surface_model import (
     SurfaceInsertion,
     SurfaceNode,
     SurfaceRenumberTail,
+    SurfaceSubRef,
     SurfaceTargetRef,
     TargetKind,
     VerbKind,
@@ -963,6 +964,74 @@ def test_naista_single_closed_arm_is_not_over_declined() -> None:
     text = "muutetaan 15 a, 15 b ja 16 §, näistä 15 a § sellaisena kuin se on laissa 303/1961"
     report = compare_surface_parsers(text, surface_parse.parse, new_parser.parse)
     assert report.equal, f"delta on {text!r}:\n{report.summary()}"
+
+
+def test_later_naista_provenance_does_not_reject_intervening_section_targets() -> None:
+    # The leak guard used to search forward from the comma before ``55 §`` until
+    # it found the later ``näistä`` arm.  That let a provenance arm reject two
+    # still-unparsed operative targets.  Provenance classification is local:
+    # parse 55/164 first, then consume the adjacent re-mention as attribution.
+    text = (
+        "muutetaan 50 §:n 1 momentti, 55 §:n 3 kohta ja 164 §:n 2 momentti, "
+        "näistä 164 §:n 2 momentti sellaisena kuin se on laissa 1335/1989, "
+        "sekä lisätään 162 §:ään uusi 4–6 momentti seuraavasti:"
+    )
+    model = parse_text_with(text, new_parser.parse)
+    assert [
+        (node.label, node.sub_refs)
+        for node in model.verb_groups[0].nodes
+        if isinstance(node, SurfaceTargetRef)
+    ] == [
+        ("50", (SurfaceSubRef(momentti=1),)),
+        ("55", (SurfaceSubRef(momentti=1, item="3"),)),
+        ("164", (SurfaceSubRef(momentti=2),)),
+    ]
+    assert [
+        (node.label, node.sub_target.momentti if node.sub_target else 0)
+        for node in model.verb_groups[1].nodes
+        if isinstance(node, SurfaceInsertion)
+    ] == [("162", 4), ("162", 5), ("162", 6)]
+
+
+def test_container_head_does_not_search_past_section_targets_for_naista() -> None:
+    # A container at the head of a mixed list used to scan through the following
+    # section targets to a later provenance arm and reject the whole clause.
+    # The section list is operative; the adjacent re-mention is attribution.
+    text = (
+        "muutetaan lain nimike, 1 §:n 1 momentti ja 2 §, "
+        "näistä 2 § sellaisena kuin se on laissa 12/1990, seuraavasti:"
+    )
+    model = parse_text_with(text, new_parser.parse)
+    (group,) = model.verb_groups
+    assert [
+        node.label
+        for node in group.nodes
+        if isinstance(node, SurfaceTargetRef)
+    ] == ["", "1", "2"]
+
+
+def test_immediate_unclosed_naista_arm_still_declines() -> None:
+    # Locality does not weaken fail-loud handling at the actual provenance
+    # boundary: an adjacent re-mention with no attribution closer may be an
+    # operative continuation and remains explicitly unsupported.
+    text = (
+        "muutetaan 50 §:n 1 momentti ja 55 §:n 3 kohta, "
+        "näistä 55 § ja 60 § seuraavasti:"
+    )
+    tokens, _ = _tokenize(text)
+    with pytest.raises(OutOfScope, match="provenance leak"):
+        new_parser.parse(tokens)
+
+
+def test_immediate_container_naista_arm_still_declines() -> None:
+    # The locality fix must not make the actual container frontier unreachable.
+    # With no intervening section target, the anaphor is adjacent to the
+    # container and remains an explicitly unsupported continuation.
+    tokens, _ = _tokenize(
+        "muutetaan lain nimike, näistä 1 § ja 2 § seuraavasti:"
+    )
+    with pytest.raises(OutOfScope, match="container näistä/niistä"):
+        new_parser.parse(tokens)
 
 
 # Appendix (liite) inserts: the old parser's ``DOC:ILL uusi liite [numlist]`` arm

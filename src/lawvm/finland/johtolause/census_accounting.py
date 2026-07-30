@@ -48,10 +48,12 @@ from lawvm.finland.johtolause.census_adjudication import (
     HUMAN_CORRECTED_OLD_WRONG,
     LEGACY_ADJUDICATED,
     NEW_BETTER_RECOVERY,
+    OLD_EXACT_DUPLICATE_ONLY,
     PROVENANCE_ONLY_DELTA,
     SPAN_NORMALIZED,
     empty_sub_reason_counts,
     is_provenance_only_delta,
+    is_old_exact_duplicate_only_delta,
     is_source_witnessed_additive_recovery,
     sub_reason_histogram,
 )
@@ -81,7 +83,7 @@ CENSUS_ACCOUNTING_BUCKETS: tuple[str, ...] = (
 #
 # These 33 sids are the ``adjudicated_parser_correction`` verdicts from the
 # genuine-delta adjudication round (ledger:
-# ``notes_internal/FI_GENUINE_DELTA_LEDGER_2026_06_16.md``). In each, the NEW
+# ). In each, the NEW
 # johtolause parser is CORRECT and the OLD parser silently dropped content; the
 # verdict authority (Pro ruling) is source-language reading + downstream replay
 # effect, with Finlex/oracle supporting-only. Each entry carries its systematic
@@ -472,6 +474,8 @@ def census_accounting(
                 sub = PROVENANCE_ONLY_DELTA
             elif is_source_witnessed_additive_recovery(old_model, new_model):
                 sub = NEW_BETTER_RECOVERY
+            elif is_old_exact_duplicate_only_delta(old_model, new_model):
+                sub = OLD_EXACT_DUPLICATE_ONLY
             else:
                 sub = _adjudicate_legacy_sid(sid, adjudicated_fixes)
             if sub is not None:

@@ -266,12 +266,13 @@ FI_JOHTOLAUSE_FALLBACK_RESIDUE_CLASSES_V0: tuple[FallbackResidueClass, ...] = (
             "record as provenance-leak; provenance-continuation recognizer targets "
             "native ownership"
         ),
-        # 83 (was 82): a leading ``N §:n nojalla`` authority basis whose real
-        # target list carries a ``niistä N § sellaisina kuin`` provenance leak now
-        # reaches this class — the authority skip recovers the bare-name target
-        # list, surfacing the provenance leak that the whole-clause authority
-        # decline previously masked.
-        baseline_count=83,
+        # 83 -> 8: the section and container provenance guards are now local to
+        # an immediately adjacent ``näistä/niistä`` arm.  They no longer search
+        # forward past still-unparsed operative targets; the shared typed run
+        # recognizer consumes only closed attribution-only runs after those
+        # targets.  The 8 remaining declines are genuinely adjacent shapes the
+        # canonical recognizer still cannot prove safe.
+        baseline_count=8,
     ),
     # --- authority-basis misreads --------------------------------------------
     FallbackResidueClass(
@@ -323,6 +324,27 @@ FI_JOHTOLAUSE_FALLBACK_RESIDUE_CLASSES_V0: tuple[FallbackResidueClass, ...] = (
             "shapes deliberately deferred to legacy (not expected to own)"
         ),
         baseline_count=2,
+    ),
+    FallbackResidueClass(
+        class_id="nonverb_numeric_word_section_bridge",
+        reasons=frozenset(
+            {
+                "non-verb residue carries an unowned numeric-word section bridge",
+            }
+        ),
+        summary=(
+            "A trailing non-verb token run contains a numeric/word/section bridge "
+            "that names operative structure outside the canonical verb-group "
+            "grammar; the parser declines instead of swallowing it as benign "
+            "residue."
+        ),
+        future_path="own",
+        strict_disposition=(
+            "record as an unowned non-verb section bridge; a typed bridge "
+            "production must consume it before grammar ownership"
+        ),
+        # Live witness 1993/1307 (``16 aja 18 §`` transport-repair source).
+        baseline_count=1,
     ),
     # --- meta-only -----------------------------------------------------------
     FallbackResidueClass(

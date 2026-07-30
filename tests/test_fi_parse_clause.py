@@ -2975,6 +2975,48 @@ def test_parse_clause_compound_replace_then_infinitive_insert_item() -> None:
     assert "L P 1 1 7" in codes
 
 
+def test_parse_clause_1990_195_localizes_provenance_after_real_targets() -> None:
+    """A later attribution cannot make preceding operative targets disappear.
+
+    Real-corpus witness 1990/195: the legacy parser duplicates the re-mentioned
+    164 §:n 2 momentti.  The grammar owns the source-faithful list once the
+    provenance guard is constrained to its adjacent arm, and lowering keeps the
+    three subsequent inserted moments.
+    """
+    text = (
+        "kumotaan 29 päivänä joulukuuta 1988 annetun tulo- ja "
+        "varallisuusverolain (1240/88) 162 §:n 2 momentti, sellaisena kuin se "
+        "on 29 päivänä joulukuuta 1989 annetussa laissa (1335/89), muutetaan "
+        "50 §:n 1 momentti, 55 §:n 3 kohta ja 164 §:n 2 momentti, näistä "
+        "164 §:n 2 momentti sellaisena kuin se on mainitussa 29 päivänä "
+        "joulukuuta 1989 annetussa laissa, sekä lisätään 162 §:ään uusi 4–6 "
+        "momentti seuraavasti:"
+    )
+    result = parse_clause(text, statute_id="1990/195")
+    codes = [op.code() for op in result.parsed_ops]
+
+    assert result.parser_lane == "grammar_owned"
+    assert result.grammar_decline_reason is None
+    assert codes.count("M P 164 2") == 1
+    assert {"M P 50 1", "M P 55 1 3", "L P 162 4", "L P 162 5", "L P 162 6"} <= set(codes)
+
+
+def test_parse_clause_1990_960_localizes_provenance_after_container_head() -> None:
+    """Real container-head witness: attribution follows operative sections."""
+    text = (
+        "muutetaan eräiden yhtymäin verovelvollisuudesta "
+        "kreikkalaiskatolisille seurakunnille 10 päivänä toukokuuta 1935 "
+        "annetun lain (191/35) nimike sekä 1 ja 1 a §, näistä 1 a § "
+        "sellaisena kuin se on 31 päivänä joulukuuta 1974 annetussa laissa "
+        "(1051/74), näin kuuluviksi:"
+    )
+    result = parse_clause(text, statute_id="1990/960")
+
+    assert result.parser_lane == "grammar_owned"
+    assert result.grammar_decline_reason is None
+    assert [op.code() for op in result.parsed_ops] == ["M N ", "M P 1", "M P 1a"]
+
+
 def test_tokenize_restores_ocr_lost_dash_in_section_range() -> None:
     """Two bare adjacent section numbers before a single § are a coalesced range.
 

@@ -94,6 +94,16 @@ class FallbackCoverageResult:
     #: generalized decline reason -> count, over LOAD_BEARING firings only (the
     #: per-reason witness of what the retained residue is made of).
     load_bearing_reason_counts: dict[str, int]
+    #: Total candidate operations emitted by the legacy parser for LOAD_BEARING
+    #: firings. This ranks downstream exposure; it does NOT assert that replay
+    #: admitted or successfully applied those candidates.
+    load_bearing_candidate_op_count: int
+    #: Generalized decline reason -> emitted candidate-op count. A large
+    #: statute-count family can be replay-light, while one complex family can
+    #: expose thousands of candidate mutations; both dimensions stay explicit.
+    load_bearing_reason_candidate_op_counts: dict[str, int]
+    #: ``<verb>|<target-kind>`` -> candidate-op count over LOAD_BEARING firings.
+    load_bearing_candidate_op_kind_counts: dict[str, int]
     #: generalized decline reason -> count, over NON_AMENDMENT firings (provenance
     #: only — these are no-op fallbacks).
     non_amendment_reason_counts: dict[str, int]
@@ -116,11 +126,20 @@ class FallbackCoverageResult:
 
 
 # ---------------------------------------------------------------------------
-# Per-statute worker. Runs the PRODUCTION entrypoint ``parse_clause`` and reports
-# (sid, lane, n_ops, generalized_reason). Lazy imports so the pool children stay
-# cheap and the module import is dependency-free.
+# Per-statute worker. Runs the PRODUCTION entrypoint ``parse_clause`` and returns
+# a typed row. Lazy imports keep pool children cheap and module import
+# dependency-free.
 # ---------------------------------------------------------------------------
-def _scan_one(sid: str) -> tuple[str, str, int, str] | None:
+@dataclass(frozen=True, slots=True)
+class FallbackCoverageScanRow:
+    statute_id: str
+    parser_lane: str
+    candidate_op_count: int
+    generalized_reason: str
+    candidate_op_kind_counts: tuple[tuple[str, int], ...]
+
+
+def _scan_one(sid: str) -> FallbackCoverageScanRow | None:
     from farchive import Farchive
 
     from lawvm.finland.johtolause.api import parse_clause
@@ -150,7 +169,14 @@ def _scan_one(sid: str) -> tuple[str, str, int, str] | None:
     reason = generalize_decline_reason(result.grammar_decline_reason or "") if (
         lane == "legacy_reference_fallback"
     ) else ""
-    return (sid, lane, n_ops, reason)
+    op_kinds = Counter(f"{op.verb}|{op.kind}" for op in result.parsed_ops)
+    return FallbackCoverageScanRow(
+        statute_id=sid,
+        parser_lane=lane,
+        candidate_op_count=n_ops,
+        generalized_reason=reason,
+        candidate_op_kind_counts=tuple(sorted(op_kinds.items())),
+    )
 
 
 def census_fallback_coverage(
@@ -182,17 +208,22 @@ def census_fallback_coverage(
 
     counts: Counter[str] = Counter()
     load_bearing_reasons: Counter[str] = Counter()
+    load_bearing_reason_candidate_ops: Counter[str] = Counter()
+    load_bearing_candidate_op_kinds: Counter[str] = Counter()
     non_amendment_reasons: Counter[str] = Counter()
     reason_samples: dict[tuple[str, str], str] = {}
     migratable_sids: list[str] = []
     total_with_johtolause = 0
     total_fallback = 0
 
-    def _consume(res: tuple[str, str, int, str] | None) -> None:
+    def _consume(res: FallbackCoverageScanRow | None) -> None:
         nonlocal total_with_johtolause, total_fallback
         if res is None:
             return
-        sid, lane, n_ops, reason = res
+        sid = res.statute_id
+        lane = res.parser_lane
+        n_ops = res.candidate_op_count
+        reason = res.generalized_reason
         total_with_johtolause += 1
         if lane != "legacy_reference_fallback":
             return
@@ -208,6 +239,10 @@ def census_fallback_coverage(
         else:
             counts["LOAD_BEARING"] += 1
             load_bearing_reasons[reason] += 1
+            load_bearing_reason_candidate_ops[reason] += n_ops
+            load_bearing_candidate_op_kinds.update(
+                dict(res.candidate_op_kind_counts)
+            )
             reason_samples.setdefault(("LOAD_BEARING", reason), sid)
 
     if workers and workers > 1:
@@ -225,6 +260,15 @@ def census_fallback_coverage(
         total_fallback_firings=total_fallback,
         buckets=buckets,
         load_bearing_reason_counts=dict(load_bearing_reasons),
+        load_bearing_candidate_op_count=sum(
+            load_bearing_reason_candidate_ops.values()
+        ),
+        load_bearing_reason_candidate_op_counts=dict(
+            load_bearing_reason_candidate_ops
+        ),
+        load_bearing_candidate_op_kind_counts=dict(
+            load_bearing_candidate_op_kinds
+        ),
         non_amendment_reason_counts=dict(non_amendment_reasons),
         reason_samples=reason_samples,
         migratable_sids=sorted(migratable_sids),
@@ -241,6 +285,13 @@ def result_to_json(result: FallbackCoverageResult) -> dict:
         "partition_ok": result.is_partition(),
         "load_bearing_reason_counts": dict(
             sorted(result.load_bearing_reason_counts.items())
+        ),
+        "load_bearing_candidate_op_count": result.load_bearing_candidate_op_count,
+        "load_bearing_reason_candidate_op_counts": dict(
+            sorted(result.load_bearing_reason_candidate_op_counts.items())
+        ),
+        "load_bearing_candidate_op_kind_counts": dict(
+            sorted(result.load_bearing_candidate_op_kind_counts.items())
         ),
         "non_amendment_reason_counts": dict(
             sorted(result.non_amendment_reason_counts.items())
@@ -279,13 +330,25 @@ def format_coverage_report(result: FallbackCoverageResult) -> str:
 
     if result.load_bearing_reason_counts:
         lines.append("-" * 72)
-        lines.append("LOAD_BEARING — by generalized decline reason (the retained residue)")
+        lines.append(
+            "LOAD_BEARING — by reason "
+            "(statutes / emitted candidate ops; retained residue)"
+        )
         lines.append("-" * 72)
-        for reason, n in sorted(
-            result.load_bearing_reason_counts.items(), key=lambda kv: -kv[1]
+        for reason, op_count in sorted(
+            result.load_bearing_reason_candidate_op_counts.items(),
+            key=lambda kv: (-kv[1], kv[0]),
         ):
             sample = result.reason_samples.get(("LOAD_BEARING", reason))
-            lines.append(f"  {n:6d}  {reason!r}  (sample {sample})")
+            statute_count = result.load_bearing_reason_counts[reason]
+            lines.append(
+                f"  {statute_count:6d} / {op_count:6d}  "
+                f"{reason!r}  (sample {sample})"
+            )
+        lines.append(
+            f"  {'total':>6} / {result.load_bearing_candidate_op_count:6d}  "
+            "(candidate ops are exposure, not replay admission/application proof)"
+        )
         lines.append("")
 
     if result.non_amendment_reason_counts:

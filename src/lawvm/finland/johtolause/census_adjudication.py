@@ -45,6 +45,14 @@ benign. When in doubt, a predicate returns ``None`` and the clause stays
      the strengthened P2 from the Codex ruling: structural superset is necessary
      but NOT sufficient; every addition must be source-explicit.
 
+  P3 — OLD exact-duplicate-only delta (``old_exact_duplicate_only``)
+     NEW has the same verb groups and the same provenance-free semantic node
+     population as OLD after excess multiplicity of an otherwise-identical node
+     is removed.  Every semantic signature present in OLD remains present in NEW;
+     there are no additions, relabels, group changes, or unique-node removals.
+     This is narrower than a general "dedupe": it proves only that the parser
+     correction removed redundant copies of an already-retained typed target.
+
 Category-C corrections (NEW *replaces* a wrong OLD node, e.g. OLD target =
 CHAPTER, NEW = SECTION + momentti) are deliberately NOT auto-detected: a node
 replacement is a regression-or-correction ambiguity only source-text reading
@@ -79,6 +87,7 @@ NEW_BETTER_RECOVERY = "new_better_recovery"  # P2
 HUMAN_CORRECTED_OLD_WRONG = "human_corrected_old_wrong"  # correction sid-list
 SPAN_NORMALIZED = "span_normalized"  # witness-span-only sid-list
 LEGACY_ADJUDICATED = "legacy_adjudicated"  # legacy redundant sid-lists (transition guards)
+OLD_EXACT_DUPLICATE_ONLY = "old_exact_duplicate_only"  # P3
 
 ADJUDICATION_SUB_REASONS: tuple[str, ...] = (
     PROVENANCE_ONLY_DELTA,
@@ -86,6 +95,7 @@ ADJUDICATION_SUB_REASONS: tuple[str, ...] = (
     HUMAN_CORRECTED_OLD_WRONG,
     SPAN_NORMALIZED,
     LEGACY_ADJUDICATED,
+    OLD_EXACT_DUPLICATE_ONLY,
 )
 
 
@@ -494,6 +504,48 @@ def is_source_witnessed_additive_recovery(
                 return False
 
     return True
+
+
+# ---------------------------------------------------------------------------
+# P3 — OLD exact-duplicate-only correction.
+# ---------------------------------------------------------------------------
+def is_old_exact_duplicate_only_delta(
+    old: SurfaceClause, new: SurfaceClause
+) -> bool:
+    """True iff NEW only removes excess copies of retained OLD typed nodes.
+
+    The check is intentionally order-insensitive *within* one unchanged verb
+    group but group-order-sensitive.  It compares provenance-free semantic node
+    signatures and requires:
+
+    * identical verb-group count and verb at every group position;
+    * identical sets of semantic node signatures in each corresponding group;
+    * unchanged multiplicity for every non-duplicate signature;
+    * NEW multiplicity of exactly one for every reduced signature;
+    * at least one OLD multiplicity greater than one.
+
+    Consequently it cannot adjudicate a unique-node drop, a relabel, a group
+    merge/split, or any NEW addition.  It reports census evidence only; it does
+    not grant replay authority.
+    """
+    if len(old.verb_groups) != len(new.verb_groups):
+        return False
+    removed_duplicate = False
+    for old_group, new_group in zip(old.verb_groups, new.verb_groups, strict=True):
+        if _enum_name(old_group.verb) != _enum_name(new_group.verb):
+            return False
+        old_counts = Counter(_node_content_signature(node) for node in old_group.nodes)
+        new_counts = Counter(_node_content_signature(node) for node in new_group.nodes)
+        if set(old_counts) != set(new_counts):
+            return False
+        for signature, old_count in old_counts.items():
+            new_count = new_counts[signature]
+            if old_count == new_count:
+                continue
+            if old_count <= 1 or new_count != 1:
+                return False
+            removed_duplicate = True
+    return removed_duplicate
 
 
 # ---------------------------------------------------------------------------

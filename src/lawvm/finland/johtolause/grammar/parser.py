@@ -299,19 +299,26 @@ _ANAPHORIC_INSERT_DETERMINERS = frozenset(
 
 
 def _has_prov_anaphor_continuation(scan: _Scan) -> bool:
-    """True iff a ``näistä/niistä …`` provenance back-ref follows the cursor.
+    """True iff an adjacent ``näistä/niistä …`` provenance back-ref follows.
 
     Faithful to the standalone container driver's guard: the old ``_target_list``
     re-recognizes the bare appendix / table arms such a discourse continuation
     introduces (via machinery outside the clean container family). The driver
     declines (fail-loud) rather than end the list and drop those arms.
+
+    The anaphor must be local to this cursor.  Searching across a still-unparsed
+    section continuation lets later provenance reject earlier operative targets,
+    the same target-hijack barred by :func:`_prov_rementtion_leaks`.
     """
     toks = scan.cur.tokens
-    for i in range(scan.pos, len(toks)):
-        t = toks[i]
-        if t.cat == "WORD" and (t.text or "").lower() in _PROV_ANAPHOR_WORDS:
-            return True
-    return False
+    i = scan.pos
+    while i < len(toks) and toks[i].cat in _ANCHOR_LEADIN_CATS:
+        i += 1
+    return (
+        i < len(toks)
+        and toks[i].cat == "WORD"
+        and (toks[i].text or "").lower() in _PROV_ANAPHOR_WORDS
+    )
 
 
 def _try_skip_provenance_anaphor_backref(scan: _Scan) -> bool:
@@ -425,19 +432,28 @@ def _prov_rementtion_leaks(scan: _Scan) -> bool:
     """
     toks = scan.cur.tokens
     n = len(toks)
-    # Locate the first prov-rementtion anaphor in the tail (before any VERB).
+    # The provenance arm must be the IMMEDIATE continuation at this cursor.
+    # Looking forward through still-unparsed structural targets is a target
+    # hijack: e.g. at the comma before ``55 §`` in
+    # ``50 §, 55 § ja 164 §, näistä 164 § [PROV]`` the later ``näistä`` cannot
+    # classify (or reject) the earlier 55/164 target continuation.  The driver
+    # will reach the anaphor again after those targets have been parsed, at
+    # which point this predicate may decide the adjacent arm.
+    #
+    # This is deliberately the same locality boundary used by
+    # ``_try_skip_whole_provenance_remention_run``: only separators and
+    # sentinel spans may precede the anaphor.  Any intervening structural token
+    # returns False, preserving it for the ordinary target recognizer.
     i = scan.pos
-    anchor: Optional[int] = None
-    while i < n:
-        t = toks[i]
-        if t.cat == "VERB":
-            return False
-        if t.cat == "WORD" and (t.text or "").lower() in _PROV_REMENTTION_WORDS:
-            anchor = i
-            break
+    while i < n and toks[i].cat in _ANCHOR_LEADIN_CATS:
         i += 1
-    if anchor is None:
+    if not (
+        i < n
+        and toks[i].cat == "WORD"
+        and (toks[i].text or "").lower() in _PROV_REMENTTION_WORDS
+    ):
         return False
+    anchor = i
     first_word = (toks[anchor].text or "").lower()
     # Mirror the old ``_skip_provenance_anaphor_backref``: greedily walk the WHOLE
     # re-mention run (all sub-noun cats in one pass — a comma/ja-joined list of
@@ -2702,6 +2718,8 @@ def _parse_verb_group(
             # arm as residue the old section path also drops — do not fail-loud.
             if kind == "insertion" and not _tail_is_benign(scan):
                 raise OutOfScope("undecodable insertion tail (no separator)")
+            if _try_skip_whole_provenance_remention_run(scan):
+                continue
             if kind == "container" and _has_prov_anaphor_continuation(scan):
                 raise OutOfScope("container näistä/niistä provenance continuation")
             if kind in ("section", "container") and _section_tail_carries_kept_content(scan, verb):
@@ -2871,8 +2889,12 @@ def _parse_verb_group(
             # leaves any real verb-led continuation for the outer driver. This
             # supersedes the leak-decline below for the multi-arm shape that the
             # old single-arm skip + re-parse leaked duplicates from.
-            if _try_skip_whole_provenance_remention_run(scan):
-                continue
+        # Provenance-only re-mentions are independent of the INITIAL target
+        # family. A list headed by a container may continue with ordinary
+        # sections before reaching the same adjacent attribution.
+        if _try_skip_whole_provenance_remention_run(scan):
+            continue
+        if kind == "section":
             if _prov_rementtion_leaks(scan):
                 raise OutOfScope("section näistä/niistä provenance leak")
             if _try_skip_provenance_anaphor_backref(scan):
