@@ -289,7 +289,7 @@ def _exact_target_matches_unique_covering_state(
     exact: AppliedPathState,
     states: tuple[AppliedPathState, ...],
 ) -> bool:
-    """Bind an exact capture to its one coarse or nested producer snapshot."""
+    """Bind an exact capture to its complete producer snapshot account."""
 
     covering = tuple(
         state
@@ -317,44 +317,59 @@ def _exact_target_matches_unique_covering_state(
     if covering:
         return False
 
-    # Some exact legal targets land on a single structural facet below that
-    # target (for example item 6's ``content`` child). The receipt hashes that
-    # landed facet, while apply captures the containing item as
-    # ``exact_target_state``. Authorize the containing snapshot only when one
-    # unique descendant state reconstructs the entire exact after-node from
-    # the exact before-node. This proves that no unaccounted sibling or parent
-    # content entered the timeline payload.
+    # Some exact legal targets land on structural facets below that target
+    # (for example an item's ``content`` child, or a subsection intro and its
+    # item contents). The receipt hashes those landed facets, while apply
+    # captures the containing node as ``exact_target_state``. Authorize the
+    # containing snapshot only when the descendant paths are unique,
+    # non-overlapping, individually agree with both exact snapshots, and
+    # reconstruct the entire exact after-node. This proves that no unaccounted
+    # sibling or parent content entered the timeline payload.
     contained = tuple(
         state
         for state in states
         if len(state.path) > len(exact.path)
         and state.path[: len(exact.path)] == exact.path
     )
-    if len(contained) != 1:
+    if not contained or len(contained) != len(states):
         return False
-    child = contained[0]
-    suffix = child.path[len(exact.path) :]
-    before_resolved, before = _resolve_unique_relative_ir(
-        exact.before_node,
-        suffix,
+    relative_states = tuple(
+        (state.path[len(exact.path) :], state)
+        for state in contained
     )
-    after_resolved, after = _resolve_unique_relative_ir(
-        exact.after_node,
-        suffix,
-    )
-    reconstructed, reconstructed_after = _replace_unique_relative_ir(
-        exact.before_node,
-        suffix,
-        child.after_node,
-    )
-    return (
-        before_resolved
-        and after_resolved
-        and reconstructed
-        and before == child.before_node
-        and after == child.after_node
-        and reconstructed_after == exact.after_node
-    )
+    if len({path for path, _state in relative_states}) != len(relative_states):
+        return False
+    if any(
+        first[: len(second)] == second or second[: len(first)] == first
+        for index, (first, _first_state) in enumerate(relative_states)
+        for second, _second_state in relative_states[index + 1 :]
+    ):
+        return False
+
+    reconstructed_after = exact.before_node
+    for suffix, child in relative_states:
+        before_resolved, before = _resolve_unique_relative_ir(
+            exact.before_node,
+            suffix,
+        )
+        after_resolved, after = _resolve_unique_relative_ir(
+            exact.after_node,
+            suffix,
+        )
+        reconstructed, reconstructed_after = _replace_unique_relative_ir(
+            reconstructed_after,
+            suffix,
+            child.after_node,
+        )
+        if (
+            not before_resolved
+            or not after_resolved
+            or not reconstructed
+            or before != child.before_node
+            or after != child.after_node
+        ):
+            return False
+    return reconstructed_after == exact.after_node
 
 
 def _resolve_unique_relative_ir(
@@ -1214,40 +1229,41 @@ def emit_landed_recovery_timeline_ops(
         )
         if reason is None and any(state is None for state in path_states):
             reason = "landed_recovery_target_state_missing"
-        exact_standalone_tail_state: AppliedPathState | None = None
-        exact_standalone_tail_payload: IRNode | None = None
+        exact_source_state: AppliedPathState | None = None
+        exact_source_payload: IRNode | None = None
         if (
             reason is None
             and receipt is not None
-            and receipt.recovery_rule_ids
-            == (
-                RecoveryKind
-                .SUBSECTION_REPLACE_STANDALONE_TAIL_APPEND.value,
-            )
+            and receipt.recovery_rule_ids in {
+                (
+                    RecoveryKind
+                    .SUBSECTION_REPLACE_STANDALONE_TAIL_APPEND.value,
+                ),
+                (
+                    RecoveryKind
+                    .SUBSECTION_REPLACE_OMISSION_MERGE_FALLBACK.value,
+                ),
+            }
         ):
-            exact_standalone_tail_state = evidence.exact_target_state
-            if exact_standalone_tail_state is None:
+            exact_source_state = evidence.exact_target_state
+            if exact_source_state is None:
                 reason = "landed_recovery_exact_target_state_missing"
             else:
+                recovery_kind = RecoveryKind(receipt.recovery_rule_ids[0])
                 semantic_reason = _exact_recovery_semantic_failure_reason(
                     rop,
-                    recovery_kind=(
-                        RecoveryKind
-                        .SUBSECTION_REPLACE_STANDALONE_TAIL_APPEND
-                    ),
-                    target_state=exact_standalone_tail_state,
+                    recovery_kind=recovery_kind,
+                    target_state=exact_source_state,
                 )
                 if semantic_reason is not None:
                     reason = f"landed_recovery_{semantic_reason}"
                 else:
-                    exact_standalone_tail_payload = (
-                        _canonical_exact_subsection_payload(
-                            rop,
-                            exact_standalone_tail_state.path,
-                        )
+                    exact_source_payload = _canonical_exact_subsection_payload(
+                        rop,
+                        exact_source_state.path,
                     )
-                    path_states = (exact_standalone_tail_state,)
-                    target_path = exact_standalone_tail_state.path
+                    path_states = (exact_source_state,)
+                    target_path = exact_source_state.path
         is_repeal = rop.resolved_action_type == "REPEAL"
         if (
             reason is None
@@ -1269,8 +1285,8 @@ def emit_landed_recovery_timeline_ops(
                 or len(path_states) != 1
                 or path_states[0] is None
                 or (
-                    exact_standalone_tail_payload
-                    if exact_standalone_tail_state is not None
+                    exact_source_payload
+                    if exact_source_state is not None
                     else rop.op.lo.payload
                 )
                 != path_states[0].after_node
@@ -2426,7 +2442,15 @@ def _exact_recovery_semantic_failure_reason(
             or target_state.after_node is None
         ):
             return "exact_omission_merge_recovery_transition_invalid"
-        return "exact_omission_merge_attrs_complete_proof_missing"
+        expected = _canonical_exact_subsection_payload(
+            rop,
+            target_state.path,
+        )
+        if expected is None:
+            return "exact_omission_merge_source_payload_missing"
+        if expected != target_state.after_node:
+            return "exact_omission_merge_attrs_complete_proof_missing"
+        return None
     return "exact_recovery_rule_not_exact_projectable"
 
 

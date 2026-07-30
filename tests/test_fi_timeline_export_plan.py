@@ -186,6 +186,47 @@ def test_exact_target_capture_is_reconstructed_from_one_contained_facet() -> Non
     )
 
 
+def test_exact_target_capture_is_reconstructed_from_all_contained_facets() -> None:
+    target = (("section", "9b"), ("subsection", "1"))
+    intro_path = (*target, ("intro", ""))
+    item_path = (*target, ("paragraph", "1"), ("content", ""))
+    old_intro = IRNode(kind=IRNodeKind.INTRO, text="Old intro.")
+    new_intro = IRNode(kind=IRNodeKind.INTRO, text="New intro.")
+    old_item = _content("old item")
+    new_item = _content("new item")
+    item = IRNode(
+        kind=IRNodeKind.PARAGRAPH,
+        label="1",
+        children=(IRNode(kind=IRNodeKind.NUM, text="1)"), old_item),
+    )
+    before = _subsection("1", old_intro, item)
+    after = dc_replace(
+        before,
+        children=(
+            new_intro,
+            dc_replace(item, children=(item.children[0], new_item)),
+        ),
+    )
+    exact = AppliedPathState(target, before, after)
+    states = (
+        AppliedPathState(intro_path, old_intro, new_intro),
+        AppliedPathState(item_path, old_item, new_item),
+    )
+
+    assert _exact_target_matches_unique_covering_state(exact, states)
+    assert not _exact_target_matches_unique_covering_state(
+        dc_replace(
+            exact,
+            after_node=dc_replace(after, attrs={"unexplained": "change"}),
+        ),
+        states,
+    )
+    assert not _exact_target_matches_unique_covering_state(
+        exact,
+        (*states, states[0]),
+    )
+
+
 def _clean_exact_write_evidence(
     rop: ResolvedOp,
     target_path: tuple[tuple[str, str], ...],
@@ -2769,6 +2810,51 @@ def test_real_2025_374_item_prefix_write_reaches_pit_timeline() -> None:
     assert "lainan myöntäjä" in subsection_text["4"]
     assert "ennakkoilmoituksen" in subsection_text["5"]
     assert "tarkempia määräyksiä" in subsection_text["6"]
+
+
+def test_real_2021_650_multi_facet_subsection_reaches_pit_timeline() -> None:
+    operations: list[LegalOperation] = []
+    pathologies: list[SourcePathology] = []
+
+    result = pinned_replay(
+        "1969/10",
+        oracle_version="20250374",
+        mode="legal_pit",
+        as_of="2025-07-01",
+        quiet=True,
+        lo_ops_out=operations,
+        source_pathologies_out=pathologies,
+    )
+
+    target = (("section", "9b"), ("subsection", "1"))
+    rows = [
+        operation
+        for operation in operations
+        if operation.source is not None
+        and operation.source.statute_id == "2021/650"
+        and operation.target.path == target
+    ]
+    assert len(rows) == 1
+    assert rows[0].action is StructuralAction.REPLACE
+    assert rows[0].payload is not None
+    expected = "Samanaikaisesti toimitettavien aluevaalien ja kuntavaalien"
+    assert expected in irnode_to_text(rows[0].payload)
+    assert not any(
+        pathology.code == "FI_TIMELINE_EXPORT_AUTHORITY_UNRESOLVED"
+        and pathology.source_statute == "2021/650"
+        and pathology.detail.get("op_id") == "op_3"
+        for pathology in pathologies
+    )
+
+    section = result.materialized_state.find_section("9b")
+    assert section is not None
+    subsection = next(
+        child
+        for child in section.children
+        if child.kind is IRNodeKind.SUBSECTION and child.label == "1"
+    )
+    assert expected in irnode_to_text(subsection)
+
 
 def test_real_1990_811_primary_repeals_export_without_raw_recovery() -> None:
     operations: list[LegalOperation] = []
