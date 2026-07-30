@@ -5654,6 +5654,7 @@ def test_apply_group_exports_expired_slot_recovery_only_at_exact_subsection() ->
 
     malformed_rows: list[LegalOperation] = []
     malformed_pathologies: list[SourcePathology] = []
+    assert renumber_evidence.write_receipt is not None
     malformed_evidence = dc_replace(
         renumber_evidence,
         write_receipt=dc_replace(
