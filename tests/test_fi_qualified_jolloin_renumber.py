@@ -66,19 +66,13 @@ def test_1978_38_accounts_for_new_chapter_8_after_1990_811() -> None:
         for child in state.ir.children
         if child.kind.value == "chapter"
     ]
-    unresolved_insertions = [
-        pathology
-        for pathology in pathologies
-        if pathology.code == "FI_TIMELINE_EXPORT_AUTHORITY_UNRESOLVED"
-        and pathology.source_statute == "1990/811"
-        and pathology.detail.get("op_id") == "op_4"
-        and pathology.detail.get("reason_code")
-        == "landed_exact_payload_not_canonical_source"
-    ]
-
     assert "9" in chapter_labels
-    assert ("8" in chapter_labels) != bool(unresolved_insertions)
-    assert len(unresolved_insertions) <= 1
+    assert "8" in chapter_labels
+    assert not any(
+        pathology.code == "FI_TIMELINE_EXPORT_AUTHORITY_UNRESOLVED"
+        and pathology.source_statute == "1990/811"
+        for pathology in pathologies
+    )
 
 
 def _chapter_section_labels(ir, chapter_label: str) -> tuple[str, list[str]]:

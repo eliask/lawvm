@@ -3943,7 +3943,7 @@ def test_real_2022_990_renumber_uses_newer_section_snapshot() -> None:
     )
 
 
-def test_real_1990_811_primary_repeals_export_without_raw_recovery() -> None:
+def test_real_1990_811_repeals_and_vacated_chapter_insert_export_exactly() -> None:
     operations: list[LegalOperation] = []
     pathologies: list[SourcePathology] = []
 
@@ -3967,9 +3967,26 @@ def test_real_1990_811_primary_repeals_export_without_raw_recovery() -> None:
         for row in amendment_rows
     )
     assert not any(
-        row.action is StructuralAction.INSERT
-        and row.target.path == (("chapter", "8"),)
+        row.op_id.startswith("landed_recovery_timeline_")
         for row in amendment_rows
+    )
+    chapter_inserts = [
+        row
+        for row in amendment_rows
+        if row.action is StructuralAction.INSERT
+        and row.target.path == (("chapter", "8"),)
+    ]
+    assert len(chapter_inserts) == 1
+    chapter_insert = chapter_inserts[0]
+    assert chapter_insert.op_id == "landed_exact_timeline_op_4"
+    assert chapter_insert.payload is not None
+    assert chapter_insert.payload.kind is IRNodeKind.CHAPTER
+    assert chapter_insert.payload.label == "8"
+    assert chapter_insert.parse_witness is not None
+    assert chapter_insert.parse_witness.rule_id == "fi.insertion_chapter"
+    assert (
+        "fi.elaboration.complete_payload_after_vacating_relabel.v1"
+        in chapter_insert.provenance_tags
     )
     exact_repeal_targets = {
         (("chapter", "2"), ("section", "11")),
@@ -4001,12 +4018,9 @@ def test_real_1990_811_primary_repeals_export_without_raw_recovery() -> None:
     assert {"op_1", "op_2", "op_3"}.isdisjoint(
         unresolved_primary_ids
     )
-    assert any(
+    assert not any(
         pathology.code == "FI_TIMELINE_EXPORT_AUTHORITY_UNRESOLVED"
         and pathology.source_statute == "1990/811"
-        and pathology.detail.get("op_id") == "op_4"
-        and pathology.detail.get("reason_code")
-        == "landed_exact_payload_not_canonical_source"
         for pathology in pathologies
     )
 
