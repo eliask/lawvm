@@ -68,6 +68,21 @@ _META_PATTERNS: List[
     (
         MetaClauseKind.TRANSITION,
         compile_classifier_regex(
+            r"^voimaantulosäännöksen\s{1,8}\d{1,3}\s{1,8}momenttia"
+            r"\s{1,8}sovelletaan\s{1,8}kuitenkin\s{1,8}"
+            r"\d{1,2}\s{1,8}päivästä\s{1,8}[a-zäöå]{3,20}"
+            r"\s{1,8}\d{4}\.$",
+            re.IGNORECASE,
+            classifier_id=(
+                "fi.johtolause.meta_parse."
+                "commencement_provision_retroactive_application"
+            ),
+        ),
+        "meta_parse:commencement_provision_retroactive_application_v1",
+    ),
+    (
+        MetaClauseKind.TRANSITION,
+        compile_classifier_regex(
             r"^ennen\s{1,8}"
             r"(?:tämän\s{1,8}(?:lain|asetuksen|päätöksen)"
             r"|lain|asetuksen|päätöksen)"

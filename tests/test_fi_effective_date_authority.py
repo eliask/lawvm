@@ -564,7 +564,7 @@ def test_real_cross_layout_target_payload_does_not_conflict_with_own_clause() ->
     )
 
 
-def test_real_target_only_flat_wrapper_stays_owned_as_cross_act_residual() -> None:
+def test_real_contingent_cross_act_wrapper_stays_typed_unresolved() -> None:
     source_bytes = get_corpus_store().read_source("2000/1184")
     assert source_bytes is not None
 
@@ -578,12 +578,69 @@ def test_real_target_only_flat_wrapper_stays_owned_as_cross_act_residual() -> No
         FixedEntryIntoForceQualificationStatus.UNRESOLVED
     )
     assert qualification.reason_code == (
-        "fi_cross_act_commencement_wrapper_unqualified"
+        "fi_cross_act_commencement_pending_decree_unresolved"
+    )
+    assert qualification.clause_snippet == (
+        "Tämä laki tulee voimaan asetuksella säädettävänä ajankohtana."
     )
     assert qualification.cross_act_commencement_change is None
     residual = qualification.cross_act_commencement_residual
     assert residual is not None
     assert residual.reason_code == (
+        "fi_cross_act_commencement_pending_decree_unresolved"
+    )
+    assert residual.clause_snippet == qualification.clause_snippet
+    assert residual.replay_authorized is False
+
+
+def test_real_retroactive_cross_act_application_stays_typed_unresolved() -> None:
+    source_bytes = get_corpus_store().read_source("2011/225")
+    assert source_bytes is not None
+
+    qualification = qualify_fixed_entry_into_force_authority(
+        etree.fromstring(source_bytes),
+        source_ref="2011/225",
+        source_bytes=source_bytes,
+    )
+
+    assert qualification.qualification_status is (
+        FixedEntryIntoForceQualificationStatus.UNRESOLVED
+    )
+    assert qualification.reason_code == (
+        "fi_cross_act_commencement_"
+        "retroactive_application_unrepresented"
+    )
+    assert qualification.clause_snippet == (
+        "Voimaantulosäännöksen 3\u2009momenttia sovelletaan kuitenkin "
+        "1\u2009päivästä tammikuuta 2011."
+    )
+    assert qualification.authority is None
+    assert qualification.cross_act_commencement_change is None
+    residual = qualification.cross_act_commencement_residual
+    assert residual is not None
+    assert residual.reason_code == qualification.reason_code
+    assert residual.clause_snippet == qualification.clause_snippet
+    assert residual.replay_authorized is False
+
+
+def test_cross_act_temporal_frontier_near_miss_keeps_generic_exclusion() -> None:
+    source_bytes = _cross_act_xml(
+        extra_content=(
+            "<p>Voimaantulosäännöksen 3 momenttia sovelletaan "
+            "1 päivästä tammikuuta 2011.</p>"
+        )
+    )
+
+    qualification = qualify_fixed_entry_into_force_authority(
+        etree.fromstring(source_bytes),
+        source_ref="2018/826",
+        source_bytes=source_bytes,
+    )
+
+    assert qualification.qualification_status is (
+        FixedEntryIntoForceQualificationStatus.UNRESOLVED
+    )
+    assert qualification.reason_code == (
         "fi_cross_act_commencement_wrapper_unqualified"
     )
 

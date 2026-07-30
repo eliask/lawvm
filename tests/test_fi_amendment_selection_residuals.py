@@ -348,6 +348,65 @@ def test_legacy_compatibility_handoff_is_visible_and_strict_blocking(monkeypatch
 
 
 @pytest.mark.parametrize(
+    ("parent_id", "amendment_id", "expected_rule", "expected_clause"),
+    (
+        (
+            "1992/1164",
+            "2011/225",
+            (
+                "fi_cross_act_commencement_"
+                "retroactive_application_unrepresented"
+            ),
+            (
+                "Voimaantulosäännöksen 3\u2009momenttia sovelletaan kuitenkin "
+                "1\u2009päivästä tammikuuta 2011."
+            ),
+        ),
+        (
+            "1996/931",
+            "2000/1184",
+            "fi_cross_act_commencement_pending_decree_unresolved",
+            (
+                "Tämä laki tulee voimaan asetuksella "
+                "säädettävänä ajankohtana."
+            ),
+        ),
+    ),
+)
+def test_real_cross_act_temporal_frontier_blocks_selection_with_exact_clause(
+    monkeypatch,
+    parent_id: str,
+    amendment_id: str,
+    expected_rule: str,
+    expected_clause: str,
+) -> None:
+    monkeypatch.setattr(
+        sel,
+        "amendment_children_by_parent",
+        lambda: {parent_id: [amendment_id]},
+    )
+    monkeypatch.setattr(
+        sel,
+        "amendment_child_edges_by_parent",
+        lambda: {parent_id: [(amendment_id, "oracle_amendedBy")]},
+    )
+
+    candidates, residuals = sel._read_amendment_candidates(
+        parent_id,
+        get_corpus_store(),
+    )
+
+    assert candidates == ()
+    assert len(residuals) == 1
+    residual = residuals[0]
+    assert residual.amendment_id == amendment_id
+    assert residual.rule_id == expected_rule
+    assert residual.source_snippet == expected_clause
+    assert residual.blocking is True
+    assert residual.strict_disposition == "block"
+
+
+@pytest.mark.parametrize(
     ("source_bytes", "expected_rule_id"),
     (
         (

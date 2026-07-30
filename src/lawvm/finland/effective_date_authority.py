@@ -267,6 +267,8 @@ _QUALIFICATION_REASON_STATUS = {
     "fi_cross_act_commencement_schedule_unqualified": FixedEntryIntoForceQualificationStatus.UNRESOLVED,
     "fi_cross_act_commencement_own_clause_unqualified": FixedEntryIntoForceQualificationStatus.UNRESOLVED,
     "fi_cross_act_commencement_anchor_unqualified": FixedEntryIntoForceQualificationStatus.UNRESOLVED,
+    "fi_cross_act_commencement_retroactive_application_unrepresented": FixedEntryIntoForceQualificationStatus.UNRESOLVED,
+    "fi_cross_act_commencement_pending_decree_unresolved": FixedEntryIntoForceQualificationStatus.UNRESOLVED,
 }
 
 _CROSS_ACT_COMMENCEMENT_RESIDUAL_REASON_CODES = frozenset(
@@ -277,6 +279,8 @@ _CROSS_ACT_COMMENCEMENT_RESIDUAL_REASON_CODES = frozenset(
         "fi_cross_act_commencement_schedule_unqualified",
         "fi_cross_act_commencement_own_clause_unqualified",
         "fi_cross_act_commencement_anchor_unqualified",
+        "fi_cross_act_commencement_retroactive_application_unrepresented",
+        "fi_cross_act_commencement_pending_decree_unresolved",
         "fi_cross_act_commencement_metadata_conflict",
         "fi_cross_act_commencement_metadata_deferred",
     }
@@ -2405,6 +2409,57 @@ def _cross_act_target_payload_has_unparsed_commencement_surface(
     return False
 
 
+def _typed_cross_act_temporal_frontier(
+    units: tuple[etree._Element, ...],
+) -> tuple[str, str] | None:
+    """Return an exact typed frontier for unsupported cross-act timing.
+
+    The canonical meta parser owns classification before this function runs.
+    This function never interprets raw prose: it maps two parser-owned shapes
+    to exclusion reasons because the executable cross-act carrier cannot bind
+    a contingent decree or a retroactive application date for a special
+    commencement-provision subsection.
+    """
+
+    for unit in units:
+        text = _paragraph_text(unit)
+        clauses = tuple(extract_meta_surface_clauses(text))
+        if len(clauses) != 1:
+            continue
+        clause = clauses[0]
+        witness = clause.witness
+        if witness is None:
+            continue
+        if witness.rule_id == (
+            "meta_parse:commencement_provision_"
+            "retroactive_application_v1"
+        ):
+            return (
+                "fi_cross_act_commencement_"
+                "retroactive_application_unrepresented",
+                text,
+            )
+        if (
+            clause.kind is MetaClauseKind.COMMENCEMENT
+            and clause.scope is MetaClauseScope.LAW_WIDE
+            and clause.temporal_shape
+            is MetaClauseTemporalShape.NON_FIXED_LAW_WIDE
+        ):
+            lowering = activation_rules_from_meta_clauses_with_findings(
+                (clause,)
+            )
+            if (
+                not lowering.findings
+                and len(lowering.activation_rules) == 1
+                and lowering.activation_rules[0].kind == "pending_decree"
+            ):
+                return (
+                    "fi_cross_act_commencement_pending_decree_unresolved",
+                    text,
+                )
+    return None
+
+
 def _qualify_cross_act_wrapper_commencement(
     *,
     act: etree._Element,
@@ -2493,6 +2548,19 @@ def _qualify_cross_act_wrapper_commencement(
             FixedEntryIntoForceQualificationStatus.UNRESOLVED,
             "fi_cross_act_commencement_wrapper_unqualified",
             clause_snippet=snippet,
+        )
+    typed_temporal_frontier = _typed_cross_act_temporal_frontier(paragraphs)
+    if typed_temporal_frontier is not None:
+        reason_code, offending_clause = typed_temporal_frontier
+        return _qualification(
+            FixedEntryIntoForceQualificationStatus.UNRESOLVED,
+            reason_code,
+            clause_snippet=offending_clause,
+            cross_act_commencement_residual=CrossActCommencementResidual(
+                source_ref=source_ref,
+                reason_code=reason_code,
+                clause_snippet=offending_clause,
+            ),
         )
     schedule_paragraph = paragraphs[0]
     schedule_text = _paragraph_text(schedule_paragraph)
@@ -3054,13 +3122,22 @@ def _qualify_statute_text_wrapper_commencement(
         if cross_act_qualification.cross_act_commencement_residual is not None:
             if (
                 cross_act_qualification.qualification_status
-                is not FixedEntryIntoForceQualificationStatus.QUALIFIED
-                or cross_act_qualification.authority is None
+                is FixedEntryIntoForceQualificationStatus.QUALIFIED
             ):
-                raise ValueError(
-                    "cross-act residual own-law authority is not qualified"
-                )
-            return cross_act_qualification
+                if cross_act_qualification.authority is None:
+                    raise ValueError(
+                        "qualified cross-act residual lost own-law authority"
+                    )
+                return cross_act_qualification
+            if (
+                cross_act_qualification.qualification_status
+                is FixedEntryIntoForceQualificationStatus.UNRESOLVED
+                and cross_act_qualification.authority is None
+            ):
+                return cross_act_qualification
+            raise ValueError(
+                "cross-act residual has an incoherent qualification state"
+            )
         if (
             cross_act_qualification.qualification_status
             is not FixedEntryIntoForceQualificationStatus.UNRESOLVED

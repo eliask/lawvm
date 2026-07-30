@@ -666,6 +666,57 @@ def test_precommencement_implementation_transition_is_fully_typed(
     )
 
 
+def test_retroactive_commencement_provision_application_is_fully_typed() -> None:
+    text = (
+        "Voimaantulosäännöksen 3 momenttia sovelletaan kuitenkin "
+        "1 päivästä tammikuuta 2011."
+    )
+
+    clauses = extract_meta_surface_clauses(text)
+
+    assert len(clauses) == 1
+    assert clauses[0].kind is MetaClauseKind.TRANSITION
+    assert clauses[0].text == text
+    assert clauses[0].witness is not None
+    assert clauses[0].witness.rule_id == (
+        "meta_parse:commencement_provision_"
+        "retroactive_application_v1"
+    )
+
+
+@pytest.mark.parametrize(
+    "text",
+    (
+        (
+            "Voimaantulosäännöksen 3 momenttia sovelletaan "
+            "1 päivästä tammikuuta 2011."
+        ),
+        (
+            "Voimaantulosäännöksen 3 momenttia sovelletaan kuitenkin "
+            "tämän lain voimaantulosta."
+        ),
+        (
+            "Lain 3 momenttia sovelletaan kuitenkin "
+            "1 päivästä tammikuuta 2011."
+        ),
+    ),
+)
+def test_retroactive_commencement_application_near_misses_are_not_owned(
+    text: str,
+) -> None:
+    clauses = extract_meta_surface_clauses(text)
+
+    assert all(
+        clause.witness is None
+        or clause.witness.rule_id
+        != (
+            "meta_parse:commencement_provision_"
+            "retroactive_application_v1"
+        )
+        for clause in clauses
+    )
+
+
 @pytest.mark.parametrize(
     "text",
     (
