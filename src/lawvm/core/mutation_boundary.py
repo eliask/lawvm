@@ -474,7 +474,31 @@ def _diff_ir_paths(before: IRNode, after: IRNode, path: TreePath) -> list[TreePa
         if before == after:
             return []
         if not _duplicate_path_keys_have_stable_unique_shapes(before, after):
-            return [path]
+            if not _duplicate_path_key_groups_are_unchanged(
+                before,
+                after,
+                before_keys,
+            ):
+                return [path]
+            duplicate_keys = {
+                key for key in before_keys if before_keys.count(key) > 1
+            }
+            out: list[TreePath] = []
+            for before_child, after_child, key in zip(
+                before.children,
+                after.children,
+                before_keys,
+                strict=True,
+            ):
+                if key not in duplicate_keys:
+                    out.extend(
+                        _diff_ir_paths(
+                            before_child,
+                            after_child,
+                            path + (key,),
+                        )
+                    )
+            return out
         duplicate_out = _diff_stably_distinct_duplicate_children(
             before,
             after,
@@ -501,7 +525,31 @@ def _diff_ir_paths_identity_pruned(before: IRNode, after: IRNode, path: TreePath
         if before == after:
             return []
         if not _duplicate_path_keys_have_stable_unique_shapes(before, after):
-            return [path]
+            if not _duplicate_path_key_groups_are_unchanged(
+                before,
+                after,
+                before_keys,
+            ):
+                return [path]
+            duplicate_keys = {
+                key for key in before_keys if before_keys.count(key) > 1
+            }
+            out: list[TreePath] = []
+            for before_child, after_child, key in zip(
+                before.children,
+                after.children,
+                before_keys,
+                strict=True,
+            ):
+                if key not in duplicate_keys:
+                    out.extend(
+                        _diff_ir_paths_identity_pruned(
+                            before_child,
+                            after_child,
+                            path + (key,),
+                        )
+                    )
+            return out
         duplicate_out = _diff_stably_distinct_duplicate_children(
             before,
             after,
@@ -521,6 +569,44 @@ def _child_identity_keys_are_unique(
     """Whether unordinaled child paths identify exactly one sibling."""
 
     return len(keys) == len(set(keys))
+
+
+def _duplicate_path_key_groups_are_unchanged(
+    before: IRNode,
+    after: IRNode,
+    keys: tuple[TreePathStep, ...],
+) -> bool:
+    """Prove ambiguous sibling groups stayed structurally byte-identical.
+
+    An unrelated group of anonymous headings must not collapse a uniquely
+    addressed section change to their common chapter.  We do not attempt to
+    pair or identify members of an ambiguous group: every duplicate-key group
+    must remain equal in source order.  If any member or ordering differs, the
+    conservative parent-path result remains mandatory.
+    """
+
+    duplicate_keys = {key for key in keys if keys.count(key) > 1}
+    return all(
+        tuple(
+            child
+            for child, child_key in zip(
+                before.children,
+                keys,
+                strict=True,
+            )
+            if child_key == duplicate_key
+        )
+        == tuple(
+            child
+            for child, child_key in zip(
+                after.children,
+                keys,
+                strict=True,
+            )
+            if child_key == duplicate_key
+        )
+        for duplicate_key in duplicate_keys
+    )
 
 
 def _duplicate_path_keys_have_stable_unique_shapes(

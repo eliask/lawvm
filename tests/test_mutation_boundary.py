@@ -275,6 +275,35 @@ def test_diff_ir_paths_keeps_parent_for_indistinguishable_duplicate_wrappers() -
     assert diff_ir_paths_identity_pruned(before, after) == ((),)
 
 
+def test_diff_ir_paths_skips_unchanged_ambiguous_siblings_for_unique_change() -> None:
+    unchanged_heading = IRNode(
+        kind=IRNodeKind.HCONTAINER,
+        children=(IRNode(kind=IRNodeKind.CONTENT, text="heading"),),
+    )
+    before = IRNode(
+        kind=IRNodeKind.CHAPTER,
+        label="15",
+        children=(
+            unchanged_heading,
+            IRNode(kind=IRNodeKind.SECTION, label="11", text="old"),
+            unchanged_heading,
+        ),
+    )
+    after = IRNode(
+        kind=IRNodeKind.CHAPTER,
+        label="15",
+        children=(
+            unchanged_heading,
+            IRNode(kind=IRNodeKind.SECTION, label="11", text="new"),
+            unchanged_heading,
+        ),
+    )
+
+    expected = ((("section", "11"),),)
+    assert diff_ir_paths(before, after) == expected
+    assert diff_ir_paths_identity_pruned(before, after) == expected
+
+
 def test_diff_ir_paths_keeps_parent_when_distinct_wrappers_alias_changed_suffix() -> None:
     def wrapper(name: str, text: str) -> IRNode:
         return IRNode(
