@@ -2134,6 +2134,7 @@ def test_replay_xml_projects_apply_mutation_boundary_violations(monkeypatch) -> 
     state = _replay_state(IRNode(kind=IRNodeKind.BODY))
     replay_meta: dict[str, object] = {}
     plan = SimpleNamespace(
+        parent_id="1996/1261",
         ctx=SimpleNamespace(
             id="1996/1261",
             title="Test title",
@@ -2231,6 +2232,7 @@ def test_replay_xml_projects_apply_mutation_boundary_violations(monkeypatch) -> 
 def test_replay_xml_projects_legacy_apply_mutation_boundary_findings_without_meta(monkeypatch) -> None:
     state = _replay_state(IRNode(kind=IRNodeKind.BODY))
     plan = SimpleNamespace(
+        parent_id="1996/1261",
         ctx=SimpleNamespace(
             id="1996/1261",
             title="Test title",
@@ -2319,6 +2321,7 @@ def test_serialize_apply_mutation_event_omits_empty_declared_allowances() -> Non
 def test_replay_xml_projects_base_tail_prose_absorb_fact() -> None:
     state = _replay_state(IRNode(kind=IRNodeKind.BODY))
     plan = SimpleNamespace(
+        parent_id="1996/1261",
         ctx=SimpleNamespace(
             id="1996/1261",
             title="Test title",
@@ -2380,6 +2383,7 @@ def test_replay_xml_projects_base_tail_prose_absorb_fact() -> None:
 def test_replay_xml_projects_base_num_in_intro_normalization_facts() -> None:
     state = _replay_state(IRNode(kind=IRNodeKind.BODY))
     plan = SimpleNamespace(
+        parent_id="1996/1261",
         ctx=SimpleNamespace(
             id="1996/1261",
             title="Test title",
@@ -2451,6 +2455,7 @@ def test_replay_xml_projects_base_num_in_intro_normalization_facts() -> None:
 def test_replay_xml_projects_shape_rewrite_normalization_facts() -> None:
     state = _replay_state(IRNode(kind=IRNodeKind.BODY))
     plan = SimpleNamespace(
+        parent_id="1996/1261",
         ctx=SimpleNamespace(
             id="1996/1261",
             title="Test title",
@@ -2535,6 +2540,7 @@ def test_replay_xml_projects_shape_rewrite_normalization_facts() -> None:
 def test_replay_xml_projects_editorial_and_numbering_family_facts() -> None:
     state = _replay_state(IRNode(kind=IRNodeKind.BODY))
     plan = SimpleNamespace(
+        parent_id="1996/1261",
         ctx=SimpleNamespace(
             id="1996/1261",
             title="Test title",
