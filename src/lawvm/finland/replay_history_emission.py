@@ -2103,7 +2103,6 @@ def _section_replace_bootstrap_projection_failure_reason(
         rop.resolved_action_type != "REPLACE"
         or not resolved_path
         or resolved_path[-1][0] != "section"
-        or not parent_path
     ):
         return "landed_bootstrap_exact_section_target_invalid"
     if (

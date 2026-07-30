@@ -454,14 +454,17 @@ class _BootstrapSectionFixture:
     payload: IRNode
 
 
-def _bootstrap_section_fixture() -> _BootstrapSectionFixture:
-    parent_path = (("chapter", "12"),)
+def _bootstrap_section_fixture(
+    *,
+    root_level: bool = False,
+) -> _BootstrapSectionFixture:
+    parent_path = () if root_level else (("chapter", "12"),)
     target_path = (*parent_path, ("section", "1"))
     payload = _section("1", _content("new exact section"))
     sibling = _section("2", _content("unchanged sibling"))
     before_parent = IRNode(
-        kind=IRNodeKind.CHAPTER,
-        label="12",
+        kind=IRNodeKind.BODY if root_level else IRNodeKind.CHAPTER,
+        label=None if root_level else "12",
         attrs={"owner": "source-frame"},
         children=(sibling,),
     )
@@ -472,14 +475,18 @@ def _bootstrap_section_fixture() -> _BootstrapSectionFixture:
     source = OperationSource(
         statute_id="2099/12",
         effective="2099-12-01",
-        raw_text="muutetaan 12 luvun 1 §",
+        raw_text=(
+            "muutetaan 1 §"
+            if root_level
+            else "muutetaan 12 luvun 1 §"
+        ),
     )
     op = AmendmentOp(
         op_id="bootstrap-section-1",
         op_type=OpType.REPLACE,
         target_unit_kind="section",
         target_section="1",
-        target_chapter="12",
+        target_chapter=None if root_level else "12",
         source_statute=source.statute_id,
     )
     op.lo = LegalOperation(
@@ -503,7 +510,7 @@ def _bootstrap_section_fixture() -> _BootstrapSectionFixture:
         cross_ir=None,
         target_unit_kind="section",
         target_norm="1",
-        target_chapter="12",
+        target_chapter=None if root_level else "12",
         target_address=LegalAddress(path=target_path),
         payload_completeness=completeness,
         op_source=source,
@@ -617,8 +624,11 @@ def _emit_bootstrap_fixture(
     return rows, pathologies
 
 
-def test_bootstrap_section_projection_requires_independent_exact_parent_proof() -> None:
-    fixture = _bootstrap_section_fixture()
+@pytest.mark.parametrize("root_level", (False, True))
+def test_bootstrap_section_projection_requires_independent_exact_parent_proof(
+    root_level: bool,
+) -> None:
+    fixture = _bootstrap_section_fixture(root_level=root_level)
     rows, pathologies = _emit_bootstrap_fixture(fixture)
     assert pathologies == []
     assert len(rows) == 1
