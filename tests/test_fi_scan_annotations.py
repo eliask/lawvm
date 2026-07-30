@@ -690,6 +690,24 @@ def test_extract_target_version_bindings_preserves_wording_languages() -> None:
     ]
 
 
+def test_target_version_binding_does_not_absorb_earlier_numbers_or_sections() -> None:
+    tokens = tokenize(
+        "muutetaan 1 §:n 2 momentti, 2 §:n 1 momentti ja 6 §:n 2 momentin "
+        "1 kohta, sellaisina kuin niistä ovat 2 §:n 1 momentti ja 6 §:n "
+        "2 momentin 1 kohta mainitussa 23 päivänä huhtikuuta 1976 annetussa "
+        "laissa, 10 § osittain muutettuna mainitussa laissa, 15 §:n "
+        "3 momentti 13 päivänä kesäkuuta 1975 annetussa laissa (427/75), "
+        "seuraavasti:"
+    )
+
+    bindings = extract_target_version_bindings(tokens)
+
+    assert [
+        (binding.target_labels, binding.cited_statute_id)
+        for binding in bindings
+    ] == [(("15",), "75/427")]
+
+
 def test_whole_section_site_scan_does_not_absorb_prior_heading_facet_target() -> None:
     from lawvm.finland.kumotaan import _grammar_whole_section_labels
 

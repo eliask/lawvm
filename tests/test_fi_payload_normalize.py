@@ -8414,6 +8414,174 @@ def test_payload_completeness_sparse_certified_for_tail_omission_binding() -> No
     assert "mapped_tail_omission" in got.payload_completeness.reasons
 
 
+def test_exact_whole_subsection_numbered_payload_owns_terminal_omission() -> None:
+    op = AmendmentOp(
+        op_id="replace_2_1",
+        op_type=OpType.REPLACE,
+        target_kind=TargetKind.SECTION,
+        target_section="2",
+        target_paragraph=1,
+    )
+    live_sec = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="2",
+        children=(
+            IRNode(
+                kind=IRNodeKind.SUBSECTION,
+                label="1",
+                children=(IRNode(kind=IRNodeKind.CONTENT, text="Vanha."),),
+            ),
+            IRNode(
+                kind=IRNodeKind.SUBSECTION,
+                label="2",
+                children=(IRNode(kind=IRNodeKind.CONTENT, text="Koskematon."),),
+            ),
+        ),
+    )
+    ctx = _mock_ctx("section", "2", live_node=live_sec)
+    source_subsection = IRNode(
+        kind=IRNodeKind.SUBSECTION,
+        label="1",
+        children=(
+            IRNode(kind=IRNodeKind.INTRO, text="Edellytykset ovat:"),
+            IRNode(kind=IRNodeKind.PARAGRAPH, label="1", text="uusi yksi"),
+            IRNode(kind=IRNodeKind.PARAGRAPH, label="2", text="uusi kaksi"),
+            IRNode(
+                kind=IRNodeKind.OMISSION,
+                attrs={"class": "omission"},
+            ),
+        ),
+    )
+    muutos_ir = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="2",
+        children=(source_subsection,),
+    )
+
+    got = elaborate_payload_against_live(ctx, [op], muutos_ir, set())
+
+    completeness = _completeness(got)
+    assert completeness.kind == "complete"
+    assert completeness.tail_policy == "replace_if_target_scope_requires"
+    assert completeness.reasons == (
+        "ELAB.EXACT_SUBSECTION_TRAILING_OMISSION_COMPLETE",
+    )
+    assert completeness.detail["rule_family"] == "presentation_cleanup"
+    assert completeness.detail["op_id"] == "replace_2_1"
+    assert completeness.detail["target_subsection_label"] == "1"
+    assert completeness.detail["explicit_item_labels"] == ("1", "2")
+    assert (
+        completeness.detail["before_payload_hash"]
+        != completeness.detail["after_payload_hash"]
+    )
+
+    normalized = next(
+        child
+        for child in _muutos_ir(got).children
+        if child.kind is IRNodeKind.SUBSECTION
+    )
+    assert [child.kind for child in normalized.children] == [
+        IRNodeKind.INTRO,
+        IRNodeKind.PARAGRAPH,
+        IRNodeKind.PARAGRAPH,
+    ]
+    assignment = _slot_assignment_result(got)
+    assert assignment.for_stable_op_id("replace_2_1") == normalized
+
+
+def test_exact_subsection_terminal_omission_proof_rejects_partial_shapes() -> None:
+    live_sec = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="2",
+        children=(
+            IRNode(
+                kind=IRNodeKind.SUBSECTION,
+                label="1",
+                children=(IRNode(kind=IRNodeKind.CONTENT, text="Vanha."),),
+            ),
+        ),
+    )
+    ctx = _mock_ctx("section", "2", live_node=live_sec)
+
+    cases = (
+        (
+            AmendmentOp(
+                op_id="item_target",
+                op_type=OpType.REPLACE,
+                target_kind=TargetKind.SECTION,
+                target_section="2",
+                target_paragraph=1,
+                target_item="2",
+            ),
+            (
+                IRNode(kind=IRNodeKind.INTRO, text="Edellytykset ovat:"),
+                IRNode(kind=IRNodeKind.PARAGRAPH, label="1", text="yksi"),
+                IRNode(kind=IRNodeKind.PARAGRAPH, label="2", text="kaksi"),
+                IRNode(kind=IRNodeKind.OMISSION),
+            ),
+        ),
+        (
+            AmendmentOp(
+                op_id="inner_omission",
+                op_type=OpType.REPLACE,
+                target_kind=TargetKind.SECTION,
+                target_section="2",
+                target_paragraph=1,
+            ),
+            (
+                IRNode(kind=IRNodeKind.INTRO, text="Edellytykset ovat:"),
+                IRNode(kind=IRNodeKind.PARAGRAPH, label="1", text="yksi"),
+                IRNode(kind=IRNodeKind.OMISSION),
+                IRNode(kind=IRNodeKind.PARAGRAPH, label="2", text="kaksi"),
+                IRNode(kind=IRNodeKind.OMISSION),
+            ),
+        ),
+        (
+            AmendmentOp(
+                op_id="noncontiguous",
+                op_type=OpType.REPLACE,
+                target_kind=TargetKind.SECTION,
+                target_section="2",
+                target_paragraph=1,
+            ),
+            (
+                IRNode(kind=IRNodeKind.INTRO, text="Edellytykset ovat:"),
+                IRNode(kind=IRNodeKind.PARAGRAPH, label="2", text="kaksi"),
+                IRNode(kind=IRNodeKind.PARAGRAPH, label="3", text="kolme"),
+                IRNode(kind=IRNodeKind.OMISSION),
+            ),
+        ),
+    )
+
+    for op, children in cases:
+        source_subsection = IRNode(
+            kind=IRNodeKind.SUBSECTION,
+            label="1",
+            children=children,
+        )
+        got = elaborate_payload_against_live(
+            ctx,
+            [op],
+            IRNode(
+                kind=IRNodeKind.SECTION,
+                label="2",
+                children=(source_subsection,),
+            ),
+            set(),
+        )
+
+        assert _completeness(got).kind != "complete"
+        normalized = next(
+            child
+            for child in _muutos_ir(got).children
+            if child.kind is IRNodeKind.SUBSECTION
+        )
+        assert any(
+            child.kind is IRNodeKind.OMISSION
+            for child in normalized.children
+        )
+
+
 def test_item_targeted_sparse_slot_label_mismatch_is_not_ambiguous_binding() -> None:
     live_sec = IRNode(
         kind=IRNodeKind.SECTION,

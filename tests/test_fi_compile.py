@@ -3913,8 +3913,8 @@ def test_replay_xml_preserves_2010_1020_johdanto_order() -> None:
     )
 
 
-def test_compile_amendment_ops_leaves_1977_18_sparse_payload_unrepaired_before_lowering() -> None:
-    """Sparse tail normalization is not applied as pre-lowering authority here."""
+def test_compile_amendment_ops_owns_1977_18_terminal_editorial_omission() -> None:
+    """An exact whole-moment list owns its terminal editorial omission."""
     before = pinned_replay("1974/16", stop_before="1977/18", mode="official_consolidation", quiet=True)
     corpus = get_corpus_store()
     xml = corpus.read_source("1977/18")
@@ -3950,8 +3950,21 @@ def test_compile_amendment_ops_leaves_1977_18_sparse_payload_unrepaired_before_l
 
     paragraph_labels = [child.label for child in amend_sub.children if child.kind == IRNodeKind.PARAGRAPH]
     assert paragraph_labels == ["1", "2", "3", "4"]
-    assert any(child.kind == IRNodeKind.OMISSION for child in amend_sub.children)
+    assert not any(child.kind == IRNodeKind.OMISSION for child in amend_sub.children)
     assert any(child.kind == IRNodeKind.PARAGRAPH and child.label == "1" for child in amend_sub.children)
+    assert rop.payload_completeness is not None
+    assert rop.payload_completeness.kind == "complete"
+    assert rop.payload_completeness.tail_policy == "replace_if_target_scope_requires"
+    assert rop.payload_completeness.reasons == (
+        "ELAB.EXACT_SUBSECTION_TRAILING_OMISSION_COMPLETE",
+    )
+    assert rop.payload_completeness.detail["target_subsection_label"] == "1"
+    assert rop.payload_completeness.detail["explicit_item_labels"] == (
+        "1",
+        "2",
+        "3",
+        "4",
+    )
 
 
 def test_1986_508_1996_755_body_only_fallback_binds_wrapper_orphan_subsections() -> None:

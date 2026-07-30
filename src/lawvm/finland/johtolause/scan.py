@@ -224,43 +224,66 @@ def _normalize_cited_statute_id(raw: str) -> str:
 
 
 def _section_labels_from_tokens(tokens: list[Token], start: int, end: int) -> tuple[str, ...]:
-    """Return normalized section labels from one raw-token provenance fragment."""
-    labels: list[str] = []
+    """Return the nearest complete section-label batch in a provenance span.
+
+    A provenance tail can contain earlier subsection references and calendar
+    dates before its cited statute.  Accumulating every ``NUM`` until every
+    later ``PYKALA`` therefore lets those unrelated numbers masquerade as
+    section labels.  The binding grammar owns only the nearest complete
+    ``labels + PYKALA`` production; comma-separated labels immediately before
+    that marker remain one batch.
+    """
+
+    pyakala_index = next(
+        (
+            index
+            for index in range(end - 1, start - 1, -1)
+            if tokens[index].cat == "PYKALA"
+        ),
+        None,
+    )
+    if pyakala_index is None:
+        return ()
+
+    batch_start = pyakala_index
+    allowed = {"NUM", "LETTER", "DASH", "COMMA", "CONJ"}
+    while (
+        batch_start > start
+        and tokens[batch_start - 1].cat in allowed
+    ):
+        batch_start -= 1
+
     pending: list[str] = []
     pending_has_dash = False
-    i = start
-    while i < end:
-        tok = tokens[i]
-        if tok.cat == "NUM":
-            label = tok.text
-            j = i + 1
-            if j < end and tokens[j].cat == "LETTER":
-                label += tokens[j].text
-                j += 1
+    index = batch_start
+    while index < pyakala_index:
+        token = tokens[index]
+        if token.cat == "NUM":
+            label = token.text
+            index += 1
+            if (
+                index < pyakala_index
+                and tokens[index].cat == "LETTER"
+            ):
+                label += tokens[index].text
+                index += 1
             pending.append(label)
-            i = j
             continue
-        if tok.cat == "DASH":
+        if token.cat == "DASH":
             pending_has_dash = True
-            i += 1
-            continue
-        if tok.cat == "PYKALA":
-            pyakala_labels = _expand_section_label_range(pending) if pending_has_dash else tuple(pending)
-            for label in pyakala_labels:
-                normalized = re.sub(r"\s+", "", label).lower()
-                if normalized and normalized not in labels:
-                    labels.append(normalized)
-            pending.clear()
-            pending_has_dash = False
-            i += 1
-            continue
-        if tok.cat == "CITE":
-            pending.clear()
-            pending_has_dash = False
-            i += 1
-            continue
-        i += 1
-    return tuple(labels)
+        index += 1
+
+    labels = (
+        _expand_section_label_range(pending)
+        if pending_has_dash
+        else tuple(pending)
+    )
+    normalized: list[str] = []
+    for label in labels:
+        value = re.sub(r"\s+", "", label).lower()
+        if value and value not in normalized:
+            normalized.append(value)
+    return tuple(normalized)
 
 
 def _expand_section_label_range(labels: list[str]) -> tuple[str, ...]:

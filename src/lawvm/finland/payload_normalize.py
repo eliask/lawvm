@@ -75,8 +75,24 @@ _INTERNAL_ORDERED_LIST_INSERT_RULE = "ELAB.INTERNAL_ORDERED_LIST_INSERT_REWRITE"
 _SPARSE_PLAIN_SUBSECTION_SHELL_CONTINUATION_MERGE_RULE = (
     "ELAB.SPARSE_PLAIN_SUBSECTION_SHELL_CONTINUATION_MERGE"
 )
+_EXACT_SUBSECTION_TRAILING_OMISSION_COMPLETE_RULE = (
+    "ELAB.EXACT_SUBSECTION_TRAILING_OMISSION_COMPLETE"
+)
 _PRESERVE_IMPLICIT_PARAGRAPH_NUMBER_ATTR = "lawvm_preserve_implicit_paragraph_numbering"
 _CONTINUATION_ROW_PREFIX_RE = re.compile(r"^(\d+)\.\s+")
+
+_SPARSE_COMPLETENESS_OBSERVATION_KINDS = frozenset(
+    {
+        "ELAB.ALIGN_SPARSE_OMISSION_TO_LIVE",
+        "ELAB.SPLIT_SPARSE_OMISSION_CONSECUTIVE",
+        "ELAB.SPLIT_FUSED_RESTARTED_CONSECUTIVE",
+        "ELAB.SPLIT_SINGLE_TARGET_SUBSECTION_CARRIED_LIVE_TAIL",
+        "ELAB.SPLIT_TARGET_SUBSECTION_INTRO_LIST_TAIL",
+        "ELAB.FOLD_MULTI_TARGET_SUBSECTION_LIST_WRAPUPS",
+        "ELAB.FOLD_SINGLE_INSERT_SUBSECTION_LIST_TAIL",
+        "ELAB.CONTAINER_PRUNED_SHADOWED",
+    }
+)
 
 
 def _has_exact_instance_keys(value: object, expected: frozenset[str]) -> bool:
@@ -629,6 +645,164 @@ class SubsectionSlotAssignmentResult:
         )
 
 
+@dataclass(frozen=True, slots=True)
+class ExactSubsectionTrailingOmissionProof:
+    """Proof that one terminal omission is editorial, not a sparse-tail claim."""
+
+    op_id: str
+    target_label: str
+    explicit_item_labels: tuple[str, ...]
+    before_payload_hash: str
+    after_payload_hash: str
+
+    def to_detail(self) -> dict[str, object]:
+        return {
+            "normalization_rule_id": (
+                _EXACT_SUBSECTION_TRAILING_OMISSION_COMPLETE_RULE
+            ),
+            "rule_family": "presentation_cleanup",
+            "op_id": self.op_id,
+            "target_subsection_label": self.target_label,
+            "explicit_item_labels": self.explicit_item_labels,
+            "before_payload_hash": self.before_payload_hash,
+            "after_payload_hash": self.after_payload_hash,
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class ExactSubsectionTrailingOmissionNormalization:
+    """Canonical payload plus its exact terminal-omission proof, if any."""
+
+    muutos_ir: Optional[IRNode]
+    assignment: SubsectionSlotAssignmentResult
+    proof: ExactSubsectionTrailingOmissionProof | None = None
+
+
+def _contains_omission_node(node: IRNode) -> bool:
+    return node.kind is IRNodeKind.OMISSION or any(
+        _contains_omission_node(child) for child in node.children
+    )
+
+
+def _normalize_exact_subsection_terminal_omission(
+    *,
+    target_unit_kind: TargetUnitKind,
+    muutos_ir: Optional[IRNode],
+    group_ops: Sequence[AmendmentOp],
+    assignment: SubsectionSlotAssignmentResult,
+    source_pathologies: Sequence[SourcePathology],
+    observations: Sequence[ElaborationObservation],
+) -> ExactSubsectionTrailingOmissionNormalization:
+    """Remove one proved editorial terminal omission at the typed owner seam.
+
+    The proof is deliberately narrower than the general omission grammar.  It
+    applies only to one exact whole-subsection REPLACE whose uniquely owned
+    payload explicitly enumerates a closed list from item 1.  All partial,
+    ambiguous, or internally omitted shapes remain on the conservative sparse
+    lane.
+    """
+
+    unchanged = ExactSubsectionTrailingOmissionNormalization(
+        muutos_ir=muutos_ir,
+        assignment=assignment,
+    )
+    if (
+        target_unit_kind != "section"
+        or muutos_ir is None
+        or muutos_ir.kind is not IRNodeKind.SECTION
+        or len(group_ops) != 1
+        or source_pathologies
+        or assignment.unassigned_payload_slots
+        or assignment.fallback_order_mismatches
+        or {
+            observation.kind for observation in observations
+        }
+        & _SPARSE_COMPLETENESS_OBSERVATION_KINDS
+    ):
+        return unchanged
+
+    op = group_ops[0]
+    op_id = str(op.op_id or "").strip()
+    target_paragraph = op.target_cols.target_paragraph
+    if (
+        op.op_type != OpType.REPLACE
+        or not op_id
+        or target_paragraph is None
+        or op.target_cols.target_item
+        or op.target_cols.target_special
+        or not assignment.has_owned_bound_payload_for_stable_op_id(op_id)
+    ):
+        return unchanged
+
+    mapped = assignment.for_stable_op_id(op_id)
+    target_label = str(target_paragraph)
+    if (
+        mapped is None
+        or mapped.kind is not IRNodeKind.SUBSECTION
+        or normalized_label_key(mapped.label) != target_label
+        or len(mapped.children) < 3
+    ):
+        return unchanged
+
+    terminal_omission = mapped.children[-1]
+    explicit_children = mapped.children[:-1]
+    if (
+        terminal_omission.kind is not IRNodeKind.OMISSION
+        or terminal_omission.label
+        or terminal_omission.text.strip()
+        or terminal_omission.children
+        or explicit_children[0].kind is not IRNodeKind.INTRO
+        or any(_contains_omission_node(child) for child in explicit_children)
+        or any(
+            child.kind is not IRNodeKind.PARAGRAPH
+            for child in explicit_children[1:]
+        )
+    ):
+        return unchanged
+
+    item_labels = tuple(
+        normalized_label_key(child.label) for child in explicit_children[1:]
+    )
+    if (
+        not item_labels
+        or any(not label.isdigit() for label in item_labels)
+        or item_labels
+        != tuple(str(index) for index in range(1, len(item_labels) + 1))
+    ):
+        return unchanged
+
+    mapped_indexes = tuple(
+        index
+        for index, child in enumerate(muutos_ir.children)
+        if child == mapped
+    )
+    if len(mapped_indexes) != 1:
+        return unchanged
+
+    normalized_payload = dc_replace(mapped, children=explicit_children)
+    payload_children = list(muutos_ir.children)
+    payload_children[mapped_indexes[0]] = normalized_payload
+    normalized_muutos_ir = dc_replace(
+        muutos_ir,
+        children=tuple(payload_children),
+    )
+    normalized_map = assignment.subsec_map.copy()
+    normalized_map.assign(op, normalized_payload)
+    normalized_assignment = assignment.with_subsec_map(normalized_map)
+    proof = ExactSubsectionTrailingOmissionProof(
+        op_id=op_id,
+        target_label=target_label,
+        explicit_item_labels=item_labels,
+        before_payload_hash=structural_subtree_hash(mapped),
+        after_payload_hash=structural_subtree_hash(normalized_payload),
+    )
+    return ExactSubsectionTrailingOmissionNormalization(
+        muutos_ir=normalized_muutos_ir,
+        assignment=normalized_assignment,
+        proof=proof,
+    )
+
+
 def _classify_payload_completeness(
     *,
     muutos_ir: Optional[IRNode],
@@ -636,6 +810,9 @@ def _classify_payload_completeness(
     assignment: Optional[SubsectionSlotAssignmentResult],
     source_pathologies: List[SourcePathology],
     observations: List[ElaborationObservation],
+    exact_trailing_omission_proof: (
+        ExactSubsectionTrailingOmissionProof | None
+    ) = None,
 ) -> PayloadCompletenessWitness:
     reasons: list[str] = []
     detail: dict[str, Any] = {}
@@ -741,34 +918,14 @@ def _classify_payload_completeness(
     if (
         has_omission
         or mapped_tail_omission
-        or observation_kinds
-        & {
-            "ELAB.ALIGN_SPARSE_OMISSION_TO_LIVE",
-            "ELAB.SPLIT_SPARSE_OMISSION_CONSECUTIVE",
-            "ELAB.SPLIT_FUSED_RESTARTED_CONSECUTIVE",
-            _SPLIT_SINGLE_TARGET_SUBSECTION_CARRIED_LIVE_TAIL_RULE,
-            _SPLIT_TARGET_SUBSECTION_INTRO_LIST_TAIL_RULE,
-            _FOLD_MULTI_TARGET_SUBSECTION_LIST_WRAPUPS_RULE,
-            _FOLD_SINGLE_INSERT_SUBSECTION_LIST_TAIL_RULE,
-            "ELAB.CONTAINER_PRUNED_SHADOWED",
-        }
+        or observation_kinds & _SPARSE_COMPLETENESS_OBSERVATION_KINDS
     ):
         if has_omission:
             reasons.append("omission_marked_sparse_payload")
         if mapped_tail_omission:
             reasons.append("mapped_tail_omission")
         sparse_reasons = sorted(
-            observation_kinds
-            & {
-                "ELAB.ALIGN_SPARSE_OMISSION_TO_LIVE",
-                "ELAB.SPLIT_SPARSE_OMISSION_CONSECUTIVE",
-                "ELAB.SPLIT_FUSED_RESTARTED_CONSECUTIVE",
-                _SPLIT_SINGLE_TARGET_SUBSECTION_CARRIED_LIVE_TAIL_RULE,
-                _SPLIT_TARGET_SUBSECTION_INTRO_LIST_TAIL_RULE,
-                _FOLD_MULTI_TARGET_SUBSECTION_LIST_WRAPUPS_RULE,
-                _FOLD_SINGLE_INSERT_SUBSECTION_LIST_TAIL_RULE,
-                "ELAB.CONTAINER_PRUNED_SHADOWED",
-            }
+            observation_kinds & _SPARSE_COMPLETENESS_OBSERVATION_KINDS
         )
         reasons.extend(sparse_reasons)
         return PayloadCompletenessWitness(
@@ -776,6 +933,16 @@ def _classify_payload_completeness(
             reasons=tuple(reasons),
             tail_policy="preserve_unstated_tail",
             detail=detail,
+        )
+
+    if exact_trailing_omission_proof is not None:
+        return PayloadCompletenessWitness(
+            kind="complete",
+            reasons=(
+                _EXACT_SUBSECTION_TRAILING_OMISSION_COMPLETE_RULE,
+            ),
+            tail_policy="replace_if_target_scope_requires",
+            detail=exact_trailing_omission_proof.to_detail(),
         )
 
     return PayloadCompletenessWitness(
@@ -6900,12 +7067,30 @@ def _elaborate_sparse_subsection_payload(
                 unassigned_count=len(assignment.unassigned_payload_slots),
             )
         )
+    terminal_omission_normalization = (
+        _normalize_exact_subsection_terminal_omission(
+            target_unit_kind=target_unit_kind,
+            muutos_ir=muutos_ir,
+            group_ops=group_ops,
+            assignment=assignment,
+            source_pathologies=source_pathologies,
+            observations=[
+                *prior_observations_for_completeness,
+                *observations,
+            ],
+        )
+    )
+    muutos_ir = terminal_omission_normalization.muutos_ir
+    assignment = terminal_omission_normalization.assignment
     payload_completeness = _classify_payload_completeness(
         muutos_ir=muutos_ir,
         group_ops=group_ops,
         assignment=assignment,
         source_pathologies=source_pathologies,
         observations=[*prior_observations_for_completeness, *observations],
+        exact_trailing_omission_proof=(
+            terminal_omission_normalization.proof
+        ),
     )
     rejected_ops.extend(
         _unsupported_payload_rejected_ops(
