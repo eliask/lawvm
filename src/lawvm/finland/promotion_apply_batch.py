@@ -70,9 +70,12 @@ from lawvm.core.promotion_chain_carriers.transition_account_validation import (
     TransitionAccountPreflightRejection,
     TransitionAccountPreflightRejectionCode,
     TransitionAccountPreflightResult,
+    TransitionAccountValidationResultRC0,
+    TransitionAccountValidationStatusRC0,
     TransitionSelectionCoordinates,
     occupancy_slot_identity_for_resolver_path,
     preflight_transition_account_inputs,
+    validate_transition_account_rc0,
 )
 from lawvm.core.promotion_chain_carriers.types import ProofCheckStatus
 from lawvm.core.stage_result import CoverageCertificate
@@ -372,6 +375,9 @@ class FiTransitionAccountPreflightChecked:
 
 FiPromotionTransitionPreflightResult: TypeAlias = (
     TransitionAccountPreflightResult | FiTransitionAccountPreflightChecked
+)
+FiPromotionTransitionQualificationResult: TypeAlias = (
+    TransitionAccountPreflightResult | TransitionAccountValidationResultRC0
 )
 
 
@@ -2285,6 +2291,71 @@ def finalize_fi_promotion_transition_preflight(
     )
 
 
+def validate_fi_promotion_transition_account_rc0(
+    *,
+    execution_subject: ExecutionSubjectDescriptor,
+    transition_context: TransitionContextDescriptorV2,
+    selection: TransitionSelectionCoordinates,
+    occurrence_population: AccountLocalSubjectPopulation,
+    resolver_evidence: AccountLocalResolverEvidence,
+    closed_batch: FiPromotionApplyBatchClosed,
+    validation_profile_id: str,
+) -> FiPromotionTransitionQualificationResult:
+    """Qualify one live FI closed batch under one explicit neutral profile.
+
+    This is a thin composition over the maintained FI reconstruction seam and
+    core RC0 validator.  It does not infer a profile from subject shape, retry
+    another profile, authorize publication, or claim atomic commit.  Delete it
+    when the production transition runner returns the neutral validation result
+    directly; stop if qualification needs a second apply implementation.
+    """
+
+    checked = finalize_fi_promotion_transition_preflight(
+        execution_subject=execution_subject,
+        transition_context=transition_context,
+        selection=selection,
+        occurrence_population=occurrence_population,
+        resolver_evidence=resolver_evidence,
+        closed_batch=closed_batch,
+    )
+    if type(checked) is TransitionAccountPreflightResult:
+        return checked
+    assert type(checked) is FiTransitionAccountPreflightChecked
+    result = validate_transition_account_rc0(
+        execution_subject=execution_subject,
+        transition_context=transition_context,
+        before_state=closed_batch.batch_before,
+        after_state=closed_batch.batch_after,
+        selection=selection,
+        occurrence_population=occurrence_population,
+        resolver_evidence=resolver_evidence,
+        landed_evidence=closed_batch.landed_evidence,
+        write_receipts=closed_batch.write_receipts,
+        write_audits=closed_batch.write_audits,
+        mutation_boundary_evidence=closed_batch.mutation_boundary_evidence,
+        mutation_boundary_proofs=closed_batch.mutation_boundary_proofs,
+        findings=closed_batch.findings,
+        migrations=(),
+        authorized_noops=(),
+        occupancy_proofs=closed_batch.occupancy_proofs,
+        accepted_items=closed_batch.accepted_items,
+        coverage=closed_batch.coverage,
+        validation_profile_id=validation_profile_id,
+    )
+    if (
+        result.validation_status
+        is TransitionAccountValidationStatusRC0.VERIFIED
+        and result.account != checked.core_checks.provisional_account_value
+    ):
+        return _transition_preflight_rejected(
+            TransitionAccountPreflightRejectionCode.MIXED_ERA_INPUT,
+            "FI qualification and its preceding live preflight produced "
+            "different neutral transition accounts",
+            path="transition_account",
+        )
+    return result
+
+
 __all__ = [
     "FI_PROMOTION_MUTATION_BOUNDARY_STRIP_ROOT_PREFIX",
     "FiPromotionApplyBatchClosed",
@@ -2292,6 +2363,7 @@ __all__ = [
     "FiPromotionApplyBatchRejected",
     "FiPromotionApplyBatchResult",
     "FiPromotionTransitionPreflightResult",
+    "FiPromotionTransitionQualificationResult",
     "FiTransitionAccountPreflightChecked",
     "FiPromotionBatchAtomicStatus",
     "FiPromotionBatchDisposition",
@@ -2300,4 +2372,5 @@ __all__ = [
     "FiPromotionBatchRejectionCode",
     "finalize_fi_promotion_apply_batch",
     "finalize_fi_promotion_transition_preflight",
+    "validate_fi_promotion_transition_account_rc0",
 ]

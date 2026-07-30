@@ -69,6 +69,9 @@ from lawvm.core.promotion_chain_carriers.transition_account_validation import (
     AccountLocalSubjectPopulation,
     TransitionAccountPreflightResult,
     TransitionAccountPreflightRejectionCode,
+    TRANSITION_ACCOUNT_VALIDATION_ORDERED_MULTI_MEMBER_ALL_WRITE_PROFILE_RC0,
+    TransitionAccountValidationResultRC0,
+    TransitionAccountValidationStatusRC0,
     TransitionSelectionCoordinates,
 )
 from lawvm.finland import promotion_apply_batch as promotion_apply_batch_module
@@ -148,6 +151,7 @@ from lawvm.finland.promotion_apply_batch import (
     FiTransitionAccountPreflightChecked,
     finalize_fi_promotion_apply_batch,
     finalize_fi_promotion_transition_preflight,
+    validate_fi_promotion_transition_account_rc0,
 )
 from lawvm.finland.promotion_shadow_batch import (
     FiPromotionShadowApplyBinding,
@@ -2932,6 +2936,173 @@ def test_shadow_batch_closes_disjoint_atomic_group_without_claiming_commit() -> 
     assert ImmutableIRStateSnapshot(
         exclusively_owned_root=request.starting_state.ir
     ).snapshot_root == original_root
+
+    context, selection = _fi_transition_context(
+        result.batch_result.batch_before
+    )
+    validation = validate_fi_promotion_transition_account_rc0(
+        execution_subject=request.execution_subject,
+        transition_context=context,
+        selection=selection,
+        occurrence_population=request.occurrence_population,
+        resolver_evidence=request.resolver_evidence,
+        closed_batch=result.batch_result,
+        validation_profile_id=(
+            TRANSITION_ACCOUNT_VALIDATION_ORDERED_MULTI_MEMBER_ALL_WRITE_PROFILE_RC0
+        ),
+    )
+    assert type(validation) is TransitionAccountValidationResultRC0
+    assert (
+        validation.validation_status
+        is TransitionAccountValidationStatusRC0.VERIFIED
+    )
+    assert validation.validation_profile_id == (
+        TRANSITION_ACCOUNT_VALIDATION_ORDERED_MULTI_MEMBER_ALL_WRITE_PROFILE_RC0
+    )
+    assert validation.account is not None
+    assert (
+        validation.account.execution_subject_root
+        == request.execution_subject.execution_subject_root
+    )
+    assert (
+        validation.account.transition_account_root
+        == validation.account.recompute_root()
+    )
+    assert (
+        validation.validation_result_root
+        == validation.recompute_validation_result_root()
+    )
+    assert validation.authorizes_mutation is False
+    assert result.batch_result.proves_atomic_commit is False
+
+
+def test_ordered_multi_profile_rejects_singleton_without_profile_fallback() -> None:
+    request = _single_shadow_request()
+    shadow = run_fi_promotion_shadow_batch(request)
+    assert type(shadow) is FiPromotionShadowExecuted
+    assert type(shadow.batch_result) is FiPromotionApplyBatchClosed
+    context, selection = _fi_transition_context(shadow.batch_result.batch_before)
+
+    validation = validate_fi_promotion_transition_account_rc0(
+        execution_subject=request.execution_subject,
+        transition_context=context,
+        selection=selection,
+        occurrence_population=request.occurrence_population,
+        resolver_evidence=request.resolver_evidence,
+        closed_batch=shadow.batch_result,
+        validation_profile_id=(
+            TRANSITION_ACCOUNT_VALIDATION_ORDERED_MULTI_MEMBER_ALL_WRITE_PROFILE_RC0
+        ),
+    )
+
+    assert type(validation) is TransitionAccountValidationResultRC0
+    assert (
+        validation.validation_status
+        is TransitionAccountValidationStatusRC0.UNSUPPORTED
+    )
+    assert validation.account is None
+    assert validation.validation_profile_id == (
+        TRANSITION_ACCOUNT_VALIDATION_ORDERED_MULTI_MEMBER_ALL_WRITE_PROFILE_RC0
+    )
+    assert validation.issues[0].carrier_path == "execution_subject.kind"
+
+
+def test_ordered_multi_wrapper_stops_before_core_validation_on_fi_rejection(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    atomic_request = _atomic_shadow_request()
+    shadow = run_fi_promotion_shadow_batch(atomic_request)
+    assert type(shadow) is FiPromotionShadowExecuted
+    assert type(shadow.batch_result) is FiPromotionApplyBatchClosed
+    unrelated_subject = _single_shadow_request().execution_subject
+    context, selection = _fi_transition_context(shadow.batch_result.batch_before)
+    core_called = False
+
+    def should_not_validate(**_kwargs: object) -> None:
+        nonlocal core_called
+        core_called = True
+
+    monkeypatch.setattr(
+        promotion_apply_batch_module,
+        "validate_transition_account_rc0",
+        should_not_validate,
+    )
+    result = validate_fi_promotion_transition_account_rc0(
+        execution_subject=unrelated_subject,
+        transition_context=context,
+        selection=selection,
+        occurrence_population=atomic_request.occurrence_population,
+        resolver_evidence=atomic_request.resolver_evidence,
+        closed_batch=shadow.batch_result,
+        validation_profile_id=(
+            TRANSITION_ACCOUNT_VALIDATION_ORDERED_MULTI_MEMBER_ALL_WRITE_PROFILE_RC0
+        ),
+    )
+
+    assert type(result) is TransitionAccountPreflightResult
+    assert result.rejection.code is (
+        TransitionAccountPreflightRejectionCode.SUBJECT_ROOT_STALE
+    )
+    assert core_called is False
+
+
+def test_ordered_multi_wrapper_rejects_cross_pass_verified_account_drift(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    first_request = _atomic_shadow_request()
+    first_shadow = run_fi_promotion_shadow_batch(first_request)
+    assert type(first_shadow) is FiPromotionShadowExecuted
+    assert type(first_shadow.batch_result) is FiPromotionApplyBatchClosed
+    first_context, first_selection = _fi_transition_context(
+        first_shadow.batch_result.batch_before
+    )
+
+    other_request = _atomic_shadow_request(second_target_label="3")
+    other_shadow = run_fi_promotion_shadow_batch(other_request)
+    assert type(other_shadow) is FiPromotionShadowExecuted
+    assert type(other_shadow.batch_result) is FiPromotionApplyBatchClosed
+    other_context, other_selection = _fi_transition_context(
+        other_shadow.batch_result.batch_before
+    )
+    other_validation = validate_fi_promotion_transition_account_rc0(
+        execution_subject=other_request.execution_subject,
+        transition_context=other_context,
+        selection=other_selection,
+        occurrence_population=other_request.occurrence_population,
+        resolver_evidence=other_request.resolver_evidence,
+        closed_batch=other_shadow.batch_result,
+        validation_profile_id=(
+            TRANSITION_ACCOUNT_VALIDATION_ORDERED_MULTI_MEMBER_ALL_WRITE_PROFILE_RC0
+        ),
+    )
+    assert type(other_validation) is TransitionAccountValidationResultRC0
+    assert (
+        other_validation.validation_status
+        is TransitionAccountValidationStatusRC0.VERIFIED
+    )
+
+    monkeypatch.setattr(
+        promotion_apply_batch_module,
+        "validate_transition_account_rc0",
+        lambda **_kwargs: other_validation,
+    )
+    result = validate_fi_promotion_transition_account_rc0(
+        execution_subject=first_request.execution_subject,
+        transition_context=first_context,
+        selection=first_selection,
+        occurrence_population=first_request.occurrence_population,
+        resolver_evidence=first_request.resolver_evidence,
+        closed_batch=first_shadow.batch_result,
+        validation_profile_id=(
+            TRANSITION_ACCOUNT_VALIDATION_ORDERED_MULTI_MEMBER_ALL_WRITE_PROFILE_RC0
+        ),
+    )
+
+    assert type(result) is TransitionAccountPreflightResult
+    assert result.rejection.code is (
+        TransitionAccountPreflightRejectionCode.MIXED_ERA_INPUT
+    )
+    assert result.rejection.carrier_path == "transition_account"
 
 
 def test_shadow_batch_rejects_overlapping_atomic_targets_before_apply(
