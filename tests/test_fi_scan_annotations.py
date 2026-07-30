@@ -288,6 +288,42 @@ class TestJolloiSectionRenumber:
             JolloinRenumberPair("4", "5", "M"),
         ]
 
+    def test_extracts_two_complete_movement_clauses_from_one_jolloin_span(self):
+        """Each verb owns a separate source/destination list in the same tail."""
+        tokens = tokenize(
+            "jolloin nykyinen 9–13, muutettu 14 ja nykyinen 15 momentti "
+            "siirtyvät 11–17 momentiksi, muutettu 16 momentti ja nykyinen "
+            "17 momentti siirtyvät 20 ja 22 momentiksi"
+        )
+
+        pairs = _extract_renumber_pairs_from_jolloin_tokens(
+            tokens,
+            0,
+            len(tokens),
+        )
+
+        assert pairs == [
+            *(JolloinRenumberPair(str(source), str(source + 2), "M")
+              for source in range(9, 16)),
+            JolloinRenumberPair("16", "20", "M"),
+            JolloinRenumberPair("17", "22", "M"),
+        ]
+
+    def test_malformed_second_movement_clause_cannot_cross_pair_with_first(self):
+        """An unequal second list stays unowned instead of borrowing old labels."""
+        tokens = tokenize(
+            "jolloin nykyinen 9 momentti siirtyy 10 momentiksi, nykyinen "
+            "16 ja 17 momentti siirtyvät 20 momentiksi"
+        )
+
+        pairs = _extract_renumber_pairs_from_jolloin_tokens(
+            tokens,
+            0,
+            len(tokens),
+        )
+
+        assert pairs == [JolloinRenumberPair("9", "10", "M")]
+
     def test_annotate_jolloin_stores_section_renumber_in_detail(self):
         """annotate_jolloin must populate renumber_pairs for section patterns."""
         tokens = tokenize(

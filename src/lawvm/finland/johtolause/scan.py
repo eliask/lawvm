@@ -1218,10 +1218,10 @@ def annotate_formal_title_suffix(tokens: list[Token]) -> list[Annotation]:
     return annotations
 
 
-def _extract_renumber_pairs_from_jolloin_tokens(
+def _extract_single_renumber_pairs_from_jolloin_tokens(
     tokens: list[Token], start: int, end: int
 ) -> list[JolloinRenumberPair]:
-    """Extract renumber pairs from a jolloin token span.
+    """Extract renumber pairs from one movement clause in a jolloin span.
 
     Handles three patterns:
       - Chapter renumber: NUM [CONJ NUM]* LUKU VERB NUM [CONJ NUM]* LUKU
@@ -1447,6 +1447,89 @@ def _extract_renumber_pairs_from_jolloin_tokens(
         )
         for src, dst in zip(src_nums, dst_nums, strict=True)
     ]
+
+
+def _extract_renumber_pairs_from_jolloin_tokens(
+    tokens: list[Token], start: int, end: int
+) -> list[JolloinRenumberPair]:
+    """Extract every typed movement clause from one ``jolloin`` span.
+
+    A single consequence span may contain more than one complete movement
+    clause, for example ``9–15 ... siirtyvät 11–17 momentiksi, muutettu 16
+    momentti ja nykyinen 17 momentti siirtyvät 20 ja 22 momentiksi``.  Each
+    clause owns its own source list, verb, destination list, and unit token.
+    Segmenting at those typed landmarks prevents the preceding destination
+    labels from leaking into the next source list.
+    """
+
+    movement_verbs = {
+        "muuttuu",
+        "muuttuvat",
+        "siirtyvät",
+        "siirtyy",
+        "siirtyvat",
+        "siirretään",
+    }
+
+    def _unit_kind(tok: Token) -> str:
+        text = (tok.text or "").lower()
+        if tok.cat == "LUKU" or text.startswith(("luku", "luvu")):
+            return "L"
+        if tok.cat == "PYKALA" or "§" in text:
+            return "P"
+        if tok.cat == "MOMENTTI" or text.startswith("moment"):
+            return "M"
+        return ""
+
+    pairs: list[JolloinRenumberPair] = []
+    clause_start = start
+    while clause_start < end:
+        verb_index = next(
+            (
+                index
+                for index in range(clause_start, end)
+                if tokens[index].text.lower() in movement_verbs
+            ),
+            -1,
+        )
+        if verb_index < 0:
+            break
+
+        source_kinds = tuple(
+            kind
+            for index in range(clause_start, verb_index)
+            if (kind := _unit_kind(tokens[index]))
+        )
+        if not source_kinds:
+            clause_start = verb_index + 1
+            continue
+        kind = (
+            "L"
+            if "L" in source_kinds
+            else "P"
+            if "P" in source_kinds
+            else "M"
+        )
+        destination_unit = next(
+            (
+                index
+                for index in range(verb_index + 1, end)
+                if _unit_kind(tokens[index]) == kind
+            ),
+            -1,
+        )
+        if destination_unit < 0:
+            break
+
+        pairs.extend(
+            _extract_single_renumber_pairs_from_jolloin_tokens(
+                tokens,
+                clause_start,
+                destination_unit + 1,
+            )
+        )
+        clause_start = destination_unit + 1
+    return pairs
 
 
 def annotate_jolloin(tokens: list[Token]) -> list[Annotation]:

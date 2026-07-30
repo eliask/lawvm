@@ -1195,6 +1195,76 @@ def test_real_same_target_operations_have_distinct_intrinsic_proof_identity() ->
     assert first["operation_parse_witness"] != second["operation_parse_witness"]
 
 
+def test_real_multi_clause_jolloin_keeps_each_relabel_identity_distinct() -> None:
+    from lawvm.core.canonical_intent import Relabel
+    from lawvm.finland.ops import FailedOp, ResolvedOp
+    from tests.corpus_pin_helpers import replay_xml_for_test
+
+    replay_meta: dict[str, object] = {}
+    failed_ops: list[FailedOp] = []
+    canonical_stages: list[Any] = []
+    replay_xml_for_test(
+        "2008/878",
+        replay_meta_out=replay_meta,
+        failed_ops_out=failed_ops,
+        canonical_op_stages_out=canonical_stages,
+        quiet=True,
+    )
+
+    source_ops = tuple(
+        op
+        for stage in canonical_stages
+        for op in stage.value
+        if isinstance(op, ResolvedOp)
+        and op.resolved_source_statute == "2024/403"
+    )
+    relabel_pairs = {
+        (
+            op.intent.source.address.leaf_label(),
+            op.intent.destination.address.leaf_label(),
+        )
+        for op in source_ops
+        if isinstance(op.intent, Relabel)
+        and op.intent.destination is not None
+    }
+    assert {("16", "20"), ("17", "22")} <= relabel_pairs
+
+    replacement_targets = {
+        op.resolved_target_address.leaf_label()
+        for op in source_ops
+        if op.is_replace_action and op.resolved_target_address is not None
+    }
+    assert {"16", "20"} <= replacement_targets
+
+    source_proofs = [
+        row
+        for row in cast("list[dict[str, Any]]", replay_meta["proof_rows"])
+        if row.get("source_artifact_id") == "2024/403"
+    ]
+    proof_ids = [str(row["proof_id"]) for row in source_proofs]
+    intrinsic_ids = [
+        str(row["intrinsic_operation_id"])
+        for row in source_proofs
+        if row.get("intrinsic_operation_id")
+    ]
+    assert len(proof_ids) == len(set(proof_ids))
+    assert len(intrinsic_ids) == len(set(intrinsic_ids))
+
+    # The existing atomic preflight still conservatively withholds this wave.
+    # Parsing the second clause must not turn that typed residual into authority.
+    assert {
+        failure.reason_code
+        for failure in failed_ops
+        if failure.amendment_id == "2024/403"
+    } >= {
+        (
+            "fi.atomic_subsection_relabel_wave.v1."
+            "source_slot_missing_or_ambiguous"
+        ),
+        "fi.atomic_subsection_relabel_wave.v1.post_wave_write_ambiguous",
+    }
+
+
 def test_serialized_mutation_boundary_reports_project_shared_proof_rows() -> None:
     rows = mutation_boundary_proof_rows(
         (
