@@ -2484,9 +2484,22 @@ def _exact_recovery_semantic_failure_reason(
     return "exact_recovery_rule_not_exact_projectable"
 
 
+_NON_SEMANTIC_SOURCE_WITNESS_ATTRS = frozenset(
+    {
+        # XML ingest records the source's inline markup names for payload
+        # normalization.  Carrying this already-landed witness into a timeline
+        # row does not grant it semantic or replay authority.
+        "lawvm_source_inline_tags",
+    }
+)
+
+
 def _has_unproved_semantic_projection_attrs(node: IRNode) -> bool:
     if any(
-        str(key).startswith("lawvm_")
+        (
+            str(key).startswith("lawvm_")
+            and str(key) not in _NON_SEMANTIC_SOURCE_WITNESS_ATTRS
+        )
         or str(key) == "__tail_subsection__"
         for key in node.attrs
     ):

@@ -59,6 +59,7 @@ from lawvm.finland.promotion_apply_occurrence import (
     FiMutationBoundaryDisposition,
 )
 from lawvm.finland.replay_history_emission import (
+    _has_unproved_semantic_projection_attrs,
     _exact_target_matches_unique_covering_state,
     _typed_divergence_failure_reason,
     emit_landed_exact_timeline_ops,
@@ -90,6 +91,25 @@ _VIOLATION_BOUNDARY = FiMutationBoundaryAccount(
     diagnostic_code="REPLAY_UNDECLARED_TREE_TOUCH",
     out_of_scope_paths=((("section", "unrelated"),),),
 )
+
+
+def test_timeline_projection_distinguishes_source_witness_from_semantic_attrs() -> None:
+    source_witness = IRNode(
+        kind=IRNodeKind.CONTENT,
+        text="source text",
+        attrs={"lawvm_source_inline_tags": ("i",)},
+    )
+
+    assert not _has_unproved_semantic_projection_attrs(source_witness)
+    assert _has_unproved_semantic_projection_attrs(
+        dc_replace(
+            source_witness,
+            attrs={
+                **source_witness.attrs,
+                "lawvm_repeal_placeholder": "1",
+            },
+        )
+    )
 
 
 def test_timeline_export_accepts_only_truthful_typed_prefix_divergence() -> None:
