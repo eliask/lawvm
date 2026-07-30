@@ -55,6 +55,7 @@ from lawvm.core.regex_recognition_coverage import RegexRecognitionCoverage
 from lawvm.core.semantic_types import FacetKind, IRNodeKind, StructuralAction
 from lawvm.core.compile_result import StrictProfile
 from lawvm.core.phase_result import Finding
+from lawvm.core.parse_witness import ParseWitness
 from lawvm.core.statute_validity import expires_on_from_valid_until
 from lawvm.core.temporal import (
     ActivationRule,
@@ -3881,6 +3882,16 @@ def _enrich_ops_from_amendment_tree(
         )
         if enriched[-1].op_id == "":
             enriched[-1] = dc_replace(enriched[-1], op_id=mint_fallback_op_id(amendment_id, enriched[-1]))
+        if (
+            enriched[-1].lo is None
+            and enriched[-1].witness_rule_id
+            == FI_FALLBACK_EXTRACTION_RECOVERY_RULE_ID
+        ):
+            enriched[-1] = _bind_fallback_canonical_operation(
+                enriched[-1],
+                source=op_source,
+                rule_id=FI_FALLBACK_EXTRACTION_RECOVERY_RULE_ID,
+            )
         enriched_cols = enriched[-1].target_cols
         if _is_whole_section_insert(enriched[-1]) and enriched_cols.target_chapter:
             last_inferred_section_norm = _norm_num_token(enriched_cols.target_section)
@@ -4996,6 +5007,47 @@ def _accepted_fallback_op_findings(
     return findings
 
 
+def _bind_fallback_canonical_operation(
+    op: AmendmentOp,
+    *,
+    source: OperationSource,
+    rule_id: str,
+) -> AmendmentOp:
+    """Compose one fully scoped fallback claim into the canonical operation waist.
+
+    The fallback recognizer owns action and relative target, while enrichment
+    owns source metadata and may resolve an explicit/inferred container scope.
+    Only after that scope is complete can the two typed owners be composed.
+    An unscoped fallback remains an ``AmendmentOp`` recovery claim with no
+    canonical ``LegalOperation`` and therefore cannot acquire timeline-export
+    authority accidentally.
+    """
+
+    if op.lo is not None:
+        return op
+    target = op.target_selector.to_legal_address_if_complete()
+    action = {
+        OpType.INSERT: StructuralAction.INSERT,
+        OpType.REPLACE: StructuralAction.REPLACE,
+        OpType.REPEAL: StructuralAction.REPEAL,
+    }.get(op.op_type)
+    if target is None or action is None or not op.op_id:
+        return op
+    return dc_replace(
+        op,
+        lo=LegalOperation(
+            op_id=op.op_id,
+            sequence=0,
+            action=action,
+            target=target,
+            source=source,
+            group_id=f"finland-johto:{source.statute_id or 'unknown'}",
+            witness_rule_id=rule_id,
+            parse_witness=ParseWitness(rule_id=rule_id),
+        ),
+    )
+
+
 def _act_wide_body_section_replace_findings(
     ops: "list[AmendmentOp]",
     *,
@@ -5668,6 +5720,19 @@ def normalize_and_compile_ops(
         regex_recognition_coverage_out.extend(fallback_result.regex_recognition_coverage)
     if fallback_ops and _allows_fallback:
         logger.debug("  %s fallback_ops: %s", amendment_id, [op.description() for op in fallback_ops])
+        for op in fallback_ops:
+            op._from_fallback = True
+            op.extraction_provenance_tags = tuple(
+                dict.fromkeys(
+                    (
+                        *op.extraction_provenance_tags,
+                        "extraction_fallback_heuristic",
+                    )
+                )
+            )
+            if not op.witness_rule_id:
+                op.witness_rule_id = FI_FALLBACK_EXTRACTION_RECOVERY_RULE_ID
+            op.restamp_provenance()
         enriched_fallback_ops = _enrich_ops_from_amendment_tree(
             fallback_ops,
             amendment_id,
@@ -5687,18 +5752,9 @@ def normalize_and_compile_ops(
             and op.target_cols.target_special is None
         )
         for op in enriched_fallback_ops:
-            # M2: stamp the fallback-provenance bit directly (replaces the deleted
-            # ``fallback_provenance`` boolean); ``restamp_provenance`` below folds
-            # in the extraction tag set here too.
-            op._from_fallback = True
-            op.extraction_provenance_tags = tuple(
-                dict.fromkeys((*op.extraction_provenance_tags, "extraction_fallback_heuristic"))
-            )
-            # Tag the fallback-extraction lane so the spec ledger can see it.
-            # Diagnostic-only metadata (zero replay semantics); never overwrite a
-            # real parser-rule id already carried by an upstream rule.
-            if not op.witness_rule_id:
-                op.witness_rule_id = FI_FALLBACK_EXTRACTION_RECOVERY_RULE_ID
+            # Enrichment may retarget the canonical operation after resolving
+            # source-owned container scope. Keep the durable recovery stamp in
+            # lockstep with that composed operation.
             op.restamp_provenance()
         enriched_fallback_ops, rejected_overbroad_fallback_repeals = _reject_overbroad_section_repeals_for_deep_targets(
             enriched_fallback_ops,

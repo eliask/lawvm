@@ -26,8 +26,11 @@ from lawvm.core.semantic_types import IRNodeKind, MetaClauseKind, StructuralActi
 from lawvm.finland.op_provenance import Recovered
 from lawvm.finland.frontend_compile import (
     FI_FALLBACK_EXTRACTION_RECOVERY_RULE_ID,
+    _bind_fallback_canonical_operation,
     normalize_and_compile_ops,
 )
+from lawvm.finland.ops import AmendmentOp, OpType
+from lawvm.finland.target_selector_facades import fi_section_target
 from lawvm.finland.effect_lowering import lower_johto_effects
 from lawvm.finland.kumotaan_replay import (
     FI_RECOVERY_PURE_KUMOTAAN_ITEM_REPEAL_RULE_ID,
@@ -426,6 +429,60 @@ def test_fallback_minted_op_emits_witnessed_finding_on_production_lane() -> None
     assert finding.detail["fallback_source"] == "parse_ops_fallback_heuristic"
     assert finding.detail["rule_id"] == FI_FALLBACK_EXTRACTION_RECOVERY_RULE_ID
     assert finding.detail["op_type"] == "REPEAL"
+
+
+def test_scoped_fallback_claim_composes_canonical_operation_without_payload() -> None:
+    """The producer composes only typed action/target/source owners.
+
+    Complete body payload is deliberately left for group elaboration, the first
+    phase that owns the matching source node and its completeness proof.
+    """
+
+    source = OperationSource(statute_id="9999/1", raw_text="source clause")
+    op = AmendmentOp(
+        op_id="fallback-scoped",
+        op_type=OpType.INSERT,
+        **fi_section_target("5", chapter="2"),
+        witness_rule_id=FI_FALLBACK_EXTRACTION_RECOVERY_RULE_ID,
+    )
+
+    bound = _bind_fallback_canonical_operation(
+        op,
+        source=source,
+        rule_id=FI_FALLBACK_EXTRACTION_RECOVERY_RULE_ID,
+    )
+
+    assert bound.lo is not None
+    assert bound.lo.action is StructuralAction.INSERT
+    assert bound.lo.target == LegalAddress(
+        path=(("chapter", "2"), ("section", "5"))
+    )
+    assert bound.lo.source == source
+    assert bound.lo.payload is None
+    assert bound.lo.parse_witness is not None
+    assert (
+        bound.lo.parse_witness.rule_id
+        == FI_FALLBACK_EXTRACTION_RECOVERY_RULE_ID
+    )
+    assert bound.lo.parse_witness.source_span is None
+
+
+def test_unscoped_fallback_claim_does_not_gain_canonical_target() -> None:
+    source = OperationSource(statute_id="9999/1")
+    op = AmendmentOp(
+        op_id="fallback-unscoped",
+        op_type=OpType.REPEAL,
+        **fi_section_target("6"),
+        witness_rule_id=FI_FALLBACK_EXTRACTION_RECOVERY_RULE_ID,
+    )
+
+    bound = _bind_fallback_canonical_operation(
+        op,
+        source=source,
+        rule_id=FI_FALLBACK_EXTRACTION_RECOVERY_RULE_ID,
+    )
+
+    assert bound.lo is None
 
 
 def test_canonical_verb_does_not_trigger_fallback_finding() -> None:
