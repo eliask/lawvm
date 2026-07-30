@@ -53,6 +53,7 @@ from lawvm.core.promotion_chain_carriers.execution_subject import (
 )
 from lawvm.core.promotion_chain_carriers.hashing import (
     JsonValue,
+    canonical_json_bytes,
     content_address,
     detail_commitment,
     is_content_hash,
@@ -96,12 +97,16 @@ from lawvm.finland.pilot_text_occurrence import (
 )
 from lawvm.finland.process_temporal_authority import AmendmentTemporalAuthority
 
-FI_PILOT_CANDIDATE_IDENTITY_SCHEMA_VERSION = "v3"
+FI_PILOT_CANDIDATE_IDENTITY_SCHEMA_VERSION = "v4"
 FI_PILOT_V3_CANDIDATE_ID = (
     "sha256:ce7ba7cb70e51876ec0e7b6c31d32efa1b3469d11f5c86ac0a79c9da87864508"
 )
+FI_PILOT_V4_CANDIDATE_ID = (
+    "sha256:6b78f3fcc14b0d7afa415af4322242ad2afc43d8e1c574e6461d027adfb80e1e"
+)
 
-_ACCOUNT_DOMAIN = "lawvm.fi.pilot_candidate_account.v4"
+_ACCOUNT_DOMAIN = "lawvm.fi.pilot_candidate_account.v5"
+_CANDIDATE_ID_V3_DOMAIN = "lawvm.fi.pilot_candidate_id.v3"
 _CANDIDATE_ID_DOMAIN = (
     f"lawvm.fi.pilot_candidate_id.{FI_PILOT_CANDIDATE_IDENTITY_SCHEMA_VERSION}"
 )
@@ -113,18 +118,29 @@ _GENERATOR_DOMAIN = (
 _PARSER_OUTPUT_DOMAIN = (
     f"lawvm.fi.pilot_candidate_parser_output.{FI_PILOT_CANDIDATE_IDENTITY_SCHEMA_VERSION}"
 )
-_STAGE_OUTPUT_DOMAIN = "lawvm.fi.pilot_candidate_stage_output.v2"
+_STAGE_OUTPUT_DOMAIN = "lawvm.fi.pilot_candidate_stage_output.v3"
 _SOURCE_POLICY_DOMAIN = "lawvm.fi.pilot_candidate_source_policy.v1"
 _RESIDUAL_DETAIL_DOMAIN = "lawvm.fi.pilot_candidate_residual_detail.v2"
 _RESIDUAL_OWNERSHIP_DOMAIN = "lawvm.fi.pilot_candidate_residual_ownership.v1"
-_ACCOUNT_MIGRATION_DOMAIN = "lawvm.fi.pilot_candidate_account.migration.v4"
+_CANDIDATE_IDENTITY_CROSSWALK_DOMAIN = (
+    "lawvm.fi.pilot_candidate_identity.crosswalk.v3_to_v4"
+)
+_ACCOUNT_MIGRATION_DOMAIN = "lawvm.fi.pilot_candidate_account.migration.v5"
 
 FI_PILOT_CANDIDATE_GENERATOR_RULE_ID = "fi_2000_1021_compiler_candidate_capture_v3"
 FI_PILOT_CANDIDATE_V3_IDENTITY_MIGRATION_POLICY = (
     "v2_was_process_local_observation_only;"
     "no_known_persisted_v2_artifact_population_exists_to_crosswalk"
 )
-FI_PILOT_ACCOUNT_V4_IDENTITY_MIGRATION_POLICY = (
+FI_PILOT_CANDIDATE_V4_IDENTITY_MIGRATION_RULE_ID = (
+    "fi.pilot.candidate_identity.v3_to_v4.null_target_version_dependency.v1"
+)
+FI_PILOT_ACCOUNT_V5_IDENTITY_MIGRATION_POLICY = (
+    "v4_account_candidate_set_and_claim_were_process_local_observation_only;"
+    "v5_embeds_the_explicit_candidate_v3_to_v4_absent_to_null_crosswalk;"
+    "no_known_persisted_v4_account_or_derived_carrier_population_exists_to_crosswalk"
+)
+_FI_PILOT_RESIDUAL_OWNERSHIP_IDENTITY_POLICY = (
     "v3_account_candidate_set_and_claim_were_process_local_observation_only;"
     "v4_closes_only_the_declared_compiler_emitted_population_and_rephases_later_residuals;"
     "candidate_id_v3_semantics_are_unchanged;"
@@ -163,11 +179,86 @@ class FiPilotTemporalAuthorityIncomplete(FiPilotCandidateAccountError):
 
 
 @dataclass(frozen=True, slots=True)
-class FiPilotAccountV4ZeroPopulationMigration:
-    """Typed v3→v4 identity event for the audited empty persisted population."""
+class FiPilotCandidateIdentityV3ToV4Crosswalk:
+    """Exact semantic-equivalence row for the closed-op absent→null schema delta."""
 
     candidate_id_before: str
     candidate_id_after: str
+    prior_domain: str = _CANDIDATE_ID_V3_DOMAIN
+    current_domain: str = _CANDIDATE_ID_DOMAIN
+    prior_schema: str = "v3"
+    current_schema: str = "v4"
+    changed_path: tuple[str, ...] = (
+        "legal_operation",
+        "target_version_dependency",
+    )
+    rule_id: str = FI_PILOT_CANDIDATE_V4_IDENTITY_MIGRATION_RULE_ID
+    crosswalk_root: str = field(init=False)
+
+    authorizes_mutation: ClassVar[bool] = False
+    grants_execution_permit: ClassVar[bool] = False
+    effect_execution_authorization: ClassVar[bool] = False
+
+    def __post_init__(self) -> None:
+        if (
+            self.candidate_id_before != FI_PILOT_V3_CANDIDATE_ID
+            or self.candidate_id_after != FI_PILOT_V4_CANDIDATE_ID
+            or self.prior_domain != _CANDIDATE_ID_V3_DOMAIN
+            or self.current_domain != _CANDIDATE_ID_DOMAIN
+            or self.prior_schema != "v3"
+            or self.current_schema != "v4"
+            or self.changed_path
+            != ("legal_operation", "target_version_dependency")
+            or self.rule_id
+            != FI_PILOT_CANDIDATE_V4_IDENTITY_MIGRATION_RULE_ID
+        ):
+            raise FiPilotCandidateAccountError(
+                "candidate identity crosswalk is not the pinned v3→v4 schema row"
+            )
+        object.__setattr__(self, "crosswalk_root", self.recompute_crosswalk_root())
+
+    def recompute_crosswalk_root(self) -> str:
+        if (
+            self.candidate_id_before != FI_PILOT_V3_CANDIDATE_ID
+            or self.candidate_id_after != FI_PILOT_V4_CANDIDATE_ID
+            or self.prior_domain != _CANDIDATE_ID_V3_DOMAIN
+            or self.current_domain != _CANDIDATE_ID_DOMAIN
+            or self.prior_schema != "v3"
+            or self.current_schema != "v4"
+            or self.changed_path
+            != ("legal_operation", "target_version_dependency")
+            or self.rule_id
+            != FI_PILOT_CANDIDATE_V4_IDENTITY_MIGRATION_RULE_ID
+        ):
+            raise FiPilotCandidateAccountError(
+                "candidate identity crosswalk is not the pinned v3→v4 schema row"
+            )
+        return content_address(
+            _CANDIDATE_IDENTITY_CROSSWALK_DOMAIN,
+            {
+                "prior_domain": self.prior_domain,
+                "current_domain": self.current_domain,
+                "prior_schema": self.prior_schema,
+                "current_schema": self.current_schema,
+                "candidate_id_before": self.candidate_id_before,
+                "candidate_id_after": self.candidate_id_after,
+                "changed_path": list(self.changed_path),
+                "rule_id": self.rule_id,
+                "semantic_equivalence": (
+                    "the current closed LegalOperation projection equals the "
+                    "legacy projection after restoring exactly one absent key "
+                    "as target_version_dependency=null"
+                ),
+                "authorizes_mutation": False,
+            },
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class FiPilotAccountV5ZeroPopulationMigration:
+    """Typed v4→v5 account event embedding the candidate identity crosswalk."""
+
+    candidate_identity_crosswalk: FiPilotCandidateIdentityV3ToV4Crosswalk
     prior_persisted_population_count: int = 0
     crosswalk_rows: tuple[tuple[str, str], ...] = ()
     migration_root: str = field(init=False)
@@ -178,12 +269,14 @@ class FiPilotAccountV4ZeroPopulationMigration:
     candidate_identity_semantic_equivalence_checked: ClassVar[bool] = True
 
     def __post_init__(self) -> None:
-        for field_name in ("candidate_id_before", "candidate_id_after"):
-            if not is_content_hash(getattr(self, field_name)):
-                raise ValueError(f"{field_name} must be a canonical content address")
-        if self.candidate_id_before != self.candidate_id_after:
+        if (
+            type(self.candidate_identity_crosswalk)
+            is not FiPilotCandidateIdentityV3ToV4Crosswalk
+            or self.candidate_identity_crosswalk.crosswalk_root
+            != self.candidate_identity_crosswalk.recompute_crosswalk_root()
+        ):
             raise FiPilotCandidateAccountError(
-                "v4 account migration changed the preserved v3 candidate identity"
+                "v5 account migration requires the live candidate identity crosswalk"
             )
         if (
             type(self.prior_persisted_population_count) is not int
@@ -197,14 +290,14 @@ class FiPilotAccountV4ZeroPopulationMigration:
         object.__setattr__(self, "migration_root", self.recompute_migration_root())
 
     def recompute_migration_root(self) -> str:
-        for field_name in ("candidate_id_before", "candidate_id_after"):
-            if not is_content_hash(getattr(self, field_name)):
-                raise ValueError(
-                    f"{field_name} must be a canonical content address"
-                )
-        if self.candidate_id_before != self.candidate_id_after:
+        if (
+            type(self.candidate_identity_crosswalk)
+            is not FiPilotCandidateIdentityV3ToV4Crosswalk
+            or self.candidate_identity_crosswalk.crosswalk_root
+            != self.candidate_identity_crosswalk.recompute_crosswalk_root()
+        ):
             raise FiPilotCandidateAccountError(
-                "v4 account migration changed the preserved v3 candidate identity"
+                "v5 account migration requires the live candidate identity crosswalk"
             )
         if (
             type(self.prior_persisted_population_count) is not int
@@ -218,18 +311,20 @@ class FiPilotAccountV4ZeroPopulationMigration:
         return content_address(
             _ACCOUNT_MIGRATION_DOMAIN,
             {
-                "prior_account_schema": "v3",
-                "current_account_schema": "v4",
+                "prior_account_schema": "v4",
+                "current_account_schema": "v5",
                 "affected_identity_kinds": [
+                    "fi_pilot_parser_output",
+                    "fi_pilot_stage_output",
+                    "fi_pilot_candidate_generator",
+                    "fi_pilot_candidate",
                     "fi_pilot_candidate_account",
                     "candidate_set",
                     "candidate_claim",
                 ],
-                "candidate_identity_schema": (
-                    FI_PILOT_CANDIDATE_IDENTITY_SCHEMA_VERSION
+                "candidate_identity_crosswalk_root": (
+                    self.candidate_identity_crosswalk.recompute_crosswalk_root()
                 ),
-                "candidate_id_before": self.candidate_id_before,
-                "candidate_id_after": self.candidate_id_after,
                 "prior_persisted_population_count": (
                     self.prior_persisted_population_count
                 ),
@@ -237,7 +332,7 @@ class FiPilotAccountV4ZeroPopulationMigration:
                     list(row) for row in self.crosswalk_rows
                 ],
                 "migration_policy": (
-                    FI_PILOT_ACCOUNT_V4_IDENTITY_MIGRATION_POLICY
+                    FI_PILOT_ACCOUNT_V5_IDENTITY_MIGRATION_POLICY
                 ),
                 "candidate_identity_semantic_equivalence_checked": True,
                 "authorizes_mutation": False,
@@ -303,7 +398,7 @@ class FiPilotOwnedFrontierResidual:
                 "residual_code": self.residual.code,
                 "owner_phase": self.owner_phase.value,
                 "migration_policy": (
-                    FI_PILOT_ACCOUNT_V4_IDENTITY_MIGRATION_POLICY
+                    _FI_PILOT_RESIDUAL_OWNERSHIP_IDENTITY_POLICY
                 ),
                 "authorizes_mutation": False,
                 "grants_execution_permit": False,
@@ -696,7 +791,7 @@ class FiPilotCandidateAccount:
     selected_claim: CandidateClaim
     temporal_authority: AmendmentTemporalAuthority
     frontier_residuals: tuple[FiPilotOwnedFrontierResidual, ...]
-    identity_migration: FiPilotAccountV4ZeroPopulationMigration
+    identity_migration: FiPilotAccountV5ZeroPopulationMigration
     account_root: str = field(init=False)
 
     authorizes_mutation: ClassVar[bool] = False
@@ -739,9 +834,9 @@ class FiPilotCandidateAccount:
             raise TypeError(
                 "frontier_residuals must be an exact tuple of owned residuals"
             )
-        if type(self.identity_migration) is not FiPilotAccountV4ZeroPopulationMigration:
+        if type(self.identity_migration) is not FiPilotAccountV5ZeroPopulationMigration:
             raise TypeError(
-                "identity_migration must be the exact v4 zero-population record"
+                "identity_migration must be the exact v5 zero-population record"
             )
         object.__setattr__(self, "account_root", self.recompute_account_root())
 
@@ -788,7 +883,7 @@ class FiPilotCandidateAccount:
             raise FiPilotCandidateAccountError(
                 "canonical stage root differs from live typed reconstruction"
             )
-        expected_candidate = _derive_candidate_record(
+        expected_candidate, expected_crosswalk = _derive_candidate_record(
             occurrence=self.occurrence,
             prelowering_population=live_prelowering,
             parsed_operation=parsed_operation,
@@ -914,13 +1009,11 @@ class FiPilotCandidateAccount:
         if (
             self.identity_migration.migration_root
             != self.identity_migration.recompute_migration_root()
-            or self.identity_migration.candidate_id_before
-            != expected_candidate.candidate_id
-            or self.identity_migration.candidate_id_after
-            != expected_candidate.candidate_id
+            or self.identity_migration.candidate_identity_crosswalk
+            != expected_crosswalk
         ):
             raise FiPilotCandidateAccountError(
-                "v4 identity migration does not preserve the live v3 candidate"
+                "v5 identity migration does not bind the live v3→v4 candidate crosswalk"
             )
         precursor = self.prelowering_population.candidates[0]
         if (
@@ -1674,7 +1767,7 @@ def _derive_candidate_record(
     elaboration_bundle: dict[str, JsonValue],
     resolved_operation: LegalOperation,
     temporal_authority: AmendmentTemporalAuthority,
-) -> CandidateRecord:
+) -> tuple[CandidateRecord, FiPilotCandidateIdentityV3ToV4Crosswalk]:
     """Rebuild the sole bounded candidate from its live typed owners."""
 
     if parsed_operation != _parser_owned_operation_projection(
@@ -1707,41 +1800,97 @@ def _derive_candidate_record(
     extent_commitment = applicability_extent_commitment(
         closed_scope_predicate_projection(resolved_operation.applicability)
     )
-    candidate_id = content_address(
-        _CANDIDATE_ID_DOMAIN,
-        {
-            "occurrence_account_root": occurrence.recompute_account_root(),
-            "clause_ast_precursor_id": (
-                prelowering_population.candidates[0].recompute_precursor_id()
-            ),
-            "prelowering_population_root": (
-                prelowering_population.recompute_population_root()
-            ),
-            "legal_operation": closed_legal_operation_projection(
-                resolved_operation
-            ),
-            "elaboration_bundle": elaboration_bundle,
-            "effective_time_scope": scope.to_canonical_dict(),
-            "temporal_authority": temporal_projection,
-        },
+    identity_body: dict[str, JsonValue] = {
+        "occurrence_account_root": occurrence.recompute_account_root(),
+        "clause_ast_precursor_id": (
+            prelowering_population.candidates[0].recompute_precursor_id()
+        ),
+        "prelowering_population_root": (
+            prelowering_population.recompute_population_root()
+        ),
+        "legal_operation": closed_legal_operation_projection(
+            resolved_operation
+        ),
+        "elaboration_bundle": elaboration_bundle,
+        "effective_time_scope": scope.to_canonical_dict(),
+        "temporal_authority": temporal_projection,
+    }
+    candidate_id, identity_crosswalk = _candidate_identity_v3_to_v4(identity_body)
+    if candidate_id != FI_PILOT_V4_CANDIDATE_ID:
+        raise FiPilotCandidateAccountError(
+            "live candidate identity differs from the pinned v4 semantic identity"
+        )
+    return (
+        CandidateRecord(
+            candidate_id=candidate_id,
+            action_family=FiClaimActionFamily.REPLACE.value,
+            target_address=(("section", "2"),),
+            target_region=("section:2",),
+            payload_materiality_kind=payload_kind,
+            payload_materiality_commitment=payload_commitment,
+            effective_time_scope=scope,
+            extent_commitment=extent_commitment,
+            branch_id=_promotion_branch_id(source),
+            authority_regime=source.authority_layer,
+            jurisdiction="fi",
+        ),
+        identity_crosswalk,
     )
-    if candidate_id != FI_PILOT_V3_CANDIDATE_ID:
+
+
+def _candidate_identity_v3_to_v4(
+    current_body: dict[str, JsonValue],
+) -> tuple[str, FiPilotCandidateIdentityV3ToV4Crosswalk]:
+    """Prove and bind the sole v3→v4 projection delta from one live preimage."""
+
+    legal_operation = current_body.get("legal_operation")
+    if type(legal_operation) is not dict:
+        raise FiPilotCandidateAccountError(
+            "candidate identity requires an exact closed LegalOperation projection"
+        )
+    legal_operation_dict = cast(dict[str, JsonValue], legal_operation)
+    if (
+        "target_version_dependency" not in legal_operation_dict
+        or legal_operation_dict["target_version_dependency"] is not None
+    ):
+        raise FiPilotCandidateAccountError(
+            "v3→v4 identity migration applies only to an exact null "
+            "target_version_dependency"
+        )
+    legacy_operation = dict(legal_operation_dict)
+    removed = legacy_operation.pop("target_version_dependency")
+    if (
+        removed is not None
+        or len(legal_operation_dict) != len(legacy_operation) + 1
+    ):
+        raise FiPilotCandidateAccountError(
+            "candidate identity migration must remove exactly one null field"
+        )
+    legacy_body = dict(current_body)
+    legacy_body["legal_operation"] = legacy_operation
+    reconstructed_body = dict(legacy_body)
+    reconstructed_operation = dict(legacy_operation)
+    reconstructed_operation["target_version_dependency"] = None
+    reconstructed_body["legal_operation"] = reconstructed_operation
+    if canonical_json_bytes(reconstructed_body) != canonical_json_bytes(current_body):
+        raise FiPilotCandidateAccountError(
+            "candidate identity preimages differ beyond the declared absent→null field"
+        )
+    prior_id = content_address(_CANDIDATE_ID_V3_DOMAIN, legacy_body)
+    current_id = content_address(_CANDIDATE_ID_DOMAIN, current_body)
+    if prior_id != FI_PILOT_V3_CANDIDATE_ID:
         raise FiPilotCandidateAccountError(
             "live candidate identity differs from the pinned v3 semantic identity"
         )
-    return CandidateRecord(
-        candidate_id=candidate_id,
-        action_family=FiClaimActionFamily.REPLACE.value,
-        target_address=(("section", "2"),),
-        target_region=("section:2",),
-        payload_materiality_kind=payload_kind,
-        payload_materiality_commitment=payload_commitment,
-        effective_time_scope=scope,
-        extent_commitment=extent_commitment,
-        branch_id=_promotion_branch_id(source),
-        authority_regime=source.authority_layer,
-        jurisdiction="fi",
+    if current_id != FI_PILOT_V4_CANDIDATE_ID:
+        raise FiPilotCandidateAccountError(
+            "live candidate identity differs from the pinned v4 semantic identity"
+        )
+    crosswalk = FiPilotCandidateIdentityV3ToV4Crosswalk(
+        candidate_id_before=prior_id,
+        candidate_id_after=current_id,
     )
+    return current_id, crosswalk
 
 
 def _residual(code: str, occurrence_root: str, reason: str) -> PromotionResidual:
@@ -1884,7 +2033,7 @@ def build_fi_2000_1021_candidate_account(
             source,
         )
         occurrence_root = occurrence.recompute_account_root()
-        primary = _derive_candidate_record(
+        primary, identity_crosswalk = _derive_candidate_record(
             occurrence=occurrence,
             prelowering_population=prelowering_population,
             parsed_operation=parsed_operation,
@@ -1992,9 +2141,8 @@ def build_fi_2000_1021_candidate_account(
                 temporal_authority,
             ),
             frontier_residuals=tuple(frontier_residuals),
-            identity_migration=FiPilotAccountV4ZeroPopulationMigration(
-                candidate_id_before=primary.candidate_id,
-                candidate_id_after=primary.candidate_id,
+            identity_migration=FiPilotAccountV5ZeroPopulationMigration(
+                candidate_identity_crosswalk=identity_crosswalk,
             ),
         )
     except FiPilotParseTotalityIncomplete as exc:
@@ -2031,7 +2179,9 @@ __all__ = [
     "FI_PILOT_CANDIDATE_IDENTITY_SCHEMA_VERSION",
     "FI_PILOT_CANDIDATE_V3_IDENTITY_MIGRATION_POLICY",
     "FI_PILOT_V3_CANDIDATE_ID",
-    "FI_PILOT_ACCOUNT_V4_IDENTITY_MIGRATION_POLICY",
+    "FI_PILOT_V4_CANDIDATE_ID",
+    "FI_PILOT_CANDIDATE_V4_IDENTITY_MIGRATION_RULE_ID",
+    "FI_PILOT_ACCOUNT_V5_IDENTITY_MIGRATION_POLICY",
     "FI_PILOT_DEFAULT_ENACTED_BRANCH_RULE_ID",
     "FI_PILOT_EXECUTION_SUBJECT_COMPATIBILITY_UNPROVED",
     "FI_PILOT_PARSE_TOTALITY_UNCHECKED",
@@ -2042,7 +2192,8 @@ __all__ = [
     "FiPilotCandidateAccountError",
     "FiPilotCandidateAccountRejection",
     "FiPilotCandidateAccountResult",
-    "FiPilotAccountV4ZeroPopulationMigration",
+    "FiPilotCandidateIdentityV3ToV4Crosswalk",
+    "FiPilotAccountV5ZeroPopulationMigration",
     "FiPilotClauseAstCandidate",
     "FiPilotOwnedFrontierResidual",
     "FiPilotPreloweringPopulation",
