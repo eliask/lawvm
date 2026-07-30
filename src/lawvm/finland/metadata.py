@@ -19,7 +19,8 @@ from typing import Iterator, List, Literal, Optional, Protocol, Set, Tuple, cast
 import lxml.etree as etree
 
 from lawvm.core.ir import LegalAddress
-from lawvm.core.semantic_types import FacetKind
+from lawvm.core.provenance import SourceAnchor, compute_source_anchor
+from lawvm.core.semantic_types import FacetKind, MetaClauseKind
 from lawvm.core.unicode_folds import CF_FORMAT_CPS, ZS_NON_ASCII_SPACE_CPS
 from lawvm.core.xml_parse import parse_corpus_xml
 from lawvm.finland.fi_dates import (
@@ -30,6 +31,11 @@ from lawvm.finland.fi_dates import (
     parse_fi_day_month_year,
 )
 from lawvm.finland.helpers import _norm_num_token, _parse_iso_date
+from lawvm.finland.johtolause.meta_parse import extract_meta_surface_clauses
+from lawvm.finland.johtolause.surface_model import (
+    MetaClauseScope,
+    MetaClauseTemporalShape,
+)
 from lawvm.finland.references.sections import BodyProvisionTarget, parse_body_provision_tail, parse_body_provision_tail_spanned
 from lawvm.finland.temporal_lowering import _extract_expiry_date_from_text
 
@@ -97,6 +103,60 @@ class SeparateCommencementLawWitness:
     effective_date: dt.date
     rule_id: str
     source_text: str
+    source_anchor: SourceAnchor | None = None
+    target_instrument_id: str = ""
+    target_instrument_version_ids: tuple[str, ...] = ()
+
+    def __post_init__(self) -> None:
+        if not all(
+            type(value) is str and value
+            for value in (
+                self.target_statute_id,
+                self.commencement_statute_id,
+                self.source_provision_ref,
+                self.rule_id,
+                self.source_text,
+            )
+        ):
+            raise ValueError(
+                "separate commencement witnesses require non-empty string identity"
+            )
+        if type(self.effective_date) is not dt.date:
+            raise TypeError("separate commencement effective date must be exactly date")
+        if self.source_anchor is not None and type(self.source_anchor) is not SourceAnchor:
+            raise TypeError("separate commencement anchor must be exactly SourceAnchor")
+        if (
+            type(self.target_instrument_version_ids) is not tuple
+            or any(
+                type(statute_id) is not str or not statute_id
+                for statute_id in self.target_instrument_version_ids
+            )
+            or len(set(self.target_instrument_version_ids))
+            != len(self.target_instrument_version_ids)
+        ):
+            raise TypeError(
+                "separate commencement target versions must be unique strings"
+            )
+        has_target_identity = bool(
+            self.target_instrument_id or self.target_instrument_version_ids
+        )
+        if has_target_identity and (
+            not self.target_instrument_id
+            or self.target_statute_id not in self.target_instrument_version_ids
+        ):
+            raise ValueError(
+                "target-instrument commencement identity must own its target version"
+            )
+        if self.rule_id == (
+            "fi_separate_commencement_target_instrument_version_v1"
+        ) and (
+            self.source_anchor is None
+            or not has_target_identity
+            or len(self.target_instrument_version_ids) != 1
+        ):
+            raise ValueError(
+                "target-version commencement requires one exact version and anchor"
+            )
 
 
 @runtime_checkable
@@ -1168,18 +1228,81 @@ def _separate_commencement_witnesses_from_tree(
     *,
     commencement_statute_id: str,
     tree: "etree._Element",
+    source_bytes: bytes,
 ) -> tuple[SeparateCommencementLawWitness, ...]:
     witnesses: list[SeparateCommencementLawWitness] = []
+    source_year = _statute_id_year_for_separate_commencement_scan(
+        commencement_statute_id
+    )
     for section in tree.findall('.//{*}section'):
         section_text = _normalize_fi_parse_text(
             etree.tostring(section, method="text", encoding="unicode")
         )
-        if "tulevat voimaan" not in section_text.casefold():
+        folded_section_text = section_text.casefold()
+        if (
+            "tulevat voimaan" not in folded_section_text
+            and "tulee voimaan" not in folded_section_text
+        ):
             continue
         source_provision_ref = commencement_statute_id
         section_label = _section_label_for_source_ref(section)
         if section_label:
             source_provision_ref = f"{commencement_statute_id}/{section_label}"
+
+        if source_year is not None:
+            for paragraph in section.findall(".//{*}p"):
+                paragraph_text = etree.tostring(
+                    paragraph,
+                    method="text",
+                    encoding="unicode",
+                ).strip()
+                clauses = tuple(
+                    extract_meta_surface_clauses(
+                        paragraph_text,
+                        source_year=source_year,
+                    )
+                )
+                if len(clauses) != 1:
+                    continue
+                clause = clauses[0]
+                if (
+                    clause.text != paragraph_text
+                    or clause.kind is not MetaClauseKind.COMMENCEMENT
+                    or clause.scope is not MetaClauseScope.TARGET_INSTRUMENT
+                    or clause.temporal_shape
+                    is not MetaClauseTemporalShape.SIMPLE_FIXED_DATE
+                    or not clause.target_instrument_id
+                    or len(clause.target_instrument_version_ids) != 1
+                ):
+                    continue
+                anchor = compute_source_anchor(
+                    source_artifact_id=commencement_statute_id,
+                    raw_bytes=source_bytes,
+                    clause_text=clause.text,
+                )
+                if anchor is None:
+                    continue
+                target_version_id = clause.target_instrument_version_ids[0]
+                witnesses.append(
+                    SeparateCommencementLawWitness(
+                        target_statute_id=target_version_id,
+                        commencement_statute_id=commencement_statute_id,
+                        source_provision_ref=source_provision_ref,
+                        effective_date=dt.date.fromisoformat(
+                            clause.effective_date
+                        ),
+                        rule_id=(
+                            "fi_separate_commencement_"
+                            "target_instrument_version_v1"
+                        ),
+                        source_text=clause.text,
+                        source_anchor=anchor,
+                        target_instrument_id=clause.target_instrument_id,
+                        target_instrument_version_ids=(
+                            clause.target_instrument_version_ids
+                        ),
+                    )
+                )
 
         def _append_witnesses(
             *,
@@ -1257,7 +1380,7 @@ def _target_statute_id_citation_bytes(target_statute_id: str) -> bytes | None:
     if normalized is None:
         return None
     year, number = normalized.split("/", 1)
-    return f"({int(number)}/{year})".encode("ascii")
+    return f"{int(number)}/{year}".encode("ascii")
 
 
 def _statute_id_year_for_separate_commencement_scan(statute_id: str) -> int | None:
@@ -1306,13 +1429,17 @@ def _separate_commencement_witnesses_for_target(
         if (
             xml_bytes is None
             or target_citation not in xml_bytes
-            or b"tulevat voimaan" not in xml_bytes
+            or (
+                b"tulevat voimaan" not in xml_bytes
+                and b"tulee voimaan" not in xml_bytes
+            )
         ):
             continue
         tree = parse_corpus_xml(xml_bytes)
         for witness in _separate_commencement_witnesses_from_tree(
             commencement_statute_id=source_id,
             tree=tree,
+            source_bytes=xml_bytes,
         ):
             if witness.target_statute_id == normalized_target:
                 witnesses.append(witness)
@@ -1336,14 +1463,21 @@ def _separate_commencement_witness_index() -> dict[str, tuple[SeparateCommenceme
     for source_id, xml_bytes in source_rows:
         if (
             xml_bytes is None
-            or b"tulevat voimaan" not in xml_bytes
-            or _PAREN_STATUTE_ID_BYTES_RE.search(xml_bytes) is None
+            or (
+                b"tulevat voimaan" not in xml_bytes
+                and b"tulee voimaan" not in xml_bytes
+            )
+            or (
+                _PAREN_STATUTE_ID_BYTES_RE.search(xml_bytes) is None
+                and b"muutettuna lailla" not in xml_bytes
+            )
         ):
             continue
         tree = parse_corpus_xml(xml_bytes)
         for witness in _separate_commencement_witnesses_from_tree(
             commencement_statute_id=source_id,
             tree=tree,
+            source_bytes=xml_bytes,
         ):
             index.setdefault(witness.target_statute_id, []).append(witness)
     return {

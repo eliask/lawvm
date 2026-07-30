@@ -495,8 +495,40 @@ class SurfaceMetaClause:
     scope: MetaClauseScope = MetaClauseScope.UNRESOLVED
     temporal_shape: MetaClauseTemporalShape = MetaClauseTemporalShape.UNRESOLVED
     effective_date: str = ""
+    target_instrument_id: str = ""
+    target_instrument_version_ids: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
+        if type(self.target_instrument_id) is not str:
+            raise TypeError("surface meta target instrument id must be exactly str")
+        if (
+            type(self.target_instrument_version_ids) is not tuple
+            or any(
+                type(statute_id) is not str or not statute_id
+                for statute_id in self.target_instrument_version_ids
+            )
+            or len(set(self.target_instrument_version_ids))
+            != len(self.target_instrument_version_ids)
+        ):
+            raise TypeError(
+                "surface meta target instrument version ids must be unique "
+                "non-empty strings"
+            )
+        if (
+            self.target_instrument_id
+            or self.target_instrument_version_ids
+        ) and (
+            self.kind is not MetaClauseKind.COMMENCEMENT
+            or self.scope is not MetaClauseScope.TARGET_INSTRUMENT
+            or self.witness is None
+            or self.witness.rule_id
+            != "meta_parse:commencement_target_instrument"
+            or not self.target_instrument_id
+        ):
+            raise ValueError(
+                "target-instrument identity requires a parser-owned target "
+                "instrument commencement clause"
+            )
         if self.effective_date and (
             self.kind is not MetaClauseKind.COMMENCEMENT
             or self.temporal_shape is not MetaClauseTemporalShape.SIMPLE_FIXED_DATE

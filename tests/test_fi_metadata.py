@@ -427,6 +427,47 @@ def test_amendment_effective_date_resolves_erikseen_lailla_from_separate_commenc
     assert witness.rule_id == "fi_separate_commencement_law_list"
 
 
+def test_exact_target_version_commencement_has_unique_source_anchor() -> None:
+    corpus = get_corpus()
+    source = corpus.read_source("2002/11")
+    assert source is not None
+    metadata._separate_commencement_witnesses_for_target.cache_clear()
+
+    witness = separate_commencement_law_witness("2000/1184")
+
+    assert witness is not None
+    assert witness.commencement_statute_id == "2002/11"
+    assert witness.source_provision_ref == "2002/11/1"
+    assert witness.effective_date == dt.date(2002, 1, 17)
+    assert witness.rule_id == (
+        "fi_separate_commencement_target_instrument_version_v1"
+    )
+    assert witness.target_instrument_id == "2000/52"
+    assert witness.target_instrument_version_ids == ("2000/1184",)
+    assert witness.source_anchor is not None
+    start = witness.source_anchor.byte_offset
+    end = start + witness.source_anchor.byte_len
+    assert source[start:end] == witness.source_text.encode("utf-8")
+
+
+def test_near_shape_target_version_commencement_emits_no_witness() -> None:
+    source = _xml(
+        "<body><section><num>1 §</num><content><p>"
+        "Varainsiirtoverolain muuttamisesta annettu laki (52/2000), "
+        "sellaisena kuin se on ehdotettuna lailla 1184/2000, tulee voimaan "
+        "17 päivänä tammikuuta 2002."
+        "</p></content></section></body>"
+    )
+
+    witnesses = metadata._separate_commencement_witnesses_from_tree(
+        commencement_statute_id="2002/11",
+        tree=etree.fromstring(source),
+        source_bytes=source,
+    )
+
+    assert witnesses == ()
+
+
 def test_comparability_effective_date_does_not_build_separate_commencement_index(monkeypatch) -> None:
     corpus = get_corpus()
     source = corpus.read_source("2018/947")

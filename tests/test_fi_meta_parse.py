@@ -553,6 +553,45 @@ def test_explicitly_cited_instrument_commencement_is_target_state() -> None:
     )
 
 
+def test_cited_instrument_version_commencement_owns_exact_target_identity() -> None:
+    text = (
+        "Varainsiirtoverolain 14 §:n muuttamisesta 21 päivänä tammikuuta "
+        "2000 annettu laki (52/2000), sellaisena kuin se on muutettuna "
+        "lailla 1184/2000, tulee voimaan 17 päivänä tammikuuta 2002."
+    )
+
+    cue = recognize_commencement_cue(text, source_year=2002)
+    clauses = extract_meta_surface_clauses(text, source_year=2002)
+
+    assert isinstance(cue, CommencementCue)
+    assert cue.scope is MetaClauseScope.TARGET_INSTRUMENT
+    assert cue.target_instrument_id == "2000/52"
+    assert cue.target_instrument_version_ids == ("2000/1184",)
+    assert text[cue.char_start : cue.char_end].endswith("tulee voimaan")
+    assert len(clauses) == 1
+    assert clauses[0].scope is MetaClauseScope.TARGET_INSTRUMENT
+    assert clauses[0].temporal_shape is MetaClauseTemporalShape.SIMPLE_FIXED_DATE
+    assert clauses[0].effective_date == "2002-01-17"
+    assert clauses[0].target_instrument_id == "2000/52"
+    assert clauses[0].target_instrument_version_ids == ("2000/1184",)
+
+
+def test_near_shape_instrument_version_commencement_stays_unresolved() -> None:
+    text = (
+        "Varainsiirtoverolain 14 §:n muuttamisesta annettu laki (52/2000), "
+        "sellaisena kuin se on ehdotettuna lailla 1184/2000, tulee voimaan "
+        "17 päivänä tammikuuta 2002."
+    )
+
+    clauses = extract_meta_surface_clauses(text, source_year=2002)
+
+    assert len(clauses) == 1
+    assert clauses[0].scope is MetaClauseScope.UNRESOLVED
+    assert clauses[0].temporal_shape is MetaClauseTemporalShape.UNRESOLVED
+    assert clauses[0].target_instrument_id == ""
+    assert clauses[0].target_instrument_version_ids == ()
+
+
 def test_descriptive_cited_instrument_title_is_target_state() -> None:
     clauses = extract_meta_surface_clauses(
         "Tammikuun 28 päivänä 1972 annettu kansanterveyslaki (66/72) "

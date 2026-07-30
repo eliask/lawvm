@@ -164,6 +164,8 @@ class CommencementCue:
     char_end: int
     scope: MetaClauseScope
     rule_id: str
+    target_instrument_id: str = ""
+    target_instrument_version_ids: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         if type(self.char_start) is not int or self.char_start < 0:
@@ -181,6 +183,52 @@ class CommencementCue:
         }.get(self.scope)
         if expected_rule is None or self.rule_id != expected_rule:
             raise ValueError("commencement cue scope and rule id disagree")
+        if type(self.target_instrument_id) is not str:
+            raise TypeError("commencement target instrument id must be exactly str")
+        if (
+            type(self.target_instrument_version_ids) is not tuple
+            or any(
+                type(statute_id) is not str or not statute_id
+                for statute_id in self.target_instrument_version_ids
+            )
+            or len(set(self.target_instrument_version_ids))
+            != len(self.target_instrument_version_ids)
+        ):
+            raise TypeError(
+                "commencement target version ids must be unique non-empty strings"
+            )
+        if (
+            self.target_instrument_id
+            or self.target_instrument_version_ids
+        ) and (
+            self.scope is not MetaClauseScope.TARGET_INSTRUMENT
+            or not self.target_instrument_id
+        ):
+            raise ValueError(
+                "commencement target identity requires target-instrument scope"
+            )
+
+
+@dataclass(frozen=True, slots=True)
+class _ExplicitCitedInstrumentSubject:
+    """One closed target-instrument subject before ``tulee voimaan``."""
+
+    target_instrument_id: str = ""
+    target_instrument_version_ids: tuple[str, ...] = ()
+
+    def __post_init__(self) -> None:
+        if type(self.target_instrument_id) is not str:
+            raise TypeError("explicit cited instrument id must be exactly str")
+        if (
+            type(self.target_instrument_version_ids) is not tuple
+            or any(
+                type(statute_id) is not str or not statute_id
+                for statute_id in self.target_instrument_version_ids
+            )
+        ):
+            raise TypeError(
+                "explicit cited instrument versions must be exact strings"
+            )
 
 
 @dataclass(frozen=True, slots=True)
@@ -622,17 +670,124 @@ def _is_named_new_instrument_subject(
     )
 
 
-def _is_explicit_cited_instrument_subject(
+def _normalized_surface_statute_id(
+    number: str,
+    year: str,
+    *,
+    source_year: int | None,
+) -> str:
+    """Normalize one scanner-owned ``number/year`` citation when exact."""
+
+    if (
+        not number.isdigit()
+        or not year.isdigit()
+        or not 1 <= len(number) <= 4
+        or not 2 <= len(year) <= 4
+    ):
+        return ""
+    if len(year) == 4:
+        return f"{year}/{int(number)}"
+    if source_year is None:
+        return ""
+    short_year = int(year)
+    century = (source_year // 100) * 100
+    full_year = century + short_year
+    if full_year > source_year:
+        full_year -= 100
+    return f"{full_year}/{int(number)}"
+
+
+def _explicit_cited_instrument_subject(
     sentence: str,
     tokens: tuple[_SurfaceToken, ...],
     cue_index: int,
-) -> bool:
-    """Recognize a nominative instrument title ending in an exact citation."""
+    *,
+    source_year: int | None,
+) -> _ExplicitCitedInstrumentSubject | None:
+    """Recognize a cited instrument, optionally at one exact source version."""
 
     if cue_index < 6:
-        return False
+        return None
+
+    version_ids: tuple[str, ...] = ()
+    qualifier_start: int | None = None
     open_index = cue_index - 5
-    open_paren, number, slash, year, close_paren = tokens[open_index:cue_index]
+    if cue_index >= 15:
+        qualifier_start = cue_index - 9
+        qualifier = tokens[qualifier_start:cue_index]
+        qualifier_words = tuple(token.text for token in qualifier)
+        if qualifier_words[:6] == (
+            "sellaisena",
+            "kuin",
+            "se",
+            "on",
+            "muutettuna",
+            "lailla",
+        ) and (
+            qualifier_words[6].isdigit()
+            and qualifier_words[7] == "/"
+            and qualifier_words[8].isdigit()
+        ):
+            open_index = qualifier_start - 5
+            if open_index < 0:
+                return None
+            close_paren = tokens[qualifier_start - 1]
+            if (
+                not _bounded_separator(
+                    sentence,
+                    close_paren,
+                    qualifier[0],
+                    punctuation=frozenset({","}),
+                    allow_plain_space=False,
+                )
+                or not all(
+                    _bounded_space(sentence, left, right)
+                    for left, right in zip(
+                        qualifier[:5],
+                        qualifier[1:6],
+                        strict=True,
+                    )
+                )
+                or not _bounded_space(
+                    sentence,
+                    qualifier[5],
+                    qualifier[6],
+                )
+                or not _bounded_optional_space(
+                    sentence,
+                    qualifier[6],
+                    qualifier[7],
+                )
+                or not _bounded_optional_space(
+                    sentence,
+                    qualifier[7],
+                    qualifier[8],
+                )
+                or not _bounded_separator(
+                    sentence,
+                    qualifier[8],
+                    tokens[cue_index],
+                    punctuation=frozenset({","}),
+                    allow_plain_space=False,
+                )
+            ):
+                return None
+            version_id = _normalized_surface_statute_id(
+                qualifier[6].text,
+                qualifier[8].text,
+                source_year=source_year,
+            )
+            version_ids = (version_id,) if version_id else ()
+
+    if (
+        open_index < 0
+        or open_index + 5
+        != (cue_index if qualifier_start is None else qualifier_start)
+    ):
+        return None
+    open_paren, number, slash, year, close_paren = tokens[
+        open_index : open_index + 5
+    ]
     if (
         open_paren.text != "("
         or slash.text != "/"
@@ -641,33 +796,49 @@ def _is_explicit_cited_instrument_subject(
         or not year.text.isdigit()
         or not 1 <= len(number.text) <= 4
         or not 2 <= len(year.text) <= 4
-        or not _bounded_space(sentence, close_paren, tokens[cue_index])
+        or (
+            qualifier_start is None
+            and not _bounded_space(sentence, close_paren, tokens[cue_index])
+        )
     ):
-        return False
+        return None
     citation_surface = sentence[open_paren.char_start : close_paren.char_end]
     if any(
         not (char.isdigit() or char in {"(", ")", "/"} or char.isspace())
         for char in citation_surface
     ):
-        return False
+        return None
     subject = sentence[: open_paren.char_start].rstrip()
     subject_words = subject.casefold().split()
     if not subject_words or tokens[0].char_start != 0:
-        return False
+        return None
     if subject_words[0].strip(".,:;()") in _SUBORDINATE_COMMENCEMENT_LEADS:
-        return False
+        return None
     first_word = subject_words[0].strip(".,:;()")
     last_word = subject_words[-1].strip(".,:;()")
-    return (
+    if not (
         first_word in _LAW_WIDE_INSTRUMENT_NOUNS
         or any(
             last_word.endswith(suffix)
             for suffix in _TARGET_INSTRUMENT_TITLE_SUFFIXES
         )
+    ):
+        return None
+    return _ExplicitCitedInstrumentSubject(
+        target_instrument_id=_normalized_surface_statute_id(
+            number.text,
+            year.text,
+            source_year=source_year,
+        ),
+        target_instrument_version_ids=version_ids,
     )
 
 
-def recognize_commencement_cue(sentence: str) -> CommencementCue | None:
+def recognize_commencement_cue(
+    sentence: str,
+    *,
+    source_year: int | None = None,
+) -> CommencementCue | None:
     """Parse one of the closed Finnish commencement-subject productions.
 
     The scanner owns subject scope and the end of ``tulee|tuli voimaan`` in
@@ -745,12 +916,24 @@ def recognize_commencement_cue(sentence: str) -> CommencementCue | None:
                 scope=MetaClauseScope.TARGET_INSTRUMENT,
                 rule_id="meta_parse:commencement_target_instrument",
             )
-        if _is_explicit_cited_instrument_subject(sentence, tokens, cue_index):
+        cited_subject = _explicit_cited_instrument_subject(
+            sentence,
+            tokens,
+            cue_index,
+            source_year=source_year,
+        )
+        if cited_subject is not None:
             return CommencementCue(
                 char_start=0,
                 char_end=voimaan.char_end,
                 scope=MetaClauseScope.TARGET_INSTRUMENT,
                 rule_id="meta_parse:commencement_target_instrument",
+                target_instrument_id=(
+                    cited_subject.target_instrument_id
+                ),
+                target_instrument_version_ids=(
+                    cited_subject.target_instrument_version_ids
+                ),
             )
     return None
 
@@ -1120,7 +1303,11 @@ def _meta_clause_temporal_analysis(
 # ---------------------------------------------------------------------------
 
 
-def extract_meta_surface_clauses(text: str) -> list[SurfaceMetaClause]:
+def extract_meta_surface_clauses(
+    text: str,
+    *,
+    source_year: int | None = None,
+) -> list[SurfaceMetaClause]:
     """Extract meta/effect clauses from johtolause text as SurfaceMetaClause nodes.
 
     Handles:
@@ -1147,7 +1334,10 @@ def extract_meta_surface_clauses(text: str) -> list[SurfaceMetaClause]:
             if pattern.search(sentence):
                 # meta_kind is a MetaClauseKind enum from _META_PATTERNS
                 cue = (
-                    recognize_commencement_cue(sentence)
+                    recognize_commencement_cue(
+                        sentence,
+                        source_year=source_year,
+                    )
                     if meta_kind is MetaClauseKind.COMMENCEMENT
                     else None
                 )
@@ -1171,6 +1361,16 @@ def extract_meta_surface_clauses(text: str) -> list[SurfaceMetaClause]:
                         scope=scope,
                         temporal_shape=temporal.shape,
                         effective_date=temporal.effective_date,
+                        target_instrument_id=(
+                            cue.target_instrument_id
+                            if cue is not None
+                            else ""
+                        ),
+                        target_instrument_version_ids=(
+                            cue.target_instrument_version_ids
+                            if cue is not None
+                            else ()
+                        ),
                     )
                 )
                 break  # one classification per sentence
