@@ -213,15 +213,16 @@ def test_snapshot_pack_is_valid_and_total(synthetic_pack: Path) -> None:
         (synthetic_pack / "cert" / "certificate.json").read_text(encoding="utf-8")
     )["object"]
     assert "certification_status" not in certificate
-    # Totality: every addressable node owned (selected leaf or typed-reason
-    # container); the two typed residuals qualify it to TOTAL_WITH_RESIDUALS,
-    # never silently TOTAL and never INCOMPLETE (no silent gap).
-    assert verdict.totality.verdict is TotalityVerdict.TOTAL_WITH_RESIDUALS, (
+    # RC0 observes the two typed residuals but cannot promote producer-carried
+    # selection/non-selection rows into positive ownership. Until this adapter
+    # supplies the checker-local exact-universe proof, totality is honestly
+    # uncomputed rather than self-certified as TOTAL_WITH_RESIDUALS.
+    assert verdict.totality.verdict is TotalityVerdict.NOT_COMPUTED, (
         verdict.totality.to_canonical_dict()
     )
-    assert verdict.totality.owned_nodes + verdict.totality.typed_non_selection_nodes == (
-        verdict.totality.addressable_nodes
-    )
+    assert verdict.totality.owned_nodes == 0
+    assert verdict.totality.typed_non_selection_nodes == 0
+    assert verdict.totality.residual_count == 2
     assert not verdict.totality.shortfalls
 
 
