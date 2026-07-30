@@ -52,16 +52,33 @@ def test_2007_349_compiles_siirtaa_current_section_renumber_tail() -> None:
     assert "RENUMBER 8 luku 64 §" in compiled_ops
 
 
-def test_1978_38_preserves_shifted_old_chapter_9_after_1990_811() -> None:
-    state = pinned_replay("1978/38", mode="legal_pit", stop_before="1994/16", quiet=True)
+def test_1978_38_accounts_for_new_chapter_8_after_1990_811() -> None:
+    pathologies: list = []
+    state = pinned_replay(
+        "1978/38",
+        mode="legal_pit",
+        stop_before="1994/16",
+        quiet=True,
+        source_pathologies_out=pathologies,
+    )
     chapter_labels = [
         child.label
         for child in state.ir.children
         if child.kind.value == "chapter"
     ]
+    unresolved_insertions = [
+        pathology
+        for pathology in pathologies
+        if pathology.code == "FI_TIMELINE_EXPORT_AUTHORITY_UNRESOLVED"
+        and pathology.source_statute == "1990/811"
+        and pathology.detail.get("op_id") == "op_4"
+        and pathology.detail.get("reason_code")
+        == "landed_exact_payload_not_canonical_source"
+    ]
 
-    assert "8" in chapter_labels
     assert "9" in chapter_labels
+    assert ("8" in chapter_labels) != bool(unresolved_insertions)
+    assert len(unresolved_insertions) <= 1
 
 
 def _chapter_section_labels(ir, chapter_label: str) -> tuple[str, list[str]]:

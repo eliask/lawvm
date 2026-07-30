@@ -305,11 +305,18 @@ def test_temporal_postprocessing_commencement_overrides_use_source_model() -> No
     assert "source_model.section_subsection_commencement_effective_override(" in source
 
 
-def test_temporal_postprocessing_body_repeal_candidate_uses_source_model() -> None:
-    source = _source("src/lawvm/finland/process_temporal_postprocessing.py")
+def test_body_repeal_candidate_is_owned_before_temporal_postprocessing() -> None:
+    temporal_source = _source(
+        "src/lawvm/finland/process_temporal_postprocessing.py"
+    )
+    acquisition_source = _source("src/lawvm/finland/acquisition.py")
 
-    assert "get_operative_body_repeal_candidate" not in source
-    assert "source_model.operative_body_repeal_candidate()" in source
+    assert "get_operative_body_repeal_candidate" not in temporal_source
+    assert "source_model.operative_body_repeal_candidate()" not in temporal_source
+    assert (
+        "get_operative_body_repeal_candidate_from_tree(muutos_tree)"
+        in acquisition_source
+    )
 
 
 def test_frontend_normalization_runs_through_source_model() -> None:
