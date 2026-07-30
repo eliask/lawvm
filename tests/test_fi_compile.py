@@ -5921,10 +5921,10 @@ def test_group_surface_does_not_reuse_payload_claimed_by_another_section_op() ->
 
 
 def test_lower_group_binds_complete_insert_payload_after_exact_vacating_relabel() -> None:
-    from lawvm.core.elaboration_context import TargetContext
     from lawvm.core.payload_elaboration import PayloadCompletenessWitness
-    from lawvm.finland.compile_group_lowering import LowerGroupRequest, lower_group
-    from lawvm.finland.elaborated_group import ElaboratedGroup
+    from lawvm.finland.compile_group_lowering import (
+        _bind_complete_whole_unit_payload,
+    )
 
     target = LegalAddress(path=(("chapter", "6"), ("section", "24e")))
     payload = IRNode(kind=IRNodeKind.SECTION, label="24e", text="new occupant")
@@ -5934,7 +5934,6 @@ def test_lower_group_binds_complete_insert_payload_after_exact_vacating_relabel(
         target_section="24e",
         target_chapter="6",
         target_unit_kind="section",
-        source_statute="1998/658",
         lo=LegalOperation(
             op_id="relabel",
             sequence=1,
@@ -5949,7 +5948,6 @@ def test_lower_group_binds_complete_insert_payload_after_exact_vacating_relabel(
         target_section="24e",
         target_chapter="6",
         target_unit_kind="section",
-        source_statute="1998/658",
         lo=LegalOperation(
             op_id="insert",
             sequence=2,
@@ -5957,101 +5955,200 @@ def test_lower_group_binds_complete_insert_payload_after_exact_vacating_relabel(
             target=target,
         ),
     )
-    target_ctx = TargetContext(
-        target_unit_kind="section",
-        target_norm="24e",
-        target_chapter="6",
-        node_path=(("chapter", "6"), ("section", "24e")),
-        parent_path=(("chapter", "6"),),
-        target_part=None,
-        live_node=IRNode(kind=IRNodeKind.SECTION, label="24e", text="old occupant"),
-        parent_node=IRNode(kind=IRNodeKind.CHAPTER, label="6"),
-        sibling_labels=("24e",),
-        subsection_slots=(),
-    )
-    elaborated = ElaboratedGroup(
+
+    got = _bind_complete_whole_unit_payload(
+        insert,
         group_ops=(relabel, insert),
         muutos_ir=payload,
-        cross_ir=None,
-        remapped_target_norm="24e",
-        slot_assignment=None,
-        source_pathologies=(),
         payload_completeness=PayloadCompletenessWitness(
             kind="complete",
             reasons=("synthetic_exact_whole_unit",),
             tail_policy="replace_if_target_scope_requires",
         ),
+        target_unit_kind="section",
+        target_norm="24e",
+        target_live_node=IRNode(
+            kind=IRNodeKind.SECTION,
+            label="24e",
+            text="old occupant",
+        ),
     )
 
-    result = lower_group(LowerGroupRequest(target_ctx=target_ctx, elaborated=elaborated))
-
-    lowered_insert = next(op for op in result.output if op.op_id == "insert")
-    assert lowered_insert.op.lo is not None
-    assert lowered_insert.op.lo.payload == payload
+    assert got.lo is not None
+    assert got.lo.payload == payload
     assert (
         "fi.elaboration.complete_payload_after_vacating_relabel.v1"
-        in lowered_insert.op.lo.provenance_tags
+        in got.lo.provenance_tags
     )
 
 
 def test_lower_group_does_not_bind_shared_payload_with_competing_writer() -> None:
-    from lawvm.core.elaboration_context import TargetContext
     from lawvm.core.payload_elaboration import PayloadCompletenessWitness
-    from lawvm.finland.compile_group_lowering import LowerGroupRequest, lower_group
-    from lawvm.finland.elaborated_group import ElaboratedGroup
+    from lawvm.finland.compile_group_lowering import (
+        _bind_complete_whole_unit_payload,
+    )
 
     target = LegalAddress(path=(("chapter", "6"), ("section", "24e")))
     payload = IRNode(kind=IRNodeKind.SECTION, label="24e", text="ambiguous occupant")
+    insert = AmendmentOp(
+        op_id="insert",
+        op_type=OpType.INSERT,
+        target_section="24e",
+        target_chapter="6",
+        target_unit_kind="section",
+        lo=LegalOperation(
+            op_id="insert",
+            sequence=1,
+            action=StructuralAction.INSERT,
+            target=target,
+        ),
+    )
+    replace = AmendmentOp(
+        op_id="replace",
+        op_type=OpType.REPLACE,
+        target_section="24e",
+        target_chapter="6",
+        target_unit_kind="section",
+        lo=LegalOperation(
+            op_id="replace",
+            sequence=2,
+            action=StructuralAction.REPLACE,
+            target=target,
+        ),
+    )
 
-    def writer(op_id: str, action: StructuralAction, op_type: OpType) -> AmendmentOp:
-        return AmendmentOp(
-            op_id=op_id,
-            op_type=op_type,
-            target_section="24e",
-            target_chapter="6",
+    got = _bind_complete_whole_unit_payload(
+        insert,
+        group_ops=(insert, replace),
+        muutos_ir=payload,
+        payload_completeness=PayloadCompletenessWitness(
+            kind="complete",
+            reasons=("synthetic_shared_wrapper",),
+            tail_policy="replace_if_target_scope_requires",
+        ),
+        target_unit_kind="section",
+        target_norm="24e",
+        target_live_node=None,
+    )
+
+    assert got is insert
+    assert got.lo is not None
+    assert got.lo.payload is None
+
+
+def test_group_surface_withholds_unclaimed_preceding_cross_heading_context() -> None:
+    from lawvm.finland.compile_group_surface import (
+        BuildGroupSurfaceRequest,
+        build_group_surface,
+    )
+    from lawvm.finland.source_model import AmendmentSourceModel
+
+    muutos_tree = etree.fromstring(
+        """
+        <act xmlns="urn:test">
+          <body>
+            <chapter>
+              <num>4 luku</num>
+              <crossHeading>Existing source context</crossHeading>
+              <section>
+                <num>35 a §</num>
+                <subsection><content><p>New provision.</p></content></subsection>
+              </section>
+            </chapter>
+          </body>
+        </act>
+        """
+    )
+    op = AmendmentOp(
+        op_id="insert-35a",
+        op_type=OpType.INSERT,
+        target_section="35a",
+        target_chapter="4",
+        target_unit_kind="section",
+        source_statute="2010/1357",
+        witness_rule_id="fi.section_ref",
+    )
+
+    result = build_group_surface(
+        BuildGroupSurfaceRequest(
+            group_ops=[op],
             target_unit_kind="section",
-            source_statute="test/1",
-            lo=LegalOperation(
-                op_id=op_id,
-                sequence=1 if op_id == "insert" else 2,
-                action=action,
-                target=target,
-            ),
-        )
-
-    insert = writer("insert", StructuralAction.INSERT, OpType.INSERT)
-    replace = writer("replace", StructuralAction.REPLACE, OpType.REPLACE)
-    result = lower_group(
-        LowerGroupRequest(
-            target_ctx=TargetContext(
-                target_unit_kind="section",
-                target_norm="24e",
-                target_chapter="6",
-                node_path=None,
-                parent_path=(("chapter", "6"),),
-                target_part=None,
-                live_node=None,
-                parent_node=IRNode(kind=IRNodeKind.CHAPTER, label="6"),
-                sibling_labels=(),
-                subsection_slots=(),
-            ),
-            elaborated=ElaboratedGroup(
-                group_ops=(insert, replace),
-                muutos_ir=payload,
-                cross_ir=None,
-                remapped_target_norm="24e",
-                slot_assignment=None,
-                source_pathologies=(),
-                payload_completeness=PayloadCompletenessWitness(
-                    kind="complete",
-                    reasons=("synthetic_shared_wrapper",),
-                    tail_policy="replace_if_target_scope_requires",
-                ),
+            target_norm="35a",
+            target_chapter="4",
+            target_part=None,
+            source_model=AmendmentSourceModel.from_tree(
+                muutos_tree,
+                source_ref="2010/1357",
             ),
         )
     )
 
-    assert all(op.op.lo is not None and op.op.lo.payload is None for op in result.output)
+    assert result.output.body_ir is not None
+    assert result.output.cross_heading_ir is None
+    finding = next(
+        finding
+        for finding in result.findings()
+        if finding.kind == "ELAB.PRECEDING_CROSS_HEADING_UNCLAIMED_CONTEXT"
+    )
+    assert finding.detail["op_ids"] == ("insert-35a",)
+    assert finding.detail["source_snippet"] == "Existing source context"
+    assert finding.detail["strict_disposition"] == "record"
+
+
+def test_group_surface_preserves_cross_heading_for_typed_preceding_heading_op() -> None:
+    from lawvm.finland.compile_group_surface import (
+        BuildGroupSurfaceRequest,
+        build_group_surface,
+    )
+    from lawvm.finland.source_model import AmendmentSourceModel
+
+    muutos_tree = etree.fromstring(
+        """
+        <act xmlns="urn:test">
+          <body>
+            <chapter>
+              <num>7 luku</num>
+              <crossHeading>New source-owned heading</crossHeading>
+              <section>
+                <num>112 a §</num>
+                <subsection><content><p>New provision.</p></content></subsection>
+              </section>
+            </chapter>
+          </body>
+        </act>
+        """
+    )
+    op = AmendmentOp(
+        op_id="insert-heading-before-112a",
+        op_type=OpType.INSERT,
+        target_section="112a",
+        target_chapter="7",
+        target_special="otsikko_edella",
+        target_unit_kind="section",
+        source_statute="2010/1357",
+        witness_rule_id="fi.heading_placement",
+    )
+
+    result = build_group_surface(
+        BuildGroupSurfaceRequest(
+            group_ops=[op],
+            target_unit_kind="section",
+            target_norm="112a",
+            target_chapter="7",
+            target_part=None,
+            source_model=AmendmentSourceModel.from_tree(
+                muutos_tree,
+                source_ref="2010/1357",
+            ),
+        )
+    )
+
+    assert result.output.cross_heading_ir is not None
+    assert irnode_to_text(result.output.cross_heading_ir) == "New source-owned heading"
+    assert not any(
+        finding.kind == "ELAB.PRECEDING_CROSS_HEADING_UNCLAIMED_CONTEXT"
+        for finding in result.findings()
+    )
 
 
 def test_replay_xml_1932_244_updates_section_54_after_1971_304_label_mismatch() -> None:

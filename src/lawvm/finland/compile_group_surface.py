@@ -27,6 +27,71 @@ from lawvm.finland.source_pathology import (
     build_recodification_omission_only_section_shell_pathology,
 )
 
+_PRECEDING_CROSS_HEADING_UNCLAIMED_CONTEXT = (
+    "ELAB.PRECEDING_CROSS_HEADING_UNCLAIMED_CONTEXT"
+)
+
+
+def _group_claims_preceding_cross_heading(
+    group_ops: list[AmendmentOp],
+) -> bool:
+    """Return whether a typed operation owns the preceding cross-heading."""
+
+    return any(
+        op.target_cols.target_special == "otsikko_edella"
+        for op in group_ops
+    )
+
+
+def _withhold_unclaimed_preceding_cross_heading(
+    cross_ir: IRNode | None,
+    *,
+    group_ops: list[AmendmentOp],
+    source_statute: str,
+    target_unit_kind: str,
+    target_norm: str,
+    target_chapter: Optional[str],
+    target_part: Optional[str],
+) -> tuple[IRNode | None, Finding | None]:
+    """Classify an unclaimed source sibling as context, never op payload.
+
+    Source lookup intentionally returns the ``crossHeading`` immediately before
+    a section so a typed ``otsikko_edella`` operation can claim it.  Mere source
+    adjacency does not authorize an ordinary section INSERT/REPLACE to add that
+    sibling.  Keep the source unit accounted for as a finding and withhold it
+    from lowering unless the canonical operation family owns it.
+    """
+
+    if cross_ir is None or _group_claims_preceding_cross_heading(group_ops):
+        return cross_ir, None
+    op_ids = tuple(
+        str(op.op_id or "")
+        for op in group_ops
+        if str(op.op_id or "")
+    )
+    return None, Finding(
+        kind=_PRECEDING_CROSS_HEADING_UNCLAIMED_CONTEXT,
+        role="observation",
+        stage="_build_group_surface",
+        detail={
+            "kind": _PRECEDING_CROSS_HEADING_UNCLAIMED_CONTEXT,
+            "rule_id": _PRECEDING_CROSS_HEADING_UNCLAIMED_CONTEXT,
+            "message": (
+                "A source-adjacent preceding cross-heading remained carried "
+                "context because no typed otsikko_edella operation claimed it."
+            ),
+            "target_unit_kind": target_unit_kind,
+            "target_norm": target_norm,
+            "target_chapter": target_chapter or "",
+            "target_part": target_part or "",
+            "op_ids": op_ids,
+            "source_snippet": irnode_to_text(cross_ir)[:400],
+            "strict_disposition": "record",
+        },
+        source_statute=source_statute,
+        blocking=False,
+    )
+
 
 def _renumber_destination_section_label(group_ops: list[AmendmentOp]) -> Optional[str]:
     labels = {
@@ -430,6 +495,19 @@ def build_group_surface(request: BuildGroupSurfaceRequest) -> PhaseResult[GroupS
             source_statute,
             allow_dotted_paragraph_subsection_promotion=False,
         )
+    cross_ir, cross_heading_context_finding = (
+        _withhold_unclaimed_preceding_cross_heading(
+            cross_ir,
+            group_ops=group_ops,
+            source_statute=source_statute,
+            target_unit_kind=target_unit_kind,
+            target_norm=target_norm,
+            target_chapter=target_chapter,
+            target_part=target_part,
+        )
+    )
+    if cross_heading_context_finding is not None:
+        surface_findings.append(cross_heading_context_finding)
     group_surface = _build_group_surface_factory(
         body_ir=muutos_ir,
         cross_heading_ir=cross_ir,

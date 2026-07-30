@@ -19032,6 +19032,24 @@ def test_replay_2007_121_keeps_stem_host_inserted_sections_out_of_3b_payload() -
     assert "chapter:5/section:48a" in sections
     assert "chapter:7/section:112a" in sections
     assert "chapter:7/section:112f" in sections
+    chapter_four = result.replay_fold_state.find_chapter("4")
+    assert chapter_four is not None
+    assert [
+        child.text
+        for child in chapter_four.children
+        if child.kind is IRNodeKind.CROSS_HEADING
+        and child.text == "Sallittu liiketoiminta"
+    ] == ["Sallittu liiketoiminta"]
+    assert not any(
+        residual.address == "chapter:4/section:35a"
+        for residual in result.products.fold_timeline_authority_residuals
+    )
+    assert any(
+        finding.kind == "ELAB.PRECEDING_CROSS_HEADING_UNCLAIMED_CONTEXT"
+        and finding.source_statute == "2010/1357"
+        and finding.detail.get("target_norm") == "35a"
+        for finding in result.findings
+    )
 
 
 def test_replay_2007_121_keeps_2010_1357_section_48a_with_typed_stem_owner() -> None:
