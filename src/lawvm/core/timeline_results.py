@@ -210,6 +210,7 @@ TimelineIssueKind = Literal[
     "missing_operation_date",
     "missing_renumber_destination",
     "missing_renumber_source",
+    "renumber_source_bound_from_active_ancestor",
     "missing_insert_payload",
     "missing_replace_payload",
     "missing_replace_target",
@@ -361,6 +362,7 @@ class TimelineIssue:
         """Timeline issues represent unproven timeline execution in strict mode."""
         if self.kind in {
             "empty_same_day_interval",
+            "renumber_source_bound_from_active_ancestor",
             "same_wave_migration_destination_bound",
         }:
             return False
@@ -405,6 +407,9 @@ def timeline_issue_to_finding(issue: TimelineIssue) -> Finding:
         role = OBSERVATION_ROLE
     elif issue.kind == "same_wave_migration_destination_bound":
         kind = "TIME.SAME_WAVE_MIGRATION_DESTINATION_BOUND"
+        role = OBSERVATION_ROLE
+    elif issue.kind == "renumber_source_bound_from_active_ancestor":
+        kind = "TIME.RENUMBER_SOURCE_BOUND_FROM_ACTIVE_ANCESTOR"
         role = OBSERVATION_ROLE
     else:
         kind = "TIME.TIMELINE_EXECUTION_ISSUE"

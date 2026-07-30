@@ -7848,6 +7848,182 @@ def test_compile_timelines_renumber_moves_active_content_to_destination() -> Non
     assert pit.body.children[0].text == "Section one"
 
 
+def test_compile_timelines_renumber_wave_resolves_unique_descendants_from_parent() -> None:
+    """Exact renumbers may descend from one active parent snapshot, never a guess."""
+
+    section = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="9b",
+        children=(
+            IRNode(kind=IRNodeKind.SUBSECTION, label="4", text="old fourth"),
+            IRNode(kind=IRNodeKind.SUBSECTION, label="5", text="old fifth"),
+        ),
+    )
+    base = IRStatute(
+        statute_id="test/descendant-renumber-wave",
+        title="Descendant renumber wave",
+        body=IRNode(kind=IRNodeKind.BODY, children=()),
+    )
+    parent_source = OperationSource(
+        statute_id="2010/683",
+        enacted="2010-08-27",
+        effective="2010-09-01",
+    )
+    source = OperationSource(
+        statute_id="2025/374",
+        enacted="2025-06-27",
+        effective="2025-07-01",
+    )
+    def subsection(label: str) -> LegalAddress:
+        return LegalAddress(
+            path=(("section", "9b"), ("subsection", label))
+        )
+    ops, temporal_events = _with_explicit_temporal_authority(
+        base,
+        [
+            LegalOperation(
+                op_id="insert-parent-section",
+                sequence=1,
+                action=StructuralAction.INSERT,
+                target=LegalAddress(path=(("section", "9b"),)),
+                payload=section,
+                source=parent_source,
+            ),
+            LegalOperation(
+                op_id="renumber-5-to-6",
+                sequence=2,
+                action=StructuralAction.RENUMBER,
+                target=subsection("5"),
+                destination=subsection("6"),
+                source=source,
+            ),
+            LegalOperation(
+                op_id="renumber-4-to-5",
+                sequence=3,
+                action=StructuralAction.RENUMBER,
+                target=subsection("4"),
+                destination=subsection("5"),
+                source=source,
+            ),
+            LegalOperation(
+                op_id="insert-new-4",
+                sequence=4,
+                action=StructuralAction.INSERT,
+                target=subsection("4"),
+                payload=IRNode(
+                    kind=IRNodeKind.SUBSECTION,
+                    label="4",
+                    text="new fourth",
+                ),
+                source=source,
+            ),
+        ],
+    )
+    issues: list[TimelineIssue] = []
+    timelines = compile_timelines(
+        base,
+        ops,
+        base_date="1969-01-01",
+        temporal_events=temporal_events,
+        issue_sink=issues,
+    )
+
+    assert [
+        (issue.kind, issue.address)
+        for issue in issues
+        if issue.kind == "renumber_source_bound_from_active_ancestor"
+    ] == [
+        ("renumber_source_bound_from_active_ancestor", subsection("5")),
+        ("renumber_source_bound_from_active_ancestor", subsection("4")),
+    ]
+    pit = materialize_pit(timelines, "2025-07-01", base=base)
+    materialized = pit.body.children[0]
+    assert [
+        (child.label, child.text)
+        for child in materialized.children
+        if child.kind is IRNodeKind.SUBSECTION
+    ] == [
+        ("4", "new fourth"),
+        ("5", "old fourth"),
+        ("6", "old fifth"),
+    ]
+
+
+def test_compile_timelines_rejects_ambiguous_descendant_renumber_source() -> None:
+    duplicate = IRNode(
+        kind=IRNodeKind.SUBSECTION,
+        label="4",
+        text="duplicate",
+    )
+    section = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="9b",
+        children=(duplicate, dc_replace(duplicate, text="other")),
+    )
+    base = IRStatute(
+        statute_id="test/ambiguous-descendant-renumber",
+        title="Ambiguous descendant renumber",
+        body=IRNode(kind=IRNodeKind.BODY, children=()),
+    )
+    parent_source = OperationSource(
+        statute_id="2010/683",
+        enacted="2010-08-27",
+        effective="2010-09-01",
+    )
+    source = OperationSource(
+        statute_id="2025/374",
+        enacted="2025-06-27",
+        effective="2025-07-01",
+    )
+    target = LegalAddress(
+        path=(("section", "9b"), ("subsection", "4"))
+    )
+    destination = LegalAddress(
+        path=(("section", "9b"), ("subsection", "5"))
+    )
+    ops, temporal_events = _with_explicit_temporal_authority(
+        base,
+        [
+            LegalOperation(
+                op_id="insert-ambiguous-parent",
+                sequence=1,
+                action=StructuralAction.INSERT,
+                target=LegalAddress(path=(("section", "9b"),)),
+                payload=section,
+                source=parent_source,
+            ),
+            LegalOperation(
+                op_id="ambiguous-renumber",
+                sequence=2,
+                action=StructuralAction.RENUMBER,
+                target=target,
+                destination=destination,
+                source=source,
+            )
+        ],
+    )
+    issues: list[TimelineIssue] = []
+
+    timelines = compile_timelines(
+        base,
+        ops,
+        base_date="1969-01-01",
+        temporal_events=temporal_events,
+        issue_sink=issues,
+    )
+
+    assert destination not in timelines
+    assert not any(
+        issue.kind == "renumber_source_bound_from_active_ancestor"
+        for issue in issues
+    )
+    assert any(
+        issue.kind == "missing_replace_target"
+        and issue.address == target
+        for issue in issues
+    )
+
+
 def test_materialize_pit_keeps_descendants_under_tombstoned_ancestor() -> None:
     """A tombstoned ancestor must not hide a live descendant subtree."""
     base = IRStatute(

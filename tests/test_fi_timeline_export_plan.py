@@ -2756,6 +2756,20 @@ def test_real_2025_374_item_prefix_write_reaches_pit_timeline() -> None:
             for pathology in pathologies
         )
 
+    section_9b = result.materialized_state.find_section("9b")
+    assert section_9b is not None
+    subsection_text = {
+        child.label: irnode_to_text(child)
+        for child in section_9b.children
+        if child.kind is IRNodeKind.SUBSECTION
+    }
+    assert list(subsection_text) == ["1", "2", "3", "4", "5", "6"]
+    assert "2 000 euroa" in subsection_text["2"]
+    assert "2 000 euroa" in subsection_text["3"]
+    assert "lainan myöntäjä" in subsection_text["4"]
+    assert "ennakkoilmoituksen" in subsection_text["5"]
+    assert "tarkempia määräyksiä" in subsection_text["6"]
+
 def test_real_1990_811_primary_repeals_export_without_raw_recovery() -> None:
     operations: list[LegalOperation] = []
     pathologies: list[SourcePathology] = []

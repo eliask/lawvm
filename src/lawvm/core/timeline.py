@@ -442,33 +442,41 @@ def compile_timelines(
         target: LegalAddress,
         effective: str,
     ) -> bool:
+        return _active_target_version_from_ancestor(target, effective) is not None
+
+    def _active_target_version_from_ancestor(
+        target: LegalAddress,
+        effective: str,
+    ) -> ProvisionVersion | None:
+        """Resolve one exact descendant from the nearest active ancestor snapshot."""
+
         def _labels_match(lhs: str, rhs: str) -> bool:
             if label_norm is None:
                 return lhs == rhs
             return label_norm(lhs) == label_norm(rhs)
 
-        def _content_has_relative_path(content: IRNode, relative_path: Tuple[Tuple[str, str], ...]) -> bool:
+        def _resolve_relative_path(
+            content: IRNode,
+            relative_path: Tuple[Tuple[str, str], ...],
+        ) -> IRNode | None:
             node = content
             for kind_name, label in relative_path:
-                child = next(
-                    (
-                        candidate
-                        for candidate in node.children
-                        if candidate.kind.value == kind_name
-                        and (
-                            (
-                                candidate.label is not None
-                                and _labels_match(candidate.label, label)
-                            )
-                            or (candidate.label is None and not label)
+                matches = tuple(
+                    candidate
+                    for candidate in node.children
+                    if candidate.kind.value == kind_name
+                    and (
+                        (
+                            candidate.label is not None
+                            and _labels_match(candidate.label, label)
                         )
-                    ),
-                    None,
+                        or (candidate.label is None and not label)
+                    )
                 )
-                if child is None:
-                    return False
-                node = child
-            return True
+                if len(matches) != 1:
+                    return None
+                node = matches[0]
+            return node
 
         for depth in range(len(target.path) - 1, 0, -1):
             parent = LegalAddress(path=target.path[:depth])
@@ -476,13 +484,19 @@ def compile_timelines(
             if parent_timeline is None:
                 continue
             parent_active = _select_active_cached(parent_timeline, effective).version
-            if (
-                parent_active is not None
-                and parent_active.content is not None
-                and _content_has_relative_path(parent_active.content, target.path[depth:])
-            ):
-                return True
-        return False
+            if parent_active is None or parent_active.content is None:
+                continue
+            resolved = _resolve_relative_path(
+                parent_active.content,
+                target.path[depth:],
+            )
+            if resolved is not None:
+                return dc_replace(
+                    parent_active,
+                    content=resolved,
+                    content_hash=irnode_content_hash(resolved),
+                )
+        return None
 
     def _same_wave_migration_destination_event(
         op: LegalOperation,
@@ -928,6 +942,14 @@ def compile_timelines(
                         emit_warnings=emit_warnings,
                     )
 
+        if (
+            target is None
+            and op.action is StructuralAction.RENUMBER
+            and _active_target_version_from_ancestor(op.target, effective)
+            is not None
+        ):
+            target = _norm_addr(op.target)
+
         if target is None:
             if op.action in (StructuralAction.INSERT, StructuralAction.REPEAL):
                 target = op.target
@@ -974,6 +996,29 @@ def compile_timelines(
                 }
             source_active = renumber_wave_source_snapshots[wave_key].get(target)
             if source_active is None or source_active.content is None:
+                source_active = _active_target_version_from_ancestor(
+                    target,
+                    effective,
+                )
+                if source_active is not None and source_active.content is not None:
+                    renumber_wave_source_snapshots[wave_key][target] = source_active
+                    _record_timeline_issue(
+                        issue_sink,
+                        kind="renumber_source_bound_from_active_ancestor",
+                        message=(
+                            "compile_timelines: bound absent exact RENUMBER source "
+                            f"{target} to one uniquely resolved descendant of its "
+                            "nearest active ancestor snapshot"
+                        ),
+                        address=target,
+                        source_statute=(
+                            op.source.statute_id
+                            if op.source is not None
+                            else ""
+                        ),
+                        emit_warnings=emit_warnings,
+                    )
+            if source_active is None or source_active.content is None:
                 _src_id = op.source.statute_id if op.source else "?"
                 _record_timeline_issue(
                     issue_sink,
@@ -989,6 +1034,8 @@ def compile_timelines(
                 continue
             if destination not in timelines:
                 timelines[destination] = ProvisionTimeline(address=destination)
+            if target not in timelines:
+                timelines[target] = ProvisionTimeline(address=target)
             migrated_expires = temporal_overrides.expires if temporal_overrides.matched else source_active.expires
             migrated_applicability = (
                 list(temporal_overrides.applicability)
