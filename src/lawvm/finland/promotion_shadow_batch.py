@@ -17,7 +17,7 @@ from enum import StrEnum
 from typing import ClassVar, Literal, TypeAlias
 
 from lawvm.core.compile_result import SourcePathology, StrictProfile
-from lawvm.core.ir import IRNode, LegalOperation
+from lawvm.core.ir import IRNode, LegalOperation, OperationSource
 from lawvm.core.mutation_boundary import (
     TreePath,
     operation_storage_boundary_prefixes,
@@ -59,7 +59,7 @@ from lawvm.finland.apply_resolved_op import (
     apply_resolved_op_with_audit,
 )
 from lawvm.finland.migration_ledger import MigrationLedger
-from lawvm.finland.ops import FailedOp, ResolvedOp
+from lawvm.finland.ops import AmendmentOp, FailedOp, ResolvedOp
 from lawvm.finland.promotion_apply_batch import (
     FI_PROMOTION_MUTATION_BOUNDARY_STRIP_ROOT_PREFIX,
     FiPromotionApplyBatchClosed,
@@ -123,6 +123,7 @@ class FiPromotionShadowRejectionCode(StrEnum):
     """Fail-closed contradictions detected before the first apply call."""
 
     INPUT_SHAPE_INVALID = "input_shape_invalid"
+    AMENDMENT_IDENTITY_MISMATCH = "amendment_identity_mismatch"
     SUBJECT_IDENTITY_STALE = "subject_identity_stale"
     SUBJECT_KIND_UNSUPPORTED = "subject_kind_unsupported"
     ATOMIC_TARGET_DISJOINTNESS_UNPROVEN = (
@@ -895,6 +896,30 @@ def _validate_bindings(
     atomic_boundaries: list[tuple[tuple[str, str], ...]] = []
     for binding in bindings:
         member = binding.member
+        resolved_op = binding.resolved_op
+        amendment_op = resolved_op.op
+        resolved_source = resolved_op.resolved_op_source
+        if (
+            type(amendment_op) is not AmendmentOp
+            or type(resolved_source) is not OperationSource
+        ):
+            return _rejected(
+                FiPromotionShadowRejectionCode.AMENDMENT_IDENTITY_MISMATCH,
+                "ordered shadow binding source carriers have malformed types",
+            )
+        legal_operation = amendment_op.lo
+        if (
+            resolved_op.resolved_source_statute != request.amendment_id
+            or resolved_source.statute_id != request.amendment_id
+            or type(legal_operation) is not LegalOperation
+            or type(legal_operation.source) is not OperationSource
+            or legal_operation.source.statute_id != request.amendment_id
+        ):
+            return _rejected(
+                FiPromotionShadowRejectionCode.AMENDMENT_IDENTITY_MISMATCH,
+                "ordered shadow binding source identities do not all equal "
+                "the request amendment_id",
+            )
         live_leaf = member.recompute_leaf_hash()
         if (
             live_leaf != member.member_leaf_hash

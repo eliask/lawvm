@@ -3120,6 +3120,68 @@ def test_shadow_batch_rejects_bad_population_before_apply(
     assert applied is False
 
 
+def test_shadow_batch_rejects_request_amendment_identity_before_apply(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    request = _single_shadow_request()
+    applied = False
+
+    def should_not_apply(*_args: Any, **_kwargs: Any) -> None:
+        nonlocal applied
+        applied = True
+
+    monkeypatch.setattr(
+        "lawvm.finland.promotion_shadow_batch.apply_resolved_op_with_audit",
+        should_not_apply,
+    )
+
+    result = run_fi_promotion_shadow_batch(
+        dc_replace(request, amendment_id="4321/2020")
+    )
+
+    assert type(result) is FiPromotionShadowRejected
+    assert (
+        result.code
+        is FiPromotionShadowRejectionCode.AMENDMENT_IDENTITY_MISMATCH
+    )
+    assert applied is False
+
+
+def test_shadow_batch_totalizes_malformed_source_carrier_before_apply(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    request = _single_shadow_request()
+    applied = False
+
+    def should_not_apply(*_args: Any, **_kwargs: Any) -> None:
+        nonlocal applied
+        applied = True
+
+    monkeypatch.setattr(
+        "lawvm.finland.promotion_shadow_batch.apply_resolved_op_with_audit",
+        should_not_apply,
+    )
+    binding = request.ordered_bindings[0]
+    malformed = dc_replace(binding.resolved_op)
+    object.__setattr__(malformed, "_op_source_override", object())
+
+    result = run_fi_promotion_shadow_batch(
+        dc_replace(
+            request,
+            ordered_bindings=(
+                dc_replace(binding, resolved_op=malformed),
+            ),
+        )
+    )
+
+    assert type(result) is FiPromotionShadowRejected
+    assert (
+        result.code
+        is FiPromotionShadowRejectionCode.AMENDMENT_IDENTITY_MISMATCH
+    )
+    assert applied is False
+
+
 def test_shadow_batch_closes_disjoint_atomic_group_without_claiming_commit() -> None:
     request = _atomic_shadow_request()
     original_root = ImmutableIRStateSnapshot(

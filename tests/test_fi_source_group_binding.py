@@ -195,6 +195,10 @@ def test_exact_two_member_binding_is_neutral_and_order_stable() -> None:
     assert not forward.residuals
     assert len(forward.value) == 1
     assert forward.value[0].evidence_id == reordered.value[0].evidence_id
+    assert (
+        forward.value[0].evidence_id
+        == forward.value[0].recompute_evidence_id()
+    )
     assert tuple(
         member.canonical_op_id for member in forward.value[0].members
     ) == ("op_0", "op_1")
@@ -206,6 +210,48 @@ def test_exact_two_member_binding_is_neutral_and_order_stable() -> None:
     assert not forward.authority.effect_execution_authorization
     assert forward.findings[0].kind == FI_SOURCE_GROUP_BINDING_QUALIFIED
     assert forward.coverage.is_partition()
+
+
+def test_source_group_binding_rejects_stale_evidence_identity() -> None:
+    result = _bind(
+        _parse(
+            (
+                _ref("3", span=(0, 2)),
+                _ref("4", span=(2, 4)),
+            )
+        ),
+        _resolved("3", span=(0, 2), op_id="op_0"),
+        _resolved("4", span=(2, 4), op_id="op_1"),
+    )
+    binding = result.value[0]
+
+    with pytest.raises(ValueError, match="evidence_id is stale"):
+        replace(binding, evidence_id="sha256:" + "0" * 64)
+
+
+@pytest.mark.parametrize(
+    "field_name",
+    ("source_artifact_hash", "source_clause_hash", "source_group_id"),
+)
+def test_source_group_binding_rejects_malformed_identity_hash(
+    field_name: str,
+) -> None:
+    result = _bind(
+        _parse(
+            (
+                _ref("3", span=(0, 2)),
+                _ref("4", span=(2, 4)),
+            )
+        ),
+        _resolved("3", span=(0, 2), op_id="op_0"),
+        _resolved("4", span=(2, 4), op_id="op_1"),
+    )
+
+    with pytest.raises(
+        ValueError,
+        match="identities must be exact non-empty canonical strings",
+    ):
+        replace(result.value[0], **{field_name: "sha256:not-a-digest"})
 
 
 def test_evidence_id_does_not_depend_on_positional_producer_op_ids() -> None:

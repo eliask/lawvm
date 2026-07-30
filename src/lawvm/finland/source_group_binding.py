@@ -30,7 +30,11 @@ from lawvm.core.promotion_chain_carriers.execution_subject import (
     UnrepresentableSubjectError,
     closed_legal_operation_projection,
 )
-from lawvm.core.promotion_chain_carriers.hashing import JsonValue, canonical_json_hash
+from lawvm.core.promotion_chain_carriers.hashing import (
+    JsonValue,
+    canonical_json_hash,
+    is_content_hash,
+)
 from lawvm.core.semantic_types import StructuralAction
 from lawvm.core.stage_result import CoverageCertificate, Residual, StageResult
 from lawvm.finland.johtolause.api import ClauseParseResult
@@ -39,6 +43,7 @@ from lawvm.finland.execution_subject_adapter import (
     extract_closed_executable_operation,
 )
 from lawvm.finland.ops import ResolvedOp
+from lawvm.substrate.canonical_json import nfc
 
 FI_SOURCE_GROUP_BINDING_RULE_ID = "fi.source_group.canonical_binding.v1"
 FI_SOURCE_GROUP_BINDING_SCHEMA = "lawvm.fi.source_group_binding.v1"
@@ -138,6 +143,68 @@ class FiSourceGroupBinding:
     execution_status: FiSourceGroupExecutionStatus = (
         FiSourceGroupExecutionStatus.ATOMICITY_UNPROVED
     )
+
+    def __post_init__(self) -> None:
+        if (
+            type(self.evidence_id) is not str
+            or not is_content_hash(self.evidence_id)
+            or type(self.amendment_id) is not str
+            or not self.amendment_id
+            or self.amendment_id != self.amendment_id.strip()
+            or self.amendment_id != nfc(self.amendment_id)
+            or len(self.amendment_id) > 400
+            or type(self.source_artifact_hash) is not str
+            or not is_content_hash(self.source_artifact_hash)
+            or type(self.source_clause_hash) is not str
+            or not is_content_hash(self.source_clause_hash)
+            or type(self.source_group_id) is not str
+            or not is_content_hash(self.source_group_id)
+        ):
+            raise ValueError(
+                "source-group binding identities must be exact non-empty "
+                "canonical strings and source hashes"
+            )
+        if type(self.governing_action) is not StructuralAction:
+            raise TypeError("governing_action must be exactly StructuralAction")
+        if (
+            type(self.members) is not tuple
+            or not self.members
+            or any(
+                type(member) is not FiSourceGroupMemberBinding
+                for member in self.members
+            )
+        ):
+            raise TypeError(
+                "members must be a non-empty exact tuple of "
+                "FiSourceGroupMemberBinding values"
+            )
+        if (
+            type(self.execution_status) is not FiSourceGroupExecutionStatus
+            or self.execution_status
+            is not FiSourceGroupExecutionStatus.ATOMICITY_UNPROVED
+        ):
+            raise ValueError(
+                "source-group binding v1 must remain atomicity-unproved"
+            )
+        if self.evidence_id != self.recompute_evidence_id():
+            raise ValueError("source-group binding evidence_id is stale")
+
+    def _identity_body(self) -> dict[str, JsonValue]:
+        return {
+            "domain": FI_SOURCE_GROUP_BINDING_SCHEMA,
+            "amendment_id": self.amendment_id,
+            "source_artifact_hash": self.source_artifact_hash,
+            "source_clause_hash": self.source_clause_hash,
+            "source_group_id": self.source_group_id,
+            "governing_action": self.governing_action.value,
+            "members": [
+                member.identity_projection() for member in self.members
+            ],
+            "execution_status": self.execution_status.value,
+        }
+
+    def recompute_evidence_id(self) -> str:
+        return canonical_json_hash(self._identity_body())
 
     def projection(self) -> dict[str, JsonValue]:
         return {
@@ -732,8 +799,13 @@ def bind_fi_source_groups_to_canonical_stage(
                     ),
                 )
             )
-        if not group_failed and len(member_bindings) == len(source_members):
-            binding_projection = {
+        if (
+            source_members
+            and not group_failed
+            and len(member_bindings) == len(source_members)
+        ):
+            binding_members = tuple(member_bindings)
+            binding_without_id = {
                 "domain": FI_SOURCE_GROUP_BINDING_SCHEMA,
                 "amendment_id": amendment_id,
                 "source_artifact_hash": source_artifact_hash,
@@ -742,7 +814,7 @@ def bind_fi_source_groups_to_canonical_stage(
                 "governing_action": group.verb.value,
                 "members": [
                     member.identity_projection()
-                    for member in member_bindings
+                    for member in binding_members
                 ],
                 "execution_status": (
                     FiSourceGroupExecutionStatus.ATOMICITY_UNPROVED.value
@@ -750,13 +822,13 @@ def bind_fi_source_groups_to_canonical_stage(
             }
             candidate_bindings.append(
                 FiSourceGroupBinding(
-                    evidence_id=canonical_json_hash(binding_projection),
+                    evidence_id=canonical_json_hash(binding_without_id),
                     amendment_id=amendment_id,
                     source_artifact_hash=source_artifact_hash,
                     source_clause_hash=source_clause_hash,
                     source_group_id=group_id,
                     governing_action=group.verb,
-                    members=tuple(member_bindings),
+                    members=binding_members,
                 )
             )
 
