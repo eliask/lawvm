@@ -347,39 +347,67 @@ def test_legacy_compatibility_handoff_is_visible_and_strict_blocking(monkeypatch
     assert residual.rule_id == "fi_entry_into_force_multi_paragraph_legacy_family_deferred"
 
 
-@pytest.mark.parametrize(
-    ("parent_id", "amendment_id", "expected_rule", "expected_clause"),
-    (
-        (
-            "1992/1164",
-            "2011/225",
-            (
-                "fi_cross_act_commencement_provision_"
-                "fixed_application_unrepresented"
-            ),
-            (
-                "Voimaantulosäännöksen 3\u2009momenttia sovelletaan kuitenkin "
-                "1\u2009päivästä tammikuuta 2011."
-            ),
-        ),
-        (
-            "1996/931",
-            "2000/1184",
-            "fi_cross_act_commencement_pending_decree_unresolved",
-            (
-                "Tämä laki tulee voimaan asetuksella "
-                "säädettävänä ajankohtana."
-            ),
-        ),
-    ),
-)
+def test_real_fixed_application_selects_exact_own_date_and_keeps_residual(
+    monkeypatch,
+) -> None:
+    parent_id = "1992/1164"
+    amendment_ids = ("2011/224", "2011/225")
+    monkeypatch.setattr(
+        sel,
+        "amendment_children_by_parent",
+        lambda: {parent_id: list(amendment_ids)},
+    )
+    monkeypatch.setattr(
+        sel,
+        "amendment_child_edges_by_parent",
+        lambda: {
+            parent_id: [
+                (amendment_id, "oracle_amendedBy")
+                for amendment_id in amendment_ids
+            ]
+        },
+    )
+
+    candidates, residuals = sel._read_amendment_candidates(
+        parent_id,
+        get_corpus_store(),
+    )
+
+    assert residuals == ()
+    assert tuple(
+        candidate.amendment_id for candidate in candidates
+    ) == amendment_ids
+    assert all(
+        candidate.effective_date == dt.date(2011, 3, 31)
+        for candidate in candidates
+    )
+    for candidate in candidates:
+        qualification = candidate.effective_date_qualification
+        assert qualification is not None
+        assert qualification.authority is not None
+        assert qualification.authority.effective_date == dt.date(2011, 3, 31)
+        residual = qualification.cross_act_commencement_residual
+        assert residual is not None
+        assert residual.reason_code == (
+            "fi_cross_act_commencement_provision_"
+            "fixed_application_unrepresented"
+        )
+        assert residual.clause_snippet == (
+            "Voimaantulosäännöksen 3\u2009momenttia sovelletaan kuitenkin "
+            "1\u2009päivästä tammikuuta 2011."
+        )
+        assert residual.replay_authorized is False
+
+
 def test_real_cross_act_temporal_frontier_blocks_selection_with_exact_clause(
     monkeypatch,
-    parent_id: str,
-    amendment_id: str,
-    expected_rule: str,
-    expected_clause: str,
 ) -> None:
+    parent_id = "1996/931"
+    amendment_id = "2000/1184"
+    expected_rule = "fi_cross_act_commencement_pending_decree_unresolved"
+    expected_clause = (
+        "Tämä laki tulee voimaan asetuksella säädettävänä ajankohtana."
+    )
     monkeypatch.setattr(
         sel,
         "amendment_children_by_parent",
@@ -402,6 +430,39 @@ def test_real_cross_act_temporal_frontier_blocks_selection_with_exact_clause(
     assert residual.amendment_id == amendment_id
     assert residual.rule_id == expected_rule
     assert residual.source_snippet == expected_clause
+    assert residual.blocking is True
+    assert residual.strict_disposition == "block"
+
+
+def test_real_attachment_commencement_target_stays_localized_at_selection(
+    monkeypatch,
+) -> None:
+    parent_id = "1998/238"
+    amendment_id = "2000/588"
+    monkeypatch.setattr(
+        sel,
+        "amendment_children_by_parent",
+        lambda: {parent_id: [amendment_id]},
+    )
+    monkeypatch.setattr(
+        sel,
+        "amendment_child_edges_by_parent",
+        lambda: {parent_id: [(amendment_id, "oracle_amendedBy")]},
+    )
+
+    candidates, residuals = sel._read_amendment_candidates(
+        parent_id,
+        get_corpus_store(),
+    )
+
+    assert candidates == ()
+    assert len(residuals) == 1
+    residual = residuals[0]
+    assert residual.amendment_id == amendment_id
+    assert residual.rule_id == "fi_cross_act_commencement_target_unqualified"
+    assert "liitteen 3 kohdan 1 voimaantulosäännöksen" in (
+        residual.source_snippet
+    )
     assert residual.blocking is True
     assert residual.strict_disposition == "block"
 

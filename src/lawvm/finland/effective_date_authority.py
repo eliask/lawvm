@@ -2359,6 +2359,46 @@ def _trailing_cross_act_wrapper_units_are_owned_benign_transitions(
     return True
 
 
+def _trailing_cross_act_wrapper_units_are_owned_with_fixed_application(
+    units: tuple[etree._Element, ...],
+    *,
+    application_clause_text: str,
+) -> bool:
+    """Own one fixed-application residual plus canonical benign transitions.
+
+    The fixed-application clause remains non-authorizing.  This predicate only
+    proves that it is the one parser-owned trailing unit preventing the
+    independent terminal own-law commencement clause from being selected.
+    """
+
+    fixed_application_count = 0
+    for unit in units:
+        if etree.QName(unit).localname != "p" or tuple(unit):
+            return False
+        text = _paragraph_text(unit)
+        clauses = tuple(extract_meta_surface_clauses(text))
+        if (
+            len(clauses) != 1
+            or clauses[0].kind is not MetaClauseKind.TRANSITION
+            or clauses[0].text != text
+            or clauses[0].witness is None
+        ):
+            return False
+        witness_rule_id = clauses[0].witness.rule_id
+        if witness_rule_id == (
+            "meta_parse:commencement_provision_fixed_application_v1"
+        ):
+            if text != application_clause_text:
+                return False
+            fixed_application_count += 1
+            continue
+        if witness_rule_id != (
+            "meta_parse:precommencement_implementation_transition"
+        ):
+            return False
+    return fixed_application_count == 1
+
+
 def _trailing_cross_act_legacy_units_are_typed(
     units: tuple[etree._Element, ...],
 ) -> bool:
@@ -2549,18 +2589,6 @@ def _qualify_cross_act_wrapper_commencement(
             clause_snippet=snippet,
         )
     typed_temporal_frontier = _typed_cross_act_temporal_frontier(paragraphs)
-    if typed_temporal_frontier is not None:
-        reason_code, offending_clause = typed_temporal_frontier
-        return _qualification(
-            FixedEntryIntoForceQualificationStatus.UNRESOLVED,
-            reason_code,
-            clause_snippet=offending_clause,
-            cross_act_commencement_residual=CrossActCommencementResidual(
-                source_ref=source_ref,
-                reason_code=reason_code,
-                clause_snippet=offending_clause,
-            ),
-        )
     schedule_paragraph = paragraphs[0]
     schedule_text = _paragraph_text(schedule_paragraph)
     own_candidates = tuple(
@@ -2661,13 +2689,29 @@ def _qualify_cross_act_wrapper_commencement(
             and own_attempt.authority is not None
         ):
             own_qualification = own_attempt
-    if (
-        own_qualification is not None
-        and not _trailing_cross_act_wrapper_units_are_owned_benign_transitions(
-            trailing_units
+    if own_qualification is not None:
+        trailing_units_owned = (
+            _trailing_cross_act_wrapper_units_are_owned_benign_transitions(
+                trailing_units
+            )
         )
-    ):
-        own_qualification = None
+        if (
+            not trailing_units_owned
+            and typed_temporal_frontier is not None
+            and typed_temporal_frontier[0]
+            == (
+                "fi_cross_act_commencement_provision_"
+                "fixed_application_unrepresented"
+            )
+        ):
+            trailing_units_owned = (
+                _trailing_cross_act_wrapper_units_are_owned_with_fixed_application(
+                    trailing_units,
+                    application_clause_text=typed_temporal_frontier[1],
+                )
+            )
+        if not trailing_units_owned:
+            own_qualification = None
 
     def reject_cross_act_candidate(
         reason_code: str,
@@ -2690,6 +2734,13 @@ def _qualify_cross_act_wrapper_commencement(
                 reason_code=reason_code,
                 clause_snippet=bounded_snippet,
             ),
+        )
+
+    if typed_temporal_frontier is not None:
+        reason_code, offending_clause = typed_temporal_frontier
+        return reject_cross_act_candidate(
+            reason_code,
+            offending_clause,
         )
 
     if _cross_act_target_payload_has_unparsed_commencement_surface(

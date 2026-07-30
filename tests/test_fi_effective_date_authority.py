@@ -593,33 +593,43 @@ def test_real_contingent_cross_act_wrapper_stays_typed_unresolved() -> None:
     assert residual.replay_authorized is False
 
 
-def test_real_retroactive_cross_act_application_stays_typed_unresolved() -> None:
-    source_bytes = get_corpus_store().read_source("2011/225")
+@pytest.mark.parametrize("source_ref", ("2011/224", "2011/225"))
+def test_real_fixed_application_preserves_exact_own_date_and_residual(
+    source_ref: str,
+) -> None:
+    source_bytes = get_corpus_store().read_source(source_ref)
     assert source_bytes is not None
 
     qualification = qualify_fixed_entry_into_force_authority(
         etree.fromstring(source_bytes),
-        source_ref="2011/225",
+        source_ref=source_ref,
         source_bytes=source_bytes,
     )
 
     assert qualification.qualification_status is (
-        FixedEntryIntoForceQualificationStatus.UNRESOLVED
+        FixedEntryIntoForceQualificationStatus.QUALIFIED
     )
     assert qualification.reason_code == (
-        "fi_cross_act_commencement_provision_"
-        "fixed_application_unrepresented"
+        FI_CROSS_ACT_TERMINAL_OWN_FIXED_DATE_RULE_ID
     )
     assert qualification.clause_snippet == (
-        "Voimaantulosäännöksen 3\u2009momenttia sovelletaan kuitenkin "
-        "1\u2009päivästä tammikuuta 2011."
+        "Tämä laki tulee voimaan 31 päivänä maaliskuuta 2011."
     )
-    assert qualification.authority is None
+    authority = qualification.authority
+    assert authority is not None
+    assert authority.effective_date == dt.date(2011, 3, 31)
+    assert authority.activation_rule.effective_date == "2011-03-31"
     assert qualification.cross_act_commencement_change is None
     residual = qualification.cross_act_commencement_residual
     assert residual is not None
-    assert residual.reason_code == qualification.reason_code
-    assert residual.clause_snippet == qualification.clause_snippet
+    assert residual.reason_code == (
+        "fi_cross_act_commencement_provision_"
+        "fixed_application_unrepresented"
+    )
+    assert residual.clause_snippet == (
+        "Voimaantulosäännöksen 3\u2009momenttia sovelletaan kuitenkin "
+        "1\u2009päivästä tammikuuta 2011."
+    )
     assert residual.replay_authorized is False
 
 
@@ -643,6 +653,44 @@ def test_cross_act_temporal_frontier_near_miss_keeps_generic_exclusion() -> None
     assert qualification.reason_code == (
         "fi_cross_act_commencement_wrapper_unqualified"
     )
+
+
+def test_typed_fixed_application_does_not_erase_terminal_own_date() -> None:
+    application = (
+        "Voimaantulosäännöksen 3 momenttia sovelletaan kuitenkin "
+        "1 päivästä tammikuuta 2011."
+    )
+    transition = (
+        "Ennen lain voimaantuloa voidaan ryhtyä lain "
+        "täytäntöönpanon edellyttämiin toimiin."
+    )
+    source_bytes = _cross_act_xml(
+        extra_content=f"<p>{application}</p><p>{transition}</p>"
+    )
+
+    qualification = qualify_fixed_entry_into_force_authority(
+        etree.fromstring(source_bytes),
+        source_ref="2018/826",
+        source_bytes=source_bytes,
+    )
+
+    assert qualification.qualification_status is (
+        FixedEntryIntoForceQualificationStatus.QUALIFIED
+    )
+    assert qualification.reason_code == (
+        FI_STATUTE_TEXT_WRAPPER_FIXED_DATE_RULE_ID
+    )
+    assert qualification.authority is not None
+    assert qualification.authority.effective_date == dt.date(2018, 10, 22)
+    assert qualification.cross_act_commencement_change is None
+    residual = qualification.cross_act_commencement_residual
+    assert residual is not None
+    assert residual.reason_code == (
+        "fi_cross_act_commencement_provision_"
+        "fixed_application_unrepresented"
+    )
+    assert residual.clause_snippet == application
+    assert residual.replay_authorized is False
 
 
 def test_real_cross_act_extra_transition_preserves_own_date_with_residual() -> None:
