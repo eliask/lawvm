@@ -49,6 +49,7 @@ from lawvm.finland.ops import (
     SectionPathResolutionReason,
 )
 from lawvm.finland.source_pathology import (
+    FI_RENUMBER_DESTINATION_PAYLOAD_ABSENT_SOURCE_RULE_ID,
     build_timeline_export_authority_unresolved_pathology,
 )
 from lawvm.finland.sparse_omission_recovery_projection import (
@@ -1526,11 +1527,20 @@ def _migration_landed_proof_failure_reason(
         return "landed_migration_write_identity_mismatch"
     if receipt.action != "renumber":
         return "landed_migration_write_action_mismatch"
+    absent_source_rule = (
+        FI_RENUMBER_DESTINATION_PAYLOAD_ABSENT_SOURCE_RULE_ID
+    )
+    is_absent_source_payload = receipt.recovery_rule_ids == (
+        absent_source_rule,
+    )
     permitted_scope_fallback = (
         SectionPathResolutionReason.LIVE_UNIQUE_GLOBAL_FALLBACK.value,
     )
     if (
-        receipt.recovery_rule_ids
+        (
+            receipt.recovery_rule_ids
+            and not is_absent_source_payload
+        )
         or receipt.fallback_rule_ids not in {(), permitted_scope_fallback}
         or not receipt.migration_rule_ids
     ):
@@ -1548,6 +1558,19 @@ def _migration_landed_proof_failure_reason(
         != ((event_from_path, event_to_path),)
     ):
         return "landed_migration_write_path_account_mismatch"
+    if is_absent_source_payload and (
+        receipt.migration_rule_ids
+        != ("subsection_relabel_renumber",)
+        or receipt.fallback_rule_ids
+        or receipt.created_paths != (event_to_path,)
+        or receipt.replaced_paths
+        or receipt.removed_paths
+        or receipt.consumed_paths
+        or receipt.placeholder_created_paths
+        or receipt.placeholder_consumed_paths
+        or event.witness != absent_source_rule
+    ):
+        return "landed_migration_absent_source_rule_account_invalid"
     divergence_reason = _typed_divergence_failure_reason(receipt)
     if divergence_reason is not None:
         return f"landed_migration_{divergence_reason}"
@@ -1557,11 +1580,27 @@ def _migration_landed_proof_failure_reason(
     )
     if state_reason is not None:
         return f"landed_migration_{state_reason}"
+    if is_absent_source_payload:
+        source_state = _unique_path_state(evidence, event_from_path)
+        destination_state = _unique_path_state(evidence, event_to_path)
+        if (
+            source_state is None
+            or destination_state is None
+            or source_state.before_node is not None
+            or source_state.after_node is not None
+            or destination_state.before_node is not None
+            or destination_state.after_node is None
+        ):
+            return "landed_migration_absent_source_occupancy_account_invalid"
     audit_reason = _landed_audit_account_failure_reason(
         receipt,
         audit,
         authorized_rule_ids=frozenset(
-            (*receipt.migration_rule_ids, *receipt.fallback_rule_ids)
+            (
+                *receipt.recovery_rule_ids,
+                *receipt.migration_rule_ids,
+                *receipt.fallback_rule_ids,
+            )
         ),
     )
     return (
@@ -1772,24 +1811,72 @@ def emit_landed_migration_timeline_ops(
                 tuple(event.to_address.path)
             )
         )
+        receipt = matching_evidence[0].write_receipt
+        is_absent_source_payload = (
+            receipt is not None
+            and receipt.recovery_rule_ids
+            == (
+                FI_RENUMBER_DESTINATION_PAYLOAD_ABSENT_SOURCE_RULE_ID,
+            )
+        )
+        destination_payload = None
+        if is_absent_source_payload:
+            destination_state = _unique_path_state(
+                matching_evidence[0],
+                tuple(timeline_to.path),
+            )
+            if (
+                destination_state is None
+                or destination_state.after_node is None
+            ):
+                raise RuntimeError(
+                    "FI_LANDED_MIGRATION_ABSENT_SOURCE_STATE_LOST"
+                )
+            destination_payload = destination_state.after_node
         lo_ops_out.append(
             dc_replace(
                 rop.op.lo,
                 op_id=f"landed_migration_timeline_{op_id}",
                 sequence=matching_evidence[0].apply_sequence,
-                action=StructuralAction.RENUMBER,
-                target=timeline_from,
-                payload=None,
+                action=(
+                    StructuralAction.INSERT
+                    if is_absent_source_payload
+                    else StructuralAction.RENUMBER
+                ),
+                target=(
+                    timeline_to
+                    if is_absent_source_payload
+                    else timeline_from
+                ),
+                payload=destination_payload,
                 anchor=None,
-                destination=timeline_to,
+                destination=(
+                    None
+                    if is_absent_source_payload
+                    else timeline_to
+                ),
                 move_destination=None,
                 text_patch=None,
                 source=source,
                 group_id=f"finland-johto:{amendment_id}",
-                witness_rule_id=LANDED_MIGRATION_RULE_ID,
+                witness_rule_id=(
+                    FI_RENUMBER_DESTINATION_PAYLOAD_ABSENT_SOURCE_RULE_ID
+                    if is_absent_source_payload
+                    else LANDED_MIGRATION_RULE_ID
+                ),
                 provenance_tags=tuple(
                     dict.fromkeys(
-                        (*rop.op.lo.provenance_tags, LANDED_MIGRATION_RULE_ID)
+                        (
+                            *rop.op.lo.provenance_tags,
+                            LANDED_MIGRATION_RULE_ID,
+                            *(
+                                (
+                                    FI_RENUMBER_DESTINATION_PAYLOAD_ABSENT_SOURCE_RULE_ID,
+                                )
+                                if is_absent_source_payload
+                                else ()
+                            ),
+                        )
                     )
                 ),
                 execution_authorization=None,
@@ -1801,10 +1888,21 @@ def emit_landed_migration_timeline_ops(
 def _is_landed_recovery_projection_candidate(
     matching_evidence: tuple[AppliedGroupMemberEvidence, ...],
 ) -> bool:
+    if (
+        len(matching_evidence) != 1
+        or matching_evidence[0].write_receipt is None
+    ):
+        return False
+    receipt = matching_evidence[0].write_receipt
     return (
-        len(matching_evidence) == 1
-        and matching_evidence[0].write_receipt is not None
-        and bool(matching_evidence[0].write_receipt.recovery_rule_ids)
+        bool(receipt.recovery_rule_ids)
+        and not (
+            receipt.action == "renumber"
+            and receipt.recovery_rule_ids
+            == (
+                FI_RENUMBER_DESTINATION_PAYLOAD_ABSENT_SOURCE_RULE_ID,
+            )
+        )
     )
 
 

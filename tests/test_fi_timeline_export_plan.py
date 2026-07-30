@@ -76,6 +76,7 @@ from lawvm.finland.kumotaan_replay import (
 )
 from lawvm.finland.statute import ReplayState
 from lawvm.finland.source_pathology import (
+    FI_RENUMBER_DESTINATION_PAYLOAD_ABSENT_SOURCE_RULE_ID,
     build_timeline_export_authority_unresolved_pathology,
 )
 from lawvm.finland.timeline_export_plan import (
@@ -1634,6 +1635,169 @@ def _clean_renumber_write_evidence(
         migration_events=(event,),
         apply_sequence=apply_sequence,
     )
+
+
+def _absent_source_renumber_evidence(
+    rop: ResolvedOp,
+    event: MigrationEvent,
+) -> AppliedGroupMemberEvidence:
+    source_path = tuple(event.from_address.path)
+    destination_path = tuple(event.to_address.path)
+    destination_node = _subsection(
+        destination_path[-1][1],
+        _content("source-provided destination value"),
+    )
+    recovery_rule = (
+        FI_RENUMBER_DESTINATION_PAYLOAD_ABSENT_SOURCE_RULE_ID
+    )
+    migration_rule = "subsection_relabel_renumber"
+    receipt = WriteReceipt(
+        op_id=rop.op_id or "",
+        helper="test_absent_source_renumber",
+        action="renumber",
+        bound_target_path=source_path,
+        landed_primary_path=destination_path,
+        created_paths=(destination_path,),
+        renumbered_paths=((source_path, destination_path),),
+        recovery_rule_ids=(recovery_rule,),
+        migration_rule_ids=(migration_rule,),
+        pre_hashes={
+            receipt_address_string(source_path): "",
+            receipt_address_string(destination_path): "",
+        },
+        post_hashes={
+            receipt_address_string(source_path): "",
+            receipt_address_string(destination_path):
+                structural_subtree_hash(destination_node),
+        },
+        divergence_kind=DivergenceKind.EXPLAINED_BY_RULE,
+    )
+    audit = ObservedWriteAudit(
+        op_id=receipt.op_id,
+        observed_changed_paths=(source_path[:-1],),
+        receipt_declared_paths=receipt.declared_footprint,
+        undeclared_paths=(),
+        unobserved_declared_paths=(),
+        matched_rule_ids=(recovery_rule, migration_rule),
+        audit_status="qualified",
+    )
+    return AppliedGroupMemberEvidence(
+        rop=rop,
+        disposition="APPLIED",
+        boundary_account=_CLEAR_BOUNDARY,
+        write_receipt=receipt,
+        write_audit=audit,
+        path_states=(
+            AppliedPathState(destination_path, None, destination_node),
+            AppliedPathState(source_path, None, None),
+        ),
+        migration_events=(event,),
+        apply_sequence=7,
+    )
+
+
+def test_absent_source_renumber_projects_destination_insert_only() -> None:
+    source_path = (("section", "12"), ("subsection", "3"))
+    destination_path = (("section", "12"), ("subsection", "4"))
+    rop = _renumber_fixture(source_path, destination_path)
+    recovery_rule = (
+        FI_RENUMBER_DESTINATION_PAYLOAD_ABSENT_SOURCE_RULE_ID
+    )
+    ledger = MigrationLedger()
+    recorded = ledger.record_renumber(
+        LegalAddress(path=source_path),
+        LegalAddress(path=destination_path),
+        effective="2099-03-01",
+        source_statute="2099/3",
+    )
+    event = dc_replace(recorded, witness=recovery_rule)
+    ledger = MigrationLedger((event,))
+    evidence = _absent_source_renumber_evidence(rop, event)
+    rows: list[LegalOperation] = []
+    pathologies: list[SourcePathology] = []
+
+    assert emit_landed_migration_timeline_ops(
+        [rop],
+        (evidence,),
+        rows,
+        "2099/3",
+        "Amendment",
+        None,
+        None,
+        path_hint=source_path[:-1],
+        migration_ledger=ledger,
+        source_pathologies_out=pathologies,
+    ) == frozenset({rop.op_id or ""})
+    assert len(rows) == 1
+    assert rows[0].action is StructuralAction.INSERT
+    assert rows[0].target == LegalAddress(path=destination_path)
+    assert rows[0].destination is None
+    assert rows[0].payload == evidence.path_states[0].after_node
+    assert rows[0].witness_rule_id == recovery_rule
+    assert pathologies == []
+
+    recovery_rows: list[LegalOperation] = []
+    recovery_pathologies: list[SourcePathology] = []
+    assert emit_landed_recovery_timeline_ops(
+        [rop],
+        (evidence,),
+        recovery_rows,
+        "2099/3",
+        "Amendment",
+        None,
+        None,
+        recovery_pathologies,
+        path_hint=source_path[:-1],
+    ) == frozenset()
+    assert recovery_rows == []
+    assert recovery_pathologies == []
+
+    occupied = dc_replace(
+        evidence,
+        path_states=(
+            dc_replace(
+                evidence.path_states[0],
+                before_node=_subsection(
+                    destination_path[-1][1],
+                    _content("occupied destination"),
+                ),
+            ),
+            evidence.path_states[1],
+        ),
+    )
+    proved_receipt = evidence.write_receipt
+    assert proved_receipt is not None
+    unproved_receipt = dc_replace(
+        proved_receipt,
+        recovery_rule_ids=("fi.test.unproved_absent_source",),
+    )
+    unproved = dc_replace(
+        evidence,
+        write_receipt=unproved_receipt,
+    )
+    for hostile, expected_reason in (
+        (occupied, "landed_migration_landed_write_pre_hash_mismatch"),
+        (unproved, "landed_migration_rule_account_invalid"),
+    ):
+        hostile_rows: list[LegalOperation] = []
+        hostile_pathologies: list[SourcePathology] = []
+        emit_landed_migration_timeline_ops(
+            [rop],
+            (hostile,),
+            hostile_rows,
+            "2099/3",
+            "Amendment",
+            None,
+            None,
+            path_hint=source_path[:-1],
+            migration_ledger=ledger,
+            source_pathologies_out=hostile_pathologies,
+        )
+        assert hostile_rows == []
+        assert [
+            pathology.detail["reason_code"]
+            for pathology in hostile_pathologies
+        ] == [expected_reason]
 
 
 def test_landed_migration_export_requires_one_exact_typed_event() -> None:
