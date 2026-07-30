@@ -66,9 +66,8 @@ from lawvm.finland.apply_ir_ops import (
     _strip_standalone_subsection_item_prefixes_ir,
 )
 from lawvm.finland.helpers import _norm_num_token
-from lawvm.finland.references.cited_version import (
-    CitedVersionParseResidual,
-    recognize_item_cited_version_clause,
+from lawvm.finland.source_language import (
+    FI_ITEM_SCOPED_TARGET_VERSION_DEPENDENCY_RULE_ID,
 )
 from lawvm.finland.post_process import _canonicalize_section_shell_order
 from lawvm.finland.tree_invariant_allowances import (
@@ -202,7 +201,6 @@ class ReplayProducts:
         "EditorialRepealNoticeSubstringWitness", ...
     ] = ()
     dropped_cited_version_snapshots: tuple["CitedVersionSnapshotDrop", ...] = ()
-    cited_version_parse_residuals: tuple["CitedVersionParseResidual", ...] = ()
     materialization_issues: tuple[TimelineIssue, ...] = ()
     materialization_coverage: Optional[MaterializationCoverage] = None
     # Sourced-repeal tombstones dropped from the materialized IR tree
@@ -1790,12 +1788,9 @@ def _retain_oracle_reflected_section_temporary_versions(
     return rewritten
 
 
-# The item-scoped cited-version clause grammar (target window + item-word cue +
-# ``sellaisena kuin`` cited-version cue + ``laissa/asetuksessa N/YYYY`` statute
-# id) is owned by the references lane (``references.cited_version``). The replay
-# layer no longer parses the amendment source language itself; it passes the
-# text in and consumes a typed ``ItemCitedVersionClause`` result (the
-# cited-statute-id sub-parse is routed to the references statute-id constructor).
+# The canonical johtolause parser owns item-scoped cited-version syntax and
+# lowers it to ``TargetVersionDependency``. Replay consumes only that carrier;
+# source text remains evidence and cannot authorize this filter.
 
 
 def _payload_shape_counts(payload: IRNode) -> Counter[tuple[IRNodeKind, str]]:
@@ -1875,16 +1870,9 @@ class CitedVersionSnapshotDrop:
 
 @dataclass(frozen=True, slots=True)
 class _CitedVersionDropResult:
-    """Drop filter result plus the unparsed-cue residuals it accounted for.
-
-    ``filtered`` is the lossless op filter (accepted + typed-rejected). ``residuals``
-    records every item-cited-version clause whose ``sellaisena kuin`` cue matched
-    the target but yielded no parseable cited statute id, so an unparsed cue is
-    surfaced rather than silently passed through.
-    """
+    """Lossless typed filter result for cited-version ancestor snapshots."""
 
     filtered: FilterResult[LegalOperation]
-    residuals: tuple[CitedVersionParseResidual, ...]
 
 
 def _drop_cited_version_item_ancestor_snapshots(
@@ -1892,14 +1880,10 @@ def _drop_cited_version_item_ancestor_snapshots(
 ) -> _CitedVersionDropResult:
     """Filter ancestor snapshots from item-scoped cited-version clauses.
 
-    Returns a lossless filter (accepted ops plus a rejected record per dropped op)
-    so a covered ancestor snapshot is removed from the replay stream with a typed
-    receipt rather than vanishing silently, plus the typed residuals for any
-    cited-version cue whose statute id did not parse.
-
-    The item-cited-version clause grammar (target window + item-word + cited-version
-    cue + cited statute id) is owned by ``references.cited_version``; this function
-    consumes its typed result instead of parsing the amendment source language.
+    Returns a lossless filter (accepted ops plus a rejected record per dropped
+    op) so a covered ancestor snapshot is removed from the replay stream with a
+    typed receipt rather than vanishing silently. The canonical frontend parser
+    owns the construction; this phase consumes only ``TargetVersionDependency``.
     """
     cited_parent_snapshots: dict[
         tuple[str, str, tuple[tuple[str, str], ...]], LegalOperation
@@ -1914,44 +1898,41 @@ def _drop_cited_version_item_ancestor_snapshots(
 
     accepted: list[LegalOperation] = []
     rejected: list[RejectedItem[LegalOperation]] = []
-    residuals: list[CitedVersionParseResidual] = []
     for op in lo_ops:
         source = op.source
-        raw_text = source.raw_text if source is not None else ""
+        dependency = op.target_version_dependency
         if (
             source is None
             or op.action not in {StructuralAction.REPLACE, StructuralAction.INSERT}
-            or ":n" not in raw_text
-            or "kohta" not in raw_text.lower()
+            or dependency is None
+            or dependency.rule_id
+            != FI_ITEM_SCOPED_TARGET_VERSION_DEPENDENCY_RULE_ID
             or not op.target.path
             or op.target.path[-1][0] not in {"section", "subsection"}
         ):
             accepted.append(op)
             continue
-        target_label = op.target.path[-1][1]
-        if op.target.path[-1][0] == "subsection" and len(op.target.path) >= 2:
-            target_label = op.target.path[-2][1]
-        clause = recognize_item_cited_version_clause(raw_text, target_label)
-        if not clause.matched:
+        if (
+            dependency.target.special is not None
+            or dependency.target.ordinals
+            or dependency.target.root is not None
+            or not op.target.has_path_prefix(dependency.target)
+        ):
             accepted.append(op)
             continue
-        if clause.residual is not None:
-            # Cited-version cue without a parseable statute id: keep the op (no
-            # cited snapshot to drop against) and surface the unparsed cue.
-            residuals.append(clause.residual)
-            accepted.append(op)
-            continue
-        cited_snapshots = tuple(
-            cited_parent_snapshots.get((cited_id, source.effective, tuple(op.target.path)))
-            for cited_id in clause.cited_statute_ids
+        cited_snapshot = cited_parent_snapshots.get(
+            (
+                dependency.source_statute_id,
+                source.effective,
+                tuple(op.target.path),
+            )
         )
-        if not any(
-            cited_snapshot is not None
-            and _cited_snapshot_materially_covers_current(
+        if (
+            cited_snapshot is None
+            or not _cited_snapshot_materially_covers_current(
                 current_payload=op.payload,
                 cited_payload=cited_snapshot.payload,
             )
-            for cited_snapshot in cited_snapshots
         ):
             accepted.append(op)
             continue
@@ -1970,8 +1951,7 @@ def _drop_cited_version_item_ancestor_snapshots(
     return _CitedVersionDropResult(
         filtered=FilterResult(
             accepted_items=tuple(accepted), rejected_items=tuple(rejected)
-        ),
-        residuals=tuple(residuals),
+        )
     )
 
 
@@ -2252,7 +2232,6 @@ def build_replay_products(
     static_prepared: tuple[
         tuple[LegalOperation, ...],
         tuple[CitedVersionSnapshotDrop, ...],
-        tuple[CitedVersionParseResidual, ...],
     ] | None = None
     if fold_backfill_preview_cache is not None:
         prepared_cache_key = (
@@ -2262,12 +2241,11 @@ def build_replay_products(
             len(original_lo_ops),
         )
         cached_prepared = fold_backfill_preview_cache.get(prepared_cache_key)
-        if isinstance(cached_prepared, tuple) and len(cached_prepared) == 3:
+        if isinstance(cached_prepared, tuple) and len(cached_prepared) == 2:
             static_prepared = cast(
                 tuple[
                     tuple[LegalOperation, ...],
                     tuple[CitedVersionSnapshotDrop, ...],
-                    tuple[CitedVersionParseResidual, ...],
                 ],
                 cached_prepared,
             )
@@ -2277,13 +2255,11 @@ def build_replay_products(
             static_prepared = (
                 drop_result.filtered.accepted_items,
                 _cited_version_snapshot_drops(drop_result.filtered),
-                drop_result.residuals,
             )
             fold_backfill_preview_cache[prepared_cache_key] = static_prepared
     if static_prepared is not None:
         lo_ops = list(static_prepared[0])
         cited_version_snapshot_drops = static_prepared[1]
-        cited_version_parse_residuals = static_prepared[2]
         lo_ops = _mark_detached_horizon_future_repeals(
             lo_ops,
             as_of=as_of,
@@ -2294,7 +2270,6 @@ def build_replay_products(
         lo_ops = _normalize_repeal_op_sources(lo_ops)
         drop_result = _drop_cited_version_item_ancestor_snapshots(lo_ops)
         cited_version_snapshot_drops = _cited_version_snapshot_drops(drop_result.filtered)
-        cited_version_parse_residuals = drop_result.residuals
         lo_ops = list(drop_result.filtered.accepted_items)
         lo_ops = _mark_detached_horizon_future_repeals(
             lo_ops,
@@ -2511,7 +2486,6 @@ def build_replay_products(
             editorial_repeal_notice_substring_witnesses
         ),
         dropped_cited_version_snapshots=cited_version_snapshot_drops,
-        cited_version_parse_residuals=cited_version_parse_residuals,
         materialization_issues=(
             *fold_timeline_authority.timeline_issues,
             *materialization_result.issues,

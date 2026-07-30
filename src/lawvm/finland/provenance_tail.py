@@ -26,9 +26,8 @@ regex — the differences are load-bearing:
   it);
 * ``finland.scope`` / ``finland.amendment_index`` add ``siitä on`` / ``siihen
   myöhemmin`` alternatives;
-* ``finland.references.cited_version`` uses a looser stem (``sellais[ei][a-zäöå]*``)
-  and is a CLASSIFIER-registered cue (captures the cited version id), not a plain
-  delimiter.
+* the canonical johtolause scanner owns the typed cited-version binding; its
+  provenance cue is semantic syntax, not a delimiter for this cleanup helper.
 
 Those keep their own patterns; this module owns only the two byte-identical
 shapes that were genuinely duplicated. See the audit note "Don't reinvent

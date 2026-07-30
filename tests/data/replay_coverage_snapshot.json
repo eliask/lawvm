@@ -6,7 +6,7 @@
     "source_mtime": "2026-07-20T17:37:39.811193+00:00",
     "corpus": "full farchive, 59,720 statutes (lawvm replay-all enumeration)",
     "replay_mode": "official_consolidation",
-    "module_count": 460,
+    "module_count": 459,
     "post_snapshot_cold_additions": {
       "lawvm.finland.pilot_candidate_population_qualification": {
         "reason": "Added after the pinned full replay artifact; reachable only through an opt-in evidence sink that replay-all does not request.",
@@ -1600,11 +1600,6 @@
       "stmts": 409,
       "exec": 0,
       "pct": 0.0
-    },
-    "lawvm.finland.references.cited_version": {
-      "stmts": 51,
-      "exec": 51,
-      "pct": 100.0
     },
     "lawvm.finland.references.cross_refs": {
       "stmts": 374,

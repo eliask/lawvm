@@ -420,7 +420,21 @@ def extract_target_version_bindings(tokens: list[Token]) -> tuple["SurfaceTarget
     )
     from lawvm.finland.source_language import (
         FI_TARGET_VERSION_BINDING_RULE_ID,
+        TargetVersionConstruction,
     )
+
+    def target_version_construction(provenance_index: int) -> TargetVersionConstruction:
+        """Classify the structural target immediately owning a provenance cue."""
+
+        start = provenance_index - 1
+        while start >= 0 and tokens[start].cat not in {"VERB", "END"}:
+            start -= 1
+        if any(
+            token.cat == "KOHTA"
+            for token in tokens[start + 1 : provenance_index]
+        ):
+            return TargetVersionConstruction.ITEM_SCOPED
+        return TargetVersionConstruction.GENERIC
 
     def target_version_language(
         start: int,
@@ -473,6 +487,7 @@ def extract_target_version_bindings(tokens: list[Token]) -> tuple["SurfaceTarget
                             labels_start,
                             cite_index,
                         ),
+                        construction=target_version_construction(i),
                         witness=SurfaceWitness(
                             rule_id=FI_TARGET_VERSION_BINDING_RULE_ID,
                             source_span=(labels_start, cite_index + 1),

@@ -37,7 +37,10 @@ from typing import Literal, Optional, Tuple, Union, assert_never
 
 from lawvm.core.elaboration_context import TargetUnitKind
 from lawvm.core.semantic_types import FacetKind, MetaClauseKind
-from lawvm.finland.source_language import TargetVersionLanguage
+from lawvm.finland.source_language import (
+    TargetVersionConstruction,
+    TargetVersionLanguage,
+)
 from lawvm.finland.source_verb import SourceVerb
 
 
@@ -545,6 +548,7 @@ class SurfaceTargetVersionBinding:
     target_labels: Tuple[str, ...]
     cited_statute_id: str
     language: TargetVersionLanguage = TargetVersionLanguage.UNSPECIFIED
+    construction: TargetVersionConstruction = TargetVersionConstruction.GENERIC
     witness: Optional[SurfaceWitness] = None
 
 

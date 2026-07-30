@@ -18,7 +18,10 @@ from lawvm.core.semantic_types import FacetKind, MetaClauseKind, StructuralActio
 from lawvm.finland.johtolause import extract_legal_ops
 from lawvm.finland.johtolause.api import ClauseParseResult, parse_clause
 from lawvm.finland.ops import lo_scope_confidence
-from lawvm.finland.source_language import TargetVersionLanguage
+from lawvm.finland.source_language import (
+    TargetVersionConstruction,
+    TargetVersionLanguage,
+)
 from lawvm.finland.johtolause.surface_model import (
     ScopeKind,
     SurfaceRenumberTail,
@@ -1748,6 +1751,19 @@ def test_parse_clause_preserves_target_version_bindings_sidecar() -> None:
     assert result.surface_clause.target_version_bindings == result.target_version_bindings
     assert result.resolved is not None
     assert result.resolved.target_version_bindings == result.target_version_bindings
+
+
+def test_parse_clause_owns_item_scoped_target_version_construction() -> None:
+    result = parse_clause(
+        "muutetaan 5 §:n 2 kohta, sellaisena kuin se on laissa 123/2019, "
+        "seuraavasti:"
+    )
+
+    assert len(result.target_version_bindings) == 1
+    assert (
+        result.target_version_bindings[0].construction
+        is TargetVersionConstruction.ITEM_SCOPED
+    )
 
 
 def test_parse_clause_preserves_bilingual_target_version_ownership() -> None:

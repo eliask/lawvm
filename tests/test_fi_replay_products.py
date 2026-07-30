@@ -27,6 +27,7 @@ from lawvm.core.effect_lifecycle import (
 from lawvm.core.ir_helpers import irnode_to_text
 from lawvm.core.tree_ops import check_invariants
 from lawvm.core.ir import LegalOperation
+from lawvm.core.ir import TargetVersionDependency
 from lawvm.core.stage_result import StageResult
 from lawvm.core.provenance import MigrationEvent
 from lawvm.core.temporal import (
@@ -2897,7 +2898,13 @@ def test_replay_xml_2013_185_cited_version_group_keeps_new_inserted_items() -> N
     )
 
 
-def _synthetic_cited_version_drop_products():
+def _synthetic_cited_version_drop_products(
+    *,
+    current_raw_text: str = (
+        "muutetaan 5 §:n 2 kohta, sellaisena kuin se on laissa 123/2019"
+    ),
+    with_typed_dependency: bool = True,
+):
     """Build replay products containing a real cited-version snapshot op-drop.
 
     Two same-effective, same-target ops: the later amending act's item-scoped
@@ -2947,7 +2954,7 @@ def _synthetic_cited_version_drop_products():
         title="amend",
         enacted="2020-01-01",
         effective="2020-06-01",
-        raw_text="muutetaan 5 §:n 2 kohta, sellaisena kuin se on laissa 123/2019",
+        raw_text=current_raw_text,
     )
     cited_src = OperationSource(
         statute_id="2019/123",
@@ -2964,6 +2971,18 @@ def _synthetic_cited_version_drop_products():
             target=LegalAddress(path=(("section", "5"),)),
             payload=current_payload,
             source=current_src,
+            target_version_dependency=(
+                TargetVersionDependency(
+                    source_statute_id="2019/123",
+                    target=LegalAddress(path=(("section", "5"),)),
+                    rule_id=(
+                        "fi.target_version_dependency.item_scoped.v1"
+                    ),
+                    source_span=(0, 1),
+                )
+                if with_typed_dependency
+                else None
+            ),
         ),
         LegalOperation(
             op_id="cited_snapshot_op",
@@ -3060,6 +3079,20 @@ def test_cited_version_snapshot_drop_is_witnessed_through_assembly_projection_an
     ledgered = [r for r in finding_rows if r["diagnostic_code"] == "REPLAY.CITED_VERSION_SNAPSHOT_DROP"]
     assert len(ledgered) == 1
     assert ledgered[0]["detail"]["op_id"] == "current_cited_version_op"
+
+
+def test_cited_version_snapshot_drop_does_not_rederive_authority_from_raw_text() -> None:
+    """Typed dependency controls the drop; raw source text is evidence only."""
+
+    _ctx, typed_with_changed_text = _synthetic_cited_version_drop_products(
+        current_raw_text="verbatim witness changed after typed parsing"
+    )
+    assert len(typed_with_changed_text.dropped_cited_version_snapshots) == 1
+
+    _ctx, raw_only = _synthetic_cited_version_drop_products(
+        with_typed_dependency=False
+    )
+    assert raw_only.dropped_cited_version_snapshots == ()
 
 
 def test_no_cited_version_drop_replay_stays_quiet() -> None:

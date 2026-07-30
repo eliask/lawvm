@@ -91,11 +91,13 @@ from lawvm.finland.johtolause.surface_model import (
     SurfaceWitness,
 )
 from lawvm.finland.source_language import (
+    FI_ITEM_SCOPED_TARGET_VERSION_DEPENDENCY_RULE_ID,
     FI_TARGET_VERSION_BINDING_RULE_ID,
     SourceExpressionLanguageWitness,
     TargetVersionLanguageAdmissionProof,
     TargetVersionLanguageCandidate,
     TargetVersionLanguage,
+    TargetVersionConstruction,
     language_admission_source_witness,
     source_expression_language_witness,
 )
@@ -600,6 +602,7 @@ def _normalize_historical_top_level_kohta_subsection_ops(
 class _TargetVersionBindingEvidence:
     cited_statute_id: str
     language: TargetVersionLanguage
+    construction: TargetVersionConstruction
     target_labels: tuple[str, ...]
     rule_id: str
     source_span: tuple[int, int]
@@ -639,18 +642,24 @@ def _coalesce_target_version_binding_evidence(
     """Collapse repeated witnesses for the same semantic source candidate."""
 
     grouped: dict[
-        tuple[str, TargetVersionLanguage, str],
+        tuple[str, TargetVersionLanguage, TargetVersionConstruction, str],
         list[_TargetVersionBindingEvidence],
     ] = {}
     for item in evidence:
         grouped.setdefault(
-            (item.cited_statute_id, item.language, item.rule_id),
+            (
+                item.cited_statute_id,
+                item.language,
+                item.construction,
+                item.rule_id,
+            ),
             [],
         ).append(item)
     return tuple(
         _TargetVersionBindingEvidence(
             cited_statute_id=cited_id,
             language=language,
+            construction=construction,
             target_labels=tuple(
                 dict.fromkeys(
                     label
@@ -661,12 +670,13 @@ def _coalesce_target_version_binding_evidence(
             rule_id=rule_id,
             source_span=min(item.source_span for item in items),
         )
-        for (cited_id, language, rule_id), items in sorted(
+        for (cited_id, language, construction, rule_id), items in sorted(
             grouped.items(),
             key=lambda item: (
                 item[0][0],
                 item[0][1].value,
-                item[0][2],
+                item[0][2].value,
+                item[0][3],
             ),
         )
     )
@@ -805,6 +815,9 @@ def _attach_target_version_selectors(
                 )
             )
             continue
+        if type(binding.construction) is not TargetVersionConstruction:
+            reject_all = True
+            continue
         witness = binding.witness
         if (
             type(witness) is not SurfaceWitness
@@ -887,6 +900,7 @@ def _attach_target_version_selectors(
                 _TargetVersionBindingEvidence(
                     cited_statute_id=cited_id,
                     language=binding.language,
+                    construction=binding.construction,
                     target_labels=normalized_target_labels,
                     rule_id=witness.rule_id,
                     source_span=source_span,
@@ -1140,7 +1154,12 @@ def _attach_target_version_selectors(
         rule_id = (
             language_admission_proof.rule_id
             if language_admission_proof is not None
-            else binding.rule_id
+            else (
+                FI_ITEM_SCOPED_TARGET_VERSION_DEPENDENCY_RULE_ID
+                if binding.construction
+                is TargetVersionConstruction.ITEM_SCOPED
+                else binding.rule_id
+            )
         )
         source_span = binding.source_span
         if op.lo is None:

@@ -23,6 +23,9 @@ FI_TARGET_VERSION_LANGUAGE_ADMISSION_RULE_ID = (
     "fi.target_version_selector.language_exact_whole_section.v1"
 )
 FI_TARGET_VERSION_BINDING_RULE_ID = "fi.target_version_binding"
+FI_ITEM_SCOPED_TARGET_VERSION_DEPENDENCY_RULE_ID = (
+    "fi.target_version_dependency.item_scoped.v1"
+)
 
 
 class TargetVersionLanguage(Enum):
@@ -31,6 +34,13 @@ class TargetVersionLanguage(Enum):
     FINNISH = "fin"
     SWEDISH = "swe"
     UNSPECIFIED = "unspecified"
+
+
+class TargetVersionConstruction(Enum):
+    """Parser-owned construction family for one cited-version binding."""
+
+    GENERIC = "generic"
+    ITEM_SCOPED = "item_scoped"
 
 
 class TargetVersionLanguageCandidateRecord(TypedDict):

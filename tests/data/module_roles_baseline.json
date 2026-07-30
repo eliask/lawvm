@@ -6,9 +6,9 @@
     "test_only_live": 29
   },
   "replay_counts": {
-    "exercised": 238,
+    "exercised": 237,
     "cold": 240,
-    "in_scope": 478
+    "in_scope": 477
   },
   "dead": [
     "lawvm.core.claim_assumption_binding",
@@ -362,7 +362,7 @@
     "source_mtime": "2026-07-20T17:37:39.811193+00:00",
     "corpus": "full farchive, 59,720 statutes (lawvm replay-all enumeration)",
     "replay_mode": "official_consolidation",
-    "module_count": 460,
+    "module_count": 459,
     "post_snapshot_cold_additions": {
       "lawvm.finland.pilot_candidate_population_qualification": {
         "reason": "Added after the pinned full replay artifact; reachable only through an opt-in evidence sink that replay-all does not request.",
@@ -723,7 +723,6 @@
     "lawvm.finland.references.annotation_witness_census": false,
     "lawvm.finland.references.broken_detection": false,
     "lawvm.finland.references.by_name": false,
-    "lawvm.finland.references.cited_version": true,
     "lawvm.finland.references.cross_refs": true,
     "lawvm.finland.references.defined_terms": false,
     "lawvm.finland.references.definition_graph": false,
