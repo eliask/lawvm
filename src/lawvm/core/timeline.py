@@ -83,6 +83,7 @@ from lawvm.core.timeline_results import (
     MaterializationCoverage,
     MaterializationLineagePlan,
     MaterializationResult,
+    MATERIALIZATION_MISSING_SCOPE_RESIDUAL_REASON,
     MaterializationStatus,
     TimelineCompilationResult,
     TimelineIssue,
@@ -1727,7 +1728,11 @@ def materialize_pit(
     # contract now READS that typed account instead of re-deriving it from the
     # raw status string.
     for residual in staged.residuals:
-        if residual.kind == "unowned_violation" and residual.blocking:
+        if (
+            residual.kind == "unowned_violation"
+            and residual.blocking
+            and residual.reason == MATERIALIZATION_MISSING_SCOPE_RESIDUAL_REASON
+        ):
             raise ValueError(
                 "materialize_pit requires explicit scope when PIT selection is "
                 "degraded; use materialize_pit_staged()/materialize_pit_ex() for an "

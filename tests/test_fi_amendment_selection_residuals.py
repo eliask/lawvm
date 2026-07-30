@@ -27,6 +27,10 @@ _PRESENT_XML = (
     b"<body><section><num>1 \xc2\xa7</num></section></body></act>"
     b"</akomaNtoso>"
 )
+_BASE_2000_3_XML = _PRESENT_XML.replace(
+    b"<preface>",
+    b"<preface><docNumber>3/2000</docNumber>",
+)
 
 
 class _PartialCorpus:
@@ -217,8 +221,12 @@ def test_replay_plan_cutoff_uses_corrected_date_and_conserves_strict_rejection(
 
     corrected_id = "2021/1331"
     neighbor_id = "2021/9000"
-    parent_id = "test/correction-aware-plan"
+    parent_id = "2000/2"
     real_corpus = get_corpus_store()
+    parent_xml = _PRESENT_XML.replace(
+        b"<preface>",
+        b"<preface><docNumber>2/2000</docNumber>",
+    )
     neighbor_xml = (
         b"<akomaNtoso><act><preface><docTitle>Neighbor</docTitle></preface><body>"
         b'<hcontainer name="entryIntoForce"><content>'
@@ -229,7 +237,7 @@ def test_replay_plan_cutoff_uses_corrected_date_and_conserves_strict_rejection(
     class _PlanCorpus:
         def read_source(self, statute_id: str) -> bytes | None:
             if statute_id == parent_id:
-                return _PRESENT_XML
+                return parent_xml
             if statute_id == neighbor_id:
                 return neighbor_xml
             return real_corpus.read_source(statute_id)
@@ -465,7 +473,7 @@ def test_prepare_replay_plan_carries_amendment_selection_residuals() -> None:
 
     from lawvm.finland.replay_pipeline import prepare_replay_plan
 
-    base_xml = _PRESENT_XML
+    base_xml = _BASE_2000_3_XML
 
     class _BaseCorpus:
         def read_source(self, statute_id: str) -> bytes | None:
@@ -524,7 +532,7 @@ def test_prepare_replay_plan_blocks_unresolved_ordering_authority() -> None:
 
     class _BaseCorpus:
         def read_source(self, statute_id: str) -> bytes | None:
-            return _PRESENT_XML
+            return _BASE_2000_3_XML
 
         def load_spine_base_ir(
             self,

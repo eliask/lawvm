@@ -454,7 +454,7 @@ def test_certification_fold_consumes_typed_selection_result_not_observation_code
 
     def verified_no_blocker(**_kwargs):
         return ResidualVerificationResultRC0(
-            status=ResidualVerificationStatusRC0.VERIFIED_NO_BLOCKER,
+            verification_status=ResidualVerificationStatusRC0.VERIFIED_NO_BLOCKER,
             issues=(),
         )
 
@@ -526,7 +526,7 @@ def test_l0_only_cannot_supply_typed_selection_verification(
         checker_module,
         "verify_residual_dispositions",
         lambda **_kwargs: ResidualVerificationResultRC0(
-            status=ResidualVerificationStatusRC0.VERIFIED_NO_BLOCKER,
+            verification_status=ResidualVerificationStatusRC0.VERIFIED_NO_BLOCKER,
             issues=(),
         ),
     )

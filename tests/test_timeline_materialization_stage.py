@@ -1,6 +1,6 @@
 """Tests for the timeline/materialization StageResult waist (StageResult endgame).
 
-Program spine: ``notes_internal/STAGERESULT_ENDGAME.md`` (WAIST #8 — the
+Program spine:  (WAIST #8 — the
 built-then-severed coverage un-sever). The PIT materialization already computes a
 rich :class:`~lawvm.core.timeline_results.MaterializationCoverage`; the plain
 ``materialize_pit`` path used to DISCARD it at ``return result.statute``. These
@@ -127,6 +127,52 @@ def test_clean_materialization_passes_the_clean_guard() -> None:
     assert not staged.has_blocking_residual
     # The cert self-check guard accepts a clean materialization.
     _require_clean_materialization_stage(staged)
+
+
+def test_plain_materialization_only_raises_for_missing_scope_degradation() -> None:
+    """A timeline issue remains accounted without masquerading as missing scope."""
+    statute = IRStatute(
+        statute_id="test/duplicate-parts",
+        title="Duplicate parts",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(
+                    kind=IRNodeKind.PART,
+                    label="2",
+                    text="First part",
+                    children=(
+                        IRNode(
+                            kind=IRNodeKind.CHAPTER,
+                            label="1",
+                            text="Chapter",
+                        ),
+                    ),
+                ),
+                IRNode(kind=IRNodeKind.PART, label="2", text="Second part"),
+            ),
+        ),
+    )
+    timelines = compile_timelines(statute, [])
+
+    staged = materialize_pit_staged(
+        timelines,
+        "2025-01-01",
+        base=statute,
+    )
+    plain = materialize_pit(
+        timelines,
+        "2025-01-01",
+        base=statute,
+    )
+
+    assert staged.value == plain
+    assert staged.has_blocking_residual
+    assert any(
+        residual.reason
+        == "timeline.duplicate_same_label_child_carried_continuity"
+        for residual in staged.residuals
+    )
 
 
 # ---------------------------------------------------------------------------

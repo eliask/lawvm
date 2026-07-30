@@ -174,7 +174,7 @@ def test_exact_blocker_is_independently_verified() -> None:
     result = _verify(
         proof_rows=rows, manifest_roots=roots, trust_anchor=anchor
     )
-    assert result.status is ResidualVerificationStatusRC0.VERIFIED_BLOCKED
+    assert result.verification_status is ResidualVerificationStatusRC0.VERIFIED_BLOCKED
     assert result.issues == ()
 
 
@@ -186,7 +186,7 @@ def test_unresolved_fact_origin_is_not_computed() -> None:
         trust_anchor=anchor,
         available_origin_refs=frozenset(),
     )
-    assert result.status is ResidualVerificationStatusRC0.NOT_COMPUTED
+    assert result.verification_status is ResidualVerificationStatusRC0.NOT_COMPUTED
     assert any(
         issue.code is ResidualVerificationCodeRC0.FACT_ORIGIN_UNRESOLVED
         for issue in result.issues
@@ -200,7 +200,7 @@ def test_set_row_permutation_does_not_change_result() -> None:
         manifest_roots=roots,
         trust_anchor=anchor,
     )
-    assert result.status is ResidualVerificationStatusRC0.VERIFIED_BLOCKED
+    assert result.verification_status is ResidualVerificationStatusRC0.VERIFIED_BLOCKED
 
 
 def test_duplicate_fact_identity_fails_typed_instead_of_crashing() -> None:
@@ -215,7 +215,7 @@ def test_duplicate_fact_identity_fails_typed_instead_of_crashing() -> None:
         manifest_roots=roots,
         trust_anchor=anchor,
     )
-    assert result.status is ResidualVerificationStatusRC0.NOT_COMPUTED
+    assert result.verification_status is ResidualVerificationStatusRC0.NOT_COMPUTED
     assert any(
         issue.code is ResidualVerificationCodeRC0.DUPLICATE_ID
         for issue in result.issues
@@ -238,7 +238,7 @@ def test_malformed_identity_fails_typed_instead_of_crashing() -> None:
         manifest_roots=roots,
         trust_anchor=anchor,
     )
-    assert result.status is ResidualVerificationStatusRC0.NOT_COMPUTED
+    assert result.verification_status is ResidualVerificationStatusRC0.NOT_COMPUTED
     assert any(
         issue.code is ResidualVerificationCodeRC0.MALFORMED_ROW
         for issue in result.issues
@@ -255,7 +255,7 @@ def test_pack_chosen_policy_cannot_replace_checker_anchor() -> None:
             expected_residual_fact_root=roots["residual_fact_root_rc0"],
         ),
     )
-    assert result.status is ResidualVerificationStatusRC0.NOT_COMPUTED
+    assert result.verification_status is ResidualVerificationStatusRC0.NOT_COMPUTED
     assert any(
         issue.code is ResidualVerificationCodeRC0.TRUST_ANCHOR_MISMATCH
         for issue in result.issues
@@ -312,7 +312,7 @@ def test_coherently_rerooted_blocker_deletion_cannot_replace_fact_anchor() -> No
         trust_anchor=anchor,
     )
 
-    assert result.status is ResidualVerificationStatusRC0.NOT_COMPUTED
+    assert result.verification_status is ResidualVerificationStatusRC0.NOT_COMPUTED
     assert any(
         issue.code is ResidualVerificationCodeRC0.TRUST_ANCHOR_MISMATCH
         and issue.subject == "residual_fact_root_rc0"
@@ -332,7 +332,7 @@ def test_missing_any_committed_policy_root_is_not_computed() -> None:
         result = _verify(
             proof_rows=rows, manifest_roots=incomplete, trust_anchor=anchor
         )
-        assert result.status is ResidualVerificationStatusRC0.NOT_COMPUTED
+        assert result.verification_status is ResidualVerificationStatusRC0.NOT_COMPUTED
         assert any(issue.subject == root_name for issue in result.issues)
 
 
@@ -345,7 +345,7 @@ def test_absent_policy_owner_cannot_be_replaced_with_fabricated_root() -> None:
         manifest_roots=fabricated,
         trust_anchor=anchor,
     )
-    assert result.status is ResidualVerificationStatusRC0.NOT_COMPUTED
+    assert result.verification_status is ResidualVerificationStatusRC0.NOT_COMPUTED
     assert any(
         issue.subject == "selection_profile_root_rc0"
         for issue in result.issues
@@ -364,7 +364,7 @@ def test_missing_disposition_is_not_mislabeled_blocked() -> None:
         manifest_roots=roots,
         trust_anchor=anchor,
     )
-    assert result.status is ResidualVerificationStatusRC0.NOT_COMPUTED
+    assert result.verification_status is ResidualVerificationStatusRC0.NOT_COMPUTED
 
 
 def test_surplus_disposition_is_not_computed() -> None:
@@ -411,7 +411,7 @@ def test_surplus_disposition_is_not_computed() -> None:
         manifest_roots=changed_roots,
         trust_anchor=anchor,
     )
-    assert result.status is ResidualVerificationStatusRC0.NOT_COMPUTED
+    assert result.verification_status is ResidualVerificationStatusRC0.NOT_COMPUTED
     assert any(
         issue.code is ResidualVerificationCodeRC0.FACT_DISPOSITION_MISMATCH
         for issue in result.issues
@@ -462,7 +462,7 @@ def test_two_unsuperseded_current_dispositions_are_contradictory() -> None:
         manifest_roots=changed_roots,
         trust_anchor=anchor,
     )
-    assert result.status is ResidualVerificationStatusRC0.NOT_COMPUTED
+    assert result.verification_status is ResidualVerificationStatusRC0.NOT_COMPUTED
     assert any(
         issue.code is ResidualVerificationCodeRC0.CURRENT_HEAD_INVALID
         for issue in result.issues
@@ -487,7 +487,7 @@ def test_self_supersession_cycle_is_rejected() -> None:
         manifest_roots=roots,
         trust_anchor=anchor,
     )
-    assert result.status is ResidualVerificationStatusRC0.NOT_COMPUTED
+    assert result.verification_status is ResidualVerificationStatusRC0.NOT_COMPUTED
     assert any(
         issue.code is ResidualVerificationCodeRC0.SUPERSESSION_INVALID
         for issue in result.issues
@@ -544,7 +544,7 @@ def test_disconnected_two_cycle_is_not_hidden_by_valid_head() -> None:
         manifest_roots=changed_roots,
         trust_anchor=anchor,
     )
-    assert result.status is ResidualVerificationStatusRC0.NOT_COMPUTED
+    assert result.verification_status is ResidualVerificationStatusRC0.NOT_COMPUTED
     assert any(
         issue.code is ResidualVerificationCodeRC0.SUPERSESSION_INVALID
         for issue in result.issues
@@ -556,7 +556,7 @@ def test_stale_evaluation_head_is_not_computed() -> None:
     result = _verify(
         proof_rows=rows, manifest_roots=roots, trust_anchor=anchor
     )
-    assert result.status is ResidualVerificationStatusRC0.NOT_COMPUTED
+    assert result.verification_status is ResidualVerificationStatusRC0.NOT_COMPUTED
     assert any(
         issue.code is ResidualVerificationCodeRC0.STALE_EVALUATION_HEAD
         for issue in result.issues
@@ -568,7 +568,7 @@ def test_cached_effect_cannot_override_trusted_matrix() -> None:
     result = _verify(
         proof_rows=rows, manifest_roots=roots, trust_anchor=anchor
     )
-    assert result.status is ResidualVerificationStatusRC0.NOT_COMPUTED
+    assert result.verification_status is ResidualVerificationStatusRC0.NOT_COMPUTED
     assert any(
         issue.code is ResidualVerificationCodeRC0.CACHED_EFFECT_MISMATCH
         for issue in result.issues
@@ -585,7 +585,7 @@ def test_unknown_code_under_trusted_registry_fails_closed_to_blocker() -> None:
     result = _verify(
         proof_rows=rows, manifest_roots=roots, trust_anchor=anchor
     )
-    assert result.status is ResidualVerificationStatusRC0.VERIFIED_BLOCKED
+    assert result.verification_status is ResidualVerificationStatusRC0.VERIFIED_BLOCKED
 
 
 def test_nonblocking_residual_universe_does_not_claim_clean() -> None:
@@ -593,7 +593,7 @@ def test_nonblocking_residual_universe_does_not_claim_clean() -> None:
     result = _verify(
         proof_rows=rows, manifest_roots=roots, trust_anchor=anchor
     )
-    assert result.status is ResidualVerificationStatusRC0.VERIFIED_NO_BLOCKER
+    assert result.verification_status is ResidualVerificationStatusRC0.VERIFIED_NO_BLOCKER
 
 
 def test_resolved_disposition_without_independent_proof_is_not_computed() -> None:
@@ -603,7 +603,7 @@ def test_resolved_disposition_without_independent_proof_is_not_computed() -> Non
     result = _verify(
         proof_rows=rows, manifest_roots=roots, trust_anchor=anchor
     )
-    assert result.status is ResidualVerificationStatusRC0.NOT_COMPUTED
+    assert result.verification_status is ResidualVerificationStatusRC0.NOT_COMPUTED
     assert any(
         issue.code is ResidualVerificationCodeRC0.RESOLUTION_PROOF_UNVERIFIED
         for issue in result.issues

@@ -190,7 +190,7 @@ class PolicyBindingsRC0:
 
 @dataclass(frozen=True, slots=True)
 class ResidualVerificationResultRC0:
-    status: ResidualVerificationStatusRC0
+    verification_status: ResidualVerificationStatusRC0
     issues: tuple[ResidualVerificationIssueRC0, ...]
     derived_effects: tuple[tuple[str, ResidualEffectRC0], ...] = ()
 
@@ -351,7 +351,7 @@ def verify_residual_dispositions(
             )
         )
         return ResidualVerificationResultRC0(
-            status=ResidualVerificationStatusRC0.NOT_COMPUTED,
+            verification_status=ResidualVerificationStatusRC0.NOT_COMPUTED,
             issues=tuple(issues),
         )
     if recomputed_roots[_ROOT_FACT] != trust_anchor.expected_residual_fact_root:
@@ -522,17 +522,17 @@ def verify_residual_dispositions(
 
     if issues:
         return ResidualVerificationResultRC0(
-            status=ResidualVerificationStatusRC0.NOT_COMPUTED,
+            verification_status=ResidualVerificationStatusRC0.NOT_COMPUTED,
             issues=tuple(issues),
             derived_effects=tuple(sorted(derived_effects)),
         )
-    status = (
+    verification_status = (
         ResidualVerificationStatusRC0.VERIFIED_BLOCKED
         if any(effect is ResidualEffectRC0.BLOCKS for _, effect in derived_effects)
         else ResidualVerificationStatusRC0.VERIFIED_NO_BLOCKER
     )
     return ResidualVerificationResultRC0(
-        status=status,
+        verification_status=verification_status,
         issues=(),
         derived_effects=tuple(sorted(derived_effects)),
     )
@@ -773,7 +773,7 @@ def _not_computed(
     code: ResidualVerificationCodeRC0, subject: str, detail: str
 ) -> ResidualVerificationResultRC0:
     return ResidualVerificationResultRC0(
-        status=ResidualVerificationStatusRC0.NOT_COMPUTED,
+        verification_status=ResidualVerificationStatusRC0.NOT_COMPUTED,
         issues=(_issue(code, subject, detail),),
     )
 

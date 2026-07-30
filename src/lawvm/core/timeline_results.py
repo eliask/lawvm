@@ -271,6 +271,9 @@ MaterializationStatus = Literal[
 _TIMELINE_ISSUE_KINDS = frozenset(get_args(TimelineIssueKind))
 _MATERIALIZATION_STATUSES = frozenset(get_args(MaterializationStatus))
 _MATERIALIZATION_QUERY_TYPES = frozenset({"governing", "in_force"})
+MATERIALIZATION_MISSING_SCOPE_RESIDUAL_REASON = (
+    "materialization_degraded_missing_scope"
+)
 
 
 @dataclass(frozen=True)
@@ -709,7 +712,7 @@ def materialization_result_to_stage_account(
         residuals.append(
             Residual(
                 kind="unowned_violation",
-                reason="materialization_degraded_missing_scope",
+                reason=MATERIALIZATION_MISSING_SCOPE_RESIDUAL_REASON,
                 scope=result.statute.statute_id,
                 text=(
                     "PIT selection degraded by missing scope: "

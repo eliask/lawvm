@@ -882,7 +882,7 @@ def _primitive_manifest_hash(payload: bytes) -> str:
 
 def _boundary_verification_result(
     *,
-    status: TransitionAccountReconstructionStatusRC0,
+    verification_status: TransitionAccountReconstructionStatusRC0,
     primitive_manifest_bytes: bytes,
     validation_result: TransitionAccountValidationResultRC0,
     reconstruction_profile_id: str,
@@ -891,7 +891,7 @@ def _boundary_verification_result(
     source_excerpt: str = "",
 ) -> FiTransitionReconstructionVerificationResultRC0:
     return FiTransitionReconstructionVerificationResultRC0(
-        verification_status=status,
+        verification_status=verification_status,
         primitive_manifest_bytes=primitive_manifest_bytes,
         validation_result=validation_result,
         reconstruction_profile_id=reconstruction_profile_id,
@@ -938,7 +938,7 @@ def verify_fi_2000_1021_transition_reconstruction_rc0(
         != FI_PILOT_TRANSITION_PRIMITIVE_RECONSTRUCTION_PROFILE_RC0
     ):
         return _boundary_verification_result(
-            status=TransitionAccountReconstructionStatusRC0.UNSUPPORTED,
+            verification_status=TransitionAccountReconstructionStatusRC0.UNSUPPORTED,
             primitive_manifest_bytes=primitive_manifest_bytes,
             validation_result=validation_result,
             reconstruction_profile_id=profile_id,
@@ -955,7 +955,7 @@ def verify_fi_2000_1021_transition_reconstruction_rc0(
         validation_result.validation_status
         is not TransitionAccountValidationStatusRC0.VERIFIED
     ):
-        status = {
+        verification_status = {
             TransitionAccountValidationStatusRC0.REJECTED: (
                 TransitionAccountReconstructionStatusRC0.REJECTED
             ),
@@ -967,7 +967,7 @@ def verify_fi_2000_1021_transition_reconstruction_rc0(
             ),
         }[validation_result.validation_status]
         return _boundary_verification_result(
-            status=status,
+            verification_status=verification_status,
             primitive_manifest_bytes=primitive_manifest_bytes,
             validation_result=validation_result,
             reconstruction_profile_id=profile_id,
@@ -975,7 +975,7 @@ def verify_fi_2000_1021_transition_reconstruction_rc0(
 
     if validation_profile_id != TRANSITION_ACCOUNT_VALIDATION_PROFILE_RC0:
         return _boundary_verification_result(
-            status=TransitionAccountReconstructionStatusRC0.UNSUPPORTED,
+            verification_status=TransitionAccountReconstructionStatusRC0.UNSUPPORTED,
             primitive_manifest_bytes=primitive_manifest_bytes,
             validation_result=validation_result,
             reconstruction_profile_id=profile_id,
@@ -1005,7 +1005,7 @@ def verify_fi_2000_1021_transition_reconstruction_rc0(
         )
     except FiTransitionPrimitiveErrorRC0 as error:
         return _boundary_verification_result(
-            status=_PRIMITIVE_ERROR_STATUS[error.code],
+            verification_status=_PRIMITIVE_ERROR_STATUS[error.code],
             primitive_manifest_bytes=primitive_manifest_bytes,
             validation_result=validation_result,
             reconstruction_profile_id=profile_id,

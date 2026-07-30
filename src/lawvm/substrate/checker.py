@@ -2751,7 +2751,7 @@ class Checker:
         if source_verdict is not None:
             return source_verdict
         if (
-            residual_result.status
+            residual_result.verification_status
             is ResidualVerificationStatusRC0.VERIFIED_BLOCKED
         ):
             return CertificationVerdict.VALID_BLOCKED
@@ -2760,7 +2760,7 @@ class Checker:
         # necessary inputs, but their composition deliberately stops at an
         # activation-deferred receipt rather than clean/qualified authority.
         if (
-            residual_result.status
+            residual_result.verification_status
             is ResidualVerificationStatusRC0.VERIFIED_NO_BLOCKER
         ):
             if (

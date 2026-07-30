@@ -454,7 +454,7 @@ def build_per_op_transition_boundary_proof(
         operation,
         strip_root_prefix=strip_root_prefix,
     )
-    status: MutationBoundaryProofStatus = (
+    boundary_proof_status: MutationBoundaryProofStatus = (
         "violated" if typed.unexplained_changed_paths else "proved"
     )
     identity_body = {
@@ -473,7 +473,7 @@ def build_per_op_transition_boundary_proof(
         "unexplained_changed_paths": _boundary_path_identity(
             typed.unexplained_changed_paths
         ),
-        "boundary_proof_status": status,
+        "boundary_proof_status": boundary_proof_status,
     }
     source = operation.source
     if source is not None and type(source) is not OperationSource:
@@ -493,7 +493,7 @@ def build_per_op_transition_boundary_proof(
         operation_id=operation_id,
         owner_phase=TRANSITION_BOUNDARY_OWNER_PHASE,
         rule_id=PER_OP_MUTATION_BOUNDARY_VERIFIER_RECIPE_ID,
-        boundary_proof_status=status,
+        boundary_proof_status=boundary_proof_status,
         source_artifact_id=source_artifact_id,
         action=operation.action.value,
         operation_parse_witness=operation.parse_witness,
