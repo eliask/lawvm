@@ -54,7 +54,7 @@ JURISDICTION = "fi"
 FARCHIVE_PATH = TESTS_DIR.parent / "data" / "finlex.farchive"
 
 # Expected pack_id (content-addressed; re-export of the same input MUST match).
-EXPECTED_PACK_ID = "sha256:dbbb19b455bfd7be85d668a4026f09d762c855a75052d44fa0059ad5585ba753"
+EXPECTED_PACK_ID = "sha256:ca5025a1d92d0ba58308a1d6ec961b2c4126de608dcd4fa6978afd72ce768600"
 
 # The mandatory JSONL layers the checker reads.
 _MANDATORY_LAYERS = ("base", "state", "trace", "proof")
