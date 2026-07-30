@@ -26,6 +26,8 @@ from lawvm.core.write_receipt import WriteReceipt
 from lawvm.finland.ops import (
     AmendmentOp,
     OpType,
+    POST_REPEAL_ITEM_SHIFT_RULE_ID,
+    PostRepealItemShiftEffect,
     ResolvedOp,
     SectionPathResolutionReason,
 )
@@ -222,6 +224,240 @@ def _section(label: str, *children: IRNode) -> IRNode:
 
 def _body(*children: IRNode) -> IRNode:
     return IRNode(kind=IRNodeKind.BODY, children=children)
+
+
+@dataclass(frozen=True, slots=True)
+class _PostRepealItemShiftFixture:
+    rop: ResolvedOp
+    evidence: AppliedGroupMemberEvidence
+    after_body: IRNode
+    target_path: tuple[tuple[str, str], ...]
+
+
+def _post_repeal_item_shift_fixture() -> _PostRepealItemShiftFixture:
+    parent_path = (("section", "2"), ("subsection", "1"))
+    target_path = (*parent_path, ("paragraph", "d"))
+    e_path = (*parent_path, ("paragraph", "e"))
+    f_path = (*parent_path, ("paragraph", "f"))
+    before_d = _item("d", "repealed")
+    before_e = _item("e", "moves to d")
+    before_f = _item("f", "moves to e")
+    after_d = _relabel_paragraph_ir(before_e, "d")
+    after_e = _relabel_paragraph_ir(before_f, "e")
+    before_body = _body(
+        _section(
+            "2",
+            _subsection("1", before_d, before_e, before_f),
+        )
+    )
+    after_body = _body(
+        _section(
+            "2",
+            _subsection("1", after_d, after_e),
+        )
+    )
+    parse_witness = ParseWitness(
+        rule_id=POST_REPEAL_ITEM_SHIFT_RULE_ID,
+        source_span=(0, 12),
+    )
+    effect = PostRepealItemShiftEffect(
+        source_items=("e", "f"),
+        target_items=("d", "e"),
+        source_clause="d kohdan, jolloin kohdat e–f muuttuvat kohdiksi d–e",
+        source_span=(0, 53),
+        parse_witness=parse_witness,
+        rule_id=POST_REPEAL_ITEM_SHIFT_RULE_ID,
+    )
+    source = OperationSource(
+        statute_id="2099/2",
+        effective="2099-02-01",
+        raw_text=effect.source_clause,
+    )
+    op = AmendmentOp(
+        op_id="repeal-d-and-shift",
+        op_type=OpType.REPEAL,
+        target_unit_kind="section",
+        target_section="2",
+        target_paragraph=1,
+        target_item="d",
+        source_statute=source.statute_id,
+    )
+    item_target = LegalAddress(
+        path=(
+            ("section", "2"),
+            ("subsection", "1"),
+            ("item", "d"),
+        )
+    )
+    op.lo = LegalOperation(
+        op_id=op.op_id,
+        sequence=7,
+        action=StructuralAction.REPEAL,
+        target=item_target,
+        source=source,
+        parse_witness=parse_witness,
+        witness_rule_id=POST_REPEAL_ITEM_SHIFT_RULE_ID,
+    )
+    op.post_repeal_item_shift_effect = effect
+    rop = ResolvedOp.from_amendment_op(
+        op,
+        muutos_ir=None,
+        cross_ir=None,
+        target_unit_kind="section",
+        target_norm="2",
+        target_chapter=None,
+        target_address=item_target,
+        op_source=source,
+    )
+    states = (
+        AppliedPathState(target_path, before_d, after_d),
+        AppliedPathState(e_path, before_e, after_e),
+        AppliedPathState(f_path, before_f, None),
+    )
+    receipt = WriteReceipt(
+        op_id=op.op_id,
+        helper="test_post_repeal_item_shift",
+        action="repeal",
+        bound_target_path=target_path,
+        landed_primary_path=target_path,
+        consumed_paths=(target_path,),
+        renumbered_paths=((e_path, target_path), (f_path, e_path)),
+        migration_rule_ids=(POST_REPEAL_ITEM_SHIFT_RULE_ID,),
+        pre_hashes={
+            receipt_address_string(state.path):
+                structural_subtree_hash(state.before_node)
+            for state in states
+        },
+        post_hashes={
+            receipt_address_string(state.path):
+                structural_subtree_hash(state.after_node)
+            for state in states
+        },
+        divergence_kind=DivergenceKind.EXACT_MATCH,
+    )
+    paths = receipt.declared_footprint
+    audit = ObservedWriteAudit(
+        op_id=op.op_id,
+        observed_changed_paths=paths,
+        receipt_declared_paths=paths,
+        undeclared_paths=(),
+        unobserved_declared_paths=(),
+        matched_rule_ids=(POST_REPEAL_ITEM_SHIFT_RULE_ID,),
+        audit_status="qualified",
+    )
+    events = tuple(
+        MigrationEvent(
+            event_id=f"test:{source_path[-1][1]}:{destination_path[-1][1]}",
+            kind="renumber",
+            from_address=LegalAddress(path=source_path),
+            to_address=LegalAddress(path=destination_path),
+            effective=source.effective,
+            source_statute=source.statute_id,
+            witness=effect,
+        )
+        for source_path, destination_path in receipt.renumbered_paths
+    )
+    evidence = AppliedGroupMemberEvidence(
+        rop=rop,
+        disposition="APPLIED",
+        boundary_account=_CLEAR_BOUNDARY,
+        write_receipt=receipt,
+        write_audit=audit,
+        path_states=states,
+        exact_target_state=states[0],
+        migration_events=events,
+        apply_sequence=7,
+        full_tree_before=before_body,
+        full_tree_after=after_body,
+    )
+    return _PostRepealItemShiftFixture(
+        rop=rop,
+        evidence=evidence,
+        after_body=after_body,
+        target_path=target_path,
+    )
+
+
+def test_exact_item_shift_projection_requires_complete_composite_proof() -> None:
+    fixture = _post_repeal_item_shift_fixture()
+
+    def _emit(
+        evidence: AppliedGroupMemberEvidence,
+    ) -> tuple[list[LegalOperation], list[SourcePathology]]:
+        rows: list[LegalOperation] = []
+        pathologies: list[SourcePathology] = []
+        emit_apply_group_snapshot_if_allowed(
+            ApplyGroupSnapshotRequest(
+                state=ReplayState(ir=fixture.after_body),
+                group=ApplyGroupState(
+                    prev_group_key=fixture.rop.resolved_group_key_view,
+                    group_rops=[fixture.rop],
+                    group_path_hint=(("section", "2"),),
+                    member_evidence=[evidence],
+                ),
+                amendment_id="2099/2",
+                source_title="Exact composite item shift",
+                amendment_issue_date=None,
+                amendment_effective_date=dt.date(2099, 2, 1),
+                migration_ledger=None,
+            ),
+            ApplyGroupSnapshotSinks(
+                lo_ops_out=rows,
+                source_pathologies_out=pathologies,
+            ),
+        )
+        return rows, pathologies
+
+    rows, pathologies = _emit(fixture.evidence)
+
+    assert pathologies == []
+    assert [
+        (
+            row.action,
+            row.target.path,
+            row.destination.path if row.destination else None,
+        )
+        for row in rows
+    ] == [
+        (StructuralAction.REPEAL, fixture.target_path, None),
+        (
+            StructuralAction.RENUMBER,
+            (("section", "2"), ("subsection", "1"), ("paragraph", "e")),
+            fixture.target_path,
+        ),
+        (
+            StructuralAction.RENUMBER,
+            (("section", "2"), ("subsection", "1"), ("paragraph", "f")),
+            (("section", "2"), ("subsection", "1"), ("paragraph", "e")),
+        ),
+    ]
+    assert all(row.sequence == 7 for row in rows)
+    assert all(row.execution_authorization is None for row in rows[1:])
+
+    forged_event = dc_replace(
+        fixture.evidence.migration_events[0],
+        to_address=LegalAddress(
+            path=(
+                ("section", "2"),
+                ("subsection", "1"),
+                ("paragraph", "z"),
+            )
+        ),
+    )
+    forged_rows, forged_pathologies = _emit(
+        dc_replace(
+            fixture.evidence,
+            migration_events=(
+                forged_event,
+                fixture.evidence.migration_events[1],
+            ),
+        )
+    )
+
+    assert forged_rows == []
+    assert [item.detail["reason_code"] for item in forged_pathologies] == [
+        "exact_item_shift_migration_event_account_mismatch"
+    ]
 
 
 def test_exact_target_capture_is_reconstructed_from_one_contained_facet() -> None:

@@ -49,6 +49,7 @@ from lawvm.finland.apply_runtime_support import (
     _valid_target_group_path_hint,
 )
 from lawvm.finland.ops import (
+    POST_REPEAL_ITEM_SHIFT_RULE_ID,
     ResolvedOp,
     SectionPathResolutionReason,
 )
@@ -1031,6 +1032,9 @@ def emit_granular_subsection_timeline_ops(
             target_path,
         )
         is_recovery = bool(receipt.recovery_rule_ids)
+        is_post_repeal_item_shift = (
+            rop.resolved_post_repeal_item_shift_effect is not None
+        )
         if not rop.is_repeal_action:
             if is_recovery:
                 payload = target_state.after_node
@@ -1067,10 +1071,13 @@ def emit_granular_subsection_timeline_ops(
                     )
                 )
                 continue
-        elif not _receipt_proves_exact_repeal_landing(
-            receipt,
-            target_state,
-            target_path,
+        elif (
+            not is_post_repeal_item_shift
+            and not _receipt_proves_exact_repeal_landing(
+                receipt,
+                target_state,
+                target_path,
+            )
         ):
             failures.append(
                 _TimelineExportFailure(
@@ -1133,6 +1140,50 @@ def emit_granular_subsection_timeline_ops(
                 execution_authorization=None,
             )
         rows.append(exact_row)
+        if is_post_repeal_item_shift:
+            effect = rop.resolved_post_repeal_item_shift_effect
+            if effect is None:
+                raise RuntimeError(
+                    "FI_EXACT_ITEM_SHIFT_PROJECTION_VALIDATION_LOST"
+                )
+            for migration_index, event in enumerate(
+                evidence.migration_events,
+            ):
+                rows.append(
+                    dc_replace(
+                        exact_row,
+                        op_id=(
+                            f"exact_item_migration_"
+                            f"{rop.op_id or ''}_{migration_index}"
+                        ),
+                        action=StructuralAction.RENUMBER,
+                        target=LegalAddress(
+                            path=_normalize_receipt_path_for_comparison(
+                                tuple(event.from_address.path)
+                            )
+                        ),
+                        payload=None,
+                        anchor=None,
+                        destination=LegalAddress(
+                            path=_normalize_receipt_path_for_comparison(
+                                tuple(event.to_address.path)
+                            )
+                        ),
+                        move_destination=None,
+                        text_patch=None,
+                        witness_rule_id=effect.rule_id,
+                        parse_witness=effect.parse_witness,
+                        provenance_tags=tuple(
+                            dict.fromkeys(
+                                (
+                                    *exact_row.provenance_tags,
+                                    effect.rule_id,
+                                )
+                            )
+                        ),
+                        execution_authorization=None,
+                    )
+                )
 
     if failures:
         if source_pathologies_out is not None:
@@ -2568,7 +2619,10 @@ def _exact_export_evidence_failure_reason(
         return f"exact_{boundary_reason}"
     if evidence.disposition != "APPLIED":
         return f"exact_apply_disposition_{evidence.disposition.lower()}"
-    if evidence.migration_events:
+    if (
+        evidence.migration_events
+        and rop.resolved_post_repeal_item_shift_effect is None
+    ):
         return "exact_landed_write_unowned_migration_events"
     receipt = evidence.write_receipt
     audit = evidence.write_audit
@@ -2713,7 +2767,14 @@ def _exact_export_evidence_failure_reason(
 
     shift_effect = rop.resolved_post_repeal_item_shift_effect
     if shift_effect is not None:
-        return "exact_composite_substep_precedence_unowned"
+        return _post_repeal_item_shift_projection_failure_reason(
+            rop,
+            evidence=evidence,
+            target_path=target_path,
+            source=source,
+            amendment_id=amendment_id,
+            path_hint=path_hint,
+        )
     if receipt.migration_rule_ids:
         return "exact_landed_write_unowned_migration"
     if receipt.renumbered_paths:
@@ -2730,6 +2791,192 @@ def _exact_export_evidence_failure_reason(
         and set(audit.matched_rule_ids) != set(receipt.migration_rule_ids)
     ):
         return "exact_landed_write_audit_rule_mismatch"
+    return None
+
+
+def _post_repeal_item_shift_projection_failure_reason(
+    rop: ResolvedOp,
+    *,
+    evidence: AppliedGroupMemberEvidence,
+    target_path: tuple[tuple[str, str], ...],
+    source: OperationSource,
+    amendment_id: str,
+    path_hint: tuple[tuple[str, str], ...] | None,
+) -> str | None:
+    """Prove every member of one repeal-plus-item-renumber transition.
+
+    The parser-owned shift relation, landed receipt, migration-event slice,
+    audit, attrs-complete path states, and full-tree snapshots must all agree.
+    No one carrier can authorize this composite projection by itself.
+    """
+
+    effect = rop.resolved_post_repeal_item_shift_effect
+    receipt = evidence.write_receipt
+    audit = evidence.write_audit
+    template = rop.op.lo
+    if effect is None:
+        return "exact_item_shift_effect_missing"
+    if (
+        not rop.is_repeal_action
+        or not target_path
+        or target_path[-1][0] != "paragraph"
+    ):
+        return "exact_item_shift_action_or_target_invalid"
+    if receipt is None or audit is None:
+        return "exact_item_shift_write_proof_missing"
+    if template is None or template.parse_witness is None:
+        return "exact_item_shift_parse_witness_missing"
+    if (
+        receipt.op_id != (rop.op_id or "")
+        or audit.op_id != receipt.op_id
+        or receipt.action != "repeal"
+    ):
+        return "exact_item_shift_write_identity_mismatch"
+    binding_reason = _canonical_lo_binding_failure_reason(
+        rop,
+        expected_target_path=target_path,
+        source=source,
+        expected_amendment_id=amendment_id,
+        path_hint=path_hint,
+    )
+    if binding_reason is not None:
+        return f"exact_item_shift_{binding_reason}"
+    if (
+        receipt.bound_target_path != target_path
+        or receipt.landed_primary_path != target_path
+        or receipt.divergence_kind is not DivergenceKind.EXACT_MATCH
+        or receipt.created_paths
+        or receipt.replaced_paths
+        or receipt.removed_paths
+        or receipt.placeholder_created_paths
+        or receipt.placeholder_consumed_paths
+        or receipt.consumed_paths != (target_path,)
+        or receipt.recovery_rule_ids
+        or receipt.fallback_rule_ids
+        or receipt.migration_rule_ids
+        != (POST_REPEAL_ITEM_SHIFT_RULE_ID,)
+        or effect.rule_id != POST_REPEAL_ITEM_SHIFT_RULE_ID
+    ):
+        return "exact_item_shift_receipt_account_invalid"
+
+    parent_path = target_path[:-1]
+    expected_renumbers = tuple(
+        (
+            parent_path + (("paragraph", source_item),),
+            parent_path + (("paragraph", target_item),),
+        )
+        for source_item, target_item in zip(
+            effect.source_items,
+            effect.target_items,
+            strict=True,
+        )
+    )
+    if (
+        not expected_renumbers
+        or expected_renumbers[0][1] != target_path
+        or receipt.renumbered_paths != expected_renumbers
+    ):
+        return "exact_item_shift_renumber_account_mismatch"
+    expected_footprint = tuple(
+        dict.fromkeys(
+            (
+                target_path,
+                *(
+                    path
+                    for migration in expected_renumbers
+                    for path in migration
+                ),
+            )
+        )
+    )
+    if receipt.declared_footprint != expected_footprint:
+        return "exact_item_shift_footprint_mismatch"
+
+    state_reason = _landed_state_hash_account_failure_reason(
+        receipt,
+        evidence,
+    )
+    if state_reason is not None:
+        return f"exact_item_shift_{state_reason}"
+    full_tree_reason = _full_tree_evidence_account_failure_reason(evidence)
+    if full_tree_reason is not None:
+        return f"exact_item_shift_{full_tree_reason}"
+    audit_reason = _landed_audit_account_failure_reason(
+        receipt,
+        audit,
+        authorized_rule_ids=frozenset({POST_REPEAL_ITEM_SHIFT_RULE_ID}),
+    )
+    if audit_reason is not None:
+        return f"exact_item_shift_{audit_reason}"
+    if audit.audit_status != "qualified":
+        return "exact_item_shift_audit_not_qualified"
+
+    events = evidence.migration_events
+    if len(events) != len(expected_renumbers) or len(
+        {event.event_id for event in events}
+    ) != len(events):
+        return "exact_item_shift_migration_event_account_mismatch"
+    for event, (source_path, destination_path) in zip(
+        events,
+        expected_renumbers,
+        strict=True,
+    ):
+        if (
+            event.kind != "renumber"
+            or event.source_statute != amendment_id
+            or event.source_statute != source.statute_id
+            or not source.effective
+            or event.effective != source.effective
+            or event.witness != effect
+            or event.from_address.special is not None
+            or event.from_address.root is not None
+            or event.from_address.ordinals
+            or event.to_address.special is not None
+            or event.to_address.root is not None
+            or event.to_address.ordinals
+            or _normalize_receipt_path_for_comparison(
+                tuple(event.from_address.path)
+            )
+            != source_path
+            or _normalize_receipt_path_for_comparison(
+                tuple(event.to_address.path)
+            )
+            != destination_path
+        ):
+            return "exact_item_shift_migration_event_account_mismatch"
+
+        source_state = _unique_path_state(evidence, source_path)
+        destination_state = _unique_path_state(
+            evidence,
+            destination_path,
+        )
+        if (
+            source_state is None
+            or source_state.before_node is None
+            or source_state.before_node.kind is not IRNodeKind.PARAGRAPH
+            or destination_state is None
+            or destination_state.after_node
+            != _relabel_paragraph_ir(
+                source_state.before_node,
+                destination_path[-1][1],
+            )
+        ):
+            return "exact_item_shift_landed_member_state_mismatch"
+
+    tail_state = _unique_path_state(
+        evidence,
+        expected_renumbers[-1][0],
+    )
+    target_state = _unique_path_state(evidence, target_path)
+    if (
+        tail_state is None
+        or tail_state.after_node is not None
+        or target_state is None
+        or target_state.before_node is None
+        or target_state.after_node is None
+        or evidence.exact_target_state != target_state
+    ):
+        return "exact_item_shift_endpoint_state_mismatch"
     return None
 
 
