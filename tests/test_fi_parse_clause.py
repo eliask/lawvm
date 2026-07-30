@@ -18,6 +18,7 @@ from lawvm.core.semantic_types import FacetKind, MetaClauseKind, StructuralActio
 from lawvm.finland.johtolause import extract_legal_ops
 from lawvm.finland.johtolause.api import ClauseParseResult, parse_clause
 from lawvm.finland.ops import lo_scope_confidence
+from lawvm.finland.source_language import TargetVersionLanguage
 from lawvm.finland.johtolause.surface_model import (
     ScopeKind,
     SurfaceRenumberTail,
@@ -1747,6 +1748,30 @@ def test_parse_clause_preserves_target_version_bindings_sidecar() -> None:
     assert result.surface_clause.target_version_bindings == result.target_version_bindings
     assert result.resolved is not None
     assert result.resolved.target_version_bindings == result.target_version_bindings
+
+
+def test_parse_clause_preserves_bilingual_target_version_ownership() -> None:
+    text = (
+        "muutetaan puoluelain (10/1969) 3 §, sellaisena kuin sen "
+        "ruotsinkielinen sanamuoto on laissa 372/2012 ja suomenkielinen "
+        "sanamuoto laissa 1688/2015, seuraavasti:"
+    )
+
+    result = parse_clause(text)
+
+    assert [op.code() for op in result.parsed_ops] == ["M P 3"]
+    assert [
+        (
+            binding.target_labels,
+            binding.cited_statute_id,
+            binding.language,
+            binding.witness.source_span if binding.witness is not None else None,
+        )
+        for binding in result.target_version_bindings
+    ] == [
+        (("3",), "2012/372", TargetVersionLanguage.SWEDISH, (8, 15)),
+        (("3",), "2015/1688", TargetVersionLanguage.FINNISH, (16, 20)),
+    ]
 
 
 def test_parse_clause_preserves_target_version_bindings_for_2000_755_2018_945() -> None:

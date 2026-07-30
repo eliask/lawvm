@@ -41,6 +41,7 @@ class FrontendNormalizationResult:
     effect_lifecycle_events: tuple[EffectLifecycleEvent, ...]
     elaboration_observations: tuple[dict[str, object], ...]
     process_findings: tuple[Finding, ...]
+    canonical_stage_findings: tuple[Finding, ...]
 
 
 @dataclass(slots=True)
@@ -128,5 +129,11 @@ class ProcessFrontendNormalizationContext:
                 finding
                 for finding in findings
                 if finding.role in ("obligation", "violation")
+            ),
+            canonical_stage_findings=tuple(
+                finding
+                for finding in findings
+                if finding.kind
+                == "ELAB.TARGET_VERSION_SELECTOR_LANGUAGE_ADMITTED"
             ),
         )

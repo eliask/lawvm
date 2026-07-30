@@ -7,7 +7,7 @@ from lxml import etree
 
 from lawvm.core.ir import IRNode
 from lawvm.core.ir_helpers import irnode_to_text
-from lawvm.core.phase_result import PhaseResult
+from lawvm.core.phase_result import Finding, PhaseResult
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.finland.amendment_payload_lookup import _find_muutos_ir
 from lawvm.finland.body_coverage import BodyCoveragePayloadRef, extract_body_coverage
@@ -18,6 +18,16 @@ from lawvm.finland.effective_date_authority import (
 )
 from lawvm.finland.ops import OpType, AmendmentOp
 from lawvm.finland.source_model import AmendmentSourceModel, SourceMetadataSeed
+from lawvm.finland.source_language import (
+    FI_SOURCE_EXPRESSION_LANGUAGE_PATH,
+    FI_SOURCE_EXPRESSION_LANGUAGE_RULE_ID,
+    FI_TARGET_VERSION_BINDING_RULE_ID,
+    FI_TARGET_VERSION_LANGUAGE_ADMISSION_RULE_ID,
+    TargetVersionLanguage,
+    language_admission_source_witness,
+    source_expression_language,
+    source_expression_language_witness,
+)
 from lawvm.finland.statute import ReplayState
 
 
@@ -48,6 +58,116 @@ def _tree() -> etree._Element:
         </akomaNtoso>
         """
     )
+
+
+@pytest.mark.parametrize(
+    ("language", "expected"),
+    (
+        ("fin", TargetVersionLanguage.FINNISH),
+        ("swe", TargetVersionLanguage.SWEDISH),
+    ),
+)
+def test_source_expression_language_reads_unique_direct_act_metadata(
+    language: str,
+    expected: TargetVersionLanguage,
+) -> None:
+    root = etree.fromstring(
+        b"<akomaNtoso><act><meta><identification><FRBRExpression>"
+        + f'<FRBRlanguage language="{language}"/>'.encode()
+        + b"</FRBRExpression></identification></meta><body/></act></akomaNtoso>"
+    )
+
+    assert source_expression_language(root) is expected
+    witness = source_expression_language_witness(root)
+    assert witness is not None
+    assert witness.language is expected
+    assert witness.rule_id == FI_SOURCE_EXPRESSION_LANGUAGE_RULE_ID
+    assert (
+        witness.source_path
+        == "act/meta/identification/FRBRExpression/FRBRlanguage"
+    )
+    assert witness.attribute_name == "language"
+    assert witness.attribute_value == language
+
+
+@pytest.mark.parametrize(
+    "source",
+    (
+        b"<akomaNtoso><act><body/></act></akomaNtoso>",
+        b"<akomaNtoso><act><meta><identification><FRBRExpression>"
+        b'<FRBRlanguage language="deu"/>'
+        b"</FRBRExpression></identification></meta><body/></act></akomaNtoso>",
+        b"<akomaNtoso><act/><act/></akomaNtoso>",
+    ),
+)
+def test_source_expression_language_stays_unresolved_for_unowned_shapes(
+    source: bytes,
+) -> None:
+    assert (
+        source_expression_language(etree.fromstring(source))
+        is TargetVersionLanguage.UNSPECIFIED
+    )
+
+
+@pytest.mark.parametrize(
+    ("field", "forged_value"),
+    (
+        ("source_path", "forged/path"),
+        ("source_rule", "forged.rule"),
+        ("admission_rule", "forged.admission"),
+    ),
+)
+def test_language_admission_source_witness_rejects_forged_provenance(
+    field: str,
+    forged_value: str,
+) -> None:
+    language_row = {
+        "language": "fin",
+        "rule_id": FI_SOURCE_EXPRESSION_LANGUAGE_RULE_ID,
+        "source_path": FI_SOURCE_EXPRESSION_LANGUAGE_PATH,
+        "attribute_name": "language",
+        "attribute_value": "fin",
+    }
+    detail = {
+        "rule_id": FI_TARGET_VERSION_LANGUAGE_ADMISSION_RULE_ID,
+        "source_language_witness": language_row,
+        "candidate_bindings": (
+            {
+                "cited_statute_id": "2012/372",
+                "language": "swe",
+                "rule_id": FI_TARGET_VERSION_BINDING_RULE_ID,
+                "source_span": (8, 15),
+            },
+            {
+                "cited_statute_id": "2015/1688",
+                "language": "fin",
+                "rule_id": FI_TARGET_VERSION_BINDING_RULE_ID,
+                "source_span": (16, 20),
+            },
+        ),
+        "selected_statute_id": "2015/1688",
+        "subject_path": (("section", "3"),),
+        "subject_special": None,
+        "subject_ordinals": (),
+        "subject_root": None,
+    }
+    if field == "source_path":
+        language_row["source_path"] = forged_value
+    elif field == "source_rule":
+        language_row["rule_id"] = forged_value
+    else:
+        detail["rule_id"] = forged_value
+    finding = Finding(
+        kind="ELAB.TARGET_VERSION_SELECTOR_LANGUAGE_ADMITTED",
+        role="observation",
+        stage="frontend_compile",
+        detail=detail,
+        source_statute="synthetic/1",
+        blocking=False,
+    )
+
+    with pytest.raises(ValueError):
+        language_admission_source_witness(finding)
 
 
 def _inventory_projection(inventory):

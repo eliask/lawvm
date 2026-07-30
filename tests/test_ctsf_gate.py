@@ -44,6 +44,7 @@ from lawvm.core.ctsf_gate import (
     write_baseline,
 )
 from lawvm.core.ctsf_residual_report import RESIDUAL_VERDICT_FAMILIES
+from lawvm.tools.fi_anchor_manifest import attribute_statute
 
 # The real #183 corpus is scored via replay over the Finlex archive; skip the
 # real-corpus tests cleanly when the corpus is absent (a corpus-free CI checkout).
@@ -265,6 +266,14 @@ def test_committed_baseline_carries_only_honest_billables():
         "a preregistered event — investigate and attribute it (bug fix or evidenced "
         "oracle_suspect re-typing), do not freeze an un-triaged billable."
     )
+
+
+@requires_corpus
+def test_real_1969_10_has_no_billable_or_untyped_observations() -> None:
+    attribution = attribute_statute("1969/10")
+
+    assert attribution.candidate_bug_observations == ()
+    assert attribution.untyped_observations == ()
 
 
 @requires_corpus

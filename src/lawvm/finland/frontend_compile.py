@@ -40,7 +40,6 @@ _LETTER_SUFFIX_CONTINUATION_CURRENT_RE = re.compile(r"(\d+)([a-z])", flags=re.I)
 
 if TYPE_CHECKING:
     from lawvm.core.provenance import SourceAnchor
-    from lawvm.finland.johtolause import ClauseParseResult
     from lawvm.finland.source_model import AmendmentSourceModel
     from lawvm.finland.statute import ReplayState
 
@@ -82,12 +81,22 @@ from lawvm.finland.normalize import (
 )
 from lawvm.core.clause_ast import ClauseAstLoweringDiagnostic
 from lawvm.finland.johtolause import (
+    ClauseParseResult,
     extract_legal_ops_from_parse_result as extract_johtolause_legal_ops_from_parse_result,
     parse_clause as parse_johtolause_clause,
 )
 from lawvm.finland.johtolause.surface_model import (
     SurfaceTargetVersionBinding,
     SurfaceWitness,
+)
+from lawvm.finland.source_language import (
+    FI_TARGET_VERSION_BINDING_RULE_ID,
+    SourceExpressionLanguageWitness,
+    TargetVersionLanguageAdmissionProof,
+    TargetVersionLanguageCandidate,
+    TargetVersionLanguage,
+    language_admission_source_witness,
+    source_expression_language_witness,
 )
 from lawvm.finland.johtolause.totality import (
     PARSE_TOTALITY_OFF,
@@ -589,8 +598,35 @@ def _normalize_historical_top_level_kohta_subsection_ops(
 @dataclass(frozen=True, slots=True)
 class _TargetVersionBindingEvidence:
     cited_statute_id: str
+    language: TargetVersionLanguage
+    target_labels: tuple[str, ...]
     rule_id: str
     source_span: tuple[int, int]
+
+
+def _is_exact_body_section_address(
+    address: LegalAddress,
+    *,
+    section_label: str,
+) -> bool:
+    """Recognize the canonical FI body-section path admitted by this rule."""
+
+    if (
+        address.special is not None
+        or address.ordinals
+        or address.root is not None
+        or not address.path
+        or address.path[-1] != ("section", section_label)
+        or any(not label for _kind, label in address.path)
+    ):
+        return False
+    prefix_kinds = tuple(kind for kind, _label in address.path[:-1])
+    return prefix_kinds in (
+        (),
+        ("part",),
+        ("chapter",),
+        ("part", "chapter"),
+    )
 
 
 def _attach_target_version_selectors(
@@ -598,6 +634,7 @@ def _attach_target_version_selectors(
     *,
     parse_result: ClauseParseResult | None,
     amendment_id: str,
+    source_language_witness: SourceExpressionLanguageWitness | None,
 ) -> tuple[List[AmendmentOp], List[Finding]]:
     """Attach explicit cited-version selectors from the parsed johtolause to ops.
 
@@ -608,7 +645,17 @@ def _attach_target_version_selectors(
     if parse_result is None or not parse_result.target_version_bindings:
         return ops, []
 
+    source_snippet = (
+        parse_result.clause_ast.source_text[:400]
+        if type(parse_result) is ClauseParseResult
+        else ""
+    )
     findings: List[Finding] = []
+    source_language = (
+        source_language_witness.language
+        if source_language_witness is not None
+        else TargetVersionLanguage.UNSPECIFIED
+    )
     reject_all = False
     rejected_target_labels: set[str] = set()
     label_to_binding_evidence: dict[
@@ -659,6 +706,34 @@ def _attach_target_version_selectors(
                 )
             )
             continue
+        if type(binding.language) is not TargetVersionLanguage:
+            rejected_target_labels.update(
+                _norm_num_token(label)
+                for label in binding.target_labels
+                if _norm_num_token(label)
+            )
+            findings.append(
+                Finding(
+                    kind="ELAB.STRICT_REJECTED_OPERATION",
+                    role="obligation",
+                    stage="frontend_compile",
+                    detail={
+                        "message": (
+                            "A cited-version selector carried an invalid "
+                            "language identity and affected operations were "
+                            "withheld."
+                        ),
+                        "reason_code": (
+                            "ELAB.TARGET_VERSION_SELECTOR_LANGUAGE_INVALID"
+                        ),
+                        "candidate_statute_id": cited_id,
+                        "source_snippet": source_snippet,
+                    },
+                    source_statute=amendment_id,
+                    blocking=True,
+                )
+            )
+            continue
         witness = binding.witness
         if (
             type(witness) is not SurfaceWitness
@@ -699,6 +774,40 @@ def _attach_target_version_selectors(
             )
             continue
         source_span = witness.source_span
+        if witness.rule_id != FI_TARGET_VERSION_BINDING_RULE_ID:
+            rejected_target_labels.update(
+                _norm_num_token(label)
+                for label in binding.target_labels
+                if _norm_num_token(label)
+            )
+            findings.append(
+                Finding(
+                    kind="ELAB.STRICT_REJECTED_OPERATION",
+                    role="obligation",
+                    stage="frontend_compile",
+                    detail={
+                        "message": (
+                            "A cited-version selector carried a noncanonical "
+                            "binding rule and was not promoted to ordering "
+                            "authority."
+                        ),
+                        "reason_code": (
+                            "ELAB.TARGET_VERSION_SELECTOR_WITNESS_RULE_INVALID"
+                        ),
+                        "candidate_statute_id": cited_id,
+                        "candidate_rule_id": witness.rule_id,
+                        "source_snippet": source_snippet,
+                        "source_span": source_span,
+                    },
+                    source_statute=amendment_id,
+                    blocking=True,
+                )
+            )
+            continue
+        normalized_target_labels = tuple(
+            _norm_num_token(label)
+            for label in binding.target_labels
+        )
         for label in binding.target_labels:
             norm = _norm_num_token(str(label or ""))
             if not norm:
@@ -706,6 +815,8 @@ def _attach_target_version_selectors(
             label_to_binding_evidence.setdefault(norm, set()).add(
                 _TargetVersionBindingEvidence(
                     cited_statute_id=cited_id,
+                    language=binding.language,
+                    target_labels=normalized_target_labels,
                     rule_id=witness.rule_id,
                     source_span=source_span,
                 )
@@ -737,6 +848,33 @@ def _attach_target_version_selectors(
             ),
         ]
 
+    exact_whole_section_replace_count: dict[str, int] = {}
+    for candidate in ops:
+        candidate_target = _norm_num_token(
+            candidate.target_cols.target_section or ""
+        )
+        if (
+            candidate_target
+            and candidate.op_type == OpType.REPLACE
+            and candidate.lo is not None
+            and candidate.lo.action is StructuralAction.REPLACE
+            and _is_exact_body_section_address(
+                candidate.lo.target,
+                section_label=candidate_target,
+            )
+            and not candidate.target_cols.target_paragraph
+            and not candidate.target_cols.target_item
+            and not candidate.target_cols.target_subitem
+            and not candidate.target_cols.target_special
+        ):
+            exact_whole_section_replace_count[candidate_target] = (
+                exact_whole_section_replace_count.get(
+                    candidate_target,
+                    0,
+                )
+                + 1
+            )
+
     patched: List[AmendmentOp] = []
     for op in ops:
         if op.target_cols.target_unit_kind != "section" or not op.target_cols.target_section:
@@ -749,6 +887,8 @@ def _attach_target_version_selectors(
             label_to_binding_evidence.get(target_norm, ()),
             key=lambda item: (
                 item.cited_statute_id,
+                item.language.value,
+                item.target_labels,
                 item.rule_id,
                 item.source_span,
             ),
@@ -756,15 +896,124 @@ def _attach_target_version_selectors(
         if not binding_evidence:
             patched.append(op)
             continue
-        if len(binding_evidence) > 1:
+        selected_evidence = binding_evidence
+        language_admission_proof: TargetVersionLanguageAdmissionProof | None = (
+            None
+        )
+        language_failure_code = ""
+        language_failure_message = ""
+        explicitly_language_bound = tuple(
+            item
+            for item in binding_evidence
+            if item.language is not TargetVersionLanguage.UNSPECIFIED
+        )
+        # Language may disambiguate only the exact family proved by 2020/904:
+        # a whole-section op with competing singleton selectors for that same
+        # section. Broad label sets or descendant/facet ops retain the existing
+        # ambiguity because this section-only sidecar cannot prove their scope.
+        exact_whole_section_language_subject = (
+            op.op_type == OpType.REPLACE
+            and op.lo is not None
+            and op.lo.action is StructuralAction.REPLACE
+            and _is_exact_body_section_address(
+                op.lo.target,
+                section_label=target_norm,
+            )
+            and not op.target_cols.target_paragraph
+            and not op.target_cols.target_item
+            and not op.target_cols.target_subitem
+            and not op.target_cols.target_special
+            and all(
+                item.target_labels == (target_norm,)
+                for item in binding_evidence
+            )
+            and exact_whole_section_replace_count.get(target_norm, 0) == 1
+        )
+        if (
+            len(binding_evidence) > 1
+            and explicitly_language_bound
+            and exact_whole_section_language_subject
+        ):
+            has_unspecified = len(explicitly_language_bound) != len(
+                binding_evidence
+            )
+            language_matches = tuple(
+                item
+                for item in explicitly_language_bound
+                if item.language is source_language
+            )
+            if source_language is TargetVersionLanguage.UNSPECIFIED:
+                selected_evidence = []
+                language_failure_code = (
+                    "ELAB.TARGET_VERSION_SELECTOR_SOURCE_LANGUAGE_UNRESOLVED"
+                )
+                language_failure_message = (
+                    "Language-qualified cited-version selectors could not be "
+                    "resolved because the source expression language was not "
+                    "uniquely owned."
+                )
+            elif has_unspecified:
+                selected_evidence = []
+                language_failure_code = (
+                    "ELAB.AMBIGUOUS_TARGET_VERSION_SELECTOR"
+                )
+                language_failure_message = (
+                    "Language-qualified and unqualified cited-version "
+                    "selectors both matched the same section target."
+                )
+            elif len(language_matches) == 1:
+                selected_evidence = list(language_matches)
+                if source_language_witness is None:
+                    raise AssertionError(
+                        "resolved source language requires its typed witness"
+                    )
+                language_admission_proof = TargetVersionLanguageAdmissionProof(
+                    source_language_witness=source_language_witness,
+                    candidates=tuple(
+                        TargetVersionLanguageCandidate(
+                            cited_statute_id=item.cited_statute_id,
+                            language=item.language,
+                            rule_id=item.rule_id,
+                            source_span=item.source_span,
+                        )
+                        for item in binding_evidence
+                    ),
+                    selected_statute_id=language_matches[0].cited_statute_id,
+                    subject=op.lo.target,
+                )
+            elif not language_matches:
+                selected_evidence = []
+                language_failure_code = (
+                    "ELAB.TARGET_VERSION_SELECTOR_LANGUAGE_MISMATCH"
+                )
+                language_failure_message = (
+                    "No cited-version selector matched the source expression "
+                    "language."
+                )
+            else:
+                selected_evidence = []
+                language_failure_code = (
+                    "ELAB.TARGET_VERSION_SELECTOR_LANGUAGE_MATCH_NONUNIQUE"
+                )
+                language_failure_message = (
+                    "More than one cited-version selector matched the source "
+                    "expression language."
+                )
+        if len(selected_evidence) != 1:
             findings.append(
                 Finding(
                     kind="ELAB.STRICT_REJECTED_OPERATION",
                     role="obligation",
                     stage="frontend_compile",
                     detail={
-                        "message": "Multiple cited-version selectors matched the same section target; selector ownership was left unresolved.",
-                        "reason_code": "ELAB.AMBIGUOUS_TARGET_VERSION_SELECTOR",
+                        "message": (
+                            language_failure_message
+                            or "Multiple cited-version selectors matched the same section target; selector ownership was left unresolved."
+                        ),
+                        "reason_code": (
+                            language_failure_code
+                            or "ELAB.AMBIGUOUS_TARGET_VERSION_SELECTOR"
+                        ),
                         "description": op.description(),
                         "target_section": op.target_cols.target_section,
                         "candidate_statute_ids": sorted(
@@ -773,15 +1022,36 @@ def _attach_target_version_selectors(
                                 for item in binding_evidence
                             }
                         ),
+                        "candidate_languages": sorted(
+                            {
+                                item.language.value
+                                for item in binding_evidence
+                            }
+                        ),
+                        "source_language": (
+                            source_language.value
+                            if source_language
+                            is not TargetVersionLanguage.UNSPECIFIED
+                            else ""
+                        ),
+                        "source_snippet": source_snippet,
+                        "source_spans": [
+                            list(item.source_span)
+                            for item in binding_evidence
+                        ],
                     },
                     source_statute=amendment_id,
                     blocking=True,
                 )
             )
             continue
-        binding = binding_evidence[0]
+        binding = selected_evidence[0]
         cited_id = binding.cited_statute_id
-        rule_id = binding.rule_id
+        rule_id = (
+            language_admission_proof.rule_id
+            if language_admission_proof is not None
+            else binding.rule_id
+        )
         source_span = binding.source_span
         if op.lo is None:
             findings.append(
@@ -810,7 +1080,9 @@ def _attach_target_version_selectors(
         dependency_path: tuple[tuple[str, str], ...] = (
             (("section", target_norm),)
         )
-        if op.lo is not None:
+        if language_admission_proof is not None:
+            dependency_path = op.lo.target.path
+        elif op.lo is not None:
             scoped_path: list[tuple[str, str]] = []
             for kind, label in op.lo.target.path:
                 scoped_path.append((kind, label))
@@ -825,6 +1097,25 @@ def _attach_target_version_selectors(
             rule_id=rule_id,
             source_span=source_span,
         )
+        if language_admission_proof is not None:
+            findings.append(
+                Finding(
+                    kind="ELAB.TARGET_VERSION_SELECTOR_LANGUAGE_ADMITTED",
+                    role="observation",
+                    stage="frontend_compile",
+                    detail={
+                        "message": (
+                            "The exact source expression language selected one "
+                            "of the fully accounted cited-version candidates "
+                            "for an exact whole-section replacement."
+                        ),
+                        **language_admission_proof.to_detail(),
+                        "source_snippet": source_snippet,
+                    },
+                    source_statute=amendment_id,
+                    blocking=False,
+                )
+            )
         patched.append(
             dc_replace(
                 op,
@@ -3038,6 +3329,7 @@ class _AmendmentTreeMetadata:
     expiry_date: date | None
     provision_expiry_overrides: tuple[TemporaryProvisionExpiryOverride, ...]
     section_expiry_overrides: tuple[TemporarySectionExpiryOverride, ...]
+    source_language_witness: SourceExpressionLanguageWitness | None
     # Byte-level anchor of the source clause in the raw amendment bytes, when a
     # verbatim contiguous span exists; None (fail-loud) otherwise. Stamped by
     # the acquisition stage, which owns the raw bytes + chosen operative text.
@@ -3065,6 +3357,7 @@ def _amendment_tree_metadata(
             amendment_id,
             raw_text=raw_text,
         ),
+        source_language_witness=source_expression_language_witness(muutos_tree),
     )
 
 
@@ -4703,7 +4996,34 @@ def normalize_and_compile_ops(
         parse_result=parse_result,
         requested_policy=parse_totality_policy,
     )
+    tree_metadata = amendment_metadata or _amendment_tree_metadata(
+        amendment_id=amendment_id,
+        muutos_tree=muutos_tree,
+    )
     frontend_findings_out: List[Finding] = []
+
+    def extend_target_version_findings(
+        candidate_findings: Sequence[Finding],
+    ) -> None:
+        for finding in candidate_findings:
+            if finding.kind == "ELAB.TARGET_VERSION_SELECTOR_LANGUAGE_ADMITTED":
+                for index, existing in enumerate(frontend_findings_out):
+                    if (
+                        existing.kind == finding.kind
+                        and existing.source_statute == finding.source_statute
+                        and existing.detail.get("rule_id")
+                        == finding.detail.get("rule_id")
+                        and existing.detail.get("candidate_bindings")
+                        == finding.detail.get("candidate_bindings")
+                        and existing.detail.get("selected_statute_id")
+                        == finding.detail.get("selected_statute_id")
+                    ):
+                        frontend_findings_out[index] = finding
+                        break
+                else:
+                    frontend_findings_out.append(finding)
+                continue
+            frontend_findings_out.append(finding)
 
     def _strict_rejected_op_findings(candidate_ops: List[AmendmentOp], *, source: str) -> List[Finding]:
         findings: List[Finding] = []
@@ -4906,8 +5226,9 @@ def normalize_and_compile_ops(
             ops,
             parse_result=parse_result_local,
             amendment_id=amendment_id,
+            source_language_witness=tree_metadata.source_language_witness,
         )
-        frontend_findings_out.extend(target_version_findings)
+        extend_target_version_findings(target_version_findings)
         ops, heading_scope_findings = _restore_heading_facet_for_mixed_scope_section_replaces(
             ops,
             parse_result=parse_result_local,
@@ -4989,10 +5310,6 @@ def normalize_and_compile_ops(
         )
 
     # Metadata enrichment (source statute/date/title) on all AmendmentOps
-    tree_metadata = amendment_metadata or _amendment_tree_metadata(
-        amendment_id=amendment_id,
-        muutos_tree=muutos_tree,
-    )
     ops = _enrich_ops_from_amendment_tree(
         ops,
         amendment_id,
@@ -5022,8 +5339,9 @@ def normalize_and_compile_ops(
         ops,
         parse_result=parse_result_local,
         amendment_id=amendment_id,
+        source_language_witness=tree_metadata.source_language_witness,
     )
-    frontend_findings_out.extend(final_target_version_findings)
+    extend_target_version_findings(final_target_version_findings)
     ops = _retime_ops_from_cited_version_effective_dates(ops)
     ops = _dedupe_fallback_ops_ir(ops)
     item_shift_tagging = _tag_explicit_item_shift_after_repeal_hints(
@@ -5666,8 +5984,9 @@ def normalize_and_compile_ops(
         ops,
         parse_result=parse_result_local,
         amendment_id=amendment_id,
+        source_language_witness=tree_metadata.source_language_witness,
     )
-    frontend_findings_out.extend(final_target_version_findings)
+    extend_target_version_findings(final_target_version_findings)
     ops = _retime_ops_from_cited_version_effective_dates(ops)
     if not ops:
         frontend_findings_out.append(
@@ -5732,15 +6051,16 @@ def phase_result_to_canonical_op_stage(
         i.e. reuse the existing typed partition rather than a synthetic source
         recount. ``owned`` = emitted ops; ``violation`` = rejected (blocking)
         candidates. ``is_partition()`` holds.
-      * ``evidence``  — ``EMPTY_EVIDENCE`` (ops cite source downstream via the
-        apply ``WriteReceipt.source_anchor``, not here).
+      * ``evidence``  — typed source-expression-language witnesses for any
+        language-admitted selector; otherwise empty. Operation source anchors
+        remain owned downstream by apply receipts.
       * ``authority`` — ``NEUTRAL_AUTHORITY`` (Pro §8): a canonical op is NOT yet
         execution-authorized; authorization attaches at the apply waist (#7).
     """
     from lawvm.core.stage_result import (
-        EMPTY_EVIDENCE,
         NEUTRAL_AUTHORITY,
         CoverageCertificate,
+        EvidenceBundle,
         Residual,
         StageResult,
     )
@@ -5748,9 +6068,13 @@ def phase_result_to_canonical_op_stage(
     ops = phase_result.output
     observations: List[Finding] = []
     residuals: List[Residual] = []
+    evidence_witnesses = []
     for finding in phase_result.findings():
         if finding.role == "observation":
             observations.append(finding)
+            source_witness = language_admission_source_witness(finding)
+            if source_witness is not None:
+                evidence_witnesses.append(source_witness)
             continue
         # obligation / violation — the blocking decline channel. Project each
         # onto a typed blocking residual; the reason/scope are self-evidencing.
@@ -5786,7 +6110,7 @@ def phase_result_to_canonical_op_stage(
     )
     return StageResult(
         value=ops,
-        evidence=EMPTY_EVIDENCE,
+        evidence=EvidenceBundle(witnesses=tuple(evidence_witnesses)),
         residuals=tuple(residuals),
         findings=tuple(observations),
         coverage=coverage,

@@ -6,7 +6,7 @@
     "source_mtime": "2026-07-20T17:37:39.811193+00:00",
     "corpus": "full farchive, 59,720 statutes (lawvm replay-all enumeration)",
     "replay_mode": "official_consolidation",
-    "module_count": 458,
+    "module_count": 460,
     "post_snapshot_cold_additions": {
       "lawvm.finland.pilot_candidate_population_qualification": {
         "reason": "Added after the pinned full replay artifact; reachable only through an opt-in evidence sink that replay-all does not request.",
@@ -15,6 +15,18 @@
       }
     },
     "post_snapshot_targeted_additions": {
+      "lawvm.finland.source_group_binding": {
+        "reason": "Added after the pinned full replay artifact; measured through the production source-group binding and replay-product capture seams, including accept and refusal witnesses.",
+        "coverage_command": "UV_CACHE_DIR=/tmp/uv-cache uv run coverage run --data-file=/tmp/lawvm-source-group-coverage --source=src/lawvm/finland -m pytest -n 0 tests/test_fi_source_group_binding.py tests/test_fi_replay_products.py -q -k 'source_group'",
+        "coverage_artifact_sha256": "fd668c765c79f8b4b0a8eb78406c3a0d5f8a6b483c68245ec92cfbd2d1c83320",
+        "added_on": "2026-07-30"
+      },
+      "lawvm.finland.source_language": {
+        "reason": "Added after the pinned full replay artifact; measured through the production source-model, bilingual selector lowering, and real 2020/904 replay-to-timeline witness seams.",
+        "coverage_command": "UV_CACHE_DIR=/tmp/uv-cache uv run coverage run --data-file=/tmp/lawvm-source-language-coverage --source=src/lawvm/finland -m pytest -n 0 tests/test_fi_source_model.py tests/test_fi_grafter_fallback.py tests/test_fi_timeline_export_plan.py -q -k 'source_expression_language or bilingual_selector or language_selector or 2020_904'",
+        "coverage_artifact_sha256": "69203dac150858df5097ee2d6137d76f829d0571bae063fe7e062e1d4c6da5ce",
+        "added_on": "2026-07-30"
+      },
       "lawvm.finland.sparse_omission_recovery_projection": {
         "reason": "Added after the pinned full replay artifact; measured through the production replay-history emission seam with its sparse-omission accept and reject witnesses.",
         "coverage_command": "UV_CACHE_DIR=/tmp/uv-cache uv run coverage run --data-file=/tmp/lawvm-sparse-coverage --source=src/lawvm/finland -m pytest -n 0 tests/test_fi_timeline_export_plan.py -k 'sparse_omission_merge or sparse_projection' -q",
@@ -2038,6 +2050,16 @@
       "stmts": 4,
       "exec": 0,
       "pct": 0.0
+    },
+    "lawvm.finland.source_group_binding": {
+      "stmts": 280,
+      "exec": 240,
+      "pct": 85.7
+    },
+    "lawvm.finland.source_language": {
+      "stmts": 127,
+      "exec": 105,
+      "pct": 82.7
     },
     "lawvm.finland.source_model": {
       "stmts": 753,

@@ -365,7 +365,30 @@ def _previous_section_labels_for_provenance(tokens: list[Token], provenance_star
 
 def extract_target_version_bindings(tokens: list[Token]) -> tuple["SurfaceTargetVersionBinding", ...]:
     """Extract explicit per-target cited-version selectors from raw tokens."""
-    from lawvm.finland.johtolause.surface_model import SurfaceTargetVersionBinding, SurfaceWitness
+    from lawvm.finland.johtolause.surface_model import (
+        SurfaceTargetVersionBinding,
+        SurfaceWitness,
+        TargetVersionLanguage,
+    )
+    from lawvm.finland.source_language import (
+        FI_TARGET_VERSION_BINDING_RULE_ID,
+    )
+
+    def target_version_language(
+        start: int,
+        cite_index: int,
+    ) -> TargetVersionLanguage:
+        languages = {
+            TargetVersionLanguage.FINNISH
+            if token.lemma == "suomenkielinen"
+            else TargetVersionLanguage.SWEDISH
+            for token in tokens[start:cite_index]
+            if token.cat == "LANGQUAL"
+            and token.lemma in {"suomenkielinen", "ruotsinkielinen"}
+        }
+        if len(languages) == 1:
+            return next(iter(languages))
+        return TargetVersionLanguage.UNSPECIFIED
 
     n = len(tokens)
     results: list[SurfaceTargetVersionBinding] = []
@@ -398,8 +421,12 @@ def extract_target_version_bindings(tokens: list[Token]) -> tuple["SurfaceTarget
                     SurfaceTargetVersionBinding(
                         target_labels=target_labels,
                         cited_statute_id=cited_statute_id,
+                        language=target_version_language(
+                            labels_start,
+                            cite_index,
+                        ),
                         witness=SurfaceWitness(
-                            rule_id="fi.target_version_binding",
+                            rule_id=FI_TARGET_VERSION_BINDING_RULE_ID,
                             source_span=(labels_start, cite_index + 1),
                         ),
                     )

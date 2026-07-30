@@ -175,6 +175,10 @@ class FindingSpec:
 
 FINDING_REGISTRY: Dict[str, FindingSpec] = {f.code: f for f in (
     # --- Observations (role="observation") ---
+    FindingSpec("ELAB.TARGET_VERSION_SELECTOR_LANGUAGE_ADMITTED", "frontend_compile",
+                "recovery", "warn", "frontend_compile",
+                "source expression language selected exactly one fully accounted cited-version candidate for an exact whole-section replacement",
+                ("parse_witness", "strictness"), role="observation"),
     FindingSpec("ELAB.MISSING_PAYLOAD_SURFACE", "_build_group_surface",
                 "recovery", "warn", "grafter",
                 "section_ir absent despite non-trivial ops; no payload surface to elaborate",

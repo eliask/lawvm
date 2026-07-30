@@ -20,12 +20,16 @@ from lawvm.core.payload_elaboration import PayloadCompletenessWitness
 from lawvm.core.provenance import MigrationEvent
 from lawvm.core.recovery_kind import RecoveryKind
 from lawvm.core.semantic_types import FacetKind, IRNodeKind, StructuralAction
+from lawvm.core.stage_result import StageResult
 from lawvm.core.write_receipt import WriteReceipt
 from lawvm.finland.ops import (
     AmendmentOp,
     OpType,
     ResolvedOp,
     SectionPathResolutionReason,
+)
+from lawvm.finland.source_language import (
+    FI_TARGET_VERSION_LANGUAGE_ADMISSION_RULE_ID,
 )
 from lawvm.finland.payload_normalize import (
     SubsectionSlotAssignmentResult,
@@ -2714,6 +2718,124 @@ def test_real_numeric_replace_as_insert_witnesses_are_fully_exported() -> None:
         and pathology.source_statute == "2016/1413"
         and pathology.detail.get("op_id") == "op_0"
         for pathology in pathologies
+    )
+
+
+def test_real_2020_904_finnish_wording_replaces_section_three() -> None:
+    operations: list[LegalOperation] = []
+    pathologies: list[SourcePathology] = []
+    canonical_stages: list[StageResult[list[ResolvedOp]]] = []
+
+    result = pinned_replay(
+        "1969/10",
+        oracle_version="20200904",
+        mode="legal_pit",
+        as_of="2021-01-01",
+        quiet=True,
+        lo_ops_out=operations,
+        source_pathologies_out=pathologies,
+        canonical_op_stages_out=canonical_stages,
+    )
+
+    canonical = [
+        resolved
+        for stage in canonical_stages
+        for resolved in stage.value
+        if resolved.resolved_source_statute == "2020/904"
+    ]
+    assert len(canonical) == 1
+    assert canonical[0].op.target_version_statute_id == "2015/1688"
+    amendment_stages = [
+        stage
+        for stage in canonical_stages
+        if any(
+            resolved.resolved_source_statute == "2020/904"
+            for resolved in stage.value
+        )
+    ]
+    assert len(amendment_stages) == 1
+    admissions = [
+        finding
+        for finding in amendment_stages[0].findings
+        if finding.kind
+        == "ELAB.TARGET_VERSION_SELECTOR_LANGUAGE_ADMITTED"
+    ]
+    assert len(admissions) == 1
+    assert (
+        admissions[0].detail["rule_id"]
+        == FI_TARGET_VERSION_LANGUAGE_ADMISSION_RULE_ID
+    )
+    assert admissions[0].detail["selected_statute_id"] == "2015/1688"
+    assert {
+        (
+            candidate["cited_statute_id"],
+            candidate["language"],
+            candidate["source_span"],
+        )
+        for candidate in admissions[0].detail["candidate_bindings"]
+    } == {
+        ("2012/372", "swe", (9, 16)),
+        ("2015/1688", "fin", (17, 21)),
+    }
+    assert len(amendment_stages[0].evidence.witnesses) == 1
+    source_witness = amendment_stages[0].evidence.witnesses[0]
+    assert source_witness.source_role == "fi_source_expression_language"
+    assert source_witness.artifact_id == "2020/904"
+    assert source_witness.metadata["language"] == "fin"
+    assert (
+        source_witness.metadata["admission_rule_id"]
+        == FI_TARGET_VERSION_LANGUAGE_ADMISSION_RULE_ID
+    )
+    canonical_product = result.products.canonical_op_stage
+    assert canonical_product is not None
+    product_admissions = [
+        finding
+        for finding in canonical_product.findings
+        if finding.kind
+        == "ELAB.TARGET_VERSION_SELECTOR_LANGUAGE_ADMITTED"
+        and finding.source_statute == "2020/904"
+    ]
+    assert len(product_admissions) == 1
+    product_witnesses = [
+        witness
+        for witness in canonical_product.evidence.witnesses
+        if witness.source_role == "fi_source_expression_language"
+        and witness.artifact_id == "2020/904"
+    ]
+    assert len(product_witnesses) == 1
+
+    matching = [
+        operation
+        for operation in operations
+        if operation.source is not None
+        and operation.source.statute_id == "2020/904"
+        and operation.target.path == (("section", "3"),)
+        and operation.action is StructuralAction.REPLACE
+    ]
+    assert len(matching) == 1
+    assert matching[0].payload is not None
+    assert "oikeusministeriön ylläpitämässä verkkopalvelussa" in irnode_to_text(
+        matching[0].payload
+    )
+    selector_findings = [
+        row
+        for row in result.projection_rows()
+        if row.get("source") == "2020/904"
+        and isinstance(row.get("detail"), dict)
+        and "TARGET_VERSION_SELECTOR"
+        in str(row["detail"].get("reason_code") or "")
+    ]
+    assert selector_findings == []
+
+    section = result.materialized_state.find_section("3")
+    assert section is not None
+    assert [
+        child.label
+        for child in section.children
+        if child.kind is IRNodeKind.SUBSECTION
+    ] == ["1", "2", "3", "4", "5"]
+    assert "oikeusministeriön ylläpitämässä verkkopalvelussa" in irnode_to_text(
+        section
     )
 
 

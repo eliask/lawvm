@@ -447,31 +447,50 @@ def aggregate_canonical_op_stage(
         residual (the compile declines). EMPTY only when no amendment declined a
         candidate op; the strict-rejection declines that exist on some statutes are
         the genuine canonical-op residue and ride through here unchanged.
-      * ``findings``  — ``()`` (the decline VERDICT rides the existing #6
-        residual/finding single-channel via
-        ``reconstruct_findings_from_canonical_op_stage``; this carrier is the
-        additive checkable account, it does not replace the decline channel).
+      * ``findings``  — stable de-duplicated language-admission receipts whose
+        typed source evidence must survive into the dossier; generic compile
+        observations remain on their existing finding ledger, and blocking
+        decline verdicts still ride the #6 residual/finding single-channel.
       * ``value``     — ``None`` (the per-amendment resolved-op lists are not a
         single replay-level value; the account carries the partition, not a merged
         op list).
-      * ``evidence``  — ``EMPTY_EVIDENCE``; ``authority`` — ``NEUTRAL_AUTHORITY``
-        (compile authority is not execution authority — that rides #7).
+      * ``evidence``  — stable de-duplicated source-expression-language
+        witnesses paired with those receipts; ``authority`` —
+        ``NEUTRAL_AUTHORITY`` (compile evidence is not execution authority —
+        that rides #7).
     """
     from lawvm.core.stage_result import (
-        EMPTY_EVIDENCE,
         NEUTRAL_AUTHORITY,
         CoverageCertificate,
+        EvidenceBundle,
         Residual,
         StageResult,
     )
+    from lawvm.core.source_witness import SourceWitness
 
     owned = 0
     violation = 0
     residuals: list[Residual] = []
+    findings = []
+    evidence_witnesses = []
     for stage in canonical_op_stages:
         owned += stage.coverage.owned
         violation += stage.coverage.violation
         residuals.extend(stage.residuals)
+        for finding in stage.findings:
+            if (
+                finding.kind
+                == "ELAB.TARGET_VERSION_SELECTOR_LANGUAGE_ADMITTED"
+                and finding not in findings
+            ):
+                findings.append(finding)
+        for witness in stage.evidence.witnesses:
+            if (
+                type(witness) is SourceWitness
+                and witness.source_role == "fi_source_expression_language"
+                and witness not in evidence_witnesses
+            ):
+                evidence_witnesses.append(witness)
     coverage = CoverageCertificate(
         unit="candidate_ops",
         total=owned + violation,
@@ -481,9 +500,9 @@ def aggregate_canonical_op_stage(
     )
     return StageResult(
         value=None,
-        evidence=EMPTY_EVIDENCE,
+        evidence=EvidenceBundle(witnesses=tuple(evidence_witnesses)),
         residuals=tuple(residuals),
-        findings=(),
+        findings=tuple(findings),
         coverage=coverage,
         authority=NEUTRAL_AUTHORITY,
     )

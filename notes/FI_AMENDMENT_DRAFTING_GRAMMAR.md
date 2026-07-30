@@ -66,7 +66,7 @@ These are the forms to build new johtolauses from. Grouped by family.
 | Part ref (`fi.part_ref`) | `muutetaan 1 osa` | Roman numerals supported: `muutetaan III ja V osa`. |
 | Nimike ref (`fi.nimike_ref`) | `muutetaan nimike ja 1 §` | The statute's own title. |
 | Appendix ref (`fi.appendix_ref`) | `muutetaan 1 § ja liite` | `liite` with optional number. |
-| Version binding (`fi.target_version_binding`) | `... sellaisena kuin se on laissa X` | Binds the cited labels to a specific statute version. |
+| Version binding (`fi.target_version_binding`) | `... sellaisena kuin se on laissa X` | Binds the cited labels to a specific statute version. When an exact whole-section replacement supplies competing Finnish/Swedish wording bindings, `fi.target_version_selector.language_exact_whole_section.v1` may select the unique binding matching the exact direct-act `FRBRExpression/FRBRlanguage` witness. The success receipt retains both candidates and spans, the language witness, the exact body-section address, and the selected statute; facets, ordinals, non-body roots, malformed paths, duplicate replacement occurrences, and unresolved/non-unique language matches remain blocking. |
 
 ### 1.2 Sub-references — qualifying within a provision
 

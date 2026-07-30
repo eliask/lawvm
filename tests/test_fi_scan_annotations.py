@@ -26,6 +26,7 @@ from lawvm.finland.johtolause.scan import (
     extract_target_version_bindings,
 )
 from lawvm.finland.source_verb import SourceVerb
+from lawvm.finland.source_language import TargetVersionLanguage
 from tests.fixtures.fi_curated_cases import CURATED_CASES
 
 
@@ -664,6 +665,28 @@ def test_extract_target_version_bindings_preserves_split_cited_version_owners() 
     assert [(binding.target_labels, binding.cited_statute_id) for binding in bindings] == [
         (("23",), "2015/195"),
         (("24c", "30b", "34a"), "2018/575"),
+    ]
+
+
+def test_extract_target_version_bindings_preserves_wording_languages() -> None:
+    tokens = tokenize(
+        "muutetaan puoluelain (10/1969) 3 §, sellaisena kuin sen "
+        "ruotsinkielinen sanamuoto on laissa 372/2012 ja suomenkielinen "
+        "sanamuoto laissa 1688/2015, seuraavasti:"
+    )
+
+    bindings = extract_target_version_bindings(tokens)
+
+    assert [
+        (
+            binding.target_labels,
+            binding.cited_statute_id,
+            binding.language,
+        )
+        for binding in bindings
+    ] == [
+        (("3",), "2012/372", TargetVersionLanguage.SWEDISH),
+        (("3",), "2015/1688", TargetVersionLanguage.FINNISH),
     ]
 
 

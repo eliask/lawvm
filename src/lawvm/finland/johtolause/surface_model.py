@@ -37,6 +37,7 @@ from typing import Literal, Optional, Tuple, Union, assert_never
 
 from lawvm.core.elaboration_context import TargetUnitKind
 from lawvm.core.semantic_types import FacetKind, MetaClauseKind
+from lawvm.finland.source_language import TargetVersionLanguage
 from lawvm.finland.source_verb import SourceVerb
 
 
@@ -537,10 +538,13 @@ class SurfaceTargetVersionBinding:
     different cited version owners, e.g. ``23 § laissa 195/2015 sekä 24 c,
     30 b ja 34 a § laissa 575/2018``. This sidecar preserves that selector
     ownership without pretending it is part of the structural target list.
+    ``language`` preserves an explicit Finnish/Swedish wording qualifier; it
+    remains unspecified when the syntax did not own one.
     """
 
     target_labels: Tuple[str, ...]
     cited_statute_id: str
+    language: TargetVersionLanguage = TargetVersionLanguage.UNSPECIFIED
     witness: Optional[SurfaceWitness] = None
 
 

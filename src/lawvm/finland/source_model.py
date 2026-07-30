@@ -47,6 +47,10 @@ from lawvm.finland.helpers import (
     _normalize_source_section_num,
     _norm_num_token,
 )
+from lawvm.finland.source_language import (
+    SourceExpressionLanguageWitness,
+    source_expression_language_witness,
+)
 
 if TYPE_CHECKING:
     from lawvm.core.compile_result import StrictProfile
@@ -228,9 +232,18 @@ class SourceMetadataSurface:
     effective_date: dt.date | None
     effective_date_step: str
     expiry_date: dt.date | None
+    source_language_witness: SourceExpressionLanguageWitness | None
     effective_date_qualification: FixedEntryIntoForceQualification | None = None
 
     def __post_init__(self) -> None:
+        if (
+            self.source_language_witness is not None
+            and type(self.source_language_witness)
+            is not SourceExpressionLanguageWitness
+        ):
+            raise TypeError(
+                "source metadata language witness has the wrong carrier type"
+            )
         _validate_effective_date_qualification(
             self.effective_date,
             self.effective_date_step,
@@ -1581,6 +1594,9 @@ class AmendmentSourceModel:
                     self.muutos_tree,
                     raw_text=self.source_text(),
                 ),
+                source_language_witness=source_expression_language_witness(
+                    self.muutos_tree,
+                ),
                 effective_date_qualification=effective_date_qualification,
             )
         return self._metadata_surface_cache
@@ -1614,6 +1630,7 @@ class AmendmentSourceModel:
                     amendment_id,
                     raw_text=raw_text,
                 ),
+                source_language_witness=surface.source_language_witness,
             )
         return self._amendment_metadata_cache[amendment_id]
 

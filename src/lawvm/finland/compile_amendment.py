@@ -10,9 +10,9 @@ from lawvm.core.effect_lowering import lower_effect_intents_to_temporal_events
 from lawvm.core.elaboration_context import TargetUnitKind, snapshot_replay_lookups
 from lawvm.core.phase_result import Finding, PhaseResult
 from lawvm.core.stage_result import (
-    EMPTY_EVIDENCE,
     NEUTRAL_AUTHORITY,
     CoverageCertificate,
+    EvidenceBundle,
     Residual,
     StageResult,
 )
@@ -33,6 +33,7 @@ from lawvm.finland.johtolause.meta_parse import extract_meta_surface_clauses
 from lawvm.finland.ops import AmendmentOp, OpType, ResolvedOp, get_replay_profile
 from lawvm.finland.sparse_tail_claims import build_sparse_omission_tail_claims
 from lawvm.finland.source_model import AmendmentSourceModel
+from lawvm.finland.source_language import language_admission_source_witness
 from lawvm.finland.standalone_targets import (
     group_shadow_pruning_foreign_scoped_descendant_section_targets,
     group_shadow_pruning_foreign_scoped_replace_section_targets,
@@ -85,10 +86,14 @@ def build_canonical_op_stage(
     single-channel guarantee).
     """
     observations: list[Finding] = []
+    evidence_witnesses = []
     carriers: list[_CanonicalOpResidualCarrier] = []
     for finding in findings:
         if finding.role == "observation":
             observations.append(finding)
+            source_witness = language_admission_source_witness(finding)
+            if source_witness is not None:
+                evidence_witnesses.append(source_witness)
             continue
         detail = finding.detail
         message = str(detail.get("message", "") or "")
@@ -134,7 +139,7 @@ def build_canonical_op_stage(
         )
     stage = StageResult(
         value=resolved,
-        evidence=EMPTY_EVIDENCE,
+        evidence=EvidenceBundle(witnesses=tuple(evidence_witnesses)),
         residuals=tuple(residuals),
         findings=tuple(observations),
         coverage=coverage,
@@ -279,6 +284,7 @@ def compile_amendment_ops(
     source_title: str = "",
     target_statute: str = "",
     canonical_op_stage_out: Optional[list[StageResult[list[ResolvedOp]]]] = None,
+    upstream_findings: tuple[Finding, ...] = (),
 ) -> PhaseResult[list[ResolvedOp]]:
     """Compile grouped amendment ops into resolved ops ready for application.
 
@@ -324,7 +330,7 @@ def compile_amendment_ops(
         source_model,
     )
     resolved: list[ResolvedOp] = []
-    all_findings: list[Finding] = []
+    all_findings: list[Finding] = list(upstream_findings)
 
     precomputed_lookups = snapshot_replay_lookups(cast(Any, master))
     amendment_group_ops = tuple(op for ops in section_groups.values() for op in ops)

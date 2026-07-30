@@ -34,6 +34,13 @@ from lawvm.finland.johtolause.surface_model import (
     SurfaceTargetVersionBinding,
     SurfaceWitness,
 )
+from lawvm.finland.source_language import (
+    FI_SOURCE_EXPRESSION_LANGUAGE_PATH,
+    FI_SOURCE_EXPRESSION_LANGUAGE_RULE_ID,
+    FI_TARGET_VERSION_LANGUAGE_ADMISSION_RULE_ID,
+    SourceExpressionLanguageWitness,
+    TargetVersionLanguage,
+)
 from lawvm.core.compile_result import SourcePathology
 from lawvm.core.compile_result import StrictProfile
 from lawvm.core.temporal import TemporalEvent, TemporalScope
@@ -270,6 +277,20 @@ from lawvm.finland.restructure_plan import StructuralTransformPlan
 import lawvm.tools.inspect_amendment as inspect_amendment
 from lawvm.tools.inspect_amendment import build_amendment_bundle
 from lawvm.tools.trace_section import build_trace_bundle
+
+
+def _source_language_witness(
+    language: TargetVersionLanguage,
+) -> SourceExpressionLanguageWitness | None:
+    if language is TargetVersionLanguage.UNSPECIFIED:
+        return None
+    return SourceExpressionLanguageWitness(
+        language=language,
+        rule_id=FI_SOURCE_EXPRESSION_LANGUAGE_RULE_ID,
+        source_path=FI_SOURCE_EXPRESSION_LANGUAGE_PATH,
+        attribute_name="language",
+        attribute_value=language.value,
+    )
 
 
 def _prune_container_payload_sections_shadowed_by_standalone_targets(
@@ -19753,6 +19774,9 @@ def test_attach_target_version_selectors_binds_matching_section_ops_only() -> No
         ops,
         parse_result=cast(Any, parse_result),
         amendment_id="2018/945",
+        source_language_witness=_source_language_witness(
+            TargetVersionLanguage.FINNISH
+        ),
     )
 
     assert findings == []
@@ -19802,6 +19826,9 @@ def test_attach_target_version_selectors_reports_ambiguous_label() -> None:
         [op],
         parse_result=cast(Any, parse_result),
         amendment_id="2018/945",
+        source_language_witness=_source_language_witness(
+            TargetVersionLanguage.FINNISH
+        ),
     )
 
     assert patched == []
@@ -19809,6 +19836,688 @@ def test_attach_target_version_selectors_reports_ambiguous_label() -> None:
         finding.kind == "ELAB.STRICT_REJECTED_OPERATION"
         and finding.detail.get("reason_code") == "ELAB.AMBIGUOUS_TARGET_VERSION_SELECTOR"
         and finding.detail.get("target_section") == "24c"
+        and finding.blocking
+        for finding in findings
+    )
+
+
+def test_attach_target_version_selectors_chooses_exact_source_language() -> None:
+    parse_result = SimpleNamespace(
+        target_version_bindings=(
+            SurfaceTargetVersionBinding(
+                target_labels=("3",),
+                cited_statute_id="2012/372",
+                language=TargetVersionLanguage.SWEDISH,
+                witness=SurfaceWitness(
+                    rule_id="fi.target_version_binding",
+                    source_span=(8, 15),
+                ),
+            ),
+            SurfaceTargetVersionBinding(
+                target_labels=("3",),
+                cited_statute_id="2015/1688",
+                language=TargetVersionLanguage.FINNISH,
+                witness=SurfaceWitness(
+                    rule_id="fi.target_version_binding",
+                    source_span=(16, 20),
+                ),
+            ),
+        )
+    )
+    op = AmendmentOp(
+        op_type=OpType.REPLACE,
+        target_section="3",
+        target_unit_kind="section",
+        lo=LegalOperation(
+            op_id="replace-3",
+            sequence=1,
+            action=StructuralAction.REPLACE,
+            target=LegalAddress(
+                path=(
+                    ("part", "5"),
+                    ("chapter", "2"),
+                    ("section", "3"),
+                )
+            ),
+        ),
+    )
+
+    patched, findings = _attach_target_version_selectors(
+        [op],
+        parse_result=cast(Any, parse_result),
+        amendment_id="2020/904",
+        source_language_witness=_source_language_witness(
+            TargetVersionLanguage.FINNISH
+        ),
+    )
+
+    assert len(findings) == 1
+    admission = findings[0]
+    assert admission.kind == "ELAB.TARGET_VERSION_SELECTOR_LANGUAGE_ADMITTED"
+    assert admission.role == "observation"
+    assert not admission.blocking
+    assert (
+        admission.detail["rule_id"]
+        == FI_TARGET_VERSION_LANGUAGE_ADMISSION_RULE_ID
+    )
+    assert admission.detail["source_language_witness"]["language"] == "fin"
+    assert admission.detail["candidate_bindings"] == (
+        {
+            "cited_statute_id": "2012/372",
+            "language": "swe",
+            "rule_id": "fi.target_version_binding",
+            "source_span": (8, 15),
+        },
+        {
+            "cited_statute_id": "2015/1688",
+            "language": "fin",
+            "rule_id": "fi.target_version_binding",
+            "source_span": (16, 20),
+        },
+    )
+    assert admission.detail["selected_statute_id"] == "2015/1688"
+    assert admission.detail["subject_path"] == (
+        ("part", "5"),
+        ("chapter", "2"),
+        ("section", "3"),
+    )
+    assert len(patched) == 1
+    assert patched[0].target_version_statute_id == "2015/1688"
+    assert patched[0].lo is not None
+    assert patched[0].lo.target_version_dependency is not None
+    assert (
+        patched[0].lo.target_version_dependency.source_statute_id
+        == "2015/1688"
+    )
+    assert (
+        patched[0].lo.target_version_dependency.rule_id
+        == FI_TARGET_VERSION_LANGUAGE_ADMISSION_RULE_ID
+    )
+    assert patched[0].lo.target_version_dependency.target.path == (
+        ("part", "5"),
+        ("chapter", "2"),
+        ("section", "3"),
+    )
+
+
+def test_attach_language_does_not_authorize_same_label_insert() -> None:
+    parse_result = SimpleNamespace(
+        target_version_bindings=(
+            SurfaceTargetVersionBinding(
+                target_labels=("3",),
+                cited_statute_id="2012/372",
+                language=TargetVersionLanguage.SWEDISH,
+                witness=SurfaceWitness(
+                    rule_id="fi.target_version_binding",
+                    source_span=(8, 15),
+                ),
+            ),
+            SurfaceTargetVersionBinding(
+                target_labels=("3",),
+                cited_statute_id="2015/1688",
+                language=TargetVersionLanguage.FINNISH,
+                witness=SurfaceWitness(
+                    rule_id="fi.target_version_binding",
+                    source_span=(16, 20),
+                ),
+            ),
+        )
+    )
+    replace_op = AmendmentOp(
+        op_id="replace-3",
+        op_type=OpType.REPLACE,
+        target_section="3",
+        target_unit_kind="section",
+        lo=LegalOperation(
+            op_id="replace-3",
+            sequence=1,
+            action=StructuralAction.REPLACE,
+            target=LegalAddress(path=(("section", "3"),)),
+        ),
+    )
+    insert_op = AmendmentOp(
+        op_id="insert-3",
+        op_type=OpType.INSERT,
+        target_section="3",
+        target_unit_kind="section",
+        lo=LegalOperation(
+            op_id="insert-3",
+            sequence=2,
+            action=StructuralAction.INSERT,
+            target=LegalAddress(path=(("section", "3"),)),
+        ),
+    )
+
+    patched, findings = _attach_target_version_selectors(
+        [replace_op, insert_op],
+        parse_result=cast(Any, parse_result),
+        amendment_id="synthetic/1",
+        source_language_witness=_source_language_witness(
+            TargetVersionLanguage.FINNISH
+        ),
+    )
+
+    assert [op.op_id for op in patched] == ["replace-3"]
+    assert patched[0].target_version_statute_id == "2015/1688"
+    assert any(
+        finding.detail.get("reason_code")
+        == "ELAB.AMBIGUOUS_TARGET_VERSION_SELECTOR"
+        and str(finding.detail.get("description") or "").startswith("INSERT")
+        and finding.blocking
+        for finding in findings
+    )
+
+
+def test_attach_language_does_not_choose_between_duplicate_replaces() -> None:
+    parse_result = SimpleNamespace(
+        target_version_bindings=(
+            SurfaceTargetVersionBinding(
+                target_labels=("3",),
+                cited_statute_id="2012/372",
+                language=TargetVersionLanguage.SWEDISH,
+                witness=SurfaceWitness(
+                    rule_id="fi.target_version_binding",
+                    source_span=(8, 15),
+                ),
+            ),
+            SurfaceTargetVersionBinding(
+                target_labels=("3",),
+                cited_statute_id="2015/1688",
+                language=TargetVersionLanguage.FINNISH,
+                witness=SurfaceWitness(
+                    rule_id="fi.target_version_binding",
+                    source_span=(16, 20),
+                ),
+            ),
+        )
+    )
+    ops = [
+        AmendmentOp(
+            op_id=f"replace-3-{sequence}",
+            op_type=OpType.REPLACE,
+            target_section="3",
+            target_unit_kind="section",
+            lo=LegalOperation(
+                op_id=f"replace-3-{sequence}",
+                sequence=sequence,
+                action=StructuralAction.REPLACE,
+                target=LegalAddress(path=(("section", "3"),)),
+            ),
+        )
+        for sequence in (1, 2)
+    ]
+
+    patched, findings = _attach_target_version_selectors(
+        ops,
+        parse_result=cast(Any, parse_result),
+        amendment_id="synthetic/1",
+        source_language_witness=_source_language_witness(
+            TargetVersionLanguage.FINNISH
+        ),
+    )
+
+    assert patched == []
+    assert sum(
+        finding.detail.get("reason_code")
+        == "ELAB.AMBIGUOUS_TARGET_VERSION_SELECTOR"
+        and finding.blocking
+        for finding in findings
+    ) == 2
+
+
+@pytest.mark.parametrize(
+    "target",
+    (
+        LegalAddress(
+            path=(("section", "3"),),
+            special=FacetKind.TABLE,
+        ),
+        LegalAddress(
+            path=(("section", "3"),),
+            ordinals=((0, 2),),
+        ),
+        LegalAddress(
+            path=(("section", "3"),),
+            root="supplements",
+        ),
+        LegalAddress(
+            path=(("foo", "x"), ("section", "3")),
+        ),
+        LegalAddress(
+            path=(("section", "2"), ("section", "3")),
+        ),
+        LegalAddress(
+            path=(
+                ("chapter", "1"),
+                ("part", "2"),
+                ("section", "3"),
+            ),
+        ),
+    ),
+    ids=(
+        "table-facet",
+        "duplicate-label-ordinal",
+        "non-body-root",
+        "unknown-prefix-kind",
+        "duplicate-section",
+        "chapter-before-part",
+    ),
+)
+def test_attach_language_does_not_erase_canonical_address_axes(
+    target: LegalAddress,
+) -> None:
+    parse_result = SimpleNamespace(
+        target_version_bindings=(
+            SurfaceTargetVersionBinding(
+                target_labels=("3",),
+                cited_statute_id="2012/372",
+                language=TargetVersionLanguage.SWEDISH,
+                witness=SurfaceWitness(
+                    rule_id="fi.target_version_binding",
+                    source_span=(8, 15),
+                ),
+            ),
+            SurfaceTargetVersionBinding(
+                target_labels=("3",),
+                cited_statute_id="2015/1688",
+                language=TargetVersionLanguage.FINNISH,
+                witness=SurfaceWitness(
+                    rule_id="fi.target_version_binding",
+                    source_span=(16, 20),
+                ),
+            ),
+        )
+    )
+    op = AmendmentOp(
+        op_id="replace-3",
+        op_type=OpType.REPLACE,
+        target_section="3",
+        target_unit_kind="section",
+        lo=LegalOperation(
+            op_id="replace-3",
+            sequence=1,
+            action=StructuralAction.REPLACE,
+            target=target,
+        ),
+    )
+
+    patched, findings = _attach_target_version_selectors(
+        [op],
+        parse_result=cast(Any, parse_result),
+        amendment_id="synthetic/1",
+        source_language_witness=_source_language_witness(
+            TargetVersionLanguage.FINNISH
+        ),
+    )
+
+    assert patched == []
+    assert any(
+        finding.detail.get("reason_code")
+        == "ELAB.AMBIGUOUS_TARGET_VERSION_SELECTOR"
+        and finding.blocking
+        for finding in findings
+    )
+
+
+def test_normalize_compile_blocks_bilingual_selector_without_source_language() -> None:
+    johto = (
+        "muutetaan puoluelain (10/1969) 3 §, sellaisena kuin sen "
+        "ruotsinkielinen sanamuoto on laissa 372/2012 ja suomenkielinen "
+        "sanamuoto laissa 1688/2015, seuraavasti:"
+    )
+    muutos_tree = etree.fromstring(
+        "<akomaNtoso><act><meta><identification><FRBRExpression/>"
+        "</identification></meta><body><section><num>3 §</num>"
+        "<subsection><num>1 mom.</num><content>Uusi teksti.</content>"
+        "</subsection></section></body></act></akomaNtoso>"
+    )
+    master = ReplayState(
+        ir=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(
+                    kind=IRNodeKind.SECTION,
+                    label="3",
+                    children=(
+                        IRNode(
+                            kind=IRNodeKind.SUBSECTION,
+                            label="1",
+                            text="Vanha teksti.",
+                        ),
+                    ),
+                ),
+            ),
+        )
+    )
+
+    phase = normalize_and_compile_ops(
+        johto=johto,
+        muutos_tree=muutos_tree,
+        master=master,
+        amendment_id="2020/904",
+        source_title="Laki puoluelain 3 §:n muuttamisesta",
+        used_preamble_body_fallback=False,
+        parent_id="1969/10",
+        strict_profile=None,
+    )
+
+    assert phase.output == []
+    findings = [
+        finding
+        for finding in phase.findings()
+        if finding.detail.get("reason_code")
+        == "ELAB.TARGET_VERSION_SELECTOR_SOURCE_LANGUAGE_UNRESOLVED"
+    ]
+    assert len(findings) == 1
+    assert findings[0].blocking
+    assert findings[0].detail["source_snippet"] == johto
+    assert findings[0].detail["source_spans"] == (
+        (8, 15),
+        (16, 20),
+    )
+
+
+def test_normalize_compile_language_selector_does_not_authorize_same_label_insert() -> None:
+    johto = (
+        "muutetaan puoluelain (10/1969) 3 §, sellaisena kuin sen "
+        "ruotsinkielinen sanamuoto on laissa 372/2012 ja suomenkielinen "
+        "sanamuoto laissa 1688/2015, sekä lisätään 3 § seuraavasti:"
+    )
+    muutos_tree = etree.fromstring(
+        '<akomaNtoso><act><meta><identification><FRBRExpression>'
+        '<FRBRlanguage language="fin"/></FRBRExpression></identification>'
+        "</meta><body><section><num>3 §</num><subsection><num>1 mom.</num>"
+        "<content>Uusi teksti.</content></subsection></section></body>"
+        "</act></akomaNtoso>"
+    )
+    master = ReplayState(
+        ir=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(
+                    kind=IRNodeKind.SECTION,
+                    label="3",
+                    children=(
+                        IRNode(
+                            kind=IRNodeKind.SUBSECTION,
+                            label="1",
+                            text="Vanha teksti.",
+                        ),
+                    ),
+                ),
+            ),
+        )
+    )
+
+    phase = normalize_and_compile_ops(
+        johto=johto,
+        muutos_tree=muutos_tree,
+        master=master,
+        amendment_id="synthetic/1",
+        source_title="Laki puoluelain muuttamisesta",
+        used_preamble_body_fallback=False,
+        parent_id="1969/10",
+        strict_profile=None,
+    )
+
+    assert len(phase.output) == 1
+    assert phase.output[0].op_type == OpType.REPLACE
+    assert phase.output[0].target_version_statute_id == "2015/1688"
+    assert phase.output[0].lo is not None
+    assert phase.output[0].lo.action is StructuralAction.REPLACE
+    assert any(
+        finding.detail.get("reason_code")
+        == "ELAB.AMBIGUOUS_TARGET_VERSION_SELECTOR"
+        and str(finding.detail.get("description") or "").startswith("INSERT")
+        and finding.detail.get("source_snippet") == johto
+        and finding.blocking
+        for finding in phase.findings()
+    )
+
+
+def test_normalize_compile_refreshes_language_receipt_after_scope_lift(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from lawvm.finland import frontend_compile as frontend_compile_module
+
+    johto = (
+        "muutetaan puoluelain (10/1969) 3 §, sellaisena kuin sen "
+        "ruotsinkielinen sanamuoto on laissa 372/2012 ja suomenkielinen "
+        "sanamuoto laissa 1688/2015, seuraavasti:"
+    )
+    muutos_tree = etree.fromstring(
+        '<akomaNtoso><act><meta><identification><FRBRExpression>'
+        '<FRBRlanguage language="fin"/></FRBRExpression></identification>'
+        "</meta><body><section><num>3 §</num><subsection><num>1 mom.</num>"
+        "<content>Uusi teksti.</content></subsection></section></body>"
+        "</act></akomaNtoso>"
+    )
+    master = ReplayState(
+        ir=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(
+                    kind=IRNodeKind.PART,
+                    label="5",
+                    children=(
+                        IRNode(
+                            kind=IRNodeKind.CHAPTER,
+                            label="2",
+                            children=(
+                                IRNode(
+                                    kind=IRNodeKind.SECTION,
+                                    label="3",
+                                    children=(
+                                        IRNode(
+                                            kind=IRNodeKind.SUBSECTION,
+                                            label="1",
+                                            text="Vanha teksti.",
+                                        ),
+                                    ),
+                                ),
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+        )
+    )
+
+    monkeypatch.setattr(
+        frontend_compile_module,
+        "_compiled_cited_section_scopes",
+        lambda **_kwargs: {"3": ("5", "2")},
+    )
+
+    phase = frontend_compile_module.normalize_and_compile_ops(
+        johto=johto,
+        muutos_tree=muutos_tree,
+        master=master,
+        amendment_id="synthetic/1",
+        source_title="Laki puoluelain muuttamisesta",
+        used_preamble_body_fallback=False,
+        parent_id="1969/10",
+        strict_profile=None,
+    )
+
+    assert len(phase.output) == 1
+    op = phase.output[0]
+    assert op.lo is not None
+    assert op.lo.target.path == (
+        ("chapter", "2"),
+        ("section", "3"),
+    )
+    assert op.lo.target_version_dependency is not None
+    assert op.lo.target_version_dependency.target.path == op.lo.target.path
+    admissions = [
+        finding
+        for finding in phase.findings()
+        if finding.kind
+        == "ELAB.TARGET_VERSION_SELECTOR_LANGUAGE_ADMITTED"
+    ]
+    assert len(admissions) == 1
+    assert admissions[0].detail["subject_path"] == op.lo.target.path
+
+
+def test_attach_language_does_not_disambiguate_broad_overlapping_bindings() -> None:
+    parse_result = SimpleNamespace(
+        target_version_bindings=(
+            SurfaceTargetVersionBinding(
+                target_labels=("3", "4"),
+                cited_statute_id="2012/372",
+                language=TargetVersionLanguage.SWEDISH,
+                witness=SurfaceWitness(
+                    rule_id="fi.target_version_binding",
+                    source_span=(8, 15),
+                ),
+            ),
+            SurfaceTargetVersionBinding(
+                target_labels=("3", "5"),
+                cited_statute_id="2015/1688",
+                language=TargetVersionLanguage.FINNISH,
+                witness=SurfaceWitness(
+                    rule_id="fi.target_version_binding",
+                    source_span=(16, 20),
+                ),
+            ),
+        )
+    )
+    op = AmendmentOp(
+        op_type=OpType.REPLACE,
+        target_section="3",
+        target_unit_kind="section",
+        lo=LegalOperation(
+            op_id="replace-3",
+            sequence=1,
+            action=StructuralAction.REPLACE,
+            target=LegalAddress(path=(("section", "3"),)),
+        ),
+    )
+
+    patched, findings = _attach_target_version_selectors(
+        [op],
+        parse_result=cast(Any, parse_result),
+        amendment_id="synthetic/1",
+        source_language_witness=_source_language_witness(
+            TargetVersionLanguage.FINNISH
+        ),
+    )
+
+    assert patched == []
+    assert any(
+        finding.detail.get("reason_code")
+        == "ELAB.AMBIGUOUS_TARGET_VERSION_SELECTOR"
+        and finding.blocking
+        for finding in findings
+    )
+
+
+def test_attach_single_language_bound_selector_needs_no_disambiguation() -> None:
+    parse_result = SimpleNamespace(
+        target_version_bindings=(
+            SurfaceTargetVersionBinding(
+                target_labels=("3",),
+                cited_statute_id="2012/372",
+                language=TargetVersionLanguage.SWEDISH,
+                witness=SurfaceWitness(
+                    rule_id="fi.target_version_binding",
+                    source_span=(8, 15),
+                ),
+            ),
+        )
+    )
+    op = AmendmentOp(
+        op_type=OpType.REPLACE,
+        target_section="3",
+        target_unit_kind="section",
+        lo=LegalOperation(
+            op_id="replace-3",
+            sequence=1,
+            action=StructuralAction.REPLACE,
+            target=LegalAddress(path=(("section", "3"),)),
+        ),
+    )
+
+    patched, findings = _attach_target_version_selectors(
+        [op],
+        parse_result=cast(Any, parse_result),
+        amendment_id="synthetic/1",
+        source_language_witness=_source_language_witness(
+            TargetVersionLanguage.FINNISH
+        ),
+    )
+
+    assert findings == []
+    assert len(patched) == 1
+    assert patched[0].target_version_statute_id == "2012/372"
+
+
+@pytest.mark.parametrize(
+    ("source_language", "expected_reason_code"),
+    (
+        (
+            TargetVersionLanguage.UNSPECIFIED,
+            "ELAB.TARGET_VERSION_SELECTOR_SOURCE_LANGUAGE_UNRESOLVED",
+        ),
+        (
+            TargetVersionLanguage.SWEDISH,
+            "ELAB.TARGET_VERSION_SELECTOR_LANGUAGE_MISMATCH",
+        ),
+        (
+            TargetVersionLanguage.FINNISH,
+            "ELAB.TARGET_VERSION_SELECTOR_LANGUAGE_MATCH_NONUNIQUE",
+        ),
+    ),
+)
+def test_attach_target_version_language_without_unique_match_stays_ambiguous(
+    source_language: TargetVersionLanguage,
+    expected_reason_code: str,
+) -> None:
+    parse_result = SimpleNamespace(
+        target_version_bindings=(
+            SurfaceTargetVersionBinding(
+                target_labels=("3",),
+                cited_statute_id="2012/372",
+                language=TargetVersionLanguage.FINNISH,
+                witness=SurfaceWitness(
+                    rule_id="fi.target_version_binding",
+                    source_span=(8, 15),
+                ),
+            ),
+            SurfaceTargetVersionBinding(
+                target_labels=("3",),
+                cited_statute_id="2015/1688",
+                language=TargetVersionLanguage.FINNISH,
+                witness=SurfaceWitness(
+                    rule_id="fi.target_version_binding",
+                    source_span=(16, 20),
+                ),
+            ),
+        )
+    )
+    op = AmendmentOp(
+        op_type=OpType.REPLACE,
+        target_section="3",
+        target_unit_kind="section",
+        lo=LegalOperation(
+            op_id="replace-3",
+            sequence=1,
+            action=StructuralAction.REPLACE,
+            target=LegalAddress(path=(("section", "3"),)),
+        ),
+    )
+
+    patched, findings = _attach_target_version_selectors(
+        [op],
+        parse_result=cast(Any, parse_result),
+        amendment_id="2020/904",
+        source_language_witness=_source_language_witness(source_language),
+    )
+
+    assert patched == []
+    assert any(
+        finding.detail.get("reason_code")
+        == expected_reason_code
         and finding.blocking
         for finding in findings
     )
@@ -19834,12 +20543,69 @@ def test_attach_target_version_selector_without_witness_withholds_op() -> None:
         [op],
         parse_result=cast(Any, parse_result),
         amendment_id="2018/945",
+        source_language_witness=_source_language_witness(
+            TargetVersionLanguage.FINNISH
+        ),
     )
 
     assert patched == []
     assert any(
         finding.detail.get("reason_code")
         == "ELAB.TARGET_VERSION_SELECTOR_WITNESS_MISSING"
+        and finding.blocking
+        for finding in findings
+    )
+
+
+def test_attach_target_version_selector_rejects_forged_witness_rule() -> None:
+    parse_result = SimpleNamespace(
+        target_version_bindings=(
+            SurfaceTargetVersionBinding(
+                target_labels=("3",),
+                cited_statute_id="2012/372",
+                language=TargetVersionLanguage.SWEDISH,
+                witness=SurfaceWitness(
+                    rule_id="forged.rule",
+                    source_span=(8, 15),
+                ),
+            ),
+            SurfaceTargetVersionBinding(
+                target_labels=("3",),
+                cited_statute_id="2015/1688",
+                language=TargetVersionLanguage.FINNISH,
+                witness=SurfaceWitness(
+                    rule_id="fi.target_version_binding",
+                    source_span=(16, 20),
+                ),
+            ),
+        )
+    )
+    op = AmendmentOp(
+        op_type=OpType.REPLACE,
+        target_section="3",
+        target_unit_kind="section",
+        lo=LegalOperation(
+            op_id="replace-3",
+            sequence=1,
+            action=StructuralAction.REPLACE,
+            target=LegalAddress(path=(("section", "3"),)),
+        ),
+    )
+
+    patched, findings = _attach_target_version_selectors(
+        [op],
+        parse_result=cast(Any, parse_result),
+        amendment_id="synthetic/1",
+        source_language_witness=_source_language_witness(
+            TargetVersionLanguage.FINNISH
+        ),
+    )
+
+    assert patched == []
+    assert any(
+        finding.detail.get("reason_code")
+        == "ELAB.TARGET_VERSION_SELECTOR_WITNESS_RULE_INVALID"
+        and finding.detail.get("candidate_rule_id") == "forged.rule"
         and finding.blocking
         for finding in findings
     )
@@ -19874,6 +20640,9 @@ def test_attach_target_version_selector_without_source_withholds_op() -> None:
         [op],
         parse_result=cast(Any, parse_result),
         amendment_id="2018/945",
+        source_language_witness=_source_language_witness(
+            TargetVersionLanguage.FINNISH
+        ),
     )
 
     assert patched == []
@@ -19909,6 +20678,9 @@ def test_attach_target_version_selector_without_legal_op_withholds_op() -> None:
         [op],
         parse_result=cast(Any, parse_result),
         amendment_id="2018/945",
+        source_language_witness=_source_language_witness(
+            TargetVersionLanguage.FINNISH
+        ),
     )
 
     assert patched == []
@@ -19944,6 +20716,9 @@ def test_attach_invalid_target_version_carrier_receipts_every_op() -> None:
         ops,
         parse_result=cast(Any, parse_result),
         amendment_id="2018/945",
+        source_language_witness=_source_language_witness(
+            TargetVersionLanguage.FINNISH
+        ),
     )
 
     assert patched == []

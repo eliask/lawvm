@@ -1388,6 +1388,7 @@ def process_muutoslaki_resolved(
         )
         pilot_parse_result = canonical_parse_result
 
+        frontend_normalization_findings: tuple[Finding, ...] = ()
         if not vts_ops_enrich_done:
             phase2_result = _run_process_stage(
                 "fi.process.frontend_normalization",
@@ -1411,6 +1412,9 @@ def process_muutoslaki_resolved(
                 amendment_id=amendment_id,
             )
             ops = list(phase2_result.ops)
+            frontend_normalization_findings = (
+                phase2_result.canonical_stage_findings
+            )
             amendment_temporal_events.extend(phase2_result.temporal_events)
             append_unique_effect_refs(
                 runtime.source_effects,
@@ -1502,6 +1506,7 @@ def process_muutoslaki_resolved(
                 source_title=source_title,
                 target_statute=ctx.id,
                 canonical_op_stage_out=canonical_stage_sink,
+                upstream_findings=frontend_normalization_findings,
             )
         resolved = compile_result.output
         if source_group_binding_requested:
