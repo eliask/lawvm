@@ -381,7 +381,7 @@ def _cnf_table_oracle() -> SemanticStructureNode:
 # conserved-apply fallback lane for the one zero-consolidation base) each have their
 # own analogue and participate as the SECOND / THIRD / FOURTH
 # jurisdiction corpora below.
-# See notes_internal/CTSF_PHASE3_REALANCHORS_2026_07_03.md.
+# See
 REAL_ANCHOR_JURISDICTION = "finland"
 
 # The frozen, content-pinned statute-id corpus. Sorted, explicit — the corpus
@@ -1354,9 +1354,9 @@ def _baseline_payload(residuals: dict[str, dict[str, int]]) -> dict[str, Any]:
             "(REAL_ANCHOR_CORPUS_SIDS), keyed {sid: {family: count}} with only "
             "non-zero families retained. The gate FAILs iff a NEW replay_bug/unknown "
             "residual appears vs this set; WARNs on a typed oracle/editorial/state-"
-            "index/temporal move. The standing replay_bug/unknown residuals here are "
-            "REAL defects the honest metric exposes (acknowledged current state, the "
-            "starting line — the gate catches NEW ones, it does not zero these out). "
+            "index/temporal move. The frozen set carries zero standing "
+            "replay_bug/unknown residuals; synthetic fail-red tests keep the "
+            "billable lane live without normalizing a known defect into the baseline. "
             "Regenerate with `uv run python -m lawvm.core.ctsf_gate "
             "--update-baseline` (needs the Finlex corpus) after a legitimate, "
             "reviewed corpus/projection change — a preregistered predict-then-compare "
