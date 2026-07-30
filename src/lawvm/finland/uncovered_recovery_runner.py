@@ -15,7 +15,14 @@ from lawvm.finland.constraints import DEBUG
 from lawvm.finland.future_repeal import RepealTargetRef
 from lawvm.finland.helpers import _norm_num_token
 from lawvm.finland.merge import merge_section_with_omission_invariants
-from lawvm.finland.ops import AmendmentOp, OpType, ResolvedOp
+from lawvm.finland.ops import (
+    AmendmentOp,
+    OpType,
+    ResolvedOp,
+    ScopeConfidence,
+    ScopeResolutionConfidence,
+    ScopeResolutionSource,
+)
 from lawvm.finland.replay_notices import replay_print as _replay_print
 from lawvm.finland.uncovered_dispose import (
     ExistingDisposition,
@@ -143,6 +150,29 @@ class UncoveredRecoveryRun:
     def label_has_subsection_insert_johto_target(self, label: str) -> bool:
         """Whether the preamble inserts subsection(s) into this section."""
         return _norm_num_token(label) in self.johto_insert_subsection_section_targets
+
+    def explicit_section_insert_scope_confidence(
+        self,
+        label: str,
+        *,
+        chapter: Optional[str],
+    ) -> ScopeConfidence | None:
+        """Return the typed scope witness for an exactly named section insert.
+
+        The uncovered-body generator is not itself authority for target scope.
+        This witness is available only when the canonical johtolause target
+        inventory independently names the exact inserted section. Broad
+        chapter/body ownership and payload presence alone are insufficient.
+        """
+
+        if not self.label_has_section_insert_johto_target(label):
+            return None
+        return ScopeConfidence(
+            tag="section_insert_scope_from_explicit_johtolause",
+            source=ScopeResolutionSource.EXPLICIT_CHUNK,
+            confidence=ScopeResolutionConfidence.EXPLICIT,
+            resolved_chapter=chapter,
+        )
 
     def is_declared_move_destination(self, label: str, chapter: Optional[str]) -> bool:
         """Whether the source preamble declares this section moved to chapter."""
@@ -392,6 +422,10 @@ class UncoveredRecoveryRun:
                             muutos_ir=inserted_sec,
                             cross_ir=cross_ir,
                             op_id=f"uncovered_insert_{insert_label}",
+                            scope_confidence=self.explicit_section_insert_scope_confidence(
+                                insert_label,
+                                chapter=amend_chapter_label,
+                            ),
                         )
                     )
                 )
@@ -609,6 +643,10 @@ class UncoveredRecoveryRun:
                     muutos_ir=sec_ir,
                     cross_ir=cross_ir,
                     op_id=f"uncovered_insert_{label}",
+                    scope_confidence=self.explicit_section_insert_scope_confidence(
+                        label,
+                        chapter=effective_chapter,
+                    ),
                 )
             )
         )

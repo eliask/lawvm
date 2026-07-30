@@ -167,6 +167,22 @@ def test_collect_johto_insert_section_targets_reads_uusi_section_not_moment() ->
     assert targets == frozenset({"27"})
 
 
+def test_collect_johto_insert_section_targets_reads_spaced_lettered_section_list() -> None:
+    targets = collect_johto_insert_section_targets(
+        "lisätään lakiin uusi 51 a, 51 b, 51 c ja 59 d § seuraavasti:"
+    )
+
+    assert targets == frozenset({"51a", "51b", "51c", "59d"})
+
+
+def test_collect_johto_insert_section_targets_does_not_treat_lettered_moment_as_section() -> None:
+    targets = collect_johto_insert_section_targets(
+        "lisätään 51 §:ään uusi 2 a momentti seuraavasti:"
+    )
+
+    assert targets == frozenset()
+
+
 def test_part_label_from_path_none_when_absent() -> None:
     assert _part_label_from_path((("chapter", "3"), ("section", "5"))) is None
     assert _part_label_from_path(None) is None

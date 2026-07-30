@@ -40,6 +40,7 @@ from lawvm.finland.ops import (
     _lo_with_path_update,
     lo_with_added_scope_tag,
     lo_with_scope_confidence,
+    lo_scope_confidence,
     move_unit_kind_from_destination,
 )
 
@@ -2183,6 +2184,7 @@ def assign_scope_from_renumber_destinations(
     """
 
     result = list(los)
+    _assign_explicit_jolloin_target_scope(result)
     _assign_jolloin_renumber_scope_from_companion_targets(result)
     pending_section_destination: tuple[str, Optional[str], Optional[str]] | None = None
 
@@ -2247,6 +2249,53 @@ def assign_scope_from_renumber_destinations(
                 )
 
     return result
+
+
+def _assign_explicit_jolloin_target_scope(
+    los: List[_LegalOperation],
+) -> None:
+    """Bind exact target scope proved by a typed ``jolloin`` renumber pair.
+
+    The canonical grammar already owns both endpoints.  A witness is attached
+    only when the endpoints share the same complete parent path and differ at
+    exactly the final provision label; malformed or cross-parent pairs remain
+    unproved.  No raw-text reach-back or live-state uniqueness is involved.
+    """
+
+    for index, lo in enumerate(tuple(los)):
+        if lo.action is not StructuralAction.RENUMBER:
+            continue
+        provenance = provenance_from_witness_and_tags(
+            lo.witness_rule_id,
+            lo.provenance_tags,
+        )
+        if not has_recognizer(provenance, RecognizerId.JOLLOIN_RENUMBER):
+            continue
+        if lo_scope_confidence(lo) is not None:
+            continue
+        destination = lo.destination
+        if destination is None:
+            continue
+        target_path = lo.target.path
+        destination_path = destination.path
+        if (
+            len(target_path) < 2
+            or len(target_path) != len(destination_path)
+            or target_path[:-1] != destination_path[:-1]
+            or target_path[-1][0] != destination_path[-1][0]
+            or target_path[-1][1] == destination_path[-1][1]
+        ):
+            continue
+        chapter = dict(target_path).get("chapter")
+        los[index] = lo_with_scope_confidence(
+            lo,
+            ScopeConfidence(
+                tag="target_scope_from_jolloin_renumber_pair",
+                source=ScopeResolutionSource.EXPLICIT_CHUNK,
+                confidence=ScopeResolutionConfidence.EXPLICIT,
+                resolved_chapter=chapter,
+            ),
+        )
 
 
 def _assign_jolloin_renumber_scope_from_companion_targets(

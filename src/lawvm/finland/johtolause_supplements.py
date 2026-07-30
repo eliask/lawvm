@@ -67,6 +67,9 @@ from lawvm.finland.ops import (
     OpType,
     POST_REPEAL_ITEM_SHIFT_RULE_ID,
     PostRepealItemShiftEffect,
+    ScopeConfidence,
+    ScopeResolutionConfidence,
+    ScopeResolutionSource,
     _lo_with_path_update,
 )
 from lawvm.finland.target_selector_facades import fi_section_target, replace_target
@@ -1536,6 +1539,12 @@ def _append_unique_op(
             numbered_table_targets=numbered_table_targets,
             extraction_provenance_tags=(_MIXED_EXPLICIT_TARGET_TAG,),
             scope_provenance_tags=_scope_tags_for_chapter(chapter),
+            scope_confidence=ScopeConfidence(
+                tag="target_scope_from_mixed_explicit_clause",
+                source=ScopeResolutionSource.EXPLICIT_CHUNK,
+                confidence=ScopeResolutionConfidence.EXPLICIT,
+                resolved_chapter=chapter,
+            ),
             witness_rule_id=_MIXED_EXPLICIT_TARGET_RULE_ID,
         )
     )

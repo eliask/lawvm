@@ -5141,6 +5141,12 @@ def test_normalize_and_compile_ops_keeps_sec1_keeper_act_repeal_list_on_peg_path
         ("REPEAL", "12f", None, None, None),
         ("REPEAL", "15", 5, None, None),
     ]
+    assert all(
+        op.scope_confidence is not None
+        and op.scope_confidence.tag == "target_scope_from_sec1_operative_body"
+        and op.scope_confidence.rung_id == "explicit_source"
+        for op in phase2.output
+    )
     assert [
         finding
         for finding in phase2.findings()

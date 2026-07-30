@@ -6069,6 +6069,13 @@ def normalize_and_compile_ops(
             op.extraction_provenance_tags = tuple(
                 dict.fromkeys((*op.extraction_provenance_tags, "extraction_preamble_body"))
             )
+            if op.scope_confidence is None:
+                op.scope_confidence = ScopeConfidence(
+                    tag="target_scope_from_sec1_operative_body",
+                    source=ScopeResolutionSource.EXPLICIT_CHUNK,
+                    confidence=ScopeResolutionConfidence.EXPLICIT,
+                    resolved_chapter=op.target_cols.target_chapter,
+                )
             # M2: stamp the recognizer directly (replaces the deleted
             # ``sec1_body_johto_fallback`` boolean). ``stamp_recognizer`` restamps.
             op.stamp_recognizer(RecognizerId.SEC1_BODY_JOHTO)

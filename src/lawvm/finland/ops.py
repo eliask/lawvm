@@ -172,6 +172,7 @@ _SCOPE_PROVENANCE_TAGS = frozenset(
         "chapter_scope_from_explicit_chunk",
         "chapter_scope_from_same_amendment_stem",
         "chapter_scope_carry_forward",
+        "chapter_scope_from_unique_live_section",
     }
 )
 
@@ -273,6 +274,7 @@ class ScopeResolutionSource(StrEnum):
     GROUPED_CHAPTER = "grouped_chapter"
     EXPLICIT_SCOPE_REWRITE = "explicit_scope_rewrite"
     LIVE_STEM_HOST = "live_stem_host"
+    LIVE_UNIQUE_SECTION = "live_unique_section"
 
 
 class SectionPathResolutionReason(StrEnum):
@@ -327,6 +329,8 @@ class ScopeConfidence(_CoreScopeConfidenceProtocol):
             return "inferred_from_group"
         if self.source is ScopeResolutionSource.LIVE_STEM_HOST:
             return "inferred_from_payload"
+        if self.source is ScopeResolutionSource.LIVE_UNIQUE_SECTION:
+            return "inferred_from_live_unique"
         if self.source is ScopeResolutionSource.EXPLICIT_SCOPE_REWRITE:
             if self.confidence is ScopeResolutionConfidence.REWRITTEN:
                 return "inferred_from_payload"
@@ -451,6 +455,14 @@ def scope_confidence_from_tags(
             source=ScopeResolutionSource.GROUPED_CHAPTER,
             confidence=ScopeResolutionConfidence.INFERRED,
             resolved_chapter=resolved_chapter,
+        )
+    if "chapter_scope_from_unique_live_section" in normalized:
+        return ScopeConfidence(
+            tag="chapter_scope_from_unique_live_section",
+            source=ScopeResolutionSource.LIVE_UNIQUE_SECTION,
+            confidence=ScopeResolutionConfidence.INFERRED,
+            resolved_chapter=resolved_chapter,
+            fallback_reason=SectionPathResolutionReason.LIVE_UNIQUE_GLOBAL_FALLBACK,
         )
     return None
 

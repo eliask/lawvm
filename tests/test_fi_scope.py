@@ -15,6 +15,7 @@ from lawvm.finland.ops import (
     ScopeConfidence,
     ScopeResolutionConfidence,
     ScopeResolutionSource,
+    lo_scope_confidence,
     lo_with_scope_confidence,
 )
 
@@ -935,6 +936,49 @@ def test_assign_scope_from_renumber_destinations_repairs_jolloin_companion_scope
     )
     assert "jolloin_renumber_scope_from_companion_target" in scoped[0].provenance_tags
     assert scoped[1].target.path == insert.target.path
+
+
+def test_assign_scope_from_renumber_destinations_witnesses_exact_jolloin_pair() -> None:
+    renumber = LegalOperation(
+        op_id="renumber_4_2_to_3",
+        sequence=1,
+        action=StructuralAction.RENUMBER,
+        target=LegalAddress(
+            path=(("chapter", "1"), ("section", "4"), ("subsection", "2"))
+        ),
+        destination=LegalAddress(
+            path=(("chapter", "1"), ("section", "4"), ("subsection", "3"))
+        ),
+        witness_rule_id="fi.jolloin_renumber",
+    )
+
+    scoped = assign_scope_from_renumber_destinations([renumber])
+    witness = lo_scope_confidence(scoped[0])
+
+    assert scoped[0].target.path == renumber.target.path
+    assert scoped[0].destination == renumber.destination
+    assert witness is not None
+    assert witness.tag == "target_scope_from_jolloin_renumber_pair"
+    assert witness.rung_id == "explicit_source"
+
+
+def test_assign_scope_from_renumber_destinations_does_not_witness_cross_parent_pair() -> None:
+    renumber = LegalOperation(
+        op_id="renumber_cross_parent",
+        sequence=1,
+        action=StructuralAction.RENUMBER,
+        target=LegalAddress(
+            path=(("chapter", "1"), ("section", "4"), ("subsection", "2"))
+        ),
+        destination=LegalAddress(
+            path=(("chapter", "1"), ("section", "5"), ("subsection", "3"))
+        ),
+        witness_rule_id="fi.jolloin_renumber",
+    )
+
+    scoped = assign_scope_from_renumber_destinations([renumber])
+
+    assert scoped[0].scope_confidence is None
 
 
 def test_assign_scope_from_renumber_destinations_scans_past_unrelated_same_source_ops() -> None:

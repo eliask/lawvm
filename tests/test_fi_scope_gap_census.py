@@ -41,6 +41,7 @@ from lawvm.tools.fi_scope_confidence_gap_census import (
     StatuteCompileFailure,
     build_census,
     build_producer_map,
+    producer_map_for_statutes,
 )
 
 _GOLDEN = Path(__file__).parent / "data" / "fi_scope_gap_census_golden.json"
@@ -89,22 +90,20 @@ def test_scope_gap_provenance_grammar_no_recovery() -> None:
     assert prov.scope_source == "absent"
 
 
-def test_scope_gap_provenance_recovered_scope_unresolved_tags() -> None:
-    """An op carrying an unresolved scope tag is a recovered:scope gap.
-
-    The tag is outside the recognized scope-witness namespace, so the op still
-    reaches apply with ``resolved_scope_confidence is None`` (a real gap); the
-    census records WHICH recovery recognizer and WHICH unresolved tag.
-    """
+def test_scope_gap_provenance_unique_live_scope_has_typed_inferred_witness() -> None:
+    """The runtime witness owns the tag before the gap-only audit classifier."""
     rop = _rop(
         op_type=OpType.RENUMBER,
         scope_provenance_tags=("chapter_scope_from_unique_live_section",),
     )
-    # Precondition: this really is a gap (no resolved witness).
-    assert rop.resolved_scope_confidence is None
+    assert rop.resolved_scope_confidence is not None
+    assert rop.resolved_scope_confidence.rung_id == "inferred_from_live_unique"
     prov = ScopeGapProvenance.for_op(rop)
     assert prov.producer_family == "recovered:scope"
     assert prov.frontend_path == "chapter_scope_from_unique_live_section"
+    # ``ScopeGapProvenance`` projects raw inputs for rows that reach the gap
+    # branch. This op no longer reaches that branch because the runtime witness
+    # above is present, but the classifier itself remains representation-stable.
     assert prov.scope_source == "unresolved_tags:chapter_scope_from_unique_live_section"
 
 
@@ -456,3 +455,11 @@ def test_producer_map_matches_committed_golden() -> None:
     report = build_producer_map(_synthetic_producer_rows())
     golden = json.loads(_PRODUCER_MAP_GOLDEN.read_text(encoding="utf-8"))
     assert report.as_jsonable() == golden
+
+
+def test_real_scope_gap_witness_statutes_have_no_unowned_residuals() -> None:
+    report = producer_map_for_statutes(("1990/1295", "2009/953"))
+
+    assert report.is_complete
+    assert report.succeeded_statutes == ("1990/1295", "2009/953")
+    assert report.remaining_gap_count == 0

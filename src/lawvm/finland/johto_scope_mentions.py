@@ -323,7 +323,14 @@ def collect_johto_insert_section_targets(johto_text: str) -> frozenset[str]:
         while scan_idx < len(tokens):
             scan = tokens[scan_idx]
             if scan.cat == "NUM":
-                labels.append(scan.text)
+                label = scan.text
+                if (
+                    scan_idx + 1 < len(tokens)
+                    and tokens[scan_idx + 1].cat == "LETTER"
+                ):
+                    label += tokens[scan_idx + 1].text
+                    scan_idx += 1
+                labels.append(label)
                 scan_idx += 1
                 continue
             if scan.cat == "CONJ" or scan.text == ",":

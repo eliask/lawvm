@@ -14,7 +14,12 @@ from lawvm.core.semantic_types import IRNodeKind
 from lawvm.finland.body_pairing import should_use_body_section
 from lawvm.finland.helpers import _norm_num_token
 from lawvm.finland.op_provenance import RecognizerId
-from lawvm.finland.ops import AmendmentOp, OpType, ResolvedOp
+from lawvm.finland.ops import (
+    AmendmentOp,
+    OpType,
+    ResolvedOp,
+    ScopeConfidence,
+)
 from lawvm.finland.target_selector_facades import fi_section_target
 from lawvm.finland.uncovered_recovery_state import (
     FI_RECOVERY_UNCOVERED_BODY_RULE_ID,
@@ -149,6 +154,7 @@ class UncoveredRopDraft:
     op_id: str
     cross_ir: IRNode | None = None
     move_clause_target_unit_kind: TargetUnitKind | None = None
+    scope_confidence: ScopeConfidence | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -192,6 +198,7 @@ def build_uncovered_rop(
             part=draft.target_part,
         ),
         source_statute=amendment_id,
+        scope_confidence=draft.scope_confidence,
         move_clause_target_unit_kind=draft.move_clause_target_unit_kind,
         # M2: stamp the recognizer directly (replaces the deleted
         # ``uncovered_body_recovery`` boolean).

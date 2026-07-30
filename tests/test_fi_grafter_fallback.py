@@ -9976,6 +9976,9 @@ def test_uncovered_body_insert_accepts_spaced_lettered_sibling_section_refs() ->
     for rop in rops:
         assert rop.intent is not None
         assert has_recognizer(rop.op.provenance, RecognizerId.UNCOVERED_BODY)
+        assert rop.scope_confidence is not None
+        assert rop.scope_confidence.tag == "section_insert_scope_from_explicit_johtolause"
+        assert rop.scope_confidence.rung_id == "explicit_source"
         got = apply_op(got, None, ctx, None, replay_mode="official_consolidation", rop=rop)
 
     assert got.find_section("4a") is not None
@@ -15251,6 +15254,16 @@ def test_supplement_mixed_explicit_clause_ops_recovers_skipped_targets() -> None
     recovered = got[3:]
     assert {op.witness_rule_id for op in recovered} == {"fi.mixed_explicit_target_supplement.v1"}
     assert {op.extraction_provenance_tags for op in recovered} == {("mixed_explicit_target_supplement",)}
+    assert {
+        op.scope_confidence.tag
+        for op in recovered
+        if op.scope_confidence is not None
+    } == {"target_scope_from_mixed_explicit_clause"}
+    assert all(
+        op.scope_confidence is not None
+        and op.scope_confidence.rung_id == "explicit_source"
+        for op in recovered
+    )
 
 
 def test_mixed_explicit_supplement_does_not_rederive_aja_transport_repair() -> None:

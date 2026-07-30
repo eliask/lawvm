@@ -11,9 +11,11 @@ from lawvm.core.target_scope import (
     resolve_internal_target_scope,
 )
 from lawvm.finland.ops import (
+    SectionPathResolutionReason,
     ScopeConfidence,
     ScopeResolutionConfidence,
     ScopeResolutionSource,
+    runtime_scope_confidence,
     scope_resolution_witness_from_tags,
 )
 
@@ -123,6 +125,22 @@ def test_scope_resolution_witness_from_tags_classifies_grouped_part_scope() -> N
     assert witness.source == "grouped_part"
     assert witness.confidence == "inferred"
     assert witness.resolved_chapter == "3"
+
+
+def test_runtime_scope_confidence_classifies_unique_live_section_as_inferred() -> None:
+    witness = runtime_scope_confidence(
+        scope_provenance_tags=("chapter_scope_from_unique_live_section",),
+        resolved_chapter="1",
+    )
+
+    assert witness is not None
+    assert witness.source is ScopeResolutionSource.LIVE_UNIQUE_SECTION
+    assert witness.confidence is ScopeResolutionConfidence.INFERRED
+    assert witness.rung_id == "inferred_from_live_unique"
+    assert (
+        witness.fallback_reason
+        is SectionPathResolutionReason.LIVE_UNIQUE_GLOBAL_FALLBACK
+    )
 
 
 def test_scope_confidence_rails_are_typed_strenum_members() -> None:
