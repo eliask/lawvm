@@ -91,6 +91,14 @@ def _intro_replacement_with_preserved_structural_tail(
     amend_intro: IRNode,
 ) -> IRNode:
     """Replace an explicit johd facet without deleting live structural tail."""
+    if amend_intro.kind is IRNodeKind.CONTENT:
+        amend_intro = IRNode(
+            kind=IRNodeKind.INTRO,
+            label=amend_intro.label,
+            text=amend_intro.text,
+            attrs=dict(amend_intro.attrs),
+            children=tuple(amend_intro.children),
+        )
     if live_intro_child.kind not in _INTRO_REPLACEMENT_NODE_KINDS:
         return amend_intro
     preserved_tail = tuple(

@@ -20956,6 +20956,7 @@ def test_subsection_replace_promotes_content_only_intro_and_preserves_items() ->
     result_sub3 = next(c for c in result_sec.children if c.kind == IRNodeKind.SUBSECTION and c.label == "3")
     intro2 = next(c for c in result_sub2.children if c.kind in (IRNodeKind.INTRO, IRNodeKind.CONTENT))
     intro3 = next(c for c in result_sub3.children if c.kind in (IRNodeKind.INTRO, IRNodeKind.CONTENT))
+    assert intro2.kind is IRNodeKind.INTRO
     assert irnode_to_text(intro2) == "Lupaviranomainen voi viran puolesta muuttaa lupapäätöstä, jos:"
     assert irnode_to_text(intro3) == "Ministeriö voi viran puolesta peruuttaa luvan, jos:"
     assert pathologies == []

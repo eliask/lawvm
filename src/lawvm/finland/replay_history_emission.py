@@ -689,9 +689,20 @@ def _canonical_exact_intro_payload(rop: ResolvedOp) -> IRNode | None:
         return None
     matches = tuple(
         child for child in payload.children
-        if child.kind is IRNodeKind.INTRO
+        if child.kind in {IRNodeKind.INTRO, IRNodeKind.CONTENT}
     )
-    return matches[0] if len(matches) == 1 else None
+    if len(matches) != 1:
+        return None
+    match = matches[0]
+    if match.kind is IRNodeKind.INTRO:
+        return match
+    return IRNode(
+        kind=IRNodeKind.INTRO,
+        label=match.label,
+        text=match.text,
+        attrs=dict(match.attrs),
+        children=tuple(match.children),
+    )
 
 
 def emit_granular_subsection_timeline_ops(

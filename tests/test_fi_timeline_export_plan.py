@@ -5682,6 +5682,30 @@ def test_exact_intro_projects_intrinsic_child_without_parent_snapshot() -> None:
     )
 
 
+def test_exact_intro_normalizes_exact_content_payload_to_intrinsic_intro() -> None:
+    rop, evidence, state = _exact_intro_projection_fixture()
+    payload = rop.resolved_amend_sub_ir()
+    assert payload is not None
+    content_payload = dc_replace(
+        payload,
+        children=(
+            IRNode(kind=IRNodeKind.CONTENT, text="new intro:"),
+        ),
+    )
+
+    content_rop = dc_replace(rop, amend_sub_ir=content_payload)
+    emitted, pathologies = _emit_exact_intro_projection(
+        content_rop,
+        dc_replace(evidence, rop=content_rop),
+        state,
+    )
+
+    assert pathologies == []
+    assert [row.payload for row in emitted] == [
+        IRNode(kind=IRNodeKind.INTRO, text="new intro:")
+    ]
+
+
 def test_exact_intro_refuses_unaccounted_sibling_change() -> None:
     rop, evidence, state = _exact_intro_projection_fixture()
     exact = evidence.exact_target_state
