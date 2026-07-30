@@ -25,33 +25,35 @@
     "replay_bug",
     "unknown"
   ],
-  "total_residuals": 248,
+  "total_residuals": 139,
   "residuals": {
     "1966/258": {
       "oracle_editorial_pathology": 11,
       "temporal_mismatch": 11
     },
     "1969/10": {
-      "oracle_editorial_pathology": 22,
-      "temporal_mismatch": 4
+      "oracle_editorial_pathology": 20,
+      "temporal_mismatch": 3
     },
     "1978/734": {
-      "temporal_mismatch": 148
+      "temporal_mismatch": 56
     },
     "1987/380": {
-      "oracle_editorial_pathology": 10,
-      "temporal_mismatch": 6
+      "oracle_editorial_pathology": 6,
+      "temporal_mismatch": 4
     },
     "1990/845": {
-      "temporal_mismatch": 12
+      "temporal_mismatch": 4
     },
-    "1999/731": {},
+    "1999/731": {
+      "temporal_mismatch": 1
+    },
     "2000/812": {
       "oracle_editorial_pathology": 8,
       "temporal_mismatch": 10
     },
     "2002/1248": {
-      "temporal_mismatch": 6
+      "temporal_mismatch": 5
     },
     "2011/1287": {}
   }
