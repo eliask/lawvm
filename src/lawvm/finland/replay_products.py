@@ -79,6 +79,7 @@ from lawvm.finland.tree_invariant_allowances import (
 
 if TYPE_CHECKING:
     from lawvm.core.stage_result import StageResult
+    from lawvm.finland.ops import ResolvedOp
     from lawvm.core.write_receipt import WriteReceipt
     from lawvm.finland.apply_replay_authorization import ApplyOutcomeConsistency
     from lawvm.finland.replay_fold_timeline_audit import (
@@ -425,7 +426,7 @@ def aggregate_structural_stage(
 
 
 def aggregate_canonical_op_stage(
-    canonical_op_stages: tuple["StageResult[object]", ...],
+    canonical_op_stages: tuple["StageResult[list[ResolvedOp]]", ...],
 ) -> "StageResult[None]":
     """Aggregate the per-amendment canonical-op StageResult accounts (WAIST #6).
 

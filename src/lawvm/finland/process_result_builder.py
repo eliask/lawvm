@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Any, List, Optional, Sequence
 
 if TYPE_CHECKING:
     from lawvm.core.stage_result import StageResult
+    from lawvm.finland.ops import ResolvedOp
     from lawvm.finland.pilot_authorization_assessment import (
         FiPilotAuthorizationAssessmentResult,
     )
@@ -161,7 +162,9 @@ class ProcessAmendmentSinks:
     # ``ReplayProducts.canonical_op_stage`` faithfully — NOT re-derived from the
     # stage-tagless union findings. The sink only OBSERVES; the decline channel is
     # unchanged.
-    canonical_op_stages_out: Optional[List["StageResult[Any]"]] = None
+    canonical_op_stages_out: Optional[
+        List["StageResult[list[ResolvedOp]]"]
+    ] = None
     # Evidence-only source/promotion sidecar for the pinned FI vertical. The
     # production process coordinator appends the exact source-root account
     # immediately after its staged source read; replay never consumes this sink.

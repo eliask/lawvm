@@ -9,6 +9,7 @@ from inspect import Parameter, signature
 from typing import TYPE_CHECKING, Any, Callable, Dict, Literal, Optional
 
 if TYPE_CHECKING:
+    from lawvm.core.stage_result import StageResult
     from lawvm.core.promotion_chain_carriers.commitments import (
         TransitionContextDescriptorV2,
     )
@@ -34,7 +35,7 @@ from lawvm.core.compile_result import SourcePathology, StrictProfile
 from lawvm.core.ir import LegalOperation
 from lawvm.core.replay_contracts import ReplayCheckpointCallback
 from lawvm.finland.consolidated_artifacts import ConsolidatedArtifactSelector
-from lawvm.finland.ops import FailedOp
+from lawvm.finland.ops import FailedOp, ResolvedOp
 
 
 @dataclass(frozen=True, slots=True)
@@ -90,6 +91,12 @@ class ReplayXmlSinks:
     findings_out: Optional[list[Any]] = None
     observed_touch_results_out: Optional[list[Any]] = None
     write_audits_out: Optional[list[Any]] = None
+    # Exact per-amendment canonical-op stage accounts produced at WAIST #6.
+    # This exposes the existing typed owner; it is not reconstructed from
+    # compiled-op or LegalOperation projections and carries neutral authority.
+    canonical_op_stages_out: Optional[
+        list["StageResult[list[ResolvedOp]]"]
+    ] = None
     pilot_timeline_pit_inclusions_out: Optional[
         list["FiPilotReplayEntrypointInclusionResult"]
     ] = None
@@ -128,6 +135,9 @@ class ResolvedReplayXmlCall:
     findings_out: Optional[list[Any]]
     observed_touch_results_out: Optional[list[Any]]
     write_audits_out: Optional[list[Any]]
+    canonical_op_stages_out: Optional[
+        list["StageResult[list[ResolvedOp]]"]
+    ]
     pilot_timeline_pit_inclusions_out: Optional[
         list["FiPilotReplayEntrypointInclusionResult"]
     ]
@@ -189,10 +199,11 @@ def _call_replay_xml_unsuppressed(
     if (
         request.pilot_evidence_inputs is not None
         or sinks.pilot_timeline_pit_inclusions_out is not None
+        or sinks.canonical_op_stages_out is not None
     ):
         raise TypeError(
-            "FI pilot replay evidence requires the typed replay_xml boundary; "
-            "legacy replay adapters cannot preserve its inputs or terminal"
+            "canonical replay evidence requires the typed replay_xml boundary; "
+            "legacy replay adapters cannot preserve its typed carriers"
         )
     legacy_kwargs: dict[str, object] = {"mode": request.mode}
     if request.stop_before:
@@ -278,6 +289,7 @@ def resolve_replay_xml_request(
         findings_out=sinks.findings_out,
         observed_touch_results_out=sinks.observed_touch_results_out,
         write_audits_out=sinks.write_audits_out,
+        canonical_op_stages_out=sinks.canonical_op_stages_out,
         pilot_timeline_pit_inclusions_out=(
             sinks.pilot_timeline_pit_inclusions_out
         ),

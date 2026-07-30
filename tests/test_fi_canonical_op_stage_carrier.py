@@ -15,19 +15,19 @@ Cases:
   (a) the carrier is POPULATED on a green replay; ``coverage.is_partition()``
       holds; unit/empty-decline shape is the candidate-op partition.
   (b) FAITHFUL aggregation — the carrier is the fold over the EXACT per-amendment
-      producer ``StageResult`` accounts captured off the
+      producer ``StageResult`` accounts captured from the output-only
       ``canonical_op_stages_out`` sink, NOT a re-derivation from the
-      stage-tagless union findings. Captured directly via the sink (the same
-      list the replay buffer threads) and re-aggregated; the carrier must equal
-      that independent fold field-for-field.
+      stage-tagless union findings. The caller list never aliases replay's
+      private buffer; the carrier must equal an independent fold over the exact
+      exported producer objects field-for-field.
 """
 
 from __future__ import annotations
 
-from typing import cast
-
 import pytest
 
+from lawvm.core.stage_result import StageResult
+from lawvm.finland.ops import ResolvedOp
 from lawvm.finland.replay_entrypoint import replay_xml
 from lawvm.finland.replay_products import aggregate_canonical_op_stage
 from lawvm.finland.replay_request import ReplayXmlRequest
@@ -102,14 +102,13 @@ def test_canonical_op_stage_carrier_is_faithful_producer_aggregate(
     partition). A re-derivation would NOT, in general, match the producer fold.
     """
     import lawvm.finland.compile_amendment as compile_amendment
-    from lawvm.core.stage_result import StageResult
 
     real_build = compile_amendment.build_canonical_op_stage
-    produced: list["StageResult[object]"] = []
+    produced: list[StageResult[list[ResolvedOp]]] = []
 
     def recording_build(resolved, findings):  # type: ignore[no-untyped-def]
         stage, carriers = real_build(resolved, findings)
-        produced.append(cast("StageResult[object]", stage))
+        produced.append(stage)
         return stage, carriers
 
     monkeypatch.setattr(compile_amendment, "build_canonical_op_stage", recording_build)

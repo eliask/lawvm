@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Any, Callable, Dict, List, Literal, Optional
 
 if TYPE_CHECKING:
     from lawvm.core.stage_result import StageResult
+    from lawvm.finland.ops import ResolvedOp
     from lawvm.finland.pilot_execution_admission import (
         FiPilotLocalCommitResult,
         FiPilotMainFoldPublicationReceipt,
@@ -153,7 +154,7 @@ class ReplaySignalBuffers:
     # WAIST #6 carrier buffer: per-amendment canonical-op StageResult accounts
     # appended by ``compile_amendment_ops`` (via the process sinks). Aggregated at
     # replay assembly into ``ReplayProducts.canonical_op_stage``.
-    canonical_op_stages: list["StageResult[Any]"]
+    canonical_op_stages: list["StageResult[list[ResolvedOp]]"]
     pilot_local_transition_commits: list["FiPilotLocalCommitResult"]
     pilot_main_fold_publications: list["FiPilotMainFoldPublicationReceipt"]
 
@@ -238,6 +239,8 @@ class ReplaySignalBuffers:
             restructure_plans=(
                 restructure_plans_out if restructure_plans_out is not None else []
             ),
+            # Canonical stages are consumed by replay authorization and product
+            # assembly, so this buffer must never alias a caller-owned sink.
             canonical_op_stages=[],
             pilot_local_transition_commits=[],
             pilot_main_fold_publications=[],

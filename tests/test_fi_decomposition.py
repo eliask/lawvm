@@ -34,6 +34,7 @@ from lawvm.core.semantic_types import TextPatchKindEnum
 from lawvm.core.compile_result import StrictProfile
 from lawvm.core.elaboration_context import ReplayLookups, TargetContext, snapshot_target_context
 from lawvm.core.phase_result import Finding, PhaseResult
+from lawvm.core.stage_result import StageResult
 from lawvm.finland.apply_ops_executor import _apply_ops_to_tree_typed
 from lawvm.finland.compile_amendment import compile_amendment_ops as _real_compile_amendment_ops
 from lawvm.finland.frontend_compile import normalize_and_compile_ops
@@ -46,7 +47,12 @@ from lawvm.finland.compile_group_boundary import CompileGroupRequest, CompileGro
 from lawvm.finland.process_call import ResolvedProcessAmendmentCall
 from lawvm.finland.process_request import ProcessAmendmentRequest
 from lawvm.finland.process_result_builder import ProcessAmendmentSinks
-from lawvm.finland.replay_request import ReplayXmlRequest, ReplayXmlSinks, call_replay_xml
+from lawvm.finland.replay_request import (
+    ReplayXmlRequest,
+    ReplayXmlSinks,
+    call_replay_xml,
+    resolve_replay_xml_request,
+)
 from lawvm.finland.source_model import AmendmentSourceModel
 from lawvm.finland.group_ops import (
     remap_body_root_replace_group_before_terminal_voimaantulo,
@@ -219,6 +225,7 @@ def test_process_muutoslaki_adapter_passes_resolved_call(monkeypatch: pytest.Mon
 
 def test_call_replay_xml_prefers_typed_surface() -> None:
     compiled_ops: list[dict[str, object]] = []
+    canonical_stages: list[StageResult[list[ResolvedOp]]] = []
     captured: dict[str, object] = {}
 
     def fake_replay_xml(*, request: ReplayXmlRequest, sinks: ReplayXmlSinks | None = None) -> str:
@@ -229,12 +236,30 @@ def test_call_replay_xml_prefers_typed_surface() -> None:
     result = call_replay_xml(
         fake_replay_xml,
         request=ReplayXmlRequest(parent_id="2000/1", mode="legal_pit", quiet=True),
-        sinks=ReplayXmlSinks(compiled_ops_out=compiled_ops),
+        sinks=ReplayXmlSinks(
+            compiled_ops_out=compiled_ops,
+            canonical_op_stages_out=canonical_stages,
+        ),
     )
 
     assert result == "typed"
     assert captured["request"] == ReplayXmlRequest(parent_id="2000/1", mode="legal_pit", quiet=True)
-    assert captured["sinks"] == ReplayXmlSinks(compiled_ops_out=compiled_ops)
+    assert captured["sinks"] == ReplayXmlSinks(
+        compiled_ops_out=compiled_ops,
+        canonical_op_stages_out=canonical_stages,
+    )
+
+
+def test_resolve_replay_xml_preserves_canonical_stage_sink_identity() -> None:
+    canonical_stages: list[StageResult[list[ResolvedOp]]] = []
+    sinks = ReplayXmlSinks(canonical_op_stages_out=canonical_stages)
+
+    resolved = resolve_replay_xml_request(
+        request=ReplayXmlRequest(parent_id="2023/127"),
+        sinks=sinks,
+    )
+
+    assert resolved.canonical_op_stages_out is canonical_stages
 
 
 def test_call_replay_xml_legacy_fallback_rejects_pilot_terminal_sink() -> None:
@@ -261,6 +286,33 @@ def test_call_replay_xml_legacy_fallback_rejects_pilot_terminal_sink() -> None:
                 pilot_timeline_pit_inclusions_out=[],
             ),
         )
+
+
+def test_call_replay_xml_legacy_fallback_rejects_canonical_stage_sink() -> None:
+    invoked = False
+
+    def legacy_replay_xml(
+        sid: str,
+        **_kwargs: object,
+    ) -> str:
+        nonlocal invoked
+        invoked = True
+        return sid
+
+    with pytest.raises(
+        TypeError,
+        match="typed replay_xml boundary",
+    ):
+        call_replay_xml(
+            legacy_replay_xml,
+            request=ReplayXmlRequest(
+                parent_id="2023/127",
+                mode="legal_pit",
+                quiet=True,
+            ),
+            sinks=ReplayXmlSinks(canonical_op_stages_out=[]),
+        )
+    assert invoked is False
 
 
 def test_call_replay_xml_legacy_fallback_propagates_sinks() -> None:

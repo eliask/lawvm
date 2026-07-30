@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, Dict, Iterable, Literal, Optional, Set
+from typing import TYPE_CHECKING, Dict, Iterable, Literal, Optional, Set
 
 if TYPE_CHECKING:
     from lawvm.core.promotion_chain_carriers.commitments import (
@@ -17,6 +17,7 @@ if TYPE_CHECKING:
         FiPilotPromotionAssessmentPolicy,
     )
     from lawvm.core.stage_result import StageResult
+    from lawvm.finland.ops import ResolvedOp
     from lawvm.finland.pilot_candidate_account import FiPilotCandidateAccountResult
     from lawvm.finland.pilot_candidate_population_qualification import (
         FiPilotCandidatePopulationQualificationResult,
@@ -96,7 +97,9 @@ class ResolvedProcessAmendmentCall:
     amendment_edge_kind: str
     # WAIST #6 carrier: the per-amendment canonical-op StageResult sink (see
     # ``ProcessAmendmentSinks.canonical_op_stages_out``).
-    canonical_op_stages_out: Optional[list["StageResult[Any]"]]
+    canonical_op_stages_out: Optional[
+        list["StageResult[list[ResolvedOp]]"]
+    ]
     pilot_occurrence_scopes_out: Optional[list["FiPilotOccurrenceResult"]]
     pilot_target_cue_accounts_out: Optional[list["FiPilotCueAccountResult"]]
     pilot_candidate_accounts_out: Optional[list["FiPilotCandidateAccountResult"]]

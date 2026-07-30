@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import replace
-from typing import Sequence, cast
+from typing import Sequence
 
 from lawvm.core.execution_authorization import ExecutionAuthorization
 from lawvm.core.effect_lifecycle import (
@@ -106,9 +106,9 @@ def _typed_source_effects(
 
 
 def _typed_canonical_op_stages(
-    canonical_op_stages: Sequence[StageResult[object]],
-) -> tuple[StageResult[object], ...]:
-    rows: list[StageResult[object]] = []
+    canonical_op_stages: Sequence[StageResult[list[ResolvedOp]]],
+) -> tuple[StageResult[list[ResolvedOp]], ...]:
+    rows: list[StageResult[list[ResolvedOp]]] = []
     for stage in canonical_op_stages:
         _resolved_ops_from_stage(stage)
         rows.append(stage)
@@ -116,7 +116,7 @@ def _typed_canonical_op_stages(
 
 
 def _resolved_ops_from_stage(
-    stage: StageResult[object],
+    stage: StageResult[list[ResolvedOp]],
 ) -> tuple[ResolvedOp, ...]:
     if type(stage) is not StageResult:
         raise TypeError(
@@ -127,7 +127,7 @@ def _resolved_ops_from_stage(
         type(item) is not ResolvedOp for item in value
     ):
         raise TypeError("canonical-op stage value must be list[ResolvedOp]")
-    return tuple(cast(list[ResolvedOp], value))
+    return tuple(value)
 
 
 def _typed_mutation_events(
@@ -1028,7 +1028,7 @@ def authorize_cross_act_commencement_candidate(
     *,
     target_statute: str,
     canonical_ops: Sequence[LegalOperation],
-    canonical_op_stages: Sequence[StageResult[object]] = (),
+    canonical_op_stages: Sequence[StageResult[list[ResolvedOp]]] = (),
     mutation_events: Sequence[MutationEvent] = (),
     temporal_events: Sequence[TemporalEvent] = (),
 ) -> CrossActCommencementDisposition:
@@ -1076,7 +1076,7 @@ def authorize_cross_act_commencement_candidate(
     temporal_events = _typed_temporal_events(temporal_events)
     change = candidate.change
 
-    target_stages: list[StageResult[object]] = []
+    target_stages: list[StageResult[list[ResolvedOp]]] = []
     for stage in canonical_op_stages:
         stage_ops = _resolved_ops_from_stage(stage)
         if (
@@ -1580,7 +1580,7 @@ def _validate_cross_act_disposition_receipts(
     *,
     target_statute: str,
     canonical_ops: Sequence[LegalOperation],
-    canonical_op_stages: Sequence[StageResult[object]],
+    canonical_op_stages: Sequence[StageResult[list[ResolvedOp]]],
     mutation_events: Sequence[MutationEvent],
     temporal_events: Sequence[TemporalEvent],
 ) -> tuple[EffectLifecycleOverride, ...]:
@@ -2181,7 +2181,7 @@ def build_finland_effect_lifecycle(
     lifecycle_overrides: Sequence[EffectLifecycleOverride] = (),
     relation_signals: Sequence[EffectRelationSignal] = (),
     known_source_effects: Sequence[EffectRef] = (),
-    canonical_op_stages: Sequence[StageResult[object]] = (),
+    canonical_op_stages: Sequence[StageResult[list[ResolvedOp]]] = (),
     mutation_events: Sequence[MutationEvent] = (),
 ) -> tuple[tuple[EffectRef, ...], tuple[EffectRelation, ...], tuple[EffectLifecycleEvent, ...]]:
     """Build Finland's current effect-lifecycle evidence projection.

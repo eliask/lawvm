@@ -125,6 +125,7 @@ def replay_xml(
     strict_johto_temporal = replay_call.strict_johto_temporal
     oracle_selector = replay_call.oracle_selector
     source_pathologies_out = replay_call.source_pathologies_out
+    canonical_op_stages_out = replay_call.canonical_op_stages_out
     pilot_inclusions_out = replay_call.pilot_timeline_pit_inclusions_out
     pilot_inputs = replay_call.pilot_evidence_inputs
     if pilot_inputs is not None and pilot_inclusions_out is None:
@@ -352,8 +353,8 @@ def replay_xml(
         # StageResult endgame WAIST #6: aggregate the per-amendment canonical-op
         # compile accounts over every amendment of this replay. Each
         # ``compile_amendment_ops`` already builds one canonical-op ``StageResult``
-        # and APPENDS it to ``signals.canonical_op_stages`` via the
-        # ``canonical_op_stages_out`` sink (threaded through the process sinks).
+        # and APPENDS it to replay's private ``signals.canonical_op_stages``
+        # buffer (threaded through the process sinks).
         # The aggregate is a pure fold over those per-amendment accounts (union
         # candidate-op coverage partition + the union of the per-amendment compile
         # declines). Carried on ReplayProducts so the certificate dossier routes
@@ -425,6 +426,11 @@ def replay_xml(
                     "FI pilot replay execution rejected after emitting its "
                     f"typed terminal: {pilot_terminal.code.value}"
                 )
+        # Export only after every replay/evidence consumer has finished. The
+        # caller-owned list is an output surface, never semantic/proof input;
+        # append the exact producer StageResult references without aliasing it.
+        if canonical_op_stages_out is not None:
+            canonical_op_stages_out.extend(signals.canonical_op_stages)
         return result
     finally:
         _reset_replay_verbose(verbose_token)

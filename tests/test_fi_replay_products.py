@@ -27,6 +27,7 @@ from lawvm.core.effect_lifecycle import (
 from lawvm.core.ir_helpers import irnode_to_text
 from lawvm.core.tree_ops import check_invariants
 from lawvm.core.ir import LegalOperation
+from lawvm.core.stage_result import StageResult
 from lawvm.core.provenance import MigrationEvent
 from lawvm.core.temporal import (
     TemporalEvent,
@@ -55,7 +56,7 @@ from lawvm.core.timeline import materialize_pit
 from lawvm.core.timeline_results import MaterializationLineagePlan
 from lawvm.core.write_receipt import DivergenceKind
 from lawvm.tools.section_keys import extract_ir_sections
-from lawvm.finland.replay_products import ReplayProducts
+from lawvm.finland.replay_products import ReplayProducts, aggregate_canonical_op_stage
 from lawvm.finland.replay_products import FinlandLineageBridgeClassification
 from lawvm.finland.replay_products import _MATERIALIZE_AS_ABSENT_UNDER_DETACHED_HORIZON_ATTR
 from lawvm.finland.replay_products import _reconcile_materialized_fold_hcontainer_sections
@@ -72,6 +73,7 @@ from lawvm.finland.replay_products import project_materialized_provisions_wrappe
 from lawvm.finland.replay_products import validate_replay_products
 from lawvm.finland.replay_fold_projection import ReplayFoldProjectionRequest, project_replay_fold
 from lawvm.finland.source_model import AmendmentSourceModel
+from lawvm.finland.ops import ResolvedOp
 from lawvm.finland.johtolause.totality import ParseTotalityPolicy
 from lawvm.core.timeline_addresses import _retarget_root_node
 from lawvm.tools.inspect_amendment import build_amendment_bundle
@@ -4968,7 +4970,9 @@ def test_replay_xml_1951_83_ignores_self_relabel_bridge_from_1982_601() -> None:
     assert relabel_skips
 
 
-def test_replay_xml_2023_127_pins_two_member_all_write_falsifier() -> None:
+def test_replay_xml_2023_127_pins_two_member_all_write_falsifier(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """The real source group is two ordered, disjoint whole-section writes.
 
     This is source/apply evidence for an ordered multi-member account, not yet
@@ -4978,12 +4982,33 @@ def test_replay_xml_2023_127_pins_two_member_all_write_falsifier() -> None:
 
     lo_ops: list[LegalOperation] = []
     migrations: list[MigrationEvent] = []
+    import lawvm.finland.replay_entrypoint as replay_entrypoint
+
+    preseeded_stage: StageResult[list[ResolvedOp]] = StageResult(value=[])
+    canonical_op_stages: list[StageResult[list[ResolvedOp]]] = [
+        preseeded_stage
+    ]
+    producer_stages: list[StageResult[list[ResolvedOp]]] = []
+    real_aggregate = replay_entrypoint.aggregate_canonical_op_stage
+
+    def recording_aggregate(
+        stages: tuple[StageResult[list[ResolvedOp]], ...],
+    ) -> StageResult[None]:
+        producer_stages.extend(stages)
+        return real_aggregate(stages)
+
+    monkeypatch.setattr(
+        replay_entrypoint,
+        "aggregate_canonical_op_stage",
+        recording_aggregate,
+    )
     replay = replay_xml_for_test(
         "2023/127",
         mode="legal_pit",
         quiet=True,
         lo_ops_out=lo_ops,
         migration_ledger=migrations,
+        canonical_op_stages_out=canonical_op_stages,
     )
     source_ops = tuple(
         op
@@ -5048,6 +5073,102 @@ def test_replay_xml_2023_127_pins_two_member_all_write_falsifier() -> None:
         for event in migrations
         if event.source_statute == "2026/87"
     ]
+    source_stages = tuple(
+        stage
+        for stage in canonical_op_stages
+        if type(stage) is StageResult
+        and type(stage.value) is list
+        and any(
+            type(op) is ResolvedOp
+            and op.resolved_source_statute == "2026/87"
+            for op in stage.value
+        )
+    )
+    assert len(source_stages) == 1
+    source_stage = source_stages[0]
+    assert all(
+        op.resolved_source_statute == "2026/87"
+        for op in source_stage.value
+    )
+    assert all(
+        exported is produced
+        for exported, produced in zip(
+            canonical_op_stages[1:],
+            producer_stages,
+            strict=True,
+        )
+    )
+    assert all(stage is not preseeded_stage for stage in producer_stages)
+    assert source_stage.coverage.total == 2
+    assert source_stage.coverage.owned == 2
+    assert source_stage.coverage.violation == 0
+    assert source_stage.coverage.is_partition()
+    assert source_stage.residuals == ()
+    assert source_stage.authority.is_neutral
+    assert not any(finding.blocking for finding in source_stage.findings)
+    stage_ops = tuple(source_stage.value)
+    stage_los: list[LegalOperation] = []
+    for op in stage_ops:
+        lo = op.op.lo
+        assert lo is not None
+        stage_los.append(lo)
+    assert tuple(
+        (lo.action, lo.target.path)
+        for lo in stage_los
+    ) == (
+        (
+            StructuralAction.REPLACE,
+            (("section", "3"),),
+        ),
+        (
+            StructuralAction.REPLACE,
+            (("section", "4"),),
+        ),
+    )
+    # The canonical-op waist does not yet own source-atomic grouping. The
+    # `finland-johto:*` ids above are attached by a later temporal projection
+    # and must not be reached back into this earlier authority boundary.
+    assert tuple(lo.group_id for lo in stage_los) == (None, None)
+    assert tuple(op.op_id for op in stage_ops) == tuple(
+        receipt.op_id for receipt in source_receipts
+    )
+    assert tuple(
+        (lo.action.value, lo.target.path)
+        for lo in stage_los
+    ) == tuple(
+        (receipt.action, receipt.bound_target_path)
+        for receipt in source_receipts
+    )
+    assert replay.products.canonical_op_stage == aggregate_canonical_op_stage(
+        tuple(producer_stages)
+    )
+    assert replay.products.canonical_op_stage is not None
+    assert replay.products.canonical_op_stage.authority.is_neutral
+    assert tuple(lo.group_id for lo in stage_los) == (None, None)
+
+
+def test_real_canonical_stage_capture_does_not_depend_on_legal_op_sink() -> None:
+    canonical_op_stages: list[StageResult[list[ResolvedOp]]] = []
+
+    replay_xml_for_test(
+        "2023/127",
+        mode="legal_pit",
+        quiet=True,
+        build_full_products=False,
+        canonical_op_stages_out=canonical_op_stages,
+    )
+
+    source_stages = tuple(
+        stage
+        for stage in canonical_op_stages
+        if stage.value
+        and all(
+            op.resolved_source_statute == "2026/87"
+            for op in stage.value
+        )
+    )
+    assert len(source_stages) == 1
+    assert len(source_stages[0].value) == 2
 
 
 def test_replay_xml_1868_31_pins_real_idempotent_repeal_observation() -> None:

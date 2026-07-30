@@ -127,7 +127,10 @@ def _cross_act_candidate() -> CrossActCommencementCandidate:
 
 def _cross_act_authority_evidence(
     operations: tuple[LegalOperation, ...],
-) -> tuple[tuple[StageResult[object], ...], tuple[MutationEvent, ...]]:
+) -> tuple[
+    tuple[StageResult[list[ResolvedOp]], ...],
+    tuple[MutationEvent, ...],
+]:
     resolved_ops: list[ResolvedOp] = []
     mutation_events: list[MutationEvent] = []
     for index, operation in enumerate(operations):
@@ -210,7 +213,7 @@ def _cross_act_authority_evidence(
                 ),
             )
         )
-    stage: StageResult[object] = StageResult(
+    stage: StageResult[list[ResolvedOp]] = StageResult(
         value=resolved_ops,
         coverage=CoverageCertificate(
             unit="candidate_ops",
@@ -2120,7 +2123,7 @@ def test_cross_act_authorizer_rejects_residual_only_target_stage() -> None:
     clean_stages, mutation_events = _cross_act_authority_evidence(
         (exact_op,)
     )
-    residual_stage: StageResult[object] = StageResult(
+    residual_stage: StageResult[list[ResolvedOp]] = StageResult(
         value=[],
         residuals=(
             Residual(
