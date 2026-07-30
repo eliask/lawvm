@@ -526,6 +526,97 @@ def _merge_preserved_tail_into_replacement(
     )
 
 
+def _subtree_contains_omission(node: IRNode) -> bool:
+    if _is_omission_ir(node):
+        return True
+    return any(_subtree_contains_omission(child) for child in node.children)
+
+
+def _exact_bound_target_only_subsection_replace(
+    section: IRNode,
+    subsections: list[IRNode],
+    replacement_subsection: IRNode,
+    *,
+    payload_completeness_kind: str,
+    tail_policy: str,
+    target_index: int,
+    target_paragraph: int,
+) -> IRNode | None:
+    """Build a literal exact-bound replace while proving siblings unchanged."""
+    if len(subsections) <= 1 or not (0 <= target_index < len(subsections)):
+        return None
+    target = subsections[target_index]
+    target_label = str(target_paragraph)
+    if (
+        normalized_label_key(target.label) != target_label
+        or normalized_label_key(replacement_subsection.label) != target_label
+        or target == replacement_subsection
+    ):
+        return None
+    if (
+        payload_completeness_kind == "sparse_certified"
+        and tail_policy == "preserve_unstated_tail"
+    ):
+        if (
+            not _looks_like_content_only_tail_subsection(target)
+            or not _looks_like_standalone_tail_subsection(
+                replacement_subsection
+            )
+        ):
+            return None
+        if (
+            _merge_preserved_tail_into_replacement(
+                target,
+                replacement_subsection,
+            )
+            != replacement_subsection
+        ):
+            return None
+    elif not (
+        payload_completeness_kind == "complete"
+        and tail_policy == "replace_if_target_scope_requires"
+    ):
+        return None
+    next_index = target_index + 1
+    if (
+        next_index < len(subsections)
+        and _matches_standalone_tail_subsection_prune_witness(
+            replacement_subsection,
+            subsections[next_index],
+        )
+    ):
+        return None
+
+    replaced = _tops.replace_nth(
+        section,
+        "subsection",
+        target_index,
+        replacement_subsection,
+    )
+    before_children = section.children
+    after_children = replaced.children
+    if len(before_children) != len(after_children):
+        return None
+    changed_positions = tuple(
+        index
+        for index, (before, after) in enumerate(
+            zip(before_children, after_children, strict=True)
+        )
+        if before != after
+    )
+    subsection_positions = tuple(
+        index
+        for index, child in enumerate(before_children)
+        if child.kind is IRNodeKind.SUBSECTION
+    )
+    if (
+        target_index >= len(subsection_positions)
+        or changed_positions != (subsection_positions[target_index],)
+    ):
+        return None
+    return replaced
+
+
 def _owned_sparse_gap_insert_subsection(
     section: IRNode,
     replacement_subsection: IRNode,
@@ -1493,6 +1584,75 @@ def _apply_subsection_replace(
             return _with_preserved_provision_index(
                 state,
                 _tops.replace_at(state.ir, sec_path, new_sec),
+            )
+        exact_payload_completeness = (
+            view.resolved_op.payload_completeness
+            if view.resolved_op is not None
+            else None
+        )
+        exact_slot_assignment = (
+            view.resolved_op.slot_assignment
+            if view.resolved_op is not None
+            else None
+        )
+        exact_mapped_payload = (
+            exact_slot_assignment.for_stable_op_id(
+                view.resolved_op.op_id
+            )
+            if (
+                exact_slot_assignment is not None
+                and view.resolved_op is not None
+            )
+            else None
+        )
+        exact_owned_payload = (
+            exact_slot_assignment is not None
+            and view.resolved_op is not None
+            and exact_slot_assignment
+            .has_owned_bound_payload_for_stable_op_id(
+                view.resolved_op.op_id
+            )
+            and not exact_slot_assignment.unassigned_payload_slots
+            and exact_mapped_payload is not None
+            and (
+                exact_mapped_payload == _replace_sub
+                or _promote_content_only_intro_replace(
+                    exact_mapped_payload
+                )
+                == _replace_sub
+            )
+            and not _subtree_contains_omission(exact_mapped_payload)
+        )
+        exact_target_only_replace = (
+            _exact_bound_target_only_subsection_replace(
+                sec,
+                subsecs,
+                _replace_sub,
+                payload_completeness_kind=exact_payload_completeness.kind,
+                tail_policy=exact_payload_completeness.tail_policy,
+                target_index=n,
+                target_paragraph=view.target_paragraph,
+            )
+            if (
+                exact_owned_payload
+                and exact_idx_found
+                and stale_fragment_idx is None
+                and exact_payload_completeness is not None
+            )
+            else None
+        )
+        if exact_target_only_replace is not None:
+            logger.debug(
+                "  %s → momentti replace (exact bound target only)",
+                ctx_label,
+            )
+            return _with_preserved_provision_index(
+                state,
+                _tops.replace_at(
+                    state.ir,
+                    sec_path,
+                    exact_target_only_replace,
+                ),
             )
         if _looks_like_standalone_tail_subsection(_replace_sub):
             if n >= len(subsecs):

@@ -20355,6 +20355,174 @@ def test_subsection_replace_single_moment_content_only_emits_pathology() -> None
     assert pathologies[0].detail["recovery_kind"] == "subsection_replace_standalone_tail_append"
 
 
+@pytest.mark.parametrize(
+    ("binding_admissibility", "inner_omission", "expect_applied"),
+    (
+        ("single", False, True),
+        (None, False, False),
+        ("single", True, False),
+    ),
+)
+def test_exact_bound_subsection_replace_requires_owned_complete_target(
+    binding_admissibility: str | None,
+    inner_omission: bool,
+    expect_applied: bool,
+) -> None:
+    sec = _sec(
+        "6",
+        _sub("1", _content("Vanha ensimmäinen momentti.")),
+        _sub("2", _content("Koskematon toinen momentti.")),
+    )
+    state = _make_state(_body(sec))
+    subsecs = [
+        child
+        for child in sec.children
+        if child.kind is IRNodeKind.SUBSECTION
+    ]
+    replacement = _sub(
+        "1",
+        _content("Uusi ensimmäinen momentti."),
+        *(
+            (IRNode(kind=IRNodeKind.OMISSION),)
+            if inner_omission
+            else ()
+        ),
+    )
+    op = _op(
+        op_type=OpType.REPLACE,
+        target_section="6",
+        target_paragraph=1,
+    )
+    slots = SubsectionSlotMap()
+    slots.assign(op, replacement)
+    rop = ResolvedOp.from_amendment_op(
+        op,
+        muutos_ir=_sec("6", replacement),
+        cross_ir=None,
+        target_unit_kind="section",
+        target_norm="6",
+        target_chapter=None,
+        slot_assignment=SubsectionSlotAssignmentResult(
+            subsec_map=slots,
+            sparse_slot_bindings=(),
+            used_subs=(0,),
+            unassigned_payload_slots=(),
+            binding_admissibility_by_op_id=(
+                ((op.op_id, binding_admissibility),)
+                if binding_admissibility is not None
+                else ()
+            ),
+        ),
+        payload_completeness=PayloadCompletenessWitness(
+            kind="sparse_certified",
+            reasons=("omission_marked_sparse_payload",),
+            tail_policy="preserve_unstated_tail",
+        ),
+    )
+    pathologies: list[SourcePathology] = []
+
+    result = _apply_subsection_replace(
+        state,
+        rop,
+        [("section", "6")],
+        sec,
+        subsecs,
+        replacement,
+        _sec("6", replacement),
+        _FINLEX_ORACLE,
+        "6 § 1 mom",
+        source_pathologies_out=pathologies,
+        strict_profile=default_finland_strict_profile(),
+    )
+
+    if not expect_applied:
+        assert result is None
+        assert [
+            pathology.detail.get("recovery_kind")
+            for pathology in pathologies
+        ] == ["subsection_replace_standalone_tail_append"]
+        return
+
+    result = _modified(state, result)
+    result_sec = result.find_section("6")
+    assert result_sec is not None
+    result_subsecs = [
+        child
+        for child in result_sec.children
+        if child.kind is IRNodeKind.SUBSECTION
+    ]
+    assert result_subsecs == [
+        replacement,
+        subsecs[1],
+    ]
+    assert pathologies == []
+
+
+def test_exact_bound_subsection_replace_keeps_successor_prune_in_recovery() -> None:
+    sec = _sec(
+        "30",
+        _sub("1", _content("Vanha ensimmäinen virke.")),
+        _sub("2", _content("Yhteinen jatkolause.")),
+    )
+    state = _make_state(_body(sec))
+    subsecs = [
+        child
+        for child in sec.children
+        if child.kind is IRNodeKind.SUBSECTION
+    ]
+    replacement = _sub(
+        "1",
+        _content("Uusi ensimmäinen virke. Yhteinen jatkolause."),
+    )
+    op = _op(
+        op_type=OpType.REPLACE,
+        target_section="30",
+        target_paragraph=1,
+    )
+    slots = SubsectionSlotMap()
+    slots.assign(op, replacement)
+    rop = ResolvedOp.from_amendment_op(
+        op,
+        muutos_ir=_sec("30", replacement),
+        cross_ir=None,
+        target_unit_kind="section",
+        target_norm="30",
+        target_chapter=None,
+        slot_assignment=SubsectionSlotAssignmentResult(
+            subsec_map=slots,
+            sparse_slot_bindings=(),
+            used_subs=(0,),
+            unassigned_payload_slots=(),
+            binding_admissibility_by_op_id=((op.op_id, "single"),),
+        ),
+        payload_completeness=PayloadCompletenessWitness(
+            kind="sparse_certified",
+            reasons=("omission_marked_sparse_payload",),
+            tail_policy="preserve_unstated_tail",
+        ),
+    )
+    pathologies: list[SourcePathology] = []
+
+    result = _apply_subsection_replace(
+        state,
+        rop,
+        [("section", "30")],
+        sec,
+        subsecs,
+        replacement,
+        _sec("30", replacement),
+        _FINLEX_ORACLE,
+        "30 § 1 mom",
+        source_pathologies_out=pathologies,
+    )
+
+    assert result is not None
+    assert [
+        pathology.detail.get("recovery_kind")
+        for pathology in pathologies
+    ] == ["subsection_replace_standalone_tail_sibling_prune"]
+
+
 def test_subsection_replace_strict_blocks_standalone_tail_append() -> None:
     sec = _sec("30", _sub("1", _content("Kalastusluvat myontaa elinvoimakeskus.")))
     body = _body(sec)
