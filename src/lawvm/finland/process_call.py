@@ -28,6 +28,7 @@ if TYPE_CHECKING:
     )
     from lawvm.finland.pilot_repeated_shadow import (
         FiPilotDryRunTransitionVerificationResult,
+        FiPilotPromotionDossierProjectionResult,
     )
     from lawvm.finland.pilot_execution_admission import (
         FiPilotLocalAdmissionResult,
@@ -130,6 +131,9 @@ class ResolvedProcessAmendmentCall:
     pilot_repeated_shadows_out: Optional[
         list["FiPilotDryRunTransitionVerificationResult"]
     ]
+    promotion_dossier_projection_results_out: Optional[
+        list["FiPilotPromotionDossierProjectionResult"]
+    ]
     pilot_admitted_attempts_out: Optional[list["FiPilotLocalAdmissionResult"]]
     pilot_local_transition_commits_out: Optional[
         list["FiPilotLocalCommitResult"]
@@ -202,6 +206,9 @@ def resolve_process_amendment_call(
         ),
         pilot_candidate_apply_joins_out=sinks.pilot_candidate_apply_joins_out,
         pilot_repeated_shadows_out=sinks.pilot_repeated_shadows_out,
+        promotion_dossier_projection_results_out=(
+            sinks.promotion_dossier_projection_results_out
+        ),
         pilot_admitted_attempts_out=sinks.pilot_admitted_attempts_out,
         pilot_local_transition_commits_out=(
             sinks.pilot_local_transition_commits_out

@@ -403,6 +403,9 @@ def process_muutoslaki_resolved(
     )
     pilot_candidate_apply_joins_out = process_call.pilot_candidate_apply_joins_out
     pilot_repeated_shadow_output_sink = process_call.pilot_repeated_shadows_out
+    promotion_dossier_projection_results_out = (
+        process_call.promotion_dossier_projection_results_out
+    )
     pilot_admitted_attempts_out = process_call.pilot_admitted_attempts_out
     pilot_local_transition_commits_out = (
         process_call.pilot_local_transition_commits_out
@@ -418,6 +421,7 @@ def process_muutoslaki_resolved(
             pilot_admitted_attempts_out is not None
             or pilot_local_transition_commits_out is not None
             or pilot_main_fold_publications_out is not None
+            or promotion_dossier_projection_results_out is not None
         )
         else pilot_repeated_shadow_output_sink
     )
@@ -469,6 +473,7 @@ def process_muutoslaki_resolved(
     )
     pilot_admission_terminal_emitted = False
     pilot_local_commit_terminal_emitted = False
+    pilot_repeated_shadow_terminal_emitted = False
 
     def append_pilot_admission_terminal(
         result: FiPilotLocalAdmissionResult,
@@ -489,7 +494,7 @@ def process_muutoslaki_resolved(
         pilot_local_commit_terminal_emitted = True
 
     def append_pilot_execution_terminal_if_unowned(diagnostic: str) -> None:
-        """Conserve each requested S6/S7 sink across every production exit."""
+        """Conserve each requested S5/S6/S7 sink across every production exit."""
 
         from lawvm.finland.pilot_text_occurrence import FI_PILOT_AMENDING_WORK_ID
 
@@ -498,6 +503,10 @@ def process_muutoslaki_resolved(
         from lawvm.finland.pilot_execution_admission import (
             FiPilotLocalAdmissionRejected,
             FiPilotLocalAdmissionRejectionCode,
+        )
+        from lawvm.finland.pilot_repeated_shadow import (
+            FiPilotRepeatedShadowRejected,
+            FiPilotRepeatedShadowRejectionCode,
         )
 
         rejection = FiPilotLocalAdmissionRejected(
@@ -511,19 +520,51 @@ def process_muutoslaki_resolved(
             append_pilot_admission_terminal(rejection)
         if not pilot_local_commit_terminal_emitted:
             append_pilot_local_commit_terminal(rejection)
+        if not pilot_repeated_shadow_terminal_emitted:
+            append_pilot_repeated_shadow(
+                FiPilotRepeatedShadowRejected(
+                    code=FiPilotRepeatedShadowRejectionCode.INPUT_MISMATCH,
+                    diagnostic=diagnostic[:400],
+                )
+            )
 
     def append_pilot_repeated_shadow(
         result: FiPilotDryRunTransitionVerificationResult,
     ) -> None:
+        nonlocal pilot_repeated_shadow_terminal_emitted
         if pilot_repeated_shadows_out is None:
             return
         pilot_repeated_shadows_out.append(result)
+        pilot_repeated_shadow_terminal_emitted = True
         if (
             pilot_repeated_shadow_output_sink is not None
             and pilot_repeated_shadow_output_sink
             is not pilot_repeated_shadows_out
         ):
             pilot_repeated_shadow_output_sink.append(result)
+        if promotion_dossier_projection_results_out is not None:
+            from lawvm.finland.pilot_repeated_shadow import (
+                FiPilotDryRunTransitionVerified,
+                FiPilotRepeatedShadowRejected,
+                project_fi_pilot_promotion_dossier,
+            )
+            from lawvm.core.promotion_chain_carriers.transition_account_validation import (
+                TransitionAccountPreflightResult,
+            )
+
+            if type(result) is FiPilotDryRunTransitionVerified:
+                promotion_dossier_projection_results_out.append(
+                    project_fi_pilot_promotion_dossier(result)
+                )
+            else:
+                assert isinstance(
+                    result,
+                    (
+                        FiPilotRepeatedShadowRejected,
+                        TransitionAccountPreflightResult,
+                    ),
+                )
+                promotion_dossier_projection_results_out.append(result)
     pilot_closed_label_sink_start = (
         len(pilot_closed_label_accounts_out)
         if pilot_closed_label_accounts_out is not None

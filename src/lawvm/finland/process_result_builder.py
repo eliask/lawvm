@@ -27,6 +27,7 @@ if TYPE_CHECKING:
     )
     from lawvm.finland.pilot_repeated_shadow import (
         FiPilotDryRunTransitionVerificationResult,
+        FiPilotPromotionDossierProjectionResult,
     )
     from lawvm.finland.pilot_execution_admission import (
         FiPilotLocalAdmissionResult,
@@ -204,6 +205,13 @@ class ProcessAmendmentSinks:
     # invoking two unpublished executions; the sink remains evidence-only.
     pilot_repeated_shadows_out: Optional[
         List["FiPilotDryRunTransitionVerificationResult"]
+    ] = None
+    # Total projection result: a representable exact verified terminal becomes
+    # the existing generic unresolved dossier; unrepresentable projections and
+    # every upstream refusal remain typed and inspectable.
+    # This sink never mints authority.
+    promotion_dossier_projection_results_out: Optional[
+        List["FiPilotPromotionDossierProjectionResult"]
     ] = None
     # Process-local exact-head admission plus one isolated checked attempt.
     # This remains unpublished and grants no reusable capability.

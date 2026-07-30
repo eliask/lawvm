@@ -30,7 +30,7 @@ if TYPE_CHECKING:
     )
 
 from lawvm.core.compile_result import StrictProfile
-from lawvm.core.filter_result import FilterResult
+from lawvm.core.filter_result import FilterResult, RejectedItem
 from lawvm.core.ir import IRNode
 from lawvm.core.promotion_chain_carriers.execution_subject import (
     ExecutionSubjectDescriptor,
@@ -41,8 +41,19 @@ from lawvm.core.promotion_chain_carriers.commitments import (
     PinnedStateCheckpointV2,
     TransitionContextDescriptorV2,
 )
-from lawvm.core.promotion_chain_carriers.evidence import AuthorizationAssessment
-from lawvm.core.promotion_chain_carriers.types import AssessmentStatus
+from lawvm.core.promotion_chain_carriers.dossier import PromotionDossier
+from lawvm.core.promotion_chain_carriers.evidence import (
+    AdjudicationDecision,
+    AuthorizationAssessment,
+    DryRunTransitionProof,
+)
+from lawvm.core.promotion_chain_carriers.types import (
+    AdjudicationStatus,
+    AssessmentStatus,
+    DeterminismStatus,
+    DryRunStatus,
+    ProofCheckStatus,
+)
 from lawvm.core.mutation_boundary_proof import (
     PER_OP_MUTATION_BOUNDARY_VERIFIER_RECIPE_ID,
 )
@@ -54,7 +65,9 @@ from lawvm.core.promotion_chain_carriers.state_snapshot import (
 from lawvm.core.promotion_chain_carriers.transition_account import (
     ClosedOperationSubjectRecord,
     ResolverBindingAccountRecord,
+    TransitionAccountLeafKind,
     _TransitionAccountRC0,
+    capture_finding_account_projection,
 )
 from lawvm.core.promotion_chain_carriers.transition_account_reconstruction import (
     TransitionAccountReconstructionStatusRC0,
@@ -1482,8 +1495,122 @@ class FiPilotDryRunTransitionVerified:
         )
 
 
+def project_fi_pilot_promotion_dossier(
+    terminal: FiPilotDryRunTransitionVerified,
+) -> PromotionDossier | RejectedItem[FiPilotDryRunTransitionVerified]:
+    """Compose the real pilot evidence into the existing generic dossier.
+
+    The legacy generic dry-run carrier cannot express the terminal's open
+    target-selection, temporal-selection, runner-provenance, or full-runner
+    equivalence questions.  The projection therefore remains ``UNRESOLVED``
+    even though its narrower mutation-boundary, occupancy, and conservation
+    checks are clean.  This function adds no authority and does not mint.
+    """
+
+    if type(terminal) is not FiPilotDryRunTransitionVerified:
+        raise TypeError(
+            "promotion dossier projection requires exactly "
+            "FiPilotDryRunTransitionVerified"
+        )
+    terminal.recompute_validation()
+    if terminal.transition_context.revocation_heads:
+        return RejectedItem(
+            item=terminal,
+            reason=(
+                "legacy promotion dossier cannot represent the verified "
+                "transition context's revocation-head lane"
+            ),
+            reason_code=(
+                "fi.pilot.promotion_dossier.revocation_heads_unrepresentable"
+            ),
+            blocking=True,
+        )
+    agreement = terminal.agreement
+    join = agreement.upstream_join
+    claim = join.member.candidate_claim
+    assessment = agreement.authorization_assessment
+    batch = cast(FiPromotionApplyBatchClosed, agreement.first_result.batch_result)
+    validated_account = cast(
+        _TransitionAccountRC0,
+        terminal.transition_account_validation.account,
+    )
+    observed_write_audit_root = dict(validated_account.category_roots)[
+        TransitionAccountLeafKind.OBSERVED_WRITE_AUDIT.value
+    ]
+
+    finding_ids = tuple(
+        capture_finding_account_projection(finding).finding_leaf_hash
+        for finding in batch.findings
+    )
+    dry_run = DryRunTransitionProof(
+        candidate_claim_id=claim.candidate_claim_id,
+        assessment_id=assessment.assessment_id,
+        policy_id=assessment.policy_id,
+        profile_id=assessment.profile_id,
+        policy_profile_fingerprint=assessment.policy_profile_fingerprint,
+        before_state_root=terminal.first_checks.core_checks.before_state_root,
+        after_state_root=terminal.first_checks.core_checks.after_state_root,
+        resolver_binding=join.resolver_record.binding.binding_id,
+        candidate_resolution_proof_root=join.candidate_resolution_proof_root,
+        predicted_write_receipt_ids=tuple(
+            record.write_receipt_account_leaf_hash
+            for record in batch.write_receipts
+        ),
+        predicted_migration_ids=(),
+        predicted_finding_ids=finding_ids,
+        rejected_item_ids=(),
+        observed_write_audit_root=observed_write_audit_root,
+        mutation_boundary_status=ProofCheckStatus.CLEAN,
+        occupancy_status=ProofCheckStatus.CLEAN,
+        conservation_status=ProofCheckStatus.CLEAN,
+        deterministic_runner_id=(
+            terminal.transition_context.deterministic_runner_ref.artifact_id
+        ),
+        determinism_status=DeterminismStatus.UNRESOLVED,
+        determinism_proof_root=terminal.checked_repeatability_evidence_root,
+        determinism_execution_count=2,
+        checker_equivalent_proof=False,
+        phase_status=DryRunStatus.UNRESOLVED,
+    )
+    decision = AdjudicationDecision(
+        candidate_claim_id=claim.candidate_claim_id,
+        dry_run_proof_id=dry_run.dry_run_proof_id,
+        policy_id=assessment.policy_id,
+        authority_regime=claim.authority_regime,
+        resolution_status=AdjudicationStatus.UNRESOLVED,
+        dependency_heads=terminal.transition_context.dependency_heads,
+    )
+    candidate_account = join.candidate_account
+    return PromotionDossier(
+        policy_id=assessment.policy_id,
+        profile_id=assessment.profile_id,
+        policy_profile_fingerprint=assessment.policy_profile_fingerprint,
+        checker_id=terminal.transition_context.checker_ref.artifact_id,
+        code_id=terminal.transition_context.apply_code_ref.artifact_id,
+        authority_regime=claim.authority_regime,
+        jurisdiction=claim.jurisdiction,
+        source_witness_set=candidate_account.source_witness_set,
+        candidate_set=candidate_account.candidate_set,
+        candidate_claim=claim,
+        authorization_assessment=assessment,
+        dry_run_transition_proof=dry_run,
+        adjudication_decision=decision,
+        residuals=tuple(
+            row.residual for row in candidate_account.frontier_residuals
+        ),
+        finding_ids=finding_ids,
+        dependencies=terminal.transition_context.dependency_heads,
+    )
+
+
 FiPilotDryRunTransitionVerificationResult: TypeAlias = (
     FiPilotDryRunTransitionVerified
+    | FiPilotRepeatedShadowRejected
+    | TransitionAccountPreflightResult
+)
+FiPilotPromotionDossierProjectionResult: TypeAlias = (
+    PromotionDossier
+    | RejectedItem[FiPilotDryRunTransitionVerified]
     | FiPilotRepeatedShadowRejected
     | TransitionAccountPreflightResult
 )
@@ -1945,8 +2072,10 @@ __all__ = [
     "FiPilotClosedProjectionReconstruction",
     "FiPilotDryRunTransitionVerificationResult",
     "FiPilotDryRunTransitionVerified",
+    "FiPilotPromotionDossierProjectionResult",
     "FiPilotRepeatedShadowAgreed",
     "FiPilotRepeatedShadowRejected",
     "FiPilotRepeatedShadowRejectionCode",
+    "project_fi_pilot_promotion_dossier",
     "verify_fi_pilot_dry_run_transition",
 ]

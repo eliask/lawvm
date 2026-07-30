@@ -219,8 +219,10 @@ The existing public `PromotionDossier` immutably aggregates the source witness
 set, candidate set/claim, assessment, legacy dry-run proof, adjudication
 decision, residuals, findings, and dependency heads. It does not yet aggregate
 the neutral transition account, validation/reconstruction results, or
-process-local admission, and FI production does not yet construct a complete
-dossier.
+process-local admission. FI production now constructs a carrier-complete
+legacy unresolved dossier projection for its exact singleton pilot, but it
+does not yet provide the architectural account/check composition required for
+an independently checkable, permit-qualification-ready dossier.
 
 The architectural target composition binds those existing carrier identities
 to the account/check results without changing the account's semantic identity.
