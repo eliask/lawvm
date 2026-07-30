@@ -20,6 +20,7 @@ from lawvm.core.compile_views import (
     projection_rows_from_findings,
     source_pathology_rows_from_findings,
 )
+from lawvm.core.clause_ast import ClauseAST
 from lawvm.core.effect_lifecycle import (
     EffectLifecycleEvent,
     EffectRef,
@@ -63,6 +64,7 @@ from lawvm.finland.op_provenance import (
     serialized_provenance_from_bags,
 )
 from lawvm.finland.effect_lifecycle_projection import build_finland_effect_lifecycle
+from lawvm.finland.johtolause.api import ClauseParseResult
 from lawvm.finland.replay_products import ReplayProducts
 from lawvm.finland.source_pathology import SourcePathology
 from lawvm.tools.section_keys import extract_ir_sections
@@ -4529,12 +4531,12 @@ def test_normalize_and_compile_ops_forwards_fallback_regex_coverage(
         used_preamble_body_fallback=False,
         parent_id="2019/1",
         strict_profile=None,
-        parse_result=cast(
-            Any,
-            SimpleNamespace(
-                findings=(),
-                parse_totality_policy=frontend_compile.PARSE_TOTALITY_SAMPLED,
+        parse_result=ClauseParseResult(
+            clause_ast=ClauseAST(
+                source_text="lisätään 5 §:ään kuitenkin uusi 2 momentti",
+                verb_groups=(),
             ),
+            parse_totality_policy=frontend_compile.PARSE_TOTALITY_SAMPLED,
         ),
         regex_recognition_coverage_out=coverage_rows,
     )
