@@ -102,6 +102,9 @@ the architecture, keep it explanatory.
 
 ## Current Implementation Maps
 
+- [CURRENT_STATE_2026-07-30.md](CURRENT_STATE_2026-07-30.md) — exact-head
+  evidence snapshot: gates, FI benchmark/parser/scope census, CTSF, substrate,
+  corpus hashes, and ranked action frontier
 - [LAWVM_ARCHITECTURE_INDEX.md](LAWVM_ARCHITECTURE_INDEX.md)
 - [LAWVM_A_PRIORI_HARD_QUESTION_REGISTER.md](LAWVM_A_PRIORI_HARD_QUESTION_REGISTER.md) —
   architecture-first closure register: generalized decisions across all planes/phases/waists,
