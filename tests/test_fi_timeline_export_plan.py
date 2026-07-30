@@ -59,6 +59,7 @@ from lawvm.finland.promotion_apply_occurrence import (
     FiMutationBoundaryDisposition,
 )
 from lawvm.finland.replay_history_emission import (
+    EXACT_INTRO_NODE_PROJECTION_RULE_ID,
     _has_unproved_semantic_projection_attrs,
     _exact_target_matches_unique_covering_state,
     _typed_divergence_failure_reason,
@@ -3640,7 +3641,7 @@ def test_real_sparse_omission_merge_refines_coarse_diff_to_exact_receipt(
     assert captured[0].exact_target_state.path == target
 
 
-def test_real_2008_342_mixed_group_localizes_intro_refusal_and_exports_peers() -> None:
+def test_real_2008_342_mixed_group_projects_intro_and_exact_peers() -> None:
     operations: list[LegalOperation] = []
     pathologies: list[SourcePathology] = []
 
@@ -3666,9 +3667,19 @@ def test_real_2008_342_mixed_group_localizes_intro_refusal_and_exports_peers() -
         )
     }
     assert set(section_21_rows) == {
+        "exact_descendant_timeline_op_26",
         "exact_descendant_timeline_op_27",
         "exact_descendant_timeline_op_28",
     }
+    assert section_21_rows[
+        "exact_descendant_timeline_op_26"
+    ].target.path[-1] == ("intro", "")
+    assert section_21_rows[
+        "exact_descendant_timeline_op_26"
+    ].payload is not None
+    assert section_21_rows[
+        "exact_descendant_timeline_op_26"
+    ].payload.kind is IRNodeKind.INTRO
     assert section_21_rows[
         "exact_descendant_timeline_op_27"
     ].target.path[-1] == ("paragraph", "1")
@@ -3684,7 +3695,7 @@ def test_real_2008_342_mixed_group_localizes_intro_refusal_and_exports_peers() -
         if pathology.code == "FI_TIMELINE_EXPORT_AUTHORITY_UNRESOLVED"
         and pathology.source_statute == "2008/342"
         and pathology.detail.get("op_id") in {"op_26", "op_27", "op_28"}
-    ] == [("op_26", "timeline_export_address_identity_unsupported")]
+    ] == []
 
 
 def test_timeline_export_plan_prefers_exact_descendant_for_fragmentary_item_group() -> None:
@@ -5466,8 +5477,8 @@ def test_mixed_address_identity_refusal_does_not_erase_supported_peer() -> None:
     partition = partition_timeline_export_members(
         (unsupported, fixture.rop)
     )
-    assert partition.supported == (fixture.rop,)
-    assert partition.unsupported_address_identity == (unsupported,)
+    assert partition.supported == (unsupported, fixture.rop)
+    assert partition.unsupported_address_identity == ()
 
     emitted, pathologies = _emit_sparse_projection_fixture(
         fixture,
@@ -5486,9 +5497,220 @@ def test_mixed_address_identity_refusal_does_not_erase_supported_peer() -> None:
         for row in pathologies
     ] == [
         (
-            "unsupported-intro-peer",
-            "timeline_export_address_identity_unsupported",
+            "sparse-subsection-merge",
+            "exact_intro_write_identity_mismatch",
         )
+    ]
+
+
+def _exact_intro_projection_fixture() -> tuple[
+    ResolvedOp,
+    AppliedGroupMemberEvidence,
+    ReplayState,
+]:
+    host_path = (("section", "17"), ("subsection", "2"))
+    intro_path = (*host_path, ("intro", ""))
+    before_intro = IRNode(kind=IRNodeKind.INTRO, text="old intro:")
+    after_intro = IRNode(kind=IRNodeKind.INTRO, text="new intro:")
+    sibling = _numbered_item("1", "preserved item")
+    before_host = _subsection("2", before_intro, sibling)
+    after_host = _subsection("2", after_intro, sibling)
+    source = OperationSource(
+        statute_id="2099/17",
+        effective="2099-01-01",
+        raw_text="muutetaan 17 §:n 2 momentin johdantokappale",
+    )
+    op = AmendmentOp(
+        op_id="replace-subsection-intro",
+        op_type=OpType.REPLACE,
+        target_unit_kind="section",
+        target_section="17",
+        target_paragraph=2,
+        target_special="johd",
+        source_statute=source.statute_id,
+    )
+    op.lo = LegalOperation(
+        op_id=op.op_id,
+        sequence=3,
+        action=StructuralAction.REPLACE,
+        target=LegalAddress(
+            path=host_path,
+            special=FacetKind.INTRO,
+        ),
+        source=source,
+        parse_witness=ParseWitness(rule_id="fi.test.exact_intro_source"),
+        witness_rule_id="fi.test.exact_intro_source",
+    )
+    source_subsection = _subsection("2", after_intro)
+    slots = SubsectionSlotMap()
+    slots.assign(op, source_subsection)
+    rop = ResolvedOp.from_amendment_op(
+        op,
+        muutos_ir=_section("17", source_subsection),
+        cross_ir=None,
+        target_unit_kind="section",
+        target_norm="17",
+        target_chapter=None,
+        target_address=LegalAddress(
+            path=host_path,
+            special=FacetKind.INTRO,
+        ),
+        slot_assignment=SubsectionSlotAssignmentResult(
+            subsec_map=slots,
+            sparse_slot_bindings=(),
+            used_subs=(0,),
+            unassigned_payload_slots=(),
+        ),
+        op_source=source,
+    )
+    receipt = WriteReceipt(
+        op_id=op.op_id,
+        helper="fi.test.exact_intro",
+        action="replace",
+        bound_target_path=host_path,
+        landed_primary_path=intro_path,
+        replaced_paths=(intro_path,),
+        pre_hashes={
+            receipt_address_string(intro_path):
+                structural_subtree_hash(before_intro)
+        },
+        post_hashes={
+            receipt_address_string(intro_path):
+                structural_subtree_hash(after_intro)
+        },
+        divergence_kind=DivergenceKind.PREFIX_OF_LANDED,
+    )
+    audit = ObservedWriteAudit(
+        op_id=op.op_id,
+        observed_changed_paths=(intro_path,),
+        receipt_declared_paths=(intro_path,),
+        undeclared_paths=(),
+        unobserved_declared_paths=(),
+        audit_status="clean",
+    )
+    evidence = AppliedGroupMemberEvidence(
+        rop=rop,
+        disposition="APPLIED",
+        boundary_account=_CLEAR_BOUNDARY,
+        write_receipt=receipt,
+        write_audit=audit,
+        path_states=(
+            AppliedPathState(
+                intro_path,
+                before_intro,
+                after_intro,
+            ),
+        ),
+        exact_target_state=AppliedPathState(
+            host_path,
+            before_host,
+            after_host,
+        ),
+        apply_sequence=3,
+    )
+    return (
+        rop,
+        evidence,
+        ReplayState(ir=_body(_section("17", after_host))),
+    )
+
+
+def _emit_exact_intro_projection(
+    rop: ResolvedOp,
+    evidence: AppliedGroupMemberEvidence,
+    state: ReplayState,
+) -> tuple[list[LegalOperation], list[SourcePathology]]:
+    emitted: list[LegalOperation] = []
+    pathologies: list[SourcePathology] = []
+    emit_apply_group_snapshot_if_allowed(
+        ApplyGroupSnapshotRequest(
+            state=state,
+            group=ApplyGroupState(
+                prev_group_key=rop.resolved_group_key_view,
+                group_rops=[rop],
+                group_path_hint=(("section", "17"),),
+                member_evidence=[evidence],
+            ),
+            amendment_id="2099/17",
+            source_title="Exact intro",
+            amendment_issue_date=None,
+            amendment_effective_date=dt.date(2099, 1, 1),
+            migration_ledger=None,
+        ),
+        ApplyGroupSnapshotSinks(
+            lo_ops_out=emitted,
+            source_pathologies_out=pathologies,
+        ),
+    )
+    return emitted, pathologies
+
+
+def test_exact_intro_projects_intrinsic_child_without_parent_snapshot() -> None:
+    rop, evidence, state = _exact_intro_projection_fixture()
+
+    partition = partition_timeline_export_members((rop,))
+    assert partition.supported == (rop,)
+    assert partition.unsupported_address_identity == ()
+    plan = classify_timeline_export_plan(
+        (rop,),
+        target_unit_kind="section",
+    )
+    assert plan.mode is TimelineExportMode.EXACT_DESCENDANT_OPS
+
+    emitted, pathologies = _emit_exact_intro_projection(
+        rop,
+        evidence,
+        state,
+    )
+
+    assert pathologies == []
+    assert len(emitted) == 1
+    row = emitted[0]
+    assert row.target == LegalAddress(
+        path=(
+            ("section", "17"),
+            ("subsection", "2"),
+            ("intro", ""),
+        )
+    )
+    assert row.payload == IRNode(kind=IRNodeKind.INTRO, text="new intro:")
+    assert row.witness_rule_id == EXACT_INTRO_NODE_PROJECTION_RULE_ID
+    assert not any(
+        operation.target.path
+        == (("section", "17"), ("subsection", "2"))
+        for operation in emitted
+    )
+
+
+def test_exact_intro_refuses_unaccounted_sibling_change() -> None:
+    rop, evidence, state = _exact_intro_projection_fixture()
+    exact = evidence.exact_target_state
+    assert exact is not None
+    assert exact.after_node is not None
+    hostile_after = dc_replace(
+        exact.after_node,
+        children=(
+            exact.after_node.children[0],
+            _numbered_item("1", "silently changed sibling"),
+        ),
+    )
+    hostile_evidence = dc_replace(
+        evidence,
+        exact_target_state=dc_replace(
+            exact,
+            after_node=hostile_after,
+        ),
+    )
+
+    emitted, pathologies = _emit_exact_intro_projection(
+        rop,
+        hostile_evidence,
+        state,
+    )
+
+    assert emitted == []
+    assert [row.detail["reason_code"] for row in pathologies] == [
+        "exact_intro_landed_write_exact_target_state_mismatch"
     ]
 
 

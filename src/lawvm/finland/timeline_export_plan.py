@@ -7,6 +7,7 @@ from enum import Enum
 from typing import TYPE_CHECKING, Literal, Sequence
 
 from lawvm.core.payload_surface import TargetUnitKind
+from lawvm.core.semantic_types import FacetKind
 
 if TYPE_CHECKING:
     from lawvm.finland.ops import ResolvedOp
@@ -45,7 +46,7 @@ class TimelineExportPlan:
 class ExactDescendantTarget:
     """One FI typed target narrow enough for descendant-only timeline export."""
 
-    kind: Literal["subsection", "item"]
+    kind: Literal["subsection", "item", "intro"]
     subsection_label: str
     item_label: str = ""
     target_id: str = ""
@@ -104,11 +105,26 @@ def resolve_exact_descendant_target(
     if (
         address is None
         or not address.path
-        or address.special is not None
         or address.root is not None
         or bool(address.ordinals)
         or not subsection
         or rop.resolved_target_subitem_label is not None
+    ):
+        return None
+    if (
+        address.special is FacetKind.INTRO
+        and rop.resolved_target_special == "johd"
+        and rop.resolved_action_type == "REPLACE"
+        and not item
+        and address.path[-1] == ("subsection", subsection)
+    ):
+        return ExactDescendantTarget(
+            kind="intro",
+            subsection_label=subsection,
+            target_id=f"{address.path}/intro:",
+        )
+    if (
+        address.special is not None
         or rop.resolved_target_special is not None
     ):
         return None
@@ -194,16 +210,33 @@ def _is_supported_descendant_action(rop: "ResolvedOp") -> bool:
 def has_unsupported_timeline_address_identity(
     rop: "ResolvedOp",
 ) -> bool:
-    addresses = (
-        rop.resolved_target_address,
-        rop.resolved_destination_address,
+    target = rop.resolved_target_address
+    destination = rop.resolved_destination_address
+    exact_target = resolve_exact_descendant_target(rop)
+    exact_intro = (
+        exact_target is not None
+        and exact_target.kind == "intro"
     )
-    return rop.resolved_target_special is not None or any(
-        address is not None
-        and (
-            address.special is not None
-            or address.root is not None
-            or bool(address.ordinals)
+    return (
+        (
+            rop.resolved_target_special is not None
+            or (
+                target is not None
+                and target.special is not None
+            )
         )
-        for address in addresses
+        and not exact_intro
+    ) or (
+        target is not None
+        and (
+            target.root is not None
+            or bool(target.ordinals)
+        )
+    ) or (
+        destination is not None
+        and (
+            destination.special is not None
+            or destination.root is not None
+            or bool(destination.ordinals)
+        )
     )
