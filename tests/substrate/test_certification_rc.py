@@ -134,7 +134,10 @@ def _proof(
         _row(matrix_body),
         _row(bindings_body),
     )
-    return rows, roots, CertificationTrustAnchorRC0(bindings_root)
+    return rows, roots, CertificationTrustAnchorRC0(
+        expected_policy_bindings_root=bindings_root,
+        expected_residual_fact_root=fact_root,
+    )
 
 
 def _body(row: Mapping[str, JsonValue]) -> Mapping[str, JsonValue]:
@@ -247,11 +250,72 @@ def test_pack_chosen_policy_cannot_replace_checker_anchor() -> None:
     result = _verify(
         proof_rows=rows,
         manifest_roots=roots,
-        trust_anchor=CertificationTrustAnchorRC0("sha256:other-policy"),
+        trust_anchor=CertificationTrustAnchorRC0(
+            expected_policy_bindings_root="sha256:other-policy",
+            expected_residual_fact_root=roots["residual_fact_root_rc0"],
+        ),
     )
     assert result.status is ResidualVerificationStatusRC0.NOT_COMPUTED
     assert any(
         issue.code is ResidualVerificationCodeRC0.TRUST_ANCHOR_MISMATCH
+        for issue in result.issues
+    )
+
+
+def test_coherently_rerooted_blocker_deletion_cannot_replace_fact_anchor() -> None:
+    rows, roots, anchor = _proof()
+    empty_fact_root = set_root("residual_fact_root_rc0", [])
+    empty_disposition_root = set_root("residual_disposition_root_rc0", [])
+    empty_head_root = map_root("residual_current_head_map_root_rc0", {})
+    empty_evaluation_root = set_root("residual_evaluation_head_rc0", [])
+    deleted = tuple(
+        row
+        for row in rows
+        if _body(row).get("schema")
+        not in {
+            "lawvm.residual_fact.rc0",
+            SCHEMA_RESIDUAL_DISPOSITION_RC0,
+        }
+    )
+    deleted = _replace_schema_body(
+        deleted,
+        SCHEMA_RESIDUAL_HEAD_MAP_RC0,
+        {
+            "schema": SCHEMA_RESIDUAL_HEAD_MAP_RC0,
+            "current_heads": {},
+        },
+    )
+    deleted = _replace_schema_body(
+        deleted,
+        SCHEMA_RESIDUAL_UNIVERSE_RC0,
+        {
+            "schema": SCHEMA_RESIDUAL_UNIVERSE_RC0,
+            "fact_root": empty_fact_root,
+            "disposition_root": empty_disposition_root,
+            "current_head_map_root": empty_head_root,
+            "evaluation_head_root": empty_evaluation_root,
+        },
+    )
+    rerooted = dict(roots)
+    rerooted.update(
+        {
+            "residual_fact_root_rc0": empty_fact_root,
+            "residual_disposition_root_rc0": empty_disposition_root,
+            "residual_current_head_map_root_rc0": empty_head_root,
+            "residual_evaluation_head_root_rc0": empty_evaluation_root,
+        }
+    )
+
+    result = _verify(
+        proof_rows=deleted,
+        manifest_roots=rerooted,
+        trust_anchor=anchor,
+    )
+
+    assert result.status is ResidualVerificationStatusRC0.NOT_COMPUTED
+    assert any(
+        issue.code is ResidualVerificationCodeRC0.TRUST_ANCHOR_MISMATCH
+        and issue.subject == "residual_fact_root_rc0"
         for issue in result.issues
     )
 

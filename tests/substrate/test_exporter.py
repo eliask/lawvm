@@ -30,6 +30,7 @@ from lawvm.substrate.canonical_json import JsonValue, semantic_hash, wrap_row
 from lawvm.substrate.certification_rc import (
     SCHEMA_DIAGNOSTIC_REGISTRY_RC0,
     SCHEMA_DISPOSITION_MATRIX_RC0,
+    SCHEMA_RESIDUAL_DISPOSITION_RC0,
     SCHEMA_RESIDUAL_HEAD_MAP_RC0,
     SCHEMA_RESIDUAL_UNIVERSE_RC0,
     CertificationTrustAnchorRC0,
@@ -1373,11 +1374,110 @@ def test_rc0_residual_verification_survives_real_pack_load(
             if source_mode == "audit_digest_only"
             else CheckMode.BROWSE
         ),
-        certification_trust_anchor=CertificationTrustAnchorRC0(bindings_root),
+        certification_trust_anchor=CertificationTrustAnchorRC0(
+            expected_policy_bindings_root=bindings_root,
+            expected_residual_fact_root=residual_roots[
+                "residual_fact_root_rc0"
+            ],
+        ),
         selection_completeness_trust_anchor=checker_selection_anchor,
     ).check(loaded)
     assert verdict.integrity is IntegrityVerdict.VALID
     assert verdict.certification is expected_certification
+    if (
+        matrix_effect == "blocks"
+        and selection_anchor_mode == "valid"
+        and source_mode == "available"
+    ):
+        attacked_proof_rows = [
+            row
+            for row in _read_layer(proof_path)
+            if row["object"].get("schema")
+            not in {
+                "lawvm.residual_fact.rc0",
+                SCHEMA_RESIDUAL_DISPOSITION_RC0,
+                SCHEMA_RESIDUAL_HEAD_MAP_RC0,
+                SCHEMA_RESIDUAL_UNIVERSE_RC0,
+            }
+        ]
+        empty_residual_roots = {
+            "residual_fact_root_rc0": set_root(
+                "residual_fact_root_rc0", []
+            ),
+            "residual_disposition_root_rc0": set_root(
+                "residual_disposition_root_rc0", []
+            ),
+            "residual_current_head_map_root_rc0": map_root(
+                "residual_current_head_map_root_rc0", {}
+            ),
+            "residual_evaluation_head_root_rc0": set_root(
+                "residual_evaluation_head_rc0", []
+            ),
+        }
+        attacked_proof_rows.extend(
+            (
+                wrap_row(
+                    {
+                        "schema": SCHEMA_RESIDUAL_HEAD_MAP_RC0,
+                        "current_heads": {},
+                    }
+                ),
+                wrap_row(
+                    {
+                        "schema": SCHEMA_RESIDUAL_UNIVERSE_RC0,
+                        "fact_root": empty_residual_roots[
+                            "residual_fact_root_rc0"
+                        ],
+                        "disposition_root": empty_residual_roots[
+                            "residual_disposition_root_rc0"
+                        ],
+                        "current_head_map_root": empty_residual_roots[
+                            "residual_current_head_map_root_rc0"
+                        ],
+                        "evaluation_head_root": empty_residual_roots[
+                            "residual_evaluation_head_root_rc0"
+                        ],
+                    }
+                ),
+            )
+        )
+        _write_layer(proof_path, attacked_proof_rows)
+        attacked_manifest_row = _load_manifest(synthetic_pack)
+        attacked_manifest_body = attacked_manifest_row["object"]
+        _rederive_layer_descriptor_root(
+            attacked_manifest_body,
+            "proof",
+            attacked_proof_rows,
+        )
+        attacked_manifest_body["roots"].update(empty_residual_roots)
+        attacked_manifest = exporter_mod._manifest_from_body(
+            attacked_manifest_body
+        )
+        attacked_manifest_body["pack_id"] = attacked_manifest.pack_id
+        _write_manifest(
+            synthetic_pack,
+            wrap_row(attacked_manifest_body),
+        )
+        attacked = load_pack_for_check(synthetic_pack)
+        deletion_verdict = Checker(
+            certification_trust_anchor=CertificationTrustAnchorRC0(
+                expected_policy_bindings_root=bindings_root,
+                expected_residual_fact_root=residual_roots[
+                    "residual_fact_root_rc0"
+                ],
+            ),
+            selection_completeness_trust_anchor=checker_selection_anchor,
+        ).check(attacked)
+        assert (
+            deletion_verdict.integrity is IntegrityVerdict.VALID
+        )
+        assert (
+            deletion_verdict.certification
+            is CertificationVerdict.NOT_COMPUTED
+        )
+        assert deletion_verdict.has_code(
+            ViolationCode.CERTIFICATION_POLICY_UNTRUSTED
+        )
     if expected_certification is CertificationVerdict.UNCHECKABLE_DIGEST_ONLY:
         assert verdict.has_code(ViolationCode.CANDIDATE_UNIVERSE_VERIFIED)
         assert (

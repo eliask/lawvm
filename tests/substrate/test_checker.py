@@ -505,7 +505,8 @@ def test_certification_fold_consumes_typed_selection_result_not_observation_code
     )
     verdict = Checker(
         certification_trust_anchor=CertificationTrustAnchorRC0(
-            "sha256:test-policy"
+            expected_policy_bindings_root="sha256:test-policy",
+            expected_residual_fact_root="sha256:test-facts",
         )
     ).check(good_pack())
 
@@ -532,7 +533,8 @@ def test_l0_only_cannot_supply_typed_selection_verification(
     verdict = Checker(
         level=CheckLevel.L0,
         certification_trust_anchor=CertificationTrustAnchorRC0(
-            "sha256:test-policy"
+            expected_policy_bindings_root="sha256:test-policy",
+            expected_residual_fact_root="sha256:test-facts",
         ),
     ).check(good_pack())
     assert verdict.certification is CertificationVerdict.NOT_COMPUTED

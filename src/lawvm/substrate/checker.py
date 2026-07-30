@@ -2566,8 +2566,9 @@ class Checker:
         Legacy selection rows, candidate sets, and residuals carry producer
         assertions (``selection_status``, ``complete``, ``blocking``). Hash integrity
         proves only that those assertions were transported unchanged. Until a
-        committed registry/policy/fact/disposition/universe proof is available,
-        none may control the certification axis.
+        committed registry/policy/fact/disposition/universe proof is available
+        and its fact population matches the checker-local trust anchor, none
+        may control the certification axis.
         """
         if self.certification_trust_anchor is None:
             violations.append(

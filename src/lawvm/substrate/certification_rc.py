@@ -8,7 +8,9 @@ proof obligation.
 
 RC0 is intentionally private and replaceable.  It consumes canonical proof
 rows and committed manifest roots, never the live engine registry, raw finding
-text, or producer-carried ``blocking``/``profile_effect`` fields.
+text, or producer-carried ``blocking``/``profile_effect`` fields. The
+checker-local trust anchor fixes both the policy bindings and residual-fact
+population, so a coherently rerooted pack cannot delete a blocker.
 
 Bank trigger: the real pack loader/checker seam derives a blocker unchanged
 under hostile legacy-field rewrites and rejects every incomplete universe.
@@ -99,9 +101,10 @@ class ResidualVerificationIssueRC0:
 
 @dataclass(frozen=True, slots=True)
 class CertificationTrustAnchorRC0:
-    """Checker-local policy choice; never read from the pack being checked."""
+    """Checker-local policy and fact-universe choice; never pack-authored."""
 
     expected_policy_bindings_root: str
+    expected_residual_fact_root: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -350,6 +353,15 @@ def verify_residual_dispositions(
         return ResidualVerificationResultRC0(
             status=ResidualVerificationStatusRC0.NOT_COMPUTED,
             issues=tuple(issues),
+        )
+    if recomputed_roots[_ROOT_FACT] != trust_anchor.expected_residual_fact_root:
+        issues.append(
+            _issue(
+                ResidualVerificationCodeRC0.TRUST_ANCHOR_MISMATCH,
+                _ROOT_FACT,
+                "decoded residual-fact population does not match the "
+                "checker-local fact-universe trust anchor",
+            )
         )
     universe_roots = {
         _ROOT_FACT: decoded.universe.fact_root,
