@@ -1955,7 +1955,7 @@ def test_shadow_batch_production_path_accounts_idempotent_repeal_noop() -> None:
         )
     malformed_event = dc_replace(
         event,
-        used_fallback_tags=["bad"],  # ty: ignore[invalid-argument-type]
+        used_fallback_tags=["bad"],
     )
     malformed_event_occurrence = dc_replace(
         occurrence,
