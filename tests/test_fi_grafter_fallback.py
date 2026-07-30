@@ -17920,6 +17920,35 @@ def test_replay_xml_2016_1227_reuses_repealed_section_51_subsection_3_slot(
     assert [child.label for child in subsections] == ["1", "2", "3", "4"]
     assert "Edellä 2 momentissa tarkoitetut hoitopaikan potilasasiakirjoissa" in irnode_to_text(subsections[2])
     assert subsections[3].attrs.get("lawvm_repeal_placeholder") == "1"
+    target = LegalAddress(
+        path=(
+            ("chapter", "5"),
+            ("section", "51"),
+            ("subsection", "3"),
+        )
+    )
+    versions = [
+        version
+        for version in replay_2016_1227_finlex_oracle.timelines[
+            target
+        ].versions
+        if version.source is not None
+        and version.source.statute_id == "2022/1149"
+    ]
+    assert len(versions) == 1
+    assert versions[0].content is not None
+    assert (
+        "Edellä 2 momentissa tarkoitetut hoitopaikan potilasasiakirjoissa"
+        in irnode_to_text(versions[0].content)
+    )
+    assert not any(
+        finding.kind == "ELAB.SOURCE_PATHOLOGY"
+        and finding.source_statute == "2022/1149"
+        and finding.detail.get("code")
+        == "FI_TIMELINE_EXPORT_AUTHORITY_UNRESOLVED"
+        and finding.detail.get("target_path") == target.path
+        for finding in replay_2016_1227_finlex_oracle.findings
+    )
 
 
 def test_replay_xml_2009_617_preserves_section_tail_under_2016_533_sparse_section_shells() -> None:

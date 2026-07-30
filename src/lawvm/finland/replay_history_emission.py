@@ -515,6 +515,7 @@ _EXACT_DESCENDANT_RECOVERY_KINDS: frozenset[RecoveryKind] = frozenset(
         RecoveryKind.NUMERIC_ITEM_REPLACE_AS_INSERT,
         RecoveryKind.SUBSECTION_INSERT_RENUMBER,
         RecoveryKind.SUBSECTION_INSERT_EXPIRED_TEMPORARY_SLOT_REPLACE,
+        RecoveryKind.SUBSECTION_INSERT_REPEAL_PLACEHOLDER_REPLACE,
         RecoveryKind.SUBSECTION_REPLACE_OMISSION_MERGE_FALLBACK,
         RecoveryKind.SUBSECTION_REPLACE_PREDECESSOR_TAIL_EXTRACT_INSERT,
         RecoveryKind.SUBSECTION_REPLACE_SPARSE_OMISSION_ITEM_MERGE,
@@ -3157,6 +3158,7 @@ def _exact_recovery_semantic_failure_reason(
         in {
             RecoveryKind.SUBSECTION_REPLACE_STANDALONE_TAIL_APPEND,
             RecoveryKind.SUBSECTION_REPLACE_OMISSION_MERGE_FALLBACK,
+            RecoveryKind.SUBSECTION_INSERT_REPEAL_PLACEHOLDER_REPLACE,
         }
         else None
     )
@@ -3205,6 +3207,31 @@ def _exact_recovery_semantic_failure_reason(
             and target_state.after_node != expected_implicit
         ):
             return "exact_numeric_replace_as_insert_payload_mismatch"
+        return None
+    if (
+        recovery_kind
+        is RecoveryKind.SUBSECTION_INSERT_REPEAL_PLACEHOLDER_REPLACE
+    ):
+        if (
+            not rop.is_insert_action
+            or target_state.before_node is None
+            or target_state.before_node.attrs.get(
+                "lawvm_repeal_placeholder"
+            )
+            != "1"
+            or target_state.after_node is None
+            or not target_state.path
+            or target_state.path[-1][0] != "subsection"
+        ):
+            return "exact_repeal_placeholder_reuse_transition_invalid"
+        expected = _canonical_exact_subsection_payload(
+            rop,
+            target_state.path,
+        )
+        if expected is None:
+            return "exact_repeal_placeholder_reuse_payload_missing"
+        if expected != target_state.after_node:
+            return "exact_repeal_placeholder_reuse_payload_mismatch"
         return None
     if recovery_kind in _EXACT_ANCESTOR_PROJECTION_RECOVERY_KINDS:
         if (

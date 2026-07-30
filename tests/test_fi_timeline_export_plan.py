@@ -63,6 +63,7 @@ from lawvm.finland.promotion_apply_occurrence import (
 from lawvm.finland.replay_history_emission import (
     EXACT_INTRO_NODE_PROJECTION_RULE_ID,
     _has_unproved_semantic_projection_attrs,
+    _exact_recovery_semantic_failure_reason,
     _omission_merge_source_payload_matches_landed,
     _receipt_proves_exact_repeal_landing,
     _exact_target_matches_unique_covering_state,
@@ -1430,6 +1431,85 @@ def test_exact_repeal_proof_accepts_native_placeholder_receipt_only_for_placehol
         AppliedPathState(path, before, _section("6", _content("still live"))),
         path,
     )
+
+
+def test_exact_recovery_projects_only_source_owned_repeal_placeholder_reuse() -> None:
+    path = (("chapter", "5"), ("section", "51"), ("subsection", "3"))
+    payload = _subsection("3", _content("new source-owned occupant"))
+    source = OperationSource(
+        statute_id="2022/1149",
+        effective="2023-01-01",
+        raw_text="lisätään 51 §:ään kumotun 3 momentin tilalle uusi 3 momentti",
+    )
+    op = AmendmentOp(
+        op_id="insert-repealed-slot",
+        op_type=OpType.INSERT,
+        target_unit_kind="section",
+        target_section="51",
+        target_chapter="5",
+        target_paragraph=3,
+        source_statute=source.statute_id,
+        lo=LegalOperation(
+            op_id="insert-repealed-slot",
+            sequence=1,
+            action=StructuralAction.INSERT,
+            target=LegalAddress(path=path),
+            source=source,
+            parse_witness=ParseWitness(rule_id="fi.test.repealed_slot_insert"),
+            witness_rule_id="fi.test.repealed_slot_insert",
+        ),
+    )
+    rop = ResolvedOp.from_amendment_op(
+        op,
+        muutos_ir=payload,
+        cross_ir=None,
+        target_unit_kind="section",
+        target_norm="51",
+        target_chapter="5",
+        target_address=LegalAddress(path=path),
+        op_source=source,
+    )
+    rop = dc_replace(rop, amend_sub_ir=payload)
+    placeholder = _subsection("3")
+    placeholder = dc_replace(
+        placeholder,
+        attrs={"lawvm_repeal_placeholder": "1"},
+    )
+    state = AppliedPathState(path, placeholder, payload)
+
+    assert (
+        _exact_recovery_semantic_failure_reason(
+            rop,
+            recovery_kind=(
+                RecoveryKind
+                .SUBSECTION_INSERT_REPEAL_PLACEHOLDER_REPLACE
+            ),
+            target_state=state,
+        )
+        is None
+    )
+    assert _exact_recovery_semantic_failure_reason(
+        rop,
+        recovery_kind=(
+            RecoveryKind
+            .SUBSECTION_INSERT_REPEAL_PLACEHOLDER_REPLACE
+        ),
+        target_state=dc_replace(
+            state,
+            after_node=_subsection("3", _content("forged occupant")),
+        ),
+    ) == "exact_repeal_placeholder_reuse_payload_mismatch"
+    assert _exact_recovery_semantic_failure_reason(
+        rop,
+        recovery_kind=(
+            RecoveryKind
+            .SUBSECTION_INSERT_REPEAL_PLACEHOLDER_REPLACE
+        ),
+        target_state=dc_replace(
+            state,
+            before_node=_subsection("3", _content("still live")),
+        ),
+    ) == "exact_repeal_placeholder_reuse_transition_invalid"
 
 
 def test_landed_exact_export_rejects_forged_or_incomplete_proof() -> None:
