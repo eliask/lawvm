@@ -3921,10 +3921,15 @@ def test_replay_xml_binds_1987_990_section_17_intro_to_second_moment(
     assert subsection_texts[1].count("Lupa ydinenergian käyttöön voidaan myöntää vain Euroopan unionin") == 0
 
 
-def test_replay_xml_accounts_for_1987_990_section_73_timeline_frontier(
+def test_replay_xml_projects_proved_1987_990_section_73_omission_merge_history(
     replay_1987_990_finlex_oracle: ReplayResult,
 ) -> None:
     replay = replay_1987_990_finlex_oracle
+    target_path = (
+        ("chapter", "11"),
+        ("section", "73"),
+        ("subsection", "2"),
+    )
     fold_section = extract_ir_sections(replay.replay_fold_state.ir)["chapter:11/section:73"]
     materialized_section = extract_ir_sections(replay.materialized_state.ir)["chapter:11/section:73"]
     fold_text = irnode_to_text(fold_section)
@@ -3936,7 +3941,67 @@ def test_replay_xml_accounts_for_1987_990_section_73_timeline_frontier(
 
     assert "malminrikastuslaitos" in materialized_text
     assert current_intro in fold_text
-    assert current_intro not in materialized_text
+    assert current_intro in materialized_text
+    assert replay.timelines is not None
+    timeline = replay.timelines[LegalAddress(path=target_path)]
+    projected = [
+        version
+        for version in timeline.versions
+        if version.source is not None
+        and version.source.statute_id == "2002/415"
+    ]
+    assert len(projected) == 1
+    version = projected[0]
+    assert (
+        version.effective,
+        version.enacted,
+        version.operation_sequence,
+    ) == ("2002-09-01", "2002-05-24", 4)
+    assert version.content is not None
+    assert current_intro in irnode_to_text(version.content)
+    assert version.content_hash == (
+        "4f45f965ed86c619eda6b7b0f4f634a04f81bfd3a5bfe6c3e0de27b6559f8b11"
+    )
+
+    receipts = [
+        receipt
+        for receipt in replay.write_receipts
+        if receipt.op_id == "op_3"
+        and receipt.bound_target_path == target_path
+    ]
+    assert len(receipts) == 1
+    receipt = receipts[0]
+    assert receipt.landed_primary_path == (*target_path, ("intro", ""))
+    assert receipt.replaced_paths == (
+        (*target_path, ("intro", "")),
+        (*target_path, ("paragraph", "3"), ("content", "")),
+    )
+    assert receipt.recovery_rule_ids == (
+        RecoveryKind.SUBSECTION_REPLACE_OMISSION_MERGE_FALLBACK.value,
+    )
+    assert (
+        receipt.created_paths,
+        receipt.removed_paths,
+        receipt.consumed_paths,
+        receipt.renumbered_paths,
+        receipt.migration_rule_ids,
+        receipt.fallback_rule_ids,
+    ) == ((), (), (), (), (), ())
+
+    recovery_findings = [
+        finding
+        for finding in replay.findings
+        if finding.kind == "ELAB.SOURCE_PATHOLOGY"
+        and finding.source_statute == "2002/415"
+        and finding.detail.get("code") == "DESTRUCTIVE_SHAPE_LOSS_RISK"
+        and finding.detail.get("target_label") == "73 § 2 mom"
+    ]
+    assert len(recovery_findings) == 1
+    assert recovery_findings[0].detail.get("recovery_kind") is (
+        RecoveryKind.SUBSECTION_REPLACE_OMISSION_MERGE_FALLBACK
+    )
+    assert recovery_findings[0].detail.get("mutation_executed") is True
+
     refusal = [
         finding
         for finding in replay.findings
@@ -3945,11 +4010,9 @@ def test_replay_xml_accounts_for_1987_990_section_73_timeline_frontier(
         and finding.detail.get("code")
         == "FI_TIMELINE_EXPORT_AUTHORITY_UNRESOLVED"
         and finding.detail.get("target_path")
-        == (("chapter", "11"), ("section", "73"), ("subsection", "2"))
+        == target_path
     ]
-    assert [finding.detail.get("reason_code") for finding in refusal] == [
-        "exact_omission_merge_attrs_complete_proof_missing"
-    ]
+    assert refusal == []
 
 
 def test_replay_xml_preserves_2010_1020_johdanto_order() -> None:
