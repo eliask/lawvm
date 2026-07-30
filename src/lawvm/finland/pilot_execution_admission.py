@@ -33,7 +33,9 @@ from lawvm.core.observed_write_audit import ObservedWriteAudit
 from lawvm.core.phase_result import Finding
 from lawvm.core.promotion_chain_carriers.commitments import (
     PinnedStateCheckpointV2,
+    PinnedStateCheckpointMatchStatus,
     StableCaptureBoundary,
+    compare_pinned_state_checkpoints_exactly,
 )
 from lawvm.core.promotion_chain_carriers.hashing import (
     canonical_json_hash,
@@ -1158,30 +1160,16 @@ class FiPilotLocalNamespaceHeadOwner:
             return self._head.snapshot.recompute_root()
 
     def _matches_unlocked(self, expected: PinnedStateCheckpointV2) -> bool:
-        if type(expected) is not PinnedStateCheckpointV2:
-            return False
         try:
             self._head.recompute_validation()
-            live = self._head.checkpoint
-            expected_id = expected.recompute_id()
-            live_id = live.recompute_id()
         except (AttributeError, TypeError, ValueError):
             return False
         return (
-            live_id == live.checkpoint_id
-            and expected_id == expected.checkpoint_id
-            and live_id == expected_id
-            and live.state_namespace_id == expected.state_namespace_id
-            and live.head_generation == expected.head_generation
-            and live.parent_checkpoint_id == expected.parent_checkpoint_id
-            and live.work_id == expected.work_id
-            and live.branch_id == expected.branch_id
-            and live.account_version_ref == expected.account_version_ref
-            and live.scope_query_ref == expected.scope_query_ref
-            and live.as_of == expected.as_of
-            and live.before_state_snapshot_root
-            == expected.before_state_snapshot_root
-            and live.node_count == expected.node_count
+            compare_pinned_state_checkpoints_exactly(
+                self._head.checkpoint,
+                expected,
+            )
+            is PinnedStateCheckpointMatchStatus.MATCHED
         )
 
 

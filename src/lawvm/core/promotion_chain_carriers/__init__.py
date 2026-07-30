@@ -5,11 +5,13 @@ from .candidate_set import CandidateRecord, CandidateSet
 from .commitments import (
     PinnedCheckpoint,
     PinnedStateCheckpointV2,
+    PinnedStateCheckpointMatchStatus,
     SemanticRegistrySnapshot,
     StableCaptureBoundary,
     StableCaptureGenerationChanged,
     TransitionContextDescriptor,
     TransitionContextDescriptorV2,
+    compare_pinned_state_checkpoints_exactly,
 )
 from .dossier import (
     FirstLinkValidationResult,
@@ -152,11 +154,13 @@ __all__ = [
     "CandidateSet",
     "PinnedCheckpoint",
     "PinnedStateCheckpointV2",
+    "PinnedStateCheckpointMatchStatus",
     "SemanticRegistrySnapshot",
     "StableCaptureBoundary",
     "StableCaptureGenerationChanged",
     "TransitionContextDescriptor",
     "TransitionContextDescriptorV2",
+    "compare_pinned_state_checkpoints_exactly",
     "ExecutionSubjectDescriptor",
     "ExecutionSubjectMember",
     "ExecutionSubjectRejectionCode",

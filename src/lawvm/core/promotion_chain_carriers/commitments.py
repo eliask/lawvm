@@ -28,6 +28,7 @@ from __future__ import annotations
 from datetime import date
 from dataclasses import dataclass, field
 from collections.abc import Callable
+from enum import Enum
 from threading import RLock
 from typing import TypeVar, cast
 
@@ -62,6 +63,23 @@ _CaptureValue = TypeVar("_CaptureValue")
 
 class StableCaptureGenerationChanged(ValueError):
     """A compliant mutation advanced a capture boundary during a read."""
+
+
+class PinnedStateCheckpointMatchStatus(Enum):
+    """Closed result of revalidating two exact checkpoint identities.
+
+    This is an evidence-plane comparison only. ``MATCHED`` does not reserve,
+    advance, or authorize mutation of a namespace head.
+    """
+
+    MATCHED = "matched"
+    MISMATCHED = "mismatched"
+    INVALID = "invalid"
+
+    def __bool__(self) -> bool:
+        raise TypeError(
+            "checkpoint match status has no truth value; compare an exact enum arm"
+        )
 
 
 class StableCaptureBoundary:
@@ -700,6 +718,38 @@ def _owned_checkpoint_v2(checkpoint: PinnedStateCheckpointV2) -> PinnedStateChec
     )
     object.__setattr__(owned, "node_count", capture.before_state.node_count)
     return owned
+
+
+def compare_pinned_state_checkpoints_exactly(
+    live: object,
+    expected: object,
+) -> PinnedStateCheckpointMatchStatus:
+    """Revalidate and compare every identity-bearing checkpoint field.
+
+    ``INVALID`` distinguishes malformed/stale carriers from two valid,
+    different heads. The comparison does not reserve a head and therefore
+    cannot by itself authorize or execute a state change.
+
+    Banked from the Finland pilot's exact-head admission seam. Stop here:
+    ownership, locking, successor construction, and the atomic swap remain
+    with the namespace owner until another real frontend proves those
+    operational semantics shared. Delete the pilot-local comparison wrapper
+    once every production caller consumes this owner directly.
+    """
+
+    if (
+        type(live) is not PinnedStateCheckpointV2
+        or type(expected) is not PinnedStateCheckpointV2
+    ):
+        return PinnedStateCheckpointMatchStatus.INVALID
+    try:
+        live_body = live._validated_identity_body()
+        expected_body = expected._validated_identity_body()
+    except (AttributeError, TypeError, ValueError):
+        return PinnedStateCheckpointMatchStatus.INVALID
+    if live_body == expected_body:
+        return PinnedStateCheckpointMatchStatus.MATCHED
+    return PinnedStateCheckpointMatchStatus.MISMATCHED
 
 
 @dataclass(frozen=True, slots=True)

@@ -17,6 +17,7 @@ from lawvm.core.promotion_chain_carriers import commitments as commitments_modul
 from lawvm.core.promotion_chain_carriers import (
     PinnedCheckpoint,
     PinnedStateCheckpointV2,
+    PinnedStateCheckpointMatchStatus,
     SCHEMA_PINNED_STATE_CHECKPOINT_V2,
     SCHEMA_SEMANTIC_REGISTRY_SNAPSHOT,
     SCHEMA_TRANSITION_CONTEXT,
@@ -25,6 +26,7 @@ from lawvm.core.promotion_chain_carriers import (
     TransitionContextDescriptorV2,
     SemanticRegistrySnapshot,
     StableCaptureBoundary,
+    compare_pinned_state_checkpoints_exactly,
 )
 from lawvm.core.promotion_chain_carriers.state_snapshot import (
     SCHEMA_IR_STATE_SNAPSHOT,
@@ -127,6 +129,42 @@ def _ref(artifact_type: str, artifact_id: str, byte: str) -> ArtifactRef:
         artifact_type=artifact_type,
         artifact_id=artifact_id,
         content_hash="sha256:" + byte * 64,
+    )
+
+
+def test_exact_checkpoint_comparison_distinguishes_match_mismatch_and_invalid() -> None:
+    live = _checkpoint_v2()
+    equal = _checkpoint_v2()
+    different = _checkpoint_v2(branch_id="editorial")
+
+    outcomes = (
+        (
+            compare_pinned_state_checkpoints_exactly(live, equal),
+            PinnedStateCheckpointMatchStatus.MATCHED,
+        ),
+        (
+            compare_pinned_state_checkpoints_exactly(live, different),
+            PinnedStateCheckpointMatchStatus.MISMATCHED,
+        ),
+        (
+            compare_pinned_state_checkpoints_exactly(live, object()),
+            PinnedStateCheckpointMatchStatus.INVALID,
+        ),
+    )
+    for outcome, expected in outcomes:
+        assert outcome is expected
+        with pytest.raises(TypeError, match="has no truth value"):
+            bool(outcome)
+
+
+def test_exact_checkpoint_comparison_fails_closed_on_nested_tamper() -> None:
+    live = _checkpoint_v2()
+    expected = _checkpoint_v2()
+    object.__setattr__(expected._before_state, "snapshot_root", _ROOT)
+
+    assert (
+        compare_pinned_state_checkpoints_exactly(live, expected)
+        is PinnedStateCheckpointMatchStatus.INVALID
     )
 
 
