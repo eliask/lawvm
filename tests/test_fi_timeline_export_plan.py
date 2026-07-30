@@ -1073,6 +1073,99 @@ def test_landed_exact_repeal_never_derives_action_from_placeholder_attr() -> Non
     ]
 
 
+def test_landed_exact_repeal_accepts_exact_replacement_placeholder_receipt() -> None:
+    path = (("section", "9"),)
+    before = _section("9", _content("live"))
+    placeholder = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="9",
+        attrs={"lawvm_repeal_placeholder": "1"},
+    )
+    source = OperationSource(
+        statute_id="2099/9",
+        effective="2099-09-01",
+        raw_text="kumotaan 9 §",
+    )
+    op = AmendmentOp(
+        op_id="repeal-9-as-placeholder",
+        op_type=OpType.REPEAL,
+        target_unit_kind="section",
+        target_section="9",
+        source_statute=source.statute_id,
+    )
+    op.lo = LegalOperation(
+        op_id=op.op_id,
+        sequence=1,
+        action=StructuralAction.REPEAL,
+        target=LegalAddress(path=path),
+        source=source,
+        parse_witness=ParseWitness(rule_id="fi.test.repeal"),
+        witness_rule_id="fi.test.repeal",
+    )
+    rop = ResolvedOp.from_amendment_op(
+        op,
+        muutos_ir=None,
+        cross_ir=None,
+        target_unit_kind="section",
+        target_norm="9",
+        target_chapter=None,
+        target_address=LegalAddress(path=path),
+        op_source=source,
+    )
+    receipt = WriteReceipt(
+        op_id=op.op_id,
+        helper="test_exact_placeholder_repeal",
+        action="repeal",
+        bound_target_path=path,
+        landed_primary_path=path,
+        replaced_paths=(path,),
+        pre_hashes={
+            receipt_address_string(path): structural_subtree_hash(before)
+        },
+        post_hashes={
+            receipt_address_string(path):
+                structural_subtree_hash(placeholder)
+        },
+        divergence_kind=DivergenceKind.EXACT_MATCH,
+    )
+    evidence = AppliedGroupMemberEvidence(
+        rop=rop,
+        disposition="APPLIED",
+        boundary_account=_CLEAR_BOUNDARY,
+        write_receipt=receipt,
+        write_audit=ObservedWriteAudit(
+            op_id=op.op_id,
+            observed_changed_paths=(path,),
+            receipt_declared_paths=(path,),
+            undeclared_paths=(),
+            unobserved_declared_paths=(),
+            audit_status="clean",
+        ),
+        path_states=(AppliedPathState(path, before, placeholder),),
+        full_tree_before=_body(before),
+        full_tree_after=_body(placeholder),
+    )
+    rows: list[LegalOperation] = []
+    pathologies: list[SourcePathology] = []
+
+    emit_landed_exact_timeline_ops(
+        [rop],
+        (evidence,),
+        rows,
+        source.statute_id,
+        "Amendment",
+        None,
+        dt.date(2099, 9, 1),
+        pathologies,
+    )
+
+    assert pathologies == []
+    assert len(rows) == 1
+    assert rows[0].action is StructuralAction.REPEAL
+    assert rows[0].target.path == path
+    assert rows[0].payload is None
+
+
 def test_landed_exact_export_rejects_forged_or_incomplete_proof() -> None:
     rop, evidence = _landed_section_insert_fixture("5 a", op_id="insert-5a")
     assert evidence.write_receipt is not None

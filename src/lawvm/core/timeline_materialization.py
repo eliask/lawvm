@@ -24,6 +24,7 @@ from lawvm.core.timeline_addresses import (
 )
 from lawvm.core.timeline_lineage import current_address_from_migration_events
 from lawvm.core.timeline_results import TombstoneRecord
+from lawvm.core.timeline_selection import content_is_repeal_placeholder
 
 
 SPARSE_PRESERVED_TAIL_ATTR = "lawvm_sparse_preserved_tail"
@@ -1290,12 +1291,12 @@ def collect_tombstones(
     """Return a typed tombstone per sourced-repeal address selected at materialization.
 
     A tombstone is an address whose selected version at PIT ``as_of`` carries
-    ``content=None`` (the silent repeal placeholder) AND a sourced repeal
-    (``version.source`` is set, so the absence traces to a statute — not a
-    base-state artifact or a pre-source intrinsic absence). Materialization
-    drops such an address from the IR tree silently; this carrier surfaces
-    each one so a projection can render it inline at its target position
-    (AGENTS.md §0 — over-repeal visibility).
+    either ``content=None`` or the canonical typed repeal-placeholder node AND
+    a sourced repeal (``version.source`` is set, so the absence traces to a
+    statute — not a base-state artifact or a pre-source intrinsic absence).
+    Materialization drops both representations from the IR tree; this carrier
+    surfaces each one so a projection can render it inline at its target
+    position (AGENTS.md §0 — over-repeal visibility).
 
     Distinguished from inactive/ambiguous addresses: those have no selected
     version in ``active_versions`` and therefore no underlying repeal op to
@@ -1307,8 +1308,11 @@ def collect_tombstones(
     for address, version in active_versions.items():
         if active.get(address) is not None:
             continue  # not a tombstone — selected version carries content
-        if version.content is not None:
-            continue  # selected version has content despite active being None
+        if (
+            version.content is not None
+            and not content_is_repeal_placeholder(version.content)
+        ):
+            continue  # selected version has substantive content despite active being None
         source = version.source
         if source is None or not source.statute_id:
             continue  # unsourced absence — base-state intrinsic, not a repeal

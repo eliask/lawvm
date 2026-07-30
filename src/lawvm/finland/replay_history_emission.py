@@ -3225,6 +3225,19 @@ def _receipt_proves_exact_repeal_landing(
             receipt.consumed_paths == (target_path,)
             and not receipt.placeholder_created_paths
         )
+    if state.after_node.attrs.get("lawvm_repeal_placeholder") == "1":
+        return (
+            receipt.replaced_paths == (target_path,)
+            and not receipt.consumed_paths
+            and not receipt.created_paths
+            and not receipt.removed_paths
+            and not receipt.placeholder_created_paths
+            and not receipt.placeholder_consumed_paths
+            and not receipt.renumbered_paths
+            and not receipt.recovery_rule_ids
+            and not receipt.migration_rule_ids
+            and not receipt.fallback_rule_ids
+        )
     return (
         not receipt.consumed_paths
         and not receipt.created_paths

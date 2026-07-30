@@ -22,11 +22,18 @@ The real-corpus dossier tests are skipped when ``data/finlex.farchive`` is absen
 from __future__ import annotations
 
 import json
+from dataclasses import replace as dc_replace
 from pathlib import Path
 
 import pytest
 
-from lawvm.core.ir import IRNode, IRStatute, LegalAddress
+from lawvm.core.ir import (
+    IRNode,
+    IRStatute,
+    LegalAddress,
+    OperationSource,
+    ProvisionVersion,
+)
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.core.stage_result import StageResult
 from lawvm.core.timeline import (
@@ -39,6 +46,7 @@ from lawvm.core.timeline_results import (
     MaterializationResult,
     materialization_result_to_stage_account,
 )
+from lawvm.core.timeline_materialization import collect_tombstones
 from lawvm.tools.certificate_bundle import (
     STAGE_TIMELINE_MATERIALIZATION,
     BundleSelfCheckError,
@@ -78,6 +86,43 @@ def _small_statute() -> IRStatute:
         ),
     )
     return IRStatute(statute_id="test/1", title="Testilaki", body=body)
+
+
+def test_selected_typed_repeal_placeholder_emits_sourced_tombstone() -> None:
+    address = LegalAddress(
+        path=(
+            ("section", "31"),
+            ("subsection", "1"),
+            ("paragraph", "5"),
+        )
+    )
+    placeholder = IRNode(
+        kind=IRNodeKind.PARAGRAPH,
+        label="5",
+        attrs={"lawvm_repeal_placeholder": "1"},
+    )
+    version = ProvisionVersion(
+        effective="2009-01-01",
+        content=placeholder,
+        source=OperationSource(
+            statute_id="2008/886",
+            effective="2009-01-01",
+        ),
+    )
+
+    tombstones = collect_tombstones(
+        {address: None},
+        {address: version},
+    )
+
+    assert len(tombstones) == 1
+    assert tombstones[0].address == address
+    assert tombstones[0].source_statute == "2008/886"
+    assert tombstones[0].disposition == "repeal"
+    assert collect_tombstones(
+        {address: None},
+        {address: dc_replace(version, source=None)},
+    ) == ()
 
 
 # ---------------------------------------------------------------------------
