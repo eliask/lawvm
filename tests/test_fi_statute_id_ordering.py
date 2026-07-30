@@ -200,6 +200,26 @@ def test_historical_instance_suffix_is_an_explicit_binding_policy() -> None:
     assert binding.replay_authorized is False
 
 
+def test_source_docnumber_uses_declared_number_year_order_when_number_looks_like_year() -> None:
+    binding = bind_fi_base_work_identity(
+        engine_work_id="1995/1774",
+        source_doc_number="1774/1995",
+    )
+    assert binding.source_engine_id == "1995/1774"
+    assert binding.kind is FiBaseWorkIdentityBindingKind.EXACT_ENGINE_ALIAS
+
+
+def test_source_docnumber_does_not_accept_engine_order_for_double_year_shape() -> None:
+    with pytest.raises(
+        StatuteIdError,
+        match="FI_BASE_SOURCE_IDENTITY_MISMATCH",
+    ):
+        bind_fi_base_work_identity(
+            engine_work_id="1995/1774",
+            source_doc_number="1995/1774",
+        )
+
+
 def test_source_docnumber_mismatch_rejects_before_replay_plan() -> None:
     with pytest.raises(
         StatuteIdError,

@@ -65,7 +65,7 @@ class FiBaseWorkIdentityBinding:
             or self.source_doc_number != self.source_doc_number.strip()
         ):
             raise ValueError("source_doc_number must be exact non-empty text")
-        if self.source_engine_id != engine_statute_id(
+        if self.source_engine_id != _source_doc_number_engine_id(
             self.source_doc_number
         ):
             raise ValueError("source_engine_id must derive from source_doc_number")
@@ -140,6 +140,36 @@ def canonical_statute_id(statute_id: str) -> str:
         return statute_id.strip()
     year, num = yn
     return f"{num}/{year}"
+
+
+def _source_doc_number_engine_id(source_doc_number: str) -> str:
+    """Parse the Finlex ``docNumber`` field's declared ``number/year`` shape.
+
+    This is intentionally narrower than :func:`engine_statute_id`.  The source
+    field has a fixed publisher-defined ordering, so a value such as
+    ``1774/1995`` is not the generic double-year ambiguity handled by
+    :func:`split_year_num`: it is statute number 1774 from year 1995.
+    """
+
+    parts = source_doc_number.split("/")
+    if len(parts) != 2:
+        raise StatuteIdError(
+            "FI_BASE_SOURCE_DOCNUMBER_INVALID: source docNumber must be an "
+            "exact number/year pair"
+        )
+    number, year = parts
+    if (
+        not number
+        or number != number.strip()
+        or not number.isdigit()
+        or not _is_plausible_year(year)
+    ):
+        raise StatuteIdError(
+            "FI_BASE_SOURCE_DOCNUMBER_INVALID: source docNumber must use the "
+            "publisher number/year ordering with an exact numeric number and "
+            "a plausible four-digit year"
+        )
+    return f"{year}/{number}"
 
 
 def require_year_major(statute_id: str) -> str:
@@ -225,13 +255,12 @@ def bind_fi_base_work_identity(
         type(source_doc_number) is not str
         or not source_doc_number
         or source_doc_number != source_doc_number.strip()
-        or split_year_num(source_doc_number) is None
     ):
         raise StatuteIdError(
             "FI_BASE_SOURCE_DOCNUMBER_INVALID: source docNumber must be an "
             "exact recognizable Finnish statute id"
         )
-    source_engine_id = engine_statute_id(source_doc_number)
+    source_engine_id = _source_doc_number_engine_id(source_doc_number)
     kind = _fi_base_work_identity_binding_kind(
         engine_work_id,
         source_engine_id,
