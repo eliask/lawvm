@@ -3817,7 +3817,11 @@ def test_fixed_typed_clause_without_source_model_date_emits_named_blocker() -> N
         "effective_step": "absent",
         "effective_date": "",
         "activation_rule_date": "2000-12-07",
-        "accepted_independent_steps": ("metadata", "separate_commencement_law"),
+        "accepted_independent_steps": (
+            "metadata",
+            "separate_commencement_law",
+            "typed_cross_source_commencement_trigger",
+        ),
         "operative_formula_clause_texts": (
             "Tämä laki tulee voimaan 7 päivänä joulukuuta 2000.",
         ),

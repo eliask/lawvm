@@ -49,8 +49,10 @@ from lawvm.finland.johtolause.surface_model import (
 from lawvm.finland.metadata import (
     CommencementTemporalQualifier,
     ExactAddressCommencementOverride,
+    SeparateCommencementLawWitness,
     _complete_section_subsection_commencement_effective_overrides_from_text,
     _section_subsection_commencement_effective_overrides_from_text,
+    separate_commencement_law_witness,
 )
 from lawvm.finland.source_verb import SourceVerb
 from lawvm.finland.temporal_lowering import (
@@ -74,10 +76,16 @@ FI_CROSS_ACT_COMMENCEMENT_CHANGE_RULE_ID = (
 FI_CROSS_ACT_TERMINAL_OWN_FIXED_DATE_RULE_ID = (
     "fi_cross_act_terminal_own_fixed_entry_into_force_v1"
 )
+FI_CROSS_SOURCE_COMMENCEMENT_TRIGGER_RULE_ID = (
+    "fi_cross_source_commencement_trigger_v1"
+)
 _AKN_NAMESPACE = "http://docs.oasis-open.org/legaldocml/ns/akn/3.0"
 _FINLEX_NAMESPACE = "http://data.finlex.fi/schema/finlex"
 FI_TYPED_ENTRY_INTO_FORCE_STEP = "typed_entry_into_force_clause"
 FI_TYPED_ENTRY_INTO_FORCE_UNRESOLVED_STEP = "typed_entry_into_force_unresolved"
+FI_TYPED_CROSS_SOURCE_COMMENCEMENT_STEP = (
+    "typed_cross_source_commencement_trigger"
+)
 _ENTRY_INTO_FORCE_SOURCE_LOCATOR = "hcontainer:name=entryIntoForce/content/p[1]"
 _STATUTE_TEXT_WRAPPER_SOURCE_LOCATOR = (
     "hcontainer:name=statuteTextWrapper/content/p[unique-law-wide-fixed-date]"
@@ -163,6 +171,9 @@ class FixedEntryIntoForceQualificationProjection(TypedDict):
     reason_code: str
     clause_snippet: str
     authority: FixedEntryIntoForceAuthorityProjection | None
+    cross_source_commencement_trigger: (
+        CrossSourceCommencementTriggerProjection | None
+    )
     cross_act_commencement_change: (
         CrossActCommencementChangeProjection | None
     )
@@ -210,6 +221,21 @@ class CrossActCommencementResidualProjection(TypedDict):
     replay_authorized: bool
 
 
+class CrossSourceCommencementTriggerProjection(TypedDict):
+    """Typed projection of an admitted exact later-instrument trigger."""
+
+    rule_id: str
+    target_statute_id: str
+    target_instrument_id: str
+    trigger_source_ref: str
+    trigger_source_provision_ref: str
+    clause_text: str
+    effective_date: str
+    anchor_byte_offset: int
+    anchor_byte_len: int
+    anchor_quote_hash: str
+
+
 class FixedEntryIntoForceQualificationStatus(StrEnum):
     QUALIFIED = "qualified"
     ABSENT = "absent"
@@ -224,6 +250,7 @@ _QUALIFICATION_REASON_STATUS = {
     FI_ENACTING_CLAUSE_EMBEDDED_FIXED_DATE_RULE_ID: FixedEntryIntoForceQualificationStatus.QUALIFIED,
     FI_CROSS_ACT_COMMENCEMENT_CHANGE_RULE_ID: FixedEntryIntoForceQualificationStatus.QUALIFIED,
     FI_CROSS_ACT_TERMINAL_OWN_FIXED_DATE_RULE_ID: FixedEntryIntoForceQualificationStatus.QUALIFIED,
+    FI_CROSS_SOURCE_COMMENCEMENT_TRIGGER_RULE_ID: FixedEntryIntoForceQualificationStatus.QUALIFIED,
     "fi_entry_into_force_explicit_metadata_present": FixedEntryIntoForceQualificationStatus.DEFERRED_TO_METADATA,
     "fi_entry_into_force_source_unavailable": FixedEntryIntoForceQualificationStatus.ABSENT,
     "fi_entry_into_force_act_absent": FixedEntryIntoForceQualificationStatus.ABSENT,
@@ -601,6 +628,66 @@ class CrossActCommencementResidual:
 
 
 @dataclass(frozen=True, slots=True)
+class CrossSourceCommencementTrigger:
+    """A later instrument exactly triggering one pending amendment version."""
+
+    target_statute_id: str
+    target_instrument_id: str
+    trigger_source_ref: str
+    trigger_source_provision_ref: str
+    clause_text: str
+    effective_date: dt.date
+    source_anchor: SourceAnchor
+    activation_rule: ActivationRule
+    rule_id: str = FI_CROSS_SOURCE_COMMENCEMENT_TRIGGER_RULE_ID
+
+    def __post_init__(self) -> None:
+        if not all(
+            type(value) is str and value
+            for value in (
+                self.target_statute_id,
+                self.target_instrument_id,
+                self.trigger_source_ref,
+                self.trigger_source_provision_ref,
+                self.clause_text,
+            )
+        ):
+            raise ValueError(
+                "cross-source commencement trigger requires exact identities"
+            )
+        if self.target_statute_id == self.trigger_source_ref:
+            raise ValueError(
+                "cross-source commencement trigger requires a later foreign source"
+            )
+        if type(self.effective_date) is not dt.date:
+            raise TypeError("cross-source trigger effective date must be exactly date")
+        if type(self.source_anchor) is not SourceAnchor:
+            raise TypeError("cross-source trigger requires exact SourceAnchor")
+        if self.source_anchor.source_artifact_id != self.trigger_source_ref:
+            raise ValueError("cross-source trigger anchor disagrees with trigger source")
+        clause_bytes = self.clause_text.encode("utf-8")
+        if (
+            self.source_anchor.byte_len != len(clause_bytes)
+            or self.source_anchor.quote_hash
+            != "sha256:" + hashlib.sha256(clause_bytes).hexdigest()
+        ):
+            raise ValueError("cross-source trigger anchor disagrees with clause")
+        if type(self.activation_rule) is not ActivationRule:
+            raise TypeError("cross-source trigger requires exact ActivationRule")
+        if (
+            self.activation_rule.kind != "fixed_date"
+            or self.activation_rule.effective_date
+            != self.effective_date.isoformat()
+            or self.activation_rule.raw_text != self.clause_text
+        ):
+            raise ValueError(
+                "cross-source trigger requires matching fixed-date activation"
+            )
+        if self.rule_id != FI_CROSS_SOURCE_COMMENCEMENT_TRIGGER_RULE_ID:
+            raise ValueError("cross-source trigger has an unknown rule id")
+
+
+@dataclass(frozen=True, slots=True)
 class ExcludedTargetStateCommencement:
     """A nonterminal wrapper unit proved to govern the amended target state."""
 
@@ -738,6 +825,7 @@ class FixedEntryIntoForceQualification:
     reason_code: str
     clause_snippet: str = ""
     authority: FixedEntryIntoForceAuthority | None = None
+    cross_source_commencement_trigger: CrossSourceCommencementTrigger | None = None
     cross_act_commencement_change: CrossActCommencementChange | None = None
     cross_act_commencement_residual: CrossActCommencementResidual | None = None
 
@@ -752,6 +840,14 @@ class FixedEntryIntoForceQualification:
             raise TypeError("qualification clause_snippet must be exactly str")
         if self.authority is not None and type(self.authority) is not FixedEntryIntoForceAuthority:
             raise TypeError("qualification authority must be exact FixedEntryIntoForceAuthority")
+        if (
+            self.cross_source_commencement_trigger is not None
+            and type(self.cross_source_commencement_trigger)
+            is not CrossSourceCommencementTrigger
+        ):
+            raise TypeError(
+                "qualification trigger must be exact CrossSourceCommencementTrigger"
+            )
         if (
             self.cross_act_commencement_change is not None
             and type(self.cross_act_commencement_change)
@@ -772,10 +868,20 @@ class FixedEntryIntoForceQualification:
             )
         if len(self.clause_snippet) > 400:
             raise ValueError("fixed entry-into-force qualification clause snippet must be bounded")
-        if (self.qualification_status is FixedEntryIntoForceQualificationStatus.QUALIFIED) != (
-            self.authority is not None
-        ):
-            raise ValueError("only a qualified result may carry fixed-date authority")
+        admitted_authority_count = sum(
+            authority is not None
+            for authority in (
+                self.authority,
+                self.cross_source_commencement_trigger,
+            )
+        )
+        if (
+            self.qualification_status
+            is FixedEntryIntoForceQualificationStatus.QUALIFIED
+        ) != (admitted_authority_count == 1):
+            raise ValueError(
+                "a qualified result requires exactly one admitted date authority"
+            )
         if (
             self.authority is not None
             and self.clause_snippet != self.authority.clause_text[:400]
@@ -791,6 +897,15 @@ class FixedEntryIntoForceQualification:
         ):
             raise ValueError(
                 "cross-act commencement change requires its qualified own authority"
+            )
+        if self.cross_source_commencement_trigger is not None and (
+            self.reason_code != FI_CROSS_SOURCE_COMMENCEMENT_TRIGGER_RULE_ID
+            or self.cross_act_commencement_residual is None
+            or self.cross_act_commencement_residual.source_ref
+            != self.cross_source_commencement_trigger.target_statute_id
+        ):
+            raise ValueError(
+                "cross-source trigger requires its preserved local residual"
             )
         if (
             self.cross_act_commencement_change is not None
@@ -816,6 +931,7 @@ def _qualification(
     *,
     clause_snippet: str = "",
     authority: FixedEntryIntoForceAuthority | None = None,
+    cross_source_commencement_trigger: CrossSourceCommencementTrigger | None = None,
     cross_act_commencement_change: CrossActCommencementChange | None = None,
     cross_act_commencement_residual: CrossActCommencementResidual | None = None,
 ) -> FixedEntryIntoForceQualification:
@@ -824,6 +940,7 @@ def _qualification(
         reason_code=reason_code,
         clause_snippet=clause_snippet[:400],
         authority=authority,
+        cross_source_commencement_trigger=cross_source_commencement_trigger,
         cross_act_commencement_change=cross_act_commencement_change,
         cross_act_commencement_residual=cross_act_commencement_residual,
     )
@@ -847,7 +964,76 @@ def _attach_cross_act_commencement_residual(
         reason_code=qualification.reason_code,
         clause_snippet=qualification.clause_snippet,
         authority=qualification.authority,
+        cross_source_commencement_trigger=(
+            qualification.cross_source_commencement_trigger
+        ),
         cross_act_commencement_residual=residual,
+    )
+
+
+def admit_cross_source_commencement_trigger(
+    qualification: FixedEntryIntoForceQualification,
+    *,
+    target_statute_id: str,
+    witness: SeparateCommencementLawWitness | None,
+) -> FixedEntryIntoForceQualification:
+    """Admit one exact later-instrument trigger over a preserved local residual."""
+
+    if witness is None:
+        return qualification
+    if type(qualification) is not FixedEntryIntoForceQualification:
+        raise TypeError("cross-source trigger admission requires exact qualification")
+    if (
+        qualification.qualification_status
+        is not FixedEntryIntoForceQualificationStatus.UNRESOLVED
+        or qualification.reason_code
+        != "fi_cross_act_commencement_pending_decree_unresolved"
+        or qualification.authority is not None
+        or qualification.cross_source_commencement_trigger is not None
+        or qualification.cross_act_commencement_residual is None
+    ):
+        raise ValueError(
+            "cross-source trigger may resolve only the exact pending-decree residual"
+        )
+    if type(witness) is not SeparateCommencementLawWitness:
+        raise TypeError(
+            "cross-source trigger admission requires exact commencement witness"
+        )
+    if (
+        type(target_statute_id) is not str
+        or not target_statute_id
+        or witness.target_statute_id != target_statute_id
+        or witness.target_instrument_version_ids != (target_statute_id,)
+        or not witness.target_instrument_id
+        or witness.rule_id
+        != "fi_separate_commencement_target_instrument_version_v1"
+        or witness.source_anchor is None
+    ):
+        raise ValueError(
+            "cross-source trigger witness does not bind the exact target version"
+        )
+    trigger = CrossSourceCommencementTrigger(
+        target_statute_id=target_statute_id,
+        target_instrument_id=witness.target_instrument_id,
+        trigger_source_ref=witness.commencement_statute_id,
+        trigger_source_provision_ref=witness.source_provision_ref,
+        clause_text=witness.source_text,
+        effective_date=witness.effective_date,
+        source_anchor=witness.source_anchor,
+        activation_rule=ActivationRule(
+            kind="fixed_date",
+            effective_date=witness.effective_date.isoformat(),
+            raw_text=witness.source_text,
+        ),
+    )
+    return _qualification(
+        FixedEntryIntoForceQualificationStatus.QUALIFIED,
+        FI_CROSS_SOURCE_COMMENCEMENT_TRIGGER_RULE_ID,
+        clause_snippet=qualification.clause_snippet,
+        cross_source_commencement_trigger=trigger,
+        cross_act_commencement_residual=(
+            qualification.cross_act_commencement_residual
+        ),
     )
 
 
@@ -4170,6 +4356,31 @@ def qualify_fixed_entry_into_force_authority(
     )
 
 
+def qualify_entry_into_force_authority_with_cross_source_trigger(
+    tree: etree._Element,
+    *,
+    source_ref: str,
+    source_bytes: bytes | None,
+) -> FixedEntryIntoForceQualification:
+    """Qualify local commencement, then join one exact later trigger if needed."""
+
+    qualification = qualify_fixed_entry_into_force_authority(
+        tree,
+        source_ref=source_ref,
+        source_bytes=source_bytes,
+    )
+    if (
+        qualification.reason_code
+        != "fi_cross_act_commencement_pending_decree_unresolved"
+    ):
+        return qualification
+    return admit_cross_source_commencement_trigger(
+        qualification,
+        target_statute_id=source_ref,
+        witness=separate_commencement_law_witness(source_ref),
+    )
+
+
 def project_fixed_entry_into_force_authority(
     authority: FixedEntryIntoForceAuthority | None,
 ) -> FixedEntryIntoForceAuthorityProjection | None:
@@ -4634,6 +4845,91 @@ def _restore_cross_act_commencement_residual(
         ) from exc
 
 
+def _project_cross_source_commencement_trigger(
+    trigger: CrossSourceCommencementTrigger | None,
+) -> CrossSourceCommencementTriggerProjection | None:
+    if trigger is None:
+        return None
+    return {
+        "rule_id": trigger.rule_id,
+        "target_statute_id": trigger.target_statute_id,
+        "target_instrument_id": trigger.target_instrument_id,
+        "trigger_source_ref": trigger.trigger_source_ref,
+        "trigger_source_provision_ref": trigger.trigger_source_provision_ref,
+        "clause_text": trigger.clause_text,
+        "effective_date": trigger.effective_date.isoformat(),
+        "anchor_byte_offset": trigger.source_anchor.byte_offset,
+        "anchor_byte_len": trigger.source_anchor.byte_len,
+        "anchor_quote_hash": trigger.source_anchor.quote_hash,
+    }
+
+
+def _restore_cross_source_commencement_trigger(
+    value: object,
+) -> CrossSourceCommencementTrigger | None:
+    if value is None:
+        return None
+    if not isinstance(value, Mapping):
+        raise EffectiveDateAuthorityProjectionError(
+            "cross-source commencement trigger projection must be a mapping"
+        )
+    record = cast(Mapping[str, object], value)
+    expected_keys = {
+        "rule_id",
+        "target_statute_id",
+        "target_instrument_id",
+        "trigger_source_ref",
+        "trigger_source_provision_ref",
+        "clause_text",
+        "effective_date",
+        "anchor_byte_offset",
+        "anchor_byte_len",
+        "anchor_quote_hash",
+    }
+    if set(record.keys()) != expected_keys:
+        raise EffectiveDateAuthorityProjectionError(
+            "cross-source commencement trigger has missing or surplus fields"
+        )
+    try:
+        trigger_source_ref = _required_str(record, "trigger_source_ref")
+        clause_text = _required_str(record, "clause_text")
+        effective_date = dt.date.fromisoformat(
+            _required_str(record, "effective_date")
+        )
+        return CrossSourceCommencementTrigger(
+            target_statute_id=_required_str(record, "target_statute_id"),
+            target_instrument_id=_required_str(
+                record,
+                "target_instrument_id",
+            ),
+            trigger_source_ref=trigger_source_ref,
+            trigger_source_provision_ref=_required_str(
+                record,
+                "trigger_source_provision_ref",
+            ),
+            clause_text=clause_text,
+            effective_date=effective_date,
+            source_anchor=SourceAnchor(
+                source_artifact_id=trigger_source_ref,
+                byte_offset=_required_int(record, "anchor_byte_offset"),
+                byte_len=_required_int(record, "anchor_byte_len"),
+                quote_hash=_required_str(record, "anchor_quote_hash"),
+            ),
+            activation_rule=ActivationRule(
+                kind="fixed_date",
+                effective_date=effective_date.isoformat(),
+                raw_text=clause_text,
+            ),
+            rule_id=_required_str(record, "rule_id"),
+        )
+    except EffectiveDateAuthorityProjectionError:
+        raise
+    except (TypeError, ValueError) as exc:
+        raise EffectiveDateAuthorityProjectionError(
+            "cross-source commencement trigger fields fail carrier validation"
+        ) from exc
+
+
 def project_fixed_entry_into_force_qualification(
     qualification: FixedEntryIntoForceQualification | None,
 ) -> FixedEntryIntoForceQualificationProjection | None:
@@ -4647,6 +4943,11 @@ def project_fixed_entry_into_force_qualification(
         "clause_snippet": qualification.clause_snippet,
         "authority": project_fixed_entry_into_force_authority(
             qualification.authority
+        ),
+        "cross_source_commencement_trigger": (
+            _project_cross_source_commencement_trigger(
+                qualification.cross_source_commencement_trigger
+            )
         ),
         "cross_act_commencement_change": (
             _project_cross_act_commencement_change(
@@ -4678,6 +4979,7 @@ def restore_fixed_entry_into_force_qualification(
         "reason_code",
         "clause_snippet",
         "authority",
+        "cross_source_commencement_trigger",
         "cross_act_commencement_change",
         "cross_act_commencement_residual",
     }:
@@ -4694,6 +4996,11 @@ def restore_fixed_entry_into_force_qualification(
             clause_snippet=_required_str(record, "clause_snippet"),
             authority=restore_fixed_entry_into_force_authority(
                 cast(JsonValue, record["authority"])
+            ),
+            cross_source_commencement_trigger=(
+                _restore_cross_source_commencement_trigger(
+                    record["cross_source_commencement_trigger"]
+                )
             ),
             cross_act_commencement_change=(
                 _restore_cross_act_commencement_change(

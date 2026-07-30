@@ -17,8 +17,10 @@ from lawvm.finland.johtolause.surface_model import (
     SurfaceMetaClause,
 )
 from lawvm.finland.source_model import AmendmentSourceModel
-from lawvm.finland.effective_date_authority import FI_TYPED_ENTRY_INTO_FORCE_STEP
 from lawvm.finland.effective_date_authority import (
+    FI_TYPED_CROSS_SOURCE_COMMENCEMENT_STEP,
+    FI_TYPED_ENTRY_INTO_FORCE_STEP,
+    CrossSourceCommencementTrigger,
     FixedEntryIntoForceAuthority,
     FixedEntryIntoForceQualificationStatus,
 )
@@ -77,6 +79,7 @@ class AmendmentTemporalAuthority:
     primary_activation_rule: ActivationRule
     typed_contingent: bool
     fixed_entry_into_force_authority: FixedEntryIntoForceAuthority | None = None
+    cross_source_commencement_trigger: CrossSourceCommencementTrigger | None = None
 
     def __post_init__(self) -> None:
         if self.primary_activation_rule.kind == "fixed_date":
@@ -85,18 +88,32 @@ class AmendmentTemporalAuthority:
             if self.primary_activation_rule.effective_date != self.effective_date.isoformat():
                 raise ValueError("fixed activation rule disagrees with effective date")
         authority = self.fixed_entry_into_force_authority
-        if (self.effective_step == FI_TYPED_ENTRY_INTO_FORCE_STEP) != (
-            authority is not None
-        ):
+        trigger = self.cross_source_commencement_trigger
+        if authority is not None and trigger is not None:
             raise ValueError(
-                "typed temporal step and fixed source authority must be present together"
+                "temporal authority cannot carry two admitted date authorities"
             )
-        if authority is None:
+        if authority is not None:
+            expected_step = FI_TYPED_ENTRY_INTO_FORCE_STEP
+            admitted_date = authority.effective_date
+            admitted_rule = authority.activation_rule
+        elif trigger is not None:
+            expected_step = FI_TYPED_CROSS_SOURCE_COMMENCEMENT_STEP
+            admitted_date = trigger.effective_date
+            admitted_rule = trigger.activation_rule
+        else:
+            if self.effective_step in {
+                FI_TYPED_ENTRY_INTO_FORCE_STEP,
+                FI_TYPED_CROSS_SOURCE_COMMENCEMENT_STEP,
+            }:
+                raise ValueError("typed temporal step requires admitted authority")
             return
-        if self.effective_date != authority.effective_date:
-            raise ValueError("typed temporal date disagrees with fixed source authority")
-        if self.primary_activation_rule != authority.activation_rule:
-            raise ValueError("typed temporal rule disagrees with fixed source authority")
+        if self.effective_step != expected_step:
+            raise ValueError("typed temporal authority requires its exact step")
+        if self.effective_date != admitted_date:
+            raise ValueError("typed temporal date disagrees with admitted authority")
+        if self.primary_activation_rule != admitted_rule:
+            raise ValueError("typed temporal rule disagrees with admitted authority")
 
 
 @dataclass(slots=True)
@@ -175,6 +192,11 @@ class ProcessTemporalAuthorityContext:
             self.parse_result.meta_clauses,
         )
         fixed_authority = qualification.authority if qualification is not None else None
+        cross_source_trigger = (
+            qualification.cross_source_commencement_trigger
+            if qualification is not None
+            else None
+        )
         source_context_exclusions = (
             fixed_authority.excluded_target_state_commencements
             if fixed_authority is not None
@@ -313,10 +335,16 @@ class ProcessTemporalAuthorityContext:
             }
         )
         activation_rules = activation_rules_from_meta_clauses(comparable_clauses)
+        if cross_source_trigger is not None:
+            activation_rules = [cross_source_trigger.activation_rule]
         semantic_keys = tuple(
             _activation_semantic_key(rule) for rule in activation_rules
         )
-        if fixed_authority is None and len(set(semantic_keys)) > 1:
+        if (
+            fixed_authority is None
+            and cross_source_trigger is None
+            and len(set(semantic_keys)) > 1
+        ):
             clause_texts = tuple(clause.text for clause in comparable_clauses)
             self.record_finding(
                 kind="TIME.CONFLICTING_EFFECTIVE_DATE_AUTHORITY",
@@ -400,6 +428,44 @@ class ProcessTemporalAuthorityContext:
                     role="observation",
                     blocking=False,
                 )
+        elif cross_source_trigger is not None:
+            self.record_finding(
+                kind="TIME.CROSS_SOURCE_COMMENCEMENT_TRIGGER_ADMITTED",
+                message=(
+                    "A later instrument exactly targeted this pending amendment "
+                    "version and supplied its fixed commencement date."
+                ),
+                source_statute=self.amendment_id,
+                detail={
+                    "rule_id": cross_source_trigger.rule_id,
+                    "step": FI_TYPED_CROSS_SOURCE_COMMENCEMENT_STEP,
+                    "target_statute": cross_source_trigger.target_statute_id,
+                    "target_instrument": (
+                        cross_source_trigger.target_instrument_id
+                    ),
+                    "trigger_source": cross_source_trigger.trigger_source_ref,
+                    "trigger_source_ref": (
+                        cross_source_trigger.trigger_source_provision_ref
+                    ),
+                    "effective_date": (
+                        cross_source_trigger.effective_date.isoformat()
+                    ),
+                    "source_anchor": (
+                        cross_source_trigger.source_anchor.as_jsonable()
+                    ),
+                    "preserved_local_residual": (
+                        qualification.cross_act_commencement_residual.reason_code
+                        if (
+                            qualification is not None
+                            and qualification.cross_act_commencement_residual
+                            is not None
+                        )
+                        else ""
+                    ),
+                },
+                role="observation",
+                blocking=False,
+            )
         elif not activation_rules:
             activation_rules = [default_activation_rule()]
 
@@ -407,6 +473,7 @@ class ProcessTemporalAuthorityContext:
         independent_fixed_date_steps = {
             "metadata",
             "separate_commencement_law",
+            FI_TYPED_CROSS_SOURCE_COMMENCEMENT_STEP,
         }
         legacy_compatibility_claims_fixed_date = (
             qualification is not None
@@ -603,4 +670,5 @@ class ProcessTemporalAuthorityContext:
             primary_activation_rule=primary_rule,
             typed_contingent=typed_contingent,
             fixed_entry_into_force_authority=fixed_authority,
+            cross_source_commencement_trigger=cross_source_trigger,
         )

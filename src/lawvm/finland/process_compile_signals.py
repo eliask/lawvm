@@ -96,26 +96,47 @@ def lower_typed_amendment_commencement_event(
             "typed amendment temporal authority no longer validates"
         ) from error
     fixed = live_authority.fixed_entry_into_force_authority
-    if fixed is None:
+    trigger = live_authority.cross_source_commencement_trigger
+    if fixed is None and trigger is None:
         return None
-    try:
-        live_fixed = replace(fixed)
-    except (TypeError, ValueError) as error:
-        raise TypedAmendmentCommencementEventLoweringError(
-            "fixed entry-into-force authority no longer validates"
-        ) from error
-    if live_fixed != fixed:
-        raise TypedAmendmentCommencementEventLoweringError(
-            "fixed entry-into-force authority changed during validation"
-        )
+    if fixed is not None:
+        try:
+            admitted = replace(fixed)
+        except (TypeError, ValueError) as error:
+            raise TypedAmendmentCommencementEventLoweringError(
+                "fixed entry-into-force authority no longer validates"
+            ) from error
+        if (
+            admitted != fixed
+            or admitted.source_ref != amendment_id
+        ):
+            raise TypedAmendmentCommencementEventLoweringError(
+                "fixed authority does not bind this amendment"
+            )
+        event_source_ref = amendment_id
+    else:
+        assert trigger is not None
+        try:
+            admitted = replace(trigger)
+        except (TypeError, ValueError) as error:
+            raise TypedAmendmentCommencementEventLoweringError(
+                "cross-source commencement trigger no longer validates"
+            ) from error
+        if (
+            admitted != trigger
+            or admitted.target_statute_id != amendment_id
+        ):
+            raise TypedAmendmentCommencementEventLoweringError(
+                "cross-source trigger does not bind this amendment"
+            )
+        event_source_ref = admitted.trigger_source_ref
     if (
-        live_fixed.source_ref != amendment_id
-        or live_authority.effective_date != live_fixed.effective_date
-        or live_authority.primary_activation_rule != live_fixed.activation_rule
+        live_authority.effective_date != admitted.effective_date
+        or live_authority.primary_activation_rule != admitted.activation_rule
         or live_authority.typed_contingent
     ):
         raise TypedAmendmentCommencementEventLoweringError(
-            "fixed authority does not bind this amendment's exact fixed date"
+            "admitted authority does not bind the exact fixed date"
         )
 
     group_id = f"finland-johto:{amendment_id}"
@@ -148,19 +169,19 @@ def lower_typed_amendment_commencement_event(
             "FI amendment operation group contains a foreign or unstamped member"
         )
 
-    effective = live_fixed.effective_date.isoformat()
+    effective = admitted.effective_date.isoformat()
     return TemporalEvent(
         event_id=f"fi-temporal:{group_id}:commence",
         kind="commence",
         scope=TemporalScope(target_statute=target_statute),
         effective=effective,
         source=OperationSource(
-            statute_id=amendment_id,
+            statute_id=event_source_ref,
             effective=effective,
-            raw_text=live_fixed.clause_text,
-            source_anchor=live_fixed.source_anchor,
+            raw_text=admitted.clause_text,
+            source_anchor=admitted.source_anchor,
         ),
-        activation_rule=live_fixed.activation_rule,
+        activation_rule=admitted.activation_rule,
         group_id=group_id,
         target_operation=None,
         binding_mode=TemporalEventBindingMode.OPERATION_GROUP,
@@ -236,7 +257,9 @@ class ProcessCompileSignalsContext:
         if event is None:
             return
         fixed = self.temporal_authority.fixed_entry_into_force_authority
-        assert fixed is not None
+        trigger = self.temporal_authority.cross_source_commencement_trigger
+        admitted = fixed if fixed is not None else trigger
+        assert admitted is not None
         existing = tuple(
             candidate
             for candidate in self.amendment_temporal_events
@@ -268,8 +291,14 @@ class ProcessCompileSignalsContext:
             "group_id": event.group_id or "",
             "target_statute": event.scope.target_statute,
             "effective_date": event.effective,
-            "source_locator": fixed.source_locator,
-            "source_anchor": fixed.source_anchor.as_jsonable(),
+            "source_locator": (
+                fixed.source_locator
+                if fixed is not None
+                else trigger.trigger_source_provision_ref
+                if trigger is not None
+                else ""
+            ),
+            "source_anchor": admitted.source_anchor.as_jsonable(),
         }
         if conflicting:
             self.record_finding(

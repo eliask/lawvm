@@ -31,6 +31,7 @@ from lawvm.finland.body_pairing import (
     build_observed_body_inventory,
 )
 from lawvm.finland.effective_date_authority import (
+    FI_TYPED_CROSS_SOURCE_COMMENCEMENT_STEP,
     FI_TYPED_ENTRY_INTO_FORCE_STEP,
     FI_TYPED_ENTRY_INTO_FORCE_UNRESOLVED_STEP,
     EffectiveDateAuthoritySourceBindingError,
@@ -38,7 +39,7 @@ from lawvm.finland.effective_date_authority import (
     FixedEntryIntoForceAuthority,
     FixedEntryIntoForceQualification,
     FixedEntryIntoForceQualificationStatus,
-    qualify_fixed_entry_into_force_authority,
+    qualify_entry_into_force_authority_with_cross_source_trigger,
     validate_legacy_compatibility_temporal_result,
 )
 from lawvm.finland.corrigendum import AmendmentSourceCorrectionEvidence
@@ -299,6 +300,7 @@ def _validate_effective_date_qualification(
         if effective_step in {
             FI_TYPED_ENTRY_INTO_FORCE_STEP,
             FI_TYPED_ENTRY_INTO_FORCE_UNRESOLVED_STEP,
+            FI_TYPED_CROSS_SOURCE_COMMENCEMENT_STEP,
         }:
             raise ValueError("typed effective-date step requires its qualification carrier")
         return
@@ -307,11 +309,18 @@ def _validate_effective_date_qualification(
     status = qualification.qualification_status
     if status is FixedEntryIntoForceQualificationStatus.QUALIFIED:
         authority = qualification.authority
-        if authority is None:
+        trigger = qualification.cross_source_commencement_trigger
+        if authority is not None:
+            expected_step = FI_TYPED_ENTRY_INTO_FORCE_STEP
+            authority_date = authority.effective_date
+        elif trigger is not None:
+            expected_step = FI_TYPED_CROSS_SOURCE_COMMENCEMENT_STEP
+            authority_date = trigger.effective_date
+        else:
             raise ValueError("qualified effective-date result lost its authority")
-        if effective_step != FI_TYPED_ENTRY_INTO_FORCE_STEP:
-            raise ValueError("qualified effective-date result requires typed step")
-        if effective_date != authority.effective_date:
+        if effective_step != expected_step:
+            raise ValueError("qualified effective-date result requires its typed step")
+        if effective_date != authority_date:
             raise ValueError("qualified effective-date result disagrees with date")
     elif status is FixedEntryIntoForceQualificationStatus.UNRESOLVED:
         if effective_step != FI_TYPED_ENTRY_INTO_FORCE_UNRESOLVED_STEP:
@@ -1509,20 +1518,34 @@ class AmendmentSourceModel:
             seed = self.metadata_seed
             if seed is None:
                 source_issue_date = _statute_issue_date(self.muutos_tree)
-                effective_date_qualification = qualify_fixed_entry_into_force_authority(
-                    self.muutos_tree,
-                    source_ref=self.source_ref,
-                    source_bytes=self.source_bytes,
+                effective_date_qualification = (
+                    qualify_entry_into_force_authority_with_cross_source_trigger(
+                        self.muutos_tree,
+                        source_ref=self.source_ref,
+                        source_bytes=self.source_bytes,
+                    )
                 )
                 if (
                     effective_date_qualification.qualification_status
                     is FixedEntryIntoForceQualificationStatus.QUALIFIED
                 ):
-                    effective_date_authority = effective_date_qualification.authority
-                    if effective_date_authority is None:
-                        raise ValueError("qualified effective-date result lost authority")
-                    effective_date = effective_date_authority.effective_date
-                    effective_step = FI_TYPED_ENTRY_INTO_FORCE_STEP
+                    effective_date_authority = (
+                        effective_date_qualification.authority
+                    )
+                    cross_source_trigger = (
+                        effective_date_qualification
+                        .cross_source_commencement_trigger
+                    )
+                    if effective_date_authority is not None:
+                        effective_date = effective_date_authority.effective_date
+                        effective_step = FI_TYPED_ENTRY_INTO_FORCE_STEP
+                    elif cross_source_trigger is not None:
+                        effective_date = cross_source_trigger.effective_date
+                        effective_step = FI_TYPED_CROSS_SOURCE_COMMENCEMENT_STEP
+                    else:
+                        raise ValueError(
+                            "qualified effective-date result lost authority"
+                        )
                 elif (
                     effective_date_qualification.qualification_status
                     is FixedEntryIntoForceQualificationStatus.UNRESOLVED
@@ -1538,10 +1561,12 @@ class AmendmentSourceModel:
             else:
                 actual_issue_date = _statute_issue_date(self.muutos_tree)
                 actual_title = _tree_title(self.muutos_tree)
-                rederived = qualify_fixed_entry_into_force_authority(
-                    self.muutos_tree,
-                    source_ref=self.source_ref,
-                    source_bytes=self.source_bytes,
+                rederived = (
+                    qualify_entry_into_force_authority_with_cross_source_trigger(
+                        self.muutos_tree,
+                        source_ref=self.source_ref,
+                        source_bytes=self.source_bytes,
+                    )
                 )
                 effective_date_qualification = seed.effective_date_qualification
                 if effective_date_qualification is not None:
@@ -1558,10 +1583,19 @@ class AmendmentSourceModel:
                     )
                 if rederived.qualification_status is FixedEntryIntoForceQualificationStatus.QUALIFIED:
                     authority = rederived.authority
-                    if authority is None:
-                        raise ValueError("qualified effective-date result lost authority")
-                    actual_effective_date = authority.effective_date
-                    actual_effective_step = FI_TYPED_ENTRY_INTO_FORCE_STEP
+                    trigger = rederived.cross_source_commencement_trigger
+                    if authority is not None:
+                        actual_effective_date = authority.effective_date
+                        actual_effective_step = FI_TYPED_ENTRY_INTO_FORCE_STEP
+                    elif trigger is not None:
+                        actual_effective_date = trigger.effective_date
+                        actual_effective_step = (
+                            FI_TYPED_CROSS_SOURCE_COMMENCEMENT_STEP
+                        )
+                    else:
+                        raise ValueError(
+                            "qualified effective-date result lost authority"
+                        )
                 elif rederived.qualification_status is FixedEntryIntoForceQualificationStatus.UNRESOLVED:
                     actual_effective_date = None
                     actual_effective_step = FI_TYPED_ENTRY_INTO_FORCE_UNRESOLVED_STEP

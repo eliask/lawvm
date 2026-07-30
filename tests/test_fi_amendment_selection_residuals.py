@@ -399,12 +399,11 @@ def test_real_fixed_application_selects_exact_own_date_and_keeps_residual(
         assert residual.replay_authorized is False
 
 
-def test_real_cross_act_temporal_frontier_blocks_selection_with_exact_clause(
+def test_real_cross_act_temporal_trigger_is_selected_with_preserved_residual(
     monkeypatch,
 ) -> None:
     parent_id = "1996/931"
     amendment_id = "2000/1184"
-    expected_rule = "fi_cross_act_commencement_pending_decree_unresolved"
     expected_clause = (
         "Tämä laki tulee voimaan asetuksella säädettävänä ajankohtana."
     )
@@ -424,14 +423,30 @@ def test_real_cross_act_temporal_frontier_blocks_selection_with_exact_clause(
         get_corpus_store(),
     )
 
-    assert candidates == ()
-    assert len(residuals) == 1
-    residual = residuals[0]
-    assert residual.amendment_id == amendment_id
-    assert residual.rule_id == expected_rule
-    assert residual.source_snippet == expected_clause
-    assert residual.blocking is True
-    assert residual.strict_disposition == "block"
+    assert residuals == ()
+    assert len(candidates) == 1
+    candidate = candidates[0]
+    assert candidate.amendment_id == amendment_id
+    assert candidate.effective_date == dt.date(2002, 1, 17)
+    assert candidate.effective_date_step == (
+        "typed_cross_source_commencement_trigger"
+    )
+    qualification = candidate.effective_date_qualification
+    assert qualification is not None
+    trigger = qualification.cross_source_commencement_trigger
+    assert trigger is not None
+    assert trigger.target_statute_id == amendment_id
+    assert trigger.target_instrument_id == "2000/52"
+    assert trigger.trigger_source_ref == "2002/11"
+    assert trigger.trigger_source_provision_ref == "2002/11/1"
+    assert trigger.source_anchor.source_artifact_id == "2002/11"
+    residual = qualification.cross_act_commencement_residual
+    assert residual is not None
+    assert residual.reason_code == (
+        "fi_cross_act_commencement_pending_decree_unresolved"
+    )
+    assert residual.clause_snippet == expected_clause
+    assert residual.replay_authorized is False
 
 
 def test_real_attachment_commencement_target_stays_localized_at_selection(
