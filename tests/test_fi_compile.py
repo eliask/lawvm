@@ -3917,23 +3917,35 @@ def test_replay_xml_binds_1987_990_section_17_intro_to_second_moment(
     assert subsection_texts[1].count("Lupa ydinenergian käyttöön voidaan myöntää vain Euroopan unionin") == 0
 
 
-def test_replay_xml_matches_current_oracle_text_for_1987_990_section_73(
+def test_replay_xml_accounts_for_1987_990_section_73_timeline_frontier(
     replay_1987_990_finlex_oracle: ReplayResult,
 ) -> None:
-    section = extract_ir_sections(replay_1987_990_finlex_oracle.materialized_state.ir)["chapter:11/section:73"]
-    section_text = irnode_to_text(section)
-
-    assert "malminrikastuslaitos" in section_text
-    # The current Finlex oracle no longer contains the sentence
-    # "Edellä tässä pykälässä tarkoitetun rikoksen tuottama taloudellinen hyöty
-    # tuomitaan valtiolle menetetyksi niin kuin siitä on rikoslaissa säädetty."
-    # That sentence was in the 1987 enacted base but was amended away in a later
-    # consolidation. An earlier code path leaked the enacted-base sentence into
-    # the materialized state, and this assertion previously locked in that bug.
-    assert (
+    replay = replay_1987_990_finlex_oracle
+    fold_section = extract_ir_sections(replay.replay_fold_state.ir)["chapter:11/section:73"]
+    materialized_section = extract_ir_sections(replay.materialized_state.ir)["chapter:11/section:73"]
+    fold_text = irnode_to_text(fold_section)
+    materialized_text = irnode_to_text(materialized_section)
+    current_intro = (
         "Rikoslain 44 luvun 10 §:n 1 momentin 1 kohdassa tarkoitetun ydinenergian luvatonta käyttöä koskevan "
         "rikoksen johdosta on tuomittava valtiolle menetetyksi"
-    ) in section_text
+    )
+
+    assert "malminrikastuslaitos" in materialized_text
+    assert current_intro in fold_text
+    assert current_intro not in materialized_text
+    refusal = [
+        finding
+        for finding in replay.findings
+        if finding.kind == "ELAB.SOURCE_PATHOLOGY"
+        and finding.source_statute == "2002/415"
+        and finding.detail.get("code")
+        == "FI_TIMELINE_EXPORT_AUTHORITY_UNRESOLVED"
+        and finding.detail.get("target_path")
+        == (("chapter", "11"), ("section", "73"), ("subsection", "2"))
+    ]
+    assert [finding.detail.get("reason_code") for finding in refusal] == [
+        "exact_omission_merge_attrs_complete_proof_missing"
+    ]
 
 
 def test_replay_xml_preserves_2010_1020_johdanto_order() -> None:
