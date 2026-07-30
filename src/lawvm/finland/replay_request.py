@@ -29,13 +29,14 @@ if TYPE_CHECKING:
     from lawvm.finland.pilot_timeline_pit_inclusion import (
         FiPilotReplayEntrypointInclusionResult,
     )
+    from lawvm.finland.ops import FailedOp, ResolvedOp
+    from lawvm.finland.source_group_binding import FiSourceGroupBinding
 
 from lawvm.corpus_store import CorpusStore
 from lawvm.core.compile_result import SourcePathology, StrictProfile
 from lawvm.core.ir import LegalOperation
 from lawvm.core.replay_contracts import ReplayCheckpointCallback
 from lawvm.finland.consolidated_artifacts import ConsolidatedArtifactSelector
-from lawvm.finland.ops import FailedOp, ResolvedOp
 
 
 @dataclass(frozen=True, slots=True)
@@ -97,6 +98,9 @@ class ReplayXmlSinks:
     canonical_op_stages_out: Optional[
         list["StageResult[list[ResolvedOp]]"]
     ] = None
+    source_group_binding_results_out: Optional[
+        list["StageResult[tuple[FiSourceGroupBinding, ...]]"]
+    ] = None
     pilot_timeline_pit_inclusions_out: Optional[
         list["FiPilotReplayEntrypointInclusionResult"]
     ] = None
@@ -137,6 +141,9 @@ class ResolvedReplayXmlCall:
     write_audits_out: Optional[list[Any]]
     canonical_op_stages_out: Optional[
         list["StageResult[list[ResolvedOp]]"]
+    ]
+    source_group_binding_results_out: Optional[
+        list["StageResult[tuple[FiSourceGroupBinding, ...]]"]
     ]
     pilot_timeline_pit_inclusions_out: Optional[
         list["FiPilotReplayEntrypointInclusionResult"]
@@ -200,6 +207,7 @@ def _call_replay_xml_unsuppressed(
         request.pilot_evidence_inputs is not None
         or sinks.pilot_timeline_pit_inclusions_out is not None
         or sinks.canonical_op_stages_out is not None
+        or sinks.source_group_binding_results_out is not None
     ):
         raise TypeError(
             "canonical replay evidence requires the typed replay_xml boundary; "
@@ -290,6 +298,9 @@ def resolve_replay_xml_request(
         observed_touch_results_out=sinks.observed_touch_results_out,
         write_audits_out=sinks.write_audits_out,
         canonical_op_stages_out=sinks.canonical_op_stages_out,
+        source_group_binding_results_out=(
+            sinks.source_group_binding_results_out
+        ),
         pilot_timeline_pit_inclusions_out=(
             sinks.pilot_timeline_pit_inclusions_out
         ),

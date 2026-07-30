@@ -73,6 +73,7 @@ from lawvm.finland.replay_products import project_materialized_provisions_wrappe
 from lawvm.finland.replay_products import validate_replay_products
 from lawvm.finland.replay_fold_projection import ReplayFoldProjectionRequest, project_replay_fold
 from lawvm.finland.source_model import AmendmentSourceModel
+from lawvm.finland.source_group_binding import FiSourceGroupBinding
 from lawvm.finland.ops import ResolvedOp
 from lawvm.finland.johtolause.totality import ParseTotalityPolicy
 from lawvm.core.timeline_addresses import _retarget_root_node
@@ -4989,6 +4990,9 @@ def test_replay_xml_2023_127_pins_two_member_all_write_falsifier(
         preseeded_stage
     ]
     producer_stages: list[StageResult[list[ResolvedOp]]] = []
+    source_group_binding_results: list[
+        StageResult[tuple[FiSourceGroupBinding, ...]]
+    ] = []
     real_aggregate = replay_entrypoint.aggregate_canonical_op_stage
 
     def recording_aggregate(
@@ -5009,6 +5013,7 @@ def test_replay_xml_2023_127_pins_two_member_all_write_falsifier(
         lo_ops_out=lo_ops,
         migration_ledger=migrations,
         canonical_op_stages_out=canonical_op_stages,
+        source_group_binding_results_out=source_group_binding_results,
     )
     source_ops = tuple(
         op
@@ -5129,6 +5134,29 @@ def test_replay_xml_2023_127_pins_two_member_all_write_falsifier(
     # `finland-johto:*` ids above are attached by a later temporal projection
     # and must not be reached back into this earlier authority boundary.
     assert tuple(lo.group_id for lo in stage_los) == (None, None)
+    assert len(source_group_binding_results) == 1
+    source_group_result = source_group_binding_results[0]
+    assert not source_group_result.residuals
+    assert source_group_result.authority.is_neutral
+    assert len(source_group_result.value) == 1
+    source_group_findings = [
+        finding
+        for finding in replay.findings
+        if finding.kind == "EVID.FI_SOURCE_GROUP_BINDING_QUALIFIED"
+        and finding.source_statute == "2026/87"
+    ]
+    assert len(source_group_findings) == 1
+    source_group_detail = source_group_findings[0].detail
+    assert (
+        source_group_detail["execution_status"]
+        == "source_group_atomicity_unproved"
+    )
+    (source_group_binding,) = source_group_detail["bindings"]
+    assert [
+        member["canonical_op_id"]
+        for member in source_group_binding["members"]
+    ] == ["op_0", "op_1"]
+    assert source_group_binding["replay_authorized"] is False
     assert tuple(op.op_id for op in stage_ops) == tuple(
         receipt.op_id for receipt in source_receipts
     )

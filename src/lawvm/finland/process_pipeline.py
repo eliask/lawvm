@@ -109,6 +109,10 @@ from lawvm.finland.process_temporal_postprocessing import ProcessTemporalPostpro
 from lawvm.finland.payload_realization_audit import payload_realization_findings
 from lawvm.finland.replay_notices import replay_print as _replay_print
 from lawvm.finland.source_model import AmendmentSourceModel
+from lawvm.finland.source_group_binding import (
+    FI_SOURCE_GROUP_BINDING_PILOT_AMENDMENT_ID,
+    bind_fi_source_groups_to_canonical_stage,
+)
 from lawvm.finland.statute import ReplayState
 from lawvm.finland.transparent_store import (
     FiStagedSourceBindingInvalid,
@@ -384,6 +388,9 @@ def process_muutoslaki_resolved(
     write_receipts_out = process_call.write_receipts_out
     migration_events_out = process_call.migration_events_out
     canonical_op_stages_out = process_call.canonical_op_stages_out
+    source_group_binding_results_out = (
+        process_call.source_group_binding_results_out
+    )
     pilot_candidate_accounts_out = process_call.pilot_candidate_accounts_out
     pilot_closed_label_accounts_out = (
         process_call.pilot_closed_label_accounts_out
@@ -1419,19 +1426,26 @@ def process_muutoslaki_resolved(
         amendment_expiry_date = temporal_authority.expiry_date
         amendment_issue_date = temporal_authority.issue_date
 
-        pilot_candidate_stage_capture: list[StageResult[list[ResolvedOp]]] | None = (
+        source_group_binding_requested = (
+            source_group_binding_results_out is not None
+            and amendment_id == FI_SOURCE_GROUP_BINDING_PILOT_AMENDMENT_ID
+        )
+        canonical_stage_capture: list[StageResult[list[ResolvedOp]]] | None = (
             []
             if (
-                pilot_candidate_sink is not None
-                or pilot_qualification_sink is not None
-                or pilot_candidate_apply_join_sink is not None
+                (
+                    pilot_candidate_sink is not None
+                    or pilot_qualification_sink is not None
+                    or pilot_candidate_apply_join_sink is not None
+                )
+                and pilot_sink_requested
             )
-            and pilot_sink_requested
+            or source_group_binding_requested
             else None
         )
         canonical_stage_sink = (
-            pilot_candidate_stage_capture
-            if pilot_candidate_stage_capture is not None
+            canonical_stage_capture
+            if canonical_stage_capture is not None
             else canonical_op_stages_out
         )
         with muutos_node_lookup_cache_scope():
@@ -1449,11 +1463,26 @@ def process_muutoslaki_resolved(
                 canonical_op_stage_out=canonical_stage_sink,
             )
         resolved = compile_result.output
+        if source_group_binding_requested:
+            source_group_binding_result = (
+                bind_fi_source_groups_to_canonical_stage(
+                    canonical_parse_result,
+                    tuple(canonical_stage_capture or ()),
+                    amendment_id=amendment_id,
+                    source_artifact_hash=(
+                        "sha256:" + hashlib.sha256(xml_bytes).hexdigest()
+                    ),
+                )
+            )
+            process_findings.extend(source_group_binding_result.findings)
+            source_group_binding_results_out.append(
+                source_group_binding_result
+            )
         if (
-            pilot_candidate_stage_capture is not None
+            canonical_stage_capture is not None
             and canonical_op_stages_out is not None
         ):
-            canonical_op_stages_out.extend(pilot_candidate_stage_capture)
+            canonical_op_stages_out.extend(canonical_stage_capture)
         if (
             pilot_candidate_sink is not None
             or pilot_qualification_sink is not None
@@ -1466,7 +1495,7 @@ def process_muutoslaki_resolved(
             pilot_candidate_result = build_fi_2000_1021_candidate_account(
                 pilot_occurrence_result,
                 pilot_parse_result,
-                tuple(pilot_candidate_stage_capture or ()),
+                tuple(canonical_stage_capture or ()),
                 temporal_authority,
             )
             if pilot_candidate_sink is not None:

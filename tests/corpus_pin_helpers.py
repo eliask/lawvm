@@ -303,6 +303,10 @@ def replay_xml_for_test(parent_id: str, **kwargs):
         source_pathologies_out=kwargs.pop("source_pathologies_out", None),
         migration_ledger=kwargs.pop("migration_ledger", None),
         canonical_op_stages_out=kwargs.pop("canonical_op_stages_out", None),
+        source_group_binding_results_out=kwargs.pop(
+            "source_group_binding_results_out",
+            None,
+        ),
     )
     if kwargs:
         raise TypeError(f"unexpected replay_xml_for_test kwargs: {sorted(kwargs)}")

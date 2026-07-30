@@ -126,6 +126,9 @@ def replay_xml(
     oracle_selector = replay_call.oracle_selector
     source_pathologies_out = replay_call.source_pathologies_out
     canonical_op_stages_out = replay_call.canonical_op_stages_out
+    source_group_binding_results_out = (
+        replay_call.source_group_binding_results_out
+    )
     pilot_inclusions_out = replay_call.pilot_timeline_pit_inclusions_out
     pilot_inputs = replay_call.pilot_evidence_inputs
     if pilot_inputs is not None and pilot_inclusions_out is None:
@@ -234,6 +237,9 @@ def replay_xml(
             checkpoint_callback=checkpoint_callback,
             signal_buffers=signals,
             pilot_evidence_inputs=pilot_execution_inputs,
+            capture_source_group_bindings=(
+                source_group_binding_results_out is not None
+            ),
         )
         if temporal_events_out is not None:
             temporal_events_out.extend(signals.temporal_events)
@@ -431,6 +437,10 @@ def replay_xml(
         # append the exact producer StageResult references without aliasing it.
         if canonical_op_stages_out is not None:
             canonical_op_stages_out.extend(signals.canonical_op_stages)
+        if source_group_binding_results_out is not None:
+            source_group_binding_results_out.extend(
+                signals.source_group_binding_results
+            )
         return result
     finally:
         _reset_replay_verbose(verbose_token)

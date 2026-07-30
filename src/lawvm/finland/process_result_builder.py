@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Any, List, Optional, Sequence
 if TYPE_CHECKING:
     from lawvm.core.stage_result import StageResult
     from lawvm.finland.ops import ResolvedOp
+    from lawvm.finland.source_group_binding import FiSourceGroupBinding
     from lawvm.finland.pilot_authorization_assessment import (
         FiPilotAuthorizationAssessmentResult,
     )
@@ -164,6 +165,11 @@ class ProcessAmendmentSinks:
     # unchanged.
     canonical_op_stages_out: Optional[
         List["StageResult[list[ResolvedOp]]"]
+    ] = None
+    # Evidence-only FI source-group qualification account. Replay never reads
+    # this sink; it preserves the typed value/residual account for callers.
+    source_group_binding_results_out: Optional[
+        List["StageResult[tuple[FiSourceGroupBinding, ...]]"]
     ] = None
     # Evidence-only source/promotion sidecar for the pinned FI vertical. The
     # production process coordinator appends the exact source-root account
