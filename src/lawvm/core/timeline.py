@@ -1028,25 +1028,6 @@ def compile_timelines(
                 )
                 withheld_indexes.add(dependent_index)
                 continue
-            cited_operation = same_moment_rows[cited_indexes[0]].operation
-            if (
-                cited_operation.action is not StructuralAction.REPLACE
-                or cited_operation.payload is None
-            ):
-                _record_timeline_issue(
-                    issue_sink,
-                    kind="same_moment_target_version_dependency_unsupported",
-                    message=(
-                        "compile_timelines: withholding target-version-dependent "
-                        f"op {row.operation.op_id!r}: the unique exact producer "
-                        "is not a payload-bearing REPLACE"
-                    ),
-                    address=dependency.target,
-                    source_statute=dependent_source_id,
-                    emit_warnings=emit_warnings,
-                )
-                withheld_indexes.add(dependent_index)
-                continue
             for cited_index in cited_indexes:
                 if cited_index == dependent_index:
                     continue
@@ -1063,7 +1044,10 @@ def compile_timelines(
                     {},
                 )[cited_operation.sequence] = (
                     irnode_content_hash(cited_operation.payload)
-                    if cited_operation.payload is not None
+                    if (
+                        cited_operation.action is StructuralAction.REPLACE
+                        and cited_operation.payload is not None
+                    )
                     else ""
                 )
         ready = sorted(
@@ -1106,6 +1090,29 @@ def compile_timelines(
                 ),
                 emit_warnings=emit_warnings,
             )
+            for index in remaining:
+                cyclic_row = same_moment_rows[index]
+                cyclic_dependency = (
+                    cyclic_row.operation.target_version_dependency
+                )
+                if cyclic_dependency is None:
+                    continue
+                _record_timeline_issue(
+                    issue_sink,
+                    kind="same_moment_target_version_dependency_ambiguous",
+                    message=(
+                        "compile_timelines: withholding target-version-dependent "
+                        f"op {cyclic_row.operation.op_id!r}: reciprocal or cyclic "
+                        "same-moment producers do not prove a unique predecessor"
+                    ),
+                    address=cyclic_dependency.target,
+                    source_statute=(
+                        cyclic_row.operation.source.statute_id
+                        if cyclic_row.operation.source is not None
+                        else ""
+                    ),
+                    emit_warnings=emit_warnings,
+                )
             withheld_indexes.update(remaining)
         changed = True
         while changed:

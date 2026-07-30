@@ -8443,6 +8443,86 @@ def test_compile_timelines_withholds_dependency_when_cited_producer_fails() -> N
     assert active.content.text == "base"
 
 
+def test_compile_timelines_rejects_nonreplace_dependency_producer() -> None:
+    """An INSERT payload cannot masquerade as the cited replacement version."""
+    target = LegalAddress(path=(("section", "1"),))
+    base = IRStatute(
+        statute_id="test/nonreplace-target-version-producer",
+        title="Non-replacement target-version producer",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(kind=IRNodeKind.SECTION, label="1", text="base"),
+            ),
+        ),
+    )
+    ops, events = _with_explicit_temporal_authority(
+        base,
+        [
+            LegalOperation(
+                op_id="insert-producer",
+                sequence=10,
+                action=StructuralAction.INSERT,
+                target=target,
+                payload=IRNode(
+                    kind=IRNodeKind.SECTION,
+                    label="1",
+                    text="inserted",
+                ),
+                source=OperationSource(
+                    statute_id="2020/1",
+                    enacted="2020-01-01",
+                    effective="2021-01-01",
+                ),
+            ),
+            LegalOperation(
+                op_id="dependent",
+                sequence=1,
+                action=StructuralAction.REPLACE,
+                target=target,
+                payload=IRNode(
+                    kind=IRNodeKind.SECTION,
+                    label="1",
+                    text="forbidden dependent",
+                ),
+                source=OperationSource(
+                    statute_id="2020/2",
+                    enacted="2020-02-01",
+                    effective="2021-01-01",
+                ),
+                target_version_dependency=TargetVersionDependency(
+                    source_statute_id="2020/1",
+                    target=target,
+                    rule_id="test.target_version",
+                    source_span=(1, 2),
+                ),
+            ),
+        ],
+    )
+    issues: list[TimelineIssue] = []
+
+    timelines = compile_timelines(
+        base,
+        ops,
+        base_date="2000-01-01",
+        temporal_events=events,
+        issue_sink=issues,
+    )
+
+    assert any(
+        issue.kind
+        == "same_moment_target_version_dependency_producer_unproved"
+        and issue.source_statute == "2020/2"
+        and issue.blocking
+        for issue in issues
+    )
+    assert not any(
+        version.source is not None
+        and version.source.statute_id == "2020/2"
+        for version in timelines[target].versions
+    )
+
+
 def test_compile_timelines_withholds_dependency_with_overlapping_writer() -> None:
     section = LegalAddress(path=(("section", "1"),))
     first = LegalAddress(path=(("section", "1"), ("subsection", "1")))
