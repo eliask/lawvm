@@ -43,7 +43,11 @@ from lawvm.finland.source_language import (
 )
 from lawvm.core.compile_result import SourcePathology
 from lawvm.core.compile_result import StrictProfile
-from lawvm.core.temporal import TemporalEvent, TemporalScope
+from lawvm.core.temporal import (
+    TemporalEvent,
+    TemporalEventBindingMode,
+    TemporalScope,
+)
 from lawvm.core.coverage import CoverageClaim, CoverageGap, CoverageReport, CoverageUnit
 from lawvm.core.canonical_intent import ExecutionContract, IntentKind, Move, NodeTarget, OccupancyPolicy, Relabel
 from lawvm.core.elaboration_context import (
@@ -458,6 +462,30 @@ def _statute_context(base_ir: IRNode) -> StatuteContext:
         title="",
         base_ir=base_ir,
         base_xml_bytes=b"",
+    )
+
+
+def _typed_synthetic_resolved_section_replace(
+    *,
+    op_id: str,
+    source_statute: str,
+) -> ResolvedOp:
+    """Build the exact compile-waist carrier used by process-stage tests."""
+
+    op = AmendmentOp(
+        op_id=op_id,
+        op_type=OpType.REPLACE,
+        target_section="1",
+        target_unit_kind="section",
+        source_statute=source_statute,
+    )
+    return ResolvedOp.from_amendment_op(
+        op,
+        muutos_ir=IRNode(kind=IRNodeKind.SECTION, label="1", text="synthetic"),
+        cross_ir=None,
+        target_unit_kind="section",
+        target_norm="1",
+        target_chapter=None,
     )
 
 
@@ -1042,7 +1070,10 @@ def test_apply_ops_to_tree_records_resolved_op_apply_audit(monkeypatch: pytest.M
     def fake_apply_op(*args, **_kwargs):
         return args[0]
 
-    monkeypatch.setattr("lawvm.finland.apply_resolved_op.apply_op", fake_apply_op)
+    monkeypatch.setattr(
+        "lawvm.finland.apply_resolved_op._apply_op_with_attempt_recorder",
+        fake_apply_op,
+    )
     observations: list[dict[str, object]] = []
 
     _apply_ops_to_tree_typed(
@@ -1158,9 +1189,9 @@ def test_process_muutoslaki_flags_missing_temporal_coverage(monkeypatch) -> None
     ) -> PhaseResult[Any]:
         return PhaseResult(
             output=(
-                SimpleNamespace(
+                _typed_synthetic_resolved_section_replace(
                     op_id="synthetic_temporal_coverage",
-                    resolved_source_statute="1996/1260",
+                    source_statute="1996/1260",
                 ),
             ),
             temporal_events=(),
@@ -1178,6 +1209,7 @@ def test_process_muutoslaki_flags_missing_temporal_coverage(monkeypatch) -> None
         "1996/1261",
         state,
         ctx,
+        parent_id="1995/1",
         corpus=_corpus_store(
             {
                 "1996/1261": (
@@ -1222,9 +1254,9 @@ def test_process_muutoslaki_carries_cao_violation_into_findings(monkeypatch) -> 
     def fake_compile_amendment_ops(*_args, **_kwargs) -> PhaseResult[Any]:
         return PhaseResult(
             output=(
-                SimpleNamespace(
+                _typed_synthetic_resolved_section_replace(
                     op_id="synthetic_cao_violation",
-                    resolved_source_statute="1996/1260",
+                    source_statute="1996/1260",
                 ),
             ),
             temporal_events=(),
@@ -1242,6 +1274,7 @@ def test_process_muutoslaki_carries_cao_violation_into_findings(monkeypatch) -> 
         "1996/1261",
         state,
         ctx,
+        parent_id="1995/1",
         corpus=_corpus_store({"1996/1261": _base_process_muutoslaki_xml()}),
     )
 
@@ -1267,17 +1300,19 @@ def test_process_muutoslaki_does_not_flag_when_temporal_coverage_matches(monkeyp
     ) -> PhaseResult[Any]:
         return PhaseResult(
             output=(
-                SimpleNamespace(
+                _typed_synthetic_resolved_section_replace(
                     op_id="synthetic_temporal_match",
-                    resolved_source_statute="1996/1260",
+                    source_statute="1996/1260",
                 ),
             ),
             temporal_events=(
                 TemporalEvent(
                     event_id="1996-1260-temporal",
                     kind="commence",
-                    scope=TemporalScope(target_statute="1996/1260"),
+                    scope=TemporalScope(target_statute="1995/1"),
+                    source=OperationSource(statute_id="1996/1260"),
                     group_id="finland-johto:1996/1260",
+                    binding_mode=TemporalEventBindingMode.OPERATION_GROUP,
                 ),
             ),
         )
@@ -1294,6 +1329,7 @@ def test_process_muutoslaki_does_not_flag_when_temporal_coverage_matches(monkeyp
         "1996/1261",
         state,
         ctx,
+        parent_id="1995/1",
         corpus=_corpus_store({"1996/1261": _base_process_muutoslaki_xml()}),
         mutation_events_out=mutation_events,
     )
@@ -1335,6 +1371,7 @@ def test_process_muutoslaki_observes_chapter_seed_skip(monkeypatch) -> None:
         "1996/1261",
         state,
         ctx,
+        parent_id="1995/1",
         corpus=_corpus_store({"1996/1261": _base_process_muutoslaki_xml()}),
         chapter_seed_skip={("7", "1996/1261")},
     )
@@ -1476,12 +1513,16 @@ def test_process_muutoslaki_preserves_source_pathologies_from_uncovered_apply(mo
         "lawvm.finland.apply_supplemental_recovery.recover_uncovered_body_ops",
         fake_recover_uncovered_body_ops,
     )
-    monkeypatch.setattr("lawvm.finland.apply_resolved_op.apply_op", fake_apply_op)
+    monkeypatch.setattr(
+        "lawvm.finland.apply_resolved_op._apply_op_with_attempt_recorder",
+        fake_apply_op,
+    )
 
     result = process_muutoslaki(
         "1996/1261",
         state,
         ctx,
+        parent_id="1995/1",
         corpus=_corpus_store({"1996/1261": _base_process_muutoslaki_xml()}),
     )
 
@@ -1528,6 +1569,7 @@ def test_process_muutoslaki_projects_apply_mutation_findings_from_typed_invarian
         "1996/1261",
         state,
         ctx,
+        parent_id="1995/1",
         corpus=_corpus_store({"1996/1261": _base_process_muutoslaki_xml()}),
         mutation_events_out=mutation_events,
     )
@@ -1578,6 +1620,7 @@ def test_process_muutoslaki_projects_governed_apply_fallback_findings(monkeypatc
         "1996/1261",
         state,
         ctx,
+        parent_id="1995/1",
         corpus=_corpus_store({"1996/1261": _base_process_muutoslaki_xml()}),
         mutation_events_out=mutation_events,
     )
@@ -1631,6 +1674,7 @@ def test_process_muutoslaki_projects_scope_confidence_global_fallback_as_apply_f
         "1996/1261",
         state,
         ctx,
+        parent_id="1995/1",
         corpus=_corpus_store({"1996/1261": _base_process_muutoslaki_xml()}),
         mutation_events_out=mutation_events,
     )
@@ -1689,6 +1733,7 @@ def test_process_muutoslaki_projects_same_wave_migration_rebase_apply_fallback(m
         "1996/1261",
         state,
         ctx,
+        parent_id="1995/1",
         corpus=_corpus_store({"1996/1261": _base_process_muutoslaki_xml()}),
         mutation_events_out=mutation_events,
     )
@@ -1749,6 +1794,7 @@ def test_process_muutoslaki_projects_resolver_binding_contract_error(monkeypatch
         "1996/1261",
         state,
         ctx,
+        parent_id="1995/1",
         corpus=_corpus_store({"1996/1261": _base_process_muutoslaki_xml()}),
         mutation_events_out=mutation_events,
     )
@@ -1946,6 +1992,7 @@ def test_process_muutoslaki_candidate_identity_gate_is_transactional(
         "1996/1261",
         state,
         ctx,
+        parent_id="1995/1",
         corpus=_corpus_store(
             {"1996/1261": _base_process_muutoslaki_xml()}
         ),
@@ -6472,7 +6519,8 @@ def test_old_clause_bundle_keeps_roman_part_refs_and_later_repeals_alive() -> No
         "REPEAL 86 § 4 mom",
         "REPEAL 97 §",
         "REPEAL 99 § 4 mom",
-        "REPEAL 103a § 2 mom",
+        # The explicit 1948/681 cited-version binding owns chapter 2 scope.
+        "REPEAL 2 luku 103a § 2 mom",
         "REPLACE 1 osa",
     ]
     compiled = bundle["compiled_ops"]
@@ -7274,31 +7322,27 @@ def test_apply_ops_to_tree_does_not_use_unique_global_snapshot_hint_for_scoped_s
         target_chapter="5",
         target_address=LegalAddress(path=(("part", "II"), ("chapter", "5"), ("section", "23"))),
     )
-    seen: dict[str, object] = {}
+    from lawvm.finland.apply_group_replay import (
+        RefreshGroupPathHintRequest,
+        refresh_group_path_hint,
+    )
 
-    def fake_apply_op(*args, **kwargs):
-        return args[0]
+    hint = refresh_group_path_hint(
+        RefreshGroupPathHintRequest(
+            state=state,
+            target_unit_kind=rop.resolved_group_key_view.unit_kind,
+            target_norm="23",
+            target_chapter="5",
+            target_part="II",
+            path_hint=None,
+            rop=rop,
+            migration_ledger=None,
+        )
+    )
+    assert hint is None
 
-    def fake_emit_section_snapshot(
-        _state,
-        _target_unit_kind,
-        _target_norm,
-        _target_chapter,
-        _target_part,
-        _group_rops,
-        _lo_ops_out,
-        _amendment_id,
-        _source_title,
-        _amendment_issue_date,
-        _amendment_effective_date,
-        **kwargs,
-    ):
-        seen["path_hint"] = kwargs.get("path_hint")
-
-    monkeypatch.setattr("lawvm.finland.apply_resolved_op.apply_op", fake_apply_op)
-    monkeypatch.setattr("lawvm.finland.apply_group_replay._emit_section_snapshot", fake_emit_section_snapshot)
-
-    apply_ops_to_tree(
+    lo_ops: list[LegalOperation] = []
+    result = apply_ops_to_tree(
         state,
         ctx,
         [rop],
@@ -7311,23 +7355,24 @@ def test_apply_ops_to_tree_does_not_use_unique_global_snapshot_hint_for_scoped_s
         None,
         None,
         "legal_pit",
-        [],
+        lo_ops,
         [],
         [],
         None,
         False,
     )
 
-    assert seen == {}
+    assert result.ir == state.ir
+    assert lo_ops == []
 
 
-def test_apply_ops_to_tree_uses_cross_chapter_global_fallback_for_root_level_section(monkeypatch) -> None:
-    """REPLACE op with chapter scope should still find a uniquely-named section at root level.
+def test_refresh_group_path_hint_finds_root_level_section() -> None:
+    """A chapter-scoped snapshot hint may resolve a unique root-level section.
 
     Regression for 1991/800 / 2008/700: sections §45b–§45f live under an hcontainer
     at root level (no chapter node in their path) but the amendment groups them under
-    "5 luku" heading.  _refresh_group_path_hint must fall back to the unique global
-    path so that _emit_section_snapshot can emit correct lo_ops.
+    "5 luku" heading. This test owns only the typed snapshot-path resolver; apply
+    authorization is governed and tested at its separate boundary.
     """
     state = _replay_state(
         IRNode(
@@ -7341,7 +7386,6 @@ def test_apply_ops_to_tree_uses_cross_chapter_global_fallback_for_root_level_sec
             ),
         )
     )
-    ctx = _statute_context(state.ir)
     op = AmendmentOp(
         op_id="replace_ch5_45b",
         op_type=OpType.REPLACE,
@@ -7360,51 +7404,24 @@ def test_apply_ops_to_tree_uses_cross_chapter_global_fallback_for_root_level_sec
         target_chapter="5",
         target_address=LegalAddress(path=(("chapter", "5"), ("section", "45b"))),
     )
-    seen: dict[str, object] = {}
-
-    def fake_apply_op(*args, **kwargs):
-        return args[0]
-
-    def fake_emit_section_snapshot(
-        _state,
-        _target_unit_kind,
-        _target_norm,
-        _target_chapter,
-        _target_part,
-        _group_rops,
-        _lo_ops_out,
-        _amendment_id,
-        _source_title,
-        _amendment_issue_date,
-        _amendment_effective_date,
-        **kwargs,
-    ):
-        seen["path_hint"] = kwargs.get("path_hint")
-
-    monkeypatch.setattr("lawvm.finland.apply_resolved_op.apply_op", fake_apply_op)
-    monkeypatch.setattr("lawvm.finland.apply_group_replay._emit_section_snapshot", fake_emit_section_snapshot)
-
-    apply_ops_to_tree(
-        state,
-        ctx,
-        [rop],
-        [op],
-        etree.fromstring('<body xmlns="http://docs.oasis-open.org/legaldocml/ns/akn/3.0" />'),
-        "",
-        "2099/1",
-        "",
-        None,
-        None,
-        None,
-        "legal_pit",
-        [],
-        [],
-        [],
-        None,
-        False,
+    from lawvm.finland.apply_group_replay import (
+        RefreshGroupPathHintRequest,
+        refresh_group_path_hint,
     )
 
-    assert seen == {}
+    hint = refresh_group_path_hint(
+        RefreshGroupPathHintRequest(
+            state=state,
+            target_unit_kind=rop.resolved_group_key_view.unit_kind,
+            target_norm="45b",
+            target_chapter="5",
+            target_part=None,
+            path_hint=None,
+            rop=rop,
+            migration_ledger=None,
+        )
+    )
+    assert hint == (("hcontainer", ""), ("section", "45b"))
 
 
 def test_find_muutos_ir_relabels_requested_letter_suffix_insert_section() -> None:
@@ -8272,12 +8289,20 @@ def test_oracle_ref_body_surface_excludes_amendment_history_metadata() -> None:
 
 
 def test_replay_xml_1986_506_applies_oracle_reflected_cross_statute_vts_repeal() -> None:
-    ir = pinned_replay("1986/506", oracle_version="19941264")
+    replay = pinned_replay("1986/506", oracle_version="19941264")
 
-    section_2 = ir.find_section("2")
-    assert section_2 is not None
-    assert section_2.attrs.get("lawvm_repeal_placeholder") == "1"
-    assert [child.kind for child in section_2.children] == [IRNodeKind.NUM]
+    assert replay.find_section("2") is None
+    tombstones = [
+        tombstone
+        for tombstone in replay.products.tombstones
+        if tombstone.address.path == (("section", "2"),)
+    ]
+    assert len(tombstones) == 1
+    tombstone = tombstones[0]
+    assert tombstone.source_statute == "2024/1049"
+    assert tombstone.effective == "2025-01-01"
+    assert tombstone.enacted == "2024-12-19"
+    assert tombstone.disposition == "repeal"
 
 
 def test_apply_uncovered_kumotaan_does_not_promote_granular_vts_repeal_to_section() -> None:
