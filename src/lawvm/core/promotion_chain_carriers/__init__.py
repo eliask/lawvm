@@ -42,6 +42,7 @@ from .hashing import (
     SCHEMA_EXECUTION_SUBJECT,
     SCHEMA_PERMIT_MINT_RESULT,
     SCHEMA_PROMOTION_DOSSIER,
+    SCHEMA_PROMOTION_RESIDUAL_DISPOSITION,
     SCHEMA_SOURCE_WITNESS_SET,
     SCHEMA_TRANSITION_CONTEXT,
     SCHEMA_PINNED_STATE_CHECKPOINT_V2,
@@ -95,7 +96,9 @@ from .types import (
     PermitMintRejectionCode,
     PermitMintStatus,
     PromotionResidual,
+    PromotionResidualDisposition,
     ProofCheckStatus,
+    ResidualDispositionStatus,
 )
 
 __all__ = [
@@ -108,6 +111,7 @@ __all__ = [
     "SCHEMA_EXECUTION_SUBJECT",
     "SCHEMA_PERMIT_MINT_RESULT",
     "SCHEMA_PROMOTION_DOSSIER",
+    "SCHEMA_PROMOTION_RESIDUAL_DISPOSITION",
     "SCHEMA_SOURCE_WITNESS_SET",
     "SCHEMA_TRANSITION_CONTEXT",
     "SCHEMA_PINNED_STATE_CHECKPOINT_V2",
@@ -133,6 +137,8 @@ __all__ = [
     "EffectiveTimeScope",
     "DependencyHead",
     "PromotionResidual",
+    "PromotionResidualDisposition",
+    "ResidualDispositionStatus",
     "SourceWitnessRecord",
     "SourceWitnessSet",
     "TransitionSelectionCoordinates",

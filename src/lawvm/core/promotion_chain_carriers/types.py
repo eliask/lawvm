@@ -9,7 +9,9 @@ from enum import StrEnum
 from .hashing import (
     JsonValue,
     SCHEMA_PROMOTION_RESIDUAL,
+    SCHEMA_PROMOTION_RESIDUAL_DISPOSITION,
     _DOMAIN_PROMOTION_RESIDUAL,
+    _DOMAIN_PROMOTION_RESIDUAL_DISPOSITION,
     _normalize_optional,
     _normalize_required,
     _require_bool,
@@ -63,6 +65,10 @@ class DependencyStatus(StrEnum):
     ACTIVE = "active"
     RETRACTED = "retracted"
     SUPERSEDED = "superseded"
+
+
+class ResidualDispositionStatus(StrEnum):
+    RESOLVED = "resolved"
 
 
 class PermitStatus(StrEnum):
@@ -269,3 +275,82 @@ class PromotionResidual:
 
     def to_canonical_dict(self) -> dict[str, JsonValue]:
         return {**self._identity_body(), "residual_id": self.residual_id}
+
+
+@dataclass(frozen=True, slots=True)
+class PromotionResidualDisposition:
+    """Current proof-linked disposition of one immutable residual fact.
+
+    The original :class:`PromotionResidual` is never rewritten.  A consumer
+    must independently re-derive the named proof before this evidence can
+    affect a phase-local decision.
+    """
+
+    original_residual_id: str
+    residual_code: str
+    disposition_status: ResidualDispositionStatus
+    disposition_rule_id: str
+    proof_root: str
+    disposition_id: str = field(init=False)
+
+    authorizes_mutation = False
+    grants_execution_permit = False
+
+    def __post_init__(self) -> None:
+        _require_enum(
+            self.disposition_status,
+            ResidualDispositionStatus,
+            "disposition_status",
+        )
+        object.__setattr__(
+            self,
+            "original_residual_id",
+            _require_hash(
+                self.original_residual_id,
+                "original_residual_id",
+            ),
+        )
+        for field_name in ("residual_code", "disposition_rule_id"):
+            object.__setattr__(
+                self,
+                field_name,
+                _normalize_required(getattr(self, field_name), field_name),
+            )
+        object.__setattr__(
+            self,
+            "proof_root",
+            _require_hash(self.proof_root, "proof_root"),
+        )
+        object.__setattr__(
+            self,
+            "disposition_id",
+            content_address(
+                _DOMAIN_PROMOTION_RESIDUAL_DISPOSITION,
+                self._identity_body(),
+            ),
+        )
+
+    def _identity_body(self) -> dict[str, JsonValue]:
+        return {
+            "schema": SCHEMA_PROMOTION_RESIDUAL_DISPOSITION,
+            "authority_plane": "evidence",
+            "authorizes_mutation": False,
+            "grants_execution_permit": False,
+            "original_residual_id": self.original_residual_id,
+            "residual_code": self.residual_code,
+            "disposition_status": self.disposition_status.value,
+            "disposition_rule_id": self.disposition_rule_id,
+            "proof_root": self.proof_root,
+        }
+
+    def recompute_id(self) -> str:
+        return content_address(
+            _DOMAIN_PROMOTION_RESIDUAL_DISPOSITION,
+            self._identity_body(),
+        )
+
+    def to_canonical_dict(self) -> dict[str, JsonValue]:
+        return {
+            **self._identity_body(),
+            "disposition_id": self.disposition_id,
+        }

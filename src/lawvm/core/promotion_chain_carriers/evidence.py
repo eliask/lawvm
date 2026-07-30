@@ -165,6 +165,21 @@ class DryRunTransitionProof:
     determinism_execution_count: int
     checker_equivalent_proof: bool
     phase_status: DryRunStatus
+    transition_account_root: str = ""
+    transition_account_validation_root: str = ""
+    transition_account_validation_profile_id: str = ""
+    transition_account_validation_status: ProofCheckStatus = (
+        ProofCheckStatus.UNRESOLVED
+    )
+    primitive_manifest_hash: str = ""
+    reconstruction_verification_root: str = ""
+    reconstruction_profile_id: str = ""
+    reconstruction_status: ProofCheckStatus = ProofCheckStatus.UNRESOLVED
+    transition_context_root: str = ""
+    transition_selection_id: str = ""
+    checkpoint_id: str = ""
+    target_selection_proof_root: str = ""
+    temporal_selection_proof_root: str = ""
     predicted_migration_ids: tuple[str, ...] = ()
     predicted_finding_ids: tuple[str, ...] = ()
     rejected_item_ids: tuple[str, ...] = ()
@@ -182,6 +197,16 @@ class DryRunTransitionProof:
             (self.conservation_status, ProofCheckStatus, "conservation_status"),
             (self.determinism_status, DeterminismStatus, "determinism_status"),
             (self.phase_status, DryRunStatus, "phase_status"),
+            (
+                self.transition_account_validation_status,
+                ProofCheckStatus,
+                "transition_account_validation_status",
+            ),
+            (
+                self.reconstruction_status,
+                ProofCheckStatus,
+                "reconstruction_status",
+            ),
         ):
             _require_enum(value, enum_type, field_name)
         for field_name in (
@@ -198,6 +223,80 @@ class DryRunTransitionProof:
                 self,
                 field_name,
                 _require_hash(getattr(self, field_name), field_name),
+            )
+        proof_binding_hashes = (
+            "transition_account_root",
+            "transition_account_validation_root",
+            "primitive_manifest_hash",
+            "reconstruction_verification_root",
+            "transition_context_root",
+            "transition_selection_id",
+            "checkpoint_id",
+            "target_selection_proof_root",
+            "temporal_selection_proof_root",
+        )
+        for field_name in proof_binding_hashes:
+            value = _normalize_optional(getattr(self, field_name))
+            if value:
+                value = _require_hash(value, field_name)
+            object.__setattr__(self, field_name, value)
+        for field_name in (
+            "transition_account_validation_profile_id",
+            "reconstruction_profile_id",
+        ):
+            object.__setattr__(
+                self,
+                field_name,
+                _normalize_optional(getattr(self, field_name)),
+            )
+        account_binding_values = tuple(
+            getattr(self, field_name)
+            for field_name in (
+                "transition_account_root",
+                "transition_account_validation_root",
+                "transition_account_validation_profile_id",
+            )
+        )
+        reconstruction_binding_values = tuple(
+            getattr(self, field_name)
+            for field_name in (
+                "primitive_manifest_hash",
+                "reconstruction_verification_root",
+                "reconstruction_profile_id",
+            )
+        )
+        selection_binding_values = tuple(
+            getattr(self, field_name)
+            for field_name in (
+                "transition_context_root",
+                "transition_selection_id",
+                "checkpoint_id",
+                "target_selection_proof_root",
+                "temporal_selection_proof_root",
+            )
+        )
+        for group_name, values, status in (
+            (
+                "transition account validation",
+                account_binding_values,
+                self.transition_account_validation_status,
+            ),
+            (
+                "transition account reconstruction",
+                reconstruction_binding_values,
+                self.reconstruction_status,
+            ),
+        ):
+            if any(values) != all(values):
+                raise ValueError(f"{group_name} bindings must be all present or absent")
+            if not any(values) and status is not ProofCheckStatus.UNRESOLVED:
+                raise ValueError(
+                    f"{group_name} cannot be clean or blocked without its bindings"
+                )
+        if any(selection_binding_values) != all(selection_binding_values):
+            raise ValueError(
+                "context, checkpoint, target, and temporal bindings must be all "
+                "present or absent"
             )
         for field_name in (
             "policy_id",
@@ -286,6 +385,27 @@ class DryRunTransitionProof:
             "determinism_execution_count": self.determinism_execution_count,
             "checker_equivalent_proof": self.checker_equivalent_proof,
             "phase_status": self.phase_status.value,
+            "transition_account_root": self.transition_account_root,
+            "transition_account_validation_root": (
+                self.transition_account_validation_root
+            ),
+            "transition_account_validation_profile_id": (
+                self.transition_account_validation_profile_id
+            ),
+            "transition_account_validation_status": (
+                self.transition_account_validation_status.value
+            ),
+            "primitive_manifest_hash": self.primitive_manifest_hash,
+            "reconstruction_verification_root": (
+                self.reconstruction_verification_root
+            ),
+            "reconstruction_profile_id": self.reconstruction_profile_id,
+            "reconstruction_status": self.reconstruction_status.value,
+            "transition_context_root": self.transition_context_root,
+            "transition_selection_id": self.transition_selection_id,
+            "checkpoint_id": self.checkpoint_id,
+            "target_selection_proof_root": self.target_selection_proof_root,
+            "temporal_selection_proof_root": self.temporal_selection_proof_root,
         }
 
     def recompute_id(self) -> str:
@@ -309,6 +429,8 @@ class AdjudicationDecision:
     protocol_id: str = ""
     finding_ids: tuple[str, ...] = ()
     dependency_heads: tuple[DependencyHead, ...] = ()
+    revocation_heads: tuple[DependencyHead, ...] = ()
+    residual_disposition_ids: tuple[str, ...] = ()
     adjudication_decision_id: str = field(init=False)
 
     grants_execution_permit = False
@@ -362,6 +484,24 @@ class AdjudicationDecision:
         )
         object.__setattr__(
             self,
+            "revocation_heads",
+            _normalize_dependencies(self.revocation_heads, "revocation_heads"),
+        )
+        object.__setattr__(
+            self,
+            "residual_disposition_ids",
+            _normalize_set(
+                self.residual_disposition_ids,
+                "residual_disposition_ids",
+            ),
+        )
+        for index, disposition_id in enumerate(self.residual_disposition_ids):
+            _require_hash(
+                disposition_id,
+                f"residual_disposition_ids[{index}]",
+            )
+        object.__setattr__(
+            self,
             "adjudication_decision_id",
             content_address(_DOMAIN_ADJUDICATION_DECISION, self._identity_body()),
         )
@@ -393,6 +533,12 @@ class AdjudicationDecision:
                 dependency.to_canonical_dict()
                 for dependency in self.dependency_heads
             ],
+            "revocation_heads": [
+                head.to_canonical_dict() for head in self.revocation_heads
+            ],
+            "residual_disposition_ids": list(
+                self.residual_disposition_ids
+            ),
         }
 
     def recompute_id(self) -> str:

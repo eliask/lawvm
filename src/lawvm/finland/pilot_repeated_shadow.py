@@ -52,7 +52,9 @@ from lawvm.core.promotion_chain_carriers.types import (
     AssessmentStatus,
     DeterminismStatus,
     DryRunStatus,
+    PromotionResidualDisposition,
     ProofCheckStatus,
+    ResidualDispositionStatus,
 )
 from lawvm.core.mutation_boundary_proof import (
     PER_OP_MUTATION_BOUNDARY_VERIFIER_RECIPE_ID,
@@ -93,7 +95,13 @@ from lawvm.finland.pilot_text_occurrence import (
     FI_PILOT_AMENDING_WORK_ID,
     FI_PILOT_TARGET_WORK_ID,
 )
-from lawvm.finland.pilot_candidate_apply_join import FiPilotCandidateApplyJoin
+from lawvm.finland.pilot_candidate_apply_join import (
+    FI_PILOT_CANDIDATE_RESOLUTION_RULE_ID,
+    FiPilotCandidateApplyJoin,
+)
+from lawvm.finland.pilot_candidate_account import (
+    _temporal_authority_projection,
+)
 from lawvm.finland.pilot_authorization_assessment import (
     FI_PILOT_PROMOTION_POLICY_ID,
     FI_PILOT_PROMOTION_POLICY_PROFILE_FINGERPRINT,
@@ -147,9 +155,13 @@ _CHECKED_REPEATABILITY_LIMITATIONS = (
     "INDEPENDENT_LEGAL_INTERPRETATION_UNPROVEN",
     "PORTABLE_RELIANCE_UNPROVEN",
     "RUNNER_PROVENANCE_UNPROVEN",
-    "TARGET_WORK_SELECTION_UNPROVEN",
-    "TEMPORAL_SELECTION_UNPROVEN",
     "FULL_RUNNER_EQUIVALENCE_UNPROVEN",
+)
+_FI_PILOT_TEMPORAL_SELECTION_PROOF_DOMAIN = (
+    "lawvm.fi.pilot.temporal_selection_proof.v1"
+)
+FI_PILOT_TEMPORAL_SELECTION_PROOF_RULE_ID = (
+    "fi.2000_1021.source_qualified_effective_checkpoint_join.v1"
 )
 _FI_PILOT_RUNTIME_STATUTE_ID = "283/1995"
 
@@ -1246,8 +1258,8 @@ class FiPilotDryRunTransitionVerified:
     proves_two_run_checked_content_repeatability: ClassVar[bool] = True
     proves_independently_reconstructed_transition: ClassVar[bool] = True
     proves_dry_run_transition: ClassVar[bool] = True
-    proves_target_work_selection: ClassVar[bool] = False
-    proves_temporal_selection: ClassVar[bool] = False
+    proves_target_work_selection: ClassVar[bool] = True
+    proves_temporal_selection: ClassVar[bool] = True
     proves_independent_verification: ClassVar[bool] = False
     proves_independent_legal_interpretation: ClassVar[bool] = False
     proves_full_runner_equivalence: ClassVar[bool] = False
@@ -1500,11 +1512,11 @@ def project_fi_pilot_promotion_dossier(
 ) -> PromotionDossier | RejectedItem[FiPilotDryRunTransitionVerified]:
     """Compose the real pilot evidence into the existing generic dossier.
 
-    The legacy generic dry-run carrier cannot express the terminal's open
-    target-selection, temporal-selection, runner-provenance, or full-runner
-    equivalence questions.  The projection therefore remains ``UNRESOLVED``
-    even though its narrower mutation-boundary, occupancy, and conservation
-    checks are clean.  This function adds no authority and does not mint.
+    This projection binds the neutral account, its validator-owned result, the
+    independent primitive reconstruction, and exact target/time/context/head
+    proofs.  It remains evidence: runner provenance, portable determinism,
+    independent legal interpretation, and current reliance are not claimed.
+    The legacy permit minter remains rejection-only.
     """
 
     if type(terminal) is not FiPilotDryRunTransitionVerified:
@@ -1513,18 +1525,6 @@ def project_fi_pilot_promotion_dossier(
             "FiPilotDryRunTransitionVerified"
         )
     terminal.recompute_validation()
-    if terminal.transition_context.revocation_heads:
-        return RejectedItem(
-            item=terminal,
-            reason=(
-                "legacy promotion dossier cannot represent the verified "
-                "transition context's revocation-head lane"
-            ),
-            reason_code=(
-                "fi.pilot.promotion_dossier.revocation_heads_unrepresentable"
-            ),
-            blocking=True,
-        )
     agreement = terminal.agreement
     join = agreement.upstream_join
     claim = join.member.candidate_claim
@@ -1533,6 +1533,28 @@ def project_fi_pilot_promotion_dossier(
     validated_account = cast(
         _TransitionAccountRC0,
         terminal.transition_account_validation.account,
+    )
+    reconstruction = terminal.transition_account_reconstruction
+    if (
+        terminal.transition_account_validation.validation_status
+        is not TransitionAccountValidationStatusRC0.VERIFIED
+        or reconstruction.verification_status
+        is not TransitionAccountReconstructionStatusRC0.VERIFIED
+    ):
+        return RejectedItem(
+            item=terminal,
+            reason=(
+                "promotion dossier requires the live verified neutral account "
+                "and independent reconstruction"
+            ),
+            reason_code=(
+                "fi.pilot.promotion_dossier.transition_proof_unverified"
+            ),
+            blocking=True,
+        )
+    residual_dispositions = _fi_pilot_residual_dispositions(agreement.upstream_join)
+    temporal_selection_proof_root = (
+        _fi_pilot_temporal_selection_proof_root(terminal)
     )
     observed_write_audit_root = dict(validated_account.category_roots)[
         TransitionAccountLeafKind.OBSERVED_WRITE_AUDIT.value
@@ -1570,15 +1592,40 @@ def project_fi_pilot_promotion_dossier(
         determinism_proof_root=terminal.checked_repeatability_evidence_root,
         determinism_execution_count=2,
         checker_equivalent_proof=False,
-        phase_status=DryRunStatus.UNRESOLVED,
+        phase_status=DryRunStatus.PROVED,
+        transition_account_root=validated_account.recompute_root(),
+        transition_account_validation_root=(
+            terminal.transition_account_validation
+            .recompute_validation_result_root()
+        ),
+        transition_account_validation_profile_id=(
+            terminal.transition_account_validation.validation_profile_id
+        ),
+        transition_account_validation_status=ProofCheckStatus.CLEAN,
+        primitive_manifest_hash=reconstruction.primitive_manifest_hash,
+        reconstruction_verification_root=(
+            reconstruction.recompute_reconstruction_verification_root()
+        ),
+        reconstruction_profile_id=reconstruction.reconstruction_profile_id,
+        reconstruction_status=ProofCheckStatus.CLEAN,
+        transition_context_root=terminal.transition_context.recompute_root(),
+        transition_selection_id=terminal.selection.recompute_id(),
+        checkpoint_id=terminal.transition_context.checkpoint.recompute_id(),
+        target_selection_proof_root=join.candidate_resolution_proof_root,
+        temporal_selection_proof_root=temporal_selection_proof_root,
     )
     decision = AdjudicationDecision(
         candidate_claim_id=claim.candidate_claim_id,
         dry_run_proof_id=dry_run.dry_run_proof_id,
         policy_id=assessment.policy_id,
         authority_regime=claim.authority_regime,
-        resolution_status=AdjudicationStatus.UNRESOLVED,
+        resolution_status=AdjudicationStatus.SOURCE_PROOF_SUFFICIENT,
         dependency_heads=terminal.transition_context.dependency_heads,
+        revocation_heads=terminal.transition_context.revocation_heads,
+        residual_disposition_ids=tuple(
+            disposition.disposition_id
+            for disposition in residual_dispositions
+        ),
     )
     candidate_account = join.candidate_account
     return PromotionDossier(
@@ -1598,8 +1645,91 @@ def project_fi_pilot_promotion_dossier(
         residuals=tuple(
             row.residual for row in candidate_account.frontier_residuals
         ),
+        residual_dispositions=residual_dispositions,
         finding_ids=finding_ids,
         dependencies=terminal.transition_context.dependency_heads,
+        revocation_heads=terminal.transition_context.revocation_heads,
+    )
+
+
+def _fi_pilot_residual_dispositions(
+    join: FiPilotCandidateApplyJoin,
+) -> tuple[PromotionResidualDisposition, ...]:
+    """Re-derive both current dispositions from their live typed owners."""
+
+    join.recompute_validation()
+    source_resolution = join.qualification.residual_resolutions[0]
+    subject_blocker = join.closed_execution_subject_blocker
+    return (
+        PromotionResidualDisposition(
+            original_residual_id=source_resolution.original_residual_id,
+            residual_code=source_resolution.residual_code,
+            disposition_status=ResidualDispositionStatus.RESOLVED,
+            disposition_rule_id=source_resolution.resolution_rule_id,
+            proof_root=source_resolution.proof_root,
+        ),
+        PromotionResidualDisposition(
+            original_residual_id=subject_blocker.original_residual_id,
+            residual_code=subject_blocker.blocker_code,
+            disposition_status=ResidualDispositionStatus.RESOLVED,
+            disposition_rule_id=FI_PILOT_CANDIDATE_RESOLUTION_RULE_ID,
+            proof_root=join.recompute_candidate_resolution_proof_root(),
+        ),
+    )
+
+
+def _fi_pilot_temporal_selection_proof_root(
+    terminal: FiPilotDryRunTransitionVerified,
+) -> str:
+    """Join typed source time to exact selection and checkpoint coordinates."""
+
+    join = terminal.agreement.upstream_join
+    join.recompute_validation()
+    account = join.candidate_account
+    claim = join.member.candidate_claim
+    temporal = account.temporal_authority
+    selection = terminal.selection
+    context = terminal.transition_context
+    checkpoint = context.checkpoint
+    effective_date = (
+        temporal.effective_date.isoformat()
+        if temporal.effective_date is not None
+        else ""
+    )
+    if (
+        not effective_date
+        or claim.effective_time_scope.valid_from != effective_date
+        or selection.as_of != effective_date
+        or checkpoint.as_of != effective_date
+        or selection.work_id != FI_PILOT_TARGET_WORK_ID
+        or checkpoint.work_id != FI_PILOT_TARGET_WORK_ID
+        or selection.branch_id != claim.branch_id
+        or checkpoint.branch_id != claim.branch_id
+        or selection.account_version_ref != checkpoint.account_version_ref
+        or selection.scope_query_ref != checkpoint.scope_query_ref
+    ):
+        raise ValueError(
+            "typed source time, claim, selection, and checkpoint do not form "
+            "one exact FI pilot temporal proof"
+        )
+    return content_address(
+        _FI_PILOT_TEMPORAL_SELECTION_PROOF_DOMAIN,
+        {
+            "rule_id": FI_PILOT_TEMPORAL_SELECTION_PROOF_RULE_ID,
+            "authority_plane": "evidence",
+            "authorizes_mutation": False,
+            "candidate_account_root": account.recompute_account_root(),
+            "qualification_root": join.qualification.recompute_qualification_root(),
+            "candidate_claim_id": claim.recompute_id(),
+            "effective_time_scope": claim.effective_time_scope.to_canonical_dict(),
+            "temporal_authority": _temporal_authority_projection(temporal),
+            "transition_context_root": context.recompute_root(),
+            "selection_id": selection.recompute_id(),
+            "checkpoint_id": checkpoint.recompute_id(),
+            "target_work_id": FI_PILOT_TARGET_WORK_ID,
+            "branch_id": claim.branch_id,
+            "as_of": effective_date,
+        },
     )
 
 

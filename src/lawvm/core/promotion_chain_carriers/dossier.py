@@ -57,6 +57,7 @@ from .types import (
     EffectiveTimeScope,
     PayloadMaterialityKind,
     PromotionResidual,
+    PromotionResidualDisposition,
     PermitMintRejectionCode,
     _normalize_dependencies,
 )
@@ -1390,6 +1391,57 @@ def _validate_first_link_bindings_unchecked(
             expected=",".join(claim.residual_ids),
             actual=",".join(sorted(dossier_residual_ids)),
         )
+    if type(dossier.residual_dispositions) is not tuple:
+        return _first_link_rejection(
+            PermitMintRejectionCode.CARRIER_FIELD_INVALID,
+            "residual dispositions must use the exact immutable tuple carrier",
+            carrier="residual_dispositions",
+            expected="tuple",
+            actual=type(dossier.residual_dispositions).__name__,
+        )
+    disposition_residual_ids: list[str] = []
+    for index, disposition in enumerate(dossier.residual_dispositions):
+        if type(disposition) is not PromotionResidualDisposition:
+            return _first_link_rejection(
+                PermitMintRejectionCode.CARRIER_RUNTIME_TYPE_MISMATCH,
+                "residual disposition has the wrong registered runtime type",
+                carrier=f"residual_dispositions[{index}]",
+                expected="PromotionResidualDisposition",
+                actual=type(disposition).__name__,
+            )
+        if disposition.disposition_id != disposition.recompute_id():
+            return _first_link_rejection(
+                PermitMintRejectionCode.CARRIER_HASH_MISMATCH,
+                "residual disposition id does not match its live proof binding",
+                carrier=f"residual_dispositions[{index}]",
+                expected=disposition.recompute_id(),
+                actual=disposition.disposition_id,
+            )
+        matching_residuals = tuple(
+            residual
+            for residual in dossier.residuals
+            if residual.residual_id == disposition.original_residual_id
+        )
+        if (
+            len(matching_residuals) != 1
+            or matching_residuals[0].code != disposition.residual_code
+        ):
+            return _first_link_rejection(
+                PermitMintRejectionCode.CARRIER_BINDING_MISMATCH,
+                "residual disposition does not bind one exact dossier residual fact",
+                carrier=f"residual_dispositions[{index}].original_residual_id",
+                expected="one_matching_residual_fact",
+                actual=disposition.original_residual_id,
+            )
+        disposition_residual_ids.append(disposition.original_residual_id)
+    if len(disposition_residual_ids) != len(set(disposition_residual_ids)):
+        return _first_link_rejection(
+            PermitMintRejectionCode.DOSSIER_RESIDUAL_MULTIPLICITY,
+            "more than one current disposition binds the same residual fact",
+            carrier="residual_dispositions",
+            expected="at_most_one_per_residual",
+            actual=",".join(disposition_residual_ids),
+        )
     unverified_candidate_residuals = tuple(item for item in candidate_set.residuals if not item.is_open_blocking)
     if unverified_candidate_residuals:
         return _first_link_rejection(
@@ -1456,6 +1508,8 @@ class PromotionDossier:
     residuals: tuple[PromotionResidual, ...] = ()
     finding_ids: tuple[str, ...] = ()
     dependencies: tuple[DependencyHead, ...] = ()
+    revocation_heads: tuple[DependencyHead, ...] = ()
+    residual_dispositions: tuple[PromotionResidualDisposition, ...] = ()
     allowed_adjudication_statuses: tuple[AdjudicationStatus, ...] = _DEFAULT_ALLOWED_ADJUDICATION_STATUSES
     promotion_dossier_root: str = field(init=False)
 
@@ -1564,6 +1618,35 @@ class PromotionDossier:
             "dependencies",
             _normalize_dependencies(self.dependencies, "dependencies"),
         )
+        object.__setattr__(
+            self,
+            "revocation_heads",
+            _normalize_dependencies(self.revocation_heads, "revocation_heads"),
+        )
+        for index, disposition in enumerate(self.residual_dispositions):
+            if type(disposition) is not PromotionResidualDisposition:
+                raise TypeError(
+                    "residual_dispositions"
+                    f"[{index}] must be PromotionResidualDisposition"
+                )
+        ordered_dispositions = tuple(
+            sorted(
+                self.residual_dispositions,
+                key=lambda item: item.original_residual_id,
+            )
+        )
+        original_ids = tuple(
+            item.original_residual_id for item in ordered_dispositions
+        )
+        if len(original_ids) != len(set(original_ids)):
+            raise ValueError(
+                "residual_dispositions contains duplicate original residual ids"
+            )
+        object.__setattr__(
+            self,
+            "residual_dispositions",
+            ordered_dispositions,
+        )
         for index, status in enumerate(self.allowed_adjudication_statuses):
             _require_enum(
                 status,
@@ -1635,7 +1718,14 @@ class PromotionDossier:
             "authority_regime": self.authority_regime,
             "jurisdiction": self.jurisdiction,
             "dependencies": [dependency.to_canonical_dict() for dependency in self.dependencies],
+            "revocation_heads": [
+                head.to_canonical_dict() for head in self.revocation_heads
+            ],
             "residuals": [residual.to_canonical_dict() for residual in self.residuals],
+            "residual_dispositions": [
+                disposition.to_canonical_dict()
+                for disposition in self.residual_dispositions
+            ],
             "finding_ids": list(self.finding_ids),
             "allowed_adjudication_statuses": _enum_values(self.allowed_adjudication_statuses),
             "completeness": {

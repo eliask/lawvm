@@ -49,6 +49,8 @@ from lawvm.core.promotion_chain_carriers.dossier import (
 from lawvm.core.promotion_chain_carriers.types import (
     AdjudicationStatus,
     DryRunStatus,
+    ProofCheckStatus,
+    ResidualDispositionStatus,
 )
 from lawvm.core.promotion_chain_carriers.state_snapshot import (
     ImmutableIRStateSnapshot,
@@ -70,6 +72,8 @@ from lawvm.finland.pilot_repeated_shadow import (
     FiPilotDryRunTransitionVerified,
     _build_fi_pilot_shadow_request,
     _fi_pilot_transition_inputs,
+    _fi_pilot_residual_dispositions,
+    _fi_pilot_temporal_selection_proof_root,
     project_fi_pilot_promotion_dossier,
 )
 from lawvm.finland.promotion_apply_batch import (
@@ -265,10 +269,10 @@ class FiPilotAdmittedTransitionMatched:
                 "verification must be exactly FiPilotDryRunTransitionVerified"
             )
         self.verification.recompute_validation()
-        live_dossier = _validated_unresolved_promotion_dossier(self.verification)
+        live_dossier = _validated_admission_promotion_dossier(self.verification)
         if type(live_dossier) is FiPilotLocalAdmissionRejected:
             raise ValueError(
-                "admitted attempt no longer has a complete unresolved promotion dossier"
+                "admitted attempt no longer has a complete phase-admissible dossier"
             )
         if (
             type(self.promotion_dossier) is not PromotionDossier
@@ -1214,14 +1218,14 @@ def _rejected(
     )
 
 
-def _validated_unresolved_promotion_dossier(
+def _validated_admission_promotion_dossier(
     verification: FiPilotDryRunTransitionVerified,
 ) -> PromotionDossier | FiPilotLocalAdmissionRejected:
-    """Compose and validate the complete evidence chain before local execution.
+    """Recompute the exact non-portable proof chain for local admission.
 
-    A valid dossier here is deliberately unresolved and non-granting. It proves
-    carrier identity/completeness only; it cannot authorize the isolated
-    attempt or the legal-state mutation represented by that attempt.
+    The returned dossier is evidence, never a serialized capability.  This
+    phase-local predicate accepts only the freshly reconstructed FI proof graph
+    and does not consult the legacy permit minter.
     """
 
     if type(verification) is not FiPilotDryRunTransitionVerified:
@@ -1247,6 +1251,8 @@ def _validated_unresolved_promotion_dossier(
         )
     try:
         first_link = validate_first_link_bindings(projected)
+        source_witness_set = projected.source_witness_set
+        candidate_set = projected.candidate_set
         proof = projected.dry_run_transition_proof
         decision = projected.adjudication_decision
         live_root = projected.recompute_root()
@@ -1258,22 +1264,128 @@ def _validated_unresolved_promotion_dossier(
                 f"{str(error) or type(error).__name__}"
             ),
         )
+    if source_witness_set is None or candidate_set is None:
+        return _rejected(
+            FiPilotLocalAdmissionRejectionCode.PROMOTION_DOSSIER_REJECTED,
+            "promotion dossier omits its source or candidate-set carrier",
+        )
+    residual_ids = tuple(
+        residual.residual_id for residual in projected.residuals
+    )
+    disposition_ids = tuple(
+        disposition.disposition_id
+        for disposition in projected.residual_dispositions
+    )
+    claim = verification.agreement.upstream_join.member.candidate_claim
+    assessment = verification.agreement.authorization_assessment
+    account_validation = verification.transition_account_validation
+    account = account_validation.account
+    reconstruction = verification.transition_account_reconstruction
+    context = verification.transition_context
+    selection = verification.selection
+    checkpoint = context.checkpoint
+    expected_dispositions = tuple(
+        sorted(
+            _fi_pilot_residual_dispositions(
+                verification.agreement.upstream_join
+            ),
+            key=lambda item: item.original_residual_id,
+        )
+    )
     if (
         not first_link.valid
         or projected.missing_carriers()
         or projected.grants_execution_permit is not False
         or projected.authorizes_mutation is not False
         or live_root != projected.promotion_dossier_root
+        or projected.source_witness_set_id
+        != source_witness_set.recompute_id()
+        or projected.candidate_set_id
+        != candidate_set.recompute_hash()
+        or projected.candidate_claim_id != claim.recompute_id()
+        or projected.assessment_id != assessment.recompute_id()
         or proof is None
-        or proof.phase_status is not DryRunStatus.UNRESOLVED
+        or projected.dry_run_proof_id != proof.recompute_id()
+        or proof.dry_run_proof_id != proof.recompute_id()
+        or proof.candidate_claim_id != claim.recompute_id()
+        or proof.assessment_id != assessment.recompute_id()
+        or proof.policy_id != assessment.policy_id
+        or proof.profile_id != assessment.profile_id
+        or proof.policy_profile_fingerprint
+        != assessment.policy_profile_fingerprint
+        or proof.phase_status is not DryRunStatus.PROVED
+        or proof.mutation_boundary_status is not ProofCheckStatus.CLEAN
+        or proof.occupancy_status is not ProofCheckStatus.CLEAN
+        or proof.conservation_status is not ProofCheckStatus.CLEAN
+        or proof.transition_account_validation_status
+        is not ProofCheckStatus.CLEAN
+        or proof.reconstruction_status is not ProofCheckStatus.CLEAN
+        or not all(
+            (
+                proof.transition_account_root,
+                proof.transition_account_validation_root,
+                proof.transition_account_validation_profile_id,
+                proof.primitive_manifest_hash,
+                proof.reconstruction_verification_root,
+                proof.reconstruction_profile_id,
+                proof.transition_context_root,
+                proof.transition_selection_id,
+                proof.checkpoint_id,
+                proof.target_selection_proof_root,
+                proof.temporal_selection_proof_root,
+            )
+        )
+        or account is None
+        or proof.transition_account_root != account.recompute_root()
+        or proof.transition_account_validation_root
+        != account_validation.recompute_validation_result_root()
+        or proof.transition_account_validation_profile_id
+        != account_validation.validation_profile_id
+        or proof.primitive_manifest_hash != reconstruction.primitive_manifest_hash
+        or proof.reconstruction_verification_root
+        != reconstruction.recompute_reconstruction_verification_root()
+        or proof.reconstruction_profile_id
+        != reconstruction.reconstruction_profile_id
+        or proof.transition_context_root != context.recompute_root()
+        or proof.transition_selection_id != selection.recompute_id()
+        or proof.checkpoint_id != checkpoint.recompute_id()
+        or proof.target_selection_proof_root
+        != verification.agreement.upstream_join.recompute_candidate_resolution_proof_root()
+        or proof.temporal_selection_proof_root
+        != _fi_pilot_temporal_selection_proof_root(verification)
         or decision is None
-        or decision.resolution_status is not AdjudicationStatus.UNRESOLVED
+        or projected.adjudication_decision_id != decision.recompute_id()
+        or decision.adjudication_decision_id != decision.recompute_id()
+        or decision.candidate_claim_id != claim.recompute_id()
+        or decision.dry_run_proof_id != proof.recompute_id()
+        or decision.policy_id != assessment.policy_id
+        or decision.authority_regime != claim.authority_regime
+        or decision.resolution_status
+        is not AdjudicationStatus.SOURCE_PROOF_SUFFICIENT
+        or decision.dependency_heads != projected.dependencies
+        or projected.dependencies != context.dependency_heads
+        or decision.revocation_heads != projected.revocation_heads
+        or projected.revocation_heads != context.revocation_heads
+        or set(decision.residual_disposition_ids) != set(disposition_ids)
         or not projected.residuals
         or not all(residual.is_open_blocking for residual in projected.residuals)
+        or len(projected.residual_dispositions) != len(projected.residuals)
+        or projected.residual_dispositions != expected_dispositions
+        or {
+            disposition.original_residual_id
+            for disposition in projected.residual_dispositions
+        }
+        != set(residual_ids)
+        or any(
+            disposition.disposition_status
+            is not ResidualDispositionStatus.RESOLVED
+            for disposition in projected.residual_dispositions
+        )
     ):
         return _rejected(
             FiPilotLocalAdmissionRejectionCode.PROMOTION_DOSSIER_REJECTED,
-            "promotion dossier is incomplete, granting, resolved, or lacks blocking residuals",
+            "promotion dossier lacks one exact live account, selection, "
+            "reconstruction, head, or residual-disposition proof",
         )
     return projected
 
@@ -1320,7 +1432,7 @@ def _run_admitted_attempt_unlocked(
             "FI_PILOT_ADMISSION_RESERVATION_ABSENT: checked attempt requires "
             "one active owner-held reservation"
         )
-    promotion_dossier = _validated_unresolved_promotion_dossier(verification)
+    promotion_dossier = _validated_admission_promotion_dossier(verification)
     if type(promotion_dossier) is FiPilotLocalAdmissionRejected:
         return promotion_dossier
     assert type(promotion_dossier) is PromotionDossier
@@ -1673,38 +1785,21 @@ def try_admit_and_commit_fi_pilot_transition(
                 outcome = admitted
             else:
                 assert type(admitted) is FiPilotAdmittedTransitionMatched
-                if (
-                    admitted.promotion_dossier.adjudication_decision is None
-                    or admitted.promotion_dossier.adjudication_decision.resolution_status
-                    is AdjudicationStatus.UNRESOLVED
-                ):
+                try:
+                    prepared = _prepare_fi_pilot_local_commit(
+                        head_before=head_before,
+                        admitted_attempt=admitted,
+                    )
+                except (TypeError, ValueError) as error:
                     outcome = FiPilotLocalCommitRejected(
-                        code=FiPilotLocalCommitRejectionCode.DOSSIER_UNRESOLVED,
+                        code=FiPilotLocalCommitRejectionCode.SUCCESSOR_REJECTED,
                         diagnostic=(
-                            "unresolved promotion dossier permits only the "
-                            "accounted isolated evidence attempt"
-                        ),
+                            "isolated FI pilot successor preparation rejected: "
+                            f"{str(error) or type(error).__name__}"
+                        )[:400],
                         admitted_attempt=admitted,
                         head_checkpoint_id=admitted.head_before_checkpoint_id,
                     )
-                if outcome is not None:
-                    prepared = None
-                else:
-                    try:
-                        prepared = _prepare_fi_pilot_local_commit(
-                            head_before=head_before,
-                            admitted_attempt=admitted,
-                        )
-                    except (TypeError, ValueError) as error:
-                        outcome = FiPilotLocalCommitRejected(
-                            code=FiPilotLocalCommitRejectionCode.SUCCESSOR_REJECTED,
-                            diagnostic=(
-                                "isolated FI pilot successor preparation rejected: "
-                                f"{str(error) or type(error).__name__}"
-                            )[:400],
-                            admitted_attempt=admitted,
-                            head_checkpoint_id=admitted.head_before_checkpoint_id,
-                        )
                 if prepared is not None:
                     try:
                         head_before.recompute_validation()
