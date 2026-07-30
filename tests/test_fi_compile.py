@@ -5920,6 +5920,140 @@ def test_group_surface_does_not_reuse_payload_claimed_by_another_section_op() ->
     )
 
 
+def test_lower_group_binds_complete_insert_payload_after_exact_vacating_relabel() -> None:
+    from lawvm.core.elaboration_context import TargetContext
+    from lawvm.core.payload_elaboration import PayloadCompletenessWitness
+    from lawvm.finland.compile_group_lowering import LowerGroupRequest, lower_group
+    from lawvm.finland.elaborated_group import ElaboratedGroup
+
+    target = LegalAddress(path=(("chapter", "6"), ("section", "24e")))
+    payload = IRNode(kind=IRNodeKind.SECTION, label="24e", text="new occupant")
+    relabel = AmendmentOp(
+        op_id="relabel",
+        op_type=OpType.RENUMBER,
+        target_section="24e",
+        target_chapter="6",
+        target_unit_kind="section",
+        source_statute="1998/658",
+        lo=LegalOperation(
+            op_id="relabel",
+            sequence=1,
+            action=StructuralAction.RENUMBER,
+            target=target,
+            destination=LegalAddress(path=(("chapter", "6"), ("section", "24f"))),
+        ),
+    )
+    insert = AmendmentOp(
+        op_id="insert",
+        op_type=OpType.INSERT,
+        target_section="24e",
+        target_chapter="6",
+        target_unit_kind="section",
+        source_statute="1998/658",
+        lo=LegalOperation(
+            op_id="insert",
+            sequence=2,
+            action=StructuralAction.INSERT,
+            target=target,
+        ),
+    )
+    target_ctx = TargetContext(
+        target_unit_kind="section",
+        target_norm="24e",
+        target_chapter="6",
+        node_path=(("chapter", "6"), ("section", "24e")),
+        parent_path=(("chapter", "6"),),
+        target_part=None,
+        live_node=IRNode(kind=IRNodeKind.SECTION, label="24e", text="old occupant"),
+        parent_node=IRNode(kind=IRNodeKind.CHAPTER, label="6"),
+        sibling_labels=("24e",),
+        subsection_slots=(),
+    )
+    elaborated = ElaboratedGroup(
+        group_ops=(relabel, insert),
+        muutos_ir=payload,
+        cross_ir=None,
+        remapped_target_norm="24e",
+        slot_assignment=None,
+        source_pathologies=(),
+        payload_completeness=PayloadCompletenessWitness(
+            kind="complete",
+            reasons=("synthetic_exact_whole_unit",),
+            tail_policy="replace_if_target_scope_requires",
+        ),
+    )
+
+    result = lower_group(LowerGroupRequest(target_ctx=target_ctx, elaborated=elaborated))
+
+    lowered_insert = next(op for op in result.output if op.op_id == "insert")
+    assert lowered_insert.op.lo is not None
+    assert lowered_insert.op.lo.payload == payload
+    assert (
+        "fi.elaboration.complete_payload_after_vacating_relabel.v1"
+        in lowered_insert.op.lo.provenance_tags
+    )
+
+
+def test_lower_group_does_not_bind_shared_payload_with_competing_writer() -> None:
+    from lawvm.core.elaboration_context import TargetContext
+    from lawvm.core.payload_elaboration import PayloadCompletenessWitness
+    from lawvm.finland.compile_group_lowering import LowerGroupRequest, lower_group
+    from lawvm.finland.elaborated_group import ElaboratedGroup
+
+    target = LegalAddress(path=(("chapter", "6"), ("section", "24e")))
+    payload = IRNode(kind=IRNodeKind.SECTION, label="24e", text="ambiguous occupant")
+
+    def writer(op_id: str, action: StructuralAction, op_type: OpType) -> AmendmentOp:
+        return AmendmentOp(
+            op_id=op_id,
+            op_type=op_type,
+            target_section="24e",
+            target_chapter="6",
+            target_unit_kind="section",
+            source_statute="test/1",
+            lo=LegalOperation(
+                op_id=op_id,
+                sequence=1 if op_id == "insert" else 2,
+                action=action,
+                target=target,
+            ),
+        )
+
+    insert = writer("insert", StructuralAction.INSERT, OpType.INSERT)
+    replace = writer("replace", StructuralAction.REPLACE, OpType.REPLACE)
+    result = lower_group(
+        LowerGroupRequest(
+            target_ctx=TargetContext(
+                target_unit_kind="section",
+                target_norm="24e",
+                target_chapter="6",
+                node_path=None,
+                parent_path=(("chapter", "6"),),
+                target_part=None,
+                live_node=None,
+                parent_node=IRNode(kind=IRNodeKind.CHAPTER, label="6"),
+                sibling_labels=(),
+                subsection_slots=(),
+            ),
+            elaborated=ElaboratedGroup(
+                group_ops=(insert, replace),
+                muutos_ir=payload,
+                cross_ir=None,
+                remapped_target_norm="24e",
+                slot_assignment=None,
+                source_pathologies=(),
+                payload_completeness=PayloadCompletenessWitness(
+                    kind="complete",
+                    reasons=("synthetic_shared_wrapper",),
+                    tail_policy="replace_if_target_scope_requires",
+                ),
+            ),
+        )
+    )
+
+    assert all(op.op.lo is not None and op.op.lo.payload is None for op in result.output)
+
+
 def test_replay_xml_1932_244_updates_section_54_after_1971_304_label_mismatch() -> None:
     from tests.corpus_pin_helpers import replay_xml_for_test
 

@@ -21,6 +21,10 @@ from lawvm.finland.helpers import _norm_num_token
 from lawvm.finland.ops import AmendmentOp, OpType, ResolvedOp
 from lawvm.finland.statute import ReplayState
 
+_COMPLETE_PAYLOAD_AFTER_VACATING_RELABEL_RULE_ID = (
+    "fi.elaboration.complete_payload_after_vacating_relabel.v1"
+)
+
 
 def assert_intent_agrees_with_legacy(rop: ResolvedOp) -> None:
     """DEBUG-only: verify typed intent is consistent with legacy waist fields."""
@@ -85,6 +89,29 @@ class LowerGroupSinks:
     compiled_ops_out: Optional[list[dict[str, object]]] = None
 
 
+def _group_is_exact_vacating_relabel_then_insert(
+    op: AmendmentOp,
+    group_ops: tuple[AmendmentOp, ...],
+) -> bool:
+    """Prove that the only grouped sibling vacates ``op``'s exact address."""
+
+    if op.op_type is not OpType.INSERT or op.lo is None or len(group_ops) != 2:
+        return False
+    siblings = tuple(candidate for candidate in group_ops if candidate is not op)
+    if len(siblings) != 1:
+        return False
+    relabel = siblings[0]
+    return (
+        relabel.op_type is OpType.RENUMBER
+        and relabel.lo is not None
+        and relabel.lo.target == op.lo.target
+        and relabel.lo.destination is not None
+        and relabel.lo.destination != relabel.lo.target
+        and relabel.target_cols.target_unit_kind
+        == op.target_cols.target_unit_kind
+    )
+
+
 def _bind_complete_whole_unit_payload(
     op: AmendmentOp,
     *,
@@ -100,8 +127,10 @@ def _bind_complete_whole_unit_payload(
     The johtolause parser owns action/target/source but normally has no body
     payload.  FI group elaboration is the first waist that owns both.  Bind
     them only for a singleton, explicitly whole section/chapter/part write
-    whose source payload is certified complete; descendant or shared-container
-    groups remain payloadless rather than borrowing their wrapper.
+    whose source payload is certified complete.  The other admitted shape is a
+    typed relabel that vacates this exact address before the insert fills it.
+    Descendant, shared-container, and competing-writer groups remain payloadless
+    rather than borrowing their wrapper.
     """
 
     lo = op.lo
@@ -111,10 +140,14 @@ def _bind_complete_whole_unit_payload(
         "chapter": IRNodeKind.CHAPTER,
         "part": IRNodeKind.PART,
     }.get(target_unit_kind)
+    singleton_owner = len(group_ops) == 1 and group_ops[0] is op
+    vacated_target_owner = _group_is_exact_vacating_relabel_then_insert(
+        op,
+        group_ops,
+    )
     if (
         lo is None
-        or len(group_ops) != 1
-        or group_ops[0] is not op
+        or not (singleton_owner or vacated_target_owner)
         or expected_kind is None
         or cols.target_unit_kind != target_unit_kind
         or op.op_type not in {OpType.REPLACE, OpType.INSERT}
@@ -133,6 +166,18 @@ def _bind_complete_whole_unit_payload(
     ):
         return op
     canonical_payload = muutos_ir
+    if vacated_target_owner:
+        lo = dc_replace(
+            lo,
+            provenance_tags=tuple(
+                dict.fromkeys(
+                    (
+                        *lo.provenance_tags,
+                        _COMPLETE_PAYLOAD_AFTER_VACATING_RELABEL_RULE_ID,
+                    )
+                )
+            ),
+        )
     exact_occupied_section_replace = (
         target_unit_kind == "section"
         and op.op_type is OpType.REPLACE
