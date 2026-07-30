@@ -3020,10 +3020,137 @@ def _collect_op_write_receipt(
         .SUBSECTION_RELABEL_EXPIRED_TEMPORARY_DESTINATION_CONSUME
         .value
     )
+    absent_source_rule = (
+        FI_RENUMBER_DESTINATION_PAYLOAD_ABSENT_SOURCE_RULE_ID
+    )
+    if (
+        isinstance(rop.intent, Relabel)
+        and rop.resolved_action_type == "RENUMBER"
+        and recovery_rule_ids == (absent_source_rule,)
+    ):
+        matching_absent_source_events = tuple(
+            event
+            for event in mutation_events
+            if (
+                event.op_id == (rop.op_id or "")
+                and event.helper == "_apply_intent_relabel"
+                and event.action == "renumber"
+                and event.outcome == "applied"
+            )
+        )
+        if len(matching_absent_source_events) != 1:
+            raise RuntimeError(
+                "FI_RENUMBER_ABSENT_SOURCE_EVENT_MISSING_OR_AMBIGUOUS"
+            )
+        absent_event = matching_absent_source_events[0]
+        normalized_renumbered_paths = tuple(
+            (
+                _normalize_receipt_path_for_comparison(source_path),
+                _normalize_receipt_path_for_comparison(destination_path),
+            )
+            for source_path, destination_path
+            in absent_event.renumbered_paths
+        )
+        recovery_allowances = tuple(
+            allowance
+            for allowance in absent_event.declared_allowances
+            if (
+                allowance.kind == "recovery_path"
+                and allowance.rule_id == absent_source_rule
+            )
+        )
+        migration_allowances = tuple(
+            allowance
+            for allowance in absent_event.declared_allowances
+            if allowance.kind == "migration_path"
+        )
+        if (
+            len(normalized_renumbered_paths) != 1
+            or len(recovery_allowances) != 1
+            or len(migration_allowances) != 1
+            or len(absent_event.declared_allowances) != 2
+            or len(absent_event.created_paths) != 1
+            or absent_event.replaced_paths
+            or absent_event.removed_paths
+            or absent_event.consumed_paths
+            or absent_event.placeholder_created_paths
+            or absent_event.placeholder_consumed_paths
+            or absent_event.used_fallback_tags
+            or absent_event.failure_reason
+            or absent_event.reason_code
+        ):
+            raise RuntimeError(
+                "FI_RENUMBER_ABSENT_SOURCE_EVENT_ACCOUNT_INVALID"
+            )
+        source_path, destination_path = normalized_renumbered_paths[0]
+        normalized_created = tuple(
+            _normalize_receipt_path_for_comparison(path)
+            for path in absent_event.created_paths
+        )
+        normalized_recovery_paths = tuple(
+            _normalize_receipt_path_for_comparison(path)
+            for path in recovery_allowances[0].paths
+        )
+        normalized_migration_paths = tuple(
+            _normalize_receipt_path_for_comparison(path)
+            for path in migration_allowances[0].paths
+        )
+        destination_node = _resolve_canonical_ir_path(
+            new_state.ir,
+            destination_path,
+        )
+        if (
+            normalized_created != (destination_path,)
+            or set(normalized_recovery_paths)
+            != {source_path, destination_path}
+            or set(normalized_migration_paths)
+            != {source_path, destination_path}
+            or migration_allowances[0].rule_id
+            != "subsection_relabel_renumber"
+            or _resolve_canonical_ir_path(prev_state.ir, source_path)
+            is not None
+            or _resolve_canonical_ir_path(prev_state.ir, destination_path)
+            is not None
+            or destination_node is None
+            or not _proves_exact_full_tree_transition(
+                prev_state.ir,
+                new_state.ir,
+                target_path=destination_path,
+                action="INSERT",
+            )
+        ):
+            raise RuntimeError(
+                "FI_RENUMBER_ABSENT_SOURCE_TRANSITION_INVALID"
+            )
+        receipt = dc_replace(
+            receipt,
+            bound_target_path=source_path,
+            landed_primary_path=destination_path,
+            created_paths=(destination_path,),
+            replaced_paths=(),
+            removed_paths=(),
+            consumed_paths=(),
+            renumbered_paths=((source_path, destination_path),),
+            placeholder_created_paths=(),
+            placeholder_consumed_paths=(),
+            recovery_rule_ids=(absent_source_rule,),
+            migration_rule_ids=("subsection_relabel_renumber",),
+            fallback_rule_ids=(),
+            pre_hashes={
+                receipt_address_string(source_path): "",
+                receipt_address_string(destination_path): "",
+            },
+            post_hashes={
+                receipt_address_string(source_path): "",
+                receipt_address_string(destination_path):
+                structural_subtree_hash(destination_node),
+            },
+        )
     if (
         isinstance(rop.intent, Relabel)
         and rop.resolved_action_type == "RENUMBER"
         and atomic_terminal_rule not in recovery_rule_ids
+        and absent_source_rule not in recovery_rule_ids
     ):
         matching_relabel_events = tuple(
             event

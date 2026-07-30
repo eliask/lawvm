@@ -15,7 +15,7 @@ from lawvm.core.canonical_intent import (
 from lawvm.core import tree_ops as _tops
 from lawvm.core.ir import IRNode, LegalAddress
 from lawvm.core.semantic_types import IRNodeKind
-from lawvm.core.tree_ops import Path
+from lawvm.core.tree_ops import Path, normalized_label_key
 from lawvm.finland.apply_runtime_support import (
     ExactExpiredSubsectionSlotProof,
     ExactExpiredSubsectionSlotStatus,
@@ -32,6 +32,54 @@ if TYPE_CHECKING:
 FI_ATOMIC_SUBSECTION_RELABEL_WAVE_RULE_ID = (
     "fi.atomic_subsection_relabel_wave.v1"
 )
+FI_RENUMBER_DESTINATION_PAYLOAD_BINDING_RULE_ID = (
+    "renumber_destination_payload_slot"
+)
+
+
+def bound_renumber_destination_payload(
+    rop: ResolvedOp,
+    *,
+    destination_label: str,
+) -> IRNode | None:
+    """Return one elaboration-owned destination payload for a renumber."""
+
+    assignment = rop.slot_assignment
+    payload = rop.resolved_amend_sub_ir()
+    op_id = str(rop.op_id or "").strip()
+    source_paragraph = rop.effective_target_paragraph
+    if (
+        assignment is None
+        or payload is None
+        or payload.kind is not IRNodeKind.SUBSECTION
+        or not op_id
+        or source_paragraph is None
+        or not assignment.has_owned_bound_payload_for_stable_op_id(op_id)
+        or assignment.for_stable_op_id(op_id) is not payload
+    ):
+        return None
+    destination_key = normalized_label_key(destination_label)
+    candidates = tuple(
+        binding
+        for binding in assignment.sparse_slot_bindings
+        if (
+            binding.op_id == op_id
+            and binding.op_type == str(rop.resolved_action_type)
+            and binding.op_type == "RENUMBER"
+            and binding.binding_rule_id
+            == FI_RENUMBER_DESTINATION_PAYLOAD_BINDING_RULE_ID
+            and binding.target_paragraph == source_paragraph
+            and binding.target_item is None
+            and binding.target_special is None
+            and normalized_label_key(binding.payload_slot_label)
+            == destination_key
+        )
+    )
+    if len(candidates) != 1:
+        return None
+    if normalized_label_key(payload.label or "") != destination_key:
+        return None
+    return payload
 
 
 @dataclass(frozen=True, slots=True)
@@ -696,10 +744,35 @@ def plan_atomic_subsection_relabel_waves(
                 label: sum(child.label == label for child in subsection_children)
                 for label in sources
             }
-            if any(count != 1 for count in source_counts.values()):
+            destination_counts = {
+                label: sum(
+                    child.label == label
+                    for child in subsection_children
+                )
+                for label in destinations
+            }
+            recoverable_absent_sources = frozenset(
+                edge.source_label
+                for edge in edges
+                if (
+                    source_counts[edge.source_label] == 0
+                    and destination_counts[edge.destination_label] == 0
+                    and bound_renumber_destination_payload(
+                        edge.rop,
+                        destination_label=edge.destination_label,
+                    )
+                    is not None
+                )
+            )
+            if any(
+                count != 1
+                and label not in recoverable_absent_sources
+                for label, count in source_counts.items()
+            ):
                 _block(
                     AtomicSubsectionWaveFailureCode.SOURCE_SLOT_MISSING_OR_AMBIGUOUS,
-                    "one or more wave source slots are absent or duplicate in the exact parent",
+                    "one or more wave source slots are absent without one "
+                    "governed destination payload, or duplicate in the exact parent",
                 )
                 continue
 

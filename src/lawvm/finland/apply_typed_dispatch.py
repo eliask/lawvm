@@ -165,6 +165,7 @@ from lawvm.finland.migration_ledger import MigrationLedger, migration_lower_boun
 from lawvm.finland.relabel_identity import (
     FI_ATOMIC_SUBSECTION_RELABEL_WAVE_RULE_ID,
     AtomicSubsectionRelabelAuthorization,
+    bound_renumber_destination_payload,
 )
 from lawvm.finland.replay_notices import replay_print
 from lawvm.finland.source_pathology import (
@@ -193,9 +194,6 @@ _SUBSECTION_RELABEL_MIGRATION_RULE_ID = "subsection_relabel_renumber"
 _ITEM_RELABEL_MIGRATION_RULE_ID = "item_relabel_renumber"
 _CHAPTER_RELABEL_MIGRATION_RULE_ID = "chapter_relabel_renumber"
 _PART_RELABEL_MIGRATION_RULE_ID = "part_relabel_renumber"
-_RENUMBER_DESTINATION_PAYLOAD_BINDING_RULE_ID = (
-    "renumber_destination_payload_slot"
-)
 _RENUMBER_DESTINATION_PAYLOAD_STRICT_REJECT_REASON_CODE = (
     "renumber_destination_payload_absent_source_strict_rejected"
 )
@@ -233,56 +231,6 @@ def _is_container_facet_replace(intent: "Replace") -> bool:
 
 def _relabel_source_unit_kind(intent: "Relabel") -> str:
     return _address_leaf_kind(intent.source.address)
-
-
-def _bound_renumber_destination_payload(
-    rop: ResolvedOp,
-    *,
-    destination_label: str,
-) -> IRNode | None:
-    """Return the exact typed destination payload for one renumber op.
-
-    This consumes only the payload-elaboration waist.  A merely present
-    subsection payload is insufficient: the binding must name this stable op,
-    carry the dedicated destination-slot rule, and be single-admissible.
-    """
-
-    assignment = rop.slot_assignment
-    payload = rop.resolved_amend_sub_ir()
-    op_id = str(rop.op_id or "").strip()
-    source_paragraph = rop.effective_target_paragraph
-    if (
-        assignment is None
-        or payload is None
-        or payload.kind is not IRNodeKind.SUBSECTION
-        or not op_id
-        or source_paragraph is None
-        or not assignment.has_owned_bound_payload_for_stable_op_id(op_id)
-        or assignment.for_stable_op_id(op_id) is not payload
-    ):
-        return None
-    destination_key = normalized_label_key(destination_label)
-    candidates = tuple(
-        binding
-        for binding in assignment.sparse_slot_bindings
-        if (
-            binding.op_id == op_id
-            and binding.op_type == str(rop.resolved_action_type)
-            and binding.op_type == "RENUMBER"
-            and binding.binding_rule_id
-            == _RENUMBER_DESTINATION_PAYLOAD_BINDING_RULE_ID
-            and binding.target_paragraph == source_paragraph
-            and binding.target_item is None
-            and binding.target_special is None
-            and normalized_label_key(binding.payload_slot_label)
-            == destination_key
-        )
-    )
-    if len(candidates) != 1:
-        return None
-    if normalized_label_key(payload.label or "") != destination_key:
-        return None
-    return payload
 
 
 def _required_tree_path(path: Path) -> TreePath:
@@ -2873,7 +2821,7 @@ def _apply_intent_relabel(
         subsections = [child for child in section_node.children if child.kind is IRNodeKind.SUBSECTION]
         source_idx = next((idx for idx, child in enumerate(subsections) if child.label == source_subsection), None)
         if source_idx is None:
-            destination_payload = _bound_renumber_destination_payload(
+            destination_payload = bound_renumber_destination_payload(
                 rop,
                 destination_label=dest_label,
             )

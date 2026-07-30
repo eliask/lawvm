@@ -219,6 +219,32 @@ def test_absent_renumber_source_uses_governed_destination_payload() -> None:
     assert receipts[0].recovery_rule_ids == (
         FI_RENUMBER_DESTINATION_PAYLOAD_ABSENT_SOURCE_RULE_ID,
     )
+    assert receipts[0].bound_target_path == (
+        ("section", "12"),
+        ("subsection", "3"),
+    )
+    assert receipts[0].landed_primary_path == (
+        ("section", "12"),
+        ("subsection", "4"),
+    )
+    assert receipts[0].created_paths == (
+        (("section", "12"), ("subsection", "4")),
+    )
+    assert receipts[0].renumbered_paths == (
+        (
+            (("section", "12"), ("subsection", "3")),
+            (("section", "12"), ("subsection", "4")),
+        ),
+    )
+    assert receipts[0].migration_rule_ids == (
+        "subsection_relabel_renumber",
+    )
+    assert receipts[0].pre_hashes == {
+        "section:12/subsection:3": "",
+        "section:12/subsection:4": "",
+    }
+    assert receipts[0].post_hashes["section:12/subsection:3"] == ""
+    assert receipts[0].post_hashes["section:12/subsection:4"]
     assert len(audits) == 1
     assert audits[0].op_id == receipts[0].op_id
     assert [pathology.code for pathology in pathologies] == [
