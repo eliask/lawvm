@@ -14190,14 +14190,31 @@ def test_replay_xml_1920_26_applies_conclusions_repeal_clause_for_section_6() ->
     assert sec6.attrs.get("lawvm_repeal_placeholder") == "1"
     assert all(child.kind is IRNodeKind.NUM for child in sec6.children)
     assert replay.find_section("26") is not None
-    repeal_lifecycle_targets = {
-        event.relation.target_effect.effect_id
-        for event in replay.products.effect_lifecycle_events
-        if event.kind == "repeal_effect"
-        and event.relation is not None
-        and event.relation.target_effect is not None
+
+
+def test_replay_xml_1920_26_withholds_unproved_timeline_effects() -> None:
+    replay = pinned_replay("1920/26", mode="official_consolidation", quiet=True)
+
+    # These sections used to acquire executable lifecycle identity from
+    # replay-fold timeline-backfill snapshots.  The fold is downstream legal
+    # state, not source authority: the timeline exporter must preserve its
+    # exact typed residuals instead of recreating those snapshot effects.
+    unproved_effect_subjects = {
+        (row["source_statute"], row["target_label"])
+        for row in replay.source_pathology_rows()
+        if row["code"] == "FI_TIMELINE_EXPORT_AUTHORITY_UNRESOLVED"
     }
     assert {
+        ("1958/371", "section:1"),
+        ("2000/90", "section:21"),
+        ("2000/90", "section:22"),
+        ("2000/90", "section:23"),
+        ("2000/90", "section:23a"),
+        ("2000/90", "section:24"),
+        ("2000/90", "section:25"),
+    } <= unproved_effect_subjects
+
+    forbidden_snapshot_effect_ids = {
         "fi-effect:1958/371:snapshot_section_1",
         "fi-effect:2000/90:snapshot_section_21",
         "fi-effect:2000/90:snapshot_section_22",
@@ -14205,11 +14222,15 @@ def test_replay_xml_1920_26_applies_conclusions_repeal_clause_for_section_6() ->
         "fi-effect:2000/90:snapshot_section_23a",
         "fi-effect:2000/90:snapshot_section_24",
         "fi-effect:2000/90:snapshot_section_25",
-    }.issubset(repeal_lifecycle_targets)
-    assert all(
-        event.executable is True
+    }
+    assert forbidden_snapshot_effect_ids.isdisjoint(
+        effect.effect_id for effect in replay.products.source_effects
+    )
+    assert forbidden_snapshot_effect_ids.isdisjoint(
+        event.relation.target_effect.effect_id
         for event in replay.products.effect_lifecycle_events
-        if event.kind == "repeal_effect"
+        if event.relation is not None
+        and event.relation.target_effect is not None
     )
 
 
