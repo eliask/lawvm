@@ -1,6 +1,7 @@
 import pytest
 from lxml import etree
 
+from lawvm.core.compile_result import StrictProfile
 from lawvm.core.ir import IRNode, LegalAddress, LegalOperation, StructuralAction
 from lawvm.core.semantic_types import FacetKind, IRNodeKind
 from lawvm.finland.compile_amendment import compile_amendment_ops
@@ -17,6 +18,119 @@ from lawvm.finland.ops import (
 )
 from lawvm.finland.source_model import AmendmentSourceModel
 from lawvm.finland.statute import ReplayState
+from lawvm.finland.strict_profile import default_finland_strict_profile
+
+
+@pytest.mark.parametrize(
+    "strict_profile",
+    [None, default_finland_strict_profile()],
+    ids=("permissive", "strict"),
+)
+def test_inserted_body_wrapper_does_not_override_typed_same_amendment_stem_owner(
+    strict_profile: StrictProfile | None,
+) -> None:
+    master = ReplayState(
+        ir=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(
+                    kind=IRNodeKind.CHAPTER,
+                    label="5",
+                    children=(IRNode(kind=IRNodeKind.SECTION, label="48"),),
+                ),
+            ),
+        )
+    )
+    source = etree.fromstring(
+        """
+        <act xmlns="http://docs.oasis-open.org/legaldocml/ns/akn/3.0">
+          <body>
+            <chapter>
+              <num>3 b luku</num>
+              <section><num>29 e §</num><content><p>Owned member.</p></content></section>
+              <section><num>48 §</num><content><p>Foreign stem payload.</p></content></section>
+              <section><num>48 a §</num><content><p>Foreign suffix payload.</p></content></section>
+            </chapter>
+          </body>
+        </act>
+        """
+    )
+    stem_scope = ScopeConfidence(
+        tag="chapter_scope_from_unique_live_section",
+        source=ScopeResolutionSource.LIVE_UNIQUE_SECTION,
+        confidence=ScopeResolutionConfidence.INFERRED,
+        resolved_chapter="5",
+    )
+    suffix_scope = ScopeConfidence(
+        tag="chapter_scope_from_same_amendment_stem",
+        source=ScopeResolutionSource.EXPLICIT_SCOPE_REWRITE,
+        confidence=ScopeResolutionConfidence.INFERRED,
+        resolved_chapter="5",
+    )
+    stem = AmendmentOp(
+        op_id="replace_48",
+        op_type=OpType.REPLACE,
+        target_unit_kind="section",
+        target_section="48",
+        target_chapter="5",
+        scope_confidence=stem_scope,
+        source_statute="2010/1357",
+        lo=LegalOperation(
+            op_id="replace_48",
+            sequence=1,
+            action=StructuralAction.REPLACE,
+            target=LegalAddress(path=(("chapter", "5"), ("section", "48"))),
+        ),
+    )
+    suffix = AmendmentOp(
+        op_id="insert_48a",
+        op_type=OpType.INSERT,
+        target_unit_kind="section",
+        target_section="48a",
+        target_chapter="5",
+        scope_confidence=suffix_scope,
+        source_statute="2010/1357",
+        lo=LegalOperation(
+            op_id="insert_48a",
+            sequence=2,
+            action=StructuralAction.INSERT,
+            target=LegalAddress(path=(("chapter", "5"), ("section", "48a"))),
+        ),
+    )
+    chapter_insert = AmendmentOp(
+        op_id="insert_3b",
+        op_type=OpType.INSERT,
+        target_unit_kind="chapter",
+        target_section="3b",
+        source_statute="2010/1357",
+    )
+
+    result = resolve_compile_group_scope_recovery(
+        CompileGroupScopeRecoveryRequest(
+            master=master,
+            target_unit_kind="section",
+            target_norm="48a",
+            target_chapter="5",
+            target_part=None,
+            group_ops=[suffix],
+            inserted_chapter_labels={"3b"},
+            source_model=AmendmentSourceModel.from_tree(source),
+            strict_profile=strict_profile,
+            amendment_group_ops=(stem, suffix, chapter_insert),
+        )
+    )
+
+    assert result.output.effective_target_chapter == "5"
+    assert result.output.group_ops[0].target_cols.target_chapter == "5"
+    assert result.output.group_ops[0].lo is not None
+    assert result.output.group_ops[0].lo.target.path == (
+        ("chapter", "5"),
+        ("section", "48a"),
+    )
+    assert [finding.kind for finding in result.findings()] == [
+        "LOWER.BODY_CHAPTER_INSERT_SCOPE_WITHHELD_STEM_OWNER"
+    ]
+    assert result.findings()[0].detail["stem_op_id"] == "replace_48"
 
 
 def test_inserted_body_chapter_scopes_following_child_section_insert() -> None:

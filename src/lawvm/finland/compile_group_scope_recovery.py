@@ -40,6 +40,9 @@ from lawvm.core.quirks_disposition import QuirksDisposition
 _REJECTED_OPERATION_MESSAGE = "operation rejected before apply"
 _STAGE = "_compile_group"
 _BODY_CHAPTER_INSERT_SCOPE_RULE_ID = "LOWER.BODY_CHAPTER_INSERT_SCOPE_CORRECTION"
+_BODY_CHAPTER_STEM_OWNER_RULE_ID = (
+    "LOWER.BODY_CHAPTER_INSERT_SCOPE_WITHHELD_STEM_OWNER"
+)
 _BODY_CHAPTER_MOVE_RULE_ID = "LOWER.BODY_CHAPTER_REPLACE_TO_INSERT_MOVE"
 _BODY_CHAPTER_DECLARED_MOVE_RULE_ID = "LOWER.BODY_CHAPTER_DECLARED_MOVE_REPLACE"
 _BODY_CHAPTER_DESCENDANT_SCOPE_RULE_ID = "LOWER.BODY_CHAPTER_DESCENDANT_SCOPE_CORRECTION"
@@ -85,6 +88,18 @@ class CompileGroupScopeRecoveryResult:
     blocked: bool = False
 
 
+@dataclass(frozen=True, slots=True)
+class SameAmendmentStemScopeOwner:
+    """Typed proof that a suffix section follows its separately owned stem."""
+
+    target_label: str
+    target_chapter: str
+    target_op_id: str
+    stem_label: str
+    stem_op_id: str
+    stem_scope_rule_id: str
+
+
 def _rejected_operation_findings(failed_ops: list[FailedOp]) -> tuple[Finding, ...]:
     findings: list[Finding] = []
     for failed in failed_ops:
@@ -126,6 +141,93 @@ def _group_has_explicit_chapter_scope(group_ops: list[AmendmentOp]) -> bool:
         if witness is not None and witness.is_explicit and witness.resolved_chapter:
             return True
     return False
+
+
+def _same_amendment_stem_scope_owner(
+    request: CompileGroupScopeRecoveryRequest,
+) -> SameAmendmentStemScopeOwner | None:
+    """Prove a suffix target's scope from typed same-amendment operations.
+
+    A raw body wrapper may carry sections that payload normalization assigns to
+    separately scoped operations.  Once the frontend has bound a letter-suffix
+    insert to the same chapter as its stem, compile-group scope recovery must
+    not reinterpret the raw wrapper as a competing owner.  The proof is
+    deliberately narrow: one whole-section suffix INSERT with the named
+    same-amendment-stem witness, plus one whole-section stem operation carrying
+    the same resolved chapter.
+    """
+
+    target_match = re.fullmatch(
+        r"(?P<stem>\d+)[a-z]+",
+        _norm_num_token(request.target_norm),
+        re.I,
+    )
+    target_chapter = _norm_num_token(request.target_chapter or "")
+    if target_match is None or not target_chapter:
+        return None
+
+    target_ops: list[AmendmentOp] = []
+    for op in request.group_ops:
+        cols = op.target_cols
+        witness = projection_scope_confidence(
+            scope_confidence=op.scope_confidence,
+            scope_provenance_tags=op.scope_provenance_tags,
+            resolved_chapter=cols.target_chapter,
+        )
+        if (
+            op.op_type is OpType.INSERT
+            and cols.target_unit_kind == "section"
+            and _norm_num_token(cols.target_section or "")
+            == _norm_num_token(request.target_norm)
+            and cols.target_paragraph is None
+            and not cols.target_item
+            and not cols.target_special
+            and witness is not None
+            and witness.tag == "chapter_scope_from_same_amendment_stem"
+            and _norm_num_token(witness.resolved_chapter or "") == target_chapter
+        ):
+            target_ops.append(op)
+    if len(target_ops) != 1:
+        return None
+
+    stem_label = target_match.group("stem")
+    stem_ops: list[tuple[AmendmentOp, ScopeConfidence]] = []
+    for op in request.amendment_group_ops:
+        cols = op.target_cols
+        witness = projection_scope_confidence(
+            scope_confidence=op.scope_confidence,
+            scope_provenance_tags=op.scope_provenance_tags,
+            resolved_chapter=cols.target_chapter,
+        )
+        if (
+            cols.target_unit_kind == "section"
+            and _norm_num_token(cols.target_section or "") == stem_label
+            and cols.target_paragraph is None
+            and not cols.target_item
+            and not cols.target_special
+            and witness is not None
+            and _norm_num_token(witness.resolved_chapter or "") == target_chapter
+            and _norm_num_token(cols.target_part or "")
+            == _norm_num_token(request.target_part or "")
+        ):
+            stem_ops.append((op, witness))
+    if len(stem_ops) != 1:
+        return None
+
+    target_op = target_ops[0]
+    stem_op, stem_witness = stem_ops[0]
+    target_op_id = str(target_op.op_id or "")
+    stem_op_id = str(stem_op.op_id or "")
+    if not target_op_id or not stem_op_id:
+        return None
+    return SameAmendmentStemScopeOwner(
+        target_label=_norm_num_token(request.target_norm),
+        target_chapter=target_chapter,
+        target_op_id=target_op_id,
+        stem_label=stem_label,
+        stem_op_id=stem_op_id,
+        stem_scope_rule_id=stem_witness.tag,
+    )
 
 
 def _group_has_witness_rule(group_ops: list[AmendmentOp], rule_id: str) -> bool:
@@ -768,6 +870,43 @@ def _maybe_apply_body_chapter_insert_correction(
             or request.source_model.body_has_pseudo_chapter_marker(body_chapter)
         )
     )
+    stem_scope_owner = _same_amendment_stem_scope_owner(request)
+    if (
+        stem_scope_owner is not None
+        and body_chapter is not None
+        and request.target_chapter is not None
+        and _norm_num_token(body_chapter)
+        != _norm_num_token(request.target_chapter)
+        and body_chapter_is_inserted
+        and body_chapter_is_source_container
+    ):
+        finding = Finding(
+            kind=_BODY_CHAPTER_STEM_OWNER_RULE_ID,
+            role="observation",
+            stage=_STAGE,
+            detail={
+                "rule_id": _BODY_CHAPTER_STEM_OWNER_RULE_ID,
+                "phase": "lowering",
+                "family": "target_resolution_recovery",
+                "reason": (
+                    "typed_same_amendment_stem_owner_blocks_raw_body_wrapper"
+                ),
+                "target_unit_kind": request.target_unit_kind,
+                "target_norm": stem_scope_owner.target_label,
+                "target_chapter": stem_scope_owner.target_chapter,
+                "body_chapter": body_chapter,
+                "target_op_id": stem_scope_owner.target_op_id,
+                "stem_label": stem_scope_owner.stem_label,
+                "stem_op_id": stem_scope_owner.stem_op_id,
+                "stem_scope_rule_id": stem_scope_owner.stem_scope_rule_id,
+                "blocking": False,
+                "strict_disposition": "record",
+                "quirks_disposition": QuirksDisposition.RECORD,
+            },
+            source_statute=_source_statute(result.group_ops),
+            blocking=False,
+        )
+        return PhaseResult(output=result, findings=(finding,))
     live_stem_host_scoped = group_has_scope_source(request.group_ops, "live_stem_host")
     combined_root_insert_range_owns_section = (
         body_chapter is not None
