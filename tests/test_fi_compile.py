@@ -59,7 +59,11 @@ from lawvm.core.recovery_kind import RecoveryKind
 from lawvm.core.semantic_types import IRNodeKind, TextPatchKindEnum
 from lawvm.finland.ops import OpType, AmendmentOp, FailedOp, classify_legal_operation_conversion_skip
 from lawvm.finland.op_provenance import (
+    ConfidenceTier,
+    RecognitionCoverage,
     RecognizerId,
+    Recovered,
+    RecoverySurface,
     has_recognizer,
     serialized_provenance_from_bags,
 )
@@ -5823,6 +5827,16 @@ def test_group_surface_uses_single_mislabeled_body_section_for_explicit_replace(
         target_unit_kind="section",
         source_statute="1971/304",
         witness_rule_id="fi.section_ref",
+        _provenance=Recovered(
+            surface=RecoverySurface.SCOPE,
+            recognizer_ids=frozenset(
+                {
+                    RecognizerId.CHAPTER_SCOPE_FROM_UNIQUE_LIVE_SECTION,
+                }
+            ),
+            tier=ConfidenceTier.ANCHORED,
+            coverage=RecognitionCoverage(),
+        ),
     )
 
     result = build_group_surface(
