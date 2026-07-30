@@ -309,6 +309,51 @@ class TestJolloiSectionRenumber:
             JolloinRenumberPair("17", "22", "M"),
         ]
 
+    def test_extracts_coordinated_movement_with_elided_second_verb(self):
+        """A typed second conjunct inherits only the established movement verb."""
+        tokens = tokenize(
+            "jolloin muutettu 2 momentti siirtyy 3 momentiksi ja nykyinen "
+            "3 momentti 4 momentiksi"
+        )
+
+        pairs = _extract_renumber_pairs_from_jolloin_tokens(
+            tokens,
+            0,
+            len(tokens),
+        )
+
+        assert pairs == [
+            JolloinRenumberPair("2", "3", "M"),
+            JolloinRenumberPair("3", "4", "M"),
+        ]
+
+    @pytest.mark.parametrize(
+        "tail",
+        [
+            # No explicit current/changed role: do not infer a second action
+            # from two adjacent structural labels.
+            "ja 3 momentti 4 momentiksi",
+            # The destination is not translative, so it is not a movement
+            # destination in this production.
+            "ja nykyinen 3 momentti 4 momentti",
+            # Cross-kind endpoints cannot form one relabel.
+            "ja nykyinen 3 momentti 4 §:ksi",
+        ],
+    )
+    def test_coordinated_elision_declines_unproved_second_pair(self, tail: str):
+        tokens = tokenize(
+            "jolloin muutettu 2 momentti siirtyy 3 momentiksi "
+            f"{tail}"
+        )
+
+        pairs = _extract_renumber_pairs_from_jolloin_tokens(
+            tokens,
+            0,
+            len(tokens),
+        )
+
+        assert pairs == [JolloinRenumberPair("2", "3", "M")]
+
     def test_malformed_second_movement_clause_cannot_cross_pair_with_first(self):
         """An unequal second list stays unowned instead of borrowing old labels."""
         tokens = tokenize(

@@ -1483,6 +1483,64 @@ def _extract_renumber_pairs_from_jolloin_tokens(
 
     pairs: list[JolloinRenumberPair] = []
     clause_start = start
+
+    def _extract_coordinated_elided_pair(
+        elided_start: int,
+        *,
+        preceding_kind: str,
+    ) -> tuple[JolloinRenumberPair, int] | None:
+        """Parse ``ja nykyinen N momentti M momentiksi`` after a full clause.
+
+        Finnish coordination may elide the second movement verb:
+        ``muutettu 2 momentti siirtyy 3 momentiksi ja nykyinen 3 momentti
+        4 momentiksi``.  The first conjunct establishes the movement predicate;
+        the second still has two complete, same-kind structural arguments.
+        Admit only that exact typed production: a conjunction, an explicit
+        changed/current status word, one source label and unit, and one
+        translative destination label and matching unit.  Anything less stays
+        residue rather than borrowing the preceding verb.
+        """
+
+        cursor = elided_start
+        while cursor < end and tokens[cursor].cat == "COMMA":
+            cursor += 1
+        if cursor >= end or tokens[cursor].cat != "CONJ":
+            return None
+        cursor += 1
+        if cursor >= end:
+            return None
+        status = (tokens[cursor].text or "").lower()
+        if not status.startswith(("nykyi", "muutet")):
+            return None
+        cursor += 1
+        if cursor >= end or tokens[cursor].cat != "NUM":
+            return None
+        source_label = tokens[cursor].text
+        cursor += 1
+        if cursor >= end or _unit_kind(tokens[cursor]) != preceding_kind:
+            return None
+        source_unit = tokens[cursor]
+        if (source_unit.text or "").lower().endswith("ksi"):
+            return None
+        cursor += 1
+        if cursor >= end or tokens[cursor].cat != "NUM":
+            return None
+        destination_label = tokens[cursor].text
+        cursor += 1
+        if cursor >= end or _unit_kind(tokens[cursor]) != preceding_kind:
+            return None
+        destination_unit = tokens[cursor]
+        if not (destination_unit.text or "").lower().endswith("ksi"):
+            return None
+        return (
+            JolloinRenumberPair(
+                source_label=source_label,
+                destination_label=destination_label,
+                kind=preceding_kind,
+            ),
+            cursor + 1,
+        )
+
     while clause_start < end:
         verb_index = next(
             (
@@ -1529,6 +1587,14 @@ def _extract_renumber_pairs_from_jolloin_tokens(
             )
         )
         clause_start = destination_unit + 1
+        while pairs and (
+            elided := _extract_coordinated_elided_pair(
+                clause_start,
+                preceding_kind=pairs[-1].kind,
+            )
+        ) is not None:
+            pair, clause_start = elided
+            pairs.append(pair)
     return pairs
 
 

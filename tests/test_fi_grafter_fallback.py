@@ -21524,9 +21524,26 @@ def test_replay_xml_2021_82_restores_section_1a_fifth_moment_after_2024_495() ->
     assert "Puolustusyhteistyöstä Suomen tasavallan hallituksen ja Amerikan yhdysvaltojen hallituksen välillä" in irnode_to_text(sub5)
 
 
-def test_replay_xml_2009_1599_restores_section_8_after_2023_280_same_wave_shift_family() -> None:
-    replay = pinned_replay("2009/1599", stop_before="2023/152", mode="official_consolidation", quiet=True)
-    sec = replay.state.find_section("8", "5")
+@pytest.mark.parametrize(
+    "strict_profile",
+    [None, default_finland_strict_profile()],
+    ids=["permissive", "strict"],
+)
+def test_replay_xml_2009_1599_restores_section_8_after_2023_280_same_wave_shift_family(
+    strict_profile: StrictProfile | None,
+) -> None:
+    migration_events: list[Any] = []
+    source_pathologies: list[SourcePathology] = []
+    replay = pinned_replay(
+        "2009/1599",
+        stop_before="2023/152",
+        mode="official_consolidation",
+        quiet=True,
+        migration_ledger=migration_events,
+        source_pathologies_out=source_pathologies,
+        strict_profile=strict_profile,
+    )
+    sec = replay.materialized_state.find_section("8", "5")
 
     assert sec is not None
     subsections = [child for child in sec.children if child.kind is IRNodeKind.SUBSECTION]
@@ -21540,6 +21557,32 @@ def test_replay_xml_2009_1599_restores_section_8_after_2023_280_same_wave_shift_
     assert sub3.startswith("Edellä 1 momentissa tarkoitettuun muutostyöhön")
     assert "Edellä 2 momentissa tarkoitettuun muutostyöhön" in sub3
     assert sub4 == "Tämän pykälän säännöksiä sovelletaan myös osakkeenomistajan lisärakentamistyöhön yhtiön hallinnassa olevissa tiloissa."
+
+    section_path = (
+        ("part", "2"),
+        ("chapter", "5"),
+        ("section", "8"),
+    )
+    assert [
+        (event.from_address.path, event.to_address.path)
+        for event in migration_events
+        if event.source_statute == "2023/280"
+    ] == [
+        (
+            (*section_path, ("subsection", "3")),
+            (*section_path, ("subsection", "4")),
+        ),
+        (
+            (*section_path, ("subsection", "2")),
+            (*section_path, ("subsection", "3")),
+        ),
+    ]
+    assert not any(
+        pathology.code == "FI_TIMELINE_EXPORT_AUTHORITY_UNRESOLVED"
+        and tuple(pathology.detail.get("target_path") or ())[:3] == section_path
+        for pathology in source_pathologies
+        if pathology.source_statute == "2023/280"
+    )
 
 
 def test_inspect_amendment_1996_1266_2012_963_recovers_section_30_replace_from_single_body_section() -> None:
