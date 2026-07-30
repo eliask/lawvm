@@ -57,7 +57,12 @@ def normalize_address_path(path: TreePath) -> TreePath:
 
 @lru_cache(maxsize=65536)
 def _normalize_address(address: LegalAddress) -> LegalAddress:
-    return LegalAddress(path=normalize_address_path(address.path), special=address.special)
+    return LegalAddress(
+        path=normalize_address_path(address.path),
+        special=address.special,
+        ordinals=address.ordinals,
+        root=address.root,
+    )
 
 
 @lru_cache(maxsize=1024)
@@ -70,8 +75,12 @@ def _normalized_prefix_event_signatures(
             kind=event_signature.kind,
             from_path=normalize_address_path(event_signature.from_path),
             from_special=event_signature.from_special,
+            from_ordinals=event_signature.from_ordinals,
+            from_root=event_signature.from_root,
             to_path=normalize_address_path(event_signature.to_path),
             to_special=event_signature.to_special,
+            to_ordinals=event_signature.to_ordinals,
+            to_root=event_signature.to_root,
             effective=event_signature.effective,
             source_statute=event_signature.source_statute,
         )

@@ -49,8 +49,12 @@ class _PrefixMigrationEventSignature:
     kind: str
     from_path: TreePath
     from_special: FacetKind | None
+    from_ordinals: tuple[tuple[int, int], ...]
+    from_root: str | None
     to_path: TreePath
     to_special: FacetKind | None
+    to_ordinals: tuple[tuple[int, int], ...]
+    to_root: str | None
     effective: str
     source_statute: str
 
@@ -65,8 +69,12 @@ def _migration_event_signature(event: MigrationEvent) -> _PrefixMigrationEventSi
         kind=event.kind,
         from_path=event.from_address.path,
         from_special=event.from_address.special,
+        from_ordinals=event.from_address.ordinals,
+        from_root=event.from_address.root,
         to_path=event.to_address.path,
         to_special=event.to_address.special,
+        to_ordinals=event.to_address.ordinals,
+        to_root=event.to_address.root,
         effective=event.effective,
         source_statute=source_statute,
     )
@@ -109,10 +117,14 @@ def _prefix_migration_wave_plan_from_signature(
                 from_address=LegalAddress(
                     path=event_signature.from_path,
                     special=event_signature.from_special,
+                    ordinals=event_signature.from_ordinals,
+                    root=event_signature.from_root,
                 ),
                 to_address=LegalAddress(
                     path=event_signature.to_path,
                     special=event_signature.to_special,
+                    ordinals=event_signature.to_ordinals,
+                    root=event_signature.to_root,
                 ),
                 effective=event_signature.effective,
                 source_statute=event_signature.source_statute,
@@ -143,6 +155,65 @@ def _prefix_migration_wave_plan_from_signature(
 
 def _path_may_match_any_prefix(path: TreePath, source_paths: frozenset[TreePath]) -> bool:
     return any(path[:depth] in source_paths for depth in range(1, len(path) + 1))
+
+
+def _address_identity_prefix_matches(
+    address: LegalAddress,
+    prefix: LegalAddress,
+) -> bool:
+    """Match a migration prefix without discarding address identity.
+
+    A migration in the body cannot capture an otherwise identical supplement
+    address, and a migration of one duplicate-label occurrence cannot capture
+    another.  An absent facet remains the structural-prefix wildcard used by
+    existing descendant migrations; an explicit facet must match exactly.
+    """
+
+    if address.root != prefix.root or len(prefix.path) > len(address.path):
+        return False
+    if address.path[: len(prefix.path)] != prefix.path:
+        return False
+    if prefix.special is not None and address.special != prefix.special:
+        return False
+    return all(
+        address.ordinal_at(index) == prefix.ordinal_at(index)
+        for index in range(len(prefix.path))
+    )
+
+
+def replace_address_prefix(
+    address: LegalAddress,
+    from_prefix: LegalAddress,
+    to_prefix: LegalAddress,
+) -> LegalAddress:
+    """Replace one proved address prefix while preserving suffix identity.
+
+    Ordinal indices belong to path positions.  Destination-prefix ordinals
+    replace source-prefix ordinals, while descendant ordinals are shifted by
+    the path-depth delta.  Compartment roots and explicit destination facets
+    are part of the migration rather than being silently inherited.
+    """
+
+    if not _address_identity_prefix_matches(address, from_prefix):
+        raise ValueError("address does not match the full migration prefix")
+    from_depth = len(from_prefix.path)
+    to_depth = len(to_prefix.path)
+    suffix_ordinals = tuple(
+        (index - from_depth + to_depth, ordinal)
+        for index, ordinal in address.ordinals
+        if index >= from_depth
+    )
+    special = (
+        to_prefix.special
+        if from_prefix.special is not None or to_prefix.special is not None
+        else address.special
+    )
+    return LegalAddress(
+        path=to_prefix.path + address.path[from_depth:],
+        special=special,
+        ordinals=to_prefix.ordinals + suffix_ordinals,
+        root=to_prefix.root,
+    )
 
 
 @dataclass(frozen=True)
@@ -446,6 +517,7 @@ def has_native_rebirth_after_renumber(
             for event in migration_events
             if event.kind == "renumber"
             and address_prefix_matches(address, event.from_address)
+            and _address_identity_prefix_matches(address, event.from_address)
             and (effective := _migration_effective_from_timeline(event, timeline))
         )
         event_boundary = min(
@@ -522,6 +594,7 @@ def has_only_leaf_stable_scope_renumbers(
         if any(
             len(event.from_address.path) != len(event.to_address.path)
             and address_prefix_matches(address, event.from_address)
+            and _address_identity_prefix_matches(address, event.from_address)
             for event in migration_events
         ):
             relevant_addresses.append(address)
@@ -667,6 +740,7 @@ def classify_scope_migrations(
         for address in timelines
         if any(
             address_prefix_matches(address, event.from_address)
+            and _address_identity_prefix_matches(address, event.from_address)
             for event in active_scope_events
         )
     }
@@ -722,6 +796,7 @@ def classify_scope_migrations(
             event
             for event in active_scope_events
             if address_prefix_matches(address, event.from_address)
+            and _address_identity_prefix_matches(address, event.from_address)
             and current_address_from_migration_events(
                 address,
                 (event,),
@@ -758,7 +833,7 @@ def current_address_from_migration_events(
     address_prefix_matches: Callable[[LegalAddress, LegalAddress], bool],
 ) -> LegalAddress:
     current = original_address
-    visited: set[str] = {str(current)}
+    visited: set[LegalAddress] = {current}
     ordered_events = sorted(
         (
             event
@@ -772,15 +847,19 @@ def current_address_from_migration_events(
     while changed:
         changed = False
         for event in ordered_events:
-            if not address_prefix_matches(current, event.from_address):
+            if (
+                not address_prefix_matches(current, event.from_address)
+                or not _address_identity_prefix_matches(current, event.from_address)
+            ):
                 continue
-            prefix_len = len(event.from_address.path)
-            next_path = event.to_address.path + current.path[prefix_len:]
-            next_addr = LegalAddress(path=next_path, special=current.special)
-            addr_key = str(next_addr)
-            if addr_key in visited:
+            next_addr = replace_address_prefix(
+                current,
+                event.from_address,
+                event.to_address,
+            )
+            if next_addr in visited:
                 continue
-            visited.add(addr_key)
+            visited.add(next_addr)
             current = next_addr
             changed = True
 
@@ -830,7 +909,7 @@ def current_address_with_prefix_migrations_from_event_signatures(
     """Follow prefix migrations using precomputed event signatures."""
     normalize = normalize_address_fn or (lambda address: address)
     current = normalize(original_address)
-    visited: set[str] = {str(current)}
+    visited: set[LegalAddress] = {current}
     wave_plan = _prefix_migration_wave_plan_from_signature(
         migration_event_signatures,
         as_of_date=as_of_date,
@@ -846,20 +925,29 @@ def current_address_with_prefix_migrations_from_event_signatures(
         allowed_destination_source_prefixes: set[TreePath] = set()
         for event in wave.events_by_specificity:
             normalized_event_from = normalize(event.from_address)
-            if not wave_start.has_path_prefix(normalized_event_from):
+            if not _address_identity_prefix_matches(
+                wave_start,
+                normalized_event_from,
+            ):
                 continue
             applicable_wave_events.append((event, normalized_event_from))
         for event, normalized_event_from in applicable_wave_events:
             normalized_current = normalize(current)
-            if not normalized_current.has_path_prefix(normalized_event_from):
+            if not _address_identity_prefix_matches(
+                normalized_current,
+                normalized_event_from,
+            ):
                 continue
-            prefix_len = len(event.from_address.path)
-            next_path = event.to_address.path + current.path[prefix_len:]
-            next_addr = normalize(LegalAddress(path=next_path, special=current.special))
-            addr_key = str(next_addr)
-            if addr_key in visited:
+            next_addr = normalize(
+                replace_address_prefix(
+                    current,
+                    event.from_address,
+                    event.to_address,
+                )
+            )
+            if next_addr in visited:
                 continue
-            visited.add(addr_key)
+            visited.add(next_addr)
             current = next_addr
             event_specificity = len(normalized_event_from.path)
             applied_specificity.append(event_specificity)
@@ -883,15 +971,21 @@ def current_address_with_prefix_migrations_from_event_signatures(
             if normalized_event_from.path not in allowed_destination_source_prefixes:
                 continue
             normalized_current = normalize(current)
-            if not normalized_current.has_path_prefix(normalized_event_from):
+            if not _address_identity_prefix_matches(
+                normalized_current,
+                normalized_event_from,
+            ):
                 continue
-            prefix_len = len(event.from_address.path)
-            next_path = event.to_address.path + current.path[prefix_len:]
-            next_addr = normalize(LegalAddress(path=next_path, special=current.special))
-            addr_key = str(next_addr)
-            if addr_key in visited:
+            next_addr = normalize(
+                replace_address_prefix(
+                    current,
+                    event.from_address,
+                    event.to_address,
+                )
+            )
+            if next_addr in visited:
                 continue
-            visited.add(addr_key)
+            visited.add(next_addr)
             current = next_addr
     return current
 
@@ -1063,6 +1157,7 @@ def rekey_timelines_with_migration_events(
     ) -> bool:
         return any(
             address_prefix_matches(address, prior_event.to_address)
+            and _address_identity_prefix_matches(address, prior_event.to_address)
             for prior_event in _renumber_events_before_effective(before_effective)
         )
 
@@ -1073,6 +1168,7 @@ def rekey_timelines_with_migration_events(
     ) -> bool:
         return any(
             address_prefix_matches(address, event.to_address)
+            and _address_identity_prefix_matches(address, event.to_address)
             for event in _renumber_events_at_effective(at_effective)
         )
 
@@ -1082,7 +1178,7 @@ def rekey_timelines_with_migration_events(
         at_effective: str,
     ) -> bool:
         return any(
-            event.to_address.path == source_prefix.path
+            event.to_address == source_prefix
             for event in _renumber_events_at_effective(at_effective)
         )
 
@@ -1113,6 +1209,7 @@ def rekey_timelines_with_migration_events(
             MigrationBoundary(event=event, effective=effective)
             for event in renumber_events
             if address_prefix_matches(address, event.from_address)
+            and _address_identity_prefix_matches(address, event.from_address)
             and (effective := _migration_effective_from_timeline(event, timeline))
         ]
         if not matching_renumbers:
@@ -1335,7 +1432,7 @@ def lineage_segments(
     """Return typed lineage segments from origin to resolved address."""
     segments = [LineageSegment(from_address=original_address, to_address=original_address)]
     current = original_address
-    visited: set[str] = {str(current)}
+    visited: set[LegalAddress] = {current}
     ordered_events = sorted(
         (
             event
@@ -1349,15 +1446,19 @@ def lineage_segments(
     while changed:
         changed = False
         for event in ordered_events:
-            if not address_prefix_matches(current, event.from_address):
+            if (
+                not address_prefix_matches(current, event.from_address)
+                or not _address_identity_prefix_matches(current, event.from_address)
+            ):
                 continue
-            prefix_len = len(event.from_address.path)
-            next_path = event.to_address.path + current.path[prefix_len:]
-            next_addr = LegalAddress(path=next_path, special=current.special)
-            addr_key = str(next_addr)
-            if addr_key in visited:
+            next_addr = replace_address_prefix(
+                current,
+                event.from_address,
+                event.to_address,
+            )
+            if next_addr in visited:
                 continue
-            visited.add(addr_key)
+            visited.add(next_addr)
             segments.append(
                 LineageSegment(
                     from_address=current,

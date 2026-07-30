@@ -6,13 +6,15 @@ import pytest
 
 from lawvm.core.ir import IRNode, LegalAddress, ProvisionTimeline, ProvisionVersion
 from lawvm.core.provenance import MigrationEvent
-from lawvm.core.semantic_types import IRNodeKind
+from lawvm.core.semantic_types import FacetKind, IRNodeKind
 from lawvm.core.timeline_lineage import (
     LineageSegment,
     MaterializationLineageBridgeClassification,
     PrefixMigrationEventSignature,
     ScopeMigrationClassification,
     current_address_with_prefix_migrations_from_event_signatures,
+    current_address_with_prefix_migrations_from_events,
+    replace_address_prefix,
     rekey_timelines_with_migration_events,
 )
 
@@ -129,6 +131,93 @@ def test_rekey_timelines_uses_precomputed_prefix_migration_signatures() -> None:
 
     assert signature_calls == 1
     assert tuple(str(address) for address in rekeyed) == ("section:2",)
+
+
+def test_replace_address_prefix_preserves_full_suffix_identity() -> None:
+    address = LegalAddress(
+        path=(
+            ("chapter", "1"),
+            ("section", "2"),
+            ("subsection", "1"),
+        ),
+        special=FacetKind.HEADING,
+        ordinals=((1, 2), (2, 3)),
+        root="supplements",
+    )
+    source = LegalAddress(
+        path=(("chapter", "1"), ("section", "2")),
+        ordinals=((1, 2),),
+        root="supplements",
+    )
+    destination = LegalAddress(
+        path=(("part", "A"), ("chapter", "4"), ("section", "9")),
+        ordinals=((2, 4),),
+        root=None,
+    )
+
+    migrated = replace_address_prefix(address, source, destination)
+
+    assert migrated == LegalAddress(
+        path=(
+            ("part", "A"),
+            ("chapter", "4"),
+            ("section", "9"),
+            ("subsection", "1"),
+        ),
+        special=FacetKind.HEADING,
+        ordinals=((2, 4), (3, 3)),
+        root=None,
+    )
+
+
+def test_prefix_migration_does_not_cross_root_or_duplicate_ordinal() -> None:
+    source = LegalAddress(
+        path=(("section", "1"),),
+        ordinals=((0, 2),),
+        root="supplements",
+    )
+    destination = LegalAddress(
+        path=(("section", "2"),),
+        ordinals=((0, 2),),
+        root="supplements",
+    )
+    event = MigrationEvent(
+        event_id="mig:test:full-address",
+        kind="renumber",
+        from_address=source,
+        to_address=destination,
+        effective="2024-01-01",
+    )
+
+    assert current_address_with_prefix_migrations_from_events(
+        source,
+        (event,),
+        as_of_date="2024-01-01",
+    ) == destination
+    assert current_address_with_prefix_migrations_from_events(
+        LegalAddress(
+            path=(("section", "1"),),
+            ordinals=((0, 1),),
+            root="supplements",
+        ),
+        (event,),
+        as_of_date="2024-01-01",
+    ) == LegalAddress(
+        path=(("section", "1"),),
+        ordinals=((0, 1),),
+        root="supplements",
+    )
+    assert current_address_with_prefix_migrations_from_events(
+        LegalAddress(
+            path=(("section", "1"),),
+            ordinals=((0, 2),),
+        ),
+        (event,),
+        as_of_date="2024-01-01",
+    ) == LegalAddress(
+        path=(("section", "1"),),
+        ordinals=((0, 2),),
+    )
 
 
 def test_rekey_timelines_uses_frontend_renumber_source_prefilter_for_native_split() -> None:
