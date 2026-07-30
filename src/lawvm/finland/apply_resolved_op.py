@@ -189,6 +189,8 @@ def _recovery_rule_ids_from_pathologies(
             )
         if pathology.code != "DESTRUCTIVE_SHAPE_LOSS_RISK":
             continue
+        if pathology.detail.get("mutation_executed") is False:
+            continue
         recovery_kind = pathology.detail.get("recovery_kind")
         if type(recovery_kind) is RecoveryKind:
             rule_ids.append(recovery_kind.value)
@@ -2360,11 +2362,11 @@ def _proves_exact_full_tree_transition(
             (child.kind.value, normalized_label_key(child.label))
             for child in after_node.children
         )
-        if (
-            len(before_keys) != len(set(before_keys))
-            or len(after_keys) != len(set(after_keys))
-        ):
-            return False
+        # Only the target key must be unique below. Unrelated duplicate-key
+        # siblings (notably anonymous Finnish cross-headings) are conserved by
+        # the exact before/after sibling-sequence comparisons around the target;
+        # their mere presence must not collapse a proved section replacement
+        # to the containing chapter.
         target_kind, target_label = target_path[depth]
         target_key = (
             target_kind,
@@ -2525,10 +2527,43 @@ def _qualify_exact_target_from_observed_parent(
         return bound_path
     if len(bound_path) < 2:
         return bound_path
+    section_positions = tuple(
+        index
+        for index, (kind, _label) in enumerate(bound_path)
+        if kind == "section"
+    )
+    if len(section_positions) != 1:
+        return bound_path
+    section_index = section_positions[0]
+    section_key = (
+        "section",
+        normalized_label_key(bound_path[section_index][1]),
+    )
+    bound_section_suffix = bound_path[: section_index + 1]
+    live_section_matches = {
+        _normalize_receipt_path_for_comparison(tuple(path))
+        for path in before_state.provision_index.get(section_key, ())
+        if len(path) >= len(bound_section_suffix)
+        and _normalize_receipt_path_for_comparison(tuple(path))[
+            -len(bound_section_suffix) :
+        ]
+        == bound_section_suffix
+    }
+    live_target_matches = {
+        section_path + bound_path[section_index + 1 :]
+        for section_path in live_section_matches
+    }
+    if (
+        len(landed_path) >= len(bound_path)
+        and landed_path[-len(bound_path) :] == bound_path
+        and live_target_matches == {landed_path}
+    ):
+        return landed_path
     bound_parent = bound_path[:-1]
     if (
         len(landed_path) >= len(bound_parent)
         and landed_path[-len(bound_parent) :] == bound_parent
+        and live_target_matches == {landed_path + (bound_path[-1],)}
     ):
         return landed_path + (bound_path[-1],)
     return bound_path
@@ -3053,8 +3088,21 @@ def _collect_op_write_receipt(
             _normalize_receipt_path_for_comparison(path)
             for path in migration_allowances[0].paths
         )
+        qualified_bound_path = (
+            _qualify_exact_target_from_observed_parent(
+                normalized_bound_path,
+                source_path,
+                before_state=prev_state,
+            )
+            if normalized_bound_path is not None
+            else None
+        )
+        physical_scope_qualification = (
+            normalized_bound_path is not None
+            and qualified_bound_path != normalized_bound_path
+        )
         if (
-            normalized_bound_path != source_path
+            qualified_bound_path != source_path
             or _normalize_receipt_path_for_comparison(
                 relabel_event.resolved_target_path
             )
@@ -3087,7 +3135,14 @@ def _collect_op_write_receipt(
             placeholder_consumed_paths=(),
             recovery_rule_ids=(),
             migration_rule_ids=(migration_allowances[0].rule_id,),
-            fallback_rule_ids=(),
+            fallback_rule_ids=(
+                (
+                    SectionPathResolutionReason
+                    .LIVE_UNIQUE_GLOBAL_FALLBACK.value,
+                )
+                if physical_scope_qualification
+                else ()
+            ),
         )
     if atomic_terminal_rule in recovery_rule_ids:
         matching_atomic_events = tuple(

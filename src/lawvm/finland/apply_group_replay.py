@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Optional
 from lawvm.core import tree_ops as _tops
 from lawvm.core.ir import LegalAddress, LegalOperation
 from lawvm.core.elaboration_context import TargetUnitKind
+from lawvm.core.recovery_kind import RecoveryKind
 from lawvm.core.tree_ops import normalized_label_key
 from lawvm.finland._receipt_path_norm import (
     _normalize_receipt_path_for_comparison,
@@ -38,7 +39,7 @@ from lawvm.finland.timeline_export_plan import (
     TIMELINE_EXPORT_ADDRESS_IDENTITY_UNSUPPORTED_REASON,
     TimelineExportMode,
     classify_timeline_export_plan,
-    has_unsupported_timeline_address_identity,
+    partition_timeline_export_members,
 )
 
 if TYPE_CHECKING:
@@ -102,6 +103,31 @@ class SameEffectiveTargetPartition:
     benign_duplicates: tuple[SameEffectiveTargetBenignDuplicate, ...] = ()
 
 
+def _apply_group_member_subset(
+    group: ApplyGroupState,
+    members: tuple[ResolvedOp, ...],
+) -> ApplyGroupState:
+    """Retain one set-exact member subset with its phase-local evidence."""
+
+    member_ids = {id(member) for member in members}
+    evidence = [
+        item for item in group.member_evidence if id(item.rop) in member_ids
+    ]
+    if len(evidence) != len(members):
+        raise RuntimeError(
+            "FI_TIMELINE_EXPORT_MEMBER_EVIDENCE_PARTITION_INCOMPLETE"
+        )
+    return ApplyGroupState(
+        prev_group_key=group.prev_group_key,
+        group_rops=list(members),
+        group_path_hint=group.group_path_hint,
+        audits=list(group.audits),
+        member_evidence=evidence,
+        next_apply_sequence=group.next_apply_sequence,
+        amendment_op_id_account=group.amendment_op_id_account,
+    )
+
+
 def emit_apply_group_snapshot_if_allowed(
     request: ApplyGroupSnapshotRequest,
     sinks: Optional[ApplyGroupSnapshotSinks] = None,
@@ -158,22 +184,32 @@ def emit_apply_group_snapshot_if_allowed(
         return SameEffectiveTargetPartition()
     first_rop = group.group_rops[0]
     group_key = first_rop.resolved_group_key_view
-    export_plan = classify_timeline_export_plan(
-        group.group_rops,
-        target_unit_kind=group_key.unit_kind,
-    )
-    if any(
-        has_unsupported_timeline_address_identity(rop)
-        for rop in group.group_rops
-    ):
+    member_partition = partition_timeline_export_members(group.group_rops)
+    unsupported_ids = {
+        rop.op_id or ""
+        for rop in member_partition.unsupported_address_identity
+    }
+    if unsupported_ids:
         _emit_no_export_pathologies(
             group,
             source_pathologies_out,
             reason_code=(
                 TIMELINE_EXPORT_ADDRESS_IDENTITY_UNSUPPORTED_REASON
             ),
+            only_op_ids=unsupported_ids,
         )
+    supported_members = member_partition.supported
+    if not supported_members:
         return SameEffectiveTargetPartition()
+    if len(supported_members) != len(group.group_rops):
+        group = _apply_group_member_subset(
+            group,
+            supported_members,
+        )
+    export_plan = classify_timeline_export_plan(
+        group.group_rops,
+        target_unit_kind=group_key.unit_kind,
+    )
     if export_plan.mode is TimelineExportMode.NO_EXPORT:
         _emit_no_export_pathologies(
             group,
@@ -183,23 +219,74 @@ def emit_apply_group_snapshot_if_allowed(
         return SameEffectiveTargetPartition()
     if export_plan.mode is TimelineExportMode.EXACT_DESCENDANT_OPS:
         candidate_rows: list[LegalOperation] = []
+        parent_recovery_members = tuple(
+            evidence.rop
+            for evidence in group.member_evidence
+            if evidence.write_receipt is not None
+            and evidence.write_receipt.recovery_rule_ids
+            == (
+                RecoveryKind
+                .ITEM_REPLACE_TAIL_SUBSECTION_ABSORB.value,
+            )
+        )
+        parent_recovery_member_ids = {
+            id(rop) for rop in parent_recovery_members
+        }
+        recovery_owned = (
+            emit_landed_recovery_timeline_ops(
+                list(parent_recovery_members),
+                tuple(
+                    evidence
+                    for evidence in group.member_evidence
+                    if id(evidence.rop) in parent_recovery_member_ids
+                ),
+                candidate_rows,
+                amendment_id,
+                source_title,
+                amendment_issue_date,
+                amendment_effective_date,
+                source_pathologies_out,
+                path_hint=group.group_path_hint,
+            )
+            if parent_recovery_members
+            else frozenset()
+        )
+        exact_members = tuple(
+            rop
+            for rop in group.group_rops
+            if (rop.op_id or "") not in recovery_owned
+        )
+        exact_group = (
+            group
+            if len(exact_members) == len(group.group_rops)
+            else (
+                _apply_group_member_subset(group, exact_members)
+                if exact_members
+                else None
+            )
+        )
         exact_lane_owned = emit_granular_subsection_timeline_ops(
             state,
-            group.group_rops,
+            exact_group.group_rops if exact_group is not None else [],
             candidate_rows,
             amendment_id,
             source_title,
             amendment_issue_date,
             amendment_effective_date,
-            apply_evidence=tuple(group.member_evidence),
+            apply_evidence=(
+                tuple(exact_group.member_evidence)
+                if exact_group is not None
+                else ()
+            ),
             path_hint=group.group_path_hint,
             source_pathologies_out=source_pathologies_out,
         )
-        if not exact_lane_owned:
+        if exact_members and not exact_lane_owned:
             raise RuntimeError(
                 "FI_TIMELINE_EXPORT_PLAN_PARITY: exact-descendant classifier "
                 "and production exporter disagree"
-        )
+            )
+        candidate_rows.sort(key=lambda row: row.sequence)
         lo_ops_out.extend(candidate_rows)
         return SameEffectiveTargetPartition(
             accepted=tuple(candidate_rows)

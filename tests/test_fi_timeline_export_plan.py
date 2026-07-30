@@ -79,6 +79,7 @@ from lawvm.finland.source_pathology import (
 from lawvm.finland.timeline_export_plan import (
     TimelineExportMode,
     classify_timeline_export_plan,
+    partition_timeline_export_members,
 )
 
 _CLEAR_BOUNDARY = FiMutationBoundaryAccount(
@@ -2091,6 +2092,48 @@ def test_landed_migration_export_requires_one_exact_typed_event() -> None:
     ] == ["landed_migration_destination_mismatch"]
 
 
+def test_landed_migration_rejects_cross_part_endpoint_qualification() -> None:
+    canonical_source = (
+        ("chapter", "15"),
+        ("section", "11"),
+        ("subsection", "5"),
+    )
+    canonical_destination = (
+        *canonical_source[:-1],
+        ("subsection", "6"),
+    )
+    physical_source = (("part", "4"), *canonical_source)
+    physical_destination = (("part", "5"), *canonical_destination)
+    rop = _renumber_fixture(canonical_source, canonical_destination)
+    ledger = MigrationLedger()
+    event = ledger.record_renumber(
+        LegalAddress(path=physical_source),
+        LegalAddress(path=physical_destination),
+        effective="2099-03-01",
+        source_statute="2099/3",
+    )
+    rows: list[LegalOperation] = []
+    pathologies: list[SourcePathology] = []
+
+    emit_landed_migration_timeline_ops(
+        [rop],
+        (_clean_renumber_write_evidence(rop, event),),
+        rows,
+        "2099/3",
+        "Amendment",
+        None,
+        None,
+        path_hint=canonical_source[:-1],
+        migration_ledger=ledger,
+        source_pathologies_out=pathologies,
+    )
+
+    assert rows == []
+    assert [item.detail["reason_code"] for item in pathologies] == [
+        "landed_migration_endpoint_scope_mismatch"
+    ]
+
+
 def test_migration_global_preseed_cannot_substitute_for_per_op_event() -> None:
     source_path = (("section", "11"), ("subsection", "5"))
     destination_path = (("section", "11"), ("subsection", "6"))
@@ -3547,6 +3590,53 @@ def test_real_sparse_omission_merge_refines_coarse_diff_to_exact_receipt(
     assert receipt.consumed_paths == ()
     assert captured[0].exact_target_state is not None
     assert captured[0].exact_target_state.path == target
+
+
+def test_real_2008_342_mixed_group_localizes_intro_refusal_and_exports_peers() -> None:
+    operations: list[LegalOperation] = []
+    pathologies: list[SourcePathology] = []
+
+    pinned_replay(
+        "1987/990",
+        mode="official_consolidation",
+        stop_before="2008/725",
+        quiet=True,
+        lo_ops_out=operations,
+        source_pathologies_out=pathologies,
+    )
+
+    section_path = (("chapter", "5"), ("section", "21"))
+    subsection_path = (*section_path, ("subsection", "1"))
+    section_21_rows = {
+        operation.op_id: operation
+        for operation in operations
+        if operation.source is not None
+        and operation.source.statute_id == "2008/342"
+        and (
+            operation.target.path == section_path
+            or operation.target.path[:3] == subsection_path
+        )
+    }
+    assert set(section_21_rows) == {
+        "exact_descendant_timeline_op_27",
+        "exact_descendant_timeline_op_28",
+    }
+    assert section_21_rows[
+        "exact_descendant_timeline_op_27"
+    ].target.path[-1] == ("paragraph", "1")
+    assert section_21_rows[
+        "exact_descendant_timeline_op_28"
+    ].target.path[-1] == ("paragraph", "7")
+    assert [
+        (
+            pathology.detail.get("op_id"),
+            pathology.detail.get("reason_code"),
+        )
+        for pathology in pathologies
+        if pathology.code == "FI_TIMELINE_EXPORT_AUTHORITY_UNRESOLVED"
+        and pathology.source_statute == "2008/342"
+        and pathology.detail.get("op_id") in {"op_26", "op_27", "op_28"}
+    ] == [("op_26", "timeline_export_address_identity_unsupported")]
 
 
 def test_timeline_export_plan_prefers_exact_descendant_for_fragmentary_item_group() -> None:
@@ -5301,6 +5391,50 @@ def test_exact_descendant_rejects_address_identity_it_cannot_project() -> None:
             assert detail["ordinals"] == ((1, 1),)
         else:
             assert detail["root"] == "supplements"
+
+
+def test_mixed_address_identity_refusal_does_not_erase_supported_peer() -> None:
+    fixture = _sparse_merge_projection_fixture()
+    unsupported = dc_replace(
+        fixture.rop,
+        op_id="unsupported-intro-peer",
+        _target_address_override=LegalAddress(
+            path=fixture.target_path,
+            special=FacetKind.INTRO,
+        ),
+    )
+    unsupported_evidence = dc_replace(
+        fixture.evidence,
+        rop=unsupported,
+    )
+
+    partition = partition_timeline_export_members(
+        (unsupported, fixture.rop)
+    )
+    assert partition.supported == (fixture.rop,)
+    assert partition.unsupported_address_identity == (unsupported,)
+
+    emitted, pathologies = _emit_sparse_projection_fixture(
+        fixture,
+        group_rops=(unsupported, fixture.rop),
+        evidence_rows=(unsupported_evidence, fixture.evidence),
+    )
+
+    assert [row.op_id for row in emitted] == [
+        "exact_descendant_timeline_sparse-subsection-merge"
+    ]
+    assert [
+        (
+            row.detail["op_id"],
+            row.detail["reason_code"],
+        )
+        for row in pathologies
+    ] == [
+        (
+            "unsupported-intro-peer",
+            "timeline_export_address_identity_unsupported",
+        )
+    ]
 
 
 def test_sparse_projection_uses_qualified_exact_state_not_current_fold() -> None:

@@ -54,6 +54,7 @@ from lawvm.core.observation_registry import (
     strict_fail_codes_by_enforcement,
     strict_fail_codes_by_family,
 )
+from lawvm.core.recovery_kind import RecoveryKind
 from lawvm.core.semantic_types import IRNodeKind, TextPatchKindEnum
 from lawvm.finland.ops import OpType, AmendmentOp, FailedOp, classify_legal_operation_conversion_skip
 from lawvm.finland.op_provenance import (
@@ -63,6 +64,7 @@ from lawvm.finland.op_provenance import (
 )
 from lawvm.finland.effect_lifecycle_projection import build_finland_effect_lifecycle
 from lawvm.finland.replay_products import ReplayProducts
+from lawvm.finland.source_pathology import SourcePathology
 from lawvm.tools.section_keys import extract_ir_sections
 from lawvm.finland.statute import ReplayResult, ReplayState, StatuteContext
 from tests.corpus_pin_helpers import pinned_replay, replay_xml_for_test
@@ -933,34 +935,40 @@ def test_replay_xml_preserves_letter_suffix_item_spacing_for_2014_346() -> None:
     assert num_text == "3 a)"
 
 
-def test_replay_xml_absorbs_2008_342_section_21_tail_subsection_with_authority(
-    replay_1987_990_finlex_oracle: ReplayResult,
-) -> None:
-    """2008/342 encodes the list tail as a sibling subsection; apply recovery owns it."""
-    section = extract_ir_sections(replay_1987_990_finlex_oracle.materialized_state.ir)["chapter:5/section:21"]
+def test_replay_xml_quarantines_2008_342_compound_tail_projection() -> None:
+    """The destructive apply recovery cannot mint an incomplete timeline row."""
+
+    pathologies: list[SourcePathology] = []
+    replay = pinned_replay(
+        "1987/990",
+        mode="official_consolidation",
+        quiet=True,
+        source_pathologies_out=pathologies,
+    )
+    section = extract_ir_sections(replay.materialized_state.ir)[
+        "chapter:5/section:21"
+    ]
 
     subsections = [child for child in section.children if child.kind == IRNodeKind.SUBSECTION]
     assert [child.label for child in subsections[:4]] == ["1", "2", "3", "4"]
 
-    first_subsection = subsections[0]
-    seventh_para = next(
-        child for child in first_subsection.children if child.kind == IRNodeKind.PARAGRAPH and child.label == "7"
+    assert "ydinenergian käyttö muutoinkin täyttää" in irnode_to_text(
+        subsections[1]
     )
-    subparagraphs = [child for child in seventh_para.children if child.kind == IRNodeKind.SUBPARAGRAPH]
-    assert subparagraphs == []
-    first_wrapup_text = " ".join(
-        (child.text or "").strip()
-        for child in seventh_para.children
-        if child.kind == IRNodeKind.WRAP_UP
+    assert any(
+        pathology.code == "DESTRUCTIVE_SHAPE_LOSS_RISK"
+        and pathology.source_statute == "2008/342"
+        and pathology.detail.get("recovery_kind")
+        == RecoveryKind.ITEM_REPLACE_TAIL_SUBSECTION_ABSORB
+        and pathology.detail.get("mutation_executed") is False
+        for pathology in pathologies
     )
-    assert "ydinenergian käyttö muutoinkin täyttää" in first_wrapup_text
-
-    second_subsection_text = " ".join(
-        (child.text or "").strip()
-        for child in subsections[1].children
-        if child.kind in {IRNodeKind.CONTENT, IRNodeKind.INTRO}
+    assert not any(
+        pathology.code == "FI_TIMELINE_EXPORT_AUTHORITY_UNRESOLVED"
+        and pathology.source_statute == "2008/342"
+        and pathology.detail.get("op_id") == "op_28"
+        for pathology in pathologies
     )
-    assert "Edellä 1 momentissa tarkoitettuun ydinenergian käyttöön" in second_subsection_text
 
 
 def test_replay_xml_keeps_1967_550_section_2_sparse_insert_on_fifth_moment() -> None:

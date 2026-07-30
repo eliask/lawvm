@@ -955,13 +955,21 @@ def build_destructive_shape_loss_risk_pathology(
     recovery_kind: RecoveryKind,
     live_sibling_count: int = 0,
     payload_sibling_count: int = 0,
+    mutation_executed: bool = True,
 ) -> SourcePathology:
     """Build a typed source-pathology record for apply-time sparse merge recovery."""
     return SourcePathology.from_scope(
         code="DESTRUCTIVE_SHAPE_LOSS_RISK",
         message=(
-            "Literal replay would discard untouched live sibling structure; replay used "
-            "a sparse merge recovery instead."
+            (
+                "Literal replay would discard untouched live sibling structure; "
+                "replay used a sparse merge recovery instead."
+            )
+            if mutation_executed
+            else (
+                "Replay preserved live sibling structure because the source shape "
+                "only proposed an unproved destructive recovery."
+            )
         ),
         source_statute=source_statute,
         target_unit_kind=target_unit_kind,
@@ -970,6 +978,7 @@ def build_destructive_shape_loss_risk_pathology(
             "recovery_kind": recovery_kind,
             "live_sibling_count": live_sibling_count,
             "payload_sibling_count": payload_sibling_count,
+            "mutation_executed": mutation_executed,
         },
     )
 

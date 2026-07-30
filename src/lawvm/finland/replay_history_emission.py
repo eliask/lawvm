@@ -929,6 +929,19 @@ def emit_granular_subsection_timeline_ops(
                     )
                 )
                 continue
+            elif (
+                payload is not None
+                and _has_unproved_semantic_projection_attrs(payload)
+            ):
+                failures.append(
+                    _TimelineExportFailure(
+                        op_id=rop.op.op_id,
+                        target_path=target_path,
+                        source=source,
+                        reason_code="exact_semantic_projection_attrs_unproved",
+                    )
+                )
+                continue
         elif not _receipt_proves_exact_repeal_landing(
             receipt,
             target_state,
@@ -1425,9 +1438,12 @@ def _migration_landed_proof_failure_reason(
         return "landed_migration_write_identity_mismatch"
     if receipt.action != "renumber":
         return "landed_migration_write_action_mismatch"
+    permitted_scope_fallback = (
+        SectionPathResolutionReason.LIVE_UNIQUE_GLOBAL_FALLBACK.value,
+    )
     if (
         receipt.recovery_rule_ids
-        or receipt.fallback_rule_ids
+        or receipt.fallback_rule_ids not in {(), permitted_scope_fallback}
         or not receipt.migration_rule_ids
     ):
         return "landed_migration_rule_account_invalid"
@@ -1457,7 +1473,7 @@ def _migration_landed_proof_failure_reason(
         receipt,
         audit,
         authorized_rule_ids=frozenset(
-            receipt.migration_rule_ids
+            (*receipt.migration_rule_ids, *receipt.fallback_rule_ids)
         ),
     )
     return (
@@ -1568,28 +1584,42 @@ def emit_landed_migration_timeline_ops(
                 if event.kind == "renumber"
                 and event.source_statute == amendment_id
                 and event.source_statute == source.statute_id
-                and _normalize_receipt_path_for_comparison(
-                    tuple(event.from_address.path)
+                and _path_has_suffix(
+                    _normalize_receipt_path_for_comparison(
+                        tuple(event.from_address.path)
+                    ),
+                    resolved_path,
                 )
-                == resolved_path
                 and bool(source.effective)
                 and event.effective == source.effective
+            )
+            apply_event_from_path = _normalize_receipt_path_for_comparison(
+                tuple(apply_migration_event.from_address.path)
+            )
+            apply_event_to_path = _normalize_receipt_path_for_comparison(
+                tuple(apply_migration_event.to_address.path)
+            )
+            endpoint_scope_mismatch = (
+                _path_has_suffix(apply_event_from_path, resolved_path)
+                and apply_event_from_path[:-1] != apply_event_to_path[:-1]
             )
             if not event_address_identity_supported:
                 reason = (
                     "landed_migration_event_address_identity_unsupported"
                 )
+            elif endpoint_scope_mismatch:
+                reason = "landed_migration_endpoint_scope_mismatch"
             elif not source_matches:
                 reason = "landed_migration_event_missing"
             elif len(source_matches) != 1:
                 reason = "landed_migration_event_ambiguous"
-            elif (
+            elif not _path_has_suffix(
                 _normalize_receipt_path_for_comparison(
                     tuple(source_matches[0].to_address.path)
-                )
-                != _normalize_receipt_path_for_comparison(
+                ),
+                _normalize_receipt_path_for_comparison(
                     tuple(resolved_destination_path)
-                )
+                ),
             ):
                 reason = "landed_migration_destination_mismatch"
             elif sum(
@@ -2455,7 +2485,11 @@ def _exact_recovery_semantic_failure_reason(
 
 
 def _has_unproved_semantic_projection_attrs(node: IRNode) -> bool:
-    if any(str(key).startswith("lawvm_") for key in node.attrs):
+    if any(
+        str(key).startswith("lawvm_")
+        or str(key) == "__tail_subsection__"
+        for key in node.attrs
+    ):
         return True
     if (
         node.kind is IRNodeKind.HCONTAINER

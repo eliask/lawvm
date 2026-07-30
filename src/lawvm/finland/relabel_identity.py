@@ -377,23 +377,50 @@ def _resolve_exact_parent(
     state: "ReplayState",
     parent_path: Path,
 ) -> tuple[Path, IRNode] | None:
-    candidates = (
+    """Resolve the exact or uniquely chapter-scoped physical section parent."""
+    if not parent_path:
+        return None
+    direct_candidates = (
         tuple(parent_path),
         (("hcontainer", ""),) + tuple(parent_path),
     )
-    matches = tuple(
+    direct_matches = tuple(
         (candidate, node)
-        for candidate in candidates
+        for candidate in direct_candidates
         if (node := _tops.resolve(state.ir, candidate)) is not None
     )
-    unique = tuple(
-        (path, node)
-        for index, (path, node) in enumerate(matches)
-        if all(node is not prior_node for _prior_path, prior_node in matches[:index])
-    )
-    if len(unique) != 1 or unique[0][1].kind is not IRNodeKind.SECTION:
+    if len(direct_matches) == 1:
+        path, node = direct_matches[0]
+        return (path, node) if node.kind is IRNodeKind.SECTION else None
+    if direct_matches:
         return None
-    return unique[0]
+
+    # Finnish chapter/section citations may omit a containing part. Reuse the
+    # frontend's owned resolver, which succeeds only for one direct live
+    # chapter/section match across all parts. The complete requested suffix
+    # must still agree; a same-label global section is never enough.
+    if (
+        len(parent_path) < 2
+        or parent_path[-2][0] != "chapter"
+        or parent_path[-1][0] != "section"
+        or any(kind == "part" for kind, _label in parent_path)
+    ):
+        return None
+    physical_path = state.find_section_path(
+        parent_path[-1][1],
+        parent_path[-2][1],
+        None,
+    )
+    if (
+        physical_path is None
+        or len(physical_path) < len(parent_path)
+        or physical_path[-len(parent_path) :] != tuple(parent_path)
+    ):
+        return None
+    node = _tops.resolve(state.ir, physical_path)
+    if node is None or node.kind is not IRNodeKind.SECTION:
+        return None
+    return physical_path, node
 
 
 def _connected_edge_components(

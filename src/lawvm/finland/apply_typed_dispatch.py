@@ -2494,6 +2494,37 @@ def apply_authorized_atomic_subsection_terminal_relabel(
     return _with_preserved_provision_index(state, new_ir)
 
 
+def _relabel_section_candidates(
+    state: "ReplayState",
+    section_label: str,
+    chapter_label: str | None,
+    part_label: str | None,
+) -> tuple[Path, ...]:
+    """Return every physically scoped section matching the canonical parent."""
+
+    chapter_key = (
+        normalized_label_key(chapter_label)
+        if chapter_label is not None
+        else None
+    )
+    return tuple(
+        dict.fromkeys(
+            path
+            for path in section_paths_for_label(
+                state.provision_index,
+                section_label,
+                target_part=part_label,
+            )
+            if chapter_key is None
+            or any(
+                kind == "chapter"
+                and normalized_label_key(label) == chapter_key
+                for kind, label in path
+            )
+        )
+    )
+
+
 def _apply_intent_relabel(
     state: "ReplayState",
     rop: ResolvedOp,
@@ -2534,6 +2565,37 @@ def _apply_intent_relabel(
             used_fallback_tags=("APPLY.RELABEL_SKIPPED", reason_tag),
             failure_reason=failure_reason,
             reason_code=reason_tag,
+        )
+
+    def _emit_relabel_failure(
+        *,
+        reason_code: str,
+        failure_reason: str,
+        resolved_target_path: TreePath | None,
+    ) -> None:
+        if failed_ops_out is not None:
+            failed_ops_out.append(
+                FailedOp.from_scope(
+                    amendment_id=rop.resolved_source_statute,
+                    description=rop_description,
+                    reason=failure_reason,
+                    reason_code=reason_code,
+                    target_section=rop.resolved_target_label,
+                    target_chapter=rop.resolved_target_scope_chapter_label,
+                    target_part=rop.resolved_target_scope_part_label,
+                    target_subsection=rop.resolved_target_subsection_label,
+                    target_item=rop.resolved_target_item_label,
+                    target_unit_kind=rop.target_unit_kind,
+                )
+            )
+        _emit_apply_mutation_event_for_rop(
+            mutation_events_out,
+            rop=rop,
+            helper="_apply_intent_relabel",
+            outcome="failed",
+            resolved_target_path=resolved_target_path,
+            failure_reason=failure_reason,
+            reason_code=reason_code,
         )
 
     dest_label = (
@@ -2768,14 +2830,42 @@ def _apply_intent_relabel(
             )
             return state
 
-        section_path = state.find_section_path(source_section, source_chapter, source_part)
-        if section_path is None:
-            _emit_relabel_skip(
-                reason_tag="source_section_missing",
-                failure_reason=f"source section {source_section} not found for subsection relabel",
-                resolved_target_path=_target_address_path_for_rop_event(rop, path_hint),
+        section_candidates = _relabel_section_candidates(
+            state,
+            source_section,
+            source_chapter,
+            source_part,
+        )
+        if len(section_candidates) != 1:
+            reason = (
+                f"source section {source_section} not found for subsection relabel"
+                if not section_candidates
+                else (
+                    f"source section {source_section} has "
+                    f"{len(section_candidates)} physical matches for "
+                    "subsection relabel"
+                )
             )
+            if section_candidates:
+                _emit_relabel_failure(
+                    reason_code="source_section_ambiguous",
+                    failure_reason=reason,
+                    resolved_target_path=_target_address_path_for_rop_event(
+                        rop,
+                        path_hint,
+                    ),
+                )
+            else:
+                _emit_relabel_skip(
+                    reason_tag="source_section_missing",
+                    failure_reason=reason,
+                    resolved_target_path=_target_address_path_for_rop_event(
+                        rop,
+                        path_hint,
+                    ),
+                )
             return state
+        section_path = section_candidates[0]
         section_node = _tops.resolve(state.ir, section_path)
         if section_node is None:
             return state
@@ -3010,14 +3100,42 @@ def _apply_intent_relabel(
             )
             return state
 
-        section_path = state.find_section_path(source_section, source_chapter, source_part)
-        if section_path is None:
-            _emit_relabel_skip(
-                reason_tag="source_section_missing",
-                failure_reason=f"source section {source_section} not found for item relabel",
-                resolved_target_path=_target_address_path_for_rop_event(rop, path_hint),
+        section_candidates = _relabel_section_candidates(
+            state,
+            source_section,
+            source_chapter,
+            source_part,
+        )
+        if len(section_candidates) != 1:
+            reason = (
+                f"source section {source_section} not found for item relabel"
+                if not section_candidates
+                else (
+                    f"source section {source_section} has "
+                    f"{len(section_candidates)} physical matches for "
+                    "item relabel"
+                )
             )
+            if section_candidates:
+                _emit_relabel_failure(
+                    reason_code="source_section_ambiguous",
+                    failure_reason=reason,
+                    resolved_target_path=_target_address_path_for_rop_event(
+                        rop,
+                        path_hint,
+                    ),
+                )
+            else:
+                _emit_relabel_skip(
+                    reason_tag="source_section_missing",
+                    failure_reason=reason,
+                    resolved_target_path=_target_address_path_for_rop_event(
+                        rop,
+                        path_hint,
+                    ),
+                )
             return state
+        section_path = section_candidates[0]
         section_node = _tops.resolve(state.ir, section_path)
         if section_node is None:
             return state

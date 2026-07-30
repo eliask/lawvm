@@ -51,6 +51,50 @@ class ExactDescendantTarget:
     target_id: str = ""
 
 
+@dataclass(frozen=True, slots=True)
+class TimelineExportMemberPartition:
+    """Set-exact address-identity partition for one apply group.
+
+    An unsupported facet on one member cannot erase independently projectable
+    peers.  The unsupported member remains a localized typed refusal while the
+    supported population continues through its own proof lanes.
+    """
+
+    supported: tuple["ResolvedOp", ...]
+    unsupported_address_identity: tuple["ResolvedOp", ...]
+
+    def __post_init__(self) -> None:
+        members = (*self.supported, *self.unsupported_address_identity)
+        if len({id(member) for member in members}) != len(members):
+            raise ValueError(
+                "timeline export member partition contains a duplicate member"
+            )
+
+
+def partition_timeline_export_members(
+    group_rops: Sequence["ResolvedOp"],
+) -> TimelineExportMemberPartition:
+    """Account every member as supported or address-identity unsupported."""
+
+    supported: list[ResolvedOp] = []
+    unsupported: list[ResolvedOp] = []
+    for rop in group_rops:
+        (
+            unsupported
+            if has_unsupported_timeline_address_identity(rop)
+            else supported
+        ).append(rop)
+    partition = TimelineExportMemberPartition(
+        supported=tuple(supported),
+        unsupported_address_identity=tuple(unsupported),
+    )
+    if len(partition.supported) + len(
+        partition.unsupported_address_identity
+    ) != len(group_rops):
+        raise RuntimeError("timeline export member partition lost an input")
+    return partition
+
+
 def resolve_exact_descendant_target(
     rop: "ResolvedOp",
 ) -> ExactDescendantTarget | None:

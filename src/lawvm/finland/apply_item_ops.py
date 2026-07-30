@@ -591,35 +591,11 @@ def _content_only_tail_subsection_text(node: IRNode) -> str:
     return text
 
 
-def _last_paragraph_text_for_item(subsection: IRNode, item_norm: str) -> str:
-    for child in reversed(subsection.children):
-        if (
-            child.kind is IRNodeKind.PARAGRAPH
-            and child.label
-            and normalized_label_key(child.label) == item_norm
-        ):
-            return irnode_to_text(child).strip()
-    return ""
-
-
-def _item_text_authorizes_tail_subsection(item_text: str) -> bool:
-    text = item_text.lower().rstrip()
-    if not text:
-        return False
-    if text.endswith(("; ja", "; sekä", ", ja", ", sekä")):
-        return True
-    return text[-1:] not in ".;:!?"
-
-
 def _source_tail_subsection_text_after_amend_sub(
     muutos_ir: Optional[IRNode],
     amend_sub: Optional[IRNode],
-    item_norm: str,
 ) -> str:
     if muutos_ir is None or amend_sub is None:
-        return ""
-    source_item_text = _last_paragraph_text_for_item(amend_sub, item_norm)
-    if not _item_text_authorizes_tail_subsection(source_item_text):
         return ""
     children = list(muutos_ir.children)
     for idx, child in enumerate(children):
@@ -631,47 +607,39 @@ def _source_tail_subsection_text_after_amend_sub(
     return ""
 
 
-def _append_tail_wrapup_to_item_if_missing(new_sub: IRNode, item_norm: str, tail_text: str) -> IRNode:
-    tail_norm = _tail_norm(tail_text)
-    if not tail_norm:
-        return new_sub
-    rewritten = list(new_sub.children)
-    for idx, child in enumerate(rewritten):
-        if (
-            child.kind is IRNodeKind.PARAGRAPH
-            and child.label
-            and normalized_label_key(child.label) == item_norm
-        ):
-            if any(
-                grandchild.kind is IRNodeKind.WRAP_UP and _tail_norm(irnode_to_text(grandchild)) == tail_norm
-                for grandchild in child.children
-            ):
-                return new_sub
-            rewritten[idx] = IRNode(
-                kind=child.kind,
-                label=child.label,
-                text=child.text,
-                attrs=dict(child.attrs),
-                children=(
-                    *child.children,
-                    IRNode(
-                        kind=IRNodeKind.WRAP_UP,
-                        text=tail_text,
-                        attrs={"__tail_subsection__": "1"},
-                    ),
-                ),
-            )
-            return IRNode(
-                kind=new_sub.kind,
-                label=new_sub.label,
-                text=new_sub.text,
-                attrs=dict(new_sub.attrs),
-                children=tuple(rewritten),
-            )
-    return new_sub
+def _tail_subsection_equivalence_proved(
+    source_tail_text: str,
+    live_tail_text: str,
+) -> bool:
+    """Prove exact carried text or one source-owned conjunction extension."""
+
+    source_norm = _tail_norm(source_tail_text)
+    live_norm = _tail_norm(live_tail_text)
+    if not source_norm or not live_norm:
+        return False
+    if source_norm == live_norm:
+        return True
+    translation = str.maketrans(
+        {
+            char: " "
+            for char in ".,;:!?()[]{}§―–-/"
+        }
+    )
+    source_words = tuple(
+        source_tail_text.casefold().translate(translation).split()
+    )
+    live_words = tuple(
+        live_tail_text.casefold().translate(translation).split()
+    )
+    return (
+        len(live_words) >= 6
+        and len(source_words) > len(live_words)
+        and source_words[: len(live_words)] == live_words
+        and source_words[len(live_words)] in {"ja", "sekä", "eikä", "tai"}
+    )
 
 
-def _absorb_matching_tail_subsection_after_item_replace(
+def _quarantine_tail_subsection_absorb_candidate_after_item_replace(
     sec: IRNode,
     subsection_index: int,
     new_sub: IRNode,
@@ -681,49 +649,42 @@ def _absorb_matching_tail_subsection_after_item_replace(
     source_statute: str = "",
     source_pathologies_out: Optional[List[SourcePathology]] = None,
 ) -> tuple[IRNode, bool]:
-    """Attach a source-owned list tail and remove the stale following subsection."""
+    """Preserve an unproved compound-tail candidate as a typed refusal."""
+
+    exact_item_replace = _tops.replace_nth(
+        sec,
+        "subsection",
+        subsection_index,
+        new_sub,
+    )
+    source_items = tuple(
+        child
+        for child in amend_sub.children
+        if child.kind is IRNodeKind.PARAGRAPH and child.label
+    ) if amend_sub is not None else ()
+    if (
+        not source_items
+        or normalized_label_key(source_items[-1].label) != item_norm
+    ):
+        return exact_item_replace, False
     source_tail_text = _source_wrapup_tail_text(amend_sub) or _source_tail_subsection_text_after_amend_sub(
         muutos_ir,
         amend_sub,
-        item_norm,
     )
     if not source_tail_text:
-        return _tops.replace_nth(sec, "subsection", subsection_index, new_sub), False
+        return exact_item_replace, False
 
     subsecs = [child for child in sec.children if child.kind == IRNodeKind.SUBSECTION]
     if not (0 <= subsection_index < len(subsecs) - 1):
-        return _tops.replace_nth(sec, "subsection", subsection_index, new_sub), False
+        return exact_item_replace, False
 
     stale_subsection = subsecs[subsection_index + 1]
     stale_text = " ".join(irnode_to_text(stale_subsection).split())
-    source_norm = _tail_norm(source_tail_text)
-    stale_norm = _tail_norm(stale_text)
-    if not source_norm or not stale_norm or not (
-        source_norm.startswith(stale_norm) or stale_norm.startswith(source_norm)
+    if not _tail_subsection_equivalence_proved(
+        source_tail_text,
+        stale_text,
     ):
-        return _tops.replace_nth(sec, "subsection", subsection_index, new_sub), False
-
-    new_sub = _append_tail_wrapup_to_item_if_missing(new_sub, item_norm, source_tail_text)
-
-    removed_label_norm = normalized_label_key(stale_subsection.label)
-    removed_numeric = int(removed_label_norm) if removed_label_norm.isdigit() else None
-    rebuilt_subsections: List[IRNode] = []
-    for idx, subsection in enumerate(subsecs):
-        if idx == subsection_index:
-            rebuilt_subsections.append(new_sub)
-            continue
-        if idx == subsection_index + 1:
-            continue
-        relabelled = subsection
-        subsection_norm = normalized_label_key(subsection.label)
-        if (
-            removed_numeric is not None
-            and idx > subsection_index + 1
-            and subsection_norm.isdigit()
-            and int(subsection_norm) > removed_numeric
-        ):
-            relabelled = _relabel_subsection_ir(subsection, str(int(subsection_norm) - 1))
-        rebuilt_subsections.append(relabelled)
+        return exact_item_replace, False
 
     if source_pathologies_out is not None:
         source_pathologies_out.append(
@@ -734,10 +695,11 @@ def _absorb_matching_tail_subsection_after_item_replace(
                 recovery_kind=RecoveryKind.ITEM_REPLACE_TAIL_SUBSECTION_ABSORB,
                 live_sibling_count=len(subsecs),
                 payload_sibling_count=1,
+                mutation_executed=False,
             )
         )
 
-    return _rebuild_section_with_subsections_ir(sec, rebuilt_subsections), True
+    return exact_item_replace, True
 
 
 def _build_compound_item_omission_children(master_para: IRNode, amend_para_src: IRNode) -> List[IRNode]:
@@ -1494,7 +1456,10 @@ def _apply_item_replace(
                     )
                 )
             new_sub = _tops.replace_nth(sub, "paragraph", para_idx, amend_para)
-            new_sec, absorbed_tail_subsection = _absorb_matching_tail_subsection_after_item_replace(
+            (
+                new_sec,
+                unproved_tail_subsection_absorb_candidate,
+            ) = _quarantine_tail_subsection_absorb_candidate_after_item_replace(
                 sec,
                 n,
                 new_sub,
@@ -1504,7 +1469,10 @@ def _apply_item_replace(
                 source_statute=view.source_statute,
                 source_pathologies_out=source_pathologies_out,
             )
-            if absorbed_tail_subsection and strict_profile is not None:
+            if (
+                unproved_tail_subsection_absorb_candidate
+                and strict_profile is not None
+            ):
                 return None
             logger.debug("  %s → kohta replace", ctx_label)
             return _with_preserved_provision_index(state, _tops.replace_at(state.ir, sec_path, new_sec))
