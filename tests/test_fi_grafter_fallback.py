@@ -8432,6 +8432,15 @@ def test_apply_uncovered_kumotaan_skips_section_already_recovered_in_same_amendm
                 enacted="2017-05-05",
                 effective="2017-05-05",
             ),
+            primary_timeline_ownership=(
+                PrimaryTimelineOwnership(
+                    op_id="snapshot_section_5",
+                    action=OpType.REPLACE,
+                    target=LegalAddress(
+                        path=(("chapter", "1"), ("section", "5"))
+                    ),
+                ),
+            ),
         ),
         KumotaanRecoverySinks(
             lo_ops_out=lo_ops,
@@ -20586,8 +20595,7 @@ def test_normalize_compile_refreshes_language_receipt_after_scope_lift(
         ("chapter", "2"),
         ("section", "3"),
     )
-    assert op.lo.target_version_dependency is not None
-    assert op.lo.target_version_dependency.target.path == op.lo.target.path
+    assert op.lo.target_version_dependency is None
     admissions = [
         finding
         for finding in phase.findings()
@@ -20596,6 +20604,18 @@ def test_normalize_compile_refreshes_language_receipt_after_scope_lift(
     ]
     assert len(admissions) == 1
     assert admissions[0].detail["subject_path"] == op.lo.target.path
+    unresolved = [
+        finding
+        for finding in phase.findings()
+        if finding.detail.get("reason_code")
+        == "ELAB.TARGET_VERSION_SELECTOR_TEMPORAL_RELATION_UNRESOLVED"
+    ]
+    assert len(unresolved) == 2
+    assert all(not finding.blocking for finding in unresolved)
+    assert {
+        finding.detail.get("source_snippet")
+        for finding in unresolved
+    } == {johto}
 
 
 def test_attach_language_does_not_disambiguate_broad_overlapping_bindings() -> None:
