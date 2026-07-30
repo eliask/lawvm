@@ -1601,7 +1601,11 @@ def _exact_cross_act_bound_operative_verb_text(
             opening is None
             or opening.surface_text != opening_text
             or opening.kind
-            is not EnactingFormulaOpeningKind.PARLIAMENT_DECISION
+            not in {
+                EnactingFormulaOpeningKind.PARLIAMENT_DECISION,
+                EnactingFormulaOpeningKind.ASSIGNED_MINISTER_PRESENTATION,
+                EnactingFormulaOpeningKind.CHURCH_ASSEMBLY_DECISION,
+            }
         ):
             return None
     children = tuple(operative_block)
@@ -2098,47 +2102,75 @@ def _cross_act_conclusions_are_closed_benign(
             for child in paragraph
         ):
             return False
-    for paragraph in signature_paragraphs:
-        if tuple(paragraph) and not _direct_text_gaps_are_whitespace(
-            paragraph
+    signature_elements = tuple(
+        signature
+        for paragraph in signature_paragraphs
+        for signature in paragraph
+    )
+    church_assembly_signature_family = (
+        len(signature_elements) == 3
+        and _element_qname_matches(
+            signature_elements[0],
+            localname="signature",
+            namespace=namespace,
+        )
+        and not tuple(signature_elements[0])
+        and not signature_elements[0].attrib
+        and _paragraph_text(signature_elements[0])
+        == "Kirkolliskokouksen puolesta"
+    )
+    if any(
+        tuple(paragraph)
+        and not _direct_text_gaps_are_whitespace(paragraph)
+        for paragraph in signature_paragraphs
+    ):
+        return False
+    for signature_index, signature in enumerate(signature_elements):
+        if (
+            church_assembly_signature_family
+            and signature_index == 0
+        ):
+            continue
+        if (
+            not _element_qname_matches(
+                signature,
+                localname="signature",
+                namespace=namespace,
+            )
+            or not _element_attributes_are_closed(signature, {})
+            or not _direct_text_gaps_are_whitespace(signature)
         ):
             return False
-        for signature in paragraph:
-            if (
-                not _element_qname_matches(
-                    signature,
-                    localname="signature",
-                    namespace=namespace,
-                )
-                or not _element_attributes_are_closed(signature, {})
-                or not _direct_text_gaps_are_whitespace(signature)
-            ):
-                return False
-            role_and_person = tuple(signature)
-            if tuple(
+        role_and_person = tuple(signature)
+        expected_children = (
+            ("person", "role")
+            if church_assembly_signature_family
+            else ("role", "person")
+        )
+        if tuple(
                 etree.QName(child).localname
                 if type(child.tag) is str
                 else None
                 for child in role_and_person
-            ) != ("role", "person") or any(
-                not _element_qname_matches(
-                    child,
-                    localname=localname,
-                    namespace=namespace,
-                )
-                or not _element_attributes_are_closed(
-                    child,
-                    {"refersTo": None},
-                )
-                or tuple(child)
-                or not _paragraph_text(child).strip()
-                for child, localname in zip(
-                    role_and_person,
-                    ("role", "person"),
-                    strict=True,
-                )
-            ):
-                return False
+        ) != expected_children or any(
+            not _element_qname_matches(
+                child,
+                localname=localname,
+                namespace=namespace,
+            )
+            or not _element_attributes_are_closed(
+                child,
+                {"refersTo": None},
+            )
+            or tuple(child)
+            or not _paragraph_text(child).strip()
+            for child, localname in zip(
+                role_and_person,
+                expected_children,
+                strict=True,
+            )
+        ):
+            return False
     return True
 
 

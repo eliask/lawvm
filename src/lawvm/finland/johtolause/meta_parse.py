@@ -250,6 +250,8 @@ class EnactingFormulaOpeningKind(StrEnum):
     GOVERNMENT_PRESENTATION = "government_presentation"
     MINISTRY_DECISION = "ministry_decision"
     MINISTRY_ASSERTION = "ministry_assertion"
+    ASSIGNED_MINISTER_PRESENTATION = "assigned_minister_presentation"
+    CHURCH_ASSEMBLY_DECISION = "church_assembly_decision"
 
 
 @dataclass(frozen=True, slots=True)
@@ -287,6 +289,12 @@ class EnactingFormulaOpening:
             ),
             EnactingFormulaOpeningKind.MINISTRY_ASSERTION: (
                 "meta_parse:enacting_opening_ministry_assertion_v1"
+            ),
+            EnactingFormulaOpeningKind.ASSIGNED_MINISTER_PRESENTATION: (
+                "meta_parse:enacting_opening_assigned_minister_presentation_v1"
+            ),
+            EnactingFormulaOpeningKind.CHURCH_ASSEMBLY_DECISION: (
+                "meta_parse:enacting_opening_church_assembly_decision_v1"
             ),
         }[self.kind]
         if self.rule_id != expected_rule_id:
@@ -357,6 +365,23 @@ def recognize_enacting_formula_opening(
             return None
         kind = EnactingFormulaOpeningKind.MINISTRY_DECISION
         rule_id = "meta_parse:enacting_opening_ministry_decision_v1"
+    elif normalized.endswith(
+        " hallinnonalaan kuuluvia asioita käsittelemään määrätyn "
+        "ministerin esittelystä"
+    ):
+        ministry = normalized.removesuffix(
+            " hallinnonalaan kuuluvia asioita käsittelemään määrätyn "
+            "ministerin esittelystä"
+        )
+        if not _is_closed_ministry_genitive(ministry):
+            return None
+        kind = EnactingFormulaOpeningKind.ASSIGNED_MINISTER_PRESENTATION
+        rule_id = (
+            "meta_parse:enacting_opening_assigned_minister_presentation_v1"
+        )
+    elif normalized == "Kirkolliskokouksen päätöksen mukaisesti":
+        kind = EnactingFormulaOpeningKind.CHURCH_ASSEMBLY_DECISION
+        rule_id = "meta_parse:enacting_opening_church_assembly_decision_v1"
     elif normalized.endswith(" on"):
         ministry = normalized.removesuffix(" on")
         ministry_words = tuple(ministry.split())

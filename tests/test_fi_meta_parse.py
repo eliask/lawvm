@@ -76,6 +76,15 @@ from lawvm.finland.johtolause.api import parse_clause, ClauseParseResult
             "Maa- ja metsätalousministeriö on",
             EnactingFormulaOpeningKind.MINISTRY_ASSERTION,
         ),
+        (
+            "Valtiovarainministeriön hallinnonalaan kuuluvia asioita "
+            "käsittelemään määrätyn ministerin esittelystä",
+            EnactingFormulaOpeningKind.ASSIGNED_MINISTER_PRESENTATION,
+        ),
+        (
+            "Kirkolliskokouksen päätöksen mukaisesti",
+            EnactingFormulaOpeningKind.CHURCH_ASSEMBLY_DECISION,
+        ),
     ),
 )
 def test_enacting_formula_opening_is_typed_and_full_span(
@@ -107,6 +116,15 @@ def test_enacting_formula_opening_is_typed_and_full_span(
         f"{'A' * 70}ministeriön päätöksen mukaisesti",
         "Maa-, ja metsätalousministeriön päätöksen mukaisesti",
         "Ministeriö ehkä on",
+        (
+            "Valtiovarainministeriön hallinnonalaan kuuluvia asioita "
+            "käsittelemään määrätyn ministerin päätöksestä"
+        ),
+        (
+            "Tuntemattoman hallinnonalaan kuuluvia asioita käsittelemään "
+            "määrätyn ministerin esittelystä"
+        ),
+        "Kirkolliskokouksen esityksen mukaisesti",
     ),
 )
 def test_enacting_formula_opening_rejects_unowned_surface(

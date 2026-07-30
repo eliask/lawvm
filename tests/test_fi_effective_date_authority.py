@@ -607,6 +607,170 @@ def test_real_multi_paragraph_cross_act_schedule_preserves_terminal_own_date(
     )
 
 
+@pytest.mark.parametrize(
+    (
+        "source_ref",
+        "expected_date",
+        "expected_authority_rule",
+        "expected_residual_reason",
+    ),
+    (
+        (
+            "1997/539",
+            dt.date(1997, 7, 1),
+            FI_CROSS_ACT_TERMINAL_OWN_FIXED_DATE_RULE_ID,
+            "fi_cross_act_commencement_wrapper_unqualified",
+        ),
+        (
+            "1998/548",
+            dt.date(1998, 8, 1),
+            FI_CROSS_ACT_TERMINAL_OWN_FIXED_DATE_RULE_ID,
+            "fi_cross_act_commencement_wrapper_unqualified",
+        ),
+        (
+            "1998/1014",
+            dt.date(1999, 1, 1),
+            FI_STATUTE_TEXT_WRAPPER_FIXED_DATE_RULE_ID,
+            "fi_cross_act_commencement_preamble_unqualified",
+        ),
+        (
+            "2000/548",
+            dt.date(2000, 7, 1),
+            FI_CROSS_ACT_TERMINAL_OWN_FIXED_DATE_RULE_ID,
+            "fi_cross_act_commencement_wrapper_unqualified",
+        ),
+    ),
+)
+def test_real_historical_opening_family_preserves_terminal_own_date(
+    source_ref: str,
+    expected_date: dt.date,
+    expected_authority_rule: str,
+    expected_residual_reason: str,
+) -> None:
+    source_bytes = get_corpus_store().read_source(source_ref)
+    assert source_bytes is not None
+
+    qualification = qualify_fixed_entry_into_force_authority(
+        etree.fromstring(source_bytes),
+        source_ref=source_ref,
+        source_bytes=source_bytes,
+    )
+
+    assert qualification.qualification_status is (
+        FixedEntryIntoForceQualificationStatus.QUALIFIED
+    )
+    assert qualification.reason_code == expected_authority_rule
+    assert qualification.authority is not None
+    assert qualification.authority.rule_id == expected_authority_rule
+    assert qualification.authority.effective_date == expected_date
+    assert qualification.cross_act_commencement_change is None
+    assert qualification.cross_act_commencement_residual is not None
+    assert qualification.cross_act_commencement_residual.reason_code == (
+        expected_residual_reason
+    )
+    assert (
+        qualification.cross_act_commencement_residual.replay_authorized
+        is False
+    )
+
+
+@pytest.mark.parametrize(
+    "opening",
+    (
+        (
+            "Valtiovarainministeriön hallinnonalaan kuuluvia asioita "
+            "käsittelemään määrätyn ministerin esittelystä"
+        ),
+        "Kirkolliskokouksen päätöksen mukaisesti",
+    ),
+)
+def test_historical_opening_family_reaches_bound_cross_act_proof(
+    opening: str,
+) -> None:
+    source_bytes = _cross_act_xml().replace(
+        b'<formula name="enactingClause"><blockContainer>',
+        (
+            b'<formula name="enactingClause"><p>'
+            + opening.encode()
+            + b"</p> <blockContainer>"
+        ),
+    )
+
+    qualification = qualify_fixed_entry_into_force_authority(
+        etree.fromstring(source_bytes),
+        source_ref="2018/826",
+        source_bytes=source_bytes,
+    )
+
+    assert qualification.reason_code == (
+        FI_CROSS_ACT_COMMENCEMENT_CHANGE_RULE_ID
+    )
+    assert qualification.authority is not None
+    assert qualification.cross_act_commencement_change is not None
+    assert qualification.cross_act_commencement_residual is None
+
+
+def test_church_assembly_signature_family_is_exact_and_fail_closed() -> None:
+    source_ref = "1998/1014"
+    source_bytes = get_corpus_store().read_source(source_ref)
+    assert source_bytes is not None
+    malformed_source = source_bytes.replace(
+        b"Kirkolliskokouksen puolesta",
+        b"Toimikunnan puolesta",
+    )
+    assert malformed_source != source_bytes
+
+    qualification = qualify_fixed_entry_into_force_authority(
+        etree.fromstring(malformed_source),
+        source_ref=source_ref,
+        source_bytes=malformed_source,
+    )
+
+    assert qualification.qualification_status is (
+        FixedEntryIntoForceQualificationStatus.UNRESOLVED
+    )
+    assert qualification.reason_code == (
+        "fi_cross_act_commencement_wrapper_unqualified"
+    )
+    assert qualification.authority is None
+    assert qualification.cross_act_commencement_change is None
+    assert qualification.cross_act_commencement_residual is not None
+    assert (
+        qualification.cross_act_commencement_residual.replay_authorized
+        is False
+    )
+
+
+def test_real_attachment_participle_cross_act_stays_typed_frontier() -> None:
+    source_ref = "2000/588"
+    source_bytes = get_corpus_store().read_source(source_ref)
+    assert source_bytes is not None
+
+    qualification = qualify_fixed_entry_into_force_authority(
+        etree.fromstring(source_bytes),
+        source_ref=source_ref,
+        source_bytes=source_bytes,
+    )
+
+    assert qualification.qualification_status is (
+        FixedEntryIntoForceQualificationStatus.UNRESOLVED
+    )
+    assert qualification.reason_code == (
+        "fi_cross_act_commencement_target_unqualified"
+    )
+    assert qualification.authority is None
+    assert qualification.cross_act_commencement_change is None
+    residual = qualification.cross_act_commencement_residual
+    assert residual is not None
+    assert residual.reason_code == (
+        "fi_cross_act_commencement_target_unqualified"
+    )
+    assert "liitteen 3 kohdan 1 voimaantulosäännöksen" in (
+        residual.clause_snippet
+    )
+    assert residual.replay_authorized is False
+
+
 def test_flat_wrapper_non_paragraph_unit_is_not_silently_ignored() -> None:
     clause = "Tämä laki tulee voimaan 7 päivänä joulukuuta 2000."
     source_bytes = (
