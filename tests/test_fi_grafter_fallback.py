@@ -14192,45 +14192,51 @@ def test_replay_xml_1920_26_applies_conclusions_repeal_clause_for_section_6() ->
     assert replay.find_section("26") is not None
 
 
-def test_replay_xml_1920_26_withholds_unproved_timeline_effects() -> None:
+def test_replay_xml_1920_26_exports_only_receipt_bound_repeal_effects() -> None:
     replay = pinned_replay("1920/26", mode="official_consolidation", quiet=True)
 
-    # These sections used to acquire executable lifecycle identity from
-    # replay-fold timeline-backfill snapshots.  The fold is downstream legal
-    # state, not source authority: the timeline exporter must preserve its
-    # exact typed residuals instead of recreating those snapshot effects.
-    unproved_effect_subjects = {
-        (row["source_statute"], row["target_label"])
-        for row in replay.source_pathology_rows()
-        if row["code"] == "FI_TIMELINE_EXPORT_AUTHORITY_UNRESOLVED"
+    # The retired timeline backfill invented ``snapshot_section_*`` identities
+    # from downstream fold state. Exact native-placeholder receipts now export
+    # the same legal repeals from their canonical source operations instead.
+    repeal_effects = {
+        (
+            effect.source_instrument.instrument_id,
+            str(effect.target_address),
+            effect.effect_id,
+        )
+        for effect in replay.products.source_effects
+        if effect.source_provision.rule_id
+        == "fi.legal_operation.repeal_effect_declaration"
+        and effect.source_instrument.instrument_id in {"1958/371", "2000/90"}
     }
     assert {
-        ("1958/371", "section:1"),
-        ("2000/90", "section:21"),
-        ("2000/90", "section:22"),
-        ("2000/90", "section:23"),
-        ("2000/90", "section:23a"),
-        ("2000/90", "section:24"),
-        ("2000/90", "section:25"),
-    } <= unproved_effect_subjects
+        ("1958/371", "section:1", "fi-effect:1958/371:landed_exact_timeline_op_0"),
+        ("2000/90", "section:21", "fi-effect:2000/90:landed_exact_timeline_op_0"),
+        ("2000/90", "section:22", "fi-effect:2000/90:landed_exact_timeline_op_1"),
+        ("2000/90", "section:23", "fi-effect:2000/90:landed_exact_timeline_op_2"),
+        ("2000/90", "section:23a", "fi-effect:2000/90:landed_exact_timeline_op_3"),
+        ("2000/90", "section:24", "fi-effect:2000/90:landed_exact_timeline_op_4"),
+        ("2000/90", "section:25", "fi-effect:2000/90:landed_exact_timeline_op_5"),
+    } == repeal_effects
 
-    forbidden_snapshot_effect_ids = {
-        "fi-effect:1958/371:snapshot_section_1",
-        "fi-effect:2000/90:snapshot_section_21",
-        "fi-effect:2000/90:snapshot_section_22",
-        "fi-effect:2000/90:snapshot_section_23",
-        "fi-effect:2000/90:snapshot_section_23a",
-        "fi-effect:2000/90:snapshot_section_24",
-        "fi-effect:2000/90:snapshot_section_25",
-    }
-    assert forbidden_snapshot_effect_ids.isdisjoint(
-        effect.effect_id for effect in replay.products.source_effects
+    assert not any(
+        ":snapshot_section_" in effect.effect_id
+        for effect in replay.products.source_effects
     )
-    assert forbidden_snapshot_effect_ids.isdisjoint(
-        event.relation.target_effect.effect_id
-        for event in replay.products.effect_lifecycle_events
-        if event.relation is not None
-        and event.relation.target_effect is not None
+    assert not any(
+        row["code"] == "FI_TIMELINE_EXPORT_AUTHORITY_UNRESOLVED"
+        and row["source_statute"] in {"1958/371", "2000/90"}
+        and row["target_label"]
+        in {
+            "section:1",
+            "section:21",
+            "section:22",
+            "section:23",
+            "section:23a",
+            "section:24",
+            "section:25",
+        }
+        for row in replay.source_pathology_rows()
     )
 
 

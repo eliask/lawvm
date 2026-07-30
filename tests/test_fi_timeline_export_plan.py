@@ -64,6 +64,7 @@ from lawvm.finland.replay_history_emission import (
     EXACT_INTRO_NODE_PROJECTION_RULE_ID,
     _has_unproved_semantic_projection_attrs,
     _omission_merge_source_payload_matches_landed,
+    _receipt_proves_exact_repeal_landing,
     _exact_target_matches_unique_covering_state,
     _typed_divergence_failure_reason,
     emit_landed_exact_timeline_ops,
@@ -1400,6 +1401,35 @@ def test_landed_exact_repeal_accepts_exact_replacement_placeholder_receipt() -> 
     assert rows[0].action is StructuralAction.REPEAL
     assert rows[0].target.path == path
     assert rows[0].payload is None
+
+
+def test_exact_repeal_proof_accepts_native_placeholder_receipt_only_for_placeholder() -> None:
+    path = (("section", "6"),)
+    before = _section("6", _content("live"))
+    placeholder = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="6",
+        attrs={"lawvm_repeal_placeholder": "1"},
+    )
+    receipt = WriteReceipt(
+        op_id="native-repeal-6",
+        helper="test_native_placeholder_repeal",
+        action="repeal",
+        bound_target_path=path,
+        landed_primary_path=path,
+        placeholder_created_paths=(path,),
+    )
+
+    assert _receipt_proves_exact_repeal_landing(
+        receipt,
+        AppliedPathState(path, before, placeholder),
+        path,
+    )
+    assert not _receipt_proves_exact_repeal_landing(
+        receipt,
+        AppliedPathState(path, before, _section("6", _content("still live"))),
+        path,
+    )
 
 
 def test_landed_exact_export_rejects_forged_or_incomplete_proof() -> None:
