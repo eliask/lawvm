@@ -9,7 +9,7 @@ from lawvm.finland.apply_resolved_op import (
     apply_resolved_op_with_audit,
 )
 from lawvm.finland.migration_ledger import MigrationLedger
-from lawvm.finland.ops import AmendmentOp, OpType, ResolvedOp
+from lawvm.finland.ops import AmendmentOp, FailedOp, OpType, ResolvedOp
 from lawvm.finland.payload_normalize import (
     SparsePayloadSlotBinding,
     SubsectionSlotAssignmentResult,
@@ -196,6 +196,14 @@ def _subsections(state: ReplayState) -> dict[str, IRNode]:
     }
 
 
+def _assert_required_renumber_no_write_failure(
+    failed_ops: list[FailedOp],
+) -> None:
+    assert len(failed_ops) == 1
+    assert failed_ops[0].reason_code == "required_renumber_no_write"
+    assert failed_ops[0].reason == "required RENUMBER produced no tree write"
+
+
 def test_absent_renumber_source_uses_governed_destination_payload() -> None:
     (
         result,
@@ -288,10 +296,10 @@ def test_absent_renumber_source_recovery_is_strict_rejected() -> None:
     ) = _run(governed_binding=True, strict=True)
 
     assert tuple(_subsections(result.state)) == ("1", "2")
-    assert result.disposition == "NO_APPLY_PASS"
+    assert result.disposition == "APPLY_FAILED"
     assert receipts == []
     assert audits == []
-    assert failed_ops == []
+    _assert_required_renumber_no_write_failure(failed_ops)
     assert len(pathologies) == 1
     assert pathologies[0].code == (
         FI_RENUMBER_DESTINATION_PAYLOAD_SOURCE_ABSENT_CODE
@@ -323,11 +331,11 @@ def test_absent_renumber_source_does_not_use_unproved_payload() -> None:
     ) = _run(governed_binding=False, strict=False)
 
     assert tuple(_subsections(result.state)) == ("1", "2")
-    assert result.disposition == "NO_APPLY_PASS"
+    assert result.disposition == "APPLY_FAILED"
     assert receipts == []
     assert audits == []
     assert pathologies == []
-    assert failed_ops == []
+    _assert_required_renumber_no_write_failure(failed_ops)
     assert len(mutation_events) == 1
     assert mutation_events[0].outcome == "skipped"
     assert mutation_events[0].reason_code == "source_subsection_missing"
@@ -353,11 +361,11 @@ def test_absent_renumber_source_never_overwrites_occupied_destination() -> None:
     subsections = _subsections(result.state)
     assert tuple(subsections) == ("1", "2", "4")
     assert subsections["4"].children[0].text == "existing destination"
-    assert result.disposition == "NO_APPLY_PASS"
+    assert result.disposition == "APPLY_FAILED"
     assert receipts == []
     assert audits == []
     assert pathologies == []
-    assert failed_ops == []
+    _assert_required_renumber_no_write_failure(failed_ops)
     assert len(mutation_events) == 1
     assert mutation_events[0].outcome == "skipped"
     assert mutation_events[0].reason_code == "destination_exists"
