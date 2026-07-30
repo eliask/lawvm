@@ -2857,7 +2857,7 @@ def test_shadow_candidate_accounts_malformed_terminal_revision() -> None:
     terminal = result.artifacts.apply_results[0]
     malformed_state = dc_replace(
         terminal.state,
-        revision="not-an-int",  # ty: ignore[invalid-argument-type]
+        revision="not-an-int",
     )
     malformed = dc_replace(
         result,

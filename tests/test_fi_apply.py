@@ -491,6 +491,7 @@ def test_section_resolution_preparation_is_inert_and_self_consistent() -> None:
     assert preparation.replay_authorized is False
     assert preparation.attempt is not None
     assert preparation.resolution == preparation.attempt.resolution
+    assert preparation.resolution is not None
     assert preparation.attempt.binding is not None
     assert preparation.attempt.binding.target_path == preparation.resolution.path
     with pytest.raises(ValueError, match="differs from its resolution"):
