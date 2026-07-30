@@ -83,6 +83,62 @@ _SAME_SLOT_CONFLICT_RULE_ID = (
 _SAME_SLOT_BENIGN_DUPLICATE_RULE_ID = (
     "fi.timeline.same_effective_target_benign_duplicate"
 )
+def _order_explicit_heading_owner_by_canonical_sequence(
+    resolved: list["ResolvedOp"],
+) -> list["ResolvedOp"]:
+    """Restore canonical source order inside a contiguous heading-owner group.
+
+    A descendant payload may carry the same section shell as an explicit
+    heading-facet peer. Applying the descendant first would attribute the
+    heading write to the wrong actor. Reorder only a contiguous same-target
+    group with exactly one typed heading owner and a complete, unique canonical
+    sequence account; otherwise preserve input order.
+    """
+
+    ordered: list[ResolvedOp] = []
+    cursor = 0
+    while cursor < len(resolved):
+        group_key = resolved[cursor].resolved_group_key_view
+        end = cursor + 1
+        while (
+            end < len(resolved)
+            and resolved[end].resolved_group_key_view == group_key
+        ):
+            end += 1
+        members = resolved[cursor:end]
+        heading_members = tuple(
+            member
+            for member in members
+            if member.resolved_target_special == "otsikko"
+            and member.resolved_action_type == "REPLACE"
+        )
+        templates = tuple(member.op.lo for member in members)
+        sequences = tuple(
+            template.sequence
+            for template in templates
+            if template is not None
+        )
+        if (
+            len(heading_members) == 1
+            and len(templates) == len(sequences)
+            and all(
+                template is not None
+                and template.parse_witness is not None
+                for template in templates
+            )
+            and len(set(sequences)) == len(sequences)
+        ):
+            members = sorted(
+                members,
+                key=lambda member: (
+                    member.op.lo.sequence
+                    if member.op.lo is not None
+                    else 0
+                ),
+            )
+        ordered.extend(members)
+        cursor = end
+    return ordered
 
 
 def _record_same_effective_target_partition(
@@ -391,6 +447,9 @@ def _apply_ops_to_tree_typed(
         )
         for rop in resolved
     ]
+    resolved = _order_explicit_heading_owner_by_canonical_sequence(
+        resolved
+    )
     grp.amendment_op_id_account = (
         AmendmentOpIdPopulationAccount.from_resolved(resolved)
     )

@@ -1289,6 +1289,14 @@ def _restore_heading_facet_for_mixed_scope_section_replaces(
         ):
             continue
         op.preserve_explicit_heading_facet = True
+        if (
+            op.lo is not None
+            and op.lo.action is not StructuralAction.REPLACE
+        ):
+            op.lo = dc_replace(
+                op.lo,
+                action=StructuralAction.REPLACE,
+            )
     return ops, []
 
 

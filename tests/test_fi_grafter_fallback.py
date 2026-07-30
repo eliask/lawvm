@@ -20978,6 +20978,37 @@ def test_restore_heading_facet_preserves_explicit_heading_only_clause() -> None:
     assert findings == []
 
 
+def test_restore_heading_facet_aligns_canonical_action_with_source_replace() -> None:
+    parse_result = parse_clause("muutetaan 8 §:n otsikko ja 1 momentti")
+    source = OperationSource(statute_id="2023/1132")
+    heading_op = AmendmentOp(
+        op_type=OpType.REPLACE,
+        target_unit_kind="section",
+        target_section="8",
+        target_special="otsikko",
+        lo=LegalOperation(
+            op_id="heading",
+            sequence=1,
+            action=StructuralAction.INSERT,
+            target=LegalAddress(
+                path=(("section", "8"),),
+                special=FacetKind.HEADING,
+            ),
+            source=source,
+        ),
+    )
+
+    patched, findings = _restore_heading_facet_for_mixed_scope_section_replaces(
+        [heading_op],
+        parse_result=parse_result,
+        amendment_id=source.statute_id,
+    )
+
+    assert patched[0].lo is not None
+    assert patched[0].lo.action is StructuralAction.REPLACE
+    assert findings == []
+
+
 def test_rewrite_later_effective_lo_groups_scopes_deferred_cited_version_ops() -> None:
     lo_ops = [
         LegalOperation(

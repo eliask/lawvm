@@ -462,6 +462,9 @@ LANDED_MIGRATION_RULE_ID = "fi.timeline.landed_migration_event.v1"
 EXACT_INTRO_NODE_PROJECTION_RULE_ID = (
     "fi.timeline.exact_intro_node_projection.v1"
 )
+EXACT_HEADING_NODE_PROJECTION_RULE_ID = (
+    "fi.timeline.exact_heading_node_projection.v1"
+)
 _EXACT_LANDING_RECOVERY_RULES = frozenset(
     {
         "subsection_insert_repeal_placeholder_replace",
@@ -705,6 +708,19 @@ def _canonical_exact_intro_payload(rop: ResolvedOp) -> IRNode | None:
     )
 
 
+def _canonical_exact_heading_payload(rop: ResolvedOp) -> IRNode | None:
+    """Resolve one source-owned heading from the canonical structured payload."""
+
+    payload = rop.muutos_ir
+    if payload is None:
+        return None
+    matches = tuple(
+        child for child in payload.children
+        if child.kind is IRNodeKind.HEADING
+    )
+    return matches[0] if len(matches) == 1 else None
+
+
 def emit_granular_subsection_timeline_ops(
     state: "ReplayState",
     group_rops: list[ResolvedOp],
@@ -845,13 +861,17 @@ def emit_granular_subsection_timeline_ops(
         descendant_kind = exact_target.kind
         subsection_label = exact_target.subsection_label
         item_label = exact_target.item_label
-        target_path = tl_sec_path + (("subsection", subsection_label),)
+        target_path = tl_sec_path
+        if descendant_kind != "heading":
+            target_path += (("subsection", subsection_label),)
         if descendant_kind == "item":
             # FI's semantic ``item`` target is stored as an IR PARAGRAPH node.
             # Timeline addresses follow the IR node kind explicitly.
             target_path += (("paragraph", item_label),)
         elif descendant_kind == "intro":
             target_path += (("intro", ""),)
+        elif descendant_kind == "heading":
+            target_path += (("heading", ""),)
         source = _timeline_source_for_rop(rop, group_source)
         matching_evidence = tuple(
             evidence for evidence in apply_evidence if evidence.rop is rop
@@ -867,6 +887,16 @@ def emit_granular_subsection_timeline_ops(
                 path_hint=path_hint,
             )
             if descendant_kind == "intro"
+            else _exact_heading_export_evidence_failure_reason(
+                rop,
+                host_path=target_path[:-1],
+                target_path=target_path,
+                matching_evidence=matching_evidence,
+                source=source,
+                amendment_id=amendment_id,
+                path_hint=path_hint,
+            )
+            if descendant_kind == "heading"
             else _exact_export_evidence_failure_reason(
                 rop,
                 target_path=target_path,
@@ -887,7 +917,7 @@ def emit_granular_subsection_timeline_ops(
             )
             continue
         if (
-            not subsection_label
+            (descendant_kind != "heading" and not subsection_label)
             or (descendant_kind == "item" and not item_label)
             or not source.statute_id
         ):
@@ -898,7 +928,7 @@ def emit_granular_subsection_timeline_ops(
                     source=source,
                     reason_code=(
                         "exact_subsection_label_missing"
-                        if not subsection_label
+                        if descendant_kind != "heading" and not subsection_label
                         else "exact_item_label_missing"
                         if descendant_kind == "item" and not item_label
                         else "exact_operation_source_missing"
@@ -913,6 +943,8 @@ def emit_granular_subsection_timeline_ops(
                 payload = amend_sub
             elif descendant_kind == "intro":
                 payload = _canonical_exact_intro_payload(rop)
+            elif descendant_kind == "heading":
+                payload = _canonical_exact_heading_payload(rop)
             else:
                 payload = _find_amend_paragraph(
                     item_label,
@@ -1025,6 +1057,11 @@ def emit_granular_subsection_timeline_ops(
             exact_row = dc_replace(
                 exact_row,
                 witness_rule_id=EXACT_INTRO_NODE_PROJECTION_RULE_ID,
+            )
+        elif descendant_kind == "heading":
+            exact_row = dc_replace(
+                exact_row,
+                witness_rule_id=EXACT_HEADING_NODE_PROJECTION_RULE_ID,
             )
         if receipt.recovery_rule_ids:
             exact_row = dc_replace(
@@ -2410,37 +2447,95 @@ def _exact_intro_export_evidence_failure_reason(
 ) -> str | None:
     """Authorize one intro-only row from a set-exact landed write account."""
 
+    return _exact_intrinsic_text_facet_export_evidence_failure_reason(
+        rop,
+        host_path=host_path,
+        target_path=target_path,
+        matching_evidence=matching_evidence,
+        source=source,
+        amendment_id=amendment_id,
+        path_hint=path_hint,
+        reason_prefix="exact_intro",
+        facet=FacetKind.INTRO,
+        node_kind=IRNodeKind.INTRO,
+        canonical_payload=_canonical_exact_intro_payload(rop),
+    )
+
+
+def _exact_heading_export_evidence_failure_reason(
+    rop: ResolvedOp,
+    *,
+    host_path: tuple[tuple[str, str], ...],
+    target_path: tuple[tuple[str, str], ...],
+    matching_evidence: tuple[AppliedGroupMemberEvidence, ...],
+    source: OperationSource,
+    amendment_id: str,
+    path_hint: tuple[tuple[str, str], ...] | None,
+) -> str | None:
+    """Authorize one heading-only row from a set-exact landed write account."""
+
+    return _exact_intrinsic_text_facet_export_evidence_failure_reason(
+        rop,
+        host_path=host_path,
+        target_path=target_path,
+        matching_evidence=matching_evidence,
+        source=source,
+        amendment_id=amendment_id,
+        path_hint=path_hint,
+        reason_prefix="exact_heading",
+        facet=FacetKind.HEADING,
+        node_kind=IRNodeKind.HEADING,
+        canonical_payload=_canonical_exact_heading_payload(rop),
+    )
+
+
+def _exact_intrinsic_text_facet_export_evidence_failure_reason(
+    rop: ResolvedOp,
+    *,
+    host_path: tuple[tuple[str, str], ...],
+    target_path: tuple[tuple[str, str], ...],
+    matching_evidence: tuple[AppliedGroupMemberEvidence, ...],
+    source: OperationSource,
+    amendment_id: str,
+    path_hint: tuple[tuple[str, str], ...] | None,
+    reason_prefix: str,
+    facet: FacetKind,
+    node_kind: IRNodeKind,
+    canonical_payload: IRNode | None,
+) -> str | None:
+    """Authorize one intrinsic text facet from its exact landed write."""
+
     if len(matching_evidence) != 1:
-        return "exact_intro_write_evidence_missing_or_ambiguous"
+        return f"{reason_prefix}_write_evidence_missing_or_ambiguous"
     evidence = matching_evidence[0]
     boundary_reason = _mutation_boundary_failure_reason(evidence)
     if boundary_reason is not None:
-        return f"exact_intro_{boundary_reason}"
+        return f"{reason_prefix}_{boundary_reason}"
     if evidence.disposition != "APPLIED":
-        return f"exact_intro_apply_disposition_{evidence.disposition.lower()}"
+        return f"{reason_prefix}_apply_disposition_{evidence.disposition.lower()}"
     if evidence.migration_events:
-        return "exact_intro_unowned_migration_events"
+        return f"{reason_prefix}_unowned_migration_events"
     receipt = evidence.write_receipt
     audit = evidence.write_audit
     if receipt is None or audit is None:
-        return "exact_intro_write_proof_missing"
+        return f"{reason_prefix}_write_proof_missing"
     template = rop.op.lo
     if template is None or template.parse_witness is None:
-        return "exact_intro_canonical_operation_parse_witness_missing"
+        return f"{reason_prefix}_canonical_operation_parse_witness_missing"
     if receipt.op_id != (rop.op_id or "") or audit.op_id != receipt.op_id:
-        return "exact_intro_write_identity_mismatch"
+        return f"{reason_prefix}_write_identity_mismatch"
     if receipt.action != "replace" or rop.resolved_action_type != "REPLACE":
-        return "exact_intro_action_mismatch"
+        return f"{reason_prefix}_action_mismatch"
     binding_reason = _canonical_lo_binding_failure_reason(
         rop,
         expected_target_path=host_path,
-        expected_target_special=FacetKind.INTRO,
+        expected_target_special=facet,
         source=source,
         expected_amendment_id=amendment_id,
         path_hint=path_hint,
     )
     if binding_reason is not None:
-        return f"exact_intro_{binding_reason}"
+        return f"{reason_prefix}_{binding_reason}"
     if (
         receipt.bound_target_path != host_path
         or receipt.landed_primary_path != target_path
@@ -2457,25 +2552,25 @@ def _exact_intro_export_evidence_failure_reason(
         or receipt.fallback_rule_ids
         or receipt.divergence_kind is not DivergenceKind.PREFIX_OF_LANDED
     ):
-        return "exact_intro_landing_account_mismatch"
+        return f"{reason_prefix}_landing_account_mismatch"
     if (
         len(evidence.path_states) != 1
         or evidence.path_states[0].path != target_path
     ):
-        return "exact_intro_path_state_account_incomplete"
+        return f"{reason_prefix}_path_state_account_incomplete"
     state_hash_reason = _landed_state_hash_account_failure_reason(
         receipt,
         evidence,
     )
     if state_hash_reason is not None:
-        return f"exact_intro_{state_hash_reason}"
+        return f"{reason_prefix}_{state_hash_reason}"
     audit_reason = _landed_audit_account_failure_reason(
         receipt,
         audit,
         authorized_rule_ids=frozenset(),
     )
     if audit_reason is not None:
-        return f"exact_intro_{audit_reason}"
+        return f"{reason_prefix}_{audit_reason}"
     if (
         audit.audit_status != "clean"
         or audit.receipt_declared_paths != (target_path,)
@@ -2484,23 +2579,22 @@ def _exact_intro_export_evidence_failure_reason(
         or audit.unobserved_declared_paths
         or audit.matched_rule_ids
     ):
-        return "exact_intro_audit_account_mismatch"
+        return f"{reason_prefix}_audit_account_mismatch"
     target_state = _exact_target_state(evidence, target_path)
     if (
         target_state is None
         or target_state.before_node is None
         or target_state.after_node is None
-        or target_state.before_node.kind is not IRNodeKind.INTRO
-        or target_state.after_node.kind is not IRNodeKind.INTRO
+        or target_state.before_node.kind is not node_kind
+        or target_state.after_node.kind is not node_kind
     ):
-        return "exact_intro_occupancy_mismatch"
-    canonical_payload = _canonical_exact_intro_payload(rop)
+        return f"{reason_prefix}_occupancy_mismatch"
     if canonical_payload is None:
-        return "exact_intro_canonical_payload_missing_or_ambiguous"
+        return f"{reason_prefix}_canonical_payload_missing_or_ambiguous"
     if canonical_payload != target_state.after_node:
-        return "exact_intro_payload_not_landed_value"
+        return f"{reason_prefix}_payload_not_landed_value"
     if _has_unproved_semantic_projection_attrs(canonical_payload):
-        return "exact_intro_semantic_projection_attrs_unproved"
+        return f"{reason_prefix}_semantic_projection_attrs_unproved"
     return None
 
 

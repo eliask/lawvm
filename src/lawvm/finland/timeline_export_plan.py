@@ -46,8 +46,8 @@ class TimelineExportPlan:
 class ExactDescendantTarget:
     """One FI typed target narrow enough for descendant-only timeline export."""
 
-    kind: Literal["subsection", "item", "intro"]
-    subsection_label: str
+    kind: Literal["subsection", "item", "intro", "heading"]
+    subsection_label: str = ""
     item_label: str = ""
     target_id: str = ""
 
@@ -107,9 +107,22 @@ def resolve_exact_descendant_target(
         or not address.path
         or address.root is not None
         or bool(address.ordinals)
-        or not subsection
         or rop.resolved_target_subitem_label is not None
     ):
+        return None
+    if (
+        address.special is FacetKind.HEADING
+        and rop.resolved_target_special == "otsikko"
+        and rop.resolved_action_type == "REPLACE"
+        and not subsection
+        and not item
+        and address.path[-1][0] == "section"
+    ):
+        return ExactDescendantTarget(
+            kind="heading",
+            target_id=f"{address.path}/heading:",
+        )
+    if not subsection:
         return None
     if (
         address.special is FacetKind.INTRO
@@ -217,6 +230,10 @@ def has_unsupported_timeline_address_identity(
         exact_target is not None
         and exact_target.kind == "intro"
     )
+    exact_heading = (
+        exact_target is not None
+        and exact_target.kind == "heading"
+    )
     return (
         (
             rop.resolved_target_special is not None
@@ -226,6 +243,7 @@ def has_unsupported_timeline_address_identity(
             )
         )
         and not exact_intro
+        and not exact_heading
     ) or (
         target is not None
         and (
