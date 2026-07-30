@@ -12,7 +12,7 @@ from lawvm.core.compile_result import SourcePathology
 from lawvm.core.elaboration_context import TargetContext, TargetUnitKind
 from lawvm.core.execution_authorization import ExecutionAuthorization
 from lawvm.core.ir import IRNode, LegalAddress, LegalOperation, OperationSource
-from lawvm.core.ir_helpers import structural_subtree_hash
+from lawvm.core.ir_helpers import irnode_to_text, structural_subtree_hash
 from lawvm.core.write_receipt import DivergenceKind, receipt_address_string
 from lawvm.core.parse_witness import ParseWitness
 from lawvm.core.observed_write_audit import ObservedWriteAudit
@@ -54,6 +54,8 @@ from lawvm.finland.promotion_apply_occurrence import (
     FiMutationBoundaryDisposition,
 )
 from lawvm.finland.replay_history_emission import (
+    _exact_target_matches_unique_covering_state,
+    _typed_divergence_failure_reason,
     emit_landed_exact_timeline_ops,
     emit_landed_migration_timeline_ops,
     emit_landed_recovery_timeline_ops,
@@ -82,6 +84,31 @@ _VIOLATION_BOUNDARY = FiMutationBoundaryAccount(
     diagnostic_code="REPLAY_UNDECLARED_TREE_TOUCH",
     out_of_scope_paths=((("section", "unrelated"),),),
 )
+
+
+def test_timeline_export_accepts_only_truthful_typed_prefix_divergence() -> None:
+    bound = (("section", "8"), ("subsection", "2"), ("paragraph", "6"))
+    landed = (*bound, ("content", ""))
+    receipt = WriteReceipt(
+        op_id="replace-item-6",
+        helper="test",
+        action="replace",
+        bound_target_path=bound,
+        landed_primary_path=landed,
+        divergence_kind=DivergenceKind.PREFIX_OF_LANDED,
+    )
+
+    assert _typed_divergence_failure_reason(receipt) is None
+    assert _typed_divergence_failure_reason(
+        dc_replace(receipt, divergence_kind=DivergenceKind.EXACT_MATCH)
+    ) == "landed_write_divergence_carrier_inconsistent"
+    assert _typed_divergence_failure_reason(
+        dc_replace(
+            receipt,
+            landed_primary_path=(("section", "9"),),
+            divergence_kind=DivergenceKind.PREFIX_OF_LANDED,
+        )
+    ) == "landed_write_divergence_carrier_inconsistent"
 
 
 def test_timeline_export_pathology_preserves_chapter_scope() -> None:
@@ -117,6 +144,46 @@ def _section(label: str, *children: IRNode) -> IRNode:
 
 def _body(*children: IRNode) -> IRNode:
     return IRNode(kind=IRNodeKind.BODY, children=children)
+
+
+def test_exact_target_capture_is_reconstructed_from_one_contained_facet() -> None:
+    target = (("section", "8"), ("subsection", "2"), ("paragraph", "6"))
+    content_path = (*target, ("content", ""))
+    before_content = _content("old wording.")
+    after_content = _content("new wording;")
+    before = IRNode(
+        kind=IRNodeKind.PARAGRAPH,
+        label="6",
+        children=(
+            IRNode(kind=IRNodeKind.NUM, text="6)"),
+            before_content,
+        ),
+    )
+    after = dc_replace(
+        before,
+        children=(before.children[0], after_content),
+    )
+    exact = AppliedPathState(target, before, after)
+    contained = AppliedPathState(
+        content_path,
+        before_content,
+        after_content,
+    )
+
+    assert _exact_target_matches_unique_covering_state(exact, (contained,))
+    assert not _exact_target_matches_unique_covering_state(
+        dc_replace(
+            exact,
+            after_node=dc_replace(
+                after,
+                children=(
+                    IRNode(kind=IRNodeKind.NUM, text="7)"),
+                    after_content,
+                ),
+            ),
+        ),
+        (contained,),
+    )
 
 
 def _clean_exact_write_evidence(
@@ -2607,6 +2674,48 @@ def test_real_numeric_replace_as_insert_witnesses_are_fully_exported() -> None:
         and pathology.detail.get("op_id") == "op_0"
         for pathology in pathologies
     )
+
+
+def test_real_2025_374_item_prefix_write_reaches_pit_timeline() -> None:
+    operations: list[LegalOperation] = []
+    pathologies: list[SourcePathology] = []
+
+    result = pinned_replay(
+        "1969/10",
+        oracle_version="20250374",
+        mode="legal_pit",
+        as_of="2025-07-01",
+        quiet=True,
+        lo_ops_out=operations,
+        source_pathologies_out=pathologies,
+    )
+
+    target = (
+        ("section", "8"),
+        ("subsection", "2"),
+        ("paragraph", "6"),
+    )
+    rows = [
+        operation
+        for operation in operations
+        if operation.source is not None
+        and operation.source.statute_id == "2025/374"
+        and operation.target.path == target
+    ]
+    assert len(rows) == 1
+    assert rows[0].action is StructuralAction.REPLACE
+    assert rows[0].payload is not None
+    assert "hyvinvointialueen" in irnode_to_text(rows[0].payload)
+    assert not any(
+        pathology.code == "FI_TIMELINE_EXPORT_AUTHORITY_UNRESOLVED"
+        and pathology.source_statute == "2025/374"
+        and pathology.detail.get("op_id") == "op_2"
+        for pathology in pathologies
+    )
+
+    section = result.materialized_state.find_section("8")
+    assert section is not None
+    assert "hyvinvointialueen" in irnode_to_text(section)
 
 
 def test_real_1990_811_primary_repeals_export_without_raw_recovery() -> None:

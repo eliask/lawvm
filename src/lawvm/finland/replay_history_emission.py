@@ -94,7 +94,11 @@ def _typed_divergence_failure_reason(receipt: WriteReceipt) -> str | None:
         else (
             DivergenceKind.EXPLAINED_BY_RULE
             if receipt.named_rule_ids
-            else None
+            else (
+                DivergenceKind.PREFIX_OF_LANDED
+                if _paths_consistent_under_prefix(bound, landed)
+                else None
+            )
         )
     )
     if expected is None or receipt.divergence_kind is not expected:
@@ -285,7 +289,7 @@ def _exact_target_matches_unique_covering_state(
     exact: AppliedPathState,
     states: tuple[AppliedPathState, ...],
 ) -> bool:
-    """Bind a nested exact capture to its one coarse producer snapshot."""
+    """Bind an exact capture to its one coarse or nested producer snapshot."""
 
     covering = tuple(
         state
@@ -293,23 +297,63 @@ def _exact_target_matches_unique_covering_state(
         if len(state.path) < len(exact.path)
         and exact.path[: len(state.path)] == state.path
     )
-    if len(covering) != 1:
+    if len(covering) == 1:
+        parent = covering[0]
+        suffix = exact.path[len(parent.path) :]
+        before_resolved, before = _resolve_unique_relative_ir(
+            parent.before_node,
+            suffix,
+        )
+        after_resolved, after = _resolve_unique_relative_ir(
+            parent.after_node,
+            suffix,
+        )
+        return (
+            before_resolved
+            and after_resolved
+            and before == exact.before_node
+            and after == exact.after_node
+        )
+    if covering:
         return False
-    parent = covering[0]
-    suffix = exact.path[len(parent.path) :]
+
+    # Some exact legal targets land on a single structural facet below that
+    # target (for example item 6's ``content`` child). The receipt hashes that
+    # landed facet, while apply captures the containing item as
+    # ``exact_target_state``. Authorize the containing snapshot only when one
+    # unique descendant state reconstructs the entire exact after-node from
+    # the exact before-node. This proves that no unaccounted sibling or parent
+    # content entered the timeline payload.
+    contained = tuple(
+        state
+        for state in states
+        if len(state.path) > len(exact.path)
+        and state.path[: len(exact.path)] == exact.path
+    )
+    if len(contained) != 1:
+        return False
+    child = contained[0]
+    suffix = child.path[len(exact.path) :]
     before_resolved, before = _resolve_unique_relative_ir(
-        parent.before_node,
+        exact.before_node,
         suffix,
     )
     after_resolved, after = _resolve_unique_relative_ir(
-        parent.after_node,
+        exact.after_node,
         suffix,
+    )
+    reconstructed, reconstructed_after = _replace_unique_relative_ir(
+        exact.before_node,
+        suffix,
+        child.after_node,
     )
     return (
         before_resolved
         and after_resolved
-        and before == exact.before_node
-        and after == exact.after_node
+        and reconstructed
+        and before == child.before_node
+        and after == child.after_node
+        and reconstructed_after == exact.after_node
     )
 
 
@@ -327,6 +371,10 @@ def _resolve_unique_relative_ir(
         "section": IRNodeKind.SECTION,
         "chapter": IRNodeKind.CHAPTER,
         "part": IRNodeKind.PART,
+        "content": IRNodeKind.CONTENT,
+        "intro": IRNodeKind.INTRO,
+        "heading": IRNodeKind.HEADING,
+        "num": IRNodeKind.NUM,
     }
     for kind, label in relative_path:
         expected_kind = kind_aliases.get(kind)
@@ -345,6 +393,54 @@ def _resolve_unique_relative_ir(
             return False, None
         current = matches[0]
     return True, current
+
+
+def _replace_unique_relative_ir(
+    root: IRNode | None,
+    relative_path: tuple[tuple[str, str], ...],
+    replacement: IRNode | None,
+) -> tuple[bool, IRNode | None]:
+    """Replace one uniquely resolved descendant without widening its path."""
+
+    if not relative_path:
+        return True, replacement
+    if root is None or replacement is None:
+        return False, None
+    kind, label = relative_path[0]
+    kind_aliases = {
+        "item": IRNodeKind.PARAGRAPH,
+        "paragraph": IRNodeKind.PARAGRAPH,
+        "subsection": IRNodeKind.SUBSECTION,
+        "section": IRNodeKind.SECTION,
+        "chapter": IRNodeKind.CHAPTER,
+        "part": IRNodeKind.PART,
+        "content": IRNodeKind.CONTENT,
+        "intro": IRNodeKind.INTRO,
+        "heading": IRNodeKind.HEADING,
+        "num": IRNodeKind.NUM,
+    }
+    expected_kind = kind_aliases.get(kind)
+    if expected_kind is None:
+        return False, None
+    matching_indexes = tuple(
+        index
+        for index, child in enumerate(root.children)
+        if child.kind is expected_kind
+        and normalized_label_key(child.label) == normalized_label_key(label)
+    )
+    if len(matching_indexes) != 1:
+        return False, None
+    index = matching_indexes[0]
+    replaced, new_child = _replace_unique_relative_ir(
+        root.children[index],
+        relative_path[1:],
+        replacement,
+    )
+    if not replaced or new_child is None:
+        return False, None
+    children = list(root.children)
+    children[index] = new_child
+    return True, dc_replace(root, children=tuple(children))
 
 
 LANDED_MIGRATION_RULE_ID = "fi.timeline.landed_migration_event.v1"
@@ -2010,6 +2106,19 @@ def _exact_export_evidence_failure_reason(
         return "exact_landed_write_used_fallback"
 
     recovery_rules = receipt.recovery_rule_ids
+    exact_target_contained_landing = (
+        receipt.divergence_kind is DivergenceKind.PREFIX_OF_LANDED
+        and receipt.bound_target_path == target_path
+        and receipt.landed_primary_path is not None
+        and len(receipt.landed_primary_path) > len(target_path)
+        and receipt.landed_primary_path[: len(target_path)] == target_path
+        and bool(receipt.declared_footprint)
+        and all(
+            len(path) > len(target_path)
+            and path[: len(target_path)] == target_path
+            for path in receipt.declared_footprint
+        )
+    )
     if recovery_rules:
         recovery_kind = (
             coerce_recovery_kind(recovery_rules[0])
@@ -2074,7 +2183,7 @@ def _exact_export_evidence_failure_reason(
     elif (
         receipt.bound_target_path != target_path
         or receipt.landed_primary_path != target_path
-    ):
+    ) and not exact_target_contained_landing:
         return "exact_landed_write_target_mismatch"
 
     shift_effect = rop.resolved_post_repeal_item_shift_effect
@@ -2084,8 +2193,10 @@ def _exact_export_evidence_failure_reason(
         return "exact_landed_write_unowned_migration"
     if receipt.renumbered_paths:
         return "exact_landed_write_renumber_footprint_mismatch"
-    if not recovery_rules and any(
-        path != target_path for path in receipt.declared_footprint
+    if (
+        not recovery_rules
+        and not exact_target_contained_landing
+        and any(path != target_path for path in receipt.declared_footprint)
     ):
         return "exact_landed_write_footprint_widened"
     if (
