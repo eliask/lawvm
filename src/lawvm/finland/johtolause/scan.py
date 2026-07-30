@@ -229,9 +229,10 @@ def _section_labels_from_tokens(tokens: list[Token], start: int, end: int) -> tu
     A provenance tail can contain earlier subsection references and calendar
     dates before its cited statute.  Accumulating every ``NUM`` until every
     later ``PYKALA`` therefore lets those unrelated numbers masquerade as
-    section labels.  The binding grammar owns only the nearest complete
-    ``labels + PYKALA`` production; comma-separated labels immediately before
-    that marker remain one batch.
+    section labels.  The binding grammar owns only the nearest connected
+    sequence of ``labels + PYKALA`` productions; comma/conjunction-linked
+    productions such as ``14 § ja 14 b §`` remain one citation, while an
+    earlier unlinked production does not.
     """
 
     pyakala_index = next(
@@ -245,39 +246,63 @@ def _section_labels_from_tokens(tokens: list[Token], start: int, end: int) -> tu
     if pyakala_index is None:
         return ()
 
-    batch_start = pyakala_index
     allowed = {"NUM", "LETTER", "DASH", "COMMA", "CONJ"}
-    while (
-        batch_start > start
-        and tokens[batch_start - 1].cat in allowed
-    ):
-        batch_start -= 1
-
-    pending: list[str] = []
-    pending_has_dash = False
-    index = batch_start
-    while index < pyakala_index:
-        token = tokens[index]
-        if token.cat == "NUM":
-            label = token.text
-            index += 1
+    batches: list[tuple[str, ...]] = []
+    current_pykala = pyakala_index
+    while True:
+        batch_start = current_pykala
+        while batch_start > start:
+            previous = tokens[batch_start - 1]
+            if previous.cat not in allowed:
+                break
             if (
-                index < pyakala_index
-                and tokens[index].cat == "LETTER"
+                previous.cat in {"COMMA", "CONJ"}
+                and batch_start - 1 > start
+                and tokens[batch_start - 2].cat == "PYKALA"
             ):
-                label += tokens[index].text
-                index += 1
-            pending.append(label)
-            continue
-        if token.cat == "DASH":
-            pending_has_dash = True
-        index += 1
+                break
+            batch_start -= 1
 
-    labels = (
-        _expand_section_label_range(pending)
-        if pending_has_dash
-        else tuple(pending)
-    )
+        pending: list[str] = []
+        pending_has_dash = False
+        index = batch_start
+        while index < current_pykala:
+            token = tokens[index]
+            if token.cat == "NUM":
+                label = token.text
+                index += 1
+                if (
+                    index < current_pykala
+                    and tokens[index].cat == "LETTER"
+                ):
+                    label += tokens[index].text
+                    index += 1
+                pending.append(label)
+                continue
+            if token.cat == "DASH":
+                pending_has_dash = True
+            index += 1
+        batches.append(
+            _expand_section_label_range(pending)
+            if pending_has_dash
+            else tuple(pending)
+        )
+
+        connector_start = batch_start
+        while (
+            connector_start > start
+            and tokens[connector_start - 1].cat in {"COMMA", "CONJ"}
+        ):
+            connector_start -= 1
+        if (
+            connector_start == batch_start
+            or connector_start <= start
+            or tokens[connector_start - 1].cat != "PYKALA"
+        ):
+            break
+        current_pykala = connector_start - 1
+
+    labels = tuple(label for batch in reversed(batches) for label in batch)
     normalized: list[str] = []
     for label in labels:
         value = re.sub(r"\s+", "", label).lower()
