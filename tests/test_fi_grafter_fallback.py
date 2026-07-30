@@ -234,6 +234,7 @@ from lawvm.finland.frontend_compile import (
     _reject_overbroad_section_repeals_for_deep_targets,
     _restore_heading_facet_for_mixed_scope_section_replaces,
     _enrich_ops_from_amendment_tree,
+    _retime_ops_from_cited_version_effective_dates,
     _retarget_stale_body_scope_for_section_op,
     _extract_enacting_formula_body_replace_ops_fallback,
     normalize_and_compile_ops,
@@ -19799,7 +19800,159 @@ def test_attach_target_version_selectors_binds_matching_section_ops_only() -> No
     assert patched[2].target_version_statute_id is None
 
 
-def test_attach_target_version_selectors_reports_ambiguous_label() -> None:
+def test_attach_target_version_selectors_expands_old_cited_year_from_source() -> None:
+    parse_result = SimpleNamespace(
+        target_version_bindings=(
+            SurfaceTargetVersionBinding(
+                target_labels=("2",),
+                cited_statute_id="91/1193",
+                witness=SurfaceWitness(
+                    rule_id="fi.target_version_binding",
+                    source_span=(3, 7),
+                ),
+            ),
+        )
+    )
+    op = AmendmentOp(
+        op_type=OpType.REPLACE,
+        target_section="2",
+        target_unit_kind="section",
+        lo=LegalOperation(
+            op_id="replace-2",
+            sequence=1,
+            action=StructuralAction.REPLACE,
+            target=LegalAddress(path=(("section", "2"),)),
+        ),
+    )
+
+    patched, findings = _attach_target_version_selectors(
+        [op],
+        parse_result=cast(Any, parse_result),
+        amendment_id="1993/100",
+        source_language_witness=_source_language_witness(
+            TargetVersionLanguage.FINNISH
+        ),
+    )
+
+    assert findings == []
+    assert patched[0].target_version_statute_id == "1991/1193"
+    assert patched[0].lo is not None
+    assert patched[0].lo.target_version_dependency is not None
+    assert (
+        patched[0].lo.target_version_dependency.source_statute_id
+        == "1991/1193"
+    )
+
+
+def test_attach_target_version_selectors_coalesces_same_source_witnesses() -> None:
+    parse_result = SimpleNamespace(
+        target_version_bindings=(
+            SurfaceTargetVersionBinding(
+                target_labels=("123",),
+                cited_statute_id="2016/1247",
+                witness=SurfaceWitness(
+                    rule_id="fi.target_version_binding",
+                    source_span=(10, 14),
+                ),
+            ),
+            SurfaceTargetVersionBinding(
+                target_labels=("123",),
+                cited_statute_id="2016/1247",
+                witness=SurfaceWitness(
+                    rule_id="fi.target_version_binding",
+                    source_span=(20, 24),
+                ),
+            ),
+        )
+    )
+    op = AmendmentOp(
+        op_type=OpType.REPLACE,
+        target_section="123",
+        target_unit_kind="section",
+        lo=LegalOperation(
+            op_id="replace-123",
+            sequence=1,
+            action=StructuralAction.REPLACE,
+            target=LegalAddress(path=(("section", "123"),)),
+        ),
+    )
+
+    patched, findings = _attach_target_version_selectors(
+        [op],
+        parse_result=cast(Any, parse_result),
+        amendment_id="2022/572",
+        source_language_witness=_source_language_witness(
+            TargetVersionLanguage.FINNISH
+        ),
+    )
+
+    assert findings == []
+    assert len(patched) == 1
+    assert patched[0].target_version_statute_id == "2016/1247"
+    assert patched[0].lo is not None
+    assert patched[0].lo.target_version_dependency is not None
+    assert patched[0].lo.target_version_dependency.source_span == (10, 14)
+
+
+def test_unresolved_cited_version_date_stays_provenance_only(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from lawvm.finland import frontend_compile as frontend_compile_module
+
+    cited_id = "2099/999"
+    monkeypatch.setitem(
+        frontend_compile_module._cited_effective_date_cache,
+        cited_id,
+        None,
+    )
+    target = LegalAddress(path=(("section", "2"),))
+    dependency = TargetVersionDependency(
+        source_statute_id=cited_id,
+        target=target,
+        rule_id="fi.target_version_binding",
+        source_span=(1, 3),
+    )
+    op = AmendmentOp(
+        op_id="replace-2",
+        op_type=OpType.REPLACE,
+        target_section="2",
+        target_unit_kind="section",
+        target_version_statute_id=cited_id,
+        lo=LegalOperation(
+            op_id="replace-2",
+            sequence=1,
+            action=StructuralAction.REPLACE,
+            target=target,
+            source=OperationSource(
+                statute_id="2022/1",
+                effective="2022-01-01",
+                raw_text="sellaisena kuin se on laissa 999/2099",
+            ),
+            target_version_dependency=dependency,
+        ),
+    )
+    findings: list[Finding] = []
+
+    patched = _retime_ops_from_cited_version_effective_dates(
+        [op],
+        findings_out=findings,
+    )
+
+    assert patched[0].target_version_statute_id == cited_id
+    assert patched[0].lo is not None
+    assert patched[0].lo.target_version_dependency is None
+    assert [
+        finding.detail["reason_code"] for finding in findings
+    ] == [
+        "ELAB.TARGET_VERSION_SELECTOR_TEMPORAL_RELATION_UNRESOLVED"
+    ]
+    assert findings[0].detail["source_snippet"] == (
+        "sellaisena kuin se on laissa 999/2099"
+    )
+    assert not findings[0].blocking
+
+
+def test_attach_target_version_selectors_preserves_ambiguous_historical_provenance() -> None:
     parse_result = SimpleNamespace(
         target_version_bindings=(
             SurfaceTargetVersionBinding(
@@ -19831,12 +19984,12 @@ def test_attach_target_version_selectors_reports_ambiguous_label() -> None:
         ),
     )
 
-    assert patched == []
+    assert patched == [op]
     assert any(
-        finding.kind == "ELAB.STRICT_REJECTED_OPERATION"
+        finding.kind == "ELAB.REJECTED_OPERATION"
         and finding.detail.get("reason_code") == "ELAB.AMBIGUOUS_TARGET_VERSION_SELECTOR"
         and finding.detail.get("target_section") == "24c"
-        and finding.blocking
+        and not finding.blocking
         for finding in findings
     )
 

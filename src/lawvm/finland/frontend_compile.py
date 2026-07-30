@@ -604,6 +604,73 @@ class _TargetVersionBindingEvidence:
     source_span: tuple[int, int]
 
 
+def _canonical_target_version_statute_id(
+    cited_statute_id: str,
+    *,
+    amendment_id: str,
+) -> str:
+    """Expand an old two-digit cited year from the citing act's year.
+
+    The scanner has already inverted Finland's ``number/year`` notation, so an
+    old citation such as ``1193/91`` arrives as ``91/1193``.  The citing act
+    supplies the missing century: choose the latest matching year that is not
+    later than that act.  If either identity lacks this exact shape, preserve
+    it unresolved rather than guessing.
+    """
+
+    cited_match = re.fullmatch(r"(\d{2})/(\d{1,5})", cited_statute_id)
+    amendment_match = re.fullmatch(r"(\d{4})/\d{1,5}(?:-\d{3})?", amendment_id)
+    if cited_match is None or amendment_match is None:
+        return cited_statute_id
+    short_year, number = cited_match.groups()
+    amendment_year = int(amendment_match.group(1))
+    cited_year = amendment_year // 100 * 100 + int(short_year)
+    if cited_year > amendment_year:
+        cited_year -= 100
+    if cited_year < 1734:
+        return cited_statute_id
+    return f"{cited_year}/{int(number)}"
+
+
+def _coalesce_target_version_binding_evidence(
+    evidence: Sequence[_TargetVersionBindingEvidence],
+) -> tuple[_TargetVersionBindingEvidence, ...]:
+    """Collapse repeated witnesses for the same semantic source candidate."""
+
+    grouped: dict[
+        tuple[str, TargetVersionLanguage, str],
+        list[_TargetVersionBindingEvidence],
+    ] = {}
+    for item in evidence:
+        grouped.setdefault(
+            (item.cited_statute_id, item.language, item.rule_id),
+            [],
+        ).append(item)
+    return tuple(
+        _TargetVersionBindingEvidence(
+            cited_statute_id=cited_id,
+            language=language,
+            target_labels=tuple(
+                dict.fromkeys(
+                    label
+                    for item in items
+                    for label in item.target_labels
+                )
+            ),
+            rule_id=rule_id,
+            source_span=min(item.source_span for item in items),
+        )
+        for (cited_id, language, rule_id), items in sorted(
+            grouped.items(),
+            key=lambda item: (
+                item[0][0],
+                item[0][1].value,
+                item[0][2],
+            ),
+        )
+    )
+
+
 def _is_exact_body_section_address(
     address: LegalAddress,
     *,
@@ -676,7 +743,10 @@ def _attach_target_version_selectors(
         ):
             reject_all = True
             continue
-        cited_id = binding.cited_statute_id
+        cited_id = _canonical_target_version_statute_id(
+            binding.cited_statute_id,
+            amendment_id=amendment_id,
+        )
         if (
             type(cited_id) is not str
             or not cited_id.strip()
@@ -883,15 +953,10 @@ def _attach_target_version_selectors(
         target_norm = _norm_num_token(op.target_cols.target_section)
         if target_norm in rejected_target_labels:
             continue
-        binding_evidence = sorted(
-            label_to_binding_evidence.get(target_norm, ()),
-            key=lambda item: (
-                item.cited_statute_id,
-                item.language.value,
-                item.target_labels,
-                item.rule_id,
-                item.source_span,
-            ),
+        binding_evidence = list(
+            _coalesce_target_version_binding_evidence(
+                tuple(label_to_binding_evidence.get(target_norm, ()))
+            )
         )
         if not binding_evidence:
             patched.append(op)
@@ -1000,15 +1065,37 @@ def _attach_target_version_selectors(
                     "expression language."
                 )
         if len(selected_evidence) != 1:
+            provenance_only_ambiguity = (
+                len(selected_evidence) > 1
+                and not language_failure_code
+                and all(
+                    item.language
+                    is TargetVersionLanguage.UNSPECIFIED
+                    for item in selected_evidence
+                )
+            )
             findings.append(
                 Finding(
-                    kind="ELAB.STRICT_REJECTED_OPERATION",
-                    role="obligation",
+                    kind=(
+                        "ELAB.REJECTED_OPERATION"
+                        if provenance_only_ambiguity
+                        else "ELAB.STRICT_REJECTED_OPERATION"
+                    ),
+                    role=(
+                        "observation"
+                        if provenance_only_ambiguity
+                        else "obligation"
+                    ),
                     stage="frontend_compile",
                     detail={
                         "message": (
                             language_failure_message
-                            or "Multiple cited-version selectors matched the same section target; selector ownership was left unresolved."
+                            or (
+                                "Multiple historical cited-version provenance "
+                                "sources matched the same structural target; "
+                                "provenance ownership remains unresolved but "
+                                "does not withhold the source-owned operation."
+                            )
                         ),
                         "reason_code": (
                             language_failure_code
@@ -1041,9 +1128,11 @@ def _attach_target_version_selectors(
                         ],
                     },
                     source_statute=amendment_id,
-                    blocking=True,
+                    blocking=not provenance_only_ambiguity,
                 )
             )
+            if provenance_only_ambiguity:
+                patched.append(op)
             continue
         binding = selected_evidence[0]
         cited_id = binding.cited_statute_id
@@ -1488,6 +1577,8 @@ def _lift_explicit_scopes_from_cited_version_ops(
 
 def _retime_ops_from_cited_version_effective_dates(
     ops: List[AmendmentOp],
+    *,
+    findings_out: List[Finding] | None = None,
 ) -> List[AmendmentOp]:
     """Defer cited-version-targeted ops to the cited amendment's effective date.
 
@@ -1540,9 +1631,39 @@ def _retime_ops_from_cited_version_effective_dates(
             not cited_effective_iso
             or not source.effective
         ):
-            # Unresolved date identity is not evidence that the citation is
-            # historical. Keep the dependency fail-closed for core validation.
-            patched.append(op)
+            dependency = lo.target_version_dependency
+            if dependency is not None and findings_out is not None:
+                findings_out.append(
+                    Finding(
+                        kind="ELAB.REJECTED_OPERATION",
+                        role="observation",
+                        stage="frontend_compile",
+                        detail={
+                            "message": (
+                                "A cited-version selector's temporal relation "
+                                "could not be proved. Its provenance is "
+                                "preserved, but it was not promoted to a "
+                                "same-moment execution dependency."
+                            ),
+                            "reason_code": (
+                                "ELAB.TARGET_VERSION_SELECTOR_TEMPORAL_RELATION_UNRESOLVED"
+                            ),
+                            "candidate_statute_id": cited_id,
+                            "description": op.description(),
+                            "source_snippet": source.raw_text[:400],
+                        },
+                        source_statute=source.statute_id,
+                        blocking=False,
+                    )
+                )
+            patched.append(
+                dc_replace(
+                    op,
+                    lo=dc_replace(lo, target_version_dependency=None),
+                )
+                if dependency is not None
+                else op
+            )
             continue
         if cited_effective_iso > source.effective:
             patched.append(
@@ -5342,7 +5463,10 @@ def normalize_and_compile_ops(
         source_language_witness=tree_metadata.source_language_witness,
     )
     extend_target_version_findings(final_target_version_findings)
-    ops = _retime_ops_from_cited_version_effective_dates(ops)
+    ops = _retime_ops_from_cited_version_effective_dates(
+        ops,
+        findings_out=frontend_findings_out,
+    )
     ops = _dedupe_fallback_ops_ir(ops)
     item_shift_tagging = _tag_explicit_item_shift_after_repeal_hints(
         ops,
@@ -5987,7 +6111,10 @@ def normalize_and_compile_ops(
         source_language_witness=tree_metadata.source_language_witness,
     )
     extend_target_version_findings(final_target_version_findings)
-    ops = _retime_ops_from_cited_version_effective_dates(ops)
+    ops = _retime_ops_from_cited_version_effective_dates(
+        ops,
+        findings_out=frontend_findings_out,
+    )
     if not ops:
         frontend_findings_out.append(
             Finding(
