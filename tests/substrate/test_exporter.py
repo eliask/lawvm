@@ -1138,13 +1138,61 @@ def test_signature_attestation_wire_status_survives_real_pack_boundary(
     assert valid.integrity is IntegrityVerdict.VALID
     assert valid.certification is CertificationVerdict.NOT_COMPUTED
 
+    second_attestation = dataclasses.replace(
+        attestation,
+        claim_kind="reviewed_finding_set",
+    )
+    two_attestations = (attestation, second_attestation)
+    two_rows = [
+        wrap_row(item.to_canonical_dict()) for item in two_attestations
+    ]
+    _write_layer(signature_path, two_rows)
+    reordered_manifest_row = _load_manifest(synthetic_pack)
+    reordered_manifest_body = reordered_manifest_row["object"]
+    for layer in reordered_manifest_body["layers"]:
+        if layer["kind"] == "signatures":
+            layer["root"] = set_root(
+                "signatures",
+                [str(row["object_hash"]) for row in two_rows],
+            )
+            layer["row_count"] = 2
+    reordered_manifest_body["signature_attestation_root"] = (
+        signature_attestation_root(two_attestations)
+    )
+    reordered_manifest_body["signatures"] = list(
+        reversed(
+            sorted(item.attestation_id for item in two_attestations)
+        )
+    )
+    reordered_manifest = exporter_mod._manifest_from_body(
+        reordered_manifest_body
+    )
+    reordered_manifest_body["pack_id"] = reordered_manifest.pack_id
+    _write_manifest(
+        synthetic_pack,
+        wrap_row(reordered_manifest_body),
+    )
+    reordered = check_pack(
+        load_pack_for_check(synthetic_pack),
+        mode=CheckMode.BROWSE,
+    )
+    assert reordered.integrity is IntegrityVerdict.VALID
+
     duplicate_rows = [signature_rows[0], signature_rows[0]]
     _write_layer(signature_path, duplicate_rows)
     duplicate_manifest_row = _load_manifest(synthetic_pack)
     duplicate_manifest_body = duplicate_manifest_row["object"]
     for layer in duplicate_manifest_body["layers"]:
         if layer["kind"] == "signatures":
+            layer["root"] = set_root(
+                "signatures",
+                [str(signature_rows[0]["object_hash"])],
+            )
             layer["row_count"] = 2
+    duplicate_manifest_body["signature_attestation_root"] = (
+        signature_attestation_root([attestation])
+    )
+    duplicate_manifest_body["signatures"] = [attestation.attestation_id]
     duplicate_manifest = exporter_mod._manifest_from_body(
         duplicate_manifest_body
     )
