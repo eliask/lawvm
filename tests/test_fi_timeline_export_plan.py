@@ -61,6 +61,7 @@ from lawvm.finland.promotion_apply_occurrence import (
 from lawvm.finland.replay_history_emission import (
     EXACT_INTRO_NODE_PROJECTION_RULE_ID,
     _has_unproved_semantic_projection_attrs,
+    _omission_merge_source_payload_matches_landed,
     _exact_target_matches_unique_covering_state,
     _typed_divergence_failure_reason,
     emit_landed_exact_timeline_ops,
@@ -139,6 +140,27 @@ def test_timeline_projection_distinguishes_source_witness_from_semantic_attrs() 
         proved_attrs=frozenset(
             {"lawvm_payload_normalization_rule"}
         ),
+    )
+
+
+def test_omission_merge_projection_removes_only_owned_omission_markers() -> None:
+    first = _content("first")
+    second = _content("second")
+    source = _subsection(
+        "2",
+        first,
+        IRNode(
+            kind=IRNodeKind.OMISSION,
+            attrs={"name": "omission"},
+        ),
+        second,
+    )
+    landed = _subsection("2", first, second)
+
+    assert _omission_merge_source_payload_matches_landed(source, landed)
+    assert not _omission_merge_source_payload_matches_landed(
+        source,
+        _subsection("2", first),
     )
 
 
@@ -5134,8 +5156,8 @@ def test_apply_group_exports_expired_slot_recovery_only_at_exact_subsection() ->
         "exact_recovery_semantic_attrs_unproved"
     ]
 
-    blocked_rows: list[LegalOperation] = []
-    blocked_pathologies = []
+    ancestor_rows: list[LegalOperation] = []
+    ancestor_pathologies = []
     renumber_evidence = dc_replace(
         evidence,
         write_receipt=dc_replace(
@@ -5159,15 +5181,57 @@ def test_apply_group_exports_expired_slot_recovery_only_at_exact_subsection() ->
             migration_ledger=None,
         ),
         ApplyGroupSnapshotSinks(
-            lo_ops_out=blocked_rows,
-            source_pathologies_out=blocked_pathologies,
+            lo_ops_out=ancestor_rows,
+            source_pathologies_out=ancestor_pathologies,
         ),
     )
 
-    assert blocked_rows == []
-    assert [item.detail["reason_code"] for item in blocked_pathologies] == [
-        "exact_recovery_rule_not_exact_projectable"
-    ]
+    assert len(ancestor_rows) == 1
+    assert ancestor_rows[0].op_id == (
+        "exact_recovery_ancestor_timeline_insert-expired-slot-5"
+    )
+    assert ancestor_rows[0].action is StructuralAction.REPLACE
+    assert ancestor_rows[0].target.path == parent_path
+    assert ancestor_rows[0].payload == after_section
+    assert (
+        ancestor_rows[0].witness_rule_id
+        == RecoveryKind.SUBSECTION_INSERT_RENUMBER.value
+    )
+    assert ancestor_pathologies == []
+
+    malformed_rows: list[LegalOperation] = []
+    malformed_pathologies: list[SourcePathology] = []
+    malformed_evidence = dc_replace(
+        renumber_evidence,
+        write_receipt=dc_replace(
+            renumber_evidence.write_receipt,
+            replaced_paths=(),
+        ),
+    )
+    emit_apply_group_snapshot_if_allowed(
+        ApplyGroupSnapshotRequest(
+            state=ReplayState(ir=_body(after_section)),
+            group=ApplyGroupState(
+                prev_group_key=rop.resolved_group_key_view,
+                group_rops=[rop],
+                group_path_hint=parent_path,
+                member_evidence=[malformed_evidence],
+            ),
+            amendment_id="2023/662",
+            source_title="Malformed ancestor recovery",
+            amendment_issue_date=None,
+            amendment_effective_date=dt.date(2023, 10, 1),
+            migration_ledger=None,
+        ),
+        ApplyGroupSnapshotSinks(
+            lo_ops_out=malformed_rows,
+            source_pathologies_out=malformed_pathologies,
+        ),
+    )
+    assert malformed_rows == []
+    assert [
+        item.detail["reason_code"] for item in malformed_pathologies
+    ] == ["exact_landed_path_state_account_incomplete"]
 
 
 def test_apply_group_exports_standalone_tail_recovery_from_exact_landed_state() -> None:

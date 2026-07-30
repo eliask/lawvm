@@ -6581,7 +6581,7 @@ def test_replay_xml_1901_15_001_section_4a_collapses_absorbed_second_moment_and_
         if op.source is not None
         and op.source.statute_id == "1975/351"
         and op.target.path
-        == (("section", "4a"), ("subsection", "4"), ("content", ""))
+        == (("section", "4a"), ("subsection", "4"))
     )
     assert parent_row.payload is not None
     assert (

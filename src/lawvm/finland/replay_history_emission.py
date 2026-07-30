@@ -512,10 +512,20 @@ _EXACT_DESCENDANT_RECOVERY_KINDS: frozenset[RecoveryKind] = frozenset(
     {
         RecoveryKind.ITEM_INSERT_SUFFIX_RENUMBER,
         RecoveryKind.NUMERIC_ITEM_REPLACE_AS_INSERT,
+        RecoveryKind.SUBSECTION_INSERT_RENUMBER,
         RecoveryKind.SUBSECTION_INSERT_EXPIRED_TEMPORARY_SLOT_REPLACE,
         RecoveryKind.SUBSECTION_REPLACE_OMISSION_MERGE_FALLBACK,
+        RecoveryKind.SUBSECTION_REPLACE_PREDECESSOR_TAIL_EXTRACT_INSERT,
         RecoveryKind.SUBSECTION_REPLACE_SPARSE_OMISSION_ITEM_MERGE,
         RecoveryKind.SUBSECTION_REPLACE_STANDALONE_TAIL_APPEND,
+        RecoveryKind.SUBSECTION_REPLACE_STANDALONE_TAIL_SIBLING_PRUNE,
+    }
+)
+_EXACT_ANCESTOR_PROJECTION_RECOVERY_KINDS: frozenset[RecoveryKind] = frozenset(
+    {
+        RecoveryKind.SUBSECTION_INSERT_RENUMBER,
+        RecoveryKind.SUBSECTION_REPLACE_PREDECESSOR_TAIL_EXTRACT_INSERT,
+        RecoveryKind.SUBSECTION_REPLACE_STANDALONE_TAIL_SIBLING_PRUNE,
     }
 )
 
@@ -1015,6 +1025,11 @@ def emit_granular_subsection_timeline_ops(
                 )
             )
             continue
+        ancestor_projection_state = _exact_ancestor_recovery_projection_state(
+            evidence,
+            receipt,
+            target_path,
+        )
         is_recovery = bool(receipt.recovery_rule_ids)
         if not rop.is_repeal_action:
             if is_recovery:
@@ -1068,10 +1083,16 @@ def emit_granular_subsection_timeline_ops(
             continue
         exact_row = _row_from_rop(
             rop,
-            op_id=f"exact_descendant_timeline_{rop.op.op_id}",
+            op_id=(
+                f"exact_recovery_ancestor_timeline_{rop.op.op_id}"
+                if ancestor_projection_state is not None
+                else f"exact_descendant_timeline_{rop.op.op_id}"
+            ),
             sequence=evidence.apply_sequence,
             action=(
-                StructuralAction.INSERT
+                StructuralAction.REPLACE
+                if ancestor_projection_state is not None
+                else StructuralAction.INSERT
                 if (
                     receipt.recovery_rule_ids
                     == (
@@ -1081,8 +1102,18 @@ def emit_granular_subsection_timeline_ops(
                 )
                 else action_by_name[rop.resolved_action_type]
             ),
-            target=LegalAddress(path=target_path),
-            payload=payload,
+            target=LegalAddress(
+                path=(
+                    ancestor_projection_state.path
+                    if ancestor_projection_state is not None
+                    else target_path
+                )
+            ),
+            payload=(
+                ancestor_projection_state.after_node
+                if ancestor_projection_state is not None
+                else payload
+            ),
             source=source,
         )
         if descendant_kind == "intro":
@@ -2648,6 +2679,16 @@ def _exact_export_evidence_failure_reason(
         exact_target_state = evidence.exact_target_state
         if exact_target_state is None or exact_target_state.path != target_path:
             return "exact_recovery_target_state_missing"
+        if (
+            recovery_kind in _EXACT_ANCESTOR_PROJECTION_RECOVERY_KINDS
+            and _exact_ancestor_recovery_projection_state(
+                evidence,
+                receipt,
+                target_path,
+            )
+            is None
+        ):
+            return "exact_ancestor_recovery_projection_account_invalid"
         semantic_reason = (
             sparse_omission_item_merge_projection_failure_reason(
                 rop,
@@ -2918,6 +2959,34 @@ def _exact_recovery_semantic_failure_reason(
         ):
             return "exact_numeric_replace_as_insert_payload_mismatch"
         return None
+    if recovery_kind in _EXACT_ANCESTOR_PROJECTION_RECOVERY_KINDS:
+        if (
+            target_state.after_node is None
+            or not target_state.path
+            or target_state.path[-1][0] != "subsection"
+        ):
+            return "exact_ancestor_recovery_target_transition_invalid"
+        if (
+            recovery_kind is RecoveryKind.SUBSECTION_INSERT_RENUMBER
+            and not rop.is_insert_action
+        ) or (
+            recovery_kind
+            in {
+                RecoveryKind.SUBSECTION_REPLACE_PREDECESSOR_TAIL_EXTRACT_INSERT,
+                RecoveryKind.SUBSECTION_REPLACE_STANDALONE_TAIL_SIBLING_PRUNE,
+            }
+            and not rop.is_replace_action
+        ):
+            return "exact_ancestor_recovery_action_mismatch"
+        expected = _canonical_exact_subsection_payload(
+            rop,
+            target_state.path,
+        )
+        if expected is None:
+            return "exact_ancestor_recovery_source_payload_missing"
+        if expected != target_state.after_node:
+            return "exact_ancestor_recovery_target_payload_mismatch"
+        return None
     if recovery_kind is RecoveryKind.ITEM_INSERT_SUFFIX_RENUMBER:
         if (
             not rop.is_insert_action
@@ -3002,10 +3071,39 @@ def _exact_recovery_semantic_failure_reason(
         )
         if expected is None:
             return "exact_omission_merge_source_payload_missing"
-        if expected != target_state.after_node:
+        if not _omission_merge_source_payload_matches_landed(
+            expected,
+            target_state.after_node,
+        ):
             return "exact_omission_merge_attrs_complete_proof_missing"
         return None
     return "exact_recovery_rule_not_exact_projectable"
+
+
+def _omission_merge_source_payload_matches_landed(
+    source_payload: IRNode,
+    landed_payload: IRNode,
+) -> bool:
+    """Prove that an omission-merge recovery removed only owned markers."""
+
+    if source_payload == landed_payload:
+        return True
+    if not any(
+        child.kind is IRNodeKind.OMISSION
+        for child in source_payload.children
+    ):
+        return False
+    return (
+        dc_replace(
+            source_payload,
+            children=tuple(
+                child
+                for child in source_payload.children
+                if child.kind is not IRNodeKind.OMISSION
+            ),
+        )
+        == landed_payload
+    )
 
 
 _NON_SEMANTIC_SOURCE_WITNESS_ATTRS = frozenset(
@@ -3072,6 +3170,45 @@ def _exact_target_state(
     if explicit is not None and explicit.path == path:
         return explicit
     return _unique_path_state(evidence, path)
+
+
+def _exact_ancestor_recovery_projection_state(
+    evidence: AppliedGroupMemberEvidence,
+    receipt: WriteReceipt,
+    target_path: tuple[tuple[str, str], ...],
+) -> AppliedPathState | None:
+    """Return the one fully accounted ancestor state a recovery actually wrote."""
+
+    if len(receipt.recovery_rule_ids) != 1:
+        return None
+    recovery_kind = coerce_recovery_kind(receipt.recovery_rule_ids[0])
+    if recovery_kind not in _EXACT_ANCESTOR_PROJECTION_RECOVERY_KINDS:
+        return None
+    landed_path = receipt.landed_primary_path
+    if (
+        landed_path is None
+        or len(landed_path) >= len(target_path)
+        or target_path[: len(landed_path)] != landed_path
+        or receipt.bound_target_path != target_path
+        or receipt.declared_footprint != (landed_path,)
+        or receipt.replaced_paths != (landed_path,)
+        or receipt.created_paths
+        or receipt.removed_paths
+        or receipt.consumed_paths
+        or receipt.renumbered_paths
+        or receipt.migration_rule_ids
+        or receipt.fallback_rule_ids
+    ):
+        return None
+    state = _unique_path_state(evidence, landed_path)
+    if (
+        state is None
+        or state.before_node is None
+        or state.after_node is None
+        or state.before_node.kind is not state.after_node.kind
+    ):
+        return None
+    return state
 
 
 def _receipt_proves_exact_repeal_landing(
