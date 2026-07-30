@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import pytest
 
-from lawvm.core.semantic_types import IRNodeKind
+from lawvm.core.semantic_types import IRNodeKind, StructuralAction
 
 
 def _corpus_available() -> bool:
@@ -125,3 +125,122 @@ def test_item_relabel_applies_in_materialized_tree() -> None:
     section_9_items = _item_labels("9", "2")
     assert "9" in section_9_items
     assert "4" not in section_9_items
+    section_22_items = _item_labels("22", "4")
+    assert "22" in section_22_items
+    assert "6" not in section_22_items
+
+
+@_corpus_skip
+def test_item_relabel_preserves_semantic_migration_and_emits_ir_native_timeline() -> None:
+    from lawvm.finland.replay_entrypoint import replay_xml
+    from lawvm.finland.replay_history_emission import LANDED_MIGRATION_RULE_ID
+    from lawvm.finland.replay_request import (
+        ReplayXmlRequest,
+        ReplayXmlSinks,
+        call_replay_xml,
+    )
+    from lawvm.tools.trace_section import _next_amendment_id
+
+    timeline_ops = []
+    migration_events = []
+    pathologies = []
+    next_source = _next_amendment_id("1964/296", "1981/133", "legal_pit")
+    replay = call_replay_xml(
+        replay_xml,
+        request=ReplayXmlRequest(
+            parent_id="1964/296",
+            mode="legal_pit",
+            stop_before=next_source or "",
+            quiet=True,
+        ),
+        sinks=ReplayXmlSinks(
+            lo_ops_out=timeline_ops,
+            migration_ledger=migration_events,
+            source_pathologies_out=pathologies,
+        ),
+    )
+
+    expected_semantic_migrations = {
+        (
+            (
+                ("chapter", "2"),
+                ("section", "9"),
+                ("subsection", "1"),
+                ("item", "4"),
+            ),
+            (
+                ("chapter", "2"),
+                ("section", "9"),
+                ("subsection", "1"),
+                ("item", "9"),
+            ),
+        ),
+        (
+            (
+                ("chapter", "4"),
+                ("section", "22"),
+                ("subsection", "1"),
+                ("item", "6"),
+            ),
+            (
+                ("chapter", "4"),
+                ("section", "22"),
+                ("subsection", "1"),
+                ("item", "22"),
+            ),
+        ),
+    }
+    source_migrations = {
+        (event.from_address.path, event.to_address.path)
+        for event in migration_events
+        if event.source_statute == "1981/133"
+        and event.from_address.leaf_kind() == "item"
+    }
+    assert source_migrations == expected_semantic_migrations
+
+    expected_storage_migrations = {
+        (
+            tuple(
+                ("paragraph", label) if kind == "item" else (kind, label)
+                for kind, label in source
+            ),
+            tuple(
+                ("paragraph", label) if kind == "item" else (kind, label)
+                for kind, label in destination
+            ),
+        )
+        for source, destination in expected_semantic_migrations
+    }
+    emitted_storage_migrations = {
+        (operation.target.path, operation.destination.path)
+        for operation in timeline_ops
+        if operation.source is not None
+        and operation.source.statute_id == "1981/133"
+        and operation.action is StructuralAction.RENUMBER
+        and operation.destination is not None
+        and operation.target.leaf_kind() == "paragraph"
+        and operation.witness_rule_id == LANDED_MIGRATION_RULE_ID
+    }
+    assert emitted_storage_migrations == expected_storage_migrations
+
+    receipts = tuple(
+        receipt
+        for receipt in replay.write_receipts
+        if receipt.action == "renumber"
+        and receipt.renumbered_paths
+        and receipt.renumbered_paths[0] in expected_storage_migrations
+    )
+    assert len(receipts) == 2
+    assert all(
+        receipt.migration_rule_ids == ("item_relabel_renumber",)
+        for receipt in receipts
+    )
+    assert not [
+        pathology
+        for pathology in pathologies
+        if pathology.source_statute == "1981/133"
+        and pathology.detail.get("op_id") in {"op_3", "op_5"}
+        and str(pathology.detail.get("reason_code", "")).startswith(
+            "landed_migration_"
+        )
+    ]

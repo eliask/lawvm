@@ -46,6 +46,7 @@ from lawvm.core.semantic_types import IRNodeKind
 from lawvm.finland._receipt_path_norm import (
     _FI_KIND_ALIAS_TO_IR,
     _normalize_receipt_path_for_comparison,
+    _qualify_canonical_receipt_storage_path,
     _reconcile_kind_alias,
     _strip_wrapper_root,
 )
@@ -185,6 +186,102 @@ def test_strip_wrapper_root_noop_when_absent() -> None:
     """A path with no leading hcontainer wrapper step is returned unchanged."""
     path = (("chapter", "3"), ("section", "1"))
     assert _strip_wrapper_root(path) == path
+
+
+def test_qualify_canonical_storage_path_selects_existing_wrapper_coordinate() -> None:
+    ir = _body(_hcontainer(_chap("3", _sec("1"))))
+    canonical = (("chapter", "3"), ("section", "1"))
+
+    assert _qualify_canonical_receipt_storage_path(ir, canonical) == (
+        ("hcontainer", ""),
+        *canonical,
+    )
+
+
+def test_qualify_canonical_storage_path_selects_existing_direct_coordinate() -> None:
+    ir = _body(_chap("3", _sec("1")))
+    canonical = (("chapter", "3"), ("section", "1"))
+
+    assert _qualify_canonical_receipt_storage_path(ir, canonical) == canonical
+
+
+def test_qualify_canonical_storage_path_rejects_ambiguous_coordinates() -> None:
+    ir = _body(
+        _chap("3", _sec("1")),
+        _hcontainer(_chap("3", _sec("1"))),
+    )
+
+    assert (
+        _qualify_canonical_receipt_storage_path(
+            ir,
+            (("chapter", "3"), ("section", "1")),
+        )
+        is None
+    )
+
+
+def test_qualify_canonical_storage_path_rejects_duplicate_direct_nodes() -> None:
+    ir = _body(
+        _chap("3", _sec("1")),
+        _chap("3", _sec("1")),
+    )
+
+    assert (
+        _qualify_canonical_receipt_storage_path(
+            ir,
+            (("chapter", "3"), ("section", "1")),
+        )
+        is None
+    )
+
+
+def test_qualify_canonical_storage_path_rejects_duplicate_wrapped_nodes() -> None:
+    ir = _body(
+        _hcontainer(
+            _chap("3", _sec("1")),
+            _chap("3", _sec("1")),
+        )
+    )
+
+    assert (
+        _qualify_canonical_receipt_storage_path(
+            ir,
+            (("chapter", "3"), ("section", "1")),
+        )
+        is None
+    )
+
+
+def test_qualify_canonical_storage_path_rejects_normalized_duplicate_direct_nodes() -> None:
+    ir = _body(
+        _chap("3", _sec("1")),
+        _chap("3 ", _sec("1")),
+    )
+
+    assert (
+        _qualify_canonical_receipt_storage_path(
+            ir,
+            (("chapter", "3"), ("section", "1")),
+        )
+        is None
+    )
+
+
+def test_qualify_canonical_storage_path_rejects_normalized_duplicate_wrapped_nodes() -> None:
+    ir = _body(
+        _hcontainer(
+            _chap("3", _sec("1")),
+            _chap("3 ", _sec("1")),
+        )
+    )
+
+    assert (
+        _qualify_canonical_receipt_storage_path(
+            ir,
+            (("chapter", "3"), ("section", "1")),
+        )
+        is None
+    )
 
 
 def test_normalize_path_for_comparison_combines_strip_and_kind_alias() -> None:

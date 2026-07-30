@@ -65,6 +65,7 @@ from lawvm.core.write_receipt import (
     receipt_address_string,
 )
 from lawvm.finland._receipt_path_norm import (
+    _qualify_canonical_receipt_storage_path,
     _normalize_receipt_path_for_comparison,
     _resolve_canonical_receipt_path,
 )
@@ -2282,9 +2283,24 @@ def _proves_exact_relabel_transition(
         or destination_after is None
     ):
         return False
+    source_storage_path = _qualify_canonical_receipt_storage_path(
+        before_ir,
+        source_path,
+    )
+    destination_parent_storage_path = (
+        _qualify_canonical_receipt_storage_path(
+            before_ir,
+            destination_path[:-1],
+        )
+    )
+    if (
+        source_storage_path is None
+        or destination_parent_storage_path is None
+    ):
+        return False
     expected_after = insert_sorted(
-        remove_at(before_ir, source_path),
-        destination_path[:-1],
+        remove_at(before_ir, source_storage_path),
+        destination_parent_storage_path,
         destination_after,
     )
     return expected_after == after_ir

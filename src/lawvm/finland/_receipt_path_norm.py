@@ -47,7 +47,7 @@ from collections.abc import Mapping
 from lawvm.core.ir import IRNode
 from lawvm.core.mutation_boundary import TreePath
 from lawvm.core.semantic_types import IRNodeKind
-from lawvm.core.tree_ops import resolve
+from lawvm.core.tree_ops import normalized_label_key, resolve
 
 # The FI replay IR is rooted under an unlabeled ``("hcontainer", "")`` wrapper
 # (constructed by ``replay_products._ensure_body_hcontainer``). Tree-diff paths
@@ -186,3 +186,47 @@ def _resolve_canonical_receipt_path(
     if direct is not None and wrapped is not None:
         return None
     return direct if direct is not None else wrapped
+
+
+def _qualify_canonical_receipt_storage_path(
+    ir: IRNode,
+    path: TreePath,
+) -> TreePath | None:
+    """Return the unique concrete FI storage path for a canonical receipt path.
+
+    Receipt paths deliberately omit the optional body ``hcontainer`` wrapper,
+    while core tree operations require the concrete path present in ``ir``.
+    This is the path-valued companion to
+    :func:`_resolve_canonical_receipt_path`: direct and wrapped matches are
+    accepted only when exactly one exists.  The empty canonical path denotes
+    the legal body root, which is the wrapper when present and the supplied IR
+    root otherwise.
+    """
+
+    if not path:
+        wrapper = resolve(ir, _FI_RECEIPT_WRAPPER_ROOT_STEP)
+        return _FI_RECEIPT_WRAPPER_ROOT_STEP if wrapper is not None else ()
+    wrapped_path = _FI_RECEIPT_WRAPPER_ROOT_STEP + path
+    direct_count = _receipt_path_occurrence_count(ir, path)
+    wrapped_count = _receipt_path_occurrence_count(ir, wrapped_path)
+    if direct_count + wrapped_count != 1:
+        return None
+    return path if direct_count == 1 else wrapped_path
+
+
+def _receipt_path_occurrence_count(
+    node: IRNode,
+    path: TreePath,
+) -> int:
+    """Count exact kind+label path occurrences without first-match fallback."""
+
+    if not path:
+        return 1
+    kind, label = path[0]
+    label_key = normalized_label_key(label)
+    return sum(
+        _receipt_path_occurrence_count(child, path[1:])
+        for child in node.children
+        if child.kind.value == kind
+        and normalized_label_key(child.label) == label_key
+    )

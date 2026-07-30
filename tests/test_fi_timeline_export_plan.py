@@ -1519,9 +1519,94 @@ def test_landed_migration_export_requires_one_exact_typed_event() -> None:
     assert emitted[-1].execution_authorization is None
     assert pathologies == []
 
-    forged_path = (("section", "999"),)
     landed_receipt = apply_evidence[0].write_receipt
+    landed_audit = apply_evidence[0].write_audit
     assert landed_receipt is not None
+    assert landed_audit is not None
+    qualified_parent_audit = dc_replace(
+        landed_audit,
+        observed_changed_paths=(source_path[:-1],),
+        receipt_declared_paths=landed_receipt.declared_footprint,
+        undeclared_paths=(),
+        unobserved_declared_paths=(),
+        audit_status="qualified",
+        matched_rule_ids=landed_receipt.migration_rule_ids,
+    )
+    qualified_rows: list[LegalOperation] = []
+    qualified_pathologies: list[SourcePathology] = []
+    assert emit_landed_migration_timeline_ops(
+        [rop],
+        (dc_replace(apply_evidence[0], write_audit=qualified_parent_audit),),
+        qualified_rows,
+        "2099/3",
+        "Amendment",
+        None,
+        None,
+        path_hint=source_path[:-1],
+        migration_ledger=ledger,
+        source_pathologies_out=qualified_pathologies,
+    ) == frozenset({"renumber-5-to-6"})
+    assert len(qualified_rows) == 1
+    assert qualified_pathologies == []
+
+    contradictory_destination = (
+        ("part", "4"),
+        ("chapter", "99"),
+        ("section", "11"),
+        ("subsection", "6"),
+    )
+    contradictory_rop = _renumber_fixture(
+        source_path,
+        contradictory_destination,
+    )
+    contradictory_rows: list[LegalOperation] = []
+    contradictory_pathologies: list[SourcePathology] = []
+    assert emit_landed_migration_timeline_ops(
+        [contradictory_rop],
+        (_clean_renumber_write_evidence(contradictory_rop, event),),
+        contradictory_rows,
+        "2099/3",
+        "Amendment",
+        None,
+        None,
+        path_hint=source_path[:-1],
+        migration_ledger=ledger,
+        source_pathologies_out=contradictory_pathologies,
+    ) == frozenset({"renumber-5-to-6"})
+    assert contradictory_rows == []
+    assert [
+        pathology.detail["reason_code"]
+        for pathology in contradictory_pathologies
+    ] == ["landed_migration_destination_scope_mismatch"]
+
+    rooted_event = dc_replace(
+        event,
+        from_address=LegalAddress(
+            path=source_path,
+            root="supplements",
+        ),
+    )
+    rooted_rows: list[LegalOperation] = []
+    rooted_pathologies: list[SourcePathology] = []
+    assert emit_landed_migration_timeline_ops(
+        [rop],
+        (_clean_renumber_write_evidence(rop, rooted_event),),
+        rooted_rows,
+        "2099/3",
+        "Amendment",
+        None,
+        None,
+        path_hint=source_path[:-1],
+        migration_ledger=MigrationLedger((rooted_event,)),
+        source_pathologies_out=rooted_pathologies,
+    ) == frozenset({"renumber-5-to-6"})
+    assert rooted_rows == []
+    assert [
+        pathology.detail["reason_code"]
+        for pathology in rooted_pathologies
+    ] == ["landed_migration_event_address_identity_unsupported"]
+
+    forged_path = (("section", "999"),)
     forged_receipt = dc_replace(
         landed_receipt,
         op_id="forged-other-op",

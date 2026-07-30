@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING
 from lawvm.core.ir import IRNode, LegalAddress, OperationSource
 from lawvm.core.ir_helpers import structural_subtree_hash
 from lawvm.core.observed_write_audit import ObservedWriteAudit
+from lawvm.core.mutation_boundary import paths_related
 from lawvm.core.provenance import MigrationEvent
 from lawvm.core.recovery_kind import RecoveryKind, coerce_recovery_kind
 from lawvm.core.write_receipt import (
@@ -39,6 +40,7 @@ from lawvm.finland._receipt_path_norm import (
     _normalize_receipt_path_for_comparison,
 )
 from lawvm.finland.apply_runtime_support import (
+    _resolved_destination_path_for_rop,
     _snapshot_op_source,
     _valid_target_group_path_hint,
 )
@@ -229,12 +231,38 @@ def _landed_audit_account_failure_reason(
     *,
     authorized_rule_ids: frozenset[str],
 ) -> str | None:
+    path_account_holds = (
+        bool(audit.observed_changed_paths)
+        and bool(receipt.declared_footprint)
+        and all(
+            any(
+                paths_related(observed, declared)
+                for declared in receipt.declared_footprint
+            )
+            for observed in audit.observed_changed_paths
+        )
+        and all(
+            any(
+                paths_related(declared, observed)
+                for observed in audit.observed_changed_paths
+            )
+            for declared in receipt.declared_footprint
+        )
+    )
     if (
         audit.audit_status == "violation"
         or audit.receipt_declared_paths != receipt.declared_footprint
-        or audit.observed_changed_paths != receipt.declared_footprint
         or audit.undeclared_paths
         or audit.unobserved_declared_paths
+        or (
+            audit.audit_status == "clean"
+            and audit.observed_changed_paths
+            != receipt.declared_footprint
+        )
+        or (
+            audit.audit_status == "qualified"
+            and not path_account_holds
+        )
     ):
         return "landed_write_audit_account_invalid"
     if audit.audit_status == "clean":
@@ -1297,6 +1325,7 @@ def emit_landed_migration_timeline_ops(
         source = _timeline_source_for_rop(rop, group_source)
         resolved = rop.resolved_target_address
         destination = rop.resolved_destination_address
+        resolved_destination_path = _resolved_destination_path_for_rop(rop)
         resolved_path = (
             _normalize_receipt_path_for_comparison(tuple(resolved.path))
             if resolved is not None
@@ -1320,34 +1349,72 @@ def emit_landed_migration_timeline_ops(
             reason = "landed_migration_event_slice_not_single"
         elif not resolved_path:
             reason = "landed_migration_source_target_missing"
-        elif destination is None or not destination.path:
+        elif (
+            destination is None
+            or not destination.path
+            or resolved_destination_path is None
+        ):
             reason = "landed_migration_destination_missing"
         elif (
             resolved is None
+            or resolved.special is not None
             or resolved.root is not None
             or resolved.ordinals
+            or destination.special is not None
             or destination.root is not None
             or destination.ordinals
         ):
             reason = "landed_migration_address_identity_unsupported"
+        elif not _path_has_suffix(
+            _normalize_receipt_path_for_comparison(
+                tuple(resolved_destination_path)
+            ),
+            _normalize_receipt_path_for_comparison(
+                tuple(destination.path)
+            ),
+        ):
+            reason = "landed_migration_destination_scope_mismatch"
         elif rop.op.lo is None or rop.op.lo.parse_witness is None:
             reason = "landed_migration_parse_witness_missing"
         else:
+            apply_migration_event = matching_evidence[0].migration_events[0]
+            event_address_identity_supported = not (
+                apply_migration_event.from_address.special is not None
+                or apply_migration_event.from_address.root is not None
+                or apply_migration_event.from_address.ordinals
+                or apply_migration_event.to_address.special is not None
+                or apply_migration_event.to_address.root is not None
+                or apply_migration_event.to_address.ordinals
+            )
             source_matches = tuple(
                 event
                 for event in matching_evidence[0].migration_events
                 if event.kind == "renumber"
                 and event.source_statute == amendment_id
                 and event.source_statute == source.statute_id
-                and event.from_address == resolved
+                and _normalize_receipt_path_for_comparison(
+                    tuple(event.from_address.path)
+                )
+                == resolved_path
                 and bool(source.effective)
                 and event.effective == source.effective
             )
-            if not source_matches:
+            if not event_address_identity_supported:
+                reason = (
+                    "landed_migration_event_address_identity_unsupported"
+                )
+            elif not source_matches:
                 reason = "landed_migration_event_missing"
             elif len(source_matches) != 1:
                 reason = "landed_migration_event_ambiguous"
-            elif source_matches[0].to_address != destination:
+            elif (
+                _normalize_receipt_path_for_comparison(
+                    tuple(source_matches[0].to_address.path)
+                )
+                != _normalize_receipt_path_for_comparison(
+                    tuple(resolved_destination_path)
+                )
+            ):
                 reason = "landed_migration_destination_mismatch"
             elif sum(
                 event.event_id == source_matches[0].event_id
@@ -1401,16 +1468,26 @@ def emit_landed_migration_timeline_ops(
             raise RuntimeError("FI_LANDED_MIGRATION_EVENT_VALIDATION_LOST")
         if rop.op.lo is None:
             raise RuntimeError("FI_LANDED_MIGRATION_VALIDATION_LOST")
+        timeline_from = LegalAddress(
+            path=_normalize_receipt_path_for_comparison(
+                tuple(event.from_address.path)
+            )
+        )
+        timeline_to = LegalAddress(
+            path=_normalize_receipt_path_for_comparison(
+                tuple(event.to_address.path)
+            )
+        )
         lo_ops_out.append(
             dc_replace(
                 rop.op.lo,
                 op_id=f"landed_migration_timeline_{op_id}",
                 sequence=matching_evidence[0].apply_sequence,
                 action=StructuralAction.RENUMBER,
-                target=event.from_address,
+                target=timeline_from,
                 payload=None,
                 anchor=None,
-                destination=event.to_address,
+                destination=timeline_to,
                 move_destination=None,
                 text_patch=None,
                 source=source,
