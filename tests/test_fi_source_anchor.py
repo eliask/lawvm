@@ -26,7 +26,12 @@ from typing import Any, List, cast
 
 import pytest
 
-from lawvm.core.provenance import OperationSource, SourceAnchor, compute_source_anchor
+from lawvm.core.provenance import (
+    OperationSource,
+    SourceAnchor,
+    compute_source_anchor,
+    compute_source_anchor_after_unique_context,
+)
 from lawvm.core.ir import IRNode
 from lawvm.core.phase_result import Finding
 from lawvm.core.semantic_types import IRNodeKind
@@ -75,6 +80,49 @@ def test_compute_source_anchor_ambiguous_clause_is_fail_loud() -> None:
             source_artifact_id="2020/1",
             raw_bytes=raw,
             clause_text="kumotaan 1 pykala.",
+        )
+        is None
+    )
+
+
+def test_repeated_clause_can_be_anchored_after_unique_content_context() -> None:
+    clause = "Tämä laki tulee voimaan 1 päivänä tammikuuta 2014."
+    context = "Kohdesäännöksen siirtymä säilyy."
+    raw = (
+        f"<p>{clause}</p><p>{context}</p><p>{clause}</p>"
+    ).encode()
+
+    anchor = compute_source_anchor_after_unique_context(
+        source_artifact_id="2013/947",
+        raw_bytes=raw,
+        clause_text=clause,
+        preceding_context_text=context,
+    )
+
+    assert anchor is not None
+    assert raw[anchor.byte_offset : anchor.byte_offset + anchor.byte_len] == (
+        clause.encode()
+    )
+    assert anchor.byte_offset == raw.rfind(clause.encode())
+
+
+@pytest.mark.parametrize(
+    "raw",
+    (
+        b"<p>context</p><p>same</p><p>same</p>",
+        b"<p>context</p><p>same</p><p>context</p><p>same</p>",
+        b"<p>same</p>",
+    ),
+)
+def test_contextual_source_anchor_rejects_nonunique_or_missing_ownership(
+    raw: bytes,
+) -> None:
+    assert (
+        compute_source_anchor_after_unique_context(
+            source_artifact_id="test/1",
+            raw_bytes=raw,
+            clause_text="same",
+            preceding_context_text="context",
         )
         is None
     )

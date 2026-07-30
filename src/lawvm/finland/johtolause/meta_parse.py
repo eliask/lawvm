@@ -68,11 +68,15 @@ _META_PATTERNS: List[
     (
         MetaClauseKind.TRANSITION,
         compile_classifier_regex(
-            r"^ennen\s{1,8}tämän\s{1,8}lain\s{1,8}voimaantuloa"
+            r"^ennen\s{1,8}"
+            r"(?:tämän\s{1,8}(?:lain|asetuksen|päätöksen)"
+            r"|lain|asetuksen|päätöksen)"
+            r"\s{1,8}voimaantuloa"
             r"\s{1,8}voidaan\s{1,8}ryhtyä\s{1,8}"
-            r"(?:sen|lain)\s{1,8}täytäntöönpanon\s{1,8}edellyttämiin"
+            r"(?:sen|lain|asetuksen|päätöksen)\s{1,8}"
+            r"täytäntöönpanon\s{1,8}edellyttämiin"
             r"\s{1,8}"
-            r"toimenpiteisiin\.$",
+            r"(?:toimenpiteisiin|toimiin)\.$",
             re.IGNORECASE,
             classifier_id=(
                 "fi.johtolause.meta_parse."

@@ -119,6 +119,49 @@ def compute_source_anchor(
     )
 
 
+def compute_source_anchor_after_unique_context(
+    *,
+    source_artifact_id: str,
+    raw_bytes: bytes,
+    clause_text: str,
+    preceding_context_text: str,
+) -> "SourceAnchor | None":
+    """Anchor a repeated clause after one unique preceding source unit.
+
+    This is the fail-closed occurrence form of :func:`compute_source_anchor`.
+    It is useful when byte-identical legal clauses occur more than once but a
+    stable, content-bound preceding unit identifies exactly one later
+    occurrence. Positional ordinals are deliberately not accepted.
+    """
+
+    import hashlib
+
+    if (
+        not source_artifact_id
+        or not raw_bytes
+        or not clause_text
+        or not preceding_context_text
+    ):
+        return None
+    context = preceding_context_text.encode("utf-8")
+    context_offset = raw_bytes.find(context)
+    if (
+        context_offset < 0
+        or raw_bytes.find(context, context_offset + 1) >= 0
+    ):
+        return None
+    needle = clause_text.encode("utf-8")
+    first = raw_bytes.find(needle, context_offset + len(context))
+    if first < 0 or raw_bytes.find(needle, first + 1) >= 0:
+        return None
+    return SourceAnchor(
+        source_artifact_id=source_artifact_id,
+        byte_offset=first,
+        byte_len=len(needle),
+        quote_hash="sha256:" + hashlib.sha256(needle).hexdigest(),
+    )
+
+
 # Length of the byte prefix bucketed by :func:`unique_byte_run_texts`. Any needle
 # at least this long is resolved through the O(1)-average prefix index; shorter
 # needles fall back to the plain two-``find`` scan. A shorter prefix admits more

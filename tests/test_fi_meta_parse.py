@@ -648,6 +648,37 @@ def test_precommencement_implementation_transition_is_fully_typed(
     )
 
 
+@pytest.mark.parametrize(
+    "text",
+    (
+        (
+            "Ennen asetuksen voimaantuloa voidaan ryhtyä asetuksen "
+            "täytäntöönpanon edellyttämiin toimenpiteisiin."
+        ),
+        (
+            "Ennen lain voimaantuloa voidaan ryhtyä lain täytäntöönpanon "
+            "edellyttämiin toimiin."
+        ),
+        (
+            "Ennen tämän päätöksen voimaantuloa voidaan ryhtyä sen "
+            "täytäntöönpanon edellyttämiin toimenpiteisiin."
+        ),
+    ),
+)
+def test_precommencement_transition_owns_instrument_and_action_variants(
+    text: str,
+) -> None:
+    clauses = extract_meta_surface_clauses(text)
+
+    assert len(clauses) == 1
+    assert clauses[0].kind is MetaClauseKind.TRANSITION
+    assert clauses[0].text == text
+    assert clauses[0].witness is not None
+    assert clauses[0].witness.rule_id == (
+        "meta_parse:precommencement_implementation_transition"
+    )
+
+
 def test_unowned_precommencement_variant_is_not_benign_transition_production() -> None:
     clauses = extract_meta_surface_clauses(
         "Ennen tämän lain voimaantuloa voidaan ryhtyä muihin toimenpiteisiin."

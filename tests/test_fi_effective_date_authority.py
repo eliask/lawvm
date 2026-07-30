@@ -557,8 +557,17 @@ def test_real_cross_act_extra_transition_preserves_own_date_with_residual() -> N
 @pytest.mark.parametrize(
     ("source_ref", "expected_date"),
     (
+        ("2006/105", dt.date(2006, 2, 15)),
+        ("2013/947", dt.date(2014, 1, 1)),
+        ("2014/379", dt.date(2014, 6, 1)),
+        ("2012/196", dt.date(2012, 5, 1)),
+        ("2006/1085", dt.date(2007, 1, 1)),
+        ("2014/1083", dt.date(2015, 1, 1)),
+        ("2010/1245", dt.date(2011, 1, 1)),
         ("2010/1415", dt.date(2011, 1, 1)),
         ("2011/1517", dt.date(2012, 1, 1)),
+        ("2022/289", dt.date(2022, 8, 1)),
+        ("2023/386", dt.date(2025, 1, 1)),
     ),
 )
 def test_real_multi_paragraph_cross_act_schedule_preserves_terminal_own_date(
@@ -1168,7 +1177,7 @@ def test_cross_act_equal_default_and_exception_dates_stay_typed_residual() -> No
     )
 
 
-def test_cross_act_extra_unparsed_unit_cannot_escape_typed_accounting() -> None:
+def test_cross_act_extra_unparsed_unit_preserves_own_date_and_typed_residual() -> None:
     source_bytes = _cross_act_xml(
         own_text="Tämä laki astuu voimaan 22 päivänä lokakuuta 2018.",
         extra_content=(
@@ -1182,10 +1191,11 @@ def test_cross_act_extra_unparsed_unit_cannot_escape_typed_accounting() -> None:
         source_bytes=source_bytes,
     )
 
-    assert (
-        qualification.qualification_status
-        is FixedEntryIntoForceQualificationStatus.UNRESOLVED
+    assert qualification.qualification_status is (
+        FixedEntryIntoForceQualificationStatus.QUALIFIED
     )
+    assert qualification.authority is not None
+    assert qualification.authority.effective_date == dt.date(2018, 10, 22)
     assert qualification.cross_act_commencement_change is None
     residual = qualification.cross_act_commencement_residual
     assert residual is not None
@@ -3141,7 +3151,7 @@ def test_unclosed_opening_variant_cannot_authorize_own_or_foreign_state(
     )
 
 
-def test_flat_cross_act_schedule_stays_blocked_after_opening_extension() -> None:
+def test_flat_cross_act_schedule_preserves_terminal_own_date() -> None:
     source_ref = "2014/1083"
     source_bytes = get_corpus_store().read_source(source_ref)
     assert source_bytes is not None
@@ -3152,11 +3162,14 @@ def test_flat_cross_act_schedule_stays_blocked_after_opening_extension() -> None
         source_bytes=source_bytes,
     )
 
-    assert (
-        qualification.qualification_status
-        is FixedEntryIntoForceQualificationStatus.UNRESOLVED
+    assert qualification.qualification_status is (
+        FixedEntryIntoForceQualificationStatus.QUALIFIED
     )
-    assert qualification.authority is None
+    assert qualification.authority is not None
+    assert qualification.authority.effective_date == dt.date(2015, 1, 1)
+    assert qualification.reason_code == (
+        FI_CROSS_ACT_TERMINAL_OWN_FIXED_DATE_RULE_ID
+    )
     assert qualification.cross_act_commencement_change is None
     assert qualification.cross_act_commencement_residual is not None
 

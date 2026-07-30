@@ -19,7 +19,11 @@ import lxml.etree as etree
 
 from lawvm.core.semantic_types import MetaClauseKind
 from lawvm.core.ir import LegalAddress
-from lawvm.core.provenance import SourceAnchor, compute_source_anchor
+from lawvm.core.provenance import (
+    SourceAnchor,
+    compute_source_anchor,
+    compute_source_anchor_after_unique_context,
+)
 from lawvm.core.temporal import ActivationKind, ActivationRule
 from lawvm.core.promotion_chain_carriers.hashing import JsonValue
 from lawvm.finland.johtolause.meta_parse import (
@@ -851,6 +855,7 @@ def _qualify_validated_fixed_clause(
     source_bytes: bytes,
     source_locator: str,
     rule_id: str,
+    preceding_context_text: str = "",
     excluded_target_state_commencements: tuple[
         ExcludedTargetStateCommencement, ...
     ] = (),
@@ -876,6 +881,13 @@ def _qualify_validated_fixed_clause(
         raw_bytes=source_bytes,
         clause_text=clause_text,
     )
+    if source_anchor is None and preceding_context_text:
+        source_anchor = compute_source_anchor_after_unique_context(
+            source_artifact_id=source_ref,
+            raw_bytes=source_bytes,
+            clause_text=clause_text,
+            preceding_context_text=preceding_context_text,
+        )
     if source_anchor is None:
         occurrence_count = source_bytes.count(clause_text.encode("utf-8"))
         return _qualification(
@@ -2474,17 +2486,6 @@ def _qualify_cross_act_wrapper_commencement(
             "fi_cross_act_commencement_own_clause_unqualified",
             clause_snippet=_bounded_descendant_text(own_paragraph),
         )
-    if _cross_act_target_payload_has_unparsed_commencement_surface(
-        target_payload_units
-    ):
-        return _qualification(
-            FixedEntryIntoForceQualificationStatus.UNRESOLVED,
-            "fi_cross_act_commencement_wrapper_unqualified",
-            clause_snippet=" | ".join(
-                _bounded_source_unit_text(unit)
-                for unit in target_payload_units
-            )[:400],
-        )
     preambles = tuple(act.findall("./{*}preamble"))
     preamble_text = (
         " ".join(
@@ -2528,6 +2529,11 @@ def _qualify_cross_act_wrapper_commencement(
             source_bytes=source_bytes,
             source_locator=own_source_locator,
             rule_id=own_rule_id,
+            preceding_context_text=(
+                _paragraph_text(paragraphs[own_index - 1])
+                if own_index > 0
+                else ""
+            ),
         )
         if (
             own_attempt.qualification_status
@@ -2564,6 +2570,17 @@ def _qualify_cross_act_wrapper_commencement(
                 reason_code=reason_code,
                 clause_snippet=bounded_snippet,
             ),
+        )
+
+    if _cross_act_target_payload_has_unparsed_commencement_surface(
+        target_payload_units
+    ):
+        return reject_cross_act_candidate(
+            "fi_cross_act_commencement_wrapper_unqualified",
+            " | ".join(
+                _bounded_source_unit_text(unit)
+                for unit in target_payload_units
+            )[:400],
         )
 
     def preamble_failure_snippet() -> str:
