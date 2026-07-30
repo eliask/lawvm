@@ -1045,7 +1045,16 @@ def compile_timelines(
                 )[cited_operation.sequence] = (
                     irnode_content_hash(cited_operation.payload)
                     if (
-                        cited_operation.action is StructuralAction.REPLACE
+                        (
+                            cited_operation.action
+                            is StructuralAction.REPLACE
+                            or (
+                                cited_operation.action
+                                is StructuralAction.INSERT
+                                and _norm_addr(cited_operation.target)
+                                not in timelines
+                            )
+                        )
                         and cited_operation.payload is not None
                     )
                     else ""
@@ -1423,27 +1432,19 @@ def compile_timelines(
             source_bound_from_absent = (
                 source_active is None or source_active.content is None
             )
-            dependency = op.target_version_dependency
-            ancestor_source_id = (
-                ancestor_active.source.statute_id
-                if ancestor_active is not None
-                and ancestor_active.source is not None
-                else ""
-            )
-            exact_source_id = (
-                source_active.source.statute_id
-                if source_active is not None
-                and source_active.source is not None
-                else ""
-            )
             source_shadowed_by_ancestor = (
                 not source_bound_from_absent
                 and ancestor_active is not None
                 and ancestor_active.content is not None
-                and dependency is not None
-                and ancestor_source_id == dependency.source_statute_id
-                and ancestor_active.effective == effective
-                and exact_source_id != dependency.source_statute_id
+                and source_active is not None
+                and (
+                    ancestor_active.effective,
+                    ancestor_active.operation_sequence,
+                )
+                > (
+                    source_active.effective,
+                    source_active.operation_sequence,
+                )
             )
             if source_bound_from_absent or source_shadowed_by_ancestor:
                 source_active = ancestor_active
