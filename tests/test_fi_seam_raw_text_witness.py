@@ -22,9 +22,11 @@ from lawvm.core.ir import (
     LegalOperation,
     OperationSource,
 )
+from lawvm.core.compile_result import StrictProfile
 from lawvm.core.semantic_types import IRNodeKind, MetaClauseKind, StructuralAction
 from lawvm.finland.op_provenance import Recovered
 from lawvm.finland.frontend_compile import (
+    FI_ENACTING_FORMULA_BODY_REPLACE_FALLBACK_RULE_ID,
     FI_FALLBACK_EXTRACTION_RECOVERY_RULE_ID,
     _bind_fallback_canonical_operation,
     normalize_and_compile_ops,
@@ -483,6 +485,109 @@ def test_unscoped_fallback_claim_does_not_gain_canonical_target() -> None:
     )
 
     assert bound.lo is None
+
+
+def _ceremonial_body_replace_tree() -> etree._Element:
+    return etree.fromstring(
+        """
+        <act xmlns="urn:test">
+          <body>
+            <hcontainer name="statuteProvisionsWrapper">
+              <section>
+                <num>30 §</num>
+                <subsection><content><p>updated text</p></content></subsection>
+              </section>
+            </hcontainer>
+          </body>
+        </act>
+        """
+    )
+
+
+def _chapter_three_section_thirty_state() -> ReplayState:
+    return ReplayState(
+        ir=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(
+                    kind=IRNodeKind.CHAPTER,
+                    label="3",
+                    children=(
+                        IRNode(
+                            kind=IRNodeKind.SECTION,
+                            label="30",
+                            children=(
+                                IRNode(kind=IRNodeKind.SUBSECTION, label="1"),
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+        )
+    )
+
+
+def test_scoped_ceremonial_body_replace_composes_canonical_operation() -> None:
+    phase = normalize_and_compile_ops(
+        johto="Eduskunnan päätöksen mukaisesti",
+        muutos_tree=_ceremonial_body_replace_tree(),
+        master=_chapter_three_section_thirty_state(),
+        amendment_id="9999/1",
+        source_title="Laki lain 30 §:n muuttamisesta",
+        used_preamble_body_fallback=False,
+        parent_id="9999/0",
+        strict_profile=None,
+    )
+
+    assert len(phase.output) == 1
+    op = phase.output[0]
+    assert op.witness_rule_id == "fi_unique_live_section_chapter_scope"
+    assert (
+        "extraction_enacting_formula_body_replace"
+        in op.extraction_provenance_tags
+    )
+    assert op.lo is not None
+    assert op.lo.action is StructuralAction.REPLACE
+    assert op.lo.target == LegalAddress(
+        path=(("chapter", "3"), ("section", "30"))
+    )
+    assert op.lo.source is not None
+    assert op.lo.source.statute_id == "9999/1"
+    assert op.lo.payload is None
+    assert op.lo.parse_witness is not None
+    assert (
+        op.lo.parse_witness.rule_id
+        == FI_ENACTING_FORMULA_BODY_REPLACE_FALLBACK_RULE_ID
+    )
+    finding = next(
+        finding
+        for finding in phase.findings()
+        if finding.kind == "PARSE.FALLBACK_OP_FROM_RAW_TEXT"
+    )
+    assert finding.detail["rule_id"] == (
+        FI_ENACTING_FORMULA_BODY_REPLACE_FALLBACK_RULE_ID
+    )
+
+
+def test_strict_ceremonial_body_replace_does_not_gain_canonical_operation() -> None:
+    phase = normalize_and_compile_ops(
+        johto="Eduskunnan päätöksen mukaisesti",
+        muutos_tree=_ceremonial_body_replace_tree(),
+        master=_chapter_three_section_thirty_state(),
+        amendment_id="9999/1",
+        source_title="Laki lain 30 §:n muuttamisesta",
+        used_preamble_body_fallback=False,
+        parent_id="9999/0",
+        strict_profile=StrictProfile(name="no-target-guessing"),
+    )
+
+    assert phase.output == []
+    assert any(
+        finding.kind == "ELAB.STRICT_REJECTED_OPERATION"
+        and finding.blocking
+        and finding.detail["description"] == "REPLACE 30 §"
+        for finding in phase.findings()
+    )
 
 
 def test_canonical_verb_does_not_trigger_fallback_finding() -> None:

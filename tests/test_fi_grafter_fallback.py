@@ -7586,6 +7586,7 @@ def test_extract_enacting_formula_body_replace_ops_fallback_recovers_single_exis
     )
 
     assert [op.description() for op in ops] == ["REPLACE 30 §"]
+    assert ops[0].lo is None
 
 
 def test_extract_enacting_formula_body_replace_ops_fallback_skips_multiple_or_missing_sections() -> None:

@@ -3882,15 +3882,24 @@ def _enrich_ops_from_amendment_tree(
         )
         if enriched[-1].op_id == "":
             enriched[-1] = dc_replace(enriched[-1], op_id=mint_fallback_op_id(amendment_id, enriched[-1]))
+        canonical_fallback_rule_id: str | None = None
         if (
-            enriched[-1].lo is None
-            and enriched[-1].witness_rule_id
-            == FI_FALLBACK_EXTRACTION_RECOVERY_RULE_ID
+            "extraction_enacting_formula_body_replace"
+            in enriched[-1].extraction_provenance_tags
         ):
+            canonical_fallback_rule_id = (
+                FI_ENACTING_FORMULA_BODY_REPLACE_FALLBACK_RULE_ID
+            )
+        elif (
+            "extraction_fallback_heuristic"
+            in enriched[-1].extraction_provenance_tags
+        ):
+            canonical_fallback_rule_id = FI_FALLBACK_EXTRACTION_RECOVERY_RULE_ID
+        if enriched[-1].lo is None and canonical_fallback_rule_id is not None:
             enriched[-1] = _bind_fallback_canonical_operation(
                 enriched[-1],
                 source=op_source,
-                rule_id=FI_FALLBACK_EXTRACTION_RECOVERY_RULE_ID,
+                rule_id=canonical_fallback_rule_id,
             )
         enriched_cols = enriched[-1].target_cols
         if _is_whole_section_insert(enriched[-1]) and enriched_cols.target_chapter:
@@ -5893,6 +5902,25 @@ def normalize_and_compile_ops(
                     amendment_id,
                     [op.description() for op in ef_replace_ops],
                 )
+                for op in ef_replace_ops:
+                    # The bounded body recognizer owns the candidate action and
+                    # relative section target. Stamp that ownership before
+                    # enrichment so the source/scope composition boundary can
+                    # construct a canonical operation only after the target is
+                    # complete.
+                    op._from_fallback = True
+                    op.witness_rule_id = (
+                        FI_ENACTING_FORMULA_BODY_REPLACE_FALLBACK_RULE_ID
+                    )
+                    op.extraction_provenance_tags = tuple(
+                        dict.fromkeys(
+                            (
+                                *op.extraction_provenance_tags,
+                                "extraction_enacting_formula_body_replace",
+                            )
+                        )
+                    )
+                    op.restamp_provenance()
                 ops = _enrich_ops_from_amendment_tree(
                     ef_replace_ops,
                     amendment_id,
@@ -5906,12 +5934,8 @@ def normalize_and_compile_ops(
                     parse_totality_policy=resolved_parse_totality_policy,
                 )
                 for op in ops:
-                    op._from_fallback = True
-                    if not op.witness_rule_id:
-                        op.witness_rule_id = FI_ENACTING_FORMULA_BODY_REPLACE_FALLBACK_RULE_ID
-                    op.extraction_provenance_tags = tuple(
-                        dict.fromkeys((*op.extraction_provenance_tags, "extraction_enacting_formula_body_replace"))
-                    )
+                    # Enrichment may retarget the canonical operation after
+                    # resolving source-owned container scope.
                     op.restamp_provenance()
                 frontend_findings_out.extend(
                     _accepted_fallback_op_findings(
