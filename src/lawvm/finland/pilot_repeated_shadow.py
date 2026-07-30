@@ -20,7 +20,7 @@ registry or a second replay compiler.
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from enum import StrEnum
 from typing import TYPE_CHECKING, ClassVar, Literal, TypeAlias, cast
 
@@ -121,6 +121,23 @@ from lawvm.substrate.canonical_json import JsonValue, canonical_json_bytes, nfc
 _CLOSED_PROJECTION_DOMAIN = "fi.pilot.closed_projection_denotation_input.v1"
 _RUNNER_PROFILE_MANIFEST_DOMAIN = "fi.pilot.runner_profile_manifest.v0"
 _APPLY_PROFILE_MANIFEST_DOMAIN = "fi.pilot.apply_profile_manifest.v0"
+_CHECKED_REPEATABILITY_EVIDENCE_DOMAIN = (
+    "lawvm.fi.checked_transition_repeatability.rc0"
+)
+_CHECKED_REPEATABILITY_EVIDENCE_SCHEMA = (
+    "lawvm.fi.checked_transition_repeatability.rc0"
+)
+_CHECKED_REPEATABILITY_VERIFIER_PROTOCOL = (
+    "lawvm.fi.pilot.repeated-shadow-verifier.rc0"
+)
+_CHECKED_REPEATABILITY_LIMITATIONS = (
+    "INDEPENDENT_LEGAL_INTERPRETATION_UNPROVEN",
+    "PORTABLE_RELIANCE_UNPROVEN",
+    "RUNNER_PROVENANCE_UNPROVEN",
+    "TARGET_WORK_SELECTION_UNPROVEN",
+    "TEMPORAL_SELECTION_UNPROVEN",
+    "FULL_RUNNER_EQUIVALENCE_UNPROVEN",
+)
 _FI_PILOT_RUNTIME_STATUTE_ID = "283/1995"
 
 # Maintained semantic declarations for the narrow process-local verifier.
@@ -1185,8 +1202,9 @@ class FiPilotDryRunTransitionVerified:
 
     The verifier owned profile resolution and invocation before this terminal
     existed.  The terminal retains enough live typed input to recheck every
-    binding, but it is deliberately identity-less, unserialized, non-portable,
-    and non-authorizing.
+    binding.  Its aggregate root addresses only the already-proven process-local
+    checked-repeatability claim; it is not a run identity, portable determinism
+    proof, runner-provenance proof, or mutation authority.
     """
 
     observed_input: FiPilotSectionApplyExecutionInput
@@ -1200,6 +1218,7 @@ class FiPilotDryRunTransitionVerified:
     transition_account_reconstruction: (
         "FiTransitionReconstructionVerificationResultRC0"
     )
+    checked_repeatability_evidence_root: str = field(init=False)
 
     authorizes_mutation: ClassVar[bool] = False
     replay_authorized: ClassVar[bool] = False
@@ -1224,10 +1243,27 @@ class FiPilotDryRunTransitionVerified:
     proves_pit_materialization: ClassVar[bool] = False
 
     def __post_init__(self) -> None:
-        self.recompute_validation()
+        self._validate_components()
+        object.__setattr__(
+            self,
+            "checked_repeatability_evidence_root",
+            self._compute_checked_repeatability_evidence_root(),
+        )
 
     def recompute_validation(self) -> None:
         """Re-run every process-local verification check from retained inputs."""
+
+        self._validate_components()
+        if (
+            self.checked_repeatability_evidence_root
+            != self._compute_checked_repeatability_evidence_root()
+        ):
+            raise ValueError(
+                "checked-repeatability evidence root differs from retained inputs"
+            )
+
+    def _validate_components(self) -> None:
+        """Validate the retained live graph without upgrading its authority."""
 
         from lawvm.finland.pilot_transition_account_reconstruction import (
             FiTransitionReconstructionVerificationResultRC0,
@@ -1262,6 +1298,8 @@ class FiPilotDryRunTransitionVerified:
                 "transition_account_reconstruction must be exactly "
                 "FiTransitionReconstructionVerificationResultRC0"
             )
+        if self.selection.selection_id != self.selection.recompute_id():
+            raise ValueError("transition selection carries a stale selection identity")
         self.agreement.recompute_validation()
         live_expected_occupancy = _predict_fi_pilot_preapply_occupancy(
             observed_input=self.observed_input,
@@ -1339,6 +1377,8 @@ class FiPilotDryRunTransitionVerified:
             is not TransitionAccountValidationStatusRC0.VERIFIED
             or live_validation != self.transition_account_validation
             or type(live_validation.account) is not _TransitionAccountRC0
+            or self.transition_account_validation.validation_result_root
+            != self.transition_account_validation.recompute_validation_result_root()
         ):
             raise ValueError(
                 "retained neutral transition-account validation is not live VERIFIED"
@@ -1351,6 +1391,8 @@ class FiPilotDryRunTransitionVerified:
             live_comparison.verification_status
             is not TransitionAccountReconstructionStatusRC0.VERIFIED
             or live_comparison != self.transition_account_reconstruction
+            or self.transition_account_reconstruction.reconstruction_verification_root
+            != self.transition_account_reconstruction.recompute_reconstruction_verification_root()
         ):
             raise ValueError(
                 "retained primitive reconstruction does not verify the live account"
@@ -1370,6 +1412,74 @@ class FiPilotDryRunTransitionVerified:
                     f"{environment.statute_id!r}, {environment.amendment_id!r}, "
                     f"{environment.replay_mode!r}"
                 )
+
+    @staticmethod
+    def _artifact_ref_body(reference: ArtifactRef) -> dict[str, JsonValue]:
+        return {
+            "artifact_type": reference.artifact_type,
+            "artifact_id": reference.artifact_id,
+            "content_hash": reference.content_hash,
+        }
+
+    def _checked_repeatability_evidence_body(self) -> dict[str, JsonValue]:
+        first = self.first_checks.core_checks
+        second = self.second_checks.core_checks
+        first_account = first.provisional_account_value
+        second_account = second.provisional_account_value
+        claim = self.agreement.upstream_join.member.candidate_claim
+        assessment = self.agreement.authorization_assessment
+        return {
+            "schema": _CHECKED_REPEATABILITY_EVIDENCE_SCHEMA,
+            "authority_plane": "evidence",
+            "authorizes_mutation": False,
+            "replay_authorized": False,
+            "portable": False,
+            "verifier_protocol_id": _CHECKED_REPEATABILITY_VERIFIER_PROTOCOL,
+            "candidate_claim_id": claim.candidate_claim_id,
+            "assessment_id": assessment.assessment_id,
+            "transition_context_schema": self.transition_context.schema,
+            "transition_context_root": self.transition_context.recompute_root(),
+            "deterministic_runner_ref": self._artifact_ref_body(
+                self.transition_context.deterministic_runner_ref
+            ),
+            "apply_code_ref": self._artifact_ref_body(
+                self.transition_context.apply_code_ref
+            ),
+            "checker_ref": self._artifact_ref_body(
+                self.transition_context.checker_ref
+            ),
+            "selection_id": self.selection.recompute_id(),
+            "execution_subject_root": first.execution_subject_root,
+            "before_state_root": first.before_state_root,
+            "after_state_root": first.after_state_root,
+            "execution_count": 2,
+            "checked_transition_account_roots": [
+                first_account.recompute_root(),
+                second_account.recompute_root(),
+            ],
+            "validation_result_root": (
+                self.transition_account_validation.recompute_validation_result_root()
+            ),
+            "reconstruction_verification_root": (
+                self.transition_account_reconstruction
+                .recompute_reconstruction_verification_root()
+            ),
+            "repeatability_scope": "PROCESS_LOCAL_DISTINCT_OBJECT_GRAPHS",
+            "repeatability_status": "CHECKED_CONTENT_EQUAL",
+            "unresolved_limitations": list(_CHECKED_REPEATABILITY_LIMITATIONS),
+        }
+
+    def recompute_checked_repeatability_evidence_root(self) -> str:
+        """Address the process-local repeatability evidence, never either run."""
+
+        self._validate_components()
+        return self._compute_checked_repeatability_evidence_root()
+
+    def _compute_checked_repeatability_evidence_root(self) -> str:
+        return content_address(
+            _CHECKED_REPEATABILITY_EVIDENCE_DOMAIN,
+            self._checked_repeatability_evidence_body(),
+        )
 
 
 FiPilotDryRunTransitionVerificationResult: TypeAlias = (
