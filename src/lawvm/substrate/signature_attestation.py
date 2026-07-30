@@ -33,11 +33,12 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from typing import cast
 
 from lawvm.substrate.canonical_json import JsonValue, nfc
 from lawvm.substrate.roots import leaf_hash, set_root
 
-_SCHEMA_SIGNATURE_ATTESTATION = "lawvm.signature_attestation.v1"
+SCHEMA_SIGNATURE_ATTESTATION = "lawvm.signature_attestation.v1"
 _DOMAIN_SIGNATURE_ATTESTATION = "signature_attestation"
 _DOMAIN_SIGNATURE_ATTESTATION_ROOT = "signature_attestation"
 
@@ -209,7 +210,7 @@ class SignatureAttestation:
 
     def to_canonical_dict(self) -> dict[str, JsonValue]:
         return {
-            "schema": _SCHEMA_SIGNATURE_ATTESTATION,
+            "schema": SCHEMA_SIGNATURE_ATTESTATION,
             "subject": self.subject.to_canonical_dict(),
             "claim_kind": self.claim_kind,
             "signer": self.signer.to_canonical_dict(),
@@ -239,3 +240,113 @@ def signature_attestation_root(attestations: Sequence[SignatureAttestation]) -> 
     return set_root(
         _DOMAIN_SIGNATURE_ATTESTATION_ROOT, [a.attestation_id for a in attestations]
     )
+
+
+def signature_attestation_from_canonical_dict(
+    body: Mapping[str, JsonValue],
+) -> SignatureAttestation:
+    """Decode the exact v1 wire shape without trusting author-carried status."""
+
+    expected_keys = {
+        "schema",
+        "subject",
+        "claim_kind",
+        "signer",
+        "signature_profile",
+        "signed_at",
+        "signature_bytes_ref",
+        "attestation_status",
+        "timestamp_refs",
+        "verification_material_refs",
+        "payload",
+    }
+    if type(body) is not dict or set(body) != expected_keys:
+        raise SignatureAttestationError(
+            "signature attestation has missing or unknown fields"
+        )
+    if body["schema"] != SCHEMA_SIGNATURE_ATTESTATION:
+        raise SignatureAttestationError("signature attestation has the wrong schema")
+    subject_body = body["subject"]
+    signer_body = body["signer"]
+    if (
+        type(subject_body) is not dict
+        or set(subject_body) != {"subject_kind", "subject_hash"}
+        or type(signer_body) is not dict
+        or set(signer_body)
+        != {"signer_id", "signer_name", "signer_role", "certificate_ref"}
+    ):
+        raise SignatureAttestationError(
+            "signature attestation subject or signer has the wrong shape"
+        )
+    subject = cast("dict[str, JsonValue]", subject_body)
+    signer = cast("dict[str, JsonValue]", signer_body)
+    string_fields = (
+        body["claim_kind"],
+        body["signature_profile"],
+        body["signed_at"],
+        body["signature_bytes_ref"],
+        body["attestation_status"],
+        subject["subject_kind"],
+        subject["subject_hash"],
+        signer["signer_id"],
+        signer["signer_name"],
+        signer["signer_role"],
+        signer["certificate_ref"],
+    )
+    timestamp_refs = body["timestamp_refs"]
+    verification_material_refs = body["verification_material_refs"]
+    payload = body["payload"]
+    if (
+        any(type(value) is not str for value in string_fields)
+        or type(timestamp_refs) is not list
+        or any(type(value) is not str for value in timestamp_refs)
+        or type(verification_material_refs) is not list
+        or any(type(value) is not str for value in verification_material_refs)
+        or (payload is not None and type(payload) is not dict)
+    ):
+        raise SignatureAttestationError(
+            "signature attestation contains a field with the wrong wire type"
+        )
+    claim_kind = cast(str, body["claim_kind"])
+    signature_profile = cast(str, body["signature_profile"])
+    signed_at = cast(str, body["signed_at"])
+    signature_bytes_ref = cast(str, body["signature_bytes_ref"])
+    attestation_status = cast(str, body["attestation_status"])
+    subject_kind = cast(str, subject["subject_kind"])
+    subject_hash = cast(str, subject["subject_hash"])
+    signer_id = cast(str, signer["signer_id"])
+    signer_name = cast(str, signer["signer_name"])
+    signer_role = cast(str, signer["signer_role"])
+    certificate_ref = cast(str, signer["certificate_ref"])
+    typed_timestamp_refs = cast("list[str]", timestamp_refs)
+    typed_verification_material_refs = cast(
+        "list[str]", verification_material_refs
+    )
+    typed_payload = (
+        cast("dict[str, JsonValue]", payload) if payload is not None else None
+    )
+    attestation = SignatureAttestation(
+        subject=AttestationSubject(
+            subject_kind=subject_kind,
+            subject_hash=subject_hash,
+        ),
+        claim_kind=claim_kind,
+        signer=AttestationSigner(
+            signer_id=signer_id,
+            signer_name=signer_name,
+            signer_role=signer_role,
+            certificate_ref=certificate_ref,
+        ),
+        signature_profile=signature_profile,
+        signed_at=signed_at,
+        signature_bytes_ref=signature_bytes_ref,
+        attestation_status=attestation_status,
+        timestamp_refs=tuple(typed_timestamp_refs),
+        verification_material_refs=tuple(typed_verification_material_refs),
+        payload=typed_payload,
+    )
+    if attestation.to_canonical_dict() != body:
+        raise SignatureAttestationError(
+            "signature attestation is not in canonical v1 wire form"
+        )
+    return attestation

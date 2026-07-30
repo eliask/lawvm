@@ -90,6 +90,7 @@ from lawvm.substrate.selection_certification_rc import (
     SelectionCandidateUniverseMemberRC0,
     build_selection_candidate_universe_root_rc0,
 )
+from lawvm.substrate.signature_attestation import SCHEMA_SIGNATURE_ATTESTATION
 from lawvm.substrate.source import (
     InitialStateEvent,
 )
@@ -1836,6 +1837,7 @@ _KNOWN_SCHEMAS = frozenset(
         "lawvm.selection_profile.v1",
         "lawvm.selection_universe.v1",
         "lawvm.initial_state_event.v1",
+        SCHEMA_SIGNATURE_ATTESTATION,
     }
     | RC0_SCHEMAS
 )

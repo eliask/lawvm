@@ -17,6 +17,7 @@ from lawvm.substrate.signature_attestation import (
     AttestationSubject,
     SignatureAttestation,
     SignatureAttestationError,
+    signature_attestation_from_canonical_dict,
     signature_attestation_root,
 )
 
@@ -44,6 +45,22 @@ def test_default_status_is_unverifiable() -> None:
 def test_schema_only_attestation_cannot_claim_active() -> None:
     with pytest.raises(SignatureAttestationError):
         _att(attestation_status="active")
+
+
+def test_wire_decoder_rejects_author_carried_active_status() -> None:
+    body = _att().to_canonical_dict()
+    body["attestation_status"] = "active"
+    with pytest.raises(SignatureAttestationError):
+        signature_attestation_from_canonical_dict(body)
+
+
+def test_wire_decoder_round_trips_exact_unverifiable_attestation() -> None:
+    attestation = _att()
+    decoded = signature_attestation_from_canonical_dict(
+        attestation.to_canonical_dict()
+    )
+    assert decoded == attestation
+    assert decoded.attestation_id == attestation.attestation_id
 
 
 def test_subject_must_be_a_signable_root() -> None:

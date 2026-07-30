@@ -68,6 +68,13 @@ from lawvm.substrate.selection_certification_rc import (
     SelectionCompletenessTrustAnchorRC0,
     build_selection_candidate_universe_root_rc0,
 )
+from lawvm.substrate.signature_attestation import (
+    AttestationSigner,
+    AttestationSubject,
+    SCHEMA_SIGNATURE_ATTESTATION,
+    SignatureAttestation,
+    signature_attestation_root,
+)
 from lawvm.substrate.totality import TotalityShortfallCode, TotalityVerdict
 
 
@@ -1067,6 +1074,107 @@ def test_baseline_real_pack_integrity_valid_certification_uncomputed(
         is TopLineVerdict.CERTIFICATION_NOT_COMPUTED
     ), verdict.to_canonical_dict()
     assert verdict.integrity is IntegrityVerdict.VALID
+
+
+def test_signature_attestation_wire_status_survives_real_pack_boundary(
+    synthetic_pack: Path,
+) -> None:
+    """A coherently rerooted wire row cannot claim cryptographic validity."""
+
+    attestation = SignatureAttestation(
+        subject=AttestationSubject(
+            "pack_manifest_hash",
+            "sha256:detached-subject",
+        ),
+        claim_kind="compiler_output",
+        signer=AttestationSigner(
+            "lawvm.build",
+            "LawVM Build",
+            "compiler",
+        ),
+        signature_profile="lawvm.dsse.v1",
+        signed_at="2026-07-30T00:00:00Z",
+        signature_bytes_ref="sha256:detached-signature",
+    )
+    signature_rows = [wrap_row(attestation.to_canonical_dict())]
+    signature_path = synthetic_pack / "signatures" / "signatures.jsonl"
+    signature_path.parent.mkdir(exist_ok=True)
+    _write_layer(signature_path, signature_rows)
+    manifest_row = _load_manifest(synthetic_pack)
+    manifest_body = manifest_row["object"]
+    manifest_body["layers"].append(
+        {
+            "kind": "signatures",
+            "path": "signatures/signatures.jsonl",
+            "row_schema": SCHEMA_SIGNATURE_ATTESTATION,
+            "codec": "identity",
+            "dict_id": "",
+            "uncompressed_sha256": "sha256:fixture",
+            "storage_sha256": "sha256:fixture",
+            "root": set_root(
+                "signatures",
+                [str(signature_rows[0]["object_hash"])],
+            ),
+            "root_fn": "SetRoot",
+            "row_count": 1,
+        }
+    )
+    manifest_body["optional_layers"] = sorted(
+        {*manifest_body["optional_layers"], "signatures"}
+    )
+    manifest_body["schemas"]["signatures"] = SCHEMA_SIGNATURE_ATTESTATION
+    manifest_body["signature_attestation_root"] = (
+        signature_attestation_root([attestation])
+    )
+    manifest_body["signatures"] = [attestation.attestation_id]
+    rebuilt = exporter_mod._manifest_from_body(manifest_body)
+    manifest_body["pack_id"] = rebuilt.pack_id
+    _write_manifest(synthetic_pack, wrap_row(manifest_body))
+
+    valid = check_pack(
+        load_pack_for_check(synthetic_pack),
+        mode=CheckMode.BROWSE,
+    )
+    assert valid.integrity is IntegrityVerdict.VALID
+    assert valid.certification is CertificationVerdict.NOT_COMPUTED
+
+    active_body = attestation.to_canonical_dict()
+    active_body["attestation_status"] = "active"
+    active_rows = [wrap_row(active_body)]
+    _write_layer(signature_path, active_rows)
+    active_id = leaf_hash("signature_attestation", active_body)
+    attacked_manifest_row = _load_manifest(synthetic_pack)
+    attacked_manifest_body = attacked_manifest_row["object"]
+    for layer in attacked_manifest_body["layers"]:
+        if layer["kind"] == "signatures":
+            layer["root"] = set_root(
+                "signatures",
+                [str(active_rows[0]["object_hash"])],
+            )
+    attacked_manifest_body["signature_attestation_root"] = set_root(
+        "signature_attestation",
+        [active_id],
+    )
+    attacked_manifest_body["signatures"] = [active_id]
+    attacked_manifest = exporter_mod._manifest_from_body(
+        attacked_manifest_body
+    )
+    attacked_manifest_body["pack_id"] = attacked_manifest.pack_id
+    _write_manifest(
+        synthetic_pack,
+        wrap_row(attacked_manifest_body),
+    )
+
+    forged = check_pack(
+        load_pack_for_check(synthetic_pack),
+        mode=CheckMode.BROWSE,
+    )
+    assert forged.integrity is IntegrityVerdict.INVALID_ATTESTATION_WIRE
+    assert (
+        forged.top_line_verdict
+        is TopLineVerdict.INVALID_ATTESTATION_WIRE
+    )
+    assert forged.has_code(ViolationCode.INVALID_ATTESTATION_WIRE)
 
 
 def test_drill_bogus_manifest_roots_entry(synthetic_pack: Path) -> None:

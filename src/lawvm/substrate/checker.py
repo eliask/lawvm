@@ -90,6 +90,12 @@ from lawvm.substrate.selection_certification_rc import (
     SelectionUniverseVerificationStatusRC0,
     build_selection_candidate_universe_root_rc0,
 )
+from lawvm.substrate.signature_attestation import (
+    SCHEMA_SIGNATURE_ATTESTATION,
+    SignatureAttestationError,
+    signature_attestation_from_canonical_dict,
+    signature_attestation_root,
+)
 from lawvm.substrate.totality import (
     TotalityResult,
     TotalityVerdict,
@@ -119,6 +125,7 @@ class IntegrityVerdict(enum.Enum):
     INVALID_SELECTION_UNIVERSE = "INVALID_SELECTION_UNIVERSE"
     INVALID_SELECTION_OVERLAP = "INVALID_SELECTION_OVERLAP"
     INVALID_EDGE_AUTHORITY = "INVALID_EDGE_AUTHORITY"
+    INVALID_ATTESTATION_WIRE = "INVALID_ATTESTATION_WIRE"
     UNSUPPORTED_SCHEMA = "UNSUPPORTED_SCHEMA"
     UNCHECKABLE_MISSING_SOURCE = "UNCHECKABLE_MISSING_SOURCE"
 
@@ -154,6 +161,7 @@ class TopLineVerdict(enum.Enum):
     INVALID_SELECTION_UNIVERSE = "INVALID_SELECTION_UNIVERSE"
     INVALID_SELECTION_OVERLAP = "INVALID_SELECTION_OVERLAP"
     INVALID_EDGE_AUTHORITY = "INVALID_EDGE_AUTHORITY"
+    INVALID_ATTESTATION_WIRE = "INVALID_ATTESTATION_WIRE"
     UNSUPPORTED_SCHEMA = "UNSUPPORTED_SCHEMA"
     UNCHECKABLE_MISSING_SOURCE = "UNCHECKABLE_MISSING_SOURCE"
     VALID_BLOCKED = "VALID_BLOCKED"
@@ -205,6 +213,7 @@ class ViolationCode(enum.Enum):
     INVALID_SELECTION_UNIVERSE = "INVALID_SELECTION_UNIVERSE"
     INVALID_SELECTION_OVERLAP = "INVALID_SELECTION_OVERLAP"
     INVALID_EDGE_AUTHORITY = "INVALID_EDGE_AUTHORITY"
+    INVALID_ATTESTATION_WIRE = "INVALID_ATTESTATION_WIRE"
     UNSUPPORTED_SCHEMA = "UNSUPPORTED_SCHEMA"
     UNCHECKABLE_MISSING_SOURCE = "UNCHECKABLE_MISSING_SOURCE"
     RESIDUAL_BLOCKS = "RESIDUAL_BLOCKS"
@@ -344,6 +353,9 @@ _INTEGRITY_TO_TOP: dict[IntegrityVerdict, TopLineVerdict] = {
     IntegrityVerdict.INVALID_SELECTION_UNIVERSE: TopLineVerdict.INVALID_SELECTION_UNIVERSE,
     IntegrityVerdict.INVALID_SELECTION_OVERLAP: TopLineVerdict.INVALID_SELECTION_OVERLAP,
     IntegrityVerdict.INVALID_EDGE_AUTHORITY: TopLineVerdict.INVALID_EDGE_AUTHORITY,
+    IntegrityVerdict.INVALID_ATTESTATION_WIRE: (
+        TopLineVerdict.INVALID_ATTESTATION_WIRE
+    ),
     IntegrityVerdict.UNSUPPORTED_SCHEMA: TopLineVerdict.UNSUPPORTED_SCHEMA,
     IntegrityVerdict.UNCHECKABLE_MISSING_SOURCE: TopLineVerdict.UNCHECKABLE_MISSING_SOURCE,
 }
@@ -817,6 +829,9 @@ class Checker:
 
         # L0.8 — relation-edge identity + authority×evidence legality (§25.3).
         self._check_relation_edge_authority(pack, violations, record)
+
+        # L0.9 — detached signature schema/root integrity (never crypto validity).
+        self._check_signature_attestations(pack, violations, record)
 
         if worst is not None:
             return worst
@@ -1420,6 +1435,109 @@ class Checker:
                         )
                     )
                     record(IntegrityVerdict.INVALID_EDGE_AUTHORITY)
+
+    def _check_signature_attestations(
+        self,
+        pack: Pack,
+        violations: list[TypedViolation],
+        record,
+    ) -> None:
+        """L0.9 — enforce v1 wire shape and detached manifest membership."""
+
+        attestations = []
+        saw_attestation_schema = False
+        for kind, layer in pack.layers.items():
+            for row in layer.rows:
+                body = _row_object(row)
+                if (
+                    body is None
+                    or body.get("schema") != SCHEMA_SIGNATURE_ATTESTATION
+                ):
+                    continue
+                saw_attestation_schema = True
+                if kind != "signatures":
+                    violations.append(
+                        TypedViolation(
+                            code=ViolationCode.INVALID_ATTESTATION_WIRE,
+                            level="L0",
+                            layer=kind,
+                            subject=SCHEMA_SIGNATURE_ATTESTATION,
+                            detail=(
+                                "signature attestation must live in the detached "
+                                "signatures layer"
+                            ),
+                        )
+                    )
+                    record(IntegrityVerdict.INVALID_ATTESTATION_WIRE)
+                    continue
+                try:
+                    attestations.append(
+                        signature_attestation_from_canonical_dict(body)
+                    )
+                except SignatureAttestationError as exc:
+                    violations.append(
+                        TypedViolation(
+                            code=ViolationCode.INVALID_ATTESTATION_WIRE,
+                            level="L0",
+                            layer=kind,
+                            subject=str(row.get("object_hash", "")),
+                            detail=str(exc),
+                        )
+                    )
+                    record(IntegrityVerdict.INVALID_ATTESTATION_WIRE)
+
+        if (
+            not saw_attestation_schema
+            and not pack.manifest.signatures
+            and pack.manifest.signature_attestation_root is None
+        ):
+            return
+        ids = tuple(sorted(item.attestation_id for item in attestations))
+        if len(ids) != len(set(ids)):
+            violations.append(
+                TypedViolation(
+                    code=ViolationCode.INVALID_ATTESTATION_WIRE,
+                    level="L0",
+                    layer="signatures",
+                    subject="manifest.signatures",
+                    detail="signature layer contains duplicate attestation identities",
+                )
+            )
+            record(IntegrityVerdict.INVALID_ATTESTATION_WIRE)
+        declared_ids = tuple(pack.manifest.signatures)
+        if declared_ids != ids:
+            violations.append(
+                TypedViolation(
+                    code=ViolationCode.INVALID_ATTESTATION_WIRE,
+                    level="L0",
+                    layer="signatures",
+                    subject="manifest.signatures",
+                    expected=",".join(ids),
+                    actual=",".join(declared_ids),
+                    detail=(
+                        "manifest signature membership differs from the "
+                        "decoded detached attestation population"
+                    ),
+                )
+            )
+            record(IntegrityVerdict.INVALID_ATTESTATION_WIRE)
+        expected_root = signature_attestation_root(attestations)
+        if pack.manifest.signature_attestation_root != expected_root:
+            violations.append(
+                TypedViolation(
+                    code=ViolationCode.INVALID_ATTESTATION_WIRE,
+                    level="L0",
+                    layer="signatures",
+                    subject="manifest.signature_attestation_root",
+                    expected=expected_root,
+                    actual=pack.manifest.signature_attestation_root,
+                    detail=(
+                        "manifest signature-attestation root differs from the "
+                        "decoded detached attestation population"
+                    ),
+                )
+            )
+            record(IntegrityVerdict.INVALID_ATTESTATION_WIRE)
 
     # -- L1: finite-interval selection algebra (contract §3) ---------------- #
 
@@ -2704,6 +2822,7 @@ _INTEGRITY_RANK: dict[IntegrityVerdict, int] = {
     IntegrityVerdict.INVALID_SELECTION_UNIVERSE: 4,
     IntegrityVerdict.INVALID_SELECTION_OVERLAP: 5,
     IntegrityVerdict.INVALID_EDGE_AUTHORITY: 6,
+    IntegrityVerdict.INVALID_ATTESTATION_WIRE: 6,
     IntegrityVerdict.UNSUPPORTED_SCHEMA: 7,
     IntegrityVerdict.UNCHECKABLE_MISSING_SOURCE: 8,
     IntegrityVerdict.VALID_WITH_UNSUPPORTED_LAYERS: 10,
