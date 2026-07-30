@@ -18,6 +18,7 @@ from lawvm.finland.amendment_selection import (
 from lawvm.finland.corpus import get_corpus_store
 from lawvm.finland.effective_date_authority import (
     FI_CROSS_ACT_COMMENCEMENT_CHANGE_RULE_ID,
+    FI_CROSS_ACT_TERMINAL_OWN_FIXED_DATE_RULE_ID,
     FI_ENACTING_CLAUSE_EMBEDDED_FIXED_DATE_RULE_ID,
     FI_FIXED_ENTRY_INTO_FORCE_RULE_ID,
     FI_STATUTE_TEXT_WRAPPER_FIXED_DATE_RULE_ID,
@@ -550,6 +551,50 @@ def test_real_cross_act_extra_transition_preserves_own_date_with_residual() -> N
     assert model.effective_date_with_step() == (
         dt.date(1997, 8, 1),
         FI_TYPED_ENTRY_INTO_FORCE_STEP,
+    )
+
+
+@pytest.mark.parametrize(
+    ("source_ref", "expected_date"),
+    (
+        ("2010/1415", dt.date(2011, 1, 1)),
+        ("2011/1517", dt.date(2012, 1, 1)),
+    ),
+)
+def test_real_multi_paragraph_cross_act_schedule_preserves_terminal_own_date(
+    source_ref: str,
+    expected_date: dt.date,
+) -> None:
+    source_bytes = get_corpus_store().read_source(source_ref)
+    assert source_bytes is not None
+
+    qualification = qualify_fixed_entry_into_force_authority(
+        etree.fromstring(source_bytes),
+        source_ref=source_ref,
+        source_bytes=source_bytes,
+    )
+
+    assert qualification.qualification_status is (
+        FixedEntryIntoForceQualificationStatus.QUALIFIED
+    )
+    assert qualification.reason_code == (
+        FI_CROSS_ACT_TERMINAL_OWN_FIXED_DATE_RULE_ID
+    )
+    authority = qualification.authority
+    assert authority is not None
+    assert authority.rule_id == FI_CROSS_ACT_TERMINAL_OWN_FIXED_DATE_RULE_ID
+    assert authority.effective_date == expected_date
+    assert qualification.cross_act_commencement_change is None
+    residual = qualification.cross_act_commencement_residual
+    assert residual is not None
+    assert residual.reason_code == (
+        "fi_cross_act_commencement_wrapper_unqualified"
+    )
+    assert residual.replay_authorized is False
+    projection = project_fixed_entry_into_force_qualification(qualification)
+    assert (
+        restore_fixed_entry_into_force_qualification(projection)
+        == qualification
     )
 
 

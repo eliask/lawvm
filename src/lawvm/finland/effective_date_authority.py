@@ -67,6 +67,9 @@ FI_STATUTE_TEXT_WRAPPER_TARGET_EXCLUSION_RULE_ID = (
 FI_CROSS_ACT_COMMENCEMENT_CHANGE_RULE_ID = (
     "fi_cross_act_commencement_change_fixed_exception_v1"
 )
+FI_CROSS_ACT_TERMINAL_OWN_FIXED_DATE_RULE_ID = (
+    "fi_cross_act_terminal_own_fixed_entry_into_force_v1"
+)
 _AKN_NAMESPACE = "http://docs.oasis-open.org/legaldocml/ns/akn/3.0"
 _FINLEX_NAMESPACE = "http://data.finlex.fi/schema/finlex"
 FI_TYPED_ENTRY_INTO_FORCE_STEP = "typed_entry_into_force_clause"
@@ -74,6 +77,10 @@ FI_TYPED_ENTRY_INTO_FORCE_UNRESOLVED_STEP = "typed_entry_into_force_unresolved"
 _ENTRY_INTO_FORCE_SOURCE_LOCATOR = "hcontainer:name=entryIntoForce/content/p[1]"
 _STATUTE_TEXT_WRAPPER_SOURCE_LOCATOR = (
     "hcontainer:name=statuteTextWrapper/content/p[unique-law-wide-fixed-date]"
+)
+_CROSS_ACT_TERMINAL_OWN_SOURCE_LOCATOR = (
+    "hcontainer:name=statuteTextWrapper/content/"
+    "p[unique-terminal-own-fixed-date]"
 )
 _ENACTING_CLAUSE_EMBEDDED_SOURCE_LOCATOR = (
     "preamble/formula:name=enactingClause/blockContainer/"
@@ -94,6 +101,9 @@ _AUTHORITY_LOCATOR_BY_RULE_ID = {
     ),
     FI_ENACTING_CLAUSE_EMBEDDED_FIXED_DATE_RULE_ID: (
         _ENACTING_CLAUSE_EMBEDDED_SOURCE_LOCATOR
+    ),
+    FI_CROSS_ACT_TERMINAL_OWN_FIXED_DATE_RULE_ID: (
+        _CROSS_ACT_TERMINAL_OWN_SOURCE_LOCATOR
     ),
 }
 
@@ -209,6 +219,7 @@ _QUALIFICATION_REASON_STATUS = {
     FI_STATUTE_TEXT_WRAPPER_FIXED_DATE_RULE_ID: FixedEntryIntoForceQualificationStatus.QUALIFIED,
     FI_ENACTING_CLAUSE_EMBEDDED_FIXED_DATE_RULE_ID: FixedEntryIntoForceQualificationStatus.QUALIFIED,
     FI_CROSS_ACT_COMMENCEMENT_CHANGE_RULE_ID: FixedEntryIntoForceQualificationStatus.QUALIFIED,
+    FI_CROSS_ACT_TERMINAL_OWN_FIXED_DATE_RULE_ID: FixedEntryIntoForceQualificationStatus.QUALIFIED,
     "fi_entry_into_force_explicit_metadata_present": FixedEntryIntoForceQualificationStatus.DEFERRED_TO_METADATA,
     "fi_entry_into_force_source_unavailable": FixedEntryIntoForceQualificationStatus.ABSENT,
     "fi_entry_into_force_act_absent": FixedEntryIntoForceQualificationStatus.ABSENT,
@@ -2303,6 +2314,32 @@ def _trailing_cross_act_legacy_units_are_typed(
     return True
 
 
+def _cross_act_target_payload_has_unparsed_commencement_surface(
+    units: tuple[etree._Element, ...],
+) -> bool:
+    """Route a parser miss in target payload to the typed residual lane.
+
+    The literal is only a conservative prefilter: it never proves a date,
+    scope, or lifecycle effect.  A sentence containing the surface word must
+    have a commencement clause from the canonical meta parser; otherwise the
+    terminal own-law boundary is not safe to authorize.
+    """
+
+    for unit in units:
+        text = _paragraph_text(unit)
+        for sentence in _META_SENTENCE_SPLIT.split(text):
+            sentence = sentence.strip()
+            if (
+                "voimaan" in sentence.casefold()
+                and not any(
+                    clause.kind is MetaClauseKind.COMMENCEMENT
+                    for clause in extract_meta_surface_clauses(sentence)
+                )
+            ):
+                return True
+    return False
+
+
 def _qualify_cross_act_wrapper_commencement(
     *,
     act: etree._Element,
@@ -2383,12 +2420,9 @@ def _qualify_cross_act_wrapper_commencement(
     target_frame_text = _exact_cross_act_target_frame_text(act)
     exact_documents = _exact_cross_act_affected_documents(act)
     paragraphs = tuple(content)
-    if (
-        len(paragraphs) < 2
-        or any(
-            etree.QName(paragraph).localname != "p"
-            for paragraph in paragraphs[:2]
-        )
+    if len(paragraphs) < 2 or any(
+        etree.QName(paragraph).localname != "p"
+        for paragraph in paragraphs
     ):
         return _qualification(
             FixedEntryIntoForceQualificationStatus.UNRESOLVED,
@@ -2396,14 +2430,60 @@ def _qualify_cross_act_wrapper_commencement(
             clause_snippet=snippet,
         )
     schedule_paragraph = paragraphs[0]
-    own_paragraph = paragraphs[1]
     schedule_text = _paragraph_text(schedule_paragraph)
+    own_candidates = tuple(
+        paragraph
+        for paragraph in paragraphs[1:]
+        if (
+            len(
+                clauses := tuple(
+                    clause
+                    for clause in extract_meta_surface_clauses(
+                        _paragraph_text(paragraph)
+                    )
+                    if clause.kind is MetaClauseKind.COMMENCEMENT
+                )
+            )
+            == 1
+            and clauses[0].scope is MetaClauseScope.LAW_WIDE
+            and clauses[0].temporal_shape
+            is MetaClauseTemporalShape.SIMPLE_FIXED_DATE
+            and bool(clauses[0].effective_date)
+            and clauses[0].text == _paragraph_text(paragraph)
+            and clauses[0].witness is not None
+        )
+    )
+    if len(own_candidates) > 1:
+        return _qualification(
+            FixedEntryIntoForceQualificationStatus.UNRESOLVED,
+            "fi_cross_act_commencement_wrapper_unqualified",
+            clause_snippet=snippet,
+        )
+    own_paragraph = (
+        own_candidates[0]
+        if own_candidates
+        else paragraphs[1]
+    )
+    own_index = paragraphs.index(own_paragraph)
+    target_payload_units = paragraphs[1:own_index]
+    trailing_units = paragraphs[own_index + 1 :]
     own_text = _paragraph_text(own_paragraph)
     if tuple(own_paragraph):
         return _qualification(
             FixedEntryIntoForceQualificationStatus.UNRESOLVED,
             "fi_cross_act_commencement_own_clause_unqualified",
             clause_snippet=_bounded_descendant_text(own_paragraph),
+        )
+    if _cross_act_target_payload_has_unparsed_commencement_surface(
+        target_payload_units
+    ):
+        return _qualification(
+            FixedEntryIntoForceQualificationStatus.UNRESOLVED,
+            "fi_cross_act_commencement_wrapper_unqualified",
+            clause_snippet=" | ".join(
+                _bounded_source_unit_text(unit)
+                for unit in target_payload_units
+            )[:400],
         )
     preambles = tuple(act.findall("./{*}preamble"))
     preamble_text = (
@@ -2431,13 +2511,23 @@ def _qualify_cross_act_wrapper_commencement(
         and own_clauses[0].text == own_text
         and own_clauses[0].witness is not None
     ):
+        own_rule_id = (
+            FI_STATUTE_TEXT_WRAPPER_FIXED_DATE_RULE_ID
+            if own_index == 1
+            else FI_CROSS_ACT_TERMINAL_OWN_FIXED_DATE_RULE_ID
+        )
+        own_source_locator = (
+            _STATUTE_TEXT_WRAPPER_SOURCE_LOCATOR
+            if own_index == 1
+            else _CROSS_ACT_TERMINAL_OWN_SOURCE_LOCATOR
+        )
         own_attempt = _qualify_validated_fixed_clause(
             clause=own_clauses[0],
             clause_text=own_text,
             source_ref=source_ref,
             source_bytes=source_bytes,
-            source_locator=_STATUTE_TEXT_WRAPPER_SOURCE_LOCATOR,
-            rule_id=FI_STATUTE_TEXT_WRAPPER_FIXED_DATE_RULE_ID,
+            source_locator=own_source_locator,
+            rule_id=own_rule_id,
         )
         if (
             own_attempt.qualification_status
@@ -2448,7 +2538,7 @@ def _qualify_cross_act_wrapper_commencement(
     if (
         own_qualification is not None
         and not _trailing_cross_act_wrapper_units_are_owned_benign_transitions(
-            paragraphs[2:]
+            trailing_units
         )
     ):
         own_qualification = None
