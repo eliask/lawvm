@@ -43,6 +43,15 @@ def _corpus_stub() -> CorpusStore:
     return cast(CorpusStore, object())
 
 
+def _base_source_xml(statute_id: str) -> bytes:
+    year, number = statute_id.split("/", maxsplit=1)
+    return (
+        b"<akomaNtoso><act><preface><docNumber>"
+        + f"{number}/{year}".encode()
+        + b"</docNumber><docTitle>Test</docTitle></preface><body/></act></akomaNtoso>"
+    )
+
+
 def test_build_stop_before_replay_notice_normalizes_and_reports_found_cutoff() -> None:
     notice = build_stop_before_replay_notice(
         "443/1994",
@@ -89,7 +98,7 @@ def test_prepare_replay_plan_carries_base_source_body_patch_ids(monkeypatch) -> 
         corpus=cast(
             CorpusStore,
             SimpleNamespace(
-                read_source=lambda _sid: b"<body/>",
+                read_source=lambda _sid: _base_source_xml("1989/354"),
                 load_spine_base_ir=lambda _sid, _base_ir, _xml_bytes: None,
             ),
         ),
@@ -118,13 +127,13 @@ def test_prepare_replay_plan_uses_same_source_correction_lane_for_selection() ->
         return ([], None, "")
 
     prepare_replay_plan(
-        "test/1",
+        "2000/1",
         mode="legal_pit",
         strict_profile=SimpleNamespace(allows_source_correction_rules=False),
         corpus=cast(
             CorpusStore,
             SimpleNamespace(
-                read_source=lambda _sid: b"<body/>",
+                read_source=lambda _sid: _base_source_xml("2000/1"),
                 load_spine_base_ir=lambda _sid, _base_ir, _xml_bytes: None,
             ),
         ),
@@ -728,13 +737,13 @@ def test_prepare_replay_plan_dedupes_consecutive_identical_amendment_records() -
     ]
 
     plan = prepare_replay_plan(
-        "test/1",
+        "2000/1",
         mode="legal_pit",
         strict_profile=None,
         corpus=cast(
             CorpusStore,
             SimpleNamespace(
-                read_source=lambda _sid: b"<body/>",
+                read_source=lambda _sid: _base_source_xml("2000/1"),
                 load_spine_base_ir=lambda _sid, _base_ir, _xml_bytes: None,
             ),
         ),
