@@ -1214,13 +1214,34 @@ def _qualify_enacting_clause_embedded_commencement(
         )
     block_text = _paragraph_text(blocks[0])
     clauses = tuple(extract_meta_surface_clauses(block_text))
-    if len(clauses) != 1:
+    commencement_clauses = tuple(
+        clause
+        for clause in clauses
+        if clause.kind is MetaClauseKind.COMMENCEMENT
+    )
+    transition_clauses = tuple(
+        clause
+        for clause in clauses
+        if clause.kind is MetaClauseKind.TRANSITION
+    )
+    if (
+        len(commencement_clauses) != 1
+        or len(transition_clauses) > 1
+        or len(clauses)
+        != len(commencement_clauses) + len(transition_clauses)
+        or any(
+            transition.witness is None
+            or transition.witness.rule_id
+            != "meta_parse:precommencement_implementation_transition"
+            for transition in transition_clauses
+        )
+    ):
         return _qualification(
             FixedEntryIntoForceQualificationStatus.UNRESOLVED,
             "fi_enacting_clause_embedded_commencement_shape_ambiguous",
             clause_snippet=snippet,
         )
-    clause = clauses[0]
+    clause = commencement_clauses[0]
     if (
         clause.kind is not MetaClauseKind.COMMENCEMENT
         or clause.scope is not MetaClauseScope.LAW_WIDE

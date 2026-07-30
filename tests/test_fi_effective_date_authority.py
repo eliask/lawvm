@@ -161,6 +161,71 @@ def test_fixed_date_embedded_in_exact_enacting_action_block_is_qualified() -> No
     assert qualification.authority.source_anchor.byte_len == len(clause.encode())
 
 
+def test_embedded_formula_owns_one_canonical_precommencement_transition() -> None:
+    clause = "Tämä päätös tulee voimaan 1 päivänä tammikuuta 1996."
+    transition = (
+        "Ennen tämän päätöksen voimaantuloa voidaan ryhtyä sen "
+        "täytäntöönpanon edellyttämiin toimenpiteisiin."
+    )
+    source_bytes = (
+        "<akomaNtoso><act><meta/><preamble>"
+        '<formula name="enactingClause"><p>Ministeriö on</p><blockContainer>'
+        '<block name="substitutions">muuttanut päätöksen liitteitä.'
+        f"{clause}{transition}"
+        "</block></blockContainer></formula></preamble><body>"
+        '<hcontainer name="statuteTextWrapper"><content/></hcontainer>'
+        "</body></act></akomaNtoso>"
+    ).encode()
+
+    qualification = _qualify(source_bytes)
+
+    assert qualification.qualification_status is (
+        FixedEntryIntoForceQualificationStatus.QUALIFIED
+    )
+    assert qualification.authority is not None
+    assert qualification.authority.rule_id == (
+        FI_ENACTING_CLAUSE_EMBEDDED_FIXED_DATE_RULE_ID
+    )
+    assert qualification.authority.clause_text == clause
+    assert qualification.authority.effective_date == dt.date(1996, 1, 1)
+
+
+@pytest.mark.parametrize(
+    "additional_meta",
+    (
+        (
+            "Ennen tämän päätöksen voimaantuloa voidaan ryhtyä sen "
+            "täytäntöönpanon edellyttämiin toimenpiteisiin."
+            "Ennen tämän päätöksen voimaantuloa voidaan ryhtyä sen "
+            "täytäntöönpanon edellyttämiin toimenpiteisiin."
+        ),
+        "Tämä päätös on voimassa vuoden 1996 loppuun.",
+    ),
+)
+def test_embedded_formula_rejects_unowned_typed_meta_siblings(
+    additional_meta: str,
+) -> None:
+    source_bytes = (
+        "<akomaNtoso><act><meta/><preamble>"
+        '<formula name="enactingClause"><p>Ministeriö on</p><blockContainer>'
+        '<block name="substitutions">muuttanut päätöksen liitteitä.'
+        "Tämä päätös tulee voimaan 1 päivänä tammikuuta 1996."
+        f"{additional_meta}"
+        "</block></blockContainer></formula></preamble><body/>"
+        "</act></akomaNtoso>"
+    ).encode()
+
+    qualification = _qualify(source_bytes)
+
+    assert qualification.qualification_status is (
+        FixedEntryIntoForceQualificationStatus.UNRESOLVED
+    )
+    assert qualification.reason_code == (
+        "fi_enacting_clause_embedded_commencement_shape_ambiguous"
+    )
+    assert qualification.authority is None
+
+
 def test_embedded_formula_shape_with_extra_sibling_cannot_authorize() -> None:
     source_bytes = (
         "<akomaNtoso><act><meta/><preamble>"
