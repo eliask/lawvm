@@ -53,7 +53,7 @@ from lawvm.core.timeline import compile_timelines
 from lawvm.core.timeline import materialize_pit_ex
 from lawvm.core.timeline import select_active_version
 from lawvm.core.timeline import materialize_pit
-from lawvm.core.timeline_results import MaterializationLineagePlan
+from lawvm.core.timeline_results import MaterializationLineagePlan, TombstoneRecord
 from lawvm.core.write_receipt import DivergenceKind
 from lawvm.tools.section_keys import extract_ir_sections
 from lawvm.finland.replay_products import ReplayProducts, aggregate_canonical_op_stage
@@ -619,6 +619,57 @@ def test_restore_replay_fold_repeal_placeholders_preserves_editorial_notice_slot
 
     assert restored is replay_placeholder
     assert projected_parent is materialized_parent_missing
+
+
+def test_restore_replay_fold_repeal_placeholders_retains_exact_sourced_section_tombstone() -> None:
+    section_5 = IRNode(kind=IRNodeKind.SECTION, label="5")
+    section_6_tombstone = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="6",
+        attrs={"lawvm_repeal_placeholder": "1"},
+        children=(IRNode(kind=IRNodeKind.NUM, text="6 §"),),
+    )
+    section_7 = IRNode(kind=IRNodeKind.SECTION, label="7")
+    unselected_section_8_tombstone = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="8",
+        attrs={"lawvm_repeal_placeholder": "1"},
+    )
+    materialized = IRNode(
+        kind=IRNodeKind.BODY,
+        children=(section_5, section_7),
+    )
+    replay_fold = IRNode(
+        kind=IRNodeKind.BODY,
+        children=(
+            IRNode(
+                kind=IRNodeKind.HCONTAINER,
+                attrs={"name": "statuteProvisionsWrapper"},
+                children=(
+                    section_5,
+                    section_6_tombstone,
+                    section_7,
+                    unselected_section_8_tombstone,
+                ),
+            ),
+        ),
+    )
+    tombstone = TombstoneRecord(
+        address=LegalAddress(path=(("section", "6"),)),
+        kind="section",
+        label="6",
+        source_statute="1945/683",
+    )
+
+    restored = _restore_replay_fold_repeal_placeholders(
+        materialized,
+        replay_fold,
+        tombstones=(tombstone,),
+    )
+
+    assert [child.label for child in restored.children] == ["5", "6", "7"]
+    assert restored.children[1] is section_6_tombstone
+    assert all(child.label != "8" for child in restored.children)
 
 
 def test_editorial_repeal_notice_substring_path_is_witnessed_not_silent() -> None:

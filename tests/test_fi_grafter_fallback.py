@@ -14165,6 +14165,23 @@ def test_replay_xml_1986_609_applies_2021_657_subsection_replace_inside_section_
     assert heading.text == "Määritelmiä"
 
 
+def test_replay_xml_1920_26_retains_selected_section_6_tombstone_in_materialized_state() -> None:
+    replay = pinned_replay("1920/26", mode="official_consolidation", quiet=True)
+    fold_sec6 = replay.replay_fold_state.find_section("6")
+    assert fold_sec6 is not None
+    assert fold_sec6.attrs.get("lawvm_repeal_placeholder") == "1"
+    assert any(
+        tombstone.address == LegalAddress(path=(("section", "6"),))
+        and tombstone.source_statute == "1945/683"
+        and tombstone.disposition == "repeal"
+        for tombstone in replay.products.tombstones
+    )
+    sec6 = replay.find_section("6")
+    assert sec6 is not None
+    assert sec6.attrs.get("lawvm_repeal_placeholder") == "1"
+    assert all(child.kind is IRNodeKind.NUM for child in sec6.children)
+
+
 def test_replay_xml_1920_26_applies_conclusions_repeal_clause_for_section_6() -> None:
     replay = pinned_replay("1920/26", mode="official_consolidation", quiet=True)
     sec6 = replay.find_section("6")

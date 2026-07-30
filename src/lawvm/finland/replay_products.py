@@ -1241,16 +1241,25 @@ def _reconcile_materialized_fold_hcontainer_sections(
     return result
 
 
-def _should_restore_repeal_placeholder(node: IRNode) -> bool:
+def _should_restore_repeal_placeholder(
+    node: IRNode,
+    *,
+    address: LegalAddress,
+    retained_tombstone_addresses: frozenset[LegalAddress],
+) -> bool:
     """Return whether a replay-only placeholder is visible in FI export.
 
-    Repealed whole provisions stay absent in the materialized state. Subsection
-    slots keep the existing dotted-text convention. Paragraph slots are restored
-    only when apply marked a stale materialized item slot that was rebound by a
-    named target-resolution recovery.
+    Repealed whole provisions ordinarily stay absent in the materialized state.
+    Subsection slots keep the existing dotted-text convention. Paragraph slots
+    are restored only when apply marked a stale materialized item slot that was
+    rebound by a named target-resolution recovery. A whole provision is retained
+    only when PIT materialization selected an exact-address sourced-repeal
+    tombstone.
     """
     if not _content_is_repeal_placeholder(node):
         return False
+    if address in retained_tombstone_addresses:
+        return True
     if node.kind is IRNodeKind.SUBSECTION:
         return True
     return node.kind is IRNodeKind.PARAGRAPH and node.attrs.get("lawvm_restore_materialized_stale_item_slot") == "1"
@@ -1260,25 +1269,46 @@ def _restore_replay_fold_repeal_placeholders(
     materialized: IRNode,
     replay_fold: IRNode,
     *,
+    tombstones: Sequence[TombstoneRecord] = (),
     witness_sink: Optional[list["EditorialRepealNoticeSubstringWitness"]] = None,
+    _parent_address: Optional[LegalAddress] = None,
 ) -> IRNode:
     """Carry replay-owned dotted-text placeholders through PIT export.
 
     Core materialization treats tombstones as absence. Finland's official
     consolidation export profile intentionally keeps repeal placeholders as
     visible dotted-text slots. This pass is Finland-local and copies only nodes
-    that replay already marked as repeal placeholders.
+    that replay already marked as repeal placeholders. Whole provisions require
+    a selected, sourced repeal tombstone at the exact legal address; the
+    tombstone does not independently authorize or reconstruct content.
 
     ``witness_sink`` collects ``EditorialRepealNoticeSubstringWitness`` rows for
     every node where the residual ``kumottu`` substring path (not the typed
     ``lawvm_repeal_placeholder`` attr) decided the node was already an editorial
     repeal notice, so that surface-predicate decision is no longer silent.
     """
+    retained_tombstone_addresses = frozenset(
+        tombstone.address for tombstone in tombstones if tombstone.disposition == "repeal"
+    )
+    parent_address = (
+        LegalAddress(path=()) if _parent_address is None else _parent_address
+    )
+    address = LegalAddress(
+        path=(
+            parent_address.path
+            if replay_fold.label is None
+            else parent_address.path + ((replay_fold.kind.value, replay_fold.label),)
+        )
+    )
     if materialized.kind is not replay_fold.kind or materialized.label != replay_fold.label:
         return materialized
     if _content_is_editorial_repeal_notice(materialized, witness_sink=witness_sink):
         return materialized
-    if _should_restore_repeal_placeholder(replay_fold):
+    if _should_restore_repeal_placeholder(
+        replay_fold,
+        address=address,
+        retained_tombstone_addresses=retained_tombstone_addresses,
+    ):
         return replay_fold
     if not replay_fold.children:
         return materialized
@@ -1327,15 +1357,31 @@ def _restore_replay_fold_repeal_placeholders(
             source_child = source_by_key.get(key)
             if source_child is not None:
                 new_child = _restore_replay_fold_repeal_placeholders(
-                    child, source_child, witness_sink=witness_sink
+                    child,
+                    source_child,
+                    tombstones=tombstones,
+                    witness_sink=witness_sink,
+                    _parent_address=address,
                 )
                 changed = changed or new_child is not child
         new_children.append(new_child)
 
     for child in replay_children:
-        if child.label is None or not _should_restore_repeal_placeholder(child):
+        if child.label is None:
             continue
-        if child.kind is not IRNodeKind.SUBSECTION:
+        child_address = LegalAddress(
+            path=address.path + ((child.kind.value, child.label),)
+        )
+        if not _should_restore_repeal_placeholder(
+            child,
+            address=child_address,
+            retained_tombstone_addresses=retained_tombstone_addresses,
+        ):
+            continue
+        if (
+            child.kind is not IRNodeKind.SUBSECTION
+            and child_address not in retained_tombstone_addresses
+        ):
             continue
         key = (child.kind, child.label)
         if key in existing_keys:
@@ -2429,6 +2475,7 @@ def build_replay_products(
             _restore_replay_fold_repeal_placeholders(
                 materialized_state.ir,
                 replay_fold_state.ir,
+                tombstones=materialization_result.tombstones,
                 witness_sink=editorial_repeal_notice_substring_witnesses,
             )
         )
