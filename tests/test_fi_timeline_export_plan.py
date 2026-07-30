@@ -1530,6 +1530,270 @@ def test_landed_recovery_export_preserves_exact_repeal_action() -> None:
     )
 
 
+def test_landed_recovery_exports_unique_substantive_target_past_tombstone() -> None:
+    target = (("chapter", "2a"), ("section", "8"))
+    resolved = (("section", "8"),)
+    rule = (
+        SectionPathResolutionReason
+        .LIVE_UNIQUE_SUBSTANTIVE_OVER_PLACEHOLDER
+        .value
+    )
+    placeholder = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="8",
+        attrs={"lawvm_repeal_placeholder": "1"},
+    )
+    before_payload = _section(
+        "8",
+        _content("prior substantive text"),
+    )
+    payload = dc_replace(
+        _section("8", _content("replacement substantive text")),
+        attrs={
+            "lawvm_tail_policy": "replace_if_target_scope_requires",
+            "lawvm_payload_completeness_kind": "complete",
+        },
+    )
+    before = _body(
+        IRNode(
+            kind=IRNodeKind.CHAPTER,
+            label="2",
+            children=(placeholder,),
+        ),
+        IRNode(
+            kind=IRNodeKind.CHAPTER,
+            label="2a",
+            children=(before_payload,),
+        ),
+    )
+    after = dc_replace(
+        before,
+        children=(
+            before.children[0],
+            dc_replace(before.children[1], children=(payload,)),
+        ),
+    )
+    source = OperationSource(
+        statute_id="2018/1313",
+        effective="2019-04-01",
+        raw_text="muutetaan asetuksen 8 § seuraavasti",
+    )
+    op = AmendmentOp(
+        op_id="replace-8",
+        op_type=OpType.REPLACE,
+        target_section="8",
+        target_unit_kind="section",
+        source_statute=source.statute_id,
+    )
+    op.lo = LegalOperation(
+        op_id=op.op_id,
+        sequence=1,
+        action=StructuralAction.REPLACE,
+        target=LegalAddress(path=resolved),
+        payload=payload,
+        source=source,
+        parse_witness=ParseWitness(rule_id="fi.test.section_ref"),
+        witness_rule_id="fi.test.section_ref",
+    )
+    rop = ResolvedOp.from_amendment_op(
+        op,
+        muutos_ir=payload,
+        cross_ir=None,
+        target_unit_kind="section",
+        target_norm="8",
+        target_chapter=None,
+        target_address=LegalAddress(path=resolved),
+        payload_completeness=PayloadCompletenessWitness(
+            kind="complete",
+            reasons=("no_sparse_or_fragmentary_signals",),
+            tail_policy="replace_if_target_scope_requires",
+        ),
+        op_source=source,
+    )
+    receipt = WriteReceipt(
+        op_id=op.op_id,
+        helper="fi.apply.resolved_op_write",
+        action="replace",
+        bound_target_path=target,
+        landed_primary_path=target,
+        replaced_paths=(target,),
+        recovery_rule_ids=(rule,),
+        pre_hashes={
+            receipt_address_string(target):
+            structural_subtree_hash(before_payload)
+        },
+        post_hashes={
+            receipt_address_string(target): structural_subtree_hash(payload)
+        },
+        divergence_kind=DivergenceKind.EXACT_MATCH,
+    )
+    audit = ObservedWriteAudit(
+        op_id=op.op_id,
+        observed_changed_paths=(target,),
+        receipt_declared_paths=(target,),
+        undeclared_paths=(),
+        unobserved_declared_paths=(),
+        audit_status="clean",
+    )
+    evidence = AppliedGroupMemberEvidence(
+        rop=rop,
+        disposition="APPLIED",
+        boundary_account=_CLEAR_BOUNDARY,
+        write_receipt=receipt,
+        write_audit=audit,
+        path_states=(AppliedPathState(target, before_payload, payload),),
+        exact_target_state=AppliedPathState(
+            target,
+            before_payload,
+            payload,
+        ),
+        full_tree_before=before,
+        full_tree_after=after,
+    )
+    rows: list[LegalOperation] = []
+    pathologies: list[SourcePathology] = []
+
+    assert emit_landed_recovery_timeline_ops(
+        [rop],
+        (evidence,),
+        rows,
+        source.statute_id,
+        "Amendment",
+        None,
+        dt.date(2019, 4, 1),
+        pathologies,
+    )
+
+    assert pathologies == []
+    assert len(rows) == 1
+    assert rows[0].target == LegalAddress(path=target)
+    assert rows[0].payload == payload
+    assert rows[0].witness_rule_id == rule
+
+    hostile_before = dc_replace(
+        before,
+        children=(
+            dc_replace(
+                before.children[0],
+                children=(_section("8", _content("second substantive")),),
+            ),
+            before.children[1],
+        ),
+    )
+    hostile_after = dc_replace(
+        after,
+        children=(
+            hostile_before.children[0],
+            after.children[1],
+        ),
+    )
+    hostile_pathologies: list[SourcePathology] = []
+    hostile = dc_replace(
+        evidence,
+        full_tree_before=hostile_before,
+        full_tree_after=hostile_after,
+    )
+    assert emit_landed_recovery_timeline_ops(
+        [rop],
+        (hostile,),
+        [],
+        source.statute_id,
+        "Amendment",
+        None,
+        dt.date(2019, 4, 1),
+        hostile_pathologies,
+    )
+    assert [p.detail["reason_code"] for p in hostile_pathologies] == [
+        "landed_recovery_placeholder_shadow_substantive_owner_not_unique"
+    ]
+
+    mismatched_tree_pathologies: list[SourcePathology] = []
+    assert emit_landed_recovery_timeline_ops(
+        [rop],
+        (dc_replace(evidence, full_tree_after=before),),
+        [],
+        source.statute_id,
+        "Amendment",
+        None,
+        dt.date(2019, 4, 1),
+        mismatched_tree_pathologies,
+    )
+    assert [p.detail["reason_code"] for p in mismatched_tree_pathologies] == [
+        "landed_recovery_placeholder_shadow_full_tree_path_state_mismatch"
+    ]
+
+    for invalid_attrs in (
+        {
+            "lawvm_tail_policy": "replace_if_target_scope_requires",
+            "lawvm_payload_completeness_kind": "sparse",
+        },
+        {
+            "lawvm_tail_policy": "append",
+            "lawvm_payload_completeness_kind": "complete",
+        },
+    ):
+        invalid_payload = dc_replace(payload, attrs=invalid_attrs)
+        invalid_after = dc_replace(
+            after,
+            children=(
+                after.children[0],
+                dc_replace(
+                    after.children[1],
+                    children=(invalid_payload,),
+                ),
+            ),
+        )
+        assert op.lo is not None
+        invalid_op = dc_replace(
+            op,
+            lo=dc_replace(op.lo, payload=invalid_payload),
+        )
+        invalid_rop = dc_replace(
+            rop,
+            op=invalid_op,
+            muutos_ir=invalid_payload,
+        )
+        invalid_receipt = dc_replace(
+            receipt,
+            post_hashes={
+                receipt_address_string(target):
+                structural_subtree_hash(invalid_payload)
+            },
+        )
+        invalid_evidence = dc_replace(
+            evidence,
+            rop=invalid_rop,
+            write_receipt=invalid_receipt,
+            path_states=(
+                AppliedPathState(
+                    target,
+                    before_payload,
+                    invalid_payload,
+                ),
+            ),
+            exact_target_state=AppliedPathState(
+                target,
+                before_payload,
+                invalid_payload,
+            ),
+            full_tree_after=invalid_after,
+        )
+        invalid_pathologies: list[SourcePathology] = []
+        assert emit_landed_recovery_timeline_ops(
+            [invalid_rop],
+            (invalid_evidence,),
+            [],
+            source.statute_id,
+            "Amendment",
+            None,
+            dt.date(2019, 4, 1),
+            invalid_pathologies,
+        )
+        assert [p.detail["reason_code"] for p in invalid_pathologies] == [
+            "landed_recovery_semantic_attrs_unproved"
+        ]
+
+
 def _renumber_fixture(
     source_path: tuple[tuple[str, str], ...],
     destination_path: tuple[tuple[str, str], ...],
@@ -2928,7 +3192,7 @@ def test_apply_group_projects_numeric_replace_as_insert_without_mutating_intent(
     ] == ["exact_landed_write_pre_hash_mismatch"]
 
 
-def test_real_numeric_replace_as_insert_witnesses_are_fully_exported() -> None:
+def test_real_numeric_replace_as_insert_witnesses_are_exported_or_typed_refused() -> None:
     operations: list[LegalOperation] = []
     pathologies: list[SourcePathology] = []
 
@@ -2960,21 +3224,31 @@ def test_real_numeric_replace_as_insert_witnesses_are_fully_exported() -> None:
             StructuralAction.INSERT,
             ("paragraph", "15"),
         ),
-        (
-            "2016/1413",
-            StructuralAction.INSERT,
-            ("paragraph", "19"),
-        ),
     ]
     assert all(
         operation.execution_authorization is None
         for operation in recovered
     )
-    assert not any(
-        pathology.code == "FI_TIMELINE_EXPORT_AUTHORITY_UNRESOLVED"
-        and pathology.source_statute == "2016/1413"
-        and pathology.detail.get("op_id") == "op_0"
+    refusal = [
+        pathology
         for pathology in pathologies
+        if (
+            pathology.code == "FI_TIMELINE_EXPORT_AUTHORITY_UNRESOLVED"
+            and pathology.source_statute == "2016/1413"
+            and pathology.detail.get("op_id") == "op_0"
+        )
+    ]
+    assert len(refusal) == 1
+    assert refusal[0].detail.get("reason_code") == (
+        "exact_landed_mutation_boundary_violation"
+    )
+    assert refusal[0].detail.get("target_path") == (
+        ("section", "6"),
+        ("subsection", "1"),
+        ("paragraph", "19"),
+    )
+    assert "6 §:n 1 momentin 19 kohta" in str(
+        refusal[0].detail.get("source_clause")
     )
 
 

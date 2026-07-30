@@ -20,7 +20,10 @@ from lawvm.core.write_receipt import (
 )
 from lawvm.core.ir import LegalOperation as _LegalOperation
 from lawvm.core.semantic_types import FacetKind, IRNodeKind, StructuralAction
-from lawvm.core.tree_ops import normalized_label_key
+from lawvm.core.tree_ops import (
+    build_provision_label_index,
+    normalized_label_key,
+)
 from lawvm.finland.apply_loop_state import (
     AppliedGroupMemberEvidence,
     AppliedPathState,
@@ -38,6 +41,7 @@ from lawvm.finland.apply_ir_ops import (
 from lawvm.finland.apply_payload_ops import _find_amend_paragraph
 from lawvm.finland._receipt_path_norm import (
     _normalize_receipt_path_for_comparison,
+    _resolve_canonical_receipt_path,
 )
 from lawvm.finland.apply_runtime_support import (
     _resolved_destination_path_for_rop,
@@ -154,6 +158,30 @@ def _landed_state_hash_account_failure_reason(
     )
     if category_reason is not None:
         return category_reason
+    return None
+
+
+def _full_tree_evidence_account_failure_reason(
+    evidence: AppliedGroupMemberEvidence,
+) -> str | None:
+    """Cross-bind captured path states to the producer's full-tree snapshots."""
+
+    before = evidence.full_tree_before
+    after = evidence.full_tree_after
+    if before is None or after is None:
+        return "full_tree_state_missing"
+    states = (
+        *evidence.path_states,
+        *((evidence.exact_target_state,) if evidence.exact_target_state else ()),
+    )
+    for state in states:
+        if (
+            _resolve_canonical_receipt_path(before, state.path)
+            != state.before_node
+            or _resolve_canonical_receipt_path(after, state.path)
+            != state.after_node
+        ):
+            return "full_tree_path_state_mismatch"
     return None
 
 
@@ -475,6 +503,9 @@ _EXACT_LANDING_RECOVERY_RULES = frozenset(
         "section_insert_chapter_merge_absorb",
         RecoveryKind.SECTION_INSERT_SAME_LABEL_REPLACE.value,
         SectionPathResolutionReason.LIVE_UNIQUE_GLOBAL_FALLBACK.value,
+        SectionPathResolutionReason
+        .LIVE_UNIQUE_SUBSTANTIVE_OVER_PLACEHOLDER
+        .value,
     }
 )
 _EXACT_DESCENDANT_RECOVERY_KINDS: frozenset[RecoveryKind] = frozenset(
@@ -1088,6 +1119,51 @@ def emit_granular_subsection_timeline_ops(
     return True
 
 
+def _placeholder_shadow_recovery_failure_reason(
+    evidence: AppliedGroupMemberEvidence,
+    *,
+    target_path: tuple[tuple[str, str], ...],
+    resolved_path: tuple[tuple[str, str], ...],
+) -> str | None:
+    """Independently prove an unscoped target has one substantive owner."""
+
+    if (
+        len(resolved_path) != 1
+        or resolved_path[0][0] != "section"
+        or len(target_path) < 2
+        or target_path[-1][0] != "section"
+        or normalized_label_key(resolved_path[0][1])
+        != normalized_label_key(target_path[-1][1])
+    ):
+        return "placeholder_shadow_target_shape_invalid"
+    before = evidence.full_tree_before
+    if before is None:
+        return "placeholder_shadow_full_tree_before_missing"
+    full_tree_reason = _full_tree_evidence_account_failure_reason(evidence)
+    if full_tree_reason is not None:
+        return f"placeholder_shadow_{full_tree_reason}"
+    index = build_provision_label_index(before)
+    candidates = tuple(
+        _normalize_receipt_path_for_comparison(tuple(path))
+        for path in index.get(
+            ("section", normalized_label_key(resolved_path[0][1])),
+            (),
+        )
+    )
+    if len(candidates) < 2 or target_path not in candidates:
+        return "placeholder_shadow_candidate_account_invalid"
+    substantive_paths: list[tuple[tuple[str, str], ...]] = []
+    for path in candidates:
+        node = _resolve_canonical_receipt_path(before, path)
+        if node is None or node.kind is not IRNodeKind.SECTION:
+            return "placeholder_shadow_candidate_account_invalid"
+        if node.attrs.get("lawvm_repeal_placeholder") != "1":
+            substantive_paths.append(path)
+    if substantive_paths != [target_path]:
+        return "placeholder_shadow_substantive_owner_not_unique"
+    return None
+
+
 def emit_landed_recovery_timeline_ops(
     group_rops: list[ResolvedOp],
     apply_evidence: tuple[AppliedGroupMemberEvidence, ...],
@@ -1260,10 +1336,17 @@ def emit_landed_recovery_timeline_ops(
                     )
                     or (
                         receipt.recovery_rule_ids
-                        == (
-                            SectionPathResolutionReason
-                            .LIVE_UNIQUE_GLOBAL_FALLBACK.value,
-                        )
+                        in {
+                            (
+                                SectionPathResolutionReason
+                                .LIVE_UNIQUE_GLOBAL_FALLBACK.value,
+                            ),
+                            (
+                                SectionPathResolutionReason
+                                .LIVE_UNIQUE_SUBSTANTIVE_OVER_PLACEHOLDER
+                                .value,
+                            ),
+                        }
                         and _path_has_suffix(
                             receipt.bound_target_path,
                             resolved_path,
@@ -1310,6 +1393,24 @@ def emit_landed_recovery_timeline_ops(
                 )
                 if state_hash_reason is not None:
                     reason = f"landed_recovery_{state_hash_reason}"
+            if (
+                reason is None
+                and receipt.recovery_rule_ids
+                == (
+                    SectionPathResolutionReason
+                    .LIVE_UNIQUE_SUBSTANTIVE_OVER_PLACEHOLDER
+                    .value,
+                )
+            ):
+                placeholder_reason = (
+                    _placeholder_shadow_recovery_failure_reason(
+                        evidence,
+                        target_path=target_path,
+                        resolved_path=resolved_path,
+                    )
+                )
+                if placeholder_reason is not None:
+                    reason = f"landed_recovery_{placeholder_reason}"
             if reason is None:
                 audit_reason = _landed_audit_account_failure_reason(
                     receipt,
@@ -1367,13 +1468,65 @@ def emit_landed_recovery_timeline_ops(
                     path_states = (exact_source_state,)
                     target_path = exact_source_state.path
         is_repeal = rop.resolved_action_type == "REPEAL"
+        placeholder_shadow_attrs_proved = False
+        if (
+            reason is None
+            and receipt is not None
+            and receipt.recovery_rule_ids
+            == (
+                SectionPathResolutionReason
+                .LIVE_UNIQUE_SUBSTANTIVE_OVER_PLACEHOLDER
+                .value,
+            )
+            and rop.payload_completeness is not None
+            and rop.payload_completeness.kind == "complete"
+            and rop.payload_completeness.tail_policy
+            == "replace_if_target_scope_requires"
+            and rop.op.lo is not None
+            and len(path_states) == 1
+            and path_states[0] is not None
+            and rop.op.lo.payload == path_states[0].after_node
+            and path_states[0].after_node is not None
+        ):
+            payload = path_states[0].after_node
+            witness = rop.payload_completeness
+            attrs_without_proved = {
+                key: value
+                for key, value in payload.attrs.items()
+                if key
+                not in {
+                    "lawvm_tail_policy",
+                    "lawvm_payload_completeness_kind",
+                }
+            }
+            placeholder_shadow_attrs_proved = (
+                payload.attrs.get("lawvm_tail_policy")
+                == witness.tail_policy
+                and payload.attrs.get("lawvm_payload_completeness_kind")
+                == witness.kind
+                and not _has_unproved_semantic_projection_attrs(
+                    dc_replace(payload, attrs=attrs_without_proved),
+                )
+            )
         if (
             reason is None
             and any(
                 state is not None
                 and state.after_node is not None
-                and _has_unproved_semantic_projection_attrs(
-                    state.after_node
+                and (
+                    not placeholder_shadow_attrs_proved
+                    if (
+                        receipt is not None
+                        and receipt.recovery_rule_ids
+                        == (
+                            SectionPathResolutionReason
+                            .LIVE_UNIQUE_SUBSTANTIVE_OVER_PLACEHOLDER
+                            .value,
+                        )
+                    )
+                    else _has_unproved_semantic_projection_attrs(
+                        state.after_node,
+                    )
                 )
                 for state in path_states
             )
@@ -1436,10 +1589,17 @@ def emit_landed_recovery_timeline_ops(
                     and not (
                         receipt is not None
                         and receipt.recovery_rule_ids
-                        == (
-                            SectionPathResolutionReason
-                            .LIVE_UNIQUE_GLOBAL_FALLBACK.value,
-                        )
+                        in {
+                            (
+                                SectionPathResolutionReason
+                                .LIVE_UNIQUE_GLOBAL_FALLBACK.value,
+                            ),
+                            (
+                                SectionPathResolutionReason
+                                .LIVE_UNIQUE_SUBSTANTIVE_OVER_PLACEHOLDER
+                                .value,
+                            ),
+                        }
                         and _path_has_suffix(path_state.path, resolved_path)
                     )
                 ):

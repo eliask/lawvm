@@ -12,6 +12,7 @@ from lawvm.core.canonical_intent import Relabel
 from lawvm.core.compile_result import SourcePathology, StrictProfile
 from lawvm.core.ir import IRNode, LegalOperation
 from lawvm.core.ir_helpers import structural_subtree_hash
+from lawvm.core.semantic_types import IRNodeKind
 from lawvm.core.mutation_accounting import (
     MutationAccountingResult,
     observed_vs_declared_cross_check,
@@ -2622,6 +2623,98 @@ def _classify_receipt_divergence_kind(
     return DivergenceKind.UNEXPLAINED_DIVERGENCE
 
 
+def _placeholder_shadow_exact_target_path(
+    before_state: ReplayState,
+    rop: ResolvedOp,
+    mutation_events: tuple[ApplyMutationEvent, ...],
+) -> TreePath | None:
+    """Reconstruct one typed unscoped target bound past tombstone slots."""
+
+    address = rop.resolved_target_address
+    if (
+        address is None
+        or address.special is not None
+        or address.root is not None
+        or address.ordinals
+        or len(address.path) != 1
+        or address.path[0][0] != "section"
+    ):
+        return None
+    rule_id = (
+        SectionPathResolutionReason
+        .LIVE_UNIQUE_SUBSTANTIVE_OVER_PLACEHOLDER
+        .value
+    )
+    matching_events = tuple(
+        event
+        for event in mutation_events
+        if (
+            event.op_id == (rop.op_id or "")
+            and event.outcome == "applied"
+            and event.resolved_target_path is not None
+            and event.used_fallback_tags
+            == (
+                "APPLY.LIVE_UNIQUE_SUBSTANTIVE_OVER_PLACEHOLDER",
+                rule_id,
+            )
+        )
+    )
+    if len(matching_events) != 1:
+        return None
+    target_path = _normalize_receipt_path_for_comparison(
+        matching_events[0].resolved_target_path or ()
+    )
+    event = matching_events[0]
+    event_parent_path = (
+        _normalize_receipt_path_for_comparison(event.parent_path)
+        if event.parent_path is not None
+        else None
+    )
+    event_replaced_paths = tuple(
+        _normalize_receipt_path_for_comparison(path)
+        for path in event.replaced_paths
+    )
+    if (
+        len(target_path) < 2
+        or target_path[-1][0] != "section"
+        or normalized_label_key(target_path[-1][1])
+        != normalized_label_key(address.path[0][1])
+        or event.action != "replace"
+        or event.helper != "_apply_whole_section_op"
+        or event_parent_path != target_path[:-1]
+        or event.declared_allowances
+        or event.consumed_paths
+        or event.created_paths
+        or event.removed_paths
+        or event_replaced_paths != (target_path,)
+        or event.renumbered_paths
+        or event.placeholder_created_paths
+        or event.placeholder_consumed_paths
+        or event.failure_reason
+        or event.reason_code
+    ):
+        return None
+    candidates = tuple(
+        _normalize_receipt_path_for_comparison(tuple(path))
+        for path in before_state.provision_index.get(
+            ("section", normalized_label_key(address.path[0][1])),
+            (),
+        )
+    )
+    if len(candidates) < 2 or target_path not in candidates:
+        return None
+    substantive_paths: list[TreePath] = []
+    for path in candidates:
+        node = _resolve_canonical_ir_path(before_state.ir, path)
+        if node is None or node.kind is not IRNodeKind.SECTION:
+            return None
+        if node.attrs.get("lawvm_repeal_placeholder") != "1":
+            substantive_paths.append(path)
+    if substantive_paths != [target_path]:
+        return None
+    return target_path
+
+
 def _collect_op_write_receipt(
     prev_state: ReplayState,
     new_state: ReplayState,
@@ -2782,17 +2875,26 @@ def _collect_op_write_receipt(
         post_hashes=_canonical_hashes(receipt.post_hashes),
     )
     exact_descendant_receipt_refined = False
+    placeholder_shadow_exact_target = _placeholder_shadow_exact_target_path(
+        prev_state,
+        rop,
+        mutation_events,
+    )
     exact_target_path = (
-        _qualify_exact_target_from_observed_parent(
-            normalized_bound_path,
-            normalized_landed_path,
-            before_state=prev_state,
+        placeholder_shadow_exact_target
+        or (
+            _qualify_exact_target_from_observed_parent(
+                normalized_bound_path,
+                normalized_landed_path,
+                before_state=prev_state,
+            )
+            if normalized_bound_path is not None
+            else None
         )
-        if normalized_bound_path is not None
-        else None
     )
     live_unique_exact_qualification = (
-        normalized_bound_path is not None
+        placeholder_shadow_exact_target is None
+        and normalized_bound_path is not None
         and len(normalized_bound_path) == 1
         and exact_target_path != normalized_bound_path
     )
@@ -2807,6 +2909,15 @@ def _collect_op_write_receipt(
             observed_path := next(iter(normalized_observed_path_set))
         )
         == exact_target_path[: len(observed_path)]
+    )
+    placeholder_shadow_observed_within_target = (
+        placeholder_shadow_exact_target is not None
+        and bool(normalized_observed_path_set)
+        and all(
+            path[: len(placeholder_shadow_exact_target)]
+            == placeholder_shadow_exact_target
+            for path in normalized_observed_path_set
+        )
     )
     typed_shifted_subsection_replace_projection = (
         exact_target_path is not None
@@ -2918,6 +3029,7 @@ def _collect_op_write_receipt(
         and undeclared_touch is None
         and (
             exact_observed_covering_path
+            or placeholder_shadow_observed_within_target
             or sparse_observed_ancestor_path
         )
         and (
@@ -3000,6 +3112,15 @@ def _collect_op_write_receipt(
                                 .LIVE_UNIQUE_GLOBAL_FALLBACK.value,
                             )
                             if live_unique_exact_qualification
+                            else ()
+                        ),
+                        *(
+                            (
+                                SectionPathResolutionReason
+                                .LIVE_UNIQUE_SUBSTANTIVE_OVER_PLACEHOLDER
+                                .value,
+                            )
+                            if placeholder_shadow_exact_target is not None
                             else ()
                         ),
                     )

@@ -61,7 +61,6 @@ from lawvm.finland.apply_structure_ops import (
     _normalize_subsection_target_hint_ir,
     _apply_whole_section_op,
     _insert_or_replace_same_labeled_child,
-    _same_label_repeal_placeholder_paths,
 )
 from lawvm.finland.uncovered_kumotaan_recovery import (
     KumotaanRecoveryRequest,
@@ -8022,6 +8021,71 @@ class TestApplyContainerInsert:
         assert audit.unobserved_declared_paths == ()
         assert audit.matched_rule_ids == ("container_insert_parent_placement",)
 
+    def test_fresh_chapter_insert_preserves_other_chapter_same_label_tombstone(self):
+        """A fresh chapter is not evidence that its same-label child moved."""
+        from lawvm.core.write_receipt import WriteReceipt
+
+        old_tombstone = IRNode(
+            kind=IRNodeKind.SECTION,
+            label="8",
+            attrs={"lawvm_repeal_placeholder": "1"},
+        )
+        state = _make_state(
+            _body(
+                IRNode(
+                    kind=IRNodeKind.CHAPTER,
+                    label="2",
+                    children=(
+                        IRNode(kind=IRNodeKind.NUM, text="2 luku"),
+                        old_tombstone,
+                    ),
+                ),
+            )
+        )
+        op = AmendmentOp(
+            op_id="insert_chapter_2a",
+            op_type=OpType.INSERT,
+            target_unit_kind="chapter",
+            target_section="2a",
+            source_statute="2017/1156",
+        )
+        payload = IRNode(
+            kind=IRNodeKind.CHAPTER,
+            label="2a",
+            children=(
+                IRNode(kind=IRNodeKind.NUM, text="2 a luku"),
+                _sec("8", _content("new, independently addressed section")),
+            ),
+        )
+        receipts: list[WriteReceipt] = []
+        pathologies: list[SourcePathology] = []
+
+        result = _apply_container_op(
+            state,
+            op,
+            payload,
+            _LEGAL_PIT,
+            "[2017/1156] INSERT 2 a luku",
+            source_pathologies_out=pathologies,
+            write_receipts_out=receipts,
+        )
+
+        result = _modified(state, result)
+        preserved = result.find_section("8", "2")
+        inserted = result.find_section("8", "2a")
+        assert preserved is not None
+        assert preserved.attrs.get("lawvm_repeal_placeholder") == "1"
+        assert inserted is not None
+        assert "independently addressed" in irnode_to_text(inserted)
+        assert not any(
+            pathology.detail.get("recovery_kind")
+            == "section_move_insert_destination_rebind"
+            for pathology in pathologies
+        )
+        assert len(receipts) == 1
+        assert receipts[0].created_paths == ((("chapter", "2a"),),)
+        assert receipts[0].placeholder_consumed_paths == ()
+
     def test_part_scaffold_chapter_insert_receipt_declares_part_creation_and_sibling_moves(self):
         from lawvm.core.write_receipt import WriteReceipt
 
@@ -10119,9 +10183,8 @@ def test_apply_whole_section_replace_does_not_synthesize_root_insert_for_missing
     assert mutation_events[0].outcome == "failed"
 
 
-def test_apply_whole_section_insert_moves_unique_same_label_placeholder_into_target_chapter() -> None:
-    # A repeal-placeholder §33 in chapter:6 should be moved to chapter:5 when
-    # an INSERT targets chapter:5 with new §33 content.
+def test_scope_recovery_field_does_not_move_same_label_placeholder() -> None:
+    """Recovered scope is not authority to relocate an intrinsic provision."""
     placeholder_33 = IRNode(
         kind=IRNodeKind.SECTION,
         label="33",
@@ -10170,65 +10233,20 @@ def test_apply_whole_section_insert_moves_unique_same_label_placeholder_into_tar
     )
 
     result = _modified(state, result)
-    moved = result.find_section("33", "5")
-    assert moved is not None
-    moved_text = " ".join(child.text or "" for child in moved.children)
-    assert "new chapter five text" in moved_text
-    assert result.find_section("33", "6") is None
-    assert any(
+    inserted = result.find_section("33", "5")
+    preserved = result.find_section("33", "6")
+    assert inserted is not None
+    assert "new chapter five text" in irnode_to_text(inserted)
+    assert preserved is not None
+    assert preserved.attrs.get("lawvm_repeal_placeholder") == "1"
+    assert not any(
         pathology.code == "DESTRUCTIVE_SHAPE_LOSS_RISK"
         and pathology.detail.get("recovery_kind") == "section_move_insert_destination_rebind"
         for pathology in pathologies
     )
 
 
-def test_same_label_repeal_placeholder_paths_uses_index_without_widening_scope() -> None:
-    state = _make_state(
-        _body(
-            IRNode(
-                kind=IRNodeKind.CHAPTER,
-                label="5",
-                children=(
-                    IRNode(kind=IRNodeKind.NUM, text="5 luku"),
-                    _sec("33", _content("live target chapter text")),
-                ),
-            ),
-            IRNode(
-                kind=IRNodeKind.CHAPTER,
-                label="6",
-                children=(
-                    IRNode(kind=IRNodeKind.NUM, text="6 luku"),
-                    IRNode(
-                        kind=IRNodeKind.SECTION,
-                        label="33",
-                        attrs={"lawvm_repeal_placeholder": "1"},
-                        children=(),
-                    ),
-                ),
-            ),
-            IRNode(
-                kind=IRNodeKind.CHAPTER,
-                label="7",
-                children=(
-                    IRNode(kind=IRNodeKind.NUM, text="7 luku"),
-                    _sec("33", _content("live other chapter text")),
-                ),
-            ),
-        )
-    )
-
-    paths = _same_label_repeal_placeholder_paths(
-        state.ir,
-        section_label="33",
-        target_chapter="5",
-        target_part=None,
-        provision_index=state.provision_index,
-    )
-
-    assert paths == ((("chapter", "6"), ("section", "33")),)
-
-
-def test_apply_whole_section_insert_consumes_cross_chapter_placeholder_without_declared_body_move() -> None:
+def test_apply_whole_section_insert_preserves_cross_chapter_placeholder_without_declared_body_move() -> None:
     placeholder_33 = IRNode(
         kind=IRNodeKind.SECTION,
         label="33",
@@ -10268,11 +10286,13 @@ def test_apply_whole_section_insert_consumes_cross_chapter_placeholder_without_d
     )
 
     result = _modified(state, result)
-    assert result.find_section("33", "6") is None
+    preserved = result.find_section("33", "6")
+    assert preserved is not None
+    assert preserved.attrs.get("lawvm_repeal_placeholder") == "1"
     inserted = result.find_section("33", "5")
     assert inserted is not None
     assert "new chapter five text" in irnode_to_text(inserted)
-    assert any(
+    assert not any(
         pathology.code == "DESTRUCTIVE_SHAPE_LOSS_RISK"
         and pathology.detail.get("recovery_kind") == "section_move_insert_destination_rebind"
         for pathology in pathologies
@@ -18126,7 +18146,7 @@ def test_whole_section_move_replace_event_reports_allowed_non_target_touch() -> 
     assert results[0].matched_allowance_rule_ids == ("section_move_replace_destination_rebind",)
 
 
-def test_whole_section_move_insert_declares_recovery_path_allowance() -> None:
+def test_scope_recovery_field_declares_no_placeholder_move_allowance() -> None:
     placeholder_33 = IRNode(
         kind=IRNodeKind.SECTION,
         label="33",
@@ -18154,28 +18174,18 @@ def test_whole_section_move_insert_declares_recovery_path_allowance() -> None:
         )
     )
     payload = _sec("33", _content("new chapter five text"))
-    op = _op(op_type=OpType.INSERT, target_section="33", target_chapter="5")
+    op = _op(
+        op_type=OpType.INSERT,
+        target_section="33",
+        target_chapter="5",
+        body_chapter_move_from="6",
+    )
     intent = _make_insert_intent("33", payload)
     rop = _make_rop(op, intent, muutos_ir=payload)
 
     allowances = _whole_section_move_rebind_allowances(state, rop, payload, None)
 
-    assert allowances == (
-        DeclaredMutationAllowance(
-            kind="recovery_path",
-            paths=(
-                (("chapter", "6"), ("section", "33")),
-            ),
-            rule_id="section_move_insert_destination_rebind",
-        ),
-        DeclaredMutationAllowance(
-            kind="migration_path",
-            paths=(
-                (("chapter", "6"), ("section", "33")),
-            ),
-            rule_id="section_move_insert_destination_rebind",
-        ),
-    )
+    assert allowances == ()
 
 
 def test_apply_mutation_accounting_flags_successful_out_of_scope_touch() -> None:
@@ -21004,7 +21014,7 @@ def test_johd_replace_replaces_whole_contiguous_prelist_leadin() -> None:
     assert result_sec is not None
     result_sub = next(c for c in result_sec.children if c.kind == IRNodeKind.SUBSECTION and c.label == "1")
     assert [child.kind for child in result_sub.children] == [
-        IRNodeKind.CONTENT,
+        IRNodeKind.INTRO,
         IRNodeKind.PARAGRAPH,
         IRNodeKind.PARAGRAPH,
     ]

@@ -47,6 +47,7 @@ from lawvm.core.tree_ops import (
 from lawvm.core.write_receipt import DivergenceKind, WriteReceipt
 import lawvm.finland.apply_resolved_op as _aro
 from lawvm.finland.apply_ops_boundary import ApplyOpsSinks
+from lawvm.finland.apply_events import ApplyMutationEvent
 from lawvm.finland.apply_resolved_op import (
     WRITE_RECEIPT_VIOLATION_FINDING_CODE,
     ApplyResolvedOpRequest,
@@ -467,6 +468,157 @@ def test_bare_repeal_receipt_does_not_choose_between_duplicate_live_sections() -
     receipt = sinks.write_receipts_out[0]
     assert receipt.bound_target_path == (("section", "27a"),)
     assert receipt.landed_primary_path == (("chapter", "3"),)
+    assert receipt.recovery_rule_ids == ()
+    assert receipt.divergence_kind is DivergenceKind.UNEXPLAINED_DIVERGENCE
+
+
+def test_placeholder_shadow_receipt_binds_only_typed_unique_substantive_target() -> None:
+    target = (("chapter", "2a"), ("section", "8"))
+    placeholder = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="8",
+        attrs={"lawvm_repeal_placeholder": "1"},
+    )
+    before_ir = _body(
+        _chapter("2", placeholder),
+        _chapter("2a", _sec("8", "live substantive")),
+    )
+    replacement = _sec("8", "replacement")
+    after_ir = _tops.replace_at(before_ir, target, replacement)
+    op = AmendmentOp(
+        op_id="replace_8",
+        op_type=cast("Any", "REPLACE"),
+        target_section="8",
+        target_unit_kind="section",
+        source_statute="2018/1313",
+    )
+    rop = ResolvedOp.from_amendment_op(
+        op,
+        muutos_ir=replacement,
+        cross_ir=None,
+        target_unit_kind="section",
+        target_norm="8",
+        target_chapter=None,
+        target_address=LegalAddress(path=(("section", "8"),)),
+    )
+    event = ApplyMutationEvent(
+        op_id="replace_8",
+        source_statute="2018/1313",
+        action="replace",
+        helper="_apply_whole_section_op",
+        outcome="applied",
+        resolved_target_path=target,
+        parent_path=target[:-1],
+        replaced_paths=(target,),
+        used_fallback_tags=(
+            "APPLY.LIVE_UNIQUE_SUBSTANTIVE_OVER_PLACEHOLDER",
+            SectionPathResolutionReason
+            .LIVE_UNIQUE_SUBSTANTIVE_OVER_PLACEHOLDER
+            .value,
+        ),
+    )
+    sinks = ApplyResolvedOpSinks()
+
+    evidence = _collect_op_write_receipt(
+        ReplayState(ir=before_ir),
+        ReplayState(ir=after_ir),
+        rop=rop,
+        strict_profile=None,
+        source_statute="2018/1313",
+        sinks=sinks,
+        mutation_events=(event,),
+    )
+
+    assert evidence is not None
+    assert evidence.receipt.bound_target_path == target
+    assert evidence.receipt.landed_primary_path == target
+    assert evidence.receipt.replaced_paths == (target,)
+    assert evidence.receipt.recovery_rule_ids == (
+        SectionPathResolutionReason
+        .LIVE_UNIQUE_SUBSTANTIVE_OVER_PLACEHOLDER
+        .value,
+    )
+    assert evidence.receipt.divergence_kind is DivergenceKind.EXACT_MATCH
+    assert evidence.exact_target_state is not None
+    assert evidence.exact_target_state.path == target
+
+    for hostile_event in (
+        dc_replace(event, helper="forged_helper"),
+        dc_replace(event, removed_paths=((("chapter", "2"), ("section", "8")),)),
+    ):
+        hostile_sinks = ApplyResolvedOpSinks()
+        _collect_op_write_receipt(
+            ReplayState(ir=before_ir),
+            ReplayState(ir=after_ir),
+            rop=rop,
+            strict_profile=None,
+            source_statute="2018/1313",
+            sinks=hostile_sinks,
+            mutation_events=(hostile_event,),
+        )
+        hostile_receipt = hostile_sinks.write_receipts_out[0]
+        assert hostile_receipt.bound_target_path == (("section", "8"),)
+        assert hostile_receipt.recovery_rule_ids == ()
+        assert (
+            hostile_receipt.divergence_kind
+            is DivergenceKind.UNEXPLAINED_DIVERGENCE
+        )
+
+
+def test_placeholder_shadow_receipt_refuses_two_substantive_owners() -> None:
+    target = (("chapter", "2a"), ("section", "8"))
+    before_ir = _body(
+        _chapter("2", _sec("8", "other live substantive")),
+        _chapter("2a", _sec("8", "selected substantive")),
+    )
+    replacement = _sec("8", "replacement")
+    after_ir = _tops.replace_at(before_ir, target, replacement)
+    op = AmendmentOp(
+        op_id="replace_8",
+        op_type=cast("Any", "REPLACE"),
+        target_section="8",
+        target_unit_kind="section",
+        source_statute="2099/8",
+    )
+    rop = ResolvedOp.from_amendment_op(
+        op,
+        muutos_ir=replacement,
+        cross_ir=None,
+        target_unit_kind="section",
+        target_norm="8",
+        target_chapter=None,
+        target_address=LegalAddress(path=(("section", "8"),)),
+    )
+    event = ApplyMutationEvent(
+        op_id="replace_8",
+        source_statute="2099/8",
+        action="replace",
+        helper="_apply_whole_section_op",
+        outcome="applied",
+        resolved_target_path=target,
+        parent_path=target[:-1],
+        replaced_paths=(target,),
+        used_fallback_tags=(
+            "APPLY.LIVE_UNIQUE_SUBSTANTIVE_OVER_PLACEHOLDER",
+            SectionPathResolutionReason
+            .LIVE_UNIQUE_SUBSTANTIVE_OVER_PLACEHOLDER
+            .value,
+        ),
+    )
+    sinks = ApplyResolvedOpSinks()
+
+    _collect_op_write_receipt(
+        ReplayState(ir=before_ir),
+        ReplayState(ir=after_ir),
+        rop=rop,
+        strict_profile=None,
+        source_statute="2099/8",
+        sinks=sinks,
+        mutation_events=(event,),
+    )
+
+    receipt = sinks.write_receipts_out[0]
+    assert receipt.bound_target_path == (("section", "8"),)
     assert receipt.recovery_rule_ids == ()
     assert receipt.divergence_kind is DivergenceKind.UNEXPLAINED_DIVERGENCE
 

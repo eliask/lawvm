@@ -44,7 +44,6 @@ from lawvm.finland.apply_policy import (
 )
 from lawvm.finland.scoped_section_resolver import (
     find_scoped_section_insert_parent_path as _find_shared_scoped_section_insert_parent_path,
-    ProvisionIndex,
     section_paths_for_label,
     unique_root_or_only_section_path,
 )
@@ -730,32 +729,6 @@ def _insert_or_replace_same_labeled_child(
     if same_path is not None:
         return _tops.replace_at(tree, same_path, child), True
     return _tops.insert_sorted(tree, parent_path, child), False
-
-
-def _same_label_repeal_placeholder_paths(
-    ir: IRNode,
-    *,
-    section_label: str,
-    target_chapter: str,
-    target_part: str | None,
-    provision_index: ProvisionIndex,
-) -> tuple[Path, ...]:
-    paths: list[Path] = []
-    for candidate in section_paths_for_label(
-        provision_index,
-        section_label,
-        target_part=target_part,
-    ):
-        node = _tops.resolve(ir, candidate)
-        if node is None or node.kind is not IRNodeKind.SECTION:
-            continue
-        labels = {kind: label for kind, label in candidate}
-        if (
-            node.attrs.get("lawvm_repeal_placeholder") == "1"
-            and labels.get("chapter") != target_chapter
-        ):
-            paths.append(candidate)
-    return tuple(paths)
 
 
 def _section_descendants(node: IRNode) -> tuple[IRNode, ...]:
@@ -2196,40 +2169,6 @@ def _apply_container_op(
             return state.with_ir(_tops.remove_at(state.ir, path))
 
     if _op_type == "INSERT" and not _target_paragraph and not _target_item and muutos_ir is not None:
-        if _target_unit_kind == "chapter" and _target_section:
-            for child in _section_descendants(muutos_ir):
-                if not child.label:
-                    continue
-                for stale_placeholder_path in _same_label_repeal_placeholder_paths(
-                    state.ir,
-                    section_label=child.label,
-                    target_chapter=_target_section,
-                    target_part=_target_part,
-                    provision_index=state.provision_index,
-                ):
-                    stale_placeholder = _tops.resolve(state.ir, stale_placeholder_path)
-                    if stale_placeholder is None:
-                        continue
-                    if source_pathologies_out is not None:
-                        source_pathologies_out.append(
-                            build_destructive_shape_loss_risk_pathology(
-                                source_statute=view.source_statute or "",
-                                target_unit_kind="section",
-                                target_label=f"{child.label} §",
-                                recovery_kind=RecoveryKind.SECTION_MOVE_INSERT_DESTINATION_REBIND,
-                                live_sibling_count=len(
-                                    [
-                                        c
-                                        for c in stale_placeholder.children
-                                        if c.kind is IRNodeKind.SUBSECTION
-                                    ]
-                                ),
-                                payload_sibling_count=len(
-                                    [c for c in child.children if c.kind is IRNodeKind.SUBSECTION]
-                                ),
-                            )
-                        )
-                    state = state.with_ir(_tops.remove_at(state.ir, stale_placeholder_path))
         if profile.replace_same_numbered_container_insert and _target_unit_kind == "chapter" and path is not None:
             node = _tops.resolve(state.ir, path)
             assert node is not None, f"resolve failed for {path}"
@@ -3435,34 +3374,7 @@ def _apply_whole_section_op(
                         existing_node is not None
                         and existing_node.attrs.get("lawvm_repeal_placeholder") == "1"
                     )
-                    if is_placeholder:
-                        logger.debug(
-                            "  %s → section insert consumes stale placeholder from chapter %s before landing in %s",
-                            ctx_label,
-                            existing_chapter,
-                            _target_chapter,
-                        )
-                        if source_pathologies_out is not None:
-                            source_pathologies_out.append(
-                                build_destructive_shape_loss_risk_pathology(
-                                    source_statute=_source_statute or "",
-                                    target_unit_kind=view.target_unit_kind,
-                                    target_label=f"{_ts} §",
-                                    recovery_kind=RecoveryKind.SECTION_MOVE_INSERT_DESTINATION_REBIND,
-                                    live_sibling_count=len(
-                                        [
-                                            c
-                                            for c in (existing_node.children if existing_node is not None else ())
-                                            if c.kind is IRNodeKind.SUBSECTION
-                                        ]
-                                    ),
-                                    payload_sibling_count=len(
-                                        [c for c in muutos_ir.children if c.kind is IRNodeKind.SUBSECTION]
-                                    ),
-                                )
-                            )
-                        state = state.with_ir(_tops.remove_at(state.ir, existing_path))
-                    elif re.fullmatch(
+                    if not is_placeholder and re.fullmatch(
                         rf"{re.escape(existing_chapter)}[a-z]+", _target_chapter, re.I
                     ) is not None and _body_chapter_move_source(op) == existing_chapter:
                         # Section exists in the "parent" chapter (e.g. §55 in ch "7")
@@ -3507,36 +3419,6 @@ def _apply_whole_section_op(
                         )
                         return state.with_ir(moved_ir)
         if _target_chapter:
-            for stale_placeholder_path in _same_label_repeal_placeholder_paths(
-                state.ir,
-                section_label=_ts,
-                target_chapter=_target_chapter,
-                target_part=_target_part,
-                provision_index=state.provision_index,
-            ):
-                stale_placeholder = _tops.resolve(state.ir, stale_placeholder_path)
-                if stale_placeholder is None:
-                    continue
-                if source_pathologies_out is not None:
-                    source_pathologies_out.append(
-                        build_destructive_shape_loss_risk_pathology(
-                            source_statute=_source_statute or "",
-                            target_unit_kind=view.target_unit_kind,
-                            target_label=f"{_ts} §",
-                            recovery_kind=RecoveryKind.SECTION_MOVE_INSERT_DESTINATION_REBIND,
-                            live_sibling_count=len(
-                                [
-                                    c
-                                    for c in stale_placeholder.children
-                                    if c.kind is IRNodeKind.SUBSECTION
-                                ]
-                            ),
-                            payload_sibling_count=len(
-                                [c for c in muutos_ir.children if c.kind is IRNodeKind.SUBSECTION]
-                            ),
-                        )
-                    )
-                state = state.with_ir(_tops.remove_at(state.ir, stale_placeholder_path))
             ch_path = None
             if _target_part:
                 part_path = _find_direct_body_part_path(state.ir, _target_part) or state.find("part", _target_part)

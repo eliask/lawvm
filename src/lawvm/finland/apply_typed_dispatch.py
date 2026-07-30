@@ -388,9 +388,17 @@ def _whole_section_move_rebind_paths(
             return (existing_path,)
         existing_node = _tops.resolve(state.ir, existing_path)
         is_placeholder = existing_node is not None and existing_node.attrs.get("lawvm_repeal_placeholder") == "1"
-        if is_placeholder:
-            return (existing_path,)
-        if re.fullmatch(rf"{re.escape(existing_chapter)}[a-z]+", target_chapter, re.I) is not None:
+        if (
+            not is_placeholder
+            and re.fullmatch(
+                rf"{re.escape(existing_chapter)}[a-z]+",
+                target_chapter,
+                re.I,
+            )
+            is not None
+            and normalized_label_key(str(rop.body_chapter_move_from or "").strip())
+            == normalized_label_key(existing_chapter)
+        ):
             return (existing_path,)
     return ()
 
@@ -1140,7 +1148,17 @@ def _apply_intent_section_level(
         binding.candidate_count,
     )
     sec_path = section_resolution.path
-    if section_resolution.used_live_unique_global_fallback:
+    if (
+        section_resolution.reason_code
+        is SectionPathResolutionReason.LIVE_UNIQUE_SUBSTANTIVE_OVER_PLACEHOLDER
+    ):
+        used_fallback_tags = (
+            "APPLY.LIVE_UNIQUE_SUBSTANTIVE_OVER_PLACEHOLDER",
+            SectionPathResolutionReason
+            .LIVE_UNIQUE_SUBSTANTIVE_OVER_PLACEHOLDER
+            .value,
+        )
+    elif section_resolution.used_live_unique_global_fallback:
         used_fallback_tags = (
             "APPLY.SCOPE_CONFIDENCE_GLOBAL_FALLBACK",
             str(section_resolution.reason_code or SectionPathResolutionReason.LIVE_UNIQUE_GLOBAL_FALLBACK),

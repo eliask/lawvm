@@ -129,6 +129,7 @@ from lawvm.finland.johtolause_supplements import (
     _tag_explicit_item_shift_after_repeal_hints,
     _tag_named_table_row_single_clause_ops,
 )
+from lawvm.finland.strict_profile import default_finland_strict_profile
 from lawvm.finland.kumotaan import _extract_kumotaan_section_refs
 from lawvm.finland.kumotaan_replay import _rewrite_kumotaan_snapshot_replaces_to_repeal
 from lawvm.finland.lowering_scope_recovery import (
@@ -9815,18 +9816,59 @@ def test_combined_root_insert_ranges_keep_trailing_sections_under_source_chapter
     assert "chapter:6/section:20h" not in sections
 
 
-def test_replay_xml_2002_1330_prefers_live_substantive_section_8_over_repeal_placeholder_slot() -> None:
-    replay = pinned_replay("2002/1330", as_of="2019-04-02", mode="official_consolidation", quiet=True)
+@pytest.mark.parametrize(
+    "strict_profile",
+    [None, default_finland_strict_profile()],
+    ids=["permissive", "strict"],
+)
+def test_replay_xml_2002_1330_prefers_live_substantive_section_8_over_repeal_placeholder_slot(
+    strict_profile: StrictProfile | None,
+) -> None:
+    timeline_ops: list[LegalOperation] = []
+    pathologies: list[SourcePathology] = []
+    replay = pinned_replay(
+        "2002/1330",
+        as_of="2019-04-02",
+        mode="official_consolidation",
+        quiet=True,
+        strict_profile=strict_profile,
+        lo_ops_out=timeline_ops,
+        source_pathologies_out=pathologies,
+    )
     sections = extract_ir_sections(replay.products.materialized_state.ir)
 
     section8_paths = sorted(path for path in sections if path.endswith("section:8"))
-    assert section8_paths == ["chapter:2a/section:8"]
+    assert "chapter:2a/section:8" in section8_paths
+    assert set(section8_paths) <= {
+        "chapter:2/section:8",
+        "chapter:2a/section:8",
+    }
 
     sec8 = sections["chapter:2a/section:8"]
     text = irnode_to_text(sec8)
     assert "rekrytointia tukevaan toimintaan" in text
     assert "itsenäistä valmentautumista tarjolle annetun materiaalin perusteella" in text
     assert "julkisesta työvoima- ja yrityspalvelusta annetun lain 4 luvun 12 §:ssä" not in text
+    assert any(
+        op.source is not None
+        and op.source.statute_id == "2017/1156"
+        and op.action is StructuralAction.INSERT
+        and op.target.path == (("chapter", "2a"),)
+        for op in timeline_ops
+    )
+    assert any(
+        op.source is not None
+        and op.source.statute_id == "2018/1313"
+        and op.action is StructuralAction.REPLACE
+        and op.target.path
+        == (("chapter", "2a"), ("section", "8"))
+        for op in timeline_ops
+    )
+    assert not any(
+        pathology.code == "FI_TIMELINE_EXPORT_AUTHORITY_UNRESOLVED"
+        and pathology.source_statute in {"2017/1156", "2018/1313"}
+        for pathology in pathologies
+    )
 
 
 @pytest.mark.slow
