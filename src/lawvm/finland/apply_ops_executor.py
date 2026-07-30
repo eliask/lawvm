@@ -636,7 +636,7 @@ def _apply_ops_to_tree_typed(
             FiPilotLocalAdmissionRejected,
             FiPilotLocalAdmissionRejectionCode,
             FiPilotLocalNamespaceHeadOwner,
-            FiPilotLocalNamespaceTransitionCommitted,
+            FiPilotLocalNamespaceHeadSwapReceipt,
             try_admit_and_commit_fi_pilot_transition,
         )
         from lawvm.finland.pilot_repeated_shadow import (
@@ -820,7 +820,7 @@ def _apply_ops_to_tree_typed(
             strict_profile=strict_profile,
         )
         prewrite_results.append(commit_result)
-        if type(commit_result) is not FiPilotLocalNamespaceTransitionCommitted:
+        if type(commit_result) is not FiPilotLocalNamespaceHeadSwapReceipt:
             return request.state
         pilot_prewrite_commit = commit_result
 

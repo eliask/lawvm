@@ -352,7 +352,7 @@ FiPilotLocalAdmissionResult: TypeAlias = (
 
 
 @dataclass(frozen=True, slots=True, init=False)
-class FiPilotLocalNamespaceTransitionCommitted:
+class FiPilotLocalNamespaceHeadSwapReceipt:
     """Inert receipt for one isolated process-local namespace-head swap."""
 
     admitted_attempt: FiPilotAdmittedTransitionMatched
@@ -528,8 +528,13 @@ class FiPilotLocalNamespaceTransitionCommitted:
             )
 
 
+# Temporary import/pickle compatibility for the pre-convergence Python name.
+# This is the same runtime type, not a second receipt or compatibility compiler.
+FiPilotLocalNamespaceTransitionCommitted = FiPilotLocalNamespaceHeadSwapReceipt
+
+
 FiPilotLocalCommitResult: TypeAlias = (
-    FiPilotLocalNamespaceTransitionCommitted
+    FiPilotLocalNamespaceHeadSwapReceipt
     | FiPilotLocalCommitRejected
     | FiPilotLocalAdmissionRejected
 )
@@ -550,7 +555,7 @@ def _fi_pilot_typed_lane_root(
 
 
 def _fi_pilot_main_fold_artifact_delta_root(
-    local_commit: FiPilotLocalNamespaceTransitionCommitted,
+    local_commit: FiPilotLocalNamespaceHeadSwapReceipt,
 ) -> str:
     local_commit.recompute_validation()
     admitted = local_commit.admitted_attempt
@@ -649,7 +654,7 @@ def _fi_pilot_main_fold_artifact_delta_root(
 class FiPilotMainFoldPublicationPrepared:
     """Slot-scoped authority for one exact retained terminal before rebind."""
 
-    local_commit: FiPilotLocalNamespaceTransitionCommitted
+    local_commit: FiPilotLocalNamespaceHeadSwapReceipt
     amendment_id: str
     scheduled_op_id: str
     executor_before_state_root: str
@@ -672,7 +677,7 @@ class FiPilotMainFoldPublicationPrepared:
     def __init__(
         self,
         *,
-        local_commit: FiPilotLocalNamespaceTransitionCommitted,
+        local_commit: FiPilotLocalNamespaceHeadSwapReceipt,
         amendment_id: str,
         scheduled_op_id: str,
         executor_before_state_root: str,
@@ -706,7 +711,7 @@ class FiPilotMainFoldPublicationPrepared:
         self.recompute_validation()
 
     def recompute_validation(self) -> None:
-        if type(self.local_commit) is not FiPilotLocalNamespaceTransitionCommitted:
+        if type(self.local_commit) is not FiPilotLocalNamespaceHeadSwapReceipt:
             raise TypeError("local_commit has the wrong exact type")
         self.local_commit.recompute_validation()
         admitted = self.local_commit.admitted_attempt
@@ -736,7 +741,7 @@ class FiPilotMainFoldPublicationPrepared:
 
 def prepare_fi_pilot_main_fold_publication(
     *,
-    local_commit: FiPilotLocalNamespaceTransitionCommitted,
+    local_commit: FiPilotLocalNamespaceHeadSwapReceipt,
     amendment_id: str,
     scheduled_op_id: str,
     executor_before_state_root: str,
@@ -766,7 +771,7 @@ class FiPilotMainFoldPublicationReceipt:
     """Sealed postcondition for the admitted terminal published by the FI fold."""
 
     publication_authorization: FiPilotMainFoldPublicationPrepared
-    local_commit: FiPilotLocalNamespaceTransitionCommitted
+    local_commit: FiPilotLocalNamespaceHeadSwapReceipt
     amendment_id: str
     execution_subject_root: str
     scheduled_op_id: str
@@ -901,7 +906,7 @@ class FiPilotMainFoldPublicationReceipt:
         if type(self.publication_authorization) is not FiPilotMainFoldPublicationPrepared:
             raise TypeError("publication_authorization has the wrong exact type")
         self.publication_authorization.recompute_validation()
-        if type(self.local_commit) is not FiPilotLocalNamespaceTransitionCommitted:
+        if type(self.local_commit) is not FiPilotLocalNamespaceHeadSwapReceipt:
             raise TypeError("local_commit has the wrong exact type")
         self.local_commit.recompute_validation()
         admitted = self.local_commit.admitted_attempt
@@ -1452,12 +1457,12 @@ class _FiPilotPreparedLocalCommit:
     """Fully validated values prepared before the one owner-head assignment."""
 
     next_head: _FiPilotLocalNamespaceHead
-    receipt: FiPilotLocalNamespaceTransitionCommitted
+    receipt: FiPilotLocalNamespaceHeadSwapReceipt
 
     def __post_init__(self) -> None:
         if type(self.next_head) is not _FiPilotLocalNamespaceHead:
             raise TypeError("next_head must be the exact private FI head carrier")
-        if type(self.receipt) is not FiPilotLocalNamespaceTransitionCommitted:
+        if type(self.receipt) is not FiPilotLocalNamespaceHeadSwapReceipt:
             raise TypeError("receipt must be the exact isolated commit terminal")
         self.receipt.recompute_validation()
         if (
@@ -1504,7 +1509,7 @@ def _prepare_fi_pilot_local_commit(
         as_of=before.as_of,
     )
     after = next_head.checkpoint
-    receipt = FiPilotLocalNamespaceTransitionCommitted(
+    receipt = FiPilotLocalNamespaceHeadSwapReceipt(
         admitted_attempt=admitted_attempt,
         state_namespace_id=before.state_namespace_id,
         before_checkpoint_id=before.checkpoint_id,
@@ -1675,6 +1680,7 @@ __all__ = [
     "FiPilotLocalCommitRejected",
     "FiPilotLocalCommitRejectionCode",
     "FiPilotLocalNamespaceHeadOwner",
+    "FiPilotLocalNamespaceHeadSwapReceipt",
     "FiPilotLocalNamespaceTransitionCommitted",
     "FiPilotMainFoldPublicationPrepared",
     "FiPilotMainFoldPublicationReceipt",

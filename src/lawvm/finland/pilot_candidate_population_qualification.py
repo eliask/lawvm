@@ -225,7 +225,7 @@ class FiPilotCandidatePopulationQualification:
     authorizes_mutation: ClassVar[bool] = False
     grants_execution_permit: ClassVar[bool] = False
     effect_execution_authorization: ClassVar[bool] = False
-    proves_candidate_population_complete: ClassVar[bool] = True
+    proves_declared_compiler_candidate_population_complete: ClassVar[bool] = True
     proves_legal_interpretation_exhaustiveness: ClassVar[bool] = False
     grants_policy_admission: ClassVar[bool] = False
     promotion_allowed: ClassVar[bool] = False
@@ -467,6 +467,8 @@ class FiPilotCandidatePopulationQualification:
                 "authorizes_mutation": False,
                 "grants_execution_permit": False,
                 "effect_execution_authorization": False,
+                # Legacy v2 wire spelling: changing this key would reroot the
+                # qualification and every downstream assessment/join identity.
                 "proves_candidate_population_complete": True,
                 "proves_legal_interpretation_exhaustiveness": False,
                 "grants_policy_admission": False,

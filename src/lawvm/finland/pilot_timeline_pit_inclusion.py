@@ -39,7 +39,7 @@ from lawvm.finland.pilot_execution_admission import (
     FiPilotLocalAdmissionRejected,
     FiPilotLocalCommitRejected,
     FiPilotLocalCommitResult,
-    FiPilotLocalNamespaceTransitionCommitted,
+    FiPilotLocalNamespaceHeadSwapReceipt,
     FiPilotMainFoldPublicationReceipt,
 )
 from lawvm.finland.promotion_apply_batch import FiPromotionApplyBatchClosed
@@ -121,7 +121,7 @@ class FiPilotReplayEntrypointInclusionRejected:
         if self.execution_terminal is not None and type(
             self.execution_terminal
         ) not in (
-            FiPilotLocalNamespaceTransitionCommitted,
+            FiPilotLocalNamespaceHeadSwapReceipt,
             FiPilotLocalCommitRejected,
             FiPilotLocalAdmissionRejected,
         ):
@@ -132,7 +132,7 @@ class FiPilotReplayEntrypointInclusionRejected:
             self.publication.recompute_validation()
             if (
                 type(self.execution_terminal)
-                is not FiPilotLocalNamespaceTransitionCommitted
+                is not FiPilotLocalNamespaceHeadSwapReceipt
                 or self.publication.local_commit != self.execution_terminal
             ):
                 raise ValueError(
@@ -928,7 +928,7 @@ def verify_fi_pilot_replay_entrypoint_inclusion(
             parent_id=parent_id,
         )
     execution_terminal = execution_terminals[0]
-    if type(execution_terminal) is not FiPilotLocalNamespaceTransitionCommitted:
+    if type(execution_terminal) is not FiPilotLocalNamespaceHeadSwapReceipt:
         if type(execution_terminal) is FiPilotLocalCommitRejected:
             detail = execution_terminal.code.value
         elif type(execution_terminal) is FiPilotLocalAdmissionRejected:

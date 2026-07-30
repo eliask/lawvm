@@ -702,7 +702,7 @@ class FiPilotCandidateAccount:
     authorizes_mutation: ClassVar[bool] = False
     grants_execution_permit: ClassVar[bool] = False
     effect_execution_authorization: ClassVar[bool] = False
-    proves_candidate_population_complete: ClassVar[bool] = True
+    proves_declared_compiler_candidate_population_complete: ClassVar[bool] = True
     proves_legal_interpretation_exhaustiveness: ClassVar[bool] = False
     reliance_denominator_eligible: ClassVar[bool] = False
 

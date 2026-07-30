@@ -1670,7 +1670,7 @@ def process_muutoslaki_resolved(
             from lawvm.finland.pilot_execution_admission import (
                 FiPilotLocalAdmissionRejected,
                 FiPilotLocalCommitRejected,
-                FiPilotLocalNamespaceTransitionCommitted,
+                FiPilotLocalNamespaceHeadSwapReceipt,
             )
 
             if len(pilot_prewrite_commit_results) != 1:
@@ -1679,7 +1679,7 @@ def process_muutoslaki_resolved(
                     "pre-write admission emitted anything other than one terminal"
                 )
             prewrite_terminal = pilot_prewrite_commit_results[0]
-            if type(prewrite_terminal) is FiPilotLocalNamespaceTransitionCommitted:
+            if type(prewrite_terminal) is FiPilotLocalNamespaceHeadSwapReceipt:
                 verification = prewrite_terminal.admitted_attempt.verification
                 if pilot_candidate_apply_join_sink is not None:
                     pilot_candidate_apply_join_sink.append(
@@ -1901,7 +1901,7 @@ def process_muutoslaki_resolved(
                 FiPilotLocalAdmissionRejected,
                 FiPilotLocalAdmissionRejectionCode,
                 FiPilotLocalCommitRejected,
-                FiPilotLocalNamespaceTransitionCommitted,
+                FiPilotLocalNamespaceHeadSwapReceipt,
                 try_admit_and_commit_fi_pilot_transition,
                 try_admit_fi_pilot_transition,
             )
@@ -1939,7 +1939,7 @@ def process_muutoslaki_resolved(
                 )
                 append_pilot_local_commit_terminal(committed)
                 if pilot_admitted_attempts_out is not None:
-                    if type(committed) is FiPilotLocalNamespaceTransitionCommitted:
+                    if type(committed) is FiPilotLocalNamespaceHeadSwapReceipt:
                         append_pilot_admission_terminal(
                             committed.admitted_attempt
                         )
