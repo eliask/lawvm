@@ -31,6 +31,7 @@ if TYPE_CHECKING:
     from lawvm.finland.replay_products import ReplayProducts
     from lawvm.replay_adjudication import SourceAdjudication
     from lawvm.finland.payload_normalize import ElaborationObservation
+    from lawvm.finland.statute_id import FiBaseWorkIdentityBinding
 
 from lawvm.core.compile_views import source_pathology_rows_from_findings
 from lawvm.core.phase_result import Finding
@@ -153,6 +154,7 @@ class StatuteContext:
     base_observations: tuple["ElaborationObservation", ...] = field(default_factory=tuple)
     source_normalization_facts: tuple["SourceNormalizationFact", ...] = field(default_factory=tuple)
     issue_date: str = ""
+    work_identity_binding: "FiBaseWorkIdentityBinding | None" = None
     # Witnessed XML→IR ingest observations + token-partition coverage gathered
     # while parsing the base XML on the production path. Mirrors the metadata
     # channel IRStatute carries for xml_body_to_ir: only populated when the

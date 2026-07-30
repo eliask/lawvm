@@ -159,6 +159,7 @@ def project_replay_products(request: ReplayProductProjectionRequest) -> ReplayPr
     product_violations = validate_replay_products(
         request.ctx,
         products,
+        statute_id=request.parent_id,
         deep_materialization_check=request.debug_enabled,
     )
     if request.replay_meta_out is not None and product_violations:

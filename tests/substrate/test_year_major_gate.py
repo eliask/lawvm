@@ -38,6 +38,9 @@ def test_year_major_accepted(good: str) -> None:
         "0301/2004",  # first component not a 4-digit year value in range
         "1700/39",  # year below 1734 window
         "2300/39",  # year above 2200 window
+        "2004/",  # missing statute number
+        "2004/301/extra",  # extra path component
+        "2004/ 301",  # component-internal whitespace
         "",  # empty
     ],
 )

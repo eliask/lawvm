@@ -108,7 +108,7 @@ def replay_xml(
     """
 
     replay_call = resolve_replay_xml_request(request=request, sinks=sinks)
-    parent_id = replay_call.parent_id
+    requested_parent_id = replay_call.parent_id
     mode = replay_call.mode
     compiled_ops_out = replay_call.compiled_ops_out
     replay_meta_out = replay_call.replay_meta_out
@@ -140,7 +140,7 @@ def replay_xml(
 
         profile = get_replay_profile(mode)
         plan = prepare_replay_plan(
-            parent_id,
+            requested_parent_id,
             mode=mode,
             strict_profile=strict_profile,
             corpus=corpus,
@@ -166,6 +166,10 @@ def replay_xml(
             ),
             extract_inline_corrections=_extract_inline_corr,
         )
+        # ``prepare_replay_plan`` is the single FI work-id normalization
+        # boundary. Every semantic/evidence consumer after that waist uses its
+        # canonical engine identity, never the caller's surface alias.
+        parent_id = plan.parent_id
         capture_sinks = resolve_replay_capture_sinks(
             ReplayCaptureRequest(
                 compiled_ops_out=compiled_ops_out,

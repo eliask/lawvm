@@ -65,7 +65,11 @@ from lawvm.finland.corrigendum import (
 from lawvm.finland.vts import VtsSkippedTarget, VtsSourceDiagnostic
 
 from lawvm.finland.statute import ReplayState, StatuteContext, _serialize_text_node as _serialize_text
-from lawvm.finland.statute_id import engine_statute_id, looks_like_statute_id
+from lawvm.finland.statute_id import (
+    bind_fi_base_work_identity,
+    engine_statute_id,
+    looks_like_statute_id,
+)
 
 
 @dataclass(frozen=True)
@@ -399,6 +403,13 @@ def prepare_replay_plan(
         base_source_correction_op_ids = []
 
     ctx = StatuteContext.from_xml(orig_bytes, label_postprocessor)
+    ctx = dataclasses_replace(
+        ctx,
+        work_identity_binding=bind_fi_base_work_identity(
+            engine_work_id=parent_id,
+            source_doc_number=ctx.id,
+        ),
+    )
     # PDF-spine base-loader fallback (FI PDF spine Phase 1). When the base body
     # is an ``hcontainer``-only metadata wrapper (no ``SECTION``/``PARAGRAPH``
     # in ``ctx.base_ir``) AND a ``fin`` attachment PDF exposes an ``N §`` spine,

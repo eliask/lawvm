@@ -2477,9 +2477,12 @@ def validate_replay_products(
     ctx: "StatuteContext",
     products: ReplayProducts,
     *,
+    statute_id: str,
     deep_materialization_check: bool = False,
 ) -> list[str]:
     """Return replay/materialization product invariant violations."""
+    if type(statute_id) is not str or not statute_id:
+        raise TypeError("statute_id must be exact non-empty canonical work identity")
     violations: list[str] = []
 
     if products.timelines is None and products.materialization_spec is not None:
@@ -2541,7 +2544,7 @@ def validate_replay_products(
         from lawvm.core.timeline import materialize_pit
 
         base_ir = IRStatute(
-            statute_id=ctx.id,
+            statute_id=statute_id,
             title=ctx.title,
             body=ctx.base_ir,
         )

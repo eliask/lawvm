@@ -2891,7 +2891,6 @@ def test_process_compile_signals_rejects_conflicting_source_effect_id() -> None:
     context = ProcessCompileSignalsContext(
         amendment_id="2024/1",
         parent_id="1990/1",
-        timeline_target_statute="1990/1",
         resolved=[],
         compile_result=PhaseResult(output=[], source_effects=(conflicting,)),
         temporal_authority=_nonqualifying_temporal_authority(),
@@ -2944,7 +2943,6 @@ def test_process_compile_signals_defers_temporal_lifecycle_until_canonical_ops()
     context = ProcessCompileSignalsContext(
         amendment_id="2020/1",
         parent_id="1990/1",
-        timeline_target_statute="1990/1",
         resolved=[],
         compile_result=PhaseResult(
             output=[],

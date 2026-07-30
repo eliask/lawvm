@@ -1522,7 +1522,6 @@ def process_muutoslaki_resolved(
             lambda: ProcessCompileSignalsContext(
                 amendment_id=amendment_id,
                 parent_id=parent_id,
-                timeline_target_statute=ctx.id,
                 resolved=resolved,
                 compile_result=compile_result,
                 temporal_authority=temporal_authority,

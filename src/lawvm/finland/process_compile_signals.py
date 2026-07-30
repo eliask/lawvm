@@ -23,6 +23,7 @@ from lawvm.core.temporal import (
 )
 from lawvm.finland.ops import ResolvedOp
 from lawvm.finland.process_temporal_authority import AmendmentTemporalAuthority
+from lawvm.finland.statute_id import StatuteIdError, require_year_major
 from lawvm.finland.temporal_rewrites import _normalize_frontend_temporal_events
 
 
@@ -170,7 +171,6 @@ def lower_typed_amendment_commencement_event(
 class ProcessCompileSignalsContext:
     amendment_id: str
     parent_id: str
-    timeline_target_statute: str
     resolved: list[ResolvedOp]
     compile_result: PhaseResult[list[ResolvedOp]]
     temporal_authority: AmendmentTemporalAuthority
@@ -184,6 +184,20 @@ class ProcessCompileSignalsContext:
     sparse_leftovers: list[dict[str, object]]
     process_findings: list[Finding]
     record_finding: RecordProcessFinding
+
+    def __post_init__(self) -> None:
+        try:
+            canonical_parent_id = require_year_major(self.parent_id)
+        except StatuteIdError as error:
+            raise TypedAmendmentCommencementEventLoweringError(
+                "process compile-signals parent_id must be the canonical "
+                "non-empty engine year/num work identity"
+            ) from error
+        if canonical_parent_id != self.parent_id:
+            raise TypedAmendmentCommencementEventLoweringError(
+                "process compile-signals parent_id must be exact trimmed "
+                "canonical engine year/num work identity"
+            )
 
     def project(self) -> None:
         temporal_events = _normalize_frontend_temporal_events(
@@ -216,7 +230,7 @@ class ProcessCompileSignalsContext:
         event = lower_typed_amendment_commencement_event(
             self.temporal_authority,
             amendment_id=self.amendment_id,
-            target_statute=self.timeline_target_statute,
+            target_statute=self.parent_id,
             resolved=tuple(self.resolved),
         )
         if event is None:
@@ -252,6 +266,7 @@ class ProcessCompileSignalsContext:
             "rule_id": FI_TYPED_AMENDMENT_COMMENCEMENT_EVENT_RULE_ID,
             "event_id": event.event_id,
             "group_id": event.group_id or "",
+            "target_statute": event.scope.target_statute,
             "effective_date": event.effective,
             "source_locator": fixed.source_locator,
             "source_anchor": fixed.source_anchor.as_jsonable(),
@@ -323,7 +338,7 @@ class ProcessCompileSignalsContext:
                 and event.binding_mode
                 is TemporalEventBindingMode.OPERATION_GROUP
                 and event.scope.target_statute
-                == self.timeline_target_statute
+                == self.parent_id
                 and source_statute
                 == group_id.removeprefix(fi_johto_prefix)
             ):

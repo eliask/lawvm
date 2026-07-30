@@ -31,7 +31,10 @@ from lawvm.core.promotion_chain_carriers.state_snapshot import (
     ImmutableIRStateSnapshot,
 )
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction
+from lawvm.core.stage_result import CoverageCertificate, Residual
 from lawvm.core.temporal import TemporalEvent, TemporalEventBindingMode
+from lawvm.core.timeline_results import TimelineIssue, timeline_issues_to_findings
+from lawvm.core.timeline_temporal_events import temporal_event_execution_date
 from lawvm.finland.pilot_execution_admission import (
     FiPilotLocalAdmissionRejected,
     FiPilotLocalCommitRejected,
@@ -260,6 +263,116 @@ def _pilot_group_temporal_events(
     )
 
 
+def _issue_is_proven_unrelated_unmatched_group(
+    *,
+    products: ReplayProducts,
+    issue: TimelineIssue,
+    pilot_event: TemporalEvent,
+) -> bool:
+    """Prove one exact typed unmatched-group issue cannot affect the pilot.
+
+    This is deliberately fail-closed.  A foreign source label alone is not an
+    irrelevance proof.  The only admitted exception is the core diagnostic for
+    a uniquely retained, different operation-group event that was withheld
+    rather than widened into standalone temporal authority.
+    """
+
+    if (
+        issue.kind != "temporal_group_event_unmatched"
+        or issue.address is not None
+        or len(issue.witness_event_ids) != 1
+    ):
+        return False
+    matches = tuple(
+        event
+        for event in products.temporal_events
+        if event.event_id == issue.witness_event_ids[0]
+    )
+    if len(matches) != 1:
+        return False
+    event = matches[0]
+    source = event.source
+    pilot_source = pilot_event.source
+    if (
+        event.binding_mode is not TemporalEventBindingMode.OPERATION_GROUP
+        or source is None
+        or not source.statute_id
+        or event.event_id == pilot_event.event_id
+        or event.group_id == pilot_event.group_id
+        or source.statute_id == FI_PILOT_AMENDING_WORK_ID
+        or (
+            pilot_source is not None
+            and source.statute_id == pilot_source.statute_id
+        )
+    ):
+        return False
+    return (
+        issue.source_statute == source.statute_id
+        and issue.witness_source_statutes == (source.statute_id,)
+        and issue.witness_execution_dates
+        == (temporal_event_execution_date(event),)
+    )
+
+
+def _pilot_relevant_materialization_issues(
+    *,
+    products: ReplayProducts,
+    temporal_event: TemporalEvent,
+) -> tuple[TimelineIssue, ...]:
+    """Return every issue not affirmatively proven unrelated to the pilot."""
+
+    return tuple(
+        issue
+        for issue in products.materialization_issues
+        if not _issue_is_proven_unrelated_unmatched_group(
+            products=products,
+            issue=issue,
+            pilot_event=temporal_event,
+        )
+    )
+
+
+def _materialization_stage_conserves_issues(
+    products: ReplayProducts,
+) -> bool:
+    """Check the live issue → residual/finding/coverage projection exactly."""
+
+    stage = products.materialization_stage
+    coverage = products.materialization_coverage
+    if stage is None or coverage is None or coverage.ambiguous_address_count:
+        return False
+    blocking_issues = tuple(
+        issue for issue in products.materialization_issues if issue.blocking
+    )
+    expected_residuals = tuple(
+        Residual(
+            kind="unowned_violation",
+            reason=issue.rule_id,
+            scope=(
+                str(issue.address)
+                if issue.address is not None
+                else issue.source_statute or stage.value.statute_id
+            ),
+            text=issue.message,
+            blocking=True,
+        )
+        for issue in blocking_issues
+    )
+    expected_coverage = CoverageCertificate(
+        unit="addresses",
+        total=coverage.selected_address_count + len(blocking_issues),
+        owned=coverage.selected_address_count,
+        violation=len(blocking_issues),
+        totality_claimed=True,
+    )
+    return (
+        stage.residuals == expected_residuals
+        and stage.findings
+        == timeline_issues_to_findings(products.materialization_issues)
+        and stage.coverage == expected_coverage
+    )
+
+
 def _timeline_version_commitment(version: ProvisionVersion) -> str:
     source = version.source
     if source is None:
@@ -386,6 +499,11 @@ class FiPilotTimelinePitInclusionVerified:
         fold_snapshot = ImmutableIRStateSnapshot(
             exclusively_owned_root=self.products.replay_fold_state.ir
         )
+        fold_target = _resolve_pilot_target(
+            self.products.replay_fold_state.ir
+        )
+        if fold_target is None:
+            raise ValueError("FI pilot replay-fold product lacks section 2")
         materialized_snapshot = ImmutableIRStateSnapshot(
             exclusively_owned_root=self.products.materialized_state.ir
         )
@@ -400,9 +518,6 @@ class FiPilotTimelinePitInclusionVerified:
         spec = self.products.materialization_spec
         coverage = self.products.materialization_coverage
         stage = self.products.materialization_stage
-        environment = (
-            self.publication.local_commit.admitted_attempt.actual_result.environment
-        )
         batch = (
             self.publication.local_commit.admitted_attempt.actual_result.batch_result
         )
@@ -420,65 +535,200 @@ class FiPilotTimelinePitInclusionVerified:
         expected_temporal_event = lower_typed_amendment_commencement_event(
             temporal_authority,
             amendment_id=self.publication.amendment_id,
-            target_statute=environment.statute_id,
+            target_statute=FI_PILOT_TARGET_WORK_ID,
             resolved=(batch.ordered_occurrences[0].resolved_op,),
         )
-        if (
-            self.operation != _expected_landed_timeline_operation(self.publication)
-            or self.operation.op_id
-            != f"landed_exact_timeline_{self.publication.scheduled_op_id}"
-            or self.operation.action is not StructuralAction.REPLACE
-            or self.operation.target != _PILOT_TARGET
-            or self.operation.source is None
-            or self.operation.source.statute_id != FI_PILOT_AMENDING_WORK_ID
-            or _pilot_group_temporal_events(self.products, self.operation)
-            != (self.temporal_event,)
-            or self.temporal_event != expected_temporal_event
-            or self.temporal_event.kind != "commence"
-            or self.temporal_event.binding_mode
-            is not TemporalEventBindingMode.OPERATION_GROUP
-            or self.temporal_event.group_id != self.operation.group_id
-            or self.temporal_event.effective != self.operation.source.effective
-            or self.temporal_event.expires
-            or self.temporal_event.scope.target_statute != environment.statute_id
-            or self.temporal_event.scope.exact_addresses
-            or self.temporal_event.scope.address_prefixes
-            or self.temporal_event.scope.predicates
-            or self.temporal_event.scope.include_future_descendants
-            or self.temporal_event.source is None
-            or self.temporal_event.source.statute_id
-            != FI_PILOT_AMENDING_WORK_ID
-            or self.temporal_event.activation_rule is None
-            or self.temporal_event.activation_rule.kind != "fixed_date"
-            or self.temporal_event.activation_rule.effective_date
-            != self.temporal_event.effective
-            or self.products.migration_events
-            or fold_snapshot.snapshot_root
-            != self.publication.executor_after_state_root
-            or self.products.replay_fold_state.revision
-            != self.publication.executor_after_revision
-            or published_target is None
-            or materialized_target is None
-            or len(matches) != 1
-            or materialized_target != published_target
-            or spec is None
-            or spec.as_of < self.temporal_event.effective
-            or coverage is None
-            or coverage.as_of != spec.as_of
-            or coverage.ambiguous_address_count != 0
-            or coverage.required_dimensions
-            or self.products.materialization_issues
-            or self.products.fold_timeline_authority_residuals
-            or stage is None
-            or stage.residuals
-            or any(finding.blocking for finding in stage.findings)
-            or not stage.coverage.is_partition()
-            or not stage.coverage.is_clean
-        ):
+        operation_source = self.operation.source
+        event_source = self.temporal_event.source
+        activation_rule = self.temporal_event.activation_rule
+        pilot_relevant_issues = _pilot_relevant_materialization_issues(
+            products=self.products,
+            temporal_event=self.temporal_event,
+        )
+        violations = tuple(
+            name
+            for name, violated in (
+                (
+                    "operation_not_exact_publication_export",
+                    self.operation
+                    != _expected_landed_timeline_operation(self.publication),
+                ),
+                (
+                    "operation_id_mismatch",
+                    self.operation.op_id
+                    != (
+                        "landed_exact_timeline_"
+                        f"{self.publication.scheduled_op_id}"
+                    ),
+                ),
+                (
+                    "operation_action_not_replace",
+                    self.operation.action is not StructuralAction.REPLACE,
+                ),
+                ("operation_target_mismatch", self.operation.target != _PILOT_TARGET),
+                ("operation_source_missing", operation_source is None),
+                (
+                    "operation_source_mismatch",
+                    operation_source is not None
+                    and operation_source.statute_id
+                    != FI_PILOT_AMENDING_WORK_ID,
+                ),
+                (
+                    "pilot_group_temporal_event_not_unique",
+                    _pilot_group_temporal_events(
+                        self.products, self.operation
+                    )
+                    != (self.temporal_event,),
+                ),
+                (
+                    "temporal_event_not_expected",
+                    self.temporal_event != expected_temporal_event,
+                ),
+                ("temporal_kind_not_commence", self.temporal_event.kind != "commence"),
+                (
+                    "temporal_binding_not_operation_group",
+                    self.temporal_event.binding_mode
+                    is not TemporalEventBindingMode.OPERATION_GROUP,
+                ),
+                (
+                    "temporal_group_mismatch",
+                    self.temporal_event.group_id != self.operation.group_id,
+                ),
+                (
+                    "temporal_effective_mismatch",
+                    operation_source is None
+                    or self.temporal_event.effective
+                    != operation_source.effective,
+                ),
+                ("temporal_expires_present", bool(self.temporal_event.expires)),
+                (
+                    "temporal_target_work_mismatch",
+                    self.temporal_event.scope.target_statute
+                    != FI_PILOT_TARGET_WORK_ID,
+                ),
+                (
+                    "temporal_scope_not_law_wide",
+                    bool(
+                        self.temporal_event.scope.exact_addresses
+                        or self.temporal_event.scope.address_prefixes
+                        or self.temporal_event.scope.predicates
+                        or self.temporal_event.scope.include_future_descendants
+                    ),
+                ),
+                ("temporal_source_missing", event_source is None),
+                (
+                    "temporal_source_mismatch",
+                    event_source is not None
+                    and event_source.statute_id
+                    != FI_PILOT_AMENDING_WORK_ID,
+                ),
+                ("activation_rule_missing", activation_rule is None),
+                (
+                    "activation_rule_not_fixed_date",
+                    activation_rule is not None
+                    and activation_rule.kind != "fixed_date",
+                ),
+                (
+                    "activation_rule_date_mismatch",
+                    activation_rule is None
+                    or activation_rule.effective_date
+                    != self.temporal_event.effective,
+                ),
+                ("migration_events_present", bool(self.products.migration_events)),
+                (
+                    "normalized_fold_target_mismatch",
+                    fold_target != published_target,
+                ),
+                ("timeline_version_not_unique", len(matches) != 1),
+                (
+                    "materialized_target_mismatch",
+                    materialized_target != published_target,
+                ),
+                ("materialization_spec_missing", spec is None),
+                (
+                    "materialization_precedes_commencement",
+                    spec is not None
+                    and spec.as_of < self.temporal_event.effective,
+                ),
+                ("materialization_coverage_missing", coverage is None),
+                (
+                    "materialization_coverage_as_of_mismatch",
+                    coverage is not None
+                    and spec is not None
+                    and coverage.as_of != spec.as_of,
+                ),
+                (
+                    "materialization_coverage_ambiguous",
+                    coverage is not None
+                    and coverage.ambiguous_address_count != 0,
+                ),
+                (
+                    "materialization_dimensions_unresolved",
+                    coverage is not None and bool(coverage.required_dimensions),
+                ),
+                (
+                    "pilot_relevant_materialization_issues_present",
+                    bool(pilot_relevant_issues),
+                ),
+                (
+                    "fold_timeline_authority_residuals_present",
+                    bool(self.products.fold_timeline_authority_residuals),
+                ),
+                ("materialization_stage_missing", stage is None),
+                (
+                    "materialization_stage_coverage_not_partitioned",
+                    stage is not None and not stage.coverage.is_partition(),
+                ),
+                (
+                    "materialization_stage_issue_projection_mismatch",
+                    not _materialization_stage_conserves_issues(self.products),
+                ),
+            )
+            if violated
+        )
+        if violations:
+            issue_details = ";".join(
+                (
+                    f"{issue.kind}@{issue.source_statute or '<unknown>'}:"
+                    f"{issue.address or '<global>'}"
+                )
+                for issue in pilot_relevant_issues
+            )
+            stage_residual_details = (
+                ";".join(
+                    (
+                        f"{residual.kind}@{residual.scope or '<global>'}:"
+                        f"{residual.reason[:120]}"
+                    )
+                    for residual in stage.residuals
+                )
+                if stage is not None
+                else ""
+            )
+            stage_blocking_finding_details = (
+                ";".join(
+                    (
+                        f"{finding.kind}@"
+                        f"{finding.source_statute or '<unknown>'}"
+                    )
+                    for finding in stage.findings
+                    if finding.blocking
+                )
+                if stage is not None
+                else ""
+            )
             raise ValueError(
                 "FI pilot publication is not exactly included in one clean "
-                "production timeline/PIT product"
+                "production timeline/PIT product: "
+                + ",".join(violations)
+                + f";issues={issue_details or '<none>'}"
+                + f";stage_residuals={stage_residual_details or '<none>'}"
+                + (
+                    ";stage_blocking_findings="
+                    f"{stage_blocking_finding_details or '<none>'}"
+                )
             )
+        assert spec is not None
         live_timeline_commitment = _timeline_version_commitment(matches[0])
         if (
             self.replay_fold_state_root != fold_snapshot.snapshot_root

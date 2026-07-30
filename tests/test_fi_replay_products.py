@@ -3488,6 +3488,7 @@ def test_replay_products_validate_cleanly_for_known_statute(
     violations = validate_replay_products(
         replay_2009_953_legal_pit.ctx,
         replay_2009_953_legal_pit.products,
+        statute_id="2009/953",
         deep_materialization_check=True,
     )
 
@@ -3500,6 +3501,7 @@ def test_replay_products_validate_cleanly_for_2004_1287_deep_materialization() -
     violations = validate_replay_products(
         replay.ctx,
         replay.products,
+        statute_id="2004/1287",
         deep_materialization_check=True,
     )
 
@@ -5472,6 +5474,7 @@ def test_validate_replay_products_detects_materialized_tree_invariants() -> None
     violations = validate_replay_products(
         ctx,
         products,
+        statute_id="test/1",
         deep_materialization_check=False,
     )
 
@@ -5503,6 +5506,7 @@ def test_validate_replay_products_detects_fi_label_identity_collisions() -> None
     violations = validate_replay_products(
         ctx,
         products,
+        statute_id="test/1",
         deep_materialization_check=False,
     )
 
@@ -5602,6 +5606,7 @@ def test_validate_replay_products_detects_mixed_hierarchy_products() -> None:
     violations = validate_replay_products(
         ctx,
         products,
+        statute_id="test/1",
         deep_materialization_check=False,
     )
 
@@ -5657,6 +5662,7 @@ def test_validate_replay_products_allows_terminal_fi_commencement_section() -> N
     violations = validate_replay_products(
         ctx,
         products,
+        statute_id="test/1",
         deep_materialization_check=False,
     )
 
@@ -5704,6 +5710,7 @@ def test_validate_replay_products_still_flags_non_commencement_mixed_section() -
     violations = validate_replay_products(
         ctx,
         products,
+        statute_id="test/1",
         deep_materialization_check=False,
     )
 
@@ -5717,6 +5724,7 @@ def test_2014_527_legal_pit_does_not_leave_reinstated_section_family_at_root() -
     violations = validate_replay_products(
         replay.ctx,
         replay.products,
+        statute_id="2014/527",
         deep_materialization_check=False,
     )
 
@@ -5731,6 +5739,7 @@ def test_2004_1287_legal_pit_allows_source_authored_final_commencement_section()
     violations = validate_replay_products(
         replay.ctx,
         replay.products,
+        statute_id="2004/1287",
         deep_materialization_check=False,
     )
 
@@ -5744,6 +5753,7 @@ def test_1958_370_allows_source_authored_final_commencement_section() -> None:
     violations = validate_replay_products(
         replay.ctx,
         replay.products,
+        statute_id="1958/370",
         deep_materialization_check=False,
     )
 
@@ -5788,6 +5798,7 @@ def test_replay_fold_does_not_duplicate_temporary_section_chain_for_1995_1556() 
     violations = validate_replay_products(
         replay.ctx,
         replay.products,
+        statute_id="1995/1556",
         deep_materialization_check=False,
     )
 

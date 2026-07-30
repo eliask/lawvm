@@ -28,7 +28,9 @@ import pytest
 from lawvm.corpus_store import CorpusStore
 from lawvm.finland.replay_pipeline import prepare_replay_plan
 from lawvm.finland.statute_id import (
+    FiBaseWorkIdentityBindingKind,
     StatuteIdError,
+    bind_fi_base_work_identity,
     canonical_statute_id,
     engine_statute_id,
     looks_like_statute_id,
@@ -91,7 +93,12 @@ def _dual_ordering_corpus() -> CorpusStore:
     """Corpus that resolves ONLY the engine ``year/num`` key (like Finlex)."""
 
     def read_source(sid: str) -> bytes | None:
-        return b"<body/>" if sid == _ENGINE else None
+        return (
+            b"<akomaNtoso><act><preface><docNumber>301/2004</docNumber>"
+            b"</preface><body/></act></akomaNtoso>"
+            if sid == _ENGINE
+            else None
+        )
 
     return cast(
         CorpusStore,
@@ -154,6 +161,11 @@ def test_canonical_ordering_resolves_amendments_not_base_only() -> None:
     plan = _build_plan(_CANONICAL, resolver=resolver)
     assert plan.parent_id == _ENGINE  # normalized at the boundary
     assert plan.amendment_ids == ["2006/588"]  # NOT empty -> not base-only
+    assert plan.ctx.work_identity_binding is not None
+    assert (
+        plan.ctx.work_identity_binding.kind
+        is FiBaseWorkIdentityBindingKind.EXACT_ENGINE_ALIAS
+    )
 
 
 def test_engine_ordering_resolves_amendments() -> None:
@@ -169,6 +181,34 @@ def test_both_orderings_yield_identical_amendment_set() -> None:
     engine_plan = _build_plan(_ENGINE, resolver=resolver)
     assert canonical_plan.amendment_ids == engine_plan.amendment_ids
     assert canonical_plan.amendment_ids  # non-empty witness
+    assert (
+        canonical_plan.ctx.work_identity_binding
+        == engine_plan.ctx.work_identity_binding
+    )
+
+
+def test_historical_instance_suffix_is_an_explicit_binding_policy() -> None:
+    binding = bind_fi_base_work_identity(
+        engine_work_id="1889/39-001",
+        source_doc_number="39/1889",
+    )
+    assert (
+        binding.kind
+        is FiBaseWorkIdentityBindingKind.HISTORICAL_INSTANCE_SUFFIX
+    )
+    assert binding.source_engine_id == "1889/39"
+    assert binding.replay_authorized is False
+
+
+def test_source_docnumber_mismatch_rejects_before_replay_plan() -> None:
+    with pytest.raises(
+        StatuteIdError,
+        match="FI_BASE_SOURCE_IDENTITY_MISMATCH",
+    ):
+        bind_fi_base_work_identity(
+            engine_work_id="2004/301",
+            source_doc_number="999/2004",
+        )
 
 
 def test_unresolvable_id_raises_named_diagnostic_not_base() -> None:
