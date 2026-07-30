@@ -1492,8 +1492,10 @@ class Checker:
             and pack.manifest.signature_attestation_root is None
         ):
             return
-        ids = tuple(sorted(item.attestation_id for item in attestations))
-        if len(ids) != len(set(ids)):
+        ids = tuple(item.attestation_id for item in attestations)
+        unique_ids = frozenset(ids)
+        duplicate_decoded_ids = len(ids) != len(unique_ids)
+        if duplicate_decoded_ids:
             violations.append(
                 TypedViolation(
                     code=ViolationCode.INVALID_ATTESTATION_WIRE,
@@ -1505,14 +1507,26 @@ class Checker:
             )
             record(IntegrityVerdict.INVALID_ATTESTATION_WIRE)
         declared_ids = tuple(pack.manifest.signatures)
-        if declared_ids != ids:
+        duplicate_declared_ids = len(declared_ids) != len(set(declared_ids))
+        if duplicate_declared_ids:
             violations.append(
                 TypedViolation(
                     code=ViolationCode.INVALID_ATTESTATION_WIRE,
                     level="L0",
                     layer="signatures",
                     subject="manifest.signatures",
-                    expected=",".join(ids),
+                    detail="manifest signatures contains duplicate identities",
+                )
+            )
+            record(IntegrityVerdict.INVALID_ATTESTATION_WIRE)
+        if frozenset(declared_ids) != unique_ids:
+            violations.append(
+                TypedViolation(
+                    code=ViolationCode.INVALID_ATTESTATION_WIRE,
+                    level="L0",
+                    layer="signatures",
+                    subject="manifest.signatures",
+                    expected=",".join(sorted(unique_ids)),
                     actual=",".join(declared_ids),
                     detail=(
                         "manifest signature membership differs from the "
@@ -1521,8 +1535,15 @@ class Checker:
                 )
             )
             record(IntegrityVerdict.INVALID_ATTESTATION_WIRE)
-        expected_root = signature_attestation_root(attestations)
-        if pack.manifest.signature_attestation_root != expected_root:
+        expected_root = (
+            signature_attestation_root(attestations)
+            if not duplicate_decoded_ids
+            else None
+        )
+        if (
+            expected_root is not None
+            and pack.manifest.signature_attestation_root != expected_root
+        ):
             violations.append(
                 TypedViolation(
                     code=ViolationCode.INVALID_ATTESTATION_WIRE,

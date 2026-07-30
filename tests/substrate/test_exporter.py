@@ -1138,6 +1138,27 @@ def test_signature_attestation_wire_status_survives_real_pack_boundary(
     assert valid.integrity is IntegrityVerdict.VALID
     assert valid.certification is CertificationVerdict.NOT_COMPUTED
 
+    duplicate_rows = [signature_rows[0], signature_rows[0]]
+    _write_layer(signature_path, duplicate_rows)
+    duplicate_manifest_row = _load_manifest(synthetic_pack)
+    duplicate_manifest_body = duplicate_manifest_row["object"]
+    for layer in duplicate_manifest_body["layers"]:
+        if layer["kind"] == "signatures":
+            layer["row_count"] = 2
+    duplicate_manifest = exporter_mod._manifest_from_body(
+        duplicate_manifest_body
+    )
+    duplicate_manifest_body["pack_id"] = duplicate_manifest.pack_id
+    _write_manifest(
+        synthetic_pack,
+        wrap_row(duplicate_manifest_body),
+    )
+    duplicate = check_pack(
+        load_pack_for_check(synthetic_pack),
+        mode=CheckMode.BROWSE,
+    )
+    assert duplicate.has_code(ViolationCode.INVALID_ATTESTATION_WIRE)
+
     active_body = attestation.to_canonical_dict()
     active_body["attestation_status"] = "active"
     active_rows = [wrap_row(active_body)]
@@ -1151,6 +1172,7 @@ def test_signature_attestation_wire_status_survives_real_pack_boundary(
                 "signatures",
                 [str(active_rows[0]["object_hash"])],
             )
+            layer["row_count"] = 1
     attacked_manifest_body["signature_attestation_root"] = set_root(
         "signature_attestation",
         [active_id],
