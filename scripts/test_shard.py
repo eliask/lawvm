@@ -566,7 +566,6 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_fi_freetext_addresses.py",
         "test_fi_reference_projection.py",
         "test_fi_reference_mention.py",
-        "test_fi_cited_version_recognizer.py",
         "test_fi_telos_section_flag.py",
         "test_fi_wrapup_preservation.py",
         "test_fi_census_accounting.py",
