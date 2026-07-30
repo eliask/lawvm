@@ -22820,6 +22820,144 @@ def test_atomic_subsection_wave_rebased_source_replace_requires_typed_destinatio
     )
 
 
+def test_atomic_subsection_wave_accepts_distinct_typed_destination_replacements() -> None:
+    from lawvm.finland.relabel_identity import (
+        plan_atomic_subsection_relabel_waves,
+    )
+
+    parent_path = (("chapter", "1"), ("section", "4"))
+    state = _make_state(
+        _body(
+            IRNode(
+                kind=IRNodeKind.CHAPTER,
+                label="1",
+                children=(
+                    _sec(
+                        "4",
+                        _sub("2", _content("old two")),
+                        _sub("3", _content("old three")),
+                        _sub("4", _content("old four")),
+                    ),
+                ),
+            )
+        )
+    )
+    move_two = _atomic_subsection_relabel_rop(
+        parent_path=parent_path,
+        source_label="2",
+        destination_label="3",
+    )
+    move_three = _atomic_subsection_relabel_rop(
+        parent_path=parent_path,
+        source_label="3",
+        destination_label="4",
+    )
+    move_four = _atomic_subsection_relabel_rop(
+        parent_path=parent_path,
+        source_label="4",
+        destination_label="5",
+    )
+    insert_two = _atomic_subsection_insert_rop(
+        parent_path=parent_path,
+        label="2",
+    )
+    replace_four = _atomic_subsection_replace_rop(
+        parent_path=parent_path,
+        target_label="4",
+        recognizer_id=RecognizerId.REBASE_REPLACED_RENUMBER_SOURCE,
+    )
+    replace_five = _atomic_subsection_replace_rop(
+        parent_path=parent_path,
+        target_label="5",
+        recognizer_id=RecognizerId.REBASE_REPLACED_RENUMBER_SOURCE,
+    )
+
+    accepted = plan_atomic_subsection_relabel_waves(
+        [
+            move_two,
+            replace_five,
+            move_three,
+            insert_two,
+            replace_four,
+            move_four,
+        ],
+        amendment_id="2023/1173",
+        state=state,
+        replay_history_ops=[],
+    )
+
+    assert not accepted.blocks
+    assert [rop.op_id for rop in accepted.ordered_ops] == [
+        move_four.op_id,
+        move_three.op_id,
+        move_two.op_id,
+        insert_two.op_id,
+        replace_five.op_id,
+        replace_four.op_id,
+    ]
+    assert {
+        authorization.op_id for authorization in accepted.authorizations
+    } == {move_two.op_id, move_three.op_id, move_four.op_id}
+
+
+def test_2018_1229_atomic_subsection_wave_materializes_both_destination_replacements() -> None:
+    from lawvm.tools.section_keys import extract_ir_sections
+    from tests.corpus_pin_helpers import replay_xml_for_test
+
+    failed_ops: list[FailedOp] = []
+    migration_events: list[Any] = []
+
+    result = replay_xml_for_test(
+        "2008/878",
+        as_of="2019-07-22",
+        mode="legal_pit",
+        quiet=True,
+        failed_ops_out=failed_ops,
+        migration_ledger=migration_events,
+    )
+
+    section = extract_ir_sections(result.ir)["chapter:4/section:41a"]
+    subsections = tuple(
+        child
+        for child in section.children
+        if child.kind is IRNodeKind.SUBSECTION
+    )
+    assert tuple(child.label for child in subsections) == tuple(
+        str(number) for number in range(1, 15)
+    )
+    assert "Jos edellä 10 momentissa tarkoitettu seuraamusmaksu" in irnode_to_text(
+        subsections[11]
+    )
+    assert "Edellä 8–12 momentissa säädetyn estämättä" in irnode_to_text(
+        subsections[12]
+    )
+
+    section_path = (("chapter", "4"), ("section", "41a"))
+    wave_events = tuple(
+        event
+        for event in migration_events
+        if event.source_statute == "2018/1229"
+        and event.from_address.path[:2] == section_path
+    )
+    assert tuple(
+        (
+            event.from_address.path[-1],
+            event.to_address.path[-1],
+            event.effective,
+        )
+        for event in wave_events
+    ) == tuple(
+        (("subsection", str(source)), ("subsection", str(source + 1)), "2019-07-22")
+        for source in range(13, 5, -1)
+    )
+    assert [
+        failed
+        for failed in failed_ops
+        if failed.amendment_id == "2018/1229"
+        and failed.target_section == "41a"
+    ] == []
+
+
 def test_atomic_subsection_wave_live_terminal_blocks_full_production_path() -> None:
     from lawvm.finland.apply_ops_boundary import ApplyOpsRequest, ApplyOpsSinks
     from lawvm.finland.apply_ops_executor import _apply_ops_to_tree_typed

@@ -488,10 +488,10 @@ def plan_atomic_subsection_relabel_waves(
     A candidate is a connected chain of at least two typed subsection
     ``Relabel`` operations plus exactly one same-source INSERT into the vacated
     head slot.  The chain is scheduled destination-vacating-first, followed by
-    the INSERT and then at most one typed chain-destination REPLACE.  An
-    occupied terminal destination is admitted only through the exact typed
-    replay-history proof.  Every candidate failure blocks all operations
-    touching the wave slots.
+    the INSERT and then zero or more typed REPLACEs, at most one for each
+    distinct chain destination.  An occupied terminal destination is admitted
+    only through the exact typed replay-history proof.  Every candidate failure
+    blocks all operations touching the wave slots.
     """
     edges_by_parent: dict[Path, list[_SubsectionRelabelEdge]] = {}
     global_op_id_counts: dict[str, int] = {}
@@ -751,16 +751,27 @@ def plan_atomic_subsection_relabel_waves(
                     forward_destinations=forward_destinations,
                 )
             )
-            if len(replacements) > 1 or len(typed_replacements) != len(replacements):
+            replacement_targets = tuple(
+                _exact_subsection_target(rop)
+                for _index, rop in typed_replacements
+            )
+            if (
+                len(typed_replacements) != len(replacements)
+                or any(target is None for target in replacement_targets)
+                or len(set(replacement_targets)) != len(replacement_targets)
+            ):
                 _block(
                     AtomicSubsectionWaveFailureCode.POST_WAVE_WRITE_AMBIGUOUS,
-                    "post-wave REPLACE is ambiguous or lacks a typed chain-destination rebase witness",
+                    "post-wave REPLACE is duplicate, ambiguous, or lacks a typed "
+                    "chain-destination rebase witness",
                 )
                 continue
-            if typed_replacements:
-                replacement_rop = typed_replacements[0][1]
-                replacement_payload = replacement_rop.resolved_amend_sub_ir()
-                if (
+            replacement_payloads = tuple(
+                (replacement_rop, replacement_rop.resolved_amend_sub_ir())
+                for _replacement_index, replacement_rop in typed_replacements
+            )
+            if any(
+                (
                     not replacement_rop.replay_requires_apply_pass
                     or not isinstance(replacement_rop.intent, Replace)
                     or not isinstance(
@@ -772,13 +783,15 @@ def plan_atomic_subsection_relabel_waves(
                     or replacement_payload is None
                     or replacement_payload.kind
                     is not IRNodeKind.SUBSECTION
-                ):
-                    _block(
-                        AtomicSubsectionWaveFailureCode
-                        .POST_WAVE_REPLACE_PAYLOAD_UNPROVED,
-                        "typed post-wave REPLACE lacks one assigned subsection payload",
-                    )
-                    continue
+                )
+                for replacement_rop, replacement_payload in replacement_payloads
+            ):
+                _block(
+                    AtomicSubsectionWaveFailureCode
+                    .POST_WAVE_REPLACE_PAYLOAD_UNPROVED,
+                    "typed post-wave REPLACE lacks one assigned subsection payload",
+                )
+                continue
 
             selected_indices = {
                 *(edge.index for edge in edges),
