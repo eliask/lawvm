@@ -8296,10 +8296,13 @@ def test_oracle_ref_body_surface_excludes_amendment_history_metadata() -> None:
     assert _oracle_ref_is_body_surface(refs[1])
 
 
-def test_replay_xml_1986_506_applies_oracle_reflected_cross_statute_vts_repeal() -> None:
+def test_replay_xml_1986_506_renders_oracle_reflected_vts_repeal_placeholder() -> None:
     replay = pinned_replay("1986/506", oracle_version="19941264")
 
-    assert replay.find_section("2") is None
+    section = replay.find_section("2")
+    assert section is not None
+    assert section.attrs.get("lawvm_repeal_placeholder") == "1"
+    assert all(child.kind is IRNodeKind.NUM for child in section.children)
     tombstones = [
         tombstone
         for tombstone in replay.products.tombstones
@@ -8311,6 +8314,14 @@ def test_replay_xml_1986_506_applies_oracle_reflected_cross_statute_vts_repeal()
     assert tombstone.effective == "2025-01-01"
     assert tombstone.enacted == "2024-12-19"
     assert tombstone.disposition == "repeal"
+    assert not any(
+        finding.kind == "ELAB.SOURCE_PATHOLOGY"
+        and finding.source_statute == "2024/1049"
+        and finding.detail.get("code")
+        == "FI_TIMELINE_EXPORT_AUTHORITY_UNRESOLVED"
+        and finding.detail.get("target_path") == (("section", "2"),)
+        for finding in replay.findings
+    )
 
 
 def test_apply_uncovered_kumotaan_does_not_promote_granular_vts_repeal_to_section() -> None:
