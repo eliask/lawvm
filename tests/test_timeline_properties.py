@@ -41,6 +41,7 @@ from lawvm.core.ir import (
     LegalOperation,
     OperationSource,
     ScopePredicate,
+    TargetVersionDependency,
     ProvisionTimeline,
     ProvisionVersion,
     StructuralAction,
@@ -7947,6 +7948,689 @@ def test_compile_timelines_renumber_wave_resolves_unique_descendants_from_parent
         ("5", "old fourth"),
         ("6", "old fifth"),
     ]
+
+
+def test_compile_timelines_renumber_uses_newer_parent_over_stale_exact_row() -> None:
+    """A newer whole-parent snapshot owns the source over an old exact row."""
+
+    target = LegalAddress(
+        path=(("chapter", "4"), ("section", "22"), ("subsection", "2"))
+    )
+    destination = LegalAddress(
+        path=(("chapter", "4"), ("section", "22"), ("subsection", "3"))
+    )
+    section_address = LegalAddress(
+        path=(("chapter", "4"), ("section", "22"))
+    )
+    base = IRStatute(
+        statute_id="test/shadowed-descendant-renumber",
+        title="Shadowed descendant renumber",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(
+                    kind=IRNodeKind.CHAPTER,
+                    label="4",
+                    children=(
+                        IRNode(
+                            kind=IRNodeKind.SECTION,
+                            label="22",
+                            children=(
+                                IRNode(
+                                    kind=IRNodeKind.SUBSECTION,
+                                    label="1",
+                                    text="base first",
+                                ),
+                                IRNode(
+                                    kind=IRNodeKind.SUBSECTION,
+                                    label="2",
+                                    text="stale second",
+                                ),
+                            ),
+                        ),
+                        IRNode(
+                            kind=IRNodeKind.SECTION,
+                            label="23",
+                            text="unrelated section",
+                        ),
+                    ),
+                ),
+            ),
+        ),
+    )
+    replacement = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="22",
+        children=(
+            IRNode(
+                kind=IRNodeKind.SUBSECTION,
+                label="1",
+                text="replacement first",
+            ),
+            IRNode(
+                kind=IRNodeKind.SUBSECTION,
+                label="2",
+                text="replacement second",
+            ),
+        ),
+    )
+    replacement_source = OperationSource(
+        statute_id="2022/603",
+        enacted="2022-06-22",
+        effective="2023-01-01",
+    )
+    insertion_source = OperationSource(
+        statute_id="2022/990",
+        enacted="2022-12-20",
+        effective="2023-01-01",
+    )
+    ops, temporal_events = _with_explicit_temporal_authority(
+        base,
+        [
+            LegalOperation(
+                op_id="replace-section",
+                sequence=10,
+                action=StructuralAction.REPLACE,
+                target=section_address,
+                payload=replacement,
+                source=replacement_source,
+            ),
+            LegalOperation(
+                op_id="renumber-second",
+                sequence=2,
+                action=StructuralAction.RENUMBER,
+                target=target,
+                destination=destination,
+                source=insertion_source,
+                target_version_dependency=TargetVersionDependency(
+                    source_statute_id="2022/603",
+                    target=section_address,
+                    rule_id="test.explicit_target_version",
+                    source_span=(10, 14),
+                ),
+            ),
+            LegalOperation(
+                op_id="insert-second",
+                sequence=3,
+                action=StructuralAction.INSERT,
+                target=target,
+                payload=IRNode(
+                    kind=IRNodeKind.SUBSECTION,
+                    label="2",
+                    text="inserted second",
+                ),
+                source=insertion_source,
+                target_version_dependency=TargetVersionDependency(
+                    source_statute_id="2022/603",
+                    target=section_address,
+                    rule_id="test.explicit_target_version",
+                    source_span=(10, 14),
+                ),
+            ),
+        ],
+    )
+    issues: list[TimelineIssue] = []
+
+    timelines = compile_timelines(
+        base,
+        ops,
+        base_date="2000-01-01",
+        temporal_events=temporal_events,
+        issue_sink=issues,
+    )
+
+    assert any(
+        issue.kind == "same_moment_target_version_dependency_applied"
+        and issue.address == section_address
+        and not issue.blocking
+        for issue in issues
+    )
+    assert any(
+        issue.kind == "renumber_source_shadowed_by_active_ancestor"
+        and issue.address == target
+        and not issue.blocking
+        for issue in issues
+    )
+    active = select_active_version(timelines[destination], "2023-01-01")
+    assert active is not None
+    assert active.content is not None
+    assert active.content.text == "replacement second"
+    pit = materialize_pit(timelines, "2023-01-01", base=base)
+    section = next(
+        node
+        for chapter in pit.body.children
+        for node in chapter.children
+        if node.kind is IRNodeKind.SECTION and node.label == "22"
+    )
+    assert [
+        (child.label, child.text)
+        for child in section.children
+        if child.kind is IRNodeKind.SUBSECTION
+    ] == [
+        ("1", "replacement first"),
+        ("2", "inserted second"),
+        ("3", "replacement second"),
+    ]
+
+    unrelated_ops, unrelated_events = _with_explicit_temporal_authority(
+        base,
+        [
+            dc_replace(
+                ops[0],
+                target=LegalAddress(
+                    path=(("chapter", "4"), ("section", "23"))
+                ),
+                payload=IRNode(
+                    kind=IRNodeKind.SECTION,
+                    label="23",
+                    text="unrelated replacement",
+                ),
+            ),
+            ops[1],
+        ],
+    )
+    unresolved_issues: list[TimelineIssue] = []
+    compile_timelines(
+        base,
+        unrelated_ops,
+        base_date="2000-01-01",
+        temporal_events=unrelated_events,
+        issue_sink=unresolved_issues,
+    )
+    assert any(
+        issue.kind
+        == "same_moment_target_version_dependency_missing"
+        and issue.address == section_address
+        and issue.blocking
+        for issue in unresolved_issues
+    )
+    assert any(
+        issue.kind == "same_moment_target_version_dependency_withheld"
+        and issue.address == section_address
+        and issue.blocking
+        for issue in unresolved_issues
+    )
+    assert destination not in compile_timelines(
+        base,
+        unrelated_ops,
+        base_date="2000-01-01",
+        temporal_events=unrelated_events,
+    )
+
+    permuted = compile_timelines(
+        base,
+        list(reversed(ops)),
+        base_date="2000-01-01",
+        temporal_events=temporal_events,
+    )
+    permuted_pit = materialize_pit(
+        permuted,
+        "2023-01-01",
+        base=base,
+    )
+    permuted_section = next(
+        node
+        for chapter in permuted_pit.body.children
+        for node in chapter.children
+        if node.kind is IRNodeKind.SECTION and node.label == "22"
+    )
+    assert permuted_section == section
+
+
+def test_compile_timelines_withholds_competing_target_version_writers() -> None:
+    target = LegalAddress(path=(("section", "1"),))
+    base = IRStatute(
+        statute_id="test/cyclic-target-version",
+        title="Cyclic target-version dependencies",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(kind=IRNodeKind.SECTION, label="1", text="base"),
+            ),
+        ),
+    )
+    first_source = OperationSource(
+        statute_id="2020/1",
+        enacted="2020-01-01",
+        effective="2021-01-01",
+    )
+    second_source = OperationSource(
+        statute_id="2020/2",
+        enacted="2020-02-01",
+        effective="2021-01-01",
+    )
+    ops, events = _with_explicit_temporal_authority(
+        base,
+        [
+            LegalOperation(
+                op_id="first",
+                sequence=1,
+                action=StructuralAction.REPLACE,
+                target=target,
+                payload=IRNode(
+                    kind=IRNodeKind.SECTION,
+                    label="1",
+                    text="first",
+                ),
+                source=first_source,
+                group_id="first-wave",
+                target_version_dependency=TargetVersionDependency(
+                    source_statute_id="2020/2",
+                    target=target,
+                    rule_id="test.target_version",
+                    source_span=(1, 2),
+                ),
+            ),
+            LegalOperation(
+                op_id="second",
+                sequence=2,
+                action=StructuralAction.REPLACE,
+                target=target,
+                payload=IRNode(
+                    kind=IRNodeKind.SECTION,
+                    label="1",
+                    text="second",
+                ),
+                source=second_source,
+                group_id="second-wave",
+                target_version_dependency=TargetVersionDependency(
+                    source_statute_id="2020/1",
+                    target=target,
+                    rule_id="test.target_version",
+                    source_span=(3, 4),
+                ),
+            ),
+        ],
+    )
+    issues: list[TimelineIssue] = []
+    timelines = compile_timelines(
+        base,
+        ops,
+        base_date="2000-01-01",
+        temporal_events=events,
+        issue_sink=issues,
+    )
+
+    assert any(
+        issue.kind == "same_moment_target_version_dependency_ambiguous"
+        and issue.blocking
+        for issue in issues
+    )
+    assert sum(
+        issue.kind == "same_moment_target_version_dependency_withheld"
+        and issue.blocking
+        for issue in issues
+    ) == 2
+    active = select_active_version(timelines[target], "2021-01-01")
+    assert active is not None
+    assert active.content is not None
+    assert active.content.text == "base"
+
+
+def test_compile_timelines_withholds_self_target_version_dependency() -> None:
+    target = LegalAddress(path=(("section", "1"),))
+    base = IRStatute(
+        statute_id="test/self-target-version",
+        title="Self target-version dependency",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(kind=IRNodeKind.SECTION, label="1", text="base"),
+            ),
+        ),
+    )
+    source = OperationSource(
+        statute_id="2020/1",
+        enacted="2020-01-01",
+        effective="2021-01-01",
+    )
+    ops, events = _with_explicit_temporal_authority(
+        base,
+        [
+            LegalOperation(
+                op_id="self-dependent",
+                sequence=1,
+                action=StructuralAction.REPLACE,
+                target=target,
+                payload=IRNode(
+                    kind=IRNodeKind.SECTION,
+                    label="1",
+                    text="forbidden",
+                ),
+                source=source,
+                target_version_dependency=TargetVersionDependency(
+                    source_statute_id="2020/1",
+                    target=target,
+                    rule_id="test.target_version",
+                    source_span=(1, 2),
+                ),
+            ),
+        ],
+    )
+    issues: list[TimelineIssue] = []
+
+    timelines = compile_timelines(
+        base,
+        ops,
+        base_date="2000-01-01",
+        temporal_events=events,
+        issue_sink=issues,
+    )
+
+    assert any(
+        issue.kind == "same_moment_target_version_dependency_missing"
+        and issue.source_statute == "2020/1"
+        and issue.blocking
+        for issue in issues
+    )
+    assert any(
+        issue.kind == "same_moment_target_version_dependency_withheld"
+        and issue.source_statute == "2020/1"
+        and issue.blocking
+        for issue in issues
+    )
+    active = select_active_version(timelines[target], "2021-01-01")
+    assert active is not None
+    assert active.content is not None
+    assert active.content.text == "base"
+
+
+@pytest.mark.parametrize(
+    ("source_statute_id", "rule_id", "source_span"),
+    [
+        (True, "test.rule", (1, 2)),
+        ("2020/1", True, (1, 2)),
+        ("2020/1", "test.rule", (True, 2)),
+        ("2020/1", "test.rule", [1, 2]),
+    ],
+)
+def test_target_version_dependency_rejects_dynamic_carrier_shapes(
+    source_statute_id: object,
+    rule_id: object,
+    source_span: object,
+) -> None:
+    with pytest.raises(TypeError):
+        TargetVersionDependency(
+            source_statute_id=cast(Any, source_statute_id),
+            target=LegalAddress(path=(("section", "1"),)),
+            rule_id=cast(Any, rule_id),
+            source_span=cast(Any, source_span),
+        )
+
+
+def test_compile_timelines_withholds_dependency_when_cited_producer_fails() -> None:
+    target = LegalAddress(path=(("section", "1"),))
+    base = IRStatute(
+        statute_id="test/failed-target-version-producer",
+        title="Failed target-version producer",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(kind=IRNodeKind.SECTION, label="1", text="base"),
+            ),
+        ),
+    )
+    producer_source = OperationSource(
+        statute_id="2020/1",
+        enacted="2020-01-01",
+        effective="2021-01-01",
+    )
+    dependent_source = OperationSource(
+        statute_id="2020/2",
+        enacted="2020-02-01",
+        effective="2021-01-01",
+    )
+    ops, events = _with_explicit_temporal_authority(
+        base,
+        [
+            LegalOperation(
+                op_id="producer-without-payload",
+                sequence=10,
+                action=StructuralAction.REPLACE,
+                target=target,
+                source=producer_source,
+            ),
+            LegalOperation(
+                op_id="dependent",
+                sequence=1,
+                action=StructuralAction.REPLACE,
+                target=target,
+                payload=IRNode(
+                    kind=IRNodeKind.SECTION,
+                    label="1",
+                    text="dependent",
+                ),
+                source=dependent_source,
+                target_version_dependency=TargetVersionDependency(
+                    source_statute_id="2020/1",
+                    target=target,
+                    rule_id="test.target_version",
+                    source_span=(1, 2),
+                ),
+            ),
+        ],
+    )
+    issues: list[TimelineIssue] = []
+
+    timelines = compile_timelines(
+        base,
+        ops,
+        base_date="2000-01-01",
+        temporal_events=events,
+        issue_sink=issues,
+    )
+
+    assert any(
+        issue.kind == "missing_replace_payload"
+        and issue.source_statute == "2020/1"
+        for issue in issues
+    )
+    assert any(
+        issue.kind
+        == "same_moment_target_version_dependency_producer_unproved"
+        and issue.source_statute == "2020/2"
+        and issue.blocking
+        for issue in issues
+    )
+    assert not any(
+        issue.kind == "same_moment_target_version_dependency_applied"
+        and issue.source_statute == "2020/2"
+        for issue in issues
+    )
+    active = select_active_version(timelines[target], "2021-01-01")
+    assert active is not None
+    assert active.content is not None
+    assert active.content.text == "base"
+
+
+def test_compile_timelines_withholds_dependency_with_overlapping_writer() -> None:
+    section = LegalAddress(path=(("section", "1"),))
+    first = LegalAddress(path=(("section", "1"), ("subsection", "1")))
+    second = LegalAddress(path=(("section", "1"), ("subsection", "2")))
+    base = IRStatute(
+        statute_id="test/overlapping-target-version-writer",
+        title="Overlapping writer",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(
+                    kind=IRNodeKind.SECTION,
+                    label="1",
+                    children=(
+                        IRNode(
+                            kind=IRNodeKind.SUBSECTION,
+                            label="1",
+                            text="base first",
+                        ),
+                    ),
+                ),
+            ),
+        ),
+    )
+    ops, events = _with_explicit_temporal_authority(
+        base,
+        [
+            LegalOperation(
+                op_id="producer",
+                sequence=10,
+                action=StructuralAction.REPLACE,
+                target=section,
+                payload=IRNode(
+                    kind=IRNodeKind.SECTION,
+                    label="1",
+                    children=(
+                        IRNode(
+                            kind=IRNodeKind.SUBSECTION,
+                            label="1",
+                            text="producer first",
+                        ),
+                    ),
+                ),
+                source=OperationSource(
+                    statute_id="2020/1",
+                    enacted="2020-01-01",
+                    effective="2021-01-01",
+                ),
+            ),
+            LegalOperation(
+                op_id="competing-child",
+                sequence=1,
+                action=StructuralAction.REPLACE,
+                target=first,
+                payload=IRNode(
+                    kind=IRNodeKind.SUBSECTION,
+                    label="1",
+                    text="competitor",
+                ),
+                source=OperationSource(
+                    statute_id="2020/3",
+                    enacted="2020-03-01",
+                    effective="2021-01-01",
+                ),
+            ),
+            LegalOperation(
+                op_id="dependent",
+                sequence=1,
+                action=StructuralAction.INSERT,
+                target=second,
+                payload=IRNode(
+                    kind=IRNodeKind.SUBSECTION,
+                    label="2",
+                    text="forbidden",
+                ),
+                source=OperationSource(
+                    statute_id="2020/2",
+                    enacted="2020-02-01",
+                    effective="2021-01-01",
+                ),
+                target_version_dependency=TargetVersionDependency(
+                    source_statute_id="2020/1",
+                    target=section,
+                    rule_id="test.target_version",
+                    source_span=(1, 2),
+                ),
+            ),
+        ],
+    )
+    issues: list[TimelineIssue] = []
+
+    timelines = compile_timelines(
+        base,
+        ops,
+        base_date="2000-01-01",
+        temporal_events=events,
+        issue_sink=issues,
+    )
+
+    assert any(
+        issue.kind == "same_moment_target_version_dependency_ambiguous"
+        and issue.source_statute == "2020/2"
+        and issue.blocking
+        for issue in issues
+    )
+    assert second not in timelines
+
+
+def test_compile_timelines_dependency_region_keeps_root_identity() -> None:
+    body_target = LegalAddress(path=(("section", "1"),))
+    supplement_target = LegalAddress(
+        path=(("section", "1"),),
+        root="supplements",
+    )
+    base = IRStatute(
+        statute_id="test/dependency-root-identity",
+        title="Dependency root identity",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(kind=IRNodeKind.SECTION, label="1", text="base"),
+            ),
+        ),
+    )
+    ops, events = _with_explicit_temporal_authority(
+        base,
+        [
+            LegalOperation(
+                op_id="supplement-producer",
+                sequence=10,
+                action=StructuralAction.REPLACE,
+                target=supplement_target,
+                payload=IRNode(
+                    kind=IRNodeKind.SECTION,
+                    label="1",
+                    text="supplement",
+                ),
+                source=OperationSource(
+                    statute_id="2020/1",
+                    enacted="2020-01-01",
+                    effective="2021-01-01",
+                ),
+            ),
+            LegalOperation(
+                op_id="body-dependent",
+                sequence=1,
+                action=StructuralAction.REPLACE,
+                target=body_target,
+                payload=IRNode(
+                    kind=IRNodeKind.SECTION,
+                    label="1",
+                    text="forbidden",
+                ),
+                source=OperationSource(
+                    statute_id="2020/2",
+                    enacted="2020-02-01",
+                    effective="2021-01-01",
+                ),
+                target_version_dependency=TargetVersionDependency(
+                    source_statute_id="2020/1",
+                    target=supplement_target,
+                    rule_id="test.target_version",
+                    source_span=(1, 2),
+                ),
+            ),
+        ],
+    )
+    issues: list[TimelineIssue] = []
+
+    timelines = compile_timelines(
+        base,
+        ops,
+        base_date="2000-01-01",
+        temporal_events=events,
+        label_norm=str.lower,
+        issue_sink=issues,
+    )
+
+    assert any(
+        issue.kind == "same_moment_target_version_dependency_missing"
+        and issue.source_statute == "2020/2"
+        and issue.blocking
+        for issue in issues
+    )
+    active = select_active_version(timelines[body_target], "2021-01-01")
+    assert active is not None
+    assert active.content is not None
+    assert active.content.text == "base"
 
 
 def test_compile_timelines_rejects_ambiguous_descendant_renumber_source() -> None:

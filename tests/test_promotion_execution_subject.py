@@ -19,7 +19,13 @@ import json
 
 import pytest
 
-from lawvm.core.ir import IRNode, LegalAddress, LegalOperation, ScopePredicate
+from lawvm.core.ir import (
+    IRNode,
+    LegalAddress,
+    LegalOperation,
+    ScopePredicate,
+    TargetVersionDependency,
+)
 from lawvm.core.provenance import OperationSource
 from lawvm.core.semantic_types import FacetKind, IRNodeKind, StructuralAction
 from lawvm.core.promotion_chain_carriers import (
@@ -248,7 +254,7 @@ def test_detached_projection_recomputes_subject_root_without_trusting_caches() -
 
 
 def test_schema_id_frozen():
-    assert SCHEMA_EXECUTION_SUBJECT == "lawvm.execution_subject.v3"
+    assert SCHEMA_EXECUTION_SUBJECT == "lawvm.execution_subject.v4"
 
 
 def test_closed_legal_operation_projection_binds_every_core_owned_lane():
@@ -267,6 +273,12 @@ def test_closed_legal_operation_projection_binds_every_core_owned_lane():
         applicability=(ScopePredicate("territory", frozenset({"AX"})),),
         group_id="group:1",
         raw_text="replaces section 1",
+        target_version_dependency=TargetVersionDependency(
+            source_statute_id="1/2020",
+            target=LegalAddress(path=(("section", "1"),)),
+            rule_id="test.target_version",
+            source_span=(2, 4),
+        ),
     )
     projection = closed_legal_operation_projection(operation)
     assert set(projection) == {field.name for field in dc.fields(LegalOperation)}
@@ -278,8 +290,28 @@ def test_closed_legal_operation_projection_binds_every_core_owned_lane():
     ]
     assert projection["group_id"] == "group:1"
     assert projection["raw_text"] == "replaces section 1"
+    assert projection["target_version_dependency"] == {
+        "source_statute_id": "1/2020",
+        "target": {
+            "path": [["section", "1"]],
+            "special": None,
+            "ordinals": [],
+            "root": None,
+        },
+        "rule_id": "test.target_version",
+        "source_span": (2, 4),
+    }
     changed = dc.replace(operation, sequence=8)
     assert closed_legal_operation_projection(changed) != projection
+    assert operation.target_version_dependency is not None
+    changed_dependency = dc.replace(
+        operation,
+        target_version_dependency=dc.replace(
+            operation.target_version_dependency,
+            source_statute_id="3/2020",
+        ),
+    )
+    assert closed_legal_operation_projection(changed_dependency) != projection
 
 
 def test_closed_legal_operation_projection_rejects_frontend_private_scope():

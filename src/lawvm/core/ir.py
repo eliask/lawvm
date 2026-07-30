@@ -257,6 +257,55 @@ class TextPatchSpec:
 
 
 @dataclass(frozen=True, slots=True)
+class TargetVersionDependency:
+    """Typed claim that an op addresses state produced by one cited source.
+
+    This is a legal-state ordering carrier, not a free-form provenance tag:
+    frontends mint it only from their canonical cited-version parser, and core
+    may use it to order same-effective-date source waves.
+    """
+
+    source_statute_id: str
+    target: LegalAddress
+    rule_id: str
+    source_span: Tuple[int, int]
+
+    def __post_init__(self) -> None:
+        if (
+            type(self.source_statute_id) is not str
+            or not self.source_statute_id.strip()
+            or self.source_statute_id != self.source_statute_id.strip()
+        ):
+            raise TypeError(
+                "TargetVersionDependency.source_statute_id must be an exact "
+                "non-blank str"
+            )
+        if (
+            type(self.rule_id) is not str
+            or not self.rule_id.strip()
+            or self.rule_id != self.rule_id.strip()
+        ):
+            raise TypeError(
+                "TargetVersionDependency.rule_id must be an exact non-blank str"
+            )
+        if type(self.target) is not LegalAddress:
+            raise TypeError(
+                "TargetVersionDependency.target must be an exact LegalAddress"
+            )
+        if (
+            type(self.source_span) is not tuple
+            or len(self.source_span) != 2
+            or any(type(index) is not int for index in self.source_span)
+            or self.source_span[0] < 0
+            or self.source_span[1] <= self.source_span[0]
+        ):
+            raise TypeError(
+                "TargetVersionDependency.source_span must be an exact non-empty "
+                "half-open tuple[int, int]"
+            )
+
+
+@dataclass(frozen=True, slots=True)
 class LegalOperation:
     """A single compiled legal state change."""
 
@@ -330,6 +379,7 @@ class LegalOperation:
     # never branches on this rider's contents beyond resolving its presence +
     # ``authorization_rule_id`` at the apply seam (§2.10 evidence-is-not-authority).
     execution_authorization: Optional["ExecutionAuthorization"] = None
+    target_version_dependency: Optional[TargetVersionDependency] = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.action, StructuralAction):
@@ -349,6 +399,14 @@ class LegalOperation:
                 raise TypeError(
                     "LegalOperation.parse_witness must be ParseWitness when provided"
                 )
+        if self.target_version_dependency is not None and not isinstance(
+            self.target_version_dependency,
+            TargetVersionDependency,
+        ):
+            raise TypeError(
+                "LegalOperation.target_version_dependency must be a "
+                "TargetVersionDependency instance when provided"
+            )
         if self.anchor is not None and self.action is not StructuralAction.INSERT:
             raise ValueError(f"LegalOperation anchor is only valid for insert; got action={self.action!r}")
         if self.destination is not None and self.action not in {

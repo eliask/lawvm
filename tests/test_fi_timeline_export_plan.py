@@ -2856,6 +2856,48 @@ def test_real_2021_650_multi_facet_subsection_reaches_pit_timeline() -> None:
     assert expected in irnode_to_text(subsection)
 
 
+def test_real_2022_990_renumber_uses_newer_section_snapshot() -> None:
+    operations: list[LegalOperation] = []
+    result = pinned_replay(
+        "2000/812",
+        oracle_version="20220990",
+        mode="legal_pit",
+        as_of="2023-01-01",
+        quiet=True,
+        lo_ops_out=operations,
+    )
+
+    dependent_ops = [
+        op
+        for op in operations
+        if op.source is not None
+        and op.source.statute_id == "2022/990"
+        and op.target.has_prefix(
+            LegalAddress(path=(("chapter", "4"), ("section", "22")))
+        )
+    ]
+    assert len(dependent_ops) == 2
+    assert all(
+        op.target_version_dependency is not None
+        and op.target_version_dependency.source_statute_id == "2022/603"
+        for op in dependent_ops
+    )
+
+    section = result.materialized_state.find_section("22", "4")
+    assert section is not None
+    subsection_text = {
+        child.label: irnode_to_text(child)
+        for child in section.children
+        if child.kind is IRNodeKind.SUBSECTION
+    }
+    assert list(subsection_text) == ["1", "2", "3"]
+    assert "poliisilain (872/2011)" in subsection_text["2"]
+    assert "hyvinvointialueelle virka-aputehtävän" in subsection_text["3"]
+    assert "sosiaalihuollon viranomaiselle virka-aputehtävän" not in (
+        subsection_text["3"]
+    )
+
+
 def test_real_1990_811_primary_repeals_export_without_raw_recovery() -> None:
     operations: list[LegalOperation] = []
     pathologies: list[SourcePathology] = []

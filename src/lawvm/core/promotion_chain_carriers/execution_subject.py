@@ -74,7 +74,13 @@ from enum import StrEnum
 from typing import cast
 
 from lawvm.core.frozen_values import freeze_mapping
-from lawvm.core.ir import IRNode, LegalAddress, LegalOperation, ScopePredicate
+from lawvm.core.ir import (
+    IRNode,
+    LegalAddress,
+    LegalOperation,
+    ScopePredicate,
+    TargetVersionDependency,
+)
 from lawvm.core.parse_witness import ParseWitness, ResolutionWitness
 from lawvm.core.mutation_boundary_proof import (
     PER_OP_MUTATION_BOUNDARY_VERIFIER_RECIPE_ID,
@@ -406,6 +412,24 @@ def closed_legal_operation_projection(operation: LegalOperation) -> dict[str, Js
             "JsonValue", operation.execution_authorization.to_dict()
         )
 
+    target_version_dependency: JsonValue = None
+    if operation.target_version_dependency is not None:
+        if type(operation.target_version_dependency) is not TargetVersionDependency:
+            raise TypeError(
+                "LegalOperation.target_version_dependency must be an exact "
+                "TargetVersionDependency"
+            )
+        target_version_dependency = {
+            "source_statute_id": (
+                operation.target_version_dependency.source_statute_id
+            ),
+            "target": closed_address_projection(
+                operation.target_version_dependency.target
+            ),
+            "rule_id": operation.target_version_dependency.rule_id,
+            "source_span": operation.target_version_dependency.source_span,
+        }
+
     return {
         "op_id": operation.op_id,
         "sequence": operation.sequence,
@@ -425,6 +449,7 @@ def closed_legal_operation_projection(operation: LegalOperation) -> dict[str, Js
         "move_destination": closed_address_projection(operation.move_destination),
         "raw_text": operation.raw_text,
         "execution_authorization": execution_authorization,
+        "target_version_dependency": target_version_dependency,
     }
 
 

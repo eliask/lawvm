@@ -849,8 +849,40 @@ def _lo_with_path_update(lo: _LegalOperation, target: Optional[LegalAddress] = N
             fields[k] = str(v)
     new_path: Tuple[Tuple[str, str], ...] = tuple((k, fields[k]) for k in _PATH_KINDS if k in fields)
     new_target = dc_replace(base_target, path=new_path)
+    dependency = lo.target_version_dependency
+    if dependency is not None:
+        dependency_fields: Dict[str, str] = {
+            k: v for k, v in dependency.target.path
+        }
+        dependency_depth = max(
+            (_PATH_KINDS.index(kind) for kind in dependency_fields),
+            default=-1,
+        )
+        for k, v in updates.items():
+            if k not in _PATH_KINDS or _PATH_KINDS.index(k) > dependency_depth:
+                continue
+            if v is None:
+                dependency_fields.pop(k, None)
+            else:
+                dependency_fields[k] = str(v)
+        dependency_path = tuple(
+            (k, dependency_fields[k])
+            for k in _PATH_KINDS
+            if k in dependency_fields
+        )
+        dependency = dc_replace(
+            dependency,
+            target=dc_replace(
+                dependency.target,
+                path=dependency_path,
+            ),
+        )
     return lo_with_scope_confidence(
-        dc_replace(lo, target=new_target),
+        dc_replace(
+            lo,
+            target=new_target,
+            target_version_dependency=dependency,
+        ),
         lo_scope_confidence(lo),
     )
 

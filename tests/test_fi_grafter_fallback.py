@@ -11,7 +11,14 @@ if TYPE_CHECKING:
     from lawvm.core.stage_result import StageResult
 from lxml import etree
 
-from lawvm.core.ir import IRNode, LegalAddress, LegalOperation, OperationSource, StructuralAction
+from lawvm.core.ir import (
+    IRNode,
+    LegalAddress,
+    LegalOperation,
+    OperationSource,
+    StructuralAction,
+    TargetVersionDependency,
+)
 from lawvm.core.effect_lifecycle import (
     EffectLifecycleEvent,
     EffectRef,
@@ -23,6 +30,10 @@ from lawvm.core.ir_helpers import irnode_to_text
 from lawvm.core.observed_write_audit import ObservedWriteAudit
 from lawvm.core.tree_ops import normalized_label_key
 from lawvm.core.write_receipt import WriteReceipt
+from lawvm.finland.johtolause.surface_model import (
+    SurfaceTargetVersionBinding,
+    SurfaceWitness,
+)
 from lawvm.core.compile_result import SourcePathology
 from lawvm.core.compile_result import StrictProfile
 from lawvm.core.temporal import TemporalEvent, TemporalScope
@@ -19691,13 +19702,50 @@ def test_ambiguous_unscoped_additive_fallback_insert_observation_keeps_unique_sc
 def test_attach_target_version_selectors_binds_matching_section_ops_only() -> None:
     parse_result = SimpleNamespace(
         target_version_bindings=(
-            SimpleNamespace(target_labels=("23",), cited_statute_id="2015/195"),
-            SimpleNamespace(target_labels=("24c", "30b", "34a"), cited_statute_id="2018/575"),
+            SurfaceTargetVersionBinding(
+                target_labels=("23",),
+                cited_statute_id="2015/195",
+                witness=SurfaceWitness(
+                    rule_id="fi.target_version_binding",
+                    source_span=(1, 4),
+                ),
+            ),
+            SurfaceTargetVersionBinding(
+                target_labels=("24c", "30b", "34a"),
+                cited_statute_id="2018/575",
+                witness=SurfaceWitness(
+                    rule_id="fi.target_version_binding",
+                    source_span=(5, 9),
+                ),
+            ),
         )
     )
     ops = [
-        AmendmentOp(op_type=OpType.REPLACE, target_section="23", target_unit_kind="section"),
-        AmendmentOp(op_type=OpType.REPLACE, target_section="24c", target_unit_kind="section", target_paragraph=3),
+        AmendmentOp(
+            op_type=OpType.REPLACE,
+            target_section="23",
+            target_unit_kind="section",
+            lo=LegalOperation(
+                op_id="replace-23",
+                sequence=1,
+                action=StructuralAction.REPLACE,
+                target=LegalAddress(path=(("section", "23"),)),
+            ),
+        ),
+        AmendmentOp(
+            op_type=OpType.REPLACE,
+            target_section="24c",
+            target_unit_kind="section",
+            target_paragraph=3,
+            lo=LegalOperation(
+                op_id="replace-24c-3",
+                sequence=2,
+                action=StructuralAction.REPLACE,
+                target=LegalAddress(
+                    path=(("section", "24c"), ("subsection", "3"))
+                ),
+            ),
+        ),
         AmendmentOp(op_type=OpType.REPLACE, target_kind=TargetKind.CHAPTER, target_section="7"),
     ]
 
@@ -19709,6 +19757,20 @@ def test_attach_target_version_selectors_binds_matching_section_ops_only() -> No
 
     assert findings == []
     assert patched[0].target_version_statute_id == "2015/195"
+    assert patched[0].lo is not None
+    assert patched[0].lo.target_version_dependency is not None
+    assert (
+        patched[0].lo.target_version_dependency.source_statute_id
+        == "2015/195"
+    )
+    assert (
+        patched[0].lo.target_version_dependency.rule_id
+        == "fi.target_version_binding"
+    )
+    assert patched[0].lo.target_version_dependency.target.path == (
+        ("section", "23"),
+    )
+    assert patched[0].lo.target_version_dependency.source_span == (1, 4)
     assert patched[1].target_version_statute_id == "2018/575"
     assert patched[2].target_version_statute_id is None
 
@@ -19716,8 +19778,22 @@ def test_attach_target_version_selectors_binds_matching_section_ops_only() -> No
 def test_attach_target_version_selectors_reports_ambiguous_label() -> None:
     parse_result = SimpleNamespace(
         target_version_bindings=(
-            SimpleNamespace(target_labels=("24c",), cited_statute_id="2018/575"),
-            SimpleNamespace(target_labels=("24c",), cited_statute_id="2019/10"),
+            SurfaceTargetVersionBinding(
+                target_labels=("24c",),
+                cited_statute_id="2018/575",
+                witness=SurfaceWitness(
+                    rule_id="fi.target_version_binding",
+                    source_span=(1, 4),
+                ),
+            ),
+            SurfaceTargetVersionBinding(
+                target_labels=("24c",),
+                cited_statute_id="2019/10",
+                witness=SurfaceWitness(
+                    rule_id="fi.target_version_binding",
+                    source_span=(5, 8),
+                ),
+            ),
         )
     )
     op = AmendmentOp(op_type=OpType.REPLACE, target_section="24c", target_unit_kind="section")
@@ -19728,13 +19804,194 @@ def test_attach_target_version_selectors_reports_ambiguous_label() -> None:
         amendment_id="2018/945",
     )
 
-    assert patched[0].target_version_statute_id is None
+    assert patched == []
     assert any(
-        finding.kind == "ELAB.REJECTED_OPERATION"
+        finding.kind == "ELAB.STRICT_REJECTED_OPERATION"
         and finding.detail.get("reason_code") == "ELAB.AMBIGUOUS_TARGET_VERSION_SELECTOR"
         and finding.detail.get("target_section") == "24c"
+        and finding.blocking
         for finding in findings
     )
+
+
+def test_attach_target_version_selector_without_witness_withholds_op() -> None:
+    parse_result = SimpleNamespace(
+        target_version_bindings=(
+            SurfaceTargetVersionBinding(
+                target_labels=("23",),
+                cited_statute_id="2015/195",
+                witness=None,
+            ),
+        )
+    )
+    op = AmendmentOp(
+        op_type=OpType.REPLACE,
+        target_section="23",
+        target_unit_kind="section",
+    )
+
+    patched, findings = _attach_target_version_selectors(
+        [op],
+        parse_result=cast(Any, parse_result),
+        amendment_id="2018/945",
+    )
+
+    assert patched == []
+    assert any(
+        finding.detail.get("reason_code")
+        == "ELAB.TARGET_VERSION_SELECTOR_WITNESS_MISSING"
+        and finding.blocking
+        for finding in findings
+    )
+
+
+def test_attach_target_version_selector_without_source_withholds_op() -> None:
+    parse_result = SimpleNamespace(
+        target_version_bindings=(
+            SurfaceTargetVersionBinding(
+                target_labels=("23",),
+                cited_statute_id="",
+                witness=SurfaceWitness(
+                    rule_id="fi.target_version_binding",
+                    source_span=(1, 4),
+                ),
+            ),
+        )
+    )
+    op = AmendmentOp(
+        op_type=OpType.REPLACE,
+        target_section="23",
+        target_unit_kind="section",
+        lo=LegalOperation(
+            op_id="replace-23",
+            sequence=1,
+            action=StructuralAction.REPLACE,
+            target=LegalAddress(path=(("section", "23"),)),
+        ),
+    )
+
+    patched, findings = _attach_target_version_selectors(
+        [op],
+        parse_result=cast(Any, parse_result),
+        amendment_id="2018/945",
+    )
+
+    assert patched == []
+    assert any(
+        finding.kind == "ELAB.STRICT_REJECTED_OPERATION"
+        and finding.detail.get("reason_code")
+        == "ELAB.TARGET_VERSION_SELECTOR_SOURCE_MISSING"
+        and finding.blocking
+        for finding in findings
+    )
+
+
+def test_attach_target_version_selector_without_legal_op_withholds_op() -> None:
+    parse_result = SimpleNamespace(
+        target_version_bindings=(
+            SurfaceTargetVersionBinding(
+                target_labels=("23",),
+                cited_statute_id="2015/195",
+                witness=SurfaceWitness(
+                    rule_id="fi.target_version_binding",
+                    source_span=(1, 4),
+                ),
+            ),
+        )
+    )
+    op = AmendmentOp(
+        op_type=OpType.REPLACE,
+        target_section="23",
+        target_unit_kind="section",
+    )
+
+    patched, findings = _attach_target_version_selectors(
+        [op],
+        parse_result=cast(Any, parse_result),
+        amendment_id="2018/945",
+    )
+
+    assert patched == []
+    assert any(
+        finding.kind == "ELAB.STRICT_REJECTED_OPERATION"
+        and finding.detail.get("reason_code")
+        == "ELAB.TARGET_VERSION_SELECTOR_LEGAL_OP_MISSING"
+        and finding.blocking
+        for finding in findings
+    )
+
+
+def test_attach_invalid_target_version_carrier_receipts_every_op() -> None:
+    parse_result = SimpleNamespace(
+        target_version_bindings=(SimpleNamespace(cited_statute_id="2015/195"),)
+    )
+    ops = [
+        AmendmentOp(
+            op_id="first",
+            op_type=OpType.REPLACE,
+            target_section="23",
+            target_unit_kind="section",
+        ),
+        AmendmentOp(
+            op_id="second",
+            op_type=OpType.REPLACE,
+            target_section="24",
+            target_unit_kind="section",
+        ),
+    ]
+
+    patched, findings = _attach_target_version_selectors(
+        ops,
+        parse_result=cast(Any, parse_result),
+        amendment_id="2018/945",
+    )
+
+    assert patched == []
+    receipts = [
+        finding
+        for finding in findings
+        if finding.detail.get("reason_code")
+        == "ELAB.TARGET_VERSION_SELECTOR_CARRIER_INVALID"
+    ]
+    assert len(receipts) == 2
+    assert all(
+        finding.kind == "ELAB.STRICT_REJECTED_OPERATION"
+        and finding.blocking
+        for finding in receipts
+    )
+
+
+def test_lo_scope_update_does_not_narrow_target_version_subject() -> None:
+    section = LegalAddress(
+        path=(("chapter", "4"), ("section", "22"))
+    )
+    operation = LegalOperation(
+        op_id="insert-22-2",
+        sequence=1,
+        action=StructuralAction.INSERT,
+        target=section,
+        target_version_dependency=TargetVersionDependency(
+            source_statute_id="2022/603",
+            target=section,
+            rule_id="fi.target_version_binding",
+            source_span=(1, 5),
+        ),
+    )
+
+    updated = _lo_with_path_update(
+        operation,
+        subsection="2",
+        item="1",
+    )
+
+    assert updated.target.path == (
+        ("chapter", "4"),
+        ("section", "22"),
+        ("subsection", "2"),
+        ("item", "1"),
+    )
+    assert updated.target_version_dependency is not None
+    assert updated.target_version_dependency.target == section
 
 
 def test_restore_heading_facet_for_mixed_scope_section_replaces_rewrites_plain_section_replace() -> None:

@@ -106,6 +106,7 @@ from lawvm.core.timeline_selection import (
 )
 from lawvm.core.timeline_temporal_events import (
     TemporalOperationSelectionInput,
+    TemporalOperationSelectionRow,
     apply_standalone_temporal_event as _apply_standalone_temporal_event,
     build_temporal_event_selection_account,
     temporal_overrides_for_op as _temporal_overrides_for_op,
@@ -377,7 +378,23 @@ def compile_timelines(
         return LegalAddress(
             path=tuple((k, label_norm(v)) for k, v in addr.path),
             special=addr.special,
+            ordinals=addr.ordinals,
+            root=addr.root,
         )
+
+    def _dependency_region_contains(
+        region: LegalAddress,
+        candidate: LegalAddress,
+    ) -> bool:
+        """Containment for execution dependencies, including identity axes."""
+        if region.root != candidate.root:
+            return False
+        if any(
+            candidate.ordinal_at(index) != region.ordinal_at(index)
+            for index in range(len(region.path))
+        ):
+            return False
+        return candidate.has_prefix(region)
 
     for address, node in _iter_statute_nodes_with_address(base):
         address = _norm_addr(address)
@@ -791,10 +808,337 @@ def compile_timelines(
         return new_timeline
 
     standalone_events = temporal_selection_account.standalone_events
-    sorted_operation_rows = sorted(
-        temporal_selection_account.operation_rows,
-        key=lambda row: (row.resolution.effective, row.operation.sequence),
-    )
+    rows_by_effective: Dict[str, List[TemporalOperationSelectionRow]] = {}
+    for row in temporal_selection_account.operation_rows:
+        rows_by_effective.setdefault(row.resolution.effective, []).append(row)
+    dependency_source_rows: Dict[str, List[TemporalOperationSelectionRow]] = {}
+    for row in temporal_selection_account.operation_rows:
+        source = row.operation.source
+        source_id = source.statute_id if source is not None else ""
+        if source_id:
+            dependency_source_rows.setdefault(source_id, []).append(row)
+    same_moment_producer_commitments: Dict[
+        str,
+        Dict[str, Dict[int, str]],
+    ] = {}
+    sorted_operation_rows: List[TemporalOperationSelectionRow] = []
+    for row_effective in sorted(rows_by_effective):
+        same_moment_rows = rows_by_effective[row_effective]
+        outgoing: Dict[int, Set[int]] = {
+            index: set() for index in range(len(same_moment_rows))
+        }
+        dependency_outgoing: Dict[int, Set[int]] = {
+            index: set() for index in range(len(same_moment_rows))
+        }
+        indegree = [0] * len(same_moment_rows)
+        indexes_by_source: Dict[str, List[int]] = {}
+        for index, row in enumerate(same_moment_rows):
+            source = row.operation.source
+            source_id = source.statute_id if source is not None else ""
+            if source_id:
+                indexes_by_source.setdefault(source_id, []).append(index)
+        for source_indexes in indexes_by_source.values():
+            ordered_source_indexes = sorted(
+                source_indexes,
+                key=lambda index: (
+                    same_moment_rows[index].operation.sequence,
+                    index,
+                ),
+            )
+            for prior, later in zip(
+                ordered_source_indexes,
+                ordered_source_indexes[1:],
+                strict=False,
+            ):
+                outgoing[prior].add(later)
+                indegree[later] += 1
+        withheld_indexes: Set[int] = set()
+        for dependent_index, row in enumerate(same_moment_rows):
+            dependency = row.operation.target_version_dependency
+            if dependency is None:
+                continue
+            dependent_source = row.operation.source
+            dependent_source_id = (
+                dependent_source.statute_id
+                if dependent_source is not None
+                else ""
+            )
+            if dependency.source_statute_id == dependent_source_id:
+                _record_timeline_issue(
+                    issue_sink,
+                    kind="same_moment_target_version_dependency_missing",
+                    message=(
+                        "compile_timelines: withholding target-version-dependent "
+                        f"op {row.operation.op_id!r}: a source cannot prove its "
+                        "own prerequisite target version"
+                    ),
+                    address=dependency.target,
+                    source_statute=dependent_source_id,
+                    emit_warnings=emit_warnings,
+                )
+                withheld_indexes.add(dependent_index)
+                continue
+            dependent_paths_bound = all(
+                _dependency_region_contains(dependency.target, address)
+                for address in row.touched_addresses
+            )
+            cited_rows = tuple(
+                cited_row
+                for cited_row in dependency_source_rows.get(
+                    dependency.source_statute_id,
+                    (),
+                )
+                if _norm_addr(cited_row.operation.target)
+                == _norm_addr(dependency.target)
+            )
+            eligible_cited_rows = tuple(
+                cited_row
+                for cited_row in cited_rows
+                if cited_row.resolution.effective <= row_effective
+            )
+            if not dependent_paths_bound:
+                _record_timeline_issue(
+                    issue_sink,
+                    kind="same_moment_target_version_dependency_missing",
+                    message=(
+                        "compile_timelines: withholding target-version-dependent "
+                        f"op {row.operation.op_id!r}: dependent touched paths "
+                        "escape the declared cited target; dependency="
+                        f"{dependency.source_statute_id!r} at {dependency.target}"
+                    ),
+                    address=row.operation.target,
+                    source_statute=(
+                        row.operation.source.statute_id
+                        if row.operation.source is not None
+                        else ""
+                    ),
+                    emit_warnings=emit_warnings,
+                )
+                withheld_indexes.add(dependent_index)
+                continue
+            if not eligible_cited_rows:
+                _record_timeline_issue(
+                    issue_sink,
+                    kind="same_moment_target_version_dependency_missing",
+                    message=(
+                        "compile_timelines: withholding target-version-dependent "
+                        f"op {row.operation.op_id!r}: no selected exact producer "
+                        f"from {dependency.source_statute_id!r} exists at or "
+                        f"before {row_effective}"
+                    ),
+                    address=dependency.target,
+                    source_statute=dependent_source_id,
+                    emit_warnings=emit_warnings,
+                )
+                withheld_indexes.add(dependent_index)
+                continue
+            same_moment_cited_rows = tuple(
+                cited_row
+                for cited_row in eligible_cited_rows
+                if cited_row.resolution.effective == row_effective
+            )
+            cited_indexes = tuple(
+                index
+                for index, candidate in enumerate(same_moment_rows)
+                if any(candidate is cited for cited in same_moment_cited_rows)
+            )
+            if not cited_indexes:
+                _record_timeline_issue(
+                    issue_sink,
+                    kind="same_moment_target_version_dependency_unsupported",
+                    message=(
+                        "compile_timelines: withholding target-version-dependent "
+                        f"op {row.operation.op_id!r}: cited exact producer is not "
+                        "at the dependent operation's effective instant"
+                    ),
+                    address=dependency.target,
+                    source_statute=dependent_source_id,
+                    emit_warnings=emit_warnings,
+                )
+                withheld_indexes.add(dependent_index)
+                continue
+            overlapping_writer_indexes = tuple(
+                index
+                for index, candidate in enumerate(same_moment_rows)
+                if any(
+                    _dependency_region_contains(
+                        _norm_addr(dependency.target),
+                        _norm_addr(touched_address),
+                    )
+                    or _dependency_region_contains(
+                        _norm_addr(touched_address),
+                        _norm_addr(dependency.target),
+                    )
+                    for touched_address in candidate.touched_addresses
+                )
+            )
+
+            competing_writer_indexes: List[int] = []
+            for index in overlapping_writer_indexes:
+                candidate_operation = same_moment_rows[index].operation
+                candidate_source = candidate_operation.source
+                is_same_dependency_member = (
+                    candidate_source is not None
+                    and candidate_source.statute_id == dependent_source_id
+                    and candidate_operation.target_version_dependency
+                    == dependency
+                )
+                if (
+                    index not in cited_indexes
+                    and not is_same_dependency_member
+                ):
+                    competing_writer_indexes.append(index)
+            competing_writers = tuple(competing_writer_indexes)
+            if len(cited_indexes) != 1 or competing_writers:
+                _record_timeline_issue(
+                    issue_sink,
+                    kind="same_moment_target_version_dependency_ambiguous",
+                    message=(
+                        "compile_timelines: withholding target-version-dependent "
+                        f"op {row.operation.op_id!r}: expected one unique exact "
+                        f"same-moment producer, found cited={len(cited_indexes)} "
+                        f"competing={len(competing_writers)}"
+                    ),
+                    address=dependency.target,
+                    source_statute=dependent_source_id,
+                    emit_warnings=emit_warnings,
+                )
+                withheld_indexes.add(dependent_index)
+                continue
+            if any(
+                same_moment_rows[cited_index].operation.source is None
+                for cited_index in cited_indexes
+            ):
+                _record_timeline_issue(
+                    issue_sink,
+                    kind="same_moment_target_version_dependency_missing",
+                    message=(
+                        "compile_timelines: withholding target-version-dependent "
+                        f"op {row.operation.op_id!r}: cited producer source "
+                        "identity is missing"
+                    ),
+                    address=row.operation.target,
+                    source_statute=(
+                        row.operation.source.statute_id
+                        if row.operation.source is not None
+                        else ""
+                    ),
+                    emit_warnings=emit_warnings,
+                )
+                withheld_indexes.add(dependent_index)
+                continue
+            cited_operation = same_moment_rows[cited_indexes[0]].operation
+            if (
+                cited_operation.action is not StructuralAction.REPLACE
+                or cited_operation.payload is None
+            ):
+                _record_timeline_issue(
+                    issue_sink,
+                    kind="same_moment_target_version_dependency_unsupported",
+                    message=(
+                        "compile_timelines: withholding target-version-dependent "
+                        f"op {row.operation.op_id!r}: the unique exact producer "
+                        "is not a payload-bearing REPLACE"
+                    ),
+                    address=dependency.target,
+                    source_statute=dependent_source_id,
+                    emit_warnings=emit_warnings,
+                )
+                withheld_indexes.add(dependent_index)
+                continue
+            for cited_index in cited_indexes:
+                if cited_index == dependent_index:
+                    continue
+                if dependent_index not in outgoing[cited_index]:
+                    outgoing[cited_index].add(dependent_index)
+                    dependency_outgoing[cited_index].add(dependent_index)
+                    indegree[dependent_index] += 1
+                cited_operation = same_moment_rows[cited_index].operation
+                same_moment_producer_commitments.setdefault(
+                    dependent_source_id,
+                    {},
+                ).setdefault(
+                    row.operation.op_id,
+                    {},
+                )[cited_operation.sequence] = (
+                    irnode_content_hash(cited_operation.payload)
+                    if cited_operation.payload is not None
+                    else ""
+                )
+        ready = sorted(
+            (
+                index
+                for index, count in enumerate(indegree)
+                if count == 0
+            ),
+            key=lambda index: (
+                same_moment_rows[index].operation.sequence,
+                index,
+            ),
+        )
+        ordered_indexes: List[int] = []
+        while ready:
+            current = ready.pop(0)
+            ordered_indexes.append(current)
+            for dependent in sorted(outgoing[current]):
+                indegree[dependent] -= 1
+                if indegree[dependent] == 0:
+                    ready.append(dependent)
+                    ready.sort(
+                        key=lambda index: (
+                            same_moment_rows[index].operation.sequence,
+                            index,
+                        )
+                    )
+        if len(ordered_indexes) != len(same_moment_rows):
+            remaining = tuple(
+                index
+                for index in range(len(same_moment_rows))
+                if index not in ordered_indexes
+            )
+            _record_timeline_issue(
+                issue_sink,
+                kind="same_moment_target_version_dependency_cycle",
+                message=(
+                    "compile_timelines: cyclic target-version dependencies at "
+                    f"{row_effective}; same-moment precedence remains unresolved"
+                ),
+                emit_warnings=emit_warnings,
+            )
+            withheld_indexes.update(remaining)
+        changed = True
+        while changed:
+            before = len(withheld_indexes)
+            for current in tuple(withheld_indexes):
+                withheld_indexes.update(dependency_outgoing[current])
+            changed = len(withheld_indexes) != before
+        for index in sorted(withheld_indexes):
+            withheld_row = same_moment_rows[index]
+            dependency = withheld_row.operation.target_version_dependency
+            _record_timeline_issue(
+                issue_sink,
+                kind="same_moment_target_version_dependency_withheld",
+                message=(
+                    "compile_timelines: withheld same-effective-date op "
+                    f"{withheld_row.operation.op_id!r} because its dependency "
+                    "could not be proven"
+                ),
+                address=(
+                    dependency.target
+                    if dependency is not None
+                    else withheld_row.operation.target
+                ),
+                source_statute=(
+                    withheld_row.operation.source.statute_id
+                    if withheld_row.operation.source is not None
+                    else ""
+                ),
+                emit_warnings=emit_warnings,
+            )
+        for index in ordered_indexes:
+            if index in withheld_indexes:
+                continue
+            sorted_operation_rows.append(same_moment_rows[index])
     renumber_wave_source_snapshots: Dict[
         Tuple[str, str, str],
         Dict[LegalAddress, Optional[ProvisionVersion]],
@@ -913,6 +1257,75 @@ def compile_timelines(
             )
             continue
 
+        source_id = op.source.statute_id if op.source is not None else ""
+        dependency = op.target_version_dependency
+        producer_commitments = (
+            same_moment_producer_commitments
+            .get(source_id, {})
+            .get(op.op_id, {})
+        )
+        if dependency is not None:
+            dependency_target = _norm_addr(dependency.target)
+            dependency_timeline = timelines.get(dependency_target)
+            same_effective_versions = (
+                tuple(
+                    version
+                    for version in dependency_timeline.versions
+                    if version.effective == effective
+                )
+                if dependency_timeline is not None
+                else ()
+            )
+            matching_versions = tuple(
+                version
+                for version in same_effective_versions
+                if version.source is not None
+                and version.source.statute_id == dependency.source_statute_id
+                and version.operation_sequence in producer_commitments
+                and producer_commitments[version.operation_sequence]
+                and version.content is not None
+                and version.content_hash
+                == producer_commitments[version.operation_sequence]
+            )
+            exact_same_moment_producer_proved = (
+                len(matching_versions) == 1
+                and len(same_effective_versions) == 1
+            )
+            if (
+                not exact_same_moment_producer_proved
+            ):
+                _record_timeline_issue(
+                    issue_sink,
+                    kind=(
+                        "same_moment_target_version_dependency_producer_unproved"
+                    ),
+                    message=(
+                        "compile_timelines: withheld target-version-dependent op "
+                        f"{op.op_id!r}; exact version at {dependency_target} on "
+                        f"{effective} does not uniquely match cited producer "
+                        f"{dependency.source_statute_id!r}; expected same-moment "
+                        f"sequences={tuple(sorted(producer_commitments))!r}, "
+                        f"same-effective versions={len(same_effective_versions)}"
+                    ),
+                    address=dependency_target,
+                    source_statute=source_id,
+                    emit_warnings=emit_warnings,
+                )
+                continue
+            _record_timeline_issue(
+                issue_sink,
+                kind="same_moment_target_version_dependency_applied",
+                message=(
+                    "compile_timelines: proved active cited target-version "
+                    f"{dependency.source_statute_id!r} at {dependency_target} "
+                    f"before executing op {op.op_id!r} under "
+                    f"{dependency.rule_id!r} span={dependency.source_span!r}"
+                ),
+                address=dependency_target,
+                source_statute=source_id,
+                emit_warnings=emit_warnings,
+            )
+
         if target is None and (
             op.action in (StructuralAction.REPLACE, StructuralAction.HEADING_REPLACE)
             or is_text_patch_replace(op)
@@ -995,20 +1408,54 @@ def compile_timelines(
                     for address, timeline in timelines.items()
                 }
             source_active = renumber_wave_source_snapshots[wave_key].get(target)
-            if source_active is None or source_active.content is None:
-                source_active = _active_target_version_from_ancestor(
-                    target,
-                    effective,
-                )
+            ancestor_active = _active_target_version_from_ancestor(
+                target,
+                effective,
+            )
+            source_bound_from_absent = (
+                source_active is None or source_active.content is None
+            )
+            dependency = op.target_version_dependency
+            ancestor_source_id = (
+                ancestor_active.source.statute_id
+                if ancestor_active is not None
+                and ancestor_active.source is not None
+                else ""
+            )
+            exact_source_id = (
+                source_active.source.statute_id
+                if source_active is not None
+                and source_active.source is not None
+                else ""
+            )
+            source_shadowed_by_ancestor = (
+                not source_bound_from_absent
+                and ancestor_active is not None
+                and ancestor_active.content is not None
+                and dependency is not None
+                and ancestor_source_id == dependency.source_statute_id
+                and ancestor_active.effective == effective
+                and exact_source_id != dependency.source_statute_id
+            )
+            if source_bound_from_absent or source_shadowed_by_ancestor:
+                source_active = ancestor_active
                 if source_active is not None and source_active.content is not None:
-                    renumber_wave_source_snapshots[wave_key][target] = source_active
+                    renumber_wave_source_snapshots[wave_key][target] = (
+                        source_active
+                    )
+                    issue_kind = (
+                        "renumber_source_bound_from_active_ancestor"
+                        if source_bound_from_absent
+                        else "renumber_source_shadowed_by_active_ancestor"
+                    )
                     _record_timeline_issue(
                         issue_sink,
-                        kind="renumber_source_bound_from_active_ancestor",
+                        kind=issue_kind,
                         message=(
-                            "compile_timelines: bound absent exact RENUMBER source "
-                            f"{target} to one uniquely resolved descendant of its "
-                            "nearest active ancestor snapshot"
+                            "compile_timelines: bound "
+                            f"{'absent exact' if source_bound_from_absent else 'older exact'} "
+                            f"RENUMBER source {target} to one uniquely resolved "
+                            "descendant of its nearest active ancestor snapshot"
                         ),
                         address=target,
                         source_statute=(

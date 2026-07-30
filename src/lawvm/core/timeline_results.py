@@ -9,6 +9,7 @@ from typing import Literal, Optional, get_args
 
 from lawvm.contracts import ArtifactEnvelope, ProcessingStatus
 from lawvm.core.ir import IRStatute, LegalAddress, ProvisionTimeline
+from lawvm.core.semantic_types import IRNodeKind
 from lawvm.core.phase_result import Finding, OBLIGATION_ROLE, OBSERVATION_ROLE
 from lawvm.core.provenance import MigrationEvent
 from lawvm.core.quirks_disposition import QuirksDisposition
@@ -25,6 +26,14 @@ _LINEAGE_PLAN_MODES = frozenset(
     {"raw_with_migrations", "rekeyed_with_migrations", "rekeyed_only"}
 )
 _LINEAGE_TIMELINE_SOURCES = frozenset({"raw", "rekeyed"})
+_UNLABELED_IR_NODE_KIND_VALUES = frozenset(
+    {
+        IRNodeKind.CONTENT.value,
+        IRNodeKind.HEADING.value,
+        IRNodeKind.INTRO.value,
+        IRNodeKind.NUM.value,
+    }
+)
 
 
 def _normalize_timelines(timelines: Mapping[LegalAddress, ProvisionTimeline]) -> Mapping[LegalAddress, ProvisionTimeline]:
@@ -211,6 +220,14 @@ TimelineIssueKind = Literal[
     "missing_renumber_destination",
     "missing_renumber_source",
     "renumber_source_bound_from_active_ancestor",
+    "renumber_source_shadowed_by_active_ancestor",
+    "same_moment_target_version_dependency_applied",
+    "same_moment_target_version_dependency_ambiguous",
+    "same_moment_target_version_dependency_cycle",
+    "same_moment_target_version_dependency_missing",
+    "same_moment_target_version_dependency_producer_unproved",
+    "same_moment_target_version_dependency_unsupported",
+    "same_moment_target_version_dependency_withheld",
     "missing_insert_payload",
     "missing_replace_payload",
     "missing_replace_target",
@@ -363,6 +380,8 @@ class TimelineIssue:
         if self.kind in {
             "empty_same_day_interval",
             "renumber_source_bound_from_active_ancestor",
+            "renumber_source_shadowed_by_active_ancestor",
+            "same_moment_target_version_dependency_applied",
             "same_wave_migration_destination_bound",
         }:
             return False
@@ -410,6 +429,12 @@ def timeline_issue_to_finding(issue: TimelineIssue) -> Finding:
         role = OBSERVATION_ROLE
     elif issue.kind == "renumber_source_bound_from_active_ancestor":
         kind = "TIME.RENUMBER_SOURCE_BOUND_FROM_ACTIVE_ANCESTOR"
+        role = OBSERVATION_ROLE
+    elif issue.kind == "renumber_source_shadowed_by_active_ancestor":
+        kind = "TIME.RENUMBER_SOURCE_SHADOWED_BY_ACTIVE_ANCESTOR"
+        role = OBSERVATION_ROLE
+    elif issue.kind == "same_moment_target_version_dependency_applied":
+        kind = "TIME.SAME_MOMENT_TARGET_VERSION_DEPENDENCY_APPLIED"
         role = OBSERVATION_ROLE
     else:
         kind = "TIME.TIMELINE_EXECUTION_ISSUE"
@@ -476,12 +501,7 @@ class TombstoneRecord:
             raise ValueError("TombstoneRecord.address must have a non-empty path")
         if not self.kind:
             raise ValueError("TombstoneRecord.kind must be non-empty")
-        if not self.label and self.kind not in {
-            "content",
-            "heading",
-            "intro",
-            "num",
-        }:
+        if not self.label and self.kind not in _UNLABELED_IR_NODE_KIND_VALUES:
             raise ValueError(
                 "TombstoneRecord.label may be empty only for an intrinsically "
                 "unlabeled IR node kind"

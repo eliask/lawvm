@@ -44,7 +44,13 @@ if TYPE_CHECKING:
     from lawvm.finland.source_model import AmendmentSourceModel
     from lawvm.finland.statute import ReplayState
 
-from lawvm.core.ir import IRNode, LegalOperation, OperationSource
+from lawvm.core.ir import (
+    IRNode,
+    LegalAddress,
+    LegalOperation,
+    OperationSource,
+    TargetVersionDependency,
+)
 from lawvm.core.ir_helpers import irnode_to_text
 from lawvm.core.regex_recognition_coverage import RegexRecognitionCoverage
 from lawvm.core.semantic_types import FacetKind, IRNodeKind, StructuralAction
@@ -78,6 +84,10 @@ from lawvm.core.clause_ast import ClauseAstLoweringDiagnostic
 from lawvm.finland.johtolause import (
     extract_legal_ops_from_parse_result as extract_johtolause_legal_ops_from_parse_result,
     parse_clause as parse_johtolause_clause,
+)
+from lawvm.finland.johtolause.surface_model import (
+    SurfaceTargetVersionBinding,
+    SurfaceWitness,
 )
 from lawvm.finland.johtolause.totality import (
     PARSE_TOTALITY_OFF,
@@ -576,6 +586,13 @@ def _normalize_historical_top_level_kohta_subsection_ops(
     return output, findings
 
 
+@dataclass(frozen=True, slots=True)
+class _TargetVersionBindingEvidence:
+    cited_statute_id: str
+    rule_id: str
+    source_span: tuple[int, int]
+
+
 def _attach_target_version_selectors(
     ops: List[AmendmentOp],
     *,
@@ -588,51 +605,236 @@ def _attach_target_version_selectors(
     575/2018`` carry per-target cited-version ownership. Preserve that ownership
     on the emitted section ops before supplements/fallbacks can blur it.
     """
-    if parse_result is None or not getattr(parse_result, "target_version_bindings", ()):
+    if parse_result is None or not parse_result.target_version_bindings:
         return ops, []
 
-    label_to_cited_ids: dict[str, set[str]] = {}
+    findings: List[Finding] = []
+    reject_all = False
+    rejected_target_labels: set[str] = set()
+    label_to_binding_evidence: dict[
+        str,
+        set[_TargetVersionBindingEvidence],
+    ] = {}
     for binding in parse_result.target_version_bindings:
-        cited_id = str(getattr(binding, "cited_statute_id", "") or "").strip()
-        if not cited_id:
+        if type(binding) is not SurfaceTargetVersionBinding:
+            reject_all = True
             continue
-        for label in getattr(binding, "target_labels", ()) or ():
+        if (
+            type(binding.target_labels) is not tuple
+            or not binding.target_labels
+            or any(
+                type(label) is not str or not _norm_num_token(label)
+                for label in binding.target_labels
+            )
+        ):
+            reject_all = True
+            continue
+        cited_id = binding.cited_statute_id
+        if (
+            type(cited_id) is not str
+            or not cited_id.strip()
+            or cited_id != cited_id.strip()
+        ):
+            rejected_target_labels.update(
+                _norm_num_token(label)
+                for label in binding.target_labels
+                if _norm_num_token(label)
+            )
+            findings.append(
+                Finding(
+                    kind="ELAB.STRICT_REJECTED_OPERATION",
+                    role="obligation",
+                    stage="frontend_compile",
+                    detail={
+                        "message": (
+                            "A cited-version selector lacked its cited statute "
+                            "identity and affected operations were withheld."
+                        ),
+                        "reason_code": (
+                            "ELAB.TARGET_VERSION_SELECTOR_SOURCE_MISSING"
+                        ),
+                    },
+                    source_statute=amendment_id,
+                    blocking=True,
+                )
+            )
+            continue
+        witness = binding.witness
+        if (
+            type(witness) is not SurfaceWitness
+            or type(witness.rule_id) is not str
+            or not witness.rule_id.strip()
+            or witness.rule_id != witness.rule_id.strip()
+            or witness.source_span is None
+            or type(witness.source_span) is not tuple
+            or len(witness.source_span) != 2
+            or any(type(index) is not int for index in witness.source_span)
+            or witness.source_span[0] < 0
+            or witness.source_span[1] <= witness.source_span[0]
+        ):
+            rejected_target_labels.update(
+                _norm_num_token(label)
+                for label in binding.target_labels
+                if _norm_num_token(label)
+            )
+            findings.append(
+                Finding(
+                    kind="ELAB.STRICT_REJECTED_OPERATION",
+                    role="obligation",
+                    stage="frontend_compile",
+                    detail={
+                        "message": (
+                            "A cited-version selector lacked its canonical "
+                            "source witness and was not promoted to ordering "
+                            "authority."
+                        ),
+                        "reason_code": (
+                            "ELAB.TARGET_VERSION_SELECTOR_WITNESS_MISSING"
+                        ),
+                        "candidate_statute_id": cited_id,
+                    },
+                    source_statute=amendment_id,
+                    blocking=True,
+                )
+            )
+            continue
+        source_span = witness.source_span
+        for label in binding.target_labels:
             norm = _norm_num_token(str(label or ""))
             if not norm:
                 continue
-            label_to_cited_ids.setdefault(norm, set()).add(cited_id)
+            label_to_binding_evidence.setdefault(norm, set()).add(
+                _TargetVersionBindingEvidence(
+                    cited_statute_id=cited_id,
+                    rule_id=witness.rule_id,
+                    source_span=source_span,
+                )
+            )
 
-    findings: List[Finding] = []
+    if reject_all:
+        return [], [
+            *findings,
+            *(
+                Finding(
+                    kind="ELAB.STRICT_REJECTED_OPERATION",
+                    role="obligation",
+                    stage="frontend_compile",
+                    detail={
+                        "message": (
+                            "An invalid cited-version selector carrier made "
+                            "target ownership unresolvable; this operation was "
+                            "withheld before lowering."
+                        ),
+                        "reason_code": (
+                            "ELAB.TARGET_VERSION_SELECTOR_CARRIER_INVALID"
+                        ),
+                        "description": op.description(),
+                    },
+                    source_statute=amendment_id,
+                    blocking=True,
+                )
+                for op in ops
+            ),
+        ]
+
     patched: List[AmendmentOp] = []
     for op in ops:
         if op.target_cols.target_unit_kind != "section" or not op.target_cols.target_section:
             patched.append(op)
             continue
         target_norm = _norm_num_token(op.target_cols.target_section)
-        cited_ids = sorted(label_to_cited_ids.get(target_norm, ()))
-        if not cited_ids:
+        if target_norm in rejected_target_labels:
+            continue
+        binding_evidence = sorted(
+            label_to_binding_evidence.get(target_norm, ()),
+            key=lambda item: (
+                item.cited_statute_id,
+                item.rule_id,
+                item.source_span,
+            ),
+        )
+        if not binding_evidence:
             patched.append(op)
             continue
-        if len(cited_ids) > 1:
+        if len(binding_evidence) > 1:
             findings.append(
                 Finding(
-                    kind="ELAB.REJECTED_OPERATION",
-                    role="observation",
+                    kind="ELAB.STRICT_REJECTED_OPERATION",
+                    role="obligation",
                     stage="frontend_compile",
                     detail={
                         "message": "Multiple cited-version selectors matched the same section target; selector ownership was left unresolved.",
                         "reason_code": "ELAB.AMBIGUOUS_TARGET_VERSION_SELECTOR",
                         "description": op.description(),
                         "target_section": op.target_cols.target_section,
-                        "candidate_statute_ids": cited_ids,
+                        "candidate_statute_ids": sorted(
+                            {
+                                item.cited_statute_id
+                                for item in binding_evidence
+                            }
+                        ),
                     },
                     source_statute=amendment_id,
-                    blocking=False,
+                    blocking=True,
                 )
             )
-            patched.append(op)
             continue
-        patched.append(dc_replace(op, target_version_statute_id=cited_ids[0]))
+        binding = binding_evidence[0]
+        cited_id = binding.cited_statute_id
+        rule_id = binding.rule_id
+        source_span = binding.source_span
+        if op.lo is None:
+            findings.append(
+                Finding(
+                    kind="ELAB.STRICT_REJECTED_OPERATION",
+                    role="obligation",
+                    stage="frontend_compile",
+                    detail={
+                        "message": (
+                            "A cited-version selector matched an operation "
+                            "without a canonical LegalOperation carrier; the "
+                            "operation was withheld."
+                        ),
+                        "reason_code": (
+                            "ELAB.TARGET_VERSION_SELECTOR_LEGAL_OP_MISSING"
+                        ),
+                        "description": op.description(),
+                        "target_section": op.target_cols.target_section,
+                        "candidate_statute_id": cited_id,
+                    },
+                    source_statute=amendment_id,
+                    blocking=True,
+                )
+            )
+            continue
+        dependency_path: tuple[tuple[str, str], ...] = (
+            (("section", target_norm),)
+        )
+        if op.lo is not None:
+            scoped_path: list[tuple[str, str]] = []
+            for kind, label in op.lo.target.path:
+                scoped_path.append((kind, label))
+                if kind == "section":
+                    break
+            if scoped_path and scoped_path[-1][0] == "section":
+                dependency_path = tuple(scoped_path)
+        dependency_target = LegalAddress(path=dependency_path)
+        dependency = TargetVersionDependency(
+            source_statute_id=cited_id,
+            target=dependency_target,
+            rule_id=rule_id,
+            source_span=source_span,
+        )
+        patched.append(
+            dc_replace(
+                op,
+                target_version_statute_id=cited_id,
+                lo=dc_replace(
+                    op.lo,
+                    target_version_dependency=dependency,
+                ),
+            )
+        )
     return patched, findings
 
 
@@ -1034,34 +1236,45 @@ def _retime_ops_from_cited_version_effective_dates(
         else:
             _store_cited_effective_date_cache(cited_id, None)
 
-    if not cited_effective_dates:
-        return ops
-
     patched: List[AmendmentOp] = []
     for op in ops:
         cited_id = str(op.target_version_statute_id or "")
         lo = op.lo
         source = lo.source if (lo is not None and lo.source is not None) else None
         cited_effective_iso = cited_effective_dates.get(cited_id)
-        if (
-            lo is None
-            or source is None
-            or not cited_effective_iso
-            or not source.effective
-            or cited_effective_iso <= source.effective
-        ):
+        if lo is None or source is None:
             patched.append(op)
             continue
-        patched.append(
-            dc_replace(
-                op,
-                lo=dc_replace(
-                    lo,
-                    source=dc_replace(source, effective=cited_effective_iso),
-                    provenance_tags=tuple(lo.provenance_tags) + (f"target_version_effective_from:{cited_id}",),
+        if (
+            not cited_effective_iso
+            or not source.effective
+        ):
+            # Unresolved date identity is not evidence that the citation is
+            # historical. Keep the dependency fail-closed for core validation.
+            patched.append(op)
+            continue
+        if cited_effective_iso > source.effective:
+            patched.append(
+                dc_replace(
+                    op,
+                    lo=dc_replace(
+                        lo,
+                        source=dc_replace(source, effective=cited_effective_iso),
+                        provenance_tags=tuple(lo.provenance_tags)
+                        + (f"target_version_effective_from:{cited_id}",),
+                    ),
                 ),
             )
-        )
+            continue
+        if cited_effective_iso < source.effective:
+            patched.append(
+                dc_replace(
+                    op,
+                    lo=dc_replace(lo, target_version_dependency=None),
+                )
+            )
+            continue
+        patched.append(op)
     return patched
 
 
@@ -4805,6 +5018,12 @@ def normalize_and_compile_ops(
         amendment_id=amendment_id,
     )
     frontend_findings_out.extend(historical_kohta_findings)
+    ops, final_target_version_findings = _attach_target_version_selectors(
+        ops,
+        parse_result=parse_result_local,
+        amendment_id=amendment_id,
+    )
+    frontend_findings_out.extend(final_target_version_findings)
     ops = _retime_ops_from_cited_version_effective_dates(ops)
     ops = _dedupe_fallback_ops_ir(ops)
     item_shift_tagging = _tag_explicit_item_shift_after_repeal_hints(
@@ -5443,6 +5662,13 @@ def normalize_and_compile_ops(
                 )
             )
         ops = reinstated_scope_ops
+    ops, final_target_version_findings = _attach_target_version_selectors(
+        ops,
+        parse_result=parse_result_local,
+        amendment_id=amendment_id,
+    )
+    frontend_findings_out.extend(final_target_version_findings)
+    ops = _retime_ops_from_cited_version_effective_dates(ops)
     if not ops:
         frontend_findings_out.append(
             Finding(

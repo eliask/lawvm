@@ -37,7 +37,10 @@ from lawvm.core.token_tape import TokenLexeme, TokenTape
 from lawvm.finland.johtolause.lexicon import Token
 from lawvm.finland.johtolause.jolloin_pair import JolloinRenumberPair
 from lawvm.finland.johtolause.types import ParsedOp
-from lawvm.finland.johtolause.surface_model import TargetKind
+from lawvm.finland.johtolause.surface_model import (
+    SurfaceTargetVersionBinding,
+    TargetKind,
+)
 from lawvm.core.clause_ast import ClauseAST
 from lawvm.core.semantic_types import FacetKind, LabelAction
 from lawvm.core.quirks_disposition import QuirksDisposition
@@ -431,7 +434,7 @@ class ClauseParseResult:
     diagnostics: list[str] = field(default_factory=list)
     meta_clauses: tuple[Any, ...] = ()
     supplementary_clauses: tuple[Any, ...] = ()
-    target_version_bindings: tuple[Any, ...] = ()
+    target_version_bindings: tuple[SurfaceTargetVersionBinding, ...] = ()
     parse_error: str | None = None
     lowering_diagnostics: tuple[Any, ...] = ()
     phase_surface: FrontendPhaseSurface | None = None
