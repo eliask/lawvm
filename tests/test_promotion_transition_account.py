@@ -2831,6 +2831,14 @@ def test_rc0_validation_returns_neutral_account_only_for_verified_singleton() ->
     assert result.issues == ()
     assert result.authorizes_mutation is False
     assert result.proves_independent_reconstruction is False
+    assert (
+        result.validation_result_root
+        == result.recompute_validation_result_root()
+    )
+    assert (
+        result.to_canonical_dict()["transition_account_root"]
+        == result.account.transition_account_root
+    )
 
 
 def test_rc0_validation_distinguishes_rejected_and_unsupported() -> None:
@@ -3185,6 +3193,25 @@ def test_rc0_validation_result_enforces_total_status_shape() -> None:
     assert (
         uncheckable.validation_status
         is TransitionAccountValidationStatusRC0.UNCHECKABLE
+    )
+    changed_detail = (
+        TransitionAccountValidationResultRC0.uncheckable_required_primitive(
+            carrier_path="primitive_manifest.before_state",
+            detail="a different required primitive is unavailable",
+        )
+    )
+    assert (
+        changed_detail.validation_result_root
+        != uncheckable.validation_result_root
+    )
+    object.__setattr__(
+        uncheckable,
+        "validation_result_root",
+        changed_detail.validation_result_root,
+    )
+    assert (
+        uncheckable.validation_result_root
+        != uncheckable.recompute_validation_result_root()
     )
     with pytest.raises(ValueError, match="status and issue"):
         dc_replace(

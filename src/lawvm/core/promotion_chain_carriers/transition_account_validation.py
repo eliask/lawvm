@@ -95,6 +95,15 @@ from .types import (
 _DOMAIN_TRANSITION_ACCOUNT_PREFLIGHT_REJECTION = (
     "promotion_transition_account_preflight_rejection.v1"
 )
+_DOMAIN_TRANSITION_ACCOUNT_VALIDATION_RESULT_RC0 = (
+    "promotion_transition_account_validation_result.rc0"
+)
+_SCHEMA_TRANSITION_ACCOUNT_VALIDATION_RESULT_RC0 = (
+    "lawvm.transition_account_validation_result.rc0"
+)
+TRANSITION_ACCOUNT_VALIDATOR_PROTOCOL_RC0 = (
+    "lawvm.transition_account_validator.rc0"
+)
 _TRANSITION_SELECTION_RECIPE = "promotion_transition_selection_coordinates.v1"
 _MAX_DIAGNOSTIC_LENGTH = 400
 _ACCOUNT_LOCAL_SUBJECT_COVERAGE_UNIT = "account_local_execution_subject_members"
@@ -1030,6 +1039,7 @@ class TransitionAccountValidationResultRC0:
         compare=False,
     )
     issues: tuple[TransitionAccountValidationIssueRC0, ...]
+    validation_result_root: str = field(init=False)
 
     authorizes_mutation: ClassVar[bool] = False
     proves_independent_reconstruction: ClassVar[bool] = False
@@ -1119,6 +1129,64 @@ class TransitionAccountValidationResultRC0:
                 "an unknown RC0 profile is valid only as its explicit "
                 "PROFILE_UNSUPPORTED result"
             )
+        object.__setattr__(
+            self,
+            "validation_result_root",
+            self.recompute_validation_result_root(),
+        )
+
+    def _identity_body(self) -> dict[str, JsonValue]:
+        account = self.account
+        account_root = (
+            account.recompute_root()
+            if type(account) is _TransitionAccountRC0
+            else None
+        )
+        issues: list[JsonValue] = []
+        for issue in self.issues:
+            rejection = issue.preflight_rejection
+            rejection_body: JsonValue = None
+            if rejection is not None:
+                rejection_body = {
+                    "code": rejection.code.value,
+                    "message": rejection.message,
+                    "carrier_path": rejection.carrier_path,
+                    "expected_commitment": rejection.expected_commitment,
+                    "actual_commitment": rejection.actual_commitment,
+                }
+            issues.append(
+                {
+                    "code": issue.code.value,
+                    "carrier_path": issue.carrier_path,
+                    "detail": issue.detail,
+                    "preflight_rejection": rejection_body,
+                }
+            )
+        return {
+            "schema": _SCHEMA_TRANSITION_ACCOUNT_VALIDATION_RESULT_RC0,
+            "authority_plane": "evidence",
+            "authorizes_mutation": False,
+            "proves_independent_reconstruction": False,
+            "validator_protocol_id": TRANSITION_ACCOUNT_VALIDATOR_PROTOCOL_RC0,
+            "validation_status": self.validation_status.value,
+            "validation_profile_id": self.validation_profile_id,
+            "transition_account_root": account_root,
+            "issues": issues,
+        }
+
+    def recompute_validation_result_root(self) -> str:
+        """Recompute this result's identity without claiming portable proof."""
+
+        return leaf_hash(
+            _DOMAIN_TRANSITION_ACCOUNT_VALIDATION_RESULT_RC0,
+            self._identity_body(),
+        )
+
+    def to_canonical_dict(self) -> dict[str, JsonValue]:
+        return {
+            **self._identity_body(),
+            "validation_result_root": self.validation_result_root,
+        }
 
     @classmethod
     def uncheckable_required_primitive(

@@ -141,6 +141,7 @@ from lawvm.substrate.canonical_json import (
     canonical_json_bytes,
     nfc,
 )
+from lawvm.substrate.roots import leaf_hash
 
 FI_PILOT_TRANSITION_PRIMITIVE_RECONSTRUCTION_PROFILE_RC0 = (
     "fi.2000_1021.singleton_all_write_replace.transition_primitive.rc0"
@@ -150,6 +151,12 @@ FI_PILOT_TRANSITION_RECONSTRUCTION_VERIFIER_PROTOCOL_RC0 = (
 )
 
 _MANIFEST_SCHEMA = "lawvm.fi.pilot.transition_primitive_manifest.rc0"
+_RECONSTRUCTION_VERIFICATION_SCHEMA_RC0 = (
+    "lawvm.fi.transition_reconstruction_verification_result.rc0"
+)
+_RECONSTRUCTION_VERIFICATION_DOMAIN_RC0 = (
+    "fi_transition_reconstruction_verification_result.rc0"
+)
 _RUNTIME_STATUTE_ID = "283/1995"
 _REPLAY_MODE = "legal_pit"
 _LEGAL_TARGET_PATH = (("section", "2"),)
@@ -249,6 +256,7 @@ class FiTransitionReconstructionVerificationResultRC0:
     primitive_error_code: FiTransitionPrimitiveErrorCodeRC0 | None = None
     diagnostic: str = ""
     source_excerpt: str = ""
+    reconstruction_verification_root: str = field(init=False)
 
     authorizes_mutation: ClassVar[bool] = False
     replay_authorized: ClassVar[bool] = False
@@ -296,6 +304,13 @@ class FiTransitionReconstructionVerificationResultRC0:
             raise TypeError("primitive_manifest_bytes must be exactly bytes")
         if type(self.validation_result) is not TransitionAccountValidationResultRC0:
             raise TypeError("validation_result must be exactly RC0")
+        if (
+            self.validation_result.validation_result_root
+            != self.validation_result.recompute_validation_result_root()
+        ):
+            raise ValueError(
+                "validation_result carries a stale validation result root"
+            )
         if (
             type(self.reconstruction_profile_id) is not str
             or not self.reconstruction_profile_id
@@ -367,6 +382,7 @@ class FiTransitionReconstructionVerificationResultRC0:
                 raise ValueError(
                     "VERIFIED result does not reproduce from retained exact inputs"
                 )
+            self._seal_identity()
             return
         if comparison is not None:
             if type(comparison) is not TransitionAccountReconstructionResultRC0:
@@ -381,6 +397,7 @@ class FiTransitionReconstructionVerificationResultRC0:
                 raise ValueError(
                     "core comparison non-success uses its core typed issues"
                 )
+            self._seal_identity()
             return
         if self.primitive_error_code is not None:
             if not self.diagnostic:
@@ -393,6 +410,7 @@ class FiTransitionReconstructionVerificationResultRC0:
                 raise ValueError(
                     "only manifest-origin errors require a source excerpt"
                 )
+            self._seal_identity()
             return
         expected = {
             TransitionAccountValidationStatusRC0.REJECTED: (
@@ -409,6 +427,75 @@ class FiTransitionReconstructionVerificationResultRC0:
             raise ValueError(
                 "pre-comparison result must preserve its exact validation status"
             )
+        self._seal_identity()
+
+    def _identity_body(self) -> dict[str, JsonValue]:
+        comparison = self.comparison_result
+        comparison_body: JsonValue = None
+        if comparison is not None:
+            comparison_body = {
+                "reconstruction_status": comparison.reconstruction_status.value,
+                "proposed_account_root": comparison.proposed_account_root,
+                "reconstructed_account_root": (
+                    comparison.reconstructed_account_root
+                ),
+                "comparison_rule_id": comparison.comparison_rule_id,
+                "reconstruction_profile_id": (
+                    comparison.reconstruction_profile_id
+                ),
+                "issues": [
+                    {
+                        "code": issue.code.value,
+                        "carrier_path": issue.carrier_path,
+                        "requested_profile_id": issue.requested_profile_id,
+                    }
+                    for issue in comparison.issues
+                ],
+            }
+        return {
+            "schema": _RECONSTRUCTION_VERIFICATION_SCHEMA_RC0,
+            "authority_plane": "evidence",
+            "authorizes_mutation": False,
+            "replay_authorized": False,
+            "proves_independent_legal_interpretation": False,
+            "proves_portable_reliance": False,
+            "verifier_protocol_id": self.verifier_protocol_id,
+            "verification_status": self.verification_status.value,
+            "primitive_manifest_hash": self.primitive_manifest_hash,
+            "validation_result_root": self.validation_result.validation_result_root,
+            "reconstruction_profile_id": self.reconstruction_profile_id,
+            "comparison_result": comparison_body,
+            "primitive_error_code": (
+                self.primitive_error_code.value
+                if self.primitive_error_code is not None
+                else None
+            ),
+            "diagnostic": self.diagnostic,
+            "source_excerpt": self.source_excerpt,
+        }
+
+    def _seal_identity(self) -> None:
+        object.__setattr__(
+            self,
+            "reconstruction_verification_root",
+            self.recompute_reconstruction_verification_root(),
+        )
+
+    def recompute_reconstruction_verification_root(self) -> str:
+        """Recompute the exact FI result identity; never a reliance claim."""
+
+        return leaf_hash(
+            _RECONSTRUCTION_VERIFICATION_DOMAIN_RC0,
+            self._identity_body(),
+        )
+
+    def to_canonical_dict(self) -> dict[str, JsonValue]:
+        return {
+            **self._identity_body(),
+            "reconstruction_verification_root": (
+                self.reconstruction_verification_root
+            ),
+        }
 
 _TOP_LEVEL_KEYS = frozenset(
     {
