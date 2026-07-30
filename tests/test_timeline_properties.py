@@ -7726,6 +7726,182 @@ def test_materialize_pit_exact_section_replace_masks_absent_older_children() -> 
     assert subsection_labels == ["1"]
 
 
+def test_materialize_pit_later_exact_parent_reenacts_tombstoned_descendant() -> None:
+    """An exact parent replacement may explicitly re-enact an older repealed child."""
+    paragraph_8 = IRNode(kind=IRNodeKind.PARAGRAPH, label="8", text="Re-enacted item 8")
+    base = IRStatute(
+        statute_id="test/section-child-reenact",
+        title="Section child re-enactment",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(
+                    kind=IRNodeKind.SECTION,
+                    label="52",
+                    children=(
+                        IRNode(
+                            kind=IRNodeKind.SUBSECTION,
+                            label="2",
+                            children=(IRNode(kind=IRNodeKind.PARAGRAPH, label="8", text="Base item 8"),),
+                        ),
+                    ),
+                ),
+            ),
+        ),
+    )
+    section_addr = LegalAddress(path=(("section", "52"),))
+    paragraph_addr = LegalAddress(
+        path=(("section", "52"), ("subsection", "2"), ("paragraph", "8"))
+    )
+    timelines = _compile_timelines_with_explicit_temporal_authority(
+        base,
+        [
+            LegalOperation(
+                op_id="repeal_item_8",
+                sequence=1,
+                action=StructuralAction.REPEAL,
+                target=paragraph_addr,
+                source=OperationSource(
+                    statute_id="2010/1",
+                    enacted="2010-01-01",
+                    effective="2010-01-01",
+                ),
+                group_id="g:reenact:item",
+            ),
+            LegalOperation(
+                op_id="replace_section_52",
+                sequence=2,
+                action=StructuralAction.REPLACE,
+                target=section_addr,
+                payload=IRNode(
+                    kind=IRNodeKind.SECTION,
+                    label="52",
+                    attrs={"lawvm_tail_policy": "replace_if_target_scope_requires"},
+                    children=(
+                        IRNode(
+                            kind=IRNodeKind.SUBSECTION,
+                            label="2",
+                            children=(paragraph_8,),
+                        ),
+                    ),
+                ),
+                source=OperationSource(
+                    statute_id="2011/1",
+                    enacted="2011-01-01",
+                    effective="2011-01-01",
+                ),
+                group_id="g:reenact:section",
+            ),
+        ],
+        base_date="2000-01-01",
+        temporal_events=(
+            TemporalEvent(
+                event_id="ev:reenact:item",
+                group_id="g:reenact:item",
+                kind="commence",
+                activation_rule=ActivationRule(kind="fixed_date", effective_date="2010-01-01"),
+                scope=TemporalScope(target_statute="test/section-child-reenact"),
+            ),
+            TemporalEvent(
+                event_id="ev:reenact:section",
+                group_id="g:reenact:section",
+                kind="commence",
+                activation_rule=ActivationRule(kind="fixed_date", effective_date="2011-01-01"),
+                scope=TemporalScope(target_statute="test/section-child-reenact"),
+            ),
+        ),
+    )
+
+    pit = materialize_pit(timelines, "2012-01-01", base=base)
+    section = next(child for child in pit.body.children if child.kind is IRNodeKind.SECTION)
+    subsection = next(child for child in section.children if child.kind is IRNodeKind.SUBSECTION)
+
+    assert subsection.children == (paragraph_8,)
+    assert all("recovery" not in key for key in subsection.children[0].attrs)
+
+
+def test_materialize_pit_later_descendant_tombstone_overrides_parent_snapshot() -> None:
+    """A child repeal after a parent snapshot remains explicit negative space."""
+    base = IRStatute(
+        statute_id="test/section-child-later-repeal",
+        title="Section child later repeal",
+        body=IRNode(kind=IRNodeKind.BODY),
+    )
+    section_addr = LegalAddress(path=(("section", "52"),))
+    paragraph_addr = LegalAddress(
+        path=(("section", "52"), ("subsection", "2"), ("paragraph", "8"))
+    )
+    timelines = _compile_timelines_with_explicit_temporal_authority(
+        base,
+        [
+            LegalOperation(
+                op_id="insert_section_52",
+                sequence=1,
+                action=StructuralAction.INSERT,
+                target=section_addr,
+                payload=IRNode(
+                    kind=IRNodeKind.SECTION,
+                    label="52",
+                    attrs={"lawvm_tail_policy": "replace_if_target_scope_requires"},
+                    children=(
+                        IRNode(
+                            kind=IRNodeKind.SUBSECTION,
+                            label="2",
+                            children=(
+                                IRNode(kind=IRNodeKind.PARAGRAPH, label="8", text="Item 8"),
+                            ),
+                        ),
+                    ),
+                ),
+                source=OperationSource(
+                    statute_id="2011/1",
+                    enacted="2011-01-01",
+                    effective="2011-01-01",
+                ),
+                group_id="g:later-repeal:section",
+            ),
+            LegalOperation(
+                op_id="repeal_item_8",
+                sequence=2,
+                action=StructuralAction.REPEAL,
+                target=paragraph_addr,
+                source=OperationSource(
+                    statute_id="2012/1",
+                    enacted="2012-01-01",
+                    effective="2012-01-01",
+                ),
+                group_id="g:later-repeal:item",
+            ),
+        ],
+        base_date="2000-01-01",
+        temporal_events=(
+            TemporalEvent(
+                event_id="ev:later-repeal:section",
+                group_id="g:later-repeal:section",
+                kind="commence",
+                activation_rule=ActivationRule(kind="fixed_date", effective_date="2011-01-01"),
+                scope=TemporalScope(target_statute="test/section-child-later-repeal"),
+            ),
+            TemporalEvent(
+                event_id="ev:later-repeal:item",
+                group_id="g:later-repeal:item",
+                kind="commence",
+                activation_rule=ActivationRule(kind="fixed_date", effective_date="2012-01-01"),
+                scope=TemporalScope(target_statute="test/section-child-later-repeal"),
+            ),
+        ),
+    )
+
+    pit = materialize_pit(timelines, "2013-01-01", base=base)
+    section = next(child for child in pit.body.children if child.kind is IRNodeKind.SECTION)
+    subsection = next(child for child in section.children if child.kind is IRNodeKind.SUBSECTION)
+
+    assert not any(
+        child.kind is IRNodeKind.PARAGRAPH and child.label == "8"
+        for child in subsection.children
+    )
+
+
 def test_compile_timelines_seeds_and_materializes_schedule_roots() -> None:
     """Top-level schedules should participate in timeline seeding/materialization."""
     base = IRStatute(

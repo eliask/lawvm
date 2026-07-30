@@ -2255,9 +2255,24 @@ def materialize_pit_ex(
                     break
                 continue
             if child_v.content is None:
-                # A selected tombstone is an explicit deletion overlay. Parent
-                # snapshots can carry stale descendants, so they must not mask
-                # the tombstone that cuts that carried content out.
+                # A selected tombstone is an explicit deletion overlay, but it
+                # is not timeless negative space.  A later exact parent
+                # replacement that explicitly carries this descendant
+                # re-enacts it and therefore supersedes the older tombstone.
+                # Conversely, an equal/newer child tombstone still cuts stale
+                # content out of the parent snapshot.
+                if (
+                    _parent_content_masks_child(
+                        parent_v.content,
+                        parent_addr,
+                        addr,
+                        active_descendant=True,
+                    )
+                    and (parent_v.effective, parent_v.enacted)
+                    > (child_v.effective, child_v.enacted)
+                ):
+                    superseded.add(addr)
+                    break
                 continue
             if _content_is_repeal_placeholder(child_v.content):
                 # Same-source parent snapshots can carry structural children
