@@ -22900,7 +22900,7 @@ def test_atomic_subsection_wave_accepts_distinct_typed_destination_replacements(
     } == {move_two.op_id, move_three.op_id, move_four.op_id}
 
 
-def test_2018_1229_atomic_subsection_wave_materializes_both_destination_replacements() -> None:
+def test_41a_pending_version_wave_materializes_proved_2018_wave_and_refuses_2019_wave() -> None:
     from lawvm.tools.section_keys import extract_ir_sections
     from tests.corpus_pin_helpers import replay_xml_for_test
 
@@ -22956,6 +22956,53 @@ def test_2018_1229_atomic_subsection_wave_materializes_both_destination_replacem
         if failed.amendment_id == "2018/1229"
         and failed.target_section == "41a"
     ] == []
+    pending_version_failures = tuple(
+        failed
+        for failed in failed_ops
+        if failed.amendment_id == "2019/215"
+        and failed.target_section == "41a"
+    )
+    assert {
+        failed.reason_code for failed in pending_version_failures
+    } == {
+        (
+            "fi.atomic_subsection_relabel_wave.v1."
+            "source_slot_missing_or_ambiguous"
+        )
+    }
+    assert {
+        failed.description for failed in pending_version_failures
+    } == {
+        "RENUMBER 4 luku 41a § 13 mom",
+        "RENUMBER 4 luku 41a § 14 mom",
+        "INSERT 4 luku 41a § 13 mom",
+        "REPLACE 4 luku 41a § 14 mom",
+    }
+    assert [
+        event
+        for event in migration_events
+        if event.source_statute == "2019/215"
+        and event.from_address.path[:2] == section_path
+    ] == []
+    pending_version_blocks = tuple(
+        finding
+        for finding in result.findings
+        if finding.source_statute == "2019/215"
+        and finding.kind
+        == "APPLY.ATOMIC_SUBSECTION_RELABEL_WAVE_BLOCKED"
+        and finding.detail.get("parent_path") == section_path
+    )
+    assert len(pending_version_blocks) == 4
+    assert {
+        finding.detail.get("wave_id")
+        for finding in pending_version_blocks
+    } == {
+        (
+            "fi.atomic_subsection_relabel_wave.v1:2019/215:2019-03-01:"
+            "chapter:4/section:41a:13->14,14->15"
+        )
+    }
+    assert all(finding.blocking for finding in pending_version_blocks)
 
 
 def test_atomic_subsection_wave_live_terminal_blocks_full_production_path() -> None:
