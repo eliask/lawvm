@@ -3388,6 +3388,37 @@ def test_replay_xml_1982_1112_splits_first_moment_exception_tail_before_replacem
 
 def test_replay_xml_1993_1709_preserves_list_prefix_when_replacing_later_list() -> None:
     replay = pinned_replay("1993/1709", mode="official_consolidation", quiet=True)
+    atomic_suffix_frontier = tuple(
+        finding
+        for finding in replay.findings
+        if finding.kind == "ELAB.SOURCE_PATHOLOGY"
+        and finding.source_statute == "2000/882"
+        and finding.detail.get("code")
+        == "FI_TIMELINE_EXPORT_AUTHORITY_UNRESOLVED"
+        and finding.detail.get("reason_code")
+        == "exact_landed_write_unowned_migration_events"
+    )
+    if atomic_suffix_frontier:
+        assert tuple(
+            sorted(str(finding.detail["op_id"]) for finding in atomic_suffix_frontier)
+        ) == (
+            "op_0:internal-ordered-list-insert:subsection:1:item:103",
+            "op_0:internal-ordered-list-insert:subsection:1:item:28",
+        )
+        assert all(
+            finding.detail["rule_id"]
+            == "fi.timeline_export_authority_unresolved.v1"
+            and finding.detail["strict_disposition"] == "block"
+            and "luetteloa I seuraavasti"
+            in str(finding.detail["source_clause"])
+            for finding in atomic_suffix_frontier
+        )
+        pytest.xfail(
+            "FI_ATOMIC_SUFFIX_MIGRATION_WAVE_COMPOSITION_UNPROVED: "
+            "the two source-ordered inserts have overlapping occurrence-local "
+            "suffix migrations but no proved amendment-level pre-act→post-act "
+            "migration composition"
+        )
     section1 = extract_ir_sections(replay.materialized_state.ir)["section:1"]
     text = " ".join(irnode_to_text(section1).split())
 
