@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import Enum
-from typing import Mapping
+from typing import Mapping, TypedDict
 
 from lxml import etree
 
@@ -31,6 +31,28 @@ class TargetVersionLanguage(Enum):
     FINNISH = "fin"
     SWEDISH = "swe"
     UNSPECIFIED = "unspecified"
+
+
+class TargetVersionLanguageCandidateRecord(TypedDict):
+    """Projection of one typed cited-version candidate into finding detail."""
+
+    cited_statute_id: str
+    language: str
+    rule_id: str
+    source_span: tuple[int, int]
+
+
+class TargetVersionLanguageAdmissionDetail(TypedDict):
+    """Closed finding-detail projection of a language-admission proof."""
+
+    rule_id: str
+    source_language_witness: dict[str, str]
+    candidate_bindings: tuple[TargetVersionLanguageCandidateRecord, ...]
+    selected_statute_id: str
+    subject_path: tuple[tuple[str, str], ...]
+    subject_special: None
+    subject_ordinals: tuple[tuple[int, int], ...]
+    subject_root: None
 
 
 @dataclass(frozen=True, slots=True)
@@ -89,13 +111,13 @@ class TargetVersionLanguageCandidate:
         if start < 0 or end <= start:
             raise ValueError("target-version candidate source span is invalid")
 
-    def to_dict(self) -> dict[str, object]:
-        return {
-            "cited_statute_id": self.cited_statute_id,
-            "language": self.language.value,
-            "rule_id": self.rule_id,
-            "source_span": self.source_span,
-        }
+    def to_dict(self) -> TargetVersionLanguageCandidateRecord:
+        return TargetVersionLanguageCandidateRecord(
+            cited_statute_id=self.cited_statute_id,
+            language=self.language.value,
+            rule_id=self.rule_id,
+            source_span=self.source_span,
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -149,19 +171,19 @@ class TargetVersionLanguageAdmissionProof:
         if self.rule_id != FI_TARGET_VERSION_LANGUAGE_ADMISSION_RULE_ID:
             raise ValueError("target-version language admission rule is invalid")
 
-    def to_detail(self) -> dict[str, object]:
-        return {
-            "rule_id": self.rule_id,
-            "source_language_witness": self.source_language_witness.to_dict(),
-            "candidate_bindings": tuple(
+    def to_detail(self) -> TargetVersionLanguageAdmissionDetail:
+        return TargetVersionLanguageAdmissionDetail(
+            rule_id=self.rule_id,
+            source_language_witness=self.source_language_witness.to_dict(),
+            candidate_bindings=tuple(
                 candidate.to_dict() for candidate in self.candidates
             ),
-            "selected_statute_id": self.selected_statute_id,
-            "subject_path": self.subject.path,
-            "subject_special": None,
-            "subject_ordinals": self.subject.ordinals,
-            "subject_root": self.subject.root,
-        }
+            selected_statute_id=self.selected_statute_id,
+            subject_path=self.subject.path,
+            subject_special=None,
+            subject_ordinals=self.subject.ordinals,
+            subject_root=None,
+        )
 
 
 def source_expression_language_witness(

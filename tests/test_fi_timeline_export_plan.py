@@ -21,6 +21,7 @@ from lawvm.core.provenance import MigrationEvent
 from lawvm.core.recovery_kind import RecoveryKind
 from lawvm.core.semantic_types import FacetKind, IRNodeKind, StructuralAction
 from lawvm.core.stage_result import StageResult
+from lawvm.core.source_witness import SourceWitness
 from lawvm.core.write_receipt import WriteReceipt
 from lawvm.finland.ops import (
     AmendmentOp,
@@ -2779,6 +2780,7 @@ def test_real_2020_904_finnish_wording_replaces_section_three() -> None:
     }
     assert len(amendment_stages[0].evidence.witnesses) == 1
     source_witness = amendment_stages[0].evidence.witnesses[0]
+    assert type(source_witness) is SourceWitness
     assert source_witness.source_role == "fi_source_expression_language"
     assert source_witness.artifact_id == "2020/904"
     assert source_witness.metadata["language"] == "fin"
