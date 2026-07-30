@@ -666,12 +666,22 @@ def test_precommencement_implementation_transition_is_fully_typed(
     )
 
 
-def test_retroactive_commencement_provision_application_is_fully_typed() -> None:
-    text = (
-        "Voimaantulosäännöksen 3 momenttia sovelletaan kuitenkin "
-        "1 päivästä tammikuuta 2011."
-    )
-
+@pytest.mark.parametrize(
+    "text",
+    (
+        (
+            "Voimaantulosäännöksen 3 momenttia sovelletaan kuitenkin "
+            "1 päivästä tammikuuta 2011."
+        ),
+        (
+            "Voimaantulosäännöksen 3 momenttia sovelletaan kuitenkin "
+            "1 päivästä tammikuuta 2031."
+        ),
+    ),
+)
+def test_fixed_commencement_provision_application_is_fully_typed(
+    text: str,
+) -> None:
     clauses = extract_meta_surface_clauses(text)
 
     assert len(clauses) == 1
@@ -679,8 +689,7 @@ def test_retroactive_commencement_provision_application_is_fully_typed() -> None
     assert clauses[0].text == text
     assert clauses[0].witness is not None
     assert clauses[0].witness.rule_id == (
-        "meta_parse:commencement_provision_"
-        "retroactive_application_v1"
+        "meta_parse:commencement_provision_fixed_application_v1"
     )
 
 
@@ -701,7 +710,7 @@ def test_retroactive_commencement_provision_application_is_fully_typed() -> None
         ),
     ),
 )
-def test_retroactive_commencement_application_near_misses_are_not_owned(
+def test_fixed_commencement_application_near_misses_are_not_owned(
     text: str,
 ) -> None:
     clauses = extract_meta_surface_clauses(text)
@@ -709,10 +718,7 @@ def test_retroactive_commencement_application_near_misses_are_not_owned(
     assert all(
         clause.witness is None
         or clause.witness.rule_id
-        != (
-            "meta_parse:commencement_provision_"
-            "retroactive_application_v1"
-        )
+        != "meta_parse:commencement_provision_fixed_application_v1"
         for clause in clauses
     )
 

@@ -607,8 +607,8 @@ def test_real_retroactive_cross_act_application_stays_typed_unresolved() -> None
         FixedEntryIntoForceQualificationStatus.UNRESOLVED
     )
     assert qualification.reason_code == (
-        "fi_cross_act_commencement_"
-        "retroactive_application_unrepresented"
+        "fi_cross_act_commencement_provision_"
+        "fixed_application_unrepresented"
     )
     assert qualification.clause_snippet == (
         "Voimaantulosäännöksen 3\u2009momenttia sovelletaan kuitenkin "

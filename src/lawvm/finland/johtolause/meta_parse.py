@@ -75,10 +75,10 @@ _META_PATTERNS: List[
             re.IGNORECASE,
             classifier_id=(
                 "fi.johtolause.meta_parse."
-                "commencement_provision_retroactive_application"
+                "commencement_provision_fixed_application"
             ),
         ),
-        "meta_parse:commencement_provision_retroactive_application_v1",
+        "meta_parse:commencement_provision_fixed_application_v1",
     ),
     (
         MetaClauseKind.TRANSITION,

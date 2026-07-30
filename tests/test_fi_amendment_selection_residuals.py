@@ -354,8 +354,8 @@ def test_legacy_compatibility_handoff_is_visible_and_strict_blocking(monkeypatch
             "1992/1164",
             "2011/225",
             (
-                "fi_cross_act_commencement_"
-                "retroactive_application_unrepresented"
+                "fi_cross_act_commencement_provision_"
+                "fixed_application_unrepresented"
             ),
             (
                 "Voimaantulosäännöksen 3\u2009momenttia sovelletaan kuitenkin "

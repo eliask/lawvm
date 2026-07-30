@@ -267,7 +267,7 @@ _QUALIFICATION_REASON_STATUS = {
     "fi_cross_act_commencement_schedule_unqualified": FixedEntryIntoForceQualificationStatus.UNRESOLVED,
     "fi_cross_act_commencement_own_clause_unqualified": FixedEntryIntoForceQualificationStatus.UNRESOLVED,
     "fi_cross_act_commencement_anchor_unqualified": FixedEntryIntoForceQualificationStatus.UNRESOLVED,
-    "fi_cross_act_commencement_retroactive_application_unrepresented": FixedEntryIntoForceQualificationStatus.UNRESOLVED,
+    "fi_cross_act_commencement_provision_fixed_application_unrepresented": FixedEntryIntoForceQualificationStatus.UNRESOLVED,
     "fi_cross_act_commencement_pending_decree_unresolved": FixedEntryIntoForceQualificationStatus.UNRESOLVED,
 }
 
@@ -279,7 +279,7 @@ _CROSS_ACT_COMMENCEMENT_RESIDUAL_REASON_CODES = frozenset(
         "fi_cross_act_commencement_schedule_unqualified",
         "fi_cross_act_commencement_own_clause_unqualified",
         "fi_cross_act_commencement_anchor_unqualified",
-        "fi_cross_act_commencement_retroactive_application_unrepresented",
+        "fi_cross_act_commencement_provision_fixed_application_unrepresented",
         "fi_cross_act_commencement_pending_decree_unresolved",
         "fi_cross_act_commencement_metadata_conflict",
         "fi_cross_act_commencement_metadata_deferred",
@@ -2431,12 +2431,11 @@ def _typed_cross_act_temporal_frontier(
         if witness is None:
             continue
         if witness.rule_id == (
-            "meta_parse:commencement_provision_"
-            "retroactive_application_v1"
+            "meta_parse:commencement_provision_fixed_application_v1"
         ):
             return (
-                "fi_cross_act_commencement_"
-                "retroactive_application_unrepresented",
+                "fi_cross_act_commencement_provision_"
+                "fixed_application_unrepresented",
                 text,
             )
         if (
