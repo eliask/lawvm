@@ -422,10 +422,6 @@ def replay_xml(
                 in {
                     FiPilotReplayEntrypointInclusionRejectionCode
                     .EXECUTION_TERMINAL_NOT_UNIQUE,
-                    FiPilotReplayEntrypointInclusionRejectionCode
-                    .EXECUTION_REJECTED,
-                    FiPilotReplayEntrypointInclusionRejectionCode
-                    .PUBLICATION_NOT_ESTABLISHED,
                 }
             ):
                 raise RuntimeError(

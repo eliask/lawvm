@@ -20,7 +20,7 @@ if TYPE_CHECKING:
     from lawvm.finland.pilot_execution_admission import (
         FiPilotLocalAdmissionResult,
         FiPilotLocalCommitResult,
-        FiPilotMainFoldPublicationReceipt,
+        FiPilotMainFoldPublicationResult,
     )
     from lawvm.finland.pilot_repeated_shadow import (
         FiPilotDryRunTransitionVerificationResult,
@@ -1650,7 +1650,7 @@ def process_muutoslaki_resolved(
             else None
         )
         pilot_main_fold_publications: (
-            list[FiPilotMainFoldPublicationReceipt] | None
+            list[FiPilotMainFoldPublicationResult] | None
         ) = (
             []
             if pilot_prewrite_commit_results is not None
@@ -2257,17 +2257,34 @@ def process_muutoslaki_resolved(
             and len(pilot_main_fold_publications) == 1
             and pilot_main_fold_publications_out is not None
         ):
-            publication = pilot_main_fold_publications[0]
-            returned_snapshot = ImmutableIRStateSnapshot(
-                exclusively_owned_root=final_state.ir
+            from lawvm.finland.pilot_execution_admission import (
+                FiPilotLocalAdmissionRejected,
+                FiPilotLocalCommitRejected,
+                FiPilotMainFoldPublicationReceipt,
             )
-            if (
-                returned_snapshot.snapshot_root
-                == publication.executor_after_state_root
-                and final_state.revision
-                == publication.executor_after_revision
-            ):
+
+            publication = pilot_main_fold_publications[0]
+            if type(publication) in {
+                FiPilotLocalAdmissionRejected,
+                FiPilotLocalCommitRejected,
+            }:
                 pilot_main_fold_publications_out.append(publication)
+            elif type(publication) is FiPilotMainFoldPublicationReceipt:
+                returned_snapshot = ImmutableIRStateSnapshot(
+                    exclusively_owned_root=final_state.ir
+                )
+                if (
+                    returned_snapshot.snapshot_root
+                    == publication.executor_after_state_root
+                    and final_state.revision
+                    == publication.executor_after_revision
+                ):
+                    pilot_main_fold_publications_out.append(publication)
+            else:
+                raise TypeError(
+                    "FI_PILOT_PUBLICATION_RESULT_UNKNOWN: production "
+                    "publication returned an unregistered terminal type"
+                )
         process_findings.extend(
             payload_realization_findings(
                 resolved_ops=tuple(resolved),

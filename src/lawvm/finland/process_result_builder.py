@@ -32,7 +32,7 @@ if TYPE_CHECKING:
     from lawvm.finland.pilot_execution_admission import (
         FiPilotLocalAdmissionResult,
         FiPilotLocalCommitResult,
-        FiPilotMainFoldPublicationReceipt,
+        FiPilotMainFoldPublicationResult,
     )
     from lawvm.finland.pilot_closed_label_account import (
         FiPilotClosedLabelAccountResult,
@@ -226,7 +226,7 @@ class ProcessAmendmentSinks:
     # Sealed postcondition that the executor published the exact admitted
     # terminal after ordinary group finalization and supplemental recovery.
     pilot_main_fold_publications_out: Optional[
-        List["FiPilotMainFoldPublicationReceipt"]
+        List["FiPilotMainFoldPublicationResult"]
     ] = None
     # Evidence-only policy assessment for entry into the pilot's isolated dry
     # run. It never grants replay authority or an execution permit.

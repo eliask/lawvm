@@ -41,6 +41,7 @@ from lawvm.finland.pilot_execution_admission import (
     FiPilotLocalCommitResult,
     FiPilotLocalNamespaceHeadSwapReceipt,
     FiPilotMainFoldPublicationReceipt,
+    FiPilotMainFoldPublicationResult,
 )
 from lawvm.finland.promotion_apply_batch import FiPromotionApplyBatchClosed
 from lawvm.finland.process_compile_signals import (
@@ -870,7 +871,7 @@ def verify_fi_pilot_replay_entrypoint_inclusion(
     build_full_products: bool,
     amendment_ids: tuple[str, ...],
     execution_terminals: tuple[FiPilotLocalCommitResult, ...],
-    publications: tuple[FiPilotMainFoldPublicationReceipt, ...],
+    publications: tuple[FiPilotMainFoldPublicationResult, ...],
     operations: tuple[LegalOperation, ...],
     products: ReplayProducts,
 ) -> FiPilotReplayEntrypointInclusionResult:
@@ -960,6 +961,25 @@ def verify_fi_pilot_replay_entrypoint_inclusion(
             execution_terminal=execution_terminal,
         )
     publication = publications[0]
+    if type(publication) is not FiPilotMainFoldPublicationReceipt:
+        if type(publication) is FiPilotLocalCommitRejected:
+            detail = publication.code.value
+        elif type(publication) is FiPilotLocalAdmissionRejected:
+            detail = publication.code.value
+        else:
+            detail = type(publication).__name__
+        return reject_fi_pilot_replay_entrypoint_inclusion(
+            code=(
+                FiPilotReplayEntrypointInclusionRejectionCode
+                .PUBLICATION_NOT_ESTABLISHED
+            ),
+            diagnostic=(
+                "FI pilot main-fold publication remained blocked: "
+                f"{detail}"
+            ),
+            parent_id=parent_id,
+            execution_terminal=execution_terminal,
+        )
     if publication.local_commit != execution_terminal:
         return reject_fi_pilot_replay_entrypoint_inclusion(
             code=(

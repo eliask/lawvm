@@ -11,7 +11,7 @@ if TYPE_CHECKING:
     from lawvm.finland.source_group_binding import FiSourceGroupBinding
     from lawvm.finland.pilot_execution_admission import (
         FiPilotLocalCommitResult,
-        FiPilotMainFoldPublicationReceipt,
+        FiPilotMainFoldPublicationResult,
     )
     from lawvm.finland.replay_request import FiPilotReplayEvidenceInputs
 
@@ -160,7 +160,7 @@ class ReplaySignalBuffers:
         "StageResult[tuple[FiSourceGroupBinding, ...]]"
     ]
     pilot_local_transition_commits: list["FiPilotLocalCommitResult"]
-    pilot_main_fold_publications: list["FiPilotMainFoldPublicationReceipt"]
+    pilot_main_fold_publications: list["FiPilotMainFoldPublicationResult"]
 
     @classmethod
     def empty(cls) -> "ReplaySignalBuffers":
@@ -263,7 +263,7 @@ class ReplaySignalBuffers:
             List["FiPilotLocalCommitResult"]
         ] = None,
         pilot_main_fold_publications_out: Optional[
-            List["FiPilotMainFoldPublicationReceipt"]
+            List["FiPilotMainFoldPublicationResult"]
         ] = None,
         source_group_binding_results_out: Optional[
             List["StageResult[tuple[FiSourceGroupBinding, ...]]"]

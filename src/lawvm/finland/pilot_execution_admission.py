@@ -42,6 +42,14 @@ from lawvm.core.promotion_chain_carriers.hashing import (
     content_address,
     is_content_hash,
 )
+from lawvm.core.promotion_chain_carriers.dossier import (
+    PromotionDossier,
+    validate_first_link_bindings,
+)
+from lawvm.core.promotion_chain_carriers.types import (
+    AdjudicationStatus,
+    DryRunStatus,
+)
 from lawvm.core.promotion_chain_carriers.state_snapshot import (
     ImmutableIRStateSnapshot,
 )
@@ -62,6 +70,7 @@ from lawvm.finland.pilot_repeated_shadow import (
     FiPilotDryRunTransitionVerified,
     _build_fi_pilot_shadow_request,
     _fi_pilot_transition_inputs,
+    project_fi_pilot_promotion_dossier,
 )
 from lawvm.finland.promotion_apply_batch import (
     FiPromotionApplyBatchClosed,
@@ -97,6 +106,7 @@ class FiPilotLocalAdmissionRejectionCode(StrEnum):
     OUT_OF_SCOPE = "out_of_scope"
     INPUT_INVALID = "input_invalid"
     UPSTREAM_VERIFICATION_REJECTED = "upstream_verification_rejected"
+    PROMOTION_DOSSIER_REJECTED = "promotion_dossier_rejected"
     HEAD_BUSY = "head_busy"
     HEAD_MISMATCH = "head_mismatch"
     EXECUTION_NOT_COMPLETE = "execution_not_complete"
@@ -105,6 +115,7 @@ class FiPilotLocalAdmissionRejectionCode(StrEnum):
 
 
 class FiPilotLocalCommitRejectionCode(StrEnum):
+    DOSSIER_UNRESOLVED = "dossier_unresolved"
     SUCCESSOR_REJECTED = "successor_rejected"
     HEAD_CHANGED_BEFORE_SWAP = "head_changed_before_swap"
 
@@ -191,6 +202,7 @@ class FiPilotAdmittedTransitionMatched:
     """Inert process-local receipt for one completed admitted attempt."""
 
     verification: FiPilotDryRunTransitionVerified
+    promotion_dossier: PromotionDossier
     head_before_checkpoint_id: str
     head_after_checkpoint_id: str
     head_generation: int
@@ -219,6 +231,7 @@ class FiPilotAdmittedTransitionMatched:
         self,
         *,
         verification: FiPilotDryRunTransitionVerified,
+        promotion_dossier: PromotionDossier,
         head_before_checkpoint_id: str,
         head_after_checkpoint_id: str,
         head_generation: int,
@@ -233,6 +246,7 @@ class FiPilotAdmittedTransitionMatched:
                 "process-local namespace owner"
             )
         object.__setattr__(self, "verification", verification)
+        object.__setattr__(self, "promotion_dossier", promotion_dossier)
         object.__setattr__(
             self, "head_before_checkpoint_id", head_before_checkpoint_id
         )
@@ -251,6 +265,20 @@ class FiPilotAdmittedTransitionMatched:
                 "verification must be exactly FiPilotDryRunTransitionVerified"
             )
         self.verification.recompute_validation()
+        live_dossier = _validated_unresolved_promotion_dossier(self.verification)
+        if type(live_dossier) is FiPilotLocalAdmissionRejected:
+            raise ValueError(
+                "admitted attempt no longer has a complete unresolved promotion dossier"
+            )
+        if (
+            type(self.promotion_dossier) is not PromotionDossier
+            or self.promotion_dossier != live_dossier
+            or self.promotion_dossier.recompute_root()
+            != self.promotion_dossier.promotion_dossier_root
+        ):
+            raise ValueError(
+                "admitted attempt promotion dossier differs from the live chain"
+            )
         expected_checkpoint = self.verification.transition_context.checkpoint
         if (
             not is_content_hash(self.head_before_checkpoint_id)
@@ -1186,6 +1214,70 @@ def _rejected(
     )
 
 
+def _validated_unresolved_promotion_dossier(
+    verification: FiPilotDryRunTransitionVerified,
+) -> PromotionDossier | FiPilotLocalAdmissionRejected:
+    """Compose and validate the complete evidence chain before local execution.
+
+    A valid dossier here is deliberately unresolved and non-granting. It proves
+    carrier identity/completeness only; it cannot authorize the isolated
+    attempt or the legal-state mutation represented by that attempt.
+    """
+
+    if type(verification) is not FiPilotDryRunTransitionVerified:
+        return _rejected(
+            FiPilotLocalAdmissionRejectionCode.UPSTREAM_VERIFICATION_REJECTED,
+            "promotion dossier composition requires one exact verified transition",
+        )
+    try:
+        verification.recompute_validation()
+        projected = project_fi_pilot_promotion_dossier(verification)
+    except (AttributeError, RecursionError, TypeError, ValueError) as error:
+        return _rejected(
+            FiPilotLocalAdmissionRejectionCode.PROMOTION_DOSSIER_REJECTED,
+            (
+                "promotion dossier composition failed: "
+                f"{str(error) or type(error).__name__}"
+            ),
+        )
+    if type(projected) is not PromotionDossier:
+        return _rejected(
+            FiPilotLocalAdmissionRejectionCode.PROMOTION_DOSSIER_REJECTED,
+            "promotion dossier projection remained blocked",
+        )
+    try:
+        first_link = validate_first_link_bindings(projected)
+        proof = projected.dry_run_transition_proof
+        decision = projected.adjudication_decision
+        live_root = projected.recompute_root()
+    except (AttributeError, RecursionError, TypeError, ValueError) as error:
+        return _rejected(
+            FiPilotLocalAdmissionRejectionCode.PROMOTION_DOSSIER_REJECTED,
+            (
+                "promotion dossier validation failed: "
+                f"{str(error) or type(error).__name__}"
+            ),
+        )
+    if (
+        not first_link.valid
+        or projected.missing_carriers()
+        or projected.grants_execution_permit is not False
+        or projected.authorizes_mutation is not False
+        or live_root != projected.promotion_dossier_root
+        or proof is None
+        or proof.phase_status is not DryRunStatus.UNRESOLVED
+        or decision is None
+        or decision.resolution_status is not AdjudicationStatus.UNRESOLVED
+        or not projected.residuals
+        or not all(residual.is_open_blocking for residual in projected.residuals)
+    ):
+        return _rejected(
+            FiPilotLocalAdmissionRejectionCode.PROMOTION_DOSSIER_REJECTED,
+            "promotion dossier is incomplete, granting, resolved, or lacks blocking residuals",
+        )
+    return projected
+
+
 def _live_checkpoint_id_or_empty(
     owner: FiPilotLocalNamespaceHeadOwner,
 ) -> str:
@@ -1228,6 +1320,10 @@ def _run_admitted_attempt_unlocked(
             "FI_PILOT_ADMISSION_RESERVATION_ABSENT: checked attempt requires "
             "one active owner-held reservation"
         )
+    promotion_dossier = _validated_unresolved_promotion_dossier(verification)
+    if type(promotion_dossier) is FiPilotLocalAdmissionRejected:
+        return promotion_dossier
+    assert type(promotion_dossier) is PromotionDossier
     if owner._head is not head_before:
         return _rejected(
             FiPilotLocalAdmissionRejectionCode.HEAD_MISMATCH,
@@ -1364,6 +1460,7 @@ def _run_admitted_attempt_unlocked(
         )
     return FiPilotAdmittedTransitionMatched(
         verification=verification,
+        promotion_dossier=promotion_dossier,
         head_before_checkpoint_id=checkpoint_before_id,
         head_after_checkpoint_id=checkpoint_before_id,
         head_generation=checkpoint_before_generation,
@@ -1576,21 +1673,38 @@ def try_admit_and_commit_fi_pilot_transition(
                 outcome = admitted
             else:
                 assert type(admitted) is FiPilotAdmittedTransitionMatched
-                try:
-                    prepared = _prepare_fi_pilot_local_commit(
-                        head_before=head_before,
-                        admitted_attempt=admitted,
-                    )
-                except (TypeError, ValueError) as error:
+                if (
+                    admitted.promotion_dossier.adjudication_decision is None
+                    or admitted.promotion_dossier.adjudication_decision.resolution_status
+                    is AdjudicationStatus.UNRESOLVED
+                ):
                     outcome = FiPilotLocalCommitRejected(
-                        code=FiPilotLocalCommitRejectionCode.SUCCESSOR_REJECTED,
+                        code=FiPilotLocalCommitRejectionCode.DOSSIER_UNRESOLVED,
                         diagnostic=(
-                            "isolated FI pilot successor preparation rejected: "
-                            f"{str(error) or type(error).__name__}"
-                        )[:400],
+                            "unresolved promotion dossier permits only the "
+                            "accounted isolated evidence attempt"
+                        ),
                         admitted_attempt=admitted,
                         head_checkpoint_id=admitted.head_before_checkpoint_id,
                     )
+                if outcome is not None:
+                    prepared = None
+                else:
+                    try:
+                        prepared = _prepare_fi_pilot_local_commit(
+                            head_before=head_before,
+                            admitted_attempt=admitted,
+                        )
+                    except (TypeError, ValueError) as error:
+                        outcome = FiPilotLocalCommitRejected(
+                            code=FiPilotLocalCommitRejectionCode.SUCCESSOR_REJECTED,
+                            diagnostic=(
+                                "isolated FI pilot successor preparation rejected: "
+                                f"{str(error) or type(error).__name__}"
+                            )[:400],
+                            admitted_attempt=admitted,
+                            head_checkpoint_id=admitted.head_before_checkpoint_id,
+                        )
                 if prepared is not None:
                     try:
                         head_before.recompute_validation()
@@ -1657,6 +1771,13 @@ def try_admit_and_commit_fi_pilot_transition(
         owner._lock.release()
 
 
+FiPilotMainFoldPublicationResult: TypeAlias = (
+    FiPilotMainFoldPublicationReceipt
+    | FiPilotLocalCommitRejected
+    | FiPilotLocalAdmissionRejected
+)
+
+
 __all__ = [
     "FI_PILOT_LOCAL_ADMISSION_POLICY_ID",
     "FI_PILOT_MAIN_FOLD_PUBLICATION_RULE_ID",
@@ -1672,6 +1793,7 @@ __all__ = [
     "FiPilotLocalNamespaceTransitionCommitted",
     "FiPilotMainFoldPublicationPrepared",
     "FiPilotMainFoldPublicationReceipt",
+    "FiPilotMainFoldPublicationResult",
     "build_fi_pilot_main_fold_publication_receipt",
     "prepare_fi_pilot_main_fold_publication",
     "try_admit_and_commit_fi_pilot_transition",

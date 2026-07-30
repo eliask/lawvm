@@ -34,7 +34,7 @@ if TYPE_CHECKING:
         FiPilotLocalAdmissionResult,
         FiPilotLocalCommitResult,
         FiPilotLocalNamespaceHeadOwner,
-        FiPilotMainFoldPublicationReceipt,
+        FiPilotMainFoldPublicationResult,
     )
     from lawvm.finland.pilot_closed_label_account import (
         FiPilotClosedLabelAccountResult,
@@ -139,7 +139,7 @@ class ResolvedProcessAmendmentCall:
         list["FiPilotLocalCommitResult"]
     ]
     pilot_main_fold_publications_out: Optional[
-        list["FiPilotMainFoldPublicationReceipt"]
+        list["FiPilotMainFoldPublicationResult"]
     ]
     pilot_authorization_assessments_out: Optional[
         list["FiPilotAuthorizationAssessmentResult"]

@@ -43,7 +43,7 @@ if TYPE_CHECKING:
     from lawvm.finland.pilot_execution_admission import (
         FiPilotLocalCommitResult,
         FiPilotLocalNamespaceHeadOwner,
-        FiPilotMainFoldPublicationReceipt,
+        FiPilotMainFoldPublicationResult,
     )
 
 
@@ -125,5 +125,5 @@ class ApplyOpsSinks:
         List["FiPilotLocalCommitResult"]
     ] = None
     pilot_main_fold_publications_out: Optional[
-        List["FiPilotMainFoldPublicationReceipt"]
+        List["FiPilotMainFoldPublicationResult"]
     ] = None

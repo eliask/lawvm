@@ -635,6 +635,7 @@ def _apply_ops_to_tree_typed(
         from lawvm.finland.pilot_execution_admission import (
             FiPilotLocalAdmissionRejected,
             FiPilotLocalAdmissionRejectionCode,
+            FiPilotLocalCommitRejected,
             FiPilotLocalNamespaceHeadOwner,
             FiPilotLocalNamespaceHeadSwapReceipt,
             try_admit_and_commit_fi_pilot_transition,
@@ -648,7 +649,9 @@ def _apply_ops_to_tree_typed(
         )
 
         prewrite_results = sinks.pilot_prewrite_commit_results_out
+        publication_results = sinks.pilot_main_fold_publications_out
         assert prewrite_results is not None
+        assert publication_results is not None
         qualification = request.pilot_candidate_population_qualification
         authorization_assessment = request.pilot_authorization_assessment
         assessment_policy = request.pilot_promotion_assessment_policy
@@ -821,6 +824,15 @@ def _apply_ops_to_tree_typed(
         )
         prewrite_results.append(commit_result)
         if type(commit_result) is not FiPilotLocalNamespaceHeadSwapReceipt:
+            if type(commit_result) is FiPilotLocalAdmissionRejected:
+                publication_results.append(commit_result)
+            elif type(commit_result) is FiPilotLocalCommitRejected:
+                publication_results.append(commit_result)
+            else:
+                raise TypeError(
+                    "FI_PILOT_PREWRITE_RESULT_UNKNOWN: admission returned an "
+                    "unregistered terminal type"
+                )
             return request.state
         pilot_prewrite_commit = commit_result
 
