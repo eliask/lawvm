@@ -3474,6 +3474,113 @@ def test_v2_preflight_rejects_unadmitted_and_malformed_authorized_noop_lanes() -
     )
 
 
+def test_v2_preflight_structurally_joins_noop_but_direct_core_cannot_verify_it() -> None:
+    subject = _subject()
+    before = _state(attrs={"marker": "before"})
+    boundary = _mutation_boundary_evidence(subject, before, before)
+    boundary_proofs = _mutation_boundary_proofs(subject, boundary)
+    resolver = _resolver_evidence(subject)
+    noop = _authorized_noop(
+        subject_leaf_hash=subject.members[0].member_leaf_hash,
+        resolver_binding_id=resolver.resolver_bindings[0].binding.binding_id,
+        mutation_boundary_proof_id=boundary_proofs[0].proof.proof_id,
+    )
+    structural = _preflight(
+        before_state=before,
+        after_state=before,
+        execution_subject=subject,
+        resolver_evidence=resolver,
+        mutation_boundary_evidence=boundary,
+        mutation_boundary_proofs=boundary_proofs,
+        authorized_noops=(noop,),
+        occupancy_proofs=(),
+    )
+
+    assert type(structural) is CoreTransitionAccountChecksPassed
+    assert structural.retained_authorized_noops == (noop,)
+    mismatches = (
+        (
+            dc_replace(noop, member_ordinal=1),
+            TransitionAccountPreflightRejectionCode.AUTHORIZED_NOOP_MEMBER_MISMATCH,
+        ),
+        (
+            dc_replace(noop, resolver_binding_id="binding:foreign"),
+            TransitionAccountPreflightRejectionCode.AUTHORIZED_NOOP_RESOLVER_MISMATCH,
+        ),
+        (
+            dc_replace(noop, mutation_boundary_proof_id="proof:foreign"),
+            TransitionAccountPreflightRejectionCode.AUTHORIZED_NOOP_PROOF_MISMATCH,
+        ),
+    )
+    for mismatched, expected_code in mismatches:
+        rejected = _preflight(
+            before_state=before,
+            after_state=before,
+            execution_subject=subject,
+            resolver_evidence=resolver,
+            mutation_boundary_evidence=boundary,
+            mutation_boundary_proofs=boundary_proofs,
+            authorized_noops=(mismatched,),
+            occupancy_proofs=(),
+        )
+        assert type(rejected) is TransitionAccountPreflightResult
+        assert rejected.rejection.code is expected_code
+    stale = dc_replace(noop)
+    object.__setattr__(
+        stale,
+        "authorized_noop_leaf_hash",
+        _hash("stale authorized no-op"),
+    )
+    stale_result = _preflight(
+        before_state=before,
+        after_state=before,
+        execution_subject=subject,
+        resolver_evidence=resolver,
+        mutation_boundary_evidence=boundary,
+        mutation_boundary_proofs=boundary_proofs,
+        authorized_noops=(stale,),
+        occupancy_proofs=(),
+    )
+    assert type(stale_result) is TransitionAccountPreflightResult
+    assert stale_result.rejection.code is (
+        TransitionAccountPreflightRejectionCode.AUTHORIZED_NOOP_IDENTITY_STALE
+    )
+    profile_id = (
+        "lawvm.finland.transition_account_validation."
+        "singleton_repeal_target_absent_authorized_noop.rc0"
+    )
+    direct = _preflight(
+        before_state=before,
+        after_state=before,
+        execution_subject=subject,
+        resolver_evidence=resolver,
+        mutation_boundary_evidence=boundary,
+        mutation_boundary_proofs=boundary_proofs,
+        authorized_noops=(noop,),
+        occupancy_proofs=(),
+        rc0_validation=True,
+        rc0_validation_profile_id=profile_id,
+    )
+    assert type(direct) is TransitionAccountValidationResultRC0
+    assert (
+        direct.validation_status
+        is TransitionAccountValidationStatusRC0.UNSUPPORTED
+    )
+    assert direct.account is None
+    assert direct.issues[0].carrier_path == "validation_profile_id"
+    with pytest.raises(
+        ValueError,
+        match="VERIFIED names an unsupported RC0 profile",
+    ):
+        TransitionAccountValidationResultRC0(
+            validation_status=TransitionAccountValidationStatusRC0.VERIFIED,
+            validation_profile_id=profile_id,
+            account=structural.provisional_account_value,
+            _core_checks=structural,
+            issues=(),
+        )
+
+
 def test_v2_preflight_detects_authorized_noop_change_between_capture_passes(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

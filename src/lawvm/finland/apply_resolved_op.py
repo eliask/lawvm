@@ -953,6 +953,7 @@ def _build_and_append_promotion_apply_occurrence(
                     assessment.resolver_binding_account_leaf_hash
                 ),
                 assessment=assessment,
+                resolved_op=request.rop,
                 operation_frame=operation_frame,
                 terminal_status=terminal_status,
                 before_state=before_snapshot,

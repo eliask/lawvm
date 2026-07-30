@@ -3180,6 +3180,11 @@ def _rc0_record_leaf_hash(record: object) -> str:
             _rc0_nested_domain("accepted_item.record"),
             _rc0_body(record._identity_body()),
         )
+    if type(record) is AuthorizedNoOpDisposition:
+        return leaf_hash(
+            _rc0_nested_domain("authorized_noop_disposition.record"),
+            _rc0_body(record._identity_body()),
+        )
     raise TypeError(
         f"unsupported RC0 transition-account record type {type(record).__name__}"
     )
@@ -3710,10 +3715,9 @@ class _TransitionAccountContentRC0:
             self.rejected_items
             or self.residuals
             or self.migrations
-            or self.authorized_noops
         ):
             raise ValueError(
-                "RC0 emission requires the current clean all-write frontier"
+                "RC0 emission requires the current clean no-migration frontier"
             )
         object.__setattr__(self, "account_value", self.recompute_value())
 

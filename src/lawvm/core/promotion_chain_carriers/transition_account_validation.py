@@ -116,7 +116,7 @@ _MAX_ACCOUNT_LOCAL_LANDED_WRITES = 100_000
 _MAX_ACCOUNT_LOCAL_LANDED_STATE_NODES = 1_000_000
 _MAX_ACCOUNT_LOCAL_FINDINGS = 100_000
 TRANSITION_ACCOUNT_PREFLIGHT_PROFILE_ID = (
-    "lawvm.transition_account_preflight.all_write_no_migration_no_noop.v0"
+    "lawvm.transition_account_preflight.closed_structural_no_migration.rc0"
 )
 TRANSITION_ACCOUNT_VALIDATION_PROFILE_RC0 = (
     "lawvm.transition_account_validation.singleton_all_write.rc0"
@@ -636,6 +636,10 @@ class TransitionAccountPreflightRejectionCode(StrEnum):
     AUTHORIZED_NOOP_RECORD_SHAPE_INVALID = (
         "authorized_noop_record_shape_invalid"
     )
+    AUTHORIZED_NOOP_IDENTITY_STALE = "authorized_noop_identity_stale"
+    AUTHORIZED_NOOP_MEMBER_MISMATCH = "authorized_noop_member_mismatch"
+    AUTHORIZED_NOOP_RESOLVER_MISMATCH = "authorized_noop_resolver_mismatch"
+    AUTHORIZED_NOOP_PROOF_MISMATCH = "authorized_noop_proof_mismatch"
     AUTHORIZED_NOOP_LANE_NOT_ADMITTED = (
         "authorized_noop_lane_not_admitted"
     )
@@ -817,6 +821,22 @@ class CoreTransitionAccountChecksPassed:
                 "provisional account value disagrees with retained checked content"
             )
         return self._captured_content.account_value
+
+    @property
+    def retained_authorized_noops(
+        self,
+    ) -> tuple[AuthorizedNoOpDisposition, ...]:
+        """Expose the checked structural lane without claiming its semantics."""
+
+        return self._captured_content.authorized_noops
+
+    @property
+    def retained_resolver_bindings(
+        self,
+    ) -> tuple[ResolverBindingAccountRecord, ...]:
+        """Expose the exact checked resolver denominator to frontend adapters."""
+
+        return self._captured_content.resolver_bindings
 
 
 CoreTransitionAccountPreflightOutcome = (
@@ -2576,21 +2596,40 @@ def _capture_authorized_noop_lane(
             "authorized no-ops must be an exact resource-bounded tuple",
             carrier_path="authorized_noops",
         )
+    captured: list[AuthorizedNoOpDisposition] = []
     for index, record in enumerate(authorized_noops):
+        path = f"authorized_noops[{index}]"
         if type(record) is not AuthorizedNoOpDisposition:
             raise _CaptureRejected(
                 TransitionAccountPreflightRejectionCode.AUTHORIZED_NOOP_RECORD_SHAPE_INVALID,
                 "authorized no-op entry has the wrong exact carrier type",
-                carrier_path=f"authorized_noops[{index}]",
+                carrier_path=path,
             )
-    if authorized_noops:
-        raise _CaptureRejected(
-            TransitionAccountPreflightRejectionCode.AUTHORIZED_NOOP_LANE_NOT_ADMITTED,
-            "nonempty authorized no-ops require an independently reconstructed "
-            "frontend classification and exact member-proof joins",
-            carrier_path="authorized_noops",
-        )
-    return _AuthorizedNoOpLaneCapture(records=())
+        try:
+            live_leaf = record.recompute_leaf_hash()
+            owned = deepcopy(record)
+            owned_leaf = owned.recompute_leaf_hash()
+        except (AttributeError, RecursionError, TypeError, ValueError) as exc:
+            raise _CaptureRejected(
+                TransitionAccountPreflightRejectionCode.AUTHORIZED_NOOP_RECORD_SHAPE_INVALID,
+                "authorized no-op record violates its closed carrier grammar",
+                carrier_path=path,
+            ) from exc
+        if (
+            type(record.authorized_noop_leaf_hash) is not str
+            or record.authorized_noop_leaf_hash != live_leaf
+            or owned.authorized_noop_leaf_hash != owned_leaf
+            or owned_leaf != live_leaf
+        ):
+            raise _CaptureRejected(
+                TransitionAccountPreflightRejectionCode.AUTHORIZED_NOOP_IDENTITY_STALE,
+                "authorized no-op record cached identity is stale",
+                carrier_path=f"{path}.authorized_noop_leaf_hash",
+                expected=owned_leaf,
+                actual=_bounded_diagnostic(record.authorized_noop_leaf_hash),
+            )
+        captured.append(owned)
+    return _AuthorizedNoOpLaneCapture(records=tuple(captured))
 
 
 def _capture_resolver_evidence(
@@ -3579,6 +3618,54 @@ def preflight_transition_account_inputs(
                     actual=record.binding_id,
                 )
 
+        captured_authorized_noops = captured.authorized_noops.records
+        if captured_authorized_noops and (
+            len(captured.subject.members) != 1
+            or len(captured_authorized_noops) != 1
+        ):
+            return _rejected(
+                TransitionAccountPreflightRejectionCode.AUTHORIZED_NOOP_LANE_NOT_ADMITTED,
+                "the current authorized-noop preflight admits exactly one "
+                "no-op over one singleton execution subject",
+                carrier_path="authorized_noops",
+            )
+        authorized_noop_keys = tuple(
+            record.subject_leaf_hash for record in captured_authorized_noops
+        )
+        if (
+            len(authorized_noop_keys) != len(set(authorized_noop_keys))
+            or not set(authorized_noop_keys).issubset(subject_keys)
+        ):
+            return _rejected(
+                TransitionAccountPreflightRejectionCode.AUTHORIZED_NOOP_LANE_NOT_ADMITTED,
+                "authorized no-ops must bind unique members of the exact "
+                "execution-subject population",
+                carrier_path="authorized_noops",
+            )
+        resolver_by_leaf = {
+            record.member_leaf_hash: record for record in resolver_records
+        }
+        for index, record in enumerate(captured_authorized_noops):
+            member = subject_by_leaf[record.subject_leaf_hash]
+            if record.member_ordinal != member.ordinal:
+                return _rejected(
+                    TransitionAccountPreflightRejectionCode.AUTHORIZED_NOOP_MEMBER_MISMATCH,
+                    "authorized no-op ordinal disagrees with its execution-subject member",
+                    carrier_path=f"authorized_noops[{index}].member_ordinal",
+                    expected=str(member.ordinal),
+                    actual=str(record.member_ordinal),
+                )
+            resolver_record = resolver_by_leaf[record.subject_leaf_hash]
+            if record.resolver_binding_id != resolver_record.binding_id:
+                return _rejected(
+                    TransitionAccountPreflightRejectionCode.AUTHORIZED_NOOP_RESOLVER_MISMATCH,
+                    "authorized no-op resolver binding differs from the "
+                    "independently reconstructed member binding",
+                    carrier_path=f"authorized_noops[{index}].resolver_binding_id",
+                    expected=resolver_record.binding_id,
+                    actual=record.resolver_binding_id,
+                )
+
         captured_occupancy_proofs = captured.occupancy_proofs
         occupancy_keys = tuple(
             proof.subject_leaf_hash for proof in captured_occupancy_proofs
@@ -3589,15 +3676,14 @@ def preflight_transition_account_inputs(
                 "one execution-subject member has multiple occupancy proofs",
                 carrier_path="occupancy_proofs",
             )
-        if set(occupancy_keys) != subject_keys:
+        expected_occupancy_keys = subject_keys - set(authorized_noop_keys)
+        if set(occupancy_keys) != expected_occupancy_keys:
             return _rejected(
                 TransitionAccountPreflightRejectionCode.OCCUPANCY_PROOF_POPULATION_MISMATCH,
-                "occupancy proofs do not equal the execution-subject denominator",
+                "occupancy proofs and authorized no-ops do not form the exact "
+                "disjoint execution-subject denominator",
                 carrier_path="occupancy_proofs",
             )
-        resolver_by_leaf = {
-            record.member_leaf_hash: record for record in resolver_records
-        }
         for index, proof in enumerate(captured_occupancy_proofs):
             member = subject_by_leaf[proof.subject_leaf_hash]
             if proof.member_ordinal != member.ordinal:
@@ -3626,12 +3712,17 @@ def preflight_transition_account_inputs(
                     "occupancy proof slot differs from the matching resolver target",
                     carrier_path=f"occupancy_proofs[{index}].slot_identity",
                 )
+        expected_occupancy_ordinals = tuple(
+            member.ordinal
+            for member in captured.subject.members
+            if member.live_leaf in expected_occupancy_keys
+        )
         if tuple(
             proof.member_ordinal for proof in captured_occupancy_proofs
-        ) != tuple(member.ordinal for member in captured.subject.members):
+        ) != expected_occupancy_ordinals:
             return _rejected(
                 TransitionAccountPreflightRejectionCode.OCCUPANCY_PROOF_POPULATION_MISMATCH,
-                "occupancy proofs must follow execution-subject member order",
+                "occupancy proofs must follow the non-noop execution-subject member order",
                 carrier_path="occupancy_proofs",
             )
 
@@ -3783,6 +3874,36 @@ def preflight_transition_account_inputs(
                 "projection of independently verified frames",
                 carrier_path="mutation_boundary_proofs",
             )
+        boundary_proof_by_leaf = {
+            record.subject_leaf_hash: record
+            for record in supplied_boundary_proofs
+        }
+        for index, record in enumerate(captured_authorized_noops):
+            proof_record = boundary_proof_by_leaf[record.subject_leaf_hash]
+            proof = proof_record.proof
+            if record.mutation_boundary_proof_id != proof.proof_id:
+                return _rejected(
+                    TransitionAccountPreflightRejectionCode.AUTHORIZED_NOOP_PROOF_MISMATCH,
+                    "authorized no-op mutation-boundary proof id differs from "
+                    "the independently reconstructed member proof",
+                    carrier_path=(
+                        f"authorized_noops[{index}].mutation_boundary_proof_id"
+                    ),
+                    expected=proof.proof_id,
+                    actual=record.mutation_boundary_proof_id,
+                )
+            if (
+                proof.boundary_proof_status != "proved"
+                or proof.changed_paths
+                or proof.covered_changed_paths
+                or proof.unexplained_changed_paths
+            ):
+                return _rejected(
+                    TransitionAccountPreflightRejectionCode.AUTHORIZED_NOOP_PROOF_MISMATCH,
+                    "authorized no-op requires an independently reconstructed "
+                    "proved zero-diff mutation-boundary proof",
+                    carrier_path=f"authorized_noops[{index}]",
+                )
         if boundary_frames:
             boundary_before_root = boundary_frames[0].before_state_root
             boundary_after_root = boundary_frames[-1].after_state_root
@@ -3966,12 +4087,17 @@ def preflight_transition_account_inputs(
                     "frame for one execution-subject member",
                     carrier_path=f"mutation_boundary_evidence.frames[{index}]",
                 )
+        authorized_noop_key_set = set(authorized_noop_keys)
         for index, accepted in enumerate(captured_accepted_items):
-            if accepted.subject_leaf_hash not in landed_by_member:
+            has_landed_write = accepted.subject_leaf_hash in landed_by_member
+            has_authorized_noop = (
+                accepted.subject_leaf_hash in authorized_noop_key_set
+            )
+            if has_landed_write == has_authorized_noop:
                 return _rejected(
                     TransitionAccountPreflightRejectionCode.ACCEPTED_MEMBER_OUTCOME_UNOWNED,
-                    "accepted member has no independently audited landed receipt; "
-                    "this preflight does not yet admit or validate authorized no-ops",
+                    "accepted member must own exactly one independently audited "
+                    "landed-write run or authorized no-op disposition",
                     carrier_path=f"accepted_items[{index}]",
                 )
         if population.rejected:

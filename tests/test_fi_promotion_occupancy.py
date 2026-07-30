@@ -142,6 +142,9 @@ from lawvm.finland.promotion_apply_occurrence import (
     observe_fi_idempotent_no_write,
 )
 from lawvm.finland.promotion_apply_batch import (
+    FI_TRANSITION_ACCOUNT_SINGLETON_AUTHORIZED_NOOP_PROFILE_RC0,
+    FiAuthorizedNoOpQualificationStatus,
+    FiAuthorizedNoOpTransitionAccountQualificationRC0,
     FiPromotionApplyBatchClosed,
     FiPromotionApplyBatchIncomplete,
     FiPromotionApplyBatchRejected,
@@ -1854,6 +1857,31 @@ def test_shadow_batch_production_path_accounts_idempotent_repeal_noop() -> None:
         for finding in occurrence.findings
         if finding.kind == "APPLY.OP_SKIPPED_WITNESSED"
     ) == ("idempotent_repeal_parent_section_absent",)
+    event = occurrence.mutation_events[0]
+    event_tampers = (
+        dc_replace(event, source_statute="9999/2099"),
+        dc_replace(event, intrinsic_operation_id="foreign-intrinsic-operation"),
+        dc_replace(event, operation_parse_witness=None),
+    )
+    for tampered_event in event_tampers:
+        tampered_batch = finalize_fi_promotion_apply_batch(
+            execution_subject=request.execution_subject,
+            occurrence_population=request.occurrence_population,
+            resolver_evidence=request.resolver_evidence,
+            expected_batch_before=occurrence.before_state,
+            occurrences=(
+                dc_replace(
+                    occurrence,
+                    mutation_events=(tampered_event,),
+                ),
+            ),
+            terminal_residuals=(),
+        )
+        assert type(tampered_batch) is FiPromotionApplyBatchRejected
+        assert tampered_batch.code is (
+            FiPromotionBatchRejectionCode
+            .IDEMPOTENT_NO_WRITE_EVIDENCE_CONTRADICTION
+        )
 
     context, selection = _fi_transition_context(result.batch_result.batch_before)
     preflight = finalize_fi_promotion_transition_preflight(
@@ -1864,13 +1892,173 @@ def test_shadow_batch_production_path_accounts_idempotent_repeal_noop() -> None:
         resolver_evidence=request.resolver_evidence,
         closed_batch=result.batch_result,
     )
-    assert type(preflight) is TransitionAccountPreflightResult
-    assert preflight.rejection.code is (
-        TransitionAccountPreflightRejectionCode
-        .AUTHORIZED_NOOP_CLASSIFICATION_UNAVAILABLE
-    )
+    assert type(preflight) is FiTransitionAccountPreflightChecked
     assert preflight.authorizes_mutation is False
-    assert not hasattr(preflight, "account")
+    validation = validate_fi_promotion_transition_account_rc0(
+        execution_subject=request.execution_subject,
+        transition_context=context,
+        selection=selection,
+        occurrence_population=request.occurrence_population,
+        resolver_evidence=request.resolver_evidence,
+        closed_batch=result.batch_result,
+        validation_profile_id=(
+            FI_TRANSITION_ACCOUNT_SINGLETON_AUTHORIZED_NOOP_PROFILE_RC0
+        ),
+    )
+    assert (
+        type(validation)
+        is FiAuthorizedNoOpTransitionAccountQualificationRC0
+    )
+    assert (
+        validation.qualification_status
+        is FiAuthorizedNoOpQualificationStatus.VERIFIED
+    )
+    assert (
+        validation.preflight.core_checks.before_state_root
+        == validation.preflight.core_checks.after_state_root
+    )
+    assert result.batch_result.write_receipts == ()
+    assert result.batch_result.write_audits == ()
+    assert result.batch_result.occupancy_proofs == ()
+    assert len(result.batch_result.mutation_boundary_proofs) == 1
+    assert len(validation.preflight.authorized_noops) == 1
+    authorized_noop = validation.preflight.authorized_noops[0]
+    assert authorized_noop.member_ordinal == observation.member_ordinal
+    assert authorized_noop.subject_leaf_hash == observation.subject_leaf_hash
+    assert authorized_noop.noop.code == observation.noop_code
+    assert authorized_noop.authorization_rule_id == proposition.rule_id
+    assert authorized_noop.resolver_binding_id == (
+        request.execution_subject.members[0].resolver_binding_id
+    )
+    assert authorized_noop.mutation_boundary_proof_id == (
+        boundary_record.proof.proof_id
+    )
+    assert authorized_noop.occupancy_reason_code == (
+        result.batch_result.ordered_occurrences[0].assessment.reason.value
+    )
+    assert validation.account == preflight.core_checks.provisional_account_value
+    assert (
+        validation.account.transition_account_root
+        == validation.account.recompute_root()
+    )
+    assert validation.authorizes_mutation is False
+    assert validation.proves_adapter_reconstruction is True
+    assert validation.proves_independent_reconstruction is False
+    eventless_occurrence = dc_replace(occurrence, mutation_events=())
+    with pytest.raises(
+        ValueError,
+        match="classification proof lanes disagree",
+    ):
+        dc_replace(
+            validation.preflight,
+            noop_occurrences=(eventless_occurrence,),
+        )
+    malformed_event = dc_replace(
+        event,
+        used_fallback_tags=["bad"],  # ty: ignore[invalid-argument-type]
+    )
+    malformed_event_occurrence = dc_replace(
+        occurrence,
+        mutation_events=(malformed_event,),
+    )
+    with pytest.raises(
+        ValueError,
+        match="production grammar",
+    ):
+        dc_replace(
+            validation.preflight,
+            noop_occurrences=(malformed_event_occurrence,),
+        )
+    resolver_record = request.resolver_evidence.resolver_bindings[0]
+    with pytest.raises(
+        ValueError,
+        match="ordered execution-subject denominator",
+    ):
+        dc_replace(
+            validation.preflight,
+            resolver_evidence=AccountLocalResolverEvidence(
+                resolver_bindings=(resolver_record, resolver_record),
+            ),
+        )
+
+    class AlwaysEqualProfile:
+        def __eq__(self, _other: object) -> bool:
+            return True
+
+    hostile_profile = validate_fi_promotion_transition_account_rc0(
+        execution_subject=request.execution_subject,
+        transition_context=context,
+        selection=selection,
+        occurrence_population=request.occurrence_population,
+        resolver_evidence=request.resolver_evidence,
+        closed_batch=result.batch_result,
+        validation_profile_id=AlwaysEqualProfile(),  # ty: ignore[invalid-argument-type]
+    )
+    assert type(hostile_profile) is TransitionAccountPreflightResult
+    assert hostile_profile.rejection.code is (
+        TransitionAccountPreflightRejectionCode.INPUT_SHAPE_INVALID
+    )
+    assert hostile_profile.rejection.carrier_path == "validation_profile_id"
+    foreign_operation_commitment = canonical_json_hash(
+        {"foreign": "closed-operation"}
+    )
+    foreign_projection_hash = canonical_json_hash(
+        {"foreign": "legal-operation-projection"}
+    )
+    foreign_resolver_leaf = canonical_json_hash(
+        {"foreign": "resolver-account"}
+    )
+    foreign_target = (("section", "9"), ("subsection", "2"))
+    foreign_proposition = dc_replace(
+        proposition,
+        subject_operation_commitment=foreign_operation_commitment,
+        legal_operation_projection_hash=foreign_projection_hash,
+        resolver_binding_account_leaf_hash=foreign_resolver_leaf,
+        raw_target_path=foreign_target,
+        normalized_target_path=foreign_target,
+        raw_parent_path=foreign_target[:-1],
+        normalized_parent_path=foreign_target[:-1],
+    )
+    foreign_observation = dc_replace(
+        observation,
+        subject_operation_commitment=foreign_operation_commitment,
+        legal_operation_projection_hash=foreign_projection_hash,
+        resolver_binding_account_leaf_hash=foreign_resolver_leaf,
+        prior_noop_proposition_root=foreign_proposition.proposition_root,
+        target_path=foreign_target,
+        parent_path=foreign_target[:-1],
+    )
+    foreign_assessment = dc_replace(occurrence.assessment)
+    object.__setattr__(
+        foreign_assessment,
+        "resolver_binding_account_leaf_hash",
+        foreign_resolver_leaf,
+    )
+    object.__setattr__(
+        foreign_assessment,
+        "prior_noop_proposition",
+        foreign_proposition,
+    )
+    foreign_occurrence = dc_replace(occurrence)
+    object.__setattr__(foreign_occurrence, "assessment", foreign_assessment)
+    object.__setattr__(
+        foreign_occurrence,
+        "resolver_binding_account_leaf_hash",
+        foreign_resolver_leaf,
+    )
+    object.__setattr__(
+        foreign_occurrence,
+        "idempotent_no_write_observation",
+        foreign_observation,
+    )
+    with pytest.raises(
+        ValueError,
+        match="classification proof lanes disagree",
+    ):
+        dc_replace(
+            validation.preflight,
+            noop_occurrences=(foreign_occurrence,),
+        )
 
 
 def test_apply_batch_rejects_prior_noop_proposition_omission() -> None:
@@ -2346,6 +2534,7 @@ def test_apply_batch_rejects_no_write_forged_away_from_live_resolver() -> None:
             forged.resolver_binding_account_leaf_hash
         ),
         assessment=forged.assessment,
+        resolved_op=forged.resolved_op,
         operation_frame=forged.operation_frame,
         terminal_status=forged.terminal_status,
         before_state=forged.before_state,
@@ -2409,6 +2598,7 @@ def test_apply_batch_rejects_no_write_forged_raw_legal_path() -> None:
             forged.resolver_binding_account_leaf_hash
         ),
         assessment=forged.assessment,
+        resolved_op=forged.resolved_op,
         operation_frame=forged.operation_frame,
         terminal_status=forged.terminal_status,
         before_state=forged.before_state,

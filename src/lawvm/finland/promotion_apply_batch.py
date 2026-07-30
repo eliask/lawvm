@@ -49,12 +49,14 @@ from lawvm.core.promotion_chain_carriers.commitments import (
 from lawvm.core.promotion_chain_carriers.state_snapshot import ImmutableIRStateSnapshot
 from lawvm.core.promotion_chain_carriers.transition_account import (
     AcceptedAccountItem,
+    AuthorizedNoOpDisposition,
     ClosedOperationSubjectRecord,
     MutationBoundaryProofAccountRecord,
     ObservedWriteAuditAccountRecord,
     OccupancyProofRecord,
     ResolverBindingAccountRecord,
     WriteReceiptAccountRecord,
+    _TransitionAccountRC0,
     _validate_legal_address,
     capture_finding_account_projection,
     capture_resolver_binding_account_record,
@@ -121,7 +123,9 @@ from lawvm.finland.promotion_occupancy import (
     FiPreApplyOccupancyAssessed,
     FiPreApplyOccupancyAssessmentStatus,
     FiPreApplyOccupancyNotApplicable,
+    FiPreApplyOccupancyNotApplicableReason,
     FiPreApplyOccupancyUnresolved,
+    FiRepealTargetAbsentIdempotentProposition,
     FiResolverLegalPathEquivalenceWitness,
     build_fi_repeal_target_absent_idempotent_proposition,
 )
@@ -131,6 +135,10 @@ from lawvm.substrate.canonical_json import nfc
 
 _COVERAGE_UNIT = "account_local_execution_subject_members"
 _MAX_BATCH_MEMBERS = 100_000
+FI_TRANSITION_ACCOUNT_SINGLETON_AUTHORIZED_NOOP_PROFILE_RC0 = (
+    "lawvm.finland.transition_account_validation."
+    "singleton_repeal_target_absent_authorized_noop.rc0"
+)
 
 
 def _equal_outside_exact_replaced_pair(
@@ -353,11 +361,79 @@ FiPromotionApplyBatchResult: TypeAlias = (
 )
 
 
+def _authorized_noops_for_closed_batch(
+    closed_batch: FiPromotionApplyBatchClosed,
+    resolver_evidence: AccountLocalResolverEvidence,
+) -> tuple[AuthorizedNoOpDisposition, ...]:
+    """Project only the exact FI absent-target repeal proof into core's lane."""
+
+    resolver_by_member = {
+        record.member_ordinal: record
+        for record in resolver_evidence.resolver_bindings
+    }
+    proof_by_member = {
+        record.member_ordinal: record
+        for record in closed_batch.mutation_boundary_proofs
+    }
+    records: list[AuthorizedNoOpDisposition] = []
+    for occurrence in closed_batch.ordered_occurrences:
+        if (
+            occurrence.terminal_status
+            is not FiPromotionApplyTerminalStatus.NO_APPLY_PASS
+        ):
+            continue
+        observation = occurrence.idempotent_no_write_observation
+        assessment = occurrence.assessment
+        if (
+            type(observation) is not FiIdempotentNoWriteObserved
+            or type(assessment) is not FiPreApplyOccupancyNotApplicable
+            or assessment.prior_noop_proposition is None
+        ):
+            raise ValueError(
+                "FI NO_APPLY_PASS lacks the exact reconstructed absent-target "
+                "repeal proposition and observation"
+            )
+        resolver_record = resolver_by_member.get(occurrence.member_ordinal)
+        boundary_record = proof_by_member.get(occurrence.member_ordinal)
+        disposition = FI_TOTALIZATION_TABLE.lookup(
+            observation.action,
+            observation.failure_class,
+        )
+        if (
+            resolver_record is None
+            or boundary_record is None
+            or type(disposition) is not NoopIdempotent
+            or disposition.code != observation.noop_code
+        ):
+            raise ValueError(
+                "FI authorized no-op lacks its exact resolver, totalization, "
+                "or mutation-boundary proof join"
+            )
+        records.append(
+            AuthorizedNoOpDisposition(
+                member_ordinal=observation.member_ordinal,
+                subject_leaf_hash=observation.subject_leaf_hash,
+                noop=disposition,
+                authorization_rule_id=(
+                    assessment.prior_noop_proposition.rule_id
+                ),
+                resolver_binding_id=resolver_record.binding.binding_id,
+                mutation_boundary_proof_id=boundary_record.proof.proof_id,
+                occupancy_reason_code=assessment.reason.value,
+            )
+        )
+    return tuple(records)
+
+
 @dataclass(frozen=True, slots=True)
 class FiTransitionAccountPreflightChecked:
     """Process-local FI adapter check around one core-checked transition."""
 
     core_checks: CoreTransitionAccountChecksPassed
+    execution_subject: ExecutionSubjectDescriptor
+    resolver_evidence: AccountLocalResolverEvidence
+    authorized_noops: tuple[AuthorizedNoOpDisposition, ...] = ()
+    noop_occurrences: tuple[FiPromotionApplyOccurrence, ...] = ()
 
     authorizes_mutation: ClassVar[bool] = False
     proves_runner_provenance: ClassVar[bool] = False
@@ -371,13 +447,263 @@ class FiTransitionAccountPreflightChecked:
             raise TypeError(
                 "core_checks must be exactly CoreTransitionAccountChecksPassed"
             )
+        if type(self.execution_subject) is not ExecutionSubjectDescriptor:
+            raise TypeError(
+                "execution_subject must be exactly ExecutionSubjectDescriptor"
+            )
+        if type(self.resolver_evidence) is not AccountLocalResolverEvidence:
+            raise TypeError(
+                "resolver_evidence must be exactly AccountLocalResolverEvidence"
+            )
+        if type(self.authorized_noops) is not tuple or any(
+            type(record) is not AuthorizedNoOpDisposition
+            for record in self.authorized_noops
+        ):
+            raise TypeError(
+                "authorized_noops must be an exact tuple of "
+                "AuthorizedNoOpDisposition"
+            )
+        if type(self.noop_occurrences) is not tuple or any(
+            type(record) is not FiPromotionApplyOccurrence
+            for record in self.noop_occurrences
+        ):
+            raise TypeError(
+                "noop_occurrences must be an exact tuple of FI apply occurrences"
+            )
+        if not (
+            len(self.authorized_noops)
+            == len(self.noop_occurrences)
+            and self.core_checks.retained_authorized_noops
+            == self.authorized_noops
+            and self.execution_subject.recompute_root()
+            == self.core_checks.execution_subject_root
+        ):
+            raise ValueError(
+                "FI adapter no-op proof lanes do not equal the retained core account"
+            )
+        member_by_ordinal = {
+            member.member_ordinal: member
+            for member in self.execution_subject.members
+        }
+        expected_member_ordinals = tuple(member_by_ordinal)
+        resolver_records = self.resolver_evidence.resolver_bindings
+        if (
+            type(resolver_records) is not tuple
+            or tuple(record.member_ordinal for record in resolver_records)
+            != expected_member_ordinals
+        ):
+            raise ValueError(
+                "FI adapter resolver evidence does not equal the ordered "
+                "execution-subject denominator"
+            )
+        resolver_record_by_ordinal = {
+            record.member_ordinal: record
+            for record in resolver_records
+        }
+        resolver_by_ordinal = {
+            ordinal: capture_resolver_binding_account_record(record)
+            for ordinal, record in resolver_record_by_ordinal.items()
+        }
+        if (
+            tuple(resolver_by_ordinal.values())
+            != self.core_checks.retained_resolver_bindings
+        ):
+            raise ValueError(
+                "FI adapter resolver evidence differs from the retained core lane"
+            )
+        for index, (authorized, occurrence) in enumerate(
+            zip(
+                self.authorized_noops,
+                self.noop_occurrences,
+                strict=True,
+            )
+        ):
+            assessment = occurrence.assessment
+            observation = occurrence.idempotent_no_write_observation
+            if (
+                type(assessment) is not FiPreApplyOccupancyNotApplicable
+                or type(assessment.prior_noop_proposition)
+                is not FiRepealTargetAbsentIdempotentProposition
+                or type(observation) is not FiIdempotentNoWriteObserved
+            ):
+                raise ValueError(
+                    "FI adapter no-op occurrence lacks its exact typed proof pair"
+                )
+            proposition = assessment.prior_noop_proposition
+            frame = occurrence.operation_frame
+            member = member_by_ordinal.get(authorized.member_ordinal)
+            resolver_record = resolver_record_by_ordinal.get(
+                authorized.member_ordinal
+            )
+            resolver = resolver_by_ordinal.get(authorized.member_ordinal)
+            target_path = tuple(frame.legal_operation.target.path)
+            if (
+                member is None
+                or resolver_record is None
+                or resolver is None
+                or type(occurrence.after_state)
+                is not ImmutableIRStateSnapshot
+                or type(occurrence.state_identity_changed) is not bool
+            ):
+                raise ValueError(
+                    "FI adapter no-op occurrence lacks its exact subject, "
+                    "resolver, or terminal state frame"
+                )
+            rebuilt_proposition = (
+                build_fi_repeal_target_absent_idempotent_proposition(
+                    state=ReplayState(
+                        ir=occurrence.before_state.to_ir_node()
+                    ),
+                    rop=occurrence.resolved_op,
+                    member=member,
+                    resolver_record=resolver_record,
+                    execution_subject_root=(
+                        self.core_checks.execution_subject_root
+                    ),
+                    apply_sequence_ordinal=(
+                        occurrence.apply_sequence_ordinal
+                    ),
+                )
+            )
+            for event in occurrence.mutation_events:
+                event_issue = _validate_mutation_event(
+                    event,
+                    expected_operation_id=member.operation_id,
+                )
+                if event_issue:
+                    raise ValueError(
+                        "FI adapter no-op mutation event violates the "
+                        f"production grammar: {event_issue}"
+                    )
+            rebuilt_observation = observe_fi_idempotent_no_write(
+                member_ordinal=occurrence.member_ordinal,
+                subject_leaf_hash=occurrence.subject_leaf_hash,
+                resolver_binding_account_leaf_hash=(
+                    occurrence.resolver_binding_account_leaf_hash
+                ),
+                assessment=occurrence.assessment,
+                resolved_op=occurrence.resolved_op,
+                operation_frame=occurrence.operation_frame,
+                terminal_status=occurrence.terminal_status,
+                before_state=occurrence.before_state,
+                after_state=occurrence.after_state,
+                state_identity_changed=occurrence.state_identity_changed,
+                landed_write_evidence=occurrence.landed_write_evidence,
+                failed_records=occurrence.failed_records,
+                mutation_events=occurrence.mutation_events,
+                migration_events=occurrence.migration_events,
+            )
+            if (
+                rebuilt_proposition != proposition
+                or rebuilt_observation != observation
+                or authorized.member_ordinal != proposition.member_ordinal
+                or authorized.member_ordinal != observation.member_ordinal
+                or authorized.member_ordinal != occurrence.member_ordinal
+                or authorized.subject_leaf_hash != proposition.subject_leaf_hash
+                or authorized.subject_leaf_hash != observation.subject_leaf_hash
+                or authorized.subject_leaf_hash != member.member_leaf_hash
+                or authorized.noop.code != proposition.noop_code
+                or authorized.noop.code != observation.noop_code
+                or authorized.authorization_rule_id != proposition.rule_id
+                or authorized.resolver_binding_id != resolver.binding.binding_id
+                or authorized.occupancy_reason_code
+                != FiPreApplyOccupancyNotApplicableReason
+                .TARGET_OUTSIDE_SECTION_SLOT_MODEL.value
+                or assessment.reason
+                is not FiPreApplyOccupancyNotApplicableReason
+                .TARGET_OUTSIDE_SECTION_SLOT_MODEL
+                or observation.prior_noop_proposition_root
+                != proposition.proposition_root
+                or proposition.recompute_root() != proposition.proposition_root
+                or proposition.execution_subject_root
+                != self.core_checks.execution_subject_root
+                or proposition.subject_operation_commitment
+                != observation.subject_operation_commitment
+                or proposition.subject_operation_commitment
+                != frame.closed_executable_operation_hash
+                or frame.closed_executable_operation_hash
+                != canonical_json_hash(member._parsed_operation())
+                or proposition.legal_operation_projection_hash
+                != observation.legal_operation_projection_hash
+                or proposition.legal_operation_projection_hash
+                != frame.legal_operation_projection_hash
+                or proposition.resolver_binding_account_leaf_hash
+                != observation.resolver_binding_account_leaf_hash
+                or proposition.resolver_binding_account_leaf_hash
+                != resolver.resolver_binding_account_leaf_hash
+                or proposition.normalized_target_path
+                != observation.target_path
+                or proposition.normalized_target_path != target_path
+                or proposition.normalized_parent_path
+                != observation.parent_path
+                or proposition.normalized_parent_path != target_path[:-1]
+                or proposition.before_state_root
+                != self.core_checks.before_state_root
+                or proposition.before_state_root != observation.before_state_root
+                or proposition.expected_after_state_root
+                != observation.after_state_root
+                or observation.after_state_root
+                != self.core_checks.after_state_root
+            ):
+                raise ValueError(
+                    "FI adapter no-op classification proof lanes disagree at "
+                    f"member {index}"
+                )
+
+
+class FiAuthorizedNoOpQualificationStatus(StrEnum):
+    VERIFIED = "VERIFIED"
+
+
+@dataclass(frozen=True, slots=True)
+class FiAuthorizedNoOpTransitionAccountQualificationRC0:
+    """FI-owned qualification for the exact absent-target repeal profile.
+
+    Core checks only the neutral account structure.  This process-local carrier
+    retains the FI proposition and post-apply observation that justify the
+    semantic no-op classification; it is not replay or publication authority.
+    """
+
+    preflight: FiTransitionAccountPreflightChecked
+
+    qualification_status: ClassVar[FiAuthorizedNoOpQualificationStatus] = (
+        FiAuthorizedNoOpQualificationStatus.VERIFIED
+    )
+    validation_profile_id: ClassVar[str] = (
+        FI_TRANSITION_ACCOUNT_SINGLETON_AUTHORIZED_NOOP_PROFILE_RC0
+    )
+    authorizes_mutation: ClassVar[bool] = False
+    proves_independent_reconstruction: ClassVar[bool] = False
+    proves_adapter_reconstruction: ClassVar[bool] = True
+
+    def __post_init__(self) -> None:
+        if type(self.preflight) is not FiTransitionAccountPreflightChecked:
+            raise TypeError(
+                "preflight must be exactly FiTransitionAccountPreflightChecked"
+            )
+        if (
+            len(self.preflight.authorized_noops) != 1
+            or len(self.preflight.noop_occurrences) != 1
+            or self.preflight.core_checks.before_state_root
+            != self.preflight.core_checks.after_state_root
+        ):
+            raise ValueError(
+                "FI authorized-noop qualification requires the exact singleton "
+                "zero-write transition-account profile"
+            )
+
+    @property
+    def account(self) -> _TransitionAccountRC0:
+        return self.preflight.core_checks.provisional_account_value
 
 
 FiPromotionTransitionPreflightResult: TypeAlias = (
     TransitionAccountPreflightResult | FiTransitionAccountPreflightChecked
 )
 FiPromotionTransitionQualificationResult: TypeAlias = (
-    TransitionAccountPreflightResult | TransitionAccountValidationResultRC0
+    TransitionAccountPreflightResult
+    | TransitionAccountValidationResultRC0
+    | FiAuthorizedNoOpTransitionAccountQualificationRC0
 )
 
 
@@ -1489,6 +1815,7 @@ def finalize_fi_promotion_apply_batch(
                         occurrence.resolver_binding_account_leaf_hash
                     ),
                     assessment=occurrence.assessment,
+                    resolved_op=occurrence.resolved_op,
                     operation_frame=operation_frame,
                     terminal_status=occurrence.terminal_status,
                     before_state=occurrence.before_state,
@@ -2222,11 +2549,13 @@ def finalize_fi_promotion_transition_preflight(
         if (
             occurrence.terminal_status
             is FiPromotionApplyTerminalStatus.NO_APPLY_PASS
+            and type(occurrence.idempotent_no_write_observation)
+            is not FiIdempotentNoWriteObserved
         ):
             return _transition_preflight_rejected(
                 TransitionAccountPreflightRejectionCode.AUTHORIZED_NOOP_CLASSIFICATION_UNAVAILABLE,
-                "FI NO_APPLY_PASS does not identify an independently authorized "
-                "idempotent no-op disposition",
+                "FI NO_APPLY_PASS lacks the exact independently reconstructed "
+                "idempotent no-write observation",
                 path=(
                     f"closed_batch.ordered_occurrences[{occurrence_index}]"
                     ".terminal_status"
@@ -2243,6 +2572,17 @@ def finalize_fi_promotion_transition_preflight(
                 "record leaf or registered witness normalization",
                 path=f"{migration_path}[0]",
             )
+    try:
+        authorized_noops = _authorized_noops_for_closed_batch(
+            first,
+            resolver_evidence,
+        )
+    except (AttributeError, KeyError, TypeError, ValueError) as error:
+        return _transition_preflight_rejected(
+            TransitionAccountPreflightRejectionCode.AUTHORIZED_NOOP_CLASSIFICATION_UNAVAILABLE,
+            str(error).strip() or type(error).__name__,
+            path="closed_batch.ordered_occurrences",
+        )
     core_result = preflight_transition_account_inputs(
         execution_subject=execution_subject,
         transition_context=transition_context,
@@ -2258,7 +2598,7 @@ def finalize_fi_promotion_transition_preflight(
         mutation_boundary_proofs=first.mutation_boundary_proofs,
         findings=first.findings,
         migrations=(),
-        authorized_noops=(),
+        authorized_noops=authorized_noops,
         occupancy_proofs=first.occupancy_proofs,
         accepted_items=first.accepted_items,
         coverage=first.coverage,
@@ -2288,6 +2628,15 @@ def finalize_fi_promotion_transition_preflight(
         )
     return FiTransitionAccountPreflightChecked(
         core_checks=core_result,
+        execution_subject=execution_subject,
+        resolver_evidence=resolver_evidence,
+        authorized_noops=authorized_noops,
+        noop_occurrences=tuple(
+            occurrence
+            for occurrence in first.ordered_occurrences
+            if occurrence.terminal_status
+            is FiPromotionApplyTerminalStatus.NO_APPLY_PASS
+        ),
     )
 
 
@@ -2310,6 +2659,19 @@ def validate_fi_promotion_transition_account_rc0(
     directly; stop if qualification needs a second apply implementation.
     """
 
+    if (
+        type(validation_profile_id) is not str
+        or not validation_profile_id
+        or validation_profile_id != validation_profile_id.strip()
+        or validation_profile_id != nfc(validation_profile_id)
+        or len(validation_profile_id) > 400
+    ):
+        return _transition_preflight_rejected(
+            TransitionAccountPreflightRejectionCode.INPUT_SHAPE_INVALID,
+            "validation_profile_id must be exact bounded canonical NFC text",
+            path="validation_profile_id",
+        )
+    profile_id = validation_profile_id
     checked = finalize_fi_promotion_transition_preflight(
         execution_subject=execution_subject,
         transition_context=transition_context,
@@ -2321,6 +2683,31 @@ def validate_fi_promotion_transition_account_rc0(
     if type(checked) is TransitionAccountPreflightResult:
         return checked
     assert type(checked) is FiTransitionAccountPreflightChecked
+    if (
+        profile_id
+        == FI_TRANSITION_ACCOUNT_SINGLETON_AUTHORIZED_NOOP_PROFILE_RC0
+    ):
+        try:
+            return FiAuthorizedNoOpTransitionAccountQualificationRC0(
+                preflight=checked,
+            )
+        except (AttributeError, TypeError, ValueError) as error:
+            return _transition_preflight_rejected(
+                TransitionAccountPreflightRejectionCode.AUTHORIZED_NOOP_CLASSIFICATION_UNAVAILABLE,
+                str(error).strip() or type(error).__name__,
+                path="closed_batch.ordered_occurrences",
+            )
+    try:
+        authorized_noops = _authorized_noops_for_closed_batch(
+            closed_batch,
+            resolver_evidence,
+        )
+    except (AttributeError, KeyError, TypeError, ValueError) as error:
+        return _transition_preflight_rejected(
+            TransitionAccountPreflightRejectionCode.AUTHORIZED_NOOP_CLASSIFICATION_UNAVAILABLE,
+            str(error).strip() or type(error).__name__,
+            path="closed_batch.ordered_occurrences",
+        )
     result = validate_transition_account_rc0(
         execution_subject=execution_subject,
         transition_context=transition_context,
@@ -2336,11 +2723,11 @@ def validate_fi_promotion_transition_account_rc0(
         mutation_boundary_proofs=closed_batch.mutation_boundary_proofs,
         findings=closed_batch.findings,
         migrations=(),
-        authorized_noops=(),
+        authorized_noops=authorized_noops,
         occupancy_proofs=closed_batch.occupancy_proofs,
         accepted_items=closed_batch.accepted_items,
         coverage=closed_batch.coverage,
-        validation_profile_id=validation_profile_id,
+        validation_profile_id=profile_id,
     )
     if (
         result.validation_status
@@ -2358,12 +2745,15 @@ def validate_fi_promotion_transition_account_rc0(
 
 __all__ = [
     "FI_PROMOTION_MUTATION_BOUNDARY_STRIP_ROOT_PREFIX",
+    "FI_TRANSITION_ACCOUNT_SINGLETON_AUTHORIZED_NOOP_PROFILE_RC0",
     "FiPromotionApplyBatchClosed",
     "FiPromotionApplyBatchIncomplete",
     "FiPromotionApplyBatchRejected",
     "FiPromotionApplyBatchResult",
     "FiPromotionTransitionPreflightResult",
     "FiPromotionTransitionQualificationResult",
+    "FiAuthorizedNoOpQualificationStatus",
+    "FiAuthorizedNoOpTransitionAccountQualificationRC0",
     "FiTransitionAccountPreflightChecked",
     "FiPromotionBatchAtomicStatus",
     "FiPromotionBatchDisposition",

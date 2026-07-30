@@ -44,6 +44,7 @@ from lawvm.finland.promotion_occupancy import (
     FiRepealTargetAbsentIdempotentProposition,
 )
 from lawvm.finland.execution_subject_reconcile import FiClaimActionFamily
+from lawvm.finland.fallback_op_ids import intrinsic_operation_id_v1
 from lawvm.finland.totalization_table import FI_TOTALIZATION_TABLE
 from lawvm.substrate.canonical_json import nfc
 
@@ -162,6 +163,7 @@ def observe_fi_idempotent_no_write(
     subject_leaf_hash: str,
     resolver_binding_account_leaf_hash: str,
     assessment: FiPreApplyOccupancyAssessment,
+    resolved_op: ResolvedOp,
     operation_frame: FiAppliedOperationValidationFrame,
     terminal_status: FiPromotionApplyTerminalStatus,
     before_state: ImmutableIRStateSnapshot,
@@ -180,6 +182,7 @@ def observe_fi_idempotent_no_write(
 
     if (
         terminal_status is not FiPromotionApplyTerminalStatus.NO_APPLY_PASS
+        or type(resolved_op) is not ResolvedOp
         or type(assessment) is not FiPreApplyOccupancyNotApplicable
         or assessment.action_family is not FiClaimActionFamily.REPEAL
         or assessment.target_equivalence is None
@@ -211,6 +214,11 @@ def observe_fi_idempotent_no_write(
     ):
         return None
     event = mutation_events[0]
+    expected_source_statute = resolved_op.resolved_source_statute
+    expected_intrinsic_operation_id = intrinsic_operation_id_v1(
+        operation_frame.legal_operation,
+        source_statute=expected_source_statute,
+    )
     disposition = FI_TOTALIZATION_TABLE.lookup(
         StructuralAction.REPEAL,
         FailureClass.TARGET_ABSENT,
@@ -224,6 +232,10 @@ def observe_fi_idempotent_no_write(
     assert proposition is not None
     if (
         event.op_id != operation_frame.legal_operation.op_id
+        or event.source_statute != expected_source_statute
+        or event.intrinsic_operation_id != expected_intrinsic_operation_id
+        or event.operation_parse_witness
+        != operation_frame.legal_operation.parse_witness
         or event.action != "repeal"
         or event.helper != "apply_op"
         or event.outcome != "skipped"
