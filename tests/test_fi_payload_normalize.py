@@ -5674,7 +5674,7 @@ def test_internal_ordered_list_payload_rewrites_broad_replace_to_item_inserts() 
     )
     ctx = _mock_ctx("section", "1", live_node=live_sec)
     lo = LegalOperation(
-        op_id="",
+        op_id="source-op",
         sequence=0,
         action=StructuralAction.REPLACE,
         target=LegalAddress((("section", "1"),)),
@@ -5683,7 +5683,13 @@ def test_internal_ordered_list_payload_rewrites_broad_replace_to_item_inserts() 
             raw_text="muutetaan 1 §:ssä olevaa listan luetteloa I seuraavasti:",
         ),
     )
-    op = AmendmentOp(op_type=OpType.REPLACE, target_kind=TargetKind.SECTION, target_section="1", lo=lo)
+    op = AmendmentOp(
+        op_id="source-op",
+        op_type=OpType.REPLACE,
+        target_kind=TargetKind.SECTION,
+        target_section="1",
+        lo=lo,
+    )
     muutos_ir = IRNode(
         kind=IRNodeKind.SECTION,
         label="1",
@@ -5703,15 +5709,40 @@ def test_internal_ordered_list_payload_rewrites_broad_replace_to_item_inserts() 
         ("INSERT", 1, "2"),
         ("INSERT", 1, "4"),
     ]
+    expected_member_ids = (
+        "source-op:internal-ordered-list-insert:subsection:1:item:2",
+        "source-op:internal-ordered-list-insert:subsection:1:item:4",
+    )
+    assert tuple(item.op_id for item in got.group_ops) == expected_member_ids
+    assert tuple(
+        item.lo.op_id if item.lo is not None else ""
+        for item in got.group_ops
+    ) == expected_member_ids
+    assert len(set(expected_member_ids)) == len(expected_member_ids)
     assert got.muutos_ir is not None
     rewritten_sub = next(child for child in got.muutos_ir.children if child.kind is IRNodeKind.SUBSECTION)
     assert [(child.label, irnode_to_text(child)) for child in rewritten_sub.children] == [
         ("2", "Beta"),
         ("4", "Omega"),
     ]
-    assert [obs.kind for obs in _observations(got) if obs.kind == "ELAB.INTERNAL_ORDERED_LIST_INSERT_REWRITE"] == [
+    rewrite_observations = [
+        obs
+        for obs in _observations(got)
+        if obs.kind == "ELAB.INTERNAL_ORDERED_LIST_INSERT_REWRITE"
+    ]
+    assert [obs.kind for obs in rewrite_observations] == [
         "ELAB.INTERNAL_ORDERED_LIST_INSERT_REWRITE"
     ]
+    assert rewrite_observations[0].detail is not None
+    assert tuple(
+        rewrite_observations[0].detail["inserted_member_op_ids"]
+    ) == expected_member_ids
+    assignment = _slot_assignment_result(got)
+    assigned_members = tuple(
+        assignment.for_stable_op_id(member_id)
+        for member_id in expected_member_ids
+    )
+    assert all(member is not None for member in assigned_members)
     assert got.rejected_ops == ()
 
 
@@ -5735,7 +5766,7 @@ def test_internal_ordered_list_insert_inference_ignores_leading_stereochemical_p
     )
     ctx = _mock_ctx("section", "1", live_node=live_sec)
     lo = LegalOperation(
-        op_id="",
+        op_id="source-op",
         sequence=0,
         action=StructuralAction.REPLACE,
         target=LegalAddress((("section", "1"),)),
@@ -5744,7 +5775,13 @@ def test_internal_ordered_list_insert_inference_ignores_leading_stereochemical_p
             raw_text="muutetaan 1 §:ssä olevaa listan luetteloa I seuraavasti:",
         ),
     )
-    op = AmendmentOp(op_type=OpType.REPLACE, target_kind=TargetKind.SECTION, target_section="1", lo=lo)
+    op = AmendmentOp(
+        op_id="source-op",
+        op_type=OpType.REPLACE,
+        target_kind=TargetKind.SECTION,
+        target_section="1",
+        lo=lo,
+    )
     muutos_ir = IRNode(
         kind=IRNodeKind.SECTION,
         label="1",
@@ -5759,6 +5796,36 @@ def test_internal_ordered_list_insert_inference_ignores_leading_stereochemical_p
     assert [(item.op_type, item.target_cols.target_paragraph, item.target_cols.target_item) for item in got.group_ops] == [
         ("INSERT", 1, "4")
     ]
+    assert got.group_ops[0].op_id == (
+        "source-op:internal-ordered-list-insert:subsection:1:item:4"
+    )
+    assert got.group_ops[0].lo is not None
+    assert got.group_ops[0].lo.op_id == got.group_ops[0].op_id
+
+    mismatched_identity = dc_replace(op, op_id="different-source-op")
+    unresolved = elaborate_payload_against_live(
+        ctx,
+        [mismatched_identity],
+        muutos_ir,
+        set(),
+    )
+
+    assert unresolved.group_ops == ()
+    assert [failed.reason_code for failed in unresolved.rejected_ops] == [
+        "INTERNAL_ORDERED_LIST_INSERT_IDENTITY_UNRESOLVED"
+    ]
+    identity_observations = [
+        obs
+        for obs in _observations(unresolved)
+        if obs.kind == "ELAB.INTERNAL_ORDERED_LIST_INSERT_IDENTITY_UNRESOLVED"
+    ]
+    assert len(identity_observations) == 1
+    assert identity_observations[0].detail is not None
+    assert identity_observations[0].detail["blocking"] is True
+    assert identity_observations[0].detail["amendment_op_id"] == (
+        "different-source-op"
+    )
+    assert identity_observations[0].detail["legal_operation_id"] == "source-op"
 
 
 def test_normalize_group_payload_folds_split_target_subsection_intro_list_tail() -> None:

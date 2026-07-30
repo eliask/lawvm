@@ -464,18 +464,22 @@ def elaborate_group(request: ElaborateGroupRequest) -> PhaseResult[ElaboratedGro
         profile,
         strict_profile,
     )
-    group_ops, muutos_ir, internal_list_observation = _rewrite_internal_ordered_list_inserts(
+    local_rejected_ops: list[FailedOp] = []
+    internal_list_rewrite = _rewrite_internal_ordered_list_inserts(
         payload_ctx,
         target_unit_kind,
         muutos_ir,
         group_ops,
     )
-    if internal_list_observation is not None:
+    group_ops = list(internal_list_rewrite.group_ops)
+    muutos_ir = internal_list_rewrite.muutos_ir
+    local_rejected_ops.extend(internal_list_rewrite.rejected_ops)
+    if internal_list_rewrite.observation is not None:
         pre_prepare_observations.append(
             _internal_elaboration_observation_row(
-                kind=str(internal_list_observation.kind or ""),
-                stage=str(internal_list_observation.stage or ""),
-                detail=dict(internal_list_observation.detail or {}),
+                kind=str(internal_list_rewrite.observation.kind or ""),
+                stage=str(internal_list_rewrite.observation.stage or ""),
+                detail=dict(internal_list_rewrite.observation.detail or {}),
                 source_statute=observation_source_statute,
                 target_unit_kind=target_unit_kind,
                 target_norm=target_norm,
@@ -505,7 +509,6 @@ def elaborate_group(request: ElaborateGroupRequest) -> PhaseResult[ElaboratedGro
         source_statute=observation_source_statute,
     )
 
-    local_rejected_ops: list[FailedOp] = []
     fctx = _FilterCtx(
         muutos_ir=muutos_ir,
         johto=johto,
@@ -543,6 +546,23 @@ def elaborate_group(request: ElaborateGroupRequest) -> PhaseResult[ElaboratedGro
                 blocking=True,
             )
             for failed in local_rejected_ops
+        )
+        b.add_findings(
+            Finding(
+                kind=str(observation.get("kind", "")),
+                role="observation",
+                stage="_elaborate_group",
+                detail=dict(observation),
+                source_statute=str(
+                    observation.get(
+                        "source_statute",
+                        observation_source_statute,
+                    )
+                ),
+                blocking=False,
+            )
+            for observation in pre_prepare_observations
+            if str(observation.get("kind", "")).strip()
         )
         return b.finish(elaborated)
 

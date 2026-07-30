@@ -72,6 +72,10 @@ if TYPE_CHECKING:
 
 _NUMBERED_TABLE_XML_SUBSECTION_OFFSET_RULE = "ELAB.NUMBERED_TABLE_XML_SUBSECTION_OFFSET"
 _INTERNAL_ORDERED_LIST_INSERT_RULE = "ELAB.INTERNAL_ORDERED_LIST_INSERT_REWRITE"
+_INTERNAL_ORDERED_LIST_INSERT_IDENTITY_UNRESOLVED = (
+    "ELAB.INTERNAL_ORDERED_LIST_INSERT_IDENTITY_UNRESOLVED"
+)
+_INTERNAL_ORDERED_LIST_MEMBER_ID_FAMILY = "internal-ordered-list-insert"
 _SPARSE_PLAIN_SUBSECTION_SHELL_CONTINUATION_MERGE_RULE = (
     "ELAB.SPARSE_PLAIN_SUBSECTION_SHELL_CONTINUATION_MERGE"
 )
@@ -272,6 +276,16 @@ class TableRowRewriteResult:
     group_ops: tuple[AmendmentOp, ...]
     muutos_ir: Optional[IRNode]
     rewritten: bool = False
+    rejected_ops: tuple[FailedOp, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class InternalOrderedListRewriteResult:
+    """Conserved result of splitting one sparse ordered-list operation."""
+
+    group_ops: tuple[AmendmentOp, ...]
+    muutos_ir: Optional[IRNode]
+    observation: ElaborationObservation | None = None
     rejected_ops: tuple[FailedOp, ...] = ()
 
 
@@ -7771,16 +7785,46 @@ def _infer_ordered_list_insert_targets(
     return tuple(targets)
 
 
+def _internal_ordered_list_source_op_id(op: AmendmentOp) -> str | None:
+    """Return the exact shared source-member identity, never a guessed fallback."""
+
+    if op.lo is None:
+        return None
+    amendment_op_id = op.op_id.strip()
+    legal_op_id = op.lo.op_id.strip()
+    if (
+        not amendment_op_id
+        or not legal_op_id
+        or amendment_op_id != legal_op_id
+    ):
+        return None
+    return amendment_op_id
+
+
+def _internal_ordered_list_member_op_id(
+    *,
+    source_op_id: str,
+    subsection_label: str,
+    item_label: str,
+) -> str:
+    """Derive one member ID from its source claim and exact legal target."""
+
+    return (
+        f"{source_op_id}:{_INTERNAL_ORDERED_LIST_MEMBER_ID_FAMILY}:"
+        f"subsection:{subsection_label}:item:{item_label}"
+    )
+
+
 def _rewrite_internal_ordered_list_inserts(
     ctx: PayloadElaborationContext,
     target_unit_kind: TargetUnitKind,
     muutos_ir: IRNode | None,
     group_ops: list[AmendmentOp],
-) -> tuple[list[AmendmentOp], IRNode | None, ElaborationObservation | None]:
+) -> InternalOrderedListRewriteResult:
     if target_unit_kind != "section" or muutos_ir is None or muutos_ir.kind is not IRNodeKind.SECTION:
-        return group_ops, muutos_ir, None
+        return InternalOrderedListRewriteResult(tuple(group_ops), muutos_ir)
     if len(group_ops) != 1:
-        return group_ops, muutos_ir, None
+        return InternalOrderedListRewriteResult(tuple(group_ops), muutos_ir)
     [op] = group_ops
     if (
         op.op_type != OpType.REPLACE
@@ -7789,23 +7833,98 @@ def _rewrite_internal_ordered_list_inserts(
         or op.target_cols.target_special
         or not _source_targets_internal_ordered_list(op)
     ):
-        return group_ops, muutos_ir, None
+        return InternalOrderedListRewriteResult(tuple(group_ops), muutos_ir)
 
     payload = _sparse_internal_list_payload_slots(muutos_ir)
     if payload is None:
-        return group_ops, muutos_ir, None
+        return InternalOrderedListRewriteResult(tuple(group_ops), muutos_ir)
     anchor_text, payload_slots = payload
     live_window = _single_live_subsection_with_list_window(ctx.live_node, anchor_text)
     if live_window is None:
-        return group_ops, muutos_ir, None
+        return InternalOrderedListRewriteResult(tuple(group_ops), muutos_ir)
     live_subsection, start, end = live_window
     targets = _infer_ordered_list_insert_targets(live_subsection, start, end, payload_slots)
     if targets is None or len(targets) != len(payload_slots):
-        return group_ops, muutos_ir, None
+        return InternalOrderedListRewriteResult(tuple(group_ops), muutos_ir)
 
     live_subsection_label = str(live_subsection.label or "1")
     if not live_subsection_label.isdigit():
-        return group_ops, muutos_ir, None
+        return InternalOrderedListRewriteResult(tuple(group_ops), muutos_ir)
+    source_op_id = _internal_ordered_list_source_op_id(op)
+    source_lo = op.lo
+    if source_op_id is None or source_lo is None:
+        return InternalOrderedListRewriteResult(
+            (),
+            muutos_ir,
+            observation=_obs(
+                _INTERNAL_ORDERED_LIST_INSERT_IDENTITY_UNRESOLVED,
+                "payload_elaboration",
+                source_op=op.description(),
+                amendment_op_id=op.op_id,
+                legal_operation_id=source_lo.op_id if source_lo is not None else "",
+                target_section=op.target_cols.target_section or "",
+                target_subsection=live_subsection_label,
+                inserted_item_targets=list(targets),
+                blocking=True,
+                required_fix=(
+                    "bind one exact shared source operation ID before "
+                    "splitting ordered-list members"
+                ),
+            ),
+            rejected_ops=(
+                FailedOp.from_scope(
+                    amendment_id=op.source_statute or "",
+                    description=op.description(),
+                    reason=_INTERNAL_ORDERED_LIST_INSERT_IDENTITY_UNRESOLVED,
+                    reason_code="INTERNAL_ORDERED_LIST_INSERT_IDENTITY_UNRESOLVED",
+                    target_section=str(op.target_cols.target_section or ""),
+                    target_unit_kind=op.target_cols.target_unit_kind,
+                    target_chapter=op.target_cols.target_chapter,
+                    target_subsection=live_subsection_label,
+                    target_item=op.target_cols.target_item,
+                ),
+            ),
+        )
+    member_op_ids = tuple(
+        _internal_ordered_list_member_op_id(
+            source_op_id=source_op_id,
+            subsection_label=live_subsection_label,
+            item_label=target_label,
+        )
+        for target_label in targets
+    )
+    if len(set(member_op_ids)) != len(member_op_ids):
+        return InternalOrderedListRewriteResult(
+            (),
+            muutos_ir,
+            observation=_obs(
+                _INTERNAL_ORDERED_LIST_INSERT_IDENTITY_UNRESOLVED,
+                "payload_elaboration",
+                source_op=op.description(),
+                amendment_op_id=op.op_id,
+                legal_operation_id=source_lo.op_id,
+                target_section=op.target_cols.target_section or "",
+                target_subsection=live_subsection_label,
+                inserted_item_targets=list(targets),
+                blocking=True,
+                required_fix=(
+                    "make ordered-list member targets uniquely addressable"
+                ),
+            ),
+            rejected_ops=(
+                FailedOp.from_scope(
+                    amendment_id=op.source_statute or "",
+                    description=op.description(),
+                    reason=_INTERNAL_ORDERED_LIST_INSERT_IDENTITY_UNRESOLVED,
+                    reason_code="INTERNAL_ORDERED_LIST_INSERT_IDENTITY_UNRESOLVED",
+                    target_section=str(op.target_cols.target_section or ""),
+                    target_unit_kind=op.target_cols.target_unit_kind,
+                    target_chapter=op.target_cols.target_chapter,
+                    target_subsection=live_subsection_label,
+                    target_item=op.target_cols.target_item,
+                ),
+            ),
+        )
     rewritten_payload_paragraphs = tuple(
         IRNode(
             kind=IRNodeKind.PARAGRAPH,
@@ -7832,30 +7951,35 @@ def _rewrite_internal_ordered_list_inserts(
     rewritten_ops = [
         dc_replace(
             op,
+            op_id=member_op_id,
             op_type=OpType.INSERT,
             **replace_target(op, target_paragraph=int(live_subsection_label), target_item=target_label),
-            lo=(
+            lo=dc_replace(
                 _lo_with_path_update(
-                    op.lo,
+                    source_lo,
                     subsection=live_subsection_label,
                     item=target_label,
-                )
-                if op.lo is not None
-                else None
+                ),
+                op_id=member_op_id,
             ),
         )
-        for target_label in targets
+        for target_label, member_op_id in zip(
+            targets,
+            member_op_ids,
+            strict=True,
+        )
     ]
-    return (
-        rewritten_ops,
+    return InternalOrderedListRewriteResult(
+        tuple(rewritten_ops),
         rewritten_muutos_ir,
-        _obs(
+        observation=_obs(
             _INTERNAL_ORDERED_LIST_INSERT_RULE,
             "payload_elaboration",
             source_op=op.description(),
             target_section=op.target_cols.target_section or "",
             target_subsection=live_subsection_label,
             inserted_item_targets=list(targets),
+            inserted_member_op_ids=list(member_op_ids),
             payload_slot_count=len(payload_slots),
         ),
     )
@@ -8162,14 +8286,17 @@ def elaborate_payload_against_live(
     )
     group_ops = list(table_row_payload.group_ops)
     muutos_ir = table_row_payload.muutos_ir
-    group_ops, muutos_ir, internal_list_observation = _rewrite_internal_ordered_list_inserts(
+    internal_list_rewrite = _rewrite_internal_ordered_list_inserts(
         ctx,
         target_unit_kind,
         muutos_ir,
         group_ops,
     )
-    if internal_list_observation is not None:
-        observations.append(internal_list_observation)
+    group_ops = list(internal_list_rewrite.group_ops)
+    muutos_ir = internal_list_rewrite.muutos_ir
+    rejected_ops.extend(internal_list_rewrite.rejected_ops)
+    if internal_list_rewrite.observation is not None:
+        observations.append(internal_list_rewrite.observation)
     group_ops, source_pathologies, partial_whole_section_rejected_ops = _drop_suspicious_partial_whole_section_replaces(
         ctx.live_node,
         target_unit_kind,
