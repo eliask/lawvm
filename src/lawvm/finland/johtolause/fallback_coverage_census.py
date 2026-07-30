@@ -42,8 +42,12 @@ The witness method is production-faithful: it runs the real production entrypoin
 on those two observable production outputs. The op count is the load-bearing
 witness; the generalized decline reason is the per-firing provenance label.
 
-This is a pure addition: it imports the corpus + parser lazily and changes no
-parsing behaviour. It is the coverage ledger over the fallback boundary.
+The optional ``include_replay_impact`` pass then reverses the existing amendment
+index, replays each distinct affected parent once through the production Finland
+entrypoint, and ranks every LOAD_BEARING firing from source-owned canonical ops,
+failed ops, mutation events, write receipts, findings, and PIT timelines.  This
+is amendment-level impact attribution, not a claim that every downstream op came
+only from the fallback candidate list.  It changes no parsing or replay behaviour.
 """
 
 from __future__ import annotations
@@ -51,7 +55,9 @@ from __future__ import annotations
 import json
 from collections import Counter
 from concurrent.futures import ProcessPoolExecutor
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
+from enum import StrEnum
+from typing import Mapping, Sequence
 
 from lawvm.finland.johtolause.fallback_residue import generalize_decline_reason
 
@@ -78,6 +84,91 @@ FALLBACK_COVERAGE_BUCKETS: tuple[str, ...] = (
 # fallback set once the recognizer lands.
 # ---------------------------------------------------------------------------
 FI_FALLBACK_MIGRATABLE_TODO_V0: frozenset[str] = frozenset()
+
+
+class FallbackReplayImpactStatus(StrEnum):
+    """Closed outcome partition for one load-bearing fallback firing.
+
+    The ordering here is not a severity ordering.  Ranking is implemented
+    explicitly by :func:`_impact_sort_key`, with observed PIT state and landed
+    writes ahead of merely compiled candidates.
+    """
+
+    NOT_INDEXED = "NOT_INDEXED"
+    REPLAY_FAILED = "REPLAY_FAILED"
+    PIT_PRODUCTS_UNAVAILABLE = "PIT_PRODUCTS_UNAVAILABLE"
+    NO_CANONICAL_OPERATION = "NO_CANONICAL_OPERATION"
+    COMPILED_NOT_APPLIED = "COMPILED_NOT_APPLIED"
+    OPERATION_FAILED = "OPERATION_FAILED"
+    LANDED_WRITE_NO_PIT_VERSION = "LANDED_WRITE_NO_PIT_VERSION"
+    PIT_VERSION_EMITTED = "PIT_VERSION_EMITTED"
+
+
+FALLBACK_REPLAY_IMPACT_STATUSES: tuple[str, ...] = tuple(
+    status.value for status in FallbackReplayImpactStatus
+)
+
+
+@dataclass(frozen=True, slots=True)
+class FallbackParentReplayImpact:
+    """Actual replay/PIT outcome for one amendment→parent index edge."""
+
+    amendment_id: str
+    parent_statute_id: str
+    status: FallbackReplayImpactStatus
+    canonical_op_ids: tuple[str, ...] = ()
+    failed_operation_reasons: tuple[str, ...] = ()
+    applied_mutation_count: int = 0
+    failed_mutation_count: int = 0
+    skipped_mutation_count: int = 0
+    anchored_write_receipt_op_ids: tuple[str, ...] = ()
+    pit_addresses: tuple[str, ...] = ()
+    finding_kinds: tuple[str, ...] = ()
+    blocking_finding_count: int = 0
+    diagnostic_code: str = ""
+    diagnostic: str = ""
+
+
+@dataclass(frozen=True, slots=True)
+class FallbackReplayImpactRow:
+    """One ranked row per LOAD_BEARING grammar decline."""
+
+    statute_id: str
+    generalized_reason: str
+    candidate_op_count: int
+    status: FallbackReplayImpactStatus
+    parent_impacts: tuple[FallbackParentReplayImpact, ...]
+
+    @property
+    def pit_address_count(self) -> int:
+        return sum(len(parent.pit_addresses) for parent in self.parent_impacts)
+
+    @property
+    def applied_mutation_count(self) -> int:
+        return sum(
+            parent.applied_mutation_count for parent in self.parent_impacts
+        )
+
+    @property
+    def anchored_write_receipt_count(self) -> int:
+        return sum(
+            len(parent.anchored_write_receipt_op_ids)
+            for parent in self.parent_impacts
+        )
+
+    @property
+    def canonical_op_count(self) -> int:
+        return sum(
+            len(parent.canonical_op_ids)
+            for parent in self.parent_impacts
+        )
+
+    @property
+    def failed_operation_count(self) -> int:
+        return sum(
+            len(parent.failed_operation_reasons)
+            for parent in self.parent_impacts
+        )
 
 
 @dataclass(frozen=True)
@@ -115,6 +206,18 @@ class FallbackCoverageResult:
     reason_samples: dict[tuple[str, str], str]
     #: sids currently classified MIGRATABLE (the pinned TODO that fired).
     migratable_sids: list[str] = field(default_factory=list)
+    #: Every LOAD_BEARING firing, retained as a localized typed row rather than
+    #: represented only by aggregate counts and one sample.  This is the input
+    #: population for downstream replay/PIT-impact attribution; candidate-op
+    #: exposure alone is explicitly not an application claim.
+    load_bearing_rows: tuple["FallbackCoverageScanRow", ...] = ()
+    #: Ranked actual replay/PIT attribution, one row per LOAD_BEARING firing.
+    #: ``None`` means the expensive production replay pass was not requested;
+    #: an empty tuple means it was requested and the LOAD_BEARING population
+    #: was empty.
+    load_bearing_replay_impact_rows: (
+        tuple[FallbackReplayImpactRow, ...] | None
+    ) = None
 
     @property
     def partition_total(self) -> int:
@@ -123,6 +226,22 @@ class FallbackCoverageResult:
     def is_partition(self) -> bool:
         """The three buckets sum to the total fallback firings (no leak)."""
         return self.partition_total == self.total_fallback_firings
+
+    def replay_impact_is_partition(self) -> bool | None:
+        """Whether the optional impact pass accounts every LOAD_BEARING row."""
+        if self.load_bearing_replay_impact_rows is None:
+            return None
+        return len(self.load_bearing_replay_impact_rows) == self.buckets[
+            "LOAD_BEARING"
+        ]
+
+    def replay_impact_status_counts(self) -> dict[str, int]:
+        rows = self.load_bearing_replay_impact_rows or ()
+        counts = Counter(row.status.value for row in rows)
+        return {
+            status: counts.get(status, 0)
+            for status in FALLBACK_REPLAY_IMPACT_STATUSES
+        }
 
 
 # ---------------------------------------------------------------------------
@@ -179,11 +298,317 @@ def _scan_one(sid: str) -> FallbackCoverageScanRow | None:
     )
 
 
+def _parent_impact_status(
+    *,
+    timelines_available: bool,
+    pit_address_count: int,
+    applied_mutation_count: int,
+    anchored_write_receipt_count: int,
+    failed_operation_count: int,
+    failed_mutation_count: int,
+    canonical_op_count: int,
+) -> FallbackReplayImpactStatus:
+    """Classify one completed production replay without inferring from text."""
+    if not timelines_available:
+        return FallbackReplayImpactStatus.PIT_PRODUCTS_UNAVAILABLE
+    if pit_address_count:
+        return FallbackReplayImpactStatus.PIT_VERSION_EMITTED
+    if applied_mutation_count or anchored_write_receipt_count:
+        return FallbackReplayImpactStatus.LANDED_WRITE_NO_PIT_VERSION
+    if failed_operation_count or failed_mutation_count:
+        return FallbackReplayImpactStatus.OPERATION_FAILED
+    if canonical_op_count:
+        return FallbackReplayImpactStatus.COMPILED_NOT_APPLIED
+    return FallbackReplayImpactStatus.NO_CANONICAL_OPERATION
+
+
+def _replay_parent_impacts(
+    task: tuple[str, tuple[str, ...]],
+) -> tuple[FallbackParentReplayImpact, ...]:
+    """Replay one distinct parent and attribute its real products by source.
+
+    This consumes the existing production owners: canonical-operation and
+    failed-operation sinks, mutation events, source-anchored write receipts,
+    replay findings, and compiled timelines.  It does not invoke a second
+    parser, compare rendered text, or infer application from candidate counts.
+    """
+    parent_id, amendment_ids = task
+
+    from lawvm.core.ir import LegalOperation
+    from lawvm.core.mutation_events import MutationEvent
+    from lawvm.core.timeline import modified_by_act
+    from lawvm.finland.ops import FailedOp
+    from lawvm.finland.replay_entrypoint import replay_xml
+    from lawvm.finland.replay_request import (
+        ReplayXmlRequest,
+        ReplayXmlSinks,
+        call_replay_xml,
+    )
+
+    canonical_ops: list[LegalOperation] = []
+    failed_ops: list[FailedOp] = []
+    mutation_events: list[MutationEvent] = []
+    try:
+        replay = call_replay_xml(
+            replay_xml,
+            request=ReplayXmlRequest(
+                parent_id=parent_id,
+                mode="legal_pit",
+                quiet=True,
+                build_full_products=True,
+            ),
+            sinks=ReplayXmlSinks(
+                lo_ops_out=canonical_ops,
+                failed_ops_out=failed_ops,
+                mutation_events_out=mutation_events,
+            ),
+        )
+    except Exception as exc:
+        # Named report-boundary failure partition.  A replay/compiler exception
+        # is an outcome to rank, never a reason to drop every affected decline.
+        diagnostic = f"{type(exc).__name__}: {exc}"[:400]
+        return tuple(
+            FallbackParentReplayImpact(
+                amendment_id=amendment_id,
+                parent_statute_id=parent_id,
+                status=FallbackReplayImpactStatus.REPLAY_FAILED,
+                diagnostic_code="fi_fallback_impact_replay_failed",
+                diagnostic=diagnostic,
+            )
+            for amendment_id in amendment_ids
+        )
+
+    impacts: list[FallbackParentReplayImpact] = []
+    timelines = replay.timelines
+    for amendment_id in amendment_ids:
+        source_op_ids = tuple(
+            op.op_id
+            for op in canonical_ops
+            if op.source is not None
+            and op.source.statute_id == amendment_id
+        )
+        source_failure_reasons = tuple(
+            failed.reason_code or failed.reason[:200]
+            for failed in failed_ops
+            if failed.amendment_id == amendment_id
+        )
+        source_mutation_outcomes = tuple(
+            event.outcome
+            for event in mutation_events
+            if event.source_statute == amendment_id
+        )
+        source_receipt_op_ids = tuple(
+            receipt.op_id
+            for receipt in replay.write_receipts
+            if receipt.source_anchor is not None
+            and receipt.source_anchor.source_artifact_id == amendment_id
+        )
+        source_findings = tuple(
+            finding
+            for finding in replay.findings
+            if finding.source_statute == amendment_id
+        )
+        pit_addresses = (
+            tuple(
+                str(address)
+                for address in modified_by_act(timelines, amendment_id)
+            )
+            if timelines is not None
+            else ()
+        )
+        applied_mutations = source_mutation_outcomes.count("applied")
+        failed_mutations = source_mutation_outcomes.count("failed")
+        skipped_mutations = source_mutation_outcomes.count("skipped")
+        status = _parent_impact_status(
+            timelines_available=timelines is not None,
+            pit_address_count=len(pit_addresses),
+            applied_mutation_count=applied_mutations,
+            anchored_write_receipt_count=len(source_receipt_op_ids),
+            failed_operation_count=len(source_failure_reasons),
+            failed_mutation_count=failed_mutations,
+            canonical_op_count=len(source_op_ids),
+        )
+        impacts.append(
+            FallbackParentReplayImpact(
+                amendment_id=amendment_id,
+                parent_statute_id=parent_id,
+                status=status,
+                canonical_op_ids=source_op_ids,
+                failed_operation_reasons=source_failure_reasons,
+                applied_mutation_count=applied_mutations,
+                failed_mutation_count=failed_mutations,
+                skipped_mutation_count=skipped_mutations,
+                anchored_write_receipt_op_ids=source_receipt_op_ids,
+                pit_addresses=pit_addresses,
+                finding_kinds=tuple(
+                    finding.kind for finding in source_findings
+                ),
+                blocking_finding_count=sum(
+                    finding.blocking for finding in source_findings
+                ),
+                diagnostic_code=(
+                    "fi_fallback_impact_pit_products_unavailable"
+                    if status
+                    is FallbackReplayImpactStatus.PIT_PRODUCTS_UNAVAILABLE
+                    else ""
+                ),
+                diagnostic=(
+                    "production replay completed without compiled PIT timelines"
+                    if status
+                    is FallbackReplayImpactStatus.PIT_PRODUCTS_UNAVAILABLE
+                    else ""
+                ),
+            )
+        )
+    return tuple(impacts)
+
+
+_IMPACT_STATUS_PRIORITY: Mapping[FallbackReplayImpactStatus, int] = {
+    FallbackReplayImpactStatus.NOT_INDEXED: 0,
+    FallbackReplayImpactStatus.REPLAY_FAILED: 1,
+    FallbackReplayImpactStatus.PIT_PRODUCTS_UNAVAILABLE: 2,
+    FallbackReplayImpactStatus.NO_CANONICAL_OPERATION: 3,
+    FallbackReplayImpactStatus.COMPILED_NOT_APPLIED: 4,
+    FallbackReplayImpactStatus.OPERATION_FAILED: 5,
+    FallbackReplayImpactStatus.LANDED_WRITE_NO_PIT_VERSION: 6,
+    FallbackReplayImpactStatus.PIT_VERSION_EMITTED: 7,
+}
+
+
+def _primary_impact_status(
+    parent_impacts: tuple[FallbackParentReplayImpact, ...],
+) -> FallbackReplayImpactStatus:
+    return max(
+        (parent.status for parent in parent_impacts),
+        key=_IMPACT_STATUS_PRIORITY.__getitem__,
+    )
+
+
+def _impact_sort_key(
+    row: FallbackReplayImpactRow,
+) -> tuple[int, int, int, int, int, str]:
+    """Rank by observed product impact; candidates are only a late tie-break."""
+    return (
+        -row.pit_address_count,
+        -row.applied_mutation_count,
+        -row.anchored_write_receipt_count,
+        -row.canonical_op_count,
+        -row.candidate_op_count,
+        row.statute_id,
+    )
+
+
+def _parents_by_amendment(
+    amendment_children: Mapping[str, Sequence[str]],
+) -> dict[str, tuple[str, ...]]:
+    parents: dict[str, set[str]] = {}
+    for parent_id, amendment_ids in amendment_children.items():
+        for amendment_id in amendment_ids:
+            parents.setdefault(amendment_id, set()).add(parent_id)
+    return {
+        amendment_id: tuple(sorted(parent_ids))
+        for amendment_id, parent_ids in parents.items()
+    }
+
+
+def rank_load_bearing_replay_impact(
+    rows: Sequence[FallbackCoverageScanRow],
+    *,
+    workers: int = 4,
+    amendment_children: Mapping[str, Sequence[str]] | None = None,
+) -> tuple[FallbackReplayImpactRow, ...]:
+    """Rank every LOAD_BEARING decline by real replay/PIT impact.
+
+    Distinct parent statutes are replayed once and their source-owned products
+    are attributed to every relevant fallback amendment.  ``workers`` bounds
+    CPU concurrency; callers running the corpus-wide pass should additionally
+    retain the repository's aggregate 24-GiB process memory cap.
+    """
+    if amendment_children is None:
+        from lawvm.finland.amendment_index import get_amendment_children
+
+        amendment_children = get_amendment_children()
+
+    rows_by_id = {row.statute_id: row for row in rows}
+    if len(rows_by_id) != len(rows):
+        raise ValueError(
+            "fallback replay-impact input contains duplicate statute ids"
+        )
+    parents_by_amendment = _parents_by_amendment(amendment_children)
+    amendments_by_parent: dict[str, list[str]] = {}
+    for amendment_id in rows_by_id:
+        for parent_id in parents_by_amendment.get(amendment_id, ()):
+            amendments_by_parent.setdefault(parent_id, []).append(amendment_id)
+    tasks = tuple(
+        (parent_id, tuple(sorted(amendment_ids)))
+        for parent_id, amendment_ids in sorted(amendments_by_parent.items())
+    )
+
+    parent_impacts_by_amendment: dict[
+        str, list[FallbackParentReplayImpact]
+    ] = {amendment_id: [] for amendment_id in rows_by_id}
+
+    def _consume(
+        parent_impacts: tuple[FallbackParentReplayImpact, ...],
+    ) -> None:
+        for impact in parent_impacts:
+            parent_impacts_by_amendment[impact.amendment_id].append(impact)
+
+    if workers and workers > 1 and len(tasks) > 1:
+        with ProcessPoolExecutor(
+            max_workers=workers,
+            max_tasks_per_child=8,
+        ) as ex:
+            for parent_impacts in ex.map(
+                _replay_parent_impacts,
+                tasks,
+                chunksize=1,
+            ):
+                _consume(parent_impacts)
+    else:
+        for task in tasks:
+            _consume(_replay_parent_impacts(task))
+
+    ranked: list[FallbackReplayImpactRow] = []
+    for amendment_id, row in rows_by_id.items():
+        parent_impacts = tuple(
+            sorted(
+                parent_impacts_by_amendment[amendment_id],
+                key=lambda item: item.parent_statute_id,
+            )
+        )
+        if not parent_impacts:
+            parent_impacts = (
+                FallbackParentReplayImpact(
+                    amendment_id=amendment_id,
+                    parent_statute_id="",
+                    status=FallbackReplayImpactStatus.NOT_INDEXED,
+                    diagnostic_code="fi_fallback_impact_amendment_not_indexed",
+                    diagnostic=(
+                        "amendment index has no parent statute for this "
+                        "load-bearing fallback firing"
+                    ),
+                ),
+            )
+        ranked.append(
+            FallbackReplayImpactRow(
+                statute_id=amendment_id,
+                generalized_reason=row.generalized_reason,
+                candidate_op_count=row.candidate_op_count,
+                status=_primary_impact_status(parent_impacts),
+                parent_impacts=parent_impacts,
+            )
+        )
+    return tuple(sorted(ranked, key=_impact_sort_key))
+
+
 def census_fallback_coverage(
     limit: int = 0,
     *,
-    workers: int = 16,
+    workers: int = 8,
     migratable_todo: frozenset[str] | None = None,
+    include_replay_impact: bool = False,
+    replay_workers: int = 4,
 ) -> FallbackCoverageResult:
     """Census every ``legacy_reference_fallback`` firing over the whole corpus.
 
@@ -213,6 +638,7 @@ def census_fallback_coverage(
     non_amendment_reasons: Counter[str] = Counter()
     reason_samples: dict[tuple[str, str], str] = {}
     migratable_sids: list[str] = []
+    load_bearing_rows: list[FallbackCoverageScanRow] = []
     total_with_johtolause = 0
     total_fallback = 0
 
@@ -238,6 +664,7 @@ def census_fallback_coverage(
             reason_samples.setdefault(("NON_AMENDMENT", reason), sid)
         else:
             counts["LOAD_BEARING"] += 1
+            load_bearing_rows.append(res)
             load_bearing_reasons[reason] += 1
             load_bearing_reason_candidate_ops[reason] += n_ops
             load_bearing_candidate_op_kinds.update(
@@ -246,7 +673,10 @@ def census_fallback_coverage(
             reason_samples.setdefault(("LOAD_BEARING", reason), sid)
 
     if workers and workers > 1:
-        with ProcessPoolExecutor(max_workers=workers) as ex:
+        with ProcessPoolExecutor(
+            max_workers=workers,
+            max_tasks_per_child=64,
+        ) as ex:
             for res in ex.map(_scan_one, ids, chunksize=64):
                 _consume(res)
     else:
@@ -255,6 +685,14 @@ def census_fallback_coverage(
 
     buckets = {b: counts.get(b, 0) for b in FALLBACK_COVERAGE_BUCKETS}
 
+    replay_impact_rows = (
+        rank_load_bearing_replay_impact(
+            load_bearing_rows,
+            workers=replay_workers,
+        )
+        if include_replay_impact
+        else None
+    )
     return FallbackCoverageResult(
         total_with_johtolause=total_with_johtolause,
         total_fallback_firings=total_fallback,
@@ -272,13 +710,18 @@ def census_fallback_coverage(
         non_amendment_reason_counts=dict(non_amendment_reasons),
         reason_samples=reason_samples,
         migratable_sids=sorted(migratable_sids),
+        load_bearing_rows=tuple(
+            sorted(load_bearing_rows, key=lambda row: row.statute_id)
+        ),
+        load_bearing_replay_impact_rows=replay_impact_rows,
     )
 
 
 def result_to_json(result: FallbackCoverageResult) -> dict:
     """Render the census result as a deterministic, machine-readable dict."""
+    replay_impact_rows = result.load_bearing_replay_impact_rows
     return {
-        "schema": "fi_fallback_coverage_census.v1",
+        "schema": "fi_fallback_coverage_census.v2",
         "total_with_johtolause": result.total_with_johtolause,
         "total_fallback_firings": result.total_fallback_firings,
         "buckets": {b: result.buckets[b] for b in FALLBACK_COVERAGE_BUCKETS},
@@ -301,6 +744,41 @@ def result_to_json(result: FallbackCoverageResult) -> dict:
             for (bucket, reason), sid in sorted(result.reason_samples.items())
         },
         "migratable_sids": result.migratable_sids,
+        "load_bearing_rows": [
+            {
+                "statute_id": row.statute_id,
+                "generalized_reason": row.generalized_reason,
+                "candidate_op_count": row.candidate_op_count,
+                "candidate_op_kind_counts": [
+                    [kind, count] for kind, count in row.candidate_op_kind_counts
+                ],
+            }
+            for row in result.load_bearing_rows
+        ],
+        "replay_impact_measured": replay_impact_rows is not None,
+        "replay_impact_partition_ok": result.replay_impact_is_partition(),
+        "load_bearing_replay_impact_status_counts": (
+            result.replay_impact_status_counts()
+            if replay_impact_rows is not None
+            else {}
+        ),
+        "load_bearing_replay_impact_rows": (
+            [
+                {
+                    **asdict(row),
+                    "pit_address_count": row.pit_address_count,
+                    "applied_mutation_count": row.applied_mutation_count,
+                    "anchored_write_receipt_count": (
+                        row.anchored_write_receipt_count
+                    ),
+                    "canonical_op_count": row.canonical_op_count,
+                    "failed_operation_count": row.failed_operation_count,
+                }
+                for row in replay_impact_rows
+            ]
+            if replay_impact_rows is not None
+            else None
+        ),
     }
 
 
@@ -370,18 +848,83 @@ def format_coverage_report(result: FallbackCoverageResult) -> str:
             lines.append(f"  {sid}")
         lines.append("")
 
+    if result.load_bearing_replay_impact_rows is not None:
+        impact_counts = result.replay_impact_status_counts()
+        lines.append("-" * 72)
+        lines.append(
+            "LOAD_BEARING — actual replay/PIT impact "
+            "(ranked; one row per decline)"
+        )
+        lines.append("-" * 72)
+        for status in FALLBACK_REPLAY_IMPACT_STATUSES:
+            lines.append(
+                f"  {status:<31}: "
+                f"{impact_counts[status]:6d}"
+            )
+        lines.append(
+            "  impact partition: "
+            f"{result.replay_impact_is_partition()}"
+        )
+        lines.append("")
+        for row in result.load_bearing_replay_impact_rows:
+            parents = ",".join(
+                parent.parent_statute_id or "<not-indexed>"
+                for parent in row.parent_impacts
+            )
+            lines.append(
+                f"  {row.statute_id:<14} {row.status.value:<29} "
+                f"pit={row.pit_address_count:<4d} "
+                f"applied={row.applied_mutation_count:<4d} "
+                f"receipts={row.anchored_write_receipt_count:<4d} "
+                f"canonical={row.canonical_op_count:<4d} "
+                f"failed={row.failed_operation_count:<4d} "
+                f"candidates={row.candidate_op_count:<4d} "
+                f"parent={parents}"
+            )
+        lines.append("")
+
     return "\n".join(lines)
 
 
 def main() -> None:
-    import sys
+    import argparse
 
-    args = sys.argv[1:]
-    emit_json = "--json" in args
-    positional = [a for a in args if not a.startswith("-")]
-    limit = int(positional[0]) if positional else 0
-    result = census_fallback_coverage(limit=limit)
-    if emit_json:
+    parser = argparse.ArgumentParser(
+        description=(
+            "Census Finland legacy parser fallback coverage and optionally "
+            "rank every load-bearing decline through production replay/PIT"
+        )
+    )
+    parser.add_argument("limit", nargs="?", type=int, default=0)
+    parser.add_argument("--json", action="store_true")
+    parser.add_argument(
+        "--replay-impact",
+        action="store_true",
+        help=(
+            "run the expensive production replay/PIT attribution pass over "
+            "every LOAD_BEARING firing"
+        ),
+    )
+    parser.add_argument(
+        "--workers",
+        type=int,
+        default=8,
+        help="bounded parser-census process workers (default: 8)",
+    )
+    parser.add_argument(
+        "--replay-workers",
+        type=int,
+        default=4,
+        help="bounded distinct-parent replay workers (default: 4)",
+    )
+    args = parser.parse_args()
+    result = census_fallback_coverage(
+        limit=args.limit,
+        workers=args.workers,
+        include_replay_impact=args.replay_impact,
+        replay_workers=args.replay_workers,
+    )
+    if args.json:
         print(json.dumps(result_to_json(result), indent=2, ensure_ascii=False))
     else:
         print(format_coverage_report(result))
@@ -389,6 +932,11 @@ def main() -> None:
         raise SystemExit(
             f"PARTITION VIOLATION: buckets sum to {result.partition_total} "
             f"but fallback firings = {result.total_fallback_firings}"
+        )
+    if result.replay_impact_is_partition() is False:
+        raise SystemExit(
+            "REPLAY IMPACT PARTITION VIOLATION: measured impact rows/statuses "
+            "do not account every LOAD_BEARING firing"
         )
 
 

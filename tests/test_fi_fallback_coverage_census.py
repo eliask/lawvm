@@ -32,10 +32,15 @@ from pathlib import Path
 
 import pytest
 
+import lawvm.finland.johtolause.fallback_coverage_census as coverage_census
 from lawvm.finland.johtolause.fallback_coverage_census import (
     FALLBACK_COVERAGE_BUCKETS,
     FI_FALLBACK_MIGRATABLE_TODO_V0,
+    FallbackCoverageScanRow,
+    FallbackParentReplayImpact,
+    FallbackReplayImpactStatus,
     census_fallback_coverage,
+    rank_load_bearing_replay_impact,
     result_to_json,
 )
 
@@ -73,6 +78,141 @@ def test_migratable_todo_is_pinned_set() -> None:
     # The MIGRATABLE TODO is a deliberate human-curated set; baseline tracks it.
     assert isinstance(FI_FALLBACK_MIGRATABLE_TODO_V0, frozenset)
     assert FI_FALLBACK_MIGRATABLE_BASELINE == len(FI_FALLBACK_MIGRATABLE_TODO_V0)
+
+
+def _load_bearing_row(
+    statute_id: str,
+    *,
+    candidate_op_count: int,
+) -> FallbackCoverageScanRow:
+    return FallbackCoverageScanRow(
+        statute_id=statute_id,
+        parser_lane="legacy_reference_fallback",
+        candidate_op_count=candidate_op_count,
+        generalized_reason=f"reason:{statute_id}",
+        candidate_op_kind_counts=(("M|P", candidate_op_count),),
+    )
+
+
+def test_replay_impact_ranking_uses_real_products_before_candidate_count(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A one-op PIT result outranks a hundred un-applied candidates."""
+
+    def fake_replay(
+        task: tuple[str, tuple[str, ...]],
+    ) -> tuple[FallbackParentReplayImpact, ...]:
+        parent_id, amendment_ids = task
+        return tuple(
+            FallbackParentReplayImpact(
+                amendment_id=amendment_id,
+                parent_statute_id=parent_id,
+                status=(
+                    FallbackReplayImpactStatus.PIT_VERSION_EMITTED
+                    if amendment_id == "2002/2"
+                    else FallbackReplayImpactStatus.COMPILED_NOT_APPLIED
+                ),
+                canonical_op_ids=(f"{amendment_id}:op",),
+                pit_addresses=(
+                    ("section:1",)
+                    if amendment_id == "2002/2"
+                    else ()
+                ),
+            )
+            for amendment_id in amendment_ids
+        )
+
+    monkeypatch.setattr(
+        coverage_census,
+        "_replay_parent_impacts",
+        fake_replay,
+    )
+    rows = (
+        _load_bearing_row("2001/1", candidate_op_count=100),
+        _load_bearing_row("2002/2", candidate_op_count=1),
+        _load_bearing_row("2003/3", candidate_op_count=50),
+    )
+    ranked = rank_load_bearing_replay_impact(
+        rows,
+        workers=1,
+        amendment_children={
+            "parent/A": ("2001/1",),
+            "parent/B": ("2002/2",),
+        },
+    )
+
+    assert tuple(row.statute_id for row in ranked) == (
+        "2002/2",
+        "2001/1",
+        "2003/3",
+    )
+    assert tuple(row.status for row in ranked) == (
+        FallbackReplayImpactStatus.PIT_VERSION_EMITTED,
+        FallbackReplayImpactStatus.COMPILED_NOT_APPLIED,
+        FallbackReplayImpactStatus.NOT_INDEXED,
+    )
+    assert ranked[2].parent_impacts[0].diagnostic_code == (
+        "fi_fallback_impact_amendment_not_indexed"
+    )
+
+
+def test_replay_exception_is_a_localized_typed_partition(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A production replay/compiler exception does not drop either amendment."""
+
+    def raising_replay(*, request: object, sinks: object) -> object:
+        del request, sinks
+        raise RuntimeError("synthetic compile boundary failure")
+
+    monkeypatch.setattr(
+        "lawvm.finland.replay_entrypoint.replay_xml",
+        raising_replay,
+    )
+    impacts = coverage_census._replay_parent_impacts(
+        ("parent/A", ("2001/1", "2001/2"))
+    )
+
+    assert tuple(item.amendment_id for item in impacts) == (
+        "2001/1",
+        "2001/2",
+    )
+    assert all(
+        item.status is FallbackReplayImpactStatus.REPLAY_FAILED
+        and item.diagnostic_code == "fi_fallback_impact_replay_failed"
+        and "synthetic compile boundary failure" in item.diagnostic
+        for item in impacts
+    )
+
+
+def test_completed_replay_impact_status_partition_is_closed() -> None:
+    def status(
+        *,
+        timelines: bool = True,
+        pit: int = 0,
+        applied: int = 0,
+        receipts: int = 0,
+        failed_ops: int = 0,
+        failed_mutations: int = 0,
+        canonical: int = 0,
+    ) -> FallbackReplayImpactStatus:
+        return coverage_census._parent_impact_status(
+            timelines_available=timelines,
+            pit_address_count=pit,
+            applied_mutation_count=applied,
+            anchored_write_receipt_count=receipts,
+            failed_operation_count=failed_ops,
+            failed_mutation_count=failed_mutations,
+            canonical_op_count=canonical,
+        )
+
+    assert status(timelines=False) is FallbackReplayImpactStatus.PIT_PRODUCTS_UNAVAILABLE
+    assert status(pit=1) is FallbackReplayImpactStatus.PIT_VERSION_EMITTED
+    assert status(applied=1) is FallbackReplayImpactStatus.LANDED_WRITE_NO_PIT_VERSION
+    assert status(receipts=1) is FallbackReplayImpactStatus.LANDED_WRITE_NO_PIT_VERSION
+    assert status(failed_ops=1) is FallbackReplayImpactStatus.OPERATION_FAILED
+    assert status(canonical=1) is FallbackReplayImpactStatus.COMPILED_NOT_APPLIED
+    assert status() is FallbackReplayImpactStatus.NO_CANONICAL_OPERATION
 
 
 # ---------------------------------------------------------------------------
@@ -172,6 +312,20 @@ def test_census_buckets_carry_op_witness(_census) -> None:
         sum(_census.load_bearing_candidate_op_kind_counts.values())
         == _census.load_bearing_candidate_op_count
     )
+    assert len(_census.load_bearing_rows) == _census.buckets["LOAD_BEARING"]
+    assert tuple(row.statute_id for row in _census.load_bearing_rows) == tuple(
+        sorted(row.statute_id for row in _census.load_bearing_rows)
+    )
+    assert all(
+        row.parser_lane == "legacy_reference_fallback"
+        and row.candidate_op_count >= 1
+        and row.generalized_reason
+        for row in _census.load_bearing_rows
+    )
+    assert (
+        sum(row.candidate_op_count for row in _census.load_bearing_rows)
+        == _census.load_bearing_candidate_op_count
+    )
 
 
 @pytest.mark.skipif(
@@ -184,7 +338,7 @@ def test_census_json_is_deterministic_and_complete(_census) -> None:
     j1 = result_to_json(_census)
     j2 = result_to_json(_census)
     assert j1 == j2
-    assert j1["schema"] == "fi_fallback_coverage_census.v1"
+    assert j1["schema"] == "fi_fallback_coverage_census.v2"
     assert j1["partition_ok"] is True
     assert set(j1["buckets"]) == set(FALLBACK_COVERAGE_BUCKETS)
     assert sum(j1["buckets"].values()) == j1["total_fallback_firings"]
@@ -195,4 +349,47 @@ def test_census_json_is_deterministic_and_complete(_census) -> None:
     assert (
         sum(j1["load_bearing_candidate_op_kind_counts"].values())
         == j1["load_bearing_candidate_op_count"]
+    )
+    assert len(j1["load_bearing_rows"]) == j1["buckets"]["LOAD_BEARING"]
+    assert sum(
+        row["candidate_op_count"] for row in j1["load_bearing_rows"]
+    ) == j1["load_bearing_candidate_op_count"]
+    assert j1["replay_impact_measured"] is False
+    assert j1["replay_impact_partition_ok"] is None
+    assert j1["load_bearing_replay_impact_rows"] is None
+
+
+@pytest.mark.skipif(
+    not _canonical_corpus_available(),
+    reason="canonical finlex.farchive not linked (LAWVM_CANONICAL_DATA_ROOT unset)",
+)
+@pytest.mark.slow
+def test_replay_impact_drives_one_real_production_parent() -> None:
+    """Bounded real witness: fallback → index → replay → timeline owners."""
+    scan_row = coverage_census._scan_one("1950/359")
+    assert scan_row is not None
+    assert scan_row.parser_lane == "legacy_reference_fallback"
+    assert scan_row.candidate_op_count >= 1
+
+    ranked = rank_load_bearing_replay_impact(
+        (scan_row,),
+        workers=1,
+        amendment_children={"1948/404": ("1950/359",)},
+    )
+
+    assert len(ranked) == 1
+    row = ranked[0]
+    assert row.statute_id == "1950/359"
+    assert row.parent_impacts[0].parent_statute_id == "1948/404"
+    assert row.status not in {
+        FallbackReplayImpactStatus.NOT_INDEXED,
+        FallbackReplayImpactStatus.REPLAY_FAILED,
+        FallbackReplayImpactStatus.PIT_PRODUCTS_UNAVAILABLE,
+    }
+    assert (
+        row.pit_address_count
+        + row.applied_mutation_count
+        + row.canonical_op_count
+        + row.failed_operation_count
+        > 0
     )
