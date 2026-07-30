@@ -3344,7 +3344,7 @@ class _TransitionAccountRC0:
                 "RC0 account payload is not UTF-8"
             ) from exc
 
-        def unique_object(
+        def _unique_object(
             pairs: list[tuple[str, object]],
         ) -> dict[str, object]:
             result: dict[str, object] = {}
@@ -3357,7 +3357,7 @@ class _TransitionAccountRC0:
             return result
 
         try:
-            decoded = json.loads(text, object_pairs_hook=unique_object)
+            decoded = json.loads(text, object_pairs_hook=_unique_object)
         except _TransitionAccountContentCodecError:
             raise
         except ValueError as exc:

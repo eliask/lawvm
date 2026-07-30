@@ -1007,7 +1007,7 @@ def _validate_mutation_event(
     if event.op_id != expected_operation_id:
         return "mutation event op_id disagrees with its execution-subject member"
 
-    def exact_path(value: object) -> bool:
+    def _exact_path(value: object) -> bool:
         return type(value) is tuple and all(
             type(step) is tuple
             and len(step) == 2
@@ -1030,7 +1030,7 @@ def _validate_mutation_event(
         event.placeholder_consumed_paths,
     )
     if any(
-        type(lane) is not tuple or any(not exact_path(path) for path in lane)
+        type(lane) is not tuple or any(not _exact_path(path) for path in lane)
         for lane in path_lanes
     ):
         return "mutation event path lane is not an exact tuple of typed tree paths"
@@ -1039,15 +1039,15 @@ def _validate_mutation_event(
         or any(
             type(pair) is not tuple
             or len(pair) != 2
-            or not exact_path(pair[0])
-            or not exact_path(pair[1])
+            or not _exact_path(pair[0])
+            or not _exact_path(pair[1])
             for pair in event.renumbered_paths
         )
         or (
             event.resolved_target_path is not None
-            and not exact_path(event.resolved_target_path)
+            and not _exact_path(event.resolved_target_path)
         )
-        or (event.parent_path is not None and not exact_path(event.parent_path))
+        or (event.parent_path is not None and not _exact_path(event.parent_path))
     ):
         return "mutation event target, parent, or renumber path has invalid shape"
     if (
@@ -1066,7 +1066,7 @@ def _validate_mutation_event(
                 )
             )
             or type(allowance.paths) is not tuple
-            or any(not exact_path(path) for path in allowance.paths)
+            or any(not _exact_path(path) for path in allowance.paths)
             for allowance in event.declared_allowances
         )
         or type(event.used_fallback_tags) is not tuple

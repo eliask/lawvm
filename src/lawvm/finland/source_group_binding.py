@@ -30,7 +30,7 @@ from lawvm.core.promotion_chain_carriers.execution_subject import (
     UnrepresentableSubjectError,
     closed_legal_operation_projection,
 )
-from lawvm.core.promotion_chain_carriers.hashing import canonical_json_hash
+from lawvm.core.promotion_chain_carriers.hashing import JsonValue, canonical_json_hash
 from lawvm.core.semantic_types import StructuralAction
 from lawvm.core.stage_result import CoverageCertificate, Residual, StageResult
 from lawvm.finland.johtolause.api import ClauseParseResult
@@ -63,7 +63,7 @@ class _MemberKey:
     source_span: tuple[int, int]
     parse_witness_hash: str
 
-    def projection(self) -> dict[str, object]:
+    def projection(self) -> dict[str, JsonValue]:
         return {
             "action": self.action.value,
             "target": _address_projection(self.target),
@@ -98,7 +98,7 @@ class FiSourceGroupMemberBinding:
     canonical_closed_execution_projection_hash: str
     canonical_semantic_execution_projection_hash: str
 
-    def projection(self) -> dict[str, object]:
+    def projection(self) -> dict[str, JsonValue]:
         return {
             "source_member": self.source_member.projection(),
             "canonical_op_id": self.canonical_op_id,
@@ -113,7 +113,7 @@ class FiSourceGroupMemberBinding:
             ),
         }
 
-    def identity_projection(self) -> dict[str, object]:
+    def identity_projection(self) -> dict[str, JsonValue]:
         """Stable evidence identity without producer-list op ordinals."""
 
         return {
@@ -139,7 +139,7 @@ class FiSourceGroupBinding:
         FiSourceGroupExecutionStatus.ATOMICITY_UNPROVED
     )
 
-    def projection(self) -> dict[str, object]:
+    def projection(self) -> dict[str, JsonValue]:
         return {
             "schema": FI_SOURCE_GROUP_BINDING_SCHEMA,
             "evidence_id": self.evidence_id,
@@ -154,7 +154,7 @@ class FiSourceGroupBinding:
         }
 
 
-def _address_projection(address: LegalAddress | None) -> object:
+def _address_projection(address: LegalAddress | None) -> JsonValue:
     if address is None:
         return None
     return {

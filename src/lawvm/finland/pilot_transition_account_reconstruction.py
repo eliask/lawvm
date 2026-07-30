@@ -1041,7 +1041,7 @@ def _decode_manifest_bytes(payload: bytes) -> dict[str, object]:
         raise ValueError("primitive manifest is not UTF-8") from error
     _bound_json_lexically(text)
 
-    def unique_object(
+    def _unique_object(
         pairs: list[tuple[str, object]],
     ) -> dict[str, object]:
         result: dict[str, object] = {}
@@ -1056,7 +1056,7 @@ def _decode_manifest_bytes(payload: bytes) -> dict[str, object]:
     try:
         decoded = json.loads(
             text,
-            object_pairs_hook=unique_object,
+            object_pairs_hook=_unique_object,
             parse_float=_reject_float,
             parse_constant=_reject_constant,
         )

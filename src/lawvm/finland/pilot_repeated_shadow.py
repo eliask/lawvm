@@ -1702,7 +1702,7 @@ def _derive_closed_projection_denotation(
     if type(canonical) is not str:
         raise TypeError("canonical closed projection must be exactly str")
 
-    def closed_object(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    def _closed_object(pairs: list[tuple[str, object]]) -> dict[str, object]:
         result: dict[str, object] = {}
         for key, value in pairs:
             if key in result:
@@ -1710,7 +1710,7 @@ def _derive_closed_projection_denotation(
             result[key] = value
         return result
 
-    parsed = json.loads(canonical, object_pairs_hook=closed_object)
+    parsed = json.loads(canonical, object_pairs_hook=_closed_object)
     operation = _exact_mapping(parsed, _EXPECTED_TOP_LEVEL_KEYS, "closed projection")
     if canonical_json_bytes(cast("JsonValue", operation)).decode("utf-8") != canonical:
         raise ValueError("closed projection bytes are not canonical")
