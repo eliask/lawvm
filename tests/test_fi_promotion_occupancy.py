@@ -70,6 +70,7 @@ from lawvm.core.promotion_chain_carriers.transition_account_validation import (
     TransitionAccountPreflightResult,
     TransitionAccountPreflightRejectionCode,
     TRANSITION_ACCOUNT_VALIDATION_ORDERED_MULTI_MEMBER_ALL_WRITE_PROFILE_RC0,
+    TRANSITION_ACCOUNT_VALIDATION_PROFILE_RC0,
     TransitionAccountValidationResultRC0,
     TransitionAccountValidationStatusRC0,
     TransitionSelectionCoordinates,
@@ -1733,12 +1734,11 @@ def test_shadow_batch_returns_unpublished_complete_candidate() -> None:
 
 
 def test_shadow_batch_accounts_whole_section_repeal_candidate() -> None:
-    result = run_fi_promotion_shadow_batch(
-        _single_shadow_request(
-            rop=_repeal_rop(),
-            family=FiClaimActionFamily.REPEAL,
-        )
+    request = _single_shadow_request(
+        rop=_repeal_rop(),
+        family=FiClaimActionFamily.REPEAL,
     )
+    result = run_fi_promotion_shadow_batch(request)
 
     assert type(result) is FiPromotionShadowExecuted
     assert (
@@ -1758,6 +1758,27 @@ def test_shadow_batch_accounts_whole_section_repeal_candidate() -> None:
     assert len(result.artifacts.write_receipts) == 1
     assert len(result.artifacts.write_audits) == 1
     assert len(result.batch_result.mutation_boundary_proofs) == 1
+    context, selection = _fi_transition_context(result.batch_result.batch_before)
+    validation = validate_fi_promotion_transition_account_rc0(
+        execution_subject=request.execution_subject,
+        transition_context=context,
+        selection=selection,
+        occurrence_population=request.occurrence_population,
+        resolver_evidence=request.resolver_evidence,
+        closed_batch=result.batch_result,
+        validation_profile_id=TRANSITION_ACCOUNT_VALIDATION_PROFILE_RC0,
+    )
+    assert type(validation) is TransitionAccountValidationResultRC0
+    assert (
+        validation.validation_status
+        is TransitionAccountValidationStatusRC0.VERIFIED
+    )
+    assert validation.account is not None
+    assert (
+        validation.account.transition_account_root
+        == validation.account.recompute_root()
+    )
+    assert validation.authorizes_mutation is False
 
 
 def test_shadow_batch_production_path_accounts_idempotent_repeal_noop() -> None:
