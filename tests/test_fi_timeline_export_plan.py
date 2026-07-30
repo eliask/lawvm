@@ -110,6 +110,34 @@ def test_timeline_projection_distinguishes_source_witness_from_semantic_attrs() 
             },
         )
     )
+    normalized_payload = dc_replace(
+        source_witness,
+        attrs={
+            **source_witness.attrs,
+            "lawvm_payload_normalization_rule": (
+                "ELAB.HEADING_TAGGED_SUBSECTION_PAYLOAD",
+            ),
+        },
+    )
+    assert _has_unproved_semantic_projection_attrs(normalized_payload)
+    assert not _has_unproved_semantic_projection_attrs(
+        normalized_payload,
+        proved_attrs=frozenset(
+            {"lawvm_payload_normalization_rule"}
+        ),
+    )
+    assert _has_unproved_semantic_projection_attrs(
+        dc_replace(
+            normalized_payload,
+            attrs={
+                **normalized_payload.attrs,
+                "lawvm_repeal_placeholder": "1",
+            },
+        ),
+        proved_attrs=frozenset(
+            {"lawvm_payload_normalization_rule"}
+        ),
+    )
 
 
 def test_timeline_export_accepts_only_truthful_typed_prefix_divergence() -> None:
@@ -4691,9 +4719,16 @@ def test_apply_group_exports_standalone_tail_recovery_from_exact_landed_state() 
         _content("Old first sentence. Preserved standalone tail."),
     )
     source_subsection = _subsection("1", _content("New first sentence."))
-    landed_subsection = _subsection(
-        "1",
-        _content("New first sentence. Preserved standalone tail."),
+    landed_subsection = dc_replace(
+        _subsection(
+            "1",
+            _content("New first sentence. Preserved standalone tail."),
+        ),
+        attrs={
+            "lawvm_payload_normalization_rule": (
+                "ELAB.HEADING_TAGGED_SUBSECTION_PAYLOAD",
+            ),
+        },
     )
     before_section = _section("19", before_subsection)
     after_section = _section("19", landed_subsection)
@@ -4812,7 +4847,7 @@ def test_apply_group_exports_standalone_tail_recovery_from_exact_landed_state() 
 
     assert emitted == []
     assert [item.detail["reason_code"] for item in pathologies] == [
-        "exact_standalone_tail_attrs_complete_proof_missing"
+        "exact_recovery_semantic_attrs_unproved"
     ]
 
     blocked_rows, blocked_pathologies = _emit(

@@ -2355,10 +2355,26 @@ def _exact_recovery_semantic_failure_reason(
 ) -> str | None:
     """Require the typed source claim needed by each exact recovery family."""
 
+    exact_payload = (
+        _canonical_exact_subsection_payload(rop, target_state.path)
+        if recovery_kind
+        in {
+            RecoveryKind.SUBSECTION_REPLACE_STANDALONE_TAIL_APPEND,
+            RecoveryKind.SUBSECTION_REPLACE_OMISSION_MERGE_FALLBACK,
+        }
+        else None
+    )
+    proved_attrs = (
+        frozenset({"lawvm_payload_normalization_rule"})
+        if exact_payload is not None
+        and exact_payload == target_state.after_node
+        else frozenset()
+    )
     if (
         target_state.after_node is not None
         and _has_unproved_semantic_projection_attrs(
-            target_state.after_node
+            target_state.after_node,
+            proved_attrs=proved_attrs,
         )
     ):
         return "exact_recovery_semantic_attrs_unproved"
@@ -2494,11 +2510,16 @@ _NON_SEMANTIC_SOURCE_WITNESS_ATTRS = frozenset(
 )
 
 
-def _has_unproved_semantic_projection_attrs(node: IRNode) -> bool:
+def _has_unproved_semantic_projection_attrs(
+    node: IRNode,
+    *,
+    proved_attrs: frozenset[str] = frozenset(),
+) -> bool:
     if any(
         (
             str(key).startswith("lawvm_")
             and str(key) not in _NON_SEMANTIC_SOURCE_WITNESS_ATTRS
+            and str(key) not in proved_attrs
         )
         or str(key) == "__tail_subsection__"
         for key in node.attrs
@@ -2510,7 +2531,10 @@ def _has_unproved_semantic_projection_attrs(node: IRNode) -> bool:
     ):
         return True
     return any(
-        _has_unproved_semantic_projection_attrs(child)
+        _has_unproved_semantic_projection_attrs(
+            child,
+            proved_attrs=proved_attrs,
+        )
         for child in node.children
     )
 
