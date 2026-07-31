@@ -2234,7 +2234,24 @@ def materialize_pit_ex(
                     and parent_v
                     and parent_v.variant_kind == "permanent"
                     and parent_v.content is not None
-                    and parent_v.effective < temporary_expiry
+                    # A permanent parent selected from before the temporary
+                    # overlay is the background restored at expiry. At the exact
+                    # boundary, only a source-authored complete parent snapshot
+                    # proves a positive handoff; a sparse/carried parent must
+                    # not turn temporary expiry into implicit re-enactment.
+                    and (
+                        parent_v.effective < temporary_expiry
+                        or (
+                            parent_v.effective == temporary_expiry
+                            and parent_v.source is not None
+                            and parent_v.content.attrs.get("lawvm_tail_policy")
+                            == "replace_if_target_scope_requires"
+                            and parent_v.content.attrs.get(
+                                "lawvm_payload_completeness_kind"
+                            )
+                            == "complete"
+                        )
+                    )
                     and _parent_content_masks_child(
                         parent_v.content,
                         parent_addr,

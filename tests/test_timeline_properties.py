@@ -1054,6 +1054,145 @@ def test_expired_temporary_child_snapshot_does_not_tombstone_selected_permanent_
     assert "temporary child 2" not in text
 
 
+def test_exact_parent_replace_at_temporary_child_expiry_keeps_owned_child() -> None:
+    """A complete parent replacement owns the same-boundary handoff payload."""
+    section_addr = LegalAddress(path=(("section", "4"),))
+    subsection_addr = LegalAddress(
+        path=(("section", "4"), ("subsection", "2"))
+    )
+    replacement_subsection = IRNode(
+        kind=IRNodeKind.SUBSECTION,
+        label="2",
+        text="Permanent replacement child",
+    )
+    replacement_section = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="4",
+        attrs={
+            "lawvm_tail_policy": "replace_if_target_scope_requires",
+            "lawvm_payload_completeness_kind": "complete",
+        },
+        children=(replacement_subsection,),
+    )
+    temporary_source = OperationSource(
+        statute_id="2022/1018",
+        enacted="2022-12-08",
+        effective="2023-01-01",
+        expires="2026-01-01",
+    )
+    replacement_source = OperationSource(
+        statute_id="2025/1024",
+        enacted="2025-11-20",
+        effective="2026-01-01",
+    )
+    base = IRStatute(
+        statute_id="test/equal-temporary-parent-handoff",
+        title="Equal temporary-parent handoff",
+        body=IRNode(kind=IRNodeKind.BODY),
+    )
+    timelines = {
+        section_addr: ProvisionTimeline(
+            address=section_addr,
+            versions=(
+                ProvisionVersion(
+                    effective="2026-01-01",
+                    enacted="2025-11-20",
+                    content=replacement_section,
+                    source=replacement_source,
+                ),
+            ),
+        ),
+        subsection_addr: ProvisionTimeline(
+            address=subsection_addr,
+            versions=(
+                ProvisionVersion(
+                    effective="2023-01-01",
+                    enacted="2022-12-08",
+                    expires="2026-01-01",
+                    variant_kind="temporary",
+                    content=IRNode(
+                        kind=IRNodeKind.SUBSECTION,
+                        label="2",
+                        text="Temporary child",
+                    ),
+                    source=temporary_source,
+                ),
+            ),
+        ),
+    }
+
+    pit = materialize_pit(timelines, "2026-01-01", base=base)
+
+    assert "Permanent replacement child" in irnode_to_text(pit.body)
+    assert "Temporary child" not in irnode_to_text(pit.body)
+
+
+def test_exact_parent_replace_does_not_override_same_boundary_permanent_expiry() -> None:
+    """Only temporary expiry restores parent-carried same-boundary content."""
+    section_addr = LegalAddress(path=(("section", "4"),))
+    subsection_addr = LegalAddress(
+        path=(("section", "4"), ("subsection", "2"))
+    )
+    replacement_section = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="4",
+        attrs={
+            "lawvm_tail_policy": "replace_if_target_scope_requires",
+            "lawvm_payload_completeness_kind": "complete",
+        },
+        children=(
+            IRNode(
+                kind=IRNodeKind.SUBSECTION,
+                label="2",
+                text="Parent-carried stale child",
+            ),
+        ),
+    )
+    base = IRStatute(
+        statute_id="test/equal-permanent-expiry",
+        title="Equal permanent expiry",
+        body=IRNode(kind=IRNodeKind.BODY),
+    )
+    timelines = {
+        section_addr: ProvisionTimeline(
+            address=section_addr,
+            versions=(
+                ProvisionVersion(
+                    effective="2026-01-01",
+                    enacted="2025-11-20",
+                    content=replacement_section,
+                    source=OperationSource(
+                        statute_id="2025/1024",
+                        enacted="2025-11-20",
+                        effective="2026-01-01",
+                    ),
+                ),
+            ),
+        ),
+        subsection_addr: ProvisionTimeline(
+            address=subsection_addr,
+            versions=(
+                ProvisionVersion(
+                    effective="2020-01-01",
+                    enacted="2019-12-01",
+                    expires="2026-01-01",
+                    variant_kind="permanent",
+                    content=IRNode(
+                        kind=IRNodeKind.SUBSECTION,
+                        label="2",
+                        text="Explicitly expired child",
+                    ),
+                ),
+            ),
+        ),
+    }
+
+    pit = materialize_pit(timelines, "2026-01-01", base=base)
+
+    assert "Parent-carried stale child" not in irnode_to_text(pit.body)
+    assert "Explicitly expired child" not in irnode_to_text(pit.body)
+
+
 def test_same_day_timeline_ties_use_later_apply_order() -> None:
     """When effective/enacted dates tie, the later-applied version must win."""
     base = IRStatute(
