@@ -493,8 +493,14 @@ LANDED_MIGRATION_RULE_ID = "fi.timeline.landed_migration_event.v1"
 EXACT_INTRO_NODE_PROJECTION_RULE_ID = (
     "fi.timeline.exact_intro_node_projection.v1"
 )
+EXACT_SECTION_INTRO_CARRIER_PROJECTION_RULE_ID = (
+    "fi.timeline.exact_section_intro_carrier_projection.v1"
+)
 EXACT_HEADING_NODE_PROJECTION_RULE_ID = (
     "fi.timeline.exact_heading_node_projection.v1"
+)
+_SECTION_INTRO_PRESERVED_CARRIER_CHILD_KINDS = frozenset(
+    {IRNodeKind.BLOCK, IRNodeKind.HCONTAINER, IRNodeKind.TABLE}
 )
 _EXACT_LANDING_RECOVERY_RULES = frozenset(
     {
@@ -765,6 +771,105 @@ def _canonical_exact_intro_payload(rop: ResolvedOp) -> IRNode | None:
     )
 
 
+def _canonical_exact_section_intro_payload(
+    rop: ResolvedOp,
+) -> IRNode | None:
+    """Resolve a section-level intro from its one structured source carrier."""
+
+    payload = rop.muutos_ir
+    if payload is None or payload.kind is not IRNodeKind.SECTION:
+        return None
+    carriers = tuple(
+        child
+        for child in payload.children
+        if child.kind is IRNodeKind.SUBSECTION
+    )
+    if len(carriers) != 1:
+        return None
+    matches = tuple(
+        child
+        for child in carriers[0].children
+        if child.kind in {IRNodeKind.INTRO, IRNodeKind.CONTENT}
+    )
+    if len(matches) != 1:
+        return None
+    match = matches[0]
+    if match.kind is IRNodeKind.INTRO:
+        return match
+    return IRNode(
+        kind=IRNodeKind.INTRO,
+        label=match.label,
+        text=match.text,
+        attrs=dict(match.attrs),
+        children=tuple(match.children),
+    )
+
+
+def _section_intro_carrier_target_path(
+    host_path: tuple[tuple[str, str], ...],
+    matching_evidence: tuple[AppliedGroupMemberEvidence, ...],
+) -> tuple[tuple[str, str], ...]:
+    """Return only an immediate subsection carrier named by landed evidence."""
+
+    if len(matching_evidence) != 1:
+        return host_path
+    receipt = matching_evidence[0].write_receipt
+    if receipt is None or receipt.landed_primary_path is None:
+        return host_path
+    landed = receipt.landed_primary_path
+    if (
+        len(landed) != len(host_path) + 1
+        or landed[: len(host_path)] != host_path
+        or landed[-1][0] != "subsection"
+        or not landed[-1][1]
+    ):
+        return host_path
+    return landed
+
+
+def _canonical_exact_section_intro_carrier_payload(
+    rop: ResolvedOp,
+    target_state: AppliedPathState,
+) -> IRNode | None:
+    """Build the only physical carrier authorized by the section-intro claim."""
+
+    before = target_state.before_node
+    canonical_payload = _canonical_exact_section_intro_payload(rop)
+    if (
+        before is None
+        or canonical_payload is None
+        or before.kind is not IRNodeKind.SUBSECTION
+    ):
+        return None
+    before_carriers = tuple(
+        index
+        for index, child in enumerate(before.children)
+        if child.kind in {IRNodeKind.INTRO, IRNodeKind.CONTENT}
+    )
+    if len(before_carriers) != 1:
+        return None
+    carrier_index = before_carriers[0]
+    before_carrier = before.children[carrier_index]
+    if any(
+        child.kind not in _SECTION_INTRO_PRESERVED_CARRIER_CHILD_KINDS
+        for child in before_carrier.children
+    ):
+        return None
+    expected_carrier = dc_replace(
+        canonical_payload,
+        children=(
+            *tuple(canonical_payload.children),
+            *tuple(before_carrier.children),
+        ),
+    )
+    expected_children = list(before.children)
+    expected_children[carrier_index] = expected_carrier
+    return dc_replace(
+        before,
+        children=tuple(expected_children),
+    )
+
+
 def _canonical_exact_heading_payload(rop: ResolvedOp) -> IRNode | None:
     """Resolve one source-owned heading from the canonical structured payload."""
 
@@ -919,7 +1024,7 @@ def emit_granular_subsection_timeline_ops(
         subsection_label = exact_target.subsection_label
         item_label = exact_target.item_label
         target_path = tl_sec_path
-        if descendant_kind != "heading":
+        if descendant_kind not in {"heading", "section_intro"}:
             target_path += (("subsection", subsection_label),)
         if descendant_kind == "item":
             # FI's semantic ``item`` target is stored as an IR PARAGRAPH node.
@@ -933,7 +1038,23 @@ def emit_granular_subsection_timeline_ops(
         matching_evidence = tuple(
             evidence for evidence in apply_evidence if evidence.rop is rop
         )
+        if descendant_kind == "section_intro":
+            target_path = _section_intro_carrier_target_path(
+                tl_sec_path,
+                matching_evidence,
+            )
         evidence_reason = (
+            _exact_section_intro_carrier_export_evidence_failure_reason(
+                rop,
+                host_path=tl_sec_path,
+                target_path=target_path,
+                matching_evidence=matching_evidence,
+                source=source,
+                amendment_id=amendment_id,
+                path_hint=path_hint,
+            )
+            if descendant_kind == "section_intro"
+            else
             _exact_intro_export_evidence_failure_reason(
                 rop,
                 host_path=target_path[:-1],
@@ -974,7 +1095,10 @@ def emit_granular_subsection_timeline_ops(
             )
             continue
         if (
-            (descendant_kind != "heading" and not subsection_label)
+            (
+                descendant_kind not in {"heading", "section_intro"}
+                and not subsection_label
+            )
             or (descendant_kind == "item" and not item_label)
             or not source.statute_id
         ):
@@ -985,7 +1109,11 @@ def emit_granular_subsection_timeline_ops(
                     source=source,
                     reason_code=(
                         "exact_subsection_label_missing"
-                        if descendant_kind != "heading" and not subsection_label
+                        if (
+                            descendant_kind
+                            not in {"heading", "section_intro"}
+                            and not subsection_label
+                        )
                         else "exact_item_label_missing"
                         if descendant_kind == "item" and not item_label
                         else "exact_operation_source_missing"
@@ -1000,6 +1128,8 @@ def emit_granular_subsection_timeline_ops(
                 payload = amend_sub
             elif descendant_kind == "intro":
                 payload = _canonical_exact_intro_payload(rop)
+            elif descendant_kind == "section_intro":
+                payload = None
             elif descendant_kind == "heading":
                 payload = _canonical_exact_heading_payload(rop)
             else:
@@ -1008,7 +1138,7 @@ def emit_granular_subsection_timeline_ops(
                     amend_sub,
                     None,
                 )
-            if payload is None:
+            if payload is None and descendant_kind != "section_intro":
                 failures.append(
                     _TimelineExportFailure(
                         op_id=rop.op.op_id,
@@ -1020,6 +1150,7 @@ def emit_granular_subsection_timeline_ops(
                 continue
             if (
                 descendant_kind == "subsection"
+                and payload is not None
                 and payload.label != subsection_label
             ):
                 payload = _relabel_subsection_ir(payload, subsection_label)
@@ -1040,6 +1171,8 @@ def emit_granular_subsection_timeline_ops(
                 )
             )
             continue
+        if descendant_kind == "section_intro":
+            payload = target_state.after_node
         ancestor_projection_state = _exact_ancestor_recovery_projection_state(
             evidence,
             receipt,
@@ -1141,6 +1274,13 @@ def emit_granular_subsection_timeline_ops(
             exact_row = dc_replace(
                 exact_row,
                 witness_rule_id=EXACT_INTRO_NODE_PROJECTION_RULE_ID,
+            )
+        elif descendant_kind == "section_intro":
+            exact_row = dc_replace(
+                exact_row,
+                witness_rule_id=(
+                    EXACT_SECTION_INTRO_CARRIER_PROJECTION_RULE_ID
+                ),
             )
         elif descendant_kind == "heading":
             exact_row = dc_replace(
@@ -3051,6 +3191,65 @@ def _exact_intro_export_evidence_failure_reason(
         facet=FacetKind.INTRO,
         node_kind=IRNodeKind.INTRO,
         canonical_payload=_canonical_exact_intro_payload(rop),
+    )
+
+
+def _exact_section_intro_carrier_export_evidence_failure_reason(
+    rop: ResolvedOp,
+    *,
+    host_path: tuple[tuple[str, str], ...],
+    target_path: tuple[tuple[str, str], ...],
+    matching_evidence: tuple[AppliedGroupMemberEvidence, ...],
+    source: OperationSource,
+    amendment_id: str,
+    path_hint: tuple[tuple[str, str], ...] | None,
+) -> str | None:
+    """Authorize a section intro stored in one exact subsection carrier."""
+
+    prefix = "exact_section_intro_carrier"
+    if len(matching_evidence) != 1:
+        return f"{prefix}_write_evidence_missing_or_ambiguous"
+    evidence = matching_evidence[0]
+    receipt = evidence.write_receipt
+    if (
+        receipt is None
+        or len(target_path) != len(host_path) + 1
+        or target_path[: len(host_path)] != host_path
+        or target_path[-1][0] != "subsection"
+        or not target_path[-1][1]
+    ):
+        return f"{prefix}_landing_account_mismatch"
+    exact_host = evidence.exact_target_state
+    if (
+        exact_host is None
+        or exact_host.path != host_path
+        or exact_host.before_node is None
+        or exact_host.after_node is None
+        or exact_host.before_node.kind is not IRNodeKind.SECTION
+        or exact_host.after_node.kind is not IRNodeKind.SECTION
+    ):
+        return f"{prefix}_host_occupancy_mismatch"
+    target_state = _unique_path_state(evidence, target_path)
+    if target_state is None:
+        return f"{prefix}_carrier_occupancy_mismatch"
+    canonical_payload = _canonical_exact_section_intro_carrier_payload(
+        rop,
+        target_state,
+    )
+    if canonical_payload is None:
+        return f"{prefix}_canonical_payload_missing_or_ambiguous"
+    return _exact_intrinsic_text_facet_export_evidence_failure_reason(
+        rop,
+        host_path=host_path,
+        target_path=target_path,
+        matching_evidence=matching_evidence,
+        source=source,
+        amendment_id=amendment_id,
+        path_hint=path_hint,
+        reason_prefix=prefix,
+        facet=FacetKind.INTRO,
+        node_kind=IRNodeKind.SUBSECTION,
+        canonical_payload=canonical_payload,
     )
 
 

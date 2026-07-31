@@ -62,6 +62,7 @@ from lawvm.finland.promotion_apply_occurrence import (
 )
 from lawvm.finland.replay_history_emission import (
     EXACT_INTRO_NODE_PROJECTION_RULE_ID,
+    EXACT_SECTION_INTRO_CARRIER_PROJECTION_RULE_ID,
     _has_unproved_semantic_projection_attrs,
     _exact_recovery_semantic_failure_reason,
     _omission_merge_source_payload_matches_landed,
@@ -6609,6 +6610,240 @@ def _emit_exact_intro_projection(
         ),
     )
     return emitted, pathologies
+
+
+def _section_intro_carrier_projection_fixture(
+    *,
+    semantic_attr: bool = False,
+) -> tuple[
+    ResolvedOp,
+    AppliedGroupMemberEvidence,
+    ReplayState,
+]:
+    host_path = (("section", "17"),)
+    carrier_path = (*host_path, ("subsection", "1"))
+    table = IRNode(kind=IRNodeKind.TABLE, text="preserved table")
+    intro_attrs = (
+        {"lawvm_repeal_placeholder": "1"}
+        if semantic_attr
+        else {}
+    )
+    before_carrier = _subsection(
+        "1",
+        IRNode(
+            kind=IRNodeKind.CONTENT,
+            text="old intro:",
+            children=(table,),
+        ),
+    )
+    after_carrier = _subsection(
+        "1",
+        IRNode(
+            kind=IRNodeKind.INTRO,
+            text="new intro:",
+            attrs=intro_attrs,
+            children=(table,),
+        ),
+    )
+    sibling = _subsection("2", _content("untouched sibling"))
+    before_host = _section("17", before_carrier, sibling)
+    after_host = _section("17", after_carrier, sibling)
+    source = OperationSource(
+        statute_id="2099/17",
+        effective="2099-01-01",
+        raw_text="muutetaan 17 §:n johdantokappale",
+    )
+    op = AmendmentOp(
+        op_id="replace-section-intro",
+        op_type=OpType.REPLACE,
+        target_unit_kind="section",
+        target_section="17",
+        target_special="johd",
+        source_statute=source.statute_id,
+    )
+    op.lo = LegalOperation(
+        op_id=op.op_id,
+        sequence=3,
+        action=StructuralAction.REPLACE,
+        target=LegalAddress(
+            path=host_path,
+            special=FacetKind.INTRO,
+        ),
+        source=source,
+        parse_witness=ParseWitness(
+            rule_id="fi.test.exact_section_intro_source"
+        ),
+        witness_rule_id="fi.test.exact_section_intro_source",
+    )
+    source_carrier = _subsection(
+        "1",
+        IRNode(
+            kind=IRNodeKind.CONTENT,
+            text="new intro:",
+            attrs=intro_attrs,
+        ),
+    )
+    rop = ResolvedOp.from_amendment_op(
+        op,
+        muutos_ir=_section("17", source_carrier),
+        cross_ir=None,
+        target_unit_kind="section",
+        target_norm="17",
+        target_chapter=None,
+        target_address=LegalAddress(
+            path=host_path,
+            special=FacetKind.INTRO,
+        ),
+        slot_assignment=SubsectionSlotAssignmentResult(
+            subsec_map=SubsectionSlotMap(),
+            sparse_slot_bindings=(),
+            used_subs=(),
+            unassigned_payload_slots=(),
+        ),
+        op_source=source,
+    )
+    receipt = WriteReceipt(
+        op_id=op.op_id,
+        helper="fi.test.exact_section_intro",
+        action="replace",
+        bound_target_path=host_path,
+        landed_primary_path=carrier_path,
+        replaced_paths=(carrier_path,),
+        pre_hashes={
+            receipt_address_string(carrier_path):
+                structural_subtree_hash(before_carrier)
+        },
+        post_hashes={
+            receipt_address_string(carrier_path):
+                structural_subtree_hash(after_carrier)
+        },
+        divergence_kind=DivergenceKind.PREFIX_OF_LANDED,
+    )
+    audit = ObservedWriteAudit(
+        op_id=op.op_id,
+        observed_changed_paths=(carrier_path,),
+        receipt_declared_paths=(carrier_path,),
+        undeclared_paths=(),
+        unobserved_declared_paths=(),
+        audit_status="clean",
+    )
+    evidence = AppliedGroupMemberEvidence(
+        rop=rop,
+        disposition="APPLIED",
+        boundary_account=_CLEAR_BOUNDARY,
+        write_receipt=receipt,
+        write_audit=audit,
+        path_states=(
+            AppliedPathState(
+                carrier_path,
+                before_carrier,
+                after_carrier,
+            ),
+        ),
+        exact_target_state=AppliedPathState(
+            host_path,
+            before_host,
+            after_host,
+        ),
+        apply_sequence=3,
+    )
+    return rop, evidence, ReplayState(ir=_body(after_host))
+
+
+def _emit_section_intro_carrier_projection(
+    rop: ResolvedOp,
+    evidence: AppliedGroupMemberEvidence,
+    state: ReplayState,
+) -> tuple[list[LegalOperation], list[SourcePathology]]:
+    emitted: list[LegalOperation] = []
+    pathologies: list[SourcePathology] = []
+    emit_apply_group_snapshot_if_allowed(
+        ApplyGroupSnapshotRequest(
+            state=state,
+            group=ApplyGroupState(
+                prev_group_key=rop.resolved_group_key_view,
+                group_rops=[rop],
+                group_path_hint=(("section", "17"),),
+                member_evidence=[evidence],
+            ),
+            amendment_id="2099/17",
+            source_title="Exact section intro",
+            amendment_issue_date=None,
+            amendment_effective_date=dt.date(2099, 1, 1),
+            migration_ledger=None,
+        ),
+        ApplyGroupSnapshotSinks(
+            lo_ops_out=emitted,
+            source_pathologies_out=pathologies,
+        ),
+    )
+    return emitted, pathologies
+
+
+def test_section_intro_projects_exact_physical_carrier_with_structural_tail() -> None:
+    rop, evidence, state = _section_intro_carrier_projection_fixture()
+
+    emitted, pathologies = _emit_section_intro_carrier_projection(
+        rop,
+        evidence,
+        state,
+    )
+
+    assert pathologies == []
+    assert len(emitted) == 1
+    row = emitted[0]
+    assert row.target.path == (
+        ("section", "17"),
+        ("subsection", "1"),
+    )
+    assert row.payload == evidence.path_states[0].after_node
+    assert (
+        row.witness_rule_id
+        == EXACT_SECTION_INTRO_CARRIER_PROJECTION_RULE_ID
+    )
+
+
+def test_section_intro_refuses_non_subsection_landing() -> None:
+    rop, evidence, state = _section_intro_carrier_projection_fixture()
+    assert evidence.write_receipt is not None
+    hostile_evidence = dc_replace(
+        evidence,
+        write_receipt=dc_replace(
+            evidence.write_receipt,
+            landed_primary_path=(
+                ("section", "17"),
+                ("paragraph", "1"),
+            ),
+        ),
+    )
+
+    emitted, pathologies = _emit_section_intro_carrier_projection(
+        rop,
+        hostile_evidence,
+        state,
+    )
+
+    assert emitted == []
+    assert [row.detail["reason_code"] for row in pathologies] == [
+        "exact_section_intro_carrier_landing_account_mismatch"
+    ]
+
+
+def test_section_intro_refuses_unproved_semantic_carrier_attrs() -> None:
+    rop, evidence, state = _section_intro_carrier_projection_fixture(
+        semantic_attr=True,
+    )
+
+    emitted, pathologies = _emit_section_intro_carrier_projection(
+        rop,
+        evidence,
+        state,
+    )
+
+    assert emitted == []
+    assert [row.detail["reason_code"] for row in pathologies] == [
+        "exact_section_intro_carrier_semantic_projection_attrs_unproved"
+    ]
 
 
 def test_exact_intro_projects_intrinsic_child_without_parent_snapshot() -> None:
