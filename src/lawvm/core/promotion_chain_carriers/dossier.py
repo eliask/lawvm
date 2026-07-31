@@ -46,6 +46,7 @@ from .hashing import (
     _normalize_set,
     _require_enum,
     _require_hash,
+    canonical_json_hash,
     content_address,
     is_content_hash,
 )
@@ -1442,6 +1443,35 @@ def _validate_first_link_bindings_unchecked(
             expected="at_most_one_per_residual",
             actual=",".join(disposition_residual_ids),
         )
+    decision = dossier.adjudication_decision
+    if decision is not None:
+        for carrier, dossier_heads, decision_heads in (
+            (
+                "dependencies",
+                dossier.dependencies,
+                decision.dependency_heads,
+            ),
+            (
+                "revocation_heads",
+                dossier.revocation_heads,
+                decision.revocation_heads,
+            ),
+        ):
+            if dossier_heads != decision_heads:
+                return _first_link_rejection(
+                    PermitMintRejectionCode.CARRIER_BINDING_MISMATCH,
+                    (
+                        f"dossier {carrier} differ from adjudication "
+                        f"{carrier}"
+                    ),
+                    carrier=carrier,
+                    expected=canonical_json_hash(
+                        [head.to_canonical_dict() for head in decision_heads]
+                    ),
+                    actual=canonical_json_hash(
+                        [head.to_canonical_dict() for head in dossier_heads]
+                    ),
+                )
     unverified_candidate_residuals = tuple(item for item in candidate_set.residuals if not item.is_open_blocking)
     if unverified_candidate_residuals:
         return _first_link_rejection(
