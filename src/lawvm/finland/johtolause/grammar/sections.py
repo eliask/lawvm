@@ -69,6 +69,42 @@ from lawvm.finland.johtolause.surface_model import (
 NumSuffix = tuple[str, str]
 
 
+@dataclass(frozen=True, slots=True)
+class NumericSectionInterval:
+    """A source-written inclusive numeric section range.
+
+    ``nums`` retains the expanded labels consumed by existing emitters.  This
+    companion witness preserves the fact that a pair came from one explicit
+    ``N–M`` interval, rather than from an enumeration of the same labels.
+    """
+
+    start_number: int
+    end_number: int
+    chapter_label: Optional[str] = None
+
+    def __post_init__(self) -> None:
+        if self.start_number >= self.end_number:
+            raise ValueError(
+                "numeric section interval must be strictly increasing"
+            )
+        if self.chapter_label is not None and not self.chapter_label:
+            raise ValueError("numeric section interval chapter must be non-empty")
+
+
+def _scope_numeric_intervals(
+    intervals: list[NumericSectionInterval],
+    chapter_label: Optional[str],
+) -> tuple[NumericSectionInterval, ...]:
+    return tuple(
+        NumericSectionInterval(
+            start_number=interval.start_number,
+            end_number=interval.end_number,
+            chapter_label=chapter_label,
+        )
+        for interval in intervals
+    )
+
+
 # ---------------------------------------------------------------------------
 # Recognized section reference (the intermediate the emitter consumes).
 # ---------------------------------------------------------------------------
@@ -94,6 +130,7 @@ class ParsedSection:
     form: SectionForm
     span: Span
     nums: tuple[NumSuffix, ...]
+    numeric_intervals: tuple[NumericSectionInterval, ...] = ()
     explicit_chapter: Optional[str] = None
     explicit_part: Optional[str] = None
     subs: tuple[SubRef, ...] = ()
@@ -333,7 +370,11 @@ def _sep(scan: _Scan) -> Optional[Token]:
     return None
 
 
-def _number_list(scan: _Scan) -> Optional[list[NumSuffix]]:
+def _number_list(
+    scan: _Scan,
+    *,
+    numeric_intervals_out: Optional[list[NumericSectionInterval]] = None,
+) -> Optional[list[NumSuffix]]:
     """comma/conj/dash-separated list of numbers with optional suffixes."""
     first = _number_with_suffix(scan)
     if first is None:
@@ -352,6 +393,21 @@ def _number_list(scan: _Scan) -> Optional[list[NumSuffix]]:
                     break
             expanded = _expand_range(results[-1], end)
             if len(expanded) > 1:
+                start_number, start_suffix = results[-1]
+                end_number, end_suffix = end
+                if (
+                    numeric_intervals_out is not None
+                    and not start_suffix
+                    and not end_suffix
+                    and start_number.isdigit()
+                    and end_number.isdigit()
+                ):
+                    numeric_intervals_out.append(
+                        NumericSectionInterval(
+                            start_number=int(start_number),
+                            end_number=int(end_number),
+                        )
+                    )
                 results.pop()
                 results.extend(expanded)
             else:
@@ -437,7 +493,11 @@ def recognize_section_ref(scan: _Scan) -> Optional[ParsedSection]:
     start = scan.pos
     explicit_pt = _part_ctx(scan)
     explicit_ch = _chapter_ctx(scan)
-    nums = _number_list(scan)
+    numeric_intervals: list[NumericSectionInterval] = []
+    nums = _number_list(
+        scan,
+        numeric_intervals_out=numeric_intervals,
+    )
     if not nums:
         scan.goto(start)
         return None
@@ -464,6 +524,10 @@ def recognize_section_ref(scan: _Scan) -> Optional[ParsedSection]:
             form=SectionForm.RENUMBER,
             span=Span(start, scan.pos),
             nums=tuple(nums),
+            numeric_intervals=_scope_numeric_intervals(
+                numeric_intervals,
+                explicit_ch,
+            ),
             explicit_chapter=explicit_ch,
             explicit_part=explicit_pt,
             renumber_targets=tuple(renumber_targets),
@@ -509,6 +573,10 @@ def recognize_section_ref(scan: _Scan) -> Optional[ParsedSection]:
         form=SectionForm.SUFFIX,
         span=Span(start, scan.pos),
         nums=tuple(nums),
+        numeric_intervals=_scope_numeric_intervals(
+            numeric_intervals,
+            explicit_ch,
+        ),
         explicit_chapter=explicit_ch,
         explicit_part=explicit_pt,
         subs=tuple(subs),
@@ -672,7 +740,11 @@ def recognize_pykala_prefix_section_ref(scan: _Scan) -> Optional[ParsedSection]:
     if (t.text or "").lower() != "pykälien":
         return None
     scan.advance()
-    nums = _number_list(scan)
+    numeric_intervals: list[NumericSectionInterval] = []
+    nums = _number_list(
+        scan,
+        numeric_intervals_out=numeric_intervals,
+    )
     if not nums:
         scan.goto(start)
         return None
@@ -683,6 +755,7 @@ def recognize_pykala_prefix_section_ref(scan: _Scan) -> Optional[ParsedSection]:
         form=SectionForm.PYKALA_PREFIX,
         span=Span(start, scan.pos),
         nums=tuple(nums),
+        numeric_intervals=tuple(numeric_intervals),
     )
 
 

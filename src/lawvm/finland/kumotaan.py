@@ -21,6 +21,7 @@ from dataclasses import dataclass
 from typing import Dict, List, Optional, Set
 
 from lawvm.core.payload_surface import TargetUnitKind
+from lawvm.finland.johtolause.grammar.sections import NumericSectionInterval
 from lawvm.finland.provenance_tail import strip_source_provenance_tail
 from lawvm.finland.references.sections import (
     parse_body_provision_tail_spanned,
@@ -74,8 +75,17 @@ def _whole_section_run_before_site(block: str, site_start: int) -> tuple[str, in
     return None
 
 
-def _grammar_whole_section_labels(block: str) -> List[str]:
-    """Whole-section repeal labels in a block, enumerated by the shared grammar.
+@dataclass(frozen=True, slots=True)
+class _GrammarWholeSectionParse:
+    """Frozen whole-section labels plus source numeric-interval witnesses."""
+
+    labels: tuple[str, ...]
+    numeric_intervals: tuple[NumericSectionInterval, ...]
+
+
+@functools.lru_cache(maxsize=8192)
+def _grammar_whole_section_parse(block: str) -> _GrammarWholeSectionParse:
+    """Whole-section repeal syntax in a block, parsed by the shared grammar.
 
     Replaces the parallel regex section enumerator: a ``§(?!:)`` site anchor
     delimits each candidate whole-section run, and the grammar
@@ -89,6 +99,7 @@ def _grammar_whole_section_labels(block: str) -> List[str]:
     """
     out: List[str] = []
     seen: Set[str] = set()
+    numeric_intervals: list[NumericSectionInterval] = []
     # lawvm-regex: owning_parser whole-section SITE anchor; section STRUCTURE handed to the shared references.sections grammar
     for m in _WHOLE_SECTION_SITE_RE.finditer(block):
         site_match = _whole_section_run_before_site(block, m.start())
@@ -104,6 +115,7 @@ def _grammar_whole_section_labels(block: str) -> List[str]:
             ):
                 continue
         parsed = parse_body_provision_tail_spanned(_deglue_run(run + " §"))
+        numeric_intervals.extend(parsed.numeric_section_intervals)
         for target in parsed.targets:
             if (
                 target.subsection_num is None
@@ -114,7 +126,16 @@ def _grammar_whole_section_labels(block: str) -> List[str]:
                 if target.section_label not in seen:
                     seen.add(target.section_label)
                     out.append(target.section_label)
-    return out
+    return _GrammarWholeSectionParse(
+        labels=tuple(out),
+        numeric_intervals=tuple(dict.fromkeys(numeric_intervals)),
+    )
+
+
+def _grammar_whole_section_labels(block: str) -> List[str]:
+    """Whole-section repeal labels in a block, enumerated by the shared grammar."""
+
+    return list(_grammar_whole_section_parse(block).labels)
 
 
 @dataclass(frozen=True)
@@ -558,6 +579,80 @@ def _extract_kumotaan_chapter_section_map(johto: str) -> Dict[Optional[str], Lis
                     seen.add(s)
 
     return result
+
+
+@functools.lru_cache(maxsize=8192)
+def _extract_kumotaan_numeric_section_ranges(
+    johto: str,
+) -> tuple[NumericSectionInterval, ...]:
+    """Preserve numeric range intervals and their source chapter scope.
+
+    Expanded labels remain the ordinary whole-section inventory.  This
+    companion syntax carrier exists so later target elaboration can decide
+    whether an already-live letter-suffix section is a member of an explicit
+    numeric interval without re-reading the raw leading clause.
+    """
+
+    text = johto.lower()
+    # lawvm-regex: owning_parser clause-boundary segmenter for the kumotaan
+    # sub-clause; range structure is owned by the shared section grammar.
+    kumotaan_match = re.search(
+        r"kumotaan\b(.*?)(?:muutetaan|lisätään|seuraavasti|"
+        r"sekä\s+muutetaan|sekä\s+lisätään|$)",
+        text,
+        re.DOTALL,
+    )
+    if not kumotaan_match:
+        return ()
+
+    kumotaan_text = _strip_source_provenance_tail(kumotaan_match.group(1))
+    # lawvm-regex: prefilter multi-statute GUARD; counts distinct statute ids,
+    # never produces an interval.
+    statute_refs = re.findall(r"\d+/\d{2,4}", kumotaan_text)
+    if len(set(statute_refs)) > 1 and kumotaan_text.count("§") > 1:
+        return ()
+
+    markers = list(_CHAPTER_MARKER_RE.finditer(kumotaan_text))
+    blocks: list[tuple[str | None, str]] = []
+    if not markers:
+        blocks.append((None, kumotaan_text))
+    else:
+        if markers[0].start() > 0:
+            blocks.append((None, kumotaan_text[: markers[0].start()]))
+        for index, marker in enumerate(markers):
+            chapter_label = re.sub(r"\s+", "", marker.group(1).strip())
+            block_end = (
+                markers[index + 1].start()
+                if index + 1 < len(markers)
+                else len(kumotaan_text)
+            )
+            blocks.append(
+                (
+                    chapter_label,
+                    kumotaan_text[marker.end() : block_end],
+                )
+            )
+
+    ranges: list[NumericSectionInterval] = []
+    for chapter_label, block_text in blocks:
+        parsed = _grammar_whole_section_parse(block_text)
+        for interval in parsed.numeric_intervals:
+            if (
+                interval.chapter_label is not None
+                and chapter_label is not None
+                and interval.chapter_label != chapter_label
+            ):
+                raise RuntimeError(
+                    "FI_KUMOTAAN_NUMERIC_RANGE_CHAPTER_SCOPE_CONFLICT"
+                )
+            ranges.append(
+                NumericSectionInterval(
+                    chapter_label=interval.chapter_label or chapter_label,
+                    start_number=interval.start_number,
+                    end_number=interval.end_number,
+                )
+            )
+    return tuple(dict.fromkeys(ranges))
 
 
 def _extract_sections_from_block(block_text: str) -> List[str]:

@@ -23,9 +23,11 @@ from lawvm.core.phase_result import Finding
 from lawvm.core.semantic_types import StructuralAction
 from lawvm.core.tree_ops import normalized_label_key
 from lawvm.finland.johtolause import extract_law_level_text_patch_los as _extract_law_level_patch_los
+from lawvm.finland.johtolause.grammar.sections import NumericSectionInterval
 from lawvm.finland.kumotaan import (
     _extract_kumotaan_chapter_section_map,
     _extract_kumotaan_item_refs,
+    _extract_kumotaan_numeric_section_ranges,
     _extract_kumotaan_subsection_targets,
     kumotaan_recycle_guard_result,
 )
@@ -70,6 +72,10 @@ if TYPE_CHECKING:
 
 RecordProcessFinding = Callable[..., Finding]
 ReplayPrint = Callable[[str], None]
+
+FI_KUMOTAAN_NUMERIC_RANGE_SUFFIX_MEMBERSHIP_RULE_ID = (
+    "fi.kumotaan.numeric_range_suffix_membership"
+)
 
 
 @dataclass(slots=True)
@@ -446,6 +452,9 @@ class ProcessTemporalPostprocessContext:
         recycle_guard = kumotaan_recycle_guard_result(self.johto)
         kumotaan_labels = list(recycle_guard.filtered_labels)
         kumotaan_chap_map = _extract_kumotaan_chapter_section_map(self.johto)
+        kumotaan_numeric_ranges = (
+            _extract_kumotaan_numeric_section_ranges(self.johto)
+        )
         typed_subsection_targets = (
             _extract_kumotaan_subsection_targets(self.johto)
         )
@@ -522,7 +531,36 @@ class ProcessTemporalPostprocessContext:
             default_effective_date=self.amendment_effective_date,
             primary_ownership=self.primary_timeline_ownership,
             amendment_op_id_account=self.amendment_op_id_account,
+            numeric_ranges=kumotaan_numeric_ranges,
         )
+        for interval in target_account.withheld_numeric_ranges:
+            self.record_finding(
+                kind="APPLY.UNCOVERED_BODY_RECOVERY_SKIPPED",
+                message=(
+                    "Kumotaan numeric-range suffix elaboration requires "
+                    "an explicit source chapter."
+                ),
+                source_statute=self.amendment_id,
+                detail={
+                    "rule_id": (
+                        FI_KUMOTAAN_NUMERIC_RANGE_SUFFIX_MEMBERSHIP_RULE_ID
+                    ),
+                    "message": (
+                        "Kumotaan numeric-range suffix elaboration requires "
+                        "an explicit source chapter."
+                    ),
+                    "reason": (
+                        "kumotaan_numeric_range_suffix_membership_"
+                        "requires_explicit_chapter"
+                    ),
+                    "chapter": interval.chapter_label,
+                    "start_number": interval.start_number,
+                    "end_number": interval.end_number,
+                    "clause_text": self.johto[:400],
+                },
+                role="observation",
+                blocking=False,
+            )
         for candidate in target_account.candidates:
             if (
                 candidate.target_status is KumotaanTargetStatus.UNIQUE
@@ -597,6 +635,14 @@ class ProcessTemporalPostprocessContext:
                     "owner_op_ids": candidate.owner_op_ids,
                     "identity_reason_codes": (
                         candidate.identity_reason_codes
+                    ),
+                    "numeric_range_witnesses": tuple(
+                        {
+                            "chapter": witness.chapter_label,
+                            "start_number": witness.start_number,
+                            "end_number": witness.end_number,
+                        }
+                        for witness in candidate.numeric_range_witnesses
                     ),
                     "amendment_op_id_blank_positions": (
                         candidate.amendment_op_id_account.blank_positions
@@ -729,7 +775,10 @@ class ProcessTemporalPostprocessContext:
                     role="observation",
                     blocking=False,
                 )
-            self._emit_pure_kumotaan_injection_findings(pure_result.injected)
+            self._emit_pure_kumotaan_injection_findings(
+                pure_result.injected,
+                target_candidates=accepted_targets,
+            )
             pure_count = pure_result.injected_count
             if pure_count:
                 self.replay_print(f"  [{self.amendment_id}] pure_kumotaan_repeal_injected: {pure_count} section(s)")
@@ -801,15 +850,67 @@ class ProcessTemporalPostprocessContext:
     def _emit_pure_kumotaan_injection_findings(
         self,
         injected: tuple[PureKumotaanInjectedRepeal, ...],
+        *,
+        target_candidates: tuple["KumotaanTargetCandidate", ...] = (),
     ) -> None:
         """Record one witnessed finding per repeal reconstructed from raw johtolause.
 
         The repeal op was minted from raw kumotaan source text because the typed
         pipeline produced no op for the target. Each injected op carries a
         witness_rule_id; this surfaces the matching evidence record so the mint
-        is never a silent legal-state move.
+        is never a silent legal-state move. When the exact target came from
+        numeric-range membership elaboration, that elaboration rule owns the
+        finding and the op's recovery rule remains separately recorded as
+        ``operation_witness_rule_id``.
         """
         for record in injected:
+            record_chapter = (
+                normalized_label_key(record.target_chapter)
+                if record.target_chapter
+                else None
+            )
+            range_candidate = next(
+                (
+                    candidate
+                    for candidate in target_candidates
+                    if candidate.numeric_range_witnesses
+                    and normalized_label_key(candidate.label)
+                    == normalized_label_key(record.target_norm)
+                    and (
+                        normalized_label_key(candidate.chapter)
+                        if candidate.chapter
+                        else None
+                    )
+                    == record_chapter
+                ),
+                None,
+            )
+            detail = dict(record.finding_detail())
+            if range_candidate is not None:
+                operation_witness_rule_id = detail["rule_id"]
+                detail.update(
+                    {
+                        "rule_id": (
+                            FI_KUMOTAAN_NUMERIC_RANGE_SUFFIX_MEMBERSHIP_RULE_ID
+                        ),
+                        "operation_witness_rule_id": (
+                            operation_witness_rule_id
+                        ),
+                        "scope_confidence": (
+                            range_candidate.scope_confidence.value
+                        ),
+                        "numeric_range_witnesses": tuple(
+                            {
+                                "chapter": witness.chapter_label,
+                                "start_number": witness.start_number,
+                                "end_number": witness.end_number,
+                            }
+                            for witness in (
+                                range_candidate.numeric_range_witnesses
+                            )
+                        ),
+                    }
+                )
             self.record_finding(
                 kind="PARSE.PURE_REPEAL_CLAUSE_RECONSTRUCTED",
                 message=(
@@ -822,7 +923,7 @@ class ProcessTemporalPostprocessContext:
                         "Repeal reconstructed from raw kumotaan johtolause; the "
                         "typed pipeline produced no op for this target."
                     ),
-                    **record.finding_detail(),
+                    **detail,
                 },
                 role="observation",
                 blocking=False,
@@ -1171,8 +1272,23 @@ class KumotaanTargetCandidate:
     amendment_op_id_account: (
         AmendmentOpIdPopulationAccount | None
     ) = None
+    numeric_range_witnesses: tuple[NumericSectionInterval, ...] = ()
 
     def __post_init__(self) -> None:
+        if self.numeric_range_witnesses and (
+            self.chapter is None
+            or self.scope_confidence
+            is not KumotaanScopeConfidence.EXPLICIT_SOURCE_WITH_CONTEXT
+            or any(
+                witness.chapter_label is None
+                or normalized_label_key(witness.chapter_label)
+                != normalized_label_key(self.chapter)
+                for witness in self.numeric_range_witnesses
+            )
+        ):
+            raise ValueError(
+                "numeric-range kumotaan target requires exact chapter context"
+            )
         if self.target_status is KumotaanTargetStatus.UNIQUE and (
             self.accepted_address is None or self.effective_date is None
         ):
@@ -1221,6 +1337,7 @@ class KumotaanTargetStatus(Enum):
 
 class KumotaanScopeConfidence(Enum):
     EXPLICIT_SOURCE = "explicit_source"
+    EXPLICIT_SOURCE_WITH_CONTEXT = "explicit_source_with_context"
     INFERRED_FROM_LIVE_UNIQUE = "inferred_from_live_unique"
 
 
@@ -1229,6 +1346,7 @@ class KumotaanTargetCandidateAccount:
     """Total exact-address account consumed by every section postprocess."""
 
     candidates: tuple[KumotaanTargetCandidate, ...]
+    numeric_ranges: tuple[NumericSectionInterval, ...] = ()
 
     @property
     def accepted(self) -> tuple[KumotaanTargetCandidate, ...]:
@@ -1239,6 +1357,34 @@ class KumotaanTargetCandidateAccount:
             and candidate.accepted_address is not None
             and candidate.effective_date is not None
         )
+
+    @property
+    def withheld_numeric_ranges(self) -> tuple[NumericSectionInterval, ...]:
+        return tuple(
+            interval
+            for interval in self.numeric_ranges
+            if interval.chapter_label is None
+        )
+
+
+def _single_letter_suffix_section_base(label: str) -> int | None:
+    """Return the numeric base of a canonical ``N<letter>`` section label."""
+
+    normalized = normalized_label_key(label)
+    digit_count = 0
+    for character in normalized:
+        if not character.isdigit():
+            break
+        digit_count += 1
+    suffix = normalized[digit_count:]
+    if (
+        digit_count == 0
+        or len(suffix) != 1
+        or suffix < "a"
+        or suffix > "z"
+    ):
+        return None
+    return int(normalized[:digit_count])
 
 
 def _section_root_address(
@@ -1263,6 +1409,7 @@ def _build_kumotaan_target_candidate_account(
     default_effective_date: dt.date,
     primary_ownership: tuple[PrimaryTimelineOwnership, ...],
     amendment_op_id_account: AmendmentOpIdPopulationAccount | None = None,
+    numeric_ranges: tuple[NumericSectionInterval, ...] = (),
 ) -> KumotaanTargetCandidateAccount:
     identity_account = (
         amendment_op_id_account
@@ -1271,28 +1418,99 @@ def _build_kumotaan_target_candidate_account(
     )
     selectors: list[tuple[str | None, str]] = []
     mapped_labels: set[str] = set()
+    exact_selector_keys: set[tuple[str | None, str]] = set()
     if chapter_section_map:
         for chapter, sections in chapter_section_map.items():
             for label in sorted(sections):
                 normalized = normalized_label_key(label)
                 selectors.append((chapter, normalized))
                 mapped_labels.add(normalized)
+                exact_selector_keys.add(
+                    (
+                        normalized_label_key(chapter)
+                        if chapter is not None
+                        else None,
+                        normalized,
+                    )
+                )
     for label in labels:
         normalized = normalized_label_key(label)
         if normalized not in mapped_labels:
             selectors.append((None, normalized))
+            exact_selector_keys.add((None, normalized))
+
+    range_witnesses_by_selector: dict[
+        tuple[str | None, str],
+        list[NumericSectionInterval],
+    ] = {}
+    for interval in numeric_ranges:
+        if interval.chapter_label is None:
+            continue
+        chapter_key = normalized_label_key(interval.chapter_label)
+        for (kind, label), paths in sorted(
+            state.provision_index.items(),
+            key=lambda item: item[0],
+        ):
+            if kind != "section":
+                continue
+            suffix_base = _single_letter_suffix_section_base(label)
+            # In legal label order ``27 < 27a < 28`` while ``39 < 39a``.
+            # Therefore a bare inclusive source interval ``27–39`` owns
+            # suffixed live labels whose numeric base is in ``[27, 39)``;
+            # suffixes of the terminal label lie after the stated endpoint.
+            if suffix_base is None or not (
+                interval.start_number
+                <= suffix_base
+                < interval.end_number
+            ):
+                continue
+            if not any(
+                state.resolve(path) is not None
+                and any(
+                    path_kind == "chapter"
+                    and normalized_label_key(path_label) == chapter_key
+                    for path_kind, path_label in path
+                )
+                for path in paths
+            ):
+                continue
+            selector_key = (chapter_key, normalized_label_key(label))
+            if selector_key in exact_selector_keys:
+                continue
+            witnesses = range_witnesses_by_selector.setdefault(
+                selector_key,
+                [],
+            )
+            if interval not in witnesses:
+                witnesses.append(interval)
+            if (interval.chapter_label, normalized_label_key(label)) not in (
+                selectors
+            ):
+                selectors.append(
+                    (
+                        interval.chapter_label,
+                        normalized_label_key(label),
+                    )
+                )
 
     rows: list[KumotaanTargetCandidate] = []
     seen: set[tuple[str | None, str]] = set()
     for chapter, label in selectors:
-        scope_confidence = (
-            KumotaanScopeConfidence.EXPLICIT_SOURCE
-            if chapter is not None
-            else KumotaanScopeConfidence.INFERRED_FROM_LIVE_UNIQUE
-        )
         key = (
             normalized_label_key(chapter) if chapter else None,
             label,
+        )
+        range_witnesses = tuple(
+            range_witnesses_by_selector.get(key, ())
+        )
+        scope_confidence = (
+            KumotaanScopeConfidence.EXPLICIT_SOURCE_WITH_CONTEXT
+            if range_witnesses
+            else (
+                KumotaanScopeConfidence.EXPLICIT_SOURCE
+                if chapter is not None
+                else KumotaanScopeConfidence.INFERRED_FROM_LIVE_UNIQUE
+            )
         )
         if key in seen:
             continue
@@ -1334,6 +1552,7 @@ def _build_kumotaan_target_candidate_account(
                         if live_addresses
                         else KumotaanTargetStatus.MISSING
                     ),
+                    numeric_range_witnesses=range_witnesses,
                 )
             )
             continue
@@ -1392,6 +1611,7 @@ def _build_kumotaan_target_candidate_account(
                         if identity_reasons
                         else None
                     ),
+                    numeric_range_witnesses=range_witnesses,
                 )
             )
             continue
@@ -1404,9 +1624,13 @@ def _build_kumotaan_target_candidate_account(
                 target_status=KumotaanTargetStatus.UNIQUE,
                 accepted_address=accepted,
                 effective_date=default_effective_date,
+                numeric_range_witnesses=range_witnesses,
             )
         )
-    return KumotaanTargetCandidateAccount(candidates=tuple(rows))
+    return KumotaanTargetCandidateAccount(
+        candidates=tuple(rows),
+        numeric_ranges=numeric_ranges,
+    )
 
 
 def _chapter_section_map_for_addresses(

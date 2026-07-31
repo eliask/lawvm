@@ -328,6 +328,7 @@ class BodyTailParse:
 
     targets: List[BodyProvisionTarget]
     consumed_text: str
+    numeric_section_intervals: tuple[_sections.NumericSectionInterval, ...] = ()
 
 
 def parse_body_provision_tail_spanned(tail_text: str) -> BodyTailParse:
@@ -366,6 +367,7 @@ def parse_body_provision_tail_spanned(tail_text: str) -> BodyTailParse:
     # follows it. A single-clause tail (the common case) makes exactly one pass,
     # so the prior behavior is preserved byte-for-byte.
     targets: List[BodyProvisionTarget] = []
+    numeric_section_intervals: list[_sections.NumericSectionInterval] = []
     consumed_end = 0  # furthest consumed char offset into ``normalized``
     clause_base = 0  # offset into ``normalized`` of the current clause head
     first_clause = True
@@ -404,6 +406,24 @@ def parse_body_provision_tail_spanned(tail_text: str) -> BodyTailParse:
                 # unchanged.
                 subs = list(parsed.subs) or [SubRef()]
                 for chapter in chapter_choices:
+                    for interval in parsed.numeric_intervals:
+                        if (
+                            interval.chapter_label is not None
+                            and chapter is not None
+                            and interval.chapter_label != chapter
+                        ):
+                            raise RuntimeError(
+                                "FI_BODY_NUMERIC_RANGE_CHAPTER_SCOPE_CONFLICT"
+                            )
+                        numeric_section_intervals.append(
+                            _sections.NumericSectionInterval(
+                                start_number=interval.start_number,
+                                end_number=interval.end_number,
+                                chapter_label=(
+                                    interval.chapter_label or chapter
+                                ),
+                            )
+                        )
                     for num, suffix in parsed.nums:
                         for expanded in _sections._expand_range_single(num):
                             label = expanded + (
@@ -492,7 +512,13 @@ def parse_body_provision_tail_spanned(tail_text: str) -> BodyTailParse:
         if consumed_end > 0
         else ""
     )
-    return BodyTailParse(targets=targets, consumed_text=consumed_text)
+    return BodyTailParse(
+        targets=targets,
+        consumed_text=consumed_text,
+        numeric_section_intervals=tuple(
+            dict.fromkeys(numeric_section_intervals)
+        ),
+    )
 
 
 # An inline ``<ref>`` element's surface text opens with the statute-id

@@ -4,6 +4,7 @@ import datetime as dt
 
 from lawvm.core.ir import IRNode, LegalAddress
 from lawvm.core.semantic_types import IRNodeKind
+from lawvm.finland.johtolause.grammar.sections import NumericSectionInterval
 from lawvm.finland.process_temporal_postprocessing import (
     KumotaanScopeConfidence,
     KumotaanTargetStatus,
@@ -76,3 +77,90 @@ def test_kumotaan_address_projection_preserves_exact_chapter_scope() -> None:
         "1": {"5a"},
         "2": {"5a"},
     }
+
+
+def test_kumotaan_target_account_elaborates_only_exact_chapter_suffix_members() -> None:
+    state = ReplayState(
+        ir=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(
+                    kind=IRNodeKind.CHAPTER,
+                    label="4",
+                    children=(
+                        IRNode(kind=IRNodeKind.SECTION, label="27a"),
+                        IRNode(kind=IRNodeKind.SECTION, label="38b"),
+                        IRNode(kind=IRNodeKind.SECTION, label="39b"),
+                        IRNode(kind=IRNodeKind.SECTION, label="40a"),
+                        IRNode(kind=IRNodeKind.SECTION, label="27aa"),
+                    ),
+                ),
+                _chapter_section("5", "27a"),
+            ),
+        )
+    )
+    witness = NumericSectionInterval(
+        chapter_label="4",
+        start_number=27,
+        end_number=39,
+    )
+
+    account = _build_kumotaan_target_candidate_account(
+        labels=[],
+        chapter_section_map=None,
+        state=state,
+        amendment_id="1982/684",
+        default_effective_date=dt.date(1984, 1, 1),
+        primary_ownership=(),
+        numeric_ranges=(witness,),
+    )
+
+    assert {
+        (candidate.accepted_address, candidate.scope_confidence)
+        for candidate in account.accepted
+    } == {
+        (
+            LegalAddress(
+                path=(("chapter", "4"), ("section", "27a"))
+            ),
+            KumotaanScopeConfidence.EXPLICIT_SOURCE_WITH_CONTEXT,
+        ),
+        (
+            LegalAddress(
+                path=(("chapter", "4"), ("section", "38b"))
+            ),
+            KumotaanScopeConfidence.EXPLICIT_SOURCE_WITH_CONTEXT,
+        ),
+    }
+    assert all(
+        candidate.numeric_range_witnesses == (witness,)
+        for candidate in account.accepted
+    )
+
+
+def test_kumotaan_target_account_does_not_elaborate_unscoped_numeric_range() -> None:
+    account = _build_kumotaan_target_candidate_account(
+        labels=[],
+        chapter_section_map=None,
+        state=ReplayState(
+            ir=IRNode(
+                kind=IRNodeKind.BODY,
+                children=(
+                    IRNode(kind=IRNodeKind.SECTION, label="27a"),
+                ),
+            )
+        ),
+        amendment_id="2099/27",
+        default_effective_date=dt.date(2099, 1, 1),
+        primary_ownership=(),
+        numeric_ranges=(
+            NumericSectionInterval(
+                chapter_label=None,
+                start_number=27,
+                end_number=39,
+            ),
+        ),
+    )
+
+    assert account.candidates == ()
+    assert account.withheld_numeric_ranges == account.numeric_ranges

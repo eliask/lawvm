@@ -51,6 +51,9 @@ from lawvm.finland.kumotaan_replay import (
     FI_RECOVERY_PURE_KUMOTAAN_SUBSECTION_REPEAL_RULE_ID,
     _inject_pure_kumotaan_subsection_repeal_ops,
 )
+from lawvm.finland.process_temporal_postprocessing import (
+    FI_KUMOTAAN_NUMERIC_RANGE_SUFFIX_MEMBERSHIP_RULE_ID,
+)
 from tests.corpus_pin_helpers import replay_xml_for_test
 from lawvm.core.timeline import compile_timelines
 from lawvm.core.timeline import materialize_pit_ex
@@ -3553,9 +3556,23 @@ def test_normalize_and_compile_ops_2007_626_rejects_single_payload_fallback_reus
     )
 
 
-def test_replay_xml_1972_66_repeals_live_suffix_section_in_numeric_range() -> None:
+@pytest.mark.parametrize("strict", (False, True), ids=("ordinary", "strict"))
+def test_replay_xml_1972_66_repeals_live_suffix_section_in_numeric_range(
+    strict: bool,
+) -> None:
+    from lawvm.core.compile_result import StrictProfile
+
     with redirect_stdout(StringIO()):
-        replay = replay_xml_for_test("1972/66", mode="official_consolidation", quiet=True)
+        replay = replay_xml_for_test(
+            "1972/66",
+            mode="official_consolidation",
+            quiet=True,
+            strict_profile=(
+                StrictProfile(name="kumotaan-numeric-range")
+                if strict
+                else None
+            ),
+        )
     addr = LegalAddress(path=(("chapter", "4"), ("section", "27a")))
     timeline = replay.timelines[addr]
     selected = select_active_version(timeline, "2020-12-11", query_type="in_force")
@@ -3570,6 +3587,29 @@ def test_replay_xml_1972_66_repeals_live_suffix_section_in_numeric_range() -> No
     assert selected.effective == "1984-01-01"
     assert "kumotaan" in selected.source.raw_text
     assert "4 luvun otsikko 27-39 §" in selected.source.raw_text
+    range_findings = [
+        finding
+        for finding in replay.findings
+        if finding.kind == "PARSE.PURE_REPEAL_CLAUSE_RECONSTRUCTED"
+        and finding.detail.get("target_norm") == "27a"
+        and finding.detail.get("rule_id")
+        == FI_KUMOTAAN_NUMERIC_RANGE_SUFFIX_MEMBERSHIP_RULE_ID
+    ]
+    assert len(range_findings) == 1
+    assert range_findings[0].blocking is False
+    assert range_findings[0].detail.get("operation_witness_rule_id") == (
+        "fi.recovery.pure_kumotaan_repeal"
+    )
+    assert range_findings[0].detail.get("scope_confidence") == (
+        "explicit_source_with_context"
+    )
+    assert range_findings[0].detail.get("numeric_range_witnesses") == (
+        {
+            "chapter": "4",
+            "start_number": 27,
+            "end_number": 39,
+        },
+    )
 
 
 def test_replay_xml_1967_550_kumotaan_numeric_range_does_not_repeal_later_chapter_suffix_sections() -> None:
@@ -3580,6 +3620,13 @@ def test_replay_xml_1967_550_kumotaan_numeric_range_does_not_repeal_later_chapte
     assert replay.materialized_state.find_section("70e", chapter_num="9a") is not None
     assert replay.materialized_state.find_section("70f", chapter_num="9b") is not None
     assert replay.materialized_state.find_section("70j", chapter_num="9b") is not None
+    assert not any(
+        finding.detail.get("rule_id")
+        == FI_KUMOTAAN_NUMERIC_RANGE_SUFFIX_MEMBERSHIP_RULE_ID
+        and finding.detail.get("target_norm")
+        in {"70a", "70c", "70e", "70f", "70j"}
+        for finding in replay.findings
+    )
 
 
 def test_replay_xml_nests_simple_digit_subparagraphs_for_1997_108() -> None:

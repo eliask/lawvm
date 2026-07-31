@@ -73,9 +73,11 @@ from lawvm.core.parse_witness import ParseWitness
 from lawvm.corpus_store import CorpusStore
 from lawvm.finland.helpers import _fi_label_postprocessor
 from lawvm.finland.johtolause.api import parse_clause, derive_features
+from lawvm.finland.johtolause.grammar.sections import NumericSectionInterval
 from lawvm.finland.kumotaan import (
     _extract_kumotaan_container_refs,
     _extract_kumotaan_chapter_section_map,
+    _extract_kumotaan_numeric_section_ranges,
     _extract_muutetaan_section_refs,
     _extract_muutetaan_chapter_section_map,
     kumotaan_recycle_guard_result,
@@ -7822,6 +7824,21 @@ def test_extract_kumotaan_chapter_section_map_chapter_scoped() -> None:
     assert "4" in got.get("5", [])
     # Section '2' should NOT appear under chapter '1' (it's only momentti-level in ch1)
     assert "2" not in got.get("1", [])
+
+
+def test_extract_kumotaan_numeric_range_preserves_explicit_chapter_interval() -> None:
+    johto = (
+        "kumotaan kansanterveyslain (66/72) 3 §, "
+        "4 luvun otsikko 27-39 § ja 44 §, muutetaan 2 §"
+    )
+
+    assert _extract_kumotaan_numeric_section_ranges(johto) == (
+        NumericSectionInterval(
+            chapter_label="4",
+            start_number=27,
+            end_number=39,
+        ),
+    )
 
 
 def test_extract_kumotaan_chapter_section_map_multi_chapter_same_section() -> None:
