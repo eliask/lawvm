@@ -85,8 +85,10 @@ from lawvm.core.timeline_lineage import (
     has_only_leaf_stable_scope_renumbers,
     lineage_segments,
     rekey_timelines_with_migration_events,
+    same_wave_renumber_transit_selections,
 )
 from lawvm.core.provenance import MigrationEvent
+from lawvm.core.timeline_results import MaterializationLineagePlan
 from lawvm.core.temporal import (
     ActivationRule,
     TemporalEvent,
@@ -3375,6 +3377,400 @@ def test_current_address_with_prefix_migrations_uses_pre_act_wave_frame() -> Non
     )
 
     assert migrated == LegalAddress(path=(("section", "10"),))
+
+
+def test_materialize_rekeyed_same_wave_renumber_chain_selects_incoming_lineages() -> None:
+    """A transit tombstone closes the old occupant, not the incoming provision."""
+    effective = "2001-01-01"
+    source = OperationSource(
+        statute_id="2001/1",
+        enacted="2000-12-15",
+        effective=effective,
+    )
+    addresses = {
+        label: LegalAddress(path=(("section", label),))
+        for label in ("9", "10", "11", "12")
+    }
+
+    def _base_version(label: str) -> ProvisionVersion:
+        return ProvisionVersion(
+            effective="0000-00-00",
+            enacted="0000-00-00",
+            content=IRNode(
+                kind=IRNodeKind.SECTION,
+                label=label,
+                text=f"old section {label}",
+            ),
+        )
+
+    def _snapshot(
+        label: str,
+        text: str,
+        sequence: int,
+    ) -> ProvisionVersion:
+        return ProvisionVersion(
+            effective=effective,
+            enacted=source.enacted,
+            content=IRNode(
+                kind=IRNodeKind.SECTION,
+                label=label,
+                text=text,
+                attrs={STRUCTURAL_RENUMBER_SNAPSHOT_ATTR: "1"},
+            ),
+            source=source,
+            operation_sequence=sequence,
+        )
+
+    def _tombstone(sequence: int) -> ProvisionVersion:
+        return ProvisionVersion(
+            effective=effective,
+            enacted=source.enacted,
+            content=None,
+            source=source,
+            operation_sequence=sequence,
+        )
+
+    raw_timelines = {
+        addresses["9"]: ProvisionTimeline(
+            address=addresses["9"],
+            versions=(_base_version("9"), _tombstone(0)),
+        ),
+        addresses["10"]: ProvisionTimeline(
+            address=addresses["10"],
+            versions=(
+                _base_version("10"),
+                _snapshot("10", "old section 9", 0),
+                _tombstone(1),
+            ),
+        ),
+        addresses["11"]: ProvisionTimeline(
+            address=addresses["11"],
+            versions=(
+                _base_version("11"),
+                _snapshot("11", "old section 10", 1),
+                _tombstone(2),
+            ),
+        ),
+        addresses["12"]: ProvisionTimeline(
+            address=addresses["12"],
+            versions=(_snapshot("12", "old section 11", 2),),
+        ),
+    }
+    migration_events = (
+        MigrationEvent(
+            event_id="mig:test:9->10",
+            kind="renumber",
+            from_address=addresses["9"],
+            to_address=addresses["10"],
+            effective=effective,
+            source_statute=source.statute_id,
+        ),
+        MigrationEvent(
+            event_id="mig:test:10->11",
+            kind="renumber",
+            from_address=addresses["10"],
+            to_address=addresses["11"],
+            effective=effective,
+            source_statute=source.statute_id,
+        ),
+        MigrationEvent(
+            event_id="mig:test:11->12",
+            kind="renumber",
+            from_address=addresses["11"],
+            to_address=addresses["12"],
+            effective=effective,
+            source_statute=source.statute_id,
+        ),
+    )
+    base = IRStatute(
+        statute_id="test/same-wave-renumber-transit",
+        title="Same-wave renumber transit",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=tuple(
+                IRNode(
+                    kind=IRNodeKind.SECTION,
+                    label=label,
+                    text=f"old section {label}",
+                )
+                for label in ("9", "10", "11")
+            ),
+        ),
+    )
+
+    result = materialize_pit_ex(
+        raw_timelines,
+        "2002-01-01",
+        base=base,
+        lineage_plan=MaterializationLineagePlan(
+            mode="rekeyed_only",
+            migration_events=migration_events,
+        ),
+    )
+
+    assert _find_node_by_label(result.statute.body, IRNodeKind.SECTION, "9") is None
+    section_10 = _find_node_by_label(result.statute.body, IRNodeKind.SECTION, "10")
+    section_11 = _find_node_by_label(result.statute.body, IRNodeKind.SECTION, "11")
+    section_12 = _find_node_by_label(result.statute.body, IRNodeKind.SECTION, "12")
+    assert section_10 is not None and section_10.text == "old section 9"
+    assert section_11 is not None and section_11.text == "old section 10"
+    assert section_12 is not None and section_12.text == "old section 11"
+    assert any(version.content is None for version in raw_timelines[addresses["10"]].versions)
+    assert any(version.content is None for version in raw_timelines[addresses["11"]].versions)
+    transit_issues = tuple(
+        issue
+        for issue in result.issues
+        if issue.kind == "same_wave_renumber_transit_lineage_selected"
+    )
+    assert {issue.address for issue in transit_issues} == {
+        addresses["10"],
+        addresses["11"],
+    }
+    assert {
+        issue.witness_event_ids
+        for issue in transit_issues
+    } == {
+        ("mig:test:10->11", "mig:test:9->10"),
+        ("mig:test:10->11", "mig:test:11->12"),
+    }
+
+
+def test_same_wave_renumber_transit_selection_refuses_extra_same_wave_row() -> None:
+    """An additional same-source row keeps ordinary precedence in force."""
+    effective = "2001-01-01"
+    source = OperationSource(
+        statute_id="2001/1",
+        enacted="2000-12-15",
+        effective=effective,
+    )
+    source_address = LegalAddress(path=(("section", "1"),))
+    transit_address = LegalAddress(path=(("section", "2"),))
+    destination_address = LegalAddress(path=(("section", "3"),))
+    incoming_tombstone = ProvisionVersion(
+        effective=effective,
+        enacted=source.enacted,
+        content=None,
+        source=source,
+        operation_sequence=1,
+    )
+    incoming_snapshot = ProvisionVersion(
+        effective=effective,
+        enacted=source.enacted,
+        content=IRNode(
+            kind=IRNodeKind.SECTION,
+            label="2",
+            text="incoming",
+            attrs={STRUCTURAL_RENUMBER_SNAPSHOT_ATTR: "1"},
+        ),
+        source=source,
+        operation_sequence=1,
+    )
+    outgoing_tombstone = ProvisionVersion(
+        effective=effective,
+        enacted=source.enacted,
+        content=None,
+        source=source,
+        operation_sequence=2,
+    )
+    outgoing_snapshot = ProvisionVersion(
+        effective=effective,
+        enacted=source.enacted,
+        content=IRNode(
+            kind=IRNodeKind.SECTION,
+            label="3",
+            text="outgoing",
+            attrs={STRUCTURAL_RENUMBER_SNAPSHOT_ATTR: "1"},
+        ),
+        source=source,
+        operation_sequence=2,
+    )
+    extra_row = ProvisionVersion(
+        effective=effective,
+        enacted=source.enacted,
+        content=IRNode(
+            kind=IRNodeKind.SECTION,
+            label="2",
+            text="separate same-wave write",
+        ),
+        source=source,
+        operation_sequence=3,
+    )
+    timelines = {
+        source_address: ProvisionTimeline(
+            address=source_address,
+            versions=(incoming_tombstone,),
+        ),
+        transit_address: ProvisionTimeline(
+            address=transit_address,
+            versions=(incoming_snapshot, outgoing_tombstone, extra_row),
+        ),
+        destination_address: ProvisionTimeline(
+            address=destination_address,
+            versions=(outgoing_snapshot,),
+        ),
+    }
+    events = (
+        MigrationEvent(
+            event_id="mig:test:1->2",
+            kind="renumber",
+            from_address=source_address,
+            to_address=transit_address,
+            effective=effective,
+            source_statute=source.statute_id,
+        ),
+        MigrationEvent(
+            event_id="mig:test:2->3",
+            kind="renumber",
+            from_address=transit_address,
+            to_address=destination_address,
+            effective=effective,
+            source_statute=source.statute_id,
+        ),
+    )
+
+    assert (
+        same_wave_renumber_transit_selections(
+            timelines,
+            events,
+            as_of_date="2002-01-01",
+        )
+        == {}
+    )
+
+
+def test_same_wave_renumber_transit_does_not_override_later_repeal() -> None:
+    """A later independently sourced repeal remains the selected legal state."""
+    wave_date = "2001-01-01"
+    wave_source = OperationSource(
+        statute_id="2001/1",
+        enacted="2000-12-15",
+        effective=wave_date,
+    )
+    later_source = OperationSource(
+        statute_id="2002/1",
+        enacted="2002-01-01",
+        effective="2002-02-01",
+    )
+    source_address = LegalAddress(path=(("section", "1"),))
+    transit_address = LegalAddress(path=(("section", "2"),))
+    destination_address = LegalAddress(path=(("section", "3"),))
+    timelines = {
+        source_address: ProvisionTimeline(
+            address=source_address,
+            versions=(
+                ProvisionVersion(
+                    effective=wave_date,
+                    enacted=wave_source.enacted,
+                    content=None,
+                    source=wave_source,
+                    operation_sequence=1,
+                ),
+            ),
+        ),
+        transit_address: ProvisionTimeline(
+            address=transit_address,
+            versions=(
+                ProvisionVersion(
+                    effective=wave_date,
+                    enacted=wave_source.enacted,
+                    content=IRNode(
+                        kind=IRNodeKind.SECTION,
+                        label="2",
+                        text="incoming",
+                        attrs={STRUCTURAL_RENUMBER_SNAPSHOT_ATTR: "1"},
+                    ),
+                    source=wave_source,
+                    operation_sequence=1,
+                ),
+                ProvisionVersion(
+                    effective=wave_date,
+                    enacted=wave_source.enacted,
+                    content=None,
+                    source=wave_source,
+                    operation_sequence=2,
+                ),
+                ProvisionVersion(
+                    effective=later_source.effective,
+                    enacted=later_source.enacted,
+                    content=None,
+                    source=later_source,
+                    operation_sequence=0,
+                ),
+            ),
+        ),
+        destination_address: ProvisionTimeline(
+            address=destination_address,
+            versions=(
+                ProvisionVersion(
+                    effective=wave_date,
+                    enacted=wave_source.enacted,
+                    content=IRNode(
+                        kind=IRNodeKind.SECTION,
+                        label="3",
+                        text="outgoing",
+                        attrs={STRUCTURAL_RENUMBER_SNAPSHOT_ATTR: "1"},
+                    ),
+                    source=wave_source,
+                    operation_sequence=2,
+                ),
+            ),
+        ),
+    }
+    events = (
+        MigrationEvent(
+            event_id="mig:test:1->2",
+            kind="renumber",
+            from_address=source_address,
+            to_address=transit_address,
+            effective=wave_date,
+            source_statute=wave_source.statute_id,
+        ),
+        MigrationEvent(
+            event_id="mig:test:2->3",
+            kind="renumber",
+            from_address=transit_address,
+            to_address=destination_address,
+            effective=wave_date,
+            source_statute=wave_source.statute_id,
+        ),
+    )
+    base = IRStatute(
+        statute_id="test/later-repeal-after-renumber-transit",
+        title="Later repeal",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(
+                    kind=IRNodeKind.SECTION,
+                    label="2",
+                    text="base transit",
+                ),
+            ),
+        ),
+    )
+
+    result = materialize_pit_ex(
+        timelines,
+        "2003-01-01",
+        base=base,
+        lineage_plan=MaterializationLineagePlan(
+            mode="rekeyed_only",
+            migration_events=events,
+        ),
+    )
+
+    assert _find_node_by_label(result.statute.body, IRNodeKind.SECTION, "2") is None
+    assert all(
+        issue.address != transit_address
+        for issue in result.issues
+        if issue.kind == "same_wave_renumber_transit_lineage_selected"
+    )
+    transit_tombstone = next(
+        tombstone
+        for tombstone in result.tombstones
+        if tombstone.address == transit_address
+    )
+    assert transit_tombstone.source_statute == later_source.statute_id
 
 
 def test_retarget_version_content_accepts_jurisdiction_num_text_formatter() -> None:

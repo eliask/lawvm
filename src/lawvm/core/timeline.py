@@ -66,6 +66,7 @@ from lawvm.core.timeline_lineage import (
     lineage_segments as _lineage_segments_helper,
     modified_by_act as _modified_by_act,
     provision_lineage as _provision_lineage,
+    same_wave_renumber_transit_selections as _same_wave_renumber_transit_selections,
 )
 from lawvm.core.timeline_materialization import (
     MaterializationSelectionState as _MaterializationSelectionState,
@@ -1903,8 +1904,16 @@ def materialize_pit_ex(
     """
     if lineage_plan is not None and migration_events:
         raise ValueError("materialize_pit_ex accepts either lineage_plan or migration_events, not both")
+    selection_migration_events: Tuple[MigrationEvent, ...] = ()
     if lineage_plan is not None:
-        migration_events = lineage_plan.migration_events
+        if lineage_plan.mode == "rekeyed_only":
+            # Addresses are already projected, but the typed events remain the
+            # proof needed to distinguish incoming and outgoing occupants at a
+            # same-wave renumber transit address.
+            selection_migration_events = lineage_plan.migration_events
+            migration_events = ()
+        else:
+            migration_events = lineage_plan.migration_events
     expiry_horizon = expires_as_of or as_of
 
     def _projects_as_absent_under_detached_horizon(version: ProvisionVersion) -> bool:
@@ -1922,6 +1931,15 @@ def materialize_pit_ex(
     selection_issues: List[TimelineIssue] = []
     inactive_expiry_by_address: Dict[LegalAddress, str] = {}
     inactive_temporary_expiry_by_address: Dict[LegalAddress, str] = {}
+    same_wave_transit_selections = (
+        _same_wave_renumber_transit_selections(
+            timelines,
+            selection_migration_events,
+            as_of_date=as_of,
+        )
+        if selection_migration_events
+        else {}
+    )
     # The winning (latest-expiring) expired-temporary version per address, kept so
     # a §0 ``temporary_expiry`` tombstone can be minted for an address that
     # silently dropped out of the materialized state because every version it
@@ -1966,6 +1984,53 @@ def materialize_pit_ex(
             territory=territory,
             expires_as_of=expires_as_of,
         )
+        transit_selection = same_wave_transit_selections.get(address)
+        if (
+            transit_selection is not None
+            and selection.version is transit_selection.outgoing_tombstone
+        ):
+            selection_timeline = dc_replace(
+                tl,
+                versions=tuple(
+                    version
+                    for version in tl.versions
+                    if version is not transit_selection.outgoing_tombstone
+                ),
+            )
+            incoming_selection = _select_active_version_ex_prevalidated(
+                selection_timeline,
+                as_of,
+                query_type=query_type,
+                territory=territory,
+                expires_as_of=expires_as_of,
+            )
+            if incoming_selection.version is transit_selection.incoming_snapshot:
+                selection = incoming_selection
+                _record_timeline_issue(
+                    selection_issues,
+                    kind="same_wave_renumber_transit_lineage_selected",
+                    message=(
+                        "materialize_pit_ex: selected the exact incoming "
+                        f"renumber snapshot at {address}; outgoing event "
+                        f"{transit_selection.outgoing_event.event_id!r} closes "
+                        "the pre-wave occupant rather than the incoming "
+                        f"lineage proved by event "
+                        f"{transit_selection.incoming_event.event_id!r}"
+                    ),
+                    address=address,
+                    source_statute=transit_selection.incoming_event.source_statute,
+                    witness_event_ids=(
+                        transit_selection.incoming_event.event_id,
+                        transit_selection.outgoing_event.event_id,
+                    ),
+                    witness_source_statutes=(
+                        transit_selection.incoming_event.source_statute,
+                    ),
+                    witness_execution_dates=(
+                        transit_selection.incoming_event.effective,
+                    ),
+                    emit_warnings=False,
+                )
         if selection.selection_status == "ambiguous_missing_scope":
             degraded_dimensions.update(selection.required_dimensions)
             selection_states.append(

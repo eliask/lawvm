@@ -7274,7 +7274,7 @@ def test_select_pit_lineage_inputs_prefers_rekeyed_native_rebirth_over_scope_cha
     assert len(migration_event.from_address.path) != len(migration_event.to_address.path)
     assert dict(lineage_decision.timelines) == rekeyed_timelines
     assert lineage_decision.timeline_source == "rekeyed"
-    assert lineage_decision.lineage_plan.migration_events == ()
+    assert lineage_decision.lineage_plan.migration_events == (migration_event,)
     assert lineage_decision.lineage_plan.mode == "rekeyed_only"
     assert lineage_decision.reason == "native_rebirth_after_renumber"
     assert set(lineage_decision.timelines) == {source_addr, destination_addr}

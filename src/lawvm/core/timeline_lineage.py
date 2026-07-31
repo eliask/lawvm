@@ -240,6 +240,26 @@ class _LineageOccupancyWindow:
     outgoing_event: MigrationEvent | None
 
 
+@dataclass(frozen=True, slots=True)
+class _MaterializedMigrationTransition:
+    """Exact timeline rows proving both halves of one migration event."""
+
+    event: MigrationEvent
+    source_tombstone: ProvisionVersion
+    destination_snapshot: ProvisionVersion
+
+
+@dataclass(frozen=True, slots=True)
+class SameWaveRenumberTransitSelection:
+    """Typed selection proof for an address occupied by two same-wave lineages."""
+
+    address: LegalAddress
+    incoming_event: MigrationEvent
+    outgoing_event: MigrationEvent
+    incoming_snapshot: ProvisionVersion
+    outgoing_tombstone: ProvisionVersion
+
+
 # Blocking finding code this build-time guard raises under (registered in
 # ``core/observation_registry.py`` as a ``violation``/``hard_fail``). Referenced
 # here at the emit site so the registry/producer-consistency guard can find a
@@ -652,7 +672,10 @@ def choose_materialization_lineage_decision(
             timeline_source="rekeyed",
             lineage_plan=MaterializationLineagePlan(
                 mode="rekeyed_only",
-                migration_events=(),
+                # Rekeying already projected these addresses, so the plan mode
+                # forbids applying the events a second time. Retain the typed
+                # events as selection evidence for same-wave transit occupancy.
+                migration_events=migration_events,
             ),
             reason=native_rebirth_reason,
         )
@@ -990,11 +1013,11 @@ def current_address_with_prefix_migrations_from_event_signatures(
     return current
 
 
-def _migration_transition_is_materialized_at_exact_addresses(
+def _materialized_migration_transition_at_exact_addresses(
     timelines: Mapping[LegalAddress, ProvisionTimeline],
     event: MigrationEvent,
-) -> bool:
-    """Return whether exact timeline rows already represent this migration.
+) -> _MaterializedMigrationTransition | None:
+    """Return exact timeline rows when they already represent this migration.
 
     A core structural RENUMBER can emit both halves of its transition: a
     same-source tombstone at the exact old address and a typed structural
@@ -1004,11 +1027,11 @@ def _migration_transition_is_materialized_at_exact_addresses(
     """
 
     if event.kind != "renumber" or not event.effective or not event.source_statute:
-        return False
+        return None
     source_timeline = timelines.get(event.from_address)
     destination_timeline = timelines.get(event.to_address)
     if source_timeline is None or destination_timeline is None:
-        return False
+        return None
 
     source_rows = tuple(
         version
@@ -1019,7 +1042,7 @@ def _migration_transition_is_materialized_at_exact_addresses(
         and version.source.statute_id == event.source_statute
     )
     if len(source_rows) != 1:
-        return False
+        return None
     destination_rows = tuple(
         version
         for version in destination_timeline.versions
@@ -1030,13 +1053,150 @@ def _migration_transition_is_materialized_at_exact_addresses(
         and version.source.statute_id == event.source_statute
     )
     if len(destination_rows) != 1:
-        return False
+        return None
     source_row = source_rows[0]
     destination_row = destination_rows[0]
-    return (
-        source_row.operation_sequence == destination_row.operation_sequence
-        and source_row.enacted == destination_row.enacted
+    if (
+        source_row.operation_sequence != destination_row.operation_sequence
+        or source_row.enacted != destination_row.enacted
+    ):
+        return None
+    return _MaterializedMigrationTransition(
+        event=event,
+        source_tombstone=source_row,
+        destination_snapshot=destination_row,
     )
+
+
+def _migration_transition_is_materialized_at_exact_addresses(
+    timelines: Mapping[LegalAddress, ProvisionTimeline],
+    event: MigrationEvent,
+) -> bool:
+    """Return whether exact timeline rows already represent this migration."""
+
+    return (
+        _materialized_migration_transition_at_exact_addresses(timelines, event)
+        is not None
+    )
+
+
+def same_wave_renumber_transit_selections(
+    timelines: Mapping[LegalAddress, ProvisionTimeline],
+    migration_events: tuple[MigrationEvent, ...],
+    *,
+    as_of_date: str,
+) -> dict[LegalAddress, SameWaveRenumberTransitSelection]:
+    """Prove incoming occupancy at exact same-wave renumber transit addresses.
+
+    In a pre-act-frame chain ``A -> X`` and ``X -> B``, the tombstone at ``X``
+    closes the provision that occupied ``X`` before the wave. It must not erase
+    the distinct provision that arrives from ``A`` during that wave. The rule is
+    deliberately exact: both events must be unique for the same source/date,
+    both snapshot/tombstone pairs must already be materialized at their exact
+    addresses, and the transit timeline may contain no additional row from that
+    source/date. Any extra or ambiguous row leaves ordinary selection untouched.
+    """
+
+    active_events = tuple(
+        event
+        for event in migration_events
+        if (
+            event.kind == "renumber"
+            and event.from_address != event.to_address
+            and event.source_statute
+            and event.effective
+            and event.effective <= as_of_date
+        )
+    )
+    if len(active_events) < 2:
+        return {}
+
+    materialized_transitions: list[_MaterializedMigrationTransition] = []
+    for event in active_events:
+        transition = _materialized_migration_transition_at_exact_addresses(
+            timelines,
+            event,
+        )
+        if transition is not None:
+            materialized_transitions.append(transition)
+    transitions = tuple(materialized_transitions)
+    if len(transitions) < 2:
+        return {}
+
+    incoming_by_key: dict[
+        tuple[LegalAddress, str, str],
+        list[_MaterializedMigrationTransition],
+    ] = {}
+    outgoing_by_key: dict[
+        tuple[LegalAddress, str, str],
+        list[_MaterializedMigrationTransition],
+    ] = {}
+    for transition in transitions:
+        event = transition.event
+        incoming_by_key.setdefault(
+            (event.to_address, event.source_statute, event.effective),
+            [],
+        ).append(transition)
+        outgoing_by_key.setdefault(
+            (event.from_address, event.source_statute, event.effective),
+            [],
+        ).append(transition)
+
+    candidates_by_address: dict[
+        LegalAddress,
+        list[SameWaveRenumberTransitSelection],
+    ] = {}
+    shared_keys = sorted(
+        incoming_by_key.keys() & outgoing_by_key.keys(),
+        key=lambda key: (key[0].path, key[0].ordinals, key[1], key[2]),
+    )
+    for key in shared_keys:
+        incoming_candidates = incoming_by_key[key]
+        outgoing_candidates = outgoing_by_key[key]
+        if len(incoming_candidates) != 1 or len(outgoing_candidates) != 1:
+            continue
+        incoming = incoming_candidates[0]
+        outgoing = outgoing_candidates[0]
+        if incoming.event.event_id == outgoing.event.event_id:
+            continue
+        address, source_statute, effective = key
+        timeline = timelines.get(address)
+        if timeline is None:
+            continue
+        same_effective_rows = tuple(
+            version
+            for version in timeline.versions
+            if version.effective == effective
+        )
+        if len(same_effective_rows) != 2:
+            continue
+        if (
+            all(
+                version is not incoming.destination_snapshot
+                for version in same_effective_rows
+            )
+            or all(
+                version is not outgoing.source_tombstone
+                for version in same_effective_rows
+            )
+            or incoming.destination_snapshot.enacted
+            != outgoing.source_tombstone.enacted
+        ):
+            continue
+        candidates_by_address.setdefault(address, []).append(
+            SameWaveRenumberTransitSelection(
+                address=address,
+                incoming_event=incoming.event,
+                outgoing_event=outgoing.event,
+                incoming_snapshot=incoming.destination_snapshot,
+                outgoing_tombstone=outgoing.source_tombstone,
+            )
+        )
+    return {
+        address: candidates[0]
+        for address, candidates in candidates_by_address.items()
+        if len(candidates) == 1
+    }
 
 
 def rekey_timelines_with_migration_events(
