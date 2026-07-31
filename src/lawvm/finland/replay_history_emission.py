@@ -499,6 +499,12 @@ EXACT_SECTION_INTRO_CARRIER_PROJECTION_RULE_ID = (
 EXACT_HEADING_NODE_PROJECTION_RULE_ID = (
     "fi.timeline.exact_heading_node_projection.v1"
 )
+_COMPLETE_PAYLOAD_PROJECTION_ATTRS = frozenset(
+    {
+        "lawvm_tail_policy",
+        "lawvm_payload_completeness_kind",
+    }
+)
 _SECTION_INTRO_PRESERVED_CARRIER_CHILD_KINDS = frozenset(
     {IRNodeKind.BLOCK, IRNodeKind.HCONTAINER, IRNodeKind.TABLE}
 )
@@ -1720,44 +1726,17 @@ def emit_landed_recovery_timeline_ops(
             and normalized_label_key(rop.muutos_ir.label)
             == normalized_label_key(target_path[-1][1])
         )
-        placeholder_shadow_attrs_proved = False
+        complete_payload_marker_delta_proved = False
         if (
             reason is None
-            and receipt is not None
-            and receipt.recovery_rule_ids
-            == (
-                SectionPathResolutionReason
-                .LIVE_UNIQUE_SUBSTANTIVE_OVER_PLACEHOLDER
-                .value,
-            )
-            and rop.payload_completeness is not None
-            and rop.payload_completeness.kind == "complete"
-            and rop.payload_completeness.tail_policy
-            == "replace_if_target_scope_requires"
-            and rop.op.lo is not None
             and len(path_states) == 1
             and path_states[0] is not None
-            and rop.op.lo.payload == path_states[0].after_node
             and path_states[0].after_node is not None
         ):
-            payload = path_states[0].after_node
-            witness = rop.payload_completeness
-            attrs_without_proved = {
-                key: value
-                for key, value in payload.attrs.items()
-                if key
-                not in {
-                    "lawvm_tail_policy",
-                    "lawvm_payload_completeness_kind",
-                }
-            }
-            placeholder_shadow_attrs_proved = (
-                payload.attrs.get("lawvm_tail_policy")
-                == witness.tail_policy
-                and payload.attrs.get("lawvm_payload_completeness_kind")
-                == witness.kind
-                and not _has_unproved_semantic_projection_attrs(
-                    dc_replace(payload, attrs=attrs_without_proved),
+            complete_payload_marker_delta_proved = (
+                _complete_payload_marker_delta_is_proved(
+                    rop,
+                    path_states[0].after_node,
                 )
             )
         if (
@@ -1765,20 +1744,9 @@ def emit_landed_recovery_timeline_ops(
             and any(
                 state is not None
                 and state.after_node is not None
-                and (
-                    not placeholder_shadow_attrs_proved
-                    if (
-                        receipt is not None
-                        and receipt.recovery_rule_ids
-                        == (
-                            SectionPathResolutionReason
-                            .LIVE_UNIQUE_SUBSTANTIVE_OVER_PLACEHOLDER
-                            .value,
-                        )
-                    )
-                    else _has_unproved_semantic_projection_attrs(
-                        state.after_node,
-                    )
+                and not complete_payload_marker_delta_proved
+                and _has_unproved_semantic_projection_attrs(
+                    state.after_node,
                 )
                 for state in path_states
             )
@@ -1801,6 +1769,11 @@ def emit_landed_recovery_timeline_ops(
                     )
                 )
                 != path_states[0].after_node
+                and not (
+                    exact_source_state is None
+                    and not event_landed_unscoped_section_insert
+                    and complete_payload_marker_delta_proved
+                )
             )
         ):
             reason = "landed_recovery_payload_not_canonical_source"
@@ -3661,6 +3634,71 @@ def _has_unproved_semantic_projection_attrs(
             proved_attrs=proved_attrs,
         )
         for child in node.children
+    )
+
+
+def _complete_payload_marker_delta_is_proved(
+    rop: ResolvedOp,
+    landed_payload: IRNode,
+) -> bool:
+    """Prove a whole-section payload differs only by owned root markers."""
+
+    template = rop.op.lo
+    witness = rop.payload_completeness
+    canonical_payload = template.payload if template is not None else None
+    if (
+        rop.resolved_action_type not in {"INSERT", "REPLACE"}
+        or not rop.targets_whole_unit("section")
+        or witness is None
+        or witness.kind != "complete"
+        or witness.tail_policy != "replace_if_target_scope_requires"
+        or canonical_payload is None
+        or canonical_payload.kind is not IRNodeKind.SECTION
+        or landed_payload.kind is not IRNodeKind.SECTION
+    ):
+        return False
+
+    expected_markers = {
+        "lawvm_tail_policy": witness.tail_policy,
+        "lawvm_payload_completeness_kind": witness.kind,
+    }
+    landed_markers = {
+        key: landed_payload.attrs[key]
+        for key in _COMPLETE_PAYLOAD_PROJECTION_ATTRS
+        if key in landed_payload.attrs
+    }
+    canonical_markers = {
+        key: canonical_payload.attrs[key]
+        for key in _COMPLETE_PAYLOAD_PROJECTION_ATTRS
+        if key in canonical_payload.attrs
+    }
+    if landed_markers != expected_markers or canonical_markers not in (
+        {},
+        expected_markers,
+    ):
+        return False
+
+    canonical_without_markers = dc_replace(
+        canonical_payload,
+        attrs={
+            key: value
+            for key, value in canonical_payload.attrs.items()
+            if key not in _COMPLETE_PAYLOAD_PROJECTION_ATTRS
+        },
+    )
+    landed_without_markers = dc_replace(
+        landed_payload,
+        attrs={
+            key: value
+            for key, value in landed_payload.attrs.items()
+            if key not in _COMPLETE_PAYLOAD_PROJECTION_ATTRS
+        },
+    )
+    return (
+        canonical_without_markers == landed_without_markers
+        and not _has_unproved_semantic_projection_attrs(
+            landed_without_markers,
+        )
     )
 
 

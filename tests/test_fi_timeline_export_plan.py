@@ -2266,6 +2266,179 @@ def test_landed_recovery_exports_unique_substantive_target_past_tombstone() -> N
         ]
 
 
+def test_landed_recovery_exports_only_exact_complete_payload_marker_delta() -> None:
+    target = (("chapter", "6"), ("section", "43a"))
+    rule = RecoveryKind.SECTION_INSERT_CHAPTER_MERGE_ABSORB.value
+    source = OperationSource(
+        statute_id="2023/1191",
+        effective="2024-01-01",
+        raw_text="lisätään 6 lukuun väliaikaisesti uusi 43 a §",
+    )
+    before = _section("43a", _content("expired predecessor"))
+    witness = PayloadCompletenessWitness(
+        kind="complete",
+        reasons=("no_sparse_or_fragmentary_signals",),
+        tail_policy="replace_if_target_scope_requires",
+    )
+    exact_markers = {
+        "lawvm_tail_policy": witness.tail_policy,
+        "lawvm_payload_completeness_kind": witness.kind,
+    }
+
+    def emit(
+        canonical_payload: IRNode,
+        landed_payload: IRNode,
+    ) -> tuple[list[LegalOperation], list[SourcePathology]]:
+        op = AmendmentOp(
+            op_id="insert-43a",
+            op_type=OpType.INSERT,
+            target_section="43a",
+            target_unit_kind="section",
+            target_chapter="6",
+            source_statute=source.statute_id,
+        )
+        op.lo = LegalOperation(
+            op_id=op.op_id,
+            sequence=1,
+            action=StructuralAction.INSERT,
+            target=LegalAddress(path=target),
+            payload=canonical_payload,
+            source=source,
+            parse_witness=ParseWitness(rule_id="fi.test.section_insert"),
+            witness_rule_id="fi.test.section_insert",
+        )
+        rop = ResolvedOp.from_amendment_op(
+            op,
+            muutos_ir=canonical_payload,
+            cross_ir=None,
+            target_unit_kind="section",
+            target_norm="43a",
+            target_chapter="6",
+            target_address=LegalAddress(path=target),
+            payload_completeness=witness,
+            op_source=source,
+        )
+        receipt = WriteReceipt(
+            op_id=op.op_id,
+            helper="fi.apply.resolved_op_write",
+            action="insert",
+            bound_target_path=target,
+            landed_primary_path=target,
+            replaced_paths=(target,),
+            recovery_rule_ids=(rule,),
+            pre_hashes={
+                receipt_address_string(target):
+                structural_subtree_hash(before)
+            },
+            post_hashes={
+                receipt_address_string(target):
+                structural_subtree_hash(landed_payload)
+            },
+            divergence_kind=DivergenceKind.EXACT_MATCH,
+        )
+        evidence = AppliedGroupMemberEvidence(
+            rop=rop,
+            disposition="APPLIED",
+            boundary_account=_CLEAR_BOUNDARY,
+            write_receipt=receipt,
+            write_audit=ObservedWriteAudit(
+                op_id=op.op_id,
+                observed_changed_paths=(target,),
+                receipt_declared_paths=(target,),
+                undeclared_paths=(),
+                unobserved_declared_paths=(),
+                audit_status="clean",
+            ),
+            path_states=(
+                AppliedPathState(target, before, landed_payload),
+            ),
+            exact_target_state=AppliedPathState(
+                target,
+                before,
+                landed_payload,
+            ),
+        )
+        rows: list[LegalOperation] = []
+        pathologies: list[SourcePathology] = []
+        assert emit_landed_recovery_timeline_ops(
+            [rop],
+            (evidence,),
+            rows,
+            source.statute_id,
+            "Amendment",
+            None,
+            dt.date(2024, 1, 1),
+            pathologies,
+        ) == frozenset({op.op_id})
+        return rows, pathologies
+
+    canonical = _section("43a", _content("new temporary text"))
+    landed = dc_replace(canonical, attrs=exact_markers)
+    rows, pathologies = emit(canonical, landed)
+
+    assert pathologies == []
+    assert len(rows) == 1
+    assert rows[0].target == LegalAddress(path=target)
+    assert rows[0].payload == landed
+    assert rows[0].witness_rule_id == rule
+
+    hostile_pairs = (
+        (
+            canonical,
+            dc_replace(
+                canonical,
+                attrs={"lawvm_tail_policy": witness.tail_policy},
+            ),
+        ),
+        (
+            canonical,
+            dc_replace(
+                canonical,
+                attrs={
+                    **exact_markers,
+                    "lawvm_repeal_placeholder": "1",
+                },
+            ),
+        ),
+        (
+            dc_replace(
+                canonical,
+                children=(
+                    dc_replace(
+                        canonical.children[0],
+                        attrs={"lawvm_repeal_placeholder": "1"},
+                    ),
+                ),
+            ),
+            dc_replace(
+                landed,
+                children=(
+                    dc_replace(
+                        canonical.children[0],
+                        attrs={"lawvm_repeal_placeholder": "1"},
+                    ),
+                ),
+            ),
+        ),
+        (
+            canonical,
+            dc_replace(
+                landed,
+                children=(_content("drifted temporary text"),),
+            ),
+        ),
+    )
+    for hostile_canonical, hostile_landed in hostile_pairs:
+        hostile_rows, hostile_pathologies = emit(
+            hostile_canonical,
+            hostile_landed,
+        )
+        assert hostile_rows == []
+        assert [p.detail["reason_code"] for p in hostile_pathologies] == [
+            "landed_recovery_semantic_attrs_unproved"
+        ]
+
+
 def _renumber_fixture(
     source_path: tuple[tuple[str, str], ...],
     destination_path: tuple[tuple[str, str], ...],

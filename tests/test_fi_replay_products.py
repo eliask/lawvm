@@ -30,6 +30,7 @@ from lawvm.core.ir import LegalOperation
 from lawvm.core.ir import TargetVersionDependency
 from lawvm.core.stage_result import StageResult
 from lawvm.core.provenance import MigrationEvent
+from lawvm.core.recovery_kind import RecoveryKind
 from lawvm.core.temporal import (
     TemporalEvent,
     TemporalOperationSelector,
@@ -932,10 +933,47 @@ def test_1996_931_materialized_state_drops_expired_applicability_window_sections
         "chapter:6/section:43c": "2013-01-01",
     }
 
+    active_window_ops = [
+        op
+        for op in lo_ops
+        if op.source.statute_id == "2023/1191"
+        and str(op.target) == "chapter:6/section:43a"
+        and op.witness_rule_id
+        == RecoveryKind.SECTION_INSERT_CHAPTER_MERGE_ABSORB.value
+    ]
+    assert len(active_window_ops) == 1
+    active_window = active_window_ops[0]
+    assert active_window.op_id == "landed_recovery_timeline_op_7"
+    assert active_window.source.effective == "2024-01-01"
+    assert active_window.source.expires == "2031-01-01"
+    assert active_window.payload is not None
+    active_window_text = " ".join(
+        irnode_to_text(active_window.payload).split()
+    )
+    assert "616/2021" in active_window_text
+    assert "vuosina 2004" not in active_window_text
+    assert not any(
+        row.get("code") == "FI_TIMELINE_EXPORT_AUTHORITY_UNRESOLVED"
+        and row.get("source_statute") == "2023/1191"
+        and (row.get("detail") or {}).get("op_id") == "op_7"
+        for row in replay.source_pathology_rows()
+    )
+    assert not any(
+        issue.kind == "temporal_event_not_matched"
+        and issue.source_statute == "2023/1191"
+        and str(issue.address) == "chapter:6/section:43a"
+        for issue in replay.products.materialization_issues
+    )
+
     sections = extract_ir_sections(replay.materialized_state.ir)
     assert "chapter:6/section:43b" not in sections
     assert "chapter:6/section:43c" not in sections
     assert "chapter:6/section:43a" in sections
+    section_text = " ".join(
+        irnode_to_text(sections["chapter:6/section:43a"]).split()
+    )
+    assert "616/2021" in section_text
+    assert "vuosina 2004" not in section_text
 
 
 def test_2018_1069_whole_section_replace_keeps_owned_body_after_temporary_overlay() -> None:
