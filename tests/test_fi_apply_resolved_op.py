@@ -742,6 +742,7 @@ def test_unscoped_tail_insert_unproved_event_remains_strict_rejectable(
     assert receipt.landed_primary_path == (("chapter", "11"),)
     assert not receipt.recovery_rule_ids
     assert not receipt.divergence_explained
+    assert sinks.findings_out is not None
     assert any(finding.blocking for finding in sinks.findings_out)
 
 
