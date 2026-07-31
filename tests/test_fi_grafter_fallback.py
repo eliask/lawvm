@@ -6906,12 +6906,12 @@ def test_unsupported_payload_rejection_does_not_reject_relabel() -> None:
 def test_build_amendment_bundle_keeps_scoped_move_targets_as_section_groups(
     amendment_bundle_2010_182_2020_766: dict[str, Any],
 ) -> None:
-    """Scoped move-tail section targets must stay chapter-scoped after PEG migration.
+    """Coordinated moves keep source groups distinct from typed destinations.
 
     The old xfail expected a specific container-pruning count and observation.
     That shape is no longer stable or necessary. The real invariant is that the
-    moved section targets continue to materialize as separate chapter-scoped
-    section groups instead of being lost inside the chapter container payload.
+    moved sections remain source-scoped groups until their typed move operation
+    relocates them, instead of being pre-scoped to the destination container.
     """
     bundle = amendment_bundle_2010_182_2020_766
     chapter5 = next(g for g in bundle["groups"] if g["target_unit_kind"] == "chapter" and g["target_norm"] == "5")
@@ -6919,8 +6919,34 @@ def test_build_amendment_bundle_keeps_scoped_move_targets_as_section_groups(
     sec34 = next(g for g in bundle["groups"] if g["target_unit_kind"] == "section" and g["target_norm"] == "34")
 
     assert str(chapter5["normalized_payload"]["kind"].value) == "chapter"
-    assert sec33["target_chapter"] == "5"
-    assert sec34["target_chapter"] == "5"
+    assert sec33["target_chapter"] == "6"
+    assert sec34["target_chapter"] == "6"
+    assert "RENUMBER 6 luku 33 §" in sec33["ops_final"]
+    assert "RENUMBER 6 luku 34 §" in sec34["ops_final"]
+
+    moved_legal_ops = [
+        lo
+        for lo in extract_johtolause_legal_ops(bundle["preamble"])
+        if lo.action is StructuralAction.RENUMBER
+        and dict(lo.target.path).get("section") in {"33", "34"}
+    ]
+    assert {
+        (
+            lo.target,
+            lo.destination,
+            lo.move_destination,
+            lo.witness_rule_id,
+        )
+        for lo in moved_legal_ops
+    } == {
+        (
+            LegalAddress(path=(("section", label),)),
+            LegalAddress(path=(("chapter", "5"), ("section", label))),
+            LegalAddress(path=(("chapter", "5"),)),
+            "fi.coordinated_same_label_section_move",
+        )
+        for label in ("33", "34")
+    }
 
 
 def test_build_amendment_bundle_keeps_post_move_clause_trailing_replace_targets(
