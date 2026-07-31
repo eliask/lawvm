@@ -1590,3 +1590,432 @@ def test_apply_resolved_op_audit_serializes_to_observation() -> None:
         "target_special": "",
         "disposition": "NO_APPLY_PASS",
     }
+
+
+def _complete_section_receipt_rop(
+    *,
+    action: OpType,
+    target_path: tuple[tuple[str, str], ...],
+    payload: IRNode,
+) -> ResolvedOp:
+    """Build the exact typed input required by complete-section qualification."""
+
+    from lawvm.core.payload_elaboration import PayloadCompletenessWitness
+
+    source = OperationSource(
+        statute_id="2099/1",
+        effective="2099-01-01",
+    )
+    structural_action = {
+        OpType.INSERT: StructuralAction.INSERT,
+        OpType.REPLACE: StructuralAction.REPLACE,
+    }[action]
+    section_label = target_path[-1][1]
+    chapter_label = next(
+        (
+            label
+            for kind, label in reversed(target_path[:-1])
+            if kind == "chapter"
+        ),
+        None,
+    )
+    op = AmendmentOp(
+        op_id=f"{action.value.lower()}-{section_label}",
+        op_type=action,
+        target_kind=TargetKind.SECTION,
+        target_unit_kind="section",
+        target_section=section_label,
+        target_chapter=chapter_label,
+        source_statute=source.statute_id,
+    )
+    op.lo = LegalOperation(
+        op_id=op.op_id,
+        sequence=0,
+        action=structural_action,
+        target=LegalAddress(path=target_path),
+        payload=payload,
+        source=source,
+    )
+    return ResolvedOp.from_amendment_op(
+        op,
+        muutos_ir=payload,
+        cross_ir=None,
+        target_unit_kind="section",
+        target_norm=section_label,
+        target_chapter=chapter_label,
+        target_address=LegalAddress(path=target_path),
+        payload_completeness=PayloadCompletenessWitness(
+            kind="complete",
+            reasons=("synthetic_exact_complete_section",),
+            tail_policy="replace_if_target_scope_requires",
+        ),
+        op_source=source,
+    )
+
+
+def _part_chapter_body(
+    part_label: str,
+    chapter_label: str,
+    *sections: IRNode,
+) -> IRNode:
+    return IRNode(
+        kind=IRNodeKind.BODY,
+        children=(
+            IRNode(
+                kind=IRNodeKind.PART,
+                label=part_label,
+                children=(
+                    IRNode(
+                        kind=IRNodeKind.CHAPTER,
+                        label=chapter_label,
+                        children=sections,
+                    ),
+                ),
+            ),
+        ),
+    )
+
+
+def test_complete_section_replace_refines_descendant_diff_to_exact_live_target() -> None:
+    """2011/1552 family: complete child writes account to the whole section."""
+
+    import lawvm.finland.apply_resolved_op as apply_module
+    from lawvm.finland.ops import SectionPathResolutionReason
+
+    bound = (("chapter", "11"), ("section", "88"))
+    exact = (("part", "2"), *bound)
+    before_section = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="88",
+        children=(
+            IRNode(kind=IRNodeKind.INTRO, text="old intro"),
+            IRNode(kind=IRNodeKind.PARAGRAPH, label="1", text="old item"),
+        ),
+    )
+    payload = dc_replace(
+        before_section,
+        attrs={
+            "lawvm_tail_policy": "replace_if_target_scope_requires",
+            "lawvm_payload_completeness_kind": "complete",
+        },
+        children=(
+            IRNode(kind=IRNodeKind.INTRO, text="new intro"),
+            IRNode(kind=IRNodeKind.PARAGRAPH, label="1", text="new item"),
+        ),
+    )
+    before = ReplayState(_part_chapter_body("2", "11", before_section))
+    after = ReplayState(_part_chapter_body("2", "11", payload))
+    observed = (
+        (*exact, ("intro", "")),
+        (*exact, ("paragraph", "1")),
+    )
+    sinks = ApplyResolvedOpSinks(findings_out=[])
+
+    apply_module._collect_op_write_receipt(
+        before,
+        after,
+        rop=_complete_section_receipt_rop(
+            action=OpType.REPLACE,
+            target_path=bound,
+            payload=payload,
+        ),
+        strict_profile=None,
+        source_statute="2099/1",
+        sinks=sinks,
+        observed_paths=observed,
+    )
+
+    assert len(sinks.write_receipts_out) == 1
+    receipt = sinks.write_receipts_out[0]
+    assert receipt.bound_target_path == exact
+    assert receipt.landed_primary_path == exact
+    assert receipt.replaced_paths == (exact,)
+    assert receipt.recovery_rule_ids == (
+        SectionPathResolutionReason.LIVE_UNIQUE_GLOBAL_FALLBACK.value,
+    )
+    assert sinks.write_audits_out[0].audit_status == "clean"
+
+
+def test_complete_section_replace_ambiguous_live_suffix_stays_strict_rejectable() -> None:
+    """Two live suffix matches cannot be collapsed to the convenient changed one."""
+
+    import lawvm.finland.apply_resolved_op as apply_module
+    from lawvm.finland.apply_replay_authorization import (
+        _receipt_boundary_authorized,
+    )
+
+    bound = (("chapter", "11"), ("section", "88"))
+    first_exact = (("part", "1"), *bound)
+    old = IRNode(kind=IRNodeKind.SECTION, label="88", text="old")
+    payload = IRNode(kind=IRNodeKind.SECTION, label="88", text="new")
+    other = IRNode(kind=IRNodeKind.SECTION, label="88", text="other")
+    before = ReplayState(
+        IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                _part_chapter_body("1", "11", old).children[0],
+                _part_chapter_body("2", "11", other).children[0],
+            ),
+        )
+    )
+    after = ReplayState(
+        dc_replace(
+            before.ir,
+            children=(
+                _part_chapter_body("1", "11", payload).children[0],
+                before.ir.children[1],
+            ),
+        )
+    )
+    sinks = ApplyResolvedOpSinks(findings_out=[])
+
+    apply_module._collect_op_write_receipt(
+        before,
+        after,
+        rop=_complete_section_receipt_rop(
+            action=OpType.REPLACE,
+            target_path=bound,
+            payload=payload,
+        ),
+        strict_profile=_strict_profile(),
+        source_statute="2099/1",
+        sinks=sinks,
+        observed_paths=((*first_exact, ("content", "")),),
+    )
+
+    receipt = sinks.write_receipts_out[0]
+    assert receipt.bound_target_path == bound
+    assert receipt.landed_primary_path == (*first_exact, ("content", ""))
+    assert not receipt.divergence_explained
+    assert not _receipt_boundary_authorized(receipt)
+
+
+def test_absent_section_insert_refines_covering_parent_to_exact_child() -> None:
+    """2020/292 family: a proved chapter merge accounts to its inserted section."""
+
+    import lawvm.finland.apply_resolved_op as apply_module
+    from lawvm.core.recovery_kind import RecoveryKind
+
+    bound = (("chapter", "12"), ("section", "99a"))
+    parent = (("part", "5"), ("chapter", "12"))
+    exact = (*parent, ("section", "99a"))
+    existing = IRNode(kind=IRNodeKind.SECTION, label="99", text="existing")
+    payload = IRNode(kind=IRNodeKind.SECTION, label="99a", text="temporary")
+    before = ReplayState(_part_chapter_body("5", "12", existing))
+    after = ReplayState(_part_chapter_body("5", "12", existing, payload))
+    recovery = RecoveryKind.SECTION_INSERT_CHAPTER_MERGE_ABSORB.value
+    sinks = ApplyResolvedOpSinks(findings_out=[])
+
+    apply_module._collect_op_write_receipt(
+        before,
+        after,
+        rop=_complete_section_receipt_rop(
+            action=OpType.INSERT,
+            target_path=bound,
+            payload=payload,
+        ),
+        strict_profile=None,
+        source_statute="2099/1",
+        sinks=sinks,
+        observed_paths=(parent,),
+        recovery_rule_ids=(recovery,),
+    )
+
+    receipt = sinks.write_receipts_out[0]
+    assert receipt.bound_target_path == exact
+    assert receipt.landed_primary_path == exact
+    assert receipt.created_paths == (exact,)
+    assert receipt.recovery_rule_ids == (recovery,)
+    assert sinks.write_audits_out[0].audit_status == "clean"
+
+
+def test_absent_section_insert_payload_mismatch_stays_strict_rejectable() -> None:
+    """A non-identical payload cannot borrow the chapter-merge landing."""
+
+    import lawvm.finland.apply_resolved_op as apply_module
+    from lawvm.finland.apply_replay_authorization import (
+        _receipt_boundary_authorized,
+    )
+    from lawvm.core.recovery_kind import RecoveryKind
+
+    bound = (("chapter", "12"), ("section", "99a"))
+    parent = (("part", "5"), ("chapter", "12"))
+    existing = IRNode(kind=IRNodeKind.SECTION, label="99", text="existing")
+    claimed = IRNode(kind=IRNodeKind.SECTION, label="99a", text="claimed")
+    landed = IRNode(kind=IRNodeKind.SECTION, label="99a", text="different")
+    before = ReplayState(_part_chapter_body("5", "12", existing))
+    after = ReplayState(_part_chapter_body("5", "12", existing, landed))
+    sinks = ApplyResolvedOpSinks(findings_out=[])
+    recovery = RecoveryKind.SECTION_INSERT_CHAPTER_MERGE_ABSORB.value
+
+    apply_module._collect_op_write_receipt(
+        before,
+        after,
+        rop=_complete_section_receipt_rop(
+            action=OpType.INSERT,
+            target_path=bound,
+            payload=claimed,
+        ),
+        strict_profile=_strict_profile(),
+        source_statute="2099/1",
+        sinks=sinks,
+        observed_paths=(parent,),
+        recovery_rule_ids=(recovery,),
+    )
+
+    receipt = sinks.write_receipts_out[0]
+    assert receipt.bound_target_path == bound
+    assert receipt.landed_primary_path == parent
+    assert not receipt.divergence_explained
+    assert not _receipt_boundary_authorized(receipt)
+
+
+def test_absent_section_insert_ambiguous_parent_suffix_stays_strict_rejectable() -> None:
+    """An observed parent cannot choose between duplicate live chapter suffixes."""
+
+    import lawvm.finland.apply_resolved_op as apply_module
+    from lawvm.finland.apply_replay_authorization import (
+        _receipt_boundary_authorized,
+    )
+    from lawvm.core.recovery_kind import RecoveryKind
+
+    bound = (("chapter", "12"), ("section", "99a"))
+    first_parent = (("part", "1"), ("chapter", "12"))
+    existing = IRNode(kind=IRNodeKind.SECTION, label="99", text="existing")
+    payload = IRNode(kind=IRNodeKind.SECTION, label="99a", text="temporary")
+    first_part = _part_chapter_body("1", "12", existing).children[0]
+    second_part = _part_chapter_body("2", "12", existing).children[0]
+    before = ReplayState(
+        IRNode(
+            kind=IRNodeKind.BODY,
+            children=(first_part, second_part),
+        )
+    )
+    after = ReplayState(
+        dc_replace(
+            before.ir,
+            children=(
+                _part_chapter_body("1", "12", existing, payload).children[0],
+                second_part,
+            ),
+        )
+    )
+    sinks = ApplyResolvedOpSinks(findings_out=[])
+    recovery = RecoveryKind.SECTION_INSERT_CHAPTER_MERGE_ABSORB.value
+
+    apply_module._collect_op_write_receipt(
+        before,
+        after,
+        rop=_complete_section_receipt_rop(
+            action=OpType.INSERT,
+            target_path=bound,
+            payload=payload,
+        ),
+        strict_profile=_strict_profile(),
+        source_statute="2099/1",
+        sinks=sinks,
+        observed_paths=(first_parent,),
+        recovery_rule_ids=(recovery,),
+    )
+
+    receipt = sinks.write_receipts_out[0]
+    assert receipt.bound_target_path == bound
+    assert receipt.landed_primary_path == first_parent
+    assert not receipt.divergence_explained
+    assert not _receipt_boundary_authorized(receipt)
+
+
+def test_absent_section_insert_without_recovery_rule_stays_strict_rejectable() -> None:
+    """A unique live parent is evidence, not authority for scope expansion."""
+
+    import lawvm.finland.apply_resolved_op as apply_module
+    from lawvm.finland.apply_replay_authorization import (
+        _receipt_boundary_authorized,
+    )
+
+    bound = (("chapter", "12"), ("section", "99a"))
+    parent = (("part", "5"), ("chapter", "12"))
+    existing = IRNode(kind=IRNodeKind.SECTION, label="99", text="existing")
+    payload = IRNode(kind=IRNodeKind.SECTION, label="99a", text="temporary")
+    before = ReplayState(_part_chapter_body("5", "12", existing))
+    after = ReplayState(_part_chapter_body("5", "12", existing, payload))
+    sinks = ApplyResolvedOpSinks(findings_out=[])
+
+    apply_module._collect_op_write_receipt(
+        before,
+        after,
+        rop=_complete_section_receipt_rop(
+            action=OpType.INSERT,
+            target_path=bound,
+            payload=payload,
+        ),
+        strict_profile=_strict_profile(),
+        source_statute="2099/1",
+        sinks=sinks,
+        observed_paths=(parent,),
+    )
+
+    receipt = sinks.write_receipts_out[0]
+    assert receipt.bound_target_path == bound
+    assert receipt.landed_primary_path == parent
+    assert not receipt.divergence_explained
+    assert not _receipt_boundary_authorized(receipt)
+
+
+def test_apply_absent_section_insert_ambiguous_parent_blocks_in_production() -> None:
+    """The full apply seam must not authorize an order-selected chapter landing."""
+
+    from lawvm.finland.apply_replay_authorization import (
+        _receipt_boundary_authorized,
+    )
+
+    bound = (("chapter", "12"), ("section", "99a"))
+    existing = IRNode(kind=IRNodeKind.SECTION, label="99", text="existing")
+    payload = IRNode(kind=IRNodeKind.SECTION, label="99a", text="temporary")
+    before = ReplayState(
+        IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                _part_chapter_body("1", "12", existing).children[0],
+                _part_chapter_body("2", "12", existing).children[0],
+            ),
+        )
+    )
+    findings: list[Any] = []
+    sinks = ApplyResolvedOpSinks(
+        findings_out=findings,
+        failed_ops_out=[],
+        mutation_events_out=[],
+        observed_touch_results_out=[],
+    )
+
+    result = apply_resolved_op_with_audit(
+        ApplyResolvedOpRequest(
+            state=before,
+            ctx=_ctx(before),
+            rop=_complete_section_receipt_rop(
+                action=OpType.INSERT,
+                target_path=bound,
+                payload=payload,
+            ),
+            amendment_id="2099/1",
+            replay_mode="official_consolidation",
+            strict_profile=_strict_profile(),
+            force_apply_pass=True,
+        ),
+        sinks,
+    )
+
+    assert result.state.ir != before.ir
+    assert len(sinks.write_receipts_out) == 1
+    receipt = sinks.write_receipts_out[0]
+    assert not receipt.divergence_explained
+    assert not _receipt_boundary_authorized(receipt)
+    assert any(
+        finding.blocking
+        and finding.kind == "APPLY.MUTATION_BOUNDARY_VIOLATION_AT_OP"
+        for finding in findings
+    ), [
+        (finding.kind, finding.blocking, finding.role)
+        for finding in findings
+    ]

@@ -2595,6 +2595,211 @@ def _qualify_exact_unscoped_section_insert_from_event(
     return candidate
 
 
+def _complete_whole_section_payload(rop: ResolvedOp) -> IRNode | None:
+    """Return the canonical payload only with its complete-section witness."""
+
+    witness = rop.payload_completeness
+    legal_operation = rop.op.lo
+    payload = legal_operation.payload if legal_operation is not None else None
+    if (
+        not rop.targets_whole_unit("section")
+        or witness is None
+        or witness.kind != "complete"
+        or witness.tail_policy != "replace_if_target_scope_requires"
+        or payload is None
+        or payload.kind is not IRNodeKind.SECTION
+    ):
+        return None
+    return payload
+
+
+def _qualify_exact_complete_section_replace_from_observed_descendants(
+    bound_path: TreePath,
+    observed_paths: TreePaths,
+    *,
+    before_state: ReplayState,
+    after_state: ReplayState,
+    rop: ResolvedOp,
+) -> TreePath | None:
+    """Prove a complete section REPLACE hidden by descendant-only diffs.
+
+    A coordinated amendment-of-amendment can replace several descendants of a
+    uniquely live section while the canonical lowerer already owns the exact
+    complete section payload.  Refine that multi-path observation to the full
+    section only when the bound address is an exact suffix of one live section,
+    every observed write is strictly inside it, the payload is byte-for-byte
+    the landed section, and an independent whole-tree reconstruction proves
+    that no other state changed.
+    """
+
+    payload = _complete_whole_section_payload(rop)
+    section_positions = tuple(
+        index
+        for index, (kind, _label) in enumerate(bound_path)
+        if kind == "section"
+    )
+    if (
+        rop.resolved_action_type != "REPLACE"
+        or payload is None
+        or not bound_path
+        or section_positions != (len(bound_path) - 1,)
+        or normalized_label_key(payload.label or "")
+        != normalized_label_key(bound_path[-1][1])
+        or not observed_paths
+    ):
+        return None
+
+    normalized_observed = tuple(
+        _normalize_receipt_path_for_comparison(path)
+        for path in observed_paths
+    )
+    if (
+        any(not path for path in normalized_observed)
+        or len(set(normalized_observed)) != len(normalized_observed)
+    ):
+        return None
+
+    section_key = (
+        "section",
+        normalized_label_key(bound_path[-1][1]),
+    )
+    live_matches = tuple(
+        normalized
+        for raw_path in before_state.provision_index.get(section_key, ())
+        if (
+            normalized := _normalize_receipt_path_for_comparison(
+                tuple(raw_path)
+            )
+        )
+        and len(normalized) >= len(bound_path)
+        and normalized[-len(bound_path) :] == bound_path
+    )
+    if len(live_matches) != 1:
+        return None
+    candidate = live_matches[0]
+    if any(
+        len(path) <= len(candidate)
+        or path[: len(candidate)] != candidate
+        for path in normalized_observed
+    ):
+        return None
+
+    before_target = _resolve_canonical_ir_path(before_state.ir, candidate)
+    after_target = _resolve_canonical_ir_path(after_state.ir, candidate)
+    if (
+        before_target is None
+        or after_target is None
+        or payload != after_target
+        or not _proves_exact_full_tree_transition(
+            before_state.ir,
+            after_state.ir,
+            target_path=candidate,
+            action="REPLACE",
+        )
+    ):
+        return None
+    return candidate
+
+
+def _qualify_exact_absent_section_insert_from_observed_parent(
+    bound_path: TreePath,
+    observed_paths: TreePaths,
+    *,
+    before_state: ReplayState,
+    after_state: ReplayState,
+    rop: ResolvedOp,
+    recovery_rule_ids: tuple[str, ...],
+) -> TreePath | None:
+    """Prove an absent section INSERT hidden by a covering-parent diff.
+
+    The Finland chapter-merge recovery reports its landed covering parent.
+    Qualify the exact child only when the bound parent agrees with that landed
+    suffix, the child was absent, the canonical complete payload is exactly the
+    landed child, and the whole-tree INSERT reconstruction is exact.
+    """
+
+    payload = _complete_whole_section_payload(rop)
+    if (
+        rop.resolved_action_type != "INSERT"
+        or payload is None
+        or recovery_rule_ids
+        != (
+            RecoveryKind.SECTION_INSERT_CHAPTER_MERGE_ABSORB.value,
+        )
+        or len(bound_path) < 2
+        or bound_path[-1][0] != "section"
+        or bound_path[-2][0] != "chapter"
+        or sum(kind == "section" for kind, _label in bound_path) != 1
+        or normalized_label_key(payload.label or "")
+        != normalized_label_key(bound_path[-1][1])
+        or not observed_paths
+    ):
+        return None
+
+    normalized_observed = tuple(
+        _normalize_receipt_path_for_comparison(path)
+        for path in observed_paths
+    )
+    if (
+        len(normalized_observed) != 1
+        or not normalized_observed[0]
+    ):
+        return None
+    landed_parent = normalized_observed[0]
+    bound_parent = bound_path[:-1]
+    if (
+        len(landed_parent) < len(bound_parent)
+        or landed_parent[-len(bound_parent) :] != bound_parent
+        or landed_parent[-1][0] != "chapter"
+    ):
+        return None
+
+    chapter_key = (
+        "chapter",
+        normalized_label_key(bound_parent[-1][1]),
+    )
+    live_parent_matches = tuple(
+        normalized
+        for raw_path in before_state.provision_index.get(chapter_key, ())
+        if (
+            normalized := _normalize_receipt_path_for_comparison(
+                tuple(raw_path)
+            )
+        )
+        and len(normalized) >= len(bound_parent)
+        and normalized[-len(bound_parent) :] == bound_parent
+    )
+    if live_parent_matches != (landed_parent,):
+        return None
+
+    candidate = landed_parent + (bound_path[-1],)
+    before_parent = _resolve_canonical_ir_path(
+        before_state.ir,
+        landed_parent,
+    )
+    after_parent = _resolve_canonical_ir_path(
+        after_state.ir,
+        landed_parent,
+    )
+    before_target = _resolve_canonical_ir_path(before_state.ir, candidate)
+    after_target = _resolve_canonical_ir_path(after_state.ir, candidate)
+    if (
+        before_parent is None
+        or after_parent is None
+        or before_target is not None
+        or after_target is None
+        or payload != after_target
+        or not _proves_exact_full_tree_transition(
+            before_state.ir,
+            after_state.ir,
+            target_path=candidate,
+            action="INSERT",
+        )
+    ):
+        return None
+    return candidate
+
+
 def _qualify_exact_target_from_observed_parent(
     bound_path: tuple[tuple[str, str], ...],
     landed_path: tuple[tuple[str, str], ...] | None,
@@ -2700,6 +2905,16 @@ def _classify_receipt_divergence_kind(
         return None  # legacy op-level receipt — no resolver binding
     if normalized_bound_path == normalized_landed_path:
         return DivergenceKind.EXACT_MATCH
+    if (
+        RecoveryKind.SECTION_INSERT_CHAPTER_MERGE_ABSORB.value
+        in receipt.recovery_rule_ids
+    ):
+        # This rule owns a covering-parent tree mutation, not target selection.
+        # The exact-target qualifier rewrites a proved unique landing to
+        # EXACT_MATCH before classification.  A remaining divergent receipt is
+        # therefore an unresolved scope binding even though the mutation itself
+        # carries a named recovery rule.
+        return DivergenceKind.UNEXPLAINED_DIVERGENCE
     if receipt.named_rule_ids:
         return DivergenceKind.EXPLAINED_BY_RULE
     # Both sides already canonical: the prefix check passes them through as-is
@@ -2980,9 +3195,39 @@ def _collect_op_write_receipt(
         if normalized_bound_path is not None
         else None
     )
+    normalized_observed_paths = tuple(
+        _normalize_receipt_path_for_comparison(path)
+        for path in observed_paths
+    )
+    normalized_observed_path_set = set(normalized_observed_paths)
+    complete_section_replace_exact_target = (
+        _qualify_exact_complete_section_replace_from_observed_descendants(
+            normalized_bound_path,
+            observed_paths,
+            before_state=prev_state,
+            after_state=new_state,
+            rop=rop,
+        )
+        if normalized_bound_path is not None
+        else None
+    )
+    absent_section_insert_exact_target = (
+        _qualify_exact_absent_section_insert_from_observed_parent(
+            normalized_bound_path,
+            observed_paths,
+            before_state=prev_state,
+            after_state=new_state,
+            rop=rop,
+            recovery_rule_ids=recovery_rule_ids,
+        )
+        if normalized_bound_path is not None
+        else None
+    )
     exact_target_path = (
         placeholder_shadow_exact_target
         or event_scoped_insert_exact_target
+        or complete_section_replace_exact_target
+        or absent_section_insert_exact_target
         or (
             _qualify_exact_target_from_observed_parent(
                 normalized_bound_path,
@@ -2997,13 +3242,12 @@ def _collect_op_write_receipt(
         placeholder_shadow_exact_target is None
         and event_scoped_insert_exact_target is None
         and normalized_bound_path is not None
-        and len(normalized_bound_path) == 1
+        and (
+            len(normalized_bound_path) == 1
+            or complete_section_replace_exact_target is not None
+        )
         and exact_target_path != normalized_bound_path
     )
-    normalized_observed_path_set = {
-        _normalize_receipt_path_for_comparison(path)
-        for path in observed_paths
-    }
     exact_observed_covering_path = (
         exact_target_path is not None
         and len(normalized_observed_path_set) == 1
@@ -3059,6 +3303,12 @@ def _collect_op_write_receipt(
             new_state.ir,
             target_path=exact_target_path,
         )
+    )
+    complete_section_replace_observed_within_target = (
+        complete_section_replace_exact_target is not None
+    )
+    absent_section_insert_observed_parent = (
+        absent_section_insert_exact_target is not None
     )
     matching_placeholder_events = tuple(
         event
@@ -3133,6 +3383,8 @@ def _collect_op_write_receipt(
             exact_observed_covering_path
             or placeholder_shadow_observed_within_target
             or sparse_observed_ancestor_path
+            or complete_section_replace_observed_within_target
+            or absent_section_insert_observed_parent
         )
         and (
             not recovery_rule_ids
