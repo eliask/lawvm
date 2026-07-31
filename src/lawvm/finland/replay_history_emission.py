@@ -504,6 +504,9 @@ _EXACT_LANDING_RECOVERY_RULES = frozenset(
         "subsection_replace_standalone_tail_append",
         "section_insert_chapter_merge_absorb",
         RecoveryKind.SECTION_INSERT_SAME_LABEL_REPLACE.value,
+        RecoveryKind
+        .SECTION_INSERT_UNSCOPED_CHAPTER_EVENT_LANDING
+        .value,
         SectionPathResolutionReason.LIVE_UNIQUE_GLOBAL_FALLBACK.value,
         SectionPathResolutionReason
         .LIVE_UNIQUE_SUBSTANTIVE_OVER_PLACEHOLDER
@@ -1561,6 +1564,22 @@ def emit_landed_recovery_timeline_ops(
                     path_states = (exact_source_state,)
                     target_path = exact_source_state.path
         is_repeal = rop.resolved_action_type == "REPEAL"
+        event_landed_unscoped_section_insert = (
+            receipt is not None
+            and receipt.recovery_rule_ids
+            == (
+                RecoveryKind
+                .SECTION_INSERT_UNSCOPED_CHAPTER_EVENT_LANDING
+                .value,
+            )
+            and rop.resolved_action_type == "INSERT"
+            and rop.muutos_ir is not None
+            and rop.muutos_ir.kind is IRNodeKind.SECTION
+            and target_path
+            and target_path[-1][0] == "section"
+            and normalized_label_key(rop.muutos_ir.label)
+            == normalized_label_key(target_path[-1][1])
+        )
         placeholder_shadow_attrs_proved = False
         if (
             reason is None
@@ -1635,7 +1654,11 @@ def emit_landed_recovery_timeline_ops(
                 or (
                     exact_source_payload
                     if exact_source_state is not None
-                    else rop.op.lo.payload
+                    else (
+                        rop.muutos_ir
+                        if event_landed_unscoped_section_insert
+                        else rop.op.lo.payload
+                    )
                 )
                 != path_states[0].after_node
             )

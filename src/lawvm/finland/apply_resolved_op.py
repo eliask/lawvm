@@ -2506,6 +2506,95 @@ def _proves_exact_full_tree_replace_transition(
     )
 
 
+def _qualify_exact_unscoped_section_insert_from_event(
+    bound_path: TreePath,
+    mutation_events: tuple[ApplyMutationEvent, ...],
+    *,
+    before_state: ReplayState,
+    after_state: ReplayState,
+    rop: ResolvedOp,
+) -> TreePath | None:
+    """Qualify the exact chaptered landing already owned by the apply event.
+
+    A scope-less whole-section INSERT can be placed under a chapter by the
+    structural apply helper's conservative neighbour/tail rules.  The identity-
+    pruned tree diff then reports only the changed root/container, while the
+    apply-time mutation event records the exact created section path.  Admit that
+    event path into the receipt only when the event is the sole clean whole-
+    section INSERT account and an independent full-tree reconstruction proves
+    that exactly that section was inserted.
+
+    This is deliberately not a post-hoc target resolver: a missing, ambiguous,
+    recovery-bearing, or internally inconsistent event leaves the coarse receipt
+    untouched so timeline export remains rejectable.
+    """
+
+    if (
+        rop.resolved_action_type != "INSERT"
+        or len(bound_path) != 1
+        or bound_path[0][0] != "section"
+    ):
+        return None
+    matching_events = tuple(
+        event
+        for event in mutation_events
+        if (
+            event.op_id == (rop.op_id or "")
+            and event.helper == "_apply_whole_section_op"
+            and event.action == "insert"
+            and event.outcome == "applied"
+        )
+    )
+    if len(matching_events) != 1:
+        return None
+    event = matching_events[0]
+    if event.resolved_target_path is None or event.parent_path is None:
+        return None
+    candidate = _normalize_receipt_path_for_comparison(
+        event.resolved_target_path
+    )
+    parent = _normalize_receipt_path_for_comparison(event.parent_path)
+    if (
+        not candidate
+        or candidate[-1][0] != "section"
+        or normalized_label_key(candidate[-1][1])
+        != normalized_label_key(bound_path[0][1])
+        or parent != candidate[:-1]
+        or sum(kind == "chapter" for kind, _label in candidate[:-1]) != 1
+        or any(
+            kind not in {"part", "chapter"}
+            for kind, _label in candidate[:-1]
+        )
+    ):
+        return None
+    created_paths = tuple(
+        _normalize_receipt_path_for_comparison(path)
+        for path in event.created_paths
+    )
+    if (
+        created_paths != (candidate,)
+        or event.declared_allowances
+        or event.consumed_paths
+        or event.removed_paths
+        or event.replaced_paths
+        or event.renumbered_paths
+        or event.placeholder_created_paths
+        or event.placeholder_consumed_paths
+        or event.used_fallback_tags
+        or event.failure_reason
+        or event.reason_code
+    ):
+        return None
+    if not _proves_exact_full_tree_transition(
+        before_state.ir,
+        after_state.ir,
+        target_path=candidate,
+        action="INSERT",
+    ):
+        return None
+    return candidate
+
+
 def _qualify_exact_target_from_observed_parent(
     bound_path: tuple[tuple[str, str], ...],
     landed_path: tuple[tuple[str, str], ...] | None,
@@ -2880,8 +2969,20 @@ def _collect_op_write_receipt(
         rop,
         mutation_events,
     )
+    event_scoped_insert_exact_target = (
+        _qualify_exact_unscoped_section_insert_from_event(
+            normalized_bound_path,
+            mutation_events,
+            before_state=prev_state,
+            after_state=new_state,
+            rop=rop,
+        )
+        if normalized_bound_path is not None
+        else None
+    )
     exact_target_path = (
         placeholder_shadow_exact_target
+        or event_scoped_insert_exact_target
         or (
             _qualify_exact_target_from_observed_parent(
                 normalized_bound_path,
@@ -2894,6 +2995,7 @@ def _collect_op_write_receipt(
     )
     live_unique_exact_qualification = (
         placeholder_shadow_exact_target is None
+        and event_scoped_insert_exact_target is None
         and normalized_bound_path is not None
         and len(normalized_bound_path) == 1
         and exact_target_path != normalized_bound_path
@@ -3106,6 +3208,15 @@ def _collect_op_write_receipt(
                 dict.fromkeys(
                     (
                         *receipt.recovery_rule_ids,
+                        *(
+                            (
+                                RecoveryKind
+                                .SECTION_INSERT_UNSCOPED_CHAPTER_EVENT_LANDING
+                                .value,
+                            )
+                            if event_scoped_insert_exact_target is not None
+                            else ()
+                        ),
                         *(
                             (
                                 SectionPathResolutionReason

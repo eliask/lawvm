@@ -66,6 +66,7 @@ class RecoveryKind(StrEnum):
     SECTION_INSERT_NON_BASE_SCAFFOLD_CONSUME = "section_insert_non_base_scaffold_consume"
     SECTION_INSERT_SAME_LABEL_REPLACE = "section_insert_same_label_replace"
     SECTION_INSERT_SAME_LABEL_REPLACE_CROSS = "section_insert_same_label_replace_cross"
+    SECTION_INSERT_UNSCOPED_CHAPTER_EVENT_LANDING = "section_insert_unscoped_chapter_event_landing"
     SECTION_MATERIALIZATION_ROOT_MOVE_DESTINATION_REBIND = "section_materialization_root_move_destination_rebind"
     SECTION_MATERIALIZATION_SCOPED_INSERT = "section_materialization_scoped_insert"
     SECTION_MATERIALIZATION_SCOPED_INSERT_SAME_LABEL_REPLACE = "section_materialization_scoped_insert_same_label_replace"

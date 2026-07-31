@@ -52,19 +52,20 @@ def _rop(
     *,
     op_type: str = "REPLACE",
     muutos_ir: IRNode | None = None,
+    target_label: str = "1",
 ) -> ResolvedOp:
     op = AmendmentOp(
         op_id=f"{op_type.lower()}_1",
         op_type=cast(Any, op_type),
         target_kind=TargetKind.SECTION,
-        target_section="1",
+        target_section=target_label,
     )
     return ResolvedOp.from_amendment_op(
         op,
         muutos_ir=muutos_ir,
         cross_ir=None,
         target_unit_kind="section",
-        target_norm="1",
+        target_norm=target_label,
         target_chapter=None,
     )
 
@@ -625,6 +626,123 @@ def _strict_profile() -> Any:
     from lawvm.core.compile_result import StrictProfile
 
     return StrictProfile(name="l1_per_op_gate_strict")
+
+
+def _run_unscoped_tail_section_insert(
+    *,
+    strict: bool,
+) -> tuple[Any, ApplyResolvedOpSinks]:
+    """Drive the real apply/event/receipt seam for a chapter-tail INSERT."""
+
+    existing = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="59",
+        children=(IRNode(kind=IRNodeKind.CONTENT, text="existing"),),
+    )
+    state = ReplayState(
+        IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(
+                    kind=IRNodeKind.HCONTAINER,
+                    children=(
+                        IRNode(
+                            kind=IRNodeKind.CHAPTER,
+                            label="11",
+                            children=(existing,),
+                        ),
+                    ),
+                ),
+            ),
+        )
+    )
+    payload = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="59a",
+        children=(IRNode(kind=IRNodeKind.CONTENT, text="inserted"),),
+    )
+    sinks = ApplyResolvedOpSinks(
+        failed_ops_out=[],
+        source_pathologies_out=[],
+        mutation_events_out=[],
+        findings_out=[],
+        observed_touch_results_out=[],
+    )
+    result = apply_resolved_op_with_audit(
+        ApplyResolvedOpRequest(
+            state=state,
+            ctx=_ctx(state),
+            rop=_rop(
+                op_type="INSERT",
+                muutos_ir=payload,
+                target_label="59a",
+            ),
+            amendment_id="12/2015",
+            replay_mode="official_consolidation",
+            strict_profile=_strict_profile() if strict else None,
+        ),
+        sinks,
+    )
+    return result, sinks
+
+
+def test_unscoped_tail_insert_receipt_uses_exact_apply_event_landing() -> None:
+    """A clean typed event refines the root/container diff to its exact insert."""
+
+    from lawvm.core.recovery_kind import RecoveryKind
+
+    result, sinks = _run_unscoped_tail_section_insert(strict=False)
+
+    target = (("chapter", "11"), ("section", "59a"))
+    assert result.disposition == "APPLIED"
+    assert result.state.find_section("59a", "11") is not None
+    assert len(sinks.write_receipts_out) == 1
+    receipt = sinks.write_receipts_out[0]
+    assert receipt.bound_target_path == target
+    assert receipt.landed_primary_path == target
+    assert receipt.created_paths == (target,)
+    assert receipt.recovery_rule_ids == (
+        RecoveryKind
+        .SECTION_INSERT_UNSCOPED_CHAPTER_EVENT_LANDING
+        .value,
+    )
+    assert len(sinks.write_audits_out) == 1
+    assert sinks.write_audits_out[0].audit_status == "clean"
+
+
+def test_unscoped_tail_insert_unproved_event_remains_strict_rejectable(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A malformed event cannot acquire the exact receipt in strict replay."""
+
+    import lawvm.finland.apply_resolved_op as apply_module
+
+    real_apply = apply_module._apply_op_with_attempt_recorder
+
+    def _apply_with_unproved_event(*args: Any, **kwargs: Any) -> ReplayState:
+        result = real_apply(*args, **kwargs)
+        events = kwargs["mutation_events_out"]
+        events[-1] = dc_replace(
+            events[-1],
+            resolved_target_path=(("section", "59a"),),
+            parent_path=(),
+            created_paths=(),
+        )
+        return result
+
+    monkeypatch.setattr(
+        apply_module,
+        "_apply_op_with_attempt_recorder",
+        _apply_with_unproved_event,
+    )
+    _result, sinks = _run_unscoped_tail_section_insert(strict=True)
+
+    receipt = sinks.write_receipts_out[0]
+    assert receipt.bound_target_path == (("section", "59a"),)
+    assert receipt.landed_primary_path == (("chapter", "11"),)
+    assert not receipt.recovery_rule_ids
+    assert not receipt.divergence_explained
+    assert any(finding.blocking for finding in sinks.findings_out)
 
 
 def _drive_apply(
