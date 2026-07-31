@@ -76,6 +76,10 @@ from lawvm.finland.pilot_repeated_shadow import (
     _fi_pilot_temporal_selection_proof_root,
     project_fi_pilot_promotion_dossier,
 )
+from lawvm.finland.pilot_validation_traversal import (
+    deduplicate_nested_validation,
+    validation_traversal_boundary,
+)
 from lawvm.finland.promotion_apply_batch import (
     FiPromotionApplyBatchClosed,
     FiTransitionAccountPreflightChecked,
@@ -263,6 +267,7 @@ class FiPilotAdmittedTransitionMatched:
         object.__setattr__(self, "actual_checks", actual_checks)
         self.recompute_validation()
 
+    @deduplicate_nested_validation
     def recompute_validation(self) -> None:
         if type(self.verification) is not FiPilotDryRunTransitionVerified:
             raise TypeError(
@@ -470,6 +475,7 @@ class FiPilotLocalNamespaceHeadSwapReceipt:
             raise ValueError("committed admission no longer owns a closed batch")
         return batch.mutation_boundary_proofs
 
+    @deduplicate_nested_validation
     def recompute_validation(self) -> None:
         if type(self.admitted_attempt) is not FiPilotAdmittedTransitionMatched:
             raise TypeError(
@@ -591,7 +597,8 @@ def _fi_pilot_typed_lane_root(
 def _fi_pilot_main_fold_artifact_delta_root(
     local_commit: FiPilotLocalNamespaceHeadSwapReceipt,
 ) -> str:
-    local_commit.recompute_validation()
+    """Hash artifacts from a commit validated by the owning boundary."""
+
     admitted = local_commit.admitted_attempt
     artifacts = admitted.actual_result.artifacts
     batch = admitted.actual_result.batch_result
@@ -744,6 +751,7 @@ class FiPilotMainFoldPublicationPrepared:
         object.__setattr__(self, "artifact_delta_root", artifact_delta_root)
         self.recompute_validation()
 
+    @deduplicate_nested_validation
     def recompute_validation(self) -> None:
         if type(self.local_commit) is not FiPilotLocalNamespaceHeadSwapReceipt:
             raise TypeError("local_commit has the wrong exact type")
@@ -773,6 +781,7 @@ class FiPilotMainFoldPublicationPrepared:
             )
 
 
+@validation_traversal_boundary
 def prepare_fi_pilot_main_fold_publication(
     *,
     local_commit: FiPilotLocalNamespaceHeadSwapReceipt,
@@ -936,6 +945,7 @@ class FiPilotMainFoldPublicationReceipt:
         object.__setattr__(self, "artifact_delta_root", artifact_delta_root)
         self.recompute_validation()
 
+    @deduplicate_nested_validation
     def recompute_validation(self) -> None:
         if type(self.publication_authorization) is not FiPilotMainFoldPublicationPrepared:
             raise TypeError("publication_authorization has the wrong exact type")
@@ -1022,6 +1032,7 @@ class FiPilotMainFoldPublicationReceipt:
             raise ValueError("executor revisions or terminal disposition are invalid")
 
 
+@validation_traversal_boundary
 def build_fi_pilot_main_fold_publication_receipt(
     *,
     publication_authorization: FiPilotMainFoldPublicationPrepared,

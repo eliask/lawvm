@@ -95,6 +95,9 @@ from lawvm.finland.pilot_text_occurrence import (
     FI_PILOT_AMENDING_WORK_ID,
     FI_PILOT_TARGET_WORK_ID,
 )
+from lawvm.finland.pilot_validation_traversal import (
+    deduplicate_nested_validation,
+)
 from lawvm.finland.pilot_candidate_apply_join import (
     FI_PILOT_CANDIDATE_RESOLUTION_RULE_ID,
     FiPilotCandidateApplyJoin,
@@ -337,6 +340,7 @@ class FiPilotClosedProjectionReconstruction:
     def prefix_snapshot_root(self) -> str:
         return self.prefix_snapshot.snapshot_root
 
+    @deduplicate_nested_validation
     def recompute_validation(self) -> _FiPilotReconstructionValidation:
         """Live-recompute every claimed edge from retained immutable inputs."""
 
@@ -442,6 +446,7 @@ class FiPilotRepeatedShadowAgreed:
     def __post_init__(self) -> None:
         self.recompute_validation()
 
+    @deduplicate_nested_validation
     def recompute_validation(self) -> None:
         """Re-run every agreement check live before a later seam consumes it."""
 
@@ -1275,6 +1280,7 @@ class FiPilotDryRunTransitionVerified:
             self._compute_checked_repeatability_evidence_root(),
         )
 
+    @deduplicate_nested_validation
     def recompute_validation(self) -> None:
         """Re-run every process-local verification check from retained inputs."""
 
