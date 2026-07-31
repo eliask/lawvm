@@ -50,6 +50,7 @@ context-level, not a context-free move recognizer's job):
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from enum import Enum
 from typing import Optional
@@ -571,7 +572,7 @@ def _is_whole_section_target(node: SurfaceTargetRef) -> bool:
 
 def validate_coordinated_section_move(
     parsed: ParsedMove,
-    antecedent_nodes: list[SurfaceNode],
+    antecedent_nodes: Sequence[SurfaceNode],
     governing_verb: SourceVerb | None,
 ) -> CoordinatedMoveValidation:
     """Authorize a coordinated move only against exact adjacent antecedents.
