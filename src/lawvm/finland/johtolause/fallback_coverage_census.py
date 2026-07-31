@@ -53,13 +53,50 @@ only from the fallback candidate list.  It changes no parsing or replay behaviou
 from __future__ import annotations
 
 import json
+import multiprocessing
 from collections import Counter
-from concurrent.futures import ProcessPoolExecutor
 from dataclasses import asdict, dataclass, field
 from enum import StrEnum
-from typing import Mapping, Sequence
+from itertools import islice
+from typing import Callable, Iterable, Iterator, Mapping, Sequence, TypeVar
 
 from lawvm.finland.johtolause.fallback_residue import generalize_decline_reason
+
+_PoolInput = TypeVar("_PoolInput")
+_PoolOutput = TypeVar("_PoolOutput")
+
+
+def _map_in_recycling_pool(
+    worker: Callable[[_PoolInput], _PoolOutput],
+    items: Iterable[_PoolInput],
+    *,
+    workers: int,
+    max_tasks_per_child: int,
+    chunksize: int,
+) -> Iterator[_PoolOutput]:
+    """Map through finite spawn-pool generations.
+
+    CPython's process executor can strand its coordinator when every worker
+    reaches ``max_tasks_per_child`` while futures remain queued. The full corpus
+    census hit that path: all children exited and the parent waited forever.
+    ``multiprocessing.Pool`` replenishes children, but CPython 3.14 was observed
+    restoring only half the requested workers after a synchronized recycle.
+    Finite generations avoid both runtime replacement paths: each full-size pool
+    consumes at most ``workers * max_tasks_per_child * chunksize`` items, then
+    all children exit before a new full-size pool starts. This preserves the
+    source-root memory lifecycle that motivated recycling.
+
+    This bounds CPU concurrency only. Callers needing an aggregate RAM bound
+    must run the command in a cgroup (for example, ``systemd-run --user --scope
+    -p MemoryMax=24G``); ``RLIMIT_AS`` is inherited per process and therefore
+    is not an aggregate pool cap.
+    """
+    context = multiprocessing.get_context("spawn")
+    item_iterator = iter(items)
+    generation_size = workers * max_tasks_per_child * chunksize
+    while generation := tuple(islice(item_iterator, generation_size)):
+        with context.Pool(processes=workers) as pool:
+            yield from pool.imap(worker, generation, chunksize=chunksize)
 
 # ---------------------------------------------------------------------------
 # The three coverage buckets, in report order. Every legacy_reference_fallback
@@ -522,7 +559,7 @@ def rank_load_bearing_replay_impact(
     Distinct parent statutes are replayed once and their source-owned products
     are attributed to every relevant fallback amendment.  ``workers`` bounds
     CPU concurrency; callers running the corpus-wide pass should additionally
-    retain the repository's aggregate 24-GiB process memory cap.
+    use a cgroup for the repository's aggregate 24-GiB process memory cap.
     """
     if amendment_children is None:
         from lawvm.finland.amendment_index import get_amendment_children
@@ -555,16 +592,14 @@ def rank_load_bearing_replay_impact(
             parent_impacts_by_amendment[impact.amendment_id].append(impact)
 
     if workers and workers > 1 and len(tasks) > 1:
-        with ProcessPoolExecutor(
-            max_workers=workers,
+        for parent_impacts in _map_in_recycling_pool(
+            _replay_parent_impacts,
+            tasks,
+            workers=workers,
             max_tasks_per_child=8,
-        ) as ex:
-            for parent_impacts in ex.map(
-                _replay_parent_impacts,
-                tasks,
-                chunksize=1,
-            ):
-                _consume(parent_impacts)
+            chunksize=1,
+        ):
+            _consume(parent_impacts)
     else:
         for task in tasks:
             _consume(_replay_parent_impacts(task))
@@ -673,12 +708,14 @@ def census_fallback_coverage(
             reason_samples.setdefault(("LOAD_BEARING", reason), sid)
 
     if workers and workers > 1:
-        with ProcessPoolExecutor(
-            max_workers=workers,
+        for res in _map_in_recycling_pool(
+            _scan_one,
+            ids,
+            workers=workers,
             max_tasks_per_child=64,
-        ) as ex:
-            for res in ex.map(_scan_one, ids, chunksize=64):
-                _consume(res)
+            chunksize=64,
+        ):
+            _consume(res)
     else:
         for sid in ids:
             _consume(_scan_one(sid))

@@ -80,6 +80,63 @@ def test_migratable_todo_is_pinned_set() -> None:
     assert FI_FALLBACK_MIGRATABLE_BASELINE == len(FI_FALLBACK_MIGRATABLE_TODO_V0)
 
 
+def test_parallel_census_uses_finite_bounded_pool_generations(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Production mapping recycles children without the executor exit race."""
+    pool_kwargs: list[dict[str, int]] = []
+    imap_chunksizes: list[int] = []
+
+    class FakePool:
+        def __init__(self, **kwargs: int) -> None:
+            pool_kwargs.append(kwargs)
+
+        def __enter__(self) -> "FakePool":
+            return self
+
+        def __exit__(self, *args: object) -> None:
+            del args
+
+        def imap(
+            self,
+            worker,
+            items,
+            *,
+            chunksize: int,
+        ):
+            imap_chunksizes.append(chunksize)
+            return map(worker, items)
+
+    class FakeContext:
+        Pool = FakePool
+
+    requested_contexts: list[str] = []
+
+    def fake_get_context(name: str) -> FakeContext:
+        requested_contexts.append(name)
+        return FakeContext()
+
+    monkeypatch.setattr(
+        coverage_census.multiprocessing,
+        "get_context",
+        fake_get_context,
+    )
+    results = tuple(
+        coverage_census._map_in_recycling_pool(
+            str.upper,
+            ("a", "b", "c"),
+            workers=1,
+            max_tasks_per_child=1,
+            chunksize=2,
+        )
+    )
+
+    assert results == ("A", "B", "C")
+    assert requested_contexts == ["spawn"]
+    assert pool_kwargs == [{"processes": 1}, {"processes": 1}]
+    assert imap_chunksizes == [2, 2]
+
+
 def _load_bearing_row(
     statute_id: str,
     *,
