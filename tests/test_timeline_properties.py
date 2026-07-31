@@ -84,6 +84,7 @@ from lawvm.core.timeline_lineage import (
     current_address_with_prefix_migrations_from_events,
     has_only_leaf_stable_scope_renumbers,
     lineage_segments,
+    prove_exact_expired_temporary_destination_handoff,
     rekey_timelines_with_migration_events,
     same_wave_renumber_transit_selections,
 )
@@ -3984,6 +3985,204 @@ def test_rekey_keeps_exact_compiled_transition_and_projects_descendants() -> Non
     )
     assert destination_child_content is not None
     assert irnode_to_text(destination_child_content) == "descendant history"
+
+
+def test_rekey_exact_renumber_consumes_only_expired_temporary_destination() -> None:
+    """Typed expiry proof admits a migrated lineage into a vacated exact slot."""
+    source_addr = LegalAddress(
+        path=(("section", "3"), ("subsection", "5"))
+    )
+    destination_addr = LegalAddress(
+        path=(("section", "3"), ("subsection", "6"))
+    )
+    source_version = ProvisionVersion(
+        effective="2014-12-30",
+        enacted="2014-12-30",
+        content=IRNode(
+            kind=IRNodeKind.SUBSECTION,
+            label="5",
+            text="permanent source occupant",
+        ),
+    )
+    expired_destination = ProvisionVersion(
+        effective="2021-06-29",
+        enacted="2021-06-17",
+        expires="2022-01-01",
+        variant_kind="temporary",
+        content=IRNode(
+            kind=IRNodeKind.SUBSECTION,
+            label="6",
+            text="expired temporary destination occupant",
+        ),
+        source=OperationSource(
+            statute_id="2021/520",
+            enacted="2021-06-17",
+            effective="2021-06-29",
+            expires="2022-01-01",
+        ),
+    )
+    timelines = {
+        source_addr: ProvisionTimeline(
+            address=source_addr,
+            versions=(source_version,),
+        ),
+        destination_addr: ProvisionTimeline(
+            address=destination_addr,
+            versions=(expired_destination,),
+        ),
+    }
+    event = MigrationEvent(
+        event_id="mig:test:subsection5-to-6",
+        kind="renumber",
+        from_address=source_addr,
+        to_address=destination_addr,
+        effective="2023-12-29",
+        source_statute="2023/1173",
+    )
+
+    proof = prove_exact_expired_temporary_destination_handoff(
+        timelines,
+        event,
+        as_of_date="2024-01-01",
+    )
+    rekeyed = rekey_timelines_with_migration_events(
+        timelines,
+        (event,),
+        as_of_date="2024-01-01",
+        current_address_with_prefix_migrations_fn=(
+            lambda address, events, as_of_date: (
+                current_address_with_prefix_migrations_from_events(
+                    address,
+                    events,
+                    as_of_date=as_of_date,
+                )
+            )
+        ),
+        address_prefix_matches=_address_prefix_matches,
+    )
+
+    assert proof is not None
+    assert proof.destination_address == destination_addr
+    assert proof.occupant_expiries == ("2022-01-01",)
+    assert source_addr not in rekeyed
+    assert [
+        irnode_to_text(version.content)
+        for version in rekeyed[destination_addr].versions
+        if version.content is not None
+    ] == [
+        "permanent source occupant",
+        "expired temporary destination occupant",
+    ]
+
+
+@pytest.mark.parametrize(
+    "destination_versions",
+    (
+        (
+            ProvisionVersion(
+                effective="2021-06-29",
+                enacted="2021-06-17",
+                expires="2024-01-01",
+                variant_kind="temporary",
+                content=IRNode(
+                    kind=IRNodeKind.SUBSECTION,
+                    label="6",
+                    text="still-active temporary destination",
+                ),
+            ),
+        ),
+        (
+            ProvisionVersion(
+                effective="2014-12-30",
+                enacted="2014-12-30",
+                content=IRNode(
+                    kind=IRNodeKind.SUBSECTION,
+                    label="6",
+                    text="permanent destination",
+                ),
+            ),
+            ProvisionVersion(
+                effective="2021-06-29",
+                enacted="2021-06-17",
+                expires="2022-01-01",
+                variant_kind="temporary",
+                content=IRNode(
+                    kind=IRNodeKind.SUBSECTION,
+                    label="6",
+                    text="expired temporary overlay",
+                ),
+            ),
+        ),
+    ),
+    ids=("active_temporary", "mixed_permanent_history"),
+)
+def test_rekey_expired_temporary_destination_proof_rejects_live_or_mixed_history(
+    destination_versions: tuple[ProvisionVersion, ...],
+) -> None:
+    """Active or mixed destination history remains a native collision."""
+    source_addr = LegalAddress(
+        path=(("section", "3"), ("subsection", "5"))
+    )
+    destination_addr = LegalAddress(
+        path=(("section", "3"), ("subsection", "6"))
+    )
+    timelines = {
+        source_addr: ProvisionTimeline(
+            address=source_addr,
+            versions=(
+                ProvisionVersion(
+                    effective="2014-12-30",
+                    enacted="2014-12-30",
+                    content=IRNode(
+                        kind=IRNodeKind.SUBSECTION,
+                        label="5",
+                        text="source occupant must not overwrite",
+                    ),
+                ),
+            ),
+        ),
+        destination_addr: ProvisionTimeline(
+            address=destination_addr,
+            versions=destination_versions,
+        ),
+    }
+    event = MigrationEvent(
+        event_id="mig:test:subsection5-to-6-refused",
+        kind="renumber",
+        from_address=source_addr,
+        to_address=destination_addr,
+        effective="2023-12-29",
+        source_statute="2023/1173",
+    )
+
+    proof = prove_exact_expired_temporary_destination_handoff(
+        timelines,
+        event,
+        as_of_date="2024-01-01",
+    )
+    rekeyed = rekey_timelines_with_migration_events(
+        timelines,
+        (event,),
+        as_of_date="2024-01-01",
+        current_address_with_prefix_migrations_fn=(
+            lambda address, events, as_of_date: (
+                current_address_with_prefix_migrations_from_events(
+                    address,
+                    events,
+                    as_of_date=as_of_date,
+                )
+            )
+        ),
+        address_prefix_matches=_address_prefix_matches,
+    )
+
+    assert proof is None
+    assert all(
+        "source occupant must not overwrite"
+        not in irnode_to_text(version.content)
+        for version in rekeyed[destination_addr].versions
+        if version.content is not None
+    )
 
 
 def test_materialized_transition_requires_unique_matching_sequence_and_enacted() -> None:

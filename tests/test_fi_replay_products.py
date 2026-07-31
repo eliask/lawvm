@@ -1013,10 +1013,29 @@ def test_2014_1444_subsection_group_rebase_drops_expired_temporary_child() -> No
         "rahoitushakemuksen jättämisen jälkeen"
         in subsection_text["6"]
     )
+    target_prefix = (("chapter", "1"), ("section", "3"))
+    assert replay.timelines is not None
+    subsection_6_timeline = replay.timelines[
+        LegalAddress(path=target_prefix + (("subsection", "6"),))
+    ]
+    subsection_6_timeline_text = tuple(
+        " ".join(irnode_to_text(version.content).split())
+        for version in subsection_6_timeline.versions
+        if version.content is not None
+    )
+    assert any(
+        "Rahoitusta voidaan myöntää vain toimintaan"
+        in version_text
+        for version_text in subsection_6_timeline_text
+    )
+    assert any(
+        version.variant_kind == "temporary"
+        and version.expires == "2022-01-01"
+        for version in subsection_6_timeline.versions
+    )
     text = " ".join(irnode_to_text(section).split())
     assert "Rahoitusta voidaan myöntää vain toimintaan, joka tapahtuu rahoitushakemuksen jättämisen jälkeen." in text
     assert "Edellä 1 §:n 6 momentissa tarkoitettua rahoitusta voidaan myöntää" not in text
-    target_prefix = (("chapter", "1"), ("section", "3"))
     target_migrations = [
         event
         for event in migration_events
@@ -1084,11 +1103,12 @@ def test_2014_1444_subsection_group_rebase_drops_expired_temporary_child() -> No
         )
     ]
     assert len(rebased_replace_receipts) == 1
+    rebased_replace_landing = rebased_replace_path + (("content", ""),)
     assert rebased_replace_receipts[0].landed_primary_path == (
-        rebased_replace_path
+        rebased_replace_landing
     )
     assert rebased_replace_receipts[0].replaced_paths == (
-        rebased_replace_path,
+        rebased_replace_landing,
     )
 
 

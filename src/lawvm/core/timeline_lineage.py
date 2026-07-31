@@ -260,6 +260,52 @@ class SameWaveRenumberTransitSelection:
     outgoing_tombstone: ProvisionVersion
 
 
+EXPIRED_TEMPORARY_DESTINATION_HANDOFF_RULE_ID = (
+    "core.timeline.expired_temporary_destination_handoff_v1"
+)
+
+
+@dataclass(frozen=True, slots=True)
+class ExpiredTemporaryDestinationHandoff:
+    """Exact proof that a migration destination was vacant before the event.
+
+    The destination may still have a timeline because a temporary provision
+    occupied the slot historically.  It is not a live native-lineage collision
+    when every exact destination row is substantive, temporary, and expired no
+    later than the migration boundary.  The source bucket remains separately
+    required to contain pre-wave substantive state.
+    """
+
+    event: MigrationEvent
+    destination_address: LegalAddress
+    occupant_expiries: tuple[str, ...]
+    rule_id: str = EXPIRED_TEMPORARY_DESTINATION_HANDOFF_RULE_ID
+
+    def __post_init__(self) -> None:
+        if self.event.kind != "renumber":
+            raise ValueError(
+                "expired temporary destination handoff requires a renumber event"
+            )
+        if self.destination_address != self.event.to_address:
+            raise ValueError(
+                "expired temporary destination handoff must bind the exact event destination"
+            )
+        if (
+            not self.event.effective
+            or not self.event.source_statute
+            or not self.occupant_expiries
+            or any(
+                not expiry or expiry > self.event.effective
+                for expiry in self.occupant_expiries
+            )
+        ):
+            raise ValueError(
+                "expired temporary destination handoff requires exact expired occupancy"
+            )
+        if self.rule_id != EXPIRED_TEMPORARY_DESTINATION_HANDOFF_RULE_ID:
+            raise ValueError("unknown expired temporary destination handoff rule")
+
+
 # Blocking finding code this build-time guard raises under (registered in
 # ``core/observation_registry.py`` as a ``violation``/``hard_fail``). Referenced
 # here at the emit site so the registry/producer-consistency guard can find a
@@ -1080,6 +1126,60 @@ def _migration_transition_is_materialized_at_exact_addresses(
     )
 
 
+def prove_exact_expired_temporary_destination_handoff(
+    timelines: Mapping[LegalAddress, ProvisionTimeline],
+    event: MigrationEvent,
+    *,
+    as_of_date: str,
+) -> ExpiredTemporaryDestinationHandoff | None:
+    """Prove an exact renumber may consume a historically temporary slot.
+
+    This is deliberately stricter than asking whether selection happens to
+    return no active version.  Every exact destination row must itself prove
+    the same structural fact: substantive temporary occupancy, born before the
+    renumber, with an exclusive expiry at or before the renumber boundary.
+    Mixed permanent history, tombstones, same-wave writes, missing dates, and
+    future events all remain ordinary destination collisions.
+    """
+
+    if (
+        event.kind != "renumber"
+        or event.from_address == event.to_address
+        or not event.effective
+        or not event.source_statute
+        or (as_of_date and event.effective > as_of_date)
+    ):
+        return None
+    source_timeline = timelines.get(event.from_address)
+    destination_timeline = timelines.get(event.to_address)
+    if source_timeline is None or destination_timeline is None:
+        return None
+    if not any(
+        version.content is not None
+        and version.effective < event.effective
+        for version in source_timeline.versions
+    ):
+        return None
+    destination_versions = tuple(destination_timeline.versions)
+    if not destination_versions or any(
+        version.content is None
+        or version.variant_kind != "temporary"
+        or not version.expires
+        or version.expires > event.effective
+        or version.effective >= event.effective
+        for version in destination_versions
+    ):
+        return None
+    return ExpiredTemporaryDestinationHandoff(
+        event=event,
+        destination_address=event.to_address,
+        occupant_expiries=tuple(
+            version.expires
+            for version in destination_versions
+        ),
+    )
+
+
 def same_wave_renumber_transit_selections(
     timelines: Mapping[LegalAddress, ProvisionTimeline],
     migration_events: tuple[MigrationEvent, ...],
@@ -1232,6 +1332,18 @@ def rekey_timelines_with_migration_events(
             timelines,
             event,
         )
+    )
+    expired_temporary_destination_handoffs = tuple(
+        proof
+        for event in migration_events
+        if (
+            proof := prove_exact_expired_temporary_destination_handoff(
+                timelines,
+                event,
+                as_of_date=as_of_date,
+            )
+        )
+        is not None
     )
     renumber_events = tuple(
         event for event in migration_events if event.kind == "renumber"
@@ -1505,6 +1617,24 @@ def rekey_timelines_with_migration_events(
         for entry in entries
         if entry.is_native_lineage
     }
+
+    def _has_exact_expired_temporary_destination_handoff(
+        entry: RekeyTimelineEntry,
+    ) -> bool:
+        matching_proofs = tuple(
+            proof
+            for proof in expired_temporary_destination_handoffs
+            if (
+                proof.event.from_address == entry.source_address
+                and proof.destination_address == entry.migrated_address
+                and all(
+                    version.effective < proof.event.effective
+                    for version in entry.timeline.versions
+                )
+            )
+        )
+        return len(matching_proofs) == 1
+
     migrated_descendant_prefix_paths = {
         entry.migrated_address.path[:prefix_len]
         for entry in entries
@@ -1526,6 +1656,9 @@ def rekey_timelines_with_migration_events(
         source_leaf_label = address.path[-1][1] if address.path else ""
         destination_leaf_label = migrated_address.path[-1][1] if migrated_address.path else ""
         preserve_migrated_history = source_leaf_label == destination_leaf_label
+        exact_expired_destination_handoff = (
+            _has_exact_expired_temporary_destination_handoff(entry)
+        )
         migrated_versions = list(timeline.versions)
         if migrated_address != address:
             migrated_versions = [
@@ -1539,6 +1672,7 @@ def rekey_timelines_with_migration_events(
                 and migrated_address in native_addresses
                 and migrated_address not in migrated_prefix_addresses
                 and not preserve_migrated_history
+                and not exact_expired_destination_handoff
             ):
                 continue
             rekeyed[migrated_address] = ProvisionTimeline(
@@ -1551,6 +1685,7 @@ def rekey_timelines_with_migration_events(
             and migrated_address in native_addresses
             and migrated_address not in migrated_prefix_addresses
             and not preserve_migrated_history
+            and not exact_expired_destination_handoff
         ):
             continue
         existing_version_keys = {
