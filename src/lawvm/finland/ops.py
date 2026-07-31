@@ -615,19 +615,25 @@ def lo_with_move_destination(
 ) -> _LegalOperation:
     """Attach the neutral move-scope destination address to one LegalOperation.
 
-    Finnish johtolause move riders ("29 e §, joka samalla siirretään 5 b
-    lukuun") resolve the DESTINATION scope onto the target address at parse
-    time, so the destination container label is already present on
-    ``lo.target``. This builds the neutral ``move_destination`` address from
-    that label (naming the ``chapter``/``part`` container the section moves
-    into) — the former ``move_clause_target_unit_kind`` string rider is
-    recovered as ``move_destination.leaf_kind()``. The carrier must survive to
-    the apply layer as typed evidence: ``AmendmentOp.from_lo`` reads it, and the
-    occupancy policy uses it to evaluate a destination-scoped REPLACE against
-    the move ORIGIN slot. Same Finland-local transport pattern as
-    ``lo_with_scope_confidence``.
+    Older Finnish move riders resolve the DESTINATION scope onto ``lo.target``;
+    canonical coordinated moves instead preserve the source target and carry a
+    typed ``lo.destination``. Build the neutral destination-container address
+    from whichever typed carrier owns it, preferring the established target
+    encoding and then the explicit destination path. No raw clause text is
+    rescanned. The carrier must survive to the apply layer as typed evidence:
+    ``AmendmentOp.from_lo`` reads it and occupancy evaluates the origin and
+    destination independently.
     """
     dest = move_destination_from_unit_kind(lo.target, move_clause_target_unit_kind)
+    if (
+        dest is None
+        and lo.destination is not None
+        and move_clause_target_unit_kind in ("chapter", "part")
+    ):
+        for index, (kind, _label) in enumerate(lo.destination.path):
+            if kind == move_clause_target_unit_kind:
+                dest = LegalAddress(path=lo.destination.path[: index + 1])
+                break
     if dest is None:
         return lo
     return dc_replace(lo, move_destination=dest)
@@ -3397,7 +3403,19 @@ def _assert_intent_compat(
         and isinstance(intent, Replace)
         and isinstance(intent.target, FacetTarget)
     )
-    if expected_kind is not None and actual_kind != expected_kind and not facet_insert_replace_compat:
+    typed_move_compat = (
+        legacy_action == "RENUMBER"
+        and actual_kind == "move"
+        and isinstance(intent, Move)
+        and rop.move_clause_target_unit_kind in {"chapter", "part"}
+        and rop.resolved_destination_address is not None
+    )
+    if (
+        expected_kind is not None
+        and actual_kind != expected_kind
+        and not facet_insert_replace_compat
+        and not typed_move_compat
+    ):
         intent_compat_stats.action_family += 1
         intent_compat_stats.total += 1
         _log.warning(

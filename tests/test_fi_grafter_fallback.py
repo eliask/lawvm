@@ -7116,7 +7116,6 @@ def test_build_amendment_bundle_splits_fused_restarted_subsection_for_2018_441(
     assert group51["subsection_map"][1]["mapped_payload"]["label"] == "2"
 
 
-@LEGACY_MOVE_CLAUSE_RESIDUE
 def test_replay_xml_materialized_state_retires_old_section_address_after_move_clause() -> None:
     result = pinned_replay("2010/182", mode="legal_pit", stop_before="2021/1219", quiet=True)
 
@@ -7129,6 +7128,46 @@ def test_replay_xml_materialized_state_retires_old_section_address_after_move_cl
     assert result.materialized_state.find_section("34", "5") is not None
     assert result.materialized_state.find_section("33", "6") is None
     assert result.materialized_state.find_section("34", "6") is None
+
+    expected_migrations = {
+        (
+            (("chapter", "6"), ("section", label)),
+            (("chapter", "5"), ("section", label)),
+        )
+        for label in ("33", "34")
+    }
+    assert {
+        receipt.renumbered_paths[0]
+        for receipt in result.write_receipts
+        if (
+            receipt.action == "renumber"
+            and receipt.migration_rule_ids == ("move_reparent",)
+            and len(receipt.renumbered_paths) == 1
+        )
+    } == expected_migrations
+    assert {
+        (
+            event.from_address.path,
+            event.to_address.path,
+        )
+        for event in result.migration_events
+        if (
+            event.kind == "move"
+            and event.source_statute == "2020/766"
+        )
+    } == expected_migrations
+    assert not any(
+        finding.source_statute == "2020/766"
+        and str(finding.detail.get("reason_code") or "").startswith(
+            "landed_migration_"
+        )
+        and finding.detail.get("target_path")
+        in {
+            (("chapter", "6"), ("section", "33")),
+            (("chapter", "6"), ("section", "34")),
+        }
+        for finding in result.findings
+    )
 
 
 def test_strip_unjustified_chapter_scope_from_unique_sections() -> None:
@@ -9310,7 +9349,7 @@ def test_duplicate_frontend_target_observations_flags_exact_duplicate_targets() 
     ]
 
 
-def test_semantic_collapse_move_or_renumber_observations_flag_duplicate_move_clause_targets() -> None:
+def test_coordinated_move_collapse_has_no_raw_text_observation_fallback() -> None:
     ops = [
         AmendmentOp(op_id="", op_type=OpType.REPLACE, target_section="31", target_kind=TargetKind.SECTION),
         AmendmentOp(op_id="", op_type=OpType.REPLACE, target_section="32", target_kind=TargetKind.SECTION),
@@ -9321,43 +9360,14 @@ def test_semantic_collapse_move_or_renumber_observations_flag_duplicate_move_cla
     ]
     johto = "muutetaan 31–34 §, joista 33 ja 34 § samalla siirretään 5 lukuun"
 
-    got = sorted(
-        _semantic_collapse_move_or_renumber_observations(ops, johto, "2020/766"),
-        key=lambda item: str(item.detail.get("target_norm") or ""),
+    assert (
+        _semantic_collapse_move_or_renumber_observations(
+            ops,
+            johto,
+            "2020/766",
+        )
+        == []
     )
-
-    assert _without_target_kind(got) == [
-        Finding(
-            kind="PARSE.SEMANTIC_COLLAPSE_MOVE_RENUMBER",
-            role="observation",
-            stage="frontend_extraction",
-            source_statute="2020/766",
-            detail={
-                "target_unit_kind": "section",
-                "target_norm": "33",
-                "target_chapter": "",
-                "collapse_kind": "move_to_chapter_clause",
-                "destination_chapter": "5",
-                "duplicate_replace_count": 2,
-            },
-            blocking=False,
-        ),
-        Finding(
-            kind="PARSE.SEMANTIC_COLLAPSE_MOVE_RENUMBER",
-            role="observation",
-            stage="frontend_extraction",
-            source_statute="2020/766",
-            detail={
-                "target_unit_kind": "section",
-                "target_norm": "34",
-                "target_chapter": "",
-                "collapse_kind": "move_to_chapter_clause",
-                "destination_chapter": "5",
-                "duplicate_replace_count": 2,
-            },
-            blocking=False,
-        ),
-    ]
 
 
 def test_derive_features_reports_renumber_backref_features() -> None:

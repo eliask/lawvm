@@ -220,6 +220,10 @@ _FI_RULE_SPECS_SUPPLEMENT: Dict[str, str] = {
         "A cross-verb-group 'N §:n ... N lukuun' move retargets a section to a different "
         "chapter under the shared verb."
     ),
+    "fi.coordinated_same_label_section_move": (
+        "A 'joista X ja Y § [samalla] siirretään Z lukuun' consequence moves exactly "
+        "the named members of the adjacent section batch to chapter Z."
+    ),
     # --- heading placements ---
     "fi.heading_placement": (
         "An 'N §:n edelle uusi väliotsikko / luvun otsikko' clause inserts a heading "

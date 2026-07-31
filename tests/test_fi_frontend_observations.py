@@ -79,7 +79,7 @@ def test_duplicate_target_returns_finding_instances() -> None:
     assert isinstance(obs.detail, dict)
 
 
-def test_semantic_collapse_returns_finding_instances() -> None:
+def test_coordinated_move_has_no_raw_text_collapse_recognizer() -> None:
     ops = [
         _make_op(OpType.REPLACE, "10"),
         _make_op(OpType.REPLACE, "10"),
@@ -88,14 +88,10 @@ def test_semantic_collapse_returns_finding_instances() -> None:
     ]
     johto = "muutetaan 9–11 §, joista 10 ja 11 § samalla siirretään 3 lukuun"
     result = _semantic_collapse_move_or_renumber_observations(ops, johto, "2021/456")
-    assert len(result) >= 1
-    for obs in result:
-        assert isinstance(obs, Finding)
-        assert obs.kind == "PARSE.SEMANTIC_COLLAPSE_MOVE_RENUMBER"
-        assert isinstance(obs.detail, dict)
+    assert result == []
 
 
-def test_semantic_collapse_accepts_inline_move_without_samalla() -> None:
+def test_coordinated_move_without_samalla_has_no_raw_text_fallback() -> None:
     ops = [
         _make_op(OpType.REPLACE, "33"),
         _make_op(OpType.REPLACE, "33"),
@@ -104,11 +100,7 @@ def test_semantic_collapse_accepts_inline_move_without_samalla() -> None:
     ]
     johto = "muutetaan 31–34 §, joista 33 ja 34 § siirretään 5 lukuun"
     result = _semantic_collapse_move_or_renumber_observations(ops, johto, "2021/456")
-    assert len(result) >= 1
-    for obs in result:
-        assert isinstance(obs, Finding)
-        assert obs.kind == "PARSE.SEMANTIC_COLLAPSE_MOVE_RENUMBER"
-        assert obs.detail["collapse_kind"] == "move_to_chapter_clause"
+    assert result == []
 
 
 def test_destinationless_move_relabel_returns_finding_instances() -> None:

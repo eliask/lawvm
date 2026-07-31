@@ -79,6 +79,7 @@ from lawvm.finland.apply_events import (
 )
 from lawvm.finland._receipt_path_norm import (
     _normalize_receipt_path_for_comparison,
+    _qualify_canonical_receipt_storage_path,
 )
 from lawvm.substrate.canonical_json import nfc
 
@@ -3296,7 +3297,21 @@ def _apply_intent_move(
         )
         return state
 
-    destination_node = _tops.resolve(state.ir, dest_parent_path)
+    # Legal addresses omit the optional unlabeled body ``hcontainer`` while
+    # tree writes need its concrete storage coordinate.  Reuse the exact
+    # receipt/mutation-proof bridge: it accepts only one direct or one
+    # single-wrapper match and rejects duplicate/ambiguous coordinates.
+    destination_parent_storage_path = (
+        _qualify_canonical_receipt_storage_path(
+            state.ir,
+            dest_parent_path,
+        )
+    )
+    destination_node = (
+        _tops.resolve(state.ir, destination_parent_storage_path)
+        if destination_parent_storage_path is not None
+        else None
+    )
     if destination_node is None:
         _emit_apply_op_skipped_witness(
             findings_out,
@@ -3335,14 +3350,27 @@ def _apply_intent_move(
         )
         return state
 
-    destination_path = dest_parent_path + ((source_leaf_kind, source_leaf_label),)
+    assert destination_parent_storage_path is not None
+    destination_path = destination_parent_storage_path + (
+        (source_leaf_kind, source_leaf_label),
+    )
+    destination_legal_path = dest_parent_path + (
+        (source_leaf_kind, source_leaf_label),
+    )
     moved_ir = _tops.remove_at(state.ir, src_path)
-    moved_ir = _tops.insert_sorted(moved_ir, dest_parent_path, node)
+    moved_ir = _tops.insert_sorted(
+        moved_ir,
+        destination_parent_storage_path,
+        node,
+    )
 
     if migration_ledger is not None:
         source = rop.resolved_op_source
         effective = (source.effective or source.enacted) if source is not None else ""
-        destination_address = LegalAddress(path=destination_path, special=source_addr.special)
+        destination_address = LegalAddress(
+            path=destination_legal_path,
+            special=source_addr.special,
+        )
         migration_ledger.record_move(
             source_addr,
             destination_address,

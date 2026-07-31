@@ -24,6 +24,9 @@ from lawvm.finland.statute import ReplayState
 _COMPLETE_PAYLOAD_AFTER_VACATING_RELABEL_RULE_ID = (
     "fi.elaboration.complete_payload_after_vacating_relabel.v1"
 )
+_COORDINATED_SAME_LABEL_SECTION_MOVE_RULE_ID = (
+    "fi.coordinated_same_label_section_move"
+)
 
 
 def assert_intent_agrees_with_legacy(rop: ResolvedOp) -> None:
@@ -209,6 +212,32 @@ def _bind_complete_whole_unit_payload(
     )
 
 
+def _resolved_payload_for_op(
+    op: AmendmentOp,
+    group_payload: IRNode | None,
+) -> IRNode | None:
+    """Keep the canonical coordinated move payloadless at the intent waist.
+
+    The body section belongs to the governing REPLACE sibling. The subordinate
+    SIIRTAA node owns exact source/destination addresses and must lower to a
+    pure ``Move``; borrowing the shared group payload would collapse it back
+    into a payload-bearing compatibility lane. This ownership split is limited
+    to the grammar witness and its typed, non-self destination.
+    """
+
+    if (
+        op.op_type is OpType.RENUMBER
+        and op.witness_rule_id
+        == _COORDINATED_SAME_LABEL_SECTION_MOVE_RULE_ID
+        and op.move_clause_target_unit_kind == "chapter"
+        and op.lo is not None
+        and op.lo.destination is not None
+        and op.lo.destination != op.lo.target
+    ):
+        return None
+    return group_payload
+
+
 def lower_group(
     request: LowerGroupRequest,
     sinks: Optional[LowerGroupSinks] = None,
@@ -252,6 +281,7 @@ def lower_group(
             target_norm=remapped_target_norm,
             target_live_node=target_ctx.live_node,
         )
+        op_muutos_ir = _resolved_payload_for_op(op, muutos_ir)
         resolved_target_chapter = op.target_cols.target_chapter if op.target_cols.target_chapter is not None else target_chapter
         target_address = op.lo.target if op.lo is not None else None
         destination_address = (op.lo.destination if op.lo is not None else None) or (
@@ -282,7 +312,7 @@ def lower_group(
                 destination_address = op.lo.target
         rop = ResolvedOp.from_amendment_op(
             op,
-            muutos_ir=muutos_ir,
+            muutos_ir=op_muutos_ir,
             cross_ir=cross_ir,
             target_unit_kind=target_ctx.target_unit_kind,
             target_norm=remapped_target_norm,

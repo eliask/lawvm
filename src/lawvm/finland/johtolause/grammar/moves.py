@@ -18,6 +18,12 @@ The move family covers the ``siirretään`` verb-group phenomena the old
     move destination (realized on the target ref via
     ``move_clause_target_unit_kind``, exactly as the old parser does — there is
     no standalone ``SurfaceMoveTail`` node in the old output).
+  * coordinated section move — ``N–M §, joista X ja Y § [samalla] siirretään
+    Z lukuun`` — a subordinate SIIRTAA consequence whose named source sections
+    must bind exactly to the immediately preceding whole-section batch.  Unlike
+    the legacy parser, this production keeps the governing MUUTTAA refs at their
+    source addresses and emits separate source-scoped SIIRTAA refs with an
+    explicit destination.
 
 Two enforced layers (per the rewrite contract):
 
@@ -28,7 +34,8 @@ Two enforced layers (per the rewrite contract):
     with witnesses, byte-identical to the old parser's construction.
 
 Witness ``rule_id``s emitted here (the closed set for this family):
-``fi.cross_verb_move_retarget``, ``fi.direct_section_relabel``.
+``fi.cross_verb_move_retarget``, ``fi.direct_section_relabel``,
+``fi.coordinated_same_label_section_move``.
 
 Explicitly OUT OF SCOPE here (decline / never emit — these are driver- or
 context-level, not a context-free move recognizer's job):
@@ -79,6 +86,9 @@ class MoveForm(Enum):
     RELABEL = "relabel"  # [N luvun] M §:ksi
     INLINE_TAIL = "inline_tail"  # , jotka samalla siirretään N lukuun / I osaan
     LEADING_PART = "leading_part"  # I osaan, (move-group destination prefix)
+    COORDINATED_SECTION = (
+        "coordinated_section"
+    )  # joista X ja Y § [samalla] siirretään Z lukuun
 
 
 @dataclass(frozen=True, slots=True)
@@ -99,6 +109,41 @@ class ParsedMove:
     destination_part: str = ""  # INLINE_TAIL / LEADING_PART part destination
     destination_label: str = ""  # RELABEL: the destination section label
     relabel_chapter: str = ""  # RELABEL: explicit destination chapter, if any
+    source_section_labels: tuple[str, ...] = ()
+    source_subject_span: Span | None = None
+
+
+class CoordinatedMoveRejection(Enum):
+    """Closed reasons a coordinated move candidate cannot gain authority."""
+
+    WRONG_FORM = "wrong_form"
+    WRONG_GOVERNING_VERB = "wrong_governing_verb"
+    DUPLICATE_SUBJECT = "duplicate_subject"
+    SUBJECT_NOT_EXACT_ANTECEDENT = "subject_not_exact_antecedent"
+    ANTECEDENT_ALREADY_MOVED = "antecedent_already_moved"
+
+
+@dataclass(frozen=True, slots=True)
+class ValidatedCoordinatedMove:
+    """A syntax candidate bound to exact source-section antecedents."""
+
+    parsed: ParsedMove
+    source_targets: tuple[SurfaceTargetRef, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class CoordinatedMoveValidation:
+    """Typed accept/reject result for the coordinated move proof boundary."""
+
+    accepted: ValidatedCoordinatedMove | None = None
+    rejection: CoordinatedMoveRejection | None = None
+
+    def __post_init__(self) -> None:
+        if (self.accepted is None) == (self.rejection is None):
+            raise ValueError(
+                "coordinated move validation requires exactly one of "
+                "accepted/rejection"
+            )
 
 
 # ---------------------------------------------------------------------------
@@ -407,6 +452,67 @@ def recognize_inline_move_tail(scan: _Scan) -> Optional[ParsedMove]:
     return None
 
 
+def recognize_coordinated_section_move(scan: _Scan) -> Optional[ParsedMove]:
+    """Recognize ``joista X ja Y § [samalla] siirretään Z lukuun``.
+
+    This recognizer owns syntax only.  It does not decide what ``joista`` refers
+    to: :func:`validate_coordinated_section_move` separately proves that every
+    named subject is an exact whole-section member of the immediately preceding
+    target batch.  Any mismatch rewinds here or becomes a typed validation
+    rejection; no legacy regex or destination-retag fallback is consulted.
+    """
+
+    start = scan.pos
+    t = scan.peek()
+    if not (
+        t
+        and t.cat == "WORD"
+        and ((t.text or "").lower() == "joista" or t.lemma == "joista")
+    ):
+        return None
+    scan.advance()
+
+    subject_start = scan.pos
+    subjects = _number_list(scan)
+    if not subjects:
+        scan.goto(start)
+        return None
+    t = scan.peek()
+    if not (t and t.cat == "PYKALA" and t.case != "ILL"):
+        scan.goto(start)
+        return None
+    scan.advance()
+    subject_span = Span(subject_start, scan.pos)
+
+    t = scan.peek()
+    if t and t.cat == "WORD" and (t.text or "").lower() == "samalla":
+        scan.advance()
+
+    t = scan.peek()
+    if not (t and t.cat == "VERB" and _is_siirtaa(t)):
+        scan.goto(start)
+        return None
+    scan.advance()
+
+    destination = _section_label(scan)
+    if destination is None:
+        scan.goto(start)
+        return None
+    t = scan.peek()
+    if not (t and t.cat == "LUKU" and t.case == "ILL"):
+        scan.goto(start)
+        return None
+    scan.advance()
+
+    return ParsedMove(
+        form=MoveForm.COORDINATED_SECTION,
+        span=Span(start, scan.pos),
+        destination_chapter=destination,
+        source_section_labels=tuple(number + suffix for number, suffix in subjects),
+        source_subject_span=subject_span,
+    )
+
+
 # ---------------------------------------------------------------------------
 # Emitters — ParsedMove -> frozen Surface* nodes (faithful to the old parser).
 # ---------------------------------------------------------------------------
@@ -461,6 +567,88 @@ def _is_whole_section_target(node: SurfaceTargetRef) -> bool:
     return all(
         sr.momentti == 0 and not sr.item and sr.facet is None for sr in node.sub_refs
     )
+
+
+def validate_coordinated_section_move(
+    parsed: ParsedMove,
+    antecedent_nodes: list[SurfaceNode],
+    governing_verb: SourceVerb | None,
+) -> CoordinatedMoveValidation:
+    """Authorize a coordinated move only against exact adjacent antecedents.
+
+    ``joista`` is a bounded anaphor: the subjects must be unique members of the
+    immediately preceding whole-section batch.  Matching a same-labelled
+    section elsewhere in the clause would be target hijacking, so ambiguity or
+    absence is a typed rejection rather than a broader search.
+    """
+
+    if parsed.form is not MoveForm.COORDINATED_SECTION:
+        return CoordinatedMoveValidation(
+            rejection=CoordinatedMoveRejection.WRONG_FORM
+        )
+    if governing_verb is not SourceVerb.MUUTTAA:
+        return CoordinatedMoveValidation(
+            rejection=CoordinatedMoveRejection.WRONG_GOVERNING_VERB
+        )
+    if len(set(parsed.source_section_labels)) != len(
+        parsed.source_section_labels
+    ):
+        return CoordinatedMoveValidation(
+            rejection=CoordinatedMoveRejection.DUPLICATE_SUBJECT
+        )
+
+    targets: list[SurfaceTargetRef] = []
+    for subject_label in parsed.source_section_labels:
+        matches = [
+            node
+            for node in antecedent_nodes
+            if isinstance(node, SurfaceTargetRef)
+            and node.label == subject_label
+            and _is_whole_section_target(node)
+        ]
+        if len(matches) != 1:
+            return CoordinatedMoveValidation(
+                rejection=CoordinatedMoveRejection.SUBJECT_NOT_EXACT_ANTECEDENT
+            )
+        target = matches[0]
+        if target.move_clause_target_unit_kind is not None:
+            return CoordinatedMoveValidation(
+                rejection=CoordinatedMoveRejection.ANTECEDENT_ALREADY_MOVED
+            )
+        targets.append(target)
+
+    return CoordinatedMoveValidation(
+        accepted=ValidatedCoordinatedMove(
+            parsed=parsed,
+            source_targets=tuple(targets),
+        )
+    )
+
+
+def emit_coordinated_section_move_nodes(
+    validated: ValidatedCoordinatedMove,
+) -> list[SurfaceNode]:
+    """Emit source-scoped SIIRTAA refs with an explicit same-label destination."""
+
+    parsed = validated.parsed
+    subject_span = parsed.source_subject_span or parsed.span
+    witness = SurfaceWitness(
+        rule_id="fi.coordinated_same_label_section_move",
+        source_span=(subject_span.start, subject_span.end),
+    )
+    return [
+        SurfaceTargetRef(
+            kind=TargetKind.SECTION,
+            label=source.label,
+            chapter=source.chapter,
+            part=source.part,
+            move_clause_target_unit_kind="chapter",
+            renumber_dest=source.label,
+            renumber_dest_chapter=parsed.destination_chapter,
+            witness=witness,
+        )
+        for source in validated.source_targets
+    ]
 
 
 def retag_moved_targets(

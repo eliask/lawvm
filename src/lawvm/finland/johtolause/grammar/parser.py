@@ -36,7 +36,7 @@ recognizer; the container family declines bare-section shapes itself.
 from __future__ import annotations
 
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace as dc_replace
 from typing import Literal, Optional
 
 from lawvm.finland.johtolause.grammar.backrefs import (
@@ -79,12 +79,15 @@ from lawvm.finland.johtolause.grammar.insertions import (
 from lawvm.finland.johtolause.grammar.moves import (
     apply_leading_move_destination_chapter,
     apply_leading_move_destination_part,
+    emit_coordinated_section_move_nodes,
+    recognize_coordinated_section_move,
     recognize_cross_verb_move_tail,
     recognize_inline_move_tail,
     recognize_leading_move_destination_chapter,
     recognize_leading_move_destination_part,
     recognize_relabel_from_context,
     retag_moved_targets,
+    validate_coordinated_section_move,
 )
 from lawvm.finland.johtolause.grammar.sections import (
     _Scan,
@@ -148,6 +151,44 @@ class VerbGroupContext:
     last_momentti: int = 0
     chapter: str = ""
     part: str = ""
+
+
+@dataclass(frozen=True, slots=True)
+class ParsedVerbGroup:
+    """One source verb parse, possibly split by an embedded consequence group.
+
+    Finnish drafting can keep one governing MUUTTAA enumeration open across a
+    subordinate SIIRTAA consequence. ``verb_groups`` preserves those source-
+    ordered segments while ``source_verb`` identifies the governing verb and
+    ``context`` carries the final discourse state. This named carrier replaces
+    the former positional semantic 3-tuple at the parser boundary.
+    """
+
+    source_verb: SourceVerb | None
+    verb_groups: tuple[SurfaceVerbGroup, ...]
+    context: VerbGroupContext
+
+
+def _single_parsed_verb_group(
+    verb: SourceVerb | None,
+    nodes: list[SurfaceNode],
+    context: VerbGroupContext,
+) -> ParsedVerbGroup:
+    """Build the ordinary one-segment (or explicitly empty) parse result."""
+
+    groups: tuple[SurfaceVerbGroup, ...] = ()
+    if nodes:
+        groups = (
+            SurfaceVerbGroup(
+                verb=VerbKind.from_code(verb or SourceVerb.MUUTTAA),
+                nodes=tuple(nodes),
+            ),
+        )
+    return ParsedVerbGroup(
+        source_verb=verb,
+        verb_groups=groups,
+        context=context,
+    )
 
 
 class OutOfScope(Exception):
@@ -1905,6 +1946,58 @@ def _consume_inline_move_tails(
         retag_moved_targets(nodes, last_batch, move)
 
 
+def _normalize_coordinated_move_source_batch(
+    scan: _Scan,
+    batch_nodes: list[SurfaceNode],
+) -> list[SurfaceNode]:
+    """Remove only chapter scope absent from the move antecedent's own syntax.
+
+    In enumerations such as ``5 luvun otsikko, 31–34 §, joista …`` the generic
+    list driver carries chapter ``5`` from the heading target into the following
+    bare section range.  The range's own witness contains no ``LUKU`` token, so
+    that carried value is not source-owned scope and would turn both the
+    replacements and moves into false destination-scoped operations.  This
+    production-local normalization clears only that unwitnessed chapter value
+    and stamps the owning rule in ``notes``.  An explicitly chapter-scoped
+    antecedent keeps its chapter unchanged.
+    """
+
+    target_nodes = [
+        node for node in batch_nodes if isinstance(node, SurfaceTargetRef)
+    ]
+    if not target_nodes or any(node.witness is None for node in target_nodes):
+        return batch_nodes
+    tokens = scan.cur.tokens
+    explicitly_scoped = False
+    for node in target_nodes:
+        assert node.witness is not None
+        span = node.witness.source_span
+        if span is None:
+            return batch_nodes
+        if any(token.cat == "LUKU" for token in tokens[span[0] : span[1]]):
+            explicitly_scoped = True
+            break
+    if explicitly_scoped:
+        return batch_nodes
+    return [
+        dc_replace(
+            node,
+            chapter="",
+            notes=tuple(
+                dict.fromkeys(
+                    (
+                        *node.notes,
+                        "fi.coordinated_same_label_section_move.source_scope",
+                    )
+                )
+            ),
+        )
+        if isinstance(node, SurfaceTargetRef)
+        else node
+        for node in batch_nodes
+    ]
+
+
 def _consume_jolloin_move(
     scan: _Scan,
     jolloin_renumber_pairs: dict[int, list[JolloinRenumberPair]] | None,
@@ -2459,13 +2552,16 @@ def _parse_verb_group(
     jolloin_renumber_pairs: dict[int, list[JolloinRenumberPair]] | None = None,
     consumed_jolloin_positions: list[int] | None = None,
     consumed_jolloin_contexts: dict[int, tuple[str, str]] | None = None,
-) -> tuple[Optional[SourceVerb], list[SurfaceNode], VerbGroupContext]:
+) -> ParsedVerbGroup:
     """Parse one verb group: VERB then a separator-joined structural-target list.
 
-    Returns ``(verb_code, nodes, ctx)`` where ``ctx`` is the incoming discourse
-    state advanced over this group's nodes (the anchors a later group's anaphoric
-    arm resolves against). Raises :class:`OutOfScope` on any shape inside the
-    group this driver does not reproduce.
+    Returns a named :class:`ParsedVerbGroup`. Its ``verb_groups`` normally
+    contains one group, but an embedded coordinated move consequence splits a
+    governing MUUTTAA enumeration into source-ordered MUUTTAA / SIIRTAA /
+    MUUTTAA segments. ``context`` is the incoming discourse state advanced over
+    this source verb's nodes (the anchors a later group's anaphoric arm resolves
+    against). Raises :class:`OutOfScope` on any shape inside the group this
+    driver does not reproduce.
 
     The incoming ``ctx`` carries the cross-verb-group last-section / last-momentti
     anchors plus the running chapter/part scope; intra-group scope is threaded via
@@ -2551,7 +2647,7 @@ def _parse_verb_group(
         if cross_nodes is None:
             raise
         new_ctx = _update_context_from_nodes(cross_nodes, ctx, verb)
-        return verb, cross_nodes, new_ctx
+        return _single_parsed_verb_group(verb, cross_nodes, new_ctx)
     if batch_kind is None:
         # An empty group: the wired families found no target. The old ``_verb_group``
         # likewise reaches the anaphoric fallback here (``if not nodes and
@@ -2562,12 +2658,12 @@ def _parse_verb_group(
         cross_nodes = _try_cross_verb_anaphoric_insert(scan, ctx, verb)
         if cross_nodes is not None:
             new_ctx = _update_context_from_nodes(cross_nodes, ctx, verb)
-            return verb, cross_nodes, new_ctx
+            return _single_parsed_verb_group(verb, cross_nodes, new_ctx)
         # No cross-verb arm: leave the cursor where ``_recognize_first_target_or_empty``
         # left it (the post-sentinel un-modelled-target position ``parse()`` resumes
         # the verb-seeking skip from), exactly as before.
         scan.goto(empty_pos)
-        return verb, [], ctx
+        return _single_parsed_verb_group(verb, [], ctx)
     batch, kind = batch_kind
     # An authority-basis citation mis-read as the first target: ``muutetaan …
     # kielilain 25 §:n nojalla, … asetuksen 1, 2, 5, 8 ja 9 §`` — the ``25 §:n
@@ -2606,6 +2702,8 @@ def _parse_verb_group(
             raise OutOfScope("authority-basis nojalla citation mis-read as target")
     nodes = list(batch)
     last_batch: list[SurfaceNode] = list(batch)
+    emitted_groups: list[SurfaceVerbGroup] = []
+    main_segment_start = 0
     # Intra-group scope carry-forward: a later bare section list inherits the
     # preceding "N luvun" / "N osan" scope (the old parser threads this between
     # target batches in one verb group). A DOC:ILL re-anchor in the batch resets
@@ -2731,6 +2829,72 @@ def _parse_verb_group(
             # owns this separator, so rewind and let the group end.
             scan.goto(saved)
             break
+        # A subordinate same-label section move embedded inside a governing
+        # MUUTTAA enumeration:
+        #
+        #   ``31–34 §, joista 33 ja 34 § samalla siirretään 5 lukuun, 7 luvun …``
+        #
+        # Parse the complete syntax as one candidate, then separately prove that
+        # every ``joista`` subject is a unique whole-section member of the
+        # immediately preceding batch. The source REPLACE refs remain in their
+        # MUUTTAA segment; the validated subjects become a separate SIIRTAA
+        # segment with explicit source and destination addresses. Splitting here
+        # preserves source order while the governing enumeration continues.
+        coordinated_move = recognize_coordinated_section_move(scan)
+        if coordinated_move is not None:
+            normalized_batch = _normalize_coordinated_move_source_batch(
+                scan,
+                last_batch,
+            )
+            if normalized_batch != last_batch:
+                replacements = {
+                    id(old): new
+                    for old, new in zip(
+                        last_batch,
+                        normalized_batch,
+                        strict=True,
+                    )
+                }
+                nodes = [
+                    replacements.get(id(node), node)
+                    for node in nodes
+                ]
+                last_batch = normalized_batch
+                chapter = ""
+            validation = validate_coordinated_section_move(
+                coordinated_move,
+                last_batch,
+                verb,
+            )
+            if validation.accepted is None:
+                assert validation.rejection is not None
+                raise OutOfScope(
+                    "coordinated section move rejected: "
+                    f"{validation.rejection.value}"
+                )
+            main_segment = nodes[main_segment_start:]
+            if not main_segment:
+                raise OutOfScope(
+                    "coordinated section move has no governing target segment"
+                )
+            emitted_groups.append(
+                SurfaceVerbGroup(
+                    verb=VerbKind.from_code(verb or SourceVerb.MUUTTAA),
+                    nodes=tuple(main_segment),
+                )
+            )
+            move_nodes = emit_coordinated_section_move_nodes(
+                validation.accepted
+            )
+            emitted_groups.append(
+                SurfaceVerbGroup(
+                    verb=VerbKind.SIIRTAA,
+                    nodes=tuple(move_nodes),
+                )
+            )
+            main_segment_start = len(nodes)
+            last_batch = list(move_nodes)
+            continue
         renumber_tail_nodes = _try_current_section_renumber_tail(scan, verb, chapter, part)
         if renumber_tail_nodes is not None:
             nodes.extend(renumber_tail_nodes)
@@ -3021,7 +3185,19 @@ def _parse_verb_group(
     # single whole-group pass — the equivalent fixed point of the per-batch
     # threading, mirroring the part-switch retarget above.
     out_ctx = _update_context_from_nodes(nodes, ctx, verb)
-    return verb, nodes, out_ctx
+    trailing_segment = nodes[main_segment_start:]
+    if trailing_segment:
+        emitted_groups.append(
+            SurfaceVerbGroup(
+                verb=VerbKind.from_code(verb or SourceVerb.MUUTTAA),
+                nodes=tuple(trailing_segment),
+            )
+        )
+    return ParsedVerbGroup(
+        source_verb=verb,
+        verb_groups=tuple(emitted_groups),
+        context=out_ctx,
+    )
 
 
 def _mixed_continuation_is_foldable(
@@ -3761,14 +3937,15 @@ def parse(
     # group's anaphoric arm resolves against). Initialised empty.
     ctx = VerbGroupContext()
 
-    verb, nodes, ctx = _parse_verb_group(
+    first_group = _parse_verb_group(
         scan,
         ctx,
         jolloin_renumber_pairs,
         consumed_jolloin_positions,
         consumed_jolloin_contexts,
     )
-    if not nodes:
+    ctx = first_group.context
+    if not first_group.verb_groups:
         # The first verb names a target none of the wired families recognizes
         # (an un-modelled named provision). The old parser drops the group
         # entirely (``if nodes:`` at sp:5107) and the outer loop advances to the
@@ -3778,17 +3955,26 @@ def parse(
         if not _has_later_verb(scan):
             raise OutOfScope("empty first verb group")
     else:
-        if leading_move_destination_chapter and verb == SourceVerb.SIIRTAA:
+        first_surface_groups = first_group.verb_groups
+        if (
+            leading_move_destination_chapter
+            and first_group.source_verb == SourceVerb.SIIRTAA
+        ):
             # The leading-destination move group's sections take the inserted
             # chapter as their move destination (old sp:5109-5131).
-            nodes = apply_leading_move_destination_chapter(
-                nodes, leading_move_destination_chapter
+            first_surface_groups = tuple(
+                SurfaceVerbGroup(
+                    verb=surface_group.verb,
+                    nodes=tuple(
+                        apply_leading_move_destination_chapter(
+                            list(surface_group.nodes),
+                            leading_move_destination_chapter,
+                        )
+                    ),
+                )
+                for surface_group in first_surface_groups
             )
-        verb_groups.append(
-            SurfaceVerbGroup(
-                verb=VerbKind.from_code(verb or SourceVerb.MUUTTAA), nodes=tuple(nodes)
-            )
-        )
+        verb_groups.extend(first_surface_groups)
 
     # Subsequent verb groups, with the old outer loop's verb-seeking skip.
     while not scan.cur.at_end:
@@ -3824,14 +4010,15 @@ def parse(
                 while not scan.cur.at_end:
                     scan.advance()
                 break
-        verb2, nodes2, ctx = _parse_verb_group(
+        parsed_group = _parse_verb_group(
             scan,
             ctx,
             jolloin_renumber_pairs,
             consumed_jolloin_positions,
             consumed_jolloin_contexts,
         )
-        if not nodes2:
+        ctx = parsed_group.context
+        if not parsed_group.verb_groups:
             # An empty subsequent group: the verb named an un-modelled target
             # (the family recognizers declined its first target). The old parser
             # (sp:5154-5158) keeps scanning for further verb groups when the
@@ -3841,11 +4028,7 @@ def parse(
                 continue
             scan.goto(saved)
             break
-        verb_groups.append(
-            SurfaceVerbGroup(
-                verb=VerbKind.from_code(verb2 or SourceVerb.MUUTTAA), nodes=tuple(nodes2)
-            )
-        )
+        verb_groups.extend(parsed_group.verb_groups)
 
     # Native jolloin renumber group: build the synthetic SIIRTAA verb group from
     # the consumed JOLLOIN_MOVE positions + their captured anchor contexts and

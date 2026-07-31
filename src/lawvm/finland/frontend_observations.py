@@ -22,21 +22,6 @@ from lawvm.finland.johtolause import parse_clause, derive_features
 if TYPE_CHECKING:
     from lawvm.finland.johtolause import ClauseParseResult
 
-# same-label MOVE clause ANCHOR (grammar-subordinate, observation-only residue).
-#
-# Mirrors scope._SAME_LABEL_MOVE_CLAUSE_RE. The SIIRTAA move family is modelled
-# by johtolause/grammar/moves.py, but the clause-level parser DECLINES the plural
-# ``joista … § … siirretään N lukuun`` coordination shape (legacy_reference
-# fallback, "section näistä/niistä provenance leak"), so this stays a bounded
-# residue floor for the collapse OBSERVATION emitter (non-blocking findings; not
-# replay authority). Every quantifier is explicitly bounded → provably linear;
-# the residual "nested backtracking quantifiers" flag is benign-linear
-# (bounded × bounded).
-_SAME_LABEL_MOVE_CLAUSE_RE = re.compile(
-    r"joista\s{1,8}([^§]{0,120})\s{0,8}§\s{1,8}(?:samalla\s{1,8})?siirretään\s{1,8}(\d{1,4}\s{0,8}[a-z]?)\s{1,8}lukuun",
-    flags=re.I,
-)
-
 def _target_detail_for_unit_kind(
     target_unit_kind: str,
     *,
@@ -71,13 +56,6 @@ def _target_detail_for_op(
             else (_norm_num_token(cols.target_chapter) if cols.target_chapter else "")
         ),
     )
-
-
-def _same_label_move_clause_targets(johto: str) -> List[Tuple[str, str]]:
-    """Return inline same-label move clause targets as (labels_text, dest_chapter)."""
-    cleaned = re.sub(r"\s+", " ", johto or "").strip().lower()
-    # lawvm-regex: diagnostic observation-only same-label move coverage floor over owned johto; emits non-blocking findings (role=observation), no replay authority
-    return _SAME_LABEL_MOVE_CLAUSE_RE.findall(cleaned)
 
 
 def _duplicate_frontend_target_observations(
@@ -147,64 +125,16 @@ def _semantic_collapse_move_or_renumber_observations(
     *,
     parse_result: "ClauseParseResult | None" = None,
 ) -> List[Finding]:
-    """Emit findings when move/renumber syntax collapses into plain duplicate replaces.
+    """Emit findings when typed renumber syntax collapses into plain operations.
 
-    Keep this intentionally narrow: only warn when the clause explicitly says a
-    section list is moved into a chapter and raw frontend extraction still emits
-    duplicate whole-section `REPLACE` targets for those same labels.
+    The coordinated same-label move family is now grammar-owned and has no
+    raw-text observation fallback here. Its typed SIIRTAA operations and move
+    destinations make the former duplicate-REPLACE collapse impossible on the
+    production lane.
     """
     cleaned = re.sub(r"\s+", " ", johto or "").strip().lower()
 
-    duplicate_replace_counts: dict[str, int] = {}
-    for obs in _duplicate_frontend_target_observations(
-        ops,
-        source_statute,
-        stage="frontend_extraction",
-    ):
-        d = obs.detail
-        if (
-            d.get("target_unit_kind") == "section"
-            and d.get("op_type") == "REPLACE"
-            and not d.get("target_chapter")
-            and d.get("target_paragraph") is None
-            and not d.get("target_item")
-            and not d.get("target_special")
-        ):
-            target_norm = str(d.get("target_norm") or "")
-            duplicate_replace_counts[target_norm] = int(d.get("duplicate_count") or 0)
-
     findings: List[Finding] = []
-    if duplicate_replace_counts and "siirretään" in cleaned and "lukuun" in cleaned:
-        for labels_text, dest_chapter in _same_label_move_clause_targets(cleaned):
-            labels = {
-                _norm_num_token(token)
-                for token in re.split(r"\s*(?:,|ja)\s*", labels_text)
-                if re.fullmatch(r"\d+\s*[a-z]?", token.strip(), flags=re.I)
-            }
-            dest_norm = _norm_num_token(str(dest_chapter or ""))
-            for label in sorted(labels):
-                dup_count = duplicate_replace_counts.get(label, 0)
-                if dup_count < 2:
-                    continue
-                findings.append(
-                    Finding(
-                        kind="PARSE.SEMANTIC_COLLAPSE_MOVE_RENUMBER",
-                        role="observation",
-                        stage="frontend_extraction",
-                        source_statute=source_statute,
-                        detail={
-                            **_target_detail_for_unit_kind(
-                                "section",
-                                target_norm=label,
-                                target_chapter="",
-                            ),
-                            "collapse_kind": "move_to_chapter_clause",
-                            "destination_chapter": dest_norm,
-                            "duplicate_replace_count": dup_count,
-                        },
-                        blocking=False,
-                    )
-                )
 
     if "numero" not in cleaned or "mainit" not in cleaned:
         return findings

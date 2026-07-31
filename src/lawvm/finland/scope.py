@@ -48,30 +48,11 @@ if TYPE_CHECKING:
     from lawvm.finland.statute import ReplayState
 
 
-# --- same-label MOVE clause ANCHORs (grammar-subordinate typed residue) -------
-#
-# The SIIRTAA (siirretään ... N lukuun) move family is modelled by the grammar
-# move recognizers (johtolause/grammar/moves.py: recognize_inline_move_tail /
-# recognize_relabel_from_context). When the clause-level grammar parser owns the
-# johtolause it sets the neutral ``move_destination`` address on the moved op,
-# and the carrier check in ``strip_unjustified_chapter_scope_from_unique_sections``
-# (``move_unit_kind_from_destination(lo.move_destination) in {"chapter", "part"}``) is the PRIMARY,
-# grammar-authoritative signal — these anchors are only consulted AFTER it.
-#
-# They cannot be routed onto the grammar today: the clause-level parser DECLINES
-# the plural ``joista … § … siirretään N lukuun`` move-coordination shape
-# (``parse_clause`` falls to ``legacy_reference_fallback`` with
-# ``"section näistä/niistä provenance leak"``), so the moved-section→destination
-# map this guard needs is not produced grammar-owned for that shape. Until the
-# grammar owns the coordination, these stay as a bounded label-collection
-# residue floor: every quantifier is explicitly bounded (``\s{0,8}``,
-# ``\d{1,4}``, ``[^§]{0,120}``), so the patterns are provably linear; the
-# residual "nested backtracking quantifiers" flag is the benign-linear false
-# positive (bounded × bounded), exactly as for ``kumotaan._WHOLE_SECTION_SITE_RE``.
-_SAME_LABEL_MOVE_CLAUSE_RE = re.compile(
-    r"joista\s{1,8}([^§]{0,120})\s{0,8}§\s{1,8}(?:samalla\s{1,8})?siirretään\s{1,8}(\d{1,4}\s{0,8}[a-z]?)\s{1,8}lukuun",
-    flags=re.I,
-)
+# The plural ``joista X ja Y § ... siirretään Z lukuun`` family is owned by
+# ``grammar.moves.recognize_coordinated_section_move`` and reaches this phase
+# through typed move destinations. Keep only the distinct singular legacy
+# construction here; there is no raw-text compatibility recognizer for the
+# coordinated family.
 _SINGULAR_SAME_LABEL_MOVE_CLAUSE_RE = re.compile(
     r"(\d{1,4}\s{0,8}[a-z]?)\s{0,8}§\s{0,8},?\s{0,8}joka\s{1,8}(?:samalla\s{1,8})?siirretään\s{1,8}(\d{1,4}\s{0,8}[a-z]?)\s{1,8}lukuun",
     flags=re.I,
@@ -303,11 +284,6 @@ def _same_label_move_sections_for_chapter(johto: str, chapter: str) -> Set[str]:
     for moved in mentions.moved_section_destinations:
         if _norm_num_token(moved.destination_chapter_label).removesuffix("luku") == wanted_chapter:
             matches.add(_norm_num_token(moved.section_label))
-    for labels_text, dest_chapter in _SAME_LABEL_MOVE_CLAUSE_RE.findall(cleaned):
-        if _norm_num_token(dest_chapter).removesuffix("luku") != wanted_chapter:
-            continue
-        for match in re.finditer(r"\d+(?:\s*[a-z](?![a-z]))?", labels_text, flags=re.I):
-            matches.add(_norm_num_token(match.group(0)))
     for section_label, dest_chapter in _SINGULAR_SAME_LABEL_MOVE_CLAUSE_RE.findall(cleaned):
         if _norm_num_token(dest_chapter).removesuffix("luku") != wanted_chapter:
             continue
@@ -1796,10 +1772,8 @@ def strip_unjustified_chapter_scope_from_unique_sections(
         if explicit_scope_notes.intersection(scope_tags):
             result.append(lo)
             continue
-        # PRIMARY: grammar-authoritative move carrier. When the clause-level
-        # grammar owned the johtolause it stamped the moved op with this carrier;
-        # the same-label-move text anchor below is only the residue fallback for
-        # ops the grammar move family did not own (see _SAME_LABEL_MOVE_CLAUSE_RE).
+        # PRIMARY: grammar-authoritative move carrier. The coordinated same-label
+        # family has no raw-text fallback at this phase.
         if move_unit_kind_from_destination(lo.move_destination) in {"chapter", "part"}:
             result.append(lo)
             continue

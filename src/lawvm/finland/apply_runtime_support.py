@@ -17,6 +17,7 @@ from enum import StrEnum
 from functools import lru_cache
 from typing import TYPE_CHECKING, List, Optional, cast
 
+from lawvm.core.canonical_intent import Move
 from lawvm.core.recovery_kind import RecoveryKind
 from lawvm.core.ir import IRNode, LegalAddress, OperationSource
 from lawvm.core.ir_helpers import _kind_str, irnode_to_text
@@ -1555,6 +1556,11 @@ def _resolved_destination_path_for_rop(rop: ResolvedOp) -> Optional[Path]:
     destination_address = rop.resolved_destination_address
     if destination_address is None:
         return None
+    if isinstance(rop.intent, Move):
+        # A typed Move carries the complete cross-parent endpoint.  The legacy
+        # renumber projection below deliberately rebuilds a same-parent
+        # relabel path and would erase that destination scope.
+        return _tops._as_path(destination_address.path)
     source_address = rop.resolved_target_address
     source_path = source_address.path if source_address is not None else ()
     if source_path:

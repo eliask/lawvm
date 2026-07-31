@@ -6,6 +6,7 @@ import datetime as dt
 from dataclasses import dataclass, replace as dc_replace
 from typing import TYPE_CHECKING
 
+from lawvm.core.canonical_intent import Move
 from lawvm.core.ir import IRNode, LegalAddress, OperationSource
 from lawvm.core.ir_helpers import structural_subtree_hash
 from lawvm.core.observed_write_audit import ObservedWriteAudit
@@ -669,11 +670,20 @@ def _canonical_lo_binding_failure_reason(
     ):
         return "canonical_operation_unowned_semantic_rider"
     if expected_destination is not None:
-        if (
-            template.move_destination is not None
-            or template.text_patch is not None
-        ):
+        typed_move = (
+            rop.intent
+            if isinstance(rop.intent, Move)
+            else None
+        )
+        if template.text_patch is not None:
             return "canonical_operation_unowned_semantic_rider"
+        if typed_move is None and template.move_destination is not None:
+            return "canonical_operation_unowned_semantic_rider"
+        if typed_move is not None and (
+            template.move_destination
+            != typed_move.destination_parent
+        ):
+            return "canonical_operation_move_destination_identity_mismatch"
         template_destination = template.destination
         if template_destination is None:
             return "canonical_operation_destination_missing"
@@ -1879,6 +1889,7 @@ def emit_landed_migration_timeline_ops(
     for rop in group_rops:
         if not rop.is_renumber_action:
             continue
+        is_typed_move = isinstance(rop.intent, Move)
         op_id = rop.op_id or ""
         owned.add(op_id)
         matching_evidence = tuple(
@@ -1951,7 +1962,9 @@ def emit_landed_migration_timeline_ops(
             source_matches = tuple(
                 event
                 for event in matching_evidence[0].migration_events
-                if event.kind == "renumber"
+                if event.kind == (
+                    "move" if is_typed_move else "renumber"
+                )
                 and event.source_statute == amendment_id
                 and event.source_statute == source.statute_id
                 and _path_has_suffix(
@@ -1971,7 +1984,13 @@ def emit_landed_migration_timeline_ops(
             )
             endpoint_scope_mismatch = (
                 _path_has_suffix(apply_event_from_path, resolved_path)
-                and apply_event_from_path[:-1] != apply_event_to_path[:-1]
+                and (
+                    apply_event_from_path[:-1]
+                    == apply_event_to_path[:-1]
+                    if is_typed_move
+                    else apply_event_from_path[:-1]
+                    != apply_event_to_path[:-1]
+                )
             )
             if not event_address_identity_supported:
                 reason = (
@@ -2098,7 +2117,11 @@ def emit_landed_migration_timeline_ops(
                     if is_absent_source_payload
                     else timeline_to
                 ),
-                move_destination=None,
+                move_destination=(
+                    rop.op.lo.move_destination
+                    if is_typed_move
+                    else None
+                ),
                 text_patch=None,
                 source=source,
                 group_id=f"finland-johto:{amendment_id}",

@@ -9,6 +9,7 @@ from lawvm.core.canonical_intent import (
     CoverageMode,
     ExecutionContract,
     IntentKind,
+    Move,
     NodeTarget,
     OccupancyPolicy,
     Relabel,
@@ -192,6 +193,101 @@ def test_same_slot_renumber_fails_before_mutation_or_migration() -> None:
         (event.outcome, event.reason_code)
         for event in mutation_events
     ] == [("failed", "required_renumber_no_write")]
+
+
+def test_typed_move_through_body_wrapper_emits_exact_receipt_and_migration() -> None:
+    source = LegalAddress(
+        path=(("chapter", "1"), ("section", "1")),
+    )
+    destination = LegalAddress(
+        path=(("chapter", "2"), ("section", "1")),
+    )
+    state = ReplayState(
+        IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(
+                    kind=IRNodeKind.HCONTAINER,
+                    children=(
+                        IRNode(
+                            kind=IRNodeKind.CHAPTER,
+                            label="1",
+                            children=(
+                                IRNode(
+                                    kind=IRNodeKind.SECTION,
+                                    label="1",
+                                    children=(
+                                        IRNode(
+                                            kind=IRNodeKind.CONTENT,
+                                            text="moved",
+                                        ),
+                                    ),
+                                ),
+                            ),
+                        ),
+                        IRNode(kind=IRNodeKind.CHAPTER, label="2"),
+                    ),
+                ),
+            ),
+        )
+    )
+    rop = _rop(op_type="RENUMBER")
+    rop.op.move_clause_target_unit_kind = "chapter"
+    rop._target_address_override = source
+    rop._destination_address_override = destination
+    rop._op_source_override = OperationSource(
+        statute_id="12/2015",
+        effective="2015-01-01",
+    )
+    rop._source_statute_override = "12/2015"
+    rop.intent = Move(
+        kind=IntentKind.MOVE,
+        source=NodeTarget(source),
+        destination_parent=LegalAddress(path=(("chapter", "2"),)),
+        contract=ExecutionContract(
+            occupancy=OccupancyPolicy.same_slot_replace(),
+            coverage=CoverageMode.EXACT,
+        ),
+    )
+    migration_ledger = MigrationLedger()
+    sinks = ApplyResolvedOpSinks(
+        lo_ops_out=[],
+        failed_ops_out=[],
+        mutation_events_out=[],
+        findings_out=[],
+        observed_touch_results_out=[],
+    )
+
+    result = apply_resolved_op_with_audit(
+        dc_replace(
+            _request(state, rop),
+            migration_ledger=migration_ledger,
+        ),
+        sinks,
+    )
+
+    assert result.disposition == "APPLIED"
+    assert result.state.find_section("1", "1") is None
+    assert result.state.find_section("1", "2") is not None
+    assert len(sinks.write_receipts_out) == 1
+    receipt = sinks.write_receipts_out[0]
+    assert receipt.bound_target_path == source.path
+    assert receipt.landed_primary_path == destination.path
+    assert receipt.renumbered_paths == ((source.path, destination.path),)
+    assert receipt.migration_rule_ids == ("move_reparent",)
+    assert len(sinks.write_audits_out) == 1
+    assert sinks.write_audits_out[0].audit_status == "qualified"
+    assert sinks.write_audits_out[0].undeclared_paths == ()
+    assert sinks.write_audits_out[0].unobserved_declared_paths == ()
+    assert [
+        (
+            event.kind,
+            event.from_address,
+            event.to_address,
+            event.source_statute,
+        )
+        for event in migration_ledger.events
+    ] == [("move", source, destination, "12/2015")]
 
 
 def _slot_equivalence_rop(kind: str, *, exact_empty: bool) -> ResolvedOp:

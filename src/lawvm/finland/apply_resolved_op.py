@@ -8,7 +8,7 @@ from copy import deepcopy
 from dataclasses import dataclass, field, replace as dc_replace
 from typing import TYPE_CHECKING, Literal, Optional
 
-from lawvm.core.canonical_intent import Relabel
+from lawvm.core.canonical_intent import Move, Relabel
 from lawvm.core.compile_result import SourcePathology, StrictProfile
 from lawvm.core.ir import IRNode, LegalOperation
 from lawvm.core.ir_helpers import structural_subtree_hash
@@ -3391,6 +3391,112 @@ def _collect_op_write_receipt(
                 if physical_scope_qualification
                 else ()
             ),
+        )
+    if (
+        isinstance(rop.intent, Move)
+        and rop.resolved_action_type == "RENUMBER"
+    ):
+        matching_move_events = tuple(
+            event
+            for event in mutation_events
+            if (
+                event.op_id == (rop.op_id or "")
+                and event.helper == "_apply_intent_move"
+                and event.action == "renumber"
+                and event.outcome == "applied"
+            )
+        )
+        if len(matching_move_events) != 1:
+            raise RuntimeError(
+                "FI_MOVE_RECEIPT_EVENT_MISSING_OR_AMBIGUOUS"
+            )
+        move_event = matching_move_events[0]
+        normalized_renumbered_paths = tuple(
+            (
+                _normalize_receipt_path_for_comparison(source_path),
+                _normalize_receipt_path_for_comparison(destination_path),
+            )
+            for source_path, destination_path
+            in move_event.renumbered_paths
+        )
+        migration_allowances = tuple(
+            allowance
+            for allowance in move_event.declared_allowances
+            if allowance.kind == "migration_path"
+        )
+        if (
+            len(normalized_renumbered_paths) != 1
+            or len(migration_allowances) != 1
+            or len(move_event.declared_allowances) != 1
+            or move_event.resolved_target_path is None
+            or move_event.parent_path is None
+            or move_event.created_paths
+            or move_event.replaced_paths
+            or move_event.removed_paths
+            or move_event.consumed_paths
+            or move_event.placeholder_created_paths
+            or move_event.placeholder_consumed_paths
+            or move_event.used_fallback_tags
+            or move_event.failure_reason
+            or move_event.reason_code
+        ):
+            raise RuntimeError("FI_MOVE_RECEIPT_EVENT_ACCOUNT_INVALID")
+        source_path, destination_path = normalized_renumbered_paths[0]
+        if not source_path or not destination_path:
+            raise RuntimeError("FI_MOVE_RECEIPT_EVENT_ACCOUNT_INVALID")
+        intent_source_path = _normalize_receipt_path_for_comparison(
+            tuple(rop.intent.source.address.path)
+        )
+        intent_destination_parent = _normalize_receipt_path_for_comparison(
+            tuple(rop.intent.destination_parent.path)
+        )
+        intent_destination_path = intent_destination_parent + (
+            source_path[-1],
+        )
+        normalized_allowance_paths = tuple(
+            _normalize_receipt_path_for_comparison(path)
+            for path in migration_allowances[0].paths
+        )
+        if (
+            normalized_bound_path != source_path
+            or source_path != intent_source_path
+            or destination_path != intent_destination_path
+            or source_path[:-1] == destination_path[:-1]
+            or _normalize_receipt_path_for_comparison(
+                move_event.resolved_target_path
+            )
+            != destination_path
+            or _normalize_receipt_path_for_comparison(
+                move_event.parent_path
+            )
+            != destination_path[:-1]
+            or normalized_allowance_paths != (
+                source_path,
+                destination_path,
+            )
+            or migration_allowances[0].rule_id != "move_reparent"
+            or not _proves_exact_relabel_transition(
+                prev_state.ir,
+                new_state.ir,
+                source_path=source_path,
+                destination_path=destination_path,
+            )
+        ):
+            raise RuntimeError("FI_MOVE_RECEIPT_TRANSITION_INVALID")
+        receipt = dc_replace(
+            receipt,
+            bound_target_path=source_path,
+            landed_primary_path=destination_path,
+            created_paths=(),
+            replaced_paths=(),
+            removed_paths=(),
+            consumed_paths=(),
+            renumbered_paths=((source_path, destination_path),),
+            placeholder_created_paths=(),
+            placeholder_consumed_paths=(),
+            recovery_rule_ids=(),
+            migration_rule_ids=(migration_allowances[0].rule_id,),
+            fallback_rule_ids=(),
         )
     if atomic_terminal_rule in recovery_rule_ids:
         matching_atomic_events = tuple(

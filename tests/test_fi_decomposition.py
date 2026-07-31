@@ -969,15 +969,42 @@ class TestNormalizeAndCompileOps:
             parent_id="2010/290",
         ).output
 
-        moved_replace = [
+        source_replaces = [
             op
             for op in ops
-            if op.op_type == "REPLACE" and op.target_cols.target_section in {"33", "34"} and op.target_cols.target_chapter == "5"
+            if op.op_type == "REPLACE"
+            and op.target_cols.target_section in {"33", "34"}
+        ]
+        moves = [
+            op
+            for op in ops
+            if op.op_type == "RENUMBER"
+            and op.target_cols.target_section in {"33", "34"}
         ]
 
-        assert moved_replace
-        assert {op.target_cols.target_section for op in moved_replace} == {"33", "34"}
-        assert all(self._moved_to_chapter(op, "5") for op in moved_replace)
+        assert {
+            (op.target_cols.target_section, op.target_cols.target_chapter)
+            for op in source_replaces
+        } == {("33", "6"), ("34", "6")}
+        assert {
+            (
+                op.target_cols.target_section,
+                op.target_cols.target_chapter,
+                str(op.lo.destination) if op.lo is not None else "",
+            )
+            for op in moves
+        } == {
+            ("33", "6", "chapter:5/section:33"),
+            ("34", "6", "chapter:5/section:34"),
+        }
+        assert all(
+            op.witness_rule_id
+            == "fi.coordinated_same_label_section_move"
+            and op.move_clause_target_unit_kind == "chapter"
+            and op.lo is not None
+            and str(op.lo.move_destination) == "chapter:5"
+            for op in moves
+        )
 
     def test_direct_section_relabel_clause_recovers_source_and_destination(self) -> None:
         master = _make_master(

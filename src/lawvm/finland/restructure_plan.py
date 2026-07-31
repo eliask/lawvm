@@ -51,6 +51,9 @@ FI_RESTRUCTURE_RELABEL_MIGRATION_LEDGER_LOOKUP_RULE_ID = (
 FI_RESTRUCTURE_RELABEL_STRUCTURAL_LABEL_ALIAS_LOOKUP_RULE_ID = (
     "fi.restructure.relabel_structural_label_alias_lookup"
 )
+_COORDINATED_SAME_LABEL_SECTION_MOVE_RULE_ID = (
+    "fi.coordinated_same_label_section_move"
+)
 
 OwnedRelabelSignature = tuple[
     tuple[tuple[str, str], ...],
@@ -349,6 +352,22 @@ def build_restructure_plan(
 
         match op_type:
             case OpType.RENUMBER:
+                # The canonical coordinated move already owns exact source and
+                # destination addresses and lowers to a typed Move intent. Keep
+                # it on the ordinary apply seam so that seam emits the
+                # cross-parent WriteReceipt and MigrationEvent. Treating it as a
+                # restructure RELABEL would erase the move distinction, record
+                # ``kind=renumber``, and suppress the per-op receipt.
+                if (
+                    op.witness_rule_id
+                    == _COORDINATED_SAME_LABEL_SECTION_MOVE_RULE_ID
+                    and op.move_clause_target_unit_kind in {"chapter", "part"}
+                    and op.lo is not None
+                    and op.lo.destination is not None
+                    and op.lo.target.parent()
+                    != op.lo.destination.parent()
+                ):
+                    continue
                 is_root_relabel = (
                     op.target_cols.target_paragraph is None
                     and not op.target_cols.target_item

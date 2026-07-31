@@ -246,6 +246,7 @@ _REGISTER_TIERS: dict[str, Register] = {
     "fi.heading_edelle_luvun_otsikko": "accepted",
     "fi.text_amend_target": "accepted",  # target ref inside a text-amend clause
     "fi.insertion_alakohta_into_item": "accepted",  # explicit item subparagraph insert
+    "fi.coordinated_same_label_section_move": "accepted",
     # Explicit provision-scoped commencement is a clear, valid construction;
     # unlike the sentence-level meta catch-all, it preserves the target scope.
     "meta_parse:commencement_target_provision": "accepted",
@@ -926,6 +927,33 @@ def _build_registry() -> RuleRegistry:
             category="resolution",
             shape="NUM PYKALA NUM LUKU:ILL",
             examples=(),
+        )
+    )
+
+    reg.register(
+        ParseRule(
+            rule_id="fi.coordinated_same_label_section_move",
+            description=(
+                "Embedded joista consequence: exact members of a preceding "
+                "section batch move, at the same labels, to a named chapter"
+            ),
+            node_kind="SurfaceTargetRef",
+            category="resolution",
+            shape="WORD:joista NUM+ PYKALA [WORD:samalla] VERB:SIIRTAA NUM LUKU:ILL",
+            examples=(
+                RuleExample(
+                    input_text=(
+                        "muutetaan 31–34 §, joista 33 ja 34 § samalla "
+                        "siirretään 5 lukuun"
+                    ),
+                    expected_node_kind="SurfaceTargetRef",
+                    expected_fields={
+                        "move_clause_target_unit_kind": "chapter",
+                        "renumber_dest_chapter": "5",
+                    },
+                    description="same-label section move to another chapter",
+                ),
+            ),
         )
     )
 

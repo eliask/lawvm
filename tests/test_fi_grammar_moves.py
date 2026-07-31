@@ -28,6 +28,12 @@ from lawvm.finland.johtolause.grammar.combinators import Cursor
 from lawvm.finland.johtolause.grammar.sections import _Scan
 from lawvm.finland.johtolause.lexer import tokenize
 from lawvm.finland.johtolause.scan import apply_annotations_with_jolloin_pairs
+from lawvm.finland.johtolause.surface_model import (
+    SurfaceTargetRef,
+    SurfaceWitness,
+    TargetKind,
+)
+from lawvm.finland.source_verb import SourceVerb
 
 
 def _tokens(text: str):
@@ -154,6 +160,111 @@ def test_inline_move_tail_matches_old(text: str, expected: tuple[str, str]) -> N
     assert parsed is not None
     assert (parsed.destination_chapter, parsed.destination_part) == old
     assert scan.pos == old_s.pos
+
+
+@pytest.mark.parametrize("same_time", ["samalla ", ""])
+def test_coordinated_section_move_binds_exact_adjacent_subjects(
+    same_time: str,
+) -> None:
+    scan = _scan(
+        f"joista 33 ja 34 § {same_time}siirretään 5 lukuun"
+    )
+    parsed = moves.recognize_coordinated_section_move(scan)
+
+    assert parsed is not None
+    assert parsed.form is moves.MoveForm.COORDINATED_SECTION
+    assert parsed.source_section_labels == ("33", "34")
+    assert parsed.destination_chapter == "5"
+    assert parsed.source_subject_span is not None
+    assert (
+        parsed.source_subject_span.start,
+        parsed.source_subject_span.end,
+    ) == (1, 5)
+
+    antecedents = [
+        SurfaceTargetRef(
+            kind=TargetKind.SECTION,
+            label=label,
+            witness=SurfaceWitness(
+                rule_id="fi.section_ref",
+                source_span=(0, 1),
+            ),
+        )
+        for label in ("31", "32", "33", "34")
+    ]
+    validation = moves.validate_coordinated_section_move(
+        parsed,
+        antecedents,
+        SourceVerb.MUUTTAA,
+    )
+    assert validation.rejection is None
+    assert validation.accepted is not None
+
+    emitted = moves.emit_coordinated_section_move_nodes(
+        validation.accepted
+    )
+    assert [
+        (
+            node.label,
+            node.chapter,
+            node.renumber_dest,
+            node.renumber_dest_chapter,
+            node.move_clause_target_unit_kind,
+            node.witness.rule_id if node.witness is not None else "",
+            node.witness.source_span if node.witness is not None else None,
+        )
+        for node in emitted
+        if isinstance(node, SurfaceTargetRef)
+    ] == [
+        (
+            "33",
+            "",
+            "33",
+            "5",
+            "chapter",
+            "fi.coordinated_same_label_section_move",
+            (1, 5),
+        ),
+        (
+            "34",
+            "",
+            "34",
+            "5",
+            "chapter",
+            "fi.coordinated_same_label_section_move",
+            (1, 5),
+        ),
+    ]
+
+
+def test_coordinated_section_move_rejects_non_antecedent_subject() -> None:
+    parsed = moves.recognize_coordinated_section_move(
+        _scan("joista 33 ja 35 § samalla siirretään 5 lukuun")
+    )
+    assert parsed is not None
+    antecedents = [
+        SurfaceTargetRef(
+            kind=TargetKind.SECTION,
+            label=label,
+            witness=SurfaceWitness(
+                rule_id="fi.section_ref",
+                source_span=(0, 1),
+            ),
+        )
+        for label in ("31", "32", "33", "34")
+    ]
+
+    validation = moves.validate_coordinated_section_move(
+        parsed,
+        antecedents,
+        SourceVerb.MUUTTAA,
+    )
+
+    assert validation.accepted is None
+    assert (
+        validation.rejection
+        is moves.CoordinatedMoveRejection.SUBJECT_NOT_EXACT_ANTECEDENT
+    )
 
 
 # ---------------------------------------------------------------------------

@@ -119,6 +119,7 @@ _FI_RULE_ROLES: Dict[str, RuleRole] = {
     "fi.cross_verb_bare_uusi": "S",
     "fi.cross_verb_momentti": "S",
     "fi.cross_verb_move_retarget": "S",
+    "fi.coordinated_same_label_section_move": "S",
     # --- supplement: heading placements (surface grammar) ---
     "fi.heading_placement": "S",
     "fi.heading_edelle_luvun_otsikko": "S",
@@ -257,6 +258,7 @@ _FI_RULE_FALSIFIERS: Dict[str, str] = {
     "fi.cross_verb_bare_uusi": "An oracle triple where a cross-verb bare 'uusi <sub>' inherited a section other than the shared VerbGroupContext's.",
     "fi.cross_verb_momentti": "An oracle triple where a cross-verb 'momenttiin uusi <sub>' inherited the wrong section from the verb group.",
     "fi.cross_verb_move_retarget": "An oracle triple where the cross-verb move retargeted a section to a chapter other than the one named.",
+    "fi.coordinated_same_label_section_move": "An oracle triple where a named 'joista' move subject remained at its source, moved to the wrong chapter, or an unmentioned sibling moved with it.",
     "fi.heading_placement": "An oracle triple where the 'N §:n edelle uusi väliotsikko' heading is absent or misplaced in the consolidated text.",
     "fi.heading_edelle_luvun_otsikko": "An oracle triple where the chapter heading placed before section N differs from the consolidated text.",
     "fi.heading_edelle_otsikko_after_uusi": "An oracle triple where the heading before a freshly inserted section N is absent or misplaced.",
