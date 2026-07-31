@@ -19561,6 +19561,86 @@ def test_emit_restructure_plan_renumber_legal_operations_emits_explicit_renumber
     assert lo_ops[0].witness_rule_id == FI_RESTRUCTURE_RENUMBER_TIMELINE_RULE_ID
 
 
+def test_emit_restructure_renumber_owns_exact_destination_payload() -> None:
+    from lawvm.core.provenance import MigrationEvent
+    from lawvm.finland.restructure_plan import (
+        ExecutedOp,
+        StructuralTransformOp,
+        TransformOpKind,
+    )
+    from lawvm.finland.restructure_plan_replay import (
+        emit_restructure_plan_renumber_legal_operations,
+    )
+
+    source_tree = etree.fromstring(
+        """
+        <body xmlns="http://docs.oasis-open.org/legaldocml/ns/akn/3.0">
+          <chapter>
+            <num>6 a luku</num>
+            <section>
+              <num>27 g §</num>
+              <heading>Vastuutahot</heading>
+              <content><p>exact destination-labelled body</p></content>
+            </section>
+          </chapter>
+        </body>
+        """
+    )
+    source_model = AmendmentSourceModel.from_tree(
+        source_tree,
+        source_ref="2003/444",
+    )
+    source_path = (("chapter", "6a"), ("section", "27f"))
+    destination_path = (("chapter", "6a"), ("section", "27g"))
+    lo_ops: list[LegalOperation] = []
+
+    emitted = emit_restructure_plan_renumber_legal_operations(
+        lo_ops_out=lo_ops,
+        migration_events=(
+            MigrationEvent(
+                event_id="mig:2003/444:27f->27g",
+                kind="renumber",
+                from_address=LegalAddress(path=source_path),
+                to_address=LegalAddress(path=destination_path),
+                effective="2003-09-01",
+                source_statute="2003/444",
+            ),
+        ),
+        amendment_id="2003/444",
+        source_title="Test",
+        amendment_issue_date=dt.date(2003, 6, 6),
+        amendment_effective_date=dt.date(2003, 9, 1),
+        executed_ops=(
+            ExecutedOp(
+                op=StructuralTransformOp(
+                    kind=TransformOpKind.RELABEL,
+                    target="chapter:6a/section:27f",
+                    destination="chapter:6a/section:27g",
+                    op_id="renumber_27f_27g",
+                    sequence=7,
+                ),
+                success=True,
+                applied_path=destination_path,
+            ),
+        ),
+        source_model=source_model,
+    )
+
+    assert emitted == 1
+    assert len(lo_ops) == 1
+    assert lo_ops[0].action is StructuralAction.RENUMBER
+    assert lo_ops[0].payload is not None
+    assert lo_ops[0].payload.label == "27g"
+    assert lo_ops[0].payload.children[0].text == "27 g §"
+    assert "exact destination-labelled body" in irnode_to_text(
+        lo_ops[0].payload
+    )
+    assert (
+        lo_ops[0].payload.attrs["lawvm_payload_completeness_kind"]
+        == "complete"
+    )
+
+
 def test_emit_restructure_plan_section_snapshot_uses_live_applied_path() -> None:
     from lawvm.core.ir import LegalAddress
     from lawvm.finland.restructure_plan import ExecutedOp, StructuralTransformOp, TransformOpKind

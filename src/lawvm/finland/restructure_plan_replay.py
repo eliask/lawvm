@@ -335,6 +335,7 @@ def emit_restructure_plan_renumber_legal_operations(
     amendment_issue_date: Optional[dt.date],
     amendment_effective_date: Optional[dt.date],
     executed_ops: Iterable[ExecutedOp] = (),
+    source_model: AmendmentSourceModel | None = None,
 ) -> int:
     """Emit explicit RENUMBER LOs for restructure-plan migration events.
 
@@ -352,7 +353,7 @@ def emit_restructure_plan_renumber_legal_operations(
         amendment_effective_date=amendment_effective_date,
     )
     executed_relabels = tuple(
-        executed.op
+        executed
         for executed in executed_ops
         if executed.op.kind is TransformOpKind.RELABEL
     )
@@ -381,18 +382,39 @@ def emit_restructure_plan_renumber_legal_operations(
             raw_text="",
         )
         source_candidates = tuple(
-            op
-            for op in executed_relabels
+            executed
+            for executed in executed_relabels
             if _has_suffix(
                 event.from_address.path,
-                tuple(_parse_address(op.target)),
+                tuple(_parse_address(executed.op.target)),
             )
             and _has_suffix(
                 event.to_address.path,
-                tuple(_parse_address(op.destination or "")),
+                tuple(_parse_address(executed.op.destination or "")),
             )
         )
-        source_op = source_candidates[0] if len(source_candidates) == 1 else None
+        source_execution = (
+            source_candidates[0] if len(source_candidates) == 1 else None
+        )
+        source_op = (
+            source_execution.op if source_execution is not None else None
+        )
+        destination_payload: IRNode | None = None
+        if (
+            source_execution is not None
+            and source_execution.success
+            and source_execution.applied_path is not None
+            and _strip_hcontainer_from_path(source_execution.applied_path)
+            == event.to_address.path
+        ):
+            exact_payload = source_destination_relabel_snapshot_payload(
+                source_model,
+                event.to_address.path,
+            )
+            if exact_payload is not None:
+                destination_payload = _stamp_exact_section_snapshot_payload(
+                    copy.deepcopy(exact_payload)
+                )
         lo_ops_out.append(
             LegalOperation(
                 op_id=(
@@ -403,6 +425,7 @@ def emit_restructure_plan_renumber_legal_operations(
                 sequence=source_op.sequence if source_op is not None else 0,
                 action=StructuralAction.RENUMBER,
                 target=event.from_address,
+                payload=destination_payload,
                 destination=event.to_address,
                 source=source,
                 group_id=f"finland-restructure:{amendment_id}",
@@ -605,6 +628,7 @@ def execute_restructure_plan_with_evidence(
                 amendment_issue_date=request.amendment_issue_date,
                 amendment_effective_date=request.amendment_effective_date,
                 executed_ops=exec_ops,
+                source_model=request.source_model,
             )
         emit_restructure_plan_section_snapshot_legal_operations(
             lo_ops_out=sinks.lo_ops_out,

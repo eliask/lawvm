@@ -8759,6 +8759,137 @@ def test_compile_timelines_renumber_moves_active_content_to_destination() -> Non
     assert pit.body.children[0].text == "Section one"
 
 
+def test_compile_timelines_renumber_uses_exact_destination_payload() -> None:
+    """One canonical RENUMBER may own an exact typed destination surface."""
+
+    source_addr = LegalAddress(path=(("section", "27f"),))
+    destination_addr = LegalAddress(path=(("section", "27g"),))
+    base = IRStatute(
+        statute_id="test/renumber-destination-payload",
+        title="Renumber destination payload",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(
+                    kind=IRNodeKind.SECTION,
+                    label="27f",
+                    children=(
+                        IRNode(kind=IRNodeKind.NUM, text="27 f §"),
+                        IRNode(kind=IRNodeKind.CONTENT, text="stale source body"),
+                    ),
+                ),
+            ),
+        ),
+    )
+    destination_payload = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="27g",
+        attrs={"typed_destination_payload": "1"},
+        children=(
+            IRNode(kind=IRNodeKind.NUM, text="27 g §"),
+            IRNode(kind=IRNodeKind.HEADING, text="Updated heading"),
+            IRNode(kind=IRNodeKind.CONTENT, text="exact destination body"),
+        ),
+    )
+    timelines = _compile_timelines_with_explicit_temporal_authority(
+        base,
+        [
+            LegalOperation(
+                op_id="renumber_27f_to_27g",
+                sequence=1,
+                action=StructuralAction.RENUMBER,
+                target=source_addr,
+                destination=destination_addr,
+                payload=destination_payload,
+                source=OperationSource(
+                    statute_id="2003/444",
+                    enacted="2003-06-06",
+                    effective="2003-09-01",
+                ),
+            )
+        ],
+        base_date="1999-09-01",
+    )
+
+    destination_active = select_active_version(
+        timelines[destination_addr],
+        "2003-09-01",
+    )
+    assert destination_active is not None
+    assert destination_active.content is not None
+    assert destination_active.content.label == "27g"
+    assert destination_active.content.children == destination_payload.children
+    assert destination_active.content.attrs["typed_destination_payload"] == "1"
+    assert (
+        destination_active.content.attrs["lawvm_structural_renumber_snapshot"]
+        == "1"
+    )
+    source_active = select_active_version(
+        timelines[source_addr],
+        "2003-09-01",
+    )
+    assert source_active is not None
+    assert source_active.content is None
+
+
+def test_compile_timelines_rejects_misbound_renumber_destination_payload() -> None:
+    """A payload cannot authorize content at a different RENUMBER root."""
+
+    source_addr = LegalAddress(path=(("section", "27f"),))
+    destination_addr = LegalAddress(path=(("section", "27g"),))
+    base = IRStatute(
+        statute_id="test/renumber-destination-payload-mismatch",
+        title="Renumber destination payload mismatch",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(
+                    kind=IRNodeKind.SECTION,
+                    label="27f",
+                    text="source remains live",
+                ),
+            ),
+        ),
+    )
+    result = compile_timelines_ex(
+        base,
+        [
+            LegalOperation(
+                op_id="misbound_renumber_payload",
+                sequence=1,
+                action=StructuralAction.RENUMBER,
+                target=source_addr,
+                destination=destination_addr,
+                payload=IRNode(
+                    kind=IRNodeKind.SECTION,
+                    label="27h",
+                    text="must not land",
+                ),
+                source=OperationSource(
+                    statute_id="2003/444",
+                    enacted="2003-06-06",
+                    effective="2003-09-01",
+                ),
+            )
+        ],
+        base_date="1999-09-01",
+    )
+
+    assert destination_addr not in result.timelines
+    source_active = select_active_version(
+        result.timelines[source_addr],
+        "2003-09-01",
+    )
+    assert source_active is not None
+    assert source_active.content is not None
+    assert source_active.content.text == "source remains live"
+    assert tuple(issue.kind for issue in result.issues) == (
+        "renumber_destination_payload_root_mismatch",
+    )
+    assert result.issues[0].address == destination_addr
+    assert result.issues[0].blocking is True
+
+
 def test_compile_timelines_renumber_wave_resolves_unique_descendants_from_parent() -> None:
     """Exact renumbers may descend from one active parent snapshot, never a guess."""
 

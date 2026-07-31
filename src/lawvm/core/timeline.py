@@ -223,6 +223,26 @@ def _record_timeline_issue(
         issue_sink.append(issue)
 
 
+def _renumber_destination_payload_matches_root(
+    payload: IRNode,
+    destination: LegalAddress,
+    *,
+    label_norm: Optional[Callable[[str], str]],
+) -> bool:
+    """Prove that a RENUMBER payload names its exact destination root."""
+
+    if destination.special is not None or not destination.path:
+        return False
+    destination_kind, destination_label = destination.path[-1]
+    payload_label = payload.label
+    if payload_label is None or payload.kind.value != destination_kind:
+        return False
+    if label_norm is not None:
+        payload_label = label_norm(payload_label)
+        destination_label = label_norm(destination_label)
+    return payload_label == destination_label
+
+
 # ---------------------------------------------------------------------------
 # Core query: select active version at a date
 # ---------------------------------------------------------------------------
@@ -1489,6 +1509,41 @@ def compile_timelines(
                     emit_warnings=emit_warnings,
                 )
                 continue
+            destination_payload = op.payload
+            if (
+                destination_payload is not None
+                and not _renumber_destination_payload_matches_root(
+                    destination_payload,
+                    destination,
+                    label_norm=label_norm,
+                )
+            ):
+                _src_id = op.source.statute_id if op.source else "?"
+                payload_root = (
+                    f"{destination_payload.kind.value}:"
+                    f"{destination_payload.label or '<missing>'}"
+                )
+                expected_root = (
+                    f"{destination.path[-1][0]}:{destination.path[-1][1]}"
+                    if destination.path
+                    else "<special-or-empty-destination>"
+                )
+                _record_timeline_issue(
+                    issue_sink,
+                    kind="renumber_destination_payload_root_mismatch",
+                    message=(
+                        "compile_timelines: skipping RENUMBER "
+                        f"{op.op_id!r} from {_src_id}; its declared destination "
+                        f"payload root {payload_root!r} does not exactly match "
+                        f"destination root {expected_root!r}; bind the typed "
+                        "destination payload to the canonical destination "
+                        "address before timeline compilation"
+                    ),
+                    address=destination,
+                    source_statute=_src_id,
+                    emit_warnings=emit_warnings,
+                )
+                continue
             if destination not in timelines:
                 timelines[destination] = ProvisionTimeline(address=destination)
             if target not in timelines:
@@ -1501,7 +1556,11 @@ def compile_timelines(
                 if op.applicability
                 else list(source_active.applicability)
             )
-            migrated_content = _retarget_root_node(source_active.content, destination)
+            migrated_content = (
+                destination_payload
+                if destination_payload is not None
+                else _retarget_root_node(source_active.content, destination)
+            )
             migrated_content = IRNode(
                 kind=migrated_content.kind,
                 label=migrated_content.label,

@@ -85,6 +85,38 @@ def _canonical_root_num_text(kind: IRNodeKind, label: str) -> str | None:
     return None
 
 
+def _retarget_interstitially_spaced_label(
+    surface: str,
+    source_label: str,
+    destination_label: str,
+) -> str | None:
+    """Replace one typed label prefix while preserving interstitial spacing."""
+
+    if not source_label or len(source_label) != len(destination_label):
+        return None
+    surface_index = 0
+    rewritten: list[str] = []
+    for source_char, destination_char in zip(
+        source_label,
+        destination_label,
+        strict=True,
+    ):
+        while (
+            surface_index < len(surface)
+            and surface[surface_index].isspace()
+        ):
+            rewritten.append(surface[surface_index])
+            surface_index += 1
+        if (
+            surface_index >= len(surface)
+            or surface[surface_index].casefold() != source_char.casefold()
+        ):
+            return None
+        rewritten.append(destination_char)
+        surface_index += 1
+    return "".join(rewritten) + surface[surface_index:]
+
+
 def _retarget_root_node(
     node: IRNode,
     address: LegalAddress,
@@ -103,6 +135,14 @@ def _retarget_root_node(
         existing_num_text = children[0].text or ""
         if root_num_text_fn is None and node.label and existing_num_text.startswith(node.label):
             replacement_num_text = f"{label}{existing_num_text[len(node.label):]}"
+        elif root_num_text_fn is None and node.label:
+            spaced_retarget = _retarget_interstitially_spaced_label(
+                existing_num_text,
+                node.label,
+                label,
+            )
+            if spaced_retarget is not None:
+                replacement_num_text = spaced_retarget
         if replacement_num_text is not None:
             children = (
                 IRNode(

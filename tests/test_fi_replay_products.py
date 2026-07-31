@@ -3,6 +3,7 @@ from __future__ import annotations
 import copy
 import datetime as dt
 from contextlib import redirect_stdout
+from dataclasses import replace as dc_replace
 from io import StringIO
 from typing import Any, cast
 
@@ -1313,6 +1314,10 @@ def test_replay_xml_1966_258_repairs_chapter_6_section_78_source_label() -> None
 
 
 def test_replay_xml_1995_386_uses_destination_payload_for_2003_relabels() -> None:
+    from lawvm.core.timeline_addresses import (
+        STRUCTURAL_RENUMBER_SNAPSHOT_ATTR,
+    )
+
     replay = replay_xml_for_test(
         "1995/386",
         mode="official_consolidation",
@@ -1325,6 +1330,26 @@ def test_replay_xml_1995_386_uses_destination_payload_for_2003_relabels() -> Non
 
     assert section_27g is not None
     text_27g = " ".join(irnode_to_text(section_27g).split())
+    assert replay.timelines is not None
+    timeline_27g = replay.timelines[
+        LegalAddress(path=(("chapter", "6a"), ("section", "27g")))
+    ]
+    incoming_versions = tuple(
+        version
+        for version in timeline_27g.versions
+        if version.content is not None
+        and version.source is not None
+        and version.source.statute_id == "2003/444"
+        and version.content.attrs.get(STRUCTURAL_RENUMBER_SNAPSHOT_ATTR) == "1"
+    )
+    assert len(incoming_versions) == 1
+    incoming_content = incoming_versions[0].content
+    assert incoming_content is not None
+    assert incoming_content.children[0].text == "27 g §"
+    assert (
+        "27 f §:ssä tarkoitettuun verkkopalvelun keskeytymiseen"
+        in irnode_to_text(incoming_content)
+    )
     assert text_27g.startswith("27 g § Vastuutahot")
     assert "27 f §:ssä tarkoitettuun verkkopalvelun keskeytymiseen" in text_27g
     assert "Sähköntoimituksen keskeyttäminen vähittäismyyjästä" not in text_27g
@@ -6754,6 +6779,29 @@ def test_retarget_root_node_preserves_existing_num_suffix_for_section() -> None:
     assert retargeted.label == "11"
     assert retargeted.children[0].text == "11 §"
     assert retargeted.text == "10 § old ten"
+
+
+def test_retarget_root_node_preserves_interstitial_label_spacing() -> None:
+    source_node = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="27f",
+        children=(IRNode(kind=IRNodeKind.NUM, text="27 f §"),),
+    )
+
+    retargeted = _retarget_root_node(
+        source_node,
+        LegalAddress(path=(("section", "27g"),)),
+    )
+    mismatched = _retarget_root_node(
+        dc_replace(
+            source_node,
+            children=(IRNode(kind=IRNodeKind.NUM, text="28 f §"),),
+        ),
+        LegalAddress(path=(("section", "27g"),)),
+    )
+
+    assert retargeted.children[0].text == "27 g §"
+    assert mismatched.children[0].text == "27g section"
 
 
 def test_build_replay_products_carries_migration_events() -> None:

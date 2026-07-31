@@ -219,6 +219,7 @@ TimelineIssueKind = Literal[
     "missing_operation_date",
     "missing_renumber_destination",
     "missing_renumber_source",
+    "renumber_destination_payload_root_mismatch",
     "renumber_source_bound_from_active_ancestor",
     "renumber_source_shadowed_by_active_ancestor",
     "same_moment_target_version_dependency_applied",
