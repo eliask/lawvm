@@ -258,6 +258,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_fi_amendment_index.py",
         "test_fi_effective_date_authority.py",
         "test_fi_pilot_candidate_account.py",
+        "test_fi_pilot_validation_traversal.py",
         "test_fi_pilot_transition_account_reconstruction.py",
         "test_fi_pilot_candidate_population_qualification.py",
         "test_fi_pilot_closed_label_account.py",
