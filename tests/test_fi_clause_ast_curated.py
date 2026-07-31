@@ -318,31 +318,72 @@ class TestMoveCases:
         assert any(dict(lo.target.path).get("subsection") == "2" for lo in sibling_legal_ops)
 
     def test_inline_move_tail_preserves_move_kind_for_chapter_scoped_replace(self):
-        """Inline same-label move tails must survive the ClauseAST and legacy LO bridge."""
+        """Coordinated moves keep source, destination, and move kind distinct."""
+        from lawvm.core.clause_ast import LabelAmend
+        from lawvm.core.ir import LegalAddress
+        from lawvm.core.semantic_types import LabelAction, StructuralAction
         from lawvm.finland.ops import AmendmentOp
         from lawvm.finland.johtolause import extract_legal_ops as extract_johtolause_legal_ops
 
         text = "muutetaan 31–34 §, joista 33 ja 34 § samalla siirretään 5 lukuun"
         result = parse_clause(text)
 
-        moved_parsed_ops = [
-            op
-            for op in result.parsed_ops
-            if op.chapter == "5" and op.number in {"33", "34"}
+        moved_ast_nodes = [
+            node
+            for verb_group in result.clause_ast.verb_groups
+            for node in verb_group.nodes
+            if isinstance(node, LabelAmend)
+            and node.action is LabelAction.RENUMBER
+            and node.target.leaf_label() in {"33", "34"}
         ]
-        assert moved_parsed_ops
+        assert {
+            (node.target, node.destination)
+            for node in moved_ast_nodes
+        } == {
+            (
+                LegalAddress(path=(("section", "33"),)),
+                LegalAddress(path=(("chapter", "5"), ("section", "33"))),
+            ),
+            (
+                LegalAddress(path=(("section", "34"),)),
+                LegalAddress(path=(("chapter", "5"), ("section", "34"))),
+            ),
+        }
 
         moved_legal_ops = [
             lo
             for lo in extract_johtolause_legal_ops(text)
-            if dict(lo.target.path).get("chapter") == "5" and dict(lo.target.path).get("section") in {"33", "34"}
+            if lo.action is StructuralAction.RENUMBER
+            and dict(lo.target.path).get("section") in {"33", "34"}
         ]
-        assert moved_legal_ops
+        assert {
+            (lo.target, lo.destination, lo.move_destination)
+            for lo in moved_legal_ops
+        } == {
+            (
+                LegalAddress(path=(("section", "33"),)),
+                LegalAddress(path=(("chapter", "5"), ("section", "33"))),
+                LegalAddress(path=(("chapter", "5"),)),
+            ),
+            (
+                LegalAddress(path=(("section", "34"),)),
+                LegalAddress(path=(("chapter", "5"), ("section", "34"))),
+                LegalAddress(path=(("chapter", "5"),)),
+            ),
+        }
         assert all(
-            op.target_cols.target_chapter == "5"
+            op.move_clause_target_unit_kind == "chapter"
             for lo in moved_legal_ops
             for op in AmendmentOp.from_lo(lo, 0)
         )
+        assert all(lo.destination != lo.target for lo in moved_legal_ops)
+        source_replaces = [
+            lo
+            for lo in extract_johtolause_legal_ops(text)
+            if lo.action is StructuralAction.REPLACE
+        ]
+        assert source_replaces
+        assert all(lo.move_destination is None for lo in source_replaces)
 
     def test_inline_move_tail_preserves_move_kind_for_part_scoped_replace(self):
         """Part-scoped move tails must survive the ClauseAST and legacy LO bridge."""
