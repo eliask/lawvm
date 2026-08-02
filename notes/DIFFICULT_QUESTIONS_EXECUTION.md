@@ -97,6 +97,19 @@ qualification frontier and remains blocking rather than being reclassified as a 
 exclusion. This account supersedes the stale 84,920 scope-gap headline; it does not authorize
 promoting any recovery family or changing the public Finland release claim.
 
+The high-impact tail was then run through the existing typed `bench-triage` classifier (50 worst
+current-head `legal_pit` rows, not a new score classifier). It produced 1,285 divergent sections:
+37 class-A parser-gap candidates (2.879%), 490 oracle-error/desync (38.1%), 531
+source/editorial ambiguity (41.3%), 47 bench-neutralized (3.7%), and 180 `needs_human` (14.0%).
+The class-A upper-bound is 16.9% only if every undecided section is later proven fixable. The
+six EV-ranked class-A statutes are `2012/747` (13 sections), `2005/767` (10), `2002/1295`
+(6), `2005/768` (4), `2002/1290` (3), and `2001/711` (1). Their witnesses show coordinated
+part/chapter renumbering and cross-version section replacement, not an isolated safe regex
+repair; they therefore remain identity/source-chain investigations until exact operation and
+lineage witnesses are available. The full report is evidence only (SHA-256
+`fc1906992e8a5a422888bf116fd0eceb269f48f6dea02d8252b4bd91cd88983b`,
+`/tmp/lawvm_bench_triage_current_20260802.json`); no class-A item is promoted by the classifier.
+
 ## Ranked work, with decisions
 
 | Rank | Difficult question | Decision / current state | Closure evidence |
