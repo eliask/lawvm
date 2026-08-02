@@ -729,6 +729,7 @@ def test_landed_exact_expired_section_insert_proof_is_revalidated() -> None:
         ("subsection", "1"),
         ("content", ""),
     )
+    assert rop.op.lo is not None
     payload = rop.op.lo.payload
     assert payload is not None
     before = _section(
