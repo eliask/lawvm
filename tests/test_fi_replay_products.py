@@ -5445,6 +5445,64 @@ def test_replay_xml_1951_83_accounts_1982_601_heterogeneous_move_witness() -> No
     assert replay.materialized_state.find_section("19", "3a") is not None
 
 
+def test_replay_xml_1951_83_withholds_1982_601_source_group_binding(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The heterogeneous move stays a typed source-group frontier.
+
+    This deliberately opts the real occurrence into the v1 evidence seam and
+    records every residual.  It proves that the parser/member/relocation
+    population is conserved while qualification remains withheld; it does not
+    widen the source-group ontology or grant execution authority.
+    """
+
+    import lawvm.finland.process_pipeline as process_pipeline
+    import lawvm.finland.source_group_binding as source_group_binding
+
+    monkeypatch.setattr(
+        process_pipeline,
+        "FI_SOURCE_GROUP_BINDING_PILOT_AMENDMENT_ID",
+        "1982/601",
+    )
+    monkeypatch.setattr(
+        source_group_binding,
+        "FI_SOURCE_GROUP_BINDING_PILOT_AMENDMENT_ID",
+        "1982/601",
+    )
+
+    binding_results: list[StageResult[tuple[FiSourceGroupBinding, ...]]] = []
+    replay_xml_for_test(
+        "1951/83",
+        mode="legal_pit",
+        quiet=True,
+        source_group_binding_results_out=binding_results,
+    )
+
+    assert len(binding_results) == 1
+    result = binding_results[0]
+    assert result.value == ()
+    assert sorted(residual.kind for residual in result.residuals) == sorted(
+        (
+            "fi_source_group_binding_withheld",
+            "fi_source_group_canonical_relocation_unsupported_by_ref_amend_v1",
+            "fi_source_group_canonical_relocation_unsupported_by_ref_amend_v1",
+            "fi_source_group_empty",
+            "fi_source_group_member_mismatch",
+            "fi_source_group_parser_lane_unqualified",
+            "fi_source_group_unsupported_member",
+        )
+    )
+    assert result.coverage.unit == "source_and_canonical_group_members"
+    assert result.coverage.total == 6
+    assert result.coverage.owned == 0
+    assert result.coverage.residual == 6
+    assert result.coverage.is_partition()
+    assert [finding.kind for finding in result.findings] == [
+        "EVID.FI_SOURCE_GROUP_BINDING_UNQUALIFIED"
+    ]
+    assert result.findings[0].blocking is False
+
+
 def test_replay_xml_2023_127_pins_two_member_all_write_falsifier(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
