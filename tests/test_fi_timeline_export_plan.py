@@ -393,6 +393,7 @@ def test_complete_chapter_carrier_projects_only_proved_omitted_child() -> None:
             (("chapter", "7"), ("section", "3")),
         )
     ]
+    assert rop.op.lo is not None
     assert omission_rows[0].parse_witness == rop.op.lo.parse_witness
     assert omission_rows[0].execution_authorization is None
     # The heading facet remains a localized refusal; only the separately
@@ -587,7 +588,9 @@ def test_complete_chapter_insert_parent_landing_projects_qualified_insert() -> N
     assert len(rows) == 1
     assert rows[0].action is StructuralAction.INSERT
     assert rows[0].target.path == (("part", "3"), ("chapter", "7"))
-    assert rows[0].payload == evidence.path_states[0].after_node.children[1]
+    after_part = evidence.path_states[0].after_node
+    assert after_part is not None
+    assert rows[0].payload == after_part.children[1]
     assert rows[0].witness_rule_id == (
         FI_SOURCE_COMPLETE_CHAPTER_INSERT_PARENT_LANDING_RULE_ID
     )
@@ -611,6 +614,7 @@ def test_complete_chapter_insert_parent_landing_rejects_sibling_touch() -> None:
     )
     hostile_after = _body(hostile_after_part)
     parent_path = (("part", "3"),)
+    assert evidence.write_receipt is not None
     hostile_receipt = dc_replace(
         evidence.write_receipt,
         post_hashes={
