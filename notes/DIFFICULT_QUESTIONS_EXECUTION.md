@@ -1,6 +1,6 @@
 # LawVM difficult questions — decisions, execution order, and proof frontiers
 
-Status: active execution record, 2026-07-15. This is not a speculative idea list. Each row states
+Status: active execution record, 2026-08-02. This is not a speculative idea list. Each row states
 the question, the current evidence, the decision, the proof needed to close it, and whether the
 remaining step can be performed deterministically inside LawVM. “Frontier” means LawVM must retain
 a typed unresolved object; it does not mean the input may be guessed.
@@ -25,14 +25,47 @@ Three concrete gaps were closed while doing the evaluation:
 3. The architecture leak ledger was reconciled with landed code instead of continuing to present
    already-fixed violations as current work.
 
-The fresh integrated Finland benchmark (`integrated-20260715`, selection horizon 2026-07-15)
-scored 3,545 statutes with zero crashes and one explicit `NO_TRUTH` exclusion: mean structural
-error 1.93%, 2,687 perfect, 2,728 at or above 99%, and 232 below 90%. This is headline-flat against
-the saved 2026-07-08 run. The secondary full-text Levenshtein score was 99.76%; it does not override
-the 98.07% structural accuracy or the source-faithful classification requirement. The evidence
-rollup found 84,920 `APPLY.SCOPE_CONFIDENCE_TOTALITY_GAP_AT_OP` observations. That is now a priority
-proof-totality population: fix the producing scope families, but never erase it with a fabricated
-default confidence.
+The 2026-07-15 benchmark paragraph above is retained as a historical baseline. The current-head
+measurement bundle is recorded below; it is evidence, not a release claim, because the run was
+intentionally unsaved and the remaining semantic frontiers are still open.
+
+## Current-head measurement bundle (2026-08-02)
+
+All measurements below ran from LawVM `46eff5b7336ecd8e8d7bd29007948b2267da4e34` against
+`data/finland/bench_corpus.csv` (SHA-256
+`1e42b9c1b2c30c7abe1af2cdb29c695fb5bfb2b450f0831bd85941e1563ca8c8`). Heavy runs were enclosed
+in a 24 GiB `systemd-run --user --scope` and the shard fan-out was bounded.
+
+* **Full FI benchmark, `legal_pit`:** 3,544 scored, one `NO_TRUTH` exclusion, and one blocking
+  compile failure (`1998/238`, source residual
+  `2000/588:fi_cross_act_commencement_target_unqualified`). Mean structural error 2.74%;
+  structural accuracy 97.26%; Levenshtein 99.36%. Output digest:
+  `e045dc3fef817150f733ab7d44be6efae81e316a874e6681fb64821ffeaa33f2`.
+* **Fallback/parser census:** 58,691 `johtolause` rows, 24,605 fallback firings; partition
+  `NON_AMENDMENT=23,994`, `LOAD_BEARING=611`, `MIGRATABLE=0`. The replay-impact partition is
+  `PIT_VERSION_EMITTED=490`, `REPLAY_FAILED=65`, `NO_CANONICAL_OPERATION=44`,
+  `OPERATION_FAILED=7`, `NOT_INDEXED=5`; no PIT version was silently lost. The highest-impact
+  families are mega-enumeration continuations/tails and out-of-scope `uusi` shapes, so no safe
+  raw-text fallback promotion follows from this census. Output digest:
+  `67688ee9b7eb5b4707ee5b0e22bd2bad1d10c45032e9016944c9d4689c7a76cb`.
+* **Scope-confidence producer map:** 3,546 attempted, 3,545 compiled, one typed failure;
+  32,380 pre-fix rows, 29,185 evidence rows, and 3,195 residuals. Producer families are
+  `grammar_no_recovery=29,273`, `recovered:body=2,492`, `recovered:scope=546`,
+  `recovered:payload=69`; residuals are `producer_family_not_selected=3,107` and
+  `resolved_target_changed=88`. The eight previously named gaps are zero on their motivating
+  statutes; the remaining recovery families stay non-authorizing until independently source-
+  witnessed. Normalized-shard report-set digest:
+  `70fb42d62382a96786ddd9aad7e8b40db8d9b58a400c55bac7b04671d8c7dd49`.
+* **CTSF:** current-head gate PASS. Its saved JSON is `/tmp/lawvm_ctsf_46eff5b73.json` (SHA-256
+  `3e047762dbf1908cb635565e636e709d75a42413e82ce36cb5effa12c14b0124`) during this evaluation;
+  the gate remains a regression check, not replay authority.
+
+Structural review of the benchmark's worst rows found no safe score-chasing repair: the dominant
+residuals are abridged/source-pathology, legacy commencement, missing annex/source material,
+whole-section fallback, or oracle-suspect wording. The one crash is a typed cross-act target
+qualification frontier and remains blocking rather than being reclassified as a successful
+exclusion. This account supersedes the stale 84,920 scope-gap headline; it does not authorize
+promoting any recovery family or changing the public Finland release claim.
 
 ## Ranked work, with decisions
 
