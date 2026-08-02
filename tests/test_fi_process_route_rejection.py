@@ -8,7 +8,10 @@ from lxml import etree
 import pytest
 
 from lawvm.core.ir_helpers import irnode_to_text
+from lawvm.core.ir import IRNode, LegalAddress, LegalOperation, OperationSource
 from lawvm.core.phase_result import Finding
+from lawvm.core.semantic_types import IRNodeKind, StructuralAction
+from lawvm.core.temporal import TemporalEvent, TemporalScope
 import lawvm.finland.process_route_rejection as route_rejection_mod
 from lawvm.finland.corpus import get_corpus_store
 from lawvm.finland.effect_lifecycle_signals import (
@@ -435,6 +438,60 @@ def test_skipped_amendment_expiry_override_records_lifecycle_when_rewrite_fails(
     assert note.scope.kind == "section"
     assert note.scope.labels == ("4a",)
     assert note.expiry == "2022-12-31"
+
+
+def test_skipped_amendment_expiry_override_rewrites_owned_temporal_stream() -> None:
+    class SourceModel:
+        def commencement_expiry_override(
+            self,
+            amendment_id: str,
+        ) -> CommencementExpiryOverride:
+            assert amendment_id == "2020/100"
+            return CommencementExpiryOverride(
+                target_mid="2021/100",
+                labels=frozenset({"1"}),
+                expiry=dt.date(2022, 12, 31),
+            )
+
+    address = LegalAddress(
+        path=(("chapter", "1"), ("section", "1"), ("subsection", "6"))
+    )
+    operation_source = OperationSource(
+        statute_id="2019/50",
+        effective="2020-01-01",
+        expires="2021-01-01",
+    )
+    operation = LegalOperation(
+        op_id="op:temporary",
+        sequence=1,
+        action=StructuralAction.INSERT,
+        target=address,
+        payload=IRNode(kind=IRNodeKind.SUBSECTION, label="6"),
+        source=operation_source,
+    )
+    event = TemporalEvent(
+        event_id="fi-temporal:2019/50:expire:section:1/subsection:6",
+        kind="expire",
+        scope=TemporalScope(
+            target_statute="2021/100",
+            exact_addresses=(address,),
+        ),
+        expires="2021-01-01",
+        source=operation_source,
+        group_id="fi-temporal:2019/50",
+    )
+
+    ctx, _findings, _prints = _route_context("citation_mismatch_skip")
+    ctx.source_model = cast(Any, SourceModel())
+    ctx.replay_mode = "official_consolidation"
+    ctx.lo_ops_out = [operation]
+    ctx.temporal_events_out = [event]
+
+    ctx._apply_skipped_amendment_expiry_override()
+
+    assert ctx.lo_ops_out[0].source is not None
+    assert ctx.lo_ops_out[0].source.expires == ""
+    assert ctx.temporal_events_out == []
 
 
 def test_route_rejection_title_targets_other_statute_has_stable_rule_metadata() -> None:

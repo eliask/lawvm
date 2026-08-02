@@ -14,8 +14,9 @@ from enum import Enum
 from typing import Callable, List, Mapping, Optional
 
 from lawvm.core.compile_result import StrictProfile
-from lawvm.core.ir import LegalOperation as _LegalOperation
+from lawvm.core.ir import LegalAddress, LegalOperation as _LegalOperation
 from lawvm.core.phase_result import Finding
+from lawvm.core.temporal import TemporalEvent
 from lawvm.finland.citation_routing import (
     _looks_like_fi_meta_repeal,
     _title_looks_like_fi_meta_repeal,
@@ -30,7 +31,10 @@ from lawvm.finland.effect_lifecycle_signals import (
 )
 from lawvm.finland.ops import AmendmentOp
 from lawvm.finland.source_model import AmendmentSourceModel
-from lawvm.finland.temporal_rewrites import _rewrite_lo_op_source_expiry
+from lawvm.finland.temporal_rewrites import (
+    _rewrite_lo_op_source_expiry,
+    _rewrite_temporal_event_expiry_for_addresses,
+)
 from lawvm.finland.vts import VtsSkippedTarget
 from lawvm.core.quirks_disposition import QuirksDisposition
 
@@ -158,6 +162,12 @@ class ProcessRouteRejectionContext:
     effect_relation_signals: list[EffectRelationSignal]
     record_finding: RecordProcessFinding
     replay_print: ReplayPrint
+    # The replay-owned temporal stream is the authority-bearing counterpart of
+    # ``lo_ops_out``.  A skipped amendment may still extend an earlier
+    # operation's expiry; rewriting only the operation source leaves a stale
+    # event with the old event id in the stream and makes product assembly
+    # reject the later, corrected carrier as a conflicting duplicate.
+    temporal_events_out: Optional[list[TemporalEvent]] = None
 
     def _cited_statute_phrase(self) -> str:
         """Name the statute(s) the johtolause actually cites, for diagnostics.
@@ -466,6 +476,7 @@ class ProcessRouteRejectionContext:
                 context="skipped_amendment",
             )
         )
+        touched_addresses: list[LegalAddress] = []
         if not _rewrite_lo_op_source_expiry(
             self.lo_ops_out,
             target_mid,
@@ -475,8 +486,23 @@ class ProcessRouteRejectionContext:
             replay_mode=self.replay_mode,
             fallback_effective=fallback_effective,
             expiry_convention="inclusive_prose",
+            touched_addresses_out=touched_addresses,
         ):
             return
+        if self.temporal_events_out is not None and touched_addresses:
+            # Parent-statute fallback rewrites every matching source operation,
+            # so the event source filter must remain open as well.  The exact
+            # target addresses and named expiry rule still bound the rewrite;
+            # no event is selected by a raw text predicate or list position.
+            _rewrite_temporal_event_expiry_for_addresses(
+                self.temporal_events_out,
+                self.parent_id,
+                "" if target_mid == self.parent_id else target_mid,
+                tuple(dict.fromkeys(touched_addresses)),
+                expiry,
+                replay_mode=self.replay_mode,
+                expiry_convention="inclusive_prose",
+            )
         self.replay_print(
             f"  [{self.amendment_id}] voimaantulo_expiry_override: "
             f"{target_mid} {scope} -> {expiry.isoformat()}"
