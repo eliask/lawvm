@@ -35,6 +35,7 @@ from lawvm.core.mutation_boundary import (
 )
 from lawvm.core.provenance import OperationSource
 from lawvm.core.semantic_types import StructuralAction
+from lawvm.substrate.canonical_json import JsonValue
 from lawvm.substrate.roots import leaf_hash
 
 MutationBoundaryProofStatus = Literal[
@@ -223,7 +224,7 @@ class MutationBoundaryProof:
             forbidden_shortcuts=forbidden_shortcuts,
         )
 
-    def to_dict(self) -> dict[str, Any]:
+    def to_dict(self) -> dict[str, JsonValue]:
         payload = {
             "proof_id": self.proof_id,
             "jurisdiction": self.jurisdiction,
@@ -617,7 +618,7 @@ def mutation_boundary_finding_detail(
     *,
     source_statute: str = "",
     extra: Mapping[str, Any] | None = None,
-) -> dict[str, Any]:
+) -> dict[str, JsonValue]:
     """Build the canonical ``Finding.detail`` payload for a per-op escape.
 
     Single owner of the diagnostic shape so every consumer (FI apply lane, the

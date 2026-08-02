@@ -2215,7 +2215,9 @@ def test_mutation_boundary_proof_projects_passive_accounting() -> None:
     assert data["selected_target_paths"] == ["body/section:1"]
     assert data["unexplained_changed_paths"] == ["body/section:2"]
     assert data["result_codes"] == ["REPLAY_APPLY_BOUNDARY_TOUCH_OUTSIDE_TARGET"]
-    assert "ignore_unexplained_changed_paths" in data["forbidden_shortcuts"]
+    assert "ignore_unexplained_changed_paths" in cast(
+        list[str], data["forbidden_shortcuts"]
+    )
 
 
 def test_mutation_boundary_evidence_report_is_passive_shared_surface() -> None:
