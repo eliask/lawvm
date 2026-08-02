@@ -46,12 +46,19 @@ Run::
     LAWVM_CANONICAL_DATA_ROOT=/path/to/LawVM \\
         uv run python -m lawvm.tools.fi_scope_confidence_gap_census \\
         --statute 1990/1295 --statute 2009/953 --out /tmp/scope_gap_census.json
+For a reproducible corpus sweep, pass the corpus explicitly and opt into a
+bounded worker pool (the default remains the small sequential probe)::
+
+    uv run python -m lawvm.tools.fi_scope_confidence_gap_census --corpus \
+        data/finland/bench_corpus.csv --workers 4 \
+        --out /tmp/scope_gap_census.full.json
 """
 
 from __future__ import annotations
 
 import argparse
 import json
+from concurrent.futures import ProcessPoolExecutor
 from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
@@ -64,6 +71,7 @@ from lawvm.finland.apply_op_closure_sweeps import (
     SCOPE_CONFIDENCE_SELECTED_FIX_FAMILY,
     SCOPE_CONFIDENCE_TOTALITY_GAP_AT_OP_CODE,
 )
+from lawvm.tools.corpus_io import CorpusSource, load_statute_ids
 
 # The FI facade replay-mode vocabulary (mirrors compile_fi_facade's Literal). A
 # census is a legal-PIT read by default.
@@ -480,6 +488,69 @@ class ScopeConfidenceProducerRow:
         )
 
 
+@dataclass(frozen=True, slots=True)
+class ScopeConfidenceWorkerRequest:
+    """One independently compilable statute in an explicit scope census."""
+
+    statute_id: str
+    replay_mode: FiReplayMode
+
+    def __post_init__(self) -> None:
+        if type(self.statute_id) is not str or not self.statute_id.strip():
+            raise ValueError("scope census worker statute_id must be non-empty")
+        if self.replay_mode not in _FI_REPLAY_MODES:
+            raise ValueError(
+                f"unsupported FI scope census replay mode: {self.replay_mode!r}"
+            )
+
+
+@dataclass(frozen=True, slots=True)
+class ScopeConfidenceWorkerResult:
+    """Typed, deterministic result from one scope-census worker."""
+
+    statute_id: str
+    rows: tuple[ScopeConfidenceProducerRow, ...] = ()
+    failure: StatuteCompileFailure | None = None
+
+    def __post_init__(self) -> None:
+        if type(self.statute_id) is not str or not self.statute_id.strip():
+            raise ValueError("scope census worker result statute_id must be non-empty")
+        if type(self.rows) is not tuple or not all(
+            type(row) is ScopeConfidenceProducerRow for row in self.rows
+        ):
+            raise TypeError("scope census worker rows must be typed producer rows")
+        if self.failure is not None:
+            if type(self.failure) is not StatuteCompileFailure:
+                raise TypeError("scope census worker failure must be typed")
+            if self.failure.statute_id != self.statute_id:
+                raise ValueError("scope census failure statute does not match result")
+            if self.rows:
+                raise ValueError("failed scope census worker cannot return producer rows")
+
+
+def _collect_scope_confidence_for_one(
+    request: ScopeConfidenceWorkerRequest,
+) -> ScopeConfidenceWorkerResult:
+    """Compile one statute; preserve a typed failure instead of dropping it."""
+
+    from lawvm.finland._compile import compile_fi_facade
+
+    try:
+        facade = compile_fi_facade(request.statute_id, replay_mode=request.replay_mode)
+    except Exception as exc:  # noqa: BLE001 - typed failure partition below
+        return ScopeConfidenceWorkerResult(
+            statute_id=request.statute_id,
+            failure=StatuteCompileFailure.from_exception(request.statute_id, exc),
+        )
+    return ScopeConfidenceWorkerResult(
+        statute_id=request.statute_id,
+        rows=scope_confidence_producer_rows_from_findings(
+            facade.finding_ledger,
+            source_statute=request.statute_id,
+        ),
+    )
+
+
 @dataclass(frozen=True, slots=True, order=True)
 class ProducerFamilyDelta:
     """Before/evidence/remaining account for one producer family."""
@@ -715,25 +786,36 @@ def collect_scope_confidence_producer_rows(
     statute_ids: Sequence[str],
     *,
     replay_mode: FiReplayMode = "legal_pit",
+    workers: int = 1,
 ) -> tuple[tuple[ScopeConfidenceProducerRow, ...], tuple[StatuteCompileFailure, ...]]:
-    """Compile FI statutes and collect the T4b evidence/residual producer rows."""
+    """Compile FI statutes and collect T4b rows with bounded opt-in parallelism."""
 
-    from lawvm.finland._compile import compile_fi_facade
-
+    if type(workers) is not int or isinstance(workers, bool) or workers < 1:
+        raise ValueError("scope census workers must be a positive integer")
+    requests = tuple(
+        ScopeConfidenceWorkerRequest(statute_id=statute_id, replay_mode=replay_mode)
+        for statute_id in statute_ids
+    )
+    if workers == 1:
+        results = tuple(_collect_scope_confidence_for_one(request) for request in requests)
+    else:
+        # executor.map preserves request order, making the resulting account
+        # deterministic while the caller bounds process count externally.
+        with ProcessPoolExecutor(max_workers=workers) as executor:
+            results = tuple(
+                executor.map(
+                    _collect_scope_confidence_for_one,
+                    requests,
+                    chunksize=1,
+                )
+            )
     rows: list[ScopeConfidenceProducerRow] = []
     failures: list[StatuteCompileFailure] = []
-    for statute_id in statute_ids:
-        try:
-            facade = compile_fi_facade(statute_id, replay_mode=replay_mode)
-        except Exception as exc:  # noqa: BLE001 - typed failure partition below
-            failures.append(StatuteCompileFailure.from_exception(statute_id, exc))
-            continue
-        rows.extend(
-            scope_confidence_producer_rows_from_findings(
-                facade.finding_ledger,
-                source_statute=statute_id,
-            )
-        )
+    for result in results:
+        if result.failure is None:
+            rows.extend(result.rows)
+        else:
+            failures.append(result.failure)
     return tuple(rows), tuple(failures)
 
 
@@ -741,12 +823,14 @@ def producer_map_for_statutes(
     statute_ids: Sequence[str],
     *,
     replay_mode: FiReplayMode = "legal_pit",
+    workers: int = 1,
 ) -> ScopeConfidenceProducerMap:
     """Collect and build the actionable T4b producer map."""
 
     rows, failures = collect_scope_confidence_producer_rows(
         statute_ids,
         replay_mode=replay_mode,
+        workers=workers,
     )
     return build_producer_map(rows, attempted=statute_ids, failed=failures)
 
@@ -760,11 +844,23 @@ def main(argv: Sequence[str] | None = None) -> int:
             "path, with top recurrence shapes and family deltas."
         ),
     )
-    parser.add_argument(
+    scope = parser.add_mutually_exclusive_group()
+    scope.add_argument(
         "--statute",
         action="append",
         dest="statutes",
         help="FI statute id to survey (repeatable; default: the fixed sample).",
+    )
+    scope.add_argument(
+        "--corpus",
+        type=Path,
+        help="CSV corpus whose statute ids define the survey universe.",
+    )
+    parser.add_argument(
+        "--workers",
+        type=int,
+        default=1,
+        help="bounded process workers for an explicit corpus sweep (default: 1).",
     )
     parser.add_argument(
         "--replay-mode",
@@ -779,8 +875,23 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     args = parser.parse_args(list(argv) if argv is not None else None)
 
-    statutes = tuple(args.statutes) if args.statutes else DEFAULT_SAMPLE_STATUTES
-    report = producer_map_for_statutes(statutes, replay_mode=args.replay_mode)
+    if args.workers < 1:
+        parser.error("--workers must be a positive integer")
+    if args.corpus is not None:
+        if not args.corpus.exists():
+            parser.error(f"corpus does not exist: {args.corpus}")
+        statutes = tuple(
+            load_statute_ids(CorpusSource(path=args.corpus, kind="custom"))
+        )
+        if not statutes:
+            parser.error(f"corpus contains no statute ids: {args.corpus}")
+    else:
+        statutes = tuple(args.statutes) if args.statutes else DEFAULT_SAMPLE_STATUTES
+    report = producer_map_for_statutes(
+        statutes,
+        replay_mode=args.replay_mode,
+        workers=args.workers,
+    )
     payload = report.to_json()
     if args.out is not None:
         args.out.write_text(payload + "\n", encoding="utf-8")

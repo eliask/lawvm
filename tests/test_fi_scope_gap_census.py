@@ -41,6 +41,7 @@ from lawvm.tools.fi_scope_confidence_gap_census import (
     StatuteCompileFailure,
     build_census,
     build_producer_map,
+    main,
     producer_map_for_statutes,
 )
 
@@ -463,3 +464,52 @@ def test_real_scope_gap_witness_statutes_have_no_unowned_residuals() -> None:
     assert report.is_complete
     assert report.succeeded_statutes == ("1990/1295", "2009/953")
     assert report.remaining_gap_count == 0
+
+
+def test_cli_corpus_selector_binds_explicit_universe_and_workers(
+    monkeypatch, tmp_path: Path
+) -> None:
+    corpus = tmp_path / "scope.csv"
+    corpus.write_text("2,1990/1295\n1,2009/953\n", encoding="utf-8")
+    output = tmp_path / "scope.json"
+    captured: dict[str, object] = {}
+
+    def fake_producer_map(
+        statute_ids,
+        *,
+        replay_mode,
+        workers,
+    ):
+        captured["statute_ids"] = tuple(statute_ids)
+        captured["replay_mode"] = replay_mode
+        captured["workers"] = workers
+        return build_producer_map((), attempted=tuple(statute_ids))
+
+    monkeypatch.setattr(
+        "lawvm.tools.fi_scope_confidence_gap_census.producer_map_for_statutes",
+        fake_producer_map,
+    )
+
+    assert (
+        main(
+            [
+                "--corpus",
+                str(corpus),
+                "--workers",
+                "3",
+                "--out",
+                str(output),
+            ]
+        )
+        == 0
+    )
+    assert captured == {
+        "statute_ids": ("1990/1295", "2009/953"),
+        "replay_mode": "legal_pit",
+        "workers": 3,
+    }
+    payload = json.loads(output.read_text(encoding="utf-8"))
+    assert payload["remaining_gaps"]["coverage"]["attempted"] == [
+        "1990/1295",
+        "2009/953",
+    ]
