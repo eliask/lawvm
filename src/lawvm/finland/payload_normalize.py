@@ -602,7 +602,9 @@ class SubsectionSlotAssignmentResult:
             return fallback
         return None
 
-    def summary(self, *, include_leftover_slot_count: bool = False) -> Dict[str, Any]:
+    def summary(
+        self, *, include_leftover_slot_count: bool = False
+    ) -> dict[str, int | list[str]]:
         return summarize_slot_assignment(
             self.sparse_slot_bindings,
             self.unassigned_payload_slots,
@@ -669,7 +671,7 @@ class ExactSubsectionTrailingOmissionProof:
     before_payload_hash: str
     after_payload_hash: str
 
-    def to_detail(self) -> dict[str, object]:
+    def to_detail(self) -> dict[str, str | tuple[str, ...]]:
         return {
             "normalization_rule_id": (
                 _EXACT_SUBSECTION_TRAILING_OMISSION_COMPLETE_RULE
@@ -1022,7 +1024,7 @@ def summarize_slot_assignment(
     *,
     leftover_count: int | None = None,
     include_leftover_slot_count: bool = False,
-) -> Dict[str, Any]:
+) -> dict[str, int | list[str]]:
     bindings = list(sparse_slot_bindings)
     binding_labels = [
         str(

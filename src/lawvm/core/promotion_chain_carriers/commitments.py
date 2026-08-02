@@ -721,8 +721,8 @@ def _owned_checkpoint_v2(checkpoint: PinnedStateCheckpointV2) -> PinnedStateChec
 
 
 def compare_pinned_state_checkpoints_exactly(
-    live: object,
-    expected: object,
+    live: PinnedStateCheckpointV2,
+    expected: PinnedStateCheckpointV2,
 ) -> PinnedStateCheckpointMatchStatus:
     """Revalidate and compare every identity-bearing checkpoint field.
 
