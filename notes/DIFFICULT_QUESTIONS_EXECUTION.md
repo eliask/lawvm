@@ -31,11 +31,14 @@ semantic frontiers are still open.
 
 ## Current-head measurement bundle (2026-08-02)
 
-The fresh benchmark and fast fallback census below ran from LawVM
+The fresh benchmark and fast fallback census below ran from semantic LawVM
 `1a68d9683591e32c44a9cfc4f9ad3f1906b16e3e` against
 `data/finland/bench_corpus.csv` (SHA-256
 `1e42b9c1b2c30c7abe1af2cdb29c695fb5bfb2b450f0831bd85941e1563ca8c8`). Heavy runs were enclosed
 in a 24 GiB `systemd-run --user --scope` and the shard fan-out was bounded.
+The explicit full-corpus scope-map and parser reruns below use current LawVM head
+`cf35af70f6e52280f1ee65ba28c4d481d84c6a03`; that commit changes census orchestration only,
+not replay semantics.
 
 * **Full FI benchmark, `legal_pit`:** 3,544 scored, one `NO_TRUTH` exclusion, and one blocking
   compile failure (`1998/238`, source residual
@@ -52,26 +55,27 @@ in a 24 GiB `systemd-run --user --scope` and the shard fan-out was bounded.
   `PIT_VERSION_EMITTED=490`, `REPLAY_FAILED=65`, `NO_CANONICAL_OPERATION=44`,
   `OPERATION_FAILED=7`, `NOT_INDEXED=5`; the current fast sweep did not rerun that expensive
   attribution pass, and no fallback promotion follows from either census.
-* **Parser census:** 59,720 scanned, 32,358 amendment rows, 31,033 clean, 1,325 dropped;
+* **Parser census:** 48,022 scanned, 32,358 amendment rows, 31,033 clean, 1,325 dropped;
   grammar coverage 95.905%, tier counts `unmatched_section=1,178`, `verb_no_op=574`. The
   ranked top shape remains `COMMA WORD NUM PYKALA NUM MOMENTTI` (178 occurrences). This is a
-  read-only parser census; the JSON was emitted by `lawvm parse-bench --workers 8 --json` under
-  the same bounded scope.
+  read-only parser census; the JSON artifact SHA-256 is
+  `0a3e4b799a2a23a7089153c31cedf03c4934a9b9fa24c497b25ebfccc7fd1eaa` from
+  `lawvm parse-bench --workers 8 --json` under the same bounded scope.
 * **Scope-confidence producer map:** 3,546 attempted, 3,545 compiled, one typed failure;
   32,380 pre-fix rows, 29,185 evidence rows, and 3,195 residuals. Producer families are
   `grammar_no_recovery=29,273`, `recovered:body=2,492`, `recovered:scope=546`,
   `recovered:payload=69`; residuals are `producer_family_not_selected=3,107` and
   `resolved_target_changed=88`. The eight previously named gaps are zero on their motivating
   statutes; the remaining recovery families stay non-authorizing until independently source-
-  witnessed. Normalized-shard report-set digest:
-  `70fb42d62382a96786ddd9aad7e8b40db8d9b58a400c55bac7b04671d8c7dd49`.
-* **Scope-confidence producer map / CTSF:** the prior full map remains the latest complete
-  3,546-statute run (`32,380` pre-fix, `29,185` evidence, `3,195` residual; report-set digest
-  `70fb42d62382a96786ddd9aad7e8b40db8d9b58a400c55bac7b04671d8c7dd49`). A current three-statute
-  probe (`1990/1295`, `2009/953`, `2015/1480`) is complete with 43 evidence rows and zero
-  residuals (artifact SHA-256 `79f8fc52414be098673f3311bdb4635711f50d340291e3735350c9a11cf5c043`).
-  The current local CTSF CLI invocation did not produce a fresh result before its bounded run
-  was stopped; the saved prior CTSF PASS remains the regression evidence, not replay authority.
+  witnessed. The current full-corpus artifact SHA-256 is
+  `fa7aa1a20a93313bb6f758add890a022f4750f1a8118d4cfae36e5899e95090c`.
+  The typed failure is `1998/238` with
+  `2000/588:fi_cross_act_commencement_target_unqualified`; the map therefore covers the
+  succeeded 3,545-statute subset only. A current three-statute probe (`1990/1295`, `2009/953`,
+  `2015/1480`) remains complete with 43 evidence rows and zero residuals (artifact SHA-256
+  `79f8fc52414be098673f3311bdb4635711f50d340291e3735350c9a11cf5c043`).
+* **CTSF:** the current full CLI invocation did not produce a fresh result before its bounded
+  run was stopped; the saved prior CTSF PASS remains the regression evidence, not replay authority.
 * **Identity-resolver guard rerun (2026-08-02):** after LawVM commit `0420cfe23`, the same
   3,546-document corpus was replayed under the same 24 GiB/4-worker bounds. The run retained
   `3,544` scored, one `NO_TRUTH` exclusion, one typed crash, mean error `2.74%`, perfect `2,445`,
