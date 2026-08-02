@@ -6,10 +6,11 @@ import datetime as dt
 from dataclasses import dataclass, replace as dc_replace
 from typing import TYPE_CHECKING
 
-from lawvm.core.canonical_intent import Move, Replace
+from lawvm.core.canonical_intent import Insert, Move, NodeTarget, Replace
 from lawvm.core.branch_authority import branch_context_from_source
 from lawvm.core.ir import IRNode, LegalAddress, OperationSource
 from lawvm.core.ir_helpers import structural_subtree_hash
+from lawvm.core.occupancy import OccupancyClass
 from lawvm.core.observed_write_audit import ObservedWriteAudit
 from lawvm.core.mutation_boundary import paths_related
 from lawvm.core.provenance import MigrationEvent
@@ -96,6 +97,9 @@ FI_BODY_CHAPTER_DECLARED_MOVE_REPLACE_RULE_ID = (
     "fi.body.chapter_declared_move_replace.v1"
 )
 FI_BODY_CHAPTER_DECLARED_MOVE_REPLACE_TAG = "body_chapter_declared_move_replace"
+FI_PERMANENT_SECTION_REINSERT_PROOF_RULE_ID = (
+    "fi.section_insert.permanent_reinsert_tombstone.v1"
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -107,6 +111,20 @@ class _SourceCompleteChapterOmissionProof:
     source: OperationSource
     template: _LegalOperation
     apply_sequence: int
+
+
+@dataclass(frozen=True, slots=True)
+class _PermanentSectionReinsertProof:
+    """Typed proof that an INSERT consumed an existing repeal tombstone."""
+
+    target_path: tuple[tuple[str, str], ...]
+    incoming_op_id: str
+    incoming_source_statute: str
+    incoming_effective: str
+    incoming_payload_hash: str
+    consumed_placeholder_hash: str
+
+    rule_id: str = FI_PERMANENT_SECTION_REINSERT_PROOF_RULE_ID
 
 
 def _mutation_boundary_failure_reason(
@@ -780,10 +798,94 @@ def _declared_move_replace_payload(rop: ResolvedOp) -> IRNode | None:
         or not isinstance(intent.payload, IRNode)
         or intent.payload.kind is not IRNodeKind.SECTION
         or template.target.path[:-1] != template.move_destination.path
+        or not isinstance(intent.target, NodeTarget)
         or intent.target.address != template.target
     ):
         return None
     return intent.payload
+
+
+def _prove_permanent_section_reinsert_tombstone(
+    *,
+    evidence: AppliedGroupMemberEvidence,
+    rop: ResolvedOp,
+    target_path: tuple[tuple[str, str], ...],
+    path_state: AppliedPathState,
+    canonical_payload: IRNode | None,
+    source: OperationSource,
+) -> _PermanentSectionReinsertProof | None:
+    """Authorize a permanent whole-section INSERT over a repeal placeholder.
+
+    The proof is deliberately local to the apply boundary: exact target
+    identity, complete source payload, typed INSERT occupancy policy,
+    placeholder-before/substantive-after state, and a clean full-tree hash
+    transition are all required.  No source-text scan or inferred repeal
+    history is used as authority.
+    """
+
+    template = rop.op.lo
+    intent = rop.intent
+    before = path_state.before_node
+    after = path_state.after_node
+    if (
+        rop.resolved_action_type != "INSERT"
+        or template is None
+        or template.action is not StructuralAction.INSERT
+        or template.applicability
+        or template.anchor is not None
+        or template.destination is not None
+        or template.move_destination is not None
+        or template.text_patch is not None
+        or template.target_version_dependency is not None
+        or template.target != LegalAddress(path=target_path)
+        or target_path[-1][0] != "section"
+        or not isinstance(intent, Insert)
+        or intent.target.address != template.target
+        or OccupancyClass.TOMBSTONE
+        not in intent.contract.occupancy.allowed_from
+        or intent.contract.occupancy.result is not OccupancyClass.SUBSTANTIVE
+        or source.expires
+        or not source.effective
+        or not branch_context_from_source(source).is_enacted_default
+        or evidence.disposition != "APPLIED"
+        or evidence.boundary_account.disposition
+        is not FiMutationBoundaryDisposition.CLEAR
+        or evidence.write_receipt is None
+        or evidence.write_audit is None
+        or evidence.write_receipt.action != "insert"
+        or evidence.write_receipt.bound_target_path != target_path
+        or evidence.write_receipt.declared_footprint != (target_path,)
+        or evidence.write_audit.audit_status != "clean"
+        or evidence.write_audit.matched_rule_ids
+        or before is None
+        or before.kind is not IRNodeKind.SECTION
+        or before.attrs.get("lawvm_repeal_placeholder") != "1"
+        or after is None
+        or after.kind is not IRNodeKind.SECTION
+        or canonical_payload is None
+        or canonical_payload.kind is not IRNodeKind.SECTION
+        or (
+            after != canonical_payload
+            and not _complete_payload_marker_delta_is_proved(rop, after)
+        )
+        or evidence.full_tree_before is None
+        or evidence.full_tree_after is None
+        or not _proves_exact_full_tree_transition(
+            evidence.full_tree_before,
+            evidence.full_tree_after,
+            target_path=target_path,
+            action="REPLACE",
+        )
+    ):
+        return None
+    return _PermanentSectionReinsertProof(
+        target_path=target_path,
+        incoming_op_id=rop.op_id or "",
+        incoming_source_statute=source.statute_id,
+        incoming_effective=source.effective,
+        incoming_payload_hash=structural_subtree_hash(canonical_payload),
+        consumed_placeholder_hash=structural_subtree_hash(before),
+    )
 
 
 def _granular_subsection_target_label(rop: ResolvedOp) -> str:
@@ -3408,6 +3510,7 @@ def emit_landed_exact_timeline_ops(
         if reason is None and action is None:
             reason = "landed_exact_action_unsupported"
         expired_slot_proof_valid = False
+        permanent_reinsert_proof: _PermanentSectionReinsertProof | None = None
         declared_move_replace_authorized = (
             _declared_move_replace_payload(rop) is not None
         )
@@ -3438,25 +3541,40 @@ def emit_landed_exact_timeline_ops(
                 and path_state.after_node is not None
                 and not heading_facet_insert
             ):
-                expired_slot_reason = (
-                    _expired_temporary_section_insert_proof_failure_reason(
-                        evidence,
-                        rop,
+                permanent_reinsert_proof = (
+                    _prove_permanent_section_reinsert_tombstone(
+                        evidence=evidence,
+                        rop=rop,
                         target_path=target_path,
                         path_state=path_state,
                         canonical_payload=canonical_payload,
                         source=source,
                     )
                 )
-                if expired_slot_reason == "missing":
+                if permanent_reinsert_proof is None:
+                    expired_slot_reason = (
+                        _expired_temporary_section_insert_proof_failure_reason(
+                            evidence,
+                            rop,
+                            target_path=target_path,
+                            path_state=path_state,
+                            canonical_payload=canonical_payload,
+                            source=source,
+                        )
+                    )
+                else:
+                    expired_slot_reason = None
+                if permanent_reinsert_proof is None and expired_slot_reason == "missing":
                     reason = "landed_exact_insert_occupancy_mismatch"
-                elif expired_slot_reason is not None:
+                elif permanent_reinsert_proof is None and expired_slot_reason is not None:
                     reason = (
                         "landed_exact_expired_temporary_section_insert_proof_"
                         f"{expired_slot_reason}"
                     )
-                else:
+                elif permanent_reinsert_proof is None:
                     expired_slot_proof_valid = True
+                elif permanent_reinsert_proof is not None:
+                    expired_slot_proof_valid = False
             elif (
                 action is StructuralAction.INSERT
                 and path_state.after_node is None
@@ -3545,6 +3663,11 @@ def emit_landed_exact_timeline_ops(
                             *(
                                 (FI_BODY_CHAPTER_DECLARED_MOVE_REPLACE_RULE_ID,)
                                 if declared_move_replace_authorized
+                                else ()
+                            ),
+                            *(
+                                (FI_PERMANENT_SECTION_REINSERT_PROOF_RULE_ID,)
+                                if permanent_reinsert_proof is not None
                                 else ()
                             ),
                         )

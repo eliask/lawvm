@@ -5081,7 +5081,13 @@ def test_replay_xml_1996_1260_orphaned_uusi_multi_target_lisataan() -> None:
     continuing to the next COMMA-separated target (§8b INSERT via DOC:ILL
     Pattern C) and the §20b momentti 2 INSERT after it.
     """
-    replay = pinned_replay("1996/1260", mode="official_consolidation", quiet=True)
+    lo_ops: list[LegalOperation] = []
+    replay = pinned_replay(
+        "1996/1260",
+        mode="official_consolidation",
+        quiet=True,
+        lo_ops_out=lo_ops,
+    )
 
     sec8b = replay.materialized_state.find_section("8b")
     assert sec8b is not None, "§8b must be inserted by 2022/958 (orphaned UUSI fix)"
@@ -5092,6 +5098,15 @@ def test_replay_xml_1996_1260_orphaned_uusi_multi_target_lisataan() -> None:
 
     subs_20b = [c for c in sec20b.children if c.kind == IRNodeKind.SUBSECTION]
     assert any(s.label == "2" for s in subs_20b), "§20b must have momentti 2 inserted by 2022/958"
+    reinsert = tuple(
+        op
+        for op in lo_ops
+        if op.source is not None
+        and op.source.statute_id == "2022/958"
+        and op.target == LegalAddress(path=(("section", "8b"),))
+    )
+    assert len(reinsert) == 1
+    assert "fi.section_insert.permanent_reinsert_tombstone.v1" in reinsert[0].provenance_tags
 
 
 def test_replay_xml_repealed_2007_435_sections_do_not_revive_live_text() -> None:
