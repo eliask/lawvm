@@ -5,8 +5,9 @@ algebra, and the §5.5 certification-status mapping synthetically. The
 real-corpus tests build a bundle for 482/2024 (fixed-term with extension)
 and are skipped when data/finlex.farchive is absent.
 
-The bundle is a schema-pressure fixture: nothing here asserts or implies a
-checked certificate or any VALID_* verdict (no checker exists).
+The bundle is a schema-pressure fixture; the real-corpus checker test below
+asserts only the independently folded trace and declared coverage links, not a
+public certificate or any VALID_* verdict.
 """
 
 from __future__ import annotations
@@ -534,17 +535,29 @@ def test_independent_l3_trace_checker_matches_writer_roots(bundle_482: Path) -> 
     trace_root = (bundle_482 / "trace/certified_tree_transitions.root").read_text(
         encoding="utf-8"
     ).strip()
+    source_coverage_rows = rows("coverage/source_unit_coverage.jsonl")
+    potential_coverage_rows = rows("coverage/potential_operation_coverage.jsonl")
     result = check_certified_trace(
         TraceCheckInput(
             transition_rows=rows("trace/certified_tree_transitions.jsonl"),
             checkpoint_rows=checkpoints,
             content_blob_rows=rows("materialization/content_blobs.jsonl"),
+            source_unit_coverage_rows=source_coverage_rows,
+            potential_operation_coverage_rows=potential_coverage_rows,
+            residual_rows=residual_rows,
             declared_change_dates=tuple(row["date"] for row in checkpoints),
             source_bytes=source_bytes,
             source_anchor_residuals=anchor_residuals,
             expected_transition_root=trace_root,
             expected_content_blobs_root=envelope["roots"]["content_blobs_root"],
             expected_materialization_root=envelope["roots"]["materialization_root"],
+            expected_source_unit_coverage_root=envelope["artifacts"][
+                "source_unit_coverage"
+            ]["root"],
+            expected_potential_operation_coverage_root=envelope["artifacts"][
+                "potential_operation_coverage"
+            ]["root"],
+            expected_coverage_root=envelope["roots"]["coverage_root"],
         )
     )
 
@@ -554,6 +567,13 @@ def test_independent_l3_trace_checker_matches_writer_roots(bundle_482: Path) -> 
     assert result.transition_root == trace_root
     assert result.content_blobs_root == envelope["roots"]["content_blobs_root"]
     assert result.materialization_root == envelope["roots"]["materialization_root"]
+    assert result.source_unit_coverage_root == envelope["artifacts"][
+        "source_unit_coverage"
+    ]["root"]
+    assert result.potential_operation_coverage_root == envelope["artifacts"][
+        "potential_operation_coverage"
+    ]["root"]
+    assert result.coverage_root == envelope["roots"]["coverage_root"]
 
 
 @_corpus_skip

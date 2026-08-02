@@ -2,8 +2,9 @@
 > CERTIFICATE_SCHEMA_V0, spec_version 0.3). Trace grammar + L1/L2/L3 naming
 > remain authoritative. The independent read-only L3 fold is implemented at
 > `lawvm.substrate.trace_checker.check_certified_trace` and is exercised against
-> a real 482/2024 bundle; the full envelope/source→operation checker remains
-> open. `export-transition-graph` CLI verified live.
+> a real 482/2024 bundle, including declared coverage attribution links; the
+> full envelope/source→operation checker remains open. `export-transition-graph`
+> CLI verified live.
 
 ---
 title: LawVM Certified Tree-Transition Trace v0 — Replayable Patch Grammar

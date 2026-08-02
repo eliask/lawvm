@@ -33,6 +33,11 @@ TRACE_TRACE_ROOT_DOMAIN = "lawvm.certified_tree_transition_trace.v0"
 TRACE_TRANSITION_DOMAIN = "lawvm.certified_tree_transition.v0"
 TRACE_CONTENT_ROOT_DOMAIN = "lawvm.content_blobs.v0"
 TRACE_CONTENT_DOMAIN = "lawvm.content_blob.v0"
+TRACE_SOURCE_UNIT_COVERAGE_DOMAIN = "lawvm.source_unit_coverage.v0"
+TRACE_POTENTIAL_OPERATION_COVERAGE_DOMAIN = (
+    "lawvm.potential_operation_coverage.v0"
+)
+TRACE_COVERAGE_DOMAIN = "lawvm.coverage.v0"
 TRACE_STATE_ROOT_DOMAIN = "lawvm.state_root.v0"
 TRACE_MATERIALIZATION_DOMAIN = "lawvm.materialization_index.v0"
 TRACE_SOURCE_ANCHOR_RESIDUAL_KIND = "source_anchor_unavailable"
@@ -75,6 +80,12 @@ class TraceViolationCode(StrEnum):
     CHECKPOINT_DATE_MISMATCH = "TRACE.CHECKPOINT_DATE_MISMATCH"
     ROOT_MISMATCH = "TRACE.ROOT_MISMATCH"
     MISSING_ARTIFACT = "TRACE.MISSING_ARTIFACT"
+    COVERAGE_MALFORMED_ROW = "TRACE.COVERAGE_MALFORMED_ROW"
+    COVERAGE_DUPLICATE_UNIT = "TRACE.COVERAGE_DUPLICATE_UNIT"
+    COVERAGE_LINK_MISMATCH = "TRACE.COVERAGE_LINK_MISMATCH"
+    COVERAGE_COMPILED_WITHOUT_TRANSITION = (
+        "TRACE.COVERAGE_COMPILED_WITHOUT_TRANSITION"
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -117,6 +128,9 @@ class TraceCheckInput:
     transition_rows: tuple[Mapping[str, JsonValue], ...]
     checkpoint_rows: tuple[Mapping[str, JsonValue], ...]
     content_blob_rows: tuple[Mapping[str, JsonValue], ...] = ()
+    source_unit_coverage_rows: tuple[Mapping[str, JsonValue], ...] = ()
+    potential_operation_coverage_rows: tuple[Mapping[str, JsonValue], ...] = ()
+    residual_rows: tuple[Mapping[str, JsonValue], ...] = ()
     # The current JSONL trace stores the row schema in the artifact manifest,
     # not redundantly on every row.  A present row-level schema is still
     # checked against this context value.
@@ -129,6 +143,9 @@ class TraceCheckInput:
     expected_transition_root: str | None = None
     expected_content_blobs_root: str | None = None
     expected_materialization_root: str | None = None
+    expected_source_unit_coverage_root: str | None = None
+    expected_potential_operation_coverage_root: str | None = None
+    expected_coverage_root: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -140,6 +157,9 @@ class TraceCheckResult:
     transition_root: str | None = None
     content_blobs_root: str | None = None
     materialization_root: str | None = None
+    source_unit_coverage_root: str | None = None
+    potential_operation_coverage_root: str | None = None
+    coverage_root: str | None = None
     final_state_root: str | None = None
     source_anchor_check_performed: bool = False
 
@@ -194,6 +214,19 @@ def check_certified_trace(trace: TraceCheckInput) -> TraceCheckResult:
     content_by_hash, content_root = _check_content_blobs(
         trace.content_blob_rows, violations
     )
+    (
+        source_unit_coverage_root,
+        potential_operation_coverage_root,
+        coverage_root,
+    ) = _check_coverage(
+        source_unit_rows=trace.source_unit_coverage_rows,
+        potential_operation_rows=trace.potential_operation_coverage_rows,
+        residual_rows=trace.residual_rows,
+        transitions=transitions,
+        source_bytes=trace.source_bytes,
+        require_source_anchors=trace.require_source_anchors,
+        violations=violations,
+    )
     transition_root = _compute_transition_root(transitions, violations)
     materialization_root = _compute_materialization_root(checkpoints, violations)
 
@@ -213,6 +246,24 @@ def check_certified_trace(trace: TraceCheckInput) -> TraceCheckResult:
         "materialization_root",
         materialization_root,
         trace.expected_materialization_root,
+        violations,
+    )
+    _check_expected_root(
+        "source_unit_coverage_root",
+        source_unit_coverage_root,
+        trace.expected_source_unit_coverage_root,
+        violations,
+    )
+    _check_expected_root(
+        "potential_operation_coverage_root",
+        potential_operation_coverage_root,
+        trace.expected_potential_operation_coverage_root,
+        violations,
+    )
+    _check_expected_root(
+        "coverage_root",
+        coverage_root,
+        trace.expected_coverage_root,
         violations,
     )
 
@@ -247,6 +298,9 @@ def check_certified_trace(trace: TraceCheckInput) -> TraceCheckResult:
         transition_root=transition_root,
         content_blobs_root=content_root,
         materialization_root=materialization_root,
+        source_unit_coverage_root=source_unit_coverage_root,
+        potential_operation_coverage_root=potential_operation_coverage_root,
+        coverage_root=coverage_root,
         final_state_root=f"sha256:{_covering_state_hash(final_state)}",
         source_anchor_check_performed=source_anchor_checked,
     )
@@ -533,6 +587,329 @@ def _check_content_blobs(
             )
         )
         return by_hash, None
+
+
+def _check_coverage(
+    *,
+    source_unit_rows: Sequence[Mapping[str, JsonValue]],
+    potential_operation_rows: Sequence[Mapping[str, JsonValue]],
+    residual_rows: Sequence[Mapping[str, JsonValue]],
+    transitions: Sequence[_Transition],
+    source_bytes: Mapping[str, bytes],
+    require_source_anchors: bool,
+    violations: list[TraceViolation],
+) -> tuple[str | None, str | None, str | None]:
+    """Check the declared source/operation attribution without parsing prose.
+
+    This is deliberately a coverage-accounting seam, not an L2 semantic parser:
+    the committed rows say which source artifact and transition ids they claim,
+    and this check only proves those links are closed and rooted.  It catches a
+    compiled source unit or potential operation whose declared transition set
+    is absent, unknown, or driven by another source artifact.
+    """
+
+    if not source_unit_rows and not potential_operation_rows:
+        return None, None, None
+
+    transition_by_id = {item.transition_id: item for item in transitions}
+    residual_ids: set[str] = set()
+    for ordinal, row in enumerate(residual_rows):
+        residual_id = row.get("residual_id")
+        if not isinstance(residual_id, str) or not residual_id:
+            violations.append(
+                TraceViolation(
+                    TraceViolationCode.COVERAGE_MALFORMED_ROW,
+                    f"residual[{ordinal}]",
+                    "residual_id must be a non-empty string when coverage links are checked",
+                )
+            )
+            continue
+        residual_ids.add(residual_id)
+
+    source_artifact_ids: set[str] = set()
+    source_unit_ids: set[str] = set()
+    source_leaves: list[str] = []
+    for ordinal, row in enumerate(source_unit_rows):
+        subject = f"source_unit[{ordinal}]"
+        unit_id = row.get("source_unit_id")
+        status = row.get("source_unit_status")
+        anchor = row.get("source_anchor")
+        refs = _coverage_refs(row.get("refs"), subject, violations)
+        if not isinstance(unit_id, str) or not unit_id:
+            violations.append(
+                TraceViolation(
+                    TraceViolationCode.COVERAGE_MALFORMED_ROW,
+                    subject,
+                    "source_unit_id must be a non-empty string",
+                )
+            )
+        elif unit_id in source_unit_ids:
+            violations.append(
+                TraceViolation(
+                    TraceViolationCode.COVERAGE_DUPLICATE_UNIT,
+                    unit_id,
+                    "source_unit_id is repeated in source-unit coverage",
+                )
+            )
+        else:
+            source_unit_ids.add(unit_id)
+        source_id = _coverage_anchor_source_id(anchor, subject, violations)
+        if source_id:
+            source_artifact_ids.add(source_id)
+        if status not in {"compiled", "skipped_declared", "residual", "unclassified"}:
+            violations.append(
+                TraceViolation(
+                    TraceViolationCode.COVERAGE_MALFORMED_ROW,
+                    subject,
+                    "source_unit_status must be compiled, skipped_declared, residual, or unclassified",
+                )
+            )
+        if status == "compiled" and source_id and not any(
+            source_id in transition.source_refs for transition in transitions
+        ):
+            violations.append(
+                TraceViolation(
+                    TraceViolationCode.COVERAGE_COMPILED_WITHOUT_TRANSITION,
+                    source_id,
+                    "compiled source unit has no certified transition source_ref",
+                )
+            )
+        _check_coverage_refs(
+            refs,
+            source_id,
+            transition_by_id,
+            residual_ids,
+            subject,
+            violations,
+            allow_residual_links=status != "compiled",
+        )
+        _check_coverage_anchor(
+            anchor,
+            source_id,
+            source_bytes,
+            require_source_anchors,
+            subject,
+            violations,
+        )
+        source_leaves.append(leaf_hash(TRACE_SOURCE_UNIT_COVERAGE_DOMAIN, row))
+
+    potential_leaves: list[str] = []
+    for ordinal, row in enumerate(potential_operation_rows):
+        subject = f"potential_operation[{ordinal}]"
+        operation_id = row.get("potential_operation_id")
+        classification = row.get("classification")
+        anchor = row.get("source_anchor")
+        refs = _coverage_refs(row.get("refs"), subject, violations)
+        if not isinstance(operation_id, str) or not operation_id:
+            violations.append(
+                TraceViolation(
+                    TraceViolationCode.COVERAGE_MALFORMED_ROW,
+                    subject,
+                    "potential_operation_id must be a non-empty string",
+                )
+            )
+        if classification not in {"compiled", "suppressed", "frontier", "residual"}:
+            violations.append(
+                TraceViolation(
+                    TraceViolationCode.COVERAGE_MALFORMED_ROW,
+                    subject,
+                    "classification must be compiled, suppressed, frontier, or residual",
+                )
+            )
+        source_id = _coverage_anchor_source_id(anchor, subject, violations)
+        if source_id and source_id not in source_artifact_ids:
+            violations.append(
+                TraceViolation(
+                    TraceViolationCode.COVERAGE_LINK_MISMATCH,
+                    source_id,
+                    "potential operation source anchor has no source-unit coverage row",
+                )
+            )
+        if classification == "compiled" and not refs:
+            violations.append(
+                TraceViolation(
+                    TraceViolationCode.COVERAGE_COMPILED_WITHOUT_TRANSITION,
+                    str(operation_id or subject),
+                    "compiled potential operation must name at least one transition",
+                )
+            )
+        _check_coverage_refs(
+            refs,
+            source_id,
+            transition_by_id,
+            residual_ids,
+            subject,
+            violations,
+            allow_residual_links=classification != "compiled",
+        )
+        _check_coverage_anchor(
+            anchor,
+            source_id,
+            source_bytes,
+            require_source_anchors,
+            subject,
+            violations,
+        )
+        potential_leaves.append(
+            leaf_hash(TRACE_POTENTIAL_OPERATION_COVERAGE_DOMAIN, row)
+        )
+
+    for transition in transitions:
+        for source_id in transition.source_refs:
+            if source_id not in source_artifact_ids:
+                violations.append(
+                    TraceViolation(
+                        TraceViolationCode.COVERAGE_LINK_MISMATCH,
+                        source_id,
+                        "transition source_ref has no declared source-unit coverage row",
+                        transition_id=transition.transition_id,
+                    )
+                )
+    try:
+        source_root = set_root(TRACE_SOURCE_UNIT_COVERAGE_DOMAIN, source_leaves)
+        potential_root = set_root(
+            TRACE_POTENTIAL_OPERATION_COVERAGE_DOMAIN,
+            potential_leaves,
+        )
+        coverage_root = leaf_hash(
+            TRACE_COVERAGE_DOMAIN,
+            {
+                "source_unit_coverage": source_root,
+                "potential_operation_coverage": potential_root,
+            },
+        )
+    except RootError as exc:
+        violations.append(
+            TraceViolation(
+                TraceViolationCode.COVERAGE_DUPLICATE_UNIT,
+                "coverage_root",
+                str(exc),
+            )
+        )
+        return None, None, None
+    return source_root, potential_root, coverage_root
+
+
+def _coverage_refs(
+    value: JsonValue | None,
+    subject: str,
+    violations: list[TraceViolation],
+) -> tuple[str, ...]:
+    if value is None:
+        return ()
+    if not isinstance(value, (list, tuple)) or not all(
+        isinstance(item, str) and item for item in value
+    ):
+        violations.append(
+            TraceViolation(
+                TraceViolationCode.COVERAGE_MALFORMED_ROW,
+                subject,
+                "refs must be an array of non-empty strings",
+            )
+        )
+        return ()
+    refs = tuple(cast(Sequence[str], value))
+    if len(set(refs)) != len(refs):
+        violations.append(
+            TraceViolation(
+                TraceViolationCode.COVERAGE_LINK_MISMATCH,
+                subject,
+                "coverage refs must not repeat a transition or residual id",
+            )
+        )
+    return refs
+
+
+def _coverage_anchor_source_id(
+    anchor: JsonValue | None,
+    subject: str,
+    violations: list[TraceViolation],
+) -> str:
+    if not isinstance(anchor, Mapping):
+        violations.append(
+            TraceViolation(
+                TraceViolationCode.COVERAGE_MALFORMED_ROW,
+                subject,
+                "source_anchor must be an object",
+            )
+        )
+        return ""
+    anchor_mapping = cast(Mapping[str, JsonValue], anchor)
+    source_id = anchor_mapping.get("source_artifact_id")
+    if not isinstance(source_id, str) or not source_id:
+        violations.append(
+            TraceViolation(
+                TraceViolationCode.COVERAGE_MALFORMED_ROW,
+                subject,
+                "source_anchor.source_artifact_id must be a non-empty string",
+            )
+        )
+        return ""
+    return source_id
+
+
+def _check_coverage_refs(
+    refs: tuple[str, ...],
+    source_id: str,
+    transition_by_id: Mapping[str, _Transition],
+    residual_ids: set[str],
+    subject: str,
+    violations: list[TraceViolation],
+    *,
+    allow_residual_links: bool = False,
+) -> None:
+    for ref in refs:
+        transition = transition_by_id.get(ref)
+        if transition is not None:
+            if source_id and source_id not in transition.source_refs:
+                violations.append(
+                    TraceViolation(
+                        TraceViolationCode.COVERAGE_LINK_MISMATCH,
+                        ref,
+                        "coverage transition ref is driven by another source artifact",
+                        transition_id=ref,
+                        expected=source_id,
+                        actual=repr(transition.source_refs),
+                    )
+                )
+            continue
+        if allow_residual_links and ref in residual_ids:
+            continue
+        violations.append(
+            TraceViolation(
+                TraceViolationCode.COVERAGE_LINK_MISMATCH,
+                f"{subject}:{ref}",
+                "coverage ref names neither a certified transition nor a declared residual",
+            )
+        )
+
+
+def _check_coverage_anchor(
+    anchor: JsonValue | None,
+    source_id: str,
+    source_bytes: Mapping[str, bytes],
+    require_source_anchors: bool,
+    subject: str,
+    violations: list[TraceViolation],
+) -> None:
+    if not require_source_anchors or not source_id or not source_bytes:
+        return
+    source = source_bytes.get(source_id)
+    if source is None:
+        violations.append(
+            TraceViolation(
+                TraceViolationCode.MISSING_ARTIFACT,
+                source_id,
+                "coverage source anchor cannot be checked because source bytes are unavailable",
+            )
+        )
+        return
+    if not isinstance(anchor, Mapping):
+        return
+    if not _validate_anchor(
+        cast(Mapping[str, JsonValue], anchor), source, subject, violations
+    ):
+        return
 
 
 def _compute_transition_root(

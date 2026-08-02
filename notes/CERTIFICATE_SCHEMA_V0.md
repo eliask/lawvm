@@ -4,7 +4,9 @@
 > read-only L3 certified-transition fold
 > (`lawvm.substrate.trace_checker.check_certified_trace`) in addition to its
 > deterministic L0/L1 pack checker. No full `lawvm.certificate.v0`
-> source→operation/L2 checker exists, so these independent checks do not make
+> source→operation/L2 checker exists; the L3 checker now also folds the
+> declared source-unit/potential-operation attribution links, so these
+> independent checks do not make
 > the envelope a checked public certificate. Cross-refs to SEAM_SPEC §5.1 +
 > companion trace spec resolve.
 
@@ -814,9 +816,12 @@ Honest boundary (also §7.1):
 
 ```text
 Checker v0 verifies declared coverage integrity: the coverage rows hash to
-coverage_root, and their source anchors resolve into the source bundle.
-It does NOT independently enumerate source units or operation cues from raw
-legal prose. Independent source-unit enumeration is checker v1+.
+coverage_root, their source anchors resolve into the source bundle, compiled
+source units have a certified transition driven by the anchored source
+artifact, and compiled potential operations name certified transitions whose
+source refs agree. It does NOT independently enumerate source units or
+operation cues from raw legal prose. Independent source-unit enumeration is
+checker v1+.
 ```
 
 A frontend that never emitted a candidate for a missed amendment is therefore

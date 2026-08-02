@@ -54,7 +54,7 @@ transition replay, or documentary-reading verification.
 | Sweden | TYPED | TYPED | TYPED | REPLAY | REPLAY | PIT | NONE | TYPED | RESIDUAL | PDF reading provenance, recovery strictness, receipt promotion, temporal witnesses, and sample representativeness remain. |
 | Open-law/starter | RESIDUAL | TYPED | RESIDUAL | RESIDUAL | NONE | NONE | NONE | TYPED | RESIDUAL | Framework/conformance surface, not a jurisdictional legal-state claim. |
 | Substrate/model derivation | TYPED | TYPED | CANDIDATE | NONE | NONE | NONE | NONE | TYPED | TYPED | Observations/proposals only; external model outputs never become replay authority directly. |
-| Cross-jurisdiction core | n/a | n/a | n/a | TYPED | TYPED | TYPED | RESIDUAL | TYPED | TYPED | Shared semantics exist; L0/L1 pack checks and an independent L3 transition fold are live, but complete dossier/admission composition, the full L2/source checker, intrinsic identity migration, and schema-plane registry remain open. |
+| Cross-jurisdiction core | n/a | n/a | n/a | TYPED | TYPED | TYPED | RESIDUAL | TYPED | TYPED | Shared semantics exist; L0/L1 pack checks, declared coverage attribution checks, and an independent L3 transition fold are live, but complete dossier/admission composition, the full L2/source checker, intrinsic identity migration, and schema-plane registry remain open. |
 
 `REPLAY` and `PIT` in this table mean at least one real bounded production lane exists. They do not
 mean all source families, time periods, or corpus rows are replay-authorized. Per-family residuals

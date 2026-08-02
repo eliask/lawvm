@@ -17,7 +17,10 @@ from lawvm.substrate.roots import leaf_hash, seq_root, set_root
 from lawvm.substrate.trace_checker import (
     TRACE_CONTENT_DOMAIN,
     TRACE_CONTENT_ROOT_DOMAIN,
+    TRACE_COVERAGE_DOMAIN,
     TRACE_MATERIALIZATION_DOMAIN,
+    TRACE_POTENTIAL_OPERATION_COVERAGE_DOMAIN,
+    TRACE_SOURCE_UNIT_COVERAGE_DOMAIN,
     TRACE_STATE_ROOT_DOMAIN,
     TRACE_TRACE_ROOT_DOMAIN,
     TRACE_TRANSITION_DOMAIN,
@@ -258,3 +261,111 @@ def test_missing_anchor_source_bytes_are_uncheckable() -> None:
     result = check_certified_trace(replace(valid, transition_rows=(row,)))
     assert result.status is TraceCheckStatus.UNCHECKABLE_MISSING_ARTIFACTS
     assert result.has_code(TraceViolationCode.MISSING_ARTIFACT)
+
+
+def _coverage_anchor(source_id: str) -> dict[str, JsonValue]:
+    return {
+        "source_artifact_id": source_id,
+        "span_unit": "byte",
+        "span": [0, 0],
+        "quote_hash": "sha256:" + "0" * 64,
+    }
+
+
+def _with_valid_coverage(valid: TraceCheckInput | None = None) -> TraceCheckInput:
+    base = valid or _input()
+    transition = dict(base.transition_rows[0])
+    transition["source_refs"] = ["source-a"]
+    core = {
+        key: transition[key]
+        for key in (
+            "transition_id",
+            "sequence",
+            "effective_date",
+            "action",
+            "target_address",
+            "pre_hash",
+            "post_hash",
+            "payload_hash",
+            "source_refs",
+            "source_anchors",
+        )
+    }
+    transition_root = seq_root(
+        TRACE_TRACE_ROOT_DOMAIN,
+        [leaf_hash(TRACE_TRANSITION_DOMAIN, core)],
+    )
+    source_row: dict[str, JsonValue] = {
+        "source_unit_id": "source-a:document",
+        "source_unit_status": "compiled",
+        "classification": "operative",
+        "refs": [],
+        "source_anchor": _coverage_anchor("source-a"),
+    }
+    potential_row: dict[str, JsonValue] = {
+        "potential_operation_id": "op-a",
+        "classification": "compiled",
+        "action": "replace",
+        "target": "section:1",
+        "refs": ["t000001:2020-01-01:section:1"],
+        "source_anchor": _coverage_anchor("source-a"),
+    }
+    source_root = set_root(
+        TRACE_SOURCE_UNIT_COVERAGE_DOMAIN,
+        [leaf_hash(TRACE_SOURCE_UNIT_COVERAGE_DOMAIN, source_row)],
+    )
+    potential_root = set_root(
+        TRACE_POTENTIAL_OPERATION_COVERAGE_DOMAIN,
+        [leaf_hash(TRACE_POTENTIAL_OPERATION_COVERAGE_DOMAIN, potential_row)],
+    )
+    coverage_root = leaf_hash(
+        TRACE_COVERAGE_DOMAIN,
+        {
+            "source_unit_coverage": source_root,
+            "potential_operation_coverage": potential_root,
+        },
+    )
+    return replace(
+        base,
+        transition_rows=(transition,),
+        require_source_anchors=False,
+        source_unit_coverage_rows=(source_row,),
+        potential_operation_coverage_rows=(potential_row,),
+        expected_transition_root=transition_root,
+        expected_source_unit_coverage_root=source_root,
+        expected_potential_operation_coverage_root=potential_root,
+        expected_coverage_root=coverage_root,
+    )
+
+
+def test_coverage_attribution_links_are_folded_and_rooted() -> None:
+    result = check_certified_trace(_with_valid_coverage())
+
+    assert result.status is TraceCheckStatus.VALID
+    assert result.source_unit_coverage_root is not None
+    assert result.potential_operation_coverage_root is not None
+    assert result.coverage_root is not None
+
+
+def test_compiled_potential_operation_without_transition_is_typed() -> None:
+    valid = _with_valid_coverage()
+    row = dict(valid.potential_operation_coverage_rows[0])
+    row["refs"] = []
+    result = check_certified_trace(
+        replace(valid, potential_operation_coverage_rows=(row,))
+    )
+
+    assert result.status is TraceCheckStatus.INVALID
+    assert result.has_code(TraceViolationCode.COVERAGE_COMPILED_WITHOUT_TRANSITION)
+
+
+def test_coverage_unknown_transition_ref_is_typed() -> None:
+    valid = _with_valid_coverage()
+    row = dict(valid.potential_operation_coverage_rows[0])
+    row["refs"] = ["t999999:2020-01-01:section:1"]
+    result = check_certified_trace(
+        replace(valid, potential_operation_coverage_rows=(row,))
+    )
+
+    assert result.status is TraceCheckStatus.INVALID
+    assert result.has_code(TraceViolationCode.COVERAGE_LINK_MISMATCH)
