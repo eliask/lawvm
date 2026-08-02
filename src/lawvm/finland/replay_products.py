@@ -16,6 +16,8 @@ from lawvm.core.effect_lifecycle import (
     validate_effect_graph_closure,
     validate_effect_graph_unique_ids,
 )
+from lawvm.core.compile_result import SourcePathology
+from lawvm.core.recovery_kind import RecoveryKind
 from lawvm.core.identity_ledger import IdentityLedger
 from lawvm.core.provenance import MigrationEvent
 from lawvm.core.ir import IRNode, IRStatute, LegalAddress
@@ -42,6 +44,7 @@ from lawvm.core.timeline_lineage import (
     classify_materialization_lineage_bridge,
     choose_materialization_lineage_decision,
     prefix_migration_event_signatures,
+    replace_address_prefix,
     rekey_timelines_with_migration_events as _core_rekey_timelines_with_migration_events,
 )
 from lawvm.core.filter_result import FilterResult, RejectedItem
@@ -2343,6 +2346,349 @@ def _rekey_timelines_with_migration_events(
             address.path,
             renumber_source_paths,
         )
+
+    def _suffix_owner(event: MigrationEvent) -> str:
+        witness = event.witness
+        if not isinstance(witness, SourcePathology):
+            return ""
+        if witness.detail.get("recovery_kind") != RecoveryKind.ITEM_INSERT_SUFFIX_RENUMBER:
+            return ""
+        owner = witness.detail.get("owner_op_id")
+        return owner if isinstance(owner, str) and owner else ""
+
+    def _suffix_owner_sequence(event: MigrationEvent) -> int | None:
+        witness = event.witness
+        if not isinstance(witness, SourcePathology):
+            return None
+        sequence = witness.detail.get("owner_operation_sequence")
+        if isinstance(sequence, bool) or not isinstance(sequence, int) or sequence <= 0:
+            return None
+        return sequence
+
+    def _suffix_wave_projection(
+        current: dict[LegalAddress, ProvisionTimeline],
+        raw: dict[LegalAddress, ProvisionTimeline],
+        events: tuple[MigrationEvent, ...],
+        *,
+        operation_sequence: int,
+    ) -> dict[LegalAddress, ProvisionTimeline]:
+        """Compose one witnessed ordered-list suffix wave.
+
+        ``compile_timelines`` records same-date renumbers in the amendment's
+        pre-act frame.  For this one typed recovery family, versions authored
+        before the insertion wave move one slot, while the wave-owned insert
+        remains at its exact target.  This is deliberately version-level: a
+        whole-address rekey would move the new insert together with the prior
+        occupant and make a later same-label insertion disappear.
+        """
+        projected = dict(current)
+
+        def _prefer_suffix_wave_content(
+            timeline: ProvisionTimeline,
+        ) -> ProvisionTimeline:
+            """Apply the typed suffix-wave tombstone precedence rule.
+
+            The timeline compiler records a migration tombstone at the old
+            slot and the incoming snapshot at the next slot in the same
+            operation sequence.  At that destination the incoming snapshot
+            is the wave's witnessed post-apply occupant; letting the later
+            tombstone win would erase it merely because of list order.  Keep
+            a tombstone when no same-rank substantive snapshot exists (the
+            destination is genuinely empty), and otherwise drop only the
+            migration tombstone at that exact rank.
+            """
+            substantive_ranks = {
+                (
+                    version.effective,
+                    version.enacted,
+                    version.expires,
+                    version.operation_sequence,
+                    version.source.statute_id if version.source is not None else "",
+                )
+                for version in timeline.versions
+                if version.content is not None
+            }
+            if not substantive_ranks:
+                return timeline
+            filtered = tuple(
+                version
+                for version in timeline.versions
+                if version.content is not None
+                or (
+                    version.effective,
+                    version.enacted,
+                    version.expires,
+                    version.operation_sequence,
+                    version.source.statute_id if version.source is not None else "",
+                )
+                not in substantive_ranks
+            )
+            if len(filtered) == len(timeline.versions):
+                return timeline
+            return ProvisionTimeline(address=timeline.address, versions=filtered)
+
+        for event in sorted(
+            events,
+            key=lambda item: (
+                item.from_address.path[-1][1]
+                if item.from_address.path
+                else "",
+                str(item.from_address),
+            ),
+            reverse=True,
+        ):
+            source_addresses = tuple(
+                address
+                for address in projected
+                if _address_prefix_matches(address, event.from_address)
+            )
+            for source in sorted(
+                source_addresses,
+                key=lambda address: (len(address.path), str(address)),
+                reverse=True,
+            ):
+                timeline = projected.get(source)
+                if timeline is None:
+                    continue
+                moved = tuple(
+                    version
+                    for version in timeline.versions
+                    if version.operation_sequence < operation_sequence
+                )
+                stayed = tuple(
+                    version
+                    for version in timeline.versions
+                    if version.operation_sequence >= operation_sequence
+                )
+                if moved:
+                    destination = replace_address_prefix(
+                        source,
+                        event.from_address,
+                        event.to_address,
+                    )
+                    retargeted = tuple(
+                        _retarget_version_content(
+                            version,
+                            destination,
+                            root_num_text_fn=_fi_root_num_text,
+                        )
+                        for version in moved
+                    )
+                    destination_timeline = projected.get(destination)
+                    merged = (
+                        list(destination_timeline.versions)
+                        if destination_timeline is not None
+                        else []
+                    )
+                    existing_keys = {
+                        (
+                            version.effective,
+                            version.enacted,
+                            version.expires,
+                            version.content_hash,
+                        )
+                        for version in merged
+                    }
+                    for version in retargeted:
+                        key = (
+                            version.effective,
+                            version.enacted,
+                            version.expires,
+                            version.content_hash,
+                        )
+                        if key not in existing_keys:
+                            merged.append(version)
+                            existing_keys.add(key)
+                    projected[destination] = _prefer_suffix_wave_content(
+                        ProvisionTimeline(address=destination, versions=tuple(merged))
+                    )
+                if stayed:
+                    projected[source] = _prefer_suffix_wave_content(
+                        ProvisionTimeline(address=source, versions=stayed)
+                    )
+                else:
+                    projected.pop(source, None)
+
+        owner_event = min(
+            events,
+            key=lambda item: (
+                item.from_address.path[-1][1]
+                if item.from_address.path
+                else "",
+                str(item.from_address),
+            ),
+        )
+        owner_address = owner_event.from_address
+        raw_owner = raw.get(owner_address)
+        if raw_owner is not None:
+            owner_versions = tuple(
+                version
+                for version in raw_owner.versions
+                if version.operation_sequence == operation_sequence
+            )
+            if owner_versions:
+                owner_timeline = projected.get(owner_address)
+                merged = (
+                    list(owner_timeline.versions)
+                    if owner_timeline is not None
+                    else []
+                )
+                existing_keys = {
+                    (
+                        version.effective,
+                        version.enacted,
+                        version.expires,
+                        version.content_hash,
+                    )
+                    for version in merged
+                }
+                for version in owner_versions:
+                    key = (
+                        version.effective,
+                        version.enacted,
+                        version.expires,
+                        version.content_hash,
+                    )
+                    if key not in existing_keys:
+                        merged.append(version)
+                        existing_keys.add(key)
+                projected[owner_address] = _prefer_suffix_wave_content(
+                    ProvisionTimeline(address=owner_address, versions=tuple(merged))
+                )
+        return projected
+
+    # An ordered-list insertion is an atomic, typed suffix wave.  Two such
+    # waves in one amendment are sequential in the post-apply tree even when
+    # they share an effective date.  The generic migration resolver correctly
+    # interprets unrelated same-date renumbers in one pre-act frame, but that
+    # frame would discard the first wave's incoming snapshot at the second
+    # wave's source label.  Apply only this witnessed family in operation-
+    # sequence order; mixed/unwitnessed migration sets stay on the conservative
+    # generic path.
+    suffix_groups: dict[tuple[str, str, str], list[MigrationEvent]] = {}
+    for event in migration_events:
+        owner = _suffix_owner(event)
+        if owner:
+            suffix_groups.setdefault(
+                (owner, event.source_statute, event.effective),
+                [],
+            ).append(event)
+    if suffix_groups and len(sum(suffix_groups.values(), [])) == len(migration_events):
+        grouped_with_sequences: list[
+            tuple[tuple[str, str, str], tuple[MigrationEvent, ...], int]
+        ] = []
+        valid_family = True
+        for group_key, group in suffix_groups.items():
+            sequence_values = {
+                _suffix_owner_sequence(event)
+                for event in group
+            }
+            if sequence_values == {None}:
+                owner_event = min(
+                    group,
+                    key=lambda item: (
+                        item.from_address.path[-1][1]
+                        if item.from_address.path
+                        else "",
+                        str(item.from_address),
+                    ),
+                )
+                owner_timeline = timelines.get(owner_event.from_address)
+                inferred_sequences = (
+                    {
+                        version.operation_sequence
+                        for version in owner_timeline.versions
+                        if version.operation_sequence > 0
+                    }
+                    if owner_timeline is not None
+                    else set()
+                )
+                if inferred_sequences:
+                    sequence_values = {max(inferred_sequences)}
+            labels_valid = all(
+                event.from_address.path
+                and event.to_address.path
+                and event.from_address.path[-1][0] == event.to_address.path[-1][0]
+                and event.from_address.path[-1][1].isdigit()
+                and event.to_address.path[-1][1].isdigit()
+                and int(event.to_address.path[-1][1])
+                == int(event.from_address.path[-1][1]) + 1
+                for event in group
+            )
+            if len(sequence_values) != 1 or None in sequence_values or not labels_valid:
+                valid_family = False
+                break
+            sequence_value = next(iter(sequence_values))
+            if not isinstance(sequence_value, int):
+                valid_family = False
+                break
+            grouped_with_sequences.append(
+                (group_key, tuple(group), sequence_value)
+            )
+        ordered_groups = sorted(
+            grouped_with_sequences,
+            key=lambda item: (item[2], item[0]),
+        )
+        if valid_family and all(
+            earlier[2] < later[2]
+            for earlier, later in zip(ordered_groups, ordered_groups[1:], strict=False)
+        ):
+            active_groups = [
+                (
+                    group_key,
+                    tuple(
+                        event
+                        for event in group
+                        if not event.effective or event.effective <= as_of
+                    ),
+                    sequence,
+                )
+                for group_key, group, sequence in ordered_groups
+            ]
+            if all(
+                len(group) == len(suffix_groups[group_key])
+                for group_key, group, _ in active_groups
+            ):
+                first_sequence = active_groups[0][2]
+                affected_prefixes = tuple(
+                    event.from_address
+                    for _owner, group, _sequence in active_groups
+                    for event in group
+                )
+                current = {
+                    address: ProvisionTimeline(
+                        address=address,
+                        versions=tuple(
+                            version
+                            for version in timeline.versions
+                            if version.operation_sequence <= first_sequence
+                            or not any(
+                                _address_prefix_matches(address, prefix)
+                                for prefix in affected_prefixes
+                            )
+                        ),
+                    )
+                    for address, timeline in timelines.items()
+                    if timeline.versions
+                    and (
+                        any(
+                            version.operation_sequence <= first_sequence
+                            for version in timeline.versions
+                        )
+                        or not any(
+                            _address_prefix_matches(address, prefix)
+                            for prefix in affected_prefixes
+                        )
+                    )
+                }
+                for _group_key, group, sequence in active_groups:
+                    current = _suffix_wave_projection(
+                        current,
+                        timelines,
+                        group,
+                        operation_sequence=sequence,
+                    )
+                return current
 
     return _core_rekey_timelines_with_migration_events(
         timelines,

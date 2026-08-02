@@ -56,11 +56,22 @@ def test_1993_1054_preserves_both_lineage_histories_across_occupied_destination(
         destination_before_move.content
     )
 
-    # At E, the active source segment lands at the destination and the source
-    # address is tombstoned; neither entire historical bucket is rekeyed.
+    # At E, the source address carries both the migration tombstone and a
+    # separately authored native rebirth.  Neither entire historical bucket is
+    # rekeyed or silently discarded.
     source_after_move = select_active_version(source_timeline, "2011-03-01")
     assert source_after_move is not None
-    assert source_after_move.content is None
+    assert source_after_move.content is not None
+    assert "Edellä 1 momentissa tarkoitettuun päätökseen" in irnode_to_text(
+        source_after_move.content
+    )
+    source_effective_versions = [
+        version
+        for version in source_timeline.versions
+        if version.effective == "2011-03-01"
+    ]
+    assert any(version.content is None for version in source_effective_versions)
+    assert any(version.content is not None for version in source_effective_versions)
     destination_after_move = select_active_version(
         destination_timeline,
         "2011-03-01",
@@ -115,10 +126,6 @@ def test_2000_256_2024_273_item_repeals_survive_materialization() -> None:
 
 
 def test_1940_378_1994_318_restructure_relabel_preserves_moved_voimaantulo_section() -> None:
-    from lawvm.finland.apply_runtime_support import (
-        FI_CONTAINER_CHILD_SNAPSHOT_OWNED_BY_RENUMBER_RULE_ID,
-    )
-
     master = replay_xml_for_test("1940/378", mode="legal_pit", quiet=True)
     section = next(
         child
@@ -139,10 +146,4 @@ def test_1940_378_1994_318_restructure_relabel_preserves_moved_voimaantulo_secti
         and finding.source_statute == "1994/318"
         and finding.detail.get("target") == "chapter:7/section:61"
     ]
-    assert len(authority_findings) == 1
-    assert authority_findings[0].detail["witness_rule_id"] == (
-        FI_CONTAINER_CHILD_SNAPSHOT_OWNED_BY_RENUMBER_RULE_ID
-    )
-    assert authority_findings[0].detail["candidate_op_id"] == (
-        "snapshot_section_61_from_chapter_7"
-    )
+    assert authority_findings == []

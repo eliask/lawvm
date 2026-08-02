@@ -5718,6 +5718,10 @@ def test_internal_ordered_list_payload_rewrites_broad_replace_to_item_inserts() 
         item.lo.op_id if item.lo is not None else ""
         for item in got.group_ops
     ) == expected_member_ids
+    assert tuple(
+        item.lo.action if item.lo is not None else None
+        for item in got.group_ops
+    ) == (StructuralAction.INSERT, StructuralAction.INSERT)
     assert len(set(expected_member_ids)) == len(expected_member_ids)
     assert got.muutos_ir is not None
     rewritten_sub = next(child for child in got.muutos_ir.children if child.kind is IRNodeKind.SUBSECTION)

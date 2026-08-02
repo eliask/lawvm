@@ -241,9 +241,15 @@ class MigrationLedger:
         source_statute: str,
         from_address: LegalAddress,
         to_address: LegalAddress,
+        identity_discriminator: str = "",
     ) -> str:
-        """Deterministic event ID: ``mig:<source>:<from>→<to>``."""
-        return f"mig:{source_statute}:{from_address}\u2192{to_address}"
+        """Deterministic event ID with an optional intrinsic occurrence key."""
+        base = f"mig:{source_statute}:{from_address}\u2192{to_address}"
+        return (
+            f"{base}:owner:{identity_discriminator}"
+            if identity_discriminator
+            else base
+        )
 
     def record_renumber(
         self,
@@ -253,12 +259,18 @@ class MigrationLedger:
         source_statute: str = "",
         *,
         witness: object | None = None,
+        identity_discriminator: str = "",
     ) -> MigrationEvent:
         """Record a renumber (relabel-in-place) migration event."""
         normalized_from = _normalize_address(from_addr)
         normalized_to = _normalize_address(to_addr)
         event = MigrationEvent(
-            event_id=self._make_event_id(source_statute, normalized_from, normalized_to),
+            event_id=self._make_event_id(
+                source_statute,
+                normalized_from,
+                normalized_to,
+                identity_discriminator,
+            ),
             kind="renumber",
             from_address=normalized_from,
             to_address=normalized_to,

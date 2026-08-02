@@ -474,6 +474,7 @@ class TestBuildRestructurePlan:
                 target="part:3/chapter:2/section:5",
                 destination="part:4/chapter:18/section:159",
                 notes=("from_amendment_op",),
+                op_id="relabel-159",
             ),
         )
 
@@ -508,6 +509,7 @@ class TestBuildRestructurePlan:
                 target="part:3/chapter:2",
                 destination="part:4/chapter:18",
                 notes=("from_amendment_op",),
+                op_id="relabel-chapter-18",
             ),
         )
 

@@ -4815,12 +4815,44 @@ def _exact_recovery_semantic_failure_reason(
         }
         else None
     )
-    proved_attrs = (
-        frozenset({"lawvm_payload_normalization_rule"})
-        if exact_payload is not None
-        and exact_payload == target_state.after_node
-        else frozenset()
-    )
+    proved_attrs = frozenset()
+    if exact_payload is not None and exact_payload == target_state.after_node:
+        proved_attrs = frozenset({"lawvm_payload_normalization_rule"})
+    # Ordered-list insertion is a typed item-suffix recovery.  The payload
+    # normalizer marks an implicitly numbered paragraph so the apply fold can
+    # preserve the source's numbering convention while shifting later items.
+    # That marker is semantic projection metadata, but the exact recovery
+    # payload check below proves this one named marker; it must not become a
+    # blanket allowance for arbitrary ``lawvm_*`` attributes.
+    if recovery_kind is RecoveryKind.ITEM_INSERT_SUFFIX_RENUMBER:
+        target_label = (
+            target_state.path[-1][1]
+            if target_state.path and target_state.path[-1][0] == "paragraph"
+            else ""
+        )
+        source_payload = (
+            _find_amend_paragraph(
+                target_label,
+                rop.resolved_amend_sub_ir(),
+                None,
+            )
+            if target_label
+            else None
+        )
+        if source_payload is not None and target_state.after_node is not None:
+            expected_numbered = _relabel_paragraph_ir(
+                source_payload,
+                target_label,
+            )
+            expected_implicit = _relabel_paragraph_ir(
+                source_payload,
+                target_label,
+                preserve_implicit_numbering=True,
+            )
+            if target_state.after_node in (expected_numbered, expected_implicit):
+                proved_attrs = proved_attrs | frozenset(
+                    {"lawvm_preserve_implicit_paragraph_numbering"}
+                )
     if (
         target_state.after_node is not None
         and _has_unproved_semantic_projection_attrs(

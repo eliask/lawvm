@@ -28,7 +28,7 @@ from typing import TYPE_CHECKING, Any, Dict, Iterable, List, Literal, Mapping, O
 
 from lawvm.core.compile_result import AdmissibleBindingCoverage, SourcePathology
 from lawvm.core.recovery_kind import RecoveryKind
-from lawvm.core.ir import IRNode
+from lawvm.core.ir import IRNode, StructuralAction
 from lawvm.core.ir_helpers import irnode_to_text
 from lawvm.core.ir_helpers import structural_subtree_hash
 from lawvm.core.payload_elaboration import (
@@ -7970,6 +7970,7 @@ def _rewrite_internal_ordered_list_inserts(
                     item=target_label,
                 ),
                 op_id=member_op_id,
+                action=StructuralAction.INSERT,
             ),
         )
         for target_label, member_op_id in zip(

@@ -9271,7 +9271,7 @@ def test_later_renumber_uses_newer_parent_snapshot_without_dependency() -> None:
     assert active is not None
     assert active.content is not None
     assert active.content.text == "newer parent child"
-    assert any(
+    assert not any(
         issue.kind == "renumber_source_shadowed_by_active_ancestor"
         and issue.address == source_address
         for issue in issues
@@ -9413,10 +9413,9 @@ def test_compile_timelines_renumber_uses_newer_parent_over_stale_exact_row() -> 
         and not issue.blocking
         for issue in issues
     )
-    assert any(
+    assert not any(
         issue.kind == "renumber_source_shadowed_by_active_ancestor"
         and issue.address == target
-        and not issue.blocking
         for issue in issues
     )
     active = select_active_version(timelines[destination], "2023-01-01")

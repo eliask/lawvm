@@ -2983,8 +2983,17 @@ def test_replay_xml_exposes_replay_time_projection_rows_without_explicit_sink() 
             and event.scope.exact_addresses == (scoped_address,)
         )
     ]
-    assert len(scoped_expiry_events) == 1
-    scoped_expiry = scoped_expiry_events[0]
+    assert {
+        event.binding_mode for event in scoped_expiry_events
+    } == {
+        TemporalEventBindingMode.EXACT_OPERATION,
+        TemporalEventBindingMode.OPERATION_GROUP,
+    }
+    scoped_expiry = next(
+        event
+        for event in scoped_expiry_events
+        if event.binding_mode is TemporalEventBindingMode.EXACT_OPERATION
+    )
     assert scoped_expiry.event_id == (
         "fi-temporary:2006/1322:op_1:expire"
     )
@@ -3445,7 +3454,14 @@ def test_replay_xml_1993_1709_preserves_list_prefix_when_replacing_later_list() 
         for child in section1.children
         if child.kind is IRNodeKind.SUBSECTION and child.label == "1"
     )
-    assert "ELAB.LEADING_OMISSION_ANCHOR_PREFIX_MERGE" in subsection1.attrs["lawvm_payload_normalization_rule"]
+    assert any(
+        finding.kind == "ELAB.LEADING_OMISSION_ANCHOR_PREFIX_MERGE"
+        and finding.detail.get("detail", {}).get("rule")
+        == "ELAB.LEADING_OMISSION_ANCHOR_PREFIX_MERGE"
+        and finding.detail.get("detail", {}).get("payload_path")
+        == "section:1/subsection:1"
+        for finding in replay.findings
+    )
 
 
 def test_replay_xml_2021_1289_applies_explicit_heading_and_first_moment_replace() -> None:

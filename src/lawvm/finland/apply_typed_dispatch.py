@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import logging
 import re
+from dataclasses import replace as dc_replace
 from typing import TYPE_CHECKING, List, Optional, cast
 
 from lawvm.core.compile_result import SourcePathology, StrictProfile
@@ -1652,6 +1653,27 @@ def _apply_intent_section_level(
                     ),
                     RecoveryKind.ITEM_INSERT_SUFFIX_RENUMBER,
                 )
+                if isinstance(witness, SourcePathology):
+                    owner_sequence = (
+                        rop.op.lo.sequence
+                        if rop.op.lo is not None
+                        else 0
+                    )
+                    witness_detail = {
+                        **dict(witness.detail),
+                        "owner_op_id": rop.op_id,
+                    }
+                    # ``ResolvedOp.op.lo`` is the pre-emission template and
+                    # commonly has sequence 0.  Do not publish that sentinel
+                    # as if it were the emitted operation's ordering; the
+                    # timeline export may infer the sequence from the
+                    # source-owned versions, or a later producer may bind it.
+                    if owner_sequence > 0:
+                        witness_detail["owner_operation_sequence"] = owner_sequence
+                    witness = dc_replace(
+                        witness,
+                        detail=witness_detail,
+                    )
                 for source_path, destination_path in renumbered_paths:
                     migration_ledger.record_renumber(
                         LegalAddress(path=source_path),
@@ -1659,6 +1681,7 @@ def _apply_intent_section_level(
                         effective=effective,
                         source_statute=rop.resolved_source_statute,
                         witness=witness,
+                        identity_discriminator=rop.op_id,
                     )
         elif numeric_replace_insert_target is not None:
             resolved_target_path = numeric_replace_insert_target

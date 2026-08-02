@@ -504,7 +504,7 @@ def compile_timelines(
             return t
         return None
 
-    def _seed_missing_payload_descendants(
+    def _seed_payload_descendants(
         root_address: LegalAddress,
         payload: IRNode | None,
         *,
@@ -515,14 +515,22 @@ def compile_timelines(
         source: OperationSource | None,
         operation_sequence: int,
         applicability: list[ScopePredicate],
+        requested_paths: frozenset[LegalAddress] | None = None,
+        requested_roots: frozenset[LegalAddress] = frozenset(),
+        blocked_paths: frozenset[LegalAddress] = frozenset(),
     ) -> None:
-        """Account for descendants introduced by a parent payload.
+        """Index descendants of a complete parent ``REPLACE`` snapshot.
 
-        A parent INSERT/REPLACE owns the complete typed subtree it carries.
-        The replay tree can therefore expose a later child operation even when
-        the base statute had no address for that child.  Keep one timeline row
-        per newly introduced descendant; existing rows remain the owner of
-        their prior lineage and are not silently overwritten.
+        A source-owned parent replacement is a complete subtree snapshot, so
+        descendants need direct timeline rows for lineage queries and for a
+        later migration that names one of those descendants.  ``INSERT`` is
+        deliberately excluded: a newly introduced parent must remain
+        ancestor-owned until an independently typed child operation lands, so
+        an exact child temporal scope cannot be satisfied by parent text.
+        When ``requested_paths`` is supplied, only descendants on an
+        explicitly named operation/temporal path are indexed; this preserves
+        the parent-owned boundary while still giving exact-scope consumers a
+        source-owned row.
         """
         if payload is None:
             return
@@ -537,38 +545,95 @@ def compile_timelines(
                     else address
                 )
                 if child.label is not None:
-                    child_version = ProvisionVersion(
-                        effective=effective,
-                        enacted=enacted,
-                        expires=expires,
-                        variant_kind=variant_kind,
-                        content=child,
-                        source=source,
-                        operation_sequence=operation_sequence,
-                        applicability=list(applicability),
-                        content_hash=irnode_content_hash(child),
+                    blocked = any(
+                        blocked_path.has_prefix(child_address)
+                        for blocked_path in blocked_paths
                     )
-                    child_timeline = timelines.get(child_address)
-                    if child_timeline is None:
-                        timelines[child_address] = ProvisionTimeline(
-                            address=child_address,
-                            versions=(child_version,),
+                    child_requested = requested_paths is None or any(
+                        requested != root_address
+                        and requested.has_prefix(child_address)
+                        for requested in requested_paths
+                    ) or any(
+                        child_address.has_prefix(requested_root)
+                        for requested_root in requested_roots
+                    )
+                    child_requested = child_requested and not blocked
+                    if child_requested:
+                        child_version = ProvisionVersion(
+                            effective=effective,
+                            enacted=enacted,
+                            expires=expires,
+                            variant_kind=variant_kind,
+                            content=child,
+                            source=source,
+                            operation_sequence=operation_sequence,
+                            applicability=list(applicability),
+                            content_hash=irnode_content_hash(child),
                         )
-                    elif not any(
-                        version.effective == child_version.effective
-                        and version.enacted == child_version.enacted
-                        and version.expires == child_version.expires
-                        and version.operation_sequence == child_version.operation_sequence
-                        and version.content_hash == child_version.content_hash
-                        for version in child_timeline.versions
-                    ):
-                        timelines[child_address] = _append_version(
-                            child_timeline,
-                            child_version,
-                        )
+                        child_timeline = timelines.get(child_address)
+                        if child_timeline is None:
+                            timelines[child_address] = ProvisionTimeline(
+                                address=child_address,
+                                versions=(child_version,),
+                            )
+                        elif not any(
+                            version.effective == child_version.effective
+                            and version.enacted == child_version.enacted
+                            and version.expires == child_version.expires
+                            and version.operation_sequence == child_version.operation_sequence
+                            and version.content_hash == child_version.content_hash
+                            for version in child_timeline.versions
+                        ):
+                            timelines[child_address] = _append_version(
+                                child_timeline,
+                                child_version,
+                            )
                 visit(child, child_address)
 
         visit(payload, root_address)
+
+    def _requested_payload_paths(
+        operation: LegalOperation,
+        root_address: LegalAddress,
+    ) -> tuple[
+        frozenset[LegalAddress],
+        frozenset[LegalAddress],
+        frozenset[LegalAddress],
+    ]:
+        """Return exact-scope requests that justify indexing one payload.
+
+        A parent payload is allowed to seed a descendant only when the
+        parent's own temporal event declares an exact root scope.  Future
+        child events from another group block that child until its own event;
+        ordinary operation targets alone remain ancestor-owned and therefore
+        still exercise the normal parent-snapshot resolver.
+        """
+        scoped_roots = frozenset(
+            _norm_addr(address)
+            for event in temporal_events
+            if event.group_id == operation.group_id
+            for address in event.scope.exact_addresses
+            if address.path and root_address.has_prefix(_norm_addr(address))
+        )
+        if not scoped_roots:
+            return frozenset(), frozenset(), frozenset()
+        requested = frozenset(
+            _norm_addr(path)
+            for candidate in ops
+            for path in (candidate.target, candidate.destination)
+            if path is not None
+            and path.path
+            and _norm_addr(path) != root_address
+            and _norm_addr(path).has_prefix(root_address)
+        )
+        blocked = frozenset(
+            _norm_addr(address)
+            for event in temporal_events
+            if event.group_id != operation.group_id
+            for address in event.scope.exact_addresses
+            if address.path and _norm_addr(address).has_prefix(root_address)
+        )
+        return requested, scoped_roots, blocked
 
     def _active_ancestor_contains_target(
         target: LegalAddress,
@@ -1750,7 +1815,11 @@ def compile_timelines(
                     content_hash=irnode_content_hash(migrated_content),
                 ),
             )
-            _seed_missing_payload_descendants(
+            requested_paths, requested_roots, blocked_paths = _requested_payload_paths(
+                op,
+                destination,
+            )
+            _seed_payload_descendants(
                 destination,
                 migrated_content,
                 effective=effective,
@@ -1762,6 +1831,9 @@ def compile_timelines(
                 source=op.source,
                 operation_sequence=op.sequence,
                 applicability=migrated_applicability,
+                requested_paths=requested_paths,
+                requested_roots=requested_roots,
+                blocked_paths=blocked_paths,
             )
             timelines[target] = _append_version(
                 timelines[target],
@@ -1889,21 +1961,45 @@ def compile_timelines(
                 content_hash=irnode_content_hash(content),
             ),
         )
-        _seed_missing_payload_descendants(
-            target,
-            content,
-            effective=effective,
-            enacted=enacted,
-            expires=expires,
-            variant_kind=_variant_kind,
-            source=op.source,
-            operation_sequence=op.sequence,
-            applicability=(
-                list(temporal_overrides.applicability)
-                if temporal_overrides.applicability
-                else list(op.applicability)
-            ),
-        )
+        if op.action is StructuralAction.REPLACE:
+            _seed_payload_descendants(
+                target,
+                content,
+                effective=effective,
+                enacted=enacted,
+                expires=expires,
+                variant_kind=_variant_kind,
+                source=op.source,
+                operation_sequence=op.sequence,
+                applicability=(
+                    list(temporal_overrides.applicability)
+                    if temporal_overrides.applicability
+                    else list(op.applicability)
+                ),
+            )
+        elif op.action is StructuralAction.INSERT:
+            requested_paths, requested_roots, blocked_paths = _requested_payload_paths(
+                op,
+                target,
+            )
+            _seed_payload_descendants(
+                target,
+                content,
+                effective=effective,
+                enacted=enacted,
+                expires=expires,
+                variant_kind=_variant_kind,
+                source=op.source,
+                operation_sequence=op.sequence,
+                applicability=(
+                    list(temporal_overrides.applicability)
+                    if temporal_overrides.applicability
+                    else list(op.applicability)
+                ),
+                requested_paths=requested_paths,
+                requested_roots=requested_roots,
+                blocked_paths=blocked_paths,
+            )
 
     while standalone_index < len(standalone_events):
         event = standalone_events[standalone_index].event

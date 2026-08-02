@@ -26,6 +26,8 @@ from lawvm.core.effect_lifecycle import (
     SourceProvisionRef,
 )
 from lawvm.core.ir_helpers import irnode_to_text
+from lawvm.core.ir_helpers import irnode_content_hash
+from lawvm.core.compile_result import SourcePathology
 from lawvm.core.tree_ops import check_invariants
 from lawvm.core.ir import LegalOperation
 from lawvm.core.ir import TargetVersionDependency
@@ -7165,6 +7167,145 @@ def test_rekey_timelines_walks_migration_chains_across_distinct_waves_regardless
 
     assert set(forward) == {final_addr}
     assert set(reverse) == {final_addr}
+
+
+def test_rekey_timelines_composes_two_witnessed_suffix_waves_without_losing_inserts() -> None:
+    """Two same-date ordered-list inserts retain both wave-owned members."""
+
+    def address(label: int) -> LegalAddress:
+        return LegalAddress(
+            path=(
+                ("section", "1"),
+                ("subsection", "1"),
+                ("paragraph", str(label)),
+            )
+        )
+
+    def version(
+        *,
+        label: int,
+        text: str,
+        sequence: int,
+        source_statute: str,
+        tombstone: bool = False,
+    ) -> ProvisionVersion:
+        content = None
+        if not tombstone:
+            content = IRNode(
+                kind=IRNodeKind.PARAGRAPH,
+                label=str(label),
+                text=text,
+            )
+        effective = "0000-00-00" if sequence == 0 else "2020-01-01"
+        return ProvisionVersion(
+            effective=effective,
+            enacted=effective,
+            content=content,
+            source=(
+                None
+                if sequence == 0
+                else OperationSource(
+                    statute_id=source_statute,
+                    effective=effective,
+                )
+            ),
+            operation_sequence=sequence,
+            content_hash=irnode_content_hash(content),
+        )
+
+    # The raw compiler frame contains both waves at their pre-act labels.  A
+    # same-rank migration tombstone accompanies each incoming snapshot.
+    timelines = {
+        address(2): ProvisionTimeline(
+            address=address(2),
+            versions=(
+                version(label=2, text="A", sequence=0, source_statute="base"),
+                version(label=2, text="X", sequence=1, source_statute="wave-1"),
+            ),
+        ),
+        address(3): ProvisionTimeline(
+            address=address(3),
+            versions=(
+                version(label=3, text="B", sequence=0, source_statute="base"),
+                version(label=3, text="A", sequence=1, source_statute="wave-1"),
+                version(label=3, text="", sequence=1, source_statute="wave-1", tombstone=True),
+                version(label=3, text="", sequence=2, source_statute="wave-2", tombstone=True),
+                version(label=3, text="Y", sequence=2, source_statute="wave-2"),
+            ),
+        ),
+        address(4): ProvisionTimeline(
+            address=address(4),
+            versions=(
+                version(label=4, text="C", sequence=0, source_statute="base"),
+                version(label=4, text="B", sequence=1, source_statute="wave-1"),
+                version(label=4, text="", sequence=1, source_statute="wave-1", tombstone=True),
+            ),
+        ),
+        address(5): ProvisionTimeline(
+            address=address(5),
+            versions=(
+                version(label=5, text="D", sequence=0, source_statute="base"),
+                version(label=5, text="C", sequence=1, source_statute="wave-1"),
+                version(label=5, text="", sequence=1, source_statute="wave-1", tombstone=True),
+            ),
+        ),
+        address(6): ProvisionTimeline(
+            address=address(6),
+            versions=(version(label=6, text="E", sequence=0, source_statute="base"),),
+        ),
+    }
+
+    def suffix_event(
+        *,
+        source: int,
+        destination: int,
+        owner: str,
+        sequence: int,
+    ) -> MigrationEvent:
+        return MigrationEvent(
+            event_id=f"{owner}:{source}->{destination}",
+            kind="renumber",
+            from_address=address(source),
+            to_address=address(destination),
+            effective="2020-01-01",
+            source_statute=owner,
+            witness=SourcePathology(
+                code="FI_ITEM_INSERT_SUFFIX_RENUMBER",
+                message="ordered-list suffix migration",
+                detail={
+                    "recovery_kind": RecoveryKind.ITEM_INSERT_SUFFIX_RENUMBER,
+                    "owner_op_id": owner,
+                    "owner_operation_sequence": sequence,
+                },
+            ),
+        )
+
+    events = tuple(
+        suffix_event(source=n, destination=n + 1, owner="wave-1", sequence=1)
+        for n in (2, 3, 4)
+    ) + tuple(
+        suffix_event(source=n, destination=n + 1, owner="wave-2", sequence=2)
+        for n in (3, 4, 5)
+    )
+
+    rekeyed = _rekey_timelines_with_migration_events(
+        timelines,
+        events,
+        as_of="2025-01-01",
+    )
+
+    def selected_text(label: int) -> str | None:
+        selected = select_active_version(
+            rekeyed[address(label)],
+            "2025-01-01",
+        )
+        return irnode_to_text(selected.content) if selected and selected.content else None
+
+    assert selected_text(2) == "X"
+    assert selected_text(3) == "Y"
+    assert selected_text(4) == "A"
+    assert selected_text(5) == "B"
+    assert selected_text(6) == "C"
 
 
 def test_rekey_timelines_native_rebirth_same_wave_chain_does_not_double_migrate() -> None:
