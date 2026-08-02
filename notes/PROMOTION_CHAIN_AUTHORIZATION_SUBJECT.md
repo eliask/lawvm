@@ -184,14 +184,13 @@ A dry run executes the real transition semantics without publishing the after
 state. Repeated runs are evidence only when their independence and retained
 inputs are stated. A shadow scaffold proves only its declared seam.
 
-The existing public `DryRunTransitionProof` is an incomplete legacy carrier. It
-binds claim/assessment ids, before/after roots, resolver and candidate-resolution
-proof roots, predicted receipts/migrations/findings, boundary/occupancy/
-conservation results, and deterministic-runner evidence. It does not yet carry
-the transition account, validation/reconstruction results, or typed temporal and
-branch selection proofs. The FI-local `FiPilotDryRunTransitionVerified` retains
-the account validation and reconstruction result process-locally; it is not the
-generic target proof and does not close the missing selection proofs.
+The public `DryRunTransitionProof` now carries content-addressed roots and
+statuses for the neutral transition account, its validator result, independent
+reconstruction, and the typed context/selection/checkpoint proofs. It remains
+an evidence projection: the producing FI verifier retains the live account and
+reconstruction objects process-locally, while the core dossier checks exact
+root/claim/assessment links. A root is not treated as an independently
+reconstructed object merely because it is present.
 
 ### 3.9 `AdjudicationDecision`
 
@@ -216,13 +215,13 @@ source-faithful replay.
 ### 3.10 `PromotionDossier`
 
 The existing public `PromotionDossier` immutably aggregates the source witness
-set, candidate set/claim, assessment, legacy dry-run proof, adjudication
-decision, residuals, findings, and dependency heads. It does not yet aggregate
-the neutral transition account, validation/reconstruction results, or
-process-local admission. FI production now constructs a carrier-complete
-legacy unresolved dossier projection for its exact singleton pilot, but it
-does not yet provide the architectural account/check composition required for
-an independently checkable, permit-qualification-ready dossier.
+set, candidate set/claim, assessment, root-bound dry-run proof, adjudication
+decision, residuals, findings, and dependency heads. It does not embed the
+live account/validation/reconstruction objects or process-local admission; the
+proof roots are joined to those objects by the producing verifier and exact-
+head admission seam. FI production constructs this carrier-complete evidence
+dossier for its exact singleton pilot, while the neutral dossier boundary
+rejects stale or spliced downstream links.
 
 The architectural target composition binds those existing carrier identities
 to the account/check results without changing the account's semantic identity.
