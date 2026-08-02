@@ -292,12 +292,25 @@ class MigrationLedger:
         source_statute: str = "",
         *,
         witness: object | None = None,
+        identity_discriminator: str = "",
     ) -> MigrationEvent:
-        """Record a move (cross-parent transfer) migration event."""
+        """Record a move (cross-parent transfer) migration event.
+
+        ``identity_discriminator`` is an explicit occurrence/owner key for
+        repeated same-source/same-destination moves.  Leaving it empty
+        preserves the historical id format; when the producer has a source
+        witness that distinguishes two otherwise equal moves it must pass that
+        discriminator rather than relying on append order.
+        """
         normalized_from = _normalize_address(from_addr)
         normalized_to = _normalize_address(to_addr)
         event = MigrationEvent(
-            event_id=self._make_event_id(source_statute, normalized_from, normalized_to),
+            event_id=self._make_event_id(
+                source_statute,
+                normalized_from,
+                normalized_to,
+                identity_discriminator,
+            ),
             kind="move",
             from_address=normalized_from,
             to_address=normalized_to,

@@ -89,3 +89,29 @@ def test_finland_prefix_migration_on_identity_ledger() -> None:
         "2020-01-01",
     )
     assert resolved.path[0] == ("part", "4")
+
+
+def test_move_identity_discriminator_keeps_repeated_cross_part_moves_distinct() -> None:
+    ledger = MigrationLedger()
+    source = _addr(("section", "5"))
+    destination = _addr(("chapter", "2"), ("section", "9"))
+    first = ledger.record_move(
+        source,
+        destination,
+        effective="2020-01-01",
+        source_statute="2020/100",
+        identity_discriminator="owner-a",
+    )
+    second = ledger.record_move(
+        source,
+        destination,
+        effective="2020-01-01",
+        source_statute="2020/100",
+        identity_discriminator="owner-b",
+    )
+    assert first.event_id != second.event_id
+    snapshot = IdentityLedger.from_events((first, second))
+    assert tuple(event.event_id for event in snapshot.query_lineage(source)) == (
+        first.event_id,
+        second.event_id,
+    )
