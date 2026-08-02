@@ -5342,6 +5342,92 @@ def test_replay_xml_1951_83_ignores_self_relabel_bridge_from_1982_601() -> None:
     assert relabel_skips
 
 
+def test_replay_xml_1951_83_accounts_1982_601_heterogeneous_move_witness() -> None:
+    """Pin the real heterogeneous source before widening promotion admission.
+
+    ``1982/601`` is the first current-head witness with one source occurrence
+    lowering to a replacement, a chapter insertion, and a section move.  This
+    test drives the production replay path and records the typed facts that a
+    future transition-account builder must consume.  It deliberately does not
+    claim that the source group is already an atomic execution subject: the
+    promotion lane still rejects migration accounts until an exact source-
+    witness record is available.
+    """
+
+    canonical_stages: list[StageResult[list[ResolvedOp]]] = []
+    migration_ledger: list[MigrationEvent] = []
+    replay = replay_xml_for_test(
+        "1951/83",
+        mode="legal_pit",
+        quiet=True,
+        canonical_op_stages_out=canonical_stages,
+        migration_ledger=migration_ledger,
+    )
+
+    source_stages = [
+        stage
+        for stage in canonical_stages
+        if any(
+            op.resolved_source_statute == "1982/601"
+            for op in stage.value
+        )
+    ]
+    assert len(source_stages) == 1
+    source_stage = source_stages[0]
+    assert source_stage.coverage.total == 3
+    assert source_stage.coverage.owned == 3
+    assert source_stage.coverage.is_partition()
+    assert source_stage.residuals == ()
+    assert source_stage.findings
+    assert all(
+        finding.source_statute == "1982/601"
+        and not finding.blocking
+        for finding in source_stage.findings
+    )
+
+    ops_by_action = {
+        op.resolved_action_type.value: op
+        for op in source_stage.value
+    }
+    assert set(ops_by_action) == {"REPLACE", "INSERT", "RENUMBER"}
+    replace_target = ops_by_action["REPLACE"].resolved_target_address
+    insert_target = ops_by_action["INSERT"].resolved_target_address
+    renumber_target = ops_by_action["RENUMBER"].resolved_target_address
+    assert replace_target is not None
+    assert insert_target is not None
+    assert renumber_target is not None
+    assert replace_target.path == (
+        ("chapter", "3a"),
+        ("section", "19"),
+    )
+    assert insert_target.path == (
+        ("chapter", "3a"),
+    )
+    assert renumber_target.path == (
+        ("chapter", "3"),
+        ("section", "19"),
+    )
+
+    moves = [
+        event
+        for event in migration_ledger
+        if event.source_statute == "1982/601"
+    ]
+    assert len(moves) == 1
+    move = moves[0]
+    assert move.kind == "move"
+    assert move.from_address.path == (("chapter", "3"), ("section", "19"))
+    assert move.to_address.path == (("chapter", "3a"), ("section", "19"))
+    assert move.witness == {
+        "rule_id": "fi.chapter_membership_migration_from_source_starts",
+        "section_label": "19",
+        "chapter_label": "3a",
+    }
+
+    assert replay.materialized_state.find_section("19", "3") is None
+    assert replay.materialized_state.find_section("19", "3a") is not None
+
+
 def test_replay_xml_2023_127_pins_two_member_all_write_falsifier(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
