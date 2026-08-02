@@ -104,6 +104,13 @@ class ProcessTemporalPostprocessContext:
         AmendmentOpIdPopulationAccount()
     )
     strict_profile: StrictProfile | None = None
+    # Historical operation/event streams are already owned by the replay
+    # pipeline.  A later amendment that changes an earlier instrument's
+    # commencement clause must rewrite those streams at this phase, before
+    # timeline products are assembled; the current-amendment list alone cannot
+    # reach an earlier source operation.
+    replay_history_ops: Optional[List[_LegalOperation]] = None
+    replay_history_temporal_events: Optional[List[TemporalEvent]] = None
 
     def run(self) -> None:
         self.collect_law_level_text_patches()
@@ -171,25 +178,45 @@ class ProcessTemporalPostprocessContext:
                     )
                 )
             touched_addresses: list[LegalAddress] = []
-            if target_mid != self.amendment_id and _rewrite_lo_op_source_expiry(
-                self.lo_ops_out,
-                target_mid,
-                labels,
-                expiry,
-                parent_statute_id=self.parent_id,
-                replay_mode=self.replay_mode,
-                fallback_effective=fallback_effective,
-                expiry_convention="inclusive_prose",
-                touched_addresses_out=touched_addresses,
-            ):
-                _rewrite_temporal_event_expiry_for_addresses(
+            operation_streams: list[List[_LegalOperation]] = []
+            for stream in (self.replay_history_ops, self.lo_ops_out):
+                if stream is not None and all(stream is not existing for existing in operation_streams):
+                    operation_streams.append(stream)
+            rewritten = False
+            if target_mid != self.amendment_id:
+                for stream in operation_streams:
+                    rewritten = (
+                        _rewrite_lo_op_source_expiry(
+                            stream,
+                            target_mid,
+                            labels,
+                            expiry,
+                            parent_statute_id=self.parent_id,
+                            replay_mode=self.replay_mode,
+                            fallback_effective=fallback_effective,
+                            expiry_convention="inclusive_prose",
+                            touched_addresses_out=touched_addresses,
+                        )
+                        or rewritten
+                    )
+                event_streams: list[list[TemporalEvent]] = []
+                for stream in (
+                    self.replay_history_temporal_events,
                     self.amendment_temporal_events,
-                    target_mid,
-                    tuple(touched_addresses),
-                    expiry,
-                    replay_mode=self.replay_mode,
-                    expiry_convention="inclusive_prose",
-                )
+                ):
+                    if stream is not None and all(stream is not existing for existing in event_streams):
+                        event_streams.append(stream)
+                for stream in event_streams:
+                    _rewrite_temporal_event_expiry_for_addresses(
+                        stream,
+                        self.parent_id,
+                        target_mid,
+                        tuple(touched_addresses),
+                        expiry,
+                        replay_mode=self.replay_mode,
+                        expiry_convention="inclusive_prose",
+                    )
+            if rewritten:
                 scope = sorted(labels) if labels else ["*"]
                 self.replay_print(
                     f"  [{self.amendment_id}] voimaantulo_expiry_override (accepted): "
@@ -223,7 +250,8 @@ class ProcessTemporalPostprocessContext:
             ):
                 _rewrite_temporal_event_expiry_for_addresses(
                     self.amendment_temporal_events,
-                    target_mid,
+                    self.parent_id,
+                    self.amendment_id,
                     tuple(touched_addresses),
                     expiry,
                     replay_mode=self.replay_mode,

@@ -4025,10 +4025,6 @@ def _temporary_events_for_op(
         target_statute=target_statute or amendment_id,
         exact_addresses=(op.lo.target,) if op.lo is not None else (),
     )
-    has_exact_target_scope = bool(
-        target_statute
-        and len(scope.exact_addresses) == 1
-    )
     event_key = op.op_id or op.target_cols.target_section or "op"
     events = [
         TemporalEvent(
@@ -4050,11 +4046,14 @@ def _temporary_events_for_op(
                 expires=end_date,
                 source=source,
                 group_id=amendment_id,
-                binding_mode=(
-                    TemporalEventBindingMode.SCOPE_STANDALONE
-                    if has_exact_target_scope
-                    else None
-                ),
+                # The expiry belongs to this temporary operation's version,
+                # not to every historical version already resident at the
+                # exact address.  Keep the exact scope as an operation-group
+                # carrier so replay can stamp the temporary op without
+                # capping durable background text.  A scope-standalone event
+                # would end the base version too and would make an expired
+                # temporary replacement erase the provision permanently.
+                binding_mode=TemporalEventBindingMode.OPERATION_GROUP,
             )
         )
     return tuple(events)

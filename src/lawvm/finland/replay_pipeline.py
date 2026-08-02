@@ -259,6 +259,7 @@ class ReplaySignalBuffers:
         lo_ops_out: Optional[List[Any]],
         failed_ops_out: Optional[List[Any]],
         migration_events_out: Optional[List[MigrationEvent]],
+        temporal_events_out: Optional[List[Any]] = None,
         pilot_local_transition_commits_out: Optional[
             List["FiPilotLocalCommitResult"]
         ] = None,
@@ -284,6 +285,7 @@ class ReplaySignalBuffers:
             write_audits_out=self.write_audits,
             write_receipts_out=self.write_receipts,
             migration_events_out=migration_events_out,
+            temporal_events_out=temporal_events_out,
             restructure_plans_out=self.restructure_plans,
             canonical_op_stages_out=self.canonical_op_stages,
             source_group_binding_results_out=source_group_binding_results_out,
@@ -304,6 +306,70 @@ def _normalize_stop_before(stop_before: str) -> str:
         return token
     parts = token.split("/")
     return f"{parts[0]}/{parts[1]}" if len(parts[0]) == 4 else f"{parts[1]}/{parts[0]}"
+
+
+def _truncate_amendment_records_before_source(
+    records: list[dict[str, Any]],
+    marker_id: str,
+) -> list[dict[str, Any]]:
+    """Apply ``--before`` at the source-act boundary, not list position.
+
+    The legal-PIT selector orders records by effective date.  A delayed
+    commencement can therefore place an act issued before the marker after it
+    in that list (for example 2017/923 before 2018/404).  Truncating by list
+    index would silently discard that earlier source act and make ``--before``
+    depend on commencement timing.  The marker is an amendment-source
+    boundary, so compare the authoritative issue-date carriers and retain the
+    selector's effective-date order for replay.
+    """
+    marker = next(
+        (record for record in records if str(record.get("statute_id") or "") == marker_id),
+        None,
+    )
+    if marker is None:
+        return records
+    marker_issue = _parse_iso_date(str(marker.get("issue_date") or ""))
+    if marker_issue is None:
+        marker_index = next(
+            index
+            for index, record in enumerate(records)
+            if str(record.get("statute_id") or "") == marker_id
+        )
+        return records[:marker_index]
+    marker_index = next(
+        index
+        for index, record in enumerate(records)
+        if str(record.get("statute_id") or "") == marker_id
+    )
+
+    def _id_key(statute_id: str) -> tuple[int, int, str]:
+        year_text, separator, number_text = statute_id.partition("/")
+        if not separator:
+            return (0, 0, statute_id)
+        try:
+            return (int(year_text), int(number_text), statute_id)
+        except ValueError:
+            return (0, 0, statute_id)
+
+    marker_key = _id_key(marker_id)
+    retained: list[dict[str, Any]] = []
+    for index, record in enumerate(records):
+        if index == marker_index:
+            continue
+        issue = _parse_iso_date(str(record.get("issue_date") or ""))
+        if issue is None:
+            # Preserve the old positional prefix for an un-dated record that
+            # was already before the marker; do not invent an issue date for a
+            # record that appears after the source boundary.
+            if index < marker_index:
+                retained.append(record)
+            continue
+        if issue < marker_issue or (
+            issue == marker_issue
+            and _id_key(str(record.get("statute_id") or "")) < marker_key
+        ):
+            retained.append(record)
+    return retained
 
 
 def build_stop_before_replay_notice(
@@ -481,11 +547,13 @@ def prepare_replay_plan(
 
     stop_before_norm = _normalize_stop_before(stop_before)
     if stop_before_norm:
-        try:
-            cut = amendment_ids.index(stop_before_norm)
-            amendment_ids = amendment_ids[:cut]
-        except ValueError:
-            pass
+        truncated_records = _truncate_amendment_records_before_source(
+            amendment_records,
+            stop_before_norm,
+        )
+        if len(truncated_records) != len(amendment_records):
+            amendment_records = truncated_records
+            amendment_ids = [str(record["statute_id"]) for record in amendment_records]
 
     oracle_suspect = get_consolidated_oracle_suspect(parent_id)
     return ReplayPlan(
@@ -955,6 +1023,7 @@ def execute_replay_plan(
                 lo_ops_out=lo_ops_out,
                 failed_ops_out=failed_ops_out,
                 migration_events_out=effective_migration_events_out,
+                temporal_events_out=signals.temporal_events,
                 pilot_local_transition_commits_out=(
                     signals.pilot_local_transition_commits
                     if pilot_active

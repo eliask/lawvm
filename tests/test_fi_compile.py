@@ -188,7 +188,7 @@ def test_normalize_and_compile_ops_promotes_payload_fixed_term_section_to_tempor
     assert {event.scope.target_statute for event in phase.temporal_events} == {"2014/834"}
 
 
-def test_temporary_expiry_is_standalone_only_with_exact_parent_scope() -> None:
+def test_temporary_expiry_stamps_the_operation_without_capping_background() -> None:
     from lawvm.finland.frontend_compile import _temporary_events_for_op
 
     address = LegalAddress(path=(("section", "8a"),))
@@ -214,7 +214,7 @@ def test_temporary_expiry_is_standalone_only_with_exact_parent_scope() -> None:
         target_statute="2024/482",
     )
     assert commence.binding_mode is TemporalEventBindingMode.OPERATION_GROUP
-    assert expire.binding_mode is TemporalEventBindingMode.SCOPE_STANDALONE
+    assert expire.binding_mode is TemporalEventBindingMode.OPERATION_GROUP
     assert expire.scope.target_statute == "2024/482"
     assert expire.scope.exact_addresses == (address,)
 

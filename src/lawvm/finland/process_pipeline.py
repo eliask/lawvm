@@ -2139,6 +2139,8 @@ def process_muutoslaki_resolved(
                 ),
                 amendment_op_id_account=amendment_op_id_account,
                 strict_profile=strict_profile,
+                replay_history_ops=lo_ops_out,
+                replay_history_temporal_events=process_call.temporal_events_out,
             ).run(),
             process_findings=process_findings,
             parent_id=parent_id,

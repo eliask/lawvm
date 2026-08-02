@@ -239,6 +239,7 @@ def _later_same_target_op_before_expiry(
 def _rewrite_temporal_event_expiry_for_addresses(
     temporal_events: List[TemporalEvent],
     target_statute: str,
+    source_statute: str,
     addresses: tuple[LegalAddress, ...],
     expiry_date: dt.date,
     *,
@@ -261,6 +262,13 @@ def _rewrite_temporal_event_expiry_for_addresses(
         if (
             event.kind not in {"expire", "suspend"}
             or event.scope.target_statute != target_statute
+            or (
+                source_statute
+                and (
+                    event.source is None
+                    or event.source.statute_id != source_statute
+                )
+            )
             or not any(address in address_set for address in event.scope.exact_addresses)
         ):
             kept.append(event)

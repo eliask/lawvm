@@ -27,6 +27,7 @@ from lawvm.finland.replay_pipeline import (
     build_stop_before_replay_notice,
     execute_replay_plan,
     prepare_replay_plan,
+    _truncate_amendment_records_before_source,
 )
 from lawvm.corpus_store import CorpusStore
 from lawvm.finland.statute import ReplayState, StatuteContext
@@ -78,6 +79,27 @@ def test_build_stop_before_replay_notice_reports_missing_cutoff() -> None:
 
 def test_build_stop_before_replay_notice_ignores_empty_cutoff() -> None:
     assert build_stop_before_replay_notice("", [{"statute_id": "1994/443"}]) is None
+
+
+def test_stop_before_uses_source_issue_boundary_for_delayed_commencement() -> None:
+    records = [
+        {"statute_id": "2017/454", "issue_date": "2017-06-28"},
+        {"statute_id": "2017/700"},
+        {"statute_id": "2018/404", "issue_date": "2018-06-01"},
+        # Its effective date is later than the marker, but the act itself was
+        # issued earlier and must remain in a source-bounded replay.
+        {"statute_id": "2017/923", "issue_date": "2017-12-14"},
+        {"statute_id": "2018/826", "issue_date": "2018-07-05"},
+        {"statute_id": "2018/900"},
+    ]
+
+    retained = _truncate_amendment_records_before_source(records, "2018/404")
+
+    assert [record["statute_id"] for record in retained] == [
+        "2017/454",
+        "2017/700",
+        "2017/923",
+    ]
 
 
 def test_prepare_replay_plan_carries_base_source_body_patch_ids(monkeypatch) -> None:

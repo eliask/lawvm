@@ -156,6 +156,10 @@ class ProcessAmendmentSinks:
     write_audits_out: Optional[List[ObservedWriteAudit]] = None
     write_receipts_out: Optional[List[WriteReceipt]] = None
     migration_events_out: Optional[List[MigrationEvent]] = None
+    # Shared replay-owned temporal stream.  A later amendment may rewrite the
+    # expiry of an earlier source operation; the postprocessor updates this
+    # mutable stream in the same transaction as the historical operation list.
+    temporal_events_out: Optional[List[TemporalEvent]] = None
     restructure_plans_out: Optional[List[StructuralTransformPlan]] = None
     # StageResult-endgame WAIST #6: the per-amendment canonical-op StageResult
     # account sink. ``compile_amendment_ops`` APPENDS the stage it already builds

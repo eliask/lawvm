@@ -27,6 +27,8 @@ from lawvm.core.ir import (
     IRStatute,
     LegalAddress,
     LegalOperation,
+    OperationSource,
+    ScopePredicate,
     ProvisionTimeline,
     ProvisionVersion,
 )
@@ -501,6 +503,72 @@ def compile_timelines(
         if t in timelines:
             return t
         return None
+
+    def _seed_missing_payload_descendants(
+        root_address: LegalAddress,
+        payload: IRNode | None,
+        *,
+        effective: str,
+        enacted: str,
+        expires: str,
+        variant_kind: Literal["permanent", "temporary"],
+        source: OperationSource | None,
+        operation_sequence: int,
+        applicability: list[ScopePredicate],
+    ) -> None:
+        """Account for descendants introduced by a parent payload.
+
+        A parent INSERT/REPLACE owns the complete typed subtree it carries.
+        The replay tree can therefore expose a later child operation even when
+        the base statute had no address for that child.  Keep one timeline row
+        per newly introduced descendant; existing rows remain the owner of
+        their prior lineage and are not silently overwritten.
+        """
+        if payload is None:
+            return
+
+        def visit(node: IRNode, address: LegalAddress) -> None:
+            for child in node.children:
+                child_address = (
+                    LegalAddress(
+                        path=address.path + ((child.kind.value, child.label),)
+                    )
+                    if child.label is not None
+                    else address
+                )
+                if child.label is not None:
+                    child_version = ProvisionVersion(
+                        effective=effective,
+                        enacted=enacted,
+                        expires=expires,
+                        variant_kind=variant_kind,
+                        content=child,
+                        source=source,
+                        operation_sequence=operation_sequence,
+                        applicability=list(applicability),
+                        content_hash=irnode_content_hash(child),
+                    )
+                    child_timeline = timelines.get(child_address)
+                    if child_timeline is None:
+                        timelines[child_address] = ProvisionTimeline(
+                            address=child_address,
+                            versions=(child_version,),
+                        )
+                    elif not any(
+                        version.effective == child_version.effective
+                        and version.enacted == child_version.enacted
+                        and version.expires == child_version.expires
+                        and version.operation_sequence == child_version.operation_sequence
+                        and version.content_hash == child_version.content_hash
+                        for version in child_timeline.versions
+                    ):
+                        timelines[child_address] = _append_version(
+                            child_timeline,
+                            child_version,
+                        )
+                visit(child, child_address)
+
+        visit(payload, root_address)
 
     def _active_ancestor_contains_target(
         target: LegalAddress,
@@ -1682,6 +1750,19 @@ def compile_timelines(
                     content_hash=irnode_content_hash(migrated_content),
                 ),
             )
+            _seed_missing_payload_descendants(
+                destination,
+                migrated_content,
+                effective=effective,
+                enacted=enacted,
+                expires=migrated_expires,
+                variant_kind=(
+                    "temporary" if migrated_expires else "permanent"
+                ),
+                source=op.source,
+                operation_sequence=op.sequence,
+                applicability=migrated_applicability,
+            )
             timelines[target] = _append_version(
                 timelines[target],
                 ProvisionVersion(
@@ -1806,6 +1887,21 @@ def compile_timelines(
                     else list(op.applicability)
                 ),
                 content_hash=irnode_content_hash(content),
+            ),
+        )
+        _seed_missing_payload_descendants(
+            target,
+            content,
+            effective=effective,
+            enacted=enacted,
+            expires=expires,
+            variant_kind=_variant_kind,
+            source=op.source,
+            operation_sequence=op.sequence,
+            applicability=(
+                list(temporal_overrides.applicability)
+                if temporal_overrides.applicability
+                else list(op.applicability)
             ),
         )
 
@@ -2081,6 +2177,36 @@ def materialize_pit_ex(
     base_addresses: Set[LegalAddress] = set()
     if base is not None:
         base_addresses = {address for address, _node in _iter_statute_nodes_with_address(base)}
+
+    def _base_contains_path(path: Tuple[Tuple[str, str], ...]) -> bool:
+        """Find a base-owned path, including unlabeled facets such as headings.
+
+        The canonical timeline seed intentionally owns structural provisions,
+        not presentation facets.  Materialization must nevertheless preserve a
+        base facet when a temporary facet overlay expires; otherwise the
+        temporary child would delete source-owned base presentation by absence.
+        """
+        if base is None:
+            return False
+
+        def contains(node: IRNode, remaining: Tuple[Tuple[str, str], ...]) -> bool:
+            if not remaining:
+                return True
+            kind, label = remaining[0]
+            for child in node.children:
+                if child.label is None:
+                    if child.kind.value == kind and not label and contains(child, remaining[1:]):
+                        return True
+                    if contains(child, remaining):
+                        return True
+                    continue
+                if child.kind.value == kind and child.label == label and contains(child, remaining[1:]):
+                    return True
+            return False
+
+        return contains(base.body, path) or any(
+            contains(supplement, path) for supplement in base.supplements
+        )
     # Step 1: active-version selection with explicit scope ambiguity tracking.
     degraded_dimensions: Set[str] = set()
     selection_states: List[_MaterializationSelectionState] = []
@@ -2217,6 +2343,23 @@ def materialize_pit_ex(
         # Emit tombstone so _overlay_on_container omits base content.
         expired_versions = [v for v in tl.versions if v.expires and v.expires <= expiry_horizon]
         if expired_versions:
+            expired_temporary_versions = [
+                v for v in expired_versions if v.variant_kind == "temporary"
+            ]
+            # Facets are intentionally absent from the canonical base timeline
+            # index.  If an overlay-only facet expires and the base still owns
+            # that path, omit the inactive override entirely so materialization
+            # can retain the base facet instead of interpreting ``None`` as a
+            # deletion.  This is scoped to all-temporary versions; a permanent
+            # inactive version is still an explicit legal-state decision.
+            if (
+                expired_temporary_versions
+                and len(expired_temporary_versions) == len(expired_versions)
+                and address.path
+                and address.path[-1][0] in {"heading", "num", "intro", "content"}
+                and _base_contains_path(address.path)
+            ):
+                continue
             selection_states.append(
                 _MaterializationSelectionState(
                     address=address,
@@ -2224,7 +2367,6 @@ def materialize_pit_ex(
                 )
             )
             inactive_expiry_by_address[address] = max(v.expires or "" for v in expired_versions)
-            expired_temporary_versions = [v for v in expired_versions if v.variant_kind == "temporary"]
             if expired_temporary_versions and len(expired_temporary_versions) == len(expired_versions):
                 inactive_temporary_expiry_by_address[address] = max(v.expires or "" for v in expired_temporary_versions)
                 # A §0 silent-drop candidate: every version this address ever had

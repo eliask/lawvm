@@ -1805,11 +1805,13 @@ def _apply_intent_container(
             resolved_target_path=resolved_target_path,
             parent_path=_parent_path(resolved_target_path),
             created_paths=(resolved_target_path,) if container_applied and rop.resolved_action_type == "INSERT" and resolved_target_path is not None else (),
-            removed_paths=(resolved_target_path,) if container_applied and rop.resolved_action_type == "REPEAL" and resolved_target_path is not None and not profile.synthesize_repeal_placeholders else (),
+            # The container helper removes a whole chapter/part; it does not
+            # construct a placeholder IR node.  Report the observed
+            # consumption regardless of the generic profile flag.  The event
+            # is a write witness, not a prediction from configuration.
+            removed_paths=(),
+            consumed_paths=(resolved_target_path,) if container_applied and rop.resolved_action_type == "REPEAL" and resolved_target_path is not None else (),
             replaced_paths=(resolved_target_path,) if container_applied and rop.resolved_action_type == "REPLACE" and resolved_target_path is not None else (),
-            placeholder_created_paths=(
-                (resolved_target_path,) if container_applied and rop.resolved_action_type == "REPEAL" and profile.synthesize_repeal_placeholders and resolved_target_path is not None else ()
-            ),
         )
         return container_result
 

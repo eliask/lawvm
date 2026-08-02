@@ -93,6 +93,7 @@ class ResolvedProcessAmendmentCall:
     write_audits_out: Optional[list[ObservedWriteAudit]]
     write_receipts_out: Optional[list[WriteReceipt]]
     migration_events_out: Optional[list[MigrationEvent]]
+    temporal_events_out: Optional[list[TemporalEvent]]
     prior_migration_events: Optional[Iterable[MigrationEvent]]
     prior_temporal_events: tuple[TemporalEvent, ...]
     restructure_plans_out: Optional[list[StructuralTransformPlan]]
@@ -179,6 +180,7 @@ def resolve_process_amendment_call(
         write_audits_out=sinks.write_audits_out,
         write_receipts_out=sinks.write_receipts_out,
         migration_events_out=sinks.migration_events_out,
+        temporal_events_out=sinks.temporal_events_out,
         prior_migration_events=request.prior_migration_events,
         prior_temporal_events=request.prior_temporal_events,
         restructure_plans_out=sinks.restructure_plans_out,
