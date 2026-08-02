@@ -8193,6 +8193,16 @@ def test_normalize_group_payload_expands_single_tail_insert_across_post_omission
     got = elaborate_payload_against_live(ctx, [op], muutos_ir, set())
 
     assert [op.target_cols.target_paragraph for op in got.group_ops] == [2, 3, 4]
+    assert [item.op_id for item in got.group_ops] == [
+        "insert_1_2",
+        "insert_1_2_tail_2",
+        "insert_1_2_tail_3",
+    ]
+    assert [item.lo.op_id if item.lo is not None else None for item in got.group_ops] == [
+        "insert_1_2",
+        "insert_1_2_tail_2",
+        "insert_1_2_tail_3",
+    ]
     assert len(got.subsec_map) == 3
 
 

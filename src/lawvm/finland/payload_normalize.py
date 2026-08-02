@@ -5671,15 +5671,24 @@ def _expand_post_omission_tail_insert_subsections(
     expanded_insert_ops: List[AmendmentOp] = []
     for idx in range(len(trailing_subs)):
         target_paragraph = base_op.target_cols.target_paragraph + idx
+        expanded_op_id = base_op.op_id if idx == 0 else f"{base_op.op_id}_tail_{idx + 1}"
         lo = (
             _lo_with_path_update(base_op.lo, subsection=str(target_paragraph), item=None)
             if base_op.lo is not None
             else None
         )
+        # The tail expansion creates distinct source-local operations.  Keep the
+        # canonical LegalOperation carrier bound to the same identity as its
+        # AmendmentOp shell; the timeline export seam intentionally rejects a
+        # mismatched nested ``lo.op_id`` rather than treating the shell id as
+        # replay authority.  This is metadata-only: target/path/source/payload
+        # evidence remains the cloned operation's original witness.
+        if lo is not None:
+            lo = dc_replace(lo, op_id=expanded_op_id)
         expanded_insert_ops.append(
             dc_replace(
                 base_op,
-                op_id=base_op.op_id if idx == 0 else f"{base_op.op_id}_tail_{idx + 1}",
+                op_id=expanded_op_id,
                 **replace_target(base_op, target_paragraph=target_paragraph),
                 lo=lo,
             )
