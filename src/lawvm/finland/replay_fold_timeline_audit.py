@@ -28,6 +28,9 @@ from lawvm.core.timeline_results import TimelineIssue
 FI_REPLAY_FOLD_TIMELINE_AUTHORITY_AUDIT_RULE_ID = (
     "fi.replay.fold_timeline_authority_audit"
 )
+_FI_EXACT_RECOVERY_PROJECTION_WITNESS_RULE_ID = (
+    "fi.timeline.exact_subparagraph_recovery_projection.v1"
+)
 
 _BACKFILL_STRUCTURAL_KINDS = frozenset(
     {
@@ -265,6 +268,7 @@ def _stale_parent_hides_active_fold_descendant(
     fold_node: IRNode,
     as_of: str,
     active_content_cache: dict[LegalAddress, IRNode | None],
+    recovery_projection_addresses: frozenset[LegalAddress] = frozenset(),
 ) -> bool:
     """Return whether a stale parent version hides live descendant timelines.
 
@@ -277,11 +281,16 @@ def _stale_parent_hides_active_fold_descendant(
     parent_text = _normalized_node_text(parent_timeline_content)
     fold_text = _normalized_node_text(fold_node)
     missing_descendant_texts: list[str] = []
-    fold_matching_missing_descendants: list[tuple[IRNode, IRNode]] = []
+    fold_matching_missing_descendants = 0
     for descendant_address in timelines:
         if descendant_address == address:
             continue
         if not _address_is_prefix(address, descendant_address):
+            continue
+        if (
+            recovery_projection_addresses
+            and descendant_address not in recovery_projection_addresses
+        ):
             continue
         descendant_content = _active_timeline_content(
             timelines,
@@ -304,9 +313,7 @@ def _stale_parent_hides_active_fold_descendant(
             and _node_content_matches(descendant_content, fold_descendant)
         ):
             missing_descendant_texts.append(descendant_text)
-            fold_matching_missing_descendants.append(
-                (descendant_content, fold_descendant)
-            )
+            fold_matching_missing_descendants += 1
     if _fold_parent_text_is_conserved_after_missing_descendants(
         parent_text=parent_text,
         fold_text=fold_text,
@@ -478,6 +485,12 @@ def audit_fold_timeline_authority(
         )
         if preview_cache is not None and preview_cache_key is not None:
             preview_cache[preview_cache_key] = preview
+    recovery_projection_addresses = frozenset(
+        operation.target
+        for operation in lo_ops
+        if operation.witness_rule_id
+        == _FI_EXACT_RECOVERY_PROJECTION_WITNESS_RULE_ID
+    )
     residuals: list[FoldTimelineAuthorityResidual] = []
     active_content_cache: dict[LegalAddress, IRNode | None] = {}
     for path, node in _iter_fold_section_nodes(replay_fold_ir):
@@ -509,6 +522,7 @@ def audit_fold_timeline_authority(
                 fold_node=node,
                 as_of=as_of,
                 active_content_cache=active_content_cache,
+                recovery_projection_addresses=recovery_projection_addresses,
             )
         )
         source_statute, effective = _migration_source_for_address(

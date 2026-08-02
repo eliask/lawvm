@@ -216,7 +216,17 @@ def test_fold_audit_reports_child_overlay_when_parent_also_has_stale_siblings(
 
     monkeypatch.setattr(backfill, "_preview_rekeyed_timelines", fake_preview)
     result = backfill.audit_fold_timeline_authority(
-        lo_ops=[],
+        lo_ops=[
+            LegalOperation(
+                op_id="projection-a",
+                sequence=1,
+                action=StructuralAction.REPLACE,
+                target=child_address,
+                witness_rule_id=(
+                    "fi.timeline.exact_subparagraph_recovery_projection.v1"
+                ),
+            )
+        ],
         replay_fold_ir=IRNode(kind=IRNodeKind.BODY, children=(fold_parent,)),
         base_ir=IRNode(kind=IRNodeKind.BODY),
         base_statute_id="fixture/1",
