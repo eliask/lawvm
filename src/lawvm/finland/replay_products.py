@@ -72,6 +72,7 @@ from lawvm.finland.apply_ir_ops import (
     _strip_standalone_subsection_item_prefixes_ir,
 )
 from lawvm.finland.helpers import _norm_num_token
+from lawvm.finland.op_provenance import RecognizerId
 from lawvm.finland.source_language import (
     FI_ITEM_SCOPED_TARGET_VERSION_DEPENDENCY_RULE_ID,
 )
@@ -109,6 +110,9 @@ _MATERIALIZE_AS_ABSENT_UNDER_DETACHED_HORIZON_ATTR = (
 )
 _MATERIALIZE_AS_ABSENT_UNDER_DETACHED_HORIZON_TAG = (
     "lawvm:materialize_as_absent_under_detached_horizon"
+)
+FI_VTS_REPEAL_PLACEHOLDER_PROJECTION_RULE_ID = (
+    "fi.replay.vts_repeal_placeholder_projection.v1"
 )
 
 
@@ -205,6 +209,9 @@ class ReplayProducts:
     ] = ()
     editorial_repeal_notice_substring_witnesses: tuple[
         "EditorialRepealNoticeSubstringWitness", ...
+    ] = ()
+    vts_repeal_placeholder_projection_proofs: tuple[
+        "VtsRepealPlaceholderProjectionProof", ...
     ] = ()
     dropped_cited_version_snapshots: tuple["CitedVersionSnapshotDrop", ...] = ()
     materialization_issues: tuple[TimelineIssue, ...] = ()
@@ -308,6 +315,17 @@ class ReplayProducts:
             raise TypeError(
                 "ReplayProducts.effect_lifecycle_events must contain EffectLifecycleEvent records"
             )
+        if not all(
+            isinstance(proof, VtsRepealPlaceholderProjectionProof)
+            for proof in self.vts_repeal_placeholder_projection_proofs
+        ):
+            raise TypeError(
+                "ReplayProducts.vts_repeal_placeholder_projection_proofs must "
+                "contain VtsRepealPlaceholderProjectionProof records"
+            )
+        self.vts_repeal_placeholder_projection_proofs = tuple(
+            self.vts_repeal_placeholder_projection_proofs
+        )
         validate_effect_graph_unique_ids(
             subject="ReplayProducts",
             source_effects=source_effects,
@@ -581,6 +599,48 @@ class EditorialRepealNoticeSubstringWitness:
     label: str
     clause_text: str
     witness_rule_id: str = FI_EDITORIAL_REPEAL_NOTICE_SUBSTRING_RULE_ID
+
+
+@dataclass(frozen=True, slots=True)
+class VtsRepealPlaceholderProjectionProof:
+    """Exact typed proof for one Finland-visible whole-provision tombstone.
+
+    Core PIT state keeps a sourced repeal absent.  Finland may project the
+    replay-owned dotted shell only for the distinct VTS construction family,
+    after binding the selected tombstone to exactly one canonical repeal op by
+    address, source statute, and temporal coordinates.  This evidence carrier
+    records that binding; it never grants replay authority or reconstructs text.
+    """
+
+    address: LegalAddress
+    source_statute: str
+    effective: str
+    enacted: str
+    operation_id: str
+    operation_sequence: int
+    parse_rule_id: str
+    rule_id: str = FI_VTS_REPEAL_PLACEHOLDER_PROJECTION_RULE_ID
+
+    def __post_init__(self) -> None:
+        if not self.address.path:
+            raise ValueError(
+                "VtsRepealPlaceholderProjectionProof.address must be non-empty"
+            )
+        if not self.source_statute or not self.operation_id:
+            raise ValueError(
+                "VtsRepealPlaceholderProjectionProof requires source_statute "
+                "and operation_id"
+            )
+        if self.operation_sequence < 0:
+            raise ValueError(
+                "VtsRepealPlaceholderProjectionProof.operation_sequence must "
+                "be non-negative"
+            )
+        if self.parse_rule_id != RecognizerId.REPEAL_VTS_VOIMAANTULO.value:
+            raise ValueError(
+                "VtsRepealPlaceholderProjectionProof requires the typed VTS "
+                "repeal parse rule"
+            )
 
 
 def _content_is_repeal_placeholder(node: IRNode) -> bool:
@@ -1245,11 +1305,69 @@ def _reconcile_materialized_fold_hcontainer_sections(
     return result
 
 
+def _prove_vts_repeal_placeholder_projections(
+    *,
+    tombstones: Sequence[TombstoneRecord],
+    legal_operations: Sequence[LegalOperation],
+) -> tuple[VtsRepealPlaceholderProjectionProof, ...]:
+    """Bind selected tombstones to unique typed VTS repeal operations.
+
+    A generic sourced-repeal tombstone proves legal absence, not Finland's
+    editorial choice to retain a dotted whole-provision shell.  That projection
+    is admitted only when the same address/source/date coordinates identify
+    exactly one canonical repeal operation and both of its typed witness fields
+    identify the VTS repeal grammar family.  Ambiguity and ordinary johtolause
+    repeals fail closed to absence.
+    """
+
+    repeal_ops_by_address: dict[LegalAddress, list[LegalOperation]] = {}
+    for operation in legal_operations:
+        if operation.action is not StructuralAction.REPEAL:
+            continue
+        repeal_ops_by_address.setdefault(operation.target, []).append(operation)
+
+    proofs: list[VtsRepealPlaceholderProjectionProof] = []
+    vts_rule_id = RecognizerId.REPEAL_VTS_VOIMAANTULO.value
+    for tombstone in tombstones:
+        if tombstone.disposition != "repeal":
+            continue
+        matching = tuple(
+            operation
+            for operation in repeal_ops_by_address.get(tombstone.address, ())
+            if operation.source is not None
+            and operation.source.statute_id == tombstone.source_statute
+            and operation.source.effective == tombstone.effective
+            and operation.source.enacted == tombstone.enacted
+        )
+        if len(matching) != 1:
+            continue
+        operation = matching[0]
+        parse_witness = operation.parse_witness
+        if (
+            operation.witness_rule_id != vts_rule_id
+            or parse_witness is None
+            or parse_witness.rule_id != vts_rule_id
+        ):
+            continue
+        proofs.append(
+            VtsRepealPlaceholderProjectionProof(
+                address=tombstone.address,
+                source_statute=tombstone.source_statute,
+                effective=tombstone.effective,
+                enacted=tombstone.enacted,
+                operation_id=operation.op_id,
+                operation_sequence=operation.sequence,
+                parse_rule_id=parse_witness.rule_id,
+            )
+        )
+    return tuple(proofs)
+
+
 def _should_restore_repeal_placeholder(
     node: IRNode,
     *,
     address: LegalAddress,
-    retained_tombstone_addresses: frozenset[LegalAddress],
+    proved_projection_addresses: frozenset[LegalAddress],
 ) -> bool:
     """Return whether a replay-only placeholder is visible in FI export.
 
@@ -1257,12 +1375,12 @@ def _should_restore_repeal_placeholder(
     Subsection slots keep the existing dotted-text convention. Paragraph slots
     are restored only when apply marked a stale materialized item slot that was
     rebound by a named target-resolution recovery. A whole provision is retained
-    only when PIT materialization selected an exact-address sourced-repeal
-    tombstone.
+    only when an exact-address sourced tombstone is uniquely bound to the typed
+    VTS repeal family.
     """
     if not _content_is_repeal_placeholder(node):
         return False
-    if address in retained_tombstone_addresses:
+    if address in proved_projection_addresses:
         return True
     if node.kind is IRNodeKind.SUBSECTION:
         return True
@@ -1273,9 +1391,10 @@ def _restore_replay_fold_repeal_placeholders(
     materialized: IRNode,
     replay_fold: IRNode,
     *,
-    tombstones: Sequence[TombstoneRecord] = (),
+    projection_proofs: Sequence[VtsRepealPlaceholderProjectionProof] = (),
     witness_sink: Optional[list["EditorialRepealNoticeSubstringWitness"]] = None,
     _parent_address: Optional[LegalAddress] = None,
+    _proved_projection_addresses: Optional[frozenset[LegalAddress]] = None,
 ) -> IRNode:
     """Carry replay-owned dotted-text placeholders through PIT export.
 
@@ -1283,7 +1402,7 @@ def _restore_replay_fold_repeal_placeholders(
     consolidation export profile intentionally keeps repeal placeholders as
     visible dotted-text slots. This pass is Finland-local and copies only nodes
     that replay already marked as repeal placeholders. Whole provisions require
-    a selected, sourced repeal tombstone at the exact legal address; the
+    a typed VTS projection proof at the exact legal address; a generic sourced
     tombstone does not independently authorize or reconstruct content.
 
     ``witness_sink`` collects ``EditorialRepealNoticeSubstringWitness`` rows for
@@ -1291,8 +1410,10 @@ def _restore_replay_fold_repeal_placeholders(
     ``lawvm_repeal_placeholder`` attr) decided the node was already an editorial
     repeal notice, so that surface-predicate decision is no longer silent.
     """
-    retained_tombstone_addresses = frozenset(
-        tombstone.address for tombstone in tombstones if tombstone.disposition == "repeal"
+    proved_projection_addresses = (
+        frozenset(proof.address for proof in projection_proofs)
+        if _proved_projection_addresses is None
+        else _proved_projection_addresses
     )
     parent_address = (
         LegalAddress(path=()) if _parent_address is None else _parent_address
@@ -1311,7 +1432,7 @@ def _restore_replay_fold_repeal_placeholders(
     if _should_restore_repeal_placeholder(
         replay_fold,
         address=address,
-        retained_tombstone_addresses=retained_tombstone_addresses,
+        proved_projection_addresses=proved_projection_addresses,
     ):
         return replay_fold
     if not replay_fold.children:
@@ -1363,9 +1484,10 @@ def _restore_replay_fold_repeal_placeholders(
                 new_child = _restore_replay_fold_repeal_placeholders(
                     child,
                     source_child,
-                    tombstones=tombstones,
+                    projection_proofs=projection_proofs,
                     witness_sink=witness_sink,
                     _parent_address=address,
+                    _proved_projection_addresses=proved_projection_addresses,
                 )
                 changed = changed or new_child is not child
         new_children.append(new_child)
@@ -1379,12 +1501,12 @@ def _restore_replay_fold_repeal_placeholders(
         if not _should_restore_repeal_placeholder(
             child,
             address=child_address,
-            retained_tombstone_addresses=retained_tombstone_addresses,
+            proved_projection_addresses=proved_projection_addresses,
         ):
             continue
         if (
             child.kind is not IRNodeKind.SUBSECTION
-            and child_address not in retained_tombstone_addresses
+            and child_address not in proved_projection_addresses
         ):
             continue
         key = (child.kind, child.label)
@@ -2481,12 +2603,18 @@ def build_replay_products(
     editorial_repeal_notice_substring_witnesses: list[
         EditorialRepealNoticeSubstringWitness
     ] = []
+    vts_repeal_placeholder_projection_proofs = (
+        _prove_vts_repeal_placeholder_projections(
+            tombstones=materialization_result.tombstones,
+            legal_operations=lo_ops,
+        )
+    )
     if synthesize_repeal_placeholders:
         materialized_state = materialized_state.with_ir(
             _restore_replay_fold_repeal_placeholders(
                 materialized_state.ir,
                 replay_fold_state.ir,
-                tombstones=materialization_result.tombstones,
+                projection_proofs=vts_repeal_placeholder_projection_proofs,
                 witness_sink=editorial_repeal_notice_substring_witnesses,
             )
         )
@@ -2520,6 +2648,9 @@ def build_replay_products(
         fold_timeline_authority_residuals=fold_timeline_authority.residuals,
         editorial_repeal_notice_substring_witnesses=tuple(
             editorial_repeal_notice_substring_witnesses
+        ),
+        vts_repeal_placeholder_projection_proofs=(
+            vts_repeal_placeholder_projection_proofs
         ),
         dropped_cited_version_snapshots=cited_version_snapshot_drops,
         materialization_issues=(
@@ -2645,6 +2776,17 @@ def validate_replay_products(
                 lineage_plan=spec.lineage_plan,
             )
             remat = dc_replace(remat, body=_resort_children(remat.body))
+            if products.vts_repeal_placeholder_projection_proofs:
+                remat = dc_replace(
+                    remat,
+                    body=_restore_replay_fold_repeal_placeholders(
+                        remat.body,
+                        products.replay_fold_state.ir,
+                        projection_proofs=(
+                            products.vts_repeal_placeholder_projection_proofs
+                        ),
+                    ),
+                )
             lhs = irnode_to_text(remat.body)
             rhs = irnode_to_text(products.materialized_state.ir)
             if lhs != rhs:
@@ -2654,8 +2796,10 @@ def validate_replay_products(
 
 
 __all__ = [
+    "FI_VTS_REPEAL_PLACEHOLDER_PROJECTION_RULE_ID",
     "MaterializationSpec",
     "ReplayProducts",
+    "VtsRepealPlaceholderProjectionProof",
     "build_replay_products",
     "validate_replay_products",
     "fi_label_norm",

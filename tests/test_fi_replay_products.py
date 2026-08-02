@@ -29,6 +29,7 @@ from lawvm.core.ir_helpers import irnode_to_text
 from lawvm.core.tree_ops import check_invariants
 from lawvm.core.ir import LegalOperation
 from lawvm.core.ir import TargetVersionDependency
+from lawvm.core.parse_witness import ParseWitness
 from lawvm.core.stage_result import StageResult
 from lawvm.core.provenance import MigrationEvent
 from lawvm.core.recovery_kind import RecoveryKind
@@ -67,6 +68,7 @@ from lawvm.finland.replay_products import FinlandLineageBridgeClassification
 from lawvm.finland.replay_products import _MATERIALIZE_AS_ABSENT_UNDER_DETACHED_HORIZON_ATTR
 from lawvm.finland.replay_products import _reconcile_materialized_fold_hcontainer_sections
 from lawvm.finland.replay_products import _restore_replay_fold_repeal_placeholders
+from lawvm.finland.replay_products import _prove_vts_repeal_placeholder_projections
 from lawvm.finland.replay_products import _rekey_timelines_with_migration_events
 from lawvm.finland.replay_products import _renumber_source_prefix_may_match_cached
 from lawvm.finland.replay_products import _classify_finland_lineage_bridge
@@ -627,7 +629,7 @@ def test_restore_replay_fold_repeal_placeholders_preserves_editorial_notice_slot
     assert projected_parent is materialized_parent_missing
 
 
-def test_restore_replay_fold_repeal_placeholders_retains_exact_sourced_section_tombstone() -> None:
+def test_restore_replay_fold_repeal_placeholders_requires_exact_typed_vts_proof() -> None:
     section_5 = IRNode(kind=IRNodeKind.SECTION, label="5")
     section_6_tombstone = IRNode(
         kind=IRNodeKind.SECTION,
@@ -665,14 +667,57 @@ def test_restore_replay_fold_repeal_placeholders_retains_exact_sourced_section_t
         kind="section",
         label="6",
         source_statute="1945/683",
+        effective="1945-07-06",
+        enacted="1945-07-06",
+    )
+    ordinary_repeal = LegalOperation(
+        op_id="ordinary-repeal-6",
+        sequence=1,
+        action=StructuralAction.REPEAL,
+        target=tombstone.address,
+        source=OperationSource(
+            statute_id=tombstone.source_statute,
+            effective=tombstone.effective,
+            enacted=tombstone.enacted,
+        ),
+        witness_rule_id="fi.section_ref",
+        parse_witness=ParseWitness(rule_id="fi.section_ref"),
+    )
+
+    ordinary_proofs = _prove_vts_repeal_placeholder_projections(
+        tombstones=(tombstone,),
+        legal_operations=(ordinary_repeal,),
+    )
+    ordinary_projection = _restore_replay_fold_repeal_placeholders(
+        materialized,
+        replay_fold,
+        projection_proofs=ordinary_proofs,
+    )
+
+    assert ordinary_proofs == ()
+    assert [child.label for child in ordinary_projection.children] == ["5", "7"]
+
+    vts_rule_id = "fi.repeal_vts_voimaantulo"
+    vts_repeal = dc_replace(
+        ordinary_repeal,
+        op_id="vts-repeal-6",
+        witness_rule_id=vts_rule_id,
+        parse_witness=ParseWitness(rule_id=vts_rule_id),
+    )
+    vts_proofs = _prove_vts_repeal_placeholder_projections(
+        tombstones=(tombstone,),
+        legal_operations=(vts_repeal,),
     )
 
     restored = _restore_replay_fold_repeal_placeholders(
         materialized,
         replay_fold,
-        tombstones=(tombstone,),
+        projection_proofs=vts_proofs,
     )
 
+    assert len(vts_proofs) == 1
+    assert vts_proofs[0].address == tombstone.address
+    assert vts_proofs[0].operation_id == "vts-repeal-6"
     assert [child.label for child in restored.children] == ["5", "6", "7"]
     assert restored.children[1] is section_6_tombstone
     assert all(child.label != "8" for child in restored.children)
