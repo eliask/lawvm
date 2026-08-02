@@ -51,13 +51,15 @@ from lawvm.finland.johtolause.fallback_coverage_census import (
 # REMOVES firings from LOAD_BEARING, the count drops and the ceiling can be
 # tightened). The guard fails on un-bumped growth in the wrong direction.
 #
-# Measured live on the full canonical corpus at base 02bdd6c8.
+# Measured live on the full canonical corpus at semantic head
+# 1a68d9683591e32c44a9cfc4f9ad3f1906b16e3e (the current census orchestration
+# head is cf35af70f6e52280f1ee65ba28c4d481d84c6a03).
 # ---------------------------------------------------------------------------
 #: Ceiling on the genuinely deletion-blocking residue (legacy fallback emits
 #: >= 1 production op the grammar declines). Growth above this without a
 #: deliberate bump means a NEW shape started firing the fallback with real ops —
 #: a regression the typed-path goal must catch.
-FI_FALLBACK_LOAD_BEARING_CEILING: int = 614
+FI_FALLBACK_LOAD_BEARING_CEILING: int = 611
 
 #: The MIGRATABLE bucket must equal the pinned TODO size. Today 0: every
 #: op-bearing fallback firing is either genuinely LOAD_BEARING or already
