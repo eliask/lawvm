@@ -77,8 +77,12 @@ not replay semantics.
   succeeded 3,545-statute subset only. A current three-statute probe (`1990/1295`, `2009/953`,
   `2015/1480`) remains complete with 43 evidence rows and zero residuals (artifact SHA-256
   `79f8fc52414be098673f3311bdb4635711f50d340291e3735350c9a11cf5c043`).
-* **CTSF:** the current full CLI invocation did not produce a fresh result before its bounded
-  run was stopped; the saved prior CTSF PASS remains the regression evidence, not replay authority.
+* **CTSF FI #183 gate:** the current direct `run_gate_report` invocation is `PASS`: 9 residual
+  rows and 102 typed residuals exactly match the frozen baseline, with zero new billable, typed,
+  or resolved moves. The result artifact SHA-256 is
+  `b72727560fef5ff33fe71031ce535995f235f29e8c91aeeec621266d936b72ae`.
+  This is the FI gate result; the umbrella CLI additionally folds other jurisdiction lanes and
+  is not used to replace this localized evidence.
 * **Identity-resolver guard rerun (2026-08-02):** after LawVM commit `0420cfe23`, the same
   3,546-document corpus was replayed under the same 24 GiB/4-worker bounds. The run retained
   `3,544` scored, one `NO_TRUTH` exclusion, one typed crash, mean error `2.74%`, perfect `2,445`,
