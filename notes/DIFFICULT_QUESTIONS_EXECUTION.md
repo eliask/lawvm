@@ -51,10 +51,13 @@ not replay semantics.
 * **Fallback census (fast partition):** 58,691 `johtolause` rows, 24,605 fallback firings;
   partition `NON_AMENDMENT=23,994`, `LOAD_BEARING=611`, `MIGRATABLE=0`, with partition invariant
   true. Artifact SHA-256: `d35bca2c1e14fa188e7906c29b27126222a86db653031855b12f909610bf6f39`.
-  The complete replay-impact partition from the prior semantic-head run remains
+  The full production replay/PIT attribution pass was also completed under the same 24 GiB
+  cgroup with two replay workers. It accounts all 611 load-bearing rows:
   `PIT_VERSION_EMITTED=490`, `REPLAY_FAILED=65`, `NO_CANONICAL_OPERATION=44`,
-  `OPERATION_FAILED=7`, `NOT_INDEXED=5`; the current fast sweep did not rerun that expensive
-  attribution pass, and no fallback promotion follows from either census.
+  `OPERATION_FAILED=7`, `NOT_INDEXED=5` (all other statuses zero). The impact JSON artifact
+  SHA-256 is `67688ee9b7eb5b4707ee5b0e22bd2bad1d10c45032e9016944c9d4689c7a76cb`.
+  This ranks actual source-owned replay/PIT products; candidate-op counts alone still grant no
+  authority and no fallback promotion follows from either census.
 * **Parser census:** 48,022 scanned, 32,358 amendment rows, 31,033 clean, 1,325 dropped;
   grammar coverage 95.905%, tier counts `unmatched_section=1,178`, `verb_no_op=574`. The
   ranked top shape remains `COMMA WORD NUM PYKALA NUM MOMENTTI` (178 occurrences). This is a
