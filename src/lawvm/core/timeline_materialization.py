@@ -1140,6 +1140,7 @@ def project_materialization_selection_states(
     migration_events: tuple[MigrationEvent, ...],
     *,
     as_of: str,
+    source_suppression_events: tuple[MigrationEvent, ...] = (),
 ) -> tuple[
     dict[LegalAddress, Optional[IRNode]],
     dict[LegalAddress, ProvisionVersion],
@@ -1162,6 +1163,13 @@ def project_materialization_selection_states(
                 continue
             active[state.address] = clean_timeline_content(state.version.content)
             active_versions[state.address] = state.version
+        for event in source_suppression_events:
+            if (
+                event.from_address != event.to_address
+                and (not event.effective or event.effective <= as_of)
+                and event.from_address not in active_versions
+            ):
+                active[event.from_address] = None
         return (
             active,
             active_versions,
@@ -1273,7 +1281,15 @@ def project_materialization_selection_states(
             continue
         if bucket.inactive:
             active[address] = None
-    for event in migration_events:
+    # ``rekeyed_only`` lineage plans have already projected the selected
+    # timeline rows onto their destination addresses, so they deliberately do
+    # not pass their events as ``migration_events`` (which would re-key the
+    # rows a second time).  The source address can nevertheless still be
+    # present in the immutable base tree when the rekeyed timeline has no
+    # source-side tombstone.  Carry those events on a separate, evidence-only
+    # axis so the base source node is explicitly suppressed without redoing
+    # address projection.
+    for event in (*migration_events, *source_suppression_events):
         if as_of and event.effective and event.effective > as_of:
             continue
         if event.from_address != event.to_address and event.from_address not in active_versions:

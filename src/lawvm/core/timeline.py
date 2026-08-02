@@ -2200,6 +2200,7 @@ def materialize_pit_ex(
         selection_states,
         migration_events,
         as_of=as_of,
+        source_suppression_events=selection_migration_events,
     )
     inactive_expiry_by_projected_address: Dict[LegalAddress, str] = {}
     inactive_temporary_expiry_by_projected_address: Dict[LegalAddress, str] = {}

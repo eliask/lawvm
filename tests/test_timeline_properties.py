@@ -3774,6 +3774,100 @@ def test_same_wave_renumber_transit_does_not_override_later_repeal() -> None:
     assert transit_tombstone.source_statute == later_source.statute_id
 
 
+def test_rekeyed_only_lineage_suppresses_base_source_without_source_timeline_row() -> None:
+    """A moved source must not survive solely because the base tree is immutable.
+
+    ``rekeyed_only`` timelines already carry the incoming row at its
+    destination, but a source address may have no timeline row of its own.
+    The migration event is still the typed proof that the base source address
+    left the visible statute and must therefore suppress that base node.
+    """
+    source_address = LegalAddress(path=(("chapter", "3"), ("section", "19")))
+    destination_address = LegalAddress(path=(("chapter", "3a"), ("section", "19")))
+    source = OperationSource(
+        statute_id="1982/601",
+        enacted="1982-12-17",
+        effective="1983-01-01",
+    )
+    incoming = ProvisionVersion(
+        effective="1983-01-01",
+        enacted="1982-12-17",
+        content=IRNode(
+            kind=IRNodeKind.SECTION,
+            label="19",
+            children=(IRNode(kind=IRNodeKind.NUM, text="19 §"),),
+        ),
+        source=source,
+        operation_sequence=1,
+    )
+    timelines = {
+        destination_address: ProvisionTimeline(
+            address=destination_address,
+            versions=(incoming,),
+        ),
+    }
+    event = MigrationEvent(
+        event_id="mig:test:3-19->3a-19",
+        kind="move",
+        from_address=source_address,
+        to_address=destination_address,
+        effective="1983-01-01",
+        source_statute=source.statute_id,
+    )
+    base = IRStatute(
+        statute_id="test/rekeyed-only-source-suppression",
+        title="Source suppression",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(
+                    kind=IRNodeKind.CHAPTER,
+                    label="3",
+                    children=(
+                        IRNode(kind=IRNodeKind.NUM, text="3 luku"),
+                        IRNode(
+                            kind=IRNodeKind.SECTION,
+                            label="19",
+                            children=(IRNode(kind=IRNodeKind.NUM, text="19 §"),),
+                        ),
+                    ),
+                ),
+            ),
+        ),
+    )
+
+    result = materialize_pit_ex(
+        timelines,
+        "1999-04-22",
+        base=base,
+        lineage_plan=MaterializationLineagePlan(
+            mode="rekeyed_only",
+            migration_events=(event,),
+        ),
+    )
+
+    chapter_3 = next(
+        (
+            child
+            for child in result.statute.body.children
+            if child.kind is IRNodeKind.CHAPTER and child.label == "3"
+        ),
+        None,
+    )
+    assert chapter_3 is not None
+    assert _find_node_by_label(chapter_3, IRNodeKind.SECTION, "19") is None
+    chapter_3a = next(
+        (
+            child
+            for child in result.statute.body.children
+            if child.kind is IRNodeKind.CHAPTER and child.label == "3a"
+        ),
+        None,
+    )
+    assert chapter_3a is not None
+    assert _find_node_by_label(chapter_3a, IRNodeKind.SECTION, "19") is not None
+
+
 def test_retarget_version_content_accepts_jurisdiction_num_text_formatter() -> None:
     version = ProvisionVersion(
         effective="2001-01-01",

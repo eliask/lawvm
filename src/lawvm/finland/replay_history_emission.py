@@ -6,7 +6,7 @@ import datetime as dt
 from dataclasses import dataclass, replace as dc_replace
 from typing import TYPE_CHECKING
 
-from lawvm.core.canonical_intent import Move
+from lawvm.core.canonical_intent import Move, Replace
 from lawvm.core.branch_authority import branch_context_from_source
 from lawvm.core.ir import IRNode, LegalAddress, OperationSource
 from lawvm.core.ir_helpers import structural_subtree_hash
@@ -92,6 +92,10 @@ class _TimelineExportFailure:
 FI_SOURCE_COMPLETE_CHAPTER_OMISSION_REPEAL_RULE_ID = (
     "fi.timeline.source_complete_chapter_omission_repeal.v1"
 )
+FI_BODY_CHAPTER_DECLARED_MOVE_REPLACE_RULE_ID = (
+    "fi.body.chapter_declared_move_replace.v1"
+)
+FI_BODY_CHAPTER_DECLARED_MOVE_REPLACE_TAG = "body_chapter_declared_move_replace"
 
 
 @dataclass(frozen=True, slots=True)
@@ -653,6 +657,7 @@ def _canonical_lo_binding_failure_reason(
     expected_destination: LegalAddress | None = None,
     expected_target_special: FacetKind | None = None,
     expected_template_action: StructuralAction | None = None,
+    allow_declared_move_replace: bool = False,
 ) -> str | None:
     """Bind the reused canonical operation to resolved target and source."""
 
@@ -712,7 +717,8 @@ def _canonical_lo_binding_failure_reason(
         or template.move_destination is not None
         or template.text_patch is not None
     ):
-        return "canonical_operation_unowned_semantic_rider"
+        if not allow_declared_move_replace:
+            return "canonical_operation_unowned_semantic_rider"
     if expected_destination is not None:
         typed_move = (
             rop.intent
@@ -747,6 +753,37 @@ def _canonical_lo_binding_failure_reason(
         ):
             return "canonical_operation_destination_identity_mismatch"
     return None
+
+
+def _declared_move_replace_payload(rop: ResolvedOp) -> IRNode | None:
+    """Return a typed payload for a source-declared chapter move+replace.
+
+    Finland's ``... muutetaan 19 § ... ja samalla siirretään ...`` form is
+    lowered as a REPLACE whose canonical operation carries the destination
+    chapter as a structural rider while the typed ``Replace`` intent owns the
+    section payload.  The rider is admissible only with the frontend's named
+    declaration tag, an exact destination-parent match, and a complete
+    section payload; otherwise the ordinary canonical binding rejects it.
+    """
+
+    template = rop.op.lo
+    intent = rop.intent
+    if (
+        template is None
+        or template.action is not StructuralAction.REPLACE
+        or template.destination is not None
+        or template.move_destination is None
+        or template.text_patch is not None
+        or FI_BODY_CHAPTER_DECLARED_MOVE_REPLACE_TAG
+        not in template.provenance_tags
+        or not isinstance(intent, Replace)
+        or not isinstance(intent.payload, IRNode)
+        or intent.payload.kind is not IRNodeKind.SECTION
+        or template.target.path[:-1] != template.move_destination.path
+        or intent.target.address != template.target
+    ):
+        return None
+    return intent.payload
 
 
 def _granular_subsection_target_label(rop: ResolvedOp) -> str:
@@ -3285,12 +3322,16 @@ def emit_landed_exact_timeline_ops(
         elif receipt.action != str(rop.resolved_action_type).lower():
             reason = "landed_exact_receipt_action_mismatch"
         else:
+            declared_move_replace_payload = _declared_move_replace_payload(rop)
             binding_reason = _canonical_lo_binding_failure_reason(
                 rop,
                 expected_target_path=target_path,
                 source=source,
                 expected_amendment_id=amendment_id,
                 path_hint=path_hint,
+                allow_declared_move_replace=(
+                    declared_move_replace_payload is not None
+                ),
             )
             if binding_reason is not None:
                 reason = f"landed_exact_{binding_reason}"
@@ -3367,6 +3408,9 @@ def emit_landed_exact_timeline_ops(
         if reason is None and action is None:
             reason = "landed_exact_action_unsupported"
         expired_slot_proof_valid = False
+        declared_move_replace_authorized = (
+            _declared_move_replace_payload(rop) is not None
+        )
         heading_facet_insert = (
             action is StructuralAction.INSERT
             and address is not None
@@ -3381,6 +3425,8 @@ def emit_landed_exact_timeline_ops(
                 if rop.op.lo is not None
                 else None
             )
+            if canonical_payload is None:
+                canonical_payload = _declared_move_replace_payload(rop)
             if canonical_payload is None:
                 canonical_payload = _canonical_exact_subsection_payload(
                     rop,
@@ -3494,6 +3540,11 @@ def emit_landed_exact_timeline_ops(
                                     .rule_id,
                                 )
                                 if expired_slot_proof_valid
+                                else ()
+                            ),
+                            *(
+                                (FI_BODY_CHAPTER_DECLARED_MOVE_REPLACE_RULE_ID,)
+                                if declared_move_replace_authorized
                                 else ()
                             ),
                         )
@@ -4403,7 +4454,13 @@ def _complete_payload_marker_delta_is_proved(
 
     template = rop.op.lo
     witness = rop.payload_completeness
-    canonical_payload = template.payload if template is not None else None
+    canonical_payload = (
+        template.payload
+        if template is not None
+        else None
+    )
+    if canonical_payload is None:
+        canonical_payload = _declared_move_replace_payload(rop)
     if (
         rop.resolved_action_type not in {"INSERT", "REPLACE"}
         or not rop.targets_whole_unit("section")
