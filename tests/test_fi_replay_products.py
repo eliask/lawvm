@@ -635,6 +635,95 @@ def test_restore_replay_fold_repeal_placeholders_preserves_editorial_notice_slot
     assert projected_parent is materialized_parent_missing
 
 
+def test_restore_replay_fold_repeal_placeholders_retains_exact_item_tombstone() -> None:
+    """Official FI projection keeps a replay-owned item slot for a repeal.
+
+    The item placeholder is already legal-state output from the typed apply
+    path.  A matching sourced-repeal tombstone only makes that existing slot
+    visible after PIT materialization; a temporary-expiry tombstone and an
+    unmarked paragraph remain absent.
+    """
+    live_item = IRNode(kind=IRNodeKind.PARAGRAPH, label="1")
+    item_placeholder = IRNode(
+        kind=IRNodeKind.PARAGRAPH,
+        label="2",
+        attrs={"lawvm_repeal_placeholder": "1"},
+    )
+    materialized = IRNode(
+        kind=IRNodeKind.BODY,
+        children=(
+            IRNode(
+                kind=IRNodeKind.SECTION,
+                label="10",
+                children=(
+                    IRNode(
+                        kind=IRNodeKind.SUBSECTION,
+                        label="1",
+                        children=(live_item,),
+                    ),
+                ),
+            ),
+        ),
+    )
+    replay_fold = IRNode(
+        kind=IRNodeKind.BODY,
+        children=(
+            IRNode(
+                kind=IRNodeKind.HCONTAINER,
+                attrs={"name": "statuteProvisionsWrapper"},
+                children=(
+                    IRNode(
+                        kind=IRNodeKind.SECTION,
+                        label="10",
+                        children=(
+                            IRNode(
+                                kind=IRNodeKind.SUBSECTION,
+                                label="1",
+                                children=(live_item, item_placeholder),
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+        ),
+    )
+    tombstone = TombstoneRecord(
+        address=LegalAddress(
+            path=(
+                ("section", "10"),
+                ("subsection", "1"),
+                ("paragraph", "2"),
+            )
+        ),
+        kind="paragraph",
+        label="2",
+        source_statute="2008/886",
+        effective="2009-01-01",
+        enacted="2008-12-19",
+    )
+
+    restored = _restore_replay_fold_repeal_placeholders(
+        materialized,
+        replay_fold,
+        tombstones=(tombstone,),
+    )
+    restored_subsection = restored.children[0].children[0]
+    assert [child.label for child in restored_subsection.children] == ["1", "2"]
+    assert restored_subsection.children[1] is item_placeholder
+
+    expired = dc_replace(
+        tombstone,
+        variant_kind="temporary",
+        disposition="temporary_expiry",
+    )
+    not_restored = _restore_replay_fold_repeal_placeholders(
+        materialized,
+        replay_fold,
+        tombstones=(expired,),
+    )
+    assert [child.label for child in not_restored.children[0].children[0].children] == ["1"]
+
+
 def test_restore_replay_fold_repeal_placeholders_matches_projected_hcontainer() -> None:
     """Subsection tombstones survive when PIT projects the provisions wrapper.
 
