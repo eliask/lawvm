@@ -9549,6 +9549,160 @@ def test_compile_timelines_proves_cited_descendant_writer_within_dependency_regi
     assert permuted_third.content.text == "dependent third"
 
 
+def test_compile_timelines_admits_new_insert_without_cited_exact_producer() -> None:
+    """A cited scope can provide context while a genuinely new INSERT owns itself."""
+
+    section = LegalAddress(path=(("section", "3"),))
+    paragraph_10 = LegalAddress(
+        path=(("section", "3"), ("subsection", "1"), ("paragraph", "10"))
+    )
+    paragraph_11 = LegalAddress(
+        path=(("section", "3"), ("subsection", "1"), ("paragraph", "11"))
+    )
+    base = IRStatute(
+        statute_id="test/new-cited-scope-insert",
+        title="New cited-scope insert",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(
+                    kind=IRNodeKind.SECTION,
+                    label="3",
+                    children=(
+                        IRNode(
+                            kind=IRNodeKind.SUBSECTION,
+                            label="1",
+                            children=(
+                                IRNode(
+                                    kind=IRNodeKind.PARAGRAPH,
+                                    label="10",
+                                    text="base tenth",
+                                ),
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+        ),
+    )
+    cited_source = OperationSource(
+        statute_id="2025/1044",
+        enacted="2025-11-28",
+        effective="2026-01-01",
+    )
+    dependent_source = OperationSource(
+        statute_id="2025/1360",
+        enacted="2025-12-22",
+        effective="2026-01-01",
+    )
+    dependency = TargetVersionDependency(
+        source_statute_id=cited_source.statute_id,
+        target=section,
+        rule_id="test.item_scoped_target_version",
+        source_span=(42, 47),
+    )
+    operations = [
+        LegalOperation(
+            op_id="cited-tenth",
+            sequence=1,
+            action=StructuralAction.REPLACE,
+            target=paragraph_10,
+            payload=IRNode(
+                kind=IRNodeKind.PARAGRAPH,
+                label="10",
+                text="cited tenth",
+            ),
+            source=cited_source,
+        ),
+        LegalOperation(
+            op_id="dependent-eleventh",
+            sequence=1,
+            action=StructuralAction.INSERT,
+            target=paragraph_11,
+            payload=IRNode(
+                kind=IRNodeKind.PARAGRAPH,
+                label="11",
+                text="new eleventh",
+            ),
+            source=dependent_source,
+            target_version_dependency=dependency,
+        ),
+    ]
+    ops, events = _with_explicit_temporal_authority(base, operations)
+    issues: list[TimelineIssue] = []
+    timelines = compile_timelines(
+        base,
+        ops,
+        base_date="2000-01-01",
+        temporal_events=events,
+        issue_sink=issues,
+    )
+
+    active_insert = select_active_version(timelines[paragraph_11], "2026-01-01")
+    assert active_insert is not None
+    assert active_insert.content is not None
+    assert active_insert.content.text == "new eleventh"
+    assert any(
+        issue.kind == "same_moment_target_version_dependency_new_insert_independent"
+        and issue.address == paragraph_11
+        and issue.source_statute == dependent_source.statute_id
+        and not issue.blocking
+        for issue in issues
+    )
+
+    # A pre-existing target is not eligible for the independence rule.
+    occupied_base = dc_replace(
+        base,
+        body=dc_replace(
+            base.body,
+            children=(
+                dc_replace(
+                    base.body.children[0],
+                    children=(
+                        dc_replace(
+                            base.body.children[0].children[0],
+                            children=(
+                                base.body.children[0].children[0].children[0],
+                                IRNode(
+                                    kind=IRNodeKind.PARAGRAPH,
+                                    label="11",
+                                    text="existing eleventh",
+                                ),
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+        ),
+    )
+    occupied_ops, occupied_events = _with_explicit_temporal_authority(
+        occupied_base,
+        operations,
+        group_prefix="occupied",
+    )
+    occupied_issues: list[TimelineIssue] = []
+    occupied_timelines = compile_timelines(
+        occupied_base,
+        occupied_ops,
+        base_date="2000-01-01",
+        temporal_events=occupied_events,
+        issue_sink=occupied_issues,
+    )
+    occupied_active = select_active_version(
+        occupied_timelines[paragraph_11],
+        "2026-01-01",
+    )
+    assert occupied_active is not None
+    assert occupied_active.content is not None
+    assert occupied_active.content.text == "existing eleventh"
+    assert any(
+        issue.kind == "same_moment_target_version_dependency_missing"
+        and issue.address == section
+        and issue.blocking
+        for issue in occupied_issues
+    )
+
+
 def test_compile_timelines_withholds_cited_sibling_without_covering_writer() -> None:
     """A disjoint cited sibling cannot prove the dependent item's version."""
 

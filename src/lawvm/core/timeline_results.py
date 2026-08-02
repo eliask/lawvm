@@ -223,6 +223,7 @@ TimelineIssueKind = Literal[
     "renumber_source_bound_from_active_ancestor",
     "renumber_source_shadowed_by_active_ancestor",
     "same_moment_target_version_dependency_applied",
+    "same_moment_target_version_dependency_new_insert_independent",
     "same_moment_target_version_dependency_ambiguous",
     "same_moment_target_version_dependency_cycle",
     "same_moment_target_version_dependency_missing",
@@ -387,6 +388,7 @@ class TimelineIssue:
             "renumber_source_bound_from_active_ancestor",
             "renumber_source_shadowed_by_active_ancestor",
             "same_moment_target_version_dependency_applied",
+            "same_moment_target_version_dependency_new_insert_independent",
             "same_wave_migration_destination_bound",
             "same_wave_renumber_transit_lineage_selected",
         }:
@@ -444,6 +446,9 @@ def timeline_issue_to_finding(issue: TimelineIssue) -> Finding:
         role = OBSERVATION_ROLE
     elif issue.kind == "same_moment_target_version_dependency_applied":
         kind = "TIME.SAME_MOMENT_TARGET_VERSION_DEPENDENCY_APPLIED"
+        role = OBSERVATION_ROLE
+    elif issue.kind == "same_moment_target_version_dependency_new_insert_independent":
+        kind = "TIME.SAME_MOMENT_TARGET_VERSION_DEPENDENCY_NEW_INSERT_INDEPENDENT"
         role = OBSERVATION_ROLE
     else:
         kind = "TIME.TIMELINE_EXECUTION_ISSUE"

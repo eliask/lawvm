@@ -154,6 +154,11 @@ class _TargetVersionProducerCommitment:
     payload_hash: str
 
 
+TARGET_VERSION_NEW_INSERT_INDEPENDENCE_RULE_ID = (
+    "timeline.target_version_dependency.new_insert_independent.v1"
+)
+
+
 def _day_after_iso(iso_date: str) -> str:
     """ISO date one day after ``iso_date``; passthrough for non-date strings.
 
@@ -411,6 +416,17 @@ def compile_timelines(
             special=addr.special,
             ordinals=addr.ordinals,
             root=addr.root,
+        )
+
+    def _new_insert_target_version_dependency_is_independent(
+        operation: LegalOperation,
+    ) -> bool:
+        """Prove a cited-scope INSERT creates a target with no prior owner."""
+
+        return (
+            operation.action is StructuralAction.INSERT
+            and operation.payload is not None
+            and _norm_addr(operation.target) not in timelines
         )
 
     def _dependency_region_contains(
@@ -852,6 +868,7 @@ def compile_timelines(
         str,
         Dict[str, _TargetVersionProducerCommitment],
     ] = {}
+    independent_new_insert_dependencies: set[tuple[str, str]] = set()
     sorted_operation_rows: List[TemporalOperationSelectionRow] = []
     for row_effective in sorted(rows_by_effective):
         same_moment_rows = rows_by_effective[row_effective]
@@ -965,6 +982,32 @@ def compile_timelines(
                 withheld_indexes.add(dependent_index)
                 continue
             if not eligible_cited_rows:
+                if (
+                    cited_region_rows
+                    and _new_insert_target_version_dependency_is_independent(
+                        row.operation
+                    )
+                ):
+                    independent_new_insert_dependencies.add(
+                        (dependent_source_id, row.operation.op_id)
+                    )
+                    _record_timeline_issue(
+                        issue_sink,
+                        kind=(
+                            "same_moment_target_version_dependency_new_insert_independent"
+                        ),
+                        message=(
+                            "compile_timelines: admitted a source-owned INSERT "
+                            f"at new target {row.operation.target}; cited "
+                            f"scope {dependency.source_statute_id!r} has "
+                            "context rows but no producer for the new target, "
+                            f"under {TARGET_VERSION_NEW_INSERT_INDEPENDENCE_RULE_ID!r}"
+                        ),
+                        address=row.operation.target,
+                        source_statute=dependent_source_id,
+                        emit_warnings=emit_warnings,
+                    )
+                    continue
                 _record_timeline_issue(
                     issue_sink,
                     kind="same_moment_target_version_dependency_missing",
@@ -1343,7 +1386,10 @@ def compile_timelines(
             .get(source_id, {})
             .get(op.op_id)
         )
-        if dependency is not None:
+        independent_new_insert_dependency = (
+            (source_id, op.op_id) in independent_new_insert_dependencies
+        )
+        if dependency is not None and not independent_new_insert_dependency:
             dependency_target = _norm_addr(dependency.target)
             producer_address = (
                 producer_commitment.address
