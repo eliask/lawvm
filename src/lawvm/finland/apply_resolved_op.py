@@ -185,6 +185,9 @@ OBSERVED_MUTATION_CROSS_CHECK_ENABLED = True
 ApplyDisposition = Literal["APPLIED", "APPLY_FAILED", "NO_APPLY_PASS"]
 APPLY_RESOLVED_OP_AUDIT_KIND = "APPLY.RESOLVED_OP_AUDIT"
 FI_APPLY_RESOLVED_OP_RULE_ID = "fi.apply.resolved_op"
+FI_MUTATION_BOUNDARY_COORDINATE_PROJECTION_RULE_ID = (
+    "fi.mutation_boundary.target_coordinate_projection.v1"
+)
 
 
 def _recovery_rule_ids_from_pathologies(
@@ -1730,10 +1733,29 @@ def _gate_mutation_boundary_at_op(
         # (already wired); there is no declared LegalOperation target to verify
         # the changed-path subset against here.
         return
+    raw_target_path = tuple(legal_op.target.path)
+    comparison_target_path = _normalize_receipt_path_for_comparison(
+        raw_target_path
+    )
+    boundary_operation = legal_op
+    if comparison_target_path != raw_target_path:
+        # FI source addresses use ``item``/``subitem`` while the parsed replay
+        # IR owns the same coordinates as ``paragraph``/``subparagraph``.
+        # Mutation-boundary verification is a structural comparison seam, so
+        # project only that typed coordinate vocabulary before checking the
+        # changed-path subset.  This does not alter the canonical operation,
+        # receipt, or replay target and therefore cannot grant authority.
+        boundary_operation = dc_replace(
+            legal_op,
+            target=dc_replace(
+                legal_op.target,
+                path=comparison_target_path,
+            ),
+        )
     verdict = verify_per_op(
         prev_state.ir,
         new_state.ir,
-        legal_op,
+        boundary_operation,
         op_id=rop.op_id or "",
         # The FI replay IR is rooted under an unlabeled ("hcontainer", "") wrapper
         # that tree-diff paths carry but op LegalAddress targets do not; strip it
@@ -1753,6 +1775,10 @@ def _gate_mutation_boundary_at_op(
         "changed_paths": list(verdict.changed_paths),
         "out_of_boundary_paths": list(verdict.out_of_boundary_paths),
     }
+    if comparison_target_path != raw_target_path:
+        detail["coordinate_projection_rule_id"] = (
+            FI_MUTATION_BOUNDARY_COORDINATE_PROJECTION_RULE_ID
+        )
     if is_strict:
         findings_out.append(
             Finding(

@@ -146,6 +146,90 @@ def test_fold_audit_reports_stale_migrated_timeline_without_mutating_it(
     )
 
 
+def test_fold_audit_reports_child_overlay_when_parent_also_has_stale_siblings(
+    monkeypatch,
+) -> None:
+    """Child authority remains a residual even when parent text is also stale."""
+
+    def subparagraph(label: str, text: str) -> IRNode:
+        return IRNode(
+            kind=IRNodeKind.SUBPARAGRAPH,
+            label=label,
+            children=(IRNode(kind=IRNodeKind.CONTENT, text=text),),
+        )
+
+    def section(text: str) -> IRNode:
+        return IRNode(
+            kind=IRNodeKind.SECTION,
+            label="1",
+            children=(
+                IRNode(
+                    kind=IRNodeKind.SUBSECTION,
+                    label="1",
+                    children=(
+                        IRNode(
+                            kind=IRNodeKind.PARAGRAPH,
+                            label="2",
+                            children=(
+                                subparagraph("a", text),
+                                subparagraph("b", "stable"),
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+        )
+
+    stale_parent = section("old child text")
+    fold_parent = section("new child text")
+    child_address = LegalAddress(
+        path=(
+            ("section", "1"),
+            ("subsection", "1"),
+            ("paragraph", "2"),
+            ("subparagraph", "a"),
+        )
+    )
+
+    def fake_preview(**kwargs):
+        return backfill.FoldTimelineAuthorityAudit(
+            residuals=(),
+            raw_timelines={},
+            rekeyed_timelines={
+                LegalAddress(path=(("section", "1"),)): ProvisionTimeline(
+                    address=LegalAddress(path=(("section", "1"),)),
+                    versions=(
+                        ProvisionVersion(effective="2000-01-01", content=stale_parent),
+                    ),
+                ),
+                child_address: ProvisionTimeline(
+                    address=child_address,
+                    versions=(
+                        ProvisionVersion(
+                            effective="2001-01-01",
+                            content=subparagraph("a", "new child text"),
+                        ),
+                    ),
+                ),
+            },
+        )
+
+    monkeypatch.setattr(backfill, "_preview_rekeyed_timelines", fake_preview)
+    result = backfill.audit_fold_timeline_authority(
+        lo_ops=[],
+        replay_fold_ir=IRNode(kind=IRNodeKind.BODY, children=(fold_parent,)),
+        base_ir=IRNode(kind=IRNodeKind.BODY),
+        base_statute_id="fixture/1",
+        migration_events=(),
+        as_of="2002-01-01",
+    )
+
+    assert [record.address for record in result.residuals] == ["section:1"]
+    assert result.residuals[0].reason_code == (
+        "stale_parent_timeline_hides_active_descendants"
+    )
+
+
 def test_fold_audit_quarantines_same_group_ambiguous_exact_selector() -> None:
     addresses = (
         LegalAddress(path=(("section", "1"),)),

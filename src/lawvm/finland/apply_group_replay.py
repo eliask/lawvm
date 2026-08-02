@@ -244,14 +244,20 @@ def emit_apply_group_snapshot_if_allowed(
         return SameEffectiveTargetPartition()
     if export_plan.mode is TimelineExportMode.EXACT_DESCENDANT_OPS:
         candidate_rows: list[LegalOperation] = []
+        recovery_projection_kinds = frozenset(
+            {
+                RecoveryKind.ITEM_REPLACE_TAIL_SUBSECTION_ABSORB.value,
+                RecoveryKind.SPARSE_ALAKOHTA_REPLACE_MERGE.value,
+                RecoveryKind.COMPOUND_ITEM_INSERT_APPEND.value,
+            }
+        )
         parent_recovery_members = tuple(
             evidence.rop
             for evidence in group.member_evidence
             if evidence.write_receipt is not None
-            and evidence.write_receipt.recovery_rule_ids
-            == (
-                RecoveryKind
-                .ITEM_REPLACE_TAIL_SUBSECTION_ABSORB.value,
+            and any(
+                rule_id in recovery_projection_kinds
+                for rule_id in evidence.write_receipt.recovery_rule_ids
             )
         )
         parent_recovery_member_ids = {

@@ -615,6 +615,33 @@ _EXACT_ANCESTOR_PROJECTION_RECOVERY_KINDS: frozenset[RecoveryKind] = frozenset(
     }
 )
 
+# These two recovery families can land through a parent paragraph because the
+# FI apply helper preserves the sparse sibling tail.  The parent write is not
+# itself timeline authority for a child-targeted operation: only the exact
+# source-owned subparagraph, once its before/after state is independently
+# proved, may be projected.  Keeping this allow-list here makes the migration
+# explicit and prevents the generic recovery exporter from widening the target.
+_EXACT_SUBPARAGRAPH_RECOVERY_RULES: frozenset[str] = frozenset(
+    {
+        RecoveryKind.SPARSE_ALAKOHTA_REPLACE_MERGE.value,
+        RecoveryKind.COMPOUND_ITEM_INSERT_APPEND.value,
+    }
+)
+
+EXACT_SUBPARAGRAPH_RECOVERY_PROJECTION_RULE_ID = (
+    "fi.timeline.exact_subparagraph_recovery_projection.v1"
+)
+
+
+@dataclass(frozen=True, slots=True)
+class _ExactSubparagraphRecoveryProjection:
+    """Proof-carrying child row for a sparse FI recovery write."""
+
+    target_path: tuple[tuple[str, str], ...]
+    payload: IRNode
+    action: StructuralAction
+    recovery_rule_id: str
+
 
 def _path_has_suffix(
     whole: tuple[tuple[str, str], ...],
@@ -1705,6 +1732,376 @@ def _placeholder_shadow_recovery_failure_reason(
     return None
 
 
+def _exact_subparagraph_recovery_projection(
+    rop: ResolvedOp,
+    evidence: AppliedGroupMemberEvidence,
+    *,
+    source: OperationSource,
+    amendment_id: str,
+    path_hint: tuple[tuple[str, str], ...] | None,
+) -> tuple[_ExactSubparagraphRecoveryProjection | None, str | None]:
+    """Prove one exact child row for a sparse FI recovery.
+
+    ``sparse_alakohta_replace_merge`` and ``compound_item_insert_append`` are
+    intentionally not accepted by the generic landed-recovery lane: their
+    physical write may be a paragraph replacement even though the legal target
+    is one subparagraph.  This helper keeps the legal operation at the named
+    child address and requires all of the evidence the generic lane would
+    otherwise use (receipt identity, audit account, source binding, and a full
+    before/after tree witness).  It never derives payload from rendered text.
+    """
+
+    receipt = evidence.write_receipt
+    audit = evidence.write_audit
+    recovery_rule_ids = () if receipt is None else receipt.recovery_rule_ids
+    if not recovery_rule_ids or not any(
+        rule_id in _EXACT_SUBPARAGRAPH_RECOVERY_RULES
+        for rule_id in recovery_rule_ids
+    ):
+        return None, None
+    address = rop.resolved_target_address
+    template = rop.op.lo
+    target_subitem = str(rop.resolved_target_subitem_label or "").strip()
+    if (
+        receipt is None
+        or audit is None
+        or len(recovery_rule_ids) != 1
+        or recovery_rule_ids[0] not in _EXACT_SUBPARAGRAPH_RECOVERY_RULES
+        or address is None
+        or not address.path
+        or not target_subitem
+        or template is None
+        or template.parse_witness is None
+    ):
+        return None, "exact_subparagraph_recovery_shape_invalid"
+    recovery_rule_id = recovery_rule_ids[0]
+    target_path = _normalize_receipt_path_for_comparison(tuple(address.path))
+    if (
+        not target_path
+        or target_path[-1][0] != "subparagraph"
+        or len(target_path) < 2
+        or target_path[-2][0] != "paragraph"
+        or not _scoped_path_matches(
+            target_path,
+            target_path,
+            path_hint=path_hint,
+        )
+    ):
+        return None, "exact_subparagraph_recovery_target_shape_invalid"
+    target_item = target_path[-2][1]
+    if evidence.disposition != "APPLIED":
+        return None, "exact_subparagraph_recovery_apply_not_applied"
+    if receipt.op_id != (rop.op_id or "") or audit.op_id != receipt.op_id:
+        return None, "exact_subparagraph_recovery_write_identity_mismatch"
+    if receipt.action != str(rop.resolved_action_type).lower():
+        return None, "exact_subparagraph_recovery_receipt_action_mismatch"
+    if receipt.bound_target_path != target_path:
+        return None, "exact_subparagraph_recovery_bound_target_mismatch"
+    if receipt.landed_primary_path is None:
+        return None, "exact_subparagraph_recovery_landed_target_missing"
+    landed_path = receipt.landed_primary_path
+    if not (
+        landed_path == target_path
+        or (
+            len(landed_path) == len(target_path) - 1
+            and target_path[:-1] == landed_path
+        )
+    ):
+        return None, "exact_subparagraph_recovery_landed_target_mismatch"
+    if receipt.migration_rule_ids or receipt.fallback_rule_ids:
+        return None, "exact_subparagraph_recovery_unowned_migration_or_fallback"
+    if audit.audit_status not in {"clean", "qualified"}:
+        return None, "exact_subparagraph_recovery_audit_not_authorized"
+    if audit.undeclared_paths or audit.unobserved_declared_paths:
+        return None, "exact_subparagraph_recovery_audit_account_mismatch"
+    if evidence.boundary_account.disposition is not FiMutationBoundaryDisposition.CLEAR:
+        return None, "exact_subparagraph_recovery_mutation_boundary_violation"
+    binding_reason = _canonical_lo_binding_failure_reason(
+        rop,
+        expected_target_path=target_path,
+        source=source,
+        expected_amendment_id=amendment_id,
+        path_hint=path_hint,
+    )
+    if binding_reason is not None:
+        return None, f"exact_subparagraph_recovery_{binding_reason}"
+    if (
+        set(receipt.pre_hashes)
+        != {receipt_address_string(path) for path in receipt.declared_footprint}
+        or set(receipt.post_hashes)
+        != {receipt_address_string(path) for path in receipt.declared_footprint}
+    ):
+        return None, "exact_subparagraph_recovery_hash_account_shape_invalid"
+    if evidence.full_tree_before is not None and evidence.full_tree_after is not None:
+        for declared_path in receipt.declared_footprint:
+            before_declared = _resolve_canonical_receipt_path(
+                evidence.full_tree_before,
+                declared_path,
+            )
+            after_declared = _resolve_canonical_receipt_path(
+                evidence.full_tree_after,
+                declared_path,
+            )
+            key = receipt_address_string(declared_path)
+            if (
+                before_declared is None
+                or after_declared is None
+                or receipt.pre_hashes[key]
+                != structural_subtree_hash(before_declared)
+                or receipt.post_hashes[key]
+                != structural_subtree_hash(after_declared)
+            ):
+                return None, "exact_subparagraph_recovery_hash_account_mismatch"
+    audit_reason = _landed_audit_account_failure_reason(
+        receipt,
+        audit,
+        authorized_rule_ids=frozenset({recovery_rule_id}),
+    )
+    if audit_reason is not None:
+        return None, f"exact_subparagraph_recovery_{audit_reason}"
+
+    amend_sub = rop.resolved_amend_sub_ir()
+    paragraph = _find_amend_paragraph(target_item, amend_sub, rop.muutos_ir)
+    if paragraph is None:
+        return None, "exact_subparagraph_recovery_source_paragraph_missing"
+    payload_matches = tuple(
+        child
+        for child in paragraph.children
+        if child.kind is IRNodeKind.SUBPARAGRAPH
+        and normalized_label_key(child.label) == normalized_label_key(target_subitem)
+    )
+    if len(payload_matches) == 1:
+        payload = payload_matches[0]
+    else:
+        # One known FI parser shape stores an alakohta as a labelled PARAGRAPH
+        # carrier when the amendment names multiple alakohtas in one sparse
+        # clause.  It is still a typed source node, and the full-tree witness
+        # below authorizes this kind-only coordinate normalization.
+        direct_sources = (
+            tuple(amend_sub.children)
+            if amend_sub is not None
+            else ()
+        ) + (
+            tuple(rop.muutos_ir.children)
+            if rop.muutos_ir is not None
+            else ()
+        )
+        direct_matches = tuple(
+            child
+            for child in direct_sources
+            if child.kind is IRNodeKind.PARAGRAPH
+            and normalized_label_key(child.label)
+            == normalized_label_key(target_subitem)
+        )
+        if len(direct_matches) != 1:
+            return None, "exact_subparagraph_recovery_source_child_ambiguous"
+        direct = direct_matches[0]
+        payload = dc_replace(
+            direct,
+            kind=IRNodeKind.SUBPARAGRAPH,
+            label=target_subitem,
+        )
+    before_tree = evidence.full_tree_before
+    after_tree = evidence.full_tree_after
+    if before_tree is None or after_tree is None:
+        return None, "exact_subparagraph_recovery_full_tree_witness_missing"
+    before_node = _resolve_canonical_receipt_path(before_tree, target_path)
+    after_node = _resolve_canonical_receipt_path(after_tree, target_path)
+    action = {
+        "REPLACE": StructuralAction.REPLACE,
+        "INSERT": StructuralAction.INSERT,
+    }.get(str(rop.resolved_action_type))
+    if action is None:
+        return None, "exact_subparagraph_recovery_action_unsupported"
+    if action is StructuralAction.INSERT:
+        if before_node is not None or after_node != payload:
+            return None, "exact_subparagraph_recovery_insert_transition_mismatch"
+    elif before_node is None or after_node != payload:
+        return None, "exact_subparagraph_recovery_replace_transition_mismatch"
+    return (
+        _ExactSubparagraphRecoveryProjection(
+            target_path=target_path,
+            payload=payload,
+            action=action,
+            recovery_rule_id=recovery_rule_id,
+        ),
+        None,
+    )
+
+
+def _exact_sparse_parent_child_recovery_projections(
+    rop: ResolvedOp,
+    evidence: AppliedGroupMemberEvidence,
+    *,
+    source: OperationSource,
+    amendment_id: str,
+    path_hint: tuple[tuple[str, str], ...] | None,
+) -> tuple[tuple[_ExactSubparagraphRecoveryProjection, ...], str | None]:
+    """Project every explicitly changed child of a sparse parent replacement.
+
+    A sparse ``kohta`` replacement names several alakohtas while the physical
+    helper rewrites their containing paragraph.  The paragraph snapshot is not
+    safe timeline authority because it may omit preserved siblings.  This lane
+    instead emits one child row per receipt-owned direct child and proves that
+    every omitted sibling is unchanged in the full-tree transition.
+    """
+
+    receipt = evidence.write_receipt
+    audit = evidence.write_audit
+    if (
+        receipt is None
+        or len(receipt.recovery_rule_ids) != 1
+        or receipt.recovery_rule_ids[0]
+        != RecoveryKind.SPARSE_ALAKOHTA_REPLACE_MERGE.value
+    ):
+        return (), None
+    address = rop.resolved_target_address
+    template = rop.op.lo
+    if (
+        audit is None
+        or address is None
+        or not address.path
+        or template is None
+        or template.parse_witness is None
+    ):
+        return (), "exact_sparse_parent_recovery_shape_invalid"
+    target_path = _normalize_receipt_path_for_comparison(tuple(address.path))
+    if (
+        not target_path
+        or target_path[-1][0] != "paragraph"
+        or rop.resolved_target_subitem_label is not None
+    ):
+        return (), None
+    if evidence.disposition != "APPLIED":
+        return (), "exact_sparse_parent_recovery_apply_not_applied"
+    if receipt.op_id != (rop.op_id or "") or audit.op_id != receipt.op_id:
+        return (), "exact_sparse_parent_recovery_write_identity_mismatch"
+    if receipt.action != "replace" or receipt.bound_target_path != target_path:
+        return (), "exact_sparse_parent_recovery_receipt_target_mismatch"
+    landed_path = receipt.landed_primary_path
+    if (
+        landed_path is None
+        or len(landed_path) < len(target_path)
+        or landed_path[: len(target_path)] != target_path
+    ):
+        return (), "exact_sparse_parent_recovery_landed_target_mismatch"
+    if receipt.migration_rule_ids or receipt.fallback_rule_ids:
+        return (), "exact_sparse_parent_recovery_unowned_migration_or_fallback"
+    if audit.audit_status not in {"clean", "qualified"}:
+        return (), "exact_sparse_parent_recovery_audit_not_authorized"
+    if audit.undeclared_paths or audit.unobserved_declared_paths:
+        return (), "exact_sparse_parent_recovery_audit_account_mismatch"
+    if evidence.boundary_account.disposition is not FiMutationBoundaryDisposition.CLEAR:
+        return (), "exact_sparse_parent_recovery_mutation_boundary_violation"
+    binding_reason = _canonical_lo_binding_failure_reason(
+        rop,
+        expected_target_path=target_path,
+        source=source,
+        expected_amendment_id=amendment_id,
+        path_hint=path_hint,
+    )
+    if binding_reason is not None:
+        return (), f"exact_sparse_parent_recovery_{binding_reason}"
+    if evidence.full_tree_before is None or evidence.full_tree_after is None:
+        return (), "exact_sparse_parent_recovery_full_tree_witness_missing"
+
+    changed_steps: set[tuple[str, str]] = set()
+    for raw_path in receipt.replaced_paths:
+        path = _normalize_receipt_path_for_comparison(tuple(raw_path))
+        if len(path) <= len(target_path) or path[: len(target_path)] != target_path:
+            return (), "exact_sparse_parent_recovery_changed_path_outside_parent"
+        changed_steps.add(path[len(target_path)])
+    if not changed_steps:
+        return (), "exact_sparse_parent_recovery_changed_child_account_empty"
+
+    parent_before = _resolve_canonical_receipt_path(
+        evidence.full_tree_before,
+        target_path,
+    )
+    parent_after = _resolve_canonical_receipt_path(
+        evidence.full_tree_after,
+        target_path,
+    )
+    if parent_before is None or parent_after is None:
+        return (), "exact_sparse_parent_recovery_parent_state_missing"
+
+    amend_sub = rop.resolved_amend_sub_ir()
+    source_parent = _find_amend_paragraph(
+        target_path[-1][1],
+        amend_sub,
+        rop.muutos_ir,
+    )
+    if source_parent is None:
+        return (), "exact_sparse_parent_recovery_source_parent_missing"
+    source_children = tuple(source_parent.children)
+    source_by_key = {
+        (child.kind.value, child.label or ""): child
+        for child in source_children
+        if child.kind is IRNodeKind.SUBPARAGRAPH and child.label
+    }
+    source_inline = tuple(
+        child
+        for child in source_children
+        if child.kind in {IRNodeKind.CONTENT, IRNodeKind.INTRO}
+        and child.label is None
+        and child.text
+    )
+    if len(source_inline) > 1:
+        return (), "exact_sparse_parent_recovery_source_inline_ambiguous"
+    projections: list[_ExactSubparagraphRecoveryProjection] = []
+    for kind, label in sorted(changed_steps):
+        source_child = source_by_key.get((kind, label))
+        child_path = target_path + ((kind, label),)
+        if kind == "intro":
+            if source_inline == ():
+                return (), "exact_sparse_parent_recovery_source_intro_missing"
+            source_child = source_inline[0]
+            after_child = _resolve_canonical_receipt_path(
+                evidence.full_tree_after,
+                child_path,
+            )
+            if after_child is not None and source_child.kind is not after_child.kind:
+                source_child = dc_replace(source_child, kind=after_child.kind)
+        if source_child is None:
+            return (), "exact_sparse_parent_recovery_source_child_missing"
+        before_child = _resolve_canonical_receipt_path(
+            evidence.full_tree_before,
+            child_path,
+        )
+        after_child = _resolve_canonical_receipt_path(
+            evidence.full_tree_after,
+            child_path,
+        )
+        if before_child is None or after_child is None or after_child != source_child:
+            return (), "exact_sparse_parent_recovery_child_transition_mismatch"
+        projections.append(
+            _ExactSubparagraphRecoveryProjection(
+                target_path=child_path,
+                payload=source_child,
+                action=StructuralAction.REPLACE,
+                recovery_rule_id=receipt.recovery_rule_ids[0],
+            )
+        )
+
+    changed_labels = set(changed_steps)
+    before_children = {
+        (child.kind.value, child.label or ""): child
+        for child in parent_before.children
+        if child.kind not in {IRNodeKind.NUM, IRNodeKind.OMISSION}
+    }
+    after_children = {
+        (child.kind.value, child.label or ""): child
+        for child in parent_after.children
+        if child.kind not in {IRNodeKind.NUM, IRNodeKind.OMISSION}
+    }
+    for key, before_child in before_children.items():
+        if key in changed_labels:
+            continue
+        if after_children.get(key) != before_child:
+            return (), "exact_sparse_parent_recovery_unclaimed_sibling_delta"
+    return tuple(projections), None
+
+
 def emit_landed_recovery_timeline_ops(
     group_rops: list[ResolvedOp],
     apply_evidence: tuple[AppliedGroupMemberEvidence, ...],
@@ -1738,6 +2135,144 @@ def emit_landed_recovery_timeline_ops(
         receipt = evidence.write_receipt
         audit = evidence.write_audit
         source = _timeline_source_for_rop(rop, group_source)
+        sparse_parent_projections, sparse_parent_reason = (
+            _exact_sparse_parent_child_recovery_projections(
+                rop,
+                evidence,
+                source=source,
+                amendment_id=amendment_id,
+                path_hint=path_hint,
+            )
+        )
+        if sparse_parent_reason is not None:
+            if source_pathologies_out is not None:
+                source_pathologies_out.append(
+                    build_timeline_export_authority_unresolved_pathology(
+                        source_statute=source.statute_id,
+                        target_path=(
+                            _normalize_receipt_path_for_comparison(
+                                tuple(rop.resolved_target_address.path)
+                            )
+                            if rop.resolved_target_address is not None
+                            else ()
+                        ),
+                        op_id=rop.op_id or "",
+                        reason_code=sparse_parent_reason,
+                        source_clause=source.raw_text,
+                    )
+                )
+            continue
+        if sparse_parent_projections:
+            template = rop.op.lo
+            if template is None:
+                raise RuntimeError(
+                    "FI_EXACT_SPARSE_PARENT_RECOVERY_TEMPLATE_VALIDATION_LOST"
+                )
+            for child_index, projection in enumerate(
+                sparse_parent_projections,
+                start=1,
+            ):
+                lo_ops_out.append(
+                    dc_replace(
+                        template,
+                        op_id=(
+                            "exact_sparse_parent_recovery_timeline_"
+                            f"{rop.op_id or group_sequence}_{child_index}"
+                        ),
+                        sequence=evidence.apply_sequence,
+                        action=projection.action,
+                        target=LegalAddress(path=projection.target_path),
+                        payload=projection.payload,
+                        anchor=None,
+                        destination=None,
+                        move_destination=None,
+                        text_patch=None,
+                        source=source,
+                        group_id=f"finland-johto:{amendment_id}",
+                        provenance_tags=tuple(
+                            dict.fromkeys(
+                                (
+                                    *template.provenance_tags,
+                                    projection.recovery_rule_id,
+                                    EXACT_SUBPARAGRAPH_RECOVERY_PROJECTION_RULE_ID,
+                                )
+                            )
+                        ),
+                        witness_rule_id=(
+                            EXACT_SUBPARAGRAPH_RECOVERY_PROJECTION_RULE_ID
+                        ),
+                        execution_authorization=None,
+                    )
+                )
+            continue
+        exact_subparagraph, exact_subparagraph_reason = (
+            _exact_subparagraph_recovery_projection(
+                rop,
+                evidence,
+                source=source,
+                amendment_id=amendment_id,
+                path_hint=path_hint,
+            )
+        )
+        if exact_subparagraph_reason is not None:
+            if source_pathologies_out is not None:
+                source_pathologies_out.append(
+                    build_timeline_export_authority_unresolved_pathology(
+                        source_statute=source.statute_id,
+                        target_path=(
+                            _normalize_receipt_path_for_comparison(
+                                tuple(rop.resolved_target_address.path)
+                            )
+                            if rop.resolved_target_address is not None
+                            else ()
+                        ),
+                        op_id=rop.op_id or "",
+                        reason_code=exact_subparagraph_reason,
+                        source_clause=source.raw_text,
+                    )
+                )
+            continue
+        if exact_subparagraph is not None:
+            template = rop.op.lo
+            if template is None:
+                raise RuntimeError(
+                    "FI_EXACT_SUBPARAGRAPH_RECOVERY_TEMPLATE_VALIDATION_LOST"
+                )
+            lo_ops_out.append(
+                dc_replace(
+                    template,
+                    op_id=(
+                        "exact_subparagraph_recovery_timeline_"
+                        f"{rop.op_id or group_sequence}"
+                    ),
+                    sequence=evidence.apply_sequence,
+                    action=exact_subparagraph.action,
+                    target=LegalAddress(
+                        path=exact_subparagraph.target_path
+                    ),
+                    payload=exact_subparagraph.payload,
+                    anchor=None,
+                    destination=None,
+                    move_destination=None,
+                    text_patch=None,
+                    source=source,
+                    group_id=f"finland-johto:{amendment_id}",
+                    provenance_tags=tuple(
+                        dict.fromkeys(
+                            (
+                                *template.provenance_tags,
+                                exact_subparagraph.recovery_rule_id,
+                                EXACT_SUBPARAGRAPH_RECOVERY_PROJECTION_RULE_ID,
+                            )
+                        )
+                    ),
+                    witness_rule_id=(
+                        EXACT_SUBPARAGRAPH_RECOVERY_PROJECTION_RULE_ID
+                    ),
+                    execution_authorization=None,
+                )
+            )
+            continue
         resolved_address = rop.resolved_target_address
         resolved_path = (
             _normalize_receipt_path_for_comparison(

@@ -899,6 +899,103 @@ def test_ls01_in_boundary_write_is_clean() -> None:
     ]
 
 
+def test_ls01_projects_fi_item_coordinate_before_boundary_comparison() -> None:
+    """The FI item/subitem vocabulary must compare as paragraph coordinates."""
+
+    old_paragraph = IRNode(
+        kind=IRNodeKind.PARAGRAPH,
+        label="2",
+        text="old paragraph",
+    )
+    new_paragraph = dc_replace(old_paragraph, text="new paragraph")
+    state = ReplayState(
+        ir=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(
+                    kind=IRNodeKind.SECTION,
+                    label="1",
+                    children=(
+                        IRNode(
+                            kind=IRNodeKind.SUBSECTION,
+                            label="1",
+                            children=(old_paragraph,),
+                        ),
+                    ),
+                ),
+            ),
+        )
+    )
+    raw_target = LegalAddress(
+        path=(
+            ("section", "1"),
+            ("subsection", "1"),
+            ("item", "2"),
+        )
+    )
+    lo = LegalOperation(
+        op_id="replace_item_2",
+        sequence=1,
+        action=StructuralAction.REPLACE,
+        target=raw_target,
+        source=OperationSource(statute_id="12/2015"),
+    )
+    amendment = AmendmentOp(
+        op_id="replace_item_2",
+        op_type=OpType.REPLACE,
+        target_kind=TargetKind.SECTION,
+        target_section="1",
+        target_paragraph=1,
+        target_item="2",
+        lo=lo,
+    )
+    rop = ResolvedOp.from_amendment_op(
+        amendment,
+        muutos_ir=new_paragraph,
+        cross_ir=None,
+        target_unit_kind="section",
+        target_norm="1",
+        target_chapter=None,
+        target_address=raw_target,
+    )
+    landed = dc_replace(
+        state.ir,
+        children=(
+            dc_replace(
+                state.ir.children[0],
+                children=(
+                    dc_replace(
+                        state.ir.children[0].children[0],
+                        children=(new_paragraph,),
+                    ),
+                ),
+            ),
+        ),
+    )
+
+    from lawvm.finland.apply_resolved_op import _gate_mutation_boundary_at_op
+
+    findings: list[Any] = []
+    _gate_mutation_boundary_at_op(
+        state,
+        ReplayState(ir=landed),
+        rop=rop,
+        is_strict=True,
+        source_statute="12/2015",
+        findings_out=findings,
+    )
+
+    assert not [
+        finding
+        for finding in findings
+        if finding.kind
+        in (
+            "APPLY.MUTATION_BOUNDARY_VIOLATION_AT_OP",
+            "APPLY.MUTATION_BOUNDARY_FINDING_AT_OP",
+        )
+    ]
+
+
 def test_ls03_invalid_occupancy_transition_strict_blocks() -> None:
     """LS-03: REPLACE on an ABSENT slot (no valid transition) strict-blocks."""
     rop = _rop(op_type=OpType.REPLACE, muutos_ir=IRNode(kind=IRNodeKind.SECTION, label="1"))

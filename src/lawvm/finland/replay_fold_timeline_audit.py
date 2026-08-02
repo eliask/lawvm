@@ -277,6 +277,7 @@ def _stale_parent_hides_active_fold_descendant(
     parent_text = _normalized_node_text(parent_timeline_content)
     fold_text = _normalized_node_text(fold_node)
     missing_descendant_texts: list[str] = []
+    fold_matching_missing_descendants: list[tuple[IRNode, IRNode]] = []
     for descendant_address in timelines:
         if descendant_address == address:
             continue
@@ -303,11 +304,24 @@ def _stale_parent_hides_active_fold_descendant(
             and _node_content_matches(descendant_content, fold_descendant)
         ):
             missing_descendant_texts.append(descendant_text)
-    return _fold_parent_text_is_conserved_after_missing_descendants(
+            fold_matching_missing_descendants.append(
+                (descendant_content, fold_descendant)
+            )
+    if _fold_parent_text_is_conserved_after_missing_descendants(
         parent_text=parent_text,
         fold_text=fold_text,
         missing_descendant_texts=tuple(missing_descendant_texts),
-    )
+    ):
+        return True
+    # A parent snapshot can carry stale sibling text as well as omit a newly
+    # authorized child.  In that shape text subtraction is not a complete
+    # conservation witness: the parent's old sibling payload is not present
+    # in the fold at all.  The typed child timelines still provide an
+    # observation-only witness when their active payloads match the fold's
+    # corresponding descendants and are absent from the parent snapshot.
+    # This reports the authority disagreement; it never projects the fold
+    # into a timeline or changes materialization.
+    return bool(fold_matching_missing_descendants)
 
 
 def _has_timeline_authority(
