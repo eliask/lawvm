@@ -30,6 +30,7 @@ from lawvm.finland.replay_history_emission import (
     emit_landed_exact_timeline_ops,
     emit_landed_migration_timeline_ops,
     emit_landed_recovery_timeline_ops,
+    emit_source_complete_chapter_omission_timeline_ops,
 )
 from lawvm.finland.source_pathology import (
     build_timeline_export_authority_unresolved_pathology,
@@ -184,6 +185,30 @@ def emit_apply_group_snapshot_if_allowed(
         return SameEffectiveTargetPartition()
     first_rop = group.group_rops[0]
     group_key = first_rop.resolved_group_key_view
+    omission_rows: list[LegalOperation] = []
+    emit_source_complete_chapter_omission_timeline_ops(
+        group.group_rops,
+        tuple(group.member_evidence),
+        omission_rows,
+        amendment_id,
+        source_title,
+        amendment_issue_date,
+        amendment_effective_date,
+        source_pathologies_out,
+        path_hint=group.group_path_hint,
+    )
+    lo_ops_out.extend(omission_rows)
+
+    def _with_omission_rows(
+        partition: SameEffectiveTargetPartition,
+    ) -> SameEffectiveTargetPartition:
+        if not omission_rows:
+            return partition
+        return dc_replace(
+            partition,
+            accepted=(*omission_rows, *partition.accepted),
+        )
+
     member_partition = partition_timeline_export_members(group.group_rops)
     unsupported_ids = {
         rop.op_id or ""
@@ -200,7 +225,7 @@ def emit_apply_group_snapshot_if_allowed(
         )
     supported_members = member_partition.supported
     if not supported_members:
-        return SameEffectiveTargetPartition()
+        return _with_omission_rows(SameEffectiveTargetPartition())
     if len(supported_members) != len(group.group_rops):
         group = _apply_group_member_subset(
             group,
@@ -288,8 +313,10 @@ def emit_apply_group_snapshot_if_allowed(
             )
         candidate_rows.sort(key=lambda row: row.sequence)
         lo_ops_out.extend(candidate_rows)
-        return SameEffectiveTargetPartition(
-            accepted=tuple(candidate_rows)
+        return _with_omission_rows(
+            SameEffectiveTargetPartition(
+                accepted=tuple(candidate_rows)
+            )
         )
     candidate_rows = []
     owned_op_ids = set(
@@ -322,8 +349,10 @@ def emit_apply_group_snapshot_if_allowed(
     owned_op_ids.update(_proved_no_apply_pass_op_ids(group))
     if owned_op_ids == {rop.op_id or "" for rop in group.group_rops}:
         lo_ops_out.extend(candidate_rows)
-        return SameEffectiveTargetPartition(
-            accepted=tuple(candidate_rows)
+        return _with_omission_rows(
+            SameEffectiveTargetPartition(
+                accepted=tuple(candidate_rows)
+            )
         )
     owned_op_ids.update(
         emit_landed_exact_timeline_ops(
@@ -350,8 +379,10 @@ def emit_apply_group_snapshot_if_allowed(
             only_op_ids=unowned,
         )
     lo_ops_out.extend(candidate_rows)
-    return SameEffectiveTargetPartition(
-        accepted=tuple(candidate_rows)
+    return _with_omission_rows(
+        SameEffectiveTargetPartition(
+            accepted=tuple(candidate_rows)
+        )
     )
 
 

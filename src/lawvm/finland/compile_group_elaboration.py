@@ -44,7 +44,9 @@ from lawvm.finland.replay_findings import _strict_rejected_source_pathology_find
 
 _PAYLOAD_NORMALIZATION_RULE_ATTR = "lawvm_payload_normalization_rule"
 _RESTORE_HEADING_FOR_EXPLICIT_FACET = "ELAB.RESTORE_HEADING_FOR_EXPLICIT_FACET"
-_SOURCE_COMPLETE_CONTAINER_REPLACEMENT_RULE = "source_complete_container_replacement"
+FI_SOURCE_COMPLETE_CONTAINER_REPLACEMENT_RULE_ID = (
+    "source_complete_container_replacement"
+)
 
 
 def _has_recodification_transfer_context(
@@ -269,7 +271,7 @@ def _source_complete_container_replacement_witness(
         return None
     return PayloadCompletenessWitness(
         kind="complete",
-        reasons=(_SOURCE_COMPLETE_CONTAINER_REPLACEMENT_RULE,),
+        reasons=(FI_SOURCE_COMPLETE_CONTAINER_REPLACEMENT_RULE_ID,),
         tail_policy="replace_if_target_scope_requires",
         detail={"source_child_labels": child_labels},
     )

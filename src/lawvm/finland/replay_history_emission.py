@@ -58,6 +58,9 @@ from lawvm.finland.apply_runtime_support import (
     _snapshot_op_source,
     _valid_target_group_path_hint,
 )
+from lawvm.finland.compile_group_elaboration import (
+    FI_SOURCE_COMPLETE_CONTAINER_REPLACEMENT_RULE_ID,
+)
 from lawvm.finland.ops import (
     POST_REPEAL_ITEM_SHIFT_RULE_ID,
     ResolvedOp,
@@ -84,6 +87,22 @@ class _TimelineExportFailure:
     target_path: tuple[tuple[str, str], ...]
     source: OperationSource
     reason_code: str
+
+
+FI_SOURCE_COMPLETE_CHAPTER_OMISSION_REPEAL_RULE_ID = (
+    "fi.timeline.source_complete_chapter_omission_repeal.v1"
+)
+
+
+@dataclass(frozen=True, slots=True)
+class _SourceCompleteChapterOmissionProof:
+    """Exact child paths omitted by one source-complete chapter carrier."""
+
+    container_path: tuple[tuple[str, str], ...]
+    omitted_child_paths: tuple[tuple[tuple[str, str], ...], ...]
+    source: OperationSource
+    template: _LegalOperation
+    apply_sequence: int
 
 
 def _mutation_boundary_failure_reason(
@@ -633,6 +652,7 @@ def _canonical_lo_binding_failure_reason(
     path_hint: tuple[tuple[str, str], ...] | None,
     expected_destination: LegalAddress | None = None,
     expected_target_special: FacetKind | None = None,
+    expected_template_action: StructuralAction | None = None,
 ) -> str | None:
     """Bind the reused canonical operation to resolved target and source."""
 
@@ -641,7 +661,7 @@ def _canonical_lo_binding_failure_reason(
         return "canonical_operation_missing"
     if template.op_id != (rop.op_id or ""):
         return "canonical_operation_op_id_mismatch"
-    expected_action = {
+    expected_action = expected_template_action or {
         "INSERT": StructuralAction.INSERT,
         "REPLACE": StructuralAction.REPLACE,
         "REPEAL": StructuralAction.REPEAL,
@@ -2812,6 +2832,337 @@ def _expired_temporary_section_insert_proof_failure_reason(
     ):
         return "related_migration_present"
     return None
+
+
+def _source_complete_chapter_omission_proof(
+    rop: ResolvedOp,
+    evidence: AppliedGroupMemberEvidence,
+    *,
+    source: OperationSource,
+    amendment_id: str,
+    path_hint: tuple[tuple[str, str], ...] | None,
+) -> tuple[_SourceCompleteChapterOmissionProof | None, str | None]:
+    """Prove the exact direct children omitted by a re-headed chapter source.
+
+    Finland XML wraps a re-headed chapter and every source-owned replacement
+    section in one chapter payload even though the canonical operations remain
+    a heading facet plus exact section members.  Elaboration records that raw
+    source child set in ``PayloadCompletenessWitness``.  This proof consumes
+    that typed owner together with the heading member's clean, attrs-complete
+    before/after tree account; it never scans the operative formula again.
+    """
+
+    witness = rop.payload_completeness
+    address = rop.resolved_target_address
+    template = rop.op.lo
+    if (
+        witness is None
+        or FI_SOURCE_COMPLETE_CONTAINER_REPLACEMENT_RULE_ID
+        not in witness.reasons
+        or rop.resolved_action_type != "REPLACE"
+        or rop.target_unit_kind != "chapter"
+        or rop.resolved_target_special != "otsikko"
+        or address is None
+        or address.special is not FacetKind.HEADING
+        or address.root is not None
+        or address.ordinals
+        or not address.path
+        or address.path[-1][0] != "chapter"
+    ):
+        return None, "source_complete_chapter_omission_shape_invalid"
+    container_path = _normalize_receipt_path_for_comparison(
+        tuple(address.path)
+    )
+    if (
+        witness.kind != "complete"
+        or witness.tail_policy != "replace_if_target_scope_requires"
+        or template is None
+        or template.parse_witness is None
+    ):
+        return None, "source_complete_chapter_omission_witness_invalid"
+    binding_reason = _canonical_lo_binding_failure_reason(
+        rop,
+        expected_target_path=container_path,
+        source=source,
+        expected_amendment_id=amendment_id,
+        path_hint=path_hint,
+        expected_target_special=FacetKind.HEADING,
+        expected_template_action=StructuralAction.HEADING_REPLACE,
+    )
+    if binding_reason is not None:
+        return None, f"source_complete_chapter_omission_{binding_reason}"
+    if (
+        evidence.disposition != "APPLIED"
+        or evidence.migration_events
+        or evidence.full_tree_before is None
+        or evidence.full_tree_after is None
+    ):
+        return None, "source_complete_chapter_omission_apply_evidence_missing"
+    boundary_reason = _mutation_boundary_failure_reason(evidence)
+    if boundary_reason is not None:
+        return None, f"source_complete_chapter_omission_{boundary_reason}"
+    receipt = evidence.write_receipt
+    audit = evidence.write_audit
+    if receipt is None or audit is None:
+        return None, "source_complete_chapter_omission_write_proof_missing"
+    if (
+        receipt.op_id != (rop.op_id or "")
+        or audit.op_id != receipt.op_id
+        or receipt.action != "replace"
+        or receipt.bound_target_path != container_path
+        or receipt.landed_primary_path is None
+        or len(receipt.landed_primary_path) != len(container_path) + 1
+        or receipt.landed_primary_path[: len(container_path)]
+        != container_path
+        or receipt.landed_primary_path[-1][0] != "heading"
+        or receipt.declared_footprint != (receipt.landed_primary_path,)
+        or receipt.divergence_kind is not DivergenceKind.PREFIX_OF_LANDED
+        or receipt.named_rule_ids
+        or receipt.recovery_rule_ids
+        or receipt.fallback_rule_ids
+        or receipt.migration_rule_ids
+    ):
+        return None, "source_complete_chapter_omission_receipt_invalid"
+    state_reason = _landed_state_hash_account_failure_reason(
+        receipt,
+        evidence,
+    )
+    if state_reason is not None:
+        return None, f"source_complete_chapter_omission_{state_reason}"
+    audit_reason = _landed_audit_account_failure_reason(
+        receipt,
+        audit,
+        authorized_rule_ids=frozenset(),
+    )
+    if audit_reason is not None:
+        return None, f"source_complete_chapter_omission_{audit_reason}"
+    tree_reason = _full_tree_evidence_account_failure_reason(evidence)
+    if tree_reason is not None:
+        return None, f"source_complete_chapter_omission_{tree_reason}"
+
+    source_payload = rop.muutos_ir
+    if (
+        source_payload is None
+        or source_payload.kind is not IRNodeKind.CHAPTER
+        or (
+            source_payload.label
+            and normalized_label_key(source_payload.label)
+            != normalized_label_key(address.path[-1][1])
+        )
+    ):
+        return None, "source_complete_chapter_omission_source_payload_invalid"
+    source_child_labels_value = witness.detail.get("source_child_labels")
+    if (
+        type(source_child_labels_value) is not tuple
+        or not source_child_labels_value
+        or any(
+            type(label) is not str or not label.strip()
+            for label in source_child_labels_value
+        )
+    ):
+        return None, "source_complete_chapter_omission_child_account_invalid"
+    source_child_labels = {
+        normalized_label_key(label)
+        for label in source_child_labels_value
+    }
+    payload_child_labels = {
+        normalized_label_key(child.label)
+        for child in source_payload.children
+        if child.kind is IRNodeKind.SECTION and child.label
+    }
+    if (
+        len(source_child_labels) != len(source_child_labels_value)
+        or payload_child_labels != source_child_labels
+    ):
+        return None, "source_complete_chapter_omission_child_account_mismatch"
+
+    before_container = _resolve_canonical_receipt_path(
+        evidence.full_tree_before,
+        container_path,
+    )
+    after_container = _resolve_canonical_receipt_path(
+        evidence.full_tree_after,
+        container_path,
+    )
+    if (
+        before_container is None
+        or after_container is None
+        or before_container.kind is not IRNodeKind.CHAPTER
+        or after_container.kind is not IRNodeKind.CHAPTER
+    ):
+        return None, "source_complete_chapter_omission_container_state_missing"
+
+    def _direct_sections(
+        container: IRNode,
+    ) -> dict[str, tuple[str, IRNode]] | None:
+        result: dict[str, tuple[str, IRNode]] = {}
+        for child in container.children:
+            if child.kind is not IRNodeKind.SECTION or not child.label:
+                continue
+            normalized = normalized_label_key(child.label)
+            if not normalized or normalized in result:
+                return None
+            result[normalized] = (child.label, child)
+        return result
+
+    before_children = _direct_sections(before_container)
+    after_children = _direct_sections(after_container)
+    if before_children is None or after_children is None:
+        return None, "source_complete_chapter_omission_live_child_identity_invalid"
+    # The carrier operation is heading-only.  Its independently captured tree
+    # transition must leave every direct section byte-for-byte unchanged; the
+    # later exact section groups own the replacement section writes.
+    if before_children != after_children:
+        return None, "source_complete_chapter_omission_heading_write_touched_children"
+    if not source_child_labels.issubset(before_children):
+        return None, "source_complete_chapter_omission_source_child_not_live"
+    omitted = tuple(
+        (
+            *container_path,
+            ("section", before_children[label][0]),
+        )
+        for label in sorted(set(before_children) - source_child_labels)
+    )
+    return (
+        _SourceCompleteChapterOmissionProof(
+            container_path=container_path,
+            omitted_child_paths=omitted,
+            source=source,
+            template=template,
+            apply_sequence=evidence.apply_sequence,
+        ),
+        None,
+    )
+
+
+def emit_source_complete_chapter_omission_timeline_ops(
+    group_rops: list[ResolvedOp],
+    apply_evidence: tuple[AppliedGroupMemberEvidence, ...],
+    lo_ops_out: list[_LegalOperation],
+    amendment_id: str,
+    source_title: str,
+    amendment_issue_date: dt.date | None,
+    amendment_effective_date: dt.date | None,
+    source_pathologies_out: list["SourcePathology"] | None = None,
+    *,
+    path_hint: tuple[tuple[str, str], ...] | None = None,
+) -> None:
+    """Emit exact child repeals proved by a source-complete chapter carrier."""
+
+    if not group_rops:
+        return
+    group_source = _snapshot_op_source(
+        group_rops,
+        amendment_id,
+        source_title,
+        amendment_issue_date,
+        amendment_effective_date,
+    )
+    evidence_by_rop = {
+        id(rop): tuple(
+            evidence for evidence in apply_evidence if evidence.rop is rop
+        )
+        for rop in group_rops
+    }
+    failures: list[_TimelineExportFailure] = []
+    for rop in group_rops:
+        witness = rop.payload_completeness
+        if (
+            witness is None
+            or FI_SOURCE_COMPLETE_CONTAINER_REPLACEMENT_RULE_ID
+            not in witness.reasons
+            or rop.target_unit_kind != "chapter"
+            or rop.resolved_target_special != "otsikko"
+        ):
+            continue
+        source = _timeline_source_for_rop(rop, group_source)
+        address = rop.resolved_target_address
+        target_path = (
+            _normalize_receipt_path_for_comparison(tuple(address.path))
+            if address is not None and address.path
+            else ()
+        )
+        matching = evidence_by_rop[id(rop)]
+        if len(matching) != 1:
+            failures.append(
+                _TimelineExportFailure(
+                    op_id=rop.op_id or "",
+                    target_path=target_path,
+                    source=source,
+                    reason_code=(
+                        "source_complete_chapter_omission_member_evidence_"
+                        "missing_or_ambiguous"
+                    ),
+                )
+            )
+            continue
+        proof, reason = _source_complete_chapter_omission_proof(
+            rop,
+            matching[0],
+            source=source,
+            amendment_id=amendment_id,
+            path_hint=path_hint,
+        )
+        if reason is not None:
+            failures.append(
+                _TimelineExportFailure(
+                    op_id=rop.op_id or "",
+                    target_path=target_path,
+                    source=source,
+                    reason_code=reason,
+                )
+            )
+            continue
+        if proof is None:
+            raise RuntimeError(
+                "FI_SOURCE_COMPLETE_CHAPTER_OMISSION_PROOF_LOST"
+            )
+        for child_path in proof.omitted_child_paths:
+            child_label = child_path[-1][1]
+            lo_ops_out.append(
+                dc_replace(
+                    proof.template,
+                    op_id=(
+                        "source_complete_chapter_omission_timeline_"
+                        f"{rop.op_id or 'unknown'}_section_{child_label}"
+                    ),
+                    sequence=proof.apply_sequence,
+                    action=StructuralAction.REPEAL,
+                    target=LegalAddress(path=child_path),
+                    payload=None,
+                    anchor=None,
+                    destination=None,
+                    move_destination=None,
+                    text_patch=None,
+                    source=proof.source,
+                    group_id=f"finland-johto:{amendment_id}",
+                    witness_rule_id=(
+                        FI_SOURCE_COMPLETE_CHAPTER_OMISSION_REPEAL_RULE_ID
+                    ),
+                    provenance_tags=tuple(
+                        dict.fromkeys(
+                            (
+                                *proof.template.provenance_tags,
+                                FI_SOURCE_COMPLETE_CONTAINER_REPLACEMENT_RULE_ID,
+                                FI_SOURCE_COMPLETE_CHAPTER_OMISSION_REPEAL_RULE_ID,
+                            )
+                        )
+                    ),
+                    execution_authorization=None,
+                    target_version_dependency=None,
+                )
+            )
+    if source_pathologies_out is not None:
+        source_pathologies_out.extend(
+            build_timeline_export_authority_unresolved_pathology(
+                source_statute=failure.source.statute_id,
+                target_path=failure.target_path,
+                op_id=failure.op_id,
+                reason_code=failure.reason_code,
+                source_clause=failure.source.raw_text,
+            )
+            for failure in failures
+        )
 
 
 def emit_landed_exact_timeline_ops(

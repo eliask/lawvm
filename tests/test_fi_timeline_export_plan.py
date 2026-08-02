@@ -73,6 +73,7 @@ from lawvm.finland.promotion_apply_occurrence import (
 from lawvm.finland.replay_history_emission import (
     EXACT_INTRO_NODE_PROJECTION_RULE_ID,
     EXACT_SECTION_INTRO_CARRIER_PROJECTION_RULE_ID,
+    FI_SOURCE_COMPLETE_CHAPTER_OMISSION_REPEAL_RULE_ID,
     _has_unproved_semantic_projection_attrs,
     _exact_recovery_semantic_failure_reason,
     _omission_merge_source_payload_matches_landed,
@@ -82,6 +83,9 @@ from lawvm.finland.replay_history_emission import (
     emit_landed_exact_timeline_ops,
     emit_landed_migration_timeline_ops,
     emit_landed_recovery_timeline_ops,
+)
+from lawvm.finland.compile_group_elaboration import (
+    FI_SOURCE_COMPLETE_CONTAINER_REPLACEMENT_RULE_ID,
 )
 from lawvm.finland.migration_ledger import MigrationLedger
 from lawvm.finland.compile_group_lowering import LowerGroupRequest, lower_group
@@ -237,6 +241,216 @@ def _section(label: str, *children: IRNode) -> IRNode:
 
 def _body(*children: IRNode) -> IRNode:
     return IRNode(kind=IRNodeKind.BODY, children=children)
+
+
+def _source_complete_chapter_heading_fixture() -> tuple[
+    ResolvedOp,
+    AppliedGroupMemberEvidence,
+    IRNode,
+]:
+    chapter_path = (("chapter", "7"),)
+    heading_path = (*chapter_path, ("heading", ""))
+    before_heading = IRNode(kind=IRNodeKind.HEADING, text="Old heading")
+    after_heading = IRNode(kind=IRNodeKind.HEADING, text="New heading")
+    sections = (
+        _section("1", _content("one")),
+        _section("2", _content("two")),
+        _section("3", _content("omitted")),
+    )
+    before_chapter = IRNode(
+        kind=IRNodeKind.CHAPTER,
+        label="7",
+        children=(before_heading, *sections),
+    )
+    after_chapter = IRNode(
+        kind=IRNodeKind.CHAPTER,
+        label="7",
+        children=(after_heading, *sections),
+    )
+    before_body = _body(before_chapter)
+    after_body = _body(after_chapter)
+    source = OperationSource(
+        statute_id="2099/411",
+        effective="2099-01-01",
+        raw_text="7 luku muutetaan seuraavasti",
+    )
+    target = LegalAddress(path=chapter_path, special=FacetKind.HEADING)
+    op = AmendmentOp(
+        op_id="replace-chapter-7-heading",
+        op_type=OpType.REPLACE,
+        target_unit_kind="chapter",
+        target_section="7",
+        target_special="otsikko",
+        source_statute=source.statute_id,
+    )
+    op.lo = LegalOperation(
+        op_id=op.op_id,
+        sequence=4,
+        action=StructuralAction.HEADING_REPLACE,
+        target=target,
+        payload=after_heading,
+        source=source,
+        parse_witness=ParseWitness(rule_id="fi.test.complete_chapter"),
+        witness_rule_id="fi.test.complete_chapter",
+    )
+    source_chapter = IRNode(
+        kind=IRNodeKind.CHAPTER,
+        label="7",
+        children=(sections[0], sections[1]),
+    )
+    rop = ResolvedOp.from_amendment_op(
+        op,
+        muutos_ir=source_chapter,
+        cross_ir=None,
+        target_unit_kind="chapter",
+        target_norm="7",
+        target_chapter=None,
+        target_address=target,
+        op_source=source,
+        payload_completeness=PayloadCompletenessWitness(
+            kind="complete",
+            reasons=(FI_SOURCE_COMPLETE_CONTAINER_REPLACEMENT_RULE_ID,),
+            tail_policy="replace_if_target_scope_requires",
+            detail={"source_child_labels": ("1", "2")},
+        ),
+    )
+    receipt = WriteReceipt(
+        op_id=op.op_id,
+        helper="fi.test.chapter_heading",
+        action="replace",
+        bound_target_path=chapter_path,
+        landed_primary_path=heading_path,
+        replaced_paths=(heading_path,),
+        pre_hashes={
+            receipt_address_string(heading_path):
+                structural_subtree_hash(before_heading)
+        },
+        post_hashes={
+            receipt_address_string(heading_path):
+                structural_subtree_hash(after_heading)
+        },
+        divergence_kind=DivergenceKind.PREFIX_OF_LANDED,
+    )
+    evidence = AppliedGroupMemberEvidence(
+        rop=rop,
+        disposition="APPLIED",
+        boundary_account=_CLEAR_BOUNDARY,
+        write_receipt=receipt,
+        write_audit=ObservedWriteAudit(
+            op_id=op.op_id,
+            observed_changed_paths=(heading_path,),
+            receipt_declared_paths=(heading_path,),
+            undeclared_paths=(),
+            unobserved_declared_paths=(),
+            audit_status="clean",
+        ),
+        path_states=(
+            AppliedPathState(heading_path, before_heading, after_heading),
+        ),
+        apply_sequence=4,
+        full_tree_before=before_body,
+        full_tree_after=after_body,
+    )
+    return rop, evidence, after_body
+
+
+def test_complete_chapter_carrier_projects_only_proved_omitted_child() -> None:
+    rop, evidence, after_body = _source_complete_chapter_heading_fixture()
+    rows: list[LegalOperation] = []
+    pathologies: list[SourcePathology] = []
+
+    emit_apply_group_snapshot_if_allowed(
+        ApplyGroupSnapshotRequest(
+            state=ReplayState(ir=after_body),
+            group=ApplyGroupState(
+                prev_group_key=rop.resolved_group_key_view,
+                group_rops=[rop],
+                group_path_hint=(("chapter", "7"),),
+                member_evidence=[evidence],
+            ),
+            amendment_id="2099/411",
+            source_title="Complete chapter",
+            amendment_issue_date=None,
+            amendment_effective_date=dt.date(2099, 1, 1),
+            migration_ledger=None,
+        ),
+        ApplyGroupSnapshotSinks(
+            lo_ops_out=rows,
+            source_pathologies_out=pathologies,
+        ),
+    )
+
+    omission_rows = [
+        row
+        for row in rows
+        if row.witness_rule_id
+        == FI_SOURCE_COMPLETE_CHAPTER_OMISSION_REPEAL_RULE_ID
+    ]
+    assert [(row.action, row.target.path) for row in omission_rows] == [
+        (
+            StructuralAction.REPEAL,
+            (("chapter", "7"), ("section", "3")),
+        )
+    ]
+    assert omission_rows[0].parse_witness == rop.op.lo.parse_witness
+    assert omission_rows[0].execution_authorization is None
+    # The heading facet remains a localized refusal; only the separately
+    # proved omitted-child effect receives timeline authority.
+    assert any(
+        pathology.detail.get("reason_code")
+        == "timeline_export_address_identity_unsupported"
+        for pathology in pathologies
+    )
+
+
+def test_complete_chapter_omission_guard_rejects_child_touch_in_production() -> None:
+    rop, evidence, _ = _source_complete_chapter_heading_fixture()
+    assert evidence.full_tree_after is not None
+    after_chapter = evidence.full_tree_after.children[0]
+    hostile_chapter = dc_replace(
+        after_chapter,
+        children=(
+            *after_chapter.children[:-1],
+            _section("3", _content("silently changed")),
+        ),
+    )
+    hostile_after = _body(hostile_chapter)
+    rows: list[LegalOperation] = []
+    pathologies: list[SourcePathology] = []
+
+    emit_apply_group_snapshot_if_allowed(
+        ApplyGroupSnapshotRequest(
+            state=ReplayState(ir=hostile_after),
+            group=ApplyGroupState(
+                prev_group_key=rop.resolved_group_key_view,
+                group_rops=[rop],
+                group_path_hint=(("chapter", "7"),),
+                member_evidence=[
+                    dc_replace(evidence, full_tree_after=hostile_after)
+                ],
+            ),
+            amendment_id="2099/411",
+            source_title="Complete chapter",
+            amendment_issue_date=None,
+            amendment_effective_date=dt.date(2099, 1, 1),
+            migration_ledger=None,
+        ),
+        ApplyGroupSnapshotSinks(
+            lo_ops_out=rows,
+            source_pathologies_out=pathologies,
+        ),
+    )
+
+    assert not any(
+        row.witness_rule_id
+        == FI_SOURCE_COMPLETE_CHAPTER_OMISSION_REPEAL_RULE_ID
+        for row in rows
+    )
+    assert any(
+        pathology.detail.get("reason_code")
+        == "source_complete_chapter_omission_heading_write_touched_children"
+        for pathology in pathologies
+    )
 
 
 @dataclass(frozen=True, slots=True)

@@ -80,6 +80,9 @@ from lawvm.finland.replay_products import fi_product_tree_invariant_dicts
 from lawvm.finland.replay_products import project_materialized_provisions_wrapper
 from lawvm.finland.replay_products import validate_replay_products
 from lawvm.finland.replay_fold_projection import ReplayFoldProjectionRequest, project_replay_fold
+from lawvm.finland.replay_history_emission import (
+    FI_SOURCE_COMPLETE_CHAPTER_OMISSION_REPEAL_RULE_ID,
+)
 from lawvm.finland.source_model import AmendmentSourceModel
 from lawvm.finland.source_group_binding import FiSourceGroupBinding
 from lawvm.finland.ops import ResolvedOp
@@ -4806,6 +4809,10 @@ def test_replay_xml_2010_76_whole_chapter_replace_drops_omitted_section_3(
     section_3_ops = [op for op in lo_ops if tuple(op.target.path) == section_3_path]
     assert section_3_ops, "expected a timeline op for chapter:7/section:3"
     assert section_3_ops[-1].action is StructuralAction.REPEAL
+    assert (
+        section_3_ops[-1].witness_rule_id
+        == FI_SOURCE_COMPLETE_CHAPTER_OMISSION_REPEAL_RULE_ID
+    )
 
 
 @pytest.mark.slow
