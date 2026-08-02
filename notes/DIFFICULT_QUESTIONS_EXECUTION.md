@@ -106,9 +106,26 @@ six EV-ranked class-A statutes are `2012/747` (13 sections), `2005/767` (10), `2
 (6), `2005/768` (4), `2002/1290` (3), and `2001/711` (1). Their witnesses show coordinated
 part/chapter renumbering and cross-version section replacement, not an isolated safe regex
 repair; they therefore remain identity/source-chain investigations until exact operation and
-lineage witnesses are available. The full report is evidence only (SHA-256
+lineage witnesses are available. The report is evidence only (SHA-256
 `fc1906992e8a5a422888bf116fd0eceb269f48f6dea02d8252b4bd91cd88983b`,
 `/tmp/lawvm_bench_triage_current_20260802.json`); no class-A item is promoted by the classifier.
+
+The same classifier was then run over the complete current-head triage sample of 1,099 divergent
+rows (the largest bounded sample supported by the tool; it is not a claim that the remaining
+2,447 benchmark rows are clean). It found 13,010 divergent sections: `A=98` (0.8%), `B=3,557`
+(27.3%), `C=7,531` (57.9%), `N=444` (3.4%), and `needs_human=1,380` (10.6%). Thus the
+deterministically closeable fraction is 0.753%, with an 11.36% upper bound only if every
+undecided section is later proven fixable. The report is
+`/tmp/lawvm_bench_triage_full_current_20260802.json` (SHA-256
+`7a9061316a2f0d87298ae79a48e72b23041c9917211e270c3323f66b3995891f`). Its 98 A sections are
+`REPLAY_EXTRA=46`, `REPLAY_MISSING=32`, and `UNKNOWN=20`, concentrated in the coordinated
+multi-part histories `2008/521` (31), `2012/747` (13), `2005/767` (10), `1993/1054` (7),
+`2002/1295` (6), and `2005/768` (4), with the remaining 27 statutes contributing at most three
+sections each. Five rows failed before classification with typed `LINEAGE.BRANCH_AMBIGUITY`
+(`1989/495`, `1993/1501`, `1978/38`, `1966/280`, `2008/878`); they remain explicit errors,
+not exclusions. The full sample therefore strengthens the same decision: investigate operation
+and lineage witnesses for the coordinated histories first, and do not promote a parser or
+renumbering repair from an oracle comparison alone.
 
 ## Ranked work, with decisions
 
