@@ -321,6 +321,9 @@ Landed:
 - neutral dossier validation of assessment, dry-run, adjudication, and selected-
   claim content-address bindings (the live account/validation/reconstruction
   roots remain checked by the frontend admission seam);
+- an evidence-only FI source-witness projection from the real staged archival
+  amendment lane, threaded through the typed replay boundary and fail-closed
+  for digest-only or unbound source corrections;
 - actual receipts, observed-write, mutation-boundary, and outcome-consistency
   evidence;
 - substrate L0 integrity and L1 finite-selection checking.

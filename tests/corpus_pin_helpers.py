@@ -307,6 +307,10 @@ def replay_xml_for_test(parent_id: str, **kwargs):
             "source_group_binding_results_out",
             None,
         ),
+        source_witness_projections_out=kwargs.pop(
+            "source_witness_projections_out",
+            None,
+        ),
     )
     if kwargs:
         raise TypeError(f"unexpected replay_xml_for_test kwargs: {sorted(kwargs)}")

@@ -184,6 +184,9 @@ def replay_xml(
         )
         signals = ReplaySignalBuffers.from_legacy_sinks(
             migration_events_out=replay_call.migration_ledger,
+            source_witness_projections_out=(
+                replay_call.source_witness_projections_out
+            ),
         )
         seed_replay_base_evidence_signals(
             ReplayBaseEvidenceSeedRequest(parent_id=parent_id, ctx=plan.ctx),

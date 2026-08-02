@@ -15,6 +15,7 @@ if TYPE_CHECKING:
     from lawvm.core.stage_result import StageResult
     from lawvm.finland.ops import ResolvedOp
     from lawvm.finland.source_group_binding import FiSourceGroupBinding
+    from lawvm.finland.process_acquisition import FiSourceWitnessProjection
     from lawvm.finland.pilot_authorization_assessment import (
         FiPilotAuthorizationAssessmentResult,
     )
@@ -175,6 +176,11 @@ class ProcessAmendmentSinks:
     # this sink; it preserves the typed value/residual account for callers.
     source_group_binding_results_out: Optional[
         List["StageResult[tuple[FiSourceGroupBinding, ...]]"]
+    ] = None
+    # Evidence-only source-root projection from the real staged acquisition.
+    # This is not consumed by replay or promotion admission.
+    source_witness_projections_out: Optional[
+        List["FiSourceWitnessProjection"]
     ] = None
     # Evidence-only source/promotion sidecar for the pinned FI vertical. The
     # production process coordinator appends the exact source-root account

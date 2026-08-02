@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 from dataclasses import dataclass
 from typing import Callable, Sequence
 
@@ -9,7 +10,13 @@ import lxml.etree as etree
 
 from lawvm.core.compile_result import StrictProfile
 from lawvm.core.phase_result import Finding
+from lawvm.core.promotion_chain_carriers.hashing import content_address
+from lawvm.core.promotion_chain_carriers.source_set import SourceWitnessRecord
+from lawvm.core.promotion_chain_carriers.types import PromotionResidual
 from lawvm.core.provenance import SourceAnchor
+from lawvm.core.source_acquisition import SourceBundleAdmission
+from lawvm.core.source_lane import SourceLaneAttempt, SourceLaneSelectionEvidence
+from lawvm.core.source_witness import DigestWitness, SourceWitness
 from lawvm.finland.acquisition import (
     AmendmentAcquisitionResult,
     build_amendment_acquisition_result,
@@ -30,7 +37,17 @@ from lawvm.finland.source_model import (
     SourceMetadataSeed,
     content_digest_witness,
 )
-
+from lawvm.substrate.canonical_json import nfc
+from lawvm.substrate.source import (
+    Availability,
+    Locator,
+    LogicalKind,
+    SourceLocatorRef,
+    SourceManifestation,
+    SourceRecord,
+    SourceRole,
+    SourceUnit,
+)
 RecordProcessFinding = Callable[..., Finding]
 ReplayPrint = Callable[[str], None]
 TreeTitle = Callable[[etree._Element], str]
@@ -66,6 +83,252 @@ class AmendmentSourceCorrectionBindingError(
         )
 
 
+FI_SOURCE_WITNESS_PROJECTION_RULE_ID = (
+    "fi.process.acquisition.source_witness_record.v1"
+)
+_FI_SOURCE_WITNESS_RESIDUAL_DOMAIN = "fi.source_witness_projection_residual.v1"
+
+
+@dataclass(frozen=True, slots=True)
+class FiSourceWitnessProjection:
+    """Evidence-only source-record projection for one acquired amendment.
+
+    The staged read already proves the artifact bytes.  This carrier binds that
+    witness to the substrate ``SourceRecord``/``SourceManifestation``/
+    ``SourceUnit`` spine so a later promotion account can reference an exact
+    source-witness leaf instead of a statute id or a dynamic migration witness.
+    It never authorizes parsing, replay, or publication.  When the staged read
+    is only a digest, or its lane profile is not the closed FI amendment lane,
+    the projection carries a blocking residual rather than guessing a locator.
+    """
+
+    source_statute: str
+    record: SourceWitnessRecord | None
+    residuals: tuple[PromotionResidual, ...] = ()
+
+    authorizes_mutation = False
+    replay_authorized = False
+
+    def __post_init__(self) -> None:
+        if (
+            type(self.source_statute) is not str
+            or not self.source_statute
+            or self.source_statute != self.source_statute.strip()
+            or self.source_statute != nfc(self.source_statute)
+        ):
+            raise ValueError("source_statute must be canonical non-empty text")
+        if self.record is not None and type(self.record) is not SourceWitnessRecord:
+            raise TypeError("record must be exactly SourceWitnessRecord or None")
+        if type(self.residuals) is not tuple or any(
+            type(residual) is not PromotionResidual
+            for residual in self.residuals
+        ):
+            raise TypeError("residuals must be an exact PromotionResidual tuple")
+        if self.record is None and not self.residuals:
+            raise ValueError("an unavailable source projection requires a residual")
+        if self.record is not None and self.residuals:
+            raise ValueError("a source projection cannot carry both a record and residuals")
+
+    @property
+    def qualified(self) -> bool:
+        return self.record is not None and not self.record.residuals
+
+    def recompute_id(self) -> str:
+        return content_address(
+            _FI_SOURCE_WITNESS_RESIDUAL_DOMAIN,
+            {
+                "source_statute": self.source_statute,
+                "record_leaf_hash": (
+                    self.record.recompute_leaf_hash() if self.record is not None else ""
+                ),
+                "residual_ids": [residual.recompute_id() for residual in self.residuals],
+            },
+        )
+
+
+def project_fi_source_witness(
+    *,
+    amendment_id: str,
+    source_model: "AmendmentSourceModel",
+    read_witness: SourceWitness | DigestWitness | None,
+    source_admission: SourceBundleAdmission | None,
+) -> FiSourceWitnessProjection:
+    """Bind one staged FI amendment read to a typed source-witness record.
+
+    Only the exact production ``amendment_source_xml`` witness shape is
+    accepted.  A digest-only read cannot prove the lane locator/selection, so
+    it becomes a blocking residual.  The resulting record is evidence only;
+    transition-account admission still requires the later member-level source
+    link and independent validation.
+    """
+
+    def unavailable(code: str, detail: str) -> FiSourceWitnessProjection:
+        detail_hash = content_address(
+            _FI_SOURCE_WITNESS_RESIDUAL_DOMAIN,
+            {"code": code, "detail": detail[:400]},
+        )
+        return FiSourceWitnessProjection(
+            source_statute=amendment_id,
+            record=None,
+            residuals=(
+                PromotionResidual(
+                    code=code,
+                    blocking=True,
+                    subject_id=amendment_id,
+                    detail_hash=detail_hash,
+                ),
+            ),
+        )
+
+    if type(source_model) is not AmendmentSourceModel:
+        return unavailable(
+            "fi_source_witness_source_model_unavailable",
+            "acquisition did not provide the exact AmendmentSourceModel",
+        )
+    if type(read_witness) is not SourceWitness:
+        return unavailable(
+            "fi_source_witness_lane_locator_unavailable",
+            "digest-only source footing cannot prove the selected FI lane locator",
+        )
+    if read_witness.source_role != "amendment_source_xml":
+        return unavailable(
+            "fi_source_witness_role_unqualified",
+            f"unexpected staged source role {read_witness.source_role!r}",
+        )
+    if source_model.pre_correction_digest is not None:
+        return unavailable(
+            "fi_source_witness_correction_unbound",
+            "source correction changed the acquired bytes but no typed correction "
+            "event binds the corrected source unit to the staged manifestation",
+        )
+    if read_witness.digest is None or read_witness.digest.digest_algorithm != "sha256":
+        return unavailable(
+            "fi_source_witness_digest_unavailable",
+            "staged amendment witness has no sha256 content digest",
+        )
+    if source_model.source_digest is None:
+        return unavailable(
+            "fi_source_witness_model_digest_unavailable",
+            "acquired source model has no content digest",
+        )
+    if source_model.source_digest.digest != read_witness.digest.digest:
+        return unavailable(
+            "fi_source_witness_digest_mismatch",
+            "staged witness digest disagrees with the acquired source model",
+        )
+    if source_admission is None or not source_admission.admitted:
+        return unavailable(
+            "fi_source_witness_admission_unavailable",
+            "the FI source bundle did not provide an admitted source lane",
+        )
+    if not source_admission.source_lane or not read_witness.source_lane:
+        return unavailable(
+            "fi_source_witness_lane_unavailable",
+            "the FI source lane identity is empty",
+        )
+    if source_admission.source_lane != read_witness.source_lane:
+        return unavailable(
+            "fi_source_witness_lane_mismatch",
+            "staged witness lane disagrees with source-bundle admission",
+        )
+    if not read_witness.locator:
+        return unavailable(
+            "fi_source_witness_locator_unavailable",
+            "the staged amendment witness carries no locator",
+        )
+
+    try:
+        raw_hash = f"sha256:{read_witness.digest.digest}"
+        source_record = SourceRecord(
+            jurisdiction="fi",
+            keeper=source_admission.source_lane,
+            logical_kind=LogicalKind.ACT_XML,
+            logical_key=amendment_id,
+            work_id_hint=amendment_id,
+        )
+        source_locator = Locator(
+            # ``Locator.scheme`` is the substrate lane vocabulary, not the
+            # URI scheme embedded in the value.  The FI staged lane is the
+            # archival farchive lane even though its value is a ``finlex://``
+            # locator.
+            scheme="farchive",
+            value=read_witness.locator,
+            byte_count=(
+                len(source_model.source_bytes)
+                if source_model.source_bytes is not None
+                else None
+            ),
+        )
+        manifestation = SourceManifestation(
+            source_record_id=source_record.source_record_id,
+            raw_witness_hash=raw_hash,
+            media_type="application/xml",
+            fetched_at="not_recorded_in_local_farchive",
+            locator=source_locator,
+            availability=Availability.AVAILABLE_IN_BUNDLE,
+        )
+        canonical_text = nfc(source_model.source_text())
+        canonical_text_hash = (
+            f"sha256:{hashlib.sha256(canonical_text.encode('utf-8')).hexdigest()}"
+        )
+        source_unit = SourceUnit(
+            manifestation_id=manifestation.manifestation_id,
+            source_record_id=source_record.source_record_id,
+            work_id=amendment_id,
+            source_role=SourceRole.AMENDMENT,
+            extraction_profile=FI_SOURCE_WITNESS_PROJECTION_RULE_ID,
+            canonical_text=canonical_text,
+            source_locator=SourceLocatorRef(
+                jurisdiction="fi",
+                artifact_kind="amendment_xml",
+                source_id=amendment_id,
+                quote_hash=canonical_text_hash,
+                normalization_policy=(
+                    "xml_descendant_text_document_order_then_nfc"
+                ),
+                byte_span=None,
+            ),
+            semantic_metadata={
+                "source_lane": source_admission.source_lane,
+                "staged_source_assertion_id": source_admission.assertion_id,
+                "source_role_surface": read_witness.source_role,
+            },
+            normalization_facts=(
+                "whole_amendment_xml_descendant_text",
+                "unicode_nfc_at_source_unit_boundary",
+            ),
+        )
+        lane = SourceLaneSelectionEvidence(
+            rule_id=FI_SOURCE_WITNESS_PROJECTION_RULE_ID,
+            phase="acquire",
+            reason=(
+                "staged FI amendment read and source-bundle admission agree on "
+                "the content digest, lane, and locator"
+            ),
+            selected_lane=read_witness.source_lane,
+            selected_locator=read_witness.locator,
+            attempts=(
+                SourceLaneAttempt(
+                    lane=read_witness.source_lane,
+                    locator=read_witness.locator,
+                    lane_attempt_status="selected",
+                ),
+            ),
+        )
+        record = SourceWitnessRecord(
+            source_record=source_record,
+            source_unit=source_unit,
+            manifestation=manifestation,
+            lane_selection=lane,
+        )
+    except (AttributeError, TypeError, ValueError) as error:
+        return unavailable(
+            "fi_source_witness_record_invalid",
+            str(error).strip() or type(error).__name__,
+        )
+    return FiSourceWitnessProjection(source_statute=amendment_id, record=record)
+
+
 @dataclass(frozen=True, slots=True)
 class AmendmentSourceCorrectionApplication:
     """Applied-or-rejected disposition of the canonical correction result."""
@@ -82,6 +345,7 @@ class AmendmentSourceCorrectionApplication:
 @dataclass(frozen=True, slots=True)
 class ProcessAcquisitionResult:
     source_model: AmendmentSourceModel
+    source_witness_projection: FiSourceWitnessProjection
     lacks_operative_structure: bool
     operative_tags: tuple[str, ...]
     johto: str
@@ -108,6 +372,8 @@ class ProcessAcquisitionContext:
     tree_title: TreeTitle
     amendment_lacks_operative_structure: OperativeStructureCheck
     selection_metadata: SourceMetadataSeed | None = None
+    source_read_witness: SourceWitness | DigestWitness | None = None
+    source_admission: SourceBundleAdmission | None = None
 
     def acquire(self) -> ProcessAcquisitionResult:
         pre_correction_bytes = self.xml_bytes
@@ -125,6 +391,12 @@ class ProcessAcquisitionContext:
             source_bytes=xml_bytes,
             pre_correction_bytes=pre_correction_bytes,
             metadata_seed=self.selection_metadata,
+        )
+        source_witness_projection = project_fi_source_witness(
+            amendment_id=self.amendment_id,
+            source_model=source_model,
+            read_witness=self.source_read_witness,
+            source_admission=self.source_admission,
         )
         self._record_source_correction_findings(source_model, source_patch_op_ids)
         if self.selection_metadata is not None:
@@ -181,6 +453,7 @@ class ProcessAcquisitionContext:
 
         return ProcessAcquisitionResult(
             source_model=source_model,
+            source_witness_projection=source_witness_projection,
             lacks_operative_structure=lacks_operative_structure,
             operative_tags=tuple(operative_tags),
             johto=acquisition.decision.chosen_normalized_text,

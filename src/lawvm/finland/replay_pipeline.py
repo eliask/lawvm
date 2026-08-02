@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any, Callable, Dict, List, Literal, Optional
 if TYPE_CHECKING:
     from lawvm.core.stage_result import StageResult
     from lawvm.finland.ops import ResolvedOp
+    from lawvm.finland.process_acquisition import FiSourceWitnessProjection
     from lawvm.finland.source_group_binding import FiSourceGroupBinding
     from lawvm.finland.pilot_execution_admission import (
         FiPilotLocalCommitResult,
@@ -159,6 +160,7 @@ class ReplaySignalBuffers:
     source_group_binding_results: list[
         "StageResult[tuple[FiSourceGroupBinding, ...]]"
     ]
+    source_witness_projections: list["FiSourceWitnessProjection"]
     pilot_local_transition_commits: list["FiPilotLocalCommitResult"]
     pilot_main_fold_publications: list["FiPilotMainFoldPublicationResult"]
 
@@ -184,6 +186,7 @@ class ReplaySignalBuffers:
             restructure_plans=[],
             canonical_op_stages=[],
             source_group_binding_results=[],
+            source_witness_projections=[],
             pilot_local_transition_commits=[],
             pilot_main_fold_publications=[],
         )
@@ -205,6 +208,9 @@ class ReplaySignalBuffers:
         migration_events_out: Optional[List[MigrationEvent]] = None,
         temporal_events_out: Optional[List[Any]] = None,
         restructure_plans_out: Optional[List[Any]] = None,
+        source_witness_projections_out: Optional[
+            List["FiSourceWitnessProjection"]
+        ] = None,
     ) -> "ReplaySignalBuffers":
         """Build buffers backed by legacy out-parameter lists where provided."""
 
@@ -248,6 +254,11 @@ class ReplaySignalBuffers:
             # assembly, so this buffer must never alias a caller-owned sink.
             canonical_op_stages=[],
             source_group_binding_results=[],
+            source_witness_projections=(
+                source_witness_projections_out
+                if source_witness_projections_out is not None
+                else []
+            ),
             pilot_local_transition_commits=[],
             pilot_main_fold_publications=[],
         )
@@ -289,6 +300,7 @@ class ReplaySignalBuffers:
             restructure_plans_out=self.restructure_plans,
             canonical_op_stages_out=self.canonical_op_stages,
             source_group_binding_results_out=source_group_binding_results_out,
+            source_witness_projections_out=self.source_witness_projections,
             pilot_local_transition_commits_out=(
                 pilot_local_transition_commits_out
             ),
@@ -848,6 +860,9 @@ def execute_replay_plan(
     write_receipts_out: Optional[List[Any]] = None,
     migration_events_out: Optional[List[MigrationEvent]] = None,
     temporal_events_out: Optional[List[Any]] = None,
+    source_witness_projections_out: Optional[
+        List["FiSourceWitnessProjection"]
+    ] = None,
     strict_profile: Any = None,
     logger: Any = None,
     checkpoint_callback: Optional[ReplayCheckpointCallback] = None,
@@ -871,6 +886,7 @@ def execute_replay_plan(
         write_receipts_out=write_receipts_out,
         migration_events_out=migration_events_out,
         temporal_events_out=temporal_events_out,
+        source_witness_projections_out=source_witness_projections_out,
         restructure_plans_out=restructure_plans_out,
     )
     signals.findings.extend(

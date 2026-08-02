@@ -86,6 +86,7 @@ from lawvm.finland.replay_history_emission import (
     FI_SOURCE_COMPLETE_CHAPTER_OMISSION_REPEAL_RULE_ID,
 )
 from lawvm.finland.source_model import AmendmentSourceModel
+from lawvm.finland.process_acquisition import FiSourceWitnessProjection
 from lawvm.finland.source_group_binding import FiSourceGroupBinding
 from lawvm.finland.ops import ResolvedOp
 from lawvm.finland.johtolause.totality import ParseTotalityPolicy
@@ -5356,13 +5357,29 @@ def test_replay_xml_1951_83_accounts_1982_601_heterogeneous_move_witness() -> No
 
     canonical_stages: list[StageResult[list[ResolvedOp]]] = []
     migration_ledger: list[MigrationEvent] = []
+    source_witness_projections: list[FiSourceWitnessProjection] = []
     replay = replay_xml_for_test(
         "1951/83",
         mode="legal_pit",
         quiet=True,
         canonical_op_stages_out=canonical_stages,
         migration_ledger=migration_ledger,
+        source_witness_projections_out=source_witness_projections,
     )
+
+    source_witnesses = [
+        projection
+        for projection in source_witness_projections
+        if projection.source_statute == "1982/601"
+    ]
+    assert len(source_witnesses) == 1
+    source_witness = source_witnesses[0]
+    assert source_witness.qualified
+    assert source_witness.record is not None
+    assert source_witness.record.source_record.logical_key == "1982/601"
+    assert source_witness.record.source_unit.work_id == "1982/601"
+    assert source_witness.authorizes_mutation is False
+    assert source_witness.replay_authorized is False
 
     source_stages = [
         stage

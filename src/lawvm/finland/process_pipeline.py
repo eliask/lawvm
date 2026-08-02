@@ -391,6 +391,9 @@ def process_muutoslaki_resolved(
     source_group_binding_results_out = (
         process_call.source_group_binding_results_out
     )
+    source_witness_projections_out = (
+        process_call.source_witness_projections_out
+    )
     pilot_candidate_accounts_out = process_call.pilot_candidate_accounts_out
     pilot_closed_label_accounts_out = (
         process_call.pilot_closed_label_accounts_out
@@ -1175,12 +1178,18 @@ def process_muutoslaki_resolved(
                 tree_title=_tree_title,
                 amendment_lacks_operative_structure=_amendment_lacks_operative_structure,
                 selection_metadata=process_call.selection_metadata,
+                source_read_witness=source_read_witness,
+                source_admission=source_admission,
             ).acquire(),
             process_findings=process_findings,
             parent_id=parent_id,
             amendment_id=amendment_id,
         )
         source_model = acquired.source_model
+        if source_witness_projections_out is not None:
+            source_witness_projections_out.append(
+                acquired.source_witness_projection
+            )
         lacks_operative_structure = acquired.lacks_operative_structure
         operative_tags = list(acquired.operative_tags)
         johto = acquired.johto

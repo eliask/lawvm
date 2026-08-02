@@ -14,10 +14,13 @@ import lxml.etree as etree
 import pytest
 
 from lawvm.core.phase_result import Finding
+from lawvm.core.source_witness import DigestWitness, SourceWitness
 from lawvm.finland.process_acquisition import (
     AmendmentSourceCorrectionApplication,
     AmendmentSourceCorrectionBindingError,
+    FiSourceWitnessProjection,
     ProcessAcquisitionContext,
+    project_fi_source_witness,
 )
 from lawvm.finland.corrigendum import (
     AmendmentSourceCorrectionEvidence,
@@ -167,6 +170,56 @@ def test_no_patch_flags_unowned_content_drift() -> None:
         == model.pre_correction_digest.digest
     )
     assert finding.detail["digest_drift"] == "content_changed_without_owning_patch"
+
+
+def test_source_witness_projection_keeps_digest_only_footing_unqualified() -> None:
+    model = _model(_POST_XML, None)
+    assert model.source_digest is not None
+
+    projection = project_fi_source_witness(
+        amendment_id="2020/100",
+        source_model=model,
+        read_witness=DigestWitness(
+            digest_algorithm="sha256",
+            digest=model.source_digest.digest,
+        ),
+        source_admission=None,
+    )
+
+    assert type(projection) is FiSourceWitnessProjection
+    assert projection.record is None
+    assert not projection.qualified
+    assert projection.authorizes_mutation is False
+    assert projection.replay_authorized is False
+    assert [residual.code for residual in projection.residuals] == [
+        "fi_source_witness_lane_locator_unavailable"
+    ]
+
+
+def test_source_witness_projection_rejects_unbound_source_correction() -> None:
+    model = _model(_POST_XML, _PRE_XML)
+    assert model.pre_correction_digest is not None
+
+    projection = project_fi_source_witness(
+        amendment_id="2020/100",
+        source_model=model,
+        read_witness=SourceWitness(
+            source_role="amendment_source_xml",
+            artifact_id="2020/100",
+            locator="finlex://sd/2020/100/fin/main.xml",
+            source_lane="finlex_farchive_cache",
+            digest=DigestWitness(
+                "sha256",
+                model.pre_correction_digest.digest,
+            ),
+        ),
+        source_admission=None,
+    )
+
+    assert projection.record is None
+    assert [residual.code for residual in projection.residuals] == [
+        "fi_source_witness_correction_unbound"
+    ]
 
 
 def test_acquisition_uses_selection_metadata_seed_when_source_is_uncorrected(
