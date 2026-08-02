@@ -632,6 +632,63 @@ def test_restore_replay_fold_repeal_placeholders_preserves_editorial_notice_slot
     assert projected_parent is materialized_parent_missing
 
 
+def test_restore_replay_fold_repeal_placeholders_matches_projected_hcontainer() -> None:
+    """Subsection tombstones survive when PIT projects the provisions wrapper.
+
+    The materialized body keeps several unlabeled hcontainers and gives the
+    provisions wrapper a different name.  Placeholder restoration may match
+    that container by its typed child-coordinate overlap, but must not move or
+    invent any other container content.
+    """
+    live = IRNode(kind=IRNodeKind.SUBSECTION, label="1")
+    tombstone = IRNode(
+        kind=IRNodeKind.SUBSECTION,
+        label="2",
+        attrs={"lawvm_repeal_placeholder": "1"},
+    )
+    replay_fold = IRNode(
+        kind=IRNodeKind.BODY,
+        children=(
+            IRNode(
+                kind=IRNodeKind.HCONTAINER,
+                attrs={"name": "statuteProvisionsWrapper"},
+                children=(
+                    IRNode(kind=IRNodeKind.SECTION, label="9", children=(live, tombstone)),
+                ),
+            ),
+            IRNode(
+                kind=IRNodeKind.HCONTAINER,
+                attrs={"name": "entryIntoForce"},
+                children=(IRNode(kind=IRNodeKind.CONTENT, text="kumottu notice"),),
+            ),
+        ),
+    )
+    materialized = IRNode(
+        kind=IRNodeKind.BODY,
+        children=(
+            IRNode(
+                kind=IRNodeKind.HCONTAINER,
+                attrs={"name": "entryIntoForceStart"},
+                children=(
+                    IRNode(kind=IRNodeKind.SECTION, label="9", children=(live,)),
+                ),
+            ),
+            IRNode(
+                kind=IRNodeKind.HCONTAINER,
+                attrs={"name": "entryIntoForce"},
+                children=(IRNode(kind=IRNodeKind.CONTENT, text="kumottu notice"),),
+            ),
+        ),
+    )
+
+    restored = _restore_replay_fold_repeal_placeholders(materialized, replay_fold)
+
+    projected_section = restored.children[0].children[0]
+    assert [child.label for child in projected_section.children] == ["1", "2"]
+    assert projected_section.children[1] is tombstone
+    assert restored.children[1] is materialized.children[1]
+
+
 def test_restore_replay_fold_repeal_placeholders_requires_exact_typed_vts_proof() -> None:
     section_5 = IRNode(kind=IRNodeKind.SECTION, label="5")
     section_6_tombstone = IRNode(

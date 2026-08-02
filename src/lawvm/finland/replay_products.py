@@ -664,6 +664,18 @@ def _content_is_editorial_repeal_notice(
     """
     if _content_is_repeal_placeholder(node):
         return True
+    # Aggregate container text may include a descendant's editorial
+    # ``kumottu`` notice.  Treating that text as the container's own notice
+    # stops this recursive projection at BODY/HCONTAINER/CHAPTER roots and
+    # silently drops sibling subsection tombstones.  Containers remain
+    # traversable; the surface fallback is evaluated on their owned children.
+    if node.kind in {
+        IRNodeKind.BODY,
+        IRNodeKind.HCONTAINER,
+        IRNodeKind.PART,
+        IRNodeKind.CHAPTER,
+    }:
+        return False
     text = irnode_to_text(node).casefold()
     if "kumottu" not in text:
         return False
@@ -1439,6 +1451,25 @@ def _restore_replay_fold_repeal_placeholders(
         return materialized
 
     replay_children = replay_fold.children
+    provisions_wrapper = next(
+        (
+            child
+            for child in replay_fold.children
+            if child.kind is IRNodeKind.HCONTAINER
+            and child.attrs.get("name") == "statuteProvisionsWrapper"
+        ),
+        None,
+    )
+    if (
+        materialized.kind is IRNodeKind.BODY
+        and provisions_wrapper is not None
+        and any(child.label is not None for child in materialized.children)
+    ):
+        # Core PIT may flatten the provisions wrapper into direct BODY
+        # children while retaining other hcontainers.  Reattach only the
+        # wrapper's own labeled children as the source candidate set; this is
+        # the same typed source ownership used by the single-wrapper path.
+        replay_children = provisions_wrapper.children
     if (
         materialized.kind is IRNodeKind.BODY
         and len(replay_children) == 1
@@ -1446,6 +1477,58 @@ def _restore_replay_fold_repeal_placeholders(
         and replay_children[0].attrs.get("name") == "statuteProvisionsWrapper"
     ):
         replay_children = replay_children[0].children
+
+    # PIT materialization may project the provisions wrapper into a different
+    # unlabeled hcontainer (or keep several hcontainers for attachments and
+    # entry-into-force material).  The label-key recursion below deliberately
+    # does not cross an unlabeled container, so without this small structural
+    # match replay-owned subsection tombstones disappear from otherwise valid
+    # official-consolidation output.  Match only by wrapper name or overlapping
+    # labeled child coordinates; no content is reconstructed and no hcontainer
+    # is moved.  The recursive call still admits only typed placeholders already
+    # present in the replay fold.
+    replay_unlabeled_containers = tuple(
+        child
+        for child in replay_fold.children
+        if child.kind is IRNodeKind.HCONTAINER and child.label is None
+    )
+
+    def _container_match(
+        materialized_child: IRNode,
+    ) -> IRNode | None:
+        if materialized_child.kind is not IRNodeKind.HCONTAINER:
+            return None
+        materialized_name = str(materialized_child.attrs.get("name") or "")
+        materialized_keys = {
+            (child.kind, child.label)
+            for child in materialized_child.children
+            if child.label is not None
+        }
+        scored: list[tuple[int, int, int, IRNode]] = []
+        for candidate in replay_unlabeled_containers:
+            candidate_name = str(candidate.attrs.get("name") or "")
+            candidate_keys = {
+                (child.kind, child.label)
+                for child in candidate.children
+                if child.label is not None
+            }
+            same_name = int(bool(materialized_name) and materialized_name == candidate_name)
+            overlap_score = len(materialized_keys & candidate_keys)
+            if same_name or overlap_score:
+                # A same-name empty attachment wrapper must not outrank the
+                # provisions wrapper merely because its name survived PIT.  A
+                # positive coordinate overlap is the stronger proof of source
+                # ownership; names break ties and identify empty wrappers.
+                scored.append((int(overlap_score > 0), overlap_score, same_name, candidate))
+        if not scored:
+            return None
+        best_score = max((has_overlap, overlap, same_name) for has_overlap, overlap, same_name, _ in scored)
+        best = tuple(
+            candidate
+            for has_overlap, overlap, same_name, candidate in scored
+            if (has_overlap, overlap, same_name) == best_score
+        )
+        return best[0] if len(best) == 1 else None
 
     def _insert_missing_placeholder(children: list[IRNode], placeholder: IRNode) -> None:
         target_key = default_label_sort_key(placeholder.label)
@@ -1480,6 +1563,18 @@ def _restore_replay_fold_repeal_placeholders(
             key = (child.kind, child.label)
             existing_keys.add(key)
             source_child = source_by_key.get(key)
+            if source_child is not None:
+                new_child = _restore_replay_fold_repeal_placeholders(
+                    child,
+                    source_child,
+                    projection_proofs=projection_proofs,
+                    witness_sink=witness_sink,
+                    _parent_address=address,
+                    _proved_projection_addresses=proved_projection_addresses,
+                )
+                changed = changed or new_child is not child
+        elif child.kind is IRNodeKind.HCONTAINER:
+            source_child = _container_match(child)
             if source_child is not None:
                 new_child = _restore_replay_fold_repeal_placeholders(
                     child,
