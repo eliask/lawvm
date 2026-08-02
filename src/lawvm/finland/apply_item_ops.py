@@ -2018,8 +2018,18 @@ def _apply_special_targets(
                 # Replace existing heading in place
                 new_children = [amend_heading if c.kind == IRNodeKind.HEADING else c for c in sec.children]
             else:
-                # Insert heading before the first subsection/content child
-                new_children = [amend_heading] + list(sec.children)
+                # Keep the canonical rendering order: section NUM, then its
+                # own heading, then the substantive children.  A heading-only
+                # section without NUM retains the historical front insertion.
+                new_children = []
+                heading_placed = False
+                for child in sec.children:
+                    new_children.append(child)
+                    if not heading_placed and child.kind == IRNodeKind.NUM:
+                        new_children.append(amend_heading)
+                        heading_placed = True
+                if not heading_placed:
+                    new_children.insert(0, amend_heading)
             logger.debug("  %s → otsikko %s", ctx_label, view.op_type.lower())
             return _with_preserved_provision_index(
                 state, _tops.replace_at(state.ir, sec_path, _tops._with_children(sec, new_children))

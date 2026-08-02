@@ -956,8 +956,17 @@ def build_destructive_shape_loss_risk_pathology(
     live_sibling_count: int = 0,
     payload_sibling_count: int = 0,
     mutation_executed: bool = True,
+    omitted_sibling_labels: tuple[str, ...] = (),
 ) -> SourcePathology:
     """Build a typed source-pathology record for apply-time sparse merge recovery."""
+    detail: dict[str, object] = {
+        "recovery_kind": recovery_kind,
+        "live_sibling_count": live_sibling_count,
+        "payload_sibling_count": payload_sibling_count,
+        "mutation_executed": mutation_executed,
+    }
+    if omitted_sibling_labels:
+        detail["omitted_sibling_labels"] = omitted_sibling_labels
     return SourcePathology.from_scope(
         code="DESTRUCTIVE_SHAPE_LOSS_RISK",
         message=(
@@ -974,12 +983,7 @@ def build_destructive_shape_loss_risk_pathology(
         source_statute=source_statute,
         target_unit_kind=target_unit_kind,
         target_label=target_label,
-        detail={
-            "recovery_kind": recovery_kind,
-            "live_sibling_count": live_sibling_count,
-            "payload_sibling_count": payload_sibling_count,
-            "mutation_executed": mutation_executed,
-        },
+        detail=detail,
     )
 
 

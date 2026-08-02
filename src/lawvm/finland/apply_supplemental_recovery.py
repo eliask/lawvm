@@ -12,6 +12,7 @@ from lawvm.core.ir import IRNode, LegalOperation, OperationSource
 from lawvm.core.mutation_accounting import MutationAccountingResult
 from lawvm.core.observed_write_audit import ObservedWriteAudit
 from lawvm.core.phase_result import Finding
+from lawvm.core.recovery_kind import RecoveryKind
 from lawvm.core.write_receipt import WriteReceipt
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.core.statute_validity import expires_on_from_valid_until
@@ -43,6 +44,7 @@ from lawvm.finland.uncovered_chapter_scaffold import (
     UncoveredChapterMigratedSectionSnapshotDraft,
     UncoveredChapterScaffoldDraft,
     build_uncovered_chapter_migrated_section_snapshot_lo,
+    prove_uncovered_chapter_migrated_section_snapshot_omissions,
     build_uncovered_chapter_scaffold_lo,
     uncovered_chapter_migrated_section_snapshot_failure_reason,
 )
@@ -65,6 +67,7 @@ from lawvm.finland.restructure_plan_replay import (
     execute_restructure_plan_with_evidence as _execute_restructure_plan_with_evidence,
 )
 from lawvm.finland.source_pathology import (
+    build_destructive_shape_loss_risk_pathology,
     build_timeline_export_authority_unresolved_pathology,
 )
 from lawvm.finland.standalone_targets import StandaloneSectionTarget
@@ -169,6 +172,7 @@ def _emit_chapter_scaffold_ops(
     source_pathologies_out: Optional[List[SourcePathology]],
     log_label: str,
     chapter_membership_migrations: tuple[ChapterMembershipMigration, ...] = (),
+    base_ir: IRNode | None = None,
 ) -> None:
     for chapter_ref in chapter_refs:
         part_label = chapter_ref.part_label
@@ -254,9 +258,36 @@ def _emit_chapter_scaffold_ops(
                         )
                     )
                 continue
-            lo_ops_out.append(
-                build_uncovered_chapter_migrated_section_snapshot_lo(draft)
-            )
+            snapshot_lo = build_uncovered_chapter_migrated_section_snapshot_lo(draft)
+            if base_ir is not None and source_pathologies_out is not None:
+                omission_proof = (
+                    prove_uncovered_chapter_migrated_section_snapshot_omissions(
+                        snapshot=snapshot_lo,
+                        migration=migration,
+                        base_ir=base_ir,
+                    )
+                )
+                if omission_proof is not None:
+                    source_pathologies_out.append(
+                        build_destructive_shape_loss_risk_pathology(
+                            source_statute=source.statute_id or amendment_id,
+                            target_unit_kind="section",
+                            target_label=destination[-1][1],
+                            recovery_kind=(
+                                RecoveryKind.SECTION_SNAPSHOT_REPEAL_ABSENT_COMPLETE_REPLACEMENT_SUBSECTION
+                            ),
+                            live_sibling_count=len(
+                                omission_proof.base_subsection_labels
+                            ),
+                            payload_sibling_count=len(
+                                omission_proof.payload_subsection_labels
+                            ),
+                            omitted_sibling_labels=(
+                                omission_proof.omitted_subsection_labels
+                            ),
+                        )
+                    )
+            lo_ops_out.append(snapshot_lo)
         logger.debug(
             "  [%s] %s %s/%s (path=%s)",
             amendment_id,
@@ -318,6 +349,7 @@ def run_apply_supplemental_recovery(
                     chapter_membership_migrations=(
                         request.pre_chapter_membership_migrations
                     ),
+                    base_ir=request.base_ir,
                 )
             if (
                 lo_ops_out is not None

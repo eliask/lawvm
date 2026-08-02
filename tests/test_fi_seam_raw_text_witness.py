@@ -21,6 +21,7 @@ from lawvm.core.ir import (
     LegalAddress,
     LegalOperation,
     OperationSource,
+    TargetVersionDependency,
 )
 from lawvm.core.compile_result import StrictProfile
 from lawvm.core.semantic_types import IRNodeKind, MetaClauseKind, StructuralAction
@@ -34,6 +35,9 @@ from lawvm.finland.frontend_compile import (
 from lawvm.finland.ops import AmendmentOp, OpType
 from lawvm.finland.target_selector_facades import fi_section_target
 from lawvm.finland.effect_lowering import lower_johto_effects
+from lawvm.finland.source_language import (
+    FI_ITEM_SCOPED_TARGET_VERSION_DEPENDENCY_RULE_ID,
+)
 from lawvm.finland.kumotaan_replay import (
     FI_RECOVERY_PURE_KUMOTAAN_ITEM_REPEAL_RULE_ID,
     FI_RECOVERY_PURE_KUMOTAAN_REPEAL_RULE_ID,
@@ -274,6 +278,12 @@ def test_cited_version_ancestor_snapshot_drop_emits_residual() -> None:
             raw_text=(
                 "muutetaan 5 §:n 1 kohta, sellaisena kuin se on laissa 100/2010"
             ),
+        ),
+        target_version_dependency=TargetVersionDependency(
+            source_statute_id="2010/100",
+            target=target,
+            rule_id=FI_ITEM_SCOPED_TARGET_VERSION_DEPENDENCY_RULE_ID,
+            source_span=(0, 63),
         ),
     )
 

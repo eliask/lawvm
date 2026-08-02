@@ -39,6 +39,7 @@ from lawvm.finland.uncovered_chapter_scaffold import (
     UncoveredChapterScaffoldDraft,
     build_uncovered_chapter_migrated_section_snapshot_lo,
     build_uncovered_chapter_scaffold_lo,
+    prove_uncovered_chapter_migrated_section_snapshot_omissions,
 )
 from lawvm.finland.apply_supplemental_recovery import _emit_chapter_scaffold_ops
 from lawvm.finland.amendment_chapter_precreate import (
@@ -440,6 +441,63 @@ def test_chapter_migration_snapshot_unqualified_source_emits_blocking_residual()
         "chapter_membership_migration_snapshot_source_witness_unqualified"
     )
     assert pathology.detail["strict_disposition"] == "block"
+
+
+def test_chapter_migration_snapshot_proves_omitted_base_subsections() -> None:
+    migration = ChapterMembershipMigration(
+        section_label="14",
+        part_label="",
+        chapter_label="2a",
+        from_path=(("hcontainer", ""), ("section", "14")),
+        to_path=(("chapter", "2a"), ("section", "14")),
+        from_legal_path=(("section", "14"),),
+        to_legal_path=(("chapter", "2a"), ("section", "14")),
+    )
+    source = OperationSource(statute_id="2017/52", effective="2017-11-01")
+    snapshot = build_uncovered_chapter_migrated_section_snapshot_lo(
+        UncoveredChapterMigratedSectionSnapshotDraft(
+            migration=migration,
+            payload=IRNode(
+                kind=IRNodeKind.SECTION,
+                label="14",
+                children=(
+                    IRNode(kind=IRNodeKind.SUBSECTION, label="1"),
+                ),
+            ),
+            source=source,
+            amendment_id="2017/52",
+        )
+    )
+    base_ir = IRNode(
+        kind=IRNodeKind.BODY,
+        children=(
+            IRNode(
+                kind=IRNodeKind.HCONTAINER,
+                children=(
+                    IRNode(
+                        kind=IRNodeKind.SECTION,
+                        label="14",
+                        children=(
+                            IRNode(kind=IRNodeKind.SUBSECTION, label="1"),
+                            IRNode(kind=IRNodeKind.SUBSECTION, label="2"),
+                            IRNode(kind=IRNodeKind.SUBSECTION, label="3"),
+                        ),
+                    ),
+                ),
+            ),
+        ),
+    )
+
+    proof = prove_uncovered_chapter_migrated_section_snapshot_omissions(
+        snapshot=snapshot,
+        migration=migration,
+        base_ir=base_ir,
+    )
+
+    assert proof is not None
+    assert proof.base_subsection_labels == ("1", "2", "3")
+    assert proof.payload_subsection_labels == ("1",)
+    assert proof.omitted_subsection_labels == ("2", "3")
 
 
 @pytest.mark.parametrize(

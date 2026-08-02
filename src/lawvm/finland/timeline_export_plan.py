@@ -252,6 +252,13 @@ def has_unsupported_timeline_address_identity(
         exact_target is not None
         and exact_target.kind == "heading"
     )
+    landed_heading_insert = (
+        rop.resolved_action_type == "INSERT"
+        and target is not None
+        and target.special is FacetKind.HEADING
+        and bool(target.path)
+        and target.path[-1][0] == "section"
+    )
     return (
         (
             rop.resolved_target_special is not None
@@ -262,6 +269,7 @@ def has_unsupported_timeline_address_identity(
         )
         and not exact_intro
         and not exact_heading
+        and not landed_heading_insert
     ) or (
         target is not None
         and (

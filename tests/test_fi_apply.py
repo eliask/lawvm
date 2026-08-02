@@ -16740,7 +16740,8 @@ class TestApplySpecialTargets:
     def test_heading_insert_adds_heading_to_headingless_section(self):
         """INSERT otsikko adds heading to a section that has none."""
         sub1 = _sub("1", _content("text"))
-        sec = _sec("1", sub1)
+        num = IRNode(kind=IRNodeKind.NUM, text="1 §")
+        sec = _sec("1", num, sub1)
         body = _body(sec)
         state = _make_state(body)
         sec_path = [("section", "1")]
@@ -16757,6 +16758,8 @@ class TestApplySpecialTargets:
         # Heading should be before subsections
         heading_idx = next(i for i, c in enumerate(new_sec.children) if c.kind == IRNodeKind.HEADING)
         sub_idx = next(i for i, c in enumerate(new_sec.children) if c.kind == IRNodeKind.SUBSECTION)
+        num_idx = next(i for i, c in enumerate(new_sec.children) if c.kind == IRNodeKind.NUM)
+        assert heading_idx == num_idx + 1
         assert heading_idx < sub_idx
 
     def test_heading_insert_replaces_when_section_already_has_heading(self):
