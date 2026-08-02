@@ -2971,6 +2971,25 @@ def test_replay_xml_2003_1086_cited_version_item_keeps_current_snapshot_payload(
 
     assert "ne työvoimaviranomaiset ja elinvoimakeskukset" in text
     assert "joiden toimialueeseen 1 kohdassa mainitut kunnat kokonaan tai osittain kuuluvat" in text
+    dependency_issues = tuple(
+        issue
+        for issue in replay.products.materialization_issues
+        if issue.source_statute == "2025/1417"
+        and "target_version_dependency" in issue.kind
+    )
+    assert any(
+        issue.kind == "same_moment_target_version_dependency_applied"
+        and issue.address
+        == LegalAddress(
+            path=(
+                ("chapter", "1"),
+                ("section", "2"),
+            )
+        )
+        and not issue.blocking
+        for issue in dependency_issues
+    )
+    assert not any(issue.blocking for issue in dependency_issues)
 
 
 def test_replay_xml_2013_185_cited_version_group_keeps_new_inserted_items() -> None:

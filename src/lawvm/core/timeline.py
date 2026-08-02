@@ -19,7 +19,7 @@ Executable temporal authority is carried by explicit temporal events.
 
 from __future__ import annotations
 
-from dataclasses import replace as dc_replace
+from dataclasses import dataclass, replace as dc_replace
 from typing import AbstractSet, Any, Callable, Dict, List, Literal, Mapping, Optional, Set, Tuple
 
 from lawvm.core.ir import (
@@ -143,6 +143,15 @@ _PARENT_STRUCTURAL_CHILD_KINDS: dict[str, frozenset[IRNodeKind]] = {
 }
 _MATERIALIZE_AS_ABSENT_UNDER_DETACHED_HORIZON_ATTR = "lawvm_materialize_as_absent_under_detached_horizon"
 _MATERIALIZE_AS_ABSENT_UNDER_DETACHED_HORIZON_TAG = "lawvm:materialize_as_absent_under_detached_horizon"
+
+
+@dataclass(frozen=True, slots=True)
+class _TargetVersionProducerCommitment:
+    """Exact cited write that must land before one dependent operation."""
+
+    address: LegalAddress
+    operation_sequence: int
+    payload_hash: str
 
 
 def _day_after_iso(iso_date: str) -> str:
@@ -841,7 +850,7 @@ def compile_timelines(
             dependency_source_rows.setdefault(source_id, []).append(row)
     same_moment_producer_commitments: Dict[
         str,
-        Dict[str, Dict[int, str]],
+        Dict[str, _TargetVersionProducerCommitment],
     ] = {}
     sorted_operation_rows: List[TemporalOperationSelectionRow] = []
     for row_effective in sorted(rows_by_effective):
@@ -904,14 +913,31 @@ def compile_timelines(
                 _dependency_region_contains(dependency.target, address)
                 for address in row.touched_addresses
             )
-            cited_rows = tuple(
+            normalized_dependency_target = _norm_addr(dependency.target)
+            normalized_dependent_touches = tuple(
+                _norm_addr(address) for address in row.touched_addresses
+            )
+            cited_region_rows = tuple(
                 cited_row
                 for cited_row in dependency_source_rows.get(
                     dependency.source_statute_id,
                     (),
                 )
-                if _norm_addr(cited_row.operation.target)
-                == _norm_addr(dependency.target)
+                if _dependency_region_contains(
+                    normalized_dependency_target,
+                    _norm_addr(cited_row.operation.target),
+                )
+            )
+            cited_rows = tuple(
+                cited_row
+                for cited_row in cited_region_rows
+                if all(
+                    _dependency_region_contains(
+                        _norm_addr(cited_row.operation.target),
+                        touched_address,
+                    )
+                    for touched_address in normalized_dependent_touches
+                )
             )
             eligible_cited_rows = tuple(
                 cited_row
@@ -959,10 +985,23 @@ def compile_timelines(
                 for cited_row in eligible_cited_rows
                 if cited_row.resolution.effective == row_effective
             )
+            same_moment_cited_region_rows = tuple(
+                cited_row
+                for cited_row in cited_region_rows
+                if cited_row.resolution.effective == row_effective
+            )
             cited_indexes = tuple(
                 index
                 for index, candidate in enumerate(same_moment_rows)
                 if any(candidate is cited for cited in same_moment_cited_rows)
+            )
+            cited_region_indexes = tuple(
+                index
+                for index, candidate in enumerate(same_moment_rows)
+                if any(
+                    candidate is cited
+                    for cited in same_moment_cited_region_rows
+                )
             )
             if not cited_indexes:
                 _record_timeline_issue(
@@ -984,12 +1023,12 @@ def compile_timelines(
                 for index, candidate in enumerate(same_moment_rows)
                 if any(
                     _dependency_region_contains(
-                        _norm_addr(dependency.target),
+                        normalized_dependency_target,
                         _norm_addr(touched_address),
                     )
                     or _dependency_region_contains(
                         _norm_addr(touched_address),
-                        _norm_addr(dependency.target),
+                        normalized_dependency_target,
                     )
                     for touched_address in candidate.touched_addresses
                 )
@@ -1007,6 +1046,7 @@ def compile_timelines(
                 )
                 if (
                     index not in cited_indexes
+                    and index not in cited_region_indexes
                     and not is_same_dependency_member
                 ):
                     competing_writer_indexes.append(index)
@@ -1049,21 +1089,21 @@ def compile_timelines(
                 )
                 withheld_indexes.add(dependent_index)
                 continue
-            for cited_index in cited_indexes:
+            for cited_index in cited_region_indexes:
                 if cited_index == dependent_index:
                     continue
                 if dependent_index not in outgoing[cited_index]:
                     outgoing[cited_index].add(dependent_index)
                     dependency_outgoing[cited_index].add(dependent_index)
                     indegree[dependent_index] += 1
-                cited_operation = same_moment_rows[cited_index].operation
-                same_moment_producer_commitments.setdefault(
-                    dependent_source_id,
-                    {},
-                ).setdefault(
-                    row.operation.op_id,
-                    {},
-                )[cited_operation.sequence] = (
+            cited_operation = same_moment_rows[cited_indexes[0]].operation
+            same_moment_producer_commitments.setdefault(
+                dependent_source_id,
+                {},
+            )[row.operation.op_id] = _TargetVersionProducerCommitment(
+                address=_norm_addr(cited_operation.target),
+                operation_sequence=cited_operation.sequence,
+                payload_hash=(
                     irnode_content_hash(cited_operation.payload)
                     if (
                         (
@@ -1079,7 +1119,8 @@ def compile_timelines(
                         and cited_operation.payload is not None
                     )
                     else ""
-                )
+                ),
+            )
         ready = sorted(
             (
                 index
@@ -1297,14 +1338,19 @@ def compile_timelines(
 
         source_id = op.source.statute_id if op.source is not None else ""
         dependency = op.target_version_dependency
-        producer_commitments = (
+        producer_commitment = (
             same_moment_producer_commitments
             .get(source_id, {})
-            .get(op.op_id, {})
+            .get(op.op_id)
         )
         if dependency is not None:
             dependency_target = _norm_addr(dependency.target)
-            dependency_timeline = timelines.get(dependency_target)
+            producer_address = (
+                producer_commitment.address
+                if producer_commitment is not None
+                else dependency_target
+            )
+            dependency_timeline = timelines.get(producer_address)
             same_effective_versions = (
                 tuple(
                     version
@@ -1317,13 +1363,15 @@ def compile_timelines(
             matching_versions = tuple(
                 version
                 for version in same_effective_versions
-                if version.source is not None
+                if producer_commitment is not None
+                and version.source is not None
                 and version.source.statute_id == dependency.source_statute_id
-                and version.operation_sequence in producer_commitments
-                and producer_commitments[version.operation_sequence]
+                and version.operation_sequence
+                == producer_commitment.operation_sequence
+                and producer_commitment.payload_hash
                 and version.content is not None
                 and version.content_hash
-                == producer_commitments[version.operation_sequence]
+                == producer_commitment.payload_hash
             )
             exact_same_moment_producer_proved = (
                 len(matching_versions) == 1
@@ -1339,10 +1387,12 @@ def compile_timelines(
                     ),
                     message=(
                         "compile_timelines: withheld target-version-dependent op "
-                        f"{op.op_id!r}; exact version at {dependency_target} on "
+                        f"{op.op_id!r}; exact producer version at "
+                        f"{producer_address} within {dependency_target} on "
                         f"{effective} does not uniquely match cited producer "
                         f"{dependency.source_statute_id!r}; expected same-moment "
-                        f"sequences={tuple(sorted(producer_commitments))!r}, "
+                        "sequence="
+                        f"{producer_commitment.operation_sequence if producer_commitment is not None else None!r}, "
                         f"same-effective versions={len(same_effective_versions)}"
                     ),
                     address=dependency_target,
@@ -1355,7 +1405,8 @@ def compile_timelines(
                 kind="same_moment_target_version_dependency_applied",
                 message=(
                     "compile_timelines: proved active cited target-version "
-                    f"{dependency.source_statute_id!r} at {dependency_target} "
+                    f"{dependency.source_statute_id!r} at {producer_address} "
+                    f"within {dependency_target} "
                     f"before executing op {op.op_id!r} under "
                     f"{dependency.rule_id!r} span={dependency.source_span!r}"
                 ),

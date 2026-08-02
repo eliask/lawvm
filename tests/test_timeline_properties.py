@@ -9308,6 +9308,273 @@ def test_compile_timelines_renumber_uses_newer_parent_over_stale_exact_row() -> 
     assert permuted_section == section
 
 
+def test_compile_timelines_proves_cited_descendant_writer_within_dependency_region() -> None:
+    """An exact cited item write proves that item without claiming its sibling."""
+
+    section = LegalAddress(path=(("section", "2"),))
+    third = LegalAddress(
+        path=(
+            ("section", "2"),
+            ("subsection", "1"),
+            ("paragraph", "3"),
+        )
+    )
+    seventh = LegalAddress(
+        path=(
+            ("section", "2"),
+            ("subsection", "1"),
+            ("paragraph", "7"),
+        )
+    )
+    base = IRStatute(
+        statute_id="test/descendant-target-version-producer",
+        title="Descendant target-version producer",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(
+                    kind=IRNodeKind.SECTION,
+                    label="2",
+                    children=(
+                        IRNode(
+                            kind=IRNodeKind.SUBSECTION,
+                            label="1",
+                            children=(
+                                IRNode(
+                                    kind=IRNodeKind.PARAGRAPH,
+                                    label="3",
+                                    text="base third",
+                                ),
+                                IRNode(
+                                    kind=IRNodeKind.PARAGRAPH,
+                                    label="7",
+                                    text="base seventh",
+                                ),
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+        ),
+    )
+    cited_source = OperationSource(
+        statute_id="2025/567",
+        enacted="2025-06-01",
+        effective="2026-01-01",
+    )
+    dependent_source = OperationSource(
+        statute_id="2025/1417",
+        enacted="2025-12-01",
+        effective="2026-01-01",
+    )
+    dependency = TargetVersionDependency(
+        source_statute_id="2025/567",
+        target=section,
+        rule_id="test.item_scoped_target_version",
+        source_span=(10, 14),
+    )
+    operations = [
+        LegalOperation(
+            op_id="cited-third",
+            sequence=1,
+            action=StructuralAction.REPLACE,
+            target=third,
+            payload=IRNode(
+                kind=IRNodeKind.PARAGRAPH,
+                label="3",
+                text="cited third",
+            ),
+            source=cited_source,
+        ),
+        LegalOperation(
+            op_id="cited-seventh",
+            sequence=2,
+            action=StructuralAction.REPLACE,
+            target=seventh,
+            payload=IRNode(
+                kind=IRNodeKind.PARAGRAPH,
+                label="7",
+                text="cited seventh",
+            ),
+            source=cited_source,
+        ),
+        LegalOperation(
+            op_id="dependent-third",
+            sequence=1,
+            action=StructuralAction.REPLACE,
+            target=third,
+            payload=IRNode(
+                kind=IRNodeKind.PARAGRAPH,
+                label="3",
+                text="dependent third",
+            ),
+            source=dependent_source,
+            target_version_dependency=dependency,
+        ),
+    ]
+    ops, events = _with_explicit_temporal_authority(base, operations)
+    issues: list[TimelineIssue] = []
+
+    timelines = compile_timelines(
+        base,
+        ops,
+        base_date="2000-01-01",
+        temporal_events=events,
+        issue_sink=issues,
+    )
+
+    active_third = select_active_version(timelines[third], "2026-01-01")
+    assert active_third is not None
+    assert active_third.content is not None
+    assert active_third.content.text == "dependent third"
+    active_seventh = select_active_version(timelines[seventh], "2026-01-01")
+    assert active_seventh is not None
+    assert active_seventh.content is not None
+    assert active_seventh.content.text == "cited seventh"
+    assert any(
+        issue.kind == "same_moment_target_version_dependency_applied"
+        and issue.address == section
+        and issue.source_statute == "2025/1417"
+        and not issue.blocking
+        for issue in issues
+    )
+    assert not any(
+        issue.kind == "same_moment_target_version_dependency_ambiguous"
+        for issue in issues
+    )
+
+    permuted = compile_timelines(
+        base,
+        list(reversed(ops)),
+        base_date="2000-01-01",
+        temporal_events=events,
+    )
+    permuted_third = select_active_version(permuted[third], "2026-01-01")
+    assert permuted_third is not None
+    assert permuted_third.content is not None
+    assert permuted_third.content.text == "dependent third"
+
+
+def test_compile_timelines_withholds_cited_sibling_without_covering_writer() -> None:
+    """A disjoint cited sibling cannot prove the dependent item's version."""
+
+    section = LegalAddress(path=(("section", "2"),))
+    third = LegalAddress(
+        path=(
+            ("section", "2"),
+            ("subsection", "1"),
+            ("paragraph", "3"),
+        )
+    )
+    seventh = LegalAddress(
+        path=(
+            ("section", "2"),
+            ("subsection", "1"),
+            ("paragraph", "7"),
+        )
+    )
+    base = IRStatute(
+        statute_id="test/disjoint-target-version-producer",
+        title="Disjoint target-version producer",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(
+                    kind=IRNodeKind.SECTION,
+                    label="2",
+                    children=(
+                        IRNode(
+                            kind=IRNodeKind.SUBSECTION,
+                            label="1",
+                            children=(
+                                IRNode(
+                                    kind=IRNodeKind.PARAGRAPH,
+                                    label="3",
+                                    text="base third",
+                                ),
+                                IRNode(
+                                    kind=IRNodeKind.PARAGRAPH,
+                                    label="7",
+                                    text="base seventh",
+                                ),
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+        ),
+    )
+    cited_source = OperationSource(
+        statute_id="2025/567",
+        effective="2026-01-01",
+    )
+    dependent_source = OperationSource(
+        statute_id="2025/1417",
+        effective="2026-01-01",
+    )
+    operations = [
+        LegalOperation(
+            op_id="cited-seventh",
+            sequence=1,
+            action=StructuralAction.REPLACE,
+            target=seventh,
+            payload=IRNode(
+                kind=IRNodeKind.PARAGRAPH,
+                label="7",
+                text="cited seventh",
+            ),
+            source=cited_source,
+        ),
+        LegalOperation(
+            op_id="dependent-third",
+            sequence=1,
+            action=StructuralAction.REPLACE,
+            target=third,
+            payload=IRNode(
+                kind=IRNodeKind.PARAGRAPH,
+                label="3",
+                text="forbidden dependent third",
+            ),
+            source=dependent_source,
+            target_version_dependency=TargetVersionDependency(
+                source_statute_id="2025/567",
+                target=section,
+                rule_id="test.item_scoped_target_version",
+                source_span=(10, 14),
+            ),
+        ),
+    ]
+    ops, events = _with_explicit_temporal_authority(base, operations)
+    issues: list[TimelineIssue] = []
+
+    timelines = compile_timelines(
+        base,
+        ops,
+        base_date="2000-01-01",
+        temporal_events=events,
+        issue_sink=issues,
+    )
+
+    active_third = select_active_version(timelines[third], "2026-01-01")
+    assert active_third is not None
+    assert active_third.content is not None
+    assert active_third.content.text == "base third"
+    assert any(
+        issue.kind == "same_moment_target_version_dependency_missing"
+        and issue.address == section
+        and issue.source_statute == "2025/1417"
+        and issue.blocking
+        for issue in issues
+    )
+    assert any(
+        issue.kind == "same_moment_target_version_dependency_withheld"
+        and issue.address == section
+        and issue.source_statute == "2025/1417"
+        and issue.blocking
+        for issue in issues
+    )
+
+
 def test_compile_timelines_withholds_competing_target_version_writers() -> None:
     target = LegalAddress(path=(("section", "1"),))
     base = IRStatute(
