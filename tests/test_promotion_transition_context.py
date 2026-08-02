@@ -10,6 +10,7 @@ separation, and that nothing here reads as authority.
 from __future__ import annotations
 
 import copy
+from typing import cast
 
 import pytest
 
@@ -147,7 +148,10 @@ def test_exact_checkpoint_comparison_distinguishes_match_mismatch_and_invalid() 
             PinnedStateCheckpointMatchStatus.MISMATCHED,
         ),
         (
-            compare_pinned_state_checkpoints_exactly(live, object()),
+            compare_pinned_state_checkpoints_exactly(
+                live,
+                cast(PinnedStateCheckpointV2, object()),
+            ),
             PinnedStateCheckpointMatchStatus.INVALID,
         ),
     )
