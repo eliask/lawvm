@@ -1470,6 +1470,8 @@ def rekey_timelines_with_migration_events(
     def _split_versions_at_native_renumber_boundary(
         address: LegalAddress,
         versions: list[ProvisionVersion],
+        *,
+        after_effective: str = "",
     ) -> list[TimelineSplitBucket]:
         if (
             renumber_source_prefix_may_match_fn is not None
@@ -1483,6 +1485,10 @@ def rekey_timelines_with_migration_events(
             if address_prefix_matches(address, event.from_address)
             and _address_identity_prefix_matches(address, event.from_address)
             and (effective := _migration_effective_from_timeline(event, timeline))
+            and (
+                not after_effective
+                or effective > after_effective
+            )
         ]
         if not matching_renumbers:
             return [TimelineSplitBucket(address=address, versions=versions, force_native=False)]
@@ -1516,6 +1522,29 @@ def rekey_timelines_with_migration_events(
         boundary_effective = boundary.effective
         before_versions = [version for version in versions if version.effective < boundary_effective]
         native_versions = [version for version in versions if version.effective >= boundary_effective]
+        def _tail_after_boundary(
+            *,
+            first_force_native: bool,
+        ) -> list[TimelineSplitBucket]:
+            """Split later same-label rebirths without reusing this boundary."""
+            tail = _split_versions_at_native_renumber_boundary(
+                address,
+                native_versions,
+                after_effective=boundary_effective,
+            )
+            if not tail:
+                return []
+            first = tail[0]
+            return [
+                dc_replace(
+                    first,
+                    force_native=first_force_native,
+                    native_boundary=(
+                        boundary_effective if first_force_native else ""
+                    ),
+                ),
+                *tail[1:],
+            ]
         if before_versions and not native_versions:
             return [TimelineSplitBucket(address=address, versions=versions, force_native=False)]
         if native_versions and not before_versions:
@@ -1541,26 +1570,23 @@ def rekey_timelines_with_migration_events(
                     )
                 )
             )
+            if force_native:
+                return _tail_after_boundary(first_force_native=True)
+            later = _tail_after_boundary(first_force_native=False)
+            if len(later) > 1:
+                return later
             return [
                 TimelineSplitBucket(
                     address=address,
                     versions=versions,
-                    force_native=force_native,
-                    native_boundary=boundary_effective if force_native else "",
+                    force_native=False,
                 )
             ]
         buckets: list[TimelineSplitBucket] = []
         if before_versions:
             buckets.append(TimelineSplitBucket(address=address, versions=before_versions, force_native=False))
         if native_versions:
-            buckets.append(
-                TimelineSplitBucket(
-                    address=address,
-                    versions=native_versions,
-                    force_native=True,
-                    native_boundary=boundary_effective,
-                )
-            )
+            buckets.extend(_tail_after_boundary(first_force_native=True))
         return buckets
 
     entries: list[RekeyTimelineEntry] = []

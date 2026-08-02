@@ -4436,6 +4436,109 @@ def test_rekey_timelines_splits_undated_renumber_with_same_source_timeline_witne
     ] == ["<tombstone>", "native rebirth", "later native write"]
 
 
+def test_rekey_timelines_splits_multiple_same_label_native_rebirths() -> None:
+    """A later rebirth must not inherit the first rebirth's forward move."""
+
+    source_addr = LegalAddress(
+        path=(("chapter", "4"), ("section", "41a"), ("subsection", "4"))
+    )
+    destination_addr = LegalAddress(
+        path=(("chapter", "4"), ("section", "41a"), ("subsection", "5"))
+    )
+    timelines = {
+        source_addr: ProvisionTimeline(
+            address=source_addr,
+            versions=(
+                ProvisionVersion(
+                    effective="2015-01-01",
+                    enacted="2015-01-01",
+                    content=IRNode(
+                        kind=IRNodeKind.SUBSECTION,
+                        label="4",
+                        text="old occupant",
+                    ),
+                    source=OperationSource(
+                        statute_id="2015/1",
+                        effective="2015-01-01",
+                    ),
+                ),
+                ProvisionVersion(
+                    effective="2016-03-21",
+                    enacted="2016-03-18",
+                    content=IRNode(
+                        kind=IRNodeKind.SUBSECTION,
+                        label="4",
+                        text="first rebirth",
+                    ),
+                    source=OperationSource(
+                        statute_id="2016/176",
+                        effective="2016-03-21",
+                    ),
+                ),
+                ProvisionVersion(
+                    effective="2018-01-01",
+                    enacted="2017-04-21",
+                    content=IRNode(
+                        kind=IRNodeKind.SUBSECTION,
+                        label="4",
+                        text="second rebirth",
+                    ),
+                    source=OperationSource(
+                        statute_id="2017/228",
+                        effective="2018-01-01",
+                    ),
+                ),
+            ),
+        ),
+    }
+    events = (
+        MigrationEvent(
+            event_id="mig:test:41a/4->5:2016",
+            kind="renumber",
+            from_address=source_addr,
+            to_address=destination_addr,
+            effective="2016-03-21",
+            source_statute="2016/176",
+        ),
+        MigrationEvent(
+            event_id="mig:test:41a/4->5:2018",
+            kind="renumber",
+            from_address=source_addr,
+            to_address=destination_addr,
+            effective="2018-01-01",
+            source_statute="2017/228",
+        ),
+    )
+
+    rekeyed = rekey_timelines_with_migration_events(
+        timelines,
+        events,
+        as_of_date="2019-01-01",
+        current_address_with_prefix_migrations_fn=(
+            lambda address, migration_events, as_of_date: (
+                current_address_from_migration_events(
+                    address,
+                    migration_events,
+                    as_of_date=as_of_date,
+                )
+            )
+        ),
+        address_prefix_matches=_address_prefix_matches,
+    )
+    assert source_addr in rekeyed
+    assert [
+        irnode_to_text(version.content) if version.content is not None else "<tombstone>"
+        for version in rekeyed[source_addr].versions
+    ] == ["second rebirth"]
+    assert all(
+        irnode_to_text(version.content) != "second rebirth"
+        for address, timeline in rekeyed.items()
+        if address != source_addr
+        for version in timeline.versions
+        if version.content is not None
+    )
+
+
 def test_rekey_timelines_native_rebirth_follows_later_descendant_migration() -> None:
     born_addr = LegalAddress(path=(("part", "7"), ("chapter", "2"), ("section", "268")))
     final_addr = LegalAddress(path=(("part", "7"), ("chapter", "32"), ("section", "268")))
