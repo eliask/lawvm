@@ -127,6 +127,29 @@ not exclusions. The full sample therefore strengthens the same decision: investi
 and lineage witnesses for the coordinated histories first, and do not promote a parser or
 renumbering repair from an oracle comparison alone.
 
+To investigate the class-A rows structurally, each of the 25 A-list statutes was rerun at the
+same head with `lawvm explain --mode legal_pit --threshold 0.98 --compile-summary --facade`.
+This is a phase summary, not a second oracle score. In the 25 rows, 24 emitted
+`APPLY.SOURCE_PATHOLOGY_DETECTED`, 22 `APPLY.SOURCE_INCOMPLETE`, 18
+`REPLAY.FOLD_TIMELINE_AUTHORITY_RESIDUAL`, 13 `LOWER.EXPLICIT_CHUNK_SCOPE_REQUIRED`, 12
+`LOWER.CONTEXT_DEPENDENT_ANCHOR_RESOLUTION`, 11 `ELAB.STRICT_REJECTED_OPERATION`, and 10
+`APPLY.FALLBACK_WHOLE_SECTION_REPLACE`; 6 emitted `APPLY.RELABEL_SKIPPED`, 2
+`APPLY.ATOMIC_SUBSECTION_RELABEL_WAVE_BLOCKED`, and only one row each emitted the replay-product
+and tree-invariant violation classes. The largest A rows confirm the distinction: `2008/521`
+has 730 source-completeness issues and 36 failed operations, `2012/747` has 847 and 41,
+`2005/767` has 660 and no failed operation (its loss is source/shape accounting), and
+`2002/1290` has 2,089 and 4. The four bounded explain-output groups are hashed
+`679b49204021b5782f9b85e6b0aa11bbf40011b95a5b32ed0cd8d0af94b6805c`,
+`23f11f98e7b174a21ab46eef7204e26e1439dfd1f72f79bfe5c3638eb62bf7f1`,
+`f29d85efdd0b3ede9d0b8b7ee27cdeb66066786c7aaebabfbe023eef12977997`, and
+`2e1eb50d8f2d58d6fad53d6b7c6b1a986663e81643ea0aa2a71272bb56c38f97` (all run artifacts under
+`/tmp`, current head `36a1104ca`). This rules out a uniform parser patch: the dominant A rows
+are source-completeness/manual-frontier or identity/lineage investigations; only a later exact
+operation witness can justify a semantic repair. The five pre-classification
+`LINEAGE.BRANCH_AMBIGUITY` errors are the intended fail-loud core guard (the resolver rejects
+multiple successors rather than choosing by event order, with a synthetic regression), not
+benchmark exclusions or a missing precedence rule.
+
 ## Ranked work, with decisions
 
 | Rank | Difficult question | Decision / current state | Closure evidence |
