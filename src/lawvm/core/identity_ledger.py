@@ -16,11 +16,66 @@ from lawvm.core.provenance import MigrationEvent
 from lawvm.core.timeline import current_address_from_migration_events
 
 
+class IdentityLedgerError(ValueError):
+    """Base error for an invalid frozen migration-identity snapshot."""
+
+
+class DuplicateMigrationEventIdentityError(IdentityLedgerError):
+    """Two migration records claim one event identity.
+
+    The ledger keeps every source event visible; it never de-duplicates a
+    repeated ``event_id`` by address/text equality or input order.  Callers
+    must repair the producer's identity discriminator or retain an explicit
+    unresolved finding before a snapshot can be used for lineage queries.
+    """
+
+    event_id: str
+    first_event: MigrationEvent
+    duplicate_event: MigrationEvent
+
+    def __init__(
+        self,
+        event_id: str,
+        first_event: MigrationEvent,
+        duplicate_event: MigrationEvent,
+    ) -> None:
+        if not event_id:
+            raise ValueError("event_id must be non-empty")
+        if type(first_event) is not MigrationEvent or type(duplicate_event) is not MigrationEvent:
+            raise TypeError("duplicate migration identity errors require MigrationEvent values")
+        self.event_id = event_id
+        self.first_event = first_event
+        self.duplicate_event = duplicate_event
+        super().__init__(
+            "duplicate migration event identity requires an explicit occurrence "
+            f"crosswalk: {event_id}"
+        )
+
+
 @dataclass(frozen=True, slots=True)
 class IdentityLedger:
     """Read-only lineage ledger: a frozen tuple of migration events."""
 
     events: tuple[MigrationEvent, ...] = ()
+
+    def __post_init__(self) -> None:
+        frozen_events = tuple(self.events)
+        seen: dict[str, MigrationEvent] = {}
+        for index, event in enumerate(frozen_events):
+            if type(event) is not MigrationEvent:
+                raise TypeError(
+                    "IdentityLedger.events must contain exact MigrationEvent values; "
+                    f"index {index} has {type(event).__name__}"
+                )
+            prior = seen.get(event.event_id)
+            if prior is not None:
+                raise DuplicateMigrationEventIdentityError(
+                    event.event_id,
+                    prior,
+                    event,
+                )
+            seen[event.event_id] = event
+        object.__setattr__(self, "events", frozen_events)
 
     @classmethod
     def from_events(cls, events: Iterable[MigrationEvent]) -> IdentityLedger:
@@ -53,4 +108,8 @@ class IdentityLedger:
         )
 
 
-__all__ = ["IdentityLedger"]
+__all__ = [
+    "DuplicateMigrationEventIdentityError",
+    "IdentityLedger",
+    "IdentityLedgerError",
+]

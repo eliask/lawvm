@@ -2,7 +2,13 @@
 
 from __future__ import annotations
 
-from lawvm.core.identity_ledger import IdentityLedger
+import pytest
+from typing import Any, cast
+
+from lawvm.core.identity_ledger import (
+    DuplicateMigrationEventIdentityError,
+    IdentityLedger,
+)
 from lawvm.core.ir import LegalAddress
 from lawvm.core.provenance import MigrationEvent
 from lawvm.finland.migration_ledger import (
@@ -45,6 +51,27 @@ def test_identity_ledger_current_address_follows_chain() -> None:
     identity = IdentityLedger.from_events((event,))
     resolved = identity.current_address(_addr(("section", "5")))
     assert resolved == _addr(("section", "6"))
+
+
+def test_identity_ledger_rejects_duplicate_event_identity_without_deduplication() -> None:
+    event = MigrationEvent(
+        event_id="mig:test:duplicate",
+        kind="renumber",
+        from_address=_addr(("section", "5")),
+        to_address=_addr(("section", "6")),
+        effective="2020-01-01",
+        source_statute="2020/100",
+    )
+    with pytest.raises(DuplicateMigrationEventIdentityError) as error:
+        IdentityLedger.from_events((event, event))
+    assert error.value.event_id == event.event_id
+    assert error.value.first_event is event
+    assert error.value.duplicate_event is event
+
+
+def test_identity_ledger_rejects_untyped_event_values() -> None:
+    with pytest.raises(TypeError, match="exact MigrationEvent"):
+        IdentityLedger.from_events(cast(Any, (object(),)))
 
 
 def test_finland_prefix_migration_on_identity_ledger() -> None:
