@@ -26,12 +26,13 @@ Three concrete gaps were closed while doing the evaluation:
    already-fixed violations as current work.
 
 The 2026-07-15 benchmark paragraph above is retained as a historical baseline. The current-head
-measurement bundle is recorded below; it is evidence, not a release claim, because the run was
-intentionally unsaved and the remaining semantic frontiers are still open.
+measurement bundle is recorded below; it is evidence, not a release claim, because the remaining
+semantic frontiers are still open.
 
 ## Current-head measurement bundle (2026-08-02)
 
-All measurements below ran from LawVM `46eff5b7336ecd8e8d7bd29007948b2267da4e34` against
+The fresh benchmark and fast fallback census below ran from LawVM
+`1a68d9683591e32c44a9cfc4f9ad3f1906b16e3e` against
 `data/finland/bench_corpus.csv` (SHA-256
 `1e42b9c1b2c30c7abe1af2cdb29c695fb5bfb2b450f0831bd85941e1563ca8c8`). Heavy runs were enclosed
 in a 24 GiB `systemd-run --user --scope` and the shard fan-out was bounded.
@@ -39,15 +40,23 @@ in a 24 GiB `systemd-run --user --scope` and the shard fan-out was bounded.
 * **Full FI benchmark, `legal_pit`:** 3,544 scored, one `NO_TRUTH` exclusion, and one blocking
   compile failure (`1998/238`, source residual
   `2000/588:fi_cross_act_commencement_target_unqualified`). Mean structural error 2.74%;
-  structural accuracy 97.26%; Levenshtein 99.36%. Output digest:
-  `e045dc3fef817150f733ab7d44be6efae81e316a874e6681fb64821ffeaa33f2`.
-* **Fallback/parser census:** 58,691 `johtolause` rows, 24,605 fallback firings; partition
-  `NON_AMENDMENT=23,994`, `LOAD_BEARING=611`, `MIGRATABLE=0`. The replay-impact partition is
+  structural accuracy 97.26%; Levenshtein 99.36%; 2,445 perfect rows. Artifacts:
+  CSV `251af6523981cfc6a980439cacf3cd83a508ed3a6ef936bfa6ea85d22f270c82`, evidence
+  `c37dec753edf31436cb6e0d8ef5d141f3c59e6e1795985e296923ccf116cb44f`, diagnostics
+  `3cdef29a2579380bcaaae1975aebc17e5d8a6d28bd1bb72fe16e635d9bd8fc38` (all SHA-256; run label
+  `current-head-20260802`).
+* **Fallback census (fast partition):** 58,691 `johtolause` rows, 24,605 fallback firings;
+  partition `NON_AMENDMENT=23,994`, `LOAD_BEARING=611`, `MIGRATABLE=0`, with partition invariant
+  true. Artifact SHA-256: `d35bca2c1e14fa188e7906c29b27126222a86db653031855b12f909610bf6f39`.
+  The complete replay-impact partition from the prior semantic-head run remains
   `PIT_VERSION_EMITTED=490`, `REPLAY_FAILED=65`, `NO_CANONICAL_OPERATION=44`,
-  `OPERATION_FAILED=7`, `NOT_INDEXED=5`; no PIT version was silently lost. The highest-impact
-  families are mega-enumeration continuations/tails and out-of-scope `uusi` shapes, so no safe
-  raw-text fallback promotion follows from this census. Output digest:
-  `67688ee9b7eb5b4707ee5b0e22bd2bad1d10c45032e9016944c9d4689c7a76cb`.
+  `OPERATION_FAILED=7`, `NOT_INDEXED=5`; the current fast sweep did not rerun that expensive
+  attribution pass, and no fallback promotion follows from either census.
+* **Parser census:** 59,720 scanned, 32,358 amendment rows, 31,033 clean, 1,325 dropped;
+  grammar coverage 95.905%, tier counts `unmatched_section=1,178`, `verb_no_op=574`. The
+  ranked top shape remains `COMMA WORD NUM PYKALA NUM MOMENTTI` (178 occurrences). This is a
+  read-only parser census; the JSON was emitted by `lawvm parse-bench --workers 8 --json` under
+  the same bounded scope.
 * **Scope-confidence producer map:** 3,546 attempted, 3,545 compiled, one typed failure;
   32,380 pre-fix rows, 29,185 evidence rows, and 3,195 residuals. Producer families are
   `grammar_no_recovery=29,273`, `recovered:body=2,492`, `recovered:scope=546`,
@@ -56,9 +65,13 @@ in a 24 GiB `systemd-run --user --scope` and the shard fan-out was bounded.
   statutes; the remaining recovery families stay non-authorizing until independently source-
   witnessed. Normalized-shard report-set digest:
   `70fb42d62382a96786ddd9aad7e8b40db8d9b58a400c55bac7b04671d8c7dd49`.
-* **CTSF:** current-head gate PASS. Its saved JSON is `/tmp/lawvm_ctsf_46eff5b73.json` (SHA-256
-  `3e047762dbf1908cb635565e636e709d75a42413e82ce36cb5effa12c14b0124`) during this evaluation;
-  the gate remains a regression check, not replay authority.
+* **Scope-confidence producer map / CTSF:** the prior full map remains the latest complete
+  3,546-statute run (`32,380` pre-fix, `29,185` evidence, `3,195` residual; report-set digest
+  `70fb42d62382a96786ddd9aad7e8b40db8d9b58a400c55bac7b04671d8c7dd49`). A current three-statute
+  probe (`1990/1295`, `2009/953`, `2015/1480`) is complete with 43 evidence rows and zero
+  residuals (artifact SHA-256 `79f8fc52414be098673f3311bdb4635711f50d340291e3735350c9a11cf5c043`).
+  The current local CTSF CLI invocation did not produce a fresh result before its bounded run
+  was stopped; the saved prior CTSF PASS remains the regression evidence, not replay authority.
 * **Identity-resolver guard rerun (2026-08-02):** after LawVM commit `0420cfe23`, the same
   3,546-document corpus was replayed under the same 24 GiB/4-worker bounds. The run retained
   `3,544` scored, one `NO_TRUTH` exclusion, one typed crash, mean error `2.74%`, perfect `2,445`,
