@@ -76,6 +76,7 @@ from lawvm.core.timeline_addresses import _retarget_version_content
 from lawvm.core.timeline_lineage import (
     _migration_transition_is_materialized_at_exact_addresses,
     LineageBranchAmbiguityError,
+    LineageCycleError,
     NonMonotoneLineageChainError,
     UndatedLineageBoundaryError,
     classify_materialization_lineage_bridge,
@@ -3022,6 +3023,109 @@ def test_current_address_from_migration_events_walks_chains_regardless_of_input_
 
     assert direct_order == LegalAddress(path=(("section", "159a"),))
     assert reverse_order == direct_order
+
+
+def test_current_address_from_migration_events_rejects_exact_branch() -> None:
+    """A resolver must not let event ordering choose an identity successor."""
+
+    old_addr = LegalAddress(path=(("section", "5"),))
+    first_successor = LegalAddress(path=(("section", "5a"),))
+    second_successor = LegalAddress(path=(("section", "5b"),))
+    events = (
+        MigrationEvent(
+            event_id="mig:test:5to5a",
+            kind="move",
+            from_address=old_addr,
+            to_address=first_successor,
+            effective="2020-01-01",
+            source_statute="2000/1",
+        ),
+        MigrationEvent(
+            event_id="mig:test:5to5b",
+            kind="move",
+            from_address=old_addr,
+            to_address=second_successor,
+            effective="2020-01-01",
+            source_statute="2000/1",
+        ),
+    )
+
+    with pytest.raises(LineageBranchAmbiguityError, match="LINEAGE.BRANCH_AMBIGUITY"):
+        current_address_from_migration_events(
+            old_addr,
+            events,
+            as_of_date="2020-12-31",
+        )
+
+
+def test_current_address_from_migration_events_rejects_cycle() -> None:
+    """A direct resolver cannot silently truncate a cyclic migration walk."""
+
+    first = LegalAddress(path=(("section", "1"),))
+    second = LegalAddress(path=(("section", "2"),))
+    events = (
+        MigrationEvent(
+            event_id="mig:test:1to2",
+            kind="renumber",
+            from_address=first,
+            to_address=second,
+            effective="2020-01-01",
+            source_statute="2000/1",
+        ),
+        MigrationEvent(
+            event_id="mig:test:2to1",
+            kind="renumber",
+            from_address=second,
+            to_address=first,
+            effective="2021-01-01",
+            source_statute="2001/1",
+        ),
+    )
+
+    with pytest.raises(LineageCycleError, match="LINEAGE.CYCLE"):
+        current_address_from_migration_events(
+            first,
+            events,
+            as_of_date="2022-01-01",
+        )
+
+
+def test_current_address_from_migration_events_composes_distinct_prefixes() -> None:
+    """Parent and child source prefixes remain a valid ordered migration wave."""
+
+    original = LegalAddress(
+        path=(("part", "III"), ("chapter", "2"), ("section", "5"))
+    )
+    events = (
+        MigrationEvent(
+            event_id="mig:test:partIIItoIV",
+            kind="renumber",
+            from_address=LegalAddress(path=(("part", "III"),)),
+            to_address=LegalAddress(path=(("part", "IV"),)),
+            effective="2020-01-01",
+            source_statute="2000/1",
+        ),
+        MigrationEvent(
+            event_id="mig:test:IVchapter2to18",
+            kind="move",
+            from_address=LegalAddress(
+                path=(("part", "IV"), ("chapter", "2"))
+            ),
+            to_address=LegalAddress(
+                path=(("part", "IV"), ("chapter", "18"))
+            ),
+            effective="2020-01-01",
+            source_statute="2000/1",
+        ),
+    )
+
+    assert current_address_from_migration_events(
+        original,
+        events,
+        as_of_date="2020-12-31",
+    ) == LegalAddress(
+        path=(("part", "IV"), ("chapter", "18"), ("section", "5"))
+    )
 
 
 def test_lineage_segments_preserve_typed_chain_with_events() -> None:

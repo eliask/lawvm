@@ -903,6 +903,7 @@ def current_address_from_migration_events(
 ) -> LegalAddress:
     current = original_address
     visited: set[LegalAddress] = {current}
+    address_chain: list[LegalAddress] = [current]
     ordered_events = sorted(
         (
             event
@@ -915,20 +916,42 @@ def current_address_from_migration_events(
     changed = True
     while changed:
         changed = False
+        matching_successors: dict[LegalAddress, set[LegalAddress]] = {}
+        matching_events: list[tuple[MigrationEvent, LegalAddress]] = []
         for event in ordered_events:
             if (
                 not address_prefix_matches(current, event.from_address)
                 or not _address_identity_prefix_matches(current, event.from_address)
             ):
                 continue
-            next_addr = replace_address_prefix(
+            successor = replace_address_prefix(
                 current,
                 event.from_address,
                 event.to_address,
             )
-            if next_addr in visited:
+            matching_events.append((event, successor))
+            if successor != current:
+                matching_successors.setdefault(event.from_address, set()).add(successor)
+        for source_prefix, successors in matching_successors.items():
+            if len(successors) > 1:
+                rendered = ", ".join(sorted(str(address) for address in successors))
+                raise LineageBranchAmbiguityError(
+                    f"{LineageBranchAmbiguityError.diagnostic_id}: migration "
+                    f"source {source_prefix} has multiple successors for "
+                    f"{current}: {rendered}"
+                )
+
+        for _event, next_addr in matching_events:
+            if next_addr == current:
+                # A reflexive migration is an explicit identity no-op, not a
+                # cycle (the acyclicity contract has the same exception).
                 continue
+            if next_addr in visited:
+                cycle_start = address_chain.index(next_addr)
+                cycle = tuple(address_chain[cycle_start:]) + (next_addr,)
+                raise LineageCycleError(cycle)
             visited.add(next_addr)
+            address_chain.append(next_addr)
             current = next_addr
             changed = True
 
