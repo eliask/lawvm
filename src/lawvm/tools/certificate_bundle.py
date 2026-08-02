@@ -917,10 +917,9 @@ def _stage_blocking_residual_count(stages: Sequence[Tuple[str, "StageResult[Any]
     (reachable, genuine (C) — NOT a clean-gated firewall that never fires on FI). The
     count is passed to :func:`compute_certificate_status` as EXTRA blocking residue;
     it does NOT fold into the flat ``residual_root`` (which stays value-identical), so
-    on the green corpus (every contributing stage's ``violation==0``, no blocking
-    residual) the count is 0 → 0-delta (every FI cert is already ``blocked`` from its
-    ledger residue; a non-zero count here keeps a blocked cert blocked, never flips a
-    clean one — if it did, that is a NEW-CORRECT finding).
+    on a clean contributing stage (``violation==0``, no blocking residual) the count
+    is 0 → 0-delta.  A non-zero count keeps a blocked cert blocked and can never
+    flip a clean one — if it did, that is a NEW-CORRECT finding.
     """
     count = 0
     for _stage_id, stage in stages:
@@ -1603,8 +1602,8 @@ def compute_certificate_status(
     number of BLOCKING per-stage residuals contributed by stages whose
     incompleteness must block a clean claim but whose residue does NOT fold into the
     flat ``residual_root`` (#5 broken refs, #10 dropped universe members). A non-zero
-    count UNCONDITIONALLY forces ``blocked`` (reachable on the blocked FI corpus,
-    genuine (C)) without perturbing the flat residual ledger (0-delta).
+    count UNCONDITIONALLY forces ``blocked`` (a genuine stage-account blocker,
+    independently witnessed) without perturbing the flat residual ledger (0-delta).
     """
     if not required_artifacts_present:
         return "blocked"
@@ -3642,7 +3641,7 @@ def verify_bundle(bundle_dir: str | Path) -> Dict[str, str]:
     # PART 2 status-contribution recompute (ORCH-2): re-count the #5/#10 BLOCKING
     # per-stage residuals FROM the committed rows so the status recompute below
     # honors them. A broken-ref/dropped-universe-member blocking residual forces
-    # `blocked` UNCONDITIONALLY (reachable on the blocked FI corpus, genuine (C)).
+    # `blocked` UNCONDITIONALLY (when a genuine stage-account blocker is present).
     verify_extra_blocking = _committed_stage_blocking_residual_count(stage_account_rows)
 
     # policy manifest hashes
@@ -3739,7 +3738,7 @@ def verify_bundle(bundle_dir: str | Path) -> Dict[str, str]:
                     "engine-derived disposition (BOOT-01 writer-refusal)"
                 )
     # A blocked certificate must cite at least one blocking residual KIND
-    # (item C-2). Reachable on the blocked FI corpus; honors the additive
+    # (item C-2). Honors the additive
     # stage-contributed blockers that do not fold into the flat ledger.
     if envelope["certificate_status"] == "blocked":
         cites_blocking = any(

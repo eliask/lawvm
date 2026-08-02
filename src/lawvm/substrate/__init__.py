@@ -28,6 +28,8 @@ Phase-3 layers built on those primitives:
   ``ScopePredicate``, the selection universe, and the multi-root build).
 * :mod:`lawvm.substrate.checker` — the L0/L1 checker and the three-axis
   (integrity × certification × totality) verdict algebra.
+* :mod:`lawvm.substrate.trace_checker` — the independent, read-only L3
+  certified-transition fold (source→operation meaning remains out of scope).
 """
 
 from __future__ import annotations
@@ -128,6 +130,16 @@ from lawvm.substrate.source import (
     SourceUnit,
     SourceUnitDelta,
 )
+from lawvm.substrate.trace_checker import (
+    TRACE_SCHEMA_V0,
+    TRACE_SCHEMA_V1,
+    TraceCheckInput,
+    TraceCheckResult,
+    TraceCheckStatus,
+    TraceViolation,
+    TraceViolationCode,
+    check_certified_trace,
+)
 
 __all__ = [
     # canonical_json
@@ -222,4 +234,13 @@ __all__ = [
     "Pack",
     "Checker",
     "check_pack",
+    # certified transition trace (independent L3 fold; no source→op authority)
+    "TRACE_SCHEMA_V0",
+    "TRACE_SCHEMA_V1",
+    "TraceCheckInput",
+    "TraceCheckResult",
+    "TraceCheckStatus",
+    "TraceViolation",
+    "TraceViolationCode",
+    "check_certified_trace",
 ]

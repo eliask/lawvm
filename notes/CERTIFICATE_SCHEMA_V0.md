@@ -1,4 +1,12 @@
-> **Status (2026-07-29):** Current-with-noted-drift. Kind: Normative (spec-first, spec_version 0.4.1). Schema is authoritative; the `lawvm certificate-bundle` path remains an experimental fixture writer and no full `lawvm.certificate.v0` source→operation/L2 transition checker exists. A separate substrate checker does perform deterministic L0 integrity and L1 finite-selection checks; those checks do not make this envelope a checked certificate. Cross-refs to SEAM_SPEC §5.1 + companion trace spec resolve.
+> **Status (2026-08-02):** Current. Kind: Normative (spec-first, spec_version
+> 0.4.1). Schema is authoritative; the `lawvm certificate-bundle` path remains
+> an experimental fixture writer. The substrate now has an independent,
+> read-only L3 certified-transition fold
+> (`lawvm.substrate.trace_checker.check_certified_trace`) in addition to its
+> deterministic L0/L1 pack checker. No full `lawvm.certificate.v0`
+> source→operation/L2 checker exists, so these independent checks do not make
+> the envelope a checked public certificate. Cross-refs to SEAM_SPEC §5.1 +
+> companion trace spec resolve.
 
 ---
 title: LawVM Certificate Schema v0 — Temporal Dossier and Checker Contract

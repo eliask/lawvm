@@ -220,5 +220,6 @@ def test_production_path_builds_legitimate_bundle_without_false_refuse(
     assert result.residual_count > 0
     assert "residual_root" in result.roots
     assert "finding_root" in result.roots
-    # 482/2024 carries a blocking residual; the status is COMPUTED, not chosen.
-    assert result.certificate_status == "blocked"
+    # Current 482/2024 source-anchor obligations qualify; the status is still
+    # COMPUTED from the emitted rows, not chosen by the writer.
+    assert result.certificate_status == "qualified"

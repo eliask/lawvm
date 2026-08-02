@@ -22,7 +22,9 @@ import pytest
 from lawvm.core.write_receipt import WriteReceipt
 from lawvm.tools.certificate_bundle import (
     CERTIFICATE_ROOT_PROFILE,
+    D_CERT_ROOT,
     D_POLICY_BINDINGS,
+    D_RESIDUAL_LEDGER,
     PROFILE_ID,
     RECEIPT_TRANSITION_DIVERGENCE_CODE,
     SEAM_HASH_EXCLUDED_MEMBERS,
@@ -44,6 +46,11 @@ from lawvm.tools.certificate_bundle import (
     projection_payload_hash,
     set_root,
     verify_bundle,
+)
+from lawvm.substrate.trace_checker import (
+    TraceCheckInput,
+    TraceCheckStatus,
+    check_certified_trace,
 )
 
 _CORPUS = Path("data/finlex.farchive")
@@ -362,6 +369,94 @@ def _envelope(bundle_dir: Path) -> JsonObj:
     return json.loads((bundle_dir / "certificate.json").read_text(encoding="utf-8"))
 
 
+def _blocked_bundle(bundle_482: Path, destination: Path) -> Path:
+    """Make a self-consistent blocked witness from the currently qualified 482.
+
+    The real 482/2024 producer now emits only qualifying source-anchor
+    obligations.  The BOOT-01 forge tests still need a genuine blocking row, so
+    they use this explicit test-only witness and rebind every dependent root.
+    It exercises the verifier's policy derivation without changing production
+    semantics or pretending that 482 currently has an expiry failure.
+    """
+
+    shutil.copytree(bundle_482, destination)
+    residual_path = destination / "residue/residuals.jsonl"
+    rows = [
+        json.loads(line)
+        for line in residual_path.read_text(encoding="utf-8").splitlines()
+        if line
+    ]
+    witness: JsonObj = {
+        "blocking": True,
+        "diagnostic_code": "TEMPORAL.FIXED_TERM_EXPIRY_UNPARSEABLE",
+        "finding_refs": [],
+        "kind": "expiry_unverified",
+        "profile_effect": {PROFILE_ID: "blocks"},
+        "residual_id": "",
+        "role": "obligation",
+        "rule_id": "test.synthetic_blocking_witness",
+        "scope": {"address": None, "date_range": [None, None]},
+        "source_refs": [],
+        "source_text": "synthetic blocking witness",
+    }
+    witness["residual_id"] = leaf_hash(D_RESIDUAL_LEDGER + ".id", witness)
+    rows.append(witness)
+    residual_path.write_text(
+        "\n".join(canonical_json_bytes(row).decode("ascii") for row in rows) + "\n",
+        encoding="utf-8",
+    )
+
+    envelope = _envelope(destination)
+    residual_root = set_root(
+        D_RESIDUAL_LEDGER,
+        [leaf_hash(D_RESIDUAL_LEDGER, row) for row in rows],
+    )
+    envelope["artifacts"]["residual_ledger"]["root"] = residual_root
+    envelope["roots"]["residual_root"] = residual_root
+    by_kind: dict[str, int] = {}
+    blocking_count = qualified_count = observation_count = frontier_count = 0
+    for row in rows:
+        kind = row["kind"]
+        by_kind[kind] = by_kind.get(kind, 0) + 1
+        effect = row["profile_effect"][PROFILE_ID]
+        if effect == "blocks":
+            blocking_count += 1
+        elif effect == "qualifies":
+            qualified_count += 1
+        else:
+            observation_count += 1
+        if kind == "manual_frontier":
+            frontier_count += 1
+    envelope["residual_summary"] = {
+        "blocking_count": blocking_count,
+        "qualified_count": qualified_count,
+        "observation_count": observation_count,
+        "frontier_count": frontier_count,
+        "by_kind": dict(sorted(by_kind.items())),
+    }
+    envelope["certificate_status"] = "blocked"
+    envelope.pop("certificate_id", None)
+    certificate_id = leaf_hash(D_CERT_ROOT, envelope)
+    envelope["certificate_id"] = certificate_id
+    (destination / "certificate.json").write_text(
+        json.dumps(envelope, ensure_ascii=True, sort_keys=True, indent=1),
+        encoding="utf-8",
+    )
+    seam_path = destination / "projections/seam_rows.jsonl"
+    wrappers = [
+        json.loads(line) for line in seam_path.read_text(encoding="utf-8").splitlines() if line
+    ]
+    for wrapper in wrappers:
+        wrapper["certificate"]["certificate_id"] = certificate_id
+        wrapper["certificate"]["certificate_root"] = certificate_id
+    seam_path.write_text(
+        "\n".join(canonical_json_bytes(row).decode("ascii") for row in wrappers) + "\n",
+        encoding="utf-8",
+    )
+    verify_bundle(destination)
+    return destination
+
+
 @_corpus_skip
 def test_bundle_layout_complete(bundle_482: Path) -> None:
     for rel in (
@@ -399,6 +494,66 @@ def test_every_envelope_root_recomputes_from_bundle_contents(bundle_482: Path) -
     envelope = _envelope(bundle_482)
     for name, value in envelope["roots"].items():
         assert recomputed[name] == value, name
+
+
+@_corpus_skip
+def test_independent_l3_trace_checker_matches_writer_roots(bundle_482: Path) -> None:
+    """The real certificate producer is consumed by the independent L3 fold.
+
+    ``verify_bundle`` is intentionally only the writer's self-check.  This
+    guard drives the separate substrate checker through a real 482/2024
+    bundle, proving that transition/checkpoint/blob roots and source-anchor
+    residuals are independently reproducible without importing replay code.
+    """
+
+    def rows(relative: str) -> tuple[dict[str, Any], ...]:
+        result: list[dict[str, Any]] = []
+        for line in (bundle_482 / relative).read_text(encoding="utf-8").splitlines():
+            if not line.strip():
+                continue
+            decoded = json.loads(line)
+            result.append(decoded.get("object", decoded))
+        return tuple(result)
+
+    envelope = _envelope(bundle_482)
+    checkpoints = rows("materialization/state_roots.jsonl")
+    identities = json.loads(
+        (bundle_482 / "sources/source_artifacts.json").read_text(encoding="utf-8")
+    )
+    source_bytes = {
+        identity["source_artifact_id"]: (bundle_482 / identity["locator"]).read_bytes()
+        for identity in identities
+    }
+    residual_rows = rows("residue/residuals.jsonl")
+    anchor_residuals = frozenset(
+        (row["transition_id"], ref)
+        for row in residual_rows
+        if row.get("kind") == "source_anchor_unavailable"
+        for ref in row.get("source_refs", [])
+    )
+    trace_root = (bundle_482 / "trace/certified_tree_transitions.root").read_text(
+        encoding="utf-8"
+    ).strip()
+    result = check_certified_trace(
+        TraceCheckInput(
+            transition_rows=rows("trace/certified_tree_transitions.jsonl"),
+            checkpoint_rows=checkpoints,
+            content_blob_rows=rows("materialization/content_blobs.jsonl"),
+            declared_change_dates=tuple(row["date"] for row in checkpoints),
+            source_bytes=source_bytes,
+            source_anchor_residuals=anchor_residuals,
+            expected_transition_root=trace_root,
+            expected_content_blobs_root=envelope["roots"]["content_blobs_root"],
+            expected_materialization_root=envelope["roots"]["materialization_root"],
+        )
+    )
+
+    assert result.status is TraceCheckStatus.VALID, [
+        item.to_canonical_dict() for item in result.violations
+    ]
+    assert result.transition_root == trace_root
+    assert result.content_blobs_root == envelope["roots"]["content_blobs_root"]
+    assert result.materialization_root == envelope["roots"]["materialization_root"]
 
 
 @_corpus_skip
@@ -480,8 +635,8 @@ def test_seam_rows_carry_parentage_and_payload_only_hash(bundle_482: Path) -> No
 
 
 @_corpus_skip
-def test_482_certificate_status_computed_and_blocked(bundle_482: Path) -> None:
-    """482/2024 replay carries a blocking finding; the algebra must say blocked.
+def test_482_certificate_status_computed_and_qualified(bundle_482: Path) -> None:
+    """482/2024's current source-anchor obligations qualify, not block.
 
     The clean/qualified arms of the algebra are covered synthetically above;
     this pins that the emitted status is COMPUTED from the rows, not chosen.
@@ -493,8 +648,8 @@ def test_482_certificate_status_computed_and_blocked(bundle_482: Path) -> None:
         if line.strip()
     ]
     blocking = [r for r in residuals if r["profile_effect"].get(PROFILE_ID) == "blocks"]
-    assert blocking, "expected at least one blocking residual for 482/2024"
-    assert envelope["certificate_status"] == "blocked"
+    assert not blocking
+    assert envelope["certificate_status"] == "qualified"
     assert envelope["residual_summary"]["blocking_count"] == len(blocking)
     # Fixed-term machinery exercised: the work-level expires_on dates are
     # committed boundary dates (§2.1) and the post-expiry interval emits
@@ -871,8 +1026,9 @@ def test_forged_registry_disposition_caught(bundle_482: Path, tmp_path: Path) ->
     # registry; rewrite registry+matrix so that kind PERMITS; recompute every
     # dependent root (so the bundle is internally consistent); verify_bundle MUST
     # still fail because the disposition is re-derived from the engine.
+    blocked = _blocked_bundle(bundle_482, tmp_path / "blocked_witness")
     forged = tmp_path / "forged_registry"
-    shutil.copytree(bundle_482, forged)
+    shutil.copytree(blocked, forged)
 
     env = _envelope(forged)
     residuals = [
@@ -932,8 +1088,9 @@ def test_row_authored_blocking_forged_derives_from_registry(
     # the engine policy. verify_bundle derives the disposition from the engine, so
     # the tampered row field is rejected (the verdict is registry/engine-derived,
     # not row-authored).
+    blocked = _blocked_bundle(bundle_482, tmp_path / "blocked_witness")
     forged = tmp_path / "row_forged"
-    shutil.copytree(bundle_482, forged)
+    shutil.copytree(blocked, forged)
     res_path = forged / "residue/residuals.jsonl"
     lines = [line for line in res_path.read_text(encoding="utf-8").splitlines() if line]
     rows = [json.loads(line) for line in lines]

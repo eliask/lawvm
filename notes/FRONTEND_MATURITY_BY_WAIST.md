@@ -54,7 +54,7 @@ transition replay, or documentary-reading verification.
 | Sweden | TYPED | TYPED | TYPED | REPLAY | REPLAY | PIT | NONE | TYPED | RESIDUAL | PDF reading provenance, recovery strictness, receipt promotion, temporal witnesses, and sample representativeness remain. |
 | Open-law/starter | RESIDUAL | TYPED | RESIDUAL | RESIDUAL | NONE | NONE | NONE | TYPED | RESIDUAL | Framework/conformance surface, not a jurisdictional legal-state claim. |
 | Substrate/model derivation | TYPED | TYPED | CANDIDATE | NONE | NONE | NONE | NONE | TYPED | TYPED | Observations/proposals only; external model outputs never become replay authority directly. |
-| Cross-jurisdiction core | n/a | n/a | n/a | TYPED | TYPED | TYPED | RESIDUAL | TYPED | TYPED | Shared semantics exist, but complete dossier/admission composition, full L2/source checker, intrinsic identity migration, and schema-plane registry are not implemented. |
+| Cross-jurisdiction core | n/a | n/a | n/a | TYPED | TYPED | TYPED | RESIDUAL | TYPED | TYPED | Shared semantics exist; L0/L1 pack checks and an independent L3 transition fold are live, but complete dossier/admission composition, the full L2/source checker, intrinsic identity migration, and schema-plane registry remain open. |
 
 `REPLAY` and `PIT` in this table mean at least one real bounded production lane exists. They do not
 mean all source families, time periods, or corpus rows are replay-authorized. Per-family residuals
@@ -157,7 +157,8 @@ Frontend promotion should consume those stable waists rather than growing local 
 - A frontend may have per-family subcells. The table reports the strongest real lane while the
   limitation text prevents extrapolation; future machine form should report family distributions.
 - Absence of the full source→operation/L2 checker is shared architecture debt;
-  the substrate L0/L1 checker is real and separately scoped.
+  the substrate L0/L1 pack checker and independent L3 transition fold are real
+  and separately scoped. Neither lower-level pass is source→operation authority.
 - Jurisdictional source/legal-authority questions are local even when the carrier shape is shared.
 - No frontend is “done.” A resolved family shifts work to invariants, classification, and new source
   strata.
