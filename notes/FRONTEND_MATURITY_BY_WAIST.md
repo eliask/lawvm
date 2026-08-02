@@ -43,7 +43,7 @@ transition replay, or documentary-reading verification.
 
 | Frontend/domain | source identity | token / syntax | surface families | canonical op | apply receipt | timeline / PIT | certificate | projection | overlay | Controlling limitation |
 |---|---|---|---|---|---|---|---|---|---|---|
-| Finland enacted law | TYPED | TYPED | TYPED | REPLAY | REPLAY | PIT | RESIDUAL | REPLAY | TYPED | Deepest reference lane, but production dossier/adjudication/status composition, identity migration, temporal edge families, and remeasurement of the stale 84,920 scope-gap baseline remain. |
+| Finland enacted law | TYPED | TYPED | TYPED | REPLAY | REPLAY | PIT | RESIDUAL | REPLAY | TYPED | Deepest reference lane, but production dossier/adjudication/status composition, identity migration, and temporal edge families remain. The historical eight scope-confidence gaps are closed; current residuals are bound to the fresh full-census artifact rather than the stale 84,920 headline. |
 | Finland HE/proposals | TYPED | TYPED | TYPED | CANDIDATE | DRY-RUN | RESIDUAL | RESIDUAL | TYPED | TYPED | Draft branch is not enacted state. Native operation equality and wire equality are separate; a wire cell is not visible-PDF exactness and that audit remains external. |
 | Estonia | TYPED | TYPED | TYPED | REPLAY | REPLAY | PIT | NONE | TYPED | RESIDUAL | Guard-liveness and source/identity/temporal corpus closure still bound claims. |
 | European Union | TYPED | TYPED | CANDIDATE | CANDIDATE | DRY-RUN | RESIDUAL | NONE | TYPED | RESIDUAL | Instrument/expression/language/corrigendum authority and temporal applicability need explicit closure before legal-state claims. |

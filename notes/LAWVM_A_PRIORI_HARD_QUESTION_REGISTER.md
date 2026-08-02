@@ -198,7 +198,7 @@ architecture; they identify the domain fact or implementation proof still missin
 
 | ID | Remaining question | Accounted answer / next proof |
 |---|---|---|
-| D-FI-01 | Why are 84,920 scope-confidence gaps emitted? | Family census by producing resolver and source construction; fix explicit/inferred scope ownership, never fill with a default rung. |
+| D-FI-01 | Why did the historical 84,920 scope-confidence headline appear? | **Resolved for the known gap cohort; current-head accounting is the authority.** The eight historical residuals (six `recovered:body`, two `recovered:scope`) were closed by typed producer-family witnesses and the current full census records zero remaining legacy-gap rows. The current residual population is separately measured and must not be relabeled as the old headline; every future family closure still requires a source witness, typed scope rung, and saved census comparison. |
 | D-FI-02 | How are 1,184 HE cells reduced? | Extend the single independent AKN parser by construction family; retain every unresolved cell and compare the full saved census. |
 | D-FI-03 | Does HE operation equality scale beyond 2023? | Frozen stratified all-year manifestation, per-year conservation, separate native-operation and wire-payload claims. |
 | D-FI-04 | Is visible-PDF exactness established? | No. Complete the registered blind human 44/44 audit or preserve K-22A. Machine reuse of the same representation is not independence. |
