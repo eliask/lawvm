@@ -57,6 +57,7 @@ from .types import (
     DependencyHead,
     EffectiveTimeScope,
     PayloadMaterialityKind,
+    ProofCheckStatus,
     PromotionResidual,
     PromotionResidualDisposition,
     PermitMintRejectionCode,
@@ -100,6 +101,227 @@ def _first_link_rejection(
         expected=expected,
         actual=actual,
     )
+
+
+def _validate_downstream_promotion_bindings(
+    dossier: PromotionDossier,
+    claim: CandidateClaim,
+) -> FirstLinkValidationResult:
+    """Validate the already-present downstream links without granting authority.
+
+    The first-link boundary historically checked the source/candidate/claim
+    graph and only compared adjudication dependency heads.  That left a
+    complete dossier able to carry a stale assessment, dry-run proof, or
+    adjudication decision while still returning ``valid``.  This checker owns
+    the content-address and exact-subject links that are available at the
+    neutral dossier waist.  Live account/validation/reconstruction roots are
+    checked against their producing objects by the frontend admission seam;
+    here we ensure the dossier cannot silently splice a different downstream
+    chain into the selected claim.
+    """
+
+    claim_id = claim.recompute_id()
+    assessment = dossier.authorization_assessment
+    proof = dossier.dry_run_transition_proof
+    decision = dossier.adjudication_decision
+
+    if assessment is not None:
+        assessment_id = assessment.recompute_id()
+        if assessment.assessment_id != assessment_id:
+            return _first_link_rejection(
+                PermitMintRejectionCode.CARRIER_HASH_MISMATCH,
+                "authorization assessment id differs from live canonical content",
+                carrier="authorization_assessment.assessment_id",
+                expected=assessment_id,
+                actual=assessment.assessment_id,
+            )
+        if dossier.assessment_id != assessment_id:
+            return _first_link_rejection(
+                PermitMintRejectionCode.CARRIER_HASH_MISMATCH,
+                "dossier assessment reference differs from live assessment content",
+                carrier="assessment_id",
+                expected=assessment_id,
+                actual=dossier.assessment_id,
+            )
+        if assessment.candidate_claim_id != claim_id:
+            return _first_link_rejection(
+                PermitMintRejectionCode.CARRIER_BINDING_MISMATCH,
+                "authorization assessment does not bind the selected claim",
+                carrier="authorization_assessment.candidate_claim_id",
+                expected=claim_id,
+                actual=assessment.candidate_claim_id,
+            )
+        if (
+            assessment.policy_id != dossier.policy_id
+            or assessment.profile_id != dossier.profile_id
+            or assessment.policy_profile_fingerprint
+            != dossier.policy_profile_fingerprint
+        ):
+            return _first_link_rejection(
+                PermitMintRejectionCode.CARRIER_BINDING_MISMATCH,
+                "authorization assessment policy binding differs from dossier policy",
+                carrier="authorization_assessment.policy_binding",
+                expected=(
+                    f"{dossier.policy_id};{dossier.profile_id};"
+                    f"{dossier.policy_profile_fingerprint}"
+                ),
+                actual=(
+                    f"{assessment.policy_id};{assessment.profile_id};"
+                    f"{assessment.policy_profile_fingerprint}"
+                ),
+            )
+
+    if proof is not None:
+        proof_id = proof.recompute_id()
+        if proof.dry_run_proof_id != proof_id:
+            return _first_link_rejection(
+                PermitMintRejectionCode.CARRIER_HASH_MISMATCH,
+                "dry-run proof id differs from live canonical content",
+                carrier="dry_run_transition_proof.dry_run_proof_id",
+                expected=proof_id,
+                actual=proof.dry_run_proof_id,
+            )
+        if dossier.dry_run_proof_id != proof_id:
+            return _first_link_rejection(
+                PermitMintRejectionCode.CARRIER_HASH_MISMATCH,
+                "dossier dry-run proof reference differs from live proof content",
+                carrier="dry_run_proof_id",
+                expected=proof_id,
+                actual=dossier.dry_run_proof_id,
+            )
+        if proof.candidate_claim_id != claim_id:
+            return _first_link_rejection(
+                PermitMintRejectionCode.CARRIER_BINDING_MISMATCH,
+                "dry-run proof does not bind the selected claim",
+                carrier="dry_run_transition_proof.candidate_claim_id",
+                expected=claim_id,
+                actual=proof.candidate_claim_id,
+            )
+        if assessment is not None:
+            if proof.assessment_id != assessment.assessment_id:
+                return _first_link_rejection(
+                    PermitMintRejectionCode.CARRIER_BINDING_MISMATCH,
+                    "dry-run proof does not bind the dossier assessment",
+                    carrier="dry_run_transition_proof.assessment_id",
+                    expected=assessment.assessment_id,
+                    actual=proof.assessment_id,
+                )
+            if (
+                proof.policy_id != assessment.policy_id
+                or proof.profile_id != assessment.profile_id
+                or proof.policy_profile_fingerprint
+                != assessment.policy_profile_fingerprint
+            ):
+                return _first_link_rejection(
+                    PermitMintRejectionCode.CARRIER_BINDING_MISMATCH,
+                    "dry-run proof policy binding differs from assessment policy",
+                    carrier="dry_run_transition_proof.policy_binding",
+                    expected=(
+                        f"{assessment.policy_id};{assessment.profile_id};"
+                        f"{assessment.policy_profile_fingerprint}"
+                    ),
+                    actual=(
+                        f"{proof.policy_id};{proof.profile_id};"
+                        f"{proof.policy_profile_fingerprint}"
+                    ),
+                )
+        else:
+            if proof.assessment_id != dossier.assessment_id:
+                return _first_link_rejection(
+                    PermitMintRejectionCode.CARRIER_BINDING_MISMATCH,
+                    "dry-run proof assessment reference has no dossier carrier",
+                    carrier="dry_run_transition_proof.assessment_id",
+                    expected=dossier.assessment_id,
+                    actual=proof.assessment_id,
+                )
+
+        if (
+            proof.transition_account_validation_status is ProofCheckStatus.CLEAN
+            and not all(
+                (
+                    proof.transition_account_root,
+                    proof.transition_account_validation_root,
+                    proof.transition_account_validation_profile_id,
+                )
+            )
+        ):
+            return _first_link_rejection(
+                PermitMintRejectionCode.DRY_RUN_CHECK_NOT_CLEAN,
+                "clean transition-account validation requires all bound roots",
+                carrier="dry_run_transition_proof.transition_account_validation",
+                expected="account_root;validation_root;profile_id",
+                actual="incomplete",
+            )
+        if (
+            proof.reconstruction_status is ProofCheckStatus.CLEAN
+            and not all(
+                (
+                    proof.primitive_manifest_hash,
+                    proof.reconstruction_verification_root,
+                    proof.reconstruction_profile_id,
+                )
+            )
+        ):
+            return _first_link_rejection(
+                PermitMintRejectionCode.DRY_RUN_CHECK_NOT_CLEAN,
+                "clean reconstruction requires all bound roots",
+                carrier="dry_run_transition_proof.reconstruction",
+                expected="primitive_manifest;verification_root;profile_id",
+                actual="incomplete",
+            )
+
+    if decision is not None:
+        decision_id = decision.recompute_id()
+        if decision.adjudication_decision_id != decision_id:
+            return _first_link_rejection(
+                PermitMintRejectionCode.CARRIER_HASH_MISMATCH,
+                "adjudication decision id differs from live canonical content",
+                carrier="adjudication_decision.adjudication_decision_id",
+                expected=decision_id,
+                actual=decision.adjudication_decision_id,
+            )
+        if dossier.adjudication_decision_id != decision_id:
+            return _first_link_rejection(
+                PermitMintRejectionCode.CARRIER_HASH_MISMATCH,
+                "dossier adjudication reference differs from live decision content",
+                carrier="adjudication_decision_id",
+                expected=decision_id,
+                actual=dossier.adjudication_decision_id,
+            )
+        if decision.candidate_claim_id != claim_id:
+            return _first_link_rejection(
+                PermitMintRejectionCode.CARRIER_BINDING_MISMATCH,
+                "adjudication decision does not bind the selected claim",
+                carrier="adjudication_decision.candidate_claim_id",
+                expected=claim_id,
+                actual=decision.candidate_claim_id,
+            )
+        if proof is None or decision.dry_run_proof_id != proof.dry_run_proof_id:
+            return _first_link_rejection(
+                PermitMintRejectionCode.CARRIER_BINDING_MISMATCH,
+                "adjudication decision does not bind the dossier dry-run proof",
+                carrier="adjudication_decision.dry_run_proof_id",
+                expected=proof.dry_run_proof_id if proof is not None else "missing_proof",
+                actual=decision.dry_run_proof_id,
+            )
+        if decision.policy_id != dossier.policy_id:
+            return _first_link_rejection(
+                PermitMintRejectionCode.CARRIER_BINDING_MISMATCH,
+                "adjudication decision policy differs from dossier policy",
+                carrier="adjudication_decision.policy_id",
+                expected=dossier.policy_id,
+                actual=decision.policy_id,
+            )
+        if decision.authority_regime != dossier.authority_regime:
+            return _first_link_rejection(
+                PermitMintRejectionCode.CARRIER_BINDING_MISMATCH,
+                "adjudication decision authority regime differs from dossier",
+                carrier="adjudication_decision.authority_regime",
+                expected=dossier.authority_regime,
+                actual=decision.authority_regime,
+            )
+
+    return FirstLinkValidationResult(rejection_code=None)
 
 
 def _first_link_graph_type_mismatch(
@@ -1443,6 +1665,9 @@ def _validate_first_link_bindings_unchecked(
             expected="at_most_one_per_residual",
             actual=",".join(disposition_residual_ids),
         )
+    downstream = _validate_downstream_promotion_bindings(dossier, claim)
+    if not downstream.valid:
+        return downstream
     decision = dossier.adjudication_decision
     if decision is not None:
         for carrier, dossier_heads, decision_heads in (

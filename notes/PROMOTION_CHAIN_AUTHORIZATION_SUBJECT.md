@@ -319,13 +319,18 @@ Landed:
 - neutral private transition-account RC0 plus process-local validation;
 - FI-local primitive-byte reconstruction verification for the real pilot;
 - exact-head process-local FI admission and one atomic local head swap;
+- neutral dossier validation of assessment, dry-run, adjudication, and selected-
+  claim content-address bindings (the live account/validation/reconstruction
+  roots remain checked by the frontend admission seam);
 - actual receipts, observed-write, mutation-boundary, and outcome-consistency
   evidence;
 - substrate L0 integrity and L1 finite-selection checking.
 
 Not yet established:
 
-- production composition of a complete FI dossier and adjudication row;
+- production composition of a complete FI dossier and adjudication row (the
+  neutral downstream-link check is landed, but the complete FI vertical still
+  needs heterogeneous qualification and the remaining current-status seam);
 - a portable/public transition-account schema or independent general verifier;
 - durable replay history, publication, finality, or current reliance proof;
 - complete source-to-operation or L2 transition checking in the substrate;

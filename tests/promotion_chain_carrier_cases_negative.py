@@ -29,6 +29,7 @@ from lawvm.core.promotion_chain_carriers import (
     DryRunTransitionProof,
     EffectiveTimeScope,
     PromotionDossier,
+    ProofCheckStatus,
 )
 from lawvm.core.filter_result import FilterResult, PendingItem, RejectedItem
 from lawvm.core.quirks_disposition import QuirksDisposition
@@ -676,6 +677,49 @@ def test_valid_first_link_is_passive_and_minter_continues_to_verifier_boundary()
     assert _mint_rejection(dossier) is PermitMintRejectionCode.VERIFIER_ABSENT
 
 
+def test_first_link_rejects_downstream_assessment_claim_splice() -> None:
+    *_, dossier = _promotion_fixture()
+    assert dossier.authorization_assessment is not None
+    assert dossier.candidate_claim is not None
+    forged_assessment = replace(
+        dossier.authorization_assessment,
+        candidate_claim_id=_hash("different-selected-claim"),
+    )
+    forged = replace(
+        dossier,
+        authorization_assessment=forged_assessment,
+        assessment_id="",
+    )
+    validation = validate_first_link_bindings(forged)
+    assert not validation.valid
+    assert validation.rejection_code is PermitMintRejectionCode.CARRIER_BINDING_MISMATCH
+    assert validation.carrier == "authorization_assessment.candidate_claim_id"
+
+
+def test_first_link_rejects_clean_account_check_without_bound_roots() -> None:
+    *_, dossier = _promotion_fixture()
+    assert dossier.dry_run_transition_proof is not None
+    proof = dossier.dry_run_transition_proof
+    object.__setattr__(proof, "transition_account_validation_status", ProofCheckStatus.CLEAN)
+    object.__setattr__(proof, "dry_run_proof_id", proof.recompute_id())
+    assert dossier.adjudication_decision is not None
+    decision = replace(
+        dossier.adjudication_decision,
+        dry_run_proof_id=proof.dry_run_proof_id,
+    )
+    forged = replace(
+        dossier,
+        dry_run_transition_proof=proof,
+        dry_run_proof_id="",
+        adjudication_decision=decision,
+        adjudication_decision_id="",
+    )
+    validation = validate_first_link_bindings(forged)
+    assert not validation.valid
+    assert validation.rejection_code is PermitMintRejectionCode.DRY_RUN_CHECK_NOT_CLEAN
+    assert validation.carrier == "dry_run_transition_proof.transition_account_validation"
+
+
 def test_first_link_rejects_dossier_omitting_claim_committed_residual() -> None:
     *_, dossier = _promotion_fixture()
     assert dossier.candidate_claim is not None
@@ -689,7 +733,7 @@ def test_first_link_rejects_dossier_omitting_claim_committed_residual() -> None:
         residual_ids=(residual.residual_id,),
     )
     complete = replace(
-        _replace_first_link(dossier, claim=claim),
+        _rebind_downstream(dossier, claim=claim),
         residuals=(residual,),
     )
     assert validate_first_link_bindings(complete).valid
