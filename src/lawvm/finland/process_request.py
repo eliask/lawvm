@@ -26,6 +26,7 @@ if TYPE_CHECKING:
 from lawvm.corpus_store import CorpusStore
 from lawvm.core.compile_result import StrictProfile
 from lawvm.core.provenance import MigrationEvent
+from lawvm.core.temporal import TemporalEvent
 from lawvm.finland.future_repeal import RepealTargetRef
 from lawvm.finland.chapter_seed_targets import ChapterSeedSkipInput
 from lawvm.finland.source_model import SourceMetadataSeed
@@ -49,6 +50,10 @@ class ProcessAmendmentRequest:
     corpus: Optional[CorpusStore] = None
     future_repeals: Optional[Set[RepealTargetRef]] = None
     prior_migration_events: tuple[MigrationEvent, ...] = ()
+    # Canonical executable temporal authority emitted by already-processed
+    # amendments.  The apply seam receives this prefix together with the
+    # current amendment's events; source dates never stand in for it.
+    prior_temporal_events: tuple[TemporalEvent, ...] = ()
     processed_amendment_titles: Optional[Dict[str, str]] = None
     selection_metadata: Optional[SourceMetadataSeed] = None
     amendment_edge_kind: str = "oracle_amendedBy"

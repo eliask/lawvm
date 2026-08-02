@@ -13,6 +13,15 @@ from lawvm.core.elaboration_context import TargetContext, TargetUnitKind
 from lawvm.core.execution_authorization import ExecutionAuthorization
 from lawvm.core.ir import IRNode, LegalAddress, LegalOperation, OperationSource
 from lawvm.core.ir_helpers import irnode_to_text, structural_subtree_hash
+from lawvm.core.temporal import (
+    TemporalEvent,
+    TemporalOperationSelector,
+    TemporalScope,
+)
+from lawvm.core.timeline_temporal_events import (
+    TemporalOperationSelectionInput,
+    build_temporal_event_selection_account,
+)
 from lawvm.core.write_receipt import DivergenceKind, receipt_address_string
 from lawvm.core.parse_witness import ParseWitness
 from lawvm.core.observed_write_audit import ObservedWriteAudit
@@ -57,6 +66,7 @@ from lawvm.finland.process_temporal_postprocessing import (
     _build_kumotaan_target_candidate_account,
 )
 from lawvm.finland.promotion_apply_occurrence import (
+    FiExpiredTemporarySectionInsertProof,
     FiMutationBoundaryAccount,
     FiMutationBoundaryDisposition,
 )
@@ -704,6 +714,255 @@ def _landed_section_insert_fixture(
         write_audit=audit,
         path_states=(AppliedPathState(path, None, payload),),
     )
+
+
+def test_landed_exact_expired_section_insert_proof_is_revalidated() -> None:
+    """Exporter accepts the exact proof and rejects a forged overlay hash."""
+
+    rop, seed = _landed_section_insert_fixture(
+        "27",
+        op_id="insert-expired-section-slot",
+    )
+    target = (("section", "27"),)
+    content_path = (
+        *target,
+        ("subsection", "1"),
+        ("content", ""),
+    )
+    payload = rop.op.lo.payload
+    assert payload is not None
+    before = _section(
+        "27",
+        _subsection("1", _content("expired temporary section")),
+    )
+    before_content = before.children[0].children[0]
+    after_content = payload.children[0].children[0]
+    receipt = WriteReceipt(
+        op_id=rop.op_id or "",
+        helper="test_expired_section_slot",
+        action="insert",
+        bound_target_path=target,
+        landed_primary_path=content_path,
+        replaced_paths=(content_path,),
+        pre_hashes={
+            receipt_address_string(content_path):
+                structural_subtree_hash(before_content)
+        },
+        post_hashes={
+            receipt_address_string(content_path):
+                structural_subtree_hash(after_content)
+        },
+        divergence_kind=DivergenceKind.PREFIX_OF_LANDED,
+    )
+    audit = ObservedWriteAudit(
+        op_id=rop.op_id or "",
+        observed_changed_paths=(content_path,),
+        receipt_declared_paths=(content_path,),
+        undeclared_paths=(),
+        unobserved_declared_paths=(),
+        audit_status="clean",
+    )
+    proof = FiExpiredTemporarySectionInsertProof(
+        target_path=target,
+        temporary_owner_op_id="temporary-owner",
+        temporary_owner_source_statute="2098/1",
+        temporary_owner_action=StructuralAction.REPLACE,
+        temporary_owner_effective="2098-01-01",
+        temporary_owner_expires="2098-12-31",
+        temporary_owner_payload_hash=structural_subtree_hash(before),
+        incoming_op_id=rop.op_id or "",
+        incoming_source_statute="2099/1",
+        incoming_effective="2099-01-01",
+        incoming_payload_hash=structural_subtree_hash(payload),
+        underlying_repeal_op_id="prior-repeal",
+        underlying_repeal_source_statute="2097/1",
+        underlying_repeal_effective="2097-01-01",
+        temporal_target_statute="test-statute",
+    )
+    history_frame = (
+        LegalOperation(
+            op_id="prior-repeal",
+            sequence=1,
+            action=StructuralAction.REPEAL,
+            target=LegalAddress(path=target),
+            source=OperationSource(
+                statute_id="2097/1",
+                effective="2097-01-01",
+            ),
+        ),
+        LegalOperation(
+            op_id="temporary-owner",
+            sequence=2,
+            action=StructuralAction.REPLACE,
+            target=LegalAddress(path=target),
+            payload=before,
+            source=OperationSource(
+                statute_id="2098/1",
+                effective="2098-01-01",
+                expires="2098-12-31",
+            ),
+        ),
+    )
+    repeal_source = history_frame[0].source
+    temporary_source = history_frame[1].source
+    assert rop.op.lo is not None
+    incoming_source = rop.op.lo.source
+    assert repeal_source is not None
+    assert temporary_source is not None
+    assert incoming_source is not None
+    temporal_events = (
+        TemporalEvent(
+            event_id="test:repeal:commence",
+            kind="commence",
+            scope=TemporalScope(target_statute="test-statute"),
+            effective=repeal_source.effective,
+            source=repeal_source,
+            target_operation=TemporalOperationSelector(
+                source_statute=repeal_source.statute_id,
+                operation_id=history_frame[0].op_id,
+            ),
+        ),
+        TemporalEvent(
+            event_id="test:temporary:commence",
+            kind="commence",
+            scope=TemporalScope(target_statute="test-statute"),
+            effective=temporary_source.effective,
+            source=temporary_source,
+            target_operation=TemporalOperationSelector(
+                source_statute=temporary_source.statute_id,
+                operation_id=history_frame[1].op_id,
+            ),
+        ),
+        TemporalEvent(
+            event_id="test:temporary:expire",
+            kind="expire",
+            scope=TemporalScope(
+                target_statute="test-statute",
+                exact_addresses=(history_frame[1].target,),
+            ),
+            expires=temporary_source.expires,
+            source=temporary_source,
+            target_operation=TemporalOperationSelector(
+                source_statute=temporary_source.statute_id,
+                operation_id=history_frame[1].op_id,
+            ),
+        ),
+        TemporalEvent(
+            event_id="test:incoming:commence",
+            kind="commence",
+            scope=TemporalScope(target_statute="test-statute"),
+            effective=incoming_source.effective,
+            source=incoming_source,
+            target_operation=TemporalOperationSelector(
+                source_statute=incoming_source.statute_id,
+                operation_id=rop.op_id,
+            ),
+        ),
+    )
+    temporal_selection_account = build_temporal_event_selection_account(
+        tuple(
+            TemporalOperationSelectionInput(
+                operation=operation,
+                touched_addresses=(operation.target,),
+            )
+            for operation in (
+                history_frame[0],
+                history_frame[1],
+                rop.op.lo,
+            )
+        ),
+        temporal_events,
+        target_statute="test-statute",
+    )
+    evidence = dc_replace(
+        seed,
+        write_receipt=receipt,
+        write_audit=audit,
+        path_states=(
+            AppliedPathState(content_path, before_content, after_content),
+        ),
+        exact_target_state=AppliedPathState(target, before, payload),
+        full_tree_before=_body(before),
+        full_tree_after=_body(payload),
+        expired_temporary_section_insert_proof=proof,
+        expired_temporary_section_history_frame=history_frame,
+        expired_temporary_section_base_frame=_body(
+            _section("27", _content("base section"))
+        ),
+        expired_temporary_section_migration_frame=(),
+        expired_temporary_section_temporal_events_frame=temporal_events,
+        expired_temporary_section_temporal_selection_account=(
+            temporal_selection_account
+        ),
+    )
+
+    rows: list[LegalOperation] = []
+    pathologies: list[SourcePathology] = []
+    emit_apply_group_snapshot_if_allowed(
+        ApplyGroupSnapshotRequest(
+            state=ReplayState(ir=_body(payload)),
+            group=ApplyGroupState(
+                prev_group_key=rop.resolved_group_key_view,
+                group_rops=[rop],
+                group_path_hint=target,
+                member_evidence=[evidence],
+            ),
+            amendment_id="2099/1",
+            source_title="Expired section overlay",
+            amendment_issue_date=None,
+            amendment_effective_date=dt.date(2099, 1, 1),
+            migration_ledger=None,
+        ),
+        ApplyGroupSnapshotSinks(
+            lo_ops_out=rows,
+            source_pathologies_out=pathologies,
+        ),
+    )
+
+    assert pathologies == []
+    assert len(rows) == 1
+    assert rows[0].action is StructuralAction.INSERT
+    assert rows[0].target.path == target
+    assert rows[0].payload == payload
+    assert proof.rule_id in rows[0].provenance_tags
+
+    hostile_rows: list[LegalOperation] = []
+    hostile_pathologies: list[SourcePathology] = []
+    hostile_proof = dc_replace(
+        proof,
+        temporary_owner_payload_hash=structural_subtree_hash(payload),
+    )
+    emit_apply_group_snapshot_if_allowed(
+        ApplyGroupSnapshotRequest(
+            state=ReplayState(ir=_body(payload)),
+            group=ApplyGroupState(
+                prev_group_key=rop.resolved_group_key_view,
+                group_rops=[rop],
+                group_path_hint=target,
+                member_evidence=[
+                    dc_replace(
+                        evidence,
+                        expired_temporary_section_insert_proof=hostile_proof,
+                    )
+                ],
+            ),
+            amendment_id="2099/1",
+            source_title="Expired section overlay",
+            amendment_issue_date=None,
+            amendment_effective_date=dt.date(2099, 1, 1),
+            migration_ledger=None,
+        ),
+        ApplyGroupSnapshotSinks(
+            lo_ops_out=hostile_rows,
+            source_pathologies_out=hostile_pathologies,
+        ),
+    )
+
+    assert hostile_rows == []
+    assert [item.detail["reason_code"] for item in hostile_pathologies] == [
+        "landed_exact_expired_temporary_section_insert_proof_"
+        "temporary_payload_mismatch"
+    ]
 
 
 @dataclass(frozen=True, slots=True)

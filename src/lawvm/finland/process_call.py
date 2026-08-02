@@ -51,6 +51,7 @@ from lawvm.core.ir import LegalOperation
 from lawvm.core.mutation_accounting import MutationInvariantReport as ApplyMutationInvariantReport
 from lawvm.core.observed_write_audit import ObservedWriteAudit
 from lawvm.core.provenance import MigrationEvent
+from lawvm.core.temporal import TemporalEvent
 from lawvm.core.regex_recognition_coverage import RegexRecognitionCoverage
 from lawvm.core.write_receipt import WriteReceipt
 from lawvm.finland.apply_events import ApplyMutationEvent
@@ -93,6 +94,7 @@ class ResolvedProcessAmendmentCall:
     write_receipts_out: Optional[list[WriteReceipt]]
     migration_events_out: Optional[list[MigrationEvent]]
     prior_migration_events: Optional[Iterable[MigrationEvent]]
+    prior_temporal_events: tuple[TemporalEvent, ...]
     restructure_plans_out: Optional[list[StructuralTransformPlan]]
     processed_amendment_titles: Optional[Dict[str, str]]
     selection_metadata: Optional[SourceMetadataSeed]
@@ -178,6 +180,7 @@ def resolve_process_amendment_call(
         write_receipts_out=sinks.write_receipts_out,
         migration_events_out=sinks.migration_events_out,
         prior_migration_events=request.prior_migration_events,
+        prior_temporal_events=request.prior_temporal_events,
         restructure_plans_out=sinks.restructure_plans_out,
         processed_amendment_titles=request.processed_amendment_titles,
         selection_metadata=request.selection_metadata,

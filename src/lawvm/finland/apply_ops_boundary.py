@@ -11,6 +11,7 @@ from lawvm.core.ir import LegalOperation
 from lawvm.core.mutation_accounting import MutationAccountingResult
 from lawvm.core.observed_write_audit import ObservedWriteAudit
 from lawvm.core.phase_result import Finding
+from lawvm.core.temporal import TemporalEvent
 from lawvm.core.write_receipt import WriteReceipt
 from lawvm.finland.apply_events import ApplyMutationEvent
 from lawvm.finland.apply_loop_state import (
@@ -71,6 +72,11 @@ class ApplyOpsRequest:
     future_repeals: Optional[Set[RepealTargetRef]] = None
     source_pathologies: tuple[SourcePathology, ...] = ()
     replay_history_ops: Optional[List[LegalOperation]] = None
+    # Canonical temporal authority prefix + current amendment events.  Apply
+    # may use this only to bind evidence; executable timing remains owned by
+    # the core temporal selector.
+    temporal_events: tuple[TemporalEvent, ...] = ()
+    temporal_target_statute: str = ""
     pilot_prewrite_required: bool = False
     pilot_candidate_population_qualification: Optional[
         "FiPilotCandidatePopulationQualificationResult"

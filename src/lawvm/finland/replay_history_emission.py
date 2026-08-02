@@ -7,6 +7,7 @@ from dataclasses import dataclass, replace as dc_replace
 from typing import TYPE_CHECKING
 
 from lawvm.core.canonical_intent import Move
+from lawvm.core.branch_authority import branch_context_from_source
 from lawvm.core.ir import IRNode, LegalAddress, OperationSource
 from lawvm.core.ir_helpers import structural_subtree_hash
 from lawvm.core.observed_write_audit import ObservedWriteAudit
@@ -21,6 +22,13 @@ from lawvm.core.write_receipt import (
 )
 from lawvm.core.ir import LegalOperation as _LegalOperation
 from lawvm.core.semantic_types import FacetKind, IRNodeKind, StructuralAction
+from lawvm.core.temporal import TemporalEvent, TemporalEventBindingMode
+from lawvm.core.timeline_temporal_events import (
+    TemporalOperationSelectionInput,
+    build_temporal_event_selection_account,
+    matching_temporal_events_for_op,
+    temporal_event_execution_date,
+)
 from lawvm.core.tree_ops import (
     build_provision_label_index,
     normalized_label_key,
@@ -33,6 +41,7 @@ from lawvm.finland.apply_resolved_op import (
     _proves_exact_full_tree_transition,
 )
 from lawvm.finland.promotion_apply_occurrence import (
+    FiExpiredTemporarySectionInsertProof,
     FiMutationBoundaryDisposition,
 )
 from lawvm.finland.apply_ir_ops import (
@@ -2456,6 +2465,355 @@ def _section_replace_bootstrap_projection_failure_reason(
     return None
 
 
+def _expired_temporary_section_insert_proof_failure_reason(
+    evidence: AppliedGroupMemberEvidence,
+    rop: ResolvedOp,
+    *,
+    target_path: tuple[tuple[str, str], ...],
+    path_state: AppliedPathState,
+    canonical_payload: IRNode | None,
+    source: OperationSource,
+) -> str | None:
+    """Validate the apply-owned exception to physical INSERT vacancy."""
+
+    proof = evidence.expired_temporary_section_insert_proof
+    if proof is None:
+        return "missing"
+    if type(proof) is not FiExpiredTemporarySectionInsertProof:
+        return "carrier_type"
+    if proof.target_path != target_path:
+        return "target_mismatch"
+    if (
+        rop.resolved_action_type != "INSERT"
+        or rop.op.lo is None
+        or rop.op.lo.action is not StructuralAction.INSERT
+        or rop.op.lo.applicability
+        or rop.op.lo.anchor is not None
+        or rop.op.lo.destination is not None
+        or rop.op.lo.move_destination is not None
+        or rop.op.lo.text_patch is not None
+        or rop.op.lo.target_version_dependency is not None
+        or source.expires
+        or proof.incoming_op_id != (rop.op_id or "")
+        or proof.incoming_source_statute != source.statute_id
+        or proof.incoming_effective != source.effective
+        or not branch_context_from_source(source).is_enacted_default
+    ):
+        return "incoming_operation_mismatch"
+    temporal_events_frame = evidence.expired_temporary_section_temporal_events_frame
+    temporal_selection_account = (
+        evidence.expired_temporary_section_temporal_selection_account
+    )
+    if temporal_events_frame is None or temporal_selection_account is None:
+        return "temporal_authority_frame_missing"
+    if (
+        path_state.before_node is None
+        or path_state.before_node.kind is not IRNodeKind.SECTION
+        or structural_subtree_hash(path_state.before_node)
+        != proof.temporary_owner_payload_hash
+    ):
+        return "temporary_payload_mismatch"
+    if (
+        canonical_payload is None
+        or canonical_payload.kind is not IRNodeKind.SECTION
+        or structural_subtree_hash(canonical_payload)
+        != proof.incoming_payload_hash
+        or (
+            path_state.after_node != canonical_payload
+            and (
+                path_state.after_node is None
+                or not _complete_payload_marker_delta_is_proved(
+                    rop,
+                    path_state.after_node,
+                )
+            )
+        )
+    ):
+        return "incoming_payload_mismatch"
+    if (
+        evidence.full_tree_before is None
+        or evidence.full_tree_after is None
+        or not _proves_exact_full_tree_transition(
+            evidence.full_tree_before,
+            evidence.full_tree_after,
+            target_path=target_path,
+            action="REPLACE",
+        )
+    ):
+        return "full_tree_transition_mismatch"
+
+    history_frame = evidence.expired_temporary_section_history_frame
+    base_frame = evidence.expired_temporary_section_base_frame
+    migration_frame = evidence.expired_temporary_section_migration_frame
+    if (
+        history_frame is None
+        or base_frame is None
+        or migration_frame is None
+    ):
+        return "live_frame_missing"
+    base_index = build_provision_label_index(base_frame)
+    base_matches = tuple(
+        normalized
+        for raw_path in base_index.get(
+            ("section", normalized_label_key(target_path[-1][1])),
+            (),
+        )
+        if (
+            normalized := _normalize_receipt_path_for_comparison(
+                tuple(raw_path)
+            )
+        )
+        == target_path
+    )
+    if base_matches != (target_path,):
+        return "base_target_not_unique"
+
+    related_rows: list[_LegalOperation] = []
+    for row in history_frame:
+        if not row.target.path:
+            return "pathless_related_history"
+        row_target = (
+            _normalize_receipt_path_for_comparison(tuple(row.target.path))
+            if row.target.path
+            else ()
+        )
+        row_destination = (
+            _normalize_receipt_path_for_comparison(
+                tuple(row.destination.path)
+            )
+            if row.destination is not None and row.destination.path
+            else ()
+        )
+        if not (
+            (row_target and paths_related(row_target, target_path))
+            or (
+                row_destination
+                and paths_related(row_destination, target_path)
+            )
+        ):
+            continue
+        if (
+            row.target.special is not None
+            or row.target.root is not None
+            or row.target.ordinals
+            or row_target != target_path
+            or row_destination
+            or row.applicability
+            or row.anchor is not None
+            or row.destination is not None
+            or row.move_destination is not None
+            or row.text_patch is not None
+            or row.target_version_dependency is not None
+        ):
+            return "related_history_not_exact"
+        related_rows.append(row)
+    if len(related_rows) != 2:
+        return "related_history_population_mismatch"
+    underlying_repeal, temporary_owner = related_rows
+    underlying_source = underlying_repeal.source
+    temporary_source = temporary_owner.source
+    if (
+        underlying_source is None
+        or temporary_source is None
+        or underlying_repeal.action is not StructuralAction.REPEAL
+        or underlying_repeal.payload is not None
+        or underlying_source.expires
+        or underlying_repeal.op_id != proof.underlying_repeal_op_id
+        or underlying_source.statute_id
+        != proof.underlying_repeal_source_statute
+        or underlying_source.effective
+        != proof.underlying_repeal_effective
+        or temporary_owner.op_id != proof.temporary_owner_op_id
+        or temporary_owner.action is not proof.temporary_owner_action
+        or temporary_source.statute_id
+        != proof.temporary_owner_source_statute
+        or temporary_source.effective
+        != proof.temporary_owner_effective
+        or temporary_source.expires != proof.temporary_owner_expires
+        or temporary_owner.payload != path_state.before_node
+        or not underlying_repeal.op_id.strip()
+        or not temporary_owner.op_id.strip()
+        or underlying_repeal.op_id == temporary_owner.op_id
+        or not branch_context_from_source(
+            underlying_source
+        ).is_enacted_default
+        or not branch_context_from_source(
+            temporary_source
+        ).is_enacted_default
+    ):
+        return "history_owner_mismatch"
+    current_operation = rop.op.lo
+    if current_operation is None:
+        return "incoming_operation_missing"
+    if (
+        current_operation.target.path != target_path
+        or current_operation.target.special is not None
+        or current_operation.target.root is not None
+        or current_operation.target.ordinals
+    ):
+        return "incoming_target_mismatch"
+
+    def _selection_input(operation: _LegalOperation) -> TemporalOperationSelectionInput:
+        touched = [operation.target]
+        if operation.destination is not None and operation.destination not in touched:
+            touched.append(operation.destination)
+        return TemporalOperationSelectionInput(
+            operation=operation,
+            touched_addresses=tuple(touched),
+        )
+
+    temporal_selection_operations = (
+        underlying_repeal,
+        temporary_owner,
+        current_operation,
+    )
+    relevant_temporal_events: dict[str, TemporalEvent] = {}
+    for operation in temporal_selection_operations:
+        for event in matching_temporal_events_for_op(
+            operation,
+            tuple(temporal_events_frame),
+            target_statute=proof.temporal_target_statute,
+            touched_addresses=(operation.target,),
+        ):
+            relevant_temporal_events[event.event_id] = event
+    for event in temporal_events_frame:
+        if (
+            event.binding_mode is TemporalEventBindingMode.SCOPE_STANDALONE
+            and event.scope.target_statute == proof.temporal_target_statute
+            and target_path in tuple(
+                address.path for address in event.scope.exact_addresses
+            )
+        ):
+            relevant_temporal_events[event.event_id] = event
+    rebuilt_temporal_selection_account = build_temporal_event_selection_account(
+        tuple(_selection_input(operation) for operation in temporal_selection_operations),
+        tuple(relevant_temporal_events.values()),
+        target_statute=proof.temporal_target_statute,
+    )
+    if (
+        rebuilt_temporal_selection_account.identity_diagnostics
+        or rebuilt_temporal_selection_account.selection_diagnostics
+        or rebuilt_temporal_selection_account != temporal_selection_account
+    ):
+        return "temporal_selection_frame_mismatch"
+
+    def _row_for(operation: _LegalOperation):
+        matches = tuple(
+            row
+            for row in rebuilt_temporal_selection_account.operation_rows
+            if row.operation is operation
+        )
+        return matches[0] if len(matches) == 1 else None
+
+    def _unique_commence(operation: _LegalOperation) -> TemporalEvent | None:
+        row = _row_for(operation)
+        if row is None or row.invalid_event_ids:
+            return None
+        matches = tuple(
+            event
+            for event in row.selected_events
+            if event.kind in {"commence", "revive"}
+            and event.source is not None
+            and operation.source is not None
+            and event.source.statute_id == operation.source.statute_id
+        )
+        return matches[0] if len(matches) == 1 else None
+
+    repeal_commence_event = _unique_commence(underlying_repeal)
+    temporary_commence_event = _unique_commence(temporary_owner)
+    incoming_commence_event = _unique_commence(current_operation)
+    if (
+        repeal_commence_event is None
+        or temporary_commence_event is None
+        or incoming_commence_event is None
+    ):
+        return "temporal_commencement_not_unique"
+    temporary_row = _row_for(temporary_owner)
+    if temporary_row is None:
+        return "temporal_owner_row_missing"
+    expiry_matches = tuple(
+        event
+        for event in (
+            *temporary_row.selected_events,
+            *(standalone.event for standalone in rebuilt_temporal_selection_account.standalone_events),
+        )
+        if event.kind == "expire"
+        and event.source is not None
+        and event.source.statute_id == temporary_source.statute_id
+        and event.scope.exact_addresses == (temporary_owner.target,)
+    )
+    if len(expiry_matches) != 1:
+        return "temporal_expiry_not_unique"
+    temporary_expiry_event = expiry_matches[0]
+    canonical_repeal_effective = temporal_event_execution_date(
+        repeal_commence_event
+    )
+    canonical_temporary_effective = temporal_event_execution_date(
+        temporary_commence_event
+    )
+    canonical_incoming_effective = temporal_event_execution_date(
+        incoming_commence_event
+    )
+    canonical_temporary_expires = temporal_event_execution_date(
+        temporary_expiry_event
+    )
+    if (
+        not canonical_repeal_effective
+        or not canonical_temporary_effective
+        or not canonical_incoming_effective
+        or not canonical_temporary_expires
+        or canonical_repeal_effective != underlying_source.effective
+        or canonical_temporary_effective != temporary_source.effective
+        or canonical_incoming_effective != source.effective
+        or canonical_temporary_expires != temporary_source.expires
+        or proof.underlying_repeal_effective != canonical_repeal_effective
+        or proof.temporary_owner_effective != canonical_temporary_effective
+        or proof.incoming_effective != canonical_incoming_effective
+        or proof.temporary_owner_expires != canonical_temporary_expires
+    ):
+        return "temporal_authority_stamp_mismatch"
+    try:
+        repeal_effective = dt.date.fromisoformat(canonical_repeal_effective)
+        temporary_effective = dt.date.fromisoformat(canonical_temporary_effective)
+        temporary_expires = dt.date.fromisoformat(canonical_temporary_expires)
+        incoming_effective = dt.date.fromisoformat(canonical_incoming_effective)
+    except ValueError:
+        return "date_invalid"
+    if not (
+        repeal_effective
+        < temporary_effective
+        < temporary_expires
+        <= incoming_effective
+    ):
+        return "temporary_window_not_expired"
+    if any(
+        not event.from_address.path
+        or not event.to_address.path
+        or
+        (
+            event.from_address.path
+            and paths_related(
+                _normalize_receipt_path_for_comparison(
+                    tuple(event.from_address.path)
+                ),
+                target_path,
+            )
+        )
+        or (
+            event.to_address.path
+            and paths_related(
+                _normalize_receipt_path_for_comparison(
+                    tuple(event.to_address.path)
+                ),
+                target_path,
+            )
+        )
+        for event in migration_frame
+    ):
+        return "related_migration_present"
+    return None
+
+
 def emit_landed_exact_timeline_ops(
     group_rops: list[ResolvedOp],
     apply_evidence: tuple[AppliedGroupMemberEvidence, ...],
@@ -2657,6 +3015,7 @@ def emit_landed_exact_timeline_ops(
         action = action_by_name.get(rop.resolved_action_type)
         if reason is None and action is None:
             reason = "landed_exact_action_unsupported"
+        expired_slot_proof_valid = False
         heading_facet_insert = (
             action is StructuralAction.INSERT
             and address is not None
@@ -2676,10 +3035,36 @@ def emit_landed_exact_timeline_ops(
                     rop,
                     target_path,
                 )
-            if action is StructuralAction.INSERT and (
-                path_state.before_node is not None
-                or path_state.after_node is None
-            ) and not heading_facet_insert:
+            if (
+                action is StructuralAction.INSERT
+                and path_state.before_node is not None
+                and path_state.after_node is not None
+                and not heading_facet_insert
+            ):
+                expired_slot_reason = (
+                    _expired_temporary_section_insert_proof_failure_reason(
+                        evidence,
+                        rop,
+                        target_path=target_path,
+                        path_state=path_state,
+                        canonical_payload=canonical_payload,
+                        source=source,
+                    )
+                )
+                if expired_slot_reason == "missing":
+                    reason = "landed_exact_insert_occupancy_mismatch"
+                elif expired_slot_reason is not None:
+                    reason = (
+                        "landed_exact_expired_temporary_section_insert_proof_"
+                        f"{expired_slot_reason}"
+                    )
+                else:
+                    expired_slot_proof_valid = True
+            elif (
+                action is StructuralAction.INSERT
+                and path_state.after_node is None
+                and not heading_facet_insert
+            ):
                 reason = "landed_exact_insert_occupancy_mismatch"
             elif action is StructuralAction.REPLACE and (
                 path_state.before_node is None
@@ -2701,6 +3086,13 @@ def emit_landed_exact_timeline_ops(
                     StructuralAction.REPLACE,
                 }
                 and canonical_payload != path_state.after_node
+                and not (
+                    path_state.after_node is not None
+                    and _complete_payload_marker_delta_is_proved(
+                        rop,
+                        path_state.after_node,
+                    )
+                )
             ):
                 reason = "landed_exact_payload_not_canonical_source"
         if reason is not None:
@@ -2741,6 +3133,21 @@ def emit_landed_exact_timeline_ops(
                 destination=None,
                 source=source,
                 group_id=f"finland-johto:{amendment_id}",
+                provenance_tags=tuple(
+                    dict.fromkeys(
+                        (
+                            *rop.op.lo.provenance_tags,
+                            *(
+                                (
+                                    FiExpiredTemporarySectionInsertProof
+                                    .rule_id,
+                                )
+                                if expired_slot_proof_valid
+                                else ()
+                            ),
+                        )
+                    )
+                ),
                 witness_rule_id=rop.op.lo.witness_rule_id,
                 execution_authorization=rop.op.lo.execution_authorization,
             )

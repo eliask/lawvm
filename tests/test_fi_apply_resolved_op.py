@@ -32,6 +32,12 @@ from lawvm.finland.payload_normalize import (
 from lawvm.finland.statute import ReplayState, StatuteContext
 from lawvm.finland.target_kind import TargetKind
 from lawvm.core.ir import IRNode, LegalAddress, LegalOperation, OperationSource
+from lawvm.core.provenance import MigrationEvent
+from lawvm.core.temporal import (
+    TemporalEvent,
+    TemporalOperationSelector,
+    TemporalScope,
+)
 from lawvm.core.semantic_types import StructuralAction
 
 
@@ -1676,6 +1682,19 @@ def _part_chapter_body(
     )
 
 
+def _chapter_body(chapter_label: str, *sections: IRNode) -> IRNode:
+    return IRNode(
+        kind=IRNodeKind.BODY,
+        children=(
+            IRNode(
+                kind=IRNodeKind.CHAPTER,
+                label=chapter_label,
+                children=sections,
+            ),
+        ),
+    )
+
+
 def test_complete_section_replace_refines_descendant_diff_to_exact_live_target() -> None:
     """2011/1552 family: complete child writes account to the whole section."""
 
@@ -2019,3 +2038,369 @@ def test_apply_absent_section_insert_ambiguous_parent_blocks_in_production() -> 
         (finding.kind, finding.blocking, finding.role)
         for finding in findings
     ]
+
+
+@pytest.mark.parametrize(
+    "hostile_case",
+    (
+        "active_temporary",
+        "underlying_permanent",
+        "same_effective_tie",
+        "temporary_payload_mismatch",
+        "incoming_payload_mismatch",
+        "extra_sibling_mutation",
+        "covering_history",
+        "related_migration",
+        "underlying_same_effective_conflict",
+        "zero_length_temporary",
+    ),
+)
+def test_expired_temporary_section_insert_proof_fails_closed(
+    hostile_case: str,
+) -> None:
+    """Only an exact expired overlay over legal absence earns INSERT proof."""
+
+    import lawvm.finland.apply_resolved_op as apply_module
+
+    target = (("chapter", "4"), ("section", "27"))
+    old = IRNode(kind=IRNodeKind.SECTION, label="27", text="old permanent")
+    temporary = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="27",
+        text="expired temporary",
+    )
+    canonical_incoming = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="27",
+        text="new permanent",
+    )
+    landed_incoming = dc_replace(
+        canonical_incoming,
+        attrs={
+            "lawvm_tail_policy": "replace_if_target_scope_requires",
+            "lawvm_payload_completeness_kind": "complete",
+        },
+    )
+    sibling = IRNode(kind=IRNodeKind.SECTION, label="28", text="unchanged")
+    base = _chapter_body("4", old, sibling)
+    before = ReplayState(_chapter_body("4", temporary, sibling))
+    after_target = (
+        dc_replace(landed_incoming, text="wrong incoming")
+        if hostile_case == "incoming_payload_mismatch"
+        else landed_incoming
+    )
+    after_sibling = (
+        dc_replace(sibling, text="also changed")
+        if hostile_case == "extra_sibling_mutation"
+        else sibling
+    )
+    after = ReplayState(_chapter_body("4", after_target, after_sibling))
+    source = OperationSource(
+        statute_id="2099/1",
+        effective="2099-01-01",
+    )
+    prior = LegalOperation(
+        op_id="prior-owner",
+        sequence=1,
+        action=(
+            StructuralAction.REPLACE
+            if hostile_case == "underlying_permanent"
+            else StructuralAction.REPEAL
+        ),
+        target=LegalAddress(path=target),
+        payload=(
+            old if hostile_case == "underlying_permanent" else None
+        ),
+        source=OperationSource(
+            statute_id="2090/1",
+            effective="2090-01-01",
+        ),
+    )
+    temporary_owner = LegalOperation(
+        op_id="temporary-owner",
+        sequence=2,
+        action=StructuralAction.REPLACE,
+        target=LegalAddress(path=target),
+        payload=(
+            dc_replace(temporary, text="different temporary")
+            if hostile_case == "temporary_payload_mismatch"
+            else temporary
+        ),
+        source=OperationSource(
+            statute_id="2091/1",
+            effective="2091-01-01",
+            expires=(
+                "2100-01-01"
+                if hostile_case == "active_temporary"
+                else (
+                    "2091-01-01"
+                    if hostile_case == "zero_length_temporary"
+                    else "2098-01-01"
+                )
+            ),
+        ),
+    )
+    history = [prior, temporary_owner]
+    if hostile_case == "same_effective_tie":
+        history.insert(
+            1,
+            dc_replace(
+                temporary_owner,
+                op_id="temporary-owner-tied",
+            ),
+        )
+    if hostile_case == "covering_history":
+        history.insert(
+            1,
+            LegalOperation(
+                op_id="covering-chapter-owner",
+                sequence=2,
+                action=StructuralAction.REPLACE,
+                target=LegalAddress(path=(("chapter", "4"),)),
+                payload=IRNode(kind=IRNodeKind.CHAPTER, label="4"),
+                source=OperationSource(
+                    statute_id="2090/2",
+                    effective="2090-06-01",
+                ),
+            ),
+        )
+    if hostile_case == "underlying_same_effective_conflict":
+        history.insert(
+            1,
+            LegalOperation(
+                op_id="same-day-permanent-owner",
+                sequence=2,
+                action=StructuralAction.REPLACE,
+                target=LegalAddress(path=target),
+                payload=old,
+                source=OperationSource(
+                    statute_id="2090/2",
+                    effective="2090-01-01",
+                ),
+            ),
+        )
+    rop = _complete_section_receipt_rop(
+        action=OpType.INSERT,
+        target_path=target,
+        payload=canonical_incoming,
+    )
+    rop._op_source_override = source
+    sinks = ApplyResolvedOpSinks(findings_out=[])
+
+    evidence = apply_module._collect_op_write_receipt(
+        before,
+        after,
+        rop=rop,
+        strict_profile=_strict_profile(),
+        source_statute=source.statute_id,
+        sinks=sinks,
+        replay_history_ops=tuple(history),
+        base_ir=base,
+        migration_history_events=(
+            (
+                MigrationEvent(
+                    event_id="related-move",
+                    kind="move",
+                    from_address=LegalAddress(
+                        path=(("chapter", "3"), ("section", "27"))
+                    ),
+                    to_address=LegalAddress(path=target),
+                    effective="2095-01-01",
+                    source_statute="2095/1",
+                ),
+            )
+            if hostile_case == "related_migration"
+            else ()
+        ),
+    )
+
+    assert evidence is not None
+    assert evidence.expired_temporary_section_insert_proof is None
+
+
+def test_expired_temporary_section_insert_proof_binds_exact_history() -> None:
+    """A prior repeal plus one expired exact overlay earns the narrow proof."""
+
+    import lawvm.finland.apply_resolved_op as apply_module
+
+    target = (("chapter", "4"), ("section", "27"))
+    old = IRNode(kind=IRNodeKind.SECTION, label="27", text="old permanent")
+    temporary = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="27",
+        text="expired temporary",
+    )
+    canonical_incoming = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="27",
+        text="new permanent",
+    )
+    landed_incoming = dc_replace(
+        canonical_incoming,
+        attrs={
+            "lawvm_tail_policy": "replace_if_target_scope_requires",
+            "lawvm_payload_completeness_kind": "complete",
+        },
+    )
+    base = _chapter_body("4", old)
+    before = ReplayState(_chapter_body("4", temporary))
+    after = ReplayState(_chapter_body("4", landed_incoming))
+    source = OperationSource(statute_id="2099/1", effective="2099-01-01")
+    rop = _complete_section_receipt_rop(
+        action=OpType.INSERT,
+        target_path=target,
+        payload=canonical_incoming,
+    )
+    rop._op_source_override = source
+    history = (
+        LegalOperation(
+            op_id="prior-repeal",
+            sequence=1,
+            action=StructuralAction.REPEAL,
+            target=LegalAddress(path=target),
+            source=OperationSource(
+                statute_id="2090/1",
+                effective="2090-01-01",
+            ),
+        ),
+        LegalOperation(
+            op_id="temporary-owner",
+            sequence=2,
+            action=StructuralAction.REPLACE,
+            target=LegalAddress(path=target),
+            payload=temporary,
+            source=OperationSource(
+                statute_id="2091/1",
+                effective="2091-01-01",
+                expires="2098-01-01",
+            ),
+        ),
+    )
+
+    repeal_source = history[0].source
+    temporary_source = history[1].source
+    incoming_source = rop.resolved_op_source
+    assert repeal_source is not None
+    assert temporary_source is not None
+    assert incoming_source is not None
+    temporal_events = (
+        TemporalEvent(
+            event_id="test:repeal:commence",
+            kind="commence",
+            scope=TemporalScope(target_statute="test-parent"),
+            effective=repeal_source.effective,
+            source=repeal_source,
+            target_operation=TemporalOperationSelector(
+                source_statute=repeal_source.statute_id,
+                operation_id=history[0].op_id,
+            ),
+        ),
+        TemporalEvent(
+            event_id="test:temporary:commence",
+            kind="commence",
+            scope=TemporalScope(target_statute="test-parent"),
+            effective=temporary_source.effective,
+            source=temporary_source,
+            target_operation=TemporalOperationSelector(
+                source_statute=temporary_source.statute_id,
+                operation_id=history[1].op_id,
+            ),
+        ),
+        TemporalEvent(
+            event_id="test:temporary:expire",
+            kind="expire",
+            scope=TemporalScope(
+                target_statute="test-parent",
+                exact_addresses=(history[1].target,),
+            ),
+            expires=temporary_source.expires,
+            source=temporary_source,
+            target_operation=TemporalOperationSelector(
+                source_statute=temporary_source.statute_id,
+                operation_id=history[1].op_id,
+            ),
+        ),
+        TemporalEvent(
+            event_id="test:incoming:commence",
+            kind="commence",
+            scope=TemporalScope(target_statute="test-parent"),
+            effective=incoming_source.effective,
+            source=incoming_source,
+            target_operation=TemporalOperationSelector(
+                source_statute=incoming_source.statute_id,
+                operation_id=rop.op_id,
+            ),
+        ),
+    )
+
+    evidence = apply_module._collect_op_write_receipt(
+        before,
+        after,
+        rop=rop,
+        strict_profile=_strict_profile(),
+        source_statute=source.statute_id,
+        sinks=ApplyResolvedOpSinks(findings_out=[]),
+        replay_history_ops=history,
+        base_ir=base,
+        temporal_events=temporal_events,
+        temporal_target_statute="test-parent",
+    )
+
+    assert evidence is not None
+    proof = evidence.expired_temporary_section_insert_proof
+    assert proof is not None, (
+        evidence.receipt.bound_target_path,
+        evidence.receipt.landed_primary_path,
+        evidence.receipt.declared_footprint,
+        evidence.receipt.divergence_kind,
+        evidence.audit.audit_status,
+        evidence.exact_target_state.path
+        if evidence.exact_target_state is not None
+        else None,
+    )
+    assert proof.target_path == target
+    assert proof.temporary_owner_op_id == "temporary-owner"
+    assert proof.underlying_repeal_op_id == "prior-repeal"
+
+    conflicting_temporal_event = TemporalEvent(
+        event_id="test:incoming:conflict",
+        kind="commence",
+        scope=TemporalScope(target_statute="test-parent"),
+        effective="2099-02-01",
+        source=incoming_source,
+        target_operation=TemporalOperationSelector(
+            source_statute=incoming_source.statute_id,
+            operation_id=rop.op_id,
+        ),
+    )
+    conflicting_evidence = apply_module._collect_op_write_receipt(
+        before,
+        after,
+        rop=rop,
+        strict_profile=_strict_profile(),
+        source_statute=source.statute_id,
+        sinks=ApplyResolvedOpSinks(findings_out=[]),
+        replay_history_ops=history,
+        base_ir=base,
+        temporal_events=(*temporal_events, conflicting_temporal_event),
+        temporal_target_statute="test-parent",
+    )
+    assert conflicting_evidence is not None
+    assert conflicting_evidence.expired_temporary_section_insert_proof is None
+
+    missing_expiry_evidence = apply_module._collect_op_write_receipt(
+        before,
+        after,
+        rop=rop,
+        strict_profile=_strict_profile(),
+        source_statute=source.statute_id,
+        sinks=ApplyResolvedOpSinks(findings_out=[]),
+        replay_history_ops=history,
+        base_ir=base,
+        temporal_events=tuple(
+            event for event in temporal_events if event.kind != "expire"
+        ),
+        temporal_target_statute="test-parent",
+    )
+    assert missing_expiry_evidence is not None
+    assert missing_expiry_evidence.expired_temporary_section_insert_proof is None

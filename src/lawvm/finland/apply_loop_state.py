@@ -39,6 +39,7 @@ from lawvm.core.write_receipt import WriteReceipt
 from lawvm.core.ir import IRNode, LegalAddress, LegalOperation
 from lawvm.core.phase_result import Finding
 from lawvm.core.temporal import TemporalEvent
+from lawvm.core.timeline_temporal_events import TemporalEventSelectionAccount
 from lawvm.finland.ops import (
     OpType,
     ResolvedGroupKeyView,
@@ -50,6 +51,7 @@ from lawvm.finland.effect_lifecycle_signals import (
     EffectRelationSignal,
 )
 from lawvm.finland.promotion_apply_occurrence import (
+    FiExpiredTemporarySectionInsertProof,
     FiLandedPathState,
     FiMutationBoundaryAccount,
 )
@@ -816,6 +818,22 @@ class AppliedGroupMemberEvidence:
     apply_sequence: int = 0
     full_tree_before: IRNode | None = None
     full_tree_after: IRNode | None = None
+    expired_temporary_section_insert_proof: (
+        FiExpiredTemporarySectionInsertProof | None
+    ) = None
+    expired_temporary_section_history_frame: (
+        tuple[LegalOperation, ...] | None
+    ) = None
+    expired_temporary_section_base_frame: IRNode | None = None
+    expired_temporary_section_migration_frame: (
+        tuple[MigrationEvent, ...] | None
+    ) = None
+    expired_temporary_section_temporal_events_frame: (
+        tuple[TemporalEvent, ...] | None
+    ) = None
+    expired_temporary_section_temporal_selection_account: (
+        TemporalEventSelectionAccount | None
+    ) = None
 
     def __post_init__(self) -> None:
         if self.disposition not in ("APPLIED", "APPLY_FAILED", "NO_APPLY_PASS"):
@@ -828,6 +846,30 @@ class AppliedGroupMemberEvidence:
         if type(self.boundary_account) is not FiMutationBoundaryAccount:
             raise TypeError(
                 "boundary_account must be exactly FiMutationBoundaryAccount"
+            )
+        if (
+            self.expired_temporary_section_insert_proof is not None
+            and type(self.expired_temporary_section_insert_proof)
+            is not FiExpiredTemporarySectionInsertProof
+        ):
+            raise TypeError(
+                "expired temporary section proof must use its exact carrier"
+            )
+        proof_frames = (
+            self.expired_temporary_section_history_frame,
+            self.expired_temporary_section_base_frame,
+            self.expired_temporary_section_migration_frame,
+            self.expired_temporary_section_temporal_events_frame,
+            self.expired_temporary_section_temporal_selection_account,
+        )
+        if self.expired_temporary_section_insert_proof is None:
+            if any(frame is not None for frame in proof_frames):
+                raise ValueError(
+                    "expired temporary section frames require their proof"
+                )
+        elif any(frame is None for frame in proof_frames):
+            raise ValueError(
+                "expired temporary section proof requires all live frames"
             )
         if self.apply_sequence < 0:
             raise ValueError(
@@ -888,6 +930,22 @@ class ApplyGroupState:
         migration_events: tuple[MigrationEvent, ...] = (),
         full_tree_before: IRNode | None = None,
         full_tree_after: IRNode | None = None,
+        expired_temporary_section_insert_proof: (
+            FiExpiredTemporarySectionInsertProof | None
+        ) = None,
+        expired_temporary_section_history_frame: (
+            tuple[LegalOperation, ...] | None
+        ) = None,
+        expired_temporary_section_base_frame: IRNode | None = None,
+        expired_temporary_section_migration_frame: (
+            tuple[MigrationEvent, ...] | None
+        ) = None,
+        expired_temporary_section_temporal_events_frame: (
+            tuple[TemporalEvent, ...] | None
+        ) = None,
+        expired_temporary_section_temporal_selection_account: (
+            TemporalEventSelectionAccount | None
+        ) = None,
     ) -> None:
         """Append a processed op to the current group and record its audit."""
         self.group_rops.append(rop)
@@ -903,6 +961,24 @@ class ApplyGroupState:
                 migration_events=migration_events,
                 full_tree_before=full_tree_before,
                 full_tree_after=full_tree_after,
+                expired_temporary_section_insert_proof=(
+                    expired_temporary_section_insert_proof
+                ),
+                expired_temporary_section_history_frame=(
+                    expired_temporary_section_history_frame
+                ),
+                expired_temporary_section_base_frame=(
+                    expired_temporary_section_base_frame
+                ),
+                expired_temporary_section_migration_frame=(
+                    expired_temporary_section_migration_frame
+                ),
+                expired_temporary_section_temporal_events_frame=(
+                    expired_temporary_section_temporal_events_frame
+                ),
+                expired_temporary_section_temporal_selection_account=(
+                    expired_temporary_section_temporal_selection_account
+                ),
                 apply_sequence=self.next_apply_sequence,
             )
         )

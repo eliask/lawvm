@@ -29,7 +29,13 @@ from lawvm.core.invariant_profiles import project_tree_invariant_dicts
 from lawvm.core.invariant_detectors import run_label_normalization_collision_detector
 from lawvm.core.mutation_boundary import TreePath
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction
-from lawvm.core.temporal import FIXED_DATE_KIND, ActivationRule, TemporalEvent, TemporalScope
+from lawvm.core.temporal import (
+    FIXED_DATE_KIND,
+    ActivationRule,
+    TemporalEvent,
+    TemporalOperationSelector,
+    TemporalScope,
+)
 from lawvm.core.timeline_lineage import (
     MaterializationLineageBridgeClassification,
     assert_acyclic as _assert_lineage_acyclic,
@@ -1419,12 +1425,33 @@ def _temporal_events_from_lo_ops(
     seen_expiry_keys: set[tuple[str, str, str]] = set()
     for op in lo_ops:
         group_id = str(op.group_id or "")
-        if not group_id:
-            continue
         source = op.source
         if source is None:
             continue
         effective_from = str(source.effective or "")
+        if not group_id:
+            # Some late Finland lowerers bind the operation group only when
+            # the landed snapshot is emitted.  Preserve executable timing at
+            # this earlier seam with an exact typed selector rather than
+            # dropping the operation's commencement authority.
+            if effective_from and op.op_id.strip() and source.statute_id.strip():
+                events.append(
+                    TemporalEvent(
+                        event_id=(
+                            f"fi-temporal:exact:{source.statute_id}:"
+                            f"{op.op_id}:commence"
+                        ),
+                        kind="commence",
+                        scope=TemporalScope(target_statute=target_statute),
+                        effective=effective_from,
+                        source=source,
+                        target_operation=TemporalOperationSelector(
+                            source_statute=source.statute_id,
+                            operation_id=op.op_id,
+                        ),
+                    )
+                )
+            continue
         if (
             effective_from
             and group_id not in seen_group_ids
@@ -1484,6 +1511,15 @@ def _merge_temporal_events(
     events_by_id = {event.event_id: event for event in existing}
 
     def _signature(event: TemporalEvent) -> tuple[object, ...]:
+        if event.target_operation is not None:
+            return (
+                event.kind,
+                "exact",
+                event.target_operation.source_statute,
+                event.target_operation.operation_id,
+                event.effective,
+                event.expires,
+            )
         if event.kind == "expire":
             exact_addresses = tuple(
                 str(address)

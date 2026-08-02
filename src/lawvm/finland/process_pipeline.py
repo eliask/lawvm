@@ -1668,6 +1668,48 @@ def process_muutoslaki_resolved(
             pilot_section_attempt_recorder = FiPilotSectionApplyRecorder(
                 pilot_section_apply_observations
             )
+        apply_temporal_events = tuple(process_call.prior_temporal_events) + tuple(
+            amendment_temporal_events
+        )
+        # The current amendment's commencement carrier is often lowered during
+        # temporal postprocessing, which runs after apply.  Lower the already
+        # typed current LegalOperation carriers now using the same bounded FI
+        # temporal producer used by product assembly, so apply proofs receive a
+        # complete prefix + current event frame without consulting source dates.
+        current_temporal_ops = tuple(
+            rop.op.lo
+            for rop in resolved
+            if rop.op.lo is not None
+        )
+        if current_temporal_ops:
+            from lawvm.finland.replay_products import (
+                _merge_temporal_events,
+                _temporal_events_from_lo_ops,
+            )
+
+            apply_temporal_events = _merge_temporal_events(
+                apply_temporal_events,
+                _temporal_events_from_lo_ops(
+                    list(current_temporal_ops),
+                    target_statute=process_call.parent_id,
+                    covered_commence_group_ids=frozenset(
+                        event.group_id
+                        for event in apply_temporal_events
+                        if event.kind == "commence" and event.group_id
+                    ),
+                    covered_expiry_signatures=frozenset(
+                        (
+                            str(event.group_id or ""),
+                            str(next(iter(event.scope.exact_addresses or ()), "") or ""),
+                            str(event.expires or ""),
+                        )
+                        for event in apply_temporal_events
+                        if event.kind == "expire"
+                        and event.group_id
+                        and event.expires
+                    ),
+                ),
+            )
         final_state = _apply_ops_to_tree_typed(
             ApplyOpsRequest(
                 state=state,
@@ -1687,6 +1729,8 @@ def process_muutoslaki_resolved(
                 future_repeals=future_repeals,
                 source_pathologies=tuple(compat_source_pathologies),
                 replay_history_ops=lo_ops_out,
+                temporal_events=apply_temporal_events,
+                temporal_target_statute=process_call.parent_id,
                 pilot_prewrite_required=(
                     pilot_prewrite_commit_results is not None
                 ),

@@ -8,6 +8,7 @@ their entries cannot be joined back to an execution-subject member safely.
 
 from __future__ import annotations
 
+import datetime as dt
 from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import ClassVar, cast
@@ -31,6 +32,8 @@ from lawvm.core.promotion_chain_carriers.transition_account import (
 from lawvm.core.mutation_boundary import TreePath
 from lawvm.core.mutation_events import mutation_event_touched_paths
 from lawvm.core.provenance import MigrationEvent
+from lawvm.core.temporal import TemporalEvent
+from lawvm.core.timeline_temporal_events import TemporalEventSelectionAccount
 from lawvm.core.semantic_types import StructuralAction
 from lawvm.core.totalization import FailureClass, NoopIdempotent
 from lawvm.core.tree_ops import resolve
@@ -594,6 +597,130 @@ class FiLandedPathState:
     after_node: IRNode | None
 
 
+FI_EXPIRED_TEMPORARY_SECTION_INSERT_PROOF_RULE_ID = (
+    "fi.section_insert.expired_temporary_slot_occupancy.v1"
+)
+
+
+@dataclass(frozen=True, slots=True)
+class FiExpiredTemporarySectionInsertProof:
+    """Exact proof that a legal INSERT consumed one expired physical overlay."""
+
+    target_path: TreePath
+    temporary_owner_op_id: str
+    temporary_owner_source_statute: str
+    temporary_owner_action: StructuralAction
+    temporary_owner_effective: str
+    temporary_owner_expires: str
+    temporary_owner_payload_hash: str
+    incoming_op_id: str
+    incoming_source_statute: str
+    incoming_effective: str
+    incoming_payload_hash: str
+    underlying_repeal_op_id: str
+    underlying_repeal_source_statute: str
+    underlying_repeal_effective: str
+    temporal_target_statute: str
+
+    rule_id: ClassVar[str] = (
+        FI_EXPIRED_TEMPORARY_SECTION_INSERT_PROOF_RULE_ID
+    )
+
+    def __post_init__(self) -> None:
+        if (
+            type(self.target_path) is not tuple
+            or not self.target_path
+            or self.target_path[-1][0] != "section"
+        ):
+            raise ValueError("expired-slot proof target must be an exact section path")
+        for field_name, value in (
+            ("temporary_owner_op_id", self.temporary_owner_op_id),
+            (
+                "temporary_owner_source_statute",
+                self.temporary_owner_source_statute,
+            ),
+            ("temporary_owner_effective", self.temporary_owner_effective),
+            ("temporary_owner_expires", self.temporary_owner_expires),
+            ("incoming_effective", self.incoming_effective),
+            ("incoming_op_id", self.incoming_op_id),
+            ("incoming_source_statute", self.incoming_source_statute),
+            ("underlying_repeal_op_id", self.underlying_repeal_op_id),
+            (
+                "underlying_repeal_source_statute",
+                self.underlying_repeal_source_statute,
+            ),
+            ("underlying_repeal_effective", self.underlying_repeal_effective),
+            ("temporal_target_statute", self.temporal_target_statute),
+        ):
+            if type(value) is not str or value != value.strip() or value != nfc(value):
+                raise ValueError(f"{field_name} must be canonical NFC text")
+        if (
+            not self.temporary_owner_op_id
+            or not self.temporary_owner_source_statute
+            or not self.temporary_owner_effective
+            or not self.temporary_owner_expires
+            or not self.incoming_effective
+            or not self.incoming_op_id
+            or not self.incoming_source_statute
+            or not self.underlying_repeal_op_id
+            or not self.underlying_repeal_source_statute
+            or not self.underlying_repeal_effective
+            or not self.temporal_target_statute
+        ):
+            raise ValueError("expired-slot proof requires complete temporal ownership")
+        if self.temporary_owner_action not in {
+            StructuralAction.INSERT,
+            StructuralAction.REPLACE,
+        }:
+            raise ValueError(
+                "temporary owner must be an exact INSERT or REPLACE"
+            )
+        for field_name, value in (
+            (
+                "temporary_owner_payload_hash",
+                self.temporary_owner_payload_hash,
+            ),
+            ("incoming_payload_hash", self.incoming_payload_hash),
+        ):
+            if (
+                type(value) is not str
+                or len(value) != 64
+                or any(
+                    character not in "0123456789abcdef"
+                    for character in value
+                )
+            ):
+                raise ValueError(
+                    f"{field_name} must be a canonical structural hash"
+                )
+        try:
+            repeal_effective = dt.date.fromisoformat(
+                self.underlying_repeal_effective
+            )
+            temporary_effective = dt.date.fromisoformat(
+                self.temporary_owner_effective
+            )
+            temporary_expires = dt.date.fromisoformat(
+                self.temporary_owner_expires
+            )
+            incoming_effective = dt.date.fromisoformat(
+                self.incoming_effective
+            )
+        except ValueError as error:
+            raise ValueError(
+                "expired-slot proof dates must be exact ISO dates"
+            ) from error
+        if not (
+            repeal_effective
+            < temporary_effective
+            < temporary_expires
+            <= incoming_effective
+        ):
+            raise ValueError(
+                "expired-slot proof temporal ownership must be strictly ordered"
+            )
+
+
 @dataclass(frozen=True, slots=True)
 class FiLandedWriteEvidence:
     """The exact op-level receipt/audit pair returned by one apply invocation."""
@@ -605,6 +732,15 @@ class FiLandedWriteEvidence:
     exact_target_state: FiLandedPathState | None = None
     full_tree_before: IRNode | None = None
     full_tree_after: IRNode | None = None
+    expired_temporary_section_insert_proof: (
+        FiExpiredTemporarySectionInsertProof | None
+    ) = None
+    expired_temporary_section_temporal_events_frame: (
+        tuple[TemporalEvent, ...] | None
+    ) = None
+    expired_temporary_section_temporal_selection_account: (
+        TemporalEventSelectionAccount | None
+    ) = None
 
     def __post_init__(self) -> None:
         if type(self.receipt) is not WriteReceipt:
@@ -620,6 +756,31 @@ class FiLandedWriteEvidence:
         ):
             raise ValueError(
                 "full-tree before/after evidence must travel together"
+            )
+        if (
+            self.expired_temporary_section_insert_proof is not None
+            and type(self.expired_temporary_section_insert_proof)
+            is not FiExpiredTemporarySectionInsertProof
+        ):
+            raise TypeError(
+                "expired temporary section proof must use its exact carrier"
+            )
+        temporal_frames = (
+            self.expired_temporary_section_temporal_events_frame,
+            self.expired_temporary_section_temporal_selection_account,
+        )
+        if self.expired_temporary_section_insert_proof is None:
+            if any(frame is not None for frame in temporal_frames):
+                raise ValueError(
+                    "expired temporary section temporal frames require their proof"
+                )
+        elif any(frame is None for frame in temporal_frames):
+            raise ValueError(
+                "expired temporary section proof requires temporal authority frames"
+            )
+        elif type(self.expired_temporary_section_temporal_selection_account) is not TemporalEventSelectionAccount:
+            raise TypeError(
+                "expired temporary section temporal selection must use its exact carrier"
             )
         if self.receipt.op_id != self.audit.op_id:
             raise ValueError("landed receipt and audit must carry the same op_id")
@@ -1002,8 +1163,10 @@ __all__ = [
     "FiOccurrenceProjectionResidual",
     "FiOccurrenceProjectionSource",
     "FiFailedApplyRecord",
+    "FiExpiredTemporarySectionInsertProof",
     "FiLandedPathState",
     "FiLandedWriteEvidence",
+    "FI_EXPIRED_TEMPORARY_SECTION_INSERT_PROOF_RULE_ID",
     "FiPromotionApplyAudit",
     "FiPromotionApplyExceptionPhase",
     "FiPromotionApplyOccurrence",

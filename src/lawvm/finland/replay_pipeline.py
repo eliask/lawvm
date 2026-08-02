@@ -901,6 +901,7 @@ def execute_replay_plan(
             pilot_evidence_inputs is not None
             and mid == FI_PILOT_AMENDING_WORK_ID
         )
+        lo_ops_start = len(lo_ops_out) if lo_ops_out is not None else 0
         future_repeals = repeal_suffix[idx] if idx < len(repeal_suffix) else set()
         _pm_result = process_muutoslaki(
             ProcessAmendmentRequest(
@@ -914,6 +915,7 @@ def execute_replay_plan(
                 corpus=corpus,
                 future_repeals=future_repeals if future_repeals else None,
                 prior_migration_events=tuple(effective_migration_events_out),
+                prior_temporal_events=tuple(signals.temporal_events),
                 processed_amendment_titles=processed_amendment_titles,
                 selection_metadata=record_metadata.get(str(mid)),
                 amendment_edge_kind=record_edge_kinds.get(str(mid), "oracle_amendedBy"),
@@ -984,6 +986,43 @@ def execute_replay_plan(
                 ir_snapshot=lambda _s=_cp_state: _s.ir,
             ))
         signals.temporal_events.extend(_pm_result.temporal_events)
+        # Publish the existing typed FI temporal fallback immediately after an
+        # amendment so the next apply boundary receives a canonical temporal
+        # prefix.  This is the same bounded lowering used by product assembly;
+        # carrying it forward here prevents an apply proof from consulting
+        # source dates directly while preserving the eventual event population.
+        if lo_ops_out is not None:
+            from lawvm.finland.replay_products import (
+                _merge_temporal_events,
+                _temporal_events_from_lo_ops,
+            )
+
+            synthesized_temporal_events = _temporal_events_from_lo_ops(
+                list(lo_ops_out[lo_ops_start:]),
+                target_statute=plan.parent_id,
+                covered_commence_group_ids=frozenset(
+                    event.group_id
+                    for event in signals.temporal_events
+                    if event.kind == "commence" and event.group_id
+                ),
+                covered_expiry_signatures=frozenset(
+                    (
+                        str(event.group_id or ""),
+                        str(next(iter(event.scope.exact_addresses or ()), "") or ""),
+                        str(event.expires or ""),
+                    )
+                    for event in signals.temporal_events
+                    if event.kind == "expire"
+                    and event.group_id
+                    and event.expires
+                ),
+            )
+            signals.temporal_events[:] = list(
+                _merge_temporal_events(
+                    tuple(signals.temporal_events),
+                    synthesized_temporal_events,
+                )
+            )
         append_unique_effect_refs(
             signals.source_effects,
             _pm_result.source_effects,

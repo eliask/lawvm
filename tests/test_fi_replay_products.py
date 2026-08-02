@@ -1380,6 +1380,18 @@ def test_replay_xml_1973_36_materializes_live_missing_sections() -> None:
     assert _section_text("3", "18").startswith("18 § Sosiaali- ja terveysalan lupa- ja valvontavirasto")
     assert _section_text("4", "27").startswith("27 § Kunnan on huolehdittava siitä")
     assert _section_text("4", "32").startswith("32 § Hallinto-oikeuden päätökseen ei saa hakea muutosta")
+    timeline_27 = replay.timelines[
+        LegalAddress(path=(("chapter", "4"), ("section", "27")))
+    ]
+    reinstatements = tuple(
+        version
+        for version in timeline_27.versions
+        if version.content is not None
+        and version.source is not None
+        and version.source.statute_id == "2012/909"
+    )
+    assert len(reinstatements) == 1
+    assert reinstatements[0].effective == "2013-01-01"
 
 
 @pytest.mark.slow

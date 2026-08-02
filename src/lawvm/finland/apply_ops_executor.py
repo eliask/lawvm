@@ -1009,6 +1009,8 @@ def _apply_ops_to_tree_typed(
                         if replay_history_ops is not None
                         else None
                     ),
+                    temporal_events=tuple(request.temporal_events),
+                    temporal_target_statute=request.temporal_target_statute,
                 ),
                 ApplyResolvedOpSinks(
                     write_receipts_out=write_receipts_out,
@@ -1192,6 +1194,61 @@ def _apply_ops_to_tree_typed(
             ),
             full_tree_after=(
                 _landed_evidence.full_tree_after
+                if _landed_evidence is not None
+                else None
+            ),
+            expired_temporary_section_insert_proof=(
+                _landed_evidence.expired_temporary_section_insert_proof
+                if _landed_evidence is not None
+                else None
+            ),
+            expired_temporary_section_history_frame=(
+                tuple(replay_history_ops or ())
+                if (
+                    _landed_evidence is not None
+                    and _landed_evidence
+                    .expired_temporary_section_insert_proof
+                    is not None
+                )
+                else None
+            ),
+            expired_temporary_section_base_frame=(
+                ctx.base_ir
+                if (
+                    _landed_evidence is not None
+                    and _landed_evidence
+                    .expired_temporary_section_insert_proof
+                    is not None
+                )
+                else None
+            ),
+            expired_temporary_section_migration_frame=(
+                tuple(migration_ledger.events)
+                if (
+                    _landed_evidence is not None
+                    and _landed_evidence
+                    .expired_temporary_section_insert_proof
+                    is not None
+                    and migration_ledger is not None
+                )
+                else (
+                    ()
+                    if (
+                        _landed_evidence is not None
+                        and _landed_evidence
+                        .expired_temporary_section_insert_proof
+                        is not None
+                    )
+                    else None
+                )
+            ),
+            expired_temporary_section_temporal_events_frame=(
+                _landed_evidence.expired_temporary_section_temporal_events_frame
+                if _landed_evidence is not None
+                else None
+            ),
+            expired_temporary_section_temporal_selection_account=(
+                _landed_evidence.expired_temporary_section_temporal_selection_account
                 if _landed_evidence is not None
                 else None
             ),
