@@ -21736,7 +21736,10 @@ def test_replay_xml_2009_1599_restores_section_8_after_2023_280_same_wave_shift_
     source_pathologies: list[SourcePathology] = []
     replay = pinned_replay(
         "2009/1599",
-        stop_before="2023/152",
+        # ``--before`` is source-issue bounded.  2023/152 was enacted before
+        # 2023/280, so a cutoff at 2023/152 would correctly exclude the latter;
+        # cut after both source acts while retaining the 2023/280 wave witness.
+        stop_before="2023/577",
         mode="official_consolidation",
         quiet=True,
         migration_ledger=migration_events,
