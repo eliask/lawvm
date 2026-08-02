@@ -30,6 +30,8 @@ Phase-3 layers built on those primitives:
   (integrity × certification × totality) verdict algebra.
 * :mod:`lawvm.substrate.trace_checker` — the independent, read-only L3
   certified-transition fold (source→operation meaning remains out of scope).
+* :mod:`lawvm.substrate.certificate_checker` — the independent envelope/root
+  checker that composes the L3 fold without granting mutation authority.
 """
 
 from __future__ import annotations
@@ -42,6 +44,13 @@ from lawvm.substrate.canonical_json import (
     semantic_hash,
     unwrap_and_verify,
     wrap_row,
+)
+from lawvm.substrate.certificate_checker import (
+    CertificateEnvelopeCheckResult,
+    CertificateEnvelopeCheckStatus,
+    CertificateEnvelopeViolation,
+    CertificateEnvelopeViolationCode,
+    check_certificate_bundle,
 )
 from lawvm.substrate.checker import (
     CertificationVerdict,
@@ -243,4 +252,10 @@ __all__ = [
     "TraceViolation",
     "TraceViolationCode",
     "check_certified_trace",
+    # certificate envelope (structural only; never replay authority)
+    "CertificateEnvelopeCheckResult",
+    "CertificateEnvelopeCheckStatus",
+    "CertificateEnvelopeViolation",
+    "CertificateEnvelopeViolationCode",
+    "check_certificate_bundle",
 ]

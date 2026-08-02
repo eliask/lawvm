@@ -3,12 +3,13 @@
 > an experimental fixture writer. The substrate now has an independent,
 > read-only L3 certified-transition fold
 > (`lawvm.substrate.trace_checker.check_certified_trace`) in addition to its
-> deterministic L0/L1 pack checker. No full `lawvm.certificate.v0`
-> source→operation/L2 checker exists; the L3 checker now also folds the
-> declared source-unit/potential-operation attribution links, so these
-> independent checks do not make
-> the envelope a checked public certificate. Cross-refs to SEAM_SPEC §5.1 +
-> companion trace spec resolve.
+> deterministic L0/L1 pack checker. An independent structural envelope checker
+> (`lawvm.substrate.certificate_checker.check_certificate_bundle`) now composes
+> source-byte, root, projection, residue, declared-coverage, and L3 checks on
+> the real fixture family. No full `lawvm.certificate.v0`
+> source→operation/L2 entailment or public admission checker exists, so these
+> checks do not make the envelope a checked public certificate. Cross-refs to
+> SEAM_SPEC §5.1 + companion trace spec resolve.
 
 ---
 title: LawVM Certificate Schema v0 — Temporal Dossier and Checker Contract

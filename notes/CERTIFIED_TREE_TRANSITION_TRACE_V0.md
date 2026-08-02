@@ -2,8 +2,9 @@
 > CERTIFICATE_SCHEMA_V0, spec_version 0.3). Trace grammar + L1/L2/L3 naming
 > remain authoritative. The independent read-only L3 fold is implemented at
 > `lawvm.substrate.trace_checker.check_certified_trace` and is exercised against
-> a real 482/2024 bundle, including declared coverage attribution links; the
-> full envelope/source→operation checker remains open. `export-transition-graph`
+> a real 482/2024 bundle, including declared coverage attribution links. The
+> independent structural envelope checker now composes that fold, while the
+> full source→operation entailment checker remains open. `export-transition-graph`
 > CLI verified live.
 
 ---

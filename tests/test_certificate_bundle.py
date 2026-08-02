@@ -53,6 +53,11 @@ from lawvm.substrate.trace_checker import (
     TraceCheckStatus,
     check_certified_trace,
 )
+from lawvm.substrate.certificate_checker import (
+    CertificateEnvelopeCheckStatus,
+    CertificateEnvelopeViolationCode,
+    check_certificate_bundle,
+)
 
 _CORPUS = Path("data/finlex.farchive")
 _corpus_skip = pytest.mark.skipif(
@@ -574,6 +579,55 @@ def test_independent_l3_trace_checker_matches_writer_roots(bundle_482: Path) -> 
         "potential_operation_coverage"
     ]["root"]
     assert result.coverage_root == envelope["roots"]["coverage_root"]
+
+
+@_corpus_skip
+def test_independent_certificate_envelope_checker_accepts_real_bundle(
+    bundle_482: Path,
+) -> None:
+    result = check_certificate_bundle(bundle_482)
+
+    assert result.status is CertificateEnvelopeCheckStatus.VALID, [
+        item.to_canonical_dict() for item in result.violations
+    ]
+    assert result.trace_result is not None
+    assert result.trace_result.status is TraceCheckStatus.VALID
+    assert result.recomputed_roots["projection_root"]
+    assert result.recomputed_roots["coverage_root"]
+
+
+@_corpus_skip
+def test_independent_certificate_envelope_checker_rejects_tampered_source(
+    bundle_482: Path,
+    tmp_path: Path,
+) -> None:
+    destination = tmp_path / "tampered_certificate"
+    shutil.copytree(bundle_482, destination)
+    source_path = next((destination / "sources").glob("*.bin"))
+    source_path.write_bytes(source_path.read_bytes() + b"tampered")
+
+    result = check_certificate_bundle(destination)
+
+    assert result.status is CertificateEnvelopeCheckStatus.INVALID
+    assert result.has_code(CertificateEnvelopeViolationCode.SOURCE_HASH_MISMATCH)
+
+
+@_corpus_skip
+def test_independent_certificate_envelope_checker_checks_trace_sidecar(
+    bundle_482: Path,
+    tmp_path: Path,
+) -> None:
+    destination = tmp_path / "tampered_trace_sidecar"
+    shutil.copytree(bundle_482, destination)
+    (destination / "trace/certified_tree_transitions.root").write_text(
+        "sha256:" + "0" * 64,
+        encoding="utf-8",
+    )
+
+    result = check_certificate_bundle(destination)
+
+    assert result.status is CertificateEnvelopeCheckStatus.INVALID
+    assert result.has_code(CertificateEnvelopeViolationCode.ROOT_MISMATCH)
 
 
 @_corpus_skip
