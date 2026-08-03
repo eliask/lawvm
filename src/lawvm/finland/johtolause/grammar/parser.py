@@ -2248,11 +2248,51 @@ def _try_bare_anaphoric_insert_continuation(
     rule_id = "fi.anaphoric_momentti_ill"
     if parsed_sub is None:
         scan.goto(saved)
+        start_token = scan.peek()
+        start_cat = start_token.cat if start_token is not None else ""
         parsed_sub = recognize_bare_anaphoric_sub_target(scan)
-        rule_id = "fi.anaphoric_bare_uusi"
+        rule_id = {
+            "PYKALA": "fi.anaphoric_pykala_ill",
+            "MOMENTTI": "fi.anaphoric_momentti_ill",
+        }.get(start_cat, "fi.anaphoric_bare_uusi")
     if parsed_sub is None:
         scan.goto(saved)
-        return None
+        # A bare ``uusi <sub-target>`` continuation (``… 5 §:ään uusi 11
+        # ja 12 kohta, ja uusi 2 momentti``) is the same typed sub-target
+        # family as the cross-verb fallback, but its host section is the last
+        # node in THIS insertion group.  The old driver reaches this arm after
+        # the preceding target list; do not leave it to the generic UUSI guard,
+        # which would turn a recoverable momentti insert into an opaque residual.
+        bare_token = scan.peek()
+        if bare_token is None or bare_token.cat != "UUSI":
+            scan.goto(saved)
+            return None
+        parsed_cross = recognize_cross_verb_anaphoric_insert(scan, prev_mom)
+        if parsed_cross is None:
+            scan.goto(saved)
+            return None
+        resolved: list[SurfaceNode] = []
+        for node in parsed_cross.nodes:
+            assert isinstance(node, InsNode)
+            assert node.sub_target is not None
+            st = node.sub_target
+            resolved.append(
+                SurfaceInsertion(
+                    kind=node.kind,
+                    label=prev_sec,
+                    chapter=prev_ch,
+                    part=node.part,
+                    sub_target=SurfaceSubRef(
+                        momentti=st.momentti,
+                        item=st.item,
+                        subitem=st.subitem,
+                        facet=st.facet,
+                    ),
+                )
+            )
+        return _stamp_anaphoric_insertion_witness(
+            resolved, "fi.anaphoric_bare_uusi", sep_saved, scan.pos
+        )
     if parsed_sub.momentti_from_context and not prev_mom:
         scan.goto(saved)
         return None

@@ -499,6 +499,28 @@ def test_insertion_then_plain_section_arm_folds_in_one_group(text: str) -> None:
     assert report.equal, f"delta on {text!r}:\n{report.summary()}"
 
 
+def test_bare_uusi_momentti_continuation_uses_prior_section_anchor() -> None:
+    # Real witness family: 1997/611 ends an insertion list with
+    # ``5 §:ään uusi 11 ja 12 kohta sekä uusi 2 momentti``. The final bare
+    # ``uusi 2 momentti`` is a sub-target into the already-mentioned section;
+    # it is not a whole-section insertion and must retain the typed
+    # ``fi.anaphoric_bare_uusi`` witness.
+    text = (
+        "lisätään 5 §:ään uusi 9 kohta, pykälään uusi 11 ja 12 kohta "
+        "sekä uusi 2 momentti seuraavasti:"
+    )
+    report = compare_surface_parsers(text, surface_parse.parse, new_parser.parse)
+    assert report.equal, f"delta on {text!r}:\n{report.summary()}"
+    model = parse_text_with(text, new_parser.parse)
+    (vg,) = model.verb_groups
+    final = _as_insertion(vg.nodes[-1])
+    assert final.label == "5"
+    assert final.sub_target is not None
+    assert final.sub_target.momentti == 2
+    assert final.witness is not None
+    assert final.witness.rule_id == "fi.anaphoric_bare_uusi"
+
+
 @pytest.mark.parametrize(
     "text",
     [
