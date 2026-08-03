@@ -2534,11 +2534,14 @@ def _fold_doc_section_continuation(
             # operative insert remains reachable.
             heading_end = _foldable_anaphoric_heading_arm_end(scan, arm_start)
             if heading_end is not None:
-                if heading_end >= len(scan.cur.tokens) or scan.cur.tokens[heading_end].cat == "END_SENTINEL_SPAN":
-                    scan.goto(cont_saved)
-                    return True
-                scan.goto(heading_end)
-                continue
+                # Hand the zero-node residue back to the outer target-list
+                # driver.  It owns the typed residue skip and the following
+                # arm, while this insertion arm keeps its legacy-local witness
+                # ending at the section target.  Consuming the heading here
+                # would extend every preceding DOC insertion's witness across
+                # presentation-only text and would also hide a later re-anchor.
+                scan.goto(cont_saved)
+                return True
             scan.goto(cont_saved)
             return False
         scan.goto(cont_saved)
@@ -2681,6 +2684,19 @@ def _foldable_anaphoric_heading_arm_end(scan: _Scan, start: int) -> int | None:
         return j
     if k < n and toks[k].cat == "DOC" and toks[k].case == "ILL":
         k += 1
+        # The following insertion arm may carry the same typed source
+        # preambles that ``recognize_insertion`` already owns (for example
+        # ``lakiin siitä ... kumotun 97–99 §:n tilalle uusi 133 r–133 y §``).
+        # These spans are evidence/residue, not a second semantic heading;
+        # stepping over them lets the driver reach the next structural noun
+        # without reinterpreting their raw text.
+        while k < n and toks[k].cat in {
+            "REINST_SPAN",
+            "CITATION_SPAN",
+            "PROVENANCE_SPAN",
+            "COMMA",
+        }:
+            k += 1
     if k < n and toks[k].cat == "UUSI":
         k += 1
     # The following insertion arm may be a range/list (``127 a–127 c §``),

@@ -211,8 +211,9 @@ def test_chapter_heading_residue_keeps_later_insertion_scope() -> None:
         ("3b", "21"),
         ("4a", "21"),
     ]
-    assert all(node.witness is not None for node in insertions)
-    assert all(node.witness.rule_id == "fi.insertion_section" for node in insertions)
+    for node in insertions:
+        assert node.witness is not None
+        assert node.witness.rule_id == "fi.insertion_section"
 
 
 def test_terminal_chapter_heading_residue_stays_declined() -> None:
@@ -421,6 +422,51 @@ def test_anaphoric_heading_between_doc_level_inserts_keeps_later_insert() -> Non
     (vg,) = model.verb_groups
     labels = [node.label for node in vg.nodes if isinstance(node, SurfaceInsertion)]
     assert labels == ["9b", "118b"]
+
+
+def test_reinstated_doc_insert_chain_keeps_anaphoric_heading_witness_boundaries() -> None:
+    """Owned ``REINST`` spans must not hide later DOC insertion arms.
+
+    This is the compact shape from 2021/387: an anaphoric heading follows a
+    reinstated section insert, and another reinstated insert follows the
+    heading.  The heading mints no node, while each insertion keeps the
+    incumbent arm-local witness (the explicit target-first heading elsewhere
+    in the chain still closes its preceding batch).
+    """
+    text = (
+        "lisätään lakiin uusi 16 b ja 19 c § ja viimeksi mainitun edelle uusi "
+        "väliotsikko, lakiin uusi 19 d ja 60 b §, 63 b §:n edelle uusi "
+        "väliotsikko, 63 c §:ään, sellaisena kuin se on laissa 1113/2019, "
+        "uusi 4 momentti, lakiin uusi 69 m § ja sen edelle uusi väliotsikko, "
+        "lakiin siitä lailla 1218/1994 kumotun 97–99 §:n tilalle uusi 97–99 § "
+        "ja niiden edelle uusi väliotsikko, lakiin siitä lailla 505/2014 "
+        "kumotun 133 r–133 y §:n tilalle uusi 133 r–133 y § ja niiden edelle "
+        "uusi väliotsikko, lakiin uusi 133 z §"
+    )
+    report = compare_surface_parsers(text, surface_parse.parse, new_parser.parse)
+    assert report.equal, report.summary()
+
+
+def test_real_2021_387_reinstated_doc_insert_chain_is_zero_delta() -> None:
+    """Keep the motivating production clause pinned when the corpus is present."""
+    from pathlib import Path
+
+    from farchive import Farchive
+
+    from lawvm.finland.metadata import get_johtolause
+    from lawvm.finland.transparent_store import TransparentCorpusStore
+    from lawvm.tools.parse_bench import _archive_path
+
+    archive_path = Path(_archive_path())
+    if not archive_path.exists():
+        pytest.skip("canonical Finland farchive is unavailable")
+    store = TransparentCorpusStore(Farchive(archive_path, readonly=True))
+    xml = store.read_source("2021/387") or store.read_amendment("2021/387")
+    if not xml:
+        pytest.skip("2021/387 is absent from the canonical Finland farchive")
+    text = get_johtolause(xml)
+    report = compare_surface_parsers(text, surface_parse.parse, new_parser.parse)
+    assert report.equal, report.summary()
 
 
 def test_whole_section_insert_carries_section_witness() -> None:
@@ -1015,11 +1061,12 @@ def test_doc_insertion_heading_chain_preserves_later_inserts() -> None:
         "126e",
         "126f",
     ]
-    assert [
-        node.witness.rule_id
-        for node in nodes
-        if isinstance(node, SurfaceHeadingPlacement)
-    ] == ["fi.heading_edelle_otsikko_target_list"] * 2
+    heading_rule_ids: list[str] = []
+    for node in nodes:
+        if isinstance(node, SurfaceHeadingPlacement):
+            assert node.witness is not None
+            heading_rule_ids.append(node.witness.rule_id)
+    assert heading_rule_ids == ["fi.heading_edelle_otsikko_target_list"] * 2
 
 
 def test_doc_insertion_coordinated_number_list_without_repeated_uusi_is_zero_delta() -> None:

@@ -271,7 +271,7 @@ def _restamp_mixed_insertion_batch(
         return nodes
     effective_end = residue_boundary if residue_boundary is not None else end
     out: list[SurfaceNode] = []
-    for node in nodes:
+    for index, node in enumerate(nodes):
         if isinstance(node, SurfaceInsertion):
             witness_span = node.witness.source_span if node.witness is not None else None
             if (
@@ -279,6 +279,52 @@ def _restamp_mixed_insertion_batch(
                 and witness_span is not None
                 and witness_span[0] >= residue_boundary
             ):
+                # A later explicit target-first heading is part of the same
+                # legacy target-list batch even when an earlier zero-node
+                # provenance residue set the global boundary.  Preserve that
+                # batch's local witness (the insertion starts after the
+                # residue, and the heading closes it) without widening later
+                # re-anchored inserts past an anaphoric heading residue.
+                run_end = index + 1
+                while run_end < len(nodes):
+                    next_node = nodes[run_end]
+                    if not isinstance(next_node, SurfaceInsertion):
+                        break
+                    next_witness = next_node.witness
+                    if next_witness is None or next_witness.source_span is None:
+                        break
+                    if next_witness.source_span[0] != witness_span[0]:
+                        break
+                    run_end += 1
+                if run_end < len(nodes) and isinstance(
+                    nodes[run_end], SurfaceHeadingPlacement
+                ):
+                    heading_witness = nodes[run_end].witness
+                    if (
+                        heading_witness is not None
+                        and heading_witness.source_span is not None
+                    ):
+                        heading_start, heading_end = heading_witness.source_span
+                        separator_gap = heading_start - witness_span[1]
+                        if separator_gap in (0, 1):
+                            out.append(
+                                SurfaceInsertion(
+                                    kind=node.kind,
+                                    label=node.label,
+                                    chapter=node.chapter,
+                                    part=node.part,
+                                    sub_target=node.sub_target,
+                                    witness=SurfaceWitness(
+                                        rule_id=(
+                                            node.witness.rule_id
+                                            if node.witness is not None
+                                            else insertion_rule_id(node)
+                                        ),
+                                        source_span=(witness_span[0], heading_end),
+                                    ),
+                                )
+                            )
+                            continue
                 out.append(node)
                 continue
             rule_id = node.witness.rule_id if node.witness is not None else insertion_rule_id(node)
