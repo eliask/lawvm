@@ -53,6 +53,8 @@ from lawvm.core.timeline_addresses import (
     _iter_statute_nodes_with_address,
     _retarget_root_node,
     _sort_label_key,
+    legal_address_identity_token,
+    legal_address_sort_key,
 )
 from lawvm.core.timeline_consistency import (
     ConsistencyDivergence,
@@ -2208,7 +2210,7 @@ def _collect_temporary_expiry_tombstones(
                 disposition="temporary_expiry",
             )
         )
-    return tuple(sorted(tombstones, key=lambda tomb: tomb.address.path))
+    return tuple(sorted(tombstones, key=lambda tomb: legal_address_sort_key(tomb.address)))
 
 
 def materialize_pit_ex(
@@ -2931,8 +2933,8 @@ def materialize_pit_ex(
         metadata["materialization_status"] = materialization_status
         metadata["required_scope_dimensions"] = list(sorted(degraded_dimensions))
         metadata["ambiguous_scope_addresses"] = [
-            "/".join(f"{kind}:{label}" for kind, label in address.path)
-            for address in sorted(ambiguous_addresses, key=lambda addr: addr.path)
+            legal_address_identity_token(address)
+            for address in sorted(ambiguous_addresses, key=legal_address_sort_key)
         ]
     elif any(issue.blocking for issue in issues):
         materialization_status = "degraded_timeline_issues"
@@ -2963,7 +2965,7 @@ def materialize_pit_ex(
         materialization_status=materialization_status,
         statute=statute,
         required_dimensions=tuple(sorted(degraded_dimensions)),
-        ambiguous_addresses=tuple(sorted(ambiguous_addresses, key=lambda addr: addr.path)),
+        ambiguous_addresses=tuple(sorted(ambiguous_addresses, key=legal_address_sort_key)),
         issues=tuple(issues),
         certificate=MaterializationCoverage(
             as_of=as_of,
@@ -2976,7 +2978,7 @@ def materialize_pit_ex(
         tombstones=tuple(
             sorted(
                 (*repeal_tombstones, *temporary_expiry_tombstones),
-                key=lambda tomb: tomb.address.path,
+                key=lambda tomb: legal_address_sort_key(tomb.address),
             )
         ),
     )

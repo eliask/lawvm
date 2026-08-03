@@ -2062,4 +2062,4 @@ def modified_by_act(
             if version.source and version.source.statute_id == source_statute_id:
                 result.append(address)
                 break
-    return sorted(result, key=lambda a: a.path)
+    return sorted(result, key=legal_address_sort_key)
