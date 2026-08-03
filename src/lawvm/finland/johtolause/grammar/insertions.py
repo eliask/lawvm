@@ -1164,6 +1164,46 @@ def _terminal_uusi_liite_residue_start(scan: _Scan, hard: int) -> int | None:
     return None
 
 
+def _explicit_heading_continuation_start(scan: _Scan, hard: int) -> int | None:
+    """Locate a separator-led explicit ``§:n edelle uusi otsikko`` arm.
+
+    A bare insertion whose document/name sentinel was consumed before the
+    cursor can be followed by a typed heading-placement target.  The outer
+    driver owns that heading node (and any later insertion); this helper only
+    bounds the insertion recognizer's structural guard at the heading arm.  It
+    does not swallow the heading or authorize a mutation by itself.
+    """
+    toks = scan.cur.tokens
+    start = scan.pos
+    for i in range(start, min(hard, len(toks))):
+        if toks[i].cat != "PYKALA" or toks[i].case != "GEN":
+            continue
+        target_start = i - 1
+        while target_start > start and toks[target_start - 1].cat in {
+            "NUM",
+            "LETTER",
+            "DASH",
+        }:
+            target_start -= 1
+        if target_start == start or toks[target_start - 1].cat not in {
+            "COMMA",
+            "CONJ",
+            "SEKA",
+            "DASH",
+        }:
+            continue
+        j = i + 1
+        if j >= hard or toks[j].cat != "EDELLA":
+            continue
+        j += 1
+        if j < hard and toks[j].cat == "UUSI":
+            j += 1
+        if j >= hard or toks[j].cat not in {"OTSIKKO", "VALIOTSIKKO"}:
+            continue
+        return target_start - 1
+    return None
+
+
 def recognize_bare_uusi_whole_target(
     scan: _Scan, chapter: str, part: str
 ) -> Optional[list[InsNode]]:
@@ -1210,9 +1250,13 @@ def recognize_bare_uusi_whole_target(
     # legitimately trail the target and are left for the outer separator loop.)
     hard = _next_verb_or_end(scan)
     appendix_residue_start = _terminal_uusi_liite_residue_start(scan, hard)
-    structural_scan_end = (
-        hard if appendix_residue_start is None else appendix_residue_start
+    heading_continuation_start = _explicit_heading_continuation_start(scan, hard)
+    boundaries = tuple(
+        boundary
+        for boundary in (appendix_residue_start, heading_continuation_start)
+        if boundary is not None
     )
+    structural_scan_end = min(boundaries, default=hard)
     if _phrase_has_oos_token(scan, structural_scan_end, _OOS_STRUCTURAL_CATS):
         return None
 

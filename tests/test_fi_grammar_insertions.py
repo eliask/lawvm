@@ -469,6 +469,28 @@ def test_real_2021_387_reinstated_doc_insert_chain_is_zero_delta() -> None:
     assert report.equal, report.summary()
 
 
+def test_real_2007_1464_named_document_insert_heading_chain_is_zero_delta() -> None:
+    """Pin the production named-document/heading chain that motivated the fix."""
+    from pathlib import Path
+
+    from farchive import Farchive
+
+    from lawvm.finland.metadata import get_johtolause
+    from lawvm.finland.transparent_store import TransparentCorpusStore
+    from lawvm.tools.parse_bench import _archive_path
+
+    archive_path = Path(_archive_path())
+    if not archive_path.exists():
+        pytest.skip("canonical Finland farchive is unavailable")
+    store = TransparentCorpusStore(Farchive(archive_path, readonly=True))
+    xml = store.read_source("2007/1464") or store.read_amendment("2007/1464")
+    if not xml:
+        pytest.skip("2007/1464 is absent from the canonical Finland farchive")
+    text = get_johtolause(xml)
+    report = compare_surface_parsers(text, surface_parse.parse, new_parser.parse)
+    assert report.equal, report.summary()
+
+
 def test_terminal_uusi_liite_residue_preserves_prior_chapter_insert() -> None:
     """A dropped appendix tail must not hide preceding section/chapter inserts."""
     text = "lisätään lakiin uusi 29 a §, uusi 10 a luku ja uusi liite 4"
@@ -1096,6 +1118,25 @@ def test_doc_insertion_heading_chain_preserves_later_inserts() -> None:
             assert node.witness is not None
             heading_rule_ids.append(node.witness.rule_id)
     assert heading_rule_ids == ["fi.heading_edelle_otsikko_target_list"] * 2
+
+
+def test_named_document_insertion_heading_chain_is_zero_delta() -> None:
+    """A named-document sentinel keeps arm-local insertion witnesses.
+
+    ``työjärjestykseen`` is folded into ``STATUTE_NAME_SPAN`` by the scanner.
+    The incumbent target-list parser treats the first insertion, the explicit
+    heading placement, and the later named-document insertion as three typed
+    arms with local insertion spans and the window-heading witness.  The
+    grammar's mixed-batch repair must not widen those witnesses to the whole
+    list or choose the target-list heading arm merely because the first target
+    is a whole-section insert.
+    """
+    text = (
+        "lisätään työjärjestykseen uusi 4 a §, 16 §:n edelle uusi väliotsikko "
+        "ja työjärjestykseen uusi 47 a §"
+    )
+    report = compare_surface_parsers(text, surface_parse.parse, new_parser.parse)
+    assert report.equal, report.summary()
 
 
 def test_doc_insertion_coordinated_number_list_without_repeated_uusi_is_zero_delta() -> None:

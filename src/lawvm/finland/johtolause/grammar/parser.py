@@ -244,6 +244,7 @@ def _restamp_mixed_insertion_batch(
     end: int,
     *,
     residue_boundary: int | None = None,
+    preserve_local_insertion_witnesses: bool = False,
 ) -> list[SurfaceNode]:
     """Restore the legacy shared witness for a typed insertion/heading batch.
 
@@ -256,6 +257,12 @@ def _restamp_mixed_insertion_batch(
     zero-node heading residue interrupts the list, ``residue_boundary`` limits
     this repair to the insertion arms before that residue; a later re-anchored
     insert keeps its own arm-local witness.
+
+    A leading ``STATUTE_NAME_SPAN`` sentinel is a distinct legacy batch shape:
+    the incumbent parser stamps each named-document insertion at its own target
+    arm, even when a typed heading placement occurs between the insertions.  In
+    that shape the local insertion witnesses are already authoritative and must
+    not be widened to the whole mixed list.
     """
     if not any(isinstance(node, SurfaceHeadingPlacement) for node in nodes):
         return nodes
@@ -268,6 +275,8 @@ def _restamp_mixed_insertion_batch(
         isinstance(node, SurfaceInsertion) and node.sub_target is None
         for node in nodes
     ):
+        return nodes
+    if preserve_local_insertion_witnesses:
         return nodes
     effective_end = residue_boundary if residue_boundary is not None else end
     out: list[SurfaceNode] = []
@@ -2744,6 +2753,10 @@ def _parse_verb_group(
         scan.pos < len(scan.cur.tokens)
         and scan.cur.tokens[scan.pos].cat == "CITATION_SPAN"
     )
+    group_started_with_statute_name_span = (
+        scan.pos < len(scan.cur.tokens)
+        and scan.cur.tokens[scan.pos].cat == "STATUTE_NAME_SPAN"
+    )
 
     _skip_sentinels(scan)
     _skip_cat(scan, "TEMPORAL")
@@ -3100,9 +3113,15 @@ def _parse_verb_group(
         # Folding the multi-section form here over-produces, so it is rejected:
         # the cursor is rewound and the non-benign tail declines loudly below.
         saved_hp = scan.pos
+        initial_batch_is_current = len(last_batch) == len(batch) and all(
+            current is initial
+            for current, initial in zip(last_batch, batch, strict=True)
+        )
         prefer_target_list = kind == "insertion" and all(
             not isinstance(node, SurfaceInsertion) or node.sub_target is None
             for node in last_batch
+        ) and not (
+            group_started_with_statute_name_span and initial_batch_is_current
         )
         hp_nodes = _try_heading_placement(
             scan, chapter, part, prefer_target_list=prefer_target_list
@@ -3369,6 +3388,7 @@ def _parse_verb_group(
         first_batch_start,
         scan.pos,
         residue_boundary=mixed_insertion_residue_boundary,
+        preserve_local_insertion_witnesses=group_started_with_statute_name_span,
     )
     nodes = _normalize_intrabatch_explicit_part_scope(nodes, "")
     if move_dest_part:
