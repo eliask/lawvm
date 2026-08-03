@@ -4154,6 +4154,35 @@ def test_v2_checked_content_is_detached_and_emits_rc_account_value(
     assert value.authorizes_mutation is False
     assert value.proves_validation is False
     assert value.recompute_root() == value.transition_account_root
+    reconstructed_lanes = (
+        transition_account_module._ReconstructedTransitionAccountLanesRC0(
+            execution_subject_root=content.execution_subject_root,
+            transition_context_root=content.transition_context_root,
+            before_state_root=content.before_state_root,
+            after_state_root=content.after_state_root,
+            closed_operation_subjects=content.closed_operation_subjects,
+            resolver_bindings=content.resolver_bindings,
+            write_receipts=content.write_receipts,
+            observed_write_audits=content.observed_write_audits,
+            mutation_boundary_proofs=content.mutation_boundary_proofs,
+            occupancy_proofs=content.occupancy_proofs,
+            migrations=content.migrations,
+            findings=content.findings,
+            accepted_items=content.accepted_items,
+            rejected_items=content.rejected_items,
+            residuals=content.residuals,
+            coverage=content.coverage,
+            authorized_noops=content.authorized_noops,
+        )
+    )
+    assert (
+        transition_account_module._build_transition_account_rc0_from_reconstructed_lanes(
+            reconstructed_lanes
+        )
+        == value
+    )
+    with pytest.raises(TypeError, match="exact tuple of Finding"):
+        dc_replace(reconstructed_lanes, findings=(object(),))
     assert (
         value.to_canonical_dict()["before_state"]
         == before.snapshot_root
