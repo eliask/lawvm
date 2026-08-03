@@ -1535,6 +1535,47 @@ def _assign_item_matched_slot_ops(
         target_tok = str(op.target_cols.target_item or "")
         if not target_tok:
             continue
+        # Prefer an already-owned slot for the same legal moment when that
+        # slot carries this item.  A sparse section payload can repeat an item
+        # label in a later subsection (for example item 7 in both moment 1
+        # and moment 3).  The earlier item matches may have claimed the
+        # source-owned moment-1 slot first; selecting the unused duplicate here
+        # would silently bind the item to the wrong moment.  Reuse is
+        # authorized only by the typed same-moment target and an item witness
+        # in the already-owned payload slot.
+        same_target_owned_slot = next(
+            (
+                shared_slot
+                for other in slot_inputs.payload_subsec_ops
+                if (
+                    other is not op
+                    and other.target_cols.target_paragraph
+                    == op.target_cols.target_paragraph
+                    and (shared_slot := state.subsec_map.for_op(other)) is not None
+                    and (
+                        _slot_ir_is_in_place_merge(shared_slot)
+                        or bool(str(shared_slot.attrs.get("eId", "")).strip())
+                    )
+                    and _slot_ir_has_item(shared_slot, target_tok)
+                )
+            ),
+            None,
+        )
+        if same_target_owned_slot is not None:
+            state.subsec_map.assign(op, same_target_owned_slot)
+            state.binding_rule_by_op_id[id(op)] = "same_target_item_slot_sharing"
+            state.binding_observations.append(
+                _obs(
+                    "ELAB.SAME_TARGET_ITEM_SLOT_SHARING",
+                    "sparse_subsection_elaboration",
+                    target_paragraph=op.target_cols.target_paragraph,
+                    target_item=target_tok,
+                    payload_slot_label=str(same_target_owned_slot.label or ""),
+                    op_description=op.description(),
+                    sharing_reason="same_target_duplicate_item_guard",
+                )
+            )
+            continue
         same_target_slot = None
         has_same_target_intro_op = any(
             intro.target_cols.target_paragraph == op.target_cols.target_paragraph
@@ -6834,6 +6875,83 @@ def _split_mixed_sparse_slot_cross_paragraph_payloads(
     return assignment.with_subsec_map(patched_map), observations
 
 
+def _record_duplicate_item_slot_bindings(
+    *,
+    muutos_ir: Optional[IRNode],
+    group_ops: Sequence[AmendmentOp],
+    assignment: SubsectionSlotAssignmentResult,
+    target_unit_kind: TargetUnitKind,
+    target_norm: str,
+    ctx: PayloadElaborationContext,
+    source_pathologies: List[SourcePathology],
+) -> None:
+    """Account duplicate item labels that required same-moment slot sharing.
+
+    A repeated item label in two amendment subsections is a source-shape risk,
+    not permission to choose whichever slot happens to be unused.  The slot
+    assignment proof already selects the typed same-target slot; this record
+    preserves why that proof mattered for downstream review and strict-mode
+    accounting.
+    """
+
+    if muutos_ir is None or muutos_ir.kind is not IRNodeKind.SECTION:
+        return
+    payload_subsections = tuple(
+        child
+        for child in muutos_ir.children
+        if child.kind is IRNodeKind.SUBSECTION
+    )
+    if len(payload_subsections) < 2:
+        return
+    live_sibling_count = sum(
+        1
+        for subsection in (ctx.live_node.children if ctx.live_node is not None else ())
+        if subsection.kind is IRNodeKind.SUBSECTION
+        for child in subsection.children
+        if child.kind is IRNodeKind.PARAGRAPH
+    )
+    recorded: set[tuple[str, str]] = set()
+    for op in group_ops:
+        target_item = str(op.target_cols.target_item or "").strip()
+        target_paragraph = op.target_cols.target_paragraph
+        if not target_item or target_paragraph is None:
+            continue
+        matching_slots = tuple(
+            subsection
+            for subsection in payload_subsections
+            if _slot_ir_has_item(subsection, target_item)
+        )
+        if len(matching_slots) < 2:
+            continue
+        assigned = assignment.subsec_map.for_op(op)
+        if assigned is None or not any(
+            assigned is candidate or assigned == candidate
+            for candidate in matching_slots
+        ):
+            continue
+        slot_label = str(assigned.label or target_paragraph).strip()
+        key = (slot_label, target_item)
+        if key in recorded:
+            continue
+        recorded.add(key)
+        source_pathologies.append(
+            build_destructive_shape_loss_risk_pathology(
+                source_statute=str(op.source_statute or ""),
+                target_unit_kind=target_unit_kind,
+                target_label=(
+                    f"{target_norm} § {slot_label} mom {target_item} kohta"
+                ),
+                recovery_kind=RecoveryKind.SECTION_SNAPSHOT_SCOPED_ITEM_PAYLOAD_BIND,
+                live_sibling_count=live_sibling_count,
+                payload_sibling_count=sum(
+                    1
+                    for child in assigned.children
+                    if child.kind is IRNodeKind.PARAGRAPH
+                ),
+            )
+        )
+
+
 def _elaborate_sparse_subsection_payload(
     ctx: PayloadElaborationContext,
     target_unit_kind: TargetUnitKind,
@@ -7107,6 +7225,15 @@ def _elaborate_sparse_subsection_payload(
     )
     muutos_ir = terminal_omission_normalization.muutos_ir
     assignment = terminal_omission_normalization.assignment
+    _record_duplicate_item_slot_bindings(
+        muutos_ir=muutos_ir,
+        group_ops=group_ops,
+        assignment=assignment,
+        target_unit_kind=target_unit_kind,
+        target_norm=target_norm,
+        ctx=ctx,
+        source_pathologies=source_pathologies,
+    )
     payload_completeness = _classify_payload_completeness(
         muutos_ir=muutos_ir,
         group_ops=group_ops,

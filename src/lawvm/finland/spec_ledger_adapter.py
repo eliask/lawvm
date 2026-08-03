@@ -54,6 +54,7 @@ _FI_NON_DIVERGENCE = {"NO_ORACLE", "OK", "MATCH", ""}
 # the grafter seams over time; uncataloged rules show as "·" and are loud.
 _FI_RULE_SPECS: Dict[str, str] = {
     "fi.section_ref": "A johtolause '<n> §' citation targets the live section <n>.",
+    "fi.timeline.exact_item_node_projection.v1": "An exact item timeline row is projected only from the source-owned item payload and its landed write proof.",
     "fi.chapter_ref": "A johtolause '<n> luku' citation targets the live chapter <n>.",
     "fi.insertion_section": "lisätään ... uusi <n> § inserts a new section at <n>.",
     "fi.insertion_chapter": "lisätään ... uusi <n> luku inserts a new chapter at <n>.",

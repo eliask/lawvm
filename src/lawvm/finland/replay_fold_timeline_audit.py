@@ -31,6 +31,9 @@ FI_REPLAY_FOLD_TIMELINE_AUTHORITY_AUDIT_RULE_ID = (
 _FI_EXACT_RECOVERY_PROJECTION_WITNESS_RULE_ID = (
     "fi.timeline.exact_subparagraph_recovery_projection.v1"
 )
+_FI_EXACT_ITEM_PROJECTION_WITNESS_RULE_ID = (
+    "fi.timeline.exact_item_node_projection.v1"
+)
 
 _BACKFILL_STRUCTURAL_KINDS = frozenset(
     {
@@ -491,6 +494,12 @@ def audit_fold_timeline_authority(
         if operation.witness_rule_id
         == _FI_EXACT_RECOVERY_PROJECTION_WITNESS_RULE_ID
     )
+    item_projection_addresses = frozenset(
+        operation.target
+        for operation in lo_ops
+        if operation.witness_rule_id
+        == _FI_EXACT_ITEM_PROJECTION_WITNESS_RULE_ID
+    )
     residuals: list[FoldTimelineAuthorityResidual] = []
     active_content_cache: dict[LegalAddress, IRNode | None] = {}
     for path, node in _iter_fold_section_nodes(replay_fold_ir):
@@ -529,8 +538,25 @@ def audit_fold_timeline_authority(
             address,
             migration_events,
         )
+        parent_timeline = preview.rekeyed_timelines.get(address)
         stale_authority_disagreement = (
-            stale_migration_authority or stale_parent_hides_descendants
+            (stale_migration_authority or stale_parent_hides_descendants)
+            and not (
+                stale_timeline_authority
+                and timeline_content is not None
+                and parent_timeline is not None
+                and len(parent_timeline.versions) > 1
+                and bool(item_projection_addresses)
+                and _stale_parent_hides_active_fold_descendant(
+                    preview.rekeyed_timelines,
+                    address,
+                    parent_timeline_content=timeline_content,
+                    fold_node=node,
+                    as_of=as_of,
+                    active_content_cache=active_content_cache,
+                    recovery_projection_addresses=item_projection_addresses,
+                )
+            )
         )
         if not stale_authority_disagreement and _has_timeline_authority(
             preview.rekeyed_timelines,

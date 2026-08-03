@@ -40,6 +40,7 @@ from lawvm.finland.apply_loop_state import (
     AppliedPathState,
 )
 from lawvm.finland.apply_resolved_op import (
+    FI_VTS_CROSS_STATUTE_TARGET_RESOLUTION_RULE_ID,
     _proves_exact_full_tree_transition,
 )
 from lawvm.finland.promotion_apply_occurrence import (
@@ -104,6 +105,7 @@ FI_PERMANENT_SECTION_REINSERT_PROOF_RULE_ID = (
 FI_SOURCE_COMPLETE_CHAPTER_INSERT_PARENT_LANDING_RULE_ID = (
     "fi.timeline.source_complete_chapter_insert_parent_landing.v1"
 )
+FI_VTS_REPEAL_PLACEHOLDER_PARSE_RULE_ID = "fi.repeal_vts_voimaantulo"
 
 
 @dataclass(frozen=True, slots=True)
@@ -561,6 +563,9 @@ LANDED_MIGRATION_RULE_ID = "fi.timeline.landed_migration_event.v1"
 EXACT_INTRO_NODE_PROJECTION_RULE_ID = (
     "fi.timeline.exact_intro_node_projection.v1"
 )
+EXACT_ITEM_NODE_PROJECTION_RULE_ID = (
+    "fi.timeline.exact_item_node_projection.v1"
+)
 EXACT_SECTION_INTRO_CARRIER_PROJECTION_RULE_ID = (
     "fi.timeline.exact_section_intro_carrier_projection.v1"
 )
@@ -963,6 +968,45 @@ def _canonical_exact_subsection_payload(
         payload
         if payload.label == target_path[-1][1]
         else _relabel_subsection_ir(payload, target_path[-1][1])
+    )
+
+
+def _canonical_exact_item_payload(
+    rop: ResolvedOp,
+    target_path: tuple[tuple[str, str], ...],
+) -> IRNode | None:
+    """Resolve one source-owned item payload for exact timeline emission.
+
+    Item operations carry their source subsection through ``ResolvedOp`` while
+    their timeline target is the individual paragraph.  The generic subsection
+    resolver intentionally does not authorize that granularity; this resolver
+    keeps the proof at the named item and returns only the canonical parsed
+    paragraph for the exact target.
+    """
+
+    exact_target = resolve_exact_descendant_target(rop)
+    resolved_address = rop.resolved_target_address
+    if (
+        exact_target is None
+        or exact_target.kind != "item"
+        or resolved_address is None
+        or resolved_address.special is not None
+        or not target_path
+        or target_path[-1][0] != "paragraph"
+        or target_path[-1][1] != exact_target.item_label
+    ):
+        return None
+    payload = _find_amend_paragraph(
+        exact_target.item_label,
+        rop.resolved_amend_sub_ir(),
+        None,
+    )
+    if payload is None or payload.kind is not IRNodeKind.PARAGRAPH:
+        return None
+    return (
+        payload
+        if payload.label == exact_target.item_label
+        else _relabel_paragraph_ir(payload, exact_target.item_label)
     )
 
 
@@ -4308,6 +4352,22 @@ def emit_landed_exact_timeline_ops(
             )
             continue
         target_path = receipt.bound_target_path or resolved_path
+        authorized_exact_rule_ids = (
+            frozenset({FI_VTS_CROSS_STATUTE_TARGET_RESOLUTION_RULE_ID})
+            if (
+                rop.resolved_action_type == "REPEAL"
+                and rop.op.lo is not None
+                and rop.op.lo.parse_witness is not None
+                and rop.op.lo.parse_witness.rule_id
+                == FI_VTS_REPEAL_PLACEHOLDER_PARSE_RULE_ID
+                and receipt.fallback_rule_ids
+                == (FI_VTS_CROSS_STATUTE_TARGET_RESOLUTION_RULE_ID,)
+                and receipt.bound_target_path == target_path
+                and receipt.landed_primary_path == target_path
+                and receipt.placeholder_created_paths == (target_path,)
+            )
+            else frozenset()
+        )
         exact_target_contained_landing = (
             receipt.divergence_kind is DivergenceKind.PREFIX_OF_LANDED
             and receipt.bound_target_path == target_path
@@ -4370,7 +4430,7 @@ def emit_landed_exact_timeline_ops(
             audit_reason = _landed_audit_account_failure_reason(
                 receipt,
                 audit,
-                authorized_rule_ids=frozenset(),
+                authorized_rule_ids=authorized_exact_rule_ids,
             )
             if audit_reason is not None:
                 reason = f"landed_exact_{audit_reason}"
@@ -4418,7 +4478,9 @@ def emit_landed_exact_timeline_ops(
             is not None
         ):
             reason = f"landed_exact_{divergence_reason}"
-        elif reason is None and receipt.named_rule_ids:
+        elif reason is None and (
+            set(receipt.named_rule_ids) - set(authorized_exact_rule_ids)
+        ):
             reason = "landed_exact_named_recovery_or_migration"
         elif (
             reason is None
@@ -4445,6 +4507,10 @@ def emit_landed_exact_timeline_ops(
             and path_state.after_node is not None
         )
         if reason is None and path_state is not None:
+            exact_item_payload = _canonical_exact_item_payload(
+                rop,
+                target_path,
+            )
             canonical_payload = (
                 rop.op.lo.payload
                 if rop.op.lo is not None
@@ -4452,6 +4518,8 @@ def emit_landed_exact_timeline_ops(
             )
             if canonical_payload is None:
                 canonical_payload = _declared_move_replace_payload(rop)
+            if canonical_payload is None:
+                canonical_payload = exact_item_payload
             if canonical_payload is None:
                 canonical_payload = _canonical_exact_subsection_payload(
                     rop,
@@ -4608,7 +4676,12 @@ def emit_landed_exact_timeline_ops(
                         )
                     )
                 ),
-                witness_rule_id=rop.op.lo.witness_rule_id,
+                witness_rule_id=(
+                    EXACT_ITEM_NODE_PROJECTION_RULE_ID
+                    if _canonical_exact_item_payload(rop, target_path)
+                    is not None
+                    else rop.op.lo.witness_rule_id
+                ),
                 execution_authorization=rop.op.lo.execution_authorization,
             )
         )
@@ -5903,6 +5976,22 @@ def _receipt_proves_exact_repeal_landing(
             and not receipt.placeholder_created_paths
         )
     if state.after_node.attrs.get("lawvm_repeal_placeholder") == "1":
+        vts_cross_statute_placeholder = (
+            receipt.action == "repeal"
+            and receipt.fallback_rule_ids
+            == (FI_VTS_CROSS_STATUTE_TARGET_RESOLUTION_RULE_ID,)
+            and not receipt.consumed_paths
+            and not receipt.created_paths
+            and not receipt.removed_paths
+            and receipt.replaced_paths in {(), (target_path,)}
+            and receipt.placeholder_created_paths == (target_path,)
+            and not receipt.placeholder_consumed_paths
+            and not receipt.renumbered_paths
+            and not receipt.recovery_rule_ids
+            and not receipt.migration_rule_ids
+        )
+        if vts_cross_statute_placeholder:
+            return True
         replacement_placeholder = (
             receipt.replaced_paths == (target_path,)
             and not receipt.consumed_paths

@@ -46,6 +46,9 @@ from lawvm.core.semantic_types import IRNodeKind
 from lawvm.core.payload_surface import TargetUnitKind
 from lawvm.corpus_store import get_corpus_store
 from lawvm.finland.apply import apply_op
+from lawvm.finland.apply_resolved_op import (
+    _qualify_exact_vts_repeal_target_from_event,
+)
 from lawvm.finland.apply_events import (
     ApplyMutationAccountingResult,
     ApplyMutationEvent,
@@ -17911,6 +17914,99 @@ def test_typed_repeal_section_emits_mutation_event() -> None:
     assert event.action == "repeal"
     assert event.outcome == "applied"
     assert event.placeholder_created_paths == ((("section", "5"),),)
+
+
+def test_vts_repeal_target_qualification_requires_exact_landed_transition() -> None:
+    """A VTS scope repair is accepted only from its exact event-owned write."""
+    candidate = (("chapter", "3"), ("section", "7"))
+    bound = (("section", "7"),)
+    source = OperationSource(statute_id="1993/1005")
+    parse_rule = "fi.repeal_vts_voimaantulo"
+    lo = LegalOperation(
+        op_id="vts-repeal-7",
+        sequence=1,
+        action=StructuralAction.REPEAL,
+        target=LegalAddress(path=bound),
+        source=source,
+        parse_witness=ParseWitness(rule_id=parse_rule, source_span=(0, 1)),
+    )
+    op = AmendmentOp(
+        op_id="vts-repeal-7",
+        op_type=OpType.REPEAL,
+        target_section="7",
+        target_unit_kind="section",
+        source_statute=source.statute_id,
+        witness_rule_id=parse_rule,
+        lo=lo,
+    )
+    rop = ResolvedOp.from_amendment_op(
+        op,
+        muutos_ir=None,
+        cross_ir=None,
+        target_unit_kind="section",
+        target_norm="7",
+        target_chapter=None,
+        target_address=LegalAddress(path=bound),
+    )
+    before = _body(
+        IRNode(
+            kind=IRNodeKind.CHAPTER,
+            label="3",
+            children=(_sec("7", _content("live section")),),
+        )
+    )
+    after = _body(
+        IRNode(
+            kind=IRNodeKind.CHAPTER,
+            label="3",
+            children=(
+                IRNode(
+                    kind=IRNodeKind.SECTION,
+                    label="7",
+                    attrs={"lawvm_repeal_placeholder": "1"},
+                ),
+            ),
+        )
+    )
+    event = ApplyMutationEvent(
+        op_id=op.op_id,
+        source_statute=source.statute_id,
+        action="repeal",
+        helper="_apply_deterministic_subsection_op",
+        outcome="applied",
+        operation_parse_witness=lo.parse_witness,
+        resolved_target_path=candidate,
+        parent_path=(("chapter", "3"),),
+        replaced_paths=(candidate,),
+        placeholder_created_paths=(candidate,),
+    )
+
+    assert (
+        _qualify_exact_vts_repeal_target_from_event(
+            bound,
+            (event,),
+            before_state=ReplayState(ir=before),
+            after_state=ReplayState(ir=after),
+            rop=rop,
+        )
+        == candidate
+    )
+
+    forged_event = dc_replace(
+        event,
+        resolved_target_path=(("division", "3"), ("section", "7")),
+        parent_path=(("division", "3"),),
+    )
+    assert (
+        _qualify_exact_vts_repeal_target_from_event(
+            bound,
+            (forged_event,),
+            before_state=ReplayState(ir=before),
+            after_state=ReplayState(ir=after),
+            rop=rop,
+        )
+        is None
+    )
 
 
 def test_typed_replace_section_emits_mutation_event() -> None:

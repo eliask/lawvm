@@ -5563,6 +5563,78 @@ def test_assign_item_matched_slot_ops_allows_sharing_single_slot() -> None:
     assert got.unassigned_payload_slots == ()
 
 
+def test_assign_item_matched_slot_ops_reuses_same_moment_before_duplicate_item_slot() -> None:
+    """Same-moment item ownership beats a duplicate label in a later slot.
+
+    A sparse amendment may carry item 7 in both the subsection-1 payload and a
+    later subsection-3 payload.  If item 10/11/12 claim subsection 1 first,
+    item 7 must still remain bound to that same-moment slot rather than taking
+    the unused duplicate subsection.  The typed target paragraph plus the
+    already-owned slot's item witness provide the complete binding proof.
+    """
+    moment_one = IRNode(
+        kind=IRNodeKind.SUBSECTION,
+        label="1",
+        attrs={"lawvm_in_place_merge": "1"},
+        children=tuple(
+            IRNode(
+                kind=IRNodeKind.PARAGRAPH,
+                label=label,
+                children=(IRNode(kind=IRNodeKind.CONTENT, text=f"moment 1 item {label}"),),
+            )
+            for label in ("7", "8", "10", "11", "12")
+        ),
+    )
+    moment_three = IRNode(
+        kind=IRNodeKind.SUBSECTION,
+        label="3",
+        children=tuple(
+            IRNode(
+                kind=IRNodeKind.PARAGRAPH,
+                label=label,
+                children=(IRNode(kind=IRNodeKind.CONTENT, text=f"moment 3 item {label}"),),
+            )
+            for label in ("1", "2", "3", "4", "5", "6", "7", "8", "9", "10")
+        ),
+    )
+    muutos_ir = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="225",
+        children=(moment_one, IRNode(kind=IRNodeKind.SUBSECTION, label="2"), moment_three),
+    )
+    ops = [
+        AmendmentOp(
+            op_id="op_10",
+            op_type=OpType.INSERT,
+            target_kind=TargetKind.SECTION,
+            target_section="225",
+            target_paragraph=1,
+            target_item="10",
+        ),
+        AmendmentOp(
+            op_id="op_7",
+            op_type=OpType.REPLACE,
+            target_kind=TargetKind.SECTION,
+            target_section="225",
+            target_paragraph=1,
+            target_item="7",
+        ),
+    ]
+
+    slot_inputs = _collect_subsection_slot_inputs(muutos_ir, ops)
+    assert slot_inputs is not None
+
+    got = _assign_subsection_slots(slot_inputs)
+
+    assert got.subsec_map.for_op(ops[0]) is moment_one
+    assert got.subsec_map.for_op(ops[1]) is moment_one
+    assert got.subsec_map.for_op(ops[1]) is not moment_three
+    assert any(
+        observation.kind == "ELAB.SAME_TARGET_ITEM_SLOT_SHARING"
+        for observation in got.binding_observations
+    )
+
+
 def test_subsection_slot_assignment_result_summary_surfaces_binding_and_leftover_labels() -> None:
     op = AmendmentOp(op_type=OpType.REPLACE, target_kind=TargetKind.SECTION, target_section="14", target_paragraph=1)
     assignment = SubsectionSlotAssignmentResult(

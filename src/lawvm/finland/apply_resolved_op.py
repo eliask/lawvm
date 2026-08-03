@@ -169,6 +169,10 @@ from lawvm.substrate.canonical_json import nfc
 
 logger = logging.getLogger(__name__)
 
+FI_VTS_CROSS_STATUTE_TARGET_RESOLUTION_RULE_ID = (
+    "fi.vts.cross_statute_target_resolution.v1"
+)
+
 if TYPE_CHECKING:
     from lawvm.finland.promotion_shadow_batch import (
         FiPromotionShadowRequest,
@@ -2645,6 +2649,134 @@ def _qualify_exact_unscoped_section_insert_from_event(
     return candidate
 
 
+def _qualify_exact_vts_repeal_target_from_event(
+    bound_path: TreePath,
+    mutation_events: tuple[ApplyMutationEvent, ...],
+    *,
+    before_state: ReplayState,
+    after_state: ReplayState,
+    rop: ResolvedOp,
+) -> TreePath | None:
+    """Qualify a cross-statute VTS repeal from its typed landing event.
+
+    The VTS carrier intentionally keeps a section/subsection target unscoped
+    when the foreign statute title does not name a chapter.  Apply nevertheless
+    records the uniquely landed chapter path in its mutation event.  This seam
+    admits only that event-owned path after an exact repeal transition proof;
+    it does not broaden a failed target search or infer scope from rendered text.
+    """
+
+    template = rop.op.lo
+    parse_witness = template.parse_witness if template is not None else None
+    if (
+        rop.resolved_action_type != "REPEAL"
+        or template is None
+        or parse_witness is None
+        or parse_witness.rule_id != "fi.repeal_vts_voimaantulo"
+        or not bound_path
+        or bound_path[-1][0] not in {"section", "subsection"}
+    ):
+        return None
+    matching_events = tuple(
+        event
+        for event in mutation_events
+        if (
+            event.op_id == (rop.op_id or "")
+            and event.action == "repeal"
+            and event.outcome == "applied"
+            and event.resolved_target_path is not None
+            and event.parent_path is not None
+        )
+    )
+    if len(matching_events) != 1:
+        return None
+    event = matching_events[0]
+    event_target_path = event.resolved_target_path
+    event_parent_path = event.parent_path
+    if event_target_path is None or event_parent_path is None:
+        return None
+    candidate = _normalize_receipt_path_for_comparison(
+        event_target_path
+    )
+    parent = _normalize_receipt_path_for_comparison(event_parent_path)
+    if (
+        not candidate
+        or candidate == bound_path
+        or len(candidate) <= len(bound_path)
+        or candidate[-len(bound_path) :] != bound_path
+        or parent != candidate[:-1]
+        or any(
+            kind not in {"part", "chapter"}
+            for kind, _label in candidate[: -len(bound_path)]
+        )
+    ):
+        return None
+    normalized_created = tuple(
+        _normalize_receipt_path_for_comparison(path)
+        for path in event.created_paths
+    )
+    normalized_removed = tuple(
+        _normalize_receipt_path_for_comparison(path)
+        for path in event.removed_paths
+    )
+    normalized_replaced = tuple(
+        _normalize_receipt_path_for_comparison(path)
+        for path in event.replaced_paths
+    )
+    normalized_consumed = tuple(
+        _normalize_receipt_path_for_comparison(path)
+        for path in event.consumed_paths
+    )
+    normalized_placeholder_created = tuple(
+        _normalize_receipt_path_for_comparison(path)
+        for path in event.placeholder_created_paths
+    )
+    normalized_placeholder_consumed = tuple(
+        _normalize_receipt_path_for_comparison(path)
+        for path in event.placeholder_consumed_paths
+    )
+    if (
+        event.declared_allowances
+        or event.used_fallback_tags
+        or event.failure_reason
+        or event.reason_code
+        or normalized_created
+        or normalized_removed
+        or event.renumbered_paths
+        or normalized_placeholder_consumed
+    ):
+        return None
+    before_target = _resolve_canonical_ir_path(before_state.ir, candidate)
+    after_target = _resolve_canonical_ir_path(after_state.ir, candidate)
+    if before_target is None:
+        return None
+    placeholder_landed = (
+        after_target is not None
+        and after_target.attrs.get("lawvm_repeal_placeholder") == "1"
+    )
+    if placeholder_landed:
+        if normalized_placeholder_created != (candidate,) or normalized_consumed:
+            return None
+        if normalized_replaced not in {(), (candidate,)}:
+            return None
+    elif after_target is None:
+        if normalized_consumed != (candidate,) or normalized_replaced:
+            return None
+        if normalized_placeholder_created:
+            return None
+    else:
+        return None
+    if not _proves_exact_full_tree_transition(
+        before_state.ir,
+        after_state.ir,
+        target_path=candidate,
+        action="REPEAL",
+        repeal_placeholder_landed=placeholder_landed,
+    ):
+        return None
+    return candidate
+
+
 def _complete_whole_section_payload(rop: ResolvedOp) -> IRNode | None:
     """Return the canonical payload only with its complete-section witness."""
 
@@ -3627,6 +3759,17 @@ def _collect_op_write_receipt(
         for path in observed_paths
     )
     normalized_observed_path_set = set(normalized_observed_paths)
+    vts_event_exact_target = (
+        _qualify_exact_vts_repeal_target_from_event(
+            normalized_bound_path,
+            mutation_events,
+            before_state=prev_state,
+            after_state=new_state,
+            rop=rop,
+        )
+        if normalized_bound_path is not None
+        else None
+    )
     complete_section_replace_exact_target = (
         _qualify_exact_complete_section_replace_from_observed_descendants(
             normalized_bound_path,
@@ -3651,7 +3794,8 @@ def _collect_op_write_receipt(
         else None
     )
     exact_target_path = (
-        placeholder_shadow_exact_target
+        vts_event_exact_target
+        or placeholder_shadow_exact_target
         or event_scoped_insert_exact_target
         or complete_section_replace_exact_target
         or absent_section_insert_exact_target
@@ -3667,6 +3811,7 @@ def _collect_op_write_receipt(
     )
     live_unique_exact_qualification = (
         placeholder_shadow_exact_target is None
+        and vts_event_exact_target is None
         and event_scoped_insert_exact_target is None
         and normalized_bound_path is not None
         and (
@@ -3755,7 +3900,17 @@ def _collect_op_write_receipt(
             )
             == (exact_target_path,)
             and not event.created_paths
-            and not event.replaced_paths
+            and (
+                not event.replaced_paths
+                or (
+                    vts_event_exact_target is not None
+                    and tuple(
+                        _normalize_receipt_path_for_comparison(path)
+                        for path in event.replaced_paths
+                    )
+                    == (exact_target_path,)
+                )
+            )
             and not event.removed_paths
             and not event.consumed_paths
             and not event.renumbered_paths
@@ -3911,6 +4066,18 @@ def _collect_op_write_receipt(
                                 .value,
                             )
                             if placeholder_shadow_exact_target is not None
+                            else ()
+                        ),
+                    )
+                )
+            ),
+            fallback_rule_ids=tuple(
+                dict.fromkeys(
+                    (
+                        *receipt.fallback_rule_ids,
+                        *(
+                            (FI_VTS_CROSS_STATUTE_TARGET_RESOLUTION_RULE_ID,)
+                            if vts_event_exact_target is not None
                             else ()
                         ),
                     )
