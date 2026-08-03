@@ -400,7 +400,7 @@ def _replay_parent_impacts(
                 mutation_events_out=mutation_events,
             ),
         )
-    except Exception as exc:
+    except Exception as exc:  # lawvm-failloud: report boundary emits REPLAY_FAILED with a bounded diagnostic for every affected amendment
         # Named report-boundary failure partition.  A replay/compiler exception
         # is an outcome to rank, never a reason to drop every affected decline.
         diagnostic = f"{type(exc).__name__}: {exc}"[:400]

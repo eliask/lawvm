@@ -69,6 +69,7 @@ from lawvm.substrate.checker import (
     fold_top_line,
 )
 from lawvm.substrate.hashes import (
+    is_sha256_identifier,
     raw_witness_hash,
     semantic_object_hash,
     storage_blob_hash,
@@ -166,6 +167,7 @@ __all__ = [
     "set_root",
     "map_root",
     # hashes
+    "is_sha256_identifier",
     "raw_witness_hash",
     "semantic_object_hash",
     "storage_blob_hash",

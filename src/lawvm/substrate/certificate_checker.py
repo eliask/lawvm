@@ -17,7 +17,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
@@ -25,6 +24,7 @@ from pathlib import Path
 from typing import cast
 
 from lawvm.substrate.canonical_json import JsonValue
+from lawvm.substrate.hashes import is_sha256_identifier
 from lawvm.substrate.roots import RootError, leaf_hash, set_root
 from lawvm.substrate.trace_checker import (
     TRACE_SCHEMA_V1,
@@ -59,7 +59,6 @@ STAGE_ACCOUNTS_DOMAIN = "lawvm.stage_accounts.v0"
 APPLY_OUTCOME_DOMAIN = "lawvm.apply_outcome_consistency.v0"
 CHANGE_DATES_DOMAIN = "lawvm.change_dates.v0"
 
-_HASH_RE = re.compile(r"^(?:sha256:)?[0-9a-f]{64}$")
 _SOURCE_ANCHOR_KINDS = frozenset(("source_anchor_unavailable",))
 
 
@@ -1183,6 +1182,10 @@ def _interval(value: JsonValue | None) -> tuple[str, str | None] | None:
 
 
 def _string_root(value: JsonValue | None) -> str | None:
-    if not isinstance(value, str) or not _HASH_RE.fullmatch(value):
+    if not is_sha256_identifier(value):
         return None
-    return value if value.startswith("sha256:") else f"sha256:{value}"
+    return (
+        value
+        if isinstance(value, str) and value.startswith("sha256:")
+        else f"sha256:{value}"
+    )

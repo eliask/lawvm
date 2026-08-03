@@ -39,7 +39,6 @@
     "src/lawvm/finland/delegation.py": 14,
     "src/lawvm/finland/fixed_term_expiry.py": 2,
     "src/lawvm/finland/frontend_compile.py": 20,
-    "src/lawvm/finland/frontend_observations.py": 1,
     "src/lawvm/finland/group_ops.py": 3,
     "src/lawvm/finland/group_plan.py": 1,
     "src/lawvm/finland/he_branch_parser.py": 7,
@@ -207,5 +206,5 @@
     "src/lawvm/us_federal/table3.py": 4,
     "src/lawvm/us_federal/usc_witness.py": 4
   },
-  "total_raw_re_compile": 1322
+  "total_raw_re_compile": 1321
 }
