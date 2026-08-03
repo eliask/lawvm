@@ -70,6 +70,10 @@ from typing import TYPE_CHECKING, Mapping, Optional
 
 from lawvm.core.ir import LegalAddress, ProvisionTimeline
 from lawvm.core.temporal import TemporalEvent
+from lawvm.core.timeline_addresses import (
+    legal_address_identity_token,
+    legal_address_sort_key,
+)
 
 if TYPE_CHECKING:
     from lawvm.finland.replay_products import ReplayProducts
@@ -95,7 +99,10 @@ class DisjointWindowFinding:
         group_id:           The temporal-event group the window came from (the
                             source amendment's effect group; the drift anchor).
         target_address:     The scoped target address whose timeline should carry
-                            the interval (string form for self-evidencing).
+                            the interval (legacy display form for reports).
+        target_address_identity:
+                            The exact typed target, including ordinals/root/facet;
+                            this is the identity-bearing field.
         window_effective:   The window's legal-effect start (inclusive).
         window_expires:     The window's legal-effect end (EXCLUSIVE kernel
                             cutoff: first day NOT in force).
@@ -118,6 +125,7 @@ class DisjointWindowFinding:
     code: str
     group_id: str
     target_address: str
+    target_address_identity: LegalAddress
     window_effective: str
     window_expires: str
     fold_occupant_effective: str
@@ -194,7 +202,12 @@ def _legal_effect_windows(
             # bad-interval class — not a disjoint-window scheduling fact.
             continue
         for address in event.scope.exact_addresses:
-            key = (group_id, str(address), effective, event.expires)
+            key = (
+                group_id,
+                legal_address_identity_token(address),
+                effective,
+                event.expires,
+            )
             if key in seen:
                 continue
             seen.add(key)
@@ -303,6 +316,7 @@ def sweep_disjoint_window_materialization(
                 code=SCHED_WINDOW_UNMATERIALIZED,
                 group_id=window.group_id,
                 target_address=str(window.target_address),
+                target_address_identity=window.target_address,
                 window_effective=window.effective,
                 window_expires=window.expires,
                 fold_occupant_effective=occupant,
@@ -322,7 +336,13 @@ def sweep_disjoint_window_materialization(
                 ),
             )
         )
-    findings.sort(key=lambda f: (f.target_address, f.window_effective, f.group_id))
+    findings.sort(
+        key=lambda finding: (
+            legal_address_sort_key(finding.target_address_identity),
+            finding.window_effective,
+            finding.group_id,
+        )
+    )
     return tuple(findings)
 
 
