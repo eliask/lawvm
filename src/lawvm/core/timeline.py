@@ -2660,11 +2660,12 @@ def materialize_pit_ex(
         )
 
     for addr in list(active):
-        if len(addr.path) <= 1:
-            continue
-        for depth in range(1, len(addr.path)):
-            parent_path = addr.path[:depth]
-            parent_addr = LegalAddress(path=parent_path)
+        parent = addr.parent()
+        ancestors: list[LegalAddress] = []
+        while parent is not None:
+            ancestors.append(parent)
+            parent = parent.parent()
+        for parent_addr in ancestors:
             parent_v = active_versions.get(parent_addr)
             child_v = active_versions.get(addr)
             if active.get(addr) is None and child_v is None:
@@ -2837,7 +2838,14 @@ def materialize_pit_ex(
     for addr, content in active.items():
         if content is None:
             continue
-        if any(active.get(LegalAddress(path=addr.path[:depth])) is None for depth in range(1, len(addr.path))):
+        parent = addr.parent()
+        has_inactive_ancestor = False
+        while parent is not None:
+            if active.get(parent) is None:
+                has_inactive_ancestor = True
+                break
+            parent = parent.parent()
+        if has_inactive_ancestor:
             continue
         if len(addr.path) > 2 and addr.path[-1][0] == "section":
             deeper_section_labels.setdefault(addr.path[-1], []).append(addr)
@@ -2864,23 +2872,24 @@ def materialize_pit_ex(
     # permanent child state grafted into it. Later permanent child amendments
     # are foreground state transitions and must still overlay the active
     # temporary ancestor.
-    temp_ancestors: Set[Tuple[Tuple[str, str], ...]] = set()
+    temp_ancestors: Set[LegalAddress] = set()
     for addr, ver in active_versions.items():
         if ver.variant_kind == "temporary":
-            temp_ancestors.add(addr.path)
+            temp_ancestors.add(addr)
     if temp_ancestors:
         masked: Set[LegalAddress] = set()
         for addr, ver in active_versions.items():
             if ver.variant_kind != "permanent":
                 continue
             # Check if any prefix of this address is a temporary ancestor
-            for depth in range(1, len(addr.path)):
-                ancestor_path = addr.path[:depth]
-                if ancestor_path not in temp_ancestors:
+            ancestor_addr = addr.parent()
+            while ancestor_addr is not None:
+                if ancestor_addr not in temp_ancestors:
+                    ancestor_addr = ancestor_addr.parent()
                     continue
-                ancestor_addr = LegalAddress(path=ancestor_path)
                 ancestor_version = active_versions.get(ancestor_addr)
                 if ancestor_version is None:
+                    ancestor_addr = ancestor_addr.parent()
                     continue
                 if (ver.effective, ver.enacted) <= (
                     ancestor_version.effective,
@@ -2888,6 +2897,7 @@ def materialize_pit_ex(
                 ):
                     masked.add(addr)
                     break
+                ancestor_addr = ancestor_addr.parent()
         for addr in masked:
             del active[addr]
             del active_versions[addr]
