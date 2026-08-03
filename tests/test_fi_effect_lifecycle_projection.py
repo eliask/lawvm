@@ -23,6 +23,7 @@ from lawvm.core.quirks_disposition import QuirksDisposition
 from lawvm.core.temporal import (
     ActivationRule,
     TemporalEvent,
+    TemporalEventBindingMode,
     TemporalOperationSelector,
     TemporalScope,
 )
@@ -512,6 +513,7 @@ def test_scoped_group_rewrite_emits_exact_temporal_event_migration() -> None:
             source_statute="2020/1",
             operation_id="op-scoped",
         ),
+        binding_mode=TemporalEventBindingMode.EXACT_OPERATION,
     )
     assert tuple(events[1:]) == untouched
 
