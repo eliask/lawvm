@@ -510,6 +510,19 @@ def _active_address_prefixes(
     return prefixes
 
 
+def _active_ordinal_path_prefixes(
+    active: Mapping[LegalAddress, Optional[IRNode]],
+) -> set[tuple[str | None, TreePath]]:
+    """Index path prefixes that belong to an ordinal-bearing active address."""
+    prefixes: set[tuple[str | None, TreePath]] = set()
+    for address in active:
+        if not address.ordinals:
+            continue
+        for depth in range(1, len(address.path) + 1):
+            prefixes.add((address.root, address.path[:depth]))
+    return prefixes
+
+
 def _build_active_child_overrides(
     active: dict[LegalAddress, Optional[IRNode]],
 ) -> dict[TreePath, dict[tuple[str, str], Optional[IRNode]]]:
@@ -842,6 +855,7 @@ def overlay_on_container(
     active_child_overrides: dict[TreePath, dict[tuple[str, str], Optional[IRNode]]] | None = None,
     parent_address: LegalAddress | None = None,
     active_address_prefixes: set[LegalAddress] | None = None,
+    active_ordinal_path_prefixes: set[tuple[str | None, TreePath]] | None = None,
 ) -> tuple[IRNode, ...]:
     """Walk base container children, replacing labeled nodes with timeline versions."""
     if parent_address is None:
@@ -853,6 +867,8 @@ def overlay_on_container(
         )
     if active_address_prefixes is None:
         active_address_prefixes = _active_address_prefixes(active)
+    if active_ordinal_path_prefixes is None:
+        active_ordinal_path_prefixes = _active_ordinal_path_prefixes(active)
     seen: set[LegalAddress] = seen_keys if seen_keys is not None else set()
     children: list[IRNode] = []
     duplicate_raw_counts: dict[tuple[str, str], int] = {}
@@ -945,6 +961,7 @@ def overlay_on_container(
                             active_child_overrides=active_child_overrides,
                             parent_address=exact_ordinal_addr,
                             active_address_prefixes=active_address_prefixes,
+                            active_ordinal_path_prefixes=active_ordinal_path_prefixes,
                         ),
                     )
                 )
@@ -991,11 +1008,14 @@ def overlay_on_container(
                     record_issue=record_issue,
                 )
                 normalized = normalize_base_node(c)
-                child_active, child_active_prefixes = _filtered_active_for_base_child(
-                    normalized,
-                    raw_addr.path,
-                    active,
-                )
+                if (parent_address.root, raw_addr.path) in active_ordinal_path_prefixes:
+                    child_active, child_active_prefixes = {}, set()
+                else:
+                    child_active, child_active_prefixes = _filtered_active_for_base_child(
+                        normalized,
+                        raw_addr.path,
+                        active,
+                    )
                 children.append(
                     IRNode(
                         kind=normalized.kind,
@@ -1015,6 +1035,7 @@ def overlay_on_container(
                             record_issue=record_issue,
                             parent_address=raw_addr,
                             active_address_prefixes=active_address_prefixes,
+                            active_ordinal_path_prefixes=active_ordinal_path_prefixes,
                         ),
                     )
                 )
@@ -1074,6 +1095,7 @@ def overlay_on_container(
                             active_child_overrides=active_child_overrides,
                             parent_address=addr,
                             active_address_prefixes=active_address_prefixes,
+                            active_ordinal_path_prefixes=active_ordinal_path_prefixes,
                         ),
                     )
                 )
@@ -1096,6 +1118,7 @@ def overlay_on_container(
                     active_child_overrides=active_child_overrides,
                     parent_address=parent_address,
                     active_address_prefixes=active_address_prefixes,
+                    active_ordinal_path_prefixes=active_ordinal_path_prefixes,
                 )
                 children.extend(inner)
             else:
@@ -1229,6 +1252,7 @@ def materialize_body(
 
     active_prefixes: set[TreePath] = set()
     active_address_prefixes = _active_address_prefixes(active)
+    active_ordinal_path_prefixes = _active_ordinal_path_prefixes(active)
     for addr in active:
         for depth in range(1, len(addr.path)):
             active_prefixes.add(addr.path[:depth])
@@ -1246,6 +1270,7 @@ def materialize_body(
         active_child_overrides=active_child_overrides,
         parent_address=LegalAddress(path=()),
         active_address_prefixes=active_address_prefixes,
+        active_ordinal_path_prefixes=active_ordinal_path_prefixes,
     )
     return IRNode(kind=IRNodeKind.BODY, label=None, text="", children=tuple(children))
 
@@ -1288,6 +1313,7 @@ def materialize_root_nodes(
 
     active_prefixes: set[TreePath] = set()
     active_address_prefixes = _active_address_prefixes(active)
+    active_ordinal_path_prefixes = _active_ordinal_path_prefixes(active)
     for addr in active:
         for depth in range(1, len(addr.path)):
             active_prefixes.add(addr.path[:depth])
@@ -1305,6 +1331,7 @@ def materialize_root_nodes(
         active_child_overrides=active_child_overrides,
         parent_address=LegalAddress(path=()),
         active_address_prefixes=active_address_prefixes,
+        active_ordinal_path_prefixes=active_ordinal_path_prefixes,
     )
 
 
