@@ -14,11 +14,13 @@ Covers two units:
 from __future__ import annotations
 
 import contextlib
+from dataclasses import replace as dc_replace
 import io
 import json
 from pathlib import Path
 
 from lawvm.core.ir import LegalAddress, LegalOperation, OperationSource
+from lawvm.core.semantic_types import FacetKind
 from lawvm.core.semantic_types import StructuralAction
 from lawvm.core.target_scope import TargetUnitKind
 from lawvm.finland.apply_op_closure_sweeps import (
@@ -319,15 +321,23 @@ def _canonical_grammar_rop(
         source_statute=source_statute,
         lo=lo,
     )
-    return ResolvedOp.from_amendment_op(
+    rop = ResolvedOp.from_amendment_op(
         op,
         muutos_ir=None,
         cross_ir=None,
         target_unit_kind="section",
         target_norm="5",
         target_chapter=None,
-        target_address=resolved_target or canonical_target,
+        target_address=canonical_target,
     )
+    # Keep the canonical LegalOperation target distinct from the resolved
+    # address consumed by replay.  ``from_amendment_op`` intentionally applies
+    # the production heading-host projection while constructing a real op;
+    # this fixture must exercise the post-write scope evidence classifier's
+    # comparison against an independently supplied landed target.
+    if resolved_target is not None:
+        rop = dc_replace(rop, _target_address_override=resolved_target, intent=None)
+    return rop
 
 
 def test_grammar_canonical_target_passthrough_emits_real_evidence_not_gap() -> None:
@@ -388,6 +398,47 @@ def test_grammar_part_label_non_equivalence_remains_typed_residual() -> None:
     assert residual["authorizes_replay"] is False
 
 
+def test_grammar_section_heading_host_normalization_emits_evidence_not_gap() -> None:
+    """A body replace may normalize its heading facet onto the same section host."""
+    rop = _canonical_grammar_rop(
+        canonical_target=LegalAddress(
+            path=(("section", "5"),),
+            special=FacetKind.HEADING,
+        ),
+        resolved_target=LegalAddress(path=(("section", "5"),)),
+        source_statute="2099/4",
+    )
+    finding = scope_confidence_totality_finding(rop=rop, source_statute="2099/4")
+    assert finding is not None
+    assert finding.kind == SCOPE_CONFIDENCE_EVIDENCE_AT_OP_CODE
+    evidence = finding.detail["scope_evidence"]
+    assert (
+        evidence["reason_code"]
+        == ScopeConfidenceEvidenceReason.CANONICAL_TARGET_FACET_NORMALIZED_EQUIVALENT.value
+    )
+    assert evidence["evidence_kind"] == "canonical_target_facet_normalized_equivalence"
+    assert evidence["authorizes_replay"] is False
+
+
+def test_grammar_section_intro_facet_change_remains_typed_residual() -> None:
+    """Only the named heading-host projection is equivalent; intro is not."""
+    rop = _canonical_grammar_rop(
+        canonical_target=LegalAddress(
+            path=(("section", "5"),),
+            special=FacetKind.INTRO,
+        ),
+        resolved_target=LegalAddress(path=(("section", "5"),)),
+        source_statute="2099/5",
+    )
+    finding = scope_confidence_totality_finding(rop=rop, source_statute="2099/5")
+    assert finding is not None
+    assert finding.kind == SCOPE_CONFIDENCE_TOTALITY_GAP_AT_OP_CODE
+    assert (
+        finding.detail["scope_residual"]["reason_code"]
+        == ScopeConfidenceResidualReason.RESOLVED_TARGET_CHANGED.value
+    )
+
+
 def test_detached_typed_facts_use_the_same_canonical_finding_owner() -> None:
     target = LegalAddress(path=(("section", "5"),))
     rop = _canonical_grammar_rop(canonical_target=target)
@@ -410,7 +461,10 @@ def test_detached_typed_facts_use_the_same_canonical_finding_owner() -> None:
 def test_changed_target_remains_owned_typed_residual() -> None:
     canonical = LegalAddress(path=(("section", "5"),))
     resolved = LegalAddress(path=(("chapter", "2"), ("section", "5")))
-    rop = _canonical_grammar_rop(canonical_target=canonical, resolved_target=resolved)
+    rop = _canonical_grammar_rop(
+        canonical_target=canonical,
+        resolved_target=resolved,
+    )
     finding = scope_confidence_totality_finding(rop=rop, source_statute="2099/1")
     assert finding is not None
     assert finding.kind == SCOPE_CONFIDENCE_TOTALITY_GAP_AT_OP_CODE
@@ -418,6 +472,25 @@ def test_changed_target_remains_owned_typed_residual() -> None:
     assert residual["owner"] == SCOPE_CONFIDENCE_TOTALITY_OWNER
     assert residual["reason_code"] == ScopeConfidenceResidualReason.RESOLVED_TARGET_CHANGED.value
     assert residual["canonical_target"] != residual["resolved_target"]
+    assert residual["authorizes_replay"] is False
+
+
+def test_part_prefix_change_remains_owned_typed_residual() -> None:
+    """A live part binding is not evidence until its resolver witness is carried."""
+    canonical = LegalAddress(path=(("section", "5"),))
+    resolved = LegalAddress(
+        path=(("hcontainer", ""), ("part", "4"), ("section", "5"))
+    )
+    rop = _canonical_grammar_rop(
+        canonical_target=canonical,
+        resolved_target=resolved,
+        source_statute="2099/6",
+    )
+    finding = scope_confidence_totality_finding(rop=rop, source_statute="2099/6")
+    assert finding is not None
+    assert finding.kind == SCOPE_CONFIDENCE_TOTALITY_GAP_AT_OP_CODE
+    residual = finding.detail["scope_residual"]
+    assert residual["reason_code"] == ScopeConfidenceResidualReason.RESOLVED_TARGET_CHANGED.value
     assert residual["authorizes_replay"] is False
 
 
@@ -533,6 +606,42 @@ def test_real_roman_part_scope_normalization_is_evidence_only() -> None:
     assert all(
         finding.detail["scope_evidence"]["authorizes_replay"] is False
         for finding in scope_rows
+    )
+
+
+def test_real_section_heading_host_normalization_is_evidence_only() -> None:
+    """The four current heading-host rows are projection evidence, not scope guesses."""
+    from lawvm.finland._compile import compile_fi_facade
+
+    cases = (
+        ("1994/1071", "2021/1278", "op_6"),
+        ("2011/407", "2025/990", "op_2"),
+        ("1998/145", "2015/1305", "op_11"),
+        ("1998/145", "2015/1305", "op_23"),
+    )
+    findings = []
+    for parent, source, op_id in cases:
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            facade = compile_fi_facade(parent, replay_mode="legal_pit")
+        findings.extend(
+            finding
+            for finding in facade.finding_ledger
+            if finding.source_statute == source
+            and finding.detail.get("op_id") == op_id
+            and finding.kind
+            in {SCOPE_CONFIDENCE_EVIDENCE_AT_OP_CODE, SCOPE_CONFIDENCE_TOTALITY_GAP_AT_OP_CODE}
+        )
+    assert len(findings) == len(cases)
+    assert all(finding.kind == SCOPE_CONFIDENCE_EVIDENCE_AT_OP_CODE for finding in findings)
+    assert {
+        finding.detail["scope_evidence"]["reason_code"]
+        for finding in findings
+    } == {
+        ScopeConfidenceEvidenceReason.CANONICAL_TARGET_FACET_NORMALIZED_EQUIVALENT.value
+    }
+    assert all(
+        finding.detail["scope_evidence"]["authorizes_replay"] is False
+        for finding in findings
     )
 
 

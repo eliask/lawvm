@@ -48,6 +48,7 @@ from typing import Mapping, Optional
 from lawvm.core.execution_authorization import ExecutionAuthorization
 from lawvm.core.ir import LegalAddress
 from lawvm.core.phase_result import Finding
+from lawvm.core.semantic_types import FacetKind
 from lawvm.finland.apply_policy import _OP_TYPE_TO_ACTION
 from lawvm.finland.migration_ledger import MigrationLedger
 from lawvm.finland.op_provenance import Parsed, Recovered
@@ -278,6 +279,9 @@ class ScopeConfidenceEvidenceReason(StrEnum):
     CANONICAL_TARGET_NORMALIZED_EQUIVALENT = (
         "canonical_legal_operation_target_normalized_equivalence"
     )
+    CANONICAL_TARGET_FACET_NORMALIZED_EQUIVALENT = (
+        "canonical_legal_operation_target_facet_normalized_equivalence"
+    )
 
 
 class ScopeConfidenceResidualReason(StrEnum):
@@ -318,8 +322,9 @@ class ScopeConfidenceEvidence:
 
     Minted only at the post-write LS-05 audit seam: a no-recovery op's typed
     LegalOperation target and the exact ResolvedOp target consumed by apply are
-    equal, either byte-for-byte or under the existing named FI address
-    canonicalization (currently Roman-numeral part labels). It is evidence-only;
+    equal, either byte-for-byte or under an existing named FI address
+    canonicalization (Roman-numeral part labels or the section-host heading
+    projection). It is evidence-only;
     it is not stored back onto the op and cannot influence target resolution.
     """
 
@@ -347,11 +352,14 @@ class ScopeConfidenceEvidence:
             "op_type": self.op_type,
             "target_unit_kind": self.target_unit_kind,
             "source_statute": self.source_statute,
-            "evidence_kind": (
-                "canonical_target_passthrough"
-                if self.reason is ScopeConfidenceEvidenceReason.CANONICAL_TARGET_PASSTHROUGH
-                else "canonical_target_normalized_equivalence"
-            ),
+            "evidence_kind": {
+                ScopeConfidenceEvidenceReason.CANONICAL_TARGET_PASSTHROUGH:
+                    "canonical_target_passthrough",
+                ScopeConfidenceEvidenceReason.CANONICAL_TARGET_NORMALIZED_EQUIVALENT:
+                    "canonical_target_normalized_equivalence",
+                ScopeConfidenceEvidenceReason.CANONICAL_TARGET_FACET_NORMALIZED_EQUIVALENT:
+                    "canonical_target_facet_normalized_equivalence",
+            }[self.reason],
             "rung_id": self.rung_id,
             "canonical_target": _address_detail(self.canonical_target),
             "resolved_target": _address_detail(self.resolved_target),
@@ -590,6 +598,23 @@ def assess_scope_confidence_totality_from_facts(
         # evidence so the source spelling remains auditable.
         evidence_reason = (
             ScopeConfidenceEvidenceReason.CANONICAL_TARGET_NORMALIZED_EQUIVALENT
+        )
+    elif (
+        # A section-level body replacement may be parsed against the section's
+        # heading facet, then deliberately rebound to the same section host by
+        # ``_section_payload_requires_root_replace``. This is a projection
+        # change at one exact path, not a target search or scope widening. Do
+        # not generalize it to INTRO/TABLE facets or to an added chapter/part
+        # prefix: those remain typed residuals until their owning resolver
+        # carries a witness.
+        canonical_target.path == resolved_target.path
+        and canonical_target.ordinals == resolved_target.ordinals
+        and canonical_target.root == resolved_target.root
+        and canonical_target.special is FacetKind.HEADING
+        and resolved_target.special is None
+    ):
+        evidence_reason = (
+            ScopeConfidenceEvidenceReason.CANONICAL_TARGET_FACET_NORMALIZED_EQUIVALENT
         )
     else:
         return _scope_residual(
